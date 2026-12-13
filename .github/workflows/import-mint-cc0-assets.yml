@@ -48,7 +48,8 @@ jobs:
         run: python tools/fetch_mint_cc0_asset_batch.py
 
       - name: Integrate verified CC0 assets into city and faction interiors
-        run: python -m py_compile tools/fetch_mint_cc0_asset_batch.py tools/integrate_mint_cc0_asset_batch.py
+        run: |
+          python -m py_compile tools/fetch_mint_cc0_asset_batch.py tools/integrate_mint_cc0_asset_batch.py
           python tools/integrate_mint_cc0_asset_batch.py
 
       - name: Validate manifest and LFS tracking
