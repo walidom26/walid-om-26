@@ -27,7 +27,6 @@ var _appearance_controls: Dictionary = {}
 var _phone_page := "الرئيسية"
 var _training_controls: Array[OptionButton] = []
 var _active_training_course := ""
-var _local_preview_name: LineEdit
 var _brand_logo: TextureRect
 var _brand_elapsed := 0.0
 var _loading_overlay: Control
@@ -46,11 +45,6 @@ const PANEL := Color("#1b2a31")
 const DISCORD_INVITE_URL := "https://discord.gg/KzwbzX3Uc"
 
 func _process(delta: float) -> void:
-    if is_instance_valid(_brand_logo):
-        _brand_elapsed = fmod(_brand_elapsed + delta, 3.6)
-        var phase := _brand_elapsed / 3.6 * TAU
-        _brand_logo.rotation = sin(phase) * deg_to_rad(1.4)
-        _brand_logo.scale = Vector2.ONE * (1.0 + 0.0125 * (0.5 + 0.5 * sin(phase)))
     if _loading_active and is_instance_valid(_loading_ring):
         _loading_ring.rotation = fposmod(_loading_ring.rotation + delta * TAU / 2.8, TAU)
 
@@ -382,61 +376,82 @@ func _status_line() -> void:
 
 func _show_auth() -> void:
     _clear()
-    _title("ابدأ رحلتك", "سجّل الدخول إلى حسابك، أو أنشئ حساباً جديداً واحفظ شخصيتك على الخادم.")
-    _server = _field("عنوان API الآمن — https://…", false, ApiClient.api_base_url)
-    _button("حفظ عنوان الخادم", func():
-        var ok := ApiClient.configure_server(_server.text)
-        _server_note.text = "تم حفظ العنوان. اختبر جاهزية الخادم قبل إنشاء الحساب." if ok else "العنوان غير صالح. استخدم HTTPS آمناً؛ HTTP مسموح فقط للتطوير المحلي."
-        _message(_server_note.text)
-    )
-    _button("اختبار اتصال الخادم وقاعدة البيانات", func():
-        if ApiClient.api_base_url.strip_edges().is_empty():
-            _server_note.text = "أدخل عنوان API الآمن واحفظه أولاً."
-            return
-        _server_note.text = "جارٍ فحص HTTPS واتصال قاعدة البيانات…"
-        var err := ApiClient.check_server_health()
-        if err != OK:
-            _server_note.text = "تعذر بدء الفحص: " + str(err)
-    )
+    _title("مرحباً بك في WISE CITY RP", "عِش مدينتك، ابنِ شخصيتك، واكتب قصتك.")
     _email = _field("البريد الإلكتروني")
     _email.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_EMAIL_ADDRESS
     _password = _field("كلمة المرور", true)
-    _display_name = _field("اسم الشخصية — عند إنشاء الحساب")
-    _local_preview_name = _field("اسمك للتجربة المحلية فقط")
+    _display_name = _field("اسم الشخصية — عند إنشاء الحساب أو التجربة المحلية")
     _button("تسجيل الدخول", func():
         if _validate_login():
             _onboarding = false
             var err := ApiClient.login(_email.text.strip_edges(), _password.text)
-            if err != OK: _message("تعذر بدء تسجيل الدخول: " + str(err))
+            if err != OK:
+                _message("تعذر بدء تسجيل الدخول: " + str(err))
     , true)
-    _button("إنشاء حساب وشخصية", func():
-        if not _validate_login(true): return
+    _button("إنشاء حساب جديد", func():
+        if not _validate_login(true):
+            return
         _onboarding = true
         var err := ApiClient.register_account(_email.text.strip_edges(), _password.text, _display_name.text.strip_edges())
         if err != OK:
             _onboarding = false
             _message("تعذر إنشاء الحساب: " + str(err))
     )
-    _button("دخول تجريبي محلي لمعاينة المدينة", _enter_local_preview)
-    _button("نسيت كلمة المرور؟", func():
-        _message("استعادة البريد غير مفعّلة: يتطلب الخادم إعداد مزوّد بريد موثوق لإرسال رابط آمن. لا نعرض نجاحاً زائفاً.")
+    _button("دخول محلي لتجربة المدينة دون إنترنت", _enter_local_preview)
+    var advanced := VBoxContainer.new()
+    advanced.name = "AdvancedServerSettings"
+    advanced.visible = false
+    advanced.add_theme_constant_override("separation", 8)
+    _body.add_child(advanced)
+    var toggle := _button("إعدادات الاتصال المتقدمة", func():
+        advanced.visible = not advanced.visible
     )
+    _body.move_child(toggle, _body.get_child_count() - 2)
+    _server = LineEdit.new()
+    _server.placeholder_text = "عنوان خادم API — HTTPS"
+    _server.text = ApiClient.api_base_url
+    _server.alignment = HORIZONTAL_ALIGNMENT_LEFT
+    _server.custom_minimum_size.y = 48
+    _server.add_theme_stylebox_override("normal", _field_style())
+    _server.add_theme_stylebox_override("focus", _field_style(true))
+    advanced.add_child(_server)
+    var save_button := Button.new()
+    save_button.text = "حفظ عنوان الخادم"
+    save_button.custom_minimum_size.y = 44
+    save_button.pressed.connect(func():
+        var ok := ApiClient.configure_server(_server.text)
+        _server_note.text = "تم حفظ عنوان الخادم." if ok else "العنوان غير صالح. استخدم HTTPS، أو localhost للتطوير."
+        _message(_server_note.text)
+    )
+    advanced.add_child(save_button)
+    var health_button := Button.new()
+    health_button.text = "فحص اتصال الخادم"
+    health_button.custom_minimum_size.y = 44
+    health_button.pressed.connect(func():
+        if ApiClient.api_base_url.strip_edges().is_empty():
+            _message("لم يُضبط خادم بعد. يمكنك تجربة المدينة محلياً.")
+            return
+        var err := ApiClient.check_server_health()
+        if err != OK:
+            _message("تعذر بدء فحص الخادم: " + str(err))
+    )
+    advanced.add_child(health_button)
     _server_note = Label.new()
-    _server_note.text = "لم يُحفظ عنوان خادم بعد. أدخل عنوان API الإنتاجي عبر HTTPS ثم اختبر جاهزية الخادم." if ApiClient.api_base_url.is_empty() else "عنوان الخادم محفوظ. اختبر جاهزيته واتصال قاعدة البيانات قبل تسجيل الدخول."
+    _server_note.text = "الخادم غير مضبوط على هذا الجهاز." if ApiClient.api_base_url.is_empty() else "عنوان الخادم محفوظ؛ افحص جاهزيته قبل تسجيل الدخول."
     _server_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
     _server_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     _server_note.add_theme_color_override("font_color", GOLD)
-    _body.add_child(_server_note)
+    advanced.add_child(_server_note)
     _status_line()
     var note := Label.new()
-    note.text = "Google غير متاح حتى إعداد OAuth موثّق للخادم. لا تُدخل كلمة المرور إلا على API موثوق عبر HTTPS."
+    note.text = "الدخول المحلي لا ينشئ حساباً ولا يفعّل اللعب الجماعي أو الحفظ السحابي."
     note.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
     note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     note.add_theme_color_override("font_color", MUTED)
     _body.add_child(note)
 
 func _enter_local_preview() -> void:
-    var local_name := _local_preview_name.text.strip_edges() if is_instance_valid(_local_preview_name) else ""
+    var local_name := _display_name.text.strip_edges() if is_instance_valid(_display_name) else ""
     if local_name.length() < 3 or local_name.length() > 24:
         _message("اكتب اسماً من 3 إلى 24 حرفاً للدخول التجريبي.")
         return
