@@ -753,6 +753,8 @@ jobs:
           python tests/test_role_npc_asset_catalog.py
           python tests/test_android_export_profile.py
           python tests/test_vehicle_lifestyle_ui.py
+          python -m py_compile tools/generate_ara3d_character_batch.py tools/integrate_ara3d_character_batch.py
+          python tests/test_ara3d_character_generator.py
           python tests/test_fetch_mint_cc0_asset_batch.py
           python -m py_compile tools/integrate_mint_cc0_asset_batch.py
 
