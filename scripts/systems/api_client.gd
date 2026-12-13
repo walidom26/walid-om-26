@@ -601,6 +601,9 @@ func select_multiplayer_server(server_id: String, ws_url: String = "", world_id:
     if clean_id.is_empty() or clean_world.is_empty(): return false
     if not clean_ws.is_empty() and not (clean_ws.begins_with("wss://") or clean_ws.begins_with("ws://")):
         return false
+    if selected_server_id != clean_id:
+        stop_world_session()
+        access_token = ""
     selected_server_id = clean_id
     selected_server_ws_url = clean_ws
     _world_room = clean_world
@@ -799,8 +802,11 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
     var payload: Dictionary = parsed if parsed is Dictionary else ({"items":parsed} if parsed is Array else {"detail":"Invalid server response"})
     var success := result == HTTPRequest.RESULT_SUCCESS and response_code >= 200 and response_code < 300
     if success and _pending_operation in ["login", "register"] and payload.has("access_token"):
+        stop_world_session()
         global_access_token = str(payload.access_token)
         access_token = ""
+        selected_server_id = "main"
+        selected_server_ws_url = ""
         _save_config()
     if success and _pending_operation in ["character_create", "character_select"] and payload.has("access_token"):
         access_token = str(payload.access_token)
