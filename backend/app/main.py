@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from typing import Optional
 from fastapi import FastAPI, Depends, HTTPException, Header, WebSocket, WebSocketDisconnect, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import create_engine, String, Integer, Float, DateTime, ForeignKey, Text, select, UniqueConstraint, or_, update, text, func
+from sqlalchemy import create_engine, String, Integer, Float, DateTime, ForeignKey, Text, select, UniqueConstraint, Index, inspect, or_, update, text, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker, Session
 from sqlalchemy.exc import IntegrityError
 from .server_directory import public_directory
@@ -35,7 +35,9 @@ class Base(DeclarativeBase): pass
 class Account(Base):
     __tablename__ = "accounts"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    email: Mapped[str] = mapped_column(String(254), unique=True, index=True)
+    __table_args__ = (Index("uq_accounts_email_server_id", "email", "server_id", unique=True),)
+    email: Mapped[str] = mapped_column(String(254), index=True)
+    server_id: Mapped[str] = mapped_column(String(40), default="main", index=True)
     password_hash: Mapped[str] = mapped_column(String(256))
     role: Mapped[str] = mapped_column(String(24), default="player")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
@@ -517,6 +519,16 @@ class VehicleImpound(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
 Base.metadata.create_all(engine)
+
+# Upgrade existing databases without resetting player data. Replace the former
+# global email uniqueness rule with one email per server.
+with engine.begin() as _schema_conn:
+    _account_columns = {column["name"] for column in inspect(engine).get_columns("accounts")}
+    if "server_id" not in _account_columns:
+        _schema_conn.execute(text("ALTER TABLE accounts ADD COLUMN server_id VARCHAR(40) NOT NULL DEFAULT 'main'"))
+    _schema_conn.execute(text("DROP INDEX IF EXISTS ix_accounts_email"))
+    _schema_conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_accounts_email_server_id ON accounts (email, server_id)"))
+
 app = FastAPI(title="WISE CITY RP API", version="0.28.4", description="WISE CITY RP persistent roleplay backend")
 cluster_registry = ClusterRegistry()
 
@@ -642,8 +654,8 @@ def admin_account(account: Account = Depends(current_account)) -> Account:
     if account.role not in ("owner", "administrator", "senior_admin"): raise HTTPException(403, "Admin permission required")
     return account
 
-class RegisterIn(BaseModel): email: str = Field(min_length=6, max_length=254); password: str = Field(min_length=10, max_length=128); display_name: str = Field(min_length=3, max_length=24)
-class LoginIn(BaseModel): email: str; password: str
+class RegisterIn(BaseModel): email: str = Field(min_length=6, max_length=254); password: str = Field(min_length=10, max_length=128); display_name: str = Field(min_length=3, max_length=24); server_id: str = Field(default="main", min_length=1, max_length=40)
+class LoginIn(BaseModel): email: str; password: str; server_id: str = Field(default="main", min_length=1, max_length=40)
 class TransferIn(BaseModel): recipient_email: str; amount: int = Field(gt=0, le=1000000); reason: str = Field(default="Player transfer", max_length=180)
 class AdminActionIn(BaseModel): target_account_id: Optional[int] = None; action: str; reason: str = Field(min_length=3, max_length=300); duration_seconds: int = Field(default=0, ge=0, le=31536000)
 class PositionIn(BaseModel): x: float = Field(ge=-10000, le=10000); y: float = Field(ge=-1000, le=10000); z: float = Field(ge=-10000, le=10000); heading: float = Field(default=0, ge=-3600, le=3600)
@@ -1147,19 +1159,34 @@ def voice_turn_credentials(account: Account = Depends(current_account)):
         {"urls":[f"turn:{host}:3478?transport=udp", f"turn:{host}:3478?transport=tcp"], "username":username, "credential":credential},
         {"urls":[f"stun:{host}:3478"]}
     ], "expires_at":expiry}
+def _validated_account_server(server_id: str) -> str:
+    clean_id = "".join(ch for ch in str(server_id).strip().lower()[:40] if ch.isalnum() or ch in "-_")
+    if not clean_id:
+        raise HTTPException(400, "Invalid server selection")
+    configured = {item["server_id"]: item for item in public_directory()["servers"]}
+    selected = configured.get(clean_id)
+    if selected is None:
+        raise HTTPException(404, "Server not found")
+    if selected["status"] in {"configured", "offline", "draining"}:
+        raise HTTPException(403, "This server is not open yet")
+    return clean_id
+
 @app.post("/auth/register")
 def register(data: RegisterIn, db: Session = Depends(db_dep)):
     email = data.email.strip().lower()
+    server_id = _validated_account_server(data.server_id)
     if "@" not in email: raise HTTPException(400, "Invalid email")
-    if db.scalar(select(Account).where(Account.email == email)): raise HTTPException(409, "Email already registered")
-    account = Account(email=email, password_hash=hash_password(data.password))
+    if db.scalar(select(Account).where(Account.email == email, Account.server_id == server_id)):
+        raise HTTPException(409, "Email already registered on this server")
+    account = Account(email=email, server_id=server_id, password_hash=hash_password(data.password))
     db.add(account); db.flush()
     db.add(Profile(account_id=account.id, display_name=data.display_name.strip()))
     db.commit()
-    return {"access_token": make_token(account.id), "token_type":"bearer", "account_id":account.id}
+    return {"access_token": make_token(account.id), "token_type":"bearer", "account_id":account.id, "server_id":server_id}
 @app.post("/auth/login")
 def login(data: LoginIn, db: Session = Depends(db_dep)):
-    account = db.scalar(select(Account).where(Account.email == data.email.strip().lower()))
+    server_id = _validated_account_server(data.server_id)
+    account = db.scalar(select(Account).where(Account.email == data.email.strip().lower(), Account.server_id == server_id))
     if not account or not verify_password(data.password, account.password_hash):
         raise HTTPException(401, "Email or password incorrect")
     now = int(time.time())
@@ -1171,16 +1198,16 @@ def login(data: LoginIn, db: Session = Depends(db_dep)):
     ).limit(1))
     if active_ban:
         raise HTTPException(403, "Account is banned")
-    return {"access_token":make_token(account.id), "token_type":"bearer", "account_id":account.id}
+    return {"access_token":make_token(account.id), "token_type":"bearer", "account_id":account.id, "server_id":server_id}
 @app.get("/me")
 def me(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
     p = db.scalar(select(Profile).where(Profile.account_id == account.id))
     if not p: raise HTTPException(404, "Profile missing")
-    return {"account_id":account.id,"email":account.email,"role":account.role,"profile":{"display_name":p.display_name,"level":p.level,"xp":p.xp,"cash":p.cash,"bank":p.bank,"faction":p.faction,"job":p.job,"wanted":p.wanted,"jail_until":p.jail_until,"last_position":[p.last_x,p.last_y,p.last_z]}}
+    return {"account_id":account.id,"email":account.email,"server_id":account.server_id,"role":account.role,"profile":{"display_name":p.display_name,"level":p.level,"xp":p.xp,"cash":p.cash,"bank":p.bank,"faction":p.faction,"job":p.job,"wanted":p.wanted,"jail_until":p.jail_until,"last_position":[p.last_x,p.last_y,p.last_z]}}
 @app.post("/wallet/transfer")
 def transfer(data: TransferIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
     sender = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
-    recipient_account = db.scalar(select(Account).where(Account.email == data.recipient_email.strip().lower()))
+    recipient_account = db.scalar(select(Account).where(Account.email == data.recipient_email.strip().lower(), Account.server_id == account.server_id))
     recipient = db.scalar(select(Profile).where(Profile.account_id == recipient_account.id).with_for_update()) if recipient_account else None
     if not sender or not recipient: raise HTTPException(404, "Recipient not found")
     if recipient_account.id == account.id: raise HTTPException(400, "Cannot transfer to yourself")
