@@ -139,6 +139,9 @@ def test_onboarding_progress_is_server_authoritative_and_monotonic(monkeypatch):
     completed = client.put("/onboarding/progress", headers=character_headers, json={"step": 7, "completed": True})
     assert completed.status_code == 200, completed.text
     assert completed.json()["completed"] is True
+    completed_profile = client.get("/me", headers=character_headers)
+    assert completed_profile.status_code == 200, completed_profile.text
+    assert completed_profile.json()["profile"]["last_position"] == [0.0, 0.15, -1330.0]
     duplicate = client.put("/onboarding/progress", headers=character_headers, json={"step": 7, "completed": True})
     assert duplicate.status_code == 200, duplicate.text
 
