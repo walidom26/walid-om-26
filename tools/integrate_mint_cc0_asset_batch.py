@@ -89,7 +89,7 @@ func _add_fitted_mint_asset(category: String, asset_name: String, pos: Vector3,
         text,
         '        police_hq_points = POLICE_HEADQUARTERS.build(interior_root, offset)\n',
         '        police_hq_points = POLICE_HEADQUARTERS.build(interior_root, offset)\n'
-        '        _add_fitted_mint_asset("interiors", "police_station_interior", offset + Vector3(-10.0, 0.05, -5.0), Vector3(6.0, 3.4, 6.8))\n',
+        '        _add_fitted_mint_asset("interiors", "police_station_interior", offset + Vector3(-10.0, 0.05, -5.0), Vector3(5.73, 2.523, 5.1))\n',
         "police station interior",
     )
     text = replace_once(
@@ -137,7 +137,7 @@ func _add_fitted_mint_asset(category: String, asset_name: String, pos: Vector3,
         text,
         '        _interior_box("LoungeBarCounter", offset + Vector3(0,0.72,-5.0), Vector3(9.0,1.4,1.4), Color(0.20,0.12,0.09))\n'
         '        _interior_box("LoungeBackBar", offset + Vector3(0,2.3,-8.5), Vector3(8.0,2.4,0.35), Color(0.25,0.16,0.10))\n',
-        '        _add_fitted_mint_asset("interiors", "pub_bar_interior", offset + Vector3(0,0,-5.0), Vector3(6.0,2.4,6.5))\n',
+        '        _add_fitted_mint_asset("interiors", "pub_bar_interior", offset + Vector3(0,0,-5.0), Vector3(7.64,2.968,4.36))\n',
         "bar interior model",
     )
     text = replace_once(
@@ -152,14 +152,14 @@ func _add_fitted_mint_asset(category: String, asset_name: String, pos: Vector3,
         '        _interior_box("CityHallCounter", offset + Vector3(0,0.65,-3.0), Vector3(8.0,1.2,1.0), Color(0.38,0.34,0.27))\n'
         '        for x in [-5.5,5.5]:\n'
         '            _interior_box("GovernmentOfficeDesk", offset + Vector3(x,0.55,1.0), Vector3(2.8,1.0,1.2), Color(0.30,0.23,0.16))\n',
-        '        _add_fitted_mint_asset("interiors", "office_reception_lobby", offset + Vector3(0,0,-3.0), Vector3(4.8,3.0,5.7))\n',
+        '        _add_fitted_mint_asset("interiors", "office_reception_lobby", offset + Vector3(0,0,-3.0), Vector3(4.76,3.126,3.64))\n',
         "government reception interior",
     )
     text = replace_once(
         text,
         '            _interior_box("EMSMonitor", offset + Vector3(x,1.35,-1.0), Vector3(0.8,1.0,0.25), Color(0.12,0.35,0.36))\n',
         '            _interior_box("EMSMonitor", offset + Vector3(x,1.35,-1.0), Vector3(0.8,1.0,0.25), Color(0.12,0.35,0.36))\n'
-        '        _add_fitted_mint_asset("interiors", "dental_clinic_room", offset + Vector3(9.0,0.0,1.5), Vector3(1.52,1.76,1.9))\n',
+        '        _add_fitted_mint_asset("interiors", "dental_clinic_room", offset + Vector3(9.0,0.0,1.5), Vector3(3.8,4.4,4.75))\n',
         "EMS dental clinic equipment",
     )
     path.write_text(text, encoding="utf-8")
