@@ -286,9 +286,10 @@ func _apply_body_shape() -> void:
             "young": body_scale.y *= 0.97
             "mature": body_scale.y *= 1.01
             "senior": body_scale.y *= 0.98
-        # The included GLB is authored at roughly 1 m tall while the gameplay
-        # capsule is 1.85 m. Scale the real rig to a human gameplay height.
-        scale = body_scale * EXTERNAL_MODEL_GAME_HEIGHT_SCALE
+        # CharacterCreator body is already authored at human height; older
+        # submitted role models use the smaller 1 m scale and need the legacy multiplier.
+        var model_height_scale := 1.0 if charactercreator_model_active else EXTERNAL_MODEL_GAME_HEIGHT_SCALE
+        scale = body_scale * model_height_scale
         return
     scale = Vector3(0.94, 1.0, 0.94) if gender == "female" else Vector3(1.0, 1.0, 1.0)
     var torso := get_node_or_null("WISE_Humanoid_Skeleton/ChestAttachment/ChestClothing") as MeshInstance3D
