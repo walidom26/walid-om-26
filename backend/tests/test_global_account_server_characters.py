@@ -33,7 +33,7 @@ def test_global_account_then_one_character_per_open_server(monkeypatch):
     assert directory.status_code == 200, directory.text
     servers = directory.json()["servers"]
     assert [row["server_id"] for row in servers] == ["main", "elite", "royal", "prime"]
-    assert [row["status"] for row in servers] == ["online", "configured", "configured", "configured"]
+    assert [row["status"] for row in servers] == ["online", "online", "configured", "configured"]
     assert len({row["world"] for row in servers}) == 1
 
     # Global credentials are not accepted by character/gameplay endpoints.
