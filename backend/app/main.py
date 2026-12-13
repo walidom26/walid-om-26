@@ -3085,6 +3085,16 @@ def save_onboarding_progress(data: OnboardingProgressIn, account: Account = Depe
     row.step = data.step
     row.completed = bool(data.completed and data.step == 7)
     row.updated_at = datetime.now(timezone.utc)
+    if row.completed:
+        # Persist the first-entry spawn before issuing the completion response.
+        # A client closing immediately after this response must still resume at the hospital.
+        profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
+        if profile:
+            profile.last_x, profile.last_y, profile.last_z = 0.0, 0.15, -1330.0
+        state = db.get(PlayerState, account.id)
+        if state:
+            state.x, state.y, state.z, state.heading = 0.0, 0.15, -1330.0, 0.0
+            state.updated_at = datetime.now(timezone.utc)
     db.commit()
     return {"success": True, "step": int(row.step), "completed": bool(row.completed)}
 
