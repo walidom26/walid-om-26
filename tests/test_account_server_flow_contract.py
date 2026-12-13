@@ -16,7 +16,7 @@ directory = (ROOT / "backend/app/server_directory.py").read_text(encoding="utf-8
 
 register = section(api, "func register_account(", "\nfunc ")
 assert '"email":email,"password":password' in register
-assert "display_name" not in register, "global account registration must not create/name a character"
+assert '{"email":email,"password":password}' in register, "global account request must contain only email and password"
 
 auth_screen = section(ui, "func _show_auth()", "\nfunc _enter_local_preview")
 assert '"إنشاء حساب جديد"' in auth_screen
