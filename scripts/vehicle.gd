@@ -138,8 +138,9 @@ func _physics_process(delta: float) -> void:
         velocity.y -= gravity * delta
     else:
         velocity.y = 0.0
+    var pre_collision_velocity := velocity
     move_and_slide()
-    _check_collision_damage()
+    _check_collision_damage(pre_collision_velocity)
 
 
 func _update_gear() -> void:
@@ -152,16 +153,21 @@ func _update_gear() -> void:
         current_gear = str(clampi(int(floor(ratio * 6.0)) + 1, 1, 6))
 
 
-func _check_collision_damage() -> void:
-    if _collision_damage_cooldown > 0.0 or get_slide_collision_count() <= 0 or absf(speed) < 8.0:
+func _check_collision_damage(pre_collision_velocity: Vector3) -> void:
+    if _collision_damage_cooldown > 0.0 or get_slide_collision_count() <= 0:
         return
     var collision := get_slide_collision(0)
-    if collision.get_normal().y > 0.65:
+    var collision_normal := collision.get_normal()
+    if collision_normal.y > 0.65:
         return
-    var impact_speed := absf(speed)
+    # The collision normal points away from the obstacle. Only the velocity
+    # directed into that surface contributes to impact severity.
+    var impact_speed := maxf(0.0, -pre_collision_velocity.dot(collision_normal))
+    if impact_speed < 8.0:
+        return
     var damage := int(clampf((impact_speed - 7.0) * 1.8, 1.0, 100.0))
     health_percent = maxf(0.0, health_percent - float(damage) / 10.0)
-    speed *= 0.42
-    velocity = velocity.slide(collision.get_normal())
+    speed = move_toward(speed, 0.0, impact_speed * 0.55)
+    velocity = velocity.slide(collision_normal)
     _collision_damage_cooldown = 0.65
     collision_damage.emit(damage, health_percent, impact_speed)
