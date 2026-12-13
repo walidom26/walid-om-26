@@ -247,7 +247,7 @@ func _apply_charactercreator_skin_tone(skin_tone: String) -> void:
     var skin_colors := {"light":Color("#f0c7a8"), "medium":Color("#9b644b"), "dark":Color("#684638")}
     var tint: Color = skin_colors.get(skin_tone, skin_colors["medium"])
     for mesh_instance in _find_character_meshes(self):
-        if mesh_instance.get_parent() == external_cosmetics:
+        if is_instance_valid(external_cosmetics) and external_cosmetics.is_ancestor_of(mesh_instance):
             continue
         var mesh_name := mesh_instance.name.to_lower()
         if not (mesh_name.contains("body") or mesh_name.contains("skin")):
