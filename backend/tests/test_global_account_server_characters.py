@@ -80,10 +80,20 @@ def test_global_account_then_one_character_per_open_server(monkeypatch):
     assert client.get("/me", headers=selected_headers).status_code == 200
 
     # Even staff queries are constrained to the authenticated character's server.
-    from app.main import Account, SessionLocal
+    # Seed a second-server character directly because ELITE is intentionally locked.
+    from app.main import Account, Profile, SessionLocal
     with SessionLocal() as db:
         main_account = db.get(Account, int(created.json()["account_id"]))
         main_account.role = "owner"
+        elite_account = Account(
+            email=f"elite-{uuid.uuid4().hex[:10]}@test.invalid",
+            password_hash="test-only",
+            server_id="elite",
+        )
+        db.add(elite_account)
+        db.flush()
+        elite_id = elite_account.id
+        db.add(Profile(account_id=elite_id, display_name="EliteOnlyPlayer"))
         db.commit()
     players = client.get("/admin/players", headers=selected_headers)
     assert players.status_code == 200, players.text
