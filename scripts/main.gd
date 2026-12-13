@@ -89,8 +89,6 @@ var online_url_input: LineEdit
 var online_email_input: LineEdit
 var online_password_input: LineEdit
 var online_name_input: LineEdit
-var server_selection_container: VBoxContainer
-var character_selection_container: VBoxContainer
 var admin_target_input: LineEdit
 var admin_reason_input: LineEdit
 var admin_action_select: OptionButton
@@ -266,8 +264,6 @@ func _ready() -> void:
     # Applied after the HUD exists so every overlay layer is included.
     if capture_mode:
         _apply_capture_hide()
-    if not ApiClient.global_access_token.is_empty() and not ApiClient.api_base_url.is_empty():
-        ApiClient.fetch_multiplayer_servers()
     _set_status("جاهز — أكمل إعداد الحساب للمتابعة إلى المدينة")
 
 func _setup_interaction_zones() -> void:
@@ -1498,45 +1494,31 @@ func _build_online_panel(root: Control) -> void:
         _online_feedback("تم حفظ العنوان" if ok else "عنوان غير صالح؛ استعمل http:// أو https://")
     )
     column.add_child(save_url)
-    var auth_section := VBoxContainer.new()
-    auth_section.name = "GlobalAccountLogin"
-    column.add_child(auth_section)
     online_name_input = LineEdit.new()
-    online_name_input.visible = false
-    online_name_input.placeholder_text = "اسم الشخصية — يُطلب بعد اختيار السيرفر"
+    online_name_input.placeholder_text = "اسم الشخصية (للتسجيل)"
     column.add_child(online_name_input)
     online_email_input = LineEdit.new()
-    online_email_input.placeholder_text = "البريد الإلكتروني للحساب العام"
+    online_email_input.placeholder_text = "البريد الإلكتروني"
     online_email_input.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_EMAIL_ADDRESS
-    auth_section.add_child(online_email_input)
+    column.add_child(online_email_input)
     online_password_input = LineEdit.new()
-    online_password_input.placeholder_text = "كلمة مرور الحساب — 10 أحرف على الأقل"
+    online_password_input.placeholder_text = "كلمة المرور — 10 أحرف على الأقل"
     online_password_input.secret = true
-    auth_section.add_child(online_password_input)
+    column.add_child(online_password_input)
     var register_button := Button.new()
     register_button.text = "إنشاء حساب"
     register_button.pressed.connect(func():
         var err: Error = ApiClient.register_account(online_email_input.text, online_password_input.text, online_name_input.text)
         if err != OK: _online_feedback("تعذر إرسال الطلب: " + str(err))
     )
-    auth_section.add_child(register_button)
+    column.add_child(register_button)
     var login_button := Button.new()
     login_button.text = "تسجيل الدخول"
     login_button.pressed.connect(func():
         var err: Error = ApiClient.login(online_email_input.text, online_password_input.text)
         if err != OK: _online_feedback("تعذر إرسال الطلب: " + str(err))
     )
-    auth_section.add_child(login_button)
-    server_selection_container = VBoxContainer.new()
-    server_selection_container.name = "PostLoginServerSelection"
-    server_selection_container.visible = false
-    server_selection_container.add_theme_constant_override("separation", 6)
-    column.add_child(server_selection_container)
-    character_selection_container = VBoxContainer.new()
-    character_selection_container.name = "PerServerCharacterSelection"
-    character_selection_container.visible = false
-    character_selection_container.add_theme_constant_override("separation", 6)
-    column.add_child(character_selection_container)
+    column.add_child(login_button)
     var profile_button := Button.new()
     profile_button.text = "تحميل ملفي المحفوظ من الخادم"
     profile_button.pressed.connect(func():
@@ -1796,96 +1778,6 @@ func _refresh_player_uniform() -> void:
     if visual.has_method("apply_official_uniform"):
         visual.call("apply_official_uniform", uniform_data)
 
-
-func _render_server_selection(servers: Array) -> void:
-    if not is_instance_valid(server_selection_container):
-        return
-    for child in server_selection_container.get_children():
-        child.queue_free()
-    character_selection_container.visible = false
-    server_selection_container.visible = true
-    var title := Label.new()
-    title.text = "اختر سيرفرك — حساب واحد وشخصية مستقلة بكل سيرفر"
-    title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    server_selection_container.add_child(title)
-    var order := ["main", "elite", "royal", "prime"]
-    var names := {"main":"WISE CITY | LEGACY", "elite":"WISE CITY | ELITE", "royal":"WISE CITY | ROYAL", "prime":"WISE CITY | PRIME"}
-    var indexed: Dictionary = {}
-    for item in servers:
-        if item is Dictionary:
-            indexed[str(item.get("server_id", "")).to_lower()] = item
-    for server_id in order:
-        var item: Dictionary = indexed.get(server_id, {})
-        var is_open := str(item.get("status", "configured")) == "online"
-        var server_button := Button.new()
-        server_button.text = str(item.get("name", names[server_id])) + ("  •  مفتوح" if is_open else "  •  قريباً")
-        server_button.disabled = not is_open
-        server_button.custom_minimum_size = Vector2(0, 48)
-        if is_open:
-            var selected_id := server_id
-            var ws_url := str(item.get("ws_url", ""))
-            var world_id := str(item.get("world", "wise-city"))
-            server_button.pressed.connect(func():
-                if not ApiClient.select_multiplayer_server(selected_id, ws_url, world_id):
-                    _online_feedback("تعذر تحديد السيرفر")
-                    return
-                _online_feedback("تم اختيار " + str(item.get("name", names[selected_id])) + ". جارٍ فحص الشخصية...")
-                var err: Error = ApiClient.fetch_characters()
-                if err != OK:
-                    _online_feedback("تعذر تحميل شخصيات الحساب: " + str(err))
-            )
-        server_selection_container.add_child(server_button)
-
-func _render_character_selection(characters: Array) -> void:
-    if not is_instance_valid(character_selection_container):
-        return
-    for child in character_selection_container.get_children():
-        child.queue_free()
-    character_selection_container.visible = true
-    var server_id := ApiClient.selected_server_id
-    var existing: Dictionary = {}
-    for character in characters:
-        if character is Dictionary and str(character.get("server_id", "")) == server_id:
-            existing = character
-            break
-    var heading := Label.new()
-    heading.text = "شخصيتك في " + server_id.to_upper()
-    character_selection_container.add_child(heading)
-    if not existing.is_empty():
-        var info := Label.new()
-        info.text = "%s\nالمستوى %d — الرصيد $%d" % [str(existing.get("display_name", "")), int(existing.get("level", 1)), int(existing.get("cash", 0))]
-        info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-        character_selection_container.add_child(info)
-        var enter_button := Button.new()
-        enter_button.text = "متابعة بهذه الشخصية"
-        enter_button.pressed.connect(func():
-            var err: Error = ApiClient.select_character(server_id)
-            if err != OK: _online_feedback("تعذر استرجاع الشخصية: " + str(err))
-        )
-        character_selection_container.add_child(enter_button)
-    else:
-        var info := Label.new()
-        info.text = "لا توجد شخصية لهذا السيرفر بعد. أنشئ شخصية جديدة؛ لن تؤثر على شخصياتك في السيرفرات الأخرى."
-        info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-        character_selection_container.add_child(info)
-        var name_input := LineEdit.new()
-        name_input.placeholder_text = "اسم الشخصية (3 إلى 24 حرفاً)"
-        character_selection_container.add_child(name_input)
-        var create_button := Button.new()
-        create_button.text = "إنشاء الشخصية والدخول"
-        create_button.pressed.connect(func():
-            var err: Error = ApiClient.create_character(name_input.text)
-            if err != OK: _online_feedback("تعذر إنشاء الشخصية: " + str(err))
-        )
-        character_selection_container.add_child(create_button)
-    var back_button := Button.new()
-    back_button.text = "العودة إلى السيرفرات"
-    back_button.pressed.connect(func():
-        character_selection_container.visible = false
-        server_selection_container.visible = true
-    )
-    character_selection_container.add_child(back_button)
-
 func _on_api_request_finished(operation: String, success: bool, payload: Dictionary) -> void:
     if is_instance_valid(ems_hospital): ems_hospital.call("handle_api_result", operation, success, payload)
     if not success:
@@ -1945,21 +1837,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                 lines.append("%d. %s — %.2f ثانية" % [int(row.get("rank", 0)), str(row.get("player", "Player")), float(row.get("elapsed_ms", 0)) / 1000.0])
             _set_challenge_status("\n".join(lines) if results.size() > 0 else "لا توجد نتائج مكتملة لهذه الفعالية بعد.")
         "register", "login":
-            _online_feedback("تم تسجيل الدخول للحساب العام. اختر أحد السيرفرات الأربعة.")
-            var auth_section := online_panel.find_child("GlobalAccountLogin", true, false)
-            if auth_section: auth_section.visible = false
-            ApiClient.fetch_multiplayer_servers()
-        "multiplayer_servers":
-            _render_server_selection(payload.get("servers", []))
-        "characters":
-            _render_character_selection(payload.get("characters", []))
-        "character_create", "character_select":
-            if is_instance_valid(server_selection_container): server_selection_container.visible = false
-            if is_instance_valid(character_selection_container): character_selection_container.visible = false
-            _online_feedback("تم تحميل شخصية " + str(payload.get("display_name", "")) + " في " + str(payload.get("server_id", "")) + ". جارٍ دخول المدينة...")
-            var connect_error: Error = ApiClient.start_world_session("main")
-            if connect_error != OK:
-                _online_feedback("تم اختيار الشخصية، لكن اتصال العالم لم يبدأ: " + str(connect_error))
+            _online_feedback("تم التحقق من الحساب. جارٍ تحميل بيانات اللاعب...")
             ApiClient.fetch_profile()
         "medical_supply_issue":
             _set_status("اعتمد الخادم صرف حقيبة إسعاف واحدة. تمت إضافتها إلى مخزونك اليومي.")
