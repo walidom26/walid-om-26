@@ -6,8 +6,8 @@ from datetime import datetime, timezone
 from typing import Optional
 from fastapi import FastAPI, Depends, HTTPException, Header, WebSocket, WebSocketDisconnect, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import create_engine, String, Integer, Float, DateTime, ForeignKey, Text, select, UniqueConstraint, or_, update, text, func, inspect
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker, Session
+from sqlalchemy import create_engine, String, Integer, Float, DateTime, ForeignKey, Text, select, UniqueConstraint, or_, update, text, func, inspect, event
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker, Session, with_loader_criteria
 from sqlalchemy.exc import IntegrityError
 from .server_directory import public_directory
 from .cluster_registry import ClusterRegistry
@@ -680,6 +680,21 @@ def livekit_access_token(account_id: int, room: str) -> str:
         "video": {"roomJoin": True, "room": voice_room_name(room), "canPublish": True, "canSubscribe": True, "canPublishData": True},
     }
     return make_hs256_jwt(claims, secret)
+@event.listens_for(Session, "do_orm_execute")
+def _apply_character_server_scope(execute_state):
+    """Once a character authenticates, constrain every Account ORM SELECT to its server."""
+    if not execute_state.is_select:
+        return
+    server_id = execute_state.session.info.get("wise_city_server_id")
+    if server_id:
+        execute_state.statement = execute_state.statement.options(
+            with_loader_criteria(
+                Account,
+                lambda model: model.server_id == server_id,
+                include_aliases=True,
+            )
+        )
+
 def current_account(authorization: Optional[str] = Header(default=None), db: Session = Depends(db_dep)) -> Account:
     if not authorization or not authorization.startswith("Bearer "): raise HTTPException(401, "Authentication required")
     try:
@@ -691,6 +706,7 @@ def current_account(authorization: Optional[str] = Header(default=None), db: Ses
         if int(payload["exp"]) < int(time.time()) or payload.get("kind", "character") != "character": raise ValueError()
         account = db.get(Account, int(payload["sub"]))
         if not account: raise ValueError()
+        db.info["wise_city_server_id"] = account.server_id
         active_ban = db.scalar(select(Punishment).where(Punishment.target_account_id == account.id, Punishment.action == "ban", Punishment.active == True))
         if active_ban and (active_ban.expires_at == 0 or active_ban.expires_at > int(time.time())):
             raise HTTPException(403, "Account is banned")
