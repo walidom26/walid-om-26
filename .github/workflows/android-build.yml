@@ -323,7 +323,6 @@ jobs:
           name: wise-city-in-app-content-delivery
           path: |
             build/content-delivery/release-assets/*
-            build/content-delivery/SHA256SUMS
             build/content-delivery/BUILD_INFO.txt
           if-no-files-found: error
           compression-level: 0
