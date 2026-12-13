@@ -132,94 +132,97 @@ func download_package(package_id: String) -> bool:
 
 func _download_chunked_package(package: Dictionary) -> bool:
     var chunks: Array = package["chunks"]
-    var package_id := str(package["id"])
     var destination := str(package["path"])
+    var assembled_part := destination + ".part"
+    var absolute_part := ProjectSettings.globalize_path(assembled_part)
     var absolute_destination := ProjectSettings.globalize_path(destination)
     var mkdir_error := DirAccess.make_dir_recursive_absolute(absolute_destination.get_base_dir())
     if mkdir_error != OK and mkdir_error != ERR_ALREADY_EXISTS:
         return false
 
-    var completed_bytes := 0
-    var chunk_paths: Array[String] = []
-    for index in range(chunks.size()):
+    var package_total := int(package["size"])
+    var received_total := _file_length(assembled_part) if FileAccess.file_exists(assembled_part) else 0
+    if received_total > package_total:
+        DirAccess.remove_absolute(absolute_part)
+        received_total = 0
+
+    var chunk_start := 0
+    for chunk in chunks:
         if _cancel_requested:
             return false
-        var chunk: Dictionary = chunks[index]
-        var chunk_path := destination + ".chunk-%03d.part" % index
-        chunk_paths.append(chunk_path)
-        var chunk_valid := FileAccess.file_exists(chunk_path) and _file_length(chunk_path) == int(chunk["size"]) and _sha256_file(chunk_path) == str(chunk["sha256"])
-        if not chunk_valid:
-            if FileAccess.file_exists(chunk_path):
-                DirAccess.remove_absolute(ProjectSettings.globalize_path(chunk_path))
-            if not await _download_asset(package_id, chunk, chunk_path, completed_bytes, int(package["size"])):
-                return false
-        completed_bytes += int(chunk["size"])
-        download_progress.emit(package_id, completed_bytes, int(package["size"]))
-
-    var assembled_part := destination + ".part"
-    var assembled_absolute := ProjectSettings.globalize_path(assembled_part)
-    if FileAccess.file_exists(assembled_part):
-        DirAccess.remove_absolute(assembled_absolute)
-    var output := FileAccess.open(assembled_part, FileAccess.WRITE)
-    if output == null:
-        return false
-    for chunk_path in chunk_paths:
-        var source := FileAccess.open(chunk_path, FileAccess.READ)
-        if source == null:
-            output.close()
+        var chunk_size := int(chunk["size"])
+        var chunk_end := chunk_start + chunk_size
+        if received_total < chunk_start or received_total > chunk_end:
+            DirAccess.remove_absolute(absolute_part)
             return false
-        while not source.eof_reached():
-            var block := source.get_buffer(1024 * 1024)
-            if block.is_empty():
-                break
-            output.store_buffer(block)
-        source.close()
-    output.close()
 
-    if _file_length(assembled_part) != int(package["size"]) or _sha256_file(assembled_part) != str(package["sha256"]):
-        DirAccess.remove_absolute(assembled_absolute)
+        var received_in_chunk := received_total - chunk_start
+        if received_in_chunk == chunk_size:
+            if _sha256_file_range(assembled_part, chunk_start, chunk_size) != str(chunk["sha256"]):
+                DirAccess.remove_absolute(absolute_part)
+                return false
+        else:
+            while received_in_chunk < chunk_size:
+                if _cancel_requested:
+                    return false
+                var end_byte := mini(received_in_chunk + CHUNK_BYTES - 1, chunk_size - 1)
+                var headers := PackedStringArray([
+                    "Accept: application/octet-stream",
+                    "Range: bytes=%d-%d" % [received_in_chunk, end_byte]
+                ])
+                var body: PackedByteArray = await _request_chunk(str(chunk["url"]), headers, received_in_chunk, end_byte, chunk_size)
+                if body.is_empty():
+                    return false
+                var output := FileAccess.open(assembled_part, FileAccess.READ_WRITE) if FileAccess.file_exists(assembled_part) else FileAccess.open(assembled_part, FileAccess.WRITE)
+                if output == null:
+                    return false
+                output.seek_end()
+                output.store_buffer(body)
+                output.close()
+                received_in_chunk += body.size()
+                received_total += body.size()
+                if received_in_chunk > chunk_size or received_total > package_total:
+                    DirAccess.remove_absolute(absolute_part)
+                    return false
+                download_progress.emit(str(package["id"]), received_total, package_total)
+            if _sha256_file_range(assembled_part, chunk_start, chunk_size) != str(chunk["sha256"]):
+                DirAccess.remove_absolute(absolute_part)
+                return false
+
+        chunk_start = chunk_end
+        download_progress.emit(str(package["id"]), received_total, package_total)
+
+    if received_total != package_total or _sha256_file(assembled_part) != str(package["sha256"]):
+        DirAccess.remove_absolute(absolute_part)
         return false
     if FileAccess.file_exists(destination):
         DirAccess.remove_absolute(absolute_destination)
-    if DirAccess.rename_absolute(assembled_absolute, absolute_destination) != OK:
+    if DirAccess.rename_absolute(absolute_part, absolute_destination) != OK:
         return false
-    for chunk_path in chunk_paths:
-        DirAccess.remove_absolute(ProjectSettings.globalize_path(chunk_path))
     return mount_verified_package(destination, str(package["sha256"]))
 
-func _download_asset(package_id: String, asset: Dictionary, part_path: String, progress_offset: int, package_total: int) -> bool:
-    var total := int(asset["size"])
-    var absolute_part := ProjectSettings.globalize_path(part_path)
-    var received := _file_length(part_path) if FileAccess.file_exists(part_path) else 0
-    if received > total:
-        DirAccess.remove_absolute(absolute_part)
-        received = 0
-    while received < total:
-        if _cancel_requested:
-            return false
-        var end_byte := mini(received + CHUNK_BYTES - 1, total - 1)
-        var headers := PackedStringArray([
-            "Accept: application/octet-stream",
-            "Range: bytes=%d-%d" % [received, end_byte]
-        ])
-        var chunk: PackedByteArray = await _request_chunk(str(asset["url"]), headers, received, end_byte, total)
-        if chunk.is_empty():
-            return false
-        var file := FileAccess.open(part_path, FileAccess.READ_WRITE) if FileAccess.file_exists(part_path) else FileAccess.open(part_path, FileAccess.WRITE)
-        if file == null:
-            return false
-        file.seek_end()
-        file.store_buffer(chunk)
+func _sha256_file_range(path: String, start_byte: int, byte_count: int) -> String:
+    var file := FileAccess.open(path, FileAccess.READ)
+    if file == null:
+        return ""
+    if start_byte < 0 or byte_count <= 0 or start_byte + byte_count > file.get_length():
         file.close()
-        received += chunk.size()
-        if received > total:
-            DirAccess.remove_absolute(absolute_part)
-            return false
-        download_progress.emit(package_id, progress_offset + received, package_total)
-    if _sha256_file(part_path) != str(asset["sha256"]):
-        DirAccess.remove_absolute(absolute_part)
-        return false
-    return true
+        return ""
+    var context := HashingContext.new()
+    if context.start(HashingContext.HASH_SHA256) != OK:
+        file.close()
+        return ""
+    file.seek(start_byte)
+    var remaining := byte_count
+    while remaining > 0:
+        var block := file.get_buffer(mini(1024 * 1024, remaining))
+        if block.is_empty():
+            file.close()
+            return ""
+        context.update(block)
+        remaining -= block.size()
+    file.close()
+    return context.finish().hex_encode()
 
 func _download_and_verify(package: Dictionary) -> bool:
     var destination := str(package["path"])
