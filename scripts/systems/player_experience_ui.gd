@@ -15,6 +15,8 @@ var _display_name: LineEdit
 var _server: LineEdit
 var _server_note: Label
 var _onboarding := false
+var _first_entry_tutorial_step := 0
+var _first_entry_tutorial_key := ""
 var _awaiting_server_selection := false
 var _is_entered := false
 var _current_account_id := 0
@@ -653,6 +655,70 @@ func _show_player_lobby() -> void:
     _status_line()
 
 func _start_selected_character() -> void:
+    if _active_character_profile.is_empty() and _active_character_appearance.is_empty():
+        _message("لم يكتمل تحميل ملف الشخصية بعد.")
+        return
+    if _onboarding:
+        _first_entry_tutorial_key = "%d_%s" % [_current_account_id, ApiClient.selected_server_id]
+        _first_entry_tutorial_step = 0
+        _show_first_entry_tutorial()
+        return
+    _enter_selected_character()
+
+func _show_first_entry_tutorial() -> void:
+    var steps: Array[Dictionary] = [
+        {"title":"مرحباً بك في مدينة الحكمة","body":"هذه جولتك الأولى. ستبدأ من المستشفى المركزي، ومن هناك تتعرف على المدينة ومرافقها قبل الانطلاق بحرية."},
+        {"title":"التنقل واستكشاف المدينة","body":"استخدم عصا الحركة على يسار الشاشة وأزرار التفاعل على اليمين. راقب الخريطة المصغرة واتبع علامات المواقع."},
+        {"title":"مهنة سائق الأجرة","body":"يمكنك لاحقاً زيارة مركز سيارات الأجرة، استلام مركبة مرخصة، وقبول رحلات اللاعبين الحقيقيين."},
+        {"title":"الميكانيكي والمرآب","body":"تعرف على ورشة الصيانة والمرآب. إصلاح المركبات وتخزينها واسترجاعها يعتمد على ملكيتك وصلاحياتك."},
+        {"title":"الملابس والمتاجر","body":"يمكنك تخصيص مظهرك من الخدمات المسموحة، وزيارة المتاجر ومراكز التسوق داخل المدينة."},
+        {"title":"الفصائل والقانون","body":"الشرطة والجيش والحرس الجمهوري والإسعاف لها مقار ورتب وصلاحيات. الانضمام يتم عبر الطلب والتأهيل."},
+        {"title":"أنت جاهز للانطلاق","body":"اكتملت جولة التعريف. ستبدأ داخل المستشفى المركزي، ويمكنك استكشاف المدينة ومقابلة اللاعبين المتصلين."}
+    ]
+    var config := ConfigFile.new()
+    var config_path := "user://wise_city_onboarding.cfg"
+    config.load(config_path)
+    var saved_step := int(config.get_value(_first_entry_tutorial_key, "step", _first_entry_tutorial_step))
+    _first_entry_tutorial_step = clampi(saved_step, 0, steps.size() - 1)
+    var step: Dictionary = steps[_first_entry_tutorial_step]
+    _clear()
+    _title(str(step["title"]), "دليل اللاعب الجديد • %d من %d" % [_first_entry_tutorial_step + 1, steps.size()])
+    var description := Label.new()
+    description.text = str(step["body"])
+    description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    description.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    description.custom_minimum_size.y = 110
+    description.add_theme_color_override("font_color", INK)
+    _body.add_child(description)
+    var progress := ProgressBar.new()
+    progress.min_value = 0
+    progress.max_value = steps.size()
+    progress.value = _first_entry_tutorial_step + 1
+    _body.add_child(progress)
+    _button("متابعة", func(): _advance_first_entry_tutorial(steps.size()), true)
+    _button("العودة إلى واجهة اللاعب", func():
+        _show_player_lobby()
+    )
+
+func _advance_first_entry_tutorial(step_count: int) -> void:
+    var config := ConfigFile.new()
+    var config_path := "user://wise_city_onboarding.cfg"
+    config.load(config_path)
+    _first_entry_tutorial_step += 1
+    config.set_value(_first_entry_tutorial_key, "step", _first_entry_tutorial_step)
+    if _first_entry_tutorial_step >= step_count:
+        config.set_value(_first_entry_tutorial_key, "completed", true)
+        config.save(config_path)
+        _onboarding = false
+        GameCore.profile["resume_last_position"] = false
+        GameCore.profile["onboarding_completed"] = true
+        GameCore.profile["last_spawn"] = [0.0, 0.15, -1330.0]
+        _enter_selected_character()
+        return
+    config.save(config_path)
+    _show_first_entry_tutorial()
+
+func _enter_selected_character() -> void:
     if _active_character_profile.is_empty() and _active_character_appearance.is_empty():
         _message("لم يكتمل تحميل ملف الشخصية بعد.")
         return
