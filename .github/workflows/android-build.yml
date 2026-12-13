@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 # Keep only the newest PR validation active. Large LFS checkouts should not
 # compete across a queue of superseded commits from the same development branch.
@@ -321,9 +321,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: wise-city-in-app-content-delivery
-          path: |
-            build/content-delivery/release-assets/*
-            build/content-delivery/BUILD_INFO.txt
+          path: build/content-delivery/release-assets/*
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
@@ -537,6 +535,15 @@ jobs:
           test -x "$APKSIGNER"
           "$APKSIGNER" verify --verbose build/reassembled-wise-city-rp.apk
           echo "APK parts reassembled byte-for-byte; checksum, ZIP structure, and signature verified."
+
+      - name: Upload compact Android launcher APK for release publishing
+        uses: actions/upload-artifact@v4
+        with:
+          name: wise-city-compact-launcher-apk
+          path: wise_city_rp.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
 
       - name: Upload APK part 01 of 16
         if: ${{ hashFiles('build/apk-parts/wise-city-rp.part-00') != '' }}
@@ -759,18 +766,39 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
+  publish-content:
+    name: Publish installable APK and in-app world content
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [build, test]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download compact Android launcher APK
+        uses: actions/download-artifact@v4
+        with:
+          name: wise-city-compact-launcher-apk
+          path: release-assets
+
+      - name: Download resumable world content assets
+        uses: actions/download-artifact@v4
+        with:
+          name: wise-city-in-app-content-delivery
+          path: release-assets/content
+
       - name: Publish verified in-app content release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test -n "$WISE_CITY_CONTENT_RELEASE_TAG"
-          test -s build/content-delivery/release-assets/wise-city-content-manifest.json
-          gh release create "$WISE_CITY_CONTENT_RELEASE_TAG" \
-            wise_city_rp.apk \
-            build/content-delivery/release-assets/wise-city-content-*.part \
-            build/content-delivery/release-assets/wise-city-content-manifest.json \
-            --title "WISE CITY RP Content $WISE_CITY_CONTENT_RELEASE_TAG" \
+          test -s release-assets/wise_city_rp.apk
+          test -s release-assets/content/wise-city-content-manifest.json
+          RELEASE_TAG="$(python3 -c 'import json; print(json.load(open("release-assets/content/wise-city-content-manifest.json", encoding="utf-8"))["package_version"])')"
+          test -n "$RELEASE_TAG"
+          gh release create "$RELEASE_TAG" \
+            release-assets/wise_city_rp.apk \
+            release-assets/content/wise-city-content-*.part \
+            release-assets/content/wise-city-content-manifest.json \
+            --title "WISE CITY RP Content $RELEASE_TAG" \
             --notes "Install wise_city_rp.apk first. On first launch, WISE CITY RP downloads the world content in-app, verifies every chunk and resumes interrupted transfers." \
             --latest
