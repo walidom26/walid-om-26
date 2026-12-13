@@ -753,6 +753,7 @@ jobs:
           python tests/test_role_npc_asset_catalog.py
           python tests/test_android_export_profile.py
           python tests/test_vehicle_lifestyle_ui.py
+          python tests/test_player_only_world.py
           python tests/test_fetch_mint_cc0_asset_batch.py
           python -m py_compile tools/integrate_mint_cc0_asset_batch.py
 
