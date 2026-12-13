@@ -14,6 +14,7 @@ signal multiplayer_servers_received(servers: Array)
 const CONFIG_PATH := "user://wise_city_connection.cfg"
 var api_base_url := ""
 var access_token := ""
+var global_access_token := ""
 var _http: HTTPRequest
 var _pending_operation := ""
 var _request_queue: Array[Dictionary] = []
@@ -54,11 +55,23 @@ func configure_server(url: String) -> bool:
     _save_config()
     return true
 
-func register_account(email: String, password: String, display_name: String) -> Error:
-    return _send("register", "/auth/register", HTTPClient.METHOD_POST, {"email":email,"password":password,"display_name":display_name}, false)
+func register_account(email: String, password: String, _display_name: String = "") -> Error:
+    return _send("register", "/auth/register", HTTPClient.METHOD_POST, {"email":email,"password":password}, false)
 
 func login(email: String, password: String) -> Error:
     return _send("login", "/auth/login", HTTPClient.METHOD_POST, {"email":email,"password":password}, false)
+
+func fetch_characters() -> Error:
+    return _send_user("characters", "/account/characters", HTTPClient.METHOD_GET, {})
+
+func create_character(display_name: String) -> Error:
+    if selected_server_id.is_empty() or display_name.strip_edges().length() < 3:
+        return ERR_INVALID_PARAMETER
+    return _send_user("character_create", "/account/characters", HTTPClient.METHOD_POST, {"server_id":selected_server_id,"display_name":display_name.strip_edges()})
+
+func select_character(server_id: String) -> Error:
+    if server_id.is_empty(): return ERR_INVALID_PARAMETER
+    return _send_user("character_select", "/account/characters/select", HTTPClient.METHOD_POST, {"server_id":server_id})
 
 func check_server_health() -> Error:
     if api_base_url.strip_edges().is_empty():
@@ -579,7 +592,7 @@ func start_world_session(room: String = "main") -> Error:
     return _connect_world()
 
 func fetch_multiplayer_servers() -> Error:
-    return _send("multiplayer_servers", "/multiplayer/servers", HTTPClient.METHOD_GET, {}, true)
+    return _send_user("multiplayer_servers", "/multiplayer/servers", HTTPClient.METHOD_GET, {})
 
 func select_multiplayer_server(server_id: String, ws_url: String = "", world_id: String = "main") -> bool:
     var clean_id := server_id.strip_edges().substr(0, 40)
@@ -716,7 +729,20 @@ func submit_admin_action(target_account_id: int, action: String, reason: String,
 
 func logout() -> void:
     access_token = ""
+    global_access_token = ""
+    stop_world_session()
     _save_config()
+
+func _send_user(operation: String, path: String, method: int, data: Dictionary) -> Error:
+    if api_base_url.strip_edges().is_empty(): return ERR_INVALID_PARAMETER
+    if global_access_token.is_empty(): return ERR_UNAUTHORIZED
+    var request_data := {"operation":operation, "path":path, "method":method, "data":data.duplicate(true), "authenticated":true, "auth_kind":"user"}
+    if _http == null: return ERR_UNAVAILABLE
+    if _http.get_http_client_status() != HTTPClient.STATUS_DISCONNECTED:
+        if _request_queue.size() >= 64: return ERR_BUSY
+        _request_queue.append(request_data)
+        return OK
+    return _start_request(request_data)
 
 func _send(operation: String, path: String, method: int, data: Dictionary, authenticated: bool) -> Error:
     if api_base_url.strip_edges().is_empty():
@@ -745,10 +771,12 @@ func _start_request(request_data: Dictionary) -> Error:
     var data: Dictionary = request_data.get("data", {})
     var headers := PackedStringArray(["Content-Type: application/json"])
     if bool(request_data.get("authenticated", false)):
-        if access_token.is_empty():
-            request_finished.emit(operation, false, {"detail":"يلزم تسجيل الدخول لإرسال هذا الطلب."})
+        var auth_kind := str(request_data.get("auth_kind", "character"))
+        var request_token := global_access_token if auth_kind == "user" else access_token
+        if request_token.is_empty():
+            request_finished.emit(operation, false, {"detail":"يلزم تسجيل الدخول المناسب لإرسال هذا الطلب."})
             return ERR_UNAUTHORIZED
-        headers.append("Authorization: Bearer " + access_token)
+        headers.append("Authorization: Bearer " + request_token)
     var body := "" if method == HTTPClient.METHOD_GET else JSON.stringify(data)
     _pending_operation = operation
     request_started.emit(operation)
@@ -771,7 +799,13 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
     var payload: Dictionary = parsed if parsed is Dictionary else ({"items":parsed} if parsed is Array else {"detail":"Invalid server response"})
     var success := result == HTTPRequest.RESULT_SUCCESS and response_code >= 200 and response_code < 300
     if success and _pending_operation in ["login", "register"] and payload.has("access_token"):
+        global_access_token = str(payload.access_token)
+        access_token = ""
+        _save_config()
+    if success and _pending_operation in ["character_create", "character_select"] and payload.has("access_token"):
         access_token = str(payload.access_token)
+        global_access_token = global_access_token
+        selected_server_id = str(payload.get("server_id", selected_server_id))
         _save_config()
     if success and _pending_operation == "progression":
         var progression_stats: Dictionary = payload.get("statistics", {})
@@ -850,7 +884,8 @@ func _load_config() -> void:
     var cfg := ConfigFile.new()
     if cfg.load(CONFIG_PATH) == OK:
         api_base_url = str(cfg.get_value("server", "url", api_base_url))
-        access_token = str(cfg.get_value("session", "token", ""))
+        access_token = str(cfg.get_value("session", "character_token", cfg.get_value("session", "token", "")))
+        global_access_token = str(cfg.get_value("session", "global_token", ""))
         selected_server_id = str(cfg.get_value("server", "server_id", selected_server_id))
         selected_server_ws_url = str(cfg.get_value("server", "ws_url", selected_server_ws_url))
         _world_room = str(cfg.get_value("server", "world", _world_room))
@@ -860,7 +895,8 @@ func _save_config() -> void:
     cfg.set_value("server", "server_id", selected_server_id)
     cfg.set_value("server", "ws_url", selected_server_ws_url)
     cfg.set_value("server", "world", _world_room)
-    cfg.set_value("session", "token", access_token)
+    cfg.set_value("session", "character_token", access_token)
+    cfg.set_value("session", "global_token", global_access_token)
     cfg.save(CONFIG_PATH)
 
 # V14: medical, police fines and impound services.
