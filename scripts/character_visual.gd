@@ -15,6 +15,7 @@ var _surface_basis := Basis.IDENTITY
 var external_model_active := false
 var charactercreator_model_active := false
 var charactercreator_wardrobe: Dictionary = {}
+var charactercreator_skin_mesh_count := 0
 var _saved_appearance_data: Dictionary = {}
 var external_skeleton: Skeleton3D
 var external_bones: Dictionary = {}
@@ -244,6 +245,7 @@ func _apply_external_appearance(data: Dictionary) -> void:
 func _apply_charactercreator_skin_tone(skin_tone: String) -> void:
     if not charactercreator_model_active:
         return
+    charactercreator_skin_mesh_count = 0
     var skin_colors := {"light":Color("#f0c7a8"), "medium":Color("#9b644b"), "dark":Color("#684638")}
     var tint: Color = skin_colors.get(skin_tone, skin_colors["medium"])
     for mesh_instance in _find_character_meshes(self):
@@ -260,6 +262,7 @@ func _apply_charactercreator_skin_tone(skin_tone: String) -> void:
                 var material := (source_material as StandardMaterial3D).duplicate() as StandardMaterial3D
                 material.albedo_color = tint
                 mesh_instance.set_surface_override_material(surface, material)
+                charactercreator_skin_mesh_count += 1
 
 func _find_character_meshes(node: Node) -> Array[MeshInstance3D]:
     var result: Array[MeshInstance3D] = []
