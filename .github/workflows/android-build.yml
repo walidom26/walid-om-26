@@ -341,6 +341,36 @@ jobs:
             exit 1
           fi
 
+      - name: Verify CharacterCreator body, clothing and hair assets at runtime
+        run: |
+          set -o pipefail
+          GODOT_BIN="$(find "$HOME/.local/share/godot/godot_executable" -maxdepth 1 -type f -name 'Godot*linux.x86_64' -print -quit)"
+          if [ -z "$GODOT_BIN" ]; then
+            echo "Godot executable was not found after project setup."
+            exit 1
+          fi
+          chmod +x "$GODOT_BIN"
+          "$GODOT_BIN" --headless --path . --script tests/test_charactercreator_assets_runtime.gd 2>&1 | tee /tmp/godot-charactercreator-assets.log
+          if grep -E '^(ERROR:|SCRIPT ERROR:|Parse Error:|\[CharacterCreatorAssetsTest\] FAIL:)' /tmp/godot-charactercreator-assets.log; then
+            echo "CharacterCreator body, clothing or hair asset verification failed."
+            exit 1
+          fi
+
+      - name: Verify CharacterCreator wardrobe skinning and walk animation at runtime
+        run: |
+          set -o pipefail
+          GODOT_BIN="$(find "$HOME/.local/share/godot/godot_executable" -maxdepth 1 -type f -name 'Godot*linux.x86_64' -print -quit)"
+          if [ -z "$GODOT_BIN" ]; then
+            echo "Godot executable was not found after project setup."
+            exit 1
+          fi
+          chmod +x "$GODOT_BIN"
+          "$GODOT_BIN" --headless --path . --script tests/test_charactercreator_wardrobe_runtime.gd 2>&1 | tee /tmp/godot-charactercreator-wardrobe.log
+          if grep -E '^(ERROR:|SCRIPT ERROR:|Parse Error:|\[CharacterCreatorWardrobeTest\] FAIL:)' /tmp/godot-charactercreator-wardrobe.log; then
+            echo "CharacterCreator wardrobe skinning or animation verification failed."
+            exit 1
+          fi
+
       - name: Verify continuous 76.5 km² city and faction landmarks at runtime
         run: |
           set -o pipefail
