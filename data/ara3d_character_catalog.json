@@ -1,0 +1,389 @@
+{
+  "schema_version": 1,
+  "source": "Ara3D Gen 0.28.0",
+  "characters": [
+    {
+      "id": "ara3d-police-officer",
+      "label_ar": "شرطي",
+      "role": "police",
+      "preset": "The Police Officer (USA)",
+      "file": "ara3d-police-officer.glb"
+    },
+    {
+      "id": "ara3d-motorcycle-cop",
+      "label_ar": "شرطي دراجات نارية",
+      "role": "police",
+      "preset": "The Motorcycle Cop",
+      "file": "ara3d-motorcycle-cop.glb"
+    },
+    {
+      "id": "ara3d-soldier",
+      "label_ar": "جندي",
+      "role": "army",
+      "preset": "The Soldier",
+      "file": "ara3d-soldier.glb"
+    },
+    {
+      "id": "ara3d-republican-guard",
+      "label_ar": "الحرس الجمهوري",
+      "role": "republican_guard",
+      "preset": "The Soldier",
+      "file": "ara3d-republican-guard.glb"
+    },
+    {
+      "id": "ara3d-army-medic",
+      "label_ar": "مسعف عسكري",
+      "role": "army_medic",
+      "preset": "The Army Medic",
+      "file": "ara3d-army-medic.glb"
+    },
+    {
+      "id": "ara3d-doctor",
+      "label_ar": "طبيب",
+      "role": "ems",
+      "preset": "The Doctor",
+      "file": "ara3d-doctor.glb"
+    },
+    {
+      "id": "ara3d-nurse",
+      "label_ar": "ممرض",
+      "role": "ems",
+      "preset": "The Nurse",
+      "file": "ara3d-nurse.glb"
+    },
+    {
+      "id": "ara3d-paramedic",
+      "label_ar": "مسعف",
+      "role": "ems",
+      "preset": "The Paramedic",
+      "file": "ara3d-paramedic.glb"
+    },
+    {
+      "id": "ara3d-security-guard",
+      "label_ar": "حارس أمن",
+      "role": "security",
+      "preset": "The Security Guard",
+      "file": "ara3d-security-guard.glb"
+    },
+    {
+      "id": "ara3d-civilian-01",
+      "label_ar": "مظهر مدني 01",
+      "role": "civilian",
+      "preset": "Random",
+      "seed": 1,
+      "file": "ara3d-civilian-01.glb"
+    },
+    {
+      "id": "ara3d-civilian-02",
+      "label_ar": "مظهر مدني 02",
+      "role": "civilian",
+      "preset": "Random",
+      "seed": 2,
+      "file": "ara3d-civilian-02.glb"
+    },
+    {
+      "id": "ara3d-civilian-03",
+      "label_ar": "مظهر مدني 03",
+      "role": "civilian",
+      "preset": "Random",
+      "seed": 3,
+      "file": "ara3d-civilian-03.glb"
+    },
+    {
+      "id": "ara3d-civilian-04",
+      "label_ar": "مظهر مدني 04",
+      "role": "civilian",
+      "preset": "Random",
+      "seed": 4,
+      "file": "ara3d-civilian-04.glb"
+    },
+    {
+      "id": "ara3d-civilian-05",
+      "label_ar": "مظهر مدني 05",
+      "role": "civilian",
+      "preset": "Random",
+      "seed": 5,
+      "file": "ara3d-civilian-05.glb"
+    },
+    {
+      "id": "ara3d-civilian-06",
+      "label_ar": "مظهر مدني 06",
+      "role": "civilian",
+      "preset": "Random",
+      "seed": 6,
+      "file": "ara3d-civilian-06.glb"
+    },
+    {
+      "id": "ara3d-civilian-07",
+      "label_ar": "مظهر مدني 07",
+      "role": "civilian",
+      "preset": "Random",
+      "seed": 7,
+      "file": "ara3d-civilian-07.glb"
+    },
+    {
+      "id": "ara3d-civilian-08",
+      "label_ar": "مظهر مدني 08",
+      "role": "civilian",
+      "preset": "Random",
+      "seed": 8,
+      "file": "ara3d-civilian-08.glb"
+    },
+    {
+      "id": "ara3d-civilian-09",
+      "label_ar": "مظهر مدني 09",
+      "role": "civilian",
+      "preset": "Random",
+      "seed": 9,
+      "file": "ara3d-civilian-09.glb"
+    },
+    {
+      "id": "ara3d-civilian-10",
+      "label_ar": "مظهر مدني 10",
+      "role": "civilian",
+      "preset": "Random",
+      "seed": 10,
+      "file": "ara3d-civilian-10.glb"
+    },
+    {
+      "id": "ara3d-civilian-11",
+      "label_ar": "مظهر مدني 11",
+      "role": "civilian",
+      "preset": "Random",
+      "seed": 11,
+      "file": "ara3d-civilian-11.glb"
+    },
+    {
+      "id": "ara3d-civilian-12",
+      "label_ar": "مظهر مدني 12",
+      "role": "civilian",
+      "preset": "Random",
+      "seed": 12,
+      "file": "ara3d-civilian-12.glb"
+    },
+    {
+      "id": "ara3d-civilian-13",
+      "label_ar": "مظهر مدني 13",
+      "role": "civilian",
+      "preset": "Random",
+      "seed": 13,
+      "file": "ara3d-civilian-13.glb"
+    },
+    {
+      "id": "ara3d-civilian-14",
+      "label_ar": "مظهر مدني 14",
+      "role": "civilian",
+      "preset": "Random",
+      "seed": 14,
+      "file": "ara3d-civilian-14.glb"
+    },
+    {
+      "id": "ara3d-civilian-15",
+      "label_ar": "مظهر مدني 15",
+      "role": "civilian",
+      "preset": "Random",
+      "seed": 15,
+      "file": "ara3d-civilian-15.glb"
+    },
+    {
+      "id": "ara3d-civilian-16",
+      "label_ar": "مظهر مدني 16",
+      "role": "civilian",
+      "preset": "Random",
+      "seed": 16,
+      "file": "ara3d-civilian-16.glb"
+    },
+    {
+      "id": "ara3d-civilian-17",
+      "label_ar": "مظهر مدني 17",
+      "role": "civilian",
+      "preset": "Random",
+      "seed": 17,
+      "file": "ara3d-civilian-17.glb"
+    },
+    {
+      "id": "ara3d-civilian-18",
+      "label_ar": "مظهر مدني 18",
+      "role": "civilian",
+      "preset": "Random",
+      "seed": 18,
+      "file": "ara3d-civilian-18.glb"
+    },
+    {
+      "id": "ara3d-civilian-19",
+      "label_ar": "مظهر مدني 19",
+      "role": "civilian",
+      "preset": "Random",
+      "seed": 19,
+      "file": "ara3d-civilian-19.glb"
+    },
+    {
+      "id": "ara3d-civilian-20",
+      "label_ar": "مظهر مدني 20",
+      "role": "civilian",
+      "preset": "Random",
+      "seed": 20,
+      "file": "ara3d-civilian-20.glb"
+    },
+    {
+      "id": "ara3d-civilian-21",
+      "label_ar": "مظهر مدني 21",
+      "role": "civilian",
+      "preset": "Random",
+      "seed": 21,
+      "file": "ara3d-civilian-21.glb"
+    },
+    {
+      "id": "ara3d-civilian-22",
+      "label_ar": "مظهر مدني 22",
+      "role": "civilian",
+      "preset": "Random",
+      "seed": 22,
+      "file": "ara3d-civilian-22.glb"
+    },
+    {
+      "id": "ara3d-civilian-23",
+      "label_ar": "مظهر مدني 23",
+      "role": "civilian",
+      "preset": "Random",
+      "seed": 23,
+      "file": "ara3d-civilian-23.glb"
+    },
+    {
+      "id": "ara3d-civilian-24",
+      "label_ar": "مظهر مدني 24",
+      "role": "civilian",
+      "preset": "Random",
+      "seed": 24,
+      "file": "ara3d-civilian-24.glb"
+    },
+    {
+      "id": "ara3d-civilian-25",
+      "label_ar": "مظهر مدني 25",
+      "role": "civilian",
+      "preset": "Random",
+      "seed": 25,
+      "file": "ara3d-civilian-25.glb"
+    },
+    {
+      "id": "ara3d-civilian-26",
+      "label_ar": "مظهر مدني 26",
+      "role": "civilian",
+      "preset": "Random",
+      "seed": 26,
+      "file": "ara3d-civilian-26.glb"
+    },
+    {
+      "id": "ara3d-civilian-27",
+      "label_ar": "مظهر مدني 27",
+      "role": "civilian",
+      "preset": "Random",
+      "seed": 27,
+      "file": "ara3d-civilian-27.glb"
+    },
+    {
+      "id": "ara3d-civilian-28",
+      "label_ar": "مظهر مدني 28",
+      "role": "civilian",
+      "preset": "Random",
+      "seed": 28,
+      "file": "ara3d-civilian-28.glb"
+    },
+    {
+      "id": "ara3d-civilian-29",
+      "label_ar": "مظهر مدني 29",
+      "role": "civilian",
+      "preset": "Random",
+      "seed": 29,
+      "file": "ara3d-civilian-29.glb"
+    },
+    {
+      "id": "ara3d-civilian-30",
+      "label_ar": "مظهر مدني 30",
+      "role": "civilian",
+      "preset": "Random",
+      "seed": 30,
+      "file": "ara3d-civilian-30.glb"
+    },
+    {
+      "id": "ara3d-civilian-31",
+      "label_ar": "مظهر مدني 31",
+      "role": "civilian",
+      "preset": "Random",
+      "seed": 31,
+      "file": "ara3d-civilian-31.glb"
+    },
+    {
+      "id": "ara3d-civilian-32",
+      "label_ar": "مظهر مدني 32",
+      "role": "civilian",
+      "preset": "Random",
+      "seed": 32,
+      "file": "ara3d-civilian-32.glb"
+    },
+    {
+      "id": "ara3d-civilian-33",
+      "label_ar": "مظهر مدني 33",
+      "role": "civilian",
+      "preset": "Random",
+      "seed": 33,
+      "file": "ara3d-civilian-33.glb"
+    },
+    {
+      "id": "ara3d-civilian-34",
+      "label_ar": "مظهر مدني 34",
+      "role": "civilian",
+      "preset": "Random",
+      "seed": 34,
+      "file": "ara3d-civilian-34.glb"
+    },
+    {
+      "id": "ara3d-civilian-35",
+      "label_ar": "مظهر مدني 35",
+      "role": "civilian",
+      "preset": "Random",
+      "seed": 35,
+      "file": "ara3d-civilian-35.glb"
+    },
+    {
+      "id": "ara3d-civilian-36",
+      "label_ar": "مظهر مدني 36",
+      "role": "civilian",
+      "preset": "Random",
+      "seed": 36,
+      "file": "ara3d-civilian-36.glb"
+    },
+    {
+      "id": "ara3d-civilian-37",
+      "label_ar": "مظهر مدني 37",
+      "role": "civilian",
+      "preset": "Random",
+      "seed": 37,
+      "file": "ara3d-civilian-37.glb"
+    },
+    {
+      "id": "ara3d-civilian-38",
+      "label_ar": "مظهر مدني 38",
+      "role": "civilian",
+      "preset": "Random",
+      "seed": 38,
+      "file": "ara3d-civilian-38.glb"
+    },
+    {
+      "id": "ara3d-civilian-39",
+      "label_ar": "مظهر مدني 39",
+      "role": "civilian",
+      "preset": "Random",
+      "seed": 39,
+      "file": "ara3d-civilian-39.glb"
+    },
+    {
+      "id": "ara3d-civilian-40",
+      "label_ar": "مظهر مدني 40",
+      "role": "civilian",
+      "preset": "Random",
+      "seed": 40,
+      "file": "ara3d-civilian-40.glb"
+    }
+  ]
+}
