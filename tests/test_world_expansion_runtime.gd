@@ -30,7 +30,7 @@ func _run() -> void:
         _check(camera_arm != null and follow_camera != null,
             "كاميرا اللاعب مثبتة على ذراع تتبع قابل للاصطدام")
         if camera_arm != null:
-            _check(camera_arm.collision_mask & 1 != 0 and camera_arm.shape is SphereShape3D,
+            _check((camera_arm.collision_mask & 1) != 0 and camera_arm.shape is SphereShape3D,
                 "ذراع الكاميرا يفحص اصطدام الجدران والأجسام بهامش آمن")
             _check(camera_arm.spring_length >= 4.0 and camera_arm.spring_length <= 11.0,
                 "مسافة الكاميرا محصورة ضمن مجال تكبير مناسب للهاتف")
