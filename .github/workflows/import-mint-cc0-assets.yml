@@ -6,6 +6,11 @@ on:
       - assets/mint-cc0-import-trigger
     paths:
       - .github/asset-import.trigger
+  pull_request:
+    branches:
+      - main
+    paths:
+      - .github/asset-import.trigger
   workflow_dispatch:
     inputs:
       asset_branch:
