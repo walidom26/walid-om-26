@@ -1561,7 +1561,6 @@ class LiveWorld:
                 owners.discard(observer_id)
                 if not owners:reverse.pop(target_id,None)
     async def join(self, room, account_id, ws):
-        self.pending_admissions.pop(account_id, None)
         previous = self.by_account.get(account_id)
         if previous:
             try: await previous[1].close(code=4001, reason="session_replaced")
@@ -1574,6 +1573,7 @@ class LiveWorld:
         self.rooms.setdefault(room, {})[account_id] = {"ws":ws,"joined":time.monotonic(),"session_epoch":epoch,"last_seq":-1,"last_pose_at":0.0,"last_input_at":time.monotonic(),"last_chat":0.0,"rtt_ms":None,"state":None,"visible_players":set()}
         self.send_locks[id(ws)] = asyncio.Lock()
         self.by_account[account_id] = (room, ws)
+        self.pending_admissions.pop(account_id, None)
         self.metrics["accepted"] += 1
     def leave(self, room, account_id, ws=None):
         entry=self.rooms.get(room,{}).get(account_id)
