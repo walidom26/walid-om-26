@@ -583,10 +583,14 @@ func fetch_admin_license_requests() -> Error:
 func review_license_request(license_id: int, status: String) -> Error:
     return _send("admin_license_review", "/admin/licenses/" + str(license_id), HTTPClient.METHOD_PATCH, {"status":status}, true)
 
-func start_world_session(room: String = "main") -> Error:
+func start_world_session(room: String = "") -> Error:
     if access_token.is_empty(): return ERR_UNAUTHORIZED
-    _world_room = room.strip_edges().substr(0, 40)
-    if _world_room.is_empty(): _world_room = "main"
+    # An empty argument preserves the world_id set by select_multiplayer_server().
+    # Explicit room arguments remain supported for administrative/manual sessions.
+    if not room.strip_edges().is_empty():
+        _world_room = room.strip_edges().substr(0, 40)
+    if _world_room.is_empty():
+        _world_room = "main"
     _world_wanted = true
     _world_retry_seconds = 1.0
     return _connect_world()
