@@ -15,6 +15,7 @@ var _display_name: LineEdit
 var _server: LineEdit
 var _server_note: Label
 var _onboarding := false
+var _appearance_setup_required := false
 var _first_entry_tutorial_step := 0
 var _first_entry_tutorial_key := ""
 var _awaiting_server_selection := false
@@ -1259,6 +1260,7 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             _show_character_slot(payload.get("characters", []))
         "character_create":
             _onboarding = true
+            _appearance_setup_required = true
             _current_account_id = int(payload.get("account_id", 0))
             _first_entry_tutorial_key = "%d_%s" % [_current_account_id, ApiClient.selected_server_id]
             var tutorial_config := ConfigFile.new()
@@ -1269,6 +1271,7 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             var new_profile_error := ApiClient.fetch_profile()
             if new_profile_error != OK: _message("تعذر تحميل الشخصية الجديدة: " + str(new_profile_error))
         "character_select":
+            _appearance_setup_required = false
             _current_account_id = int(payload.get("account_id", 0))
             _first_entry_tutorial_key = "%d_%s" % [_current_account_id, ApiClient.selected_server_id]
             var tutorial_config := ConfigFile.new()
@@ -1318,13 +1321,14 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             _hair_color = str(a.get("hair_color", "black"))
             _outfit = a.get("outfit", _outfit)
             _active_character_appearance = a.duplicate(true)
-            if _onboarding:
-                # New character: finish appearance selection before showing the lobby.
+            if _appearance_setup_required:
+                # Only a newly created character needs the appearance creator.
                 _show_character()
             else:
-                # Returning character: go straight to the player lobby.
+                # Existing characters, including interrupted tutorials, resume at the lobby.
                 _show_player_lobby()
         "appearance_save":
+            _appearance_setup_required = false
             _active_character_appearance = {"gender":_gender,"skin_tone":_skin,"hair_style":_hair,"hair_color":_hair_color,"outfit":_outfit.duplicate(true)}
             _active_character_profile["display_name"] = str(_active_character_profile.get("display_name", GameCore.profile.get("name", "شخصيتي")))
             _show_player_lobby()
