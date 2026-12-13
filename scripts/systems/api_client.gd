@@ -496,6 +496,14 @@ func fetch_character_appearance() -> Error:
 func save_character_appearance(gender: String, skin_tone: String, hair_style: String, hair_color: String, outfit: Dictionary) -> Error:
     return _send("appearance_save", "/character/appearance", HTTPClient.METHOD_PUT, {"gender":gender,"skin_tone":skin_tone,"hair_style":hair_style,"hair_color":hair_color,"outfit":outfit}, true)
 
+func fetch_onboarding_progress() -> Error:
+    return _send("onboarding_progress", "/onboarding/progress", HTTPClient.METHOD_GET, {}, true)
+
+func save_onboarding_progress(step: int, completed: bool = false) -> Error:
+    if step < 0 or step > 7 or (completed and step != 7):
+        return ERR_INVALID_PARAMETER
+    return _send("onboarding_save", "/onboarding/progress", HTTPClient.METHOD_PUT, {"step":step,"completed":completed}, true)
+
 func set_vehicle_garage(vehicle_id: int, stored: bool) -> Error:
     return _send("vehicle_garage", "/vehicles/" + str(vehicle_id) + "/garage?stored=" + str(stored).to_lower(), HTTPClient.METHOD_PATCH, {}, true)
 
