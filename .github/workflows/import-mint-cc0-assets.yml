@@ -47,6 +47,9 @@ jobs:
       - name: Download and verify 22 CC0 GLB assets
         run: python tools/fetch_mint_cc0_asset_batch.py
 
+      - name: Integrate verified CC0 assets into city and faction interiors
+        run: python tools/integrate_mint_cc0_asset_batch.py
+
       - name: Validate manifest and LFS tracking
         run: |
           set -euo pipefail
