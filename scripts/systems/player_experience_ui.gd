@@ -1255,6 +1255,7 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             _show_character_slot(payload.get("characters", []))
         "character_create":
             _onboarding = true
+            _first_entry_tutorial_step = 0
             _appearance_setup_required = true
             _current_account_id = int(payload.get("account_id", 0))
             _first_entry_tutorial_key = "%d_%s" % [_current_account_id, ApiClient.selected_server_id]
@@ -1267,6 +1268,7 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             if new_profile_error != OK: _message("تعذر تحميل الشخصية الجديدة: " + str(new_profile_error))
         "character_select":
             _appearance_setup_required = false
+            _first_entry_tutorial_step = 0
             _current_account_id = int(payload.get("account_id", 0))
             _first_entry_tutorial_key = "%d_%s" % [_current_account_id, ApiClient.selected_server_id]
             var tutorial_config := ConfigFile.new()
