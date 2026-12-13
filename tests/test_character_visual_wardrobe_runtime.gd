@@ -66,10 +66,11 @@ func _run() -> void:
         _fail("female character must receive both matching CC0 underlayers")
         return
     for layer in underwear:
-        if not layer is MeshInstance3D or layer.skin == null:
+        var layer_mesh := layer as MeshInstance3D
+        if layer_mesh == null or layer_mesh.skin == null:
             _fail("female underlayer is not a skinned mesh")
             return
-        if layer.get_node_or_null(layer.skeleton) != skeleton:
+        if layer_mesh.get_node_or_null(layer_mesh.skeleton) != skeleton:
             _fail("female underlayer is not bound to the live player skeleton")
             return
     if int(visual.get("charactercreator_skin_mesh_count")) <= 0:
