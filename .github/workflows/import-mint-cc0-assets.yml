@@ -49,12 +49,12 @@ jobs:
       - name: Cache Ara3D character data
         uses: actions/cache@v4
         with:
-          path: \${{ runner.temp }}/ara3d-cache
+          path: ${{ runner.temp }}/ara3d-cache
           key: ara3d-data-v0.28.0
 
       - name: Create asset branch
         env:
-          ASSET_BRANCH: \${{ github.event.inputs.asset_branch || 'assets/mint-cc0-realistic-batch-2026-12-13' }}
+          ASSET_BRANCH: ${{ github.event.inputs.asset_branch || 'assets/mint-cc0-realistic-batch-2026-12-13' }}
         run: |
           set -euo pipefail
           git lfs install
@@ -70,14 +70,14 @@ jobs:
 
       - name: Generate and validate 49 rigged Ara3D characters
         env:
-          ARA3D_CACHE: \${{ runner.temp }}/ara3d-cache
+          ARA3D_CACHE: ${{ runner.temp }}/ara3d-cache
         run: |
           set -euo pipefail
           python tools/generate_ara3d_character_batch.py --prepare
           npx --yes ara3d@0.28.0 export --random 1-40 --formats glb --detail medium --animations idle,walk,run --out .tmp/ara3d_random
           PARAMS=()
           for file in .tmp/ara3d_params/*.json; do PARAMS+=(--params "$file"); done
-          npx --yes ara3d@0.28.0 export "\${PARAMS[@]}" --formats glb --detail medium --animations idle,walk,run --out .tmp/ara3d_roles
+          npx --yes ara3d@0.28.0 export "${PARAMS[@]}" --formats glb --detail medium --animations idle,walk,run --out .tmp/ara3d_roles
           python tools/generate_ara3d_character_batch.py --collect
 
       - name: Integrate verified CC0 assets into city and faction interiors
@@ -119,8 +119,8 @@ jobs:
 
       - name: Commit and push verified binary assets
         env:
-          ASSET_BRANCH: \${{ github.event.inputs.asset_branch || 'assets/mint-cc0-realistic-batch-2026-12-13' }}
-          GH_TOKEN: \${{ github.token }}
+          ASSET_BRANCH: ${{ github.event.inputs.asset_branch || 'assets/mint-cc0-realistic-batch-2026-12-13' }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           git add assets/models/external/cc0_buildings/mint \
