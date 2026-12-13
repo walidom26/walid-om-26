@@ -661,7 +661,6 @@ func _start_selected_character() -> void:
         return
     if _onboarding:
         _first_entry_tutorial_key = "%d_%s" % [_current_account_id, ApiClient.selected_server_id]
-        _first_entry_tutorial_step = 0
         _show_first_entry_tutorial()
         return
     _enter_selected_character()
@@ -679,8 +678,11 @@ func _show_first_entry_tutorial() -> void:
     var config := ConfigFile.new()
     var config_path := "user://wise_city_onboarding.cfg"
     config.load(config_path)
-    var saved_step := int(config.get_value(_first_entry_tutorial_key, "step", _first_entry_tutorial_step))
-    _first_entry_tutorial_step = clampi(saved_step, 0, steps.size() - 1)
+    # The backend is authoritative; this local file is only a display cache.
+    _first_entry_tutorial_step = clampi(_first_entry_tutorial_step, 0, steps.size() - 1)
+    config.set_value(_first_entry_tutorial_key, "step", _first_entry_tutorial_step)
+    config.set_value(_first_entry_tutorial_key, "completed", false)
+    config.save(config_path)
     var step: Dictionary = steps[_first_entry_tutorial_step]
     _clear()
     _title(str(step["title"]), "دليل اللاعب الجديد • %d من %d" % [_first_entry_tutorial_step + 1, steps.size()])
@@ -702,22 +704,15 @@ func _show_first_entry_tutorial() -> void:
     )
 
 func _advance_first_entry_tutorial(step_count: int) -> void:
-    var config := ConfigFile.new()
-    var config_path := "user://wise_city_onboarding.cfg"
-    config.load(config_path)
-    _first_entry_tutorial_step += 1
-    config.set_value(_first_entry_tutorial_key, "step", _first_entry_tutorial_step)
-    if _first_entry_tutorial_step >= step_count:
-        config.set_value(_first_entry_tutorial_key, "completed", true)
-        config.save(config_path)
-        _onboarding = false
-        GameCore.profile["resume_last_position"] = false
-        GameCore.profile["onboarding_completed"] = true
-        GameCore.profile["last_spawn"] = [0.0, 0.15, -1330.0]
-        _enter_selected_character()
+    if step_count != 7 or _first_entry_tutorial_step >= step_count:
+        _message("حالة الجولة غير صالحة. أعد تحميل تقدم التدريب من الخادم.")
         return
-    config.save(config_path)
-    _show_first_entry_tutorial()
+    var next_step := mini(_first_entry_tutorial_step + 1, step_count)
+    var save_error := ApiClient.save_onboarding_progress(next_step, next_step == step_count)
+    if save_error != OK:
+        _message("تعذر حفظ تقدم الجولة على الخادم: " + str(save_error) + ". لم يتم تجاوز هذه المرحلة.")
+        return
+    _message("جارٍ حفظ تقدم جولتك على الخادم…")
 
 func _enter_selected_character() -> void:
     if _active_character_profile.is_empty() and _active_character_appearance.is_empty():
@@ -1239,7 +1234,7 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
     if not _root.visible and _is_entered: return
     if not success:
         var error_detail := str(payload.get("detail", "حدث خطأ غير معروف."))
-        if operation in ["register", "login", "profile", "appearance_save", "multiplayer_servers", "characters", "character_create", "character_select"]:
+        if operation in ["register", "login", "profile", "appearance_save", "multiplayer_servers", "characters", "character_create", "character_select", "onboarding_progress", "onboarding_save"]:
             _awaiting_server_selection = false
             _show_loading_message("لم تكتمل العملية. يمكنك المحاولة مجدداً.", error_detail)
             _message("تعذر إكمال الرحلة: " + error_detail)
@@ -1291,6 +1286,11 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             GameCore.profile.merge(_active_character_profile, true)
             GameCore.profile["resume_last_position"] = not _onboarding
             GameCore.profile["last_spawn"] = profile_data.get("last_position", [])
+            # Load authoritative tutorial state before the appearance response opens the lobby.
+            var onboarding_error := ApiClient.fetch_onboarding_progress()
+            if onboarding_error != OK:
+                _onboarding = true
+                _message("تعذر تحميل تقدم الجولة من الخادم: " + str(onboarding_error))
             var appearance_error := ApiClient.fetch_character_appearance()
             if appearance_error != OK:
                 _message("تعذر تحميل مظهر الشخصية: " + str(appearance_error))
@@ -1313,6 +1313,28 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             _message("تم تأكيد التحويل من الخادم (%s USD). جارٍ تحديث المحفظة والسجل…" % str(payload.get("amount", 0)))
             ApiClient.fetch_v22_economy_account()
             ApiClient.fetch_v22_financial_ledger(10)
+        "onboarding_progress":
+            _first_entry_tutorial_step = clampi(int(payload.get("step", 0)), 0, 7)
+            _onboarding = not bool(payload.get("completed", false))
+            GameCore.profile["onboarding_completed"] = not _onboarding
+            var onboarding_cache := ConfigFile.new()
+            onboarding_cache.set_value(_first_entry_tutorial_key, "step", _first_entry_tutorial_step)
+            onboarding_cache.set_value(_first_entry_tutorial_key, "completed", not _onboarding)
+            onboarding_cache.save("user://wise_city_onboarding.cfg")
+        "onboarding_save":
+            _first_entry_tutorial_step = clampi(int(payload.get("step", 0)), 0, 7)
+            _onboarding = not bool(payload.get("completed", false))
+            var onboarding_cache := ConfigFile.new()
+            onboarding_cache.set_value(_first_entry_tutorial_key, "step", _first_entry_tutorial_step)
+            onboarding_cache.set_value(_first_entry_tutorial_key, "completed", not _onboarding)
+            onboarding_cache.save("user://wise_city_onboarding.cfg")
+            if not _onboarding:
+                GameCore.profile["resume_last_position"] = false
+                GameCore.profile["onboarding_completed"] = true
+                GameCore.profile["last_spawn"] = [0.0, 0.15, -1330.0]
+                _enter_selected_character()
+            else:
+                _show_first_entry_tutorial()
         "appearance_fetch":
             var a := payload
             _gender = str(a.get("gender", "male"))
