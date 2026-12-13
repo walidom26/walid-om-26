@@ -238,9 +238,12 @@ func _build_shell() -> void:
     # That left only the dim overlay visible on some Android landscape devices.
     # Give the authentication/character card a real responsive footprint.
     var viewport_size := get_viewport().get_visible_rect().size
+    # Fit narrow Android portrait screens as well as landscape phones.
+    # The previous 420x500 minimum could force the card beyond the viewport,
+    # hiding fields and actions on compact devices.
     _card.custom_minimum_size = Vector2(
-        minf(560.0, maxf(420.0, viewport_size.x - 48.0)),
-        minf(620.0, maxf(500.0, viewport_size.y - 32.0))
+        minf(560.0, maxf(280.0, viewport_size.x - 32.0)),
+        minf(620.0, maxf(260.0, viewport_size.y - 24.0))
     )
     _card.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
     _card.size_flags_vertical = Control.SIZE_SHRINK_CENTER
