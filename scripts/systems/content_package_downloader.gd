@@ -152,12 +152,12 @@ func _download_chunked_package(package: Dictionary) -> bool:
             return false
         var chunk_size := int(chunk["size"])
         var chunk_end := chunk_start + chunk_size
-        if received_total < chunk_start or received_total > chunk_end:
+        if received_total < chunk_start:
             DirAccess.remove_absolute(absolute_part)
             return false
 
-        var received_in_chunk := received_total - chunk_start
-        if received_in_chunk == chunk_size:
+        var received_in_chunk := clampi(received_total - chunk_start, 0, chunk_size)
+        if received_total >= chunk_end:
             if _sha256_file_range(assembled_part, chunk_start, chunk_size) != str(chunk["sha256"]):
                 DirAccess.remove_absolute(absolute_part)
                 return false
