@@ -1,6 +1,7 @@
 """Global login identity and isolated per-server character slots."""
 from __future__ import annotations
 
+import json
 import uuid
 
 from fastapi.testclient import TestClient
@@ -8,7 +9,7 @@ from fastapi.testclient import TestClient
 from app.main import app
 
 
-def test_global_account_then_one_character_per_open_server():
+def test_global_account_then_one_character_per_open_server(monkeypatch):
     client = TestClient(app)
     email = f"multi-{uuid.uuid4().hex[:12]}@test.invalid"
     password = "StrongPass!123"
@@ -22,6 +23,12 @@ def test_global_account_then_one_character_per_open_server():
     assert logged_in.status_code == 200
     assert logged_in.json()["user_id"] == registered.json()["user_id"]
 
+    monkeypatch.setenv("GAME_SERVERS_JSON", json.dumps([
+        {"server_id": "main", "name": "WISE CITY | LEGACY", "world": "wise-city", "status": "online", "capacity": 1000},
+        {"server_id": "elite", "name": "WISE CITY | ELITE", "world": "wise-city", "status": "online", "capacity": 1000},
+        {"server_id": "royal", "name": "WISE CITY | ROYAL", "world": "wise-city", "status": "configured", "capacity": 1000},
+        {"server_id": "prime", "name": "WISE CITY | PRIME", "world": "wise-city", "status": "configured", "capacity": 1000},
+    ]))
     directory = client.get("/multiplayer/servers", headers=global_headers)
     assert directory.status_code == 200, directory.text
     servers = directory.json()["servers"]
@@ -60,7 +67,7 @@ def test_global_account_then_one_character_per_open_server():
     characters = client.get("/account/characters", headers=global_headers)
     assert characters.status_code == 200
     rows = characters.json()["characters"]
-    assert len(rows) == 1 and rows[0]["server_id"] == "main"
+    assert {row["server_id"] for row in rows} == {"main", "elite"}
 
     selected = client.post(
         "/account/characters/select",
@@ -69,4 +76,16 @@ def test_global_account_then_one_character_per_open_server():
     )
     assert selected.status_code == 200, selected.text
     assert selected.json()["account_id"] == created.json()["account_id"]
-    assert client.get("/me", headers={"Authorization": "Bearer " + selected.json()["access_token"]}).status_code == 200
+    selected_headers = {"Authorization": "Bearer " + selected.json()["access_token"]}
+    assert client.get("/me", headers=selected_headers).status_code == 200
+
+    # Even staff queries are constrained to the authenticated character's server.
+    from app.main import Account, SessionLocal
+    with SessionLocal() as db:
+        main_account = db.get(Account, int(created.json()["account_id"]))
+        main_account.role = "owner"
+        db.commit()
+    players = client.get("/admin/players", headers=selected_headers)
+    assert players.status_code == 200, players.text
+    assert all(int(row["account_id"]) != elite_id for row in players.json())
+    assert client.get(f"/admin/players/{elite_id}", headers=selected_headers).status_code == 404
