@@ -55,10 +55,12 @@ func configure_server(url: String) -> bool:
     return true
 
 func register_account(email: String, password: String, display_name: String) -> Error:
-    return _send("register", "/auth/register", HTTPClient.METHOD_POST, {"email":email,"password":password,"display_name":display_name}, false)
+    if selected_server_id != "main": return ERR_UNAUTHORIZED
+    return _send("register", "/auth/register", HTTPClient.METHOD_POST, {"email":email,"password":password,"display_name":display_name,"server_id":selected_server_id}, false)
 
 func login(email: String, password: String) -> Error:
-    return _send("login", "/auth/login", HTTPClient.METHOD_POST, {"email":email,"password":password}, false)
+    if selected_server_id != "main": return ERR_UNAUTHORIZED
+    return _send("login", "/auth/login", HTTPClient.METHOD_POST, {"email":email,"password":password,"server_id":selected_server_id}, false)
 
 func check_server_health() -> Error:
     if api_base_url.strip_edges().is_empty():
@@ -585,7 +587,8 @@ func select_multiplayer_server(server_id: String, ws_url: String = "", world_id:
     var clean_id := server_id.strip_edges().substr(0, 40)
     var clean_ws := ws_url.strip_edges().trim_suffix("/")
     var clean_world := world_id.strip_edges().substr(0, 48)
-    if clean_id.is_empty() or clean_world.is_empty(): return false
+    # ELITE, ROYAL and PRIME remain locked until their later release update.
+    if clean_id != "main" or clean_world.is_empty(): return false
     if not clean_ws.is_empty() and not (clean_ws.begins_with("wss://") or clean_ws.begins_with("ws://")):
         return false
     selected_server_id = clean_id
