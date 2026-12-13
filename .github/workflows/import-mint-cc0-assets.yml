@@ -1,6 +1,11 @@
 name: Import verified Mint CC0 assets
 
 on:
+  push:
+    branches:
+      - assets/mint-cc0-import-trigger
+    paths:
+      - .github/asset-import.trigger
   workflow_dispatch:
     inputs:
       asset_branch:
@@ -33,7 +38,7 @@ jobs:
 
       - name: Create asset branch
         env:
-          ASSET_BRANCH: ${{ inputs.asset_branch }}
+          ASSET_BRANCH: ${{ github.event.inputs.asset_branch || 'assets/mint-cc0-realistic-batch-2026-12-13' }}
         run: |
           set -euo pipefail
           git lfs install
@@ -74,7 +79,7 @@ jobs:
 
       - name: Commit and push verified binary assets
         env:
-          ASSET_BRANCH: ${{ inputs.asset_branch }}
+          ASSET_BRANCH: ${{ github.event.inputs.asset_branch || 'assets/mint-cc0-realistic-batch-2026-12-13' }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
