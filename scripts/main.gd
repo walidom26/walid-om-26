@@ -1735,7 +1735,7 @@ func _build_online_panel(root: Control) -> void:
 
 func _on_player_entered_world() -> void:
     if not ApiClient.access_token.is_empty():
-        var err: Error = ApiClient.start_world_session("main")
+        var err: Error = ApiClient.start_world_session() # Keep the world selected for this server.
         if err != OK:
             _set_status("تم تحميل الشخصية، لكن تعذر بدء جلسة العالم: " + str(err))
         else:
