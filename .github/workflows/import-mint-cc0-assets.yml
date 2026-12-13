@@ -102,4 +102,4 @@ jobs:
           gh pr create --repo "$GITHUB_REPOSITORY" \
             --base main --head "$ASSET_BRANCH" \
             --title "Add verified Mint CC0 city and interior assets" \
-            --body "Adds 21 pinned CC0 GLB assets: 10 city buildings, 8 interior room sets and 3 medical equipment models. Every binary is SHA-256 pinned and checked for GLB v2 structure, triangle count, mesh, material, texture, skin and animation facts before commit. License evidence is recorded in LICENSES/MINT_CC0_ASSET_BATCH.md and exact file facts in the generated manifest. Godot import and runtime integration are then checked by repository CI."
+            --body "Adds 21 pinned CC0 GLB assets: 10 city buildings, 8 interior room sets and 3 medical equipment models. Each binary is fetched using a pinned Mint CDN asset ID; its actual SHA-256 is recorded and re-verified. GLB v2 structure, triangle count, mesh, material, texture, skin and animation facts are checked before commit. License evidence is recorded in LICENSES/MINT_CC0_ASSET_BATCH.md and exact file facts in the generated manifest. Godot import and runtime integration are then checked by repository CI."
