@@ -1269,9 +1269,7 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             _first_entry_tutorial_step = 0
             _current_account_id = int(payload.get("account_id", 0))
             _first_entry_tutorial_key = "%d_%s" % [_current_account_id, ApiClient.selected_server_id]
-            var tutorial_config := ConfigFile.new()
-            tutorial_config.load("user://wise_city_onboarding.cfg")
-            _onboarding = tutorial_config.has_section_key(_first_entry_tutorial_key, "completed") and not bool(tutorial_config.get_value(_first_entry_tutorial_key, "completed", false))
+            _onboarding = false # The server response below decides whether this character still needs the guide.
             _message("تم استرجاع شخصيتك في هذا السيرفر. جارٍ تحميل بياناتها…")
             var selected_profile_error := ApiClient.fetch_profile()
             if selected_profile_error != OK: _message("تعذر تحميل الشخصية: " + str(selected_profile_error))
@@ -1317,6 +1315,7 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             _first_entry_tutorial_step = clampi(int(payload.get("step", 0)), 0, 7)
             _onboarding = not bool(payload.get("completed", false))
             GameCore.profile["onboarding_completed"] = not _onboarding
+            GameCore.profile["resume_last_position"] = not _onboarding
             var onboarding_cache := ConfigFile.new()
             onboarding_cache.set_value(_first_entry_tutorial_key, "step", _first_entry_tutorial_step)
             onboarding_cache.set_value(_first_entry_tutorial_key, "completed", not _onboarding)
