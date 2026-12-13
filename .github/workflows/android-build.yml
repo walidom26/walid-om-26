@@ -769,8 +769,9 @@ jobs:
           test -n "$WISE_CITY_CONTENT_RELEASE_TAG"
           test -s build/content-delivery/release-assets/wise-city-content-manifest.json
           gh release create "$WISE_CITY_CONTENT_RELEASE_TAG" \
+            wise_city_rp.apk \
             build/content-delivery/release-assets/wise-city-content-*.part \
             build/content-delivery/release-assets/wise-city-content-manifest.json \
             --title "WISE CITY RP Content $WISE_CITY_CONTENT_RELEASE_TAG" \
-            --notes "Verified in-app world content package for WISE CITY RP. The Android launcher downloads these SHA-256 checked chunks and resumes interrupted transfers." \
+            --notes "Install wise_city_rp.apk first. On first launch, WISE CITY RP downloads the world content in-app, verifies every chunk and resumes interrupted transfers." \
             --latest
