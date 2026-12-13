@@ -2119,6 +2119,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             player.collision_mask = _player_collision_mask_before_vehicle
             if is_instance_valid(camera_pivot) and is_instance_valid(player): camera_pivot.reparent(player)
             camera_pivot.position = Vector3(0, 1.45, 0)
+            camera_spring_arm.position = Vector3(0, 1.25, 0)
             player.global_position = vehicle.global_position + vehicle.global_basis.x * 2.5
             player.set_physics_process(true); player.visible = true
             for child in vehicle.get_children():
@@ -2160,6 +2161,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                 player.collision_mask = _player_collision_mask_before_vehicle
                 if is_instance_valid(camera_pivot) and is_instance_valid(player): camera_pivot.reparent(player)
                 camera_pivot.position = Vector3(0, 1.45, 0)
+                camera_spring_arm.position = Vector3(0, 1.25, 0)
                 player.global_position = vehicle.global_position + vehicle.global_basis.x * 2.5
                 player.visible = true
                 player.set_physics_process(true)
@@ -2174,6 +2176,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                 player.collision_mask = _player_collision_mask_before_vehicle
                 if is_instance_valid(camera_pivot) and is_instance_valid(player): camera_pivot.reparent(player)
                 camera_pivot.position = Vector3(0, 1.45, 0)
+                camera_spring_arm.position = Vector3(0, 1.25, 0)
                 player.global_position = vehicle.global_position + vehicle.global_basis.x * 2.5
                 player.visible = true
                 player.set_physics_process(true)
