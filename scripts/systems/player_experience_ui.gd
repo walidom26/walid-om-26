@@ -27,7 +27,7 @@ var _gender := "male"
 var _skin := "medium"
 var _hair := "short"
 var _hair_color := "black"
-var _outfit := {"top":"street_jacket","bottom":"denim","shoes":"sneakers","accessory":"none","hat":"none","body_type":"average","age_group":"adult"}
+var _outfit := {"top":"street_jacket","bottom":"denim","shoes":"sneakers","body_type":"average","age_group":"adult"}
 var _appearance_controls: Dictionary = {}
 var _phone_page := "الرئيسية"
 var _training_controls: Array[OptionButton] = []
@@ -745,11 +745,9 @@ func _show_character() -> void:
     _appearance_controls["color"] = color_select
     _option_outfit("نوع الجسم", "body_type", [["نحيف","slim"],["متوسط","average"],["رياضي","athletic"],["منحنيات","curvy"],["ممتلئ","stocky"]])
     _option_outfit("الفئة العمرية", "age_group", [["شاب","young"],["بالغ","adult"],["ناضج","mature"],["كبير السن","senior"]])
-    _option_outfit("الملابس العلوية", "top", [["سترة حضرية","street_jacket"],["قميص","shirt"],["هودي","hoodie"],["سترة بدون أكمام","vest"]])
-    _option_outfit("البنطال", "bottom", [["جينز","denim"],["عملي","cargo"],["رسمي","formal"]])
-    _option_outfit("الأحذية", "shoes", [["رياضية","sneakers"],["جلدية","leather"],["عملية","boots"]])
-    _option_outfit("القبعة", "hat", [["بدون","none"],["قبعة","cap"],["صوفية","beanie"]])
-    _option_outfit("الإكسسوار", "accessory", [["بدون","none"],["نظارات","glasses"],["ساعة","watch"]])
+    _option_outfit("الملابس العلوية", "top", [["سترة حضرية","street_jacket"],["قميص","shirt"],["هودي","hoodie"],["فستان","dress"],["معطف طويل","trenchcoat"],["تي شيرت","tshirt"]])
+    _option_outfit("الملابس السفلية", "bottom", [["جينز","denim"],["شورت","shorts"],["تنورة","skirt"]])
+    _option_outfit("الأحذية", "shoes", [["أحذية يومية","sneakers"],["أحذية طويلة","boots"]])
     _button("حفظ الشخصية والدخول إلى المدينة", func():
         var err := ApiClient.save_character_appearance(_gender, _skin, _hair, _hair_color, _outfit.duplicate(true))
         if err != OK: _message("تعذر حفظ المظهر: " + str(err))
