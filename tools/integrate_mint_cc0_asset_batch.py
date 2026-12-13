@@ -82,7 +82,7 @@ func _add_fitted_mint_asset(category: String, asset_name: String, pos: Vector3,
         instance.set_meta("asset_license", "CC0 1.0 Universal")
         instance.set_meta("asset_source", "Mint")
         interior_root.add_child(instance)
-        if category == "medical":
+        if category == "medical" or asset_name == "prison_cell_interior":
             var blocker := StaticBody3D.new()
             blocker.name = "MintMedicalCollision_" + asset_name
             blocker.position = pos
@@ -107,7 +107,7 @@ func _add_fitted_mint_asset(category: String, asset_name: String, pos: Vector3,
         text,
         '        guard_points = GUARD_FACILITIES.build_headquarters(interior_root, offset)\n',
         '        guard_points = GUARD_FACILITIES.build_headquarters(interior_root, offset)\n'
-        '        _add_fitted_mint_asset("interiors", "prison_cell_interior", offset + Vector3(-11.0, 0.05, -4.5), Vector3(3.8, 2.8, 4.0))\n'
+        '        _add_fitted_mint_asset("interiors", "prison_cell_interior", offset + Vector3(-11.0, 0.05, -4.5), Vector3(1.86, 1.74, 2.46))\n'
         '        _add_fitted_mint_asset("interiors", "prison_cell_interior", offset + Vector3(11.0, 0.05, -4.5), Vector3(3.8, 2.8, 4.0))\n',
         "republican guard prison cells",
     )
