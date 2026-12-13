@@ -363,6 +363,44 @@ jobs:
             exit 1
           fi
 
+      - name: Verify live global-account, server-slot and returning-player flow
+        run: |
+          set -euo pipefail
+          python3 -m pip install -r backend/requirements.txt
+          export APP_ENV=test
+          export DATABASE_URL="sqlite:////tmp/wise-city-account-flow.sqlite3"
+          export JWT_SECRET="wise-city-ci-runtime-test-secret"
+          export GAME_SERVER_ID=main
+          (cd backend && python3 -m uvicorn app.main:app --host 127.0.0.1 --port 8765) > /tmp/wise-city-account-api.log 2>&1 &
+          API_PID=$!
+          trap 'kill "$API_PID" 2>/dev/null || true' EXIT
+          ready=0
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:8765/ready > /tmp/wise-city-account-ready.json; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ready" -ne 1 ]; then
+            cat /tmp/wise-city-account-api.log
+            echo "Local test API did not become ready."
+            exit 1
+          fi
+          GODOT_BIN="$(find "$HOME/.local/share/godot/godot_executable" -maxdepth 1 -type f -name 'Godot*linux.x86_64' -print -quit)"
+          if [ -z "$GODOT_BIN" ]; then
+            echo "Godot executable was not found after project setup."
+            exit 1
+          fi
+          chmod +x "$GODOT_BIN"
+          "$GODOT_BIN" --headless --path . --script tests/account_flow_runtime.gd 2>&1 | tee /tmp/godot-account-flow.log
+          if grep -E '^(ERROR:|SCRIPT ERROR:|Parse Error:|Assertion failed:)' /tmp/godot-account-flow.log; then
+            echo "Global-account and per-server character runtime flow failed."
+            cat /tmp/wise-city-account-api.log
+            exit 1
+          fi
+          grep -q "PASS: Godot account flow" /tmp/godot-account-flow.log
+
       - name: Verify CC0 character assets and live player wardrobe at runtime
         run: |
           set -o pipefail
