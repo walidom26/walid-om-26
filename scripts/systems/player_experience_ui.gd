@@ -18,6 +18,8 @@ var _onboarding := false
 var _awaiting_server_selection := false
 var _is_entered := false
 var _current_account_id := 0
+var _active_character_profile: Dictionary = {}
+var _active_character_appearance: Dictionary = {}
 var _gender := "male"
 var _skin := "medium"
 var _hair := "short"
@@ -609,6 +611,61 @@ func _show_character_slot(characters: Array) -> void:
     )
     _status_line()
 
+func _show_player_lobby() -> void:
+    _clear()
+    var server_id := ApiClient.selected_server_id.to_upper()
+    var player_name := str(_active_character_profile.get("display_name", _active_character_profile.get("character_name", GameCore.profile.get("name", "شخصيتي"))))
+    if player_name.strip_edges().is_empty():
+        player_name = "شخصيتي"
+    _title("مرحباً بعودتك، " + player_name, "ملف شخصيتك في خادم " + server_id + " جاهز. تقدمك وممتلكاتك محفوظة لهذا الخادم وحده.")
+    var identity := PanelContainer.new()
+    identity.custom_minimum_size.y = 100
+    identity.add_theme_stylebox_override("panel", _field_style(true))
+    _body.add_child(identity)
+    var identity_stack := VBoxContainer.new()
+    identity_stack.add_theme_constant_override("separation", 7)
+    identity.add_child(identity_stack)
+    var identity_name := Label.new()
+    identity_name.text = player_name
+    identity_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    identity_name.add_theme_font_size_override("font_size", 24)
+    identity_name.add_theme_color_override("font_color", GOLD)
+    identity_stack.add_child(identity_name)
+    var level := int(_active_character_profile.get("level", GameCore.profile.get("level", 1)))
+    var cash := int(_active_character_profile.get("cash", GameCore.profile.get("cash", 0)))
+    var bank := int(_active_character_profile.get("bank", GameCore.profile.get("bank", 0)))
+    var stats := Label.new()
+    stats.text = "المستوى %d   •   النقد %s$   •   البنك %s$" % [level, str(cash), str(bank)]
+    stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    stats.add_theme_color_override("font_color", INK)
+    identity_stack.add_child(stats)
+    var server_label := Label.new()
+    server_label.text = "السيرفر: " + server_id + "  |  شخصية مستقلة محفوظة"
+    server_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    server_label.add_theme_color_override("font_color", MUTED)
+    _body.add_child(server_label)
+    var rewards := Label.new()
+    rewards.text = "المكافآت والفعاليات والإعلانات الخاصة بهذا السيرفر"
+    rewards.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    rewards.add_theme_color_override("font_color", GOLD)
+    _body.add_child(rewards)
+    _button("بدء اللعبة", _start_selected_character, true)
+    _button("تغيير السيرفر", func():
+        var err := ApiClient.fetch_multiplayer_servers()
+        if err != OK:
+            _message("تعذر تحميل قائمة السيرفرات: " + str(err))
+    )
+    _status_line()
+
+func _start_selected_character() -> void:
+    if _active_character_profile.is_empty() and _active_character_appearance.is_empty():
+        _message("لم يكتمل تحميل ملف الشخصية بعد.")
+        return
+    appearance_ready.emit(_active_character_appearance.duplicate(true))
+    _is_entered = true
+    _root.visible = false
+    entered_world.emit()
+
 func _show_character() -> void:
     _clear()
     _title("إنشاء الشخصية", "شخصية واحدة لكل حساب داخل هذا السيرفر. اختر اسمها ومظهرها؛ تقدمها وممتلكاتها تبقى مستقلة عن بقية السيرفرات.")
@@ -1150,11 +1207,11 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             var selected_profile_error := ApiClient.fetch_profile()
             if selected_profile_error != OK: _message("تعذر تحميل الشخصية: " + str(selected_profile_error))
         "profile":
+            _active_character_profile = payload.duplicate(true)
             _current_account_id = int(payload.get("account_id", 0))
-            if _onboarding:
-                ApiClient.fetch_character_appearance()
-            else:
-                ApiClient.fetch_character_appearance()
+            var appearance_error := ApiClient.fetch_character_appearance()
+            if appearance_error != OK:
+                _message("تعذر تحميل مظهر الشخصية: " + str(appearance_error))
         "v22_economy_account":
             var cash_balance := int(payload.get("cash", 0))
             var bank_balance := int(payload.get("bank", 0))
@@ -1181,18 +1238,15 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             _hair = str(a.get("hair_style", "short"))
             _hair_color = str(a.get("hair_color", "black"))
             _outfit = a.get("outfit", _outfit)
-            if _onboarding:
-                _show_character()
-            else:
-                appearance_ready.emit(a)
-                _is_entered = true
-                _root.visible = false
-                entered_world.emit()
+            _active_character_appearance = a.duplicate(true)
+            # Both returning players and newly-created characters land on the same
+            # server-specific player lobby. The world is entered only after the
+            # player explicitly presses "بدء اللعبة".
+            _show_player_lobby()
         "appearance_save":
-            appearance_ready.emit({"gender":_gender,"skin_tone":_skin,"hair_style":_hair,"hair_color":_hair_color,"outfit":_outfit.duplicate(true)})
-            _is_entered = true
-            _root.visible = false
-            entered_world.emit()
+            _active_character_appearance = {"gender":_gender,"skin_tone":_skin,"hair_style":_hair,"hair_color":_hair_color,"outfit":_outfit.duplicate(true)}
+            _active_character_profile["display_name"] = str(_active_character_profile.get("display_name", GameCore.profile.get("name", "شخصيتي")))
+            _show_player_lobby()
         "v23_training_exam":
             _show_v23_training_exam(payload)
         "v27_faction_roster":
