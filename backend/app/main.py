@@ -1500,6 +1500,7 @@ class LiveWorld:
         self.rate: dict[int, tuple[float, int, float, int]] = {}
         self.last_persist_at: dict[int, float] = {}
         self.session_epoch: dict[int, int] = {}
+        self.pending_admissions: dict[int, str] = {}
         self.persist_tasks: set[asyncio.Task] = set()
         self.metrics = {"accepted": 0, "rejected": 0, "messages_in": 0, "bytes_in": 0, "bytes_out": 0, "fanout_deliveries": 0, "aoi_filtered": 0, "send_timeouts": 0, "persist_queued": 0}
     def room_list(self):
@@ -1512,11 +1513,26 @@ class LiveWorld:
             1 for active_room, _socket in self.by_account.values()
             if (active_room.split(":", 1)[0] if ":" in active_room else "main") == server_key
         )
+        pending_rooms = list(self.pending_admissions.values())
+        server_connections += sum(
+            1 for pending_room in pending_rooms
+            if (pending_room.split(":", 1)[0] if ":" in pending_room else "main") == server_key
+        )
         if current:
             current_server = current[0].split(":", 1)[0] if ":" in current[0] else "main"
             if current_server == server_key:
                 server_connections = max(0, server_connections - 1)
-        return server_connections < self.MAX_CONNECTIONS and len(self.rooms.get(room, {})) < self.MAX_ROOM
+        room_pending = sum(1 for pending_room in pending_rooms if pending_room == room)
+        return server_connections < self.MAX_CONNECTIONS and len(self.rooms.get(room, {})) + room_pending < self.MAX_ROOM
+
+    def reserve_join(self, room, account_id):
+        if account_id in self.pending_admissions or not self.can_join(room, account_id):
+            return False
+        self.pending_admissions[account_id] = room
+        return True
+
+    def release_join(self, account_id):
+        self.pending_admissions.pop(account_id, None)
     def _spatial_cell(self, state):
         size=self.POSE_INTEREST_RADIUS
         return math.floor(state["x"]/size),math.floor(state["z"]/size)
@@ -1545,6 +1561,7 @@ class LiveWorld:
                 owners.discard(observer_id)
                 if not owners:reverse.pop(target_id,None)
     async def join(self, room, account_id, ws):
+        self.pending_admissions.pop(account_id, None)
         previous = self.by_account.get(account_id)
         if previous:
             try: await previous[1].close(code=4001, reason="session_replaced")
@@ -1929,9 +1946,13 @@ async def world_socket(websocket: WebSocket, room: str):
         await websocket.accept(); await live_world.send(websocket,{"type":"fatal","code":"character_server_missing"}); await websocket.close(code=4401); return
     room_name = "".join(ch for ch in room[:40] if ch.isalnum() or ch in "-_ ") or "main"
     safe_room = character_server_id + ":" + room_name
-    if not live_world.can_join(safe_room,account_id):
+    if not live_world.reserve_join(safe_room,account_id):
         await websocket.accept(); await live_world.send(websocket,{"type":"fatal","code":"room_full_or_server_full"}); await websocket.close(code=4429,reason="room_full_or_server_full"); return
-    await live_world.join(safe_room,account_id,websocket)
+    try:
+        await live_world.join(safe_room,account_id,websocket)
+    except Exception:
+        live_world.release_join(account_id)
+        raise
     await asyncio.to_thread(cluster_registry.register, account_id, safe_room)
     current=live_world.rooms[safe_room][account_id]
     try:
