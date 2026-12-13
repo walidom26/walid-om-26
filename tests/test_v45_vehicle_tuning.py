@@ -44,6 +44,14 @@ class V45VehicleTuningTests(unittest.TestCase):
         self.assertIn('"/vehicles/%d/upgrade" % vehicle_id', self.client)
         self.assertIn('"vehicle_upgrade"', self.client)
 
+    def test_collision_damage_uses_velocity_into_surface(self):
+        self.assertIn("var pre_collision_velocity := velocity", self.vehicle)
+        self.assertIn("_check_collision_damage(pre_collision_velocity)", self.vehicle)
+        self.assertIn("var impact_speed := maxf(0.0, -pre_collision_velocity.dot(collision_normal))", self.vehicle)
+        self.assertIn("if impact_speed < 8.0:", self.vehicle)
+        self.assertNotIn("absf(speed) < 8.0", self.vehicle)
+        self.assertIn("speed = move_toward(speed, 0.0, impact_speed * 0.55)", self.vehicle)
+
     def test_vehicle_physics_consumes_upgrade_levels(self):
         for field in ["engine_level", "brake_level", "suspension_level", "performance_level"]:
             self.assertIn(field, self.vehicle)
