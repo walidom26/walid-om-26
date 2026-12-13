@@ -1507,7 +1507,16 @@ class LiveWorld:
     def can_join(self, room, account_id):
         current = self.by_account.get(account_id)
         if current and current[0] == room: return True
-        return len(self.by_account) < self.MAX_CONNECTIONS and len(self.rooms.get(room, {})) < self.MAX_ROOM
+        server_key = room.split(":", 1)[0] if ":" in room else "main"
+        server_connections = sum(
+            1 for active_room, _socket in self.by_account.values()
+            if (active_room.split(":", 1)[0] if ":" in active_room else "main") == server_key
+        )
+        if current:
+            current_server = current[0].split(":", 1)[0] if ":" in current[0] else "main"
+            if current_server == server_key:
+                server_connections = max(0, server_connections - 1)
+        return server_connections < self.MAX_CONNECTIONS and len(self.rooms.get(room, {})) < self.MAX_ROOM
     def _spatial_cell(self, state):
         size=self.POSE_INTEREST_RADIUS
         return math.floor(state["x"]/size),math.floor(state["z"]/size)
