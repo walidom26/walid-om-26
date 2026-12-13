@@ -13,6 +13,7 @@ const MAX_RETRIES := 3
 const DATA_ROOT := "user://game_data/"
 const MANIFEST_URL_SETTING := "wise_city/content_manifest_url"
 const DEFAULT_MANIFEST_URL := "https://github.com/walidom26/wise-city-2027/releases/latest/download/wise-city-content-manifest.json"
+const MANIFEST_CACHE_PATH := "user://game_data/wise-city-content-manifest.json"
 
 var manifest_url := ""
 var packages: Dictionary = {}
@@ -34,21 +35,29 @@ func configure_manifest_url(url: String) -> bool:
     return true
 
 func load_manifest() -> bool:
-    if not manifest_url.begins_with("https://"):
-        push_error("Content manifest URL is not configured for this build.")
-        return false
-    var request := HTTPRequest.new()
-    request.timeout = 30.0
-    add_child(request)
-    var error := request.request(manifest_url, PackedStringArray(["Accept: application/json"]))
-    if error != OK:
+    var raw_manifest := ""
+    var fetched_online := false
+    if manifest_url.begins_with("https://"):
+        var request := HTTPRequest.new()
+        request.timeout = 30.0
+        add_child(request)
+        var error := request.request(manifest_url, PackedStringArray([
+            "Accept: application/json",
+            "Cache-Control: no-cache"
+        ]))
+        if error == OK:
+            var response: Array = await request.request_completed
+            if response[0] == HTTPRequest.RESULT_SUCCESS and int(response[1]) == 200:
+                raw_manifest = response[3].get_string_from_utf8()
+                fetched_online = not raw_manifest.is_empty()
         request.queue_free()
+
+    if raw_manifest.is_empty() and FileAccess.file_exists(MANIFEST_CACHE_PATH):
+        raw_manifest = FileAccess.get_file_as_string(MANIFEST_CACHE_PATH)
+    if raw_manifest.is_empty():
         return false
-    var response: Array = await request.request_completed
-    request.queue_free()
-    if response[0] != HTTPRequest.RESULT_SUCCESS or int(response[1]) != 200:
-        return false
-    var parsed: Variant = JSON.parse_string(response[3].get_string_from_utf8())
+
+    var parsed: Variant = JSON.parse_string(raw_manifest)
     if not parsed is Dictionary:
         return false
     var schema_version := int(parsed.get("schema_version", 0))
@@ -107,7 +116,15 @@ func load_manifest() -> bool:
                 return false
             package_record["chunks"] = chunks
         validated[package_id] = package_record
+
     packages = validated
+    if fetched_online:
+        var cache_absolute := ProjectSettings.globalize_path(MANIFEST_CACHE_PATH)
+        DirAccess.make_dir_recursive_absolute(cache_absolute.get_base_dir())
+        var cache := FileAccess.open(MANIFEST_CACHE_PATH, FileAccess.WRITE)
+        if cache != null:
+            cache.store_string(raw_manifest)
+            cache.close()
     manifest_loaded.emit(packages.size())
     return true
 
