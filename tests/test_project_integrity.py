@@ -636,7 +636,7 @@ require('_v64_progression["record_contract_completion"]' in backend_source, "job
 require('_v64_progression["record_vehicle_distance"]' in backend_source, "server-validated vehicle telemetry advances driving milestones")
 require('_v64_progression["record_offence"]' in backend_source, "wanted-list increases create persistent offence records")
 require('func fetch_progression()' in api_source and '"/me/progression"' in api_source, "client fetches persistent progression from backend")
-require('completed_operation in ["login", "register", "complete_job"]' in api_source, "successful contract payouts refresh the authoritative wallet snapshot")
+require('completed_operation == "complete_job"' in api_source and "fetch_v22_economy_account()" in api_source, "successful contract payouts refresh the authoritative wallet snapshot")
 require('func set_progression_title(' in api_source and '"/me/progression/title"' in api_source, "client title selection uses authenticated server endpoint")
 require('func apply_server_progression(' in achievement_source, "profile UI hydrates stats and achievements from server snapshot")
 require('_evaluate_achievements(_changed_stat: String)' in achievement_source, "client does not award achievements optimistically")
