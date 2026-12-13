@@ -1797,6 +1797,11 @@ class LiveWorld:
             if chat_n>5:return False
         self.rate[account_id]=(now,count,chat_at,chat_n); return True
 live_world = LiveWorld()
+
+def live_server_player_count(server_id: str) -> int:
+    prefix = str(server_id).strip() + ":"
+    return sum(1 for room, _socket in live_world.by_account.values() if room.startswith(prefix))
+
 def account_server_id(account_id: int) -> Optional[str]:
     with SessionLocal() as db:
         account = db.get(Account, account_id)
@@ -1822,13 +1827,18 @@ def account_from_token(token: str) -> Optional[int]:
 
 @app.get("/multiplayer/rooms")
 def multiplayer_rooms(account: Account = Depends(current_account)):
-    return {"server_id":os.getenv("GAME_SERVER_ID", "main"),"protocol":21,"rooms":live_world.room_list(),"max_room_capacity":live_world.MAX_ROOM,"online":len(live_world.by_account),"max_connections":live_world.MAX_CONNECTIONS,"pose_interest_radius":live_world.POSE_INTEREST_RADIUS,"metrics":dict(live_world.metrics),"scope":"single_process"}
+    prefix = account.server_id + ":"
+    rooms = [
+        {"room": row["room"].split(":", 1)[1], "players": row["players"], "capacity": row["capacity"]}
+        for row in live_world.room_list() if row["room"].startswith(prefix)
+    ]
+    return {"server_id":account.server_id,"protocol":21,"rooms":rooms,"max_room_capacity":live_world.MAX_ROOM,"online":live_server_player_count(account.server_id),"max_connections":live_world.MAX_CONNECTIONS,"pose_interest_radius":live_world.POSE_INTEREST_RADIUS,"metrics":dict(live_world.metrics),"scope":"single_process_server_shard"}
 
 @app.get("/multiplayer/servers")
 def multiplayer_servers(user: UserAccount = Depends(current_user_account)):
     """Return configured server targets without exposing deployment secrets."""
     local_id = os.getenv("GAME_SERVER_ID", "main").strip() or "main"
-    return public_directory(local_online=len(live_world.by_account), local_server_id=local_id)
+    return public_directory(local_online=live_server_player_count(local_id), local_server_id=local_id)
 
 POLICE_CUSTODY_POSITION = {"x": 10.5, "y": -145.15, "z": -10.4, "heading": 0.0}
 GUARD_CIVILIAN_CUSTODY_POSITION = {"x": -11.0, "y": -149.75, "z": -9.8, "heading": 0.0}
