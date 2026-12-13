@@ -1735,6 +1735,15 @@ func _build_online_panel(root: Control) -> void:
 
 func _on_player_entered_world() -> void:
     if not ApiClient.access_token.is_empty():
+        # Returning characters resume their last server-validated position.
+        # New characters remain on the onboarding route and must not inherit a
+        # default or another character's spawn position.
+        if bool(GameCore.profile.get("resume_last_position", false)):
+            var saved_position: Array = GameCore.profile.get("last_spawn", [])
+            if saved_position.size() >= 3:
+                var candidate := Vector3(float(saved_position[0]), float(saved_position[1]), float(saved_position[2]))
+                if absf(candidate.x) < 4500.0 and absf(candidate.z) < 4250.0 and candidate.y >= -5.0 and candidate.y < 100.0:
+                    player.global_position = candidate
         var err: Error = ApiClient.start_world_session() # Keep the world selected for this server.
         if err != OK:
             _set_status("تم تحميل الشخصية، لكن تعذر بدء جلسة العالم: " + str(err))
