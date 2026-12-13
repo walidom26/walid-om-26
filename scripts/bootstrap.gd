@@ -23,21 +23,35 @@ func _build_boot_ui() -> void:
     background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     add_child(background)
 
+    var brand := TextureRect.new()
+    brand.name = "WiseCityBootBrand"
+    brand.texture = load("res://assets/ui/wise_city_splash.svg") as Texture2D
+    brand.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    brand.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+    brand.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+    brand.modulate = Color(0.72, 0.78, 0.84, 0.48)
+    brand.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    add_child(brand)
+
     var center := CenterContainer.new()
     center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     add_child(center)
 
     var column := VBoxContainer.new()
-    column.custom_minimum_size = Vector2(420, 220)
-    column.add_theme_constant_override("separation", 18)
+    column.custom_minimum_size = Vector2(320, 0)
+    column.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+    column.add_theme_constant_override("separation", 12)
     center.add_child(column)
 
-    var title := Label.new()
-    title.text = "WISE CITY RP"
-    title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    title.add_theme_font_size_override("font_size", 34)
-    title.add_theme_color_override("font_color", Color(0.82, 0.91, 0.91))
-    column.add_child(title)
+    var logo := TextureRect.new()
+    logo.name = "WiseCityBootLogo"
+    logo.texture = load("res://assets/ui/wise_city_splash.svg") as Texture2D
+    logo.custom_minimum_size = Vector2(320, 180)
+    logo.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+    logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+    logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+    logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    column.add_child(logo)
 
     _status = Label.new()
     _status.text = "جارٍ تجهيز المدينة"
