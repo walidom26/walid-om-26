@@ -565,7 +565,7 @@ func _show_server_selection(servers: Array) -> void:
 func _show_character_slot(characters: Array) -> void:
     _clear()
     var server_id := ApiClient.selected_server_id
-    _title("شخصيتك في " + server_id.to_upper(), "لكل حساب شخصية واحدة مستقلة في كل سيرفر. اختر المتابعة أو أنشئ شخصية جديدة.")
+    _title("شخصيتك في " + server_id.to_upper(), "لكل حساب شخصية مستقلة في كل سيرفر. سيتم فتح شخصيتك المحفوظة تلقائياً أو إنشاء شخصية جديدة إذا لم تكن موجودة.")
     var existing: Dictionary = {}
     for raw_character in characters:
         if raw_character is Dictionary and str(raw_character.get("server_id", "")) == server_id:
@@ -1227,10 +1227,12 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             _hair_color = str(a.get("hair_color", "black"))
             _outfit = a.get("outfit", _outfit)
             _active_character_appearance = a.duplicate(true)
-            # Both returning players and newly-created characters land on the same
-            # server-specific player lobby. The world is entered only after the
-            # player explicitly presses "بدء اللعبة".
-            _show_player_lobby()
+            if _onboarding:
+                # New character: finish appearance selection before showing the lobby.
+                _show_character()
+            else:
+                # Returning character: go straight to the player lobby.
+                _show_player_lobby()
         "appearance_save":
             _active_character_appearance = {"gender":_gender,"skin_tone":_skin,"hair_style":_hair,"hair_color":_hair_color,"outfit":_outfit.duplicate(true)}
             _active_character_profile["display_name"] = str(_active_character_profile.get("display_name", GameCore.profile.get("name", "شخصيتي")))
