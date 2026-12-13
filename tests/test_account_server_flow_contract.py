@@ -42,7 +42,8 @@ assert '"characters":' in events and "_show_character_slot" in events
 assert '"character_select":' in events and "ApiClient.fetch_profile()" in events
 assert '"character_create":' in events and "ApiClient.fetch_profile()" in events
 
-for server_id in ['"server_id": "main"', '"server_id": "elite"', '"server_id": "royal"', '"server_id": "prime"']:
+assert 'os.getenv("GAME_SERVER_ID", "main")' in directory, "main/LEGACY is the default server slot"
+for server_id in ['"server_id": "elite"', '"server_id": "royal"', '"server_id": "prime"']:
     assert server_id in directory, f"missing server slot: {server_id}"
 assert '"world": "wise-city"' in directory
 assert '"status": "configured"' in directory
