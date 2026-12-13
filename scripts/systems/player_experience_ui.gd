@@ -32,7 +32,6 @@ var _brand_elapsed := 0.0
 var _loading_overlay: Control
 var _loading_reason: Label
 var _loading_detail: Label
-var _loading_ring: TextureRect
 var _loading_active := false
 var _content_retry_button: Button
 
@@ -43,10 +42,6 @@ const GOLD := Color("#e2b968")
 const BASE := Color("#101a20")
 const PANEL := Color("#1b2a31")
 const DISCORD_INVITE_URL := "https://discord.gg/KzwbzX3Uc"
-
-func _process(delta: float) -> void:
-    if _loading_active and is_instance_valid(_loading_ring):
-        _loading_ring.rotation = fposmod(_loading_ring.rotation + delta * TAU / 2.8, TAU)
 
 func _build_loading_overlay() -> void:
     _loading_overlay = Control.new()
@@ -79,14 +74,6 @@ func _build_loading_overlay() -> void:
     logo.size = Vector2(232, 130)
     logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
     logo_stage.add_child(logo)
-    _loading_ring = TextureRect.new()
-    _loading_ring.texture = load("res://assets/ui/wise_city_glow_orbit.svg") as Texture2D
-    _loading_ring.position = Vector2(0, 0)
-    _loading_ring.size = Vector2(280, 170)
-    _loading_ring.pivot_offset = Vector2(140, 85)
-    _loading_ring.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-    _loading_ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    logo_stage.add_child(_loading_ring)
     _loading_reason = Label.new()
     _loading_reason.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     _loading_reason.add_theme_font_size_override("font_size", 21)
