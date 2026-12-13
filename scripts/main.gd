@@ -2,8 +2,6 @@ extends Node3D
 ## V20 compatibility: preserve the account, appearance and touch-control journey.
 
 const WALKER_SCRIPT = preload("res://scripts/player.gd")
-const PEDESTRIAN_SCRIPT = preload("res://scripts/pedestrian.gd")
-const CROWD_NPC_VISUAL_SCRIPT = preload("res://scripts/crowd_npc_visual.gd")
 const VEHICLE_SCRIPT = preload("res://scripts/vehicle.gd")
 const VEHICLE_VISUAL_FACTORY = preload("res://scripts/vehicle_visual_factory.gd")
 const CHARACTER_VISUAL_SCRIPT = preload("res://scripts/character_visual.gd")
@@ -93,7 +91,6 @@ var admin_target_input: LineEdit
 var admin_reason_input: LineEdit
 var admin_action_select: OptionButton
 var remote_players: Dictionary = {}
-var pedestrians: Array[CharacterBody3D] = []
 var ticket_subject_input: LineEdit
 var ticket_message_input: LineEdit
 var chat_message_input: LineEdit
@@ -125,7 +122,7 @@ var player_experience_ui: CanvasLayer
 var admin_dashboard: CanvasLayer
 var v26_social_dashboard: CanvasLayer
 var touch_buttons: Dictionary = {}
-var touch_settings: Dictionary = {"scale":1.0,"alpha":0.82,"positions":{},"shadows":true,"weather_effects":true,"crowd_effects":true,"low_end_mode":false}
+var touch_settings: Dictionary = {"scale":1.0,"alpha":0.82,"positions":{},"shadows":true,"weather_effects":true,"low_end_mode":false}
 var _pbr_texture_cache: Dictionary = {}
 var police_hq_points: Array[Dictionary] = []
 var police_hq_offset := Vector3.ZERO
@@ -876,43 +873,6 @@ func _build_player() -> void:
     camera.current = true
     camera_pivot.add_child(camera)
     player.camera_pivot = camera_pivot
-
-func _build_pedestrians() -> void:
-    # Several independent male/female citizens make the city feel populated
-    # even in offline mode. Each uses the same articulated rig as the player.
-    # Routes stay on the inner sidewalk lanes of six city blocks.
-    # Previous routes cut across road lanes at x/z +/-5; these are now sidewalk-only loops.
-    var sidewalk_y := 0.28
-    var routes: Array[Array] = [
-        [Vector3(-42, sidewalk_y, 5.35), Vector3(-30, sidewalk_y, 5.35), Vector3(-30, sidewalk_y, 18.65), Vector3(-42, sidewalk_y, 18.65)],
-        [Vector3(30, sidewalk_y, 5.35), Vector3(42, sidewalk_y, 5.35), Vector3(42, sidewalk_y, 18.65), Vector3(30, sidewalk_y, 18.65)],
-        [Vector3(-42, sidewalk_y, -18.65), Vector3(-30, sidewalk_y, -18.65), Vector3(-30, sidewalk_y, -5.35), Vector3(-42, sidewalk_y, -5.35)],
-        [Vector3(30, sidewalk_y, -18.65), Vector3(42, sidewalk_y, -18.65), Vector3(42, sidewalk_y, -5.35), Vector3(30, sidewalk_y, -5.35)],
-        [Vector3(-18.65, sidewalk_y, 30), Vector3(-5.35, sidewalk_y, 30), Vector3(-5.35, sidewalk_y, 42), Vector3(-18.65, sidewalk_y, 42)],
-        [Vector3(5.35, sidewalk_y, -42), Vector3(18.65, sidewalk_y, -42), Vector3(18.65, sidewalk_y, -30), Vector3(5.35, sidewalk_y, -30)]
-    ]
-    for i in range(routes.size()):
-        var pedestrian := CharacterBody3D.new()
-        pedestrian.name = "CityPedestrian_%02d" % i
-        pedestrian.set_script(PEDESTRIAN_SCRIPT)
-        var visual := Node3D.new()
-        visual.name = "CharacterVisual"
-        visual.set_script(CROWD_NPC_VISUAL_SCRIPT)
-        visual.call("set_variant", i)
-        pedestrian.add_child(visual)
-        var collision := CollisionShape3D.new()
-        var shape := CapsuleShape3D.new()
-        shape.radius = 0.34
-        shape.height = 1.75
-        collision.shape = shape
-        collision.position.y = 0.88
-        pedestrian.add_child(collision)
-        add_child(pedestrian)
-        var typed_route: Array[Vector3] = []
-        for point in routes[i]:
-            typed_route.append(point)
-        pedestrian.configure(typed_route, 1.25 + float(i % 3) * 0.3, i)
-        pedestrians.append(pedestrian)
 
 func _build_vehicle() -> void:
     vehicle = CharacterBody3D.new()
@@ -2584,7 +2544,6 @@ func _load_touch_settings() -> void:
     touch_settings.alpha = clampf(float(config.get_value("controls", "alpha", 0.82)), 0.25, 1.0)
     touch_settings.shadows = bool(config.get_value("graphics", "shadows", true))
     touch_settings.weather_effects = bool(config.get_value("graphics", "weather_effects", true))
-    touch_settings.crowd_effects = bool(config.get_value("graphics", "crowd_effects", true))
     touch_settings.low_end_mode = bool(config.get_value("graphics", "low_end_mode", false))
     if is_instance_valid(world_sun): world_sun.shadow_enabled = touch_settings.shadows
     var positions: Dictionary = {}
@@ -2618,7 +2577,6 @@ func _show_touch_settings() -> void:
     _labeled_control(content, "شفافية الأزرار", alpha_slider)
     var shadows_toggle := CheckButton.new(); shadows_toggle.text = "الظلال الديناميكية"; shadows_toggle.button_pressed = bool(touch_settings.shadows); content.add_child(shadows_toggle)
     var weather_toggle := CheckButton.new(); weather_toggle.text = "مؤثرات الطقس"; weather_toggle.button_pressed = bool(touch_settings.weather_effects); content.add_child(weather_toggle)
-    var crowd_toggle := CheckButton.new(); crowd_toggle.text = "الحشود والتأثيرات المحيطة"; crowd_toggle.button_pressed = bool(touch_settings.crowd_effects); content.add_child(crowd_toggle)
     var low_end_toggle := CheckButton.new(); low_end_toggle.text = "وضع الجهاز الضعيف"; low_end_toggle.button_pressed = bool(touch_settings.low_end_mode); content.add_child(low_end_toggle)
     var x_slider := HSlider.new(); x_slider.min_value = 0; x_slider.max_value = 100; x_slider.step = 1
     var y_slider := HSlider.new(); y_slider.min_value = 0; y_slider.max_value = 100; y_slider.step = 1
@@ -2643,10 +2601,9 @@ func _show_touch_settings() -> void:
         touch_settings.alpha = alpha_slider.value
         touch_settings.shadows = shadows_toggle.button_pressed
         touch_settings.weather_effects = weather_toggle.button_pressed
-        touch_settings.crowd_effects = crowd_toggle.button_pressed
         touch_settings.low_end_mode = low_end_toggle.button_pressed
         if is_instance_valid(world_sun): world_sun.shadow_enabled = shadows_toggle.button_pressed
-        V26WorldService.set_preferences(true, false, weather_toggle.button_pressed, crowd_toggle.button_pressed, low_end_toggle.button_pressed)
+        V26WorldService.set_preferences(true, false, weather_toggle.button_pressed, false, low_end_toggle.button_pressed)
         for button_key in touch_buttons:
             var control: Control = touch_buttons[button_key]
             control.size = control.get_meta("default_size", control.size) * size_slider.value
@@ -2659,7 +2616,7 @@ func _show_touch_settings() -> void:
     content.add_child(save_button)
     var reset_button := Button.new(); reset_button.text = "إعادة الضبط للقيم الافتراضية"
     reset_button.pressed.connect(func():
-        touch_settings = {"scale":1.0,"alpha":0.82,"positions":{},"shadows":true,"weather_effects":true,"crowd_effects":true,"low_end_mode":false}
+        touch_settings = {"scale":1.0,"alpha":0.82,"positions":{},"shadows":true,"weather_effects":true,"low_end_mode":false}
         if is_instance_valid(world_sun): world_sun.shadow_enabled = true
         for key in touch_buttons:
             var control: Control = touch_buttons[key]
@@ -2696,7 +2653,6 @@ func _save_touch_settings() -> void:
     config.set_value("controls", "alpha", touch_settings.alpha)
     config.set_value("graphics", "shadows", touch_settings.shadows)
     config.set_value("graphics", "weather_effects", touch_settings.weather_effects)
-    config.set_value("graphics", "crowd_effects", touch_settings.crowd_effects)
     config.set_value("graphics", "low_end_mode", touch_settings.low_end_mode)
     for key in touch_settings.positions:
         var p: Vector2 = touch_settings.positions[key]
