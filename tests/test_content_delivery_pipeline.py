@@ -88,6 +88,9 @@ class ContentDeliveryPipelineTests(unittest.TestCase):
         self.assertIn("350 MiB delivery ceiling", workflow)
         self.assertIn("gh release create", workflow)
         self.assertIn("wise_city_rp.apk", workflow)
+        self.assertIn("needs: [build, test]", workflow)
+        self.assertIn("actions/download-artifact@v4", workflow)
+        self.assertIn("wise-city-compact-launcher-apk", workflow)
         self.assertIn("github.event_name == 'push' && github.ref == 'refs/heads/main'", workflow)
         self.assertIn("wise-city-content-manifest.json", workflow)
 
