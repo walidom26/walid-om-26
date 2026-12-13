@@ -129,12 +129,6 @@ func _add_fitted_mint_asset(category: String, asset_name: String, pos: Vector3,
     )
     text = replace_once(
         text,
-        '    _add_fitted_user_material("hospital/meeting_room",o+Vector3(14,4.9,48),Vector3(14,5,15))\n',
-        '    _add_fitted_mint_asset("interiors", "doctor_consultation_room", o + Vector3(14,4.9,48), Vector3(4.95,3.21,5.7))\n',
-        "hospital doctor consultation room",
-    )
-    text = replace_once(
-        text,
         '        _interior_box("LoungeBarCounter", offset + Vector3(0,0.72,-5.0), Vector3(9.0,1.4,1.4), Color(0.20,0.12,0.09))\n'
         '        _interior_box("LoungeBackBar", offset + Vector3(0,2.3,-8.5), Vector3(8.0,2.4,0.35), Color(0.25,0.16,0.10))\n',
         '        _add_fitted_mint_asset("interiors", "pub_bar_interior", offset + Vector3(0,0,-5.0), Vector3(7.64,2.968,4.36))\n',
