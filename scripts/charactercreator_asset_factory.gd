@@ -213,8 +213,10 @@ static func _resolve_hair_id(style: String, gender: String) -> String:
             return "none"
         "long":
             return "long01"
-        "afro":
+        "curly", "afro":
             return "afro01"
+        "buzz":
+            return "short04"
         "bob":
             return "bob02"
         "braid":
