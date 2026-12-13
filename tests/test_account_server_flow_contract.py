@@ -54,3 +54,11 @@ print("PASS: server selection happens before character-slot lookup")
 print("PASS: new character creation is available only after selecting a server")
 print("PASS: existing character is selected and its profile is reloaded")
 print("PASS: four branded server slots share the WISE CITY world")
+
+# The live city must be populated by connected players, not simulated pedestrians.
+main_world = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
+world_builder = (ROOT / "scripts/world_expansion.gd").read_text(encoding="utf-8")
+assert "Pedestrian.new(" not in main_world and "CrowdNpcVisual.new(" not in main_world
+assert "Pedestrian.new(" not in world_builder and "CrowdNpcVisual.new(" not in world_builder
+assert "Do not spawn local pedestrian NPCs into the playable world" in main_world
+print("PASS: live world and continuous city builder do not spawn pedestrian NPCs")
