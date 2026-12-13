@@ -99,3 +99,64 @@ def test_global_account_then_one_character_per_open_server(monkeypatch):
     assert players.status_code == 200, players.text
     assert all(int(row["account_id"]) != elite_id for row in players.json())
     assert client.get(f"/admin/players/{elite_id}", headers=selected_headers).status_code == 404
+
+
+def test_onboarding_progress_is_server_authoritative_and_monotonic(monkeypatch):
+    from app.main import Account, CharacterOnboarding, Profile, SessionLocal, make_token
+
+    client = TestClient(app)
+    email = f"onboard-{uuid.uuid4().hex[:12]}@test.invalid"
+    registered = client.post("/auth/register", json={"email": email, "password": "StrongPass!123"})
+    assert registered.status_code == 200, registered.text
+    global_headers = {"Authorization": "Bearer " + registered.json()["access_token"]}
+
+    monkeypatch.setenv("GAME_SERVERS_JSON", json.dumps([
+        {"server_id": "main", "name": "WISE CITY | LEGACY", "world": "wise-city", "status": "online", "capacity": 1000},
+    ]))
+    created = client.post(
+        "/account/characters",
+        headers=global_headers,
+        json={"server_id": "main", "display_name": f"Guide{uuid.uuid4().hex[:7]}"},
+    )
+    assert created.status_code == 200, created.text
+    character_headers = {"Authorization": "Bearer " + created.json()["access_token"]}
+
+    initial = client.get("/onboarding/progress", headers=character_headers)
+    assert initial.status_code == 200, initial.text
+    assert initial.json()["step"] == 0
+    assert initial.json()["completed"] is False
+
+    first = client.put("/onboarding/progress", headers=character_headers, json={"step": 1, "completed": False})
+    assert first.status_code == 200, first.text
+    skipped = client.put("/onboarding/progress", headers=character_headers, json={"step": 3, "completed": False})
+    assert skipped.status_code == 409, skipped.text
+    regressed = client.put("/onboarding/progress", headers=character_headers, json={"step": 0, "completed": False})
+    assert regressed.status_code == 409, regressed.text
+
+    for step in range(2, 7):
+        response = client.put("/onboarding/progress", headers=character_headers, json={"step": step, "completed": False})
+        assert response.status_code == 200, response.text
+    completed = client.put("/onboarding/progress", headers=character_headers, json={"step": 7, "completed": True})
+    assert completed.status_code == 200, completed.text
+    assert completed.json()["completed"] is True
+    duplicate = client.put("/onboarding/progress", headers=character_headers, json={"step": 7, "completed": True})
+    assert duplicate.status_code == 200, duplicate.text
+
+    # A separate server character owns a separate tutorial record.
+    with SessionLocal() as db:
+        global_user_id = int(registered.json()["user_id"])
+        other = Account(user_id=global_user_id, email=email, password_hash="test-only", server_id="elite")
+        db.add(other)
+        db.flush()
+        other_id = other.id
+        db.add(Profile(account_id=other_id, display_name="EliteGuide"))
+        db.add(CharacterOnboarding(account_id=other_id, step=2, completed=False))
+        db.commit()
+    other_headers = {"Authorization": "Bearer " + make_token(other_id)}
+    other_progress = client.get("/onboarding/progress", headers=other_headers)
+    assert other_progress.status_code == 200, other_progress.text
+    assert other_progress.json()["step"] == 2
+    assert other_progress.json()["completed"] is False
+    final_main = client.get("/onboarding/progress", headers=character_headers)
+    assert final_main.json()["step"] == 7
+    assert final_main.json()["completed"] is True
