@@ -156,18 +156,24 @@ func _update_gear() -> void:
 func _check_collision_damage(pre_collision_velocity: Vector3) -> void:
     if _collision_damage_cooldown > 0.0 or get_slide_collision_count() <= 0:
         return
-    var collision := get_slide_collision(0)
-    var collision_normal := collision.get_normal()
-    if collision_normal.y > 0.65:
-        return
-    # The collision normal points away from the obstacle. Only the velocity
-    # directed into that surface contributes to impact severity.
-    var impact_speed := maxf(0.0, -pre_collision_velocity.dot(collision_normal))
+    var impact_speed := 0.0
+    var impact_normal := Vector3.ZERO
+    # A floor contact can be collision index 0 while a wall hit is index 1.
+    # Inspect every contact and use the strongest horizontal impact.
+    for index in range(get_slide_collision_count()):
+        var collision := get_slide_collision(index)
+        var collision_normal := collision.get_normal()
+        if collision_normal.y > 0.65:
+            continue
+        var approach_speed := maxf(0.0, -pre_collision_velocity.dot(collision_normal))
+        if approach_speed > impact_speed:
+            impact_speed = approach_speed
+            impact_normal = collision_normal
     if impact_speed < 8.0:
         return
     var damage := int(clampf((impact_speed - 7.0) * 1.8, 1.0, 100.0))
     health_percent = maxf(0.0, health_percent - float(damage) / 10.0)
     speed = move_toward(speed, 0.0, impact_speed * 0.55)
-    velocity = velocity.slide(collision_normal)
+    velocity = velocity.slide(impact_normal)
     _collision_damage_cooldown = 0.65
     collision_damage.emit(damage, health_percent, impact_speed)
