@@ -202,6 +202,10 @@ require('world_expansion.call("build_world")' in main_source, "continuous metrop
 require('func _create_complete_city()' in world_expansion_source, "continuous metropolitan city builder exists")
 require('CITY_NEIGHBORHOOD_COUNT := 5' in world_expansion_source and 'CITY_NEIGHBORHOOD_SPACING := 1250.0' in world_expansion_source, "continuous city has a 5x5 neighborhood layout at 1.25 km spacing")
 require('WORLD_SIZE := Vector2(9000.0, 8500.0)' in world_expansion_source, "continuous world bounds are 9 km by 8.5 km (76.5 km²)")
+require("player.position = Vector3(125.0, 0.15, -1125.0)" in main_source, "player starts in the reserved Civic Center park, not on the road junction")
+require('GameCore.profile["last_spawn"] = [125.0, 0.15, -1125.0]' in (ROOT / "scripts/systems/player_experience_ui.gd").read_text(encoding="utf-8"), "offline preview persists the safe Civic Center park spawn")
+require("absf(candidate.x) < 4500.0" in main_source and "absf(candidate.z) < 4250.0" in main_source, "saved player positions are validated against full world bounds rather than a 260 m radius")
+require("if (row + col) % 3 == 0:" in world_expansion_source and "var park_center := center + Vector3(125.0, -0.03, 125.0)" in world_expansion_source, "Civic Center spawn corresponds to a generated neighborhood park")
 require('MAINLAND_SIZE := Vector2(6800.0, 7000.0)' in world_expansion_source, "continuous city mainland is separated from the three offshore landmasses")
 require((api_client.count("func set_owned_vehicle_lock(") == 1), "owned vehicle lock API method is declared exactly once")
 require('"ConnectedDriveableRoadNetwork"' in world_expansion_source and 'shape.set_faces(_road_faces)' in world_expansion_source, "continuous roads have a collision mesh")
@@ -428,7 +432,7 @@ experience_ui_source = (ROOT / "scripts/systems/player_experience_ui.gd").read_t
 shell_block = experience_ui_source.split("func _build_shell() -> void:", 1)[1].split("\nfunc _clear()", 1)[0]
 require("_build_loading_overlay()" in shell_block and shell_block.find("scroll.add_child(_body)") < shell_block.find("_build_loading_overlay()"), "connection overlay is layered above the onboarding shell")
 loading_block = experience_ui_source.split("func _build_loading_overlay() -> void:", 1)[1].split("\nfunc _operation_title", 1)[0]
-require("logo_stage.add_child(logo)" in loading_block and "logo_stage.add_child(_loading_ring)" in loading_block and "wise_city_glow_orbit.svg" in loading_block and "_loading_ring.rotation = fposmod(_loading_ring.rotation + delta * TAU / 2.8, TAU)" in experience_ui_source, "loading logo is surrounded by a continuously animated orbital ring")
+require("logo_stage.add_child(logo)" in loading_block and "wise_city_splash.svg" in loading_block and "_loading_ring" not in experience_ui_source and "wise_city_glow_orbit.svg" not in experience_ui_source and "_orbit_cars" not in experience_ui_source, "loading logo is clean and has no rotating car or orbital decorations")
 
 
 # V67: connected player-facing custody controls and synchronized social emotes.

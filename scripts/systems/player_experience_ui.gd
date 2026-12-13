@@ -27,14 +27,11 @@ var _appearance_controls: Dictionary = {}
 var _phone_page := "الرئيسية"
 var _training_controls: Array[OptionButton] = []
 var _active_training_course := ""
-var _orbit_cars: Array[Label] = []
-var _orbit_elapsed := 0.0
 var _brand_logo: TextureRect
 var _brand_elapsed := 0.0
 var _loading_overlay: Control
 var _loading_reason: Label
 var _loading_detail: Label
-var _loading_ring: TextureRect
 var _loading_active := false
 var _content_retry_button: Button
 
@@ -45,27 +42,6 @@ const GOLD := Color("#e2b968")
 const BASE := Color("#101a20")
 const PANEL := Color("#1b2a31")
 const DISCORD_INVITE_URL := "https://discord.gg/KzwbzX3Uc"
-
-func _process(delta: float) -> void:
-    if is_instance_valid(_brand_logo):
-        _brand_elapsed = fmod(_brand_elapsed + delta, 3.6)
-        var phase := _brand_elapsed / 3.6 * TAU
-        _brand_logo.rotation = sin(phase) * deg_to_rad(1.4)
-        _brand_logo.scale = Vector2.ONE * (1.0 + 0.0125 * (0.5 + 0.5 * sin(phase)))
-    if _loading_active and is_instance_valid(_loading_ring):
-        _loading_ring.rotation = fposmod(_loading_ring.rotation + delta * TAU / 2.8, TAU)
-    if _orbit_cars.is_empty():
-        return
-    _orbit_elapsed = fmod(_orbit_elapsed + delta * 0.72, TAU)
-    var center := Vector2(160.0, 92.0)
-    for i in range(_orbit_cars.size()):
-        var car := _orbit_cars[i]
-        if not is_instance_valid(car):
-            continue
-        var angle := _orbit_elapsed + TAU * float(i) / float(_orbit_cars.size())
-        var orbit := Vector2(cos(angle) * 150.0, sin(angle) * 78.0)
-        car.position = center + orbit - car.size * 0.5
-        car.rotation = cos(angle) * 0.12
 
 func _build_loading_overlay() -> void:
     _loading_overlay = Control.new()
@@ -98,14 +74,6 @@ func _build_loading_overlay() -> void:
     logo.size = Vector2(232, 130)
     logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
     logo_stage.add_child(logo)
-    _loading_ring = TextureRect.new()
-    _loading_ring.texture = load("res://assets/ui/wise_city_glow_orbit.svg") as Texture2D
-    _loading_ring.position = Vector2(0, 0)
-    _loading_ring.size = Vector2(280, 170)
-    _loading_ring.pivot_offset = Vector2(140, 85)
-    _loading_ring.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-    _loading_ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    logo_stage.add_child(_loading_ring)
     _loading_reason = Label.new()
     _loading_reason.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     _loading_reason.add_theme_font_size_override("font_size", 21)
@@ -257,9 +225,12 @@ func _build_shell() -> void:
     # That left only the dim overlay visible on some Android landscape devices.
     # Give the authentication/character card a real responsive footprint.
     var viewport_size := get_viewport().get_visible_rect().size
+    # Fit narrow Android portrait screens as well as landscape phones.
+    # The previous 420x500 minimum could force the card beyond the viewport,
+    # hiding fields and actions on compact devices.
     _card.custom_minimum_size = Vector2(
-        minf(560.0, maxf(420.0, viewport_size.x - 48.0)),
-        minf(620.0, maxf(500.0, viewport_size.y - 32.0))
+        minf(560.0, maxf(280.0, viewport_size.x - 32.0)),
+        minf(620.0, maxf(260.0, viewport_size.y - 24.0))
     )
     _card.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
     _card.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -292,33 +263,23 @@ func _clear() -> void:
     _status = null
 
 func _title(text: String, subtitle: String = "") -> void:
-    _orbit_cars.clear()
     var logo_stage := Control.new()
-    logo_stage.name = "WiseCityLogoOrbitStage"
-    logo_stage.custom_minimum_size = Vector2(320, 184)
+    logo_stage.name = "WiseCityBrandStage"
+    logo_stage.custom_minimum_size = Vector2(320, 170)
     logo_stage.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
     _body.add_child(logo_stage)
     var brand := TextureRect.new()
     brand.name = "WiseCityLuxuryBrand"
     brand.texture = load("res://assets/ui/wise_city_splash.svg") as Texture2D
-    brand.position = Vector2(20, 13)
-    brand.size = Vector2(280, 158)
-    brand.custom_minimum_size = Vector2(280, 158)
+    brand.position = Vector2(8, 4)
+    brand.size = Vector2(304, 162)
+    brand.custom_minimum_size = Vector2(304, 162)
     brand.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
     brand.pivot_offset = brand.custom_minimum_size * 0.5
+    brand.mouse_filter = Control.MOUSE_FILTER_IGNORE
     _brand_logo = brand
     _brand_elapsed = 0.0
     logo_stage.add_child(brand)
-    # Lightweight orbiting traffic accents around the brand for loading/auth screens.
-    for car_glyph in ["🏎️", "🚘", "🚓"]:
-        var car := Label.new()
-        car.text = car_glyph
-        car.add_theme_font_size_override("font_size", 23)
-        car.add_theme_color_override("font_color", GOLD)
-        car.size = Vector2(34, 30)
-        car.mouse_filter = Control.MOUSE_FILTER_IGNORE
-        logo_stage.add_child(car)
-        _orbit_cars.append(car)
     var heading := Label.new()
     heading.text = text
     heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -405,56 +366,96 @@ func _status_line() -> void:
 
 func _show_auth() -> void:
     _clear()
-    _title("ابدأ رحلتك", "سجّل الدخول إلى حسابك، أو أنشئ حساباً جديداً واحفظ شخصيتك على الخادم.")
-    _server = _field("عنوان API الآمن — https://…", false, ApiClient.api_base_url)
-    _button("حفظ عنوان الخادم", func():
-        var ok := ApiClient.configure_server(_server.text)
-        _server_note.text = "تم حفظ العنوان. اختبر جاهزية الخادم قبل إنشاء الحساب." if ok else "العنوان غير صالح. استخدم HTTPS آمناً؛ HTTP مسموح فقط للتطوير المحلي."
-        _message(_server_note.text)
-    )
-    _button("اختبار اتصال الخادم وقاعدة البيانات", func():
-        if ApiClient.api_base_url.strip_edges().is_empty():
-            _server_note.text = "أدخل عنوان API الآمن واحفظه أولاً."
-            return
-        _server_note.text = "جارٍ فحص HTTPS واتصال قاعدة البيانات…"
-        var err := ApiClient.check_server_health()
-        if err != OK:
-            _server_note.text = "تعذر بدء الفحص: " + str(err)
-    )
+    _title("مرحباً بك في WISE CITY RP", "عِش مدينتك، ابنِ شخصيتك، واكتب قصتك.")
     _email = _field("البريد الإلكتروني")
     _email.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_EMAIL_ADDRESS
     _password = _field("كلمة المرور", true)
-    _display_name = _field("اسم الشخصية — عند إنشاء الحساب")
+    _display_name = _field("اسم الشخصية — عند إنشاء الحساب أو التجربة المحلية")
     _button("تسجيل الدخول", func():
         if _validate_login():
             _onboarding = false
             var err := ApiClient.login(_email.text.strip_edges(), _password.text)
-            if err != OK: _message("تعذر بدء تسجيل الدخول: " + str(err))
+            if err != OK:
+                _message("تعذر بدء تسجيل الدخول: " + str(err))
     , true)
-    _button("إنشاء حساب وشخصية", func():
-        if not _validate_login(true): return
+    _button("إنشاء حساب جديد", func():
+        if not _validate_login(true):
+            return
         _onboarding = true
         var err := ApiClient.register_account(_email.text.strip_edges(), _password.text, _display_name.text.strip_edges())
         if err != OK:
             _onboarding = false
             _message("تعذر إنشاء الحساب: " + str(err))
     )
-    _button("نسيت كلمة المرور؟", func():
-        _message("استعادة البريد غير مفعّلة: يتطلب الخادم إعداد مزوّد بريد موثوق لإرسال رابط آمن. لا نعرض نجاحاً زائفاً.")
+    _button("دخول محلي لتجربة المدينة دون إنترنت", _enter_local_preview)
+    var advanced := VBoxContainer.new()
+    advanced.name = "AdvancedServerSettings"
+    advanced.visible = false
+    advanced.add_theme_constant_override("separation", 8)
+    _body.add_child(advanced)
+    var toggle := _button("إعدادات الاتصال المتقدمة", func():
+        advanced.visible = not advanced.visible
     )
+    _body.move_child(toggle, _body.get_child_count() - 2)
+    _server = LineEdit.new()
+    _server.placeholder_text = "عنوان خادم API — HTTPS"
+    _server.text = ApiClient.api_base_url
+    _server.alignment = HORIZONTAL_ALIGNMENT_LEFT
+    _server.custom_minimum_size.y = 48
+    _server.add_theme_stylebox_override("normal", _field_style())
+    _server.add_theme_stylebox_override("focus", _field_style(true))
+    advanced.add_child(_server)
+    var save_button := Button.new()
+    save_button.text = "حفظ عنوان الخادم"
+    save_button.custom_minimum_size.y = 44
+    save_button.pressed.connect(func():
+        var ok := ApiClient.configure_server(_server.text)
+        _server_note.text = "تم حفظ عنوان الخادم." if ok else "العنوان غير صالح. استخدم HTTPS، أو localhost للتطوير."
+        _message(_server_note.text)
+    )
+    advanced.add_child(save_button)
+    var health_button := Button.new()
+    health_button.text = "فحص اتصال الخادم"
+    health_button.custom_minimum_size.y = 44
+    health_button.pressed.connect(func():
+        if ApiClient.api_base_url.strip_edges().is_empty():
+            _message("لم يُضبط خادم بعد. يمكنك تجربة المدينة محلياً.")
+            return
+        var err := ApiClient.check_server_health()
+        if err != OK:
+            _message("تعذر بدء فحص الخادم: " + str(err))
+    )
+    advanced.add_child(health_button)
     _server_note = Label.new()
-    _server_note.text = "لم يُحفظ عنوان خادم بعد. أدخل عنوان API الإنتاجي عبر HTTPS ثم اختبر جاهزية الخادم." if ApiClient.api_base_url.is_empty() else "عنوان الخادم محفوظ. اختبر جاهزيته واتصال قاعدة البيانات قبل تسجيل الدخول."
+    _server_note.text = "الخادم غير مضبوط على هذا الجهاز." if ApiClient.api_base_url.is_empty() else "عنوان الخادم محفوظ؛ افحص جاهزيته قبل تسجيل الدخول."
     _server_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
     _server_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     _server_note.add_theme_color_override("font_color", GOLD)
-    _body.add_child(_server_note)
+    advanced.add_child(_server_note)
     _status_line()
     var note := Label.new()
-    note.text = "Google غير متاح حتى إعداد OAuth موثّق للخادم. لا تُدخل كلمة المرور إلا على API موثوق عبر HTTPS."
+    note.text = "الدخول المحلي لا ينشئ حساباً ولا يفعّل اللعب الجماعي أو الحفظ السحابي."
     note.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
     note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     note.add_theme_color_override("font_color", MUTED)
     _body.add_child(note)
+
+func _enter_local_preview() -> void:
+    var local_name := _display_name.text.strip_edges() if is_instance_valid(_display_name) else ""
+    if local_name.length() < 3 or local_name.length() > 24:
+        _message("اكتب اسماً من 3 إلى 24 حرفاً للدخول التجريبي.")
+        return
+    # Explicit offline preview only: no server account or multiplayer claim.
+    GameCore.profile["name"] = local_name
+    GameCore.profile["last_spawn"] = [125.0, 0.15, -1125.0]
+    if not GameCore.save_local():
+        _message("تعذر حفظ ملف التجربة على هذا الجهاز.")
+        return
+    _onboarding = false
+    _is_entered = true
+    _root.visible = false
+    appearance_ready.emit({})
+    entered_world.emit()
 
 func _validate_login(needs_name := false) -> bool:
     var api_url := ApiClient.api_base_url.strip_edges().to_lower()
