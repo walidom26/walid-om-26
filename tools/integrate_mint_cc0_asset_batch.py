@@ -127,6 +127,18 @@ func _add_fitted_mint_asset(category: String, asset_name: String, pos: Vector3,
     )
     text = replace_once(
         text,
+        '    _interior_box("Hospital_ORFloor",o+Vector3(10.2,0.015,7.4),Vector3(10.7,0.06,10.8),Color(0.20,0.39,0.38))\n',
+        '    _interior_box("Hospital_RadiologyFloor",o+Vector3(10.2,0.015,7.4),Vector3(10.7,0.06,10.8),Color(0.20,0.39,0.38))\n',
+        "hospital radiology room label",
+    )
+    text = replace_once(
+        text,
+        '    _interior_box("Hospital_ORMonitor",o+Vector3(13.6,1.55,6),Vector3(0.65,1.2,0.25),blue)\n',
+        '    _interior_box("Hospital_RadiologyMonitor",o+Vector3(13.6,1.55,6),Vector3(0.65,1.2,0.25),blue)\n',
+        "hospital radiology monitor",
+    )
+    text = replace_once(
+        text,
         '    _interior_box("Hospital_OperatingTable",o+Vector3(10.2,0.72,7.2),Vector3(2.7,0.55,4.2),Color(0.85,0.88,0.86))\n'
         '    _interior_box("Hospital_SurgicalLamp",o+Vector3(10.2,3.35,7.2),Vector3(3.2,0.25,1.4),Color(0.91,0.89,0.70))\n',
         '    _add_fitted_mint_asset("medical", "ct_scanner_machine", o + Vector3(10.2,0.0,7.2), Vector3(1.88,1.75,1.61))\n',
