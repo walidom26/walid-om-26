@@ -86,15 +86,9 @@ def import_batch() -> dict[str, Any]:
   destination_dir.mkdir(parents=True, exist_ok=True)
   destination = destination_dir / asset["filename"]
   url = "https://cdn.mint.gg/owned-artifacts/" + asset["cdn_id"]
-  payload = destination.read_bytes() if destination.is_file() else b""
-  try:
-   facts = validate_asset_payload(asset, payload) if payload else None
-  except Exception:
-   facts = None
-  if facts is None:
-   payload = download(url)
-   facts = validate_asset_payload(asset, payload)
-   destination.write_bytes(payload)
+  payload = download(url)
+  facts = validate_asset_payload(asset, payload)
+  destination.write_bytes(payload)
   records.append({"id":asset["id"],"category":asset["category"],"path":destination.relative_to(ROOT).as_posix(),
                   "source":asset["source"],"download_url":url,"license":"CC0 1.0 Universal",
                   "cdn_id":asset["cdn_id"],"sha256":hashlib.sha256(payload).hexdigest(),"bytes":len(payload),**facts})
