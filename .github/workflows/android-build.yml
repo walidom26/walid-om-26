@@ -753,6 +753,8 @@ jobs:
           python tests/test_role_npc_asset_catalog.py
           python tests/test_android_export_profile.py
           python tests/test_vehicle_lifestyle_ui.py
+          python tests/test_fetch_mint_cc0_asset_batch.py
+          python -m py_compile tools/integrate_mint_cc0_asset_batch.py
 
       - name: Audit real asset payloads and missing categories
         run: python tools/asset_readiness_audit.py
@@ -796,6 +798,7 @@ jobs:
           RELEASE_TAG="$(python3 -c 'import json; print(json.load(open("release-assets/content/wise-city-content-manifest.json", encoding="utf-8"))["package_version"])')"
           test -n "$RELEASE_TAG"
           gh release create "$RELEASE_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
             release-assets/wise_city_rp.apk \
             release-assets/content/wise-city-content-*.part \
             release-assets/content/wise-city-content-manifest.json \
