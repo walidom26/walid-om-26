@@ -164,7 +164,7 @@ func _add_fitted_mint_asset(category: String, asset_name: String, pos: Vector3,
         text,
         '            _interior_box("EMSMonitor", offset + Vector3(x,1.35,-1.0), Vector3(0.8,1.0,0.25), Color(0.12,0.35,0.36))\n',
         '            _interior_box("EMSMonitor", offset + Vector3(x,1.35,-1.0), Vector3(0.8,1.0,0.25), Color(0.12,0.35,0.36))\n'
-        '        _add_fitted_mint_asset("medical", "dental_clinic_room", offset + Vector3(9.0,0.0,1.5), Vector3(3.8,4.4,4.75))\n',
+        '        _add_fitted_mint_asset("interiors", "dental_clinic_room", offset + Vector3(9.0,0.0,1.5), Vector3(3.8,4.4,4.75))\n',
         "EMS dental clinic equipment",
     )
     path.write_text(text, encoding="utf-8")
