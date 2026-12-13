@@ -1806,8 +1806,8 @@ func _render_server_selection(servers: Array) -> void:
     title.text = "اختر سيرفرك — حساب واحد وشخصية مستقلة بكل سيرفر"
     title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     server_selection_container.add_child(title)
-    var order := ["legacy", "elite", "royal", "prime"]
-    var names := {"legacy":"WISE CITY | LEGACY", "elite":"WISE CITY | ELITE", "royal":"WISE CITY | ROYAL", "prime":"WISE CITY | PRIME"}
+    var order := ["main", "elite", "royal", "prime"]
+    var names := {"main":"WISE CITY | LEGACY", "elite":"WISE CITY | ELITE", "royal":"WISE CITY | ROYAL", "prime":"WISE CITY | PRIME"}
     var indexed: Dictionary = {}
     for item in servers:
         if item is Dictionary:
