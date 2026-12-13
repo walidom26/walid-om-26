@@ -225,6 +225,9 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
                 str(payload.get("plate", "—")),
                 _format_money(int(payload.get("bank", 0)))
             ]
+            # Refresh the server-owned garage immediately so a completed purchase
+            # appears there without requiring the player to close and reopen it.
+            ApiClient.fetch_my_vehicles()
         else:
             _status.text = "لم تتم عملية الشراء: %s" % str(payload.get("detail", "تحقق من رصيد البنك وحاول مجدداً."))
         _render_catalog()
