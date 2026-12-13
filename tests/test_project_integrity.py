@@ -299,7 +299,7 @@ require('anchor.add_to_group("world_costa_vista_foliage")' in world_v51, "V51 fo
 
 
 # V53: the licensed civilian crowd pack must contain real hydrated GLBs,
-# provenance, and the three embedded movement clips used by the live NPC visual.
+# provenance, and the three embedded movement clips; these assets are not spawned as ambient pedestrians.
 crowd_root = ROOT / "assets/models/user_pack/vinish_casual_people"
 crowd_manifest = json.loads((crowd_root / "manifest.json").read_text(encoding="utf-8"))
 crowd_license = (crowd_root / "LICENSE.txt").read_text(encoding="utf-8")
@@ -307,7 +307,7 @@ crowd_visual_source = (ROOT / "scripts/crowd_npc_visual.gd").read_text(encoding=
 require(crowd_manifest.get("count") == 12 and len(crowd_manifest.get("models", [])) == 12, "V53 includes 12 licensed civilian NPC models")
 require(crowd_manifest.get("license") == "CC BY 4.0" and "vinish.dev" in crowd_license, "V53 civilian NPC attribution and CC BY 4.0 notice are present")
 require(crowd_manifest.get("embedded_animations") == ["Idle", "Walk", "Run"], "V53 civilian NPC pack documents its embedded movement clips")
-require("CROWD_NPC_VISUAL_SCRIPT" in main_source and "set_script(CROWD_NPC_VISUAL_SCRIPT)" in main_source, "V53 pedestrian population uses the imported civilian NPC visual controller")
+require("func _build_pedestrians" not in main_source and "CityPedestrian_" not in main_source and "pedestrians.append" not in main_source, "multiplayer world has no ambient pedestrian NPC spawner; only connected human players populate it")
 require("AnimationPlayer" in crowd_visual_source and "set_motion" in crowd_visual_source, "V53 civilian NPC visual controller drives embedded animations")
 for record in crowd_manifest.get("models", []):
     model_path = crowd_root / str(record.get("file", ""))
