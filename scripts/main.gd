@@ -82,6 +82,8 @@ var contract_waypoint: Node3D
 var rp_panel: Control
 var player_name_label: Label
 var online_panel: PanelContainer
+var server_selection_container: VBoxContainer
+var account_form_container: VBoxContainer
 var online_status_label: Label
 var online_jobs_container: VBoxContainer
 var online_job_status_label: Label
@@ -1475,50 +1477,85 @@ func _build_online_panel(root: Control) -> void:
     var column := VBoxContainer.new()
     column.add_theme_constant_override("separation", 7)
     scroll.add_child(column)
-    var heading := Label.new()
-    heading.text = "الحساب والاتصال بالخادم"
-    heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    column.add_child(heading)
+    var server_title := Label.new()
+    server_title.text = "اختر السيرفر للدخول إلى مدينة وايز سيتي"
+    server_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    server_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    column.add_child(server_title)
+    server_selection_container = VBoxContainer.new()
+    server_selection_container.add_theme_constant_override("separation", 8)
+    column.add_child(server_selection_container)
+    var server_specs := [
+        {"id":"main","name":"LEGACY","symbol":"◆","color":Color("#C9A45C"),"open":true},
+        {"id":"elite","name":"ELITE","symbol":"◈","color":Color("#55B7E8"),"open":false},
+        {"id":"royal","name":"ROYAL","symbol":"✦","color":Color("#B58AE8"),"open":false},
+        {"id":"prime","name":"PRIME","symbol":"✧","color":Color("#69C69B"),"open":false}
+    ]
+    for server_data in server_specs:
+        var server_button := Button.new()
+        var server_state := "متاح — اضغط للدخول" if bool(server_data.open) else "قريباً — مغلق حالياً"
+        server_button.text = str(server_data.symbol) + "   WISE CITY | " + str(server_data.name) + "\n" + server_state
+        server_button.custom_minimum_size = Vector2(0, 62)
+        server_button.add_theme_color_override("font_color", server_data.color)
+        server_button.disabled = not bool(server_data.open)
+        var server_id := str(server_data.id)
+        server_button.pressed.connect(func():
+            if not ApiClient.select_multiplayer_server(server_id, "", "main"):
+                _online_feedback("تعذر اختيار هذا السيرفر")
+                return
+            server_selection_container.visible = false
+            account_form_container.visible = true
+            online_status_label.text = "السيرفر المختار: WISE CITY | LEGACY — أنشئ حسابك للدخول"
+        )
+        server_selection_container.add_child(server_button)
+    account_form_container = VBoxContainer.new()
+    account_form_container.add_theme_constant_override("separation", 7)
+    account_form_container.visible = false
+    column.add_child(account_form_container)
+    var account_heading := Label.new()
+    account_heading.text = "إنشاء حساب أو تسجيل الدخول — LEGACY"
+    account_heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    account_form_container.add_child(account_heading)
     online_status_label = Label.new()
     online_status_label.text = "الخادم غير متصل — أدخل عنوان API المنشور"
     online_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    column.add_child(online_status_label)
+    account_form_container.add_child(online_status_label)
     online_url_input = LineEdit.new()
     online_url_input.placeholder_text = "https://api.example.com"
     online_url_input.text = ApiClient.api_base_url
-    column.add_child(online_url_input)
+    account_form_container.add_child(online_url_input)
     var save_url := Button.new()
     save_url.text = "حفظ عنوان الخادم"
     save_url.pressed.connect(func():
         var ok: bool = ApiClient.configure_server(online_url_input.text)
         _online_feedback("تم حفظ العنوان" if ok else "عنوان غير صالح؛ استعمل http:// أو https://")
     )
-    column.add_child(save_url)
+    account_form_container.add_child(save_url)
     online_name_input = LineEdit.new()
     online_name_input.placeholder_text = "اسم الشخصية (للتسجيل)"
-    column.add_child(online_name_input)
+    account_form_container.add_child(online_name_input)
     online_email_input = LineEdit.new()
     online_email_input.placeholder_text = "البريد الإلكتروني"
     online_email_input.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_EMAIL_ADDRESS
-    column.add_child(online_email_input)
+    account_form_container.add_child(online_email_input)
     online_password_input = LineEdit.new()
     online_password_input.placeholder_text = "كلمة المرور — 10 أحرف على الأقل"
     online_password_input.secret = true
-    column.add_child(online_password_input)
+    account_form_container.add_child(online_password_input)
     var register_button := Button.new()
     register_button.text = "إنشاء حساب"
     register_button.pressed.connect(func():
         var err: Error = ApiClient.register_account(online_email_input.text, online_password_input.text, online_name_input.text)
         if err != OK: _online_feedback("تعذر إرسال الطلب: " + str(err))
     )
-    column.add_child(register_button)
+    account_form_container.add_child(register_button)
     var login_button := Button.new()
     login_button.text = "تسجيل الدخول"
     login_button.pressed.connect(func():
         var err: Error = ApiClient.login(online_email_input.text, online_password_input.text)
         if err != OK: _online_feedback("تعذر إرسال الطلب: " + str(err))
     )
-    column.add_child(login_button)
+    account_form_container.add_child(login_button)
     var profile_button := Button.new()
     profile_button.text = "تحميل ملفي المحفوظ من الخادم"
     profile_button.pressed.connect(func():
@@ -1732,9 +1769,7 @@ func _build_online_panel(root: Control) -> void:
     close_button.pressed.connect(func(): online_panel.visible = false)
     column.add_child(close_button)
 
-func _on_player_entered_world() -> void:
-    if not ApiClient.access_token.is_empty():
-        var err: Error = ApiClient.start_world_session("main")
+world_session("main")
         if err != OK:
             _set_status("تم تحميل الشخصية، لكن تعذر بدء جلسة العالم: " + str(err))
         else:
