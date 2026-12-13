@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from typing import Optional
 from fastapi import FastAPI, Depends, HTTPException, Header, WebSocket, WebSocketDisconnect, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import create_engine, String, Integer, Float, DateTime, ForeignKey, Text, select, UniqueConstraint, or_, update, text, func
+from sqlalchemy import create_engine, String, Integer, Float, DateTime, ForeignKey, Text, select, UniqueConstraint, or_, update, text, func, inspect
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker, Session
 from sqlalchemy.exc import IntegrityError
 from .server_directory import public_directory
@@ -32,11 +32,20 @@ else:
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
 class Base(DeclarativeBase): pass
-class Account(Base):
-    __tablename__ = "accounts"
+class UserAccount(Base):
+    __tablename__ = "user_accounts"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     email: Mapped[str] = mapped_column(String(254), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(256))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+class Account(Base):
+    __tablename__ = "accounts"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    email: Mapped[str] = mapped_column(String(254), index=True)
+    password_hash: Mapped[str] = mapped_column(String(256))
+    user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("user_accounts.id"), nullable=True)
+    server_id: Mapped[str] = mapped_column(String(40), default="main", nullable=False)
     role: Mapped[str] = mapped_column(String(24), default="player")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 class Profile(Base):
@@ -517,6 +526,32 @@ class VehicleImpound(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
 Base.metadata.create_all(engine)
+# Preserve existing character/gameplay IDs while migrating login identities.
+with engine.begin() as _conn:
+    _columns = {item["name"] for item in inspect(engine).get_columns("accounts")}
+    if "user_id" not in _columns:
+        _conn.execute(text("ALTER TABLE accounts ADD COLUMN user_id INTEGER NULL"))
+    if "server_id" not in _columns:
+        _conn.execute(text("ALTER TABLE accounts ADD COLUMN server_id VARCHAR(40) NOT NULL DEFAULT 'main'"))
+    _conn.execute(text("DROP INDEX IF EXISTS ix_accounts_email"))
+    _conn.execute(text("CREATE INDEX IF NOT EXISTS ix_accounts_email ON accounts (email)"))
+    _conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_accounts_user_server ON accounts (user_id, server_id) WHERE user_id IS NOT NULL"))
+with SessionLocal() as _migration_db:
+    _rows = _migration_db.execute(text("SELECT id, email, password_hash, user_id FROM accounts ORDER BY id")).mappings().all()
+    _global_users: dict[str, UserAccount] = {}
+    for _row in _rows:
+        _email = str(_row["email"]).strip().lower()
+        _user = _global_users.get(_email)
+        if _user is None:
+            _user = _migration_db.scalar(select(UserAccount).where(UserAccount.email == _email))
+            if _user is None:
+                _user = UserAccount(email=_email, password_hash=str(_row["password_hash"]))
+                _migration_db.add(_user)
+                _migration_db.flush()
+            _global_users[_email] = _user
+        if _row["user_id"] is None:
+            _migration_db.execute(text("UPDATE accounts SET user_id = :uid WHERE id = :aid"), {"uid": _user.id, "aid": _row["id"]})
+    _migration_db.commit()
 app = FastAPI(title="WISE CITY RP API", version="0.28.4", description="WISE CITY RP persistent roleplay backend")
 cluster_registry = ClusterRegistry()
 
@@ -566,10 +601,35 @@ def verify_password(password: str, stored: str) -> bool:
     except Exception: return False
 def make_token(account_id: int) -> str:
     header = b64(b'{"alg":"HS256","typ":"JWT"}')
-    payload = b64(json.dumps({"sub": account_id, "exp": int(time.time()) + TOKEN_TTL}).encode())
+    payload = b64(json.dumps({"sub": account_id, "kind": "character", "exp": int(time.time()) + TOKEN_TTL}).encode())
     signing = f"{header}.{payload}"
     sig = b64(hmac.new(JWT_SECRET.encode(), signing.encode(), hashlib.sha256).digest())
     return f"{signing}.{sig}"
+
+def make_user_token(user_id: int) -> str:
+    header = b64(b'{"alg":"HS256","typ":"JWT"}')
+    payload = b64(json.dumps({"sub": user_id, "kind": "user", "exp": int(time.time()) + TOKEN_TTL}).encode())
+    signing = f"{header}.{payload}"
+    sig = b64(hmac.new(JWT_SECRET.encode(), signing.encode(), hashlib.sha256).digest())
+    return f"{signing}.{sig}"
+
+def current_user_account(authorization: Optional[str] = Header(default=None), db: Session = Depends(db_dep)) -> UserAccount:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(401, "Global account authentication required")
+    try:
+        token = authorization[7:]; head, body, sig = token.split(".")
+        signing = f"{head}.{body}"
+        expected = b64(hmac.new(JWT_SECRET.encode(), signing.encode(), hashlib.sha256).digest())
+        if not hmac.compare_digest(sig, expected): raise ValueError()
+        payload = json.loads(unb64(body))
+        if int(payload["exp"]) < int(time.time()) or payload.get("kind") != "user": raise ValueError()
+        user = db.get(UserAccount, int(payload["sub"]))
+        if not user: raise ValueError()
+        return user
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(401, "Invalid or expired global account token")
 
 def make_hs256_jwt(claims: dict, secret: str) -> str:
     """Small dependency-free JWT signer used for LiveKit access tokens."""
@@ -628,7 +688,7 @@ def current_account(authorization: Optional[str] = Header(default=None), db: Ses
         expected = b64(hmac.new(JWT_SECRET.encode(), signing.encode(), hashlib.sha256).digest())
         if not hmac.compare_digest(sig, expected): raise ValueError()
         payload = json.loads(unb64(body))
-        if int(payload["exp"]) < int(time.time()): raise ValueError()
+        if int(payload["exp"]) < int(time.time()) or payload.get("kind", "character") != "character": raise ValueError()
         account = db.get(Account, int(payload["sub"]))
         if not account: raise ValueError()
         active_ban = db.scalar(select(Punishment).where(Punishment.target_account_id == account.id, Punishment.action == "ban", Punishment.active == True))
@@ -642,8 +702,10 @@ def admin_account(account: Account = Depends(current_account)) -> Account:
     if account.role not in ("owner", "administrator", "senior_admin"): raise HTTPException(403, "Admin permission required")
     return account
 
-class RegisterIn(BaseModel): email: str = Field(min_length=6, max_length=254); password: str = Field(min_length=10, max_length=128); display_name: str = Field(min_length=3, max_length=24)
-class LoginIn(BaseModel): email: str; password: str
+class RegisterIn(BaseModel): email: str = Field(min_length=6, max_length=254); password: str = Field(min_length=10, max_length=128); display_name: str = Field(default="", max_length=24)
+class LoginIn(BaseModel): email: str = Field(min_length=6, max_length=254); password: str = Field(min_length=1, max_length=128)
+class CharacterCreateIn(BaseModel): server_id: str = Field(min_length=1, max_length=40); display_name: str = Field(min_length=3, max_length=24)
+class CharacterSelectIn(BaseModel): server_id: str = Field(min_length=1, max_length=40)
 class TransferIn(BaseModel): recipient_email: str; amount: int = Field(gt=0, le=1000000); reason: str = Field(default="Player transfer", max_length=180)
 class AdminActionIn(BaseModel): target_account_id: Optional[int] = None; action: str; reason: str = Field(min_length=3, max_length=300); duration_seconds: int = Field(default=0, ge=0, le=31536000)
 class PositionIn(BaseModel): x: float = Field(ge=-10000, le=10000); y: float = Field(ge=-1000, le=10000); z: float = Field(ge=-10000, le=10000); heading: float = Field(default=0, ge=-3600, le=3600)
@@ -1147,31 +1209,90 @@ def voice_turn_credentials(account: Account = Depends(current_account)):
         {"urls":[f"turn:{host}:3478?transport=udp", f"turn:{host}:3478?transport=tcp"], "username":username, "credential":credential},
         {"urls":[f"stun:{host}:3478"]}
     ], "expires_at":expiry}
+def _open_character_server(server_id: str) -> str:
+    clean = str(server_id).strip().lower()
+    if not clean:
+        raise HTTPException(400, "Invalid server selection")
+    configured = {item["server_id"]: item for item in public_directory()["servers"]}
+    selected = configured.get(clean)
+    if selected is None:
+        raise HTTPException(404, "Server not found")
+    if selected.get("status") != "online":
+        raise HTTPException(403, "This server is not open yet")
+    return clean
+
 @app.post("/auth/register")
 def register(data: RegisterIn, db: Session = Depends(db_dep)):
     email = data.email.strip().lower()
-    if "@" not in email: raise HTTPException(400, "Invalid email")
-    if db.scalar(select(Account).where(Account.email == email)): raise HTTPException(409, "Email already registered")
-    account = Account(email=email, password_hash=hash_password(data.password))
-    db.add(account); db.flush()
-    db.add(Profile(account_id=account.id, display_name=data.display_name.strip()))
-    db.commit()
-    return {"access_token": make_token(account.id), "token_type":"bearer", "account_id":account.id}
+    if "@" not in email:
+        raise HTTPException(400, "Invalid email")
+    if db.scalar(select(UserAccount).where(UserAccount.email == email)):
+        raise HTTPException(409, "Email already registered")
+    user = UserAccount(email=email, password_hash=hash_password(data.password))
+    db.add(user)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Email already registered")
+    return {"access_token": make_user_token(user.id), "token_type": "bearer", "user_id": user.id}
+
 @app.post("/auth/login")
 def login(data: LoginIn, db: Session = Depends(db_dep)):
-    account = db.scalar(select(Account).where(Account.email == data.email.strip().lower()))
-    if not account or not verify_password(data.password, account.password_hash):
+    user = db.scalar(select(UserAccount).where(UserAccount.email == data.email.strip().lower()))
+    if not user or not verify_password(data.password, user.password_hash):
         raise HTTPException(401, "Email or password incorrect")
+    return {"access_token": make_user_token(user.id), "token_type": "bearer", "user_id": user.id}
+
+@app.get("/account/characters")
+def list_characters(user: UserAccount = Depends(current_user_account), db: Session = Depends(db_dep)):
+    rows = db.execute(select(Account, Profile).join(Profile, Profile.account_id == Account.id)
+        .where(Account.user_id == user.id).order_by(Account.server_id)).all()
+    return {"user_id": user.id, "characters": [
+        {"server_id": account.server_id, "account_id": account.id, "display_name": profile.display_name,
+         "level": profile.level, "cash": profile.cash, "bank": profile.bank, "faction": profile.faction}
+        for account, profile in rows
+    ]}
+
+@app.post("/account/characters")
+def create_character(data: CharacterCreateIn, user: UserAccount = Depends(current_user_account), db: Session = Depends(db_dep)):
+    server_id = _open_character_server(data.server_id)
+    display_name = data.display_name.strip()
+    if db.scalar(select(Account).where(Account.user_id == user.id, Account.server_id == server_id)):
+        raise HTTPException(409, "A character already exists on this server")
+    if db.scalar(select(Profile).join(Account, Account.id == Profile.account_id).where(
+        Account.server_id == server_id, func.lower(Profile.display_name) == display_name.lower())):
+        raise HTTPException(409, "Character name is already used on this server")
+    account = Account(user_id=user.id, server_id=server_id, email=user.email, password_hash=user.password_hash)
+    db.add(account)
+    db.flush()
+    db.add(Profile(account_id=account.id, display_name=display_name))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Character slot already exists")
+    return {"access_token": make_token(account.id), "token_type": "bearer",
+            "account_id": account.id, "server_id": server_id, "display_name": display_name}
+
+@app.post("/account/characters/select")
+def select_character(data: CharacterSelectIn, user: UserAccount = Depends(current_user_account), db: Session = Depends(db_dep)):
+    server_id = _open_character_server(data.server_id)
+    account = db.scalar(select(Account).where(Account.user_id == user.id, Account.server_id == server_id))
+    if not account:
+        raise HTTPException(404, "No character exists on this server")
     now = int(time.time())
     active_ban = db.scalar(select(Punishment).where(
-        Punishment.target_account_id == account.id,
-        Punishment.action == "ban",
-        Punishment.active == True,
-        or_(Punishment.expires_at == 0, Punishment.expires_at > now),
-    ).limit(1))
+        Punishment.target_account_id == account.id, Punishment.action == "ban", Punishment.active == True,
+        or_(Punishment.expires_at == 0, Punishment.expires_at > now)).limit(1))
     if active_ban:
-        raise HTTPException(403, "Account is banned")
-    return {"access_token":make_token(account.id), "token_type":"bearer", "account_id":account.id}
+        raise HTTPException(403, "Character is banned on this server")
+    profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
+    if not profile:
+        raise HTTPException(409, "Character profile is incomplete")
+    return {"access_token": make_token(account.id), "token_type": "bearer",
+            "account_id": account.id, "server_id": server_id, "display_name": profile.display_name}
+
 @app.get("/me")
 def me(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
     p = db.scalar(select(Profile).where(Profile.account_id == account.id))
@@ -1636,7 +1757,7 @@ def multiplayer_rooms(account: Account = Depends(current_account)):
     return {"server_id":os.getenv("GAME_SERVER_ID", "main"),"protocol":21,"rooms":live_world.room_list(),"max_room_capacity":live_world.MAX_ROOM,"online":len(live_world.by_account),"max_connections":live_world.MAX_CONNECTIONS,"pose_interest_radius":live_world.POSE_INTEREST_RADIUS,"metrics":dict(live_world.metrics),"scope":"single_process"}
 
 @app.get("/multiplayer/servers")
-def multiplayer_servers(account: Account = Depends(current_account)):
+def multiplayer_servers(user: UserAccount = Depends(current_user_account)):
     """Return configured server targets without exposing deployment secrets."""
     local_id = os.getenv("GAME_SERVER_ID", "main").strip() or "main"
     return public_directory(local_online=len(live_world.by_account), local_server_id=local_id)
