@@ -763,7 +763,7 @@ jobs:
         run: |
           python backend/tests/run_suite.py
 
-      - name: Run static project integrity tests
+      - name: Run static integrity and account-server flow contract tests
         run: |
           python tests/test_project_integrity.py
           python tests/test_account_server_flow_contract.py
