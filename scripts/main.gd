@@ -846,7 +846,7 @@ func _box_collision_only(label: String, pos: Vector3, size: Vector3, color: Colo
 func _build_player() -> void:
     player = CharacterBody3D.new()
     player.name = "LocalPlayer"
-    player.position = Vector3(0, 0.15, 8)
+    player.position = Vector3(125.0, 0.15, -1125.0) # Open reserved park in the Civic Center district.
     player.set_script(WALKER_SCRIPT)
     add_child(player)
 
@@ -1743,7 +1743,7 @@ func _on_player_entered_world() -> void:
         var saved_position: Array = GameCore.profile.get("last_spawn", [])
         if saved_position.size() >= 3:
             var candidate := Vector3(float(saved_position[0]), float(saved_position[1]), float(saved_position[2]))
-            if absf(candidate.x) < 260.0 and absf(candidate.z) < 260.0 and candidate.y >= -5.0 and candidate.y < 100.0:
+            if absf(candidate.x) < 4500.0 and absf(candidate.z) < 4250.0 and candidate.y >= -5.0 and candidate.y < 100.0:
                 player.global_position = candidate
         _set_status("دخلت العالم المحلي — الحفظ الجماعي يحتاج حساباً وخادماً")
 
