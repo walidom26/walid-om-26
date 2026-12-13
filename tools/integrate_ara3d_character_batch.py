@@ -155,7 +155,7 @@ def patch_main() -> None:
     text = replace_once(
         text,
         '        visual.call("set_variant", i)\n',
-        '        var ara3d_start := int(visual.call("get_ara3d_model_start_index"))\n        var ara3d_count := int(visual.call("get_ara3d_model_count"))\n        var crowd_variant := ara3d_start + posmod(i * 5, maxi(1, ara3d_count))\n        visual.call("set_variant", crowd_variant)\n',
+        '        var ara3d_start := int(visual.call("get_ara3d_model_start_index"))\n        var ara3d_count := int(visual.call("get_ara3d_model_count"))\n        var crowd_variant := i\n        if ara3d_count > 0:\n            crowd_variant = ara3d_start + wrapi(i * 5, 0, ara3d_count)\n        visual.call("set_variant", crowd_variant)\n',
         "crowd model variant selection",
     )
     text = replace_once(
@@ -370,8 +370,8 @@ def patch_android_ci() -> None:
     text = path.read_text(encoding="utf-8")
     text = replace_once(
         text,
-        "          python tests/test_fetch_mint_cc0_asset_batch.py\n",
-        "          python tests/test_fetch_mint_cc0_asset_batch.py\n          python tests/test_ara3d_character_batch.py\n",
+        "          python tests/test_mint_cc0_asset_integration.py\n",
+        "          python tests/test_mint_cc0_asset_integration.py\n          python tests/test_ara3d_character_batch.py\n",
         "Ara3D character asset CI test",
     )
     write(path, text)
