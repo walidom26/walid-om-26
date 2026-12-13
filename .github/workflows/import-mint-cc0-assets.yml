@@ -44,7 +44,7 @@ jobs:
       - name: Test binary validator
         run: python -m unittest tests.test_fetch_mint_cc0_asset_batch -v
 
-      - name: Download and verify 22 CC0 GLB assets
+      - name: Download and verify 21 CC0 GLB assets
         run: python tools/fetch_mint_cc0_asset_batch.py
 
       - name: Integrate verified CC0 assets into city and faction interiors
@@ -57,8 +57,8 @@ jobs:
           import json
           from pathlib import Path
           manifest = json.loads(Path("assets/models/external/cc0_mint_batch_manifest.json").read_text())
-          assert manifest["asset_count"] == 22
-          assert len(manifest["assets"]) == 22
+          assert manifest["asset_count"] == 21
+          assert len(manifest["assets"]) == 21
           for item in manifest["assets"]:
               path = Path(item["path"])
               assert path.is_file() and path.stat().st_size == item["bytes"]
