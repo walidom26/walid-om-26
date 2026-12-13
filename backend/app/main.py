@@ -1943,7 +1943,7 @@ async def world_socket(websocket: WebSocket, room: str):
         live_world._index_pose(safe_room,account_id,current,pose)
         now_mono=time.monotonic()
         live_world.last_pose[account_id]=(pose["x"],pose["y"],pose["z"],now_mono,-1)
-        await live_world.send(websocket,{"type":"welcome","protocol":22,"server_id":character_server_id,"account_id":account_id,"display_name":display_name,"avatar":avatar,"room":safe_room,"server_time_ms":int(time.time()*1000),"resume":{"position":pose,"mode":"last_saved"},"limits":{"max_packet_bytes":live_world.MAX_PACKET_BYTES,"input_hz":20,"legacy_pose_hz":20,"chat_per_10s":5,"pose_interest_radius":live_world.POSE_INTEREST_RADIUS},"authority":{"movement":"server_tick","economy":"database_transaction","inventory":"server_validated"}})
+        await live_world.send(websocket,{"type":"welcome","protocol":22,"server_id":character_server_id,"account_id":account_id,"display_name":display_name,"avatar":avatar,"room":room_name,"server_time_ms":int(time.time()*1000),"resume":{"position":pose,"mode":"last_saved"},"limits":{"max_packet_bytes":live_world.MAX_PACKET_BYTES,"input_hz":20,"legacy_pose_hz":20,"chat_per_10s":5,"pose_interest_radius":live_world.POSE_INTEREST_RADIUS},"authority":{"movement":"server_tick","economy":"database_transaction","inventory":"server_validated"}})
         radius_sq=live_world.POSE_INTEREST_RADIUS*live_world.POSE_INTEREST_RADIUS
         for other_id,other in list(live_world.rooms.get(safe_room,{}).items()):
             if other_id==account_id or not other.get("state"): continue
