@@ -1374,8 +1374,8 @@ def moderation_status(account: Account = Depends(current_account), db: Session =
 
 # V21 single-process authoritative gateway. State is process-local; multiple workers require shared pub/sub.
 class LiveWorld:
-    MAX_ROOM = max(2, min(2000, int(os.getenv("WORLD_ROOM_CAPACITY", "1000"))))
-    MAX_CONNECTIONS = max(2, min(5000, int(os.getenv("WORLD_MAX_CONNECTIONS", "1000"))))
+    MAX_ROOM = max(2, min(1000, int(os.getenv("WORLD_ROOM_CAPACITY", "1000"))))
+    MAX_CONNECTIONS = max(2, min(1000, int(os.getenv("WORLD_MAX_CONNECTIONS", "1000"))))
     MAX_PACKET_BYTES = 4096
     POSE_INTERVAL = 0.05
     POSE_INTEREST_RADIUS = max(25.0, min(2000.0, float(os.getenv("WORLD_POSE_INTEREST_RADIUS", "180"))))
