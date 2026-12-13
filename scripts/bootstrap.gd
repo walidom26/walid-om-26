@@ -102,6 +102,7 @@ func _start_delivery() -> void:
         if not await ContentPackages.download_package(package_id):
             _fail("لم تكتمل الحزمة %s. يمكنك إعادة المحاولة دون فقدان الجزء المحمّل." % package_id)
             return
+        _completed_bytes += int(package.get("size", 0))
 
     ContentPackages.delivery_complete = true
     _busy = false
