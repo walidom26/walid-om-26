@@ -32,6 +32,8 @@ def _server(raw: dict[str, Any]) -> dict[str, Any]:
     ws_url = _clean(raw.get("ws_url"), "", 512)
     if ws_url and not ws_url.startswith(("wss://", "ws://")):
         raise ValueError("ws_url must use ws:// or wss://")
+    if status == "online" and not ws_url:
+        status = "maintenance"
     return {
         "server_id": server_id,
         "name": _clean(raw.get("name"), server_id, 80),
