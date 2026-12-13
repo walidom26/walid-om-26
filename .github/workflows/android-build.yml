@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 # Keep only the newest PR validation active. Large LFS checkouts should not
 # compete across a queue of superseded commits from the same development branch.
@@ -249,6 +249,13 @@ jobs:
           print("Largest APK payloads:")
           for item in report["largest_entries"][:25]:
               print(f"{item['uncompressed_bytes']:>12} {item['path']}")
+          max_launcher_bytes = 350 * 1024 * 1024
+          if apk.stat().st_size > max_launcher_bytes:
+              raise SystemExit(
+                  f"Launcher APK is {apk.stat().st_size} bytes; expected <= {max_launcher_bytes}. "
+                  "World models must be delivered by the in-app content package."
+              )
+          print("PASS: compact launcher APK is below the 350 MiB delivery ceiling.")
           PY
       - name: Upload APK content audit report
         uses: actions/upload-artifact@v4
@@ -284,7 +291,7 @@ jobs:
           fi
           chmod +x "$GODOT_BIN"
           mkdir -p build/content-delivery
-          "$GODOT_BIN" --headless --path . --export-pack "Android" build/content-delivery/wise-city-content.pck
+          "$GODOT_BIN" --headless --path . --export-pack "Android Content" build/content-delivery/wise-city-content.pck
           test -s build/content-delivery/wise-city-content.pck
           sha256sum build/content-delivery/wise-city-content.pck > build/content-delivery/SHA256SUMS
           sha256sum -c build/content-delivery/SHA256SUMS
@@ -292,12 +299,29 @@ jobs:
           cat build/content-delivery/BUILD_INFO.txt
           echo "Standalone PCK export completed and SHA-256 verified."
 
-      - name: Upload standalone content PCK validation artifact
+      - name: Create resumable in-app content release chunks and manifest
+        run: |
+          set -euo pipefail
+          GAME_VERSION="$(sed -n 's/^version\/name="\([^"]*\)"/\1/p' export_presets.cfg | head -n 1)"
+          test -n "$GAME_VERSION"
+          RELEASE_TAG="content-v${GAME_VERSION}-${GITHUB_SHA:0:12}"
+          echo "WISE_CITY_CONTENT_RELEASE_TAG=$RELEASE_TAG" >> "$GITHUB_ENV"
+          python3 tools/create_content_manifest.py \
+            --pck build/content-delivery/wise-city-content.pck \
+            --output-dir build/content-delivery/release-assets \
+            --repository "${GITHUB_REPOSITORY}" \
+            --release-tag "$RELEASE_TAG" \
+            --game-version "$GAME_VERSION" \
+            --chunk-mib 700
+          python3 -m json.tool build/content-delivery/release-assets/wise-city-content-manifest.json
+          find build/content-delivery/release-assets -maxdepth 1 -type f -printf '%f %s bytes\n' | sort
+
+      - name: Upload in-app content manifest and resumable chunks
         uses: actions/upload-artifact@v4
         with:
-          name: wise-city-standalone-content-pck
+          name: wise-city-in-app-content-delivery
           path: |
-            build/content-delivery/wise-city-content.pck
+            build/content-delivery/release-assets/*
             build/content-delivery/SHA256SUMS
             build/content-delivery/BUILD_INFO.txt
           if-no-files-found: error
@@ -734,3 +758,18 @@ jobs:
           path: build/asset_readiness_report.json
           if-no-files-found: warn
           retention-days: 30
+
+      - name: Publish verified in-app content release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -n "$WISE_CITY_CONTENT_RELEASE_TAG"
+          test -s build/content-delivery/release-assets/wise-city-content-manifest.json
+          gh release create "$WISE_CITY_CONTENT_RELEASE_TAG" \
+            build/content-delivery/release-assets/wise-city-content-*.part \
+            build/content-delivery/release-assets/wise-city-content-manifest.json \
+            --title "WISE CITY RP Content $WISE_CITY_CONTENT_RELEASE_TAG" \
+            --notes "Verified in-app world content package for WISE CITY RP. The Android launcher downloads these SHA-256 checked chunks and resumes interrupted transfers." \
+            --latest
