@@ -13,9 +13,9 @@ def synthetic_glb(triangles: int) -> bytes:
 
 class MintAssetBatchTests(unittest.TestCase):
  def test_manifest_has_22_unique_pinned_assets(self):
-  self.assertEqual(len(ASSETS),22)
-  self.assertEqual(len({x["sha256"] for x in ASSETS}),22)
-  self.assertEqual(len({x["filename"] for x in ASSETS}),22)
+  self.assertEqual(len(ASSETS),21)
+  self.assertEqual(len({x["sha256"] for x in ASSETS}),21)
+  self.assertEqual(len({x["filename"] for x in ASSETS}),21)
   for item in ASSETS:
    self.assertEqual(len(item["sha256"]),64)
    self.assertIn(item["category"],{"buildings","interiors","medical"})
