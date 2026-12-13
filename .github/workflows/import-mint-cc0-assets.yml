@@ -52,6 +52,9 @@ jobs:
           python -m py_compile tools/fetch_mint_cc0_asset_batch.py tools/integrate_mint_cc0_asset_batch.py
           python tools/integrate_mint_cc0_asset_batch.py
 
+      - name: Verify CC0 assets and their world references
+        run: python tests/test_mint_cc0_asset_integration.py
+
       - name: Validate manifest and LFS tracking
         run: |
           set -euo pipefail
