@@ -1385,6 +1385,8 @@ class LiveWorld:
         self.spatial_rooms: dict[str, dict[tuple[int,int], set[int]]] = {}
         self.watchers: dict[str, dict[int, set[int]]] = {}
         self.by_account: dict[int, tuple[str, WebSocket]] = {}
+        # Synchronous reservations close the race between capacity check and socket accept.
+        self.pending_admissions: dict[int, str] = {}
         self.send_locks: dict[int, asyncio.Lock] = {}
         self.last_pose: dict[int, tuple[float, float, float, float, int]] = {}
         self.rate: dict[int, tuple[float, int, float, int]] = {}
@@ -1397,7 +1399,18 @@ class LiveWorld:
     def can_join(self, room, account_id):
         current = self.by_account.get(account_id)
         if current and current[0] == room: return True
-        return len(self.by_account) < self.MAX_CONNECTIONS and len(self.rooms.get(room, {})) < self.MAX_ROOM
+        if account_id in self.pending_admissions: return False
+        projected_total = len(self.by_account) - (1 if current else 0) + len(self.pending_admissions)
+        projected_room = len(self.rooms.get(room, {}))
+        if current and current[0] == room:
+            projected_room -= 1
+        projected_room += sum(1 for pending_room in self.pending_admissions.values() if pending_room == room)
+        if projected_total >= self.MAX_CONNECTIONS or projected_room >= self.MAX_ROOM:
+            return False
+        self.pending_admissions[account_id] = room
+        return True
+    def release_admission(self, account_id):
+        self.pending_admissions.pop(account_id, None)
     def _spatial_cell(self, state):
         size=self.POSE_INTEREST_RADIUS
         return math.floor(state["x"]/size),math.floor(state["z"]/size)
@@ -1426,6 +1439,7 @@ class LiveWorld:
                 owners.discard(observer_id)
                 if not owners:reverse.pop(target_id,None)
     async def join(self, room, account_id, ws):
+        self.release_admission(account_id)
         previous = self.by_account.get(account_id)
         if previous:
             try: await previous[1].close(code=4001, reason="session_replaced")
