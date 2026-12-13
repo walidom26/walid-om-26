@@ -35,6 +35,9 @@ def _server(raw: dict[str, Any]) -> dict[str, Any]:
     return {
         "server_id": server_id,
         "name": _clean(raw.get("name"), server_id, 80),
+        "logo_key": _clean(raw.get("logo_key"), server_id, 40),
+        "brand_color": _clean(raw.get("brand_color"), "#C9A45C", 16),
+        "playable": status == "online" and bool(ws_url),
         "region": "WISE CITY",
         "world": _clean(raw.get("world"), "wise-city", 48),
         "protocol": max(1, int(raw.get("protocol", 22))),
@@ -58,7 +61,9 @@ def _default_servers() -> list[dict[str, Any]]:
             "world": "wise-city",
             "protocol": os.getenv("GAME_PROTOCOL", "22"),
             "capacity": os.getenv("GAME_SERVER_CAPACITY", "1000"),
-            "status": os.getenv("GAME_SERVER_STATUS", "online"),
+            "status": os.getenv("GAME_SERVER_STATUS", "online" if main_ws else "maintenance"),
+            "logo_key": "legacy_crest",
+            "brand_color": "#C9A45C",
             "ws_url": main_ws,
             "measured_capacity": os.getenv("GAME_SERVER_MEASURED_CAPACITY", "false").lower() == "true",
         }),
@@ -69,6 +74,8 @@ def _default_servers() -> list[dict[str, Any]]:
             "world": "wise-city",
             "capacity": 1000,
             "status": "configured",
+            "logo_key": "elite_mark",
+            "brand_color": "#55B7E8",
         }),
         _server({
             "server_id": "royal",
@@ -77,6 +84,8 @@ def _default_servers() -> list[dict[str, Any]]:
             "world": "wise-city",
             "capacity": 1000,
             "status": "configured",
+            "logo_key": "royal_mark",
+            "brand_color": "#B58AE8",
         }),
         _server({
             "server_id": "prime",
@@ -85,6 +94,8 @@ def _default_servers() -> list[dict[str, Any]]:
             "world": "wise-city",
             "capacity": 1000,
             "status": "configured",
+            "logo_key": "prime_mark",
+            "brand_color": "#69C69B",
         }),
     ]
 
