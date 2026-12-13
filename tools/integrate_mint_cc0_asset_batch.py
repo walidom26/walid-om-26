@@ -59,7 +59,6 @@ def patch_world() -> None:
     )
     civic = '\t\t{"id":"ems_clinic","name":"عيادة الإسعاف","role":"EMS","asset":"external/cc0_buildings/hospital_building.glb","position":Vector3(180,0,-1362),"scale":0.46}\n\t]'
     civic_new = '\t\t{"id":"ems_clinic","name":"عيادة الإسعاف","role":"EMS","asset":"external/cc0_buildings/hospital_building.glb","position":Vector3(180,0,-1362),"scale":0.46},\n' \
-        '\t\t{"id":"police_substation","name":"مركز الشرطة الفرعي","role":"Police","asset":"external/cc0_buildings/mint/modern_police_station.glb","position":Vector3(-2200,0,2800),"scale":0.66},\n' \
         '\t\t{"id":"city_hall_annex","name":"مبنى البلدية","role":"Government","asset":"external/cc0_buildings/mint/city_hall_building.glb","position":Vector3(500,0,-800),"scale":0.72},\n' \
         '\t\t{"id":"parliament","name":"مبنى البرلمان","role":"Government","asset":"external/cc0_buildings/mint/parliament_building.glb","position":Vector3(900,0,-800),"scale":0.72},\n' \
         '\t\t{"id":"natural_history_museum","name":"متحف التاريخ الطبيعي","role":"Museum","asset":"external/cc0_buildings/mint/natural_history_museum.glb","position":Vector3(1300,0,-800),"scale":0.72}\n\t]'
