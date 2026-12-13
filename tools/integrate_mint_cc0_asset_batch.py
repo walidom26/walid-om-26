@@ -82,6 +82,17 @@ func _add_fitted_mint_asset(category: String, asset_name: String, pos: Vector3,
         instance.set_meta("asset_license", "CC0 1.0 Universal")
         instance.set_meta("asset_source", "Mint")
         interior_root.add_child(instance)
+        if category == "medical":
+            var blocker := StaticBody3D.new()
+            blocker.name = "MintMedicalCollision_" + asset_name
+            blocker.position = pos
+            blocker.rotation.y = yaw
+            var collision := CollisionShape3D.new()
+            var shape := BoxShape3D.new()
+            shape.size = target_size
+            collision.shape = shape
+            blocker.add_child(collision)
+            interior_root.add_child(blocker)
     return instance
 '''
     text = replace_once(text, helper_anchor, helper + helper_anchor, "Mint fitted asset helper")
@@ -153,7 +164,7 @@ func _add_fitted_mint_asset(category: String, asset_name: String, pos: Vector3,
         text,
         '            _interior_box("EMSMonitor", offset + Vector3(x,1.35,-1.0), Vector3(0.8,1.0,0.25), Color(0.12,0.35,0.36))\n',
         '            _interior_box("EMSMonitor", offset + Vector3(x,1.35,-1.0), Vector3(0.8,1.0,0.25), Color(0.12,0.35,0.36))\n'
-        '        _add_fitted_mint_asset("interiors", "dental_clinic_room", offset + Vector3(9.0,0.0,1.5), Vector3(3.8,4.4,4.75))\n',
+        '        _add_fitted_mint_asset("medical", "dental_clinic_room", offset + Vector3(9.0,0.0,1.5), Vector3(3.8,4.4,4.75))\n',
         "EMS dental clinic equipment",
     )
     path.write_text(text, encoding="utf-8")
