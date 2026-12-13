@@ -22,7 +22,6 @@ func _run() -> void:
     var suffix := str(Time.get_unix_time_from_system()) + str(randi() % 100000)
     var email := "runtime-" + suffix + "@test.invalid"
     var password := "StrongPass!runtime123"
-    const SERVER_ID := "main"
 
     # Global account registration must not ask for or submit a character name.
     _ui.call("_show_auth")
