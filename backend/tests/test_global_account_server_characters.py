@@ -25,7 +25,7 @@ def test_global_account_then_one_character_per_open_server(monkeypatch):
 
     monkeypatch.setenv("GAME_SERVERS_JSON", json.dumps([
         {"server_id": "main", "name": "WISE CITY | LEGACY", "world": "wise-city", "status": "online", "capacity": 1000},
-        {"server_id": "elite", "name": "WISE CITY | ELITE", "world": "wise-city", "status": "online", "capacity": 1000},
+        {"server_id": "elite", "name": "WISE CITY | ELITE", "world": "wise-city", "status": "configured", "capacity": 1000},
         {"server_id": "royal", "name": "WISE CITY | ROYAL", "world": "wise-city", "status": "configured", "capacity": 1000},
         {"server_id": "prime", "name": "WISE CITY | PRIME", "world": "wise-city", "status": "configured", "capacity": 1000},
     ]))
@@ -33,7 +33,7 @@ def test_global_account_then_one_character_per_open_server(monkeypatch):
     assert directory.status_code == 200, directory.text
     servers = directory.json()["servers"]
     assert [row["server_id"] for row in servers] == ["main", "elite", "royal", "prime"]
-    assert [row["status"] for row in servers] == ["online", "online", "configured", "configured"]
+    assert [row["status"] for row in servers] == ["online", "configured", "configured", "configured"]
     assert len({row["world"] for row in servers}) == 1
 
     # Global credentials are not accepted by character/gameplay endpoints.
@@ -56,7 +56,7 @@ def test_global_account_then_one_character_per_open_server(monkeypatch):
     )
     assert duplicate.status_code == 409
 
-    for locked_server in ("royal", "prime"):
+    for locked_server in ("elite", "royal", "prime"):
         locked = client.post(
             "/account/characters",
             headers=global_headers,
@@ -67,7 +67,7 @@ def test_global_account_then_one_character_per_open_server(monkeypatch):
     characters = client.get("/account/characters", headers=global_headers)
     assert characters.status_code == 200
     rows = characters.json()["characters"]
-    assert {row["server_id"] for row in rows} == {"main", "elite"}
+    assert {row["server_id"] for row in rows} == {"main"}
 
     selected = client.post(
         "/account/characters/select",
