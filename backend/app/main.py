@@ -530,7 +530,7 @@ Base.metadata.create_all(engine)
 with engine.begin() as _conn:
     _columns = {item["name"] for item in inspect(engine).get_columns("accounts")}
     if "user_id" not in _columns:
-        _conn.execute(text("ALTER TABLE accounts ADD COLUMN user_id INTEGER NULL"))
+        _conn.execute(text("ALTER TABLE accounts ADD COLUMN user_id INTEGER NULL REFERENCES user_accounts(id)"))
     if "server_id" not in _columns:
         _conn.execute(text("ALTER TABLE accounts ADD COLUMN server_id VARCHAR(40) NOT NULL DEFAULT 'main'"))
     _conn.execute(text("DROP INDEX IF EXISTS ix_accounts_email"))
