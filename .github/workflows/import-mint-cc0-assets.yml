@@ -42,13 +42,14 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
       - name: Test binary validator
-        run: python -m unittest tests.test_fetch_mint_cc0_asset_batch -v
+        run: python tests/test_fetch_mint_cc0_asset_batch.py
 
       - name: Download and verify 21 CC0 GLB assets
         run: python tools/fetch_mint_cc0_asset_batch.py
 
       - name: Integrate verified CC0 assets into city and faction interiors
-        run: python tools/integrate_mint_cc0_asset_batch.py
+        run: python -m py_compile tools/fetch_mint_cc0_asset_batch.py tools/integrate_mint_cc0_asset_batch.py
+          python tools/integrate_mint_cc0_asset_batch.py
 
       - name: Validate manifest and LFS tracking
         run: |
@@ -63,7 +64,7 @@ jobs:
               path = Path(item["path"])
               assert path.is_file() and path.stat().st_size == item["bytes"]
               assert item["license"] == "CC0 1.0 Universal"
-          print("All 22 CC0 GLBs and manifest verified.")
+          print("All 21 CC0 GLBs and manifest verified.")
           PY
           git lfs track | grep -F '*.glb'
 
@@ -85,4 +86,4 @@ jobs:
           gh pr create --repo "$GITHUB_REPOSITORY" \
             --base main --head "$ASSET_BRANCH" \
             --title "Add verified Mint CC0 city and interior assets" \
-            --body "Adds 22 pinned CC0 GLB assets: 11 city buildings, 8 interior room sets and 3 medical equipment models. Every binary is SHA-256 pinned and checked for GLB v2 structure, triangle count, mesh, material, texture, skin and animation facts before commit. License evidence is recorded in LICENSES/MINT_CC0_ASSET_BATCH.md and exact file facts in the generated manifest. Godot import and runtime integration are then checked by repository CI."
+            --body "Adds 21 pinned CC0 GLB assets: 10 city buildings, 8 interior room sets and 3 medical equipment models. Every binary is SHA-256 pinned and checked for GLB v2 structure, triangle count, mesh, material, texture, skin and animation facts before commit. License evidence is recorded in LICENSES/MINT_CC0_ASSET_BATCH.md and exact file facts in the generated manifest. Godot import and runtime integration are then checked by repository CI."
