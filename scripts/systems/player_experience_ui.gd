@@ -605,7 +605,7 @@ func _show_player_lobby() -> void:
     var player_name := str(_active_character_profile.get("display_name", _active_character_profile.get("character_name", GameCore.profile.get("name", "شخصيتي"))))
     if player_name.strip_edges().is_empty():
         player_name = "شخصيتي"
-    _title("مرحباً بعودتك، " + player_name, "ملف شخصيتك في خادم " + server_id + " جاهز. تقدمك وممتلكاتك محفوظة لهذا الخادم وحده.")
+    _title("واجهة اللاعب", "أهلاً " + player_name + " — ملفك في خادم " + server_id + " جاهز. تقدمك وممتلكاتك محفوظة لهذا الخادم وحده.")
     var identity := PanelContainer.new()
     identity.custom_minimum_size.y = 100
     identity.add_theme_stylebox_override("panel", _field_style(true))
@@ -627,6 +627,13 @@ func _show_player_lobby() -> void:
     stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     stats.add_theme_color_override("font_color", INK)
     identity_stack.add_child(stats)
+    var faction_name := str(_active_character_profile.get("faction", "مدني"))
+    var job_name := str(_active_character_profile.get("job", "بدون وظيفة"))
+    var role_label := Label.new()
+    role_label.text = "الفصيل: " + faction_name + "   •   الوظيفة: " + job_name
+    role_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    role_label.add_theme_color_override("font_color", INK)
+    _body.add_child(role_label)
     var server_label := Label.new()
     server_label.text = "السيرفر: " + server_id + "  |  شخصية مستقلة محفوظة"
     server_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
