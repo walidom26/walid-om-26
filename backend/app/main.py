@@ -1750,6 +1750,11 @@ class LiveWorld:
             if chat_n>5:return False
         self.rate[account_id]=(now,count,chat_at,chat_n); return True
 live_world = LiveWorld()
+def account_server_id(account_id: int) -> Optional[str]:
+    with SessionLocal() as db:
+        account = db.get(Account, account_id)
+        return account.server_id if account else None
+
 def account_from_token(token: str) -> Optional[int]:
     try:
         head, body, sig = token.split(".")
@@ -1910,7 +1915,11 @@ async def world_socket(websocket: WebSocket, room: str):
     auth=websocket.headers.get("authorization",""); token=auth[7:].strip() if auth.lower().startswith("bearer ") else websocket.query_params.get("token",""); account_id=account_from_token(token)
     if account_id is None:
         await websocket.accept(); await live_world.send(websocket,{"type":"fatal","code":"unauthorized"}); await websocket.close(code=4401); return
-    safe_room="".join(ch for ch in room[:40] if ch.isalnum() or ch in "-_ ") or "main"
+    character_server_id = account_server_id(account_id)
+    if not character_server_id:
+        await websocket.accept(); await live_world.send(websocket,{"type":"fatal","code":"character_server_missing"}); await websocket.close(code=4401); return
+    room_name = "".join(ch for ch in room[:40] if ch.isalnum() or ch in "-_ ") or "main"
+    safe_room = character_server_id + ":" + room_name
     if not live_world.can_join(safe_room,account_id):
         await websocket.accept(); await live_world.send(websocket,{"type":"fatal","code":"room_full_or_server_full"}); await websocket.close(code=4429,reason="room_full_or_server_full"); return
     await live_world.join(safe_room,account_id,websocket)
@@ -1934,7 +1943,7 @@ async def world_socket(websocket: WebSocket, room: str):
         live_world._index_pose(safe_room,account_id,current,pose)
         now_mono=time.monotonic()
         live_world.last_pose[account_id]=(pose["x"],pose["y"],pose["z"],now_mono,-1)
-        await live_world.send(websocket,{"type":"welcome","protocol":22,"server_id":os.getenv("GAME_SERVER_ID", "main"),"account_id":account_id,"display_name":display_name,"avatar":avatar,"room":safe_room,"server_time_ms":int(time.time()*1000),"resume":{"position":pose,"mode":"last_saved"},"limits":{"max_packet_bytes":live_world.MAX_PACKET_BYTES,"input_hz":20,"legacy_pose_hz":20,"chat_per_10s":5,"pose_interest_radius":live_world.POSE_INTEREST_RADIUS},"authority":{"movement":"server_tick","economy":"database_transaction","inventory":"server_validated"}})
+        await live_world.send(websocket,{"type":"welcome","protocol":22,"server_id":character_server_id,"account_id":account_id,"display_name":display_name,"avatar":avatar,"room":safe_room,"server_time_ms":int(time.time()*1000),"resume":{"position":pose,"mode":"last_saved"},"limits":{"max_packet_bytes":live_world.MAX_PACKET_BYTES,"input_hz":20,"legacy_pose_hz":20,"chat_per_10s":5,"pose_interest_radius":live_world.POSE_INTEREST_RADIUS},"authority":{"movement":"server_tick","economy":"database_transaction","inventory":"server_validated"}})
         radius_sq=live_world.POSE_INTEREST_RADIUS*live_world.POSE_INTEREST_RADIUS
         for other_id,other in list(live_world.rooms.get(safe_room,{}).items()):
             if other_id==account_id or not other.get("state"): continue
