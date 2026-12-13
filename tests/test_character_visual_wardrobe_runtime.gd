@@ -82,11 +82,19 @@ func _run() -> void:
             mesh_names.append(mesh.name)
         _fail("skin tone was not applied to any base-body surface; meshes=" + ", ".join(mesh_names))
         return
+    visual.set("motion_amount", 1.0)
+    visual.set("animation_state", "walk")
+    for _frame in range(8):
+        await process_frame
+    var animation_player := visual.find_child("AnimationPlayer", true, false) as AnimationPlayer
+    if animation_player == null or not animation_player.is_playing() or not str(animation_player.current_animation).to_lower().contains("walk"):
+        _fail("live civilian locomotion did not play the imported walk animation clip")
+        return
     if visual.find_child("TopLayer", true, false) != null:
         _fail("legacy primitive clothing fallback was still spawned over CC0 clothing")
         return
 
-    print("[LiveCharacterWardrobeTest] PASS: real CC0 body, dress, boots, long hair, gender underlayers and skin tint use the live player rig")
+    print("[LiveCharacterWardrobeTest] PASS: real CC0 body, dress, boots, long hair, skin tint and walk animation use the live player rig")
     quit(0)
 
 func _valid_skinned_slot(wardrobe: Dictionary, slot: String, skeleton: Skeleton3D) -> bool:
