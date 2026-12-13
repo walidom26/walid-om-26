@@ -173,18 +173,45 @@ func _find_line_edit(node: Node, placeholder: String) -> LineEdit:
     return null
 
 func _create_test_recipient(suffix: String) -> int:
+    var email := "runtime-recipient-" + suffix + "@test.invalid"
+    var registered := await _http_post("/auth/register", {
+        "email": email,
+        "password": "StrongPass!runtime123"
+    })
+    var global_token := str(registered.get("access_token", ""))
+    assert(not global_token.is_empty(), "test recipient must receive a global account token")
+
+    var created := await _http_post("/account/characters", {
+        "server_id": "main",
+        "display_name": "Runtime Recipient"
+    }, PackedStringArray(["Authorization: Bearer " + global_token]))
+    var account_id := int(created.get("account_id", 0))
+    assert(account_id > 0, "test recipient character must return its server-scoped account ID")
+    return account_id
+
+func _http_post(path: String, payload: Dictionary, extra_headers: PackedStringArray = PackedStringArray()) -> Dictionary:
     var request := HTTPRequest.new()
     request.timeout = 20.0
     add_child(request)
-    var email := "runtime-recipient-" + suffix + "@test.invalid"
-    var body := JSON.stringify({"email":email,"password":"StrongPass!runtime123","display_name":"Runtime Recipient"})
-    var started := request.request(TEST_API_URL + "/auth/register", PackedStringArray(["Content-Type: application/json"]), HTTPClient.METHOD_POST, body)
-    assert(started == OK, "recipient registration request must start")
+    var headers := PackedStringArray(["Content-Type: application/json"])
+    for header in extra_headers:
+        headers.append(header)
+    var started := request.request(
+        TEST_API_URL + path,
+        headers,
+        HTTPClient.METHOD_POST,
+        JSON.stringify(payload)
+    )
+    assert(started == OK, "HTTP request must start: " + path)
     var response: Array = await request.request_completed
     request.queue_free()
-    assert(int(response[0]) == HTTPRequest.RESULT_SUCCESS and int(response[1]) == 200, "test recipient registration must succeed: " + str(response[3].get_string_from_utf8()))
-    var payload: Dictionary = JSON.parse_string(response[3].get_string_from_utf8())
-    return int(payload.get("account_id", 0))
+    assert(
+        int(response[0]) == HTTPRequest.RESULT_SUCCESS and int(response[1]) == 200,
+        "HTTP request failed for " + path + ": " + str(response[3].get_string_from_utf8())
+    )
+    var parsed: Variant = JSON.parse_string(response[3].get_string_from_utf8())
+    assert(parsed is Dictionary, "HTTP response must be a JSON object: " + path)
+    return parsed as Dictionary
 
 func _wait_for(operation: String) -> Dictionary:
     for _frame in range(3000):
