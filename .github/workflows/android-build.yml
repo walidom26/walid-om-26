@@ -378,7 +378,7 @@ jobs:
             tests/test_character_visual_wardrobe_runtime.gd; do
             log_file="/tmp/$(basename "$test_script" .gd).log"
             "$GODOT_BIN" --headless --path . --script "$test_script" 2>&1 | tee "$log_file"
-            if grep -E '^(ERROR:|SCRIPT ERROR:|Parse Error:|\\[.*Test\\] FAIL)' "$log_file"; then
+            if grep -E '^(ERROR:|SCRIPT ERROR:|Parse Error:|\[.*Test\] FAIL)' "$log_file"; then
               echo "Character asset or live wardrobe test failed: $test_script"
               exit 1
             fi
