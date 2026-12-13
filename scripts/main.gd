@@ -4753,9 +4753,8 @@ func _rotate_camera(delta_pos: Vector2) -> void:
     if not camera_pivot:
         return
     camera_pivot.rotation.y -= delta_pos.x * 0.004
-    var cam := camera_pivot.get_node_or_null("FollowCamera") as Camera3D
-    if cam:
-        cam.rotation.x = clamp(cam.rotation.x - delta_pos.y * 0.003, -0.5, 0.25)
+    if is_instance_valid(camera):
+        camera.rotation.x = clampf(camera.rotation.x - delta_pos.y * 0.003, -0.5, 0.25)
 
 func _notification(what: int) -> void:
     if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:
