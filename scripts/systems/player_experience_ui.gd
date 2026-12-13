@@ -633,7 +633,7 @@ func _show_player_lobby() -> void:
     server_label.add_theme_color_override("font_color", MUTED)
     _body.add_child(server_label)
     var rewards := Label.new()
-    rewards.text = "المكافآت والفعاليات والإعلانات الخاصة بهذا السيرفر"
+    rewards.text = "ملف السيرفر والمكافآت والفعاليات الخاصة بشخصيتك"
     rewards.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     rewards.add_theme_color_override("font_color", GOLD)
     _body.add_child(rewards)
@@ -1195,8 +1195,16 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             var selected_profile_error := ApiClient.fetch_profile()
             if selected_profile_error != OK: _message("تعذر تحميل الشخصية: " + str(selected_profile_error))
         "profile":
-            _active_character_profile = payload.duplicate(true)
+            # The API returns character fields under payload.profile; normalize them
+            # once so the lobby and the in-world systems read the real server values.
+            var profile_data: Dictionary = payload.get("profile", {})
+            _active_character_profile = profile_data.duplicate(true)
+            _active_character_profile["account_id"] = int(payload.get("account_id", 0))
+            _active_character_profile["server_id"] = str(payload.get("server_id", ApiClient.selected_server_id))
             _current_account_id = int(payload.get("account_id", 0))
+            GameCore.profile.merge(_active_character_profile, true)
+            GameCore.profile["resume_last_position"] = not _onboarding
+            GameCore.profile["last_spawn"] = profile_data.get("last_position", [])
             var appearance_error := ApiClient.fetch_character_appearance()
             if appearance_error != OK:
                 _message("تعذر تحميل مظهر الشخصية: " + str(appearance_error))
