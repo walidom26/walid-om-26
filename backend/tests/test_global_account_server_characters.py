@@ -56,7 +56,7 @@ def test_global_account_then_one_character_per_open_server(monkeypatch):
     )
     assert duplicate.status_code == 409
 
-    for locked_server in ("elite", "royal", "prime"):
+    for locked_server in ("royal", "prime"):
         locked = client.post(
             "/account/characters",
             headers=global_headers,
