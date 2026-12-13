@@ -73,6 +73,9 @@ func _run() -> void:
         if layer_mesh.get_node_or_null(layer_mesh.skeleton) != skeleton:
             _fail("female underlayer is not bound to the live player skeleton")
             return
+    if visual.scale.y < 0.8 or visual.scale.y > 1.2:
+        _fail("CC0 player body was scaled outside realistic human height: " + str(visual.scale))
+        return
     if int(visual.get("charactercreator_skin_mesh_count")) <= 0:
         var mesh_names: PackedStringArray = []
         for mesh in _find_meshes(visual):
