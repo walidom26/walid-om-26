@@ -1259,11 +1259,21 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             _show_character_slot(payload.get("characters", []))
         "character_create":
             _onboarding = true
+            _current_account_id = int(payload.get("account_id", 0))
+            _first_entry_tutorial_key = "%d_%s" % [_current_account_id, ApiClient.selected_server_id]
+            var tutorial_config := ConfigFile.new()
+            tutorial_config.set_value(_first_entry_tutorial_key, "step", 0)
+            tutorial_config.set_value(_first_entry_tutorial_key, "completed", false)
+            tutorial_config.save("user://wise_city_onboarding.cfg")
             _message("تم إنشاء الشخصية في السيرفر. جارٍ تحميل ملفها ومظهرها…")
             var new_profile_error := ApiClient.fetch_profile()
             if new_profile_error != OK: _message("تعذر تحميل الشخصية الجديدة: " + str(new_profile_error))
         "character_select":
-            _onboarding = false
+            _current_account_id = int(payload.get("account_id", 0))
+            _first_entry_tutorial_key = "%d_%s" % [_current_account_id, ApiClient.selected_server_id]
+            var tutorial_config := ConfigFile.new()
+            tutorial_config.load("user://wise_city_onboarding.cfg")
+            _onboarding = tutorial_config.has_section_key(_first_entry_tutorial_key, "completed") and not bool(tutorial_config.get_value(_first_entry_tutorial_key, "completed", false))
             _message("تم استرجاع شخصيتك في هذا السيرفر. جارٍ تحميل بياناتها…")
             var selected_profile_error := ApiClient.fetch_profile()
             if selected_profile_error != OK: _message("تعذر تحميل الشخصية: " + str(selected_profile_error))
