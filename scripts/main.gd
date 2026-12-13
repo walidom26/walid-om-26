@@ -1744,6 +1744,9 @@ func _on_player_entered_world() -> void:
                 var candidate := Vector3(float(saved_position[0]), float(saved_position[1]), float(saved_position[2]))
                 if absf(candidate.x) < 4500.0 and absf(candidate.z) < 4250.0 and candidate.y >= -5.0 and candidate.y < 100.0:
                     player.global_position = candidate
+        elif bool(GameCore.profile.get("onboarding_completed", false)):
+            # First-time characters begin at the central hospital entrance.
+            player.global_position = Vector3(0.0, 0.15, -1330.0)
         var err: Error = ApiClient.start_world_session() # Keep the world selected for this server.
         if err != OK:
             _set_status("تم تحميل الشخصية، لكن تعذر بدء جلسة العالم: " + str(err))
