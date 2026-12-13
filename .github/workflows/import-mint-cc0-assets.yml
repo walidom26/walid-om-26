@@ -1,4 +1,4 @@
-name: Import verified Mint CC0 assets
+name: Import verified Mint CC0 and Ara3D assets
 
 on:
   push:
@@ -27,7 +27,7 @@ jobs:
   import-assets:
     name: Download, verify and propose CC0 asset batch
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - name: Checkout main with LFS support
         uses: actions/checkout@v4
@@ -41,9 +41,20 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Set up Node for Ara3D character generator
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Cache Ara3D character data
+        uses: actions/cache@v4
+        with:
+          path: \${{ runner.temp }}/ara3d-cache
+          key: ara3d-data-v0.28.0
+
       - name: Create asset branch
         env:
-          ASSET_BRANCH: ${{ github.event.inputs.asset_branch || 'assets/mint-cc0-realistic-batch-2026-12-13' }}
+          ASSET_BRANCH: \${{ github.event.inputs.asset_branch || 'assets/mint-cc0-realistic-batch-2026-12-13' }}
         run: |
           set -euo pipefail
           git lfs install
@@ -57,49 +68,77 @@ jobs:
       - name: Download and verify 21 CC0 GLB assets
         run: python tools/fetch_mint_cc0_asset_batch.py
 
+      - name: Generate and validate 49 rigged Ara3D characters
+        env:
+          ARA3D_CACHE: \${{ runner.temp }}/ara3d-cache
+        run: |
+          set -euo pipefail
+          python tools/generate_ara3d_character_batch.py --prepare
+          npx --yes ara3d@0.28.0 export --random 1-40 --formats glb --detail medium --animations idle,walk,run --out .tmp/ara3d_random
+          PARAMS=()
+          for file in .tmp/ara3d_params/*.json; do PARAMS+=(--params "$file"); done
+          npx --yes ara3d@0.28.0 export "\${PARAMS[@]}" --formats glb --detail medium --animations idle,walk,run --out .tmp/ara3d_roles
+          python tools/generate_ara3d_character_batch.py --collect
+
       - name: Integrate verified CC0 assets into city and faction interiors
         run: |
           python -m py_compile tools/fetch_mint_cc0_asset_batch.py tools/integrate_mint_cc0_asset_batch.py
           python tools/integrate_mint_cc0_asset_batch.py
 
-      - name: Verify CC0 assets and their world references
-        run: python tests/test_mint_cc0_asset_integration.py
+      - name: Integrate Ara3D character presets into player and crowd systems
+        run: |
+          python -m py_compile tools/generate_ara3d_character_batch.py tools/integrate_ara3d_character_batch.py
+          python tools/integrate_ara3d_character_batch.py
 
-      - name: Validate manifest and LFS tracking
+      - name: Verify CC0 assets, characters and game references
+        run: |
+          python tests/test_mint_cc0_asset_integration.py
+          python tests/test_ara3d_character_batch.py
+
+      - name: Validate manifests and LFS tracking
         run: |
           set -euo pipefail
           python - <<'PY'
           import json
           from pathlib import Path
-          manifest = json.loads(Path("assets/models/external/cc0_mint_batch_manifest.json").read_text())
-          assert manifest["asset_count"] == 21
-          assert len(manifest["assets"]) == 21
-          for item in manifest["assets"]:
+          mint = json.loads(Path("assets/models/external/cc0_mint_batch_manifest.json").read_text())
+          assert mint["asset_count"] == 21 and len(mint["assets"]) == 21
+          for item in mint["assets"]:
               path = Path(item["path"])
               assert path.is_file() and path.stat().st_size == item["bytes"]
               assert item["license"] == "CC0 1.0 Universal"
-          print("All 21 CC0 GLBs and manifest verified.")
+          ara = json.loads(Path("assets/models/characters/ara3d/manifest.json").read_text())
+          assert ara["asset_count"] == 49
+          assert ara["random_civilian_count"] == 40 and ara["role_preset_count"] == 9
+          for item in ara["assets"]:
+              path = Path("assets/models/characters/ara3d") / item["file"]
+              assert path.is_file() and path.stat().st_size == item["bytes"]
+          print("All 21 Mint CC0 GLBs and 49 Ara3D rigged characters verified.")
           PY
           git lfs track | grep -F '*.glb'
 
       - name: Commit and push verified binary assets
         env:
-          ASSET_BRANCH: ${{ github.event.inputs.asset_branch || 'assets/mint-cc0-realistic-batch-2026-12-13' }}
-          GH_TOKEN: ${{ github.token }}
+          ASSET_BRANCH: \${{ github.event.inputs.asset_branch || 'assets/mint-cc0-realistic-batch-2026-12-13' }}
+          GH_TOKEN: \${{ github.token }}
         run: |
           set -euo pipefail
           git add assets/models/external/cc0_buildings/mint \
             assets/models/external/cc0_interiors/mint \
             assets/models/external/cc0_medical/mint \
             assets/models/external/cc0_mint_batch_manifest.json \
-            LICENSES/MINT_CC0_ASSET_BATCH.md \
-            scripts/world_expansion.gd scripts/main.gd \
-            .github/workflows/android-build.yml tests/test_mint_cc0_asset_integration.py
+            assets/models/characters/ara3d \
+            data/ara3d_character_catalog.json \
+            LICENSES/MINT_CC0_ASSET_BATCH.md LICENSES/ARA3D_CHARACTER_BATCH.md \
+            scripts/world_expansion.gd scripts/main.gd scripts/crowd_npc_visual.gd \
+            scripts/character_visual.gd scripts/systems/player_experience_ui.gd \
+            backend/app/main.py .github/workflows/android-build.yml \
+            tests/test_mint_cc0_asset_integration.py tests/test_ara3d_character_batch.py
           git diff --cached --quiet && { echo "No asset changes to commit."; exit 0; }
-          git commit -m "Add verified Mint CC0 city and interior asset batch"
+          git commit -m "Add verified CC0 city assets and 49 rigged character looks"
           git lfs push origin "$ASSET_BRANCH"
           git push origin "$ASSET_BRANCH"
           gh pr create --repo "$GITHUB_REPOSITORY" \
             --base main --head "$ASSET_BRANCH" \
-            --title "Add verified Mint CC0 city and interior assets" \
-            --body "Adds 21 pinned CC0 GLB assets: 10 city buildings, 8 interior room sets and 3 medical equipment models. Each binary is fetched using a pinned Mint CDN asset ID; its actual SHA-256 is recorded and re-verified. GLB v2 structure, triangle count, mesh, material, texture, skin and animation facts are checked before commit. License evidence is recorded in LICENSES/MINT_CC0_ASSET_BATCH.md and exact file facts in the generated manifest. Godot import and runtime integration are then checked by repository CI."
+            --title "Add 21 CC0 city assets and 49 realistic rigged character looks" \
+            --body "Adds 21 CC0 GLB assets (10 city buildings, 8 interior sets, 3 medical equipment models) plus 49 rigged Ara3D characters (40 civilian looks and 9 role presets). Every Mint binary is fetched by its pinned CDN asset ID, hashed and structurally verified. Ara3D exports use MakeHuman CC0 character data with idle/walk/run animations and Mixamo-compatible skeletons. The game integration adds the models to pedestrian variety and a saved full-character preset selector; the backend accepts only catalog IDs. License and SHA-256 manifests are included. Repository CI then performs Godot import, Android export and backend integrity checks."
