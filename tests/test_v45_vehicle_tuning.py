@@ -47,7 +47,9 @@ class V45VehicleTuningTests(unittest.TestCase):
     def test_collision_damage_uses_velocity_into_surface(self):
         self.assertIn("var pre_collision_velocity := velocity", self.vehicle)
         self.assertIn("_check_collision_damage(pre_collision_velocity)", self.vehicle)
-        self.assertIn("var impact_speed := maxf(0.0, -pre_collision_velocity.dot(collision_normal))", self.vehicle)
+        self.assertIn("for index in range(get_slide_collision_count()):", self.vehicle)
+        self.assertIn("var approach_speed := maxf(0.0, -pre_collision_velocity.dot(collision_normal))", self.vehicle)
+        self.assertIn("if approach_speed > impact_speed:", self.vehicle)
         self.assertIn("if impact_speed < 8.0:", self.vehicle)
         self.assertNotIn("absf(speed) < 8.0", self.vehicle)
         self.assertIn("speed = move_toward(speed, 0.0, impact_speed * 0.55)", self.vehicle)
