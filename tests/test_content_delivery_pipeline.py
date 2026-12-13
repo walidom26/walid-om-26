@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""Regression tests for the compact Android launcher and in-app world delivery."""
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SPEC = importlib.util.spec_from_file_location("create_content_manifest", ROOT / "tools/create_content_manifest.py")
+MODULE = importlib.util.module_from_spec(SPEC)
+assert SPEC and SPEC.loader
+SPEC.loader.exec_module(MODULE)
+
+
+class ContentDeliveryPipelineTests(unittest.TestCase):
+    def test_manifest_builder_splits_pck_and_preserves_exact_bytes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "world.pck"
+            original = bytes((index * 31) % 251 for index in range(2 * 1024 * 1024 + 137))
+            source.write_bytes(original)
+            output = root / "release"
+            manifest = MODULE.build_manifest(
+                source, output, "walidom26/wise-city-2027", "content-v-test", "0.63.0", 1024 * 1024
+            )
+            package = manifest["packages"][0]
+            self.assertEqual(manifest["schema_version"], 2)
+            self.assertEqual(package["size"], len(original))
+            self.assertEqual(package["sha256"], hashlib.sha256(original).hexdigest())
+            self.assertEqual(len(package["chunks"]), 3)
+            rebuilt = b"".join((output / chunk["name"]).read_bytes() for chunk in package["chunks"])
+            self.assertEqual(rebuilt, original)
+            for chunk in package["chunks"]:
+                payload = (output / chunk["name"]).read_bytes()
+                self.assertEqual(chunk["size"], len(payload))
+                self.assertEqual(chunk["sha256"], hashlib.sha256(payload).hexdigest())
+                self.assertTrue(chunk["url"].startswith("https://github.com/"))
+
+    def test_launcher_and_full_world_use_separate_android_presets(self):
+        presets = (ROOT / "export_presets.cfg").read_text(encoding="utf-8")
+        launcher = presets.split("[preset.0]", 1)[1].split("[preset.0.options]", 1)[0]
+        content = presets.split("[preset.1]", 1)[1].split("[preset.1.options]", 1)[0]
+        self.assertIn('name="Android"', launcher)
+        self.assertIn('export_filter="all_resources"', launcher)
+        self.assertIn("assets/models/**", launcher)
+        self.assertIn("*.glb", launcher)
+        self.assertIn("scenes/main.tscn", launcher)
+        self.assertIn('name="Android Content"', content)
+        self.assertIn('export_filter="all_resources"', content)
+        self.assertNotIn("assets/models/**", content)
+
+    def test_bootstrap_requires_and_downloads_manifest_before_loading_city(self):
+        bootstrap = (ROOT / "scripts/bootstrap.gd").read_text(encoding="utf-8")
+        self.assertIn("ContentPackages.manifest_url", bootstrap)
+        self.assertIn("await ContentPackages.load_manifest()", bootstrap)
+        self.assertIn("await ContentPackages.download_package(package_id)", bootstrap)
+        self.assertIn("ContentPackages.mount_verified_package", bootstrap)
+        self.assertIn('change_scene_to_file("res://scenes/main.tscn")', bootstrap)
+        self.assertNotIn("سيتم تشغيل ملفات الإصدار المضمنة", bootstrap)
+
+    def test_downloader_has_stable_release_url_chunk_resume_and_sha_verification(self):
+        downloader = (ROOT / "scripts/systems/content_package_downloader.gd").read_text(encoding="utf-8")
+        self.assertIn("releases/latest/download/wise-city-content-manifest.json", downloader)
+        self.assertIn('schema_version', downloader)
+        self.assertIn("raw_chunks", downloader)
+        self.assertIn("_download_chunked_package", downloader)
+        self.assertIn("_download_asset", downloader)
+        self.assertIn("Range: bytes=", downloader)
+        self.assertIn("_sha256_file", downloader)
+        self.assertIn("ProjectSettings.load_resource_pack", downloader)
+
+    def test_android_workflow_exports_compact_apk_and_publishes_release_only_from_main(self):
+        workflow = (ROOT / ".github/workflows/android-build.yml").read_text(encoding="utf-8")
+        self.assertIn('contents: write', workflow)
+        self.assertIn('--export-pack "Android Content"', workflow)
+        self.assertIn("tools/create_content_manifest.py", workflow)
+        self.assertIn("--chunk-mib 700", workflow)
+        self.assertIn("350 MiB delivery ceiling", workflow)
+        self.assertIn("gh release create", workflow)
+        self.assertIn("github.event_name == 'push' && github.ref == 'refs/heads/main'", workflow)
+        self.assertIn("wise-city-content-manifest.json", workflow)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
