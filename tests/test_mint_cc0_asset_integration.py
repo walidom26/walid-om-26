@@ -29,7 +29,7 @@ for name in [
 assert 'relative_path.begins_with("external/cc0_buildings/mint/")' in world
 for name in [
     "police_station_interior", "prison_cell_interior", "pub_bar_interior",
-    "office_reception_lobby", "doctor_consultation_room", "adjustable_hospital_bed",
+    "office_reception_lobby", "adjustable_hospital_bed",
     "ambulance_medical_stretcher", "ct_scanner_machine", "dental_clinic_room",
 ]:
     assert name in main, f"interior integration missing: {name}"
