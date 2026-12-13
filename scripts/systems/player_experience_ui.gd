@@ -447,7 +447,7 @@ func _enter_local_preview() -> void:
         return
     # Explicit offline preview only: no server account or multiplayer claim.
     GameCore.profile["name"] = local_name
-    GameCore.profile["last_spawn"] = [0.0, 0.15, 8.0]
+    GameCore.profile["last_spawn"] = [125.0, 0.15, -1125.0]
     if not GameCore.save_local():
         _message("تعذر حفظ ملف التجربة على هذا الجهاز.")
         return
