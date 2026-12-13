@@ -79,7 +79,8 @@ jobs:
             assets/models/external/cc0_interiors/mint \
             assets/models/external/cc0_medical/mint \
             assets/models/external/cc0_mint_batch_manifest.json \
-            LICENSES/MINT_CC0_ASSET_BATCH.md
+            LICENSES/MINT_CC0_ASSET_BATCH.md \\
+            scripts/world_expansion.gd scripts/main.gd
           git diff --cached --quiet && { echo "No asset changes to commit."; exit 0; }
           git commit -m "Add verified Mint CC0 city and interior asset batch"
           git lfs push origin "$ASSET_BRANCH"
