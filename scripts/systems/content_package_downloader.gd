@@ -1,7 +1,7 @@
 extends Node
 ## Resumable, SHA-256-verified content package downloader.
-## The manifest URL must be configured by the production deployment; no fake
-## endpoint is shipped in the client.
+## The stable manifest URL points at the latest verified GitHub content release.
+## Each large PCK is delivered as resumable, SHA-256-verified release chunks.
 
 signal manifest_loaded(package_count: int)
 signal download_progress(package_id: String, received: int, total: int)
@@ -12,6 +12,8 @@ const CHUNK_BYTES := 4 * 1024 * 1024
 const MAX_RETRIES := 3
 const DATA_ROOT := "user://game_data/"
 const MANIFEST_URL_SETTING := "wise_city/content_manifest_url"
+const DEFAULT_MANIFEST_URL := "https://github.com/walidom26/wise-city-2027/releases/latest/download/wise-city-content-manifest.json"
+const MANIFEST_CACHE_PATH := "user://game_data/wise-city-content-manifest.json"
 
 var manifest_url := ""
 var packages: Dictionary = {}
@@ -21,7 +23,9 @@ var scene_reloaded_after_mount := false
 var delivery_complete := false
 
 func _ready() -> void:
-    manifest_url = str(ProjectSettings.get_setting(MANIFEST_URL_SETTING, "")).strip_edges()
+    manifest_url = str(ProjectSettings.get_setting(MANIFEST_URL_SETTING, DEFAULT_MANIFEST_URL)).strip_edges()
+    if manifest_url.is_empty():
+        manifest_url = DEFAULT_MANIFEST_URL
 
 func configure_manifest_url(url: String) -> bool:
     var candidate := url.strip_edges()
@@ -31,26 +35,43 @@ func configure_manifest_url(url: String) -> bool:
     return true
 
 func load_manifest() -> bool:
-    if not manifest_url.begins_with("https://"):
-        push_error("Content manifest URL is not configured for this build.")
-        return false
-    var request := HTTPRequest.new()
-    request.timeout = 30.0
-    add_child(request)
-    var error := request.request(manifest_url, PackedStringArray(["Accept: application/json"]))
-    if error != OK:
+    var raw_manifest := ""
+    var fetched_online := false
+    if manifest_url.begins_with("https://"):
+        var request := HTTPRequest.new()
+        request.timeout = 30.0
+        add_child(request)
+        var error := request.request(manifest_url, PackedStringArray([
+            "Accept: application/json",
+            "Cache-Control: no-cache"
+        ]))
+        if error == OK:
+            var response: Array = await request.request_completed
+            if response[0] == HTTPRequest.RESULT_SUCCESS and int(response[1]) == 200:
+                raw_manifest = response[3].get_string_from_utf8()
+                fetched_online = not raw_manifest.is_empty()
         request.queue_free()
+
+    if raw_manifest.is_empty() and FileAccess.file_exists(MANIFEST_CACHE_PATH):
+        raw_manifest = FileAccess.get_file_as_string(MANIFEST_CACHE_PATH)
+    if raw_manifest.is_empty():
         return false
-    var response: Array = await request.request_completed
-    request.queue_free()
-    if response[0] != HTTPRequest.RESULT_SUCCESS or int(response[1]) != 200:
-        return false
-    var parsed: Variant = JSON.parse_string(response[3].get_string_from_utf8())
+
+    var parsed: Variant = JSON.parse_string(raw_manifest)
+    var client_version := str(ProjectSettings.get_setting("application/config/version", "")).strip_edges()
+    var online_version := str(parsed.get("game_version", "")).strip_edges() if parsed is Dictionary else ""
+    if (not parsed is Dictionary or online_version != client_version) and fetched_online and FileAccess.file_exists(MANIFEST_CACHE_PATH):
+        raw_manifest = FileAccess.get_file_as_string(MANIFEST_CACHE_PATH)
+        parsed = JSON.parse_string(raw_manifest)
+        fetched_online = false
     if not parsed is Dictionary:
         return false
-    if int(parsed.get("schema_version", 0)) != 1:
+    var schema_version := int(parsed.get("schema_version", 0))
+    if not schema_version in [1, 2]:
         return false
-    if str(parsed.get("game_version", "")).strip_edges().is_empty():
+    var manifest_version := str(parsed.get("game_version", "")).strip_edges()
+    if client_version.is_empty() or manifest_version != client_version:
+        push_error("No compatible cached content release exists for this installed WISE CITY RP launcher.")
         return false
     var manifest_packages: Variant = parsed.get("packages", null)
     if not manifest_packages is Array or manifest_packages.is_empty():
@@ -66,18 +87,49 @@ func load_manifest() -> bool:
         var digest := str(entry.get("sha256", "")).to_lower()
         if not _safe_package_id(package_id) or validated.has(package_id):
             return false
-        if not url.begins_with("https://") or not _safe_destination(destination) or not destination.to_lower().ends_with(".pck"):
+        if not _safe_destination(destination) or not destination.to_lower().ends_with(".pck"):
             return false
         if size <= 0 or not _is_sha256(digest):
             return false
-        validated[package_id] = {
+        var package_record := {
             "id": package_id,
-            "url": url,
             "path": destination,
             "size": size,
             "sha256": digest
         }
+        if schema_version == 1:
+            if not url.begins_with("https://"):
+                return false
+            package_record["url"] = url
+        else:
+            var raw_chunks: Variant = entry.get("chunks", null)
+            if not raw_chunks is Array or raw_chunks.is_empty():
+                return false
+            var chunks: Array[Dictionary] = []
+            var chunk_total := 0
+            for raw_chunk in raw_chunks:
+                if not raw_chunk is Dictionary:
+                    return false
+                var chunk_url := str(raw_chunk.get("url", ""))
+                var chunk_size := int(raw_chunk.get("size", -1))
+                var chunk_digest := str(raw_chunk.get("sha256", "")).to_lower()
+                if not chunk_url.begins_with("https://") or chunk_size <= 0 or not _is_sha256(chunk_digest):
+                    return false
+                chunks.append({"url": chunk_url, "size": chunk_size, "sha256": chunk_digest})
+                chunk_total += chunk_size
+            if chunk_total != size:
+                return false
+            package_record["chunks"] = chunks
+        validated[package_id] = package_record
+
     packages = validated
+    if fetched_online:
+        var cache_absolute := ProjectSettings.globalize_path(MANIFEST_CACHE_PATH)
+        DirAccess.make_dir_recursive_absolute(cache_absolute.get_base_dir())
+        var cache := FileAccess.open(MANIFEST_CACHE_PATH, FileAccess.WRITE)
+        if cache != null:
+            cache.store_string(raw_manifest)
+            cache.close()
     manifest_loaded.emit(packages.size())
     return true
 
@@ -90,7 +142,11 @@ func download_package(package_id: String) -> bool:
     _active_package = package_id
     _cancel_requested = false
     var package: Dictionary = packages[package_id]
-    var ok := await _download_and_verify(package)
+    var ok := false
+    if package.has("chunks"):
+        ok = await _download_chunked_package(package)
+    else:
+        ok = await _download_and_verify(package)
     _active_package = ""
     if not ok:
         var reason := "Download cancelled or transfer/verification failed."
@@ -98,6 +154,100 @@ func download_package(package_id: String) -> bool:
         return false
     package_installed.emit(package_id, str(package["path"]))
     return true
+
+func _download_chunked_package(package: Dictionary) -> bool:
+    var chunks: Array = package["chunks"]
+    var destination := str(package["path"])
+    var assembled_part := destination + ".part"
+    var absolute_part := ProjectSettings.globalize_path(assembled_part)
+    var absolute_destination := ProjectSettings.globalize_path(destination)
+    var mkdir_error := DirAccess.make_dir_recursive_absolute(absolute_destination.get_base_dir())
+    if mkdir_error != OK and mkdir_error != ERR_ALREADY_EXISTS:
+        return false
+
+    var package_total := int(package["size"])
+    var received_total := _file_length(assembled_part) if FileAccess.file_exists(assembled_part) else 0
+    if received_total > package_total:
+        DirAccess.remove_absolute(absolute_part)
+        received_total = 0
+
+    var chunk_start := 0
+    for chunk in chunks:
+        if _cancel_requested:
+            return false
+        var chunk_size := int(chunk["size"])
+        var chunk_end := chunk_start + chunk_size
+        if received_total < chunk_start:
+            DirAccess.remove_absolute(absolute_part)
+            return false
+
+        var received_in_chunk := clampi(received_total - chunk_start, 0, chunk_size)
+        if received_total >= chunk_end:
+            if _sha256_file_range(assembled_part, chunk_start, chunk_size) != str(chunk["sha256"]):
+                DirAccess.remove_absolute(absolute_part)
+                return false
+        else:
+            while received_in_chunk < chunk_size:
+                if _cancel_requested:
+                    return false
+                var end_byte := mini(received_in_chunk + CHUNK_BYTES - 1, chunk_size - 1)
+                var headers := PackedStringArray([
+                    "Accept: application/octet-stream",
+                    "Range: bytes=%d-%d" % [received_in_chunk, end_byte]
+                ])
+                var body: PackedByteArray = await _request_chunk(str(chunk["url"]), headers, received_in_chunk, end_byte, chunk_size)
+                if body.is_empty():
+                    return false
+                var output := FileAccess.open(assembled_part, FileAccess.READ_WRITE) if FileAccess.file_exists(assembled_part) else FileAccess.open(assembled_part, FileAccess.WRITE)
+                if output == null:
+                    return false
+                output.seek_end()
+                output.store_buffer(body)
+                output.close()
+                received_in_chunk += body.size()
+                received_total += body.size()
+                if received_in_chunk > chunk_size or received_total > package_total:
+                    DirAccess.remove_absolute(absolute_part)
+                    return false
+                download_progress.emit(str(package["id"]), received_total, package_total)
+            if _sha256_file_range(assembled_part, chunk_start, chunk_size) != str(chunk["sha256"]):
+                DirAccess.remove_absolute(absolute_part)
+                return false
+
+        chunk_start = chunk_end
+        download_progress.emit(str(package["id"]), received_total, package_total)
+
+    if received_total != package_total or _sha256_file(assembled_part) != str(package["sha256"]):
+        DirAccess.remove_absolute(absolute_part)
+        return false
+    if FileAccess.file_exists(destination):
+        DirAccess.remove_absolute(absolute_destination)
+    if DirAccess.rename_absolute(absolute_part, absolute_destination) != OK:
+        return false
+    return mount_verified_package(destination, str(package["sha256"]))
+
+func _sha256_file_range(path: String, start_byte: int, byte_count: int) -> String:
+    var file := FileAccess.open(path, FileAccess.READ)
+    if file == null:
+        return ""
+    if start_byte < 0 or byte_count <= 0 or start_byte + byte_count > file.get_length():
+        file.close()
+        return ""
+    var context := HashingContext.new()
+    if context.start(HashingContext.HASH_SHA256) != OK:
+        file.close()
+        return ""
+    file.seek(start_byte)
+    var remaining := byte_count
+    while remaining > 0:
+        var block := file.get_buffer(mini(1024 * 1024, remaining))
+        if block.is_empty():
+            file.close()
+            return ""
+        context.update(block)
+        remaining -= block.size()
+    file.close()
+    return context.finish().hex_encode()
 
 func _download_and_verify(package: Dictionary) -> bool:
     var destination := str(package["path"])

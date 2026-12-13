@@ -9,6 +9,9 @@ var _progress: ProgressBar
 var _retry: Button
 var _busy := false
 var _launched := false
+var _completed_bytes := 0
+var _total_bytes := 0
+var _download_started_msec := 0
 
 func _ready() -> void:
     set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -28,7 +31,7 @@ func _build_boot_ui() -> void:
     add_child(center)
 
     var column := VBoxContainer.new()
-    column.custom_minimum_size = Vector2(420, 220)
+    column.custom_minimum_size = Vector2(0, 280)
     column.add_theme_constant_override("separation", 18)
     center.add_child(column)
 
@@ -46,7 +49,7 @@ func _build_boot_ui() -> void:
     column.add_child(_status)
 
     _detail = Label.new()
-    _detail.text = "يتم فحص ملفات التشغيل."
+    _detail.text = "سيتم تنزيل ملفات المدينة داخل التطبيق، مع حفظ التقدم واستكماله عند انقطاع الاتصال."
     _detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     _detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     column.add_child(_detail)
@@ -71,19 +74,21 @@ func _start_delivery() -> void:
     _retry.visible = false
     _progress.value = 0
 
-    var manifest_url := str(ProjectSettings.get_setting("wise_city/content_manifest_url", "")).strip_edges()
-    if not manifest_url.begins_with("https://"):
-        _detail.text = "لا توجد حزمة خارجية مهيأة لهذا الإصدار؛ سيتم تشغيل ملفات الإصدار المضمنة."
-        _launch_game()
-        return
-
-    _status.text = "جارٍ التحقق من ملفات اللعبة"
-    _detail.text = "الاتصال بمصدر التحديثات الآمن."
+    _completed_bytes = 0
+    _total_bytes = 0
+    _download_started_msec = Time.get_ticks_msec()
+    if not ContentPackages.manifest_url.begins_with("https://"):
+        ContentPackages.configure_manifest_url(ContentPackages.DEFAULT_MANIFEST_URL)
+    _status.text = "مرحباً بك في WISE CITY RP"
+    _detail.text = "جارٍ الاتصال بمصدر ملفات اللعبة الآمن..."
     if not await ContentPackages.load_manifest():
         _fail("تعذر تحميل قائمة الحزم أو التحقق من بنيتها. تحقق من مصدر التحديثات.")
         return
 
     var package_ids: Array = ContentPackages.packages.keys()
+    package_ids.sort()
+    for package_value in ContentPackages.packages.values():
+        _total_bytes += int(package_value.get("size", 0))
     for index in range(package_ids.size()):
         var package_id := str(package_ids[index])
         var package: Dictionary = ContentPackages.packages[package_id]
@@ -92,19 +97,48 @@ func _start_delivery() -> void:
         _status.text = "تجهيز ملفات المدينة %d/%d" % [index + 1, package_ids.size()]
         _detail.text = "التحقق من الحزمة: %s" % package_id
         if FileAccess.file_exists(installed_path) and ContentPackages.mount_verified_package(installed_path, expected_hash):
+            _completed_bytes += int(package.get("size", 0))
             continue
         if not await ContentPackages.download_package(package_id):
             _fail("لم تكتمل الحزمة %s. يمكنك إعادة المحاولة دون فقدان الجزء المحمّل." % package_id)
             return
+        _completed_bytes += int(package.get("size", 0))
 
     ContentPackages.delivery_complete = true
     _busy = false
     _launch_game()
 
 func _on_download_progress(package_id: String, received: int, total: int) -> void:
-    var percent := 100.0 * float(received) / maxf(1.0, float(total))
+    var current_total := mini(_completed_bytes + received, _total_bytes)
+    var percent := 100.0 * float(current_total) / maxf(1.0, float(_total_bytes))
+    var elapsed := maxf(0.001, float(Time.get_ticks_msec() - _download_started_msec) / 1000.0)
+    var speed := float(current_total) / elapsed
+    var remaining := maxf(0.0, float(_total_bytes - current_total))
+    var eta := remaining / maxf(1.0, speed)
     _progress.value = percent
-    _detail.text = "%s — %d%%" % [package_id, int(round(percent))]
+    _status.text = "تنزيل عالم المدينة — %d%%" % int(round(percent))
+    _detail.text = "%s\n%s من %s\nالسرعة: %s/ث\nالوقت المتبقي تقريباً: %s\nسيُستأنف التنزيل من آخر نقطة بعد انقطاع الاتصال." % [
+        package_id,
+        _format_bytes(current_total),
+        _format_bytes(_total_bytes),
+        _format_bytes(int(speed)),
+        _format_duration(eta)
+    ]
+
+func _format_bytes(value: int) -> String:
+    if value >= 1024 * 1024 * 1024:
+        return "%.2f GB" % (float(value) / 1073741824.0)
+    if value >= 1024 * 1024:
+        return "%.1f MB" % (float(value) / 1048576.0)
+    return "%.1f KB" % (float(value) / 1024.0)
+
+func _format_duration(seconds: float) -> String:
+    var total_seconds := int(ceil(seconds))
+    if total_seconds >= 3600:
+        return "%d س %02d د" % [total_seconds / 3600, (total_seconds % 3600) / 60]
+    if total_seconds >= 60:
+        return "%d د %02d ث" % [total_seconds / 60, total_seconds % 60]
+    return "%d ث" % total_seconds
 
 func _on_download_failed(package_id: String, reason: String) -> void:
     _fail("%s: %s" % [package_id, reason])
@@ -112,7 +146,7 @@ func _on_download_failed(package_id: String, reason: String) -> void:
 func _fail(message: String) -> void:
     _busy = false
     _status.text = "تعذر تجهيز ملفات اللعبة"
-    _detail.text = message
+    _detail.text = message + "\nيمكنك إعادة المحاولة؛ الأجزاء المكتملة ستبقى محفوظة."
     _retry.visible = true
 
 func _launch_game() -> void:

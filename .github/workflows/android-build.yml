@@ -153,6 +153,7 @@ jobs:
           python3 tests/test_android_build_workflow.py
           python3 tests/test_android_export_profile.py
           python3 tests/test_godot_livekit_extension_config.py
+          python3 tests/test_content_delivery_pipeline.py
 
       - name: Export Android debug APK
         uses: firebelley/godot-export@v6.0.0
@@ -249,6 +250,13 @@ jobs:
           print("Largest APK payloads:")
           for item in report["largest_entries"][:25]:
               print(f"{item['uncompressed_bytes']:>12} {item['path']}")
+          max_launcher_bytes = 350 * 1024 * 1024
+          if apk.stat().st_size > max_launcher_bytes:
+              raise SystemExit(
+                  f"Launcher APK is {apk.stat().st_size} bytes; expected <= {max_launcher_bytes}. "
+                  "World models must be delivered by the in-app content package."
+              )
+          print("PASS: compact launcher APK is below the 350 MiB delivery ceiling.")
           PY
       - name: Upload APK content audit report
         uses: actions/upload-artifact@v4
@@ -284,7 +292,7 @@ jobs:
           fi
           chmod +x "$GODOT_BIN"
           mkdir -p build/content-delivery
-          "$GODOT_BIN" --headless --path . --export-pack "Android" build/content-delivery/wise-city-content.pck
+          "$GODOT_BIN" --headless --path . --export-pack "Android Content" build/content-delivery/wise-city-content.pck
           test -s build/content-delivery/wise-city-content.pck
           sha256sum build/content-delivery/wise-city-content.pck > build/content-delivery/SHA256SUMS
           sha256sum -c build/content-delivery/SHA256SUMS
@@ -292,14 +300,28 @@ jobs:
           cat build/content-delivery/BUILD_INFO.txt
           echo "Standalone PCK export completed and SHA-256 verified."
 
-      - name: Upload standalone content PCK validation artifact
+      - name: Create resumable in-app content release chunks and manifest
+        run: |
+          set -euo pipefail
+          GAME_VERSION="$(sed -n 's/^version\/name="\([^"]*\)"/\1/p' export_presets.cfg | head -n 1)"
+          test -n "$GAME_VERSION"
+          RELEASE_TAG="content-v${GAME_VERSION}-${GITHUB_SHA:0:12}"
+          echo "WISE_CITY_CONTENT_RELEASE_TAG=$RELEASE_TAG" >> "$GITHUB_ENV"
+          python3 tools/create_content_manifest.py \
+            --pck build/content-delivery/wise-city-content.pck \
+            --output-dir build/content-delivery/release-assets \
+            --repository "${GITHUB_REPOSITORY}" \
+            --release-tag "$RELEASE_TAG" \
+            --game-version "$GAME_VERSION" \
+            --chunk-mib 700
+          python3 -m json.tool build/content-delivery/release-assets/wise-city-content-manifest.json
+          find build/content-delivery/release-assets -maxdepth 1 -type f -printf '%f %s bytes\n' | sort
+
+      - name: Upload in-app content manifest and resumable chunks
         uses: actions/upload-artifact@v4
         with:
-          name: wise-city-standalone-content-pck
-          path: |
-            build/content-delivery/wise-city-content.pck
-            build/content-delivery/SHA256SUMS
-            build/content-delivery/BUILD_INFO.txt
+          name: wise-city-in-app-content-delivery
+          path: build/content-delivery/release-assets/*
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
@@ -513,6 +535,15 @@ jobs:
           test -x "$APKSIGNER"
           "$APKSIGNER" verify --verbose build/reassembled-wise-city-rp.apk
           echo "APK parts reassembled byte-for-byte; checksum, ZIP structure, and signature verified."
+
+      - name: Upload compact Android launcher APK for release publishing
+        uses: actions/upload-artifact@v4
+        with:
+          name: wise-city-compact-launcher-apk
+          path: wise_city_rp.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
 
       - name: Upload APK part 01 of 16
         if: ${{ hashFiles('build/apk-parts/wise-city-rp.part-00') != '' }}
@@ -734,3 +765,40 @@ jobs:
           path: build/asset_readiness_report.json
           if-no-files-found: warn
           retention-days: 30
+
+  publish-content:
+    name: Publish installable APK and in-app world content
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [build, test]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download compact Android launcher APK
+        uses: actions/download-artifact@v4
+        with:
+          name: wise-city-compact-launcher-apk
+          path: release-assets
+
+      - name: Download resumable world content assets
+        uses: actions/download-artifact@v4
+        with:
+          name: wise-city-in-app-content-delivery
+          path: release-assets/content
+
+      - name: Publish verified in-app content release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -s release-assets/wise_city_rp.apk
+          test -s release-assets/content/wise-city-content-manifest.json
+          RELEASE_TAG="$(python3 -c 'import json; print(json.load(open("release-assets/content/wise-city-content-manifest.json", encoding="utf-8"))["package_version"])')"
+          test -n "$RELEASE_TAG"
+          gh release create "$RELEASE_TAG" \
+            release-assets/wise_city_rp.apk \
+            release-assets/content/wise-city-content-*.part \
+            release-assets/content/wise-city-content-manifest.json \
+            --title "WISE CITY RP Content $RELEASE_TAG" \
+            --notes "Install wise_city_rp.apk first. On first launch, WISE CITY RP downloads the world content in-app, verifies every chunk and resumes interrupted transfers." \
+            --latest
