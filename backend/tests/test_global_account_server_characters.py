@@ -163,3 +163,66 @@ def test_onboarding_progress_is_server_authoritative_and_monotonic(monkeypatch):
     final_main = client.get("/onboarding/progress", headers=character_headers)
     assert final_main.json()["step"] == 7
     assert final_main.json()["completed"] is True
+
+def test_one_independent_character_slot_per_server_for_same_global_account(monkeypatch):
+    client = TestClient(app)
+    email = f"four-slots-{uuid.uuid4().hex[:12]}@test.invalid"
+    password = "StrongPass!123"
+    registered = client.post("/auth/register", json={"email": email, "password": password})
+    assert registered.status_code == 200, registered.text
+    global_headers = {"Authorization": "Bearer " + registered.json()["access_token"]}
+
+    server_ids = ("main", "elite", "royal", "prime")
+    monkeypatch.setenv("GAME_SERVERS_JSON", json.dumps([
+        {
+            "server_id": server_id,
+            "name": f"WISE CITY | {server_id.upper()}",
+            "world": "wise-city",
+            "status": "online",
+            "capacity": 1000,
+            "ws_url": f"wss://{server_id}.example.invalid/ws",
+        }
+        for server_id in server_ids
+    ]))
+
+    created_by_server = {}
+    for server_id in server_ids:
+        created = client.post(
+            "/account/characters",
+            headers=global_headers,
+            json={"server_id": server_id, "display_name": f"Player{server_id.title()}"},
+        )
+        assert created.status_code == 200, (server_id, created.text)
+        created_by_server[server_id] = created.json()
+
+        duplicate = client.post(
+            "/account/characters",
+            headers=global_headers,
+            json={"server_id": server_id, "display_name": f"Duplicate{server_id.title()}"},
+        )
+        assert duplicate.status_code == 409, (server_id, duplicate.text)
+
+    account_ids = {row["account_id"] for row in created_by_server.values()}
+    assert len(account_ids) == 4, "each server slot must have a distinct character/account ID"
+
+    listed = client.get("/account/characters", headers=global_headers)
+    assert listed.status_code == 200, listed.text
+    listed_rows = listed.json()["characters"]
+    assert {row["server_id"] for row in listed_rows} == set(server_ids)
+    assert len({row["account_id"] for row in listed_rows}) == 4
+
+    # Selecting a slot changes the active character identity and never reuses
+    # another server's character token/profile.
+    for server_id in server_ids:
+        selected = client.post(
+            "/account/characters/select",
+            headers=global_headers,
+            json={"server_id": server_id},
+        )
+        assert selected.status_code == 200, (server_id, selected.text)
+        assert selected.json()["account_id"] == created_by_server[server_id]["account_id"]
+        character_headers = {"Authorization": "Bearer " + selected.json()["access_token"]}
+        profile = client.get("/me", headers=character_headers)
+        assert profile.status_code == 200, (server_id, profile.text)
+        assert profile.json()["profile"]["display_name"] == f"Player{server_id.title()}"
+
