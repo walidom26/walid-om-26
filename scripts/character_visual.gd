@@ -75,12 +75,15 @@ func _ready() -> void:
         imported_model.name = "ImportedHumanoidModel"
         add_child(imported_model)
         external_model_active = true
+        charactercreator_model_active = model_path == CHARACTER_CREATOR_BODY_PATH
         current_external_model_path = model_path
         external_skeleton = find_child("Skeleton3D", true, false) as Skeleton3D
         if external_skeleton:
             _index_external_bones()
             _apply_external_relaxed_pose()
-            if not model_path.begins_with(SUBMITTED_CHARACTER_ROOT):
+            if charactercreator_model_active:
+                _build_charactercreator_wardrobe()
+            elif not model_path.begins_with(SUBMITTED_CHARACTER_ROOT):
                 _build_external_cosmetics()
         _built = true
         set_variant(variant_index)
@@ -235,7 +238,36 @@ func _apply_external_appearance(data: Dictionary) -> void:
     external_outfit = data.get("outfit", {}).duplicate(true)
     external_outfit["hair_style"] = str(data.get("hair_style", "short"))
     _apply_external_outfit()
+    _apply_charactercreator_skin_tone(str(data.get("skin_tone", "medium")))
     _apply_body_shape()
+
+func _apply_charactercreator_skin_tone(skin_tone: String) -> void:
+    if not charactercreator_model_active:
+        return
+    var skin_colors := {"light":Color("#f0c7a8"), "medium":Color("#9b644b"), "dark":Color("#684638")}
+    var tint: Color = skin_colors.get(skin_tone, skin_colors["medium"])
+    for mesh_instance in _find_character_meshes(self):
+        if mesh_instance.get_parent() == external_cosmetics:
+            continue
+        var mesh_name := mesh_instance.name.to_lower()
+        if not (mesh_name.contains("body") or mesh_name.contains("skin")):
+            continue
+        if mesh_instance.mesh == null:
+            continue
+        for surface in range(mesh_instance.mesh.get_surface_count()):
+            var source_material := mesh_instance.get_active_material(surface)
+            if source_material is StandardMaterial3D:
+                var material := (source_material as StandardMaterial3D).duplicate() as StandardMaterial3D
+                material.albedo_color = tint
+                mesh_instance.set_surface_override_material(surface, material)
+
+func _find_character_meshes(node: Node) -> Array[MeshInstance3D]:
+    var result: Array[MeshInstance3D] = []
+    if node is MeshInstance3D and (node as MeshInstance3D).mesh != null:
+        result.append(node as MeshInstance3D)
+    for child in node.get_children():
+        result.append_array(_find_character_meshes(child))
+    return result
 
 func _apply_body_shape() -> void:
     if external_model_active:
