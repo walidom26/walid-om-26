@@ -922,15 +922,36 @@ func _process(delta: float) -> void:
         var clip_driven_motion := false
         if animation_player:
             var desired := animation_state if animation_state in ["walk", "run"] else ""
-            if not desired.is_empty() and animation_player.has_animation(desired):
+            var clip_name := _resolve_external_motion_clip(animation_player, desired) if not desired.is_empty() else ""
+            if clip_name.is_empty() and desired == "run":
+                clip_name = _resolve_external_motion_clip(animation_player, "walk")
+            if not clip_name.is_empty():
                 clip_driven_motion = true
-                if animation_player.current_animation != desired:
-                    animation_player.play(desired)
-            elif animation_player.is_playing():
-                animation_player.stop(true)
+                if animation_player.current_animation != clip_name:
+                    animation_player.play(clip_name)
+                animation_player.speed_scale = 1.45 if desired == "run" else 1.0
+            else:
+                if animation_player.is_playing():
+                    animation_player.stop(true)
         if not clip_driven_motion:
             _animate_external_rig(delta)
         return
+
+func _resolve_external_motion_clip(animation_player: AnimationPlayer, desired: String) -> String:
+    var aliases: Array[String] = []
+    match desired:
+        "walk":
+            aliases = ["walk", "walk_forward", "walkforward"]
+        "run":
+            aliases = ["run", "run_forward", "run_sprint", "sprint"]
+        _:
+            return ""
+    for clip in animation_player.get_animation_list():
+        var normalized := str(clip).to_lower()
+        for alias in aliases:
+            if normalized == alias or normalized.ends_with("/" + alias) or normalized.ends_with(alias):
+                return str(clip)
+    return ""
     animation_clock += delta * (2.0 + motion_amount * 8.0)
     var swing := sin(animation_clock) * 0.62 * motion_amount
     var arm_swing := -swing * 0.78
