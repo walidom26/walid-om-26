@@ -164,9 +164,21 @@ func _add_fitted_mint_asset(category: String, asset_name: String, pos: Vector3,
     )
     path.write_text(text, encoding="utf-8")
 
+def patch_ci() -> None:
+    path = ROOT / ".github/workflows/android-build.yml"
+    text = path.read_text(encoding="utf-8")
+    text = replace_once(
+        text,
+        "          python tests/test_vehicle_lifestyle_ui.py\\n",
+        "          python tests/test_vehicle_lifestyle_ui.py\\n          python tests/test_mint_cc0_asset_integration.py\\n",
+        "CC0 asset integration CI test",
+    )
+    path.write_text(text, encoding="utf-8")
+
 def main() -> None:
     patch_world()
     patch_main()
+    patch_ci()
     print("Integrated 7 CC0 building variants and CC0 police, guard, hospital, bar, government and EMS interior assets.")
 
 if __name__ == "__main__":
