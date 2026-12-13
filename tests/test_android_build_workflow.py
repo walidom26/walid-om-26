@@ -42,6 +42,14 @@ class AndroidBuildWorkflowTests(unittest.TestCase):
         ):
             self.assertIn(f"python3 {test_file}", self.workflow)
 
+    def test_charactercreator_runtime_asset_and_wardrobe_gates_run_after_import(self):
+        self.assertIn("Verify CharacterCreator body, clothing and hair assets at runtime", self.workflow)
+        self.assertIn("tests/test_charactercreator_assets_runtime.gd", self.workflow)
+        self.assertIn("Verify CharacterCreator wardrobe skinning and walk animation at runtime", self.workflow)
+        self.assertIn("tests/test_charactercreator_wardrobe_runtime.gd", self.workflow)
+        self.assertIn("CharacterCreator body, clothing or hair asset verification failed", self.workflow)
+        self.assertIn("CharacterCreator wardrobe skinning or animation verification failed", self.workflow)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
