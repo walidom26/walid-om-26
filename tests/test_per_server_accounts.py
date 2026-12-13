@@ -37,8 +37,12 @@ class PerServerAccountTests(unittest.TestCase):
         self.assertEqual(LiveWorld.MAX_CONNECTIONS, 1000)
         self.assertEqual(LiveWorld.MAX_ROOM, 1000)
         world = LiveWorld()
-        world.by_account = {account_id: ("main", None) for account_id in range(1000)}
+        world.by_account = {account_id: ("main", None) for account_id in range(999)}
+        self.assertTrue(world.can_join("main", 1000))
+        # A second simultaneous handshake cannot reserve the same final slot.
         self.assertFalse(world.can_join("main", 1001))
+        world.release_admission(1000)
+        self.assertTrue(world.can_join("main", 1001))
 
 
 if __name__ == "__main__":
