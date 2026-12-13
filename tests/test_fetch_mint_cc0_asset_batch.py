@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-import hashlib, json, struct, unittest
+import hashlib, json, struct, unittest, sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools.fetch_mint_cc0_asset_batch import ASSETS, inspect_glb, validate_asset_payload
 
 def synthetic_glb(triangles: int) -> bytes:
