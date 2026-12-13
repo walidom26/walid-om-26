@@ -82,8 +82,8 @@ jobs:
             assets/models/external/cc0_interiors/mint \
             assets/models/external/cc0_medical/mint \
             assets/models/external/cc0_mint_batch_manifest.json \
-            LICENSES/MINT_CC0_ASSET_BATCH.md \\
-            scripts/world_expansion.gd scripts/main.gd \\
+            LICENSES/MINT_CC0_ASSET_BATCH.md \
+            scripts/world_expansion.gd scripts/main.gd \
             .github/workflows/android-build.yml tests/test_mint_cc0_asset_integration.py
           git diff --cached --quiet && { echo "No asset changes to commit."; exit 0; }
           git commit -m "Add verified Mint CC0 city and interior asset batch"
