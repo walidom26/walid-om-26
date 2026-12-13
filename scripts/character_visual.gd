@@ -251,7 +251,7 @@ func _apply_charactercreator_skin_tone(skin_tone: String) -> void:
     for mesh_instance in _find_character_meshes(self):
         if is_instance_valid(external_cosmetics) and external_cosmetics.is_ancestor_of(mesh_instance):
             continue
-        var mesh_name := mesh_instance.name.to_lower()
+        var mesh_name := str(mesh_instance.name).to_lower()
         if not (mesh_name.contains("body") or mesh_name.contains("skin")):
             continue
         if mesh_instance.mesh == null:
