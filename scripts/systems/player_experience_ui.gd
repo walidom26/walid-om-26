@@ -482,7 +482,7 @@ func _validate_login(needs_name := false) -> bool:
 func _show_server_selection(servers: Array) -> void:
     _awaiting_server_selection = false
     _clear()
-    _title("اختر خادمك", "أربعة عوالم مخططة، والخادم الرئيسي وحده متاح حالياً. اختره للمتابعة.")
+    _title("اختر خادمك", "أربعة سيرفرات للمدينة نفسها وبنفس الأنظمة. LEGACY مفتوح حالياً، والبقية ستُفتح مع تحديثات مستقبلية.")
     if servers.is_empty():
         _message("لم تُرجع الخدمة أي خوادم. لا يمكن الدخول دون قائمة موثوقة.")
         _button("إعادة المحاولة", func():
@@ -611,7 +611,7 @@ func _show_character_slot(characters: Array) -> void:
 
 func _show_character() -> void:
     _clear()
-    _title("إنشاء الشخصية", "شخصية واحدة لكل حساب. الاسم من بيانات التسجيل؛ اختر المظهر ثم احفظه على الخادم.")
+    _title("إنشاء الشخصية", "شخصية واحدة لكل حساب داخل هذا السيرفر. اختر اسمها ومظهرها؛ تقدمها وممتلكاتها تبقى مستقلة عن بقية السيرفرات.")
     var gender_select := OptionButton.new()
     gender_select.add_item("ذكر")
     gender_select.set_item_metadata(0, "male")
