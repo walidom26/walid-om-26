@@ -572,25 +572,13 @@ func _show_character_slot(characters: Array) -> void:
             existing = raw_character
             break
     if not existing.is_empty():
-        var name_label := Label.new()
-        name_label.text = str(existing.get("display_name", "شخصيتك"))
-        name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-        name_label.add_theme_font_size_override("font_size", 22)
-        name_label.add_theme_color_override("font_color", GOLD)
-        _body.add_child(name_label)
-        var detail := Label.new()
-        detail.text = "المستوى %d  •  النقد %s$  •  البنك %s$" % [
-            int(existing.get("level", 1)),
-            str(existing.get("cash", 0)),
-            str(existing.get("bank", 0))
-        ]
-        detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-        _body.add_child(detail)
-        _button("متابعة بهذه الشخصية", func():
-            _onboarding = false
-            var err := ApiClient.select_character(server_id)
-            if err != OK: _message("تعذر استرجاع الشخصية: " + str(err))
-        , true)
+        # Returning account: select the saved character immediately and proceed
+        # to the player lobby after the server returns its profile and appearance.
+        _message("تم العثور على شخصيتك في هذا السيرفر. جارٍ تحميل واجهة اللاعب…")
+        var select_error := ApiClient.select_character(server_id)
+        if select_error != OK:
+            _message("تعذر استرجاع الشخصية: " + str(select_error))
+        return
     else:
         _message("لا توجد شخصية في هذا السيرفر بعد. أنشئ واحدة؛ بياناتها ستكون مستقلة عن بقية السيرفرات.")
         var character_name := _field("اسم الشخصية داخل السيرفر (3 إلى 24 حرفاً)")
