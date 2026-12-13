@@ -857,6 +857,9 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
     _pending_operation = ""
     request_finished.emit(completed_operation, success, payload)
     if success and completed_operation == "complete_job":
+        # Contract payouts are committed by the backend; refresh the authoritative
+        # wallet snapshot instead of trusting the client's pre-payout balance.
+        fetch_v22_economy_account()
         fetch_progression()
     elif success and completed_operation == "vehicle_state":
         var reported_km := int(float(payload.get("odometer", 0.0)) / 1000.0)
