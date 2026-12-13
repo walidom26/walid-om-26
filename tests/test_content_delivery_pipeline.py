@@ -72,6 +72,8 @@ class ContentDeliveryPipelineTests(unittest.TestCase):
         self.assertIn("Range: bytes=", downloader)
         self.assertIn("_sha256_file", downloader)
         self.assertIn("ProjectSettings.load_resource_pack", downloader)
+        self.assertIn("MANIFEST_CACHE_PATH", downloader)
+        self.assertIn("FileAccess.get_file_as_string(MANIFEST_CACHE_PATH)", downloader)
         self.assertIn('ProjectSettings.get_setting("application/config/version"', downloader)
         project = (ROOT / "project.godot").read_text(encoding="utf-8")
         self.assertIn('config/version="0.63.0"', project)
