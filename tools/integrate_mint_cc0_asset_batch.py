@@ -170,7 +170,7 @@ def patch_ci() -> None:
     text = replace_once(
         text,
         "          python tests/test_vehicle_lifestyle_ui.py\n",
-        "          python tests/test_vehicle_lifestyle_ui.py\\n          python tests/test_mint_cc0_asset_integration.py\n",
+        "          python tests/test_vehicle_lifestyle_ui.py\n          python tests/test_mint_cc0_asset_integration.py\n",
         "CC0 asset integration CI test",
     )
     path.write_text(text, encoding="utf-8")
