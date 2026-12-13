@@ -266,6 +266,8 @@ func _ready() -> void:
     # Applied after the HUD exists so every overlay layer is included.
     if capture_mode:
         _apply_capture_hide()
+    if not ApiClient.global_access_token.is_empty() and not ApiClient.api_base_url.is_empty():
+        ApiClient.fetch_multiplayer_servers()
     _set_status("جاهز — أكمل إعداد الحساب للمتابعة إلى المدينة")
 
 func _setup_interaction_zones() -> void:
