@@ -184,7 +184,8 @@ func _ready() -> void:
     _build_player()
     player.add_to_group("local_player")
     _setup_interaction_zones()
-    _build_pedestrians()
+    # Multiplayer city population is made exclusively of connected human players.
+    # Do not spawn local pedestrian NPCs into the playable world.
     weather_visuals = WEATHER_VISUALS.new()
     weather_visuals.name = "WorldWeatherVisuals"
     add_child(weather_visuals)
@@ -1537,7 +1538,7 @@ func _build_online_panel(root: Control) -> void:
     var world_button := Button.new()
     world_button.text = "دخول العالم الجماعي المباشر"
     world_button.pressed.connect(func():
-        var err: Error = ApiClient.start_world_session("main")
+        var err: Error = ApiClient.start_world_session() # Preserve the selected server world/shard route.
         if err != OK: _online_feedback("تعذر الاتصال بالعالم الجماعي")
     )
     column.add_child(world_button)
