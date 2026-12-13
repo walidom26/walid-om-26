@@ -1741,7 +1741,7 @@ def account_from_token(token: str) -> Optional[int]:
         expected = b64(hmac.new(JWT_SECRET.encode(), signing.encode(), hashlib.sha256).digest())
         if not hmac.compare_digest(sig, expected): return None
         payload = json.loads(unb64(body))
-        if int(payload["exp"]) < int(time.time()): return None
+        if int(payload["exp"]) < int(time.time()) or payload.get("kind", "character") != "character": return None
         account_id = int(payload["sub"])
         with SessionLocal() as db:
             account = db.get(Account, account_id)
