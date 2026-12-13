@@ -27,8 +27,7 @@ var _appearance_controls: Dictionary = {}
 var _phone_page := "الرئيسية"
 var _training_controls: Array[OptionButton] = []
 var _active_training_course := ""
-var _orbit_cars: Array[Label] = []
-var _orbit_elapsed := 0.0
+var _local_preview_name: LineEdit
 var _brand_logo: TextureRect
 var _brand_elapsed := 0.0
 var _loading_overlay: Control
@@ -54,18 +53,6 @@ func _process(delta: float) -> void:
         _brand_logo.scale = Vector2.ONE * (1.0 + 0.0125 * (0.5 + 0.5 * sin(phase)))
     if _loading_active and is_instance_valid(_loading_ring):
         _loading_ring.rotation = fposmod(_loading_ring.rotation + delta * TAU / 2.8, TAU)
-    if _orbit_cars.is_empty():
-        return
-    _orbit_elapsed = fmod(_orbit_elapsed + delta * 0.72, TAU)
-    var center := Vector2(160.0, 92.0)
-    for i in range(_orbit_cars.size()):
-        var car := _orbit_cars[i]
-        if not is_instance_valid(car):
-            continue
-        var angle := _orbit_elapsed + TAU * float(i) / float(_orbit_cars.size())
-        var orbit := Vector2(cos(angle) * 150.0, sin(angle) * 78.0)
-        car.position = center + orbit - car.size * 0.5
-        car.rotation = cos(angle) * 0.12
 
 func _build_loading_overlay() -> void:
     _loading_overlay = Control.new()
@@ -292,33 +279,23 @@ func _clear() -> void:
     _status = null
 
 func _title(text: String, subtitle: String = "") -> void:
-    _orbit_cars.clear()
     var logo_stage := Control.new()
-    logo_stage.name = "WiseCityLogoOrbitStage"
-    logo_stage.custom_minimum_size = Vector2(320, 184)
+    logo_stage.name = "WiseCityBrandStage"
+    logo_stage.custom_minimum_size = Vector2(320, 170)
     logo_stage.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
     _body.add_child(logo_stage)
     var brand := TextureRect.new()
     brand.name = "WiseCityLuxuryBrand"
     brand.texture = load("res://assets/ui/wise_city_splash.svg") as Texture2D
-    brand.position = Vector2(20, 13)
-    brand.size = Vector2(280, 158)
-    brand.custom_minimum_size = Vector2(280, 158)
+    brand.position = Vector2(8, 4)
+    brand.size = Vector2(304, 162)
+    brand.custom_minimum_size = Vector2(304, 162)
     brand.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
     brand.pivot_offset = brand.custom_minimum_size * 0.5
+    brand.mouse_filter = Control.MOUSE_FILTER_IGNORE
     _brand_logo = brand
     _brand_elapsed = 0.0
     logo_stage.add_child(brand)
-    # Lightweight orbiting traffic accents around the brand for loading/auth screens.
-    for car_glyph in ["🏎️", "🚘", "🚓"]:
-        var car := Label.new()
-        car.text = car_glyph
-        car.add_theme_font_size_override("font_size", 23)
-        car.add_theme_color_override("font_color", GOLD)
-        car.size = Vector2(34, 30)
-        car.mouse_filter = Control.MOUSE_FILTER_IGNORE
-        logo_stage.add_child(car)
-        _orbit_cars.append(car)
     var heading := Label.new()
     heading.text = text
     heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -425,6 +402,7 @@ func _show_auth() -> void:
     _email.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_EMAIL_ADDRESS
     _password = _field("كلمة المرور", true)
     _display_name = _field("اسم الشخصية — عند إنشاء الحساب")
+    _local_preview_name = _field("اسمك للتجربة المحلية فقط")
     _button("تسجيل الدخول", func():
         if _validate_login():
             _onboarding = false
@@ -439,6 +417,7 @@ func _show_auth() -> void:
             _onboarding = false
             _message("تعذر إنشاء الحساب: " + str(err))
     )
+    _button("دخول تجريبي محلي لمعاينة المدينة", _enter_local_preview)
     _button("نسيت كلمة المرور؟", func():
         _message("استعادة البريد غير مفعّلة: يتطلب الخادم إعداد مزوّد بريد موثوق لإرسال رابط آمن. لا نعرض نجاحاً زائفاً.")
     )
@@ -455,6 +434,23 @@ func _show_auth() -> void:
     note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     note.add_theme_color_override("font_color", MUTED)
     _body.add_child(note)
+
+func _enter_local_preview() -> void:
+    var local_name := _local_preview_name.text.strip_edges() if is_instance_valid(_local_preview_name) else ""
+    if local_name.length() < 3 or local_name.length() > 24:
+        _message("اكتب اسماً من 3 إلى 24 حرفاً للدخول التجريبي.")
+        return
+    # Explicit offline preview only: no server account or multiplayer claim.
+    GameCore.profile["name"] = local_name
+    GameCore.profile["last_spawn"] = [0.0, 0.15, 8.0]
+    if not GameCore.save_local():
+        _message("تعذر حفظ ملف التجربة على هذا الجهاز.")
+        return
+    _onboarding = false
+    _is_entered = true
+    _root.visible = false
+    appearance_ready.emit({})
+    entered_world.emit()
 
 func _validate_login(needs_name := false) -> bool:
     var api_url := ApiClient.api_base_url.strip_edges().to_lower()
