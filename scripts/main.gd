@@ -1891,6 +1891,11 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                 ApiClient.fetch_v40_faction_profile()
                 ApiClient.fetch_v22_job_state()
             _refresh_player_uniform()
+            var world_error: Error = ApiClient.start_world_session("main")
+            if world_error != OK:
+                _online_feedback("تم تحميل حسابك، لكن تعذر دخول العالم الآن: " + str(world_error))
+            else:
+                _online_feedback("تم تحميل حسابك — جارٍ الاتصال بلاعبي السيرفر")
         "faction_membership":
             if bool(payload.get("member", false)):
                 var faction_id := str(payload.get("faction", "")).to_lower()
