@@ -70,7 +70,7 @@ class ContentDeliveryPipelineTests(unittest.TestCase):
         self.assertIn("_download_chunked_package", downloader)
         self.assertIn("_request_chunk", downloader)
         self.assertIn("_sha256_file_range", downloader)
-        self.assertIn("Content-Range:", downloader)
+        self.assertIn("content-range:", downloader)
         self.assertIn("Range: bytes=", downloader)
         self.assertIn("_sha256_file", downloader)
         self.assertIn("ProjectSettings.load_resource_pack", downloader)
