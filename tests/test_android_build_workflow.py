@@ -42,6 +42,11 @@ class AndroidBuildWorkflowTests(unittest.TestCase):
         ):
             self.assertIn(f"python3 {test_file}", self.workflow)
 
+    def test_chunked_in_app_content_pipeline_is_checked_before_export(self):
+        self.assertIn("python3 tests/test_content_delivery_pipeline.py", self.workflow)
+        self.assertIn("Create resumable in-app content release chunks and manifest", self.workflow)
+        self.assertIn("Publish verified in-app content release", self.workflow)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
