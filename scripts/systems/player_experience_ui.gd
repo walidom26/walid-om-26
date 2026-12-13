@@ -142,7 +142,12 @@ func _ready() -> void:
     ContentPackages.package_installed.connect(_on_content_package_installed)
     ContentPackages.download_failed.connect(_on_content_download_failed)
     _build_shell()
-    _show_auth()
+    if not ApiClient.global_access_token.is_empty() and not ApiClient.api_base_url.is_empty():
+        var resume_error := ApiClient.fetch_multiplayer_servers()
+        if resume_error != OK:
+            _show_auth()
+    else:
+        _show_auth()
     call_deferred("_start_content_delivery")
 
 func _start_content_delivery() -> void:
@@ -370,7 +375,7 @@ func _show_auth() -> void:
     _email = _field("البريد الإلكتروني")
     _email.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_EMAIL_ADDRESS
     _password = _field("كلمة المرور", true)
-    _display_name = _field("اسم الشخصية — عند إنشاء الحساب أو التجربة المحلية")
+    _display_name = _field("اسم مؤقت للتجربة المحلية دون حساب")
     _button("تسجيل الدخول", func():
         if _validate_login():
             _onboarding = false
@@ -379,10 +384,10 @@ func _show_auth() -> void:
                 _message("تعذر بدء تسجيل الدخول: " + str(err))
     , true)
     _button("إنشاء حساب جديد", func():
-        if not _validate_login(true):
+        if not _validate_login():
             return
         _onboarding = true
-        var err := ApiClient.register_account(_email.text.strip_edges(), _password.text, _display_name.text.strip_edges())
+        var err := ApiClient.register_account(_email.text.strip_edges(), _password.text)
         if err != OK:
             _onboarding = false
             _message("تعذر إنشاء الحساب: " + str(err))
@@ -545,14 +550,64 @@ func _show_server_selection(servers: Array) -> void:
             if not ApiClient.select_multiplayer_server(server_id, ws_url, str(server.get("world", "main"))):
                 _message("تعذر اختيار الخادم. تحقق من بياناته.")
                 return
-            _message("تم اختيار " + server_name + ". جارٍ تحميل ملفك…")
-            var profile_error := ApiClient.fetch_profile()
-            if profile_error != OK:
-                _message("تعذر تحميل ملف اللاعب: " + str(profile_error))
+            _message("تم اختيار " + server_name + ". جارٍ فحص خانة الشخصية الخاصة بهذا السيرفر…")
+            var character_error := ApiClient.fetch_characters()
+            if character_error != OK:
+                _message("تعذر تحميل الشخصيات: " + str(character_error))
         , open)
         choose.disabled = not open
     _status_line()
 
+
+
+func _show_character_slot(characters: Array) -> void:
+    _clear()
+    var server_id := ApiClient.selected_server_id
+    _title("شخصيتك في " + server_id.to_upper(), "لكل حساب شخصية واحدة مستقلة في كل سيرفر. اختر المتابعة أو أنشئ شخصية جديدة.")
+    var existing: Dictionary = {}
+    for raw_character in characters:
+        if raw_character is Dictionary and str(raw_character.get("server_id", "")) == server_id:
+            existing = raw_character
+            break
+    if not existing.is_empty():
+        var name_label := Label.new()
+        name_label.text = str(existing.get("display_name", "شخصيتك"))
+        name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+        name_label.add_theme_font_size_override("font_size", 22)
+        name_label.add_theme_color_override("font_color", GOLD)
+        _body.add_child(name_label)
+        var detail := Label.new()
+        detail.text = "المستوى %d  •  النقد %s$  •  البنك %s$" % [
+            int(existing.get("level", 1)),
+            str(existing.get("cash", 0)),
+            str(existing.get("bank", 0))
+        ]
+        detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+        _body.add_child(detail)
+        _button("متابعة بهذه الشخصية", func():
+            _onboarding = false
+            var err := ApiClient.select_character(server_id)
+            if err != OK: _message("تعذر استرجاع الشخصية: " + str(err))
+        , true)
+    else:
+        _message("لا توجد شخصية في هذا السيرفر بعد. أنشئ واحدة؛ بياناتها ستكون مستقلة عن بقية السيرفرات.")
+        var character_name := _field("اسم الشخصية داخل السيرفر (3 إلى 24 حرفاً)")
+        _button("إنشاء الشخصية", func():
+            var clean_name := character_name.text.strip_edges()
+            if clean_name.length() < 3 or clean_name.length() > 24:
+                _message("اسم الشخصية يجب أن يكون بين 3 و24 حرفاً.")
+                return
+            _onboarding = true
+            var err := ApiClient.create_character(clean_name)
+            if err != OK:
+                _onboarding = false
+                _message("تعذر إنشاء الشخصية: " + str(err))
+        , true)
+    _button("العودة إلى اختيار السيرفر", func():
+        var err := ApiClient.fetch_multiplayer_servers()
+        if err != OK: _message("تعذر تحميل قائمة السيرفرات: " + str(err))
+    )
+    _status_line()
 
 func _show_character() -> void:
     _clear()
@@ -1065,7 +1120,7 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
     if not _root.visible and _is_entered: return
     if not success:
         var error_detail := str(payload.get("detail", "حدث خطأ غير معروف."))
-        if operation in ["register", "login", "profile", "appearance_save", "multiplayer_servers"]:
+        if operation in ["register", "login", "profile", "appearance_save", "multiplayer_servers", "characters", "character_create", "character_select"]:
             _awaiting_server_selection = false
             _show_loading_message("لم تكتمل العملية. يمكنك المحاولة مجدداً.", error_detail)
             _message("تعذر إكمال الرحلة: " + error_detail)
@@ -1082,6 +1137,18 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
                 _message("تعذر تحميل قائمة الخوادم: " + str(directory_error))
         "multiplayer_servers":
             _show_server_selection(payload.get("servers", []))
+        "characters":
+            _show_character_slot(payload.get("characters", []))
+        "character_create":
+            _onboarding = true
+            _message("تم إنشاء الشخصية في السيرفر. جارٍ تحميل ملفها ومظهرها…")
+            var new_profile_error := ApiClient.fetch_profile()
+            if new_profile_error != OK: _message("تعذر تحميل الشخصية الجديدة: " + str(new_profile_error))
+        "character_select":
+            _onboarding = false
+            _message("تم استرجاع شخصيتك في هذا السيرفر. جارٍ تحميل بياناتها…")
+            var selected_profile_error := ApiClient.fetch_profile()
+            if selected_profile_error != OK: _message("تعذر تحميل الشخصية: " + str(selected_profile_error))
         "profile":
             _current_account_id = int(payload.get("account_id", 0))
             if _onboarding:
