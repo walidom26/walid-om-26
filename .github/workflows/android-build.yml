@@ -796,6 +796,7 @@ jobs:
           RELEASE_TAG="$(python3 -c 'import json; print(json.load(open("release-assets/content/wise-city-content-manifest.json", encoding="utf-8"))["package_version"])')"
           test -n "$RELEASE_TAG"
           gh release create "$RELEASE_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
             release-assets/wise_city_rp.apk \
             release-assets/content/wise-city-content-*.part \
             release-assets/content/wise-city-content-manifest.json \
