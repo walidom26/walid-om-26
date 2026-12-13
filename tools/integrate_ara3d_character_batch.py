@@ -321,8 +321,9 @@ func _ara3d_character_options() -> Array:
 
 func _set_preset_controls_disabled(disabled: bool) -> void:
     for control in _appearance_controls.values():
-        if control is Control:
-            (control as Control).disabled = disabled
+        var option := control as OptionButton
+        if option != null:
+            option.disabled = disabled
 
 '''
     text = text[:start] + new_show + text[end:]
