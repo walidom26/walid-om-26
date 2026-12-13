@@ -1562,7 +1562,7 @@ func _build_online_panel(root: Control) -> void:
         var err: Error = ApiClient.fetch_profile()
         if err != OK: _online_feedback("سجّل الدخول أولاً أو تحقق من الاتصال")
     )
-    column.add_child(profile_button)
+    account_form_container.add_child(profile_button)
     var save_position_button := Button.new()
     save_position_button.text = "حفظ موقعي على الخادم"
     save_position_button.pressed.connect(func():
@@ -1570,35 +1570,35 @@ func _build_online_panel(root: Control) -> void:
         var err: Error = ApiClient.save_player_position(target.global_position, target.rotation.y)
         if err != OK: _online_feedback("تعذر حفظ الموقع: تحقق من تسجيل الدخول")
     )
-    column.add_child(save_position_button)
+    account_form_container.add_child(save_position_button)
     var world_button := Button.new()
     world_button.text = "دخول العالم الجماعي المباشر"
     world_button.pressed.connect(func():
         var err: Error = ApiClient.start_world_session("main")
         if err != OK: _online_feedback("تعذر الاتصال بالعالم الجماعي")
     )
-    column.add_child(world_button)
+    account_form_container.add_child(world_button)
     var jobs_button := Button.new()
     jobs_button.text = "تحديث قائمة الوظائف المدنية"
     jobs_button.pressed.connect(func():
         var err: Error = ApiClient.fetch_v22_jobs()
         if err != OK: _online_feedback("تعذر تحميل الوظائف المدنية")
     )
-    column.add_child(jobs_button)
+    account_form_container.add_child(jobs_button)
     online_job_status_label = Label.new()
     online_job_status_label.text = "اختر وظيفة من القائمة بعد تحميلها"
     online_job_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    column.add_child(online_job_status_label)
+    account_form_container.add_child(online_job_status_label)
     online_jobs_container = VBoxContainer.new()
     online_jobs_container.add_theme_constant_override("separation", 5)
-    column.add_child(online_jobs_container)
+    account_form_container.add_child(online_jobs_container)
     var start_job_button := Button.new()
     start_job_button.text = "بدء وردية العمل المحفوظة بالخادم"
     start_job_button.pressed.connect(func():
         var err: Error = ApiClient.start_v22_job()
         if err != OK: _online_feedback("اختر وظيفة أولاً أو أنهِ الوردية النشطة")
     )
-    column.add_child(start_job_button)
+    account_form_container.add_child(start_job_button)
     var progress_job_button := Button.new()
     progress_job_button.text = "تسجيل مرحلة العمل التالية"
     progress_job_button.pressed.connect(func():
@@ -1608,57 +1608,57 @@ func _build_online_panel(root: Control) -> void:
         var err: Error = ApiClient.progress_v22_job(run_id, stage_number, request_key)
         if err != OK: _online_feedback("لا توجد وردية نشطة أو يوجد طلب آخر قيد التنفيذ")
     )
-    column.add_child(progress_job_button)
+    account_form_container.add_child(progress_job_button)
     var complete_job_button := Button.new()
     complete_job_button.text = "إنهاء الوردية واستلام الراتب"
     complete_job_button.pressed.connect(func():
         var err: Error = ApiClient.complete_v22_job(ApiClient.active_v22_job_run_id)
         if err != OK: _online_feedback("أكمل مراحل العمل وانتظر المدة المطلوبة قبل استلام الراتب")
     )
-    column.add_child(complete_job_button)
+    account_form_container.add_child(complete_job_button)
     var faction_button := Button.new()
     faction_button.text = "تقديم طلب انضمام للشرطة"
     faction_button.pressed.connect(func():
         var err: Error = ApiClient.apply_to_faction("police", "طلب انضمام من داخل اللعبة")
         if err != OK: _online_feedback("تعذر تقديم الطلب أو لديك طلب قيد الانتظار")
     )
-    column.add_child(faction_button)
+    account_form_container.add_child(faction_button)
     var shop_button := Button.new()
     shop_button.text = "شراء ماء من المتجر"
     shop_button.pressed.connect(func():
         var err: Error = ApiClient.buy_shop_item("water")
         if err != OK: _online_feedback("تعذر الشراء؛ تحقق من تسجيل الدخول والرصيد")
     )
-    column.add_child(shop_button)
+    account_form_container.add_child(shop_button)
     var vehicle_buy_button := Button.new()
     vehicle_buy_button.text = "شراء سيارة البداية"
     vehicle_buy_button.pressed.connect(func():
         var err: Error = ApiClient.buy_vehicle("compact_sedan")
         if err != OK: _online_feedback("تعذر شراء السيارة؛ تحقق من رصيد البنك")
     )
-    column.add_child(vehicle_buy_button)
+    account_form_container.add_child(vehicle_buy_button)
     var property_buy_button := Button.new()
     property_buy_button.text = "شراء شقة البداية"
     property_buy_button.pressed.connect(func():
         var err: Error = ApiClient.buy_property("studio_01")
         if err != OK: _online_feedback("تعذر شراء العقار؛ تحقق من رصيد البنك")
     )
-    column.add_child(property_buy_button)
+    account_form_container.add_child(property_buy_button)
     var chat_title := Label.new()
     chat_title.text = "الدردشة المتصلة بالخادم"
-    column.add_child(chat_title)
+    account_form_container.add_child(chat_title)
     chat_channel_select = OptionButton.new()
     for channel_data in [["عام", "general"], ["قريب", "nearby"], ["راديو الفصيل", "faction"], ["العصابة", "gang"], ["بيع وشراء", "buy_sell"], ["خاص", "private"]]:
         chat_channel_select.add_item(channel_data[0])
         chat_channel_select.set_item_metadata(chat_channel_select.item_count - 1, channel_data[1])
-    column.add_child(chat_channel_select)
+    account_form_container.add_child(chat_channel_select)
     chat_message_input = LineEdit.new()
     chat_message_input.placeholder_text = "اكتب رسالتك"
-    column.add_child(chat_message_input)
+    account_form_container.add_child(chat_message_input)
     chat_recipient_input = LineEdit.new()
     chat_recipient_input.placeholder_text = "رقم حساب المستلم للرسائل الخاصة"
     chat_recipient_input.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
-    column.add_child(chat_recipient_input)
+    account_form_container.add_child(chat_recipient_input)
     var chat_send_button := Button.new()
     chat_send_button.text = "إرسال رسالة"
     chat_send_button.pressed.connect(func():
@@ -1666,7 +1666,7 @@ func _build_online_panel(root: Control) -> void:
         var err: Error = RPChatService.submit_message(channel, chat_message_input.text, int(chat_recipient_input.text))
         if err != OK: _online_feedback("تعذر إرسال الرسالة؛ تحقق من تسجيل الدخول أو صلاحية القناة")
     )
-    column.add_child(chat_send_button)
+    account_form_container.add_child(chat_send_button)
     var chat_load_button := Button.new()
     chat_load_button.text = "تحميل رسائل القناة"
     chat_load_button.pressed.connect(func():
@@ -1674,37 +1674,37 @@ func _build_online_panel(root: Control) -> void:
         var err: Error = ApiClient.fetch_chat(channel)
         if err != OK: _online_feedback("تعذر تحميل المحادثة")
     )
-    column.add_child(chat_load_button)
+    account_form_container.add_child(chat_load_button)
     ticket_subject_input = LineEdit.new()
     ticket_subject_input.placeholder_text = "عنوان تذكرة الدعم"
-    column.add_child(ticket_subject_input)
+    account_form_container.add_child(ticket_subject_input)
     ticket_message_input = LineEdit.new()
     ticket_message_input.placeholder_text = "اشرح مشكلتك (5 أحرف على الأقل)"
-    column.add_child(ticket_message_input)
+    account_form_container.add_child(ticket_message_input)
     var ticket_button := Button.new()
     ticket_button.text = "إرسال تذكرة للدعم"
     ticket_button.pressed.connect(func():
         var err: Error = ApiClient.create_support_ticket(ticket_subject_input.text, ticket_message_input.text)
         if err != OK: _online_feedback("تعذر إرسال التذكرة؛ سجّل الدخول وأكمل البيانات")
     )
-    column.add_child(ticket_button)
+    account_form_container.add_child(ticket_button)
     var admin_tickets_button := Button.new()
     admin_tickets_button.text = "عرض تذاكر اللاعبين (الإدارة)"
     admin_tickets_button.pressed.connect(func():
         var err: Error = ApiClient.fetch_admin_tickets()
         if err != OK: _online_feedback("هذه الخاصية للإدارة المصرح لها فقط")
     )
-    column.add_child(admin_tickets_button)
+    account_form_container.add_child(admin_tickets_button)
     admin_ticket_id_input = LineEdit.new()
     admin_ticket_id_input.placeholder_text = "رقم التذكرة لتحديثها"
     admin_ticket_id_input.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
-    column.add_child(admin_ticket_id_input)
+    account_form_container.add_child(admin_ticket_id_input)
     admin_ticket_status_select = OptionButton.new()
     admin_ticket_status_select.add_item("قيد المعالجة")
     admin_ticket_status_select.set_item_metadata(0, "in_progress")
     admin_ticket_status_select.add_item("مغلقة")
     admin_ticket_status_select.set_item_metadata(1, "closed")
-    column.add_child(admin_ticket_status_select)
+    account_form_container.add_child(admin_ticket_status_select)
     var ticket_update_button := Button.new()
     ticket_update_button.text = "تحديث حالة التذكرة"
     ticket_update_button.pressed.connect(func():
@@ -1716,23 +1716,23 @@ func _build_online_panel(root: Control) -> void:
         var err: Error = ApiClient.update_support_ticket(ticket_id, state)
         if err != OK: _online_feedback("تحديث التذكرة متاح للإدارة فقط")
     )
-    column.add_child(ticket_update_button)
+    account_form_container.add_child(ticket_update_button)
     var admin_title := Label.new()
     admin_title.text = "إدارة الخادم — للمصرّح لهم فقط"
-    column.add_child(admin_title)
+    account_form_container.add_child(admin_title)
     admin_target_input = LineEdit.new()
     admin_target_input.placeholder_text = "رقم حساب اللاعب المستهدف"
     admin_target_input.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
-    column.add_child(admin_target_input)
+    account_form_container.add_child(admin_target_input)
     admin_action_select = OptionButton.new()
     var admin_actions := [["تحذير", "warn"], ["كتم", "mute"], ["رفع الكتم", "unmute"], ["سجن", "jail"], ["طرد", "kick"], ["حظر", "ban"], ["رفع الحظر", "unban"]]
     for action_data in admin_actions:
         admin_action_select.add_item(action_data[0])
         admin_action_select.set_item_metadata(admin_action_select.item_count - 1, action_data[1])
-    column.add_child(admin_action_select)
+    account_form_container.add_child(admin_action_select)
     admin_reason_input = LineEdit.new()
     admin_reason_input.placeholder_text = "سبب الإجراء (إجباري)"
-    column.add_child(admin_reason_input)
+    account_form_container.add_child(admin_reason_input)
     var admin_send := Button.new()
     admin_send.text = "تنفيذ الإجراء وتسجيله بالخادم"
     admin_send.pressed.connect(func():
@@ -1745,29 +1745,29 @@ func _build_online_panel(root: Control) -> void:
         var err: Error = ApiClient.submit_admin_action(target_id, action, reason)
         if err != OK: _online_feedback("تعذر إرسال إجراء الإدارة: " + str(err))
     )
-    column.add_child(admin_send)
+    account_form_container.add_child(admin_send)
     var dashboards_title := Label.new()
     dashboards_title.text = "مراكز V26.1 التشغيلية — متصلة بالخادم وليست واجهات شكلية"
     dashboards_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-    column.add_child(dashboards_title)
+    account_form_container.add_child(dashboards_title)
     var admin_dashboard_button := Button.new()
     admin_dashboard_button.text = "فتح لوحة الإدارة العربية الكاملة"
     admin_dashboard_button.pressed.connect(func():
         online_panel.visible = false
         if is_instance_valid(admin_dashboard): admin_dashboard.call("open")
     )
-    column.add_child(admin_dashboard_button)
+    account_form_container.add_child(admin_dashboard_button)
     var v26_dashboard_button := Button.new()
     v26_dashboard_button.text = "فتح مركز العلاقات والعالم V26"
     v26_dashboard_button.pressed.connect(func():
         online_panel.visible = false
         if is_instance_valid(v26_social_dashboard): v26_social_dashboard.call("open")
     )
-    column.add_child(v26_dashboard_button)
+    account_form_container.add_child(v26_dashboard_button)
     var close_button := Button.new()
     close_button.text = "إغلاق"
     close_button.pressed.connect(func(): online_panel.visible = false)
-    column.add_child(close_button)
+    account_form_container.add_child(close_button)
 
 world_session("main")
         if err != OK:
