@@ -72,6 +72,10 @@ class ContentDeliveryPipelineTests(unittest.TestCase):
         self.assertIn("Range: bytes=", downloader)
         self.assertIn("_sha256_file", downloader)
         self.assertIn("ProjectSettings.load_resource_pack", downloader)
+        self.assertIn('ProjectSettings.get_setting("application/config/version"', downloader)
+        project = (ROOT / "project.godot").read_text(encoding="utf-8")
+        self.assertIn('config/version="0.63.0"', project)
+        self.assertIn('version/name="0.63.0"', (ROOT / "export_presets.cfg").read_text(encoding="utf-8"))
 
     def test_android_workflow_exports_compact_apk_and_publishes_release_only_from_main(self):
         workflow = (ROOT / ".github/workflows/android-build.yml").read_text(encoding="utf-8")
