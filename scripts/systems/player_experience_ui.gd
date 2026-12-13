@@ -1234,6 +1234,10 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
         var error_detail := str(payload.get("detail", "حدث خطأ غير معروف."))
         if operation in ["register", "login", "profile", "appearance_save", "multiplayer_servers", "characters", "character_create", "character_select", "onboarding_progress", "onboarding_save"]:
             _awaiting_server_selection = false
+            if operation == "onboarding_progress":
+                _onboarding = true
+                GameCore.profile["onboarding_completed"] = false
+                GameCore.profile["resume_last_position"] = false
             _show_loading_message("لم تكتمل العملية. يمكنك المحاولة مجدداً.", error_detail)
             _message("تعذر إكمال الرحلة: " + error_detail)
         elif _root.visible and _is_entered:
