@@ -298,28 +298,26 @@ require('_tree_crowns.append' not in tree_fn and '_tree_trunks.append' not in tr
 require('anchor.add_to_group("world_costa_vista_foliage")' in world_v51, "V51 foliage instances expose a runtime verification group")
 
 
-# V53: the licensed civilian crowd pack must contain real hydrated GLBs,
-# provenance, and the three embedded movement clips used by the live NPC visual.
+# V53: preserve the licensed civilian model pack as optional source content,
+# but the live city is intentionally populated only by connected human players.
 crowd_root = ROOT / "assets/models/user_pack/vinish_casual_people"
 crowd_manifest = json.loads((crowd_root / "manifest.json").read_text(encoding="utf-8"))
 crowd_license = (crowd_root / "LICENSE.txt").read_text(encoding="utf-8")
-crowd_visual_source = (ROOT / "scripts/crowd_npc_visual.gd").read_text(encoding="utf-8")
-require(crowd_manifest.get("count") == 12 and len(crowd_manifest.get("models", [])) == 12, "V53 includes 12 licensed civilian NPC models")
-require(crowd_manifest.get("license") == "CC BY 4.0" and "vinish.dev" in crowd_license, "V53 civilian NPC attribution and CC BY 4.0 notice are present")
-require(crowd_manifest.get("embedded_animations") == ["Idle", "Walk", "Run"], "V53 civilian NPC pack documents its embedded movement clips")
-require("CROWD_NPC_VISUAL_SCRIPT" in main_source and "set_script(CROWD_NPC_VISUAL_SCRIPT)" in main_source, "V53 pedestrian population uses the imported civilian NPC visual controller")
-require("AnimationPlayer" in crowd_visual_source and "set_motion" in crowd_visual_source, "V53 civilian NPC visual controller drives embedded animations")
+require(crowd_manifest.get("count") == 12 and len(crowd_manifest.get("models", [])) == 12, "V53 optional civilian model pack contains 12 models")
+require(crowd_manifest.get("license") == "CC BY 4.0" and "vinish.dev" in crowd_license, "V53 optional civilian model attribution and CC BY 4.0 notice are present")
+require(crowd_manifest.get("embedded_animations") == ["Idle", "Walk", "Run"], "V53 optional civilian model pack documents its embedded movement clips")
+require("CROWD_NPC_VISUAL_SCRIPT" not in main_source and "set_script(CROWD_NPC_VISUAL_SCRIPT)" not in main_source, "V53 live world does not attach civilian NPC visual controllers")
+require("Pedestrian.new(" not in main_source and "CrowdNpcVisual.new(" not in main_source, "V53 live world does not spawn pedestrian or crowd NPC actors")
 for record in crowd_manifest.get("models", []):
     model_path = crowd_root / str(record.get("file", ""))
-    require(model_path.is_file(), f"V53 civilian model exists: {record.get('id')}")
+    require(model_path.is_file(), f"V53 optional civilian model exists: {record.get('id')}")
     if model_path.is_file():
         model_bytes = model_path.read_bytes()
-        require(len(model_bytes) > 100_000 and model_bytes[:4] == b"glTF", f"V53 civilian model is a hydrated GLB: {record.get('id')}")
+        require(len(model_bytes) > 100_000 and model_bytes[:4] == b"glTF", f"V53 optional civilian model is a hydrated GLB: {record.get('id')}")
         model_lower = model_bytes.lower()
-        require(all(clip in model_lower for clip in (b"idle", b"walk", b"run")), f"V53 civilian model contains Idle/Walk/Run clips: {record.get('id')}")
-print("V53 civilian NPC asset, attribution, hydration and integration checks passed; visual quality and Android frame time still require device review.")
-
-
+        require(all(clip in model_lower for clip in (b"idle", b"walk", b"run")), f"V53 optional civilian model contains Idle/Walk/Run clips: {record.get('id')}")
+print("V53 optional civilian assets validated; no civilian NPCs are spawned in the live world.")
+ 
 # V53: interior furniture is a real hydrated licensed GLB pack and is used by interiors.
 furniture_root = ROOT / "assets/models/user_pack/vinish_interior_furniture"
 furniture_manifest = json.loads((furniture_root / "manifest.json").read_text(encoding="utf-8"))
