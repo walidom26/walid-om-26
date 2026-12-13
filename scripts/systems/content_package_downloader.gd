@@ -54,7 +54,10 @@ func load_manifest() -> bool:
     var schema_version := int(parsed.get("schema_version", 0))
     if not schema_version in [1, 2]:
         return false
-    if str(parsed.get("game_version", "")).strip_edges().is_empty():
+    var manifest_version := str(parsed.get("game_version", "")).strip_edges()
+    var client_version := str(ProjectSettings.get_setting("application/config/version", "")).strip_edges()
+    if client_version.is_empty() or manifest_version != client_version:
+        push_error("Content release version does not match this installed WISE CITY RP launcher.")
         return false
     var manifest_packages: Variant = parsed.get("packages", null)
     if not manifest_packages is Array or manifest_packages.is_empty():
