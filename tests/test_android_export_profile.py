@@ -10,6 +10,18 @@ SOURCE_EXTENSIONS = ("fbx", "obj", "blend", "blend1", "dae")
 
 
 class AndroidExportProfileTests(unittest.TestCase):
+    def test_launcher_excludes_world_assets_while_content_preset_keeps_them(self):
+        source = PRESET.read_text(encoding="utf-8")
+        launcher = source.split("[preset.0]", 1)[1].split("[preset.0.options]", 1)[0]
+        content = source.split("[preset.1]", 1)[1].split("[preset.1.options]", 1)[0]
+        self.assertIn('name="Android"', launcher)
+        self.assertIn("assets/models/**", launcher)
+        self.assertIn("*.glb", launcher)
+        self.assertIn("scenes/main.tscn", launcher)
+        self.assertIn('name="Android Content"', content)
+        self.assertIn('export_filter="all_resources"', content)
+        self.assertNotIn("assets/models/**", content)
+
     def test_android_preset_excludes_editor_source_model_formats(self):
         source = PRESET.read_text(encoding="utf-8")
         preset = source.split("[preset.0]", 1)[1].split("[preset.0.options]", 1)[0]
