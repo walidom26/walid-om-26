@@ -304,6 +304,14 @@ class CharacterAppearance(Base):
     outfit_json: Mapped[str] = mapped_column(Text, default="{}")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
+class CharacterOnboarding(Base):
+    """Server-authoritative first-entry tutorial progress for one server character."""
+    __tablename__ = "character_onboarding"
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), primary_key=True)
+    step: Mapped[int] = mapped_column(Integer, default=0)
+    completed: Mapped[bool] = mapped_column(default=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
 class PropertyAccess(Base):
     __tablename__ = "property_access"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -526,6 +534,13 @@ class VehicleImpound(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
 Base.metadata.create_all(engine)
+# Existing characters predate the first-entry guide; mark them as already onboarded.
+# New characters are explicitly initialized as incomplete in create_character below.
+with SessionLocal() as _onboarding_seed_db:
+    for _account_id in _onboarding_seed_db.scalars(select(Account.id)).all():
+        if _onboarding_seed_db.get(CharacterOnboarding, _account_id) is None:
+            _onboarding_seed_db.add(CharacterOnboarding(account_id=_account_id, step=7, completed=True))
+    _onboarding_seed_db.commit()
 # Preserve existing character/gameplay IDs while migrating login identities.
 with engine.begin() as _conn:
     _columns = {item["name"] for item in inspect(engine).get_columns("accounts")}
@@ -773,6 +788,7 @@ class FactionVehicleDispatchIn(BaseModel): model_id: str = Field(min_length=2, m
 class BusinessBuyIn(BaseModel): business_id: str = Field(min_length=2, max_length=48)
 class FurnitureIn(BaseModel): item_id: str = Field(min_length=2, max_length=48); x: float = Field(ge=-100, le=100); y: float = Field(ge=-20, le=50); z: float = Field(ge=-100, le=100); rotation: float = Field(default=0, ge=-360, le=360)
 class AppearanceIn(BaseModel): gender: str = Field(pattern="^(male|female)$"); skin_tone: str = Field(pattern="^(light|medium|dark)$"); hair_style: str = Field(pattern="^(short|long|curly|buzz|bald)$"); hair_color: str = Field(pattern="^(black|brown|blonde|red|gray)$"); outfit: dict = Field(default_factory=dict)
+class OnboardingProgressIn(BaseModel): step: int = Field(ge=0, le=7); completed: bool = False
 class VehicleServiceIn(BaseModel): action: str = Field(pattern="^(repair|refuel)$")
 class UseItemIn(BaseModel): item_id: str = Field(min_length=2, max_length=40)
 class NeedsUpdateIn(BaseModel):
@@ -1304,6 +1320,7 @@ def create_character(data: CharacterCreateIn, user: UserAccount = Depends(curren
     db.add(account)
     db.flush()
     db.add(Profile(account_id=account.id, display_name=display_name))
+    db.add(CharacterOnboarding(account_id=account.id, step=0, completed=False))
     try:
         db.commit()
     except IntegrityError:
@@ -3039,6 +3056,38 @@ def save_appearance(data:AppearanceIn,account:Account=Depends(current_account),d
     if not row: row=CharacterAppearance(account_id=account.id); db.add(row)
     row.gender=data.gender; row.skin_tone=data.skin_tone; row.hair_style=data.hair_style; row.hair_color=data.hair_color; row.outfit_json=json.dumps(data.outfit); row.updated_at=datetime.now(timezone.utc); db.commit()
     return {"success":True,"appearance":{ "gender":row.gender,"skin_tone":row.skin_tone,"hair_style":row.hair_style,"hair_color":row.hair_color,"outfit":data.outfit}}
+
+@app.get("/onboarding/progress")
+def get_onboarding_progress(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    row = db.get(CharacterOnboarding, account.id)
+    if row is None:
+        return {"step": 0, "completed": False, "server_id": account.server_id}
+    return {"step": int(row.step), "completed": bool(row.completed), "server_id": account.server_id}
+
+
+@app.put("/onboarding/progress")
+def save_onboarding_progress(data: OnboardingProgressIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    row = db.get(CharacterOnboarding, account.id)
+    if row is None:
+        row = CharacterOnboarding(account_id=account.id, step=0, completed=False)
+        db.add(row)
+        db.flush()
+    if data.completed and data.step != 7:
+        raise HTTPException(422, "The orientation can only complete at step 7")
+    if row.completed:
+        if data.step == 7 and data.completed:
+            return {"success": True, "step": 7, "completed": True, "duplicate": True}
+        raise HTTPException(409, "The orientation is already complete")
+    if data.step < row.step:
+        raise HTTPException(409, "Orientation progress cannot move backwards")
+    if data.step > row.step + 1:
+        raise HTTPException(409, "Complete the orientation steps in order")
+    row.step = data.step
+    row.completed = bool(data.completed and data.step == 7)
+    row.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"success": True, "step": int(row.step), "completed": bool(row.completed)}
+
 
 @app.patch("/vehicles/{vehicle_id}/garage")
 def vehicle_garage(vehicle_id:int,stored:bool,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
