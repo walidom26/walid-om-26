@@ -387,7 +387,13 @@
       "can_assign_rank_13": false,
       "can_dismiss": true,
       "can_delegate": true,
-      "scope": "same faction only"
+      "scope": "same faction only",
+      "title_by_faction": {
+        "police": "قائد الشرطة",
+        "army": "قائد الجيش",
+        "republican_guard": "قائد الحرس الجمهوري",
+        "ems": "المدير الطبي"
+      }
     },
     "rank_12": {
       "title": "First Deputy",
@@ -400,7 +406,13 @@
       "can_assign_rank_13": false,
       "can_dismiss": false,
       "can_delegate": false,
-      "scope": "same faction only; cannot change commander or either deputy"
+      "scope": "same faction only; cannot change commander or either deputy",
+      "title_by_faction": {
+        "police": "النائب الأول لقائد الشرطة",
+        "army": "النائب الأول لقائد الجيش",
+        "republican_guard": "النائب الأول لقائد الحرس",
+        "ems": "نائب المدير الطبي الأول"
+      }
     },
     "rank_11": {
       "title": "Second Deputy",
@@ -413,7 +425,13 @@
       "can_assign_rank_13": false,
       "can_dismiss": false,
       "can_delegate": false,
-      "scope": "same faction only; cannot change commander or either deputy"
+      "scope": "same faction only; cannot change commander or either deputy",
+      "title_by_faction": {
+        "police": "النائب الثاني لقائد الشرطة",
+        "army": "النائب الثاني لقائد الجيش",
+        "republican_guard": "النائب الثاني لقائد الحرس",
+        "ems": "نائب المدير الطبي الثاني"
+      }
     },
     "safeguards": [
       "Only rank 13 appoints or replaces rank 11 and rank 12 deputies.",
@@ -488,5 +506,314 @@
       "audit manual adjustments",
       "reject promotion if target threshold is not met"
     ]
+  },
+  "rank_catalog": {
+    "zero_based": true,
+    "range": [
+      0,
+      13
+    ],
+    "factions": {
+      "police": {
+        "faction_name": "الشرطة",
+        "ranks": [
+          {
+            "rank": 0,
+            "name": "شرطي متربص",
+            "uniform_group": "0_1"
+          },
+          {
+            "rank": 1,
+            "name": "شرطي",
+            "uniform_group": "0_1"
+          },
+          {
+            "rank": 2,
+            "name": "شرطي أول",
+            "uniform_group": "2_4"
+          },
+          {
+            "rank": 3,
+            "name": "عريف",
+            "uniform_group": "2_4"
+          },
+          {
+            "rank": 4,
+            "name": "عريف أول",
+            "uniform_group": "2_4"
+          },
+          {
+            "rank": 5,
+            "name": "رقيب",
+            "uniform_group": "5_6"
+          },
+          {
+            "rank": 6,
+            "name": "رقيب أول",
+            "uniform_group": "5_6"
+          },
+          {
+            "rank": 7,
+            "name": "مساعد",
+            "uniform_group": "7"
+          },
+          {
+            "rank": 8,
+            "name": "مساعد أول",
+            "uniform_group": "8"
+          },
+          {
+            "rank": 9,
+            "name": "ملازم",
+            "uniform_group": "9"
+          },
+          {
+            "rank": 10,
+            "name": "نقيب",
+            "uniform_group": "10"
+          },
+          {
+            "rank": 11,
+            "name": "رائد",
+            "uniform_group": "11"
+          },
+          {
+            "rank": 12,
+            "name": "عقيد",
+            "uniform_group": "12"
+          },
+          {
+            "rank": 13,
+            "name": "عميد",
+            "uniform_group": "13"
+          }
+        ]
+      },
+      "army": {
+        "faction_name": "الجيش",
+        "ranks": [
+          {
+            "rank": 0,
+            "name": "جندي",
+            "uniform_group": "0_1"
+          },
+          {
+            "rank": 1,
+            "name": "جندي أول",
+            "uniform_group": "0_1"
+          },
+          {
+            "rank": 2,
+            "name": "عريف",
+            "uniform_group": "2_4"
+          },
+          {
+            "rank": 3,
+            "name": "عريف أول",
+            "uniform_group": "2_4"
+          },
+          {
+            "rank": 4,
+            "name": "رقيب",
+            "uniform_group": "2_4"
+          },
+          {
+            "rank": 5,
+            "name": "رقيب أول",
+            "uniform_group": "5_6"
+          },
+          {
+            "rank": 6,
+            "name": "مساعد",
+            "uniform_group": "5_6"
+          },
+          {
+            "rank": 7,
+            "name": "مساعد أول",
+            "uniform_group": "7"
+          },
+          {
+            "rank": 8,
+            "name": "ملازم",
+            "uniform_group": "8"
+          },
+          {
+            "rank": 9,
+            "name": "لواء",
+            "uniform_group": "9"
+          },
+          {
+            "rank": 10,
+            "name": "فريق",
+            "uniform_group": "10"
+          },
+          {
+            "rank": 11,
+            "name": "فريق أول",
+            "uniform_group": "11"
+          },
+          {
+            "rank": 12,
+            "name": "فريق أول (نائب القائد)",
+            "uniform_group": "12"
+          },
+          {
+            "rank": 13,
+            "name": "قائد الجيش",
+            "uniform_group": "13"
+          }
+        ]
+      },
+      "republican_guard": {
+        "faction_name": "الحرس الجمهوري",
+        "ranks": [
+          {
+            "rank": 0,
+            "name": "جندي حرس",
+            "uniform_group": "0_1"
+          },
+          {
+            "rank": 1,
+            "name": "جندي حرس أول",
+            "uniform_group": "0_1"
+          },
+          {
+            "rank": 2,
+            "name": "عريف",
+            "uniform_group": "2_4"
+          },
+          {
+            "rank": 3,
+            "name": "عريف أول",
+            "uniform_group": "2_4"
+          },
+          {
+            "rank": 4,
+            "name": "رقيب",
+            "uniform_group": "2_4"
+          },
+          {
+            "rank": 5,
+            "name": "رقيب أول",
+            "uniform_group": "5_6"
+          },
+          {
+            "rank": 6,
+            "name": "مساعد",
+            "uniform_group": "5_6"
+          },
+          {
+            "rank": 7,
+            "name": "مساعد أول",
+            "uniform_group": "7"
+          },
+          {
+            "rank": 8,
+            "name": "ملازم",
+            "uniform_group": "8"
+          },
+          {
+            "rank": 9,
+            "name": "لواء الحرس",
+            "uniform_group": "9"
+          },
+          {
+            "rank": 10,
+            "name": "فريق الحرس",
+            "uniform_group": "10"
+          },
+          {
+            "rank": 11,
+            "name": "فريق أول الحرس",
+            "uniform_group": "11"
+          },
+          {
+            "rank": 12,
+            "name": "نائب قائد الحرس",
+            "uniform_group": "12"
+          },
+          {
+            "rank": 13,
+            "name": "قائد الحرس الجمهوري",
+            "uniform_group": "13"
+          }
+        ]
+      },
+      "ems": {
+        "faction_name": "الطب والإسعاف",
+        "ranks": [
+          {
+            "rank": 0,
+            "name": "متدرب إسعاف",
+            "uniform_group": "0_1"
+          },
+          {
+            "rank": 1,
+            "name": "مسعف مبتدئ",
+            "uniform_group": "0_1"
+          },
+          {
+            "rank": 2,
+            "name": "مسعف",
+            "uniform_group": "2_4"
+          },
+          {
+            "rank": 3,
+            "name": "مسعف أول",
+            "uniform_group": "2_4"
+          },
+          {
+            "rank": 4,
+            "name": "ممرض",
+            "uniform_group": "2_4"
+          },
+          {
+            "rank": 5,
+            "name": "ممرض أول",
+            "uniform_group": "5_6"
+          },
+          {
+            "rank": 6,
+            "name": "تقني إسعاف",
+            "uniform_group": "5_6"
+          },
+          {
+            "rank": 7,
+            "name": "مشرف إسعاف",
+            "uniform_group": "7"
+          },
+          {
+            "rank": 8,
+            "name": "طبيب مقيم",
+            "uniform_group": "8"
+          },
+          {
+            "rank": 9,
+            "name": "طبيب عام",
+            "uniform_group": "9"
+          },
+          {
+            "rank": 10,
+            "name": "طبيب مختص",
+            "uniform_group": "10"
+          },
+          {
+            "rank": 11,
+            "name": "رئيس مصلحة طبية",
+            "uniform_group": "11"
+          },
+          {
+            "rank": 12,
+            "name": "نائب المدير الطبي",
+            "uniform_group": "12"
+          },
+          {
+            "rank": 13,
+            "name": "المدير الطبي",
+            "uniform_group": "13"
+          }
+        ]
+      }
+    }
   }
 }
