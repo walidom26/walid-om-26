@@ -151,7 +151,7 @@ def register_v41(app, ns):
             raise HTTPException(403, "عضوية أحد الفصائل الأربعة مطلوبة")
         rank = rank_payload(membership.faction_id, membership.rank)
         names = RANKS[membership.faction_id]
-        service_points = read_service_points(db, service_point_balances, account.id, membership.faction_id)
+        service_points = read_service_points(db, service_point_balances, service_point_ledger, account.id, membership.faction_id)
         faction_thresholds = rank_thresholds_for_faction(
             membership.faction_id, os.getenv("FACTION_RANK_POINT_THRESHOLDS", "{}")
         )
