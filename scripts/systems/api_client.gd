@@ -161,6 +161,7 @@ func fetch_v41_faction_service_points_ledger(limit: int = 10) -> Error:
 
 func manage_v42_faction_member(action: String, target_account_id: int, reason: String) -> Error:
     var routes := {
+        "add": "/v42/factions/members/add",
         "promote": "/v42/factions/members/promote",
         "demote": "/v42/factions/members/demote",
         "reprimand": "/v42/factions/members/reprimand",
@@ -170,6 +171,11 @@ func manage_v42_faction_member(action: String, target_account_id: int, reason: S
         return ERR_INVALID_PARAMETER
     return _send("v42_faction_member_" + action, routes[action], HTTPClient.METHOD_POST,
         {"target_account_id": target_account_id, "reason": reason.strip_edges()}, true)
+
+
+
+func fetch_v42_faction_audit(limit: int = 50) -> Error:
+    return _send("v42_faction_audit", "/v42/factions/audit?limit=" + str(clampi(limit, 1, 100)), HTTPClient.METHOD_GET, {}, true)
 
 
 func fetch_v23_faction_catalog() -> Error:
