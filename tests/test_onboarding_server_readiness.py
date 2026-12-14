@@ -39,5 +39,26 @@ require('ApiClient.fetch_character_appearance()' in ui,
         "profile handoff fetches the persisted character appearance")
 require('ApiClient.save_character_appearance(' in ui,
         "character creation persists appearance through the API")
+require('func _show_first_entry_tutorial() -> void:' in ui,
+        "new characters receive a guided first-entry orientation")
+require('func fetch_onboarding_progress() -> Error:' in api and
+        '"/onboarding/progress"' in api and 'func save_onboarding_progress(step: int' in api,
+        "client reads and saves tutorial progress through the authenticated character API")
+require('@app.get("/onboarding/progress")' in backend and
+        '@app.put("/onboarding/progress")' in backend and
+        'class CharacterOnboarding(Base):' in backend,
+        "tutorial state is persisted server-side for each character slot")
+require('ApiClient.fetch_onboarding_progress()' in ui and
+        'ApiClient.save_onboarding_progress(next_step, next_step == step_count)' in ui,
+        "tutorial progress is loaded and committed to the server before advancing")
+require('user://wise_city_onboarding.cfg' in ui and 'completed' in ui,
+        "local tutorial state is only a cache of the server-authoritative progress")
+require('data.step > row.step + 1' in backend and
+        'Orientation progress cannot move backwards' in backend,
+        "backend prevents skipped or regressed tutorial steps")
+require('elif bool(GameCore.profile.get("onboarding_completed", false)):' in
+        (ROOT / "scripts/main.gd").read_text(encoding="utf-8") and
+        'Vector3(0.0, 0.15, -1330.0)' in (ROOT / "scripts/main.gd").read_text(encoding="utf-8"),
+        "first-time character enters at the central hospital after orientation")
 
 print("Onboarding static regression gates passed; this is not a substitute for live HTTPS, Godot, or phone testing.")
