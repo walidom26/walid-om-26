@@ -23,6 +23,11 @@ def can_manage_rank(actor_rank: int, target_rank: int) -> bool:
     return 0 <= target_rank <= 13
 
 
+class FactionCommandAction(BaseModel):
+    target_account_id: int = Field(gt=0)
+    reason: str = Field(min_length=5, max_length=300)
+
+
 def register_v42(app, ns):
     Account = ns["Account"]
     Profile = ns["Profile"]
@@ -43,10 +48,6 @@ def register_v42(app, ns):
         Column("created_at", DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc)),
     )
     Account.metadata.create_all(engine, tables=[reprimands])
-
-    class FactionCommandAction(BaseModel):
-        target_account_id: int = Field(gt=0)
-        reason: str = Field(min_length=5, max_length=300)
 
     def load_command_target(account, target_account_id, db):
         actor = db.scalar(select(FactionMembership).where(
