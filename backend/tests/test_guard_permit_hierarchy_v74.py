@@ -60,7 +60,7 @@ def grant(actor: dict, target_id: int):
     )
 
 
-# Rank 16 cannot grant a permit to themselves, a peer, or a superior.
+# Rank 11 (stored rank 12) cannot grant a permit to themselves, a peer, or a superior.
 assert grant(junior, junior_id).status_code == 403
 assert grant(junior, peer_id).status_code == 403
 assert grant(junior, senior_id).status_code == 403
