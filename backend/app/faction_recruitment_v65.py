@@ -37,7 +37,7 @@ RANK_ONE_UNITS = {
     "army": "infantry",
     "republican_guard": "ceremonial",
 }
-# Coordinates match isolated generated HQ interiors: police -150, army -300, guard -450, EMS -600 on the Y axis.
+# Coordinates are tied to the actual generated headquarters interiors (origin 0,-150,0).
 # A checkpoint is accepted only when the authenticated player's live world socket is nearby.
 TOURS = {
     "police": {
@@ -51,7 +51,6 @@ TOURS = {
         "triage": {"name": "فرز الحالات", "x": -11.8, "y": -600.0, "z": -5.3, "radius": 7.0},
         "ward": {"name": "جناح العلاج", "x": -10.5, "y": -600.0, "z": 5.0, "radius": 7.0},
         "pharmacy": {"name": "الصيدلية الطبية", "x": -13.5, "y": -600.0, "z": 10.5, "radius": 7.0},
-        "interview": {"name": "قاعة مقابلات هيئة الإسعاف", "x": 14.0, "y": -595.1, "z": 48.0, "radius": 7.0},
     },
     "army": {
         "gate": {"name": "بوابة القاعدة", "x": 0.0, "y": -300.0, "z": -8.0, "radius": 7.0},
@@ -173,11 +172,11 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
             assignment=unit, mission_profile="training" if trainee else "standard",
             on_duty=True, on_leave=False)
 
-    def _livekit_participant_identities(room_name: str, fallback_participants: list[int]) -> set[str]:
-        # Tests use a deterministic in-process room fixture. Production always
-        # queries the LiveKit RoomService and fails closed if media presence cannot be verified.
+    def _livekit_active_audio_identities(room_name: str, fallback_participants: list[int]) -> dict[str, bool]:
+        # Tests use a deterministic in-process room fixture. Production verifies
+        # the published, unmuted interview microphone track for each participant.
         if os.getenv("APP_ENV", "").lower() == "test":
-            return {str(value) for value in fallback_participants}
+            return {str(value): True for value in fallback_participants}
         key = os.getenv("LIVEKIT_API_KEY", "").strip()
         secret = os.getenv("LIVEKIT_API_SECRET", "").strip()
         public_url = configured_livekit_public_url()
@@ -204,7 +203,19 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
         except (urllib.error.URLError, TimeoutError, ValueError, OSError) as exc:
             raise HTTPException(503, "تعذر التحقق من اتصال طرفي المقابلة في LiveKit.") from exc
         participants = result.get("participants", [])
-        return {str(item.get("identity", "")) for item in participants if item.get("identity")}
+        active_audio: dict[str, bool] = {}
+        for participant in participants:
+            identity = str(participant.get("identity", "")).strip()
+            if not identity:
+                continue
+            tracks = participant.get("tracks", []) or []
+            active_audio[identity] = any(
+                track.get("type") in (1, "AUDIO", "audio")
+                and track.get("name") == "interview_microphone"
+                and not bool(track.get("muted", False))
+                for track in tracks if isinstance(track, dict)
+            )
+        return active_audio
 
     def _payload(row, db) -> dict:
         faction = row.faction_id
@@ -402,9 +413,9 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
         token_participants = set(json.loads(row.voice_participants_json or "[]"))
         if row.account_id not in token_participants or row.interviewer_id not in token_participants:
             raise HTTPException(409, "يجب أن ينضم المتقدم والمقابِل إلى قناة الصوت قبل تسجيل النتيجة.")
-        active_participants = _livekit_participant_identities(row.interview_room, list(token_participants))
-        if str(row.account_id) not in active_participants or str(row.interviewer_id) not in active_participants:
-            raise HTTPException(409, "يجب أن يكون المتقدم والمقابِل متصلين فعلياً بغرفة LiveKit عند اعتماد النتيجة.")
+        active_audio = _livekit_active_audio_identities(row.interview_room, list(token_participants))
+        if not active_audio.get(str(row.account_id), False) or not active_audio.get(str(row.interviewer_id), False):
+            raise HTTPException(409, "يجب أن يكون المتقدم والمقابِل متصلين، مع نشر ميكروفون المقابلة وفتحه فعلياً في LiveKit، قبل اعتماد النتيجة.")
         if row.voice_token_issued_at <= 0 or int(time.time()) - row.voice_token_issued_at < 20:
             raise HTTPException(409, "يجب إتمام مدة المقابلة الصوتية قبل تسجيل النتيجة.")
         row.status = "passed_voice_interview" if data.passed else "ready_for_interview"
