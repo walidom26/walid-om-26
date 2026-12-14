@@ -277,7 +277,7 @@ print("V50 mobile street-light integration static checks passed; night exposure 
 # imported GLB equivalents; Godot's documented project setting disables .blend import.
 project_config = (ROOT / "project.godot").read_text(encoding="utf-8")
 require("import/blender/enabled=false" in project_config, "CI disables optional Blender source import without removing source files")
-require('boot_splash/image="res://assets/ui/icon.png"' in project_config, "Godot boot splash uses the supported PNG game icon")
+require('boot_splash/image="res://assets/ui/wise_city_splash.svg"' in project_config, "Godot boot splash uses the WISE CITY branded splash artwork")
 
 
 # V51: activate the existing CC0 coastal foliage pack instead of primitive tree crowns.
