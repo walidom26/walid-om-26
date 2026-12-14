@@ -141,6 +141,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       return None
     def has_course(db,aid,cid):
       return bool(db.scalar(select(V23FactionTraining.id).where(V23FactionTraining.account_id==aid,V23FactionTraining.course_id==cid,V23FactionTraining.passed==True)))
+    # Legacy stored rank 12 is public rank 11; all official factions share this leadership threshold.
     management_rank={"police":12,"army":12,"republican_guard":12,"ems":12,"government":8,"mechanic":4,"taxi":4,"media":5}
     allowed_units={"police":{"general","patrol","traffic","investigations","fto","swat","ufs"},"army":{"general","infantry","training","base_security","logistics","operations"},"republican_guard":{"general","personal_protection","government_protection","convoy","ceremonial","operations","heavy_vehicles"},"ems":{"general","ambulance","emergency","triage","medical_center","transport"},"mechanic":{"general","repair","towing","diagnostics"},"taxi":{"general","dispatch","driver"},"media":{"general","reporting","broadcast","editing"},"government":{"general","civil_registry","prosecution","judiciary"}}
     TASKS = {
