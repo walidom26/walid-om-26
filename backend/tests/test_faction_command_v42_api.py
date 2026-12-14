@@ -89,8 +89,9 @@ def test_faction_command_v42_api_enforces_hierarchy_reprimands_and_audit():
     assert add.json()["rank_number"] == 0
     with SessionLocal() as db:
         added = db.get(FactionMembership, civilian_id)
+        profile = db.scalar(select(Profile).where(Profile.account_id == civilian_id))
         assert added is not None and added.rank == 1
-        assert db.get(Profile, db.scalar(select(Profile.id).where(Profile.account_id == civilian_id))).faction == "republican_guard"
+        assert profile is not None and profile.faction == "republican_guard"
 
     cross_server = client.post(
         "/v42/factions/members/add",
@@ -118,17 +119,23 @@ def test_faction_command_v42_api_enforces_hierarchy_reprimands_and_audit():
     ).status_code == 403
 
     # Deputies can manage rank 10 and below, but not equal or higher ranks.
+    assert client.post(
+        "/v42/factions/members/promote",
+        headers=_headers(deputy11),
+        json={"target_account_id": target10_id, "reason": "Rank ten promotion is reserved"},
+    ).status_code == 403
+    lower_promotion = client.post(
+        "/v42/factions/members/promote",
+        headers=_headers(deputy11),
+        json={"target_account_id": target9_id, "reason": "Promote eligible lower rank"},
+    )
+    assert lower_promotion.status_code == 200 and lower_promotion.json()["rank_number"] == 10, lower_promotion.text
     demoted = client.post(
         "/v42/factions/members/demote",
         headers=_headers(deputy12),
         json={"target_account_id": target10_id, "reason": "Demotion after review"},
     )
     assert demoted.status_code == 200 and demoted.json()["rank_number"] == 9, demoted.text
-    assert client.post(
-        "/v42/factions/members/promote",
-        headers=_headers(deputy11),
-        json={"target_account_id": target10_id, "reason": "Rank ten promotion is reserved"},
-    ).status_code == 403
     assert client.post(
         "/v42/factions/members/reprimand",
         headers=_headers(deputy11),
@@ -146,6 +153,14 @@ def test_faction_command_v42_api_enforces_hierarchy_reprimands_and_audit():
         headers=_headers(manager10),
         json={"target_account_id": target9_id, "reason": "Rank ten cannot demote"},
     ).status_code == 403
+    manual_expel = client.post(
+        "/v42/factions/members/expel",
+        headers=_headers(manager10),
+        json={"target_account_id": target10_id, "reason": "Expel a lower ranked member"},
+    )
+    assert manual_expel.status_code == 200 and manual_expel.json()["expelled"] is True, manual_expel.text
+    with SessionLocal() as db:
+        assert db.get(FactionMembership, target10_id) is None
 
     # Rank 9 may reprimand a lower rank, but cannot expel.
     reprimand9 = client.post(
