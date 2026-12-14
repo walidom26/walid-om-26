@@ -40,11 +40,13 @@ with SessionLocal() as db:
 catalog=c.get("/v23/factions/catalog").json()
 assert set(catalog["factions"])=={"police","army","republican_guard","ems"}
 assert catalog["swat"]["parent"]=="police" and catalog["swat"]["independent_applications"] is False
+reference_catalog = c.get("/factions/catalog").json()["factions"]
 for faction_id in ("police", "army", "republican_guard", "ems"):
     definition = catalog["factions"][faction_id]
     assert len(definition["ranks"]) == 14, (faction_id, definition["ranks"])
     assert len(definition["uniforms"]) == 14, (faction_id, definition["uniforms"])
     assert len(definition["salary"]) == 14, (faction_id, definition["salary"])
+    assert reference_catalog[faction_id]["ranks"] == definition["ranks"], faction_id
 for token, expected in [(police,"زي رقيب أول"),(army,"زي نقيب"),(guard,"الزي الرسمي للقائد"),(ems,"زي فني طبي")]:
     overview=c.get("/v23/factions/overview",headers=h(token)); assert overview.status_code==200 and overview.json()["uniform"]==expected,overview.text
 # Server, not the UI, rejects a rank-inappropriate action and then accepts a qualified one.
