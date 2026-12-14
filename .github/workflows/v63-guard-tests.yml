@@ -5,6 +5,31 @@ on:
     branches: [main, master, ai-development]
     paths:
       - "backend/app/main.py"
+      - "backend/app/factions_v23.py"
+      - "backend/app/factions_v27.py"
+      - "backend/app/faction_progression_v41.py"
+      - "backend/app/faction_command_v42.py"
+      - "assets/catalogs/faction_rank_authority.v1.json"
+      - "backend/app/faction_service_points_v41.py"
+      - "backend/tests/test_faction_progression_v41.py"
+      - "backend/tests/test_faction_command_v42.py"
+      - "backend/tests/test_faction_service_points_v41.py"
+      - "backend/tests/v17_test.py"
+      - "backend/tests/v23_test.py"
+      - "backend/tests/test_factions_v27.py"
+      - "backend/tests/test_guard_permit_hierarchy_v74.py"
+      - "backend/tests/test_guard_dismiss_hierarchy_v71.py"
+      - "backend/tests/test_faction_command_v42_api.py"
+      - "backend/tests/v16_test.py"
+      - "backend/tests/test_faction_command_v40.py"
+      - "backend/tests/test_faction_dismiss_v280.py"
+      - "backend/tests/test_faction_leave_hierarchy_v72.py"
+      - "backend/tests/test_guard_wanted_jurisdiction_v73.py"
+      - "backend/tests/faction_recruitment_v65_test.py"
+      - "backend/app/faction_command_v40.py"
+      - "scripts/main.gd"
+      - "scripts/systems/api_client.gd"
+      - "scripts/ui/faction_roster_panel.gd"
       - "backend/tests/test_content_manifest_builder.py"
       - "tools/build_content_manifest.py"
       - "backend/tests/test_guard_discipline_v63.py"
@@ -14,15 +39,39 @@ on:
   pull_request:
     paths:
       - "backend/app/main.py"
+      - "backend/app/factions_v23.py"
+      - "backend/app/factions_v27.py"
+      - "backend/app/faction_progression_v41.py"
+      - "backend/app/faction_command_v42.py"
+      - "assets/catalogs/faction_rank_authority.v1.json"
+      - "backend/app/faction_service_points_v41.py"
+      - "backend/tests/test_faction_progression_v41.py"
+      - "backend/tests/test_faction_command_v42.py"
+      - "backend/tests/test_faction_service_points_v41.py"
+      - "backend/tests/v17_test.py"
+      - "backend/tests/v23_test.py"
+      - "backend/tests/test_factions_v27.py"
+      - "backend/tests/test_guard_permit_hierarchy_v74.py"
+      - "backend/tests/test_guard_dismiss_hierarchy_v71.py"
+      - "backend/tests/test_faction_command_v42_api.py"
+      - "backend/tests/v16_test.py"
+      - "backend/tests/test_faction_command_v40.py"
+      - "backend/tests/test_faction_dismiss_v280.py"
+      - "backend/tests/test_faction_leave_hierarchy_v72.py"
+      - "backend/tests/test_guard_wanted_jurisdiction_v73.py"
+      - "backend/tests/faction_recruitment_v65_test.py"
+      - "backend/app/faction_command_v40.py"
+      - "scripts/main.gd"
+      - "scripts/systems/api_client.gd"
+      - "scripts/ui/faction_roster_panel.gd"
       - "backend/tests/test_guard_discipline_v63.py"
       - "backend/tests/test_faction_law_enforcement_v61.py"
       - "backend/requirements.txt"
       - ".github/workflows/v63-guard-tests.yml"
   workflow_dispatch:
-
 concurrency:
   group: wise-city-v63-${{ github.event.pull_request.head.sha || github.sha }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   guard-discipline:
