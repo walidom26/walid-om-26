@@ -11,6 +11,7 @@ import os
 from fastapi import Depends, HTTPException, Query
 from sqlalchemy import select, func
 from app.faction_service_points_v41 import install_service_point_tables, read_service_points
+from app.faction_command_v42 import allowed_member_actions
 
 
 RANKS = {
@@ -100,9 +101,10 @@ def register_v41(app, ns):
                 "on_duty": bool(membership.on_duty),
                 "reprimands": reprimand_count,
             }
-            # Expose action target IDs only to command members who can manage this lower rank.
+            # Actions are computed from the same policy used by the mutation endpoints.
             actor_rank = int(actor.rank or 1) - 1
-            if actor_rank in (11, 12, 13) and rank["rank_number"] < actor_rank and not (actor_rank in (11, 12) and rank["rank_number"] >= 11):
+            entry["allowed_actions"] = allowed_member_actions(actor_rank, rank["rank_number"])
+            if entry["allowed_actions"]:
                 entry["target_account_id"] = int(member_account.id)
             search_matched.append(entry)
         # Header counts stay stable while the user switches the online/offline filter.
@@ -124,6 +126,9 @@ def register_v41(app, ns):
         return {
             "faction_id": actor.faction_id,
             "faction_name": FACTION_NAMES[actor.faction_id],
+            "actor_rank": actor_rank,
+            "can_add_members": actor_rank >= 10,
+            "can_read_audit": actor_rank >= 11,
             "total": total,
             "online": online_count,
             "offline": total - online_count,
