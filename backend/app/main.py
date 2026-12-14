@@ -1123,7 +1123,7 @@ def grant_guard_vehicle_permit(data: GuardPermitIn, actor: Account = Depends(cur
         raise HTTPException(403, "You cannot grant a vehicle permit to yourself")
     if actor_membership.rank <= target.rank:
         raise HTTPException(403, "Only a higher-ranked commander can grant this vehicle permit")
-    required = {"light":2,"official":4,"armored":8,"heavy":10,"tank":16}[data.vehicle_class]
+    required = {"light":2,"official":4,"armored":8,"heavy":10,"tank":12}[data.vehicle_class]
     if target.rank < required:
         raise HTTPException(403, "Target rank is not high enough for this vehicle class")
     expires = int(time.time()) + data.duration_hours * 3600
