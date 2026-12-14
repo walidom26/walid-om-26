@@ -49,7 +49,7 @@ def register_v40(app, ns):
 
     class AppointmentIn(BaseModel):
         account_id: int = Field(gt=0)
-        rank: int = Field(ge=1, le=18)
+        rank: int = Field(ge=1, le=14)
         unit_id: str = Field(min_length=2, max_length=40)
         assignment: str = Field(default="", max_length=64)
         mission_profile: str = Field(default="standard", max_length=64)
@@ -64,7 +64,7 @@ def register_v40(app, ns):
         "ems": {"general", "ambulance", "emergency", "triage", "medical_center", "transport"},
         "republican_guard": {"general", "personal_protection", "government_protection", "convoy", "ceremonial", "operations", "heavy_vehicles"},
     }
-    command_rank = {"police": 12, "army": 11, "ems": 8, "republican_guard": 16}
+    command_rank = {"police": 12, "army": 12, "ems": 12, "republican_guard": 12}
     unit_rank = {
         "fto": 5, "swat": 7, "ufs": 9,
         "logistics": 2, "operations": 4, "heavy_vehicles": 10,
