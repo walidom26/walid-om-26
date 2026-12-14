@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import time
-from sqlalchemy import Table, Column, Integer, String, UniqueConstraint, select, update
+from sqlalchemy import Table, Column, Integer, String, select, update
 
 
 def install_service_point_tables(metadata, engine):
@@ -26,7 +26,6 @@ def install_service_point_tables(metadata, engine):
             Column("points", Integer, nullable=False),
             Column("source", String(120), nullable=False),
             Column("created_at", Integer, nullable=False),
-            UniqueConstraint("task_id", name="uq_v41_service_point_task"),
         )
     metadata.create_all(engine, tables=[balances, ledger])
     return balances, ledger
