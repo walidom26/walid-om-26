@@ -25,19 +25,19 @@ def register(email: str, name: str) -> tuple[dict, int]:
     return payload, int(payload["account_id"])
 
 
-junior, junior_id = register("permit-rank16@test.invalid", "PermitRank16")
-peer, peer_id = register("permit-peer16@test.invalid", "PermitPeer16")
-senior, senior_id = register("permit-rank17@test.invalid", "PermitRank17")
-chief, chief_id = register("permit-rank18@test.invalid", "PermitRank18")
-off_duty, off_duty_id = register("permit-off-duty18@test.invalid", "PermitOffDuty18")
+junior, junior_id = register("permit-rank12@test.invalid", "PermitRank12")
+peer, peer_id = register("permit-peer12@test.invalid", "PermitPeer12")
+senior, senior_id = register("permit-rank13@test.invalid", "PermitRank13")
+chief, chief_id = register("permit-rank14@test.invalid", "PermitRank14")
+off_duty, off_duty_id = register("permit-off-duty14@test.invalid", "PermitOffDuty14")
 
 with SessionLocal() as db:
     for account_id, rank, on_duty in (
-        (junior_id, 16, True),
-        (peer_id, 16, True),
-        (senior_id, 17, True),
-        (chief_id, 18, True),
-        (off_duty_id, 18, False),
+        (junior_id, 12, True),
+        (peer_id, 12, True),
+        (senior_id, 13, True),
+        (chief_id, 14, True),
+        (off_duty_id, 14, False),
     ):
         db.add(FactionMembership(
             account_id=account_id,
