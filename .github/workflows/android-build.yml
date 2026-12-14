@@ -14,7 +14,7 @@ permissions:
 # compete across a queue of superseded commits from the same development branch.
 concurrency:
   group: wise-city-ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   build:
