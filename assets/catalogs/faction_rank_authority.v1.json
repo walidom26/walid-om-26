@@ -131,26 +131,6 @@
       "min_rank": 9
     },
     {
-      "id": "faction.roster.promote",
-      "min_rank": 13
-    },
-    {
-      "id": "faction.roster.demote",
-      "min_rank": 13
-    },
-    {
-      "id": "faction.application.review",
-      "min_rank": 13
-    },
-    {
-      "id": "faction.member.dismiss",
-      "min_rank": 13
-    },
-    {
-      "id": "faction.permissions.manage",
-      "min_rank": 13
-    },
-    {
       "id": "faction.uniform.issue",
       "min_rank": 0,
       "server_derived": true
@@ -158,6 +138,47 @@
     {
       "id": "faction.command.audit.read",
       "min_rank": 11
+    },
+    {
+      "id": "faction.roster.promote",
+      "min_rank": 11,
+      "scope": "same_faction",
+      "max_target_rank": 10,
+      "requires_audit": true
+    },
+    {
+      "id": "faction.roster.demote",
+      "min_rank": 11,
+      "scope": "same_faction",
+      "max_target_rank": 10,
+      "requires_audit": true
+    },
+    {
+      "id": "faction.application.review",
+      "min_rank": 13,
+      "scope": "same_faction",
+      "requires_audit": true
+    },
+    {
+      "id": "faction.member.dismiss",
+      "min_rank": 13,
+      "scope": "same_faction",
+      "requires_audit": true
+    },
+    {
+      "id": "faction.permissions.manage",
+      "min_rank": 13,
+      "scope": "same_faction",
+      "requires_audit": true
+    },
+    {
+      "id": "faction.deputy.appoint",
+      "min_rank": 13,
+      "allowed_target_ranks": [
+        11,
+        12
+      ],
+      "requires_audit": true
     }
   ],
   "faction_permissions": {
@@ -348,5 +369,59 @@
     "Current backend contains legacy rank conventions that appear one-based in some endpoints while the new outfit catalog is explicitly 0-13.",
     "Current application approval path appears to create rank 1 and is admin_account-protected rather than faction-commander-authorized.",
     "Do not enable this policy until all backend endpoints, salary bands, room gates, UI labels, database constraints and tests are migrated together to the zero-based 0-13 model."
-  ]
+  ],
+  "command_hierarchy": {
+    "title": "Faction commander and deputy authority",
+    "applies_to": [
+      "police",
+      "army",
+      "republican_guard",
+      "ems"
+    ],
+    "rank_13": {
+      "title": "Commander",
+      "can_approve_applicants": true,
+      "can_promote": true,
+      "can_demote": true,
+      "can_assign_rank_11_12": true,
+      "can_assign_rank_13": false,
+      "can_dismiss": true,
+      "can_delegate": true,
+      "scope": "same faction only"
+    },
+    "rank_12": {
+      "title": "First Deputy",
+      "can_approve_applicants": false,
+      "can_promote": true,
+      "can_demote": true,
+      "max_target_rank": 10,
+      "can_promote_to_rank_11": false,
+      "can_promote_to_rank_12": false,
+      "can_assign_rank_13": false,
+      "can_dismiss": false,
+      "can_delegate": false,
+      "scope": "same faction only; cannot change commander or either deputy"
+    },
+    "rank_11": {
+      "title": "Second Deputy",
+      "can_approve_applicants": false,
+      "can_promote": true,
+      "can_demote": true,
+      "max_target_rank": 10,
+      "can_promote_to_rank_11": false,
+      "can_promote_to_rank_12": false,
+      "can_assign_rank_13": false,
+      "can_dismiss": false,
+      "can_delegate": false,
+      "scope": "same faction only; cannot change commander or either deputy"
+    },
+    "safeguards": [
+      "Only rank 13 appoints or replaces rank 11 and rank 12 deputies.",
+      "Ranks 11 and 12 may promote or demote members from ranks 0 through 10 only; they cannot modify any rank-11, rank-12 or rank-13 member.",
+      "No officer may promote or demote themselves.",
+      "Rank 13 cannot be granted through ordinary promotion; it is reserved for a separate audited commander succession process.",
+      "A promotion or demotion must include a reason, actor, target, old rank, new rank, faction, server/character, timestamp and audit event.",
+      "All actions are validated server-side against the authoritative membership table and same-faction boundary."
+    ]
+  }
 }
