@@ -358,7 +358,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
             legacy_balance.points += awarded_points
             legacy_balance.updated_at = datetime.now(timezone.utc)
             db.add(legacy_ledger_model(account_id=account.id, task_id=data.task_id, points=awarded_points, source=row["title"]))
-      db.commit(); return {"success":True,"task_id":data.task_id,"status":"completed","completed_at":now,"report_recorded":True,"service_points_awarded":awarded_points,"faction_points_awarded":awarded_points}
+      db.commit(); return {"success":True,"task_id":data.task_id,"status":"completed","completed_at":now,"report_recorded":True,"service_points_awarded":awarded_points,"faction_points_awarded":awarded_points,"police_points_awarded":awarded_points if actor["faction_id"] == "police" else 0}
 
     @app.get("/v27/factions/catalog")
     def v27_faction_catalog():
