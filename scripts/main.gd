@@ -31,6 +31,7 @@ const INTERACTION_ZONE_CATALOG = preload("res://scripts/systems/interaction_zone
 const FACTION_TEST_PANEL = preload("res://scripts/ui/faction_test_panel.gd")
 const GAMEPLAY_SYSTEMS_PANEL = preload("res://scripts/ui/gameplay_systems_panel.gd")
 const FACTION_RECRUITMENT_PANEL = preload("res://scripts/ui/faction_recruitment_panel.gd")
+const FACTION_ROSTER_PANEL = preload("res://scripts/ui/faction_roster_panel.gd")
 
 var player: CharacterBody3D
 var vehicle: CharacterBody3D
@@ -168,6 +169,7 @@ var pending_challenge_checkpoint := 0
 var personal_parking_zone: Area3D
 var active_parking_spawn_position := Vector3.ZERO
 var faction_test_panel: CanvasLayer
+var faction_roster_panel: CanvasLayer
 
 func _ready() -> void:
     world_audio = WORLD_AUDIO_SCRIPT.new()
@@ -200,6 +202,10 @@ func _ready() -> void:
     recruitment_panel.name = "FactionRecruitmentPanel"
     add_child(recruitment_panel)
     recruitment_panel.call("configure", self)
+    faction_roster_panel = FACTION_ROSTER_PANEL.new()
+    faction_roster_panel.name = "FactionRosterPanel"
+    add_child(faction_roster_panel)
+    faction_roster_panel.call("configure", self)
     ems_hospital = EMS_HOSPITAL.new()
     ems_hospital.name = "EmsHospital"
     add_child(ems_hospital)
