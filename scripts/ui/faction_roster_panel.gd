@@ -64,7 +64,7 @@ func _build_ui() -> void:
 
     search_input = LineEdit.new()
     search_input.placeholder_text = "ابحث باسم الشخصية..."
-    search_input.text_submitted.connect(func(_value: String): _refresh())
+    search_input.text_submitted.connect(_on_search_submitted)
     column.add_child(search_input)
 
     var filters := HBoxContainer.new()
@@ -72,13 +72,13 @@ func _build_ui() -> void:
     for item in [["الكل", "all"], ["متصل", "online"], ["غير متصل", "offline"]]:
         status_filter.add_item(item[0])
         status_filter.set_item_metadata(status_filter.item_count - 1, item[1])
-    status_filter.item_selected.connect(func(_index: int): _refresh())
+    status_filter.item_selected.connect(_on_filter_changed)
     filters.add_child(status_filter)
     sort_filter = OptionButton.new()
     for item in [["الأعلى رتبة", "rank_desc"], ["الأقل رتبة", "rank_asc"], ["الاسم أ–ي", "name_asc"], ["الاسم ي–أ", "name_desc"]]:
         sort_filter.add_item(item[0])
         sort_filter.set_item_metadata(sort_filter.item_count - 1, item[1])
-    sort_filter.item_selected.connect(func(_index: int): _refresh())
+    sort_filter.item_selected.connect(_on_filter_changed)
     filters.add_child(sort_filter)
     column.add_child(filters)
 
@@ -109,6 +109,14 @@ func _build_ui() -> void:
     next.pressed.connect(func(): _change_page(1))
     paging.add_child(next)
     column.add_child(paging)
+
+func _on_search_submitted(_value: String) -> void:
+    _page = 1
+    _refresh()
+
+func _on_filter_changed(_index: int) -> void:
+    _page = 1
+    _refresh()
 
 func _toggle_panel() -> void:
     panel.visible = not panel.visible
