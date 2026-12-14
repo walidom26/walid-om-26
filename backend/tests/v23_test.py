@@ -40,7 +40,7 @@ with SessionLocal() as db:
 catalog=c.get("/v23/factions/catalog").json()
 assert set(catalog["factions"])=={"police","army","republican_guard","ems"}
 assert catalog["swat"]["parent"]=="police" and catalog["swat"]["independent_applications"] is False
-for token, expected in [(police,"زي مساعد"),(army,"زي ضابط رائد"),(guard,"الزي الرسمي للقائد"),(ems,"زي تمريض")]:
+for token, expected in [(police,"زي رقيب أول"),(army,"زي نقيب"),(guard,"الزي الرسمي للقائد"),(ems,"زي فني طبي")]:
     overview=c.get("/v23/factions/overview",headers=h(token)); assert overview.status_code==200 and overview.json()["uniform"]==expected,overview.text
 # Server, not the UI, rejects a rank-inappropriate action and then accepts a qualified one.
 with SessionLocal() as db: db.get(FactionMembership,pid).rank=1; db.commit()
@@ -82,7 +82,7 @@ assert c.post("/factions/garage/return",headers=h(army),json={"lease_token":army
 hq=c.get("/v23/guard/headquarters",headers=h(guard)); assert hq.status_code==200 and hq.json()["floors"]==[0,1,2]
 with SessionLocal() as db: db.get(FactionMembership,gid).rank=1; db.commit()
 ground_hq=c.get("/v23/guard/headquarters",headers=h(guard)); assert ground_hq.status_code==200 and ground_hq.json()["floors"]==[0]
-with SessionLocal() as db: db.get(FactionMembership,gid).rank=18; db.commit()
+with SessionLocal() as db: db.get(FactionMembership,gid).rank=14; db.commit()
 pass_course(guard,"guard_convoy")
 mission=c.post("/v23/guard/missions",headers=h(guard),json={"action":"convoy","details":"مرافقة رسمية تدريبية"})
 assert mission.status_code==200,mission.text
