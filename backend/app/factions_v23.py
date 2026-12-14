@@ -348,6 +348,7 @@ def install(app, ns):
         else:
             row.score, row.passed, row.completed_at = score, passed, datetime.now(timezone.utc)
         record_action(db, member, account, "training.complete", None, f"{course_id};score={score}/{len(course[3])};passed={passed}", "passed" if passed else "failed")
+        db.flush()
         training_points_awarded = 0
         if passed and member.faction_id in ("police", "army", "republican_guard", "ems"):
             training_points_awarded = award_task_points(
