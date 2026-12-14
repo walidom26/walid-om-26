@@ -22,7 +22,7 @@ on:
 
 concurrency:
   group: wise-city-v63-${{ github.event.pull_request.head.sha || github.sha }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   guard-discipline:
