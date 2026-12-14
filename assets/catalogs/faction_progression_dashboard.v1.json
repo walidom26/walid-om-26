@@ -1,6 +1,6 @@
 {
   "schema": "wise-city-faction-progress-dashboard-v1",
-  "status": "ui_and_api_contract_design_requires_runtime_integration",
+  "status": "server_api_and_godot_panel_integrated; rank_thresholds_and_device_runtime_validation_pending",
   "placement": {
     "tab": "الفصائل",
     "visibility": "show_active_members_faction_dashboard_only",
@@ -157,7 +157,27 @@
       "rank_name",
       "online_status"
     ],
-    "roster_endpoint": "GET /v41/factions/members?sort=rank_desc&limit=25&cursor=..."
+    "roster_endpoint": "GET /v41/factions/members?sort=rank_desc&limit=25&cursor=...",
+    "points_ledger_endpoint": "GET /v41/factions/service-points/ledger?limit=10",
+    "points_awards": {
+      "server_authoritative": true,
+      "task_awards": [
+        "police",
+        "army",
+        "republican_guard",
+        "ems"
+      ],
+      "passed_training_awards": [
+        "police",
+        "army",
+        "republican_guard",
+        "ems"
+      ],
+      "duty_awards": "deferred_until_active_playtime_is_verified_to_prevent_afk_farming",
+      "duplicate_award_protection": "unique_source_ledger",
+      "rank_threshold_environment": "FACTION_RANK_POINT_THRESHOLDS",
+      "missing_thresholds": "show_points_but_do_not_claim_promotion_eligibility"
+    }
   },
   "rules": [
     "The displayed faction is derived from the player's selected character's authoritative active membership, never from a client-selected dropdown.",
