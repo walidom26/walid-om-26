@@ -28,6 +28,8 @@ assert c.post('/factions/authorize',headers=h(member),json={'action_key':'guard.
 floors=c.get('/republican-guard/headquarters/access',headers=h(member)).json()['floors']
 assert floors==[0,1] and 2 not in floors
 # Only command rank may grant permits, and recipient rank must meet class threshold.
+leader_caps=c.get('/factions/capabilities',headers=h(leader)).json()
+assert 'guard.command' in leader_caps.get('capabilities',[]), leader_caps
 assert c.post('/republican-guard/vehicle-permits',headers=h(member),json={'account_id':mid,'vehicle_class':'armored'}).status_code==403
 r=c.post('/republican-guard/vehicle-permits',headers=h(leader),json={'account_id':mid,'vehicle_class':'light','duration_hours':12})
 assert r.status_code==200,r.text
