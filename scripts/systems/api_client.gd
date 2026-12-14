@@ -39,6 +39,9 @@ var active_v22_job_run_id := 0
 var active_v22_job_stage := 0
 var active_v27_faction_lease_token := ""
 
+func has_authenticated_session() -> bool:
+    return not access_token.strip_edges().is_empty()
+
 func _ready() -> void:
     set_process(true)
     _http = HTTPRequest.new()
@@ -1308,6 +1311,18 @@ func fetch_faction_interview_voice_token(recruitment_id: int) -> Error:
     if recruitment_id <= 0:
         return ERR_INVALID_PARAMETER
     return _send("faction_interview_voice_token", "/factions/recruitment/voice-token", HTTPClient.METHOD_POST, {"recruitment_id": recruitment_id}, true)
+
+func fetch_radio_channels() -> Error:
+    return _send("radio_channels", "/v67/radio/channels", HTTPClient.METHOD_GET, {}, true)
+
+func fetch_radio_token(channel_id: String) -> Error:
+    var clean := channel_id.strip_edges()
+    if clean.is_empty() or clean.length() > 64:
+        return ERR_INVALID_PARAMETER
+    return _send("radio_token", "/v67/radio/token", HTTPClient.METHOD_POST, {"channel_id":clean}, true)
+
+func fetch_world_voice_token() -> Error:
+    return _send("world_voice_token", "/v66/voice/world-token", HTTPClient.METHOD_POST, {}, true)
 
 func submit_faction_voice_interview_result(recruitment_id: int, passed: bool, note: String) -> Error:
     if recruitment_id <= 0 or note.strip_edges().length() > 240:
