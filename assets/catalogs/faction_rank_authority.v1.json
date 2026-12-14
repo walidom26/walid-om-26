@@ -143,15 +143,28 @@
       "id": "faction.roster.promote",
       "min_rank": 11,
       "scope": "same_faction",
-      "max_target_rank": 12,
-      "requires_audit": true
+      "requires_audit": true,
+      "target_rank_before_promotion_max_by_actor_rank": {
+        "11": 9,
+        "12": 9,
+        "13": 11
+      },
+      "max_promoted_rank_by_actor_rank": {
+        "11": 10,
+        "12": 10,
+        "13": 12
+      }
     },
     {
       "id": "faction.roster.demote",
       "min_rank": 11,
       "scope": "same_faction",
-      "max_target_rank": 12,
-      "requires_audit": true
+      "requires_audit": true,
+      "max_target_rank_by_actor_rank": {
+        "11": 10,
+        "12": 10,
+        "13": 12
+      }
     },
     {
       "id": "faction.application.review",
@@ -164,7 +177,13 @@
       "min_rank": 10,
       "scope": "same_faction",
       "requires_audit": true,
-      "max_target_rank": 12
+      "max_target_rank": 12,
+      "max_target_rank_by_actor_rank": {
+        "10": 9,
+        "11": 10,
+        "12": 10,
+        "13": 12
+      }
     },
     {
       "id": "faction.permissions.manage",
@@ -186,7 +205,14 @@
       "min_rank": 9,
       "scope": "same_faction",
       "max_target_rank": 12,
-      "requires_audit": true
+      "requires_audit": true,
+      "max_target_rank_by_actor_rank": {
+        "9": 8,
+        "10": 9,
+        "11": 10,
+        "12": 10,
+        "13": 12
+      }
     },
     {
       "id": "faction.member.add",
@@ -379,11 +405,7 @@
     "Perform state change in one database transaction and write audit event.",
     "Return refreshed membership, rank, unit, duty, leave, capability list and uniform identity."
   ],
-  "migration_blockers": [
-    "Current backend contains legacy rank conventions that appear one-based in some endpoints while the new outfit catalog is explicitly 0-13.",
-    "Current application approval path appears to create rank 1 and is admin_account-protected rather than faction-commander-authorized.",
-    "Do not enable this policy until all backend endpoints, salary bands, room gates, UI labels, database constraints and tests are migrated together to the zero-based 0-13 model."
-  ],
+  "migration_blockers": [],
   "command_hierarchy": {
     "title": "Faction commander and deputy authority",
     "applies_to": [
@@ -408,7 +430,9 @@
         "republican_guard": "قائد الحرس الجمهوري",
         "ems": "كبير الأطباء"
       },
-      "can_reprimand": true
+      "can_reprimand": true,
+      "max_promote_target_rank_before_promotion": 11,
+      "max_promoted_rank": 12
     },
     "rank_12": {
       "title": "First Deputy",
@@ -428,7 +452,9 @@
         "republican_guard": "نائب قائد الحرس الجمهوري الأول",
         "ems": "نائب كبير الأطباء الأول"
       },
-      "can_reprimand": true
+      "can_reprimand": true,
+      "max_promote_target_rank_before_promotion": 9,
+      "max_promoted_rank": 10
     },
     "rank_11": {
       "title": "Second Deputy",
@@ -448,7 +474,9 @@
         "republican_guard": "نائب قائد الحرس الجمهوري الثاني",
         "ems": "نائب كبير الأطباء الثاني"
       },
-      "can_reprimand": true
+      "can_reprimand": true,
+      "max_promote_target_rank_before_promotion": 9,
+      "max_promoted_rank": 10
     },
     "safeguards": [
       "Only rank 13 appoints or replaces rank 11 and rank 12 deputies.",
@@ -507,15 +535,18 @@
     "promotion_limits": {
       "rank_13_commander": {
         "can_promote": true,
-        "max_target_rank": 12
+        "max_target_rank_before_promotion": 11,
+        "max_promoted_rank": 12
       },
       "rank_12_deputy": {
         "can_promote": true,
-        "max_target_rank": 10
+        "max_target_rank_before_promotion": 9,
+        "max_promoted_rank": 10
       },
       "rank_11_deputy": {
         "can_promote": true,
-        "max_target_rank": 10
+        "max_target_rank_before_promotion": 9,
+        "max_promoted_rank": 10
       }
     },
     "ui": {
@@ -856,5 +887,10 @@
         ]
       }
     }
-  }
+  },
+  "remaining_validation": [
+    "Android device validation remains pending: verify the 14-rank catalog, uniform groups and reprimand counter in the live Godot UI.",
+    "Actual faction outfit meshes, skeleton compatibility and animation retargeting still require asset-level validation; this catalog is a specification, not proof that new clothing models exist.",
+    "Only the main server is currently live; elite, royal and prime remain configured slots until deployed with live WebSocket endpoints."
+  ]
 }
