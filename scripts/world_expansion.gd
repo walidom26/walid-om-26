@@ -300,7 +300,14 @@ func _create_neighborhood_buildings(center: Vector3, neighborhood_name: String, 
 		"external/cc0_buildings/concrete_parking_garage.glb",
 		"external/cc0_buildings/industrial_factory_building.glb",
 		"external/cc0_buildings/industrial_metal_warehouse.glb",
-		"external/cc0_buildings/baseball_stadium.glb"
+		"external/cc0_buildings/baseball_stadium.glb",
+		"external/cc0_buildings/mint/modern_apartment_building.glb",
+		"external/cc0_buildings/mint/modern_commercial_building.glb",
+		"external/cc0_buildings/mint/modern_library_building.glb",
+		"external/cc0_buildings/mint/modern_university_building.glb",
+		"external/cc0_buildings/mint/modern_office_building.glb",
+		"external/cc0_buildings/mint/modern_coffee_shop.glb",
+		"external/cc0_buildings/mint/modern_shopping_mall.glb"
 	]
 	var is_core := row == 2 and col == 2
 	var is_waterfront := row == 0 or row == 4
@@ -611,7 +618,10 @@ func _add_city_asset(relative_path: String, position: Vector3, yaw: float = 0.0,
 	anchor.name = "CityAsset_%s_%03d" % [relative_path.get_file().trim_suffix(".glb").replace("-", "_"), _city_asset_serial]
 	anchor.position = position
 	anchor.rotation.y = yaw
-	anchor.scale = Vector3.ONE * scale_value
+	var asset_scale := scale_value
+	if relative_path.begins_with("external/cc0_buildings/mint/"):
+		asset_scale *= 10.0
+	anchor.scale = Vector3.ONE * asset_scale
 	anchor.set_meta("city_asset_source", relative_path)
 	add_child(anchor)
 	# Centre the horizontal pivot and seat the lowest mesh point exactly on the district ground.
@@ -985,12 +995,12 @@ func _add_costa_vista_prop(relative_path: String, position: Vector3, target_heig
 ## The catalogue coordinates are retained so existing gameplay entrances stay aligned.
 func _create_commercial_venues() -> void:
 	var venues: Array[Dictionary] = [
-		{"id": "city_car_market", "asset": "external/cc0_buildings/shopping_mall_building.glb", "position": Vector3(-14,0,-14), "scale": 0.54},
-		{"id": "standard_dealership", "asset": "external/cc0_buildings/downtown_storefront_row.glb", "position": Vector3(112,0,30), "scale": 0.62},
+		{"id": "city_car_market", "asset": "external/cc0_buildings/mint/modern_shopping_mall.glb", "position": Vector3(-14,0,-14), "scale": 0.54},
+		{"id": "standard_dealership", "asset": "external/cc0_buildings/mint/modern_commercial_building.glb", "position": Vector3(112,0,30), "scale": 0.62},
 		{"id": "city_theatre", "asset": "external/cc0_buildings/movie_theater_building.glb", "position": Vector3(62,0,14), "scale": 0.58},
 		{"id": "vehicle_auction", "asset": "external/cc0_buildings/concrete_parking_garage.glb", "position": Vector3(-120,0,-20), "scale": 0.62},
 		{"id": "investment_exchange", "asset": "external/cc0_buildings/neoclassical_bank_building.glb", "position": Vector3(62,0,-14), "scale": 0.62},
-		{"id": "restaurant_row", "asset": "external/cc0_buildings/restaurant_building.glb", "position": Vector3(150,0,-100), "scale": 0.58},
+		{"id": "restaurant_row", "asset": "external/cc0_buildings/mint/modern_coffee_shop.glb", "position": Vector3(150,0,-100), "scale": 0.34},
 		{"id": "luxury_dealership", "asset": "external/cc0_buildings/glass_skyscraper_tower.glb", "position": Vector3(300,0,88), "scale": 0.48},
 		{"id": "legendary_dealership", "asset": "external/cc0_buildings/hotel_building.glb", "position": Vector3(300,0,190), "scale": 0.52},
 		{"id": "motorcycle_dealership", "asset": "external/cc0_buildings/corner_grocery_store.glb", "position": Vector3(-268,0,172), "scale": 0.60},
@@ -1033,7 +1043,10 @@ func _create_civic_faction_landmarks() -> void:
 		{"id":"police_hq","name":"مركز الشرطة الرئيسي","role":"Police","asset":"user_pack/faction_buildings/city-police-station.glb","position":Vector3(-2800,0,2800),"scale":0.66},
 		{"id":"army_hq","name":"القاعدة العسكرية الرئيسية","role":"Mountain Military","asset":"user_pack/new_city_bundle/buildings/aircraft_hangar.glb","position":Vector3(-2800,0,-2800),"scale":0.62},
 		{"id":"republican_guard_hq","name":"مقر الحرس الجمهوري","role":"Republican Guard","asset":"user_pack/landmarks/قصر/domed-palace.glb","position":Vector3(2750,0,-4075),"scale":0.58},
-		{"id":"ems_clinic","name":"عيادة الإسعاف","role":"EMS","asset":"external/cc0_buildings/hospital_building.glb","position":Vector3(180,0,-1362),"scale":0.46}
+		{"id":"ems_clinic","name":"عيادة الإسعاف","role":"EMS","asset":"external/cc0_buildings/hospital_building.glb","position":Vector3(180,0,-1362),"scale":0.46},
+		{"id":"city_hall_annex","name":"مبنى البلدية","role":"Government","asset":"external/cc0_buildings/mint/city_hall_building.glb","position":Vector3(500,0,-800),"scale":0.72},
+		{"id":"parliament","name":"مبنى البرلمان","role":"Government","asset":"external/cc0_buildings/mint/parliament_building.glb","position":Vector3(900,0,-800),"scale":0.72},
+		{"id":"natural_history_museum","name":"متحف التاريخ الطبيعي","role":"Museum","asset":"external/cc0_buildings/mint/natural_history_museum.glb","position":Vector3(1300,0,-800),"scale":0.72}
 	]
 	for site in sites:
 		var landmark := _add_city_asset(str(site["asset"]), site["position"] as Vector3, 0.0, float(site["scale"]))
