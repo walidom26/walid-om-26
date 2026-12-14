@@ -14,15 +14,6 @@ on:
       - "scripts/main.gd"
       - "scripts/systems/api_client.gd"
       - "scripts/ui/faction_roster_panel.gd"
-      - "backend/app/factions_v23.py"
-      - "backend/app/factions_v27.py"
-      - "backend/app/faction_progression_v41.py"
-      - "backend/app/faction_service_points_v41.py"
-      - "backend/tests/test_faction_progression_v41.py"
-      - "backend/tests/test_faction_service_points_v41.py"
-      - "scripts/main.gd"
-      - "scripts/systems/api_client.gd"
-      - "scripts/ui/faction_roster_panel.gd"
       - "backend/tests/test_content_manifest_builder.py"
       - "tools/build_content_manifest.py"
       - "backend/tests/test_guard_discipline_v63.py"
@@ -32,12 +23,20 @@ on:
   pull_request:
     paths:
       - "backend/app/main.py"
+      - "backend/app/factions_v23.py"
+      - "backend/app/factions_v27.py"
+      - "backend/app/faction_progression_v41.py"
+      - "backend/app/faction_service_points_v41.py"
+      - "backend/tests/test_faction_progression_v41.py"
+      - "backend/tests/test_faction_service_points_v41.py"
+      - "scripts/main.gd"
+      - "scripts/systems/api_client.gd"
+      - "scripts/ui/faction_roster_panel.gd"
       - "backend/tests/test_guard_discipline_v63.py"
       - "backend/tests/test_faction_law_enforcement_v61.py"
       - "backend/requirements.txt"
       - ".github/workflows/v63-guard-tests.yml"
   workflow_dispatch:
-
 concurrency:
   group: wise-city-v63-${{ github.event.pull_request.head.sha || github.sha }}
   cancel-in-progress: false
