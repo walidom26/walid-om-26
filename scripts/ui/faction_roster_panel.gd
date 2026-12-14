@@ -20,6 +20,10 @@ var _pages := 0
 var _busy := false
 var action_dialog: AcceptDialog
 var reason_input: LineEdit
+var target_account_input: LineEdit
+var add_member_button: Button
+var audit_button: Button
+var audit_column: VBoxContainer
 var pending_action := ""
 var pending_target_account_id := 0
 
@@ -110,6 +114,19 @@ func _build_ui() -> void:
     refresh_button.text = "تحديث القائمة والتقدم"
     refresh_button.pressed.connect(_refresh)
     column.add_child(refresh_button)
+    add_member_button = Button.new()
+    add_member_button.text = "إضافة لاعب إلى الفصيل"
+    add_member_button.visible = false
+    add_member_button.pressed.connect(_open_add_member)
+    column.add_child(add_member_button)
+    audit_button = Button.new()
+    audit_button.text = "سجل عمليات القيادة"
+    audit_button.visible = false
+    audit_button.pressed.connect(_show_audit)
+    column.add_child(audit_button)
+    audit_column = VBoxContainer.new()
+    audit_column.visible = false
+    column.add_child(audit_column)
 
     status_label = Label.new()
     status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -122,6 +139,11 @@ func _build_ui() -> void:
     reason_input.placeholder_text = "سبب واضح لا يقل عن 5 أحرف"
     reason_input.custom_minimum_size = Vector2(320, 42)
     action_dialog.add_child(reason_input)
+    target_account_input = LineEdit.new()
+    target_account_input.placeholder_text = "رقم حساب اللاعب داخل هذا السيرفر"
+    target_account_input.custom_minimum_size = Vector2(320, 42)
+    target_account_input.visible = false
+    action_dialog.add_child(target_account_input)
     action_dialog.confirmed.connect(_submit_member_action)
     add_child(action_dialog)
 
@@ -184,13 +206,42 @@ func _change_page(delta: int) -> void:
 
 func _on_api_result(operation: String, success: bool, payload: Dictionary) -> void:
     if operation.begins_with("v42_faction_member_"):
+        _busy = false
         if success:
             var expelled := bool(payload.get("expelled", false))
-            status_label.text = "تم طرد العضو بعد التوبيخ الثالث." if expelled else "تم تنفيذ الإجراء بنجاح."
+            var third_reprimand := expelled and payload.has("reprimands")
+            if third_reprimand:
+                status_label.text = "تم طرد العضو تلقائياً بعد التوبيخ الثالث."
+            elif expelled:
+                status_label.text = "تم طرد العضو من الفصيل."
+            else:
+                status_label.text = str(payload.get("message", "تم تنفيذ الإجراء بنجاح."))
             _page = 1
             _refresh()
         else:
             status_label.text = "رفض الخادم الإجراء: " + str(payload.get("detail", "تعذر التنفيذ"))
+        return
+    if operation == "v42_faction_audit":
+        for child in audit_column.get_children():
+            child.queue_free()
+        audit_column.visible = true
+        if success:
+            var entries: Array = payload.get("entries", []) if payload.get("entries", []) is Array else []
+            if entries.is_empty():
+                var empty_audit := Label.new()
+                empty_audit.text = "لا توجد عمليات إدارية مسجلة."
+                audit_column.add_child(empty_audit)
+            for entry in entries:
+                var audit_line := Label.new()
+                audit_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+                audit_line.text = "#%d • %s • %s" % [
+                    int(entry.get("id", 0)), str(entry.get("action", "")), str(entry.get("details", ""))
+                ]
+                audit_column.add_child(audit_line)
+        else:
+            var audit_error := Label.new()
+            audit_error.text = "تعذر تحميل سجل القيادة: " + str(payload.get("detail", ""))
+            audit_column.add_child(audit_error)
         return
     if operation == "v41_faction_progression":
         if success:
@@ -253,6 +304,8 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
         str(payload.get("faction_name", "الفصيل")),
         int(payload.get("total", 0)), int(payload.get("online", 0)), int(payload.get("offline", 0))
     ]
+    add_member_button.visible = bool(payload.get("can_add_members", false))
+    audit_button.visible = bool(payload.get("can_read_audit", false))
     page_label.text = "صفحة %d من %d" % [_page, max(1, _pages)]
     status_label.text = "تم تحميل %d عضواً في هذه الصفحة." % (payload.get("members", []).size())
     for child in roster_column.get_children():
@@ -284,10 +337,12 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
         var target_id := int(member.get("target_account_id", 0))
         if target_id > 0:
             var actions := HBoxContainer.new()
-            for action in [["ترقية", "promote"], ["تخفيض", "demote"], ["توبيخ", "reprimand"], ["طرد", "expel"]]:
+            var action_labels := {"promote":"ترقية", "demote":"تخفيض", "reprimand":"توبيخ", "expel":"طرد"}
+            var allowed: Array = member.get("allowed_actions", []) if member.get("allowed_actions", []) is Array else []
+            for action_key in allowed:
                 var action_button := Button.new()
-                action_button.text = action[0]
-                action_button.pressed.connect(_open_member_action.bind(str(action[1]), target_id, str(member.get("character_name", ""))))
+                action_button.text = str(action_labels.get(str(action_key), str(action_key)))
+                action_button.pressed.connect(_open_member_action.bind(str(action_key), target_id, str(member.get("character_name", ""))))
                 actions.add_child(action_button)
             row.add_child(actions)
         roster_column.add_child(card)
@@ -297,15 +352,41 @@ func _open_member_action(action: String, target_id: int, display_name: String) -
     pending_action = action
     pending_target_account_id = target_id
     reason_input.text = ""
+    target_account_input.visible = false
     var labels := {"promote":"ترقية", "demote":"تخفيض", "reprimand":"توبيخ", "expel":"طرد"}
     action_dialog.title = str(labels.get(action, "إجراء"))
     action_dialog.dialog_text = "الإجراء على: %s\\nاكتب السبب:" % display_name
     action_dialog.popup_centered()
 
+
+func _open_add_member() -> void:
+    pending_action = "add"
+    pending_target_account_id = 0
+    target_account_input.text = ""
+    target_account_input.visible = true
+    reason_input.text = ""
+    action_dialog.title = "إضافة عضو جديد"
+    action_dialog.dialog_text = "أدخل رقم حساب اللاعب داخل هذا السيرفر ثم اكتب سبب الإضافة:"
+    action_dialog.popup_centered()
+
+
+func _show_audit() -> void:
+    audit_column.visible = true
+    for child in audit_column.get_children():
+        child.queue_free()
+    var loading := Label.new()
+    loading.text = "جارٍ تحميل سجل القيادة..."
+    audit_column.add_child(loading)
+    var err := ApiClient.fetch_v42_faction_audit(50)
+    if err != OK:
+        loading.text = "تعذر إرسال طلب السجل: " + str(err)
+
 func _submit_member_action() -> void:
     var reason := reason_input.text.strip_edges()
+    if pending_action == "add":
+        pending_target_account_id = int(target_account_input.text.strip_edges())
     if pending_target_account_id <= 0 or reason.length() < 5:
-        status_label.text = "اكتب سبباً لا يقل عن 5 أحرف."
+        status_label.text = "تحقق من رقم الحساب واكتب سبباً لا يقل عن 5 أحرف."
         return
     var err := ApiClient.manage_v42_faction_member(pending_action, pending_target_account_id, reason)
     if err != OK:
