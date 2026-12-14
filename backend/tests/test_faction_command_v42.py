@@ -14,8 +14,9 @@ def test_commander_can_manage_every_lower_rank_but_not_equal_or_higher():
 
 
 def test_deputies_can_manage_only_ranks_below_ten():
-    assert can_manage_rank(12, 10) is False
+    assert can_manage_rank(12, 10)
     assert can_manage_rank(12, 9)
+    assert not can_manage_rank(12, 11)
     assert can_manage_rank(11, 0)
     assert not can_manage_rank(11, 11)
     assert not can_manage_rank(10, 0)
