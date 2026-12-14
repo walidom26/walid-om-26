@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from sqlalchemy import Table, Column, Integer, String, ForeignKey, select, insert, update, and_, or_, text
 from pydantic import BaseModel, Field
 from fastapi import Depends, HTTPException
+from app.faction_service_points_v41 import install_service_point_tables, award_task_points
 
 FACILITIES = {
  "police":{"name":"مجمّع قيادة الشرطة","site":"الحي الحكومي","rooms":[
@@ -31,7 +32,7 @@ FACILITIES = {
   {"id":"protection_office","name":"مكتب الحماية الشخصية","floor":1,"min_rank":3,"unit":"personal_protection"},
   {"id":"convoy_ops","name":"تنسيق المواكب","floor":1,"min_rank":4,"unit":"convoy"},
   {"id":"ceremonial_hall","name":"قاعة المراسم","floor":2,"min_rank":10},
-  {"id":"commander_suite","name":"مكتب قائد الحرس","floor":2,"min_rank":16}]},
+  {"id":"commander_suite","name":"مكتب قائد الحرس","floor":2,"min_rank":14}]},
  "ems":{"name":"المستشفى المركزي ومركز الإسعاف","site":"وسط المدينة – المنطقة الطبية","rooms":[
   {"id":"reception","name":"الاستقبال والفرز","floor":0,"min_rank":1,"public":True},
   {"id":"triage","name":"فرز الحالات","floor":0,"min_rank":1},
@@ -111,9 +112,10 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       Column("unit_id",String(40),nullable=False), Column("checked_out_at",Integer,nullable=False),
       Column("returned_at",Integer,nullable=True), extend_existing=True)
     metadata.create_all(engine,tables=[checkouts,faction_tasks])
+    service_point_balances, service_point_ledger = install_service_point_tables(metadata, engine)
     class CheckoutRequest(BaseModel): model_id:str=Field(min_length=3,max_length=48)
     class LeaseReturnRequest(BaseModel): lease_token:str=Field(min_length=32,max_length=64)
-    class RankUpdate(BaseModel): account_id:int=Field(gt=0); rank:int=Field(ge=1,le=20)
+    class RankUpdate(BaseModel): account_id:int=Field(gt=0); rank:int=Field(ge=1,le=14)
     class UnitUpdate(BaseModel): account_id:int=Field(gt=0); unit_id:str=Field(min_length=2,max_length=40)
     class MemberDismiss(BaseModel): account_id:int=Field(gt=0); reason:str=Field(min_length=5,max_length=300)
     class TaskClaim(BaseModel): task_id:int=Field(gt=0)
@@ -139,7 +141,8 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       return None
     def has_course(db,aid,cid):
       return bool(db.scalar(select(V23FactionTraining.id).where(V23FactionTraining.account_id==aid,V23FactionTraining.course_id==cid,V23FactionTraining.passed==True)))
-    management_rank={"police":12,"army":11,"republican_guard":16,"ems":8,"government":8,"mechanic":4,"taxi":4,"media":5}
+    # Legacy stored rank 12 is public rank 11; all official factions share this leadership threshold.
+    management_rank={"police":12,"army":12,"republican_guard":12,"ems":12,"government":8,"mechanic":4,"taxi":4,"media":5}
     allowed_units={"police":{"general","patrol","traffic","investigations","fto","swat","ufs"},"army":{"general","infantry","training","base_security","logistics","operations"},"republican_guard":{"general","personal_protection","government_protection","convoy","ceremonial","operations","heavy_vehicles"},"ems":{"general","ambulance","emergency","triage","medical_center","transport"},"mechanic":{"general","repair","towing","diagnostics"},"taxi":{"general","dispatch","driver"},"media":{"general","reporting","broadcast","editing"},"government":{"general","civil_registry","prosecution","judiciary"}}
     TASKS = {
       "police":[("patrol","دورية ميدانية","نفّذ دورية في أحد أحياء المدينة وسجّل ملاحظاتك.","patrol",1),("traffic","تنظيم المرور","راقب حركة المرور وسجّل المخالفات المؤكدة.","traffic",2),("investigation","متابعة بلاغ","راجع بلاغاً مفتوحاً واجمع إفادة موثقة.","investigations",5)],
@@ -323,22 +326,40 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       completed=db.execute(update(faction_tasks).where(faction_tasks.c.id==data.task_id,faction_tasks.c.status=="claimed",faction_tasks.c.assigned_account_id==account.id).values(status="completed",completed_at=now))
       if completed.rowcount!=1: raise HTTPException(409,"تعذر إتمام المهمة؛ تغيّرت حالتها أو أُغلقت بالفعل")
       db.add(V23FactionRecord(faction_id=actor["faction_id"],actor_account_id=account.id,target_account_id=None,action_key="task.complete",details=f"task={data.task_id};report={data.report}",status="completed"))
-      awarded_points=0
-      if actor["faction_id"]=="police":
-        task_points={"دورية ميدانية":20,"تنظيم المرور":30,"متابعة بلاغ":40}
-        awarded_points=task_points.get(row["title"],0)
-        if awarded_points:
-          ledger=db.scalar(select(V23PolicePointLedger).where(V23PolicePointLedger.task_id==data.task_id))
-          if ledger:
-            awarded_points=0
-          else:
-            balance=db.scalar(select(V23PolicePointBalance).where(V23PolicePointBalance.account_id==account.id).with_for_update())
-            if balance is None:
-              balance=V23PolicePointBalance(account_id=account.id,points=0); db.add(balance); db.flush()
-            balance.points+=awarded_points; balance.updated_at=datetime.now(timezone.utc)
-            db.add(V23PolicePointLedger(account_id=account.id,task_id=data.task_id,points=awarded_points,source=row["title"]))
-            db.add(V23FactionRecord(faction_id="police",actor_account_id=account.id,target_account_id=None,action_key="police.points.earn",details=f"task={data.task_id};points={awarded_points};source={row['title']}",status="completed"))
-      db.commit(); return {"success":True,"task_id":data.task_id,"status":"completed","completed_at":now,"report_recorded":True,"police_points_awarded":awarded_points}
+      task_point_awards = {
+        ("police", "دورية ميدانية"): 20,
+        ("police", "تنظيم المرور"): 30,
+        ("police", "متابعة بلاغ"): 40,
+        ("army", "حراسة المحيط"): 20,
+        ("army", "جولة إمداد"): 30,
+        ("army", "تدريب الوحدة"): 25,
+        ("republican_guard", "تأمين المسار"): 30,
+        ("republican_guard", "حماية منشأة"): 25,
+        ("ems", "استجابة طوارئ"): 30,
+        ("ems", "فرز طبي"): 25,
+      }
+      awarded_points = award_task_points(
+        db, service_point_balances, service_point_ledger,
+        account.id, actor["faction_id"], data.task_id,
+        task_point_awards.get((actor["faction_id"], row["title"]), 0),
+        row["title"],
+      )
+      # Keep the legacy police equipment-credit wallet in sync without using it
+      # as the rank-progression balance (equipment purchases must not erase service).
+      if awarded_points and actor["faction_id"] == "police":
+        legacy_balance_model = globals().get("V23PolicePointBalance")
+        legacy_ledger_model = globals().get("V23PolicePointLedger")
+        if legacy_balance_model and legacy_ledger_model:
+          legacy_entry = db.scalar(select(legacy_ledger_model).where(legacy_ledger_model.task_id == data.task_id))
+          if legacy_entry is None:
+            legacy_balance = db.scalar(select(legacy_balance_model).where(legacy_balance_model.account_id == account.id).with_for_update())
+            if legacy_balance is None:
+              legacy_balance = legacy_balance_model(account_id=account.id, points=0)
+              db.add(legacy_balance); db.flush()
+            legacy_balance.points += awarded_points
+            legacy_balance.updated_at = datetime.now(timezone.utc)
+            db.add(legacy_ledger_model(account_id=account.id, task_id=data.task_id, points=awarded_points, source=row["title"]))
+      db.commit(); return {"success":True,"task_id":data.task_id,"status":"completed","completed_at":now,"report_recorded":True,"service_points_awarded":awarded_points,"faction_points_awarded":awarded_points,"police_points_awarded":awarded_points if actor["faction_id"] == "police" else 0}
 
     @app.get("/v27/factions/catalog")
     def v27_faction_catalog():
@@ -346,7 +367,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       for faction_id,cfg in FACILITIES.items():
         base=V23_FACTIONS.get(faction_id,{})
         ranks=base.get("ranks",FACTION_RANKS.get(faction_id,[]))
-        catalog[faction_id]={"name":base.get("name",cfg["name"]),"ranks":ranks,"units":base.get("units",sorted({r.get("unit","general") for r in cfg["rooms"]})),"facility":cfg["name"],"rooms":cfg["rooms"]}
+        catalog[faction_id]={"name":base.get("name",cfg["name"]),"ranks":ranks,"uniforms":base.get("uniforms",[]),"salary":base.get("salary",[]),"units":base.get("units",sorted({r.get("unit","general") for r in cfg["rooms"]})),"facility":cfg["name"],"rooms":cfg["rooms"]}
       return {"factions":catalog,"swat":{"name":"SWAT","parent":"police","unit_id":"swat","independent_membership":False},"gang_membership":"V24 gang membership and rank records are authoritative","court_roles":"V24 active court roles are authoritative"}
 
     @app.get("/v27/factions/facilities")

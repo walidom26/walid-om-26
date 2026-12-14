@@ -16,7 +16,7 @@ member=make("member-dismiss@test.invalid","Member")
 with SessionLocal() as db:
  a=db.scalar(select(Account).where(Account.email=="leader-dismiss@test.invalid"))
  b=db.scalar(select(Account).where(Account.email=="member-dismiss@test.invalid"))
- db.add(FactionMembership(account_id=a.id,faction_id="police",rank=20,on_duty=True))
+ db.add(FactionMembership(account_id=a.id,faction_id="police",rank=14,on_duty=True))
  db.add(FactionMembership(account_id=b.id,faction_id="police",rank=2,on_duty=False))
  db.add(FactionMemberUnit(account_id=b.id,unit_id="patrol"))
  db.commit(); leader_id=a.id; member_id=b.id

@@ -25,17 +25,17 @@ def register(email: str, name: str) -> tuple[dict, int]:
     return payload, int(payload["account_id"])
 
 
-junior, junior_id = register("guard-rank16@test.invalid", "GuardRank16")
-peer, peer_id = register("guard-rank16-peer@test.invalid", "GuardPeer")
-senior, senior_id = register("guard-rank17@test.invalid", "GuardRank17")
-chief, chief_id = register("guard-rank18@test.invalid", "GuardRank18")
+junior, junior_id = register("guard-rank12@test.invalid", "GuardRank12")
+peer, peer_id = register("guard-rank12-peer@test.invalid", "GuardPeer")
+senior, senior_id = register("guard-rank13@test.invalid", "GuardRank13")
+chief, chief_id = register("guard-rank14@test.invalid", "GuardRank14")
 
 with SessionLocal() as db:
     for account_id, rank in (
-        (junior_id, 16),
-        (peer_id, 16),
-        (senior_id, 17),
-        (chief_id, 18),
+        (junior_id, 12),
+        (peer_id, 12),
+        (senior_id, 13),
+        (chief_id, 14),
     ):
         db.add(FactionMembership(
             account_id=account_id,
@@ -49,7 +49,7 @@ with SessionLocal() as db:
 junior_headers = {"Authorization": "Bearer " + junior["access_token"]}
 chief_headers = {"Authorization": "Bearer " + chief["access_token"]}
 
-# Rank 16 cannot dismiss an equal-ranked peer or a superior officer.
+# Rank 11 (stored rank 12) cannot dismiss an equal-ranked peer or a superior officer.
 equal = client.post(
     f"/republican-guard/members/{peer_id}/dismiss",
     headers=junior_headers,
@@ -68,7 +68,7 @@ with SessionLocal() as db:
     assert db.get(FactionMembership, peer_id) is not None
     assert db.get(FactionMembership, senior_id) is not None
 
-# Rank 18 may dismiss a lower-ranked member, preserving permanent exclusion.
+# Rank 13 (stored rank 14) may dismiss a lower-ranked member, preserving permanent exclusion.
 valid = client.post(
     f"/republican-guard/members/{senior_id}/dismiss",
     headers=chief_headers,

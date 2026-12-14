@@ -796,7 +796,8 @@ class NeedsUpdateIn(BaseModel):
     hunger_delta: int = Field(default=0, ge=-100, le=0)
     thirst_delta: int = Field(default=0, ge=-100, le=0)
 class PropertyAccessIn(BaseModel): account_id: int = Field(gt=0); access_level: str = Field(pattern="^(guest|resident|co_owner)$")
-class FactionRankIn(BaseModel): account_id: int = Field(gt=0); rank: int = Field(ge=1, le=18)
+# Rank mutations accept legacy 1-based values 1..14; V23 exposes uniforms/pay, while V27 exposes rank labels.
+class FactionRankIn(BaseModel): account_id: int = Field(gt=0); rank: int = Field(ge=1, le=14)
 class FactionUnitIn(BaseModel): account_id: int = Field(gt=0); unit_id: str = Field(min_length=2, max_length=40)
 class FactionLeaveRequestIn(BaseModel):
     reason: str = Field(min_length=5, max_length=300)
@@ -853,13 +854,13 @@ class CombatAuthorizeIn(BaseModel):
     target_account_id: int = Field(gt=0)
     action: str = Field(default="pvp_attack", pattern="^(pvp_attack)$")
 
-# V16 faction reference catalog. Rank labels and capability keys are metadata;
+# V41 canonical faction reference catalog; rank names and 0..13 bounds must match faction_rank_authority.v1.json.
 # enforcement must be added to each gameplay action before production use.
 FACTION_REFERENCE_CATALOG = {
-    "police": {"name":"شرطة المدينة","units":["patrol","traffic","investigations","swat"],"ranks":["متدرب","شرطي","شرطي أول","عريف","رقيب","رقيب أول","مساعد","ملازم","نقيب","رائد","مقدم","عقيد","قائد الشرطة"],"capabilities":["dispatch.respond","traffic.issue_fine","police.detain","police.investigate","police.manage"]},
-    "army": {"name":"الجيش","units":["infantry","training","base_security","logistics"],"ranks":["مجند","جندي","جندي أول","عريف","رقيب","مساعد","ملازم","نقيب","رائد","مقدم","عقيد","عميد","قائد الجيش"],"capabilities":["army.base_access","army.vehicle_access","army.training","army.command"]},
-    "ems": {"name":"الإسعاف والمستشفى","units":["ambulance","emergency","medical_center"],"ranks":["متدرب","مسعف","مسعف أول","ممرض","ممرض أول","طبيب","طبيب مختص","رئيس قسم","مدير طبي"],"capabilities":["ems.dispatch","ems.treat","ems.revive","ems.manage"]},
-    "republican_guard": {"name":"الحرس الجمهوري","headquarters_floors":["الطابق الأرضي: المرائب والصيانة والتجهيز","الطابق الأول: القيادة والعمليات والإدارة","الطابق الثاني: الاستقبال والمراسم والاجتماعات الرسمية"],"units":["personal_protection","government_protection","convoy","ceremonial","operations","heavy_vehicles"],"ranks":["فرد مستجد","حارس جمهوري","حارس أول","عريف","عريف أول","رقيب","رقيب أول","مساعد","مساعد أول","ملازم","ملازم أول","نقيب","رائد","مقدم","عقيد","عميد","لواء","قائد الحرس الجمهوري"],"capabilities":["guard.checkpoint","guard.protect_person","guard.convoy","guard.armory","guard.detain","guard.vehicle_light","guard.vehicle_heavy","guard.floor_1","guard.floor_2","guard.command"]},
+    "police": {"name":"شرطة المدينة","units":["patrol","traffic","investigations","swat"],"ranks":["متدرب","طالب شرطة","ضابط شرطة أول","ضابط شرطة ثانٍ","عريف","رقيب","رقيب أول","ملازم","نقيب","لواء","قائد قطاع / آمر عام","نائب رئيس الشرطة الثاني","نائب رئيس الشرطة الأول","رئيس الشرطة"],"capabilities":["dispatch.respond","traffic.issue_fine","police.detain","police.investigate","police.manage"]},
+    "army": {"name":"الجيش","units":["infantry","training","base_security","logistics"],"ranks":["مجند","جندي","جندي أول","أخصائي","عريف","رقيب","رقيب أول","ملازم","نقيب","لواء","فريق","نائب القائد العام الثاني","نائب القائد العام الأول","القائد العام / جنرال"],"capabilities":["army.base_access","army.vehicle_access","army.training","army.command"]},
+    "ems": {"name":"الإسعاف والمستشفى","units":["ambulance","emergency","medical_center"],"ranks":["ممرض","مسعف","مسعف أول","فني طبي","طبيب متدرب","طبيب مقيم","طبيب","طبيب أول","أخصائي / جراح","استشاري أول","كبير الجراحين / رئيس قسم","نائب كبير الأطباء الثاني","نائب كبير الأطباء الأول","كبير الأطباء"],"capabilities":["ems.dispatch","ems.treat","ems.revive","ems.manage"]},
+    "republican_guard": {"name":"الحرس الجمهوري","headquarters_floors":["الطابق الأرضي: المرائب والصيانة والتجهيز","الطابق الأول: القيادة والعمليات والإدارة","الطابق الثاني: الاستقبال والمراسم والاجتماعات الرسمية"],"units":["personal_protection","government_protection","convoy","ceremonial","operations","heavy_vehicles"],"ranks":["مجند","جندي","جندي أول","أخصائي","عريف","رقيب","رقيب أول","ملازم","نقيب","لواء","قائد قطاع / آمر حرس","نائب قائد الحرس الجمهوري الثاني","نائب قائد الحرس الجمهوري الأول","قائد الحرس الجمهوري"],"capabilities":["guard.checkpoint","guard.protect_person","guard.convoy","guard.armory","guard.detain","guard.vehicle_light","guard.vehicle_heavy","guard.floor_1","guard.floor_2","guard.command"]},
     "gang": {"name":"العصابات","units":["territory","operations","recruitment"],"ranks":["عضو جديد","عضو","عضو موثوق","مسؤول","نائب القائد","القائد"],"capabilities":["gang.storage","gang.invite","gang.territory","gang.manage"]},
     "mechanic": {"name":"الميكانيكي والورش","units":["workshop","roadside_assistance","parts"],"ranks":["متدرب","ميكانيكي","ميكانيكي أول","فني محركات","فني إطارات","مشرف ورشة","مدير ورشة"],"capabilities":["mechanic.repair","mechanic.tow","mechanic.manage"]},
     "taxi": {"name":"النقل وسيارات الأجرة","units":["city_taxi","airport","executive"],"ranks":["سائق تحت التدريب","سائق","سائق أول","مشرف أسطول","مدير النقل"],"capabilities":["taxi.drive","taxi.dispatch","taxi.manage"]}
@@ -917,6 +918,7 @@ def faction_my_access(account: Account = Depends(current_account), db: Session =
     return {"member":True,"faction_id":membership.faction_id,"faction_name":faction["name"],"rank":membership.rank,"rank_name":faction["ranks"][idx],"on_duty":membership.on_duty,"capabilities_preview":caps}
 
 # V17: server-enforced faction capabilities. Client catalog data is never trusted.
+# FactionMembership.rank remains one-based internally: public rank 13 is stored as 14.
 FACTION_CAPABILITY_THRESHOLDS = {
     "police": {"police.base_access":1,"faction.radio":1,"faction.tasks":1,"faction.vehicle_rank1":1,"dispatch.respond":2,"traffic.issue_fine":2,"police.detain":3,"police.investigate":5,"police.manage":12,"swat.deploy":7},
     "army": {"army.base_access":1,"faction.radio":1,"faction.tasks":1,"faction.vehicle_rank1":1,"army.vehicle_access":2,"army.training":3,"army.command":11},
@@ -1122,7 +1124,7 @@ def grant_guard_vehicle_permit(data: GuardPermitIn, actor: Account = Depends(cur
         raise HTTPException(403, "You cannot grant a vehicle permit to yourself")
     if actor_membership.rank <= target.rank:
         raise HTTPException(403, "Only a higher-ranked commander can grant this vehicle permit")
-    required = {"light":2,"official":4,"armored":8,"heavy":10,"tank":16}[data.vehicle_class]
+    required = {"light":2,"official":4,"armored":8,"heavy":10,"tank":12}[data.vehicle_class]
     if target.rank < required:
         raise HTTPException(403, "Target rank is not high enough for this vehicle class")
     expires = int(time.time()) + data.duration_hours * 3600
@@ -2734,7 +2736,7 @@ def settle_expired_auctions(actor:Account=Depends(admin_account),db:Session=Depe
 
 
 def _faction_leave_leader_threshold(faction_id: str) -> int:
-    return {"police": 12, "army": 11, "ems": 8, "republican_guard": 16}.get(faction_id, 999)
+    return {"police": 12, "army": 12, "ems": 12, "republican_guard": 12}.get(faction_id, 999)
 
 
 def _expire_faction_leave(db: Session, account_id: int, now: int) -> None:
@@ -2955,8 +2957,9 @@ def set_faction_rank(data:FactionRankIn,actor:Account=Depends(admin_account),db:
     row=db.get(FactionMembership,data.account_id)
     if not row: raise HTTPException(404,"Faction member not found")
     faction_def=FACTION_REFERENCE_CATALOG.get(row.faction_id)
-    max_rank=len(faction_def["ranks"]) if faction_def else 10
-    if data.rank > max_rank: raise HTTPException(400,f"Rank exceeds faction maximum ({max_rank})")
+    # Official four factions use public ranks 0..13, stored as legacy 1..14.
+    max_rank = 14 if row.faction_id in {"police", "army", "republican_guard", "ems"} else (len(faction_def["ranks"]) if faction_def else 10)
+    if data.rank < 1 or data.rank > max_rank: raise HTTPException(400,f"Rank exceeds faction maximum ({max_rank})")
     row.rank=data.rank
     if row.faction_id in {"army", "police"} and data.rank >= 5:
         career = db.scalar(select(FactionCareerRecord).where(
@@ -4974,6 +4977,17 @@ register_v40(app, {"Base": Base, "engine": engine, "FactionMembership": FactionM
                    "V23FactionRecord": V23FactionRecord, "V23_FACTIONS": V23_FACTIONS,
                    "FACTION_FLEET": FACTION_FLEET, "current_account": current_account,
                    "db_dep": db_dep, "official_uniform_payload": official_uniform_payload})
+
+
+# V41: server-scoped faction roster and rank progression read API.
+from app.faction_progression_v41 import register_v41
+register_v41(app, {"Account": Account, "Profile": Profile, "FactionMembership": FactionMembership,
+                    "current_account": current_account, "db_dep": db_dep, "live_world": live_world,
+                    "engine": engine})
+from app.faction_command_v42 import register_v42
+register_v42(app, {"Account": Account, "Profile": Profile, "FactionMembership": FactionMembership,
+                   "FactionMemberUnit": FactionMemberUnit, "FactionActionLog": FactionActionLog,
+                   "current_account": current_account, "db_dep": db_dep, "engine": engine})
 
 
 # V50: city challenge registration and server-side run lifecycle.

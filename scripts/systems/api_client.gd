@@ -147,6 +147,37 @@ func review_admin_faction_application(application_id: int, status: String) -> Er
     if application_id <= 0 or not status in ["approved", "rejected"]: return ERR_INVALID_PARAMETER
     return _send("admin_faction_application_review", "/admin/faction-applications/" + str(application_id), HTTPClient.METHOD_PATCH, {"status":status}, true)
 
+func fetch_v41_faction_members(search_text: String = "", status: String = "all", sort: String = "rank_desc", page: int = 1, per_page: int = 25) -> Error:
+    if not status in ["all", "online", "offline"] or not sort in ["rank_desc", "rank_asc", "name_asc", "name_desc"] or page < 1:
+        return ERR_INVALID_PARAMETER
+    var query := "?search=" + search_text.strip_edges().uri_encode() + "&status=" + status + "&sort=" + sort + "&page=" + str(page) + "&per_page=" + str(clampi(per_page, 1, 50))
+    return _send("v41_faction_members", "/v41/factions/members" + query, HTTPClient.METHOD_GET, {}, true)
+
+func fetch_v41_faction_progression() -> Error:
+    return _send("v41_faction_progression", "/v41/factions/progression", HTTPClient.METHOD_GET, {}, true)
+
+func fetch_v41_faction_service_points_ledger(limit: int = 10) -> Error:
+    return _send("v41_faction_service_points_ledger", "/v41/factions/service-points/ledger?limit=" + str(clampi(limit, 1, 50)), HTTPClient.METHOD_GET, {}, true)
+
+func manage_v42_faction_member(action: String, target_account_id: int, reason: String) -> Error:
+    var routes := {
+        "add": "/v42/factions/members/add",
+        "promote": "/v42/factions/members/promote",
+        "demote": "/v42/factions/members/demote",
+        "reprimand": "/v42/factions/members/reprimand",
+        "expel": "/v42/factions/members/expel"
+    }
+    if not routes.has(action) or target_account_id <= 0 or reason.strip_edges().length() < 5:
+        return ERR_INVALID_PARAMETER
+    return _send("v42_faction_member_" + action, routes[action], HTTPClient.METHOD_POST,
+        {"target_account_id": target_account_id, "reason": reason.strip_edges()}, true)
+
+
+
+func fetch_v42_faction_audit(limit: int = 50) -> Error:
+    return _send("v42_faction_audit", "/v42/factions/audit?limit=" + str(clampi(limit, 1, 100)), HTTPClient.METHOD_GET, {}, true)
+
+
 func fetch_v23_faction_catalog() -> Error:
     return _send("v23_faction_catalog", "/v23/factions/catalog", HTTPClient.METHOD_GET, {}, false)
 

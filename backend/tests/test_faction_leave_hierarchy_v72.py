@@ -24,19 +24,19 @@ def register(email: str, name: str) -> tuple[dict, int]:
     return payload, int(payload["account_id"])
 
 
-command, command_id = register("leave-command16@test.invalid", "LeaveCommand16")
-peer, peer_id = register("leave-peer16@test.invalid", "LeavePeer16")
-senior, senior_id = register("leave-senior17@test.invalid", "LeaveSenior17")
-chief, chief_id = register("leave-chief18@test.invalid", "LeaveChief18")
-self_member, self_id = register("leave-self16@test.invalid", "LeaveSelf16")
+command, command_id = register("leave-command12@test.invalid", "LeaveCommand12")
+peer, peer_id = register("leave-peer12@test.invalid", "LeavePeer12")
+senior, senior_id = register("leave-senior13@test.invalid", "LeaveSenior13")
+chief, chief_id = register("leave-chief14@test.invalid", "LeaveChief14")
+self_member, self_id = register("leave-self12@test.invalid", "LeaveSelf12")
 
 with SessionLocal() as db:
     for account_id, rank, on_duty in (
-        (command_id, 16, True),
-        (peer_id, 16, False),
-        (senior_id, 17, False),
-        (chief_id, 18, True),
-        (self_id, 16, False),
+        (command_id, 12, True),
+        (peer_id, 12, False),
+        (senior_id, 13, False),
+        (chief_id, 14, True),
+        (self_id, 12, False),
     ):
         db.add(FactionMembership(
             account_id=account_id,
@@ -64,7 +64,7 @@ peer_leave = request_leave(peer, "peer")
 senior_leave = request_leave(senior, "senior")
 self_leave = request_leave(self_member, "self")
 
-# A rank-16 commander cannot review an equal or higher-ranked member.
+# A public rank-11 commander (stored rank 12) cannot review equal or higher ranks.
 equal_review = client.post(
     f"/factions/leave/{peer_leave}/review",
     headers=headers(command),
@@ -92,7 +92,7 @@ with SessionLocal() as db:
     assert db.get(FactionLeave, senior_leave).status == "pending"
     assert db.get(FactionLeave, self_leave).status == "pending"
 
-# Rank 18 can approve a lower-ranked rank-17 member.
+# Public rank 13 (stored rank 14) can approve a lower-ranked public rank-12 member.
 valid_review = client.post(
     f"/factions/leave/{senior_leave}/review",
     headers=headers(chief),

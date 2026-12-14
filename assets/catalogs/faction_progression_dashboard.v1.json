@@ -1,0 +1,451 @@
+{
+  "schema": "wise-city-faction-progress-dashboard-v1",
+  "status": "server_api_and_godot_panel_integrated; rank_thresholds_and_device_runtime_validation_pending",
+  "placement": {
+    "tab": "الفصائل",
+    "visibility": "show_active_members_faction_dashboard_only",
+    "faction_source": "server_authoritative_active_membership",
+    "faction_labels": {
+      "police": "الشرطة",
+      "army": "الجيش",
+      "republican_guard": "الحرس الجمهوري",
+      "ems": "الطب والإسعاف"
+    }
+  },
+  "layout": {
+    "header": [
+      "faction_emblem",
+      "faction_name",
+      "online_member_count",
+      "total_member_count",
+      "rank_distribution_summary"
+    ],
+    "member_card": [
+      "current_rank_name",
+      "current_rank_number",
+      "service_points",
+      "next_rank_name",
+      "next_rank_number",
+      "required_points",
+      "remaining_points",
+      "promotion_eligibility"
+    ],
+    "progress_bar": {
+      "value": "service_points",
+      "max": "next_rank_required_points",
+      "clamp": true,
+      "show_numeric_values": true,
+      "show_percentage": true,
+      "full_state_text": "اكتملت نقاط الرتبة — بانتظار قرار القيادة"
+    },
+    "rank_list": {
+      "show_all_ranks": true,
+      "show_rank_number": true,
+      "show_rank_name": true,
+      "show_points_required": true,
+      "highlight_current_rank": true,
+      "highlight_next_rank": true,
+      "lock_future_ranks": true,
+      "scrollable": true,
+      "model": "one_rank_tier_contains_many_members",
+      "show_member_count_per_rank": true,
+      "show_all_members_in_rank": false,
+      "expandable_rank_rows": true,
+      "expanded_view": "authorized_roster_for_selected_rank",
+      "empty_rank_text": "لا يوجد أعضاء في هذه الرتبة حالياً",
+      "rank_row_fields": [
+        "rank",
+        "name",
+        "required_points",
+        "member_count",
+        "is_current",
+        "is_next"
+      ],
+      "note": "Each rank is a tier/group; member_count may be zero, one, or many. A rank is never an individual player slot."
+    },
+    "refresh": "refresh_from_server",
+    "member_roster": {
+      "enabled": true,
+      "title": "أعضاء الفصيل",
+      "show_all_faction_members": true,
+      "fields": [
+        "player_display_name",
+        "rank_number",
+        "rank_name",
+        "online_status"
+      ],
+      "sort_options": [
+        "rank_desc",
+        "rank_asc",
+        "name_asc",
+        "online_first"
+      ],
+      "default_sort": "rank_desc",
+      "search_by_player_name": true,
+      "filters": [
+        "all",
+        "online",
+        "offline",
+        "rank"
+      ],
+      "pagination": {
+        "enabled": true,
+        "page_size": 25,
+        "server_side": true
+      },
+      "row_click": "open_public_faction_member_profile",
+      "privacy": "show_only_public_game_identity_and_faction_rank; never expose account identifiers, private data, or hidden moderation data",
+      "access": "visible_to_members_of_same_faction",
+      "counts": {
+        "show_total": true,
+        "show_online": true,
+        "show_offline": true
+      },
+      "empty_state": "لا يوجد أعضاء لعرضهم حالياً"
+    }
+  },
+  "rank_model": {
+    "minimum": 0,
+    "maximum": 13,
+    "zero_based": true,
+    "source": "canonical faction rank catalog",
+    "thresholds": "server_configured_per_faction_and_rank"
+  },
+  "data_contract": {
+    "endpoint": "GET /v41/factions/progression",
+    "response_fields": [
+      "faction_id",
+      "faction_name",
+      "rank",
+      "rank_name",
+      "service_points",
+      "next_rank",
+      "next_rank_name",
+      "next_rank_required_points",
+      "points_remaining",
+      "promotion_eligible",
+      "member_count_total",
+      "member_count_online",
+      "ranks",
+      "rank_distribution",
+      "members",
+      "members_total",
+      "members_online",
+      "members_offline",
+      "next_members_cursor"
+    ],
+    "rank_entry_fields": [
+      "rank",
+      "name",
+      "required_points",
+      "member_count",
+      "is_current",
+      "is_next"
+    ],
+    "no_membership_behavior": "show faction recruitment view; do not show a fake member dashboard",
+    "points_missing_behavior": "show server unavailable/configuration state; never substitute zero as an authoritative balance",
+    "online_count_definition": "active server session heartbeat within configured presence window",
+    "rank_distribution": {
+      "per_rank_member_count": "count active faction memberships grouped by rank",
+      "optional_roster": "paginated roster only when authorized",
+      "no_member_limit_per_rank": true
+    },
+    "member_entry_fields": [
+      "character_id_public",
+      "display_name",
+      "rank",
+      "rank_name",
+      "online_status"
+    ],
+    "roster_endpoint": "GET /v41/factions/members?sort=rank_desc&limit=25&cursor=...",
+    "points_ledger_endpoint": "GET /v41/factions/service-points/ledger?limit=10",
+    "points_awards": {
+      "server_authoritative": true,
+      "task_awards": [
+        "police",
+        "army",
+        "republican_guard",
+        "ems"
+      ],
+      "passed_training_awards": [
+        "police",
+        "army",
+        "republican_guard",
+        "ems"
+      ],
+      "duty_awards": "deferred_until_active_playtime_is_verified_to_prevent_afk_farming",
+      "duplicate_award_protection": "unique_source_ledger",
+      "rank_threshold_environment": "FACTION_RANK_POINT_THRESHOLDS",
+      "missing_thresholds": "show_points_but_do_not_claim_promotion_eligibility"
+    }
+  },
+  "rules": [
+    "The displayed faction is derived from the player's selected character's authoritative active membership, never from a client-selected dropdown.",
+    "Show only that character's faction dashboard; do not mix faction catalogs or member counts.",
+    "The points bar fills proportionally from zero to the next rank threshold.",
+    "At threshold, show eligible/waiting-for-command status; never auto-promote.",
+    "The current and next rank are visually distinct in the complete rank ladder.",
+    "All rank thresholds and point totals come from server responses.",
+    "No exact OneState artwork, logos, or copied screen assets; implement an original WISE CITY layout with comparable clarity and usability.",
+    "Every rank represents a group/tier and can contain many players; show a live count beside each rank, not one player per rank.",
+    "The faction dashboard must not imply a fixed one-player-per-rank slot. Multiple members may share the same rank.",
+    "Show a real roster row for every faction member, including each player's display name and current rank; do not substitute rank counts for the roster.",
+    "Roster must be server-paginated and searchable, with online status, rank sorting and public profile opening.",
+    "Only show members from the current selected character's faction and only public in-game identity fields.",
+    "Every roster row and rank ladder entry must display the faction-specific localized rank_name from the canonical rank catalog."
+  ],
+  "rank_catalog": {
+    "zero_based": true,
+    "range": [
+      0,
+      13
+    ],
+    "display_rule": "rank_name is resolved from the selected faction catalog; never use one shared label list",
+    "factions": {
+      "police": {
+        "faction_name": "الشرطة",
+        "ranks": [
+          {
+            "rank": 0,
+            "name": "متدرب"
+          },
+          {
+            "rank": 1,
+            "name": "طالب شرطة"
+          },
+          {
+            "rank": 2,
+            "name": "ضابط شرطة أول"
+          },
+          {
+            "rank": 3,
+            "name": "ضابط شرطة ثانٍ"
+          },
+          {
+            "rank": 4,
+            "name": "عريف"
+          },
+          {
+            "rank": 5,
+            "name": "رقيب"
+          },
+          {
+            "rank": 6,
+            "name": "رقيب أول"
+          },
+          {
+            "rank": 7,
+            "name": "ملازم"
+          },
+          {
+            "rank": 8,
+            "name": "نقيب"
+          },
+          {
+            "rank": 9,
+            "name": "لواء"
+          },
+          {
+            "rank": 10,
+            "name": "قائد قطاع / آمر عام"
+          },
+          {
+            "rank": 11,
+            "name": "نائب رئيس الشرطة الثاني"
+          },
+          {
+            "rank": 12,
+            "name": "نائب رئيس الشرطة الأول"
+          },
+          {
+            "rank": 13,
+            "name": "رئيس الشرطة"
+          }
+        ]
+      },
+      "army": {
+        "faction_name": "الجيش",
+        "ranks": [
+          {
+            "rank": 0,
+            "name": "مجند"
+          },
+          {
+            "rank": 1,
+            "name": "جندي"
+          },
+          {
+            "rank": 2,
+            "name": "جندي أول"
+          },
+          {
+            "rank": 3,
+            "name": "أخصائي"
+          },
+          {
+            "rank": 4,
+            "name": "عريف"
+          },
+          {
+            "rank": 5,
+            "name": "رقيب"
+          },
+          {
+            "rank": 6,
+            "name": "رقيب أول"
+          },
+          {
+            "rank": 7,
+            "name": "ملازم"
+          },
+          {
+            "rank": 8,
+            "name": "نقيب"
+          },
+          {
+            "rank": 9,
+            "name": "لواء"
+          },
+          {
+            "rank": 10,
+            "name": "فريق"
+          },
+          {
+            "rank": 11,
+            "name": "نائب القائد العام الثاني"
+          },
+          {
+            "rank": 12,
+            "name": "نائب القائد العام الأول"
+          },
+          {
+            "rank": 13,
+            "name": "القائد العام / جنرال"
+          }
+        ]
+      },
+      "republican_guard": {
+        "faction_name": "الحرس الجمهوري",
+        "ranks": [
+          {
+            "rank": 0,
+            "name": "مجند"
+          },
+          {
+            "rank": 1,
+            "name": "جندي"
+          },
+          {
+            "rank": 2,
+            "name": "جندي أول"
+          },
+          {
+            "rank": 3,
+            "name": "أخصائي"
+          },
+          {
+            "rank": 4,
+            "name": "عريف"
+          },
+          {
+            "rank": 5,
+            "name": "رقيب"
+          },
+          {
+            "rank": 6,
+            "name": "رقيب أول"
+          },
+          {
+            "rank": 7,
+            "name": "ملازم"
+          },
+          {
+            "rank": 8,
+            "name": "نقيب"
+          },
+          {
+            "rank": 9,
+            "name": "لواء"
+          },
+          {
+            "rank": 10,
+            "name": "قائد قطاع / آمر حرس"
+          },
+          {
+            "rank": 11,
+            "name": "نائب قائد الحرس الجمهوري الثاني"
+          },
+          {
+            "rank": 12,
+            "name": "نائب قائد الحرس الجمهوري الأول"
+          },
+          {
+            "rank": 13,
+            "name": "قائد الحرس الجمهوري"
+          }
+        ]
+      },
+      "ems": {
+        "faction_name": "الطب والإسعاف",
+        "ranks": [
+          {
+            "rank": 0,
+            "name": "ممرض"
+          },
+          {
+            "rank": 1,
+            "name": "مسعف"
+          },
+          {
+            "rank": 2,
+            "name": "مسعف أول"
+          },
+          {
+            "rank": 3,
+            "name": "فني طبي"
+          },
+          {
+            "rank": 4,
+            "name": "طبيب متدرب"
+          },
+          {
+            "rank": 5,
+            "name": "طبيب مقيم"
+          },
+          {
+            "rank": 6,
+            "name": "طبيب"
+          },
+          {
+            "rank": 7,
+            "name": "طبيب أول"
+          },
+          {
+            "rank": 8,
+            "name": "أخصائي / جراح"
+          },
+          {
+            "rank": 9,
+            "name": "استشاري أول"
+          },
+          {
+            "rank": 10,
+            "name": "كبير الجراحين / رئيس قسم"
+          },
+          {
+            "rank": 11,
+            "name": "نائب كبير الأطباء الثاني"
+          },
+          {
+            "rank": 12,
+            "name": "نائب كبير الأطباء الأول"
+          },
+          {
+            "rank": 13,
+            "name": "كبير الأطباء"
+          }
+        ]
+      }
+    }
+  }
+}

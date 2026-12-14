@@ -29,7 +29,7 @@ junior_guard,junior_guard_id=register("junior-guard-v23@example.com","JuniorGuar
 admin,admin_id=register("admin-v23@example.com","AdminV23")
 with SessionLocal() as db:
     db.get(Account,admin_id).role="owner"
-    rows=[(pid,"police",7,"swat"),(aid,"army",9,"logistics"),(gid,"republican_guard",18,"convoy"),(junior_guard_id,"republican_guard",10,"general"),(eid,"ems",4,"emergency")]
+    rows=[(pid,"police",7,"swat"),(aid,"army",9,"logistics"),(gid,"republican_guard",14,"convoy"),(junior_guard_id,"republican_guard",10,"general"),(eid,"ems",4,"emergency")]
     for account_id,faction,rank,unit in rows:
         profile=db.scalar(select(Profile).where(Profile.account_id==account_id)); profile.faction=faction
         db.add(FactionMembership(account_id=account_id,faction_id=faction,rank=rank,on_duty=True))
@@ -40,7 +40,14 @@ with SessionLocal() as db:
 catalog=c.get("/v23/factions/catalog").json()
 assert set(catalog["factions"])=={"police","army","republican_guard","ems"}
 assert catalog["swat"]["parent"]=="police" and catalog["swat"]["independent_applications"] is False
-for token, expected in [(police,"زي مساعد"),(army,"زي ضابط رائد"),(guard,"الزي الرسمي للقائد"),(ems,"زي تمريض")]:
+reference_catalog = c.get("/factions/catalog").json()["factions"]
+for faction_id in ("police", "army", "republican_guard", "ems"):
+    definition = catalog["factions"][faction_id]
+    assert len(definition["ranks"]) == 14, (faction_id, definition["ranks"])
+    assert len(definition["uniforms"]) == 14, (faction_id, definition["uniforms"])
+    assert len(definition["salary"]) == 14, (faction_id, definition["salary"])
+    assert reference_catalog[faction_id]["ranks"] == definition["ranks"], faction_id
+for token, expected in [(police,"زي رقيب أول"),(army,"زي نقيب"),(guard,"الزي الرسمي للقائد"),(ems,"زي فني طبي")]:
     overview=c.get("/v23/factions/overview",headers=h(token)); assert overview.status_code==200 and overview.json()["uniform"]==expected,overview.text
 # Server, not the UI, rejects a rank-inappropriate action and then accepts a qualified one.
 with SessionLocal() as db: db.get(FactionMembership,pid).rank=1; db.commit()
@@ -82,7 +89,7 @@ assert c.post("/factions/garage/return",headers=h(army),json={"lease_token":army
 hq=c.get("/v23/guard/headquarters",headers=h(guard)); assert hq.status_code==200 and hq.json()["floors"]==[0,1,2]
 with SessionLocal() as db: db.get(FactionMembership,gid).rank=1; db.commit()
 ground_hq=c.get("/v23/guard/headquarters",headers=h(guard)); assert ground_hq.status_code==200 and ground_hq.json()["floors"]==[0]
-with SessionLocal() as db: db.get(FactionMembership,gid).rank=18; db.commit()
+with SessionLocal() as db: db.get(FactionMembership,gid).rank=14; db.commit()
 pass_course(guard,"guard_convoy")
 mission=c.post("/v23/guard/missions",headers=h(guard),json={"action":"convoy","details":"مرافقة رسمية تدريبية"})
 assert mission.status_code==200,mission.text
