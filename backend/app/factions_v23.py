@@ -9,44 +9,48 @@ from datetime import datetime, timezone
 def install(app, ns):
     """Register V23 models and routes against the established V22 application namespace."""
     globals().update(ns)
+    from app.faction_service_points_v41 import install_service_point_tables, award_task_points
+    service_point_balances, service_point_ledger = install_service_point_tables(Base.metadata, engine)
     from sqlalchemy import Boolean, Column, ForeignKey, Integer, String, Text, DateTime, UniqueConstraint, select, or_
     from sqlalchemy.orm import Mapped, mapped_column
     from pydantic import BaseModel, Field
     from fastapi import Depends, HTTPException
 
     # Explicit capabilities: rank thresholds are stable policy, never client-provided data.
+    from app.faction_progression_v41 import RANKS as CANONICAL_RANKS
+
     definitions = {
         "police": {
             "name": "الشرطة", "units": ["patrol", "traffic", "investigations", "fto", "swat", "ufs"],
-            "ranks": ["متدرب", "شرطي", "شرطي أول", "عريف", "رقيب", "رقيب أول", "مساعد", "ملازم", "نقيب", "رائد", "مقدم", "عقيد", "قائد الشرطة"],
-            "salary": [300, 375, 450, 550, 650, 750, 850, 975, 1100, 1250, 1400, 1600, 1800],
+            "ranks": list(CANONICAL_RANKS["police"]),
+            "salary": [300, 375, 450, 550, 650, 750, 850, 975, 1100, 1250, 1400, 1600, 1800, 2000],
             "caps": {"dispatch.respond": 2, "police.report": 2, "police.search": 2, "police.cuff": 2, "police.detain": 3, "police.transport": 3, "police.chase": 3, "police.barrier": 3, "traffic.issue_fine": 3, "police.checkpoint": 4, "police.armory.read": 1, "police.armory.withdraw": 4, "police.evidence": 4, "police.interrogate": 5, "police.investigate": 5, "swat.deploy": 7, "police.manage": 12},
             "facility": {"name": "مقر الشرطة", "floors": ["الاستقبال والبلاغات", "الدوريات والمرور", "التحقيق والأدلة", "غرفة العمليات", "تأهيل SWAT"]},
-            "uniforms": ["زي متدرب", "زي دوريات", "زي دوريات أول", "زي عريف", "زي رقيب", "زي رقيب أول", "زي مساعد", "زي ضابط ملازم", "زي ضابط نقيب", "زي ضابط رائد", "زي ضابط مقدم", "زي ضابط عقيد", "زي قائد الشرطة"],
+            "uniforms": ["زي متدرب", "زي طالب شرطة", "زي ضابط شرطة أول", "زي ضابط شرطة ثانٍ", "زي عريف", "زي رقيب", "زي رقيب أول", "زي ملازم", "زي نقيب", "زي لواء", "زي قائد قطاع", "زي نائب رئيس الشرطة الثاني", "زي نائب رئيس الشرطة الأول", "زي رئيس الشرطة"],
         },
         "army": {
             "name": "الجيش", "units": ["infantry", "training", "base_security", "logistics", "operations"],
-            "ranks": ["مجند", "جندي", "جندي أول", "عريف", "رقيب", "مساعد", "ملازم", "نقيب", "رائد", "مقدم", "عقيد", "عميد", "قائد الجيش"],
-            "salary": [320, 400, 480, 580, 680, 800, 930, 1060, 1200, 1375, 1550, 1750, 2000],
+            "ranks": list(CANONICAL_RANKS["army"]),
+            "salary": [320, 400, 480, 580, 680, 800, 930, 1060, 1200, 1375, 1550, 1750, 2000, 2250],
             "caps": {"army.base_access": 1, "army.armory.read": 1, "army.vehicle_access": 2, "army.mission": 2, "army.training": 3, "army.armory.withdraw": 4, "army.permit.manage": 9, "army.command": 11},
             "facility": {"name": "القاعدة العسكرية", "floors": ["بوابة التفتيش", "ثكنات التدريب", "ميدان التدريب", "مركز العمليات", "مستودع الإمداد", "مرآب الآليات"]},
-            "uniforms": ["زي ميداني مجند", "زي ميداني", "زي جندي أول", "زي عريف", "زي رقيب", "زي مساعد", "زي ضابط ملازم", "زي ضابط نقيب", "زي ضابط رائد", "زي ضابط مقدم", "زي ضابط عقيد", "زي عميد", "زي قائد الجيش"],
+            "uniforms": ["زي مجند", "زي جندي", "زي جندي أول", "زي أخصائي", "زي عريف", "زي رقيب", "زي رقيب أول", "زي ملازم", "زي نقيب", "زي لواء", "زي فريق", "زي نائب القائد العام الثاني", "زي نائب القائد العام الأول", "زي القائد العام / جنرال"],
         },
         "republican_guard": {
             "name": "الحرس الجمهوري", "units": ["personal_protection", "government_protection", "convoy", "ceremonial", "operations", "heavy_vehicles"],
-            "ranks": ["فرد مستجد", "حارس جمهوري", "حارس أول", "عريف", "عريف أول", "رقيب", "رقيب أول", "مساعد", "مساعد أول", "ملازم", "ملازم أول", "نقيب", "رائد", "مقدم", "عقيد", "عميد", "لواء", "قائد الحرس الجمهوري"],
-            "salary": [400, 470, 540, 620, 700, 790, 880, 980, 1080, 1190, 1300, 1425, 1550, 1700, 1850, 2025, 2200, 2400],
-            "caps": {"guard.checkpoint": 2, "guard.vehicle_light": 2, "guard.protect_person": 3, "guard.convoy": 4, "guard.armory": 5, "guard.building": 3, "guard.vehicle_heavy": 10, "guard.floor_1": 2, "guard.floor_2": 10, "guard.command": 16},
+            "ranks": list(CANONICAL_RANKS["republican_guard"]),
+            "salary": [400, 470, 540, 620, 700, 790, 880, 980, 1080, 1190, 1425, 1700, 2025, 2400],
+            "caps": {"guard.checkpoint": 2, "guard.vehicle_light": 2, "guard.protect_person": 3, "guard.convoy": 4, "guard.armory": 5, "guard.building": 3, "guard.vehicle_heavy": 10, "guard.floor_1": 2, "guard.floor_2": 10, "guard.command": 14},
             "facility": {"name": "مقر الحرس الجمهوري", "floors": ["الأرضي: الاستقبال والمرائب والصيانة والمستودع", "الأول: مكاتب القيادة وغرفة العمليات ومكاتب الوحدات", "الثاني: المراسم والاجتماعات الرسمية ومكتب القائد"]},
-            "uniforms": ["زي مستجد", "زي حارس جمهوري", "زي حارس أول", "زي عريف", "زي عريف أول", "زي رقيب", "زي رقيب أول", "زي مساعد", "زي مساعد أول", "زي ملازم", "زي ملازم أول", "زي نقيب", "زي رائد", "زي مقدم", "زي عقيد", "زي عميد", "زي لواء", "الزي الرسمي للقائد"],
+            "uniforms": ["زي مجند", "زي جندي", "زي جندي أول", "زي أخصائي", "زي عريف", "زي رقيب", "زي رقيب أول", "زي ملازم", "زي نقيب", "زي لواء", "زي قائد قطاع / آمر حرس", "زي نائب قائد الحرس الجمهوري الثاني", "زي نائب قائد الحرس الجمهوري الأول", "الزي الرسمي للقائد"],
         },
         "ems": {
             "name": "الإسعاف والمستشفى", "units": ["ambulance", "emergency", "triage", "medical_center", "transport"],
-            "ranks": ["متدرب", "مسعف", "مسعف أول", "ممرض", "ممرض أول", "طبيب", "طبيب مختص", "رئيس قسم", "مدير طبي"],
-            "salary": [280, 350, 430, 520, 620, 740, 870, 1020, 1200],
+            "ranks": list(CANONICAL_RANKS["ems"]),
+            "salary": [280, 350, 430, 520, 620, 740, 870, 1020, 1200, 1350, 1500, 1650, 1800, 2000],
             "caps": {"ems.dispatch": 2, "ems.patient_intake": 1, "ems.treat": 2, "ems.transport": 2, "ems.revive": 4, "ems.manage": 8},
             "facility": {"name": "المستشفى المركزي", "floors": ["الاستقبال والفرز", "غرف الإسعاف الأولي", "غرف العلاج", "الإنعاش والطوارئ", "غرف التنويم", "مركز الإسعاف والمرائب"]},
-            "uniforms": ["زي متدرب طبي", "زي مسعف", "زي مسعف أول", "زي تمريض", "زي تمريض أول", "زي طبيب", "زي طبيب مختص", "زي رئيس قسم", "زي المدير الطبي"],
+            "uniforms": ["زي ممرض", "زي مسعف", "زي مسعف أول", "زي فني طبي", "زي طبيب متدرب", "زي طبيب مقيم", "زي طبيب", "زي طبيب أول", "زي أخصائي / جراح", "زي استشاري أول", "زي كبير الجراحين / رئيس قسم", "زي نائب كبير الأطباء الثاني", "زي نائب كبير الأطباء الأول", "زي كبير الأطباء"],
         },
     }
     ns["V23_FACTIONS"] = definitions
@@ -346,8 +350,15 @@ def install(app, ns):
         else:
             row.score, row.passed, row.completed_at = score, passed, datetime.now(timezone.utc)
         record_action(db, member, account, "training.complete", None, f"{course_id};score={score}/{len(course[3])};passed={passed}", "passed" if passed else "failed")
+        db.flush()
+        training_points_awarded = 0
+        if passed and member.faction_id in ("police", "army", "republican_guard", "ems"):
+            training_points_awarded = award_task_points(
+                db, service_point_balances, service_point_ledger,
+                account.id, member.faction_id, -row.id, 50, "training:" + course_id,
+            )
         db.commit()
-        return {"course_id": course_id, "score": score, "total": len(course[3]), "passed": passed, "required": course[2]}
+        return {"course_id": course_id, "score": score, "total": len(course[3]), "passed": passed, "required": course[2], "service_points_awarded": training_points_awarded}
 
     # One authoritative operational action endpoint covers police detention, search, transport,
     # investigation and SWAT deployment. It persists an RP record; it is not a client-side button gate.
@@ -727,7 +738,7 @@ def install(app, ns):
         if member.rank >= definitions["republican_guard"]["caps"]["guard.floor_2"]:
             floors.append(2)
         rooms = [{"id": key, "floor": floor, "allowed": floor == 0 or (floor == 1 and member.rank >= 2) or (floor == 2 and member.rank >= 10)} for key, floor in guard_rooms.items()]
-        return {"facility": definitions["republican_guard"]["facility"], "floors": floors, "rooms": rooms, "uniform": definitions["republican_guard"]["uniforms"][min(member.rank - 1, 17)]}
+        return {"facility": definitions["republican_guard"]["facility"], "floors": floors, "rooms": rooms, "uniform": definitions["republican_guard"]["uniforms"][min(member.rank - 1, len(definitions["republican_guard"]["uniforms"]) - 1)]}
 
     @app.post("/v23/guard/entry-permits")
     def v23_guard_entry_permit(data: V23GuardAccess, account=Depends(current_account), db=Depends(db_dep)):
