@@ -1,0 +1,126 @@
+"""V41 server-scoped faction roster and rank progression read API.
+
+Membership ranks remain in the legacy one-based database representation in this
+read-only layer. No salary, permission, or promotion semantics are changed here.
+"""
+from __future__ import annotations
+
+from fastapi import Depends, HTTPException, Query
+from sqlalchemy import select, func
+
+
+RANKS = {
+    "police": ["متدرب", "طالب شرطة", "ضابط شرطة أول", "ضابط شرطة ثانٍ", "عريف", "رقيب", "رقيب أول", "ملازم", "نقيب", "لواء", "قائد قطاع / آمر عام", "نائب رئيس الشرطة الثاني", "نائب رئيس الشرطة الأول", "رئيس الشرطة"],
+    "army": ["مجند", "جندي", "جندي أول", "أخصائي", "عريف", "رقيب", "رقيب أول", "ملازم", "نقيب", "لواء", "فريق", "نائب القائد العام الثاني", "نائب القائد العام الأول", "القائد العام / جنرال"],
+    "republican_guard": ["مجند", "جندي", "جندي أول", "أخصائي", "عريف", "رقيب", "رقيب أول", "ملازم", "نقيب", "لواء", "قائد قطاع / آمر حرس", "نائب قائد الحرس الجمهوري الثاني", "نائب قائد الحرس الجمهوري الأول", "قائد الحرس الجمهوري"],
+    "ems": ["ممرض", "مسعف", "مسعف أول", "فني طبي", "طبيب متدرب", "طبيب مقيم", "طبيب", "طبيب أول", "أخصائي / جراح", "استشاري أول", "كبير الجراحين / رئيس قسم", "نائب كبير الأطباء الثاني", "نائب كبير الأطباء الأول", "كبير الأطباء"],
+}
+FACTION_NAMES = {"police": "الشرطة", "army": "الجيش", "republican_guard": "الحرس الجمهوري", "ems": "الطب والإسعاف"}
+
+
+def register_v41(app, ns):
+    Account = ns["Account"]
+    Profile = ns["Profile"]
+    FactionMembership = ns["FactionMembership"]
+    current_account = ns["current_account"]
+    db_dep = ns["db_dep"]
+    live_world = ns["live_world"]
+
+    def rank_payload(faction_id: str, legacy_rank: int):
+        names = RANKS.get(faction_id, [])
+        index = max(0, min(int(legacy_rank or 1) - 1, len(names) - 1))
+        return {"rank_number": index, "rank_name": names[index] if names else "غير محدد"}
+
+    @app.get("/v41/factions/members")
+    def v41_faction_members(
+        search: str = Query(default="", max_length=24),
+        status: str = Query(default="all", pattern="^(all|online|offline)$"),
+        sort: str = Query(default="rank_desc", pattern="^(rank_desc|rank_asc|name_asc|name_desc)$"),
+        page: int = Query(default=1, ge=1),
+        per_page: int = Query(default=25, ge=1, le=50),
+        account=Depends(current_account),
+        db=Depends(db_dep),
+    ):
+        actor = db.get(FactionMembership, account.id)
+        if not actor or actor.faction_id not in RANKS:
+            raise HTTPException(403, "عضوية أحد الفصائل الأربعة مطلوبة")
+        # The account's selected server is the isolation boundary for every roster row.
+        rows = db.execute(
+            select(FactionMembership, Account, Profile)
+            .join(Account, Account.id == FactionMembership.account_id)
+            .join(Profile, Profile.account_id == Account.id)
+            .where(
+                FactionMembership.faction_id == actor.faction_id,
+                Account.server_id == account.server_id,
+            )
+        ).all()
+        members = []
+        needle = search.strip().casefold()
+        for membership, member_account, profile in rows:
+            is_online = member_account.id in live_world.by_account
+            if needle and needle not in profile.display_name.casefold():
+                continue
+            if status == "online" and not is_online:
+                continue
+            if status == "offline" and is_online:
+                continue
+            rank = rank_payload(actor.faction_id, membership.rank)
+            members.append({
+                "character_name": profile.display_name,
+                "rank_number": rank["rank_number"],
+                "rank_name": rank["rank_name"],
+                "online": is_online,
+                "on_duty": bool(membership.on_duty),
+            })
+        if sort == "rank_desc":
+            members.sort(key=lambda x: (-x["rank_number"], x["character_name"].casefold()))
+        elif sort == "rank_asc":
+            members.sort(key=lambda x: (x["rank_number"], x["character_name"].casefold()))
+        elif sort == "name_desc":
+            members.sort(key=lambda x: x["character_name"].casefold(), reverse=True)
+        else:
+            members.sort(key=lambda x: x["character_name"].casefold())
+        total = len(members)
+        online_count = sum(1 for item in members if item["online"])
+        start = (page - 1) * per_page
+        return {
+            "faction_id": actor.faction_id,
+            "faction_name": FACTION_NAMES[actor.faction_id],
+            "total": total,
+            "online": online_count,
+            "offline": total - online_count,
+            "page": page,
+            "per_page": per_page,
+            "pages": (total + per_page - 1) // per_page,
+            "members": members[start:start + per_page],
+        }
+
+    @app.get("/v41/factions/progression")
+    def v41_faction_progression(account=Depends(current_account), db=Depends(db_dep)):
+        membership = db.get(FactionMembership, account.id)
+        if not membership or membership.faction_id not in RANKS:
+            raise HTTPException(403, "عضوية أحد الفصائل الأربعة مطلوبة")
+        rank = rank_payload(membership.faction_id, membership.rank)
+        names = RANKS[membership.faction_id]
+        counts = db.execute(
+            select(FactionMembership.rank, func.count(FactionMembership.account_id))
+            .join(Account, Account.id == FactionMembership.account_id)
+            .where(
+                FactionMembership.faction_id == membership.faction_id,
+                Account.server_id == account.server_id,
+            )
+            .group_by(FactionMembership.rank)
+        ).all()
+        distribution = []
+        for legacy_rank, count in counts:
+            item = rank_payload(membership.faction_id, legacy_rank)
+            distribution.append({**item, "members": int(count)})
+        return {
+            "faction_id": membership.faction_id,
+            "faction_name": FACTION_NAMES[membership.faction_id],
+            **rank,
+            "rank_catalog": [{"rank_number": i, "rank_name": name} for i, name in enumerate(names)],
+            "next_rank": ({"rank_number": rank["rank_number"] + 1, "rank_name": names[rank["rank_number"] + 1]} if rank["rank_number"] + 1 < len(names) else None),
+            "rank_distribution": sorted(distribution, key=lambda item: item["rank_number"]),
+            "promotion_policy": "manual_command_approval",
+        }
