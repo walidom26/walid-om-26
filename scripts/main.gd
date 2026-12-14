@@ -32,6 +32,7 @@ const FACTION_TEST_PANEL = preload("res://scripts/ui/faction_test_panel.gd")
 const GAMEPLAY_SYSTEMS_PANEL = preload("res://scripts/ui/gameplay_systems_panel.gd")
 const FACTION_RECRUITMENT_PANEL = preload("res://scripts/ui/faction_recruitment_panel.gd")
 const FACTION_ROSTER_PANEL = preload("res://scripts/ui/faction_roster_panel.gd")
+const RADIO_DASHBOARD_V67 = preload("res://scripts/systems/radio_dashboard_v67.gd")
 
 var player: CharacterBody3D
 var vehicle: CharacterBody3D
@@ -173,6 +174,7 @@ var personal_parking_zone: Area3D
 var active_parking_spawn_position := Vector3.ZERO
 var faction_test_panel: CanvasLayer
 var faction_roster_panel: CanvasLayer
+var radio_dashboard_v67: CanvasLayer
 
 func _ready() -> void:
     world_audio = WORLD_AUDIO_SCRIPT.new()
@@ -191,6 +193,8 @@ func _ready() -> void:
     add_child(weather_visuals)
     weather_visuals.configure(player, world_environment)
     _load_touch_settings()
+    if not VoiceInterviewSystem.world_voice_state_changed.is_connected(_on_world_voice_state_changed):
+        VoiceInterviewSystem.world_voice_state_changed.connect(_on_world_voice_state_changed)
     _build_vehicle()
     vehicle.collision_damage.connect(_on_vehicle_collision_damage)
     challenge_course = CHALLENGE_COURSE_SCRIPT.new()
@@ -199,6 +203,9 @@ func _ready() -> void:
     challenge_course.configure(player, vehicle)
     challenge_course.checkpoint_reached.connect(_on_car_challenge_checkpoint_reached)
     _build_hud()
+    radio_dashboard_v67 = RADIO_DASHBOARD_V67.new()
+    radio_dashboard_v67.name = "FactionGangRadioV67"
+    add_child(radio_dashboard_v67)
     var recruitment_panel := FACTION_RECRUITMENT_PANEL.new()
     recruitment_panel.name = "FactionRecruitmentPanel"
     add_child(recruitment_panel)
@@ -984,6 +991,7 @@ func _build_hud() -> void:
     _button(root, "فرامل", Vector2(-154, -150), Vector2(132, 58), "brake")
     _button(root, "فرملة يد", Vector2(-154, -218), Vector2(132, 58), "handbrake")
     _button(root, "أضواء", Vector2(-154, -286), Vector2(132, 58), "lights")
+    _button(root, "🎙 اضغط للتحدث", Vector2(-174, -360), Vector2(154, 58), "voice")
     _build_rp_menu(root)
     _build_vehicle_panel(root)
     _build_online_panel(root)
@@ -2732,6 +2740,23 @@ func _action(action: String, pressed: bool) -> void:
         "lights":
             if pressed:
                 _toggle_headlights()
+        "voice":
+            VoiceInterviewSystem.set_world_push_to_talk(pressed)
+            var voice_button: Button = touch_buttons.get("voice")
+            if is_instance_valid(voice_button):
+                voice_button.text = "🎙 تتحدث الآن" if pressed else "🎙 اضغط للتحدث"
+
+func _on_world_voice_state_changed(state: String, _message: String) -> void:
+    var voice_button: Button = touch_buttons.get("voice")
+    if not is_instance_valid(voice_button):
+        return
+    match state:
+        "connecting": voice_button.text = "🎙 جار الاتصال..."
+        "connected": voice_button.text = "🎙 اضغط للتحدث"
+        "talking": voice_button.text = "🎙 تتحدث الآن"
+        "permission": voice_button.text = "🎙 اسمح بالميكروفون"
+        "error", "unavailable": voice_button.text = "🎙 الصوت غير متاح"
+        "disconnected": voice_button.text = "🎙 إعادة الاتصال"
 
 func _toggle_headlights() -> void:
     var new_state := false
@@ -4496,6 +4521,9 @@ func _exit_interior() -> void:
     active_interior_role = ""
 
 func _process(delta: float) -> void:
+    if is_instance_valid(player):
+        var voice_position_target: Node3D = vehicle if in_vehicle and is_instance_valid(vehicle) else player
+        VoiceInterviewSystem.update_local_voice_position(voice_position_target.global_position)
     if in_vehicle and is_instance_valid(player) and is_instance_valid(vehicle):
         # Keep the player node authoritative while the vehicle is the physical trigger body.
         player.global_position = vehicle.global_position
