@@ -15,14 +15,19 @@ var _display_name: LineEdit
 var _server: LineEdit
 var _server_note: Label
 var _onboarding := false
+var _appearance_setup_required := false
+var _first_entry_tutorial_step := 0
+var _first_entry_tutorial_key := ""
 var _awaiting_server_selection := false
 var _is_entered := false
 var _current_account_id := 0
+var _active_character_profile: Dictionary = {}
+var _active_character_appearance: Dictionary = {}
 var _gender := "male"
 var _skin := "medium"
 var _hair := "short"
 var _hair_color := "black"
-var _outfit := {"top":"street_jacket","bottom":"denim","shoes":"sneakers","accessory":"none","hat":"none","body_type":"average","age_group":"adult"}
+var _outfit := {"top":"street_jacket","bottom":"denim","shoes":"sneakers","body_type":"average","age_group":"adult"}
 var _appearance_controls: Dictionary = {}
 var _phone_page := "الرئيسية"
 var _training_controls: Array[OptionButton] = []
@@ -142,7 +147,12 @@ func _ready() -> void:
     ContentPackages.package_installed.connect(_on_content_package_installed)
     ContentPackages.download_failed.connect(_on_content_download_failed)
     _build_shell()
-    _show_auth()
+    if not ApiClient.global_access_token.is_empty() and not ApiClient.api_base_url.is_empty():
+        var resume_error := ApiClient.fetch_multiplayer_servers()
+        if resume_error != OK:
+            _show_auth()
+    else:
+        _show_auth()
     call_deferred("_start_content_delivery")
 
 func _start_content_delivery() -> void:
@@ -370,7 +380,7 @@ func _show_auth() -> void:
     _email = _field("البريد الإلكتروني")
     _email.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_EMAIL_ADDRESS
     _password = _field("كلمة المرور", true)
-    _display_name = _field("اسم الشخصية — عند إنشاء الحساب أو التجربة المحلية")
+    _display_name = _field("اسم مؤقت للتجربة المحلية دون حساب")
     _button("تسجيل الدخول", func():
         if _validate_login():
             _onboarding = false
@@ -379,10 +389,10 @@ func _show_auth() -> void:
                 _message("تعذر بدء تسجيل الدخول: " + str(err))
     , true)
     _button("إنشاء حساب جديد", func():
-        if not _validate_login(true):
+        if not _validate_login():
             return
         _onboarding = true
-        var err := ApiClient.register_account(_email.text.strip_edges(), _password.text, _display_name.text.strip_edges())
+        var err := ApiClient.register_account(_email.text.strip_edges(), _password.text)
         if err != OK:
             _onboarding = false
             _message("تعذر إنشاء الحساب: " + str(err))
@@ -477,7 +487,7 @@ func _validate_login(needs_name := false) -> bool:
 func _show_server_selection(servers: Array) -> void:
     _awaiting_server_selection = false
     _clear()
-    _title("اختر خادمك", "أربعة عوالم مخططة، والخادم الرئيسي وحده متاح حالياً. اختره للمتابعة.")
+    _title("اختر خادمك", "أربعة سيرفرات للمدينة نفسها وبنفس الأنظمة. LEGACY مفتوح حالياً، والبقية ستُفتح مع تحديثات مستقبلية.")
     if servers.is_empty():
         _message("لم تُرجع الخدمة أي خوادم. لا يمكن الدخول دون قائمة موثوقة.")
         _button("إعادة المحاولة", func():
@@ -545,18 +555,177 @@ func _show_server_selection(servers: Array) -> void:
             if not ApiClient.select_multiplayer_server(server_id, ws_url, str(server.get("world", "main"))):
                 _message("تعذر اختيار الخادم. تحقق من بياناته.")
                 return
-            _message("تم اختيار " + server_name + ". جارٍ تحميل ملفك…")
-            var profile_error := ApiClient.fetch_profile()
-            if profile_error != OK:
-                _message("تعذر تحميل ملف اللاعب: " + str(profile_error))
+            _message("تم اختيار " + server_name + ". جارٍ فحص خانة الشخصية الخاصة بهذا السيرفر…")
+            var character_error := ApiClient.fetch_characters()
+            if character_error != OK:
+                _message("تعذر تحميل الشخصيات: " + str(character_error))
         , open)
         choose.disabled = not open
     _status_line()
 
 
+
+func _show_character_slot(characters: Array) -> void:
+    _clear()
+    var server_id := ApiClient.selected_server_id
+    _title("شخصيتك في " + server_id.to_upper(), "لكل حساب شخصية مستقلة في كل سيرفر. سيتم فتح شخصيتك المحفوظة تلقائياً أو إنشاء شخصية جديدة إذا لم تكن موجودة.")
+    var existing: Dictionary = {}
+    for raw_character in characters:
+        if raw_character is Dictionary and str(raw_character.get("server_id", "")) == server_id:
+            existing = raw_character
+            break
+    if not existing.is_empty():
+        # Returning account: select the saved character immediately and proceed
+        # to the player lobby after the server returns its profile and appearance.
+        _message("تم العثور على شخصيتك في هذا السيرفر. جارٍ تحميل واجهة اللاعب…")
+        var select_error := ApiClient.select_character(server_id)
+        if select_error != OK:
+            _message("تعذر استرجاع الشخصية: " + str(select_error))
+        return
+    else:
+        _message("لا توجد شخصية في هذا السيرفر بعد. أنشئ واحدة؛ بياناتها ستكون مستقلة عن بقية السيرفرات.")
+        var character_name := _field("اسم الشخصية داخل السيرفر (3 إلى 24 حرفاً)")
+        _button("إنشاء الشخصية", func():
+            var clean_name := character_name.text.strip_edges()
+            if clean_name.length() < 3 or clean_name.length() > 24:
+                _message("اسم الشخصية يجب أن يكون بين 3 و24 حرفاً.")
+                return
+            _onboarding = true
+            var err := ApiClient.create_character(clean_name)
+            if err != OK:
+                _onboarding = false
+                _message("تعذر إنشاء الشخصية: " + str(err))
+        , true)
+    _button("العودة إلى اختيار السيرفر", func():
+        var err := ApiClient.fetch_multiplayer_servers()
+        if err != OK: _message("تعذر تحميل قائمة السيرفرات: " + str(err))
+    )
+    _status_line()
+
+func _show_player_lobby() -> void:
+    _clear()
+    var server_id := ApiClient.selected_server_id.to_upper()
+    var player_name := str(_active_character_profile.get("display_name", _active_character_profile.get("character_name", GameCore.profile.get("name", "شخصيتي"))))
+    if player_name.strip_edges().is_empty():
+        player_name = "شخصيتي"
+    _title("واجهة اللاعب", "أهلاً " + player_name + " — ملفك في خادم " + server_id + " جاهز. تقدمك وممتلكاتك محفوظة لهذا الخادم وحده.")
+    var identity := PanelContainer.new()
+    identity.custom_minimum_size.y = 100
+    identity.add_theme_stylebox_override("panel", _field_style(true))
+    _body.add_child(identity)
+    var identity_stack := VBoxContainer.new()
+    identity_stack.add_theme_constant_override("separation", 7)
+    identity.add_child(identity_stack)
+    var identity_name := Label.new()
+    identity_name.text = player_name
+    identity_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    identity_name.add_theme_font_size_override("font_size", 24)
+    identity_name.add_theme_color_override("font_color", GOLD)
+    identity_stack.add_child(identity_name)
+    var level := int(_active_character_profile.get("level", GameCore.profile.get("level", 1)))
+    var cash := int(_active_character_profile.get("cash", GameCore.profile.get("cash", 0)))
+    var bank := int(_active_character_profile.get("bank", GameCore.profile.get("bank", 0)))
+    var stats := Label.new()
+    stats.text = "المستوى %d   •   النقد %s$   •   البنك %s$" % [level, str(cash), str(bank)]
+    stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    stats.add_theme_color_override("font_color", INK)
+    identity_stack.add_child(stats)
+    var faction_name := str(_active_character_profile.get("faction", "مدني"))
+    var job_name := str(_active_character_profile.get("job", "بدون وظيفة"))
+    var role_label := Label.new()
+    role_label.text = "الفصيل: " + faction_name + "   •   الوظيفة: " + job_name
+    role_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    role_label.add_theme_color_override("font_color", INK)
+    _body.add_child(role_label)
+    var server_label := Label.new()
+    server_label.text = "السيرفر: " + server_id + "  |  شخصية مستقلة محفوظة"
+    server_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    server_label.add_theme_color_override("font_color", MUTED)
+    _body.add_child(server_label)
+    var rewards := Label.new()
+    rewards.text = "ملف السيرفر والمكافآت والفعاليات الخاصة بشخصيتك"
+    rewards.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    rewards.add_theme_color_override("font_color", GOLD)
+    _body.add_child(rewards)
+    _button("بدء اللعبة", _start_selected_character, true)
+    _button("تغيير السيرفر", func():
+        var err := ApiClient.fetch_multiplayer_servers()
+        if err != OK:
+            _message("تعذر تحميل قائمة السيرفرات: " + str(err))
+    )
+    _status_line()
+
+func _start_selected_character() -> void:
+    if _active_character_profile.is_empty() and _active_character_appearance.is_empty():
+        _message("لم يكتمل تحميل ملف الشخصية بعد.")
+        return
+    if _onboarding:
+        _first_entry_tutorial_key = "%d_%s" % [_current_account_id, ApiClient.selected_server_id]
+        _show_first_entry_tutorial()
+        return
+    _enter_selected_character()
+
+func _show_first_entry_tutorial() -> void:
+    var steps: Array[Dictionary] = [
+        {"title":"مرحباً بك في مدينة الحكمة","body":"هذه جولتك الأولى. ستبدأ من المستشفى المركزي، ومن هناك تتعرف على المدينة ومرافقها قبل الانطلاق بحرية."},
+        {"title":"التنقل واستكشاف المدينة","body":"استخدم عصا الحركة على يسار الشاشة وأزرار التفاعل على اليمين. راقب الخريطة المصغرة واتبع علامات المواقع."},
+        {"title":"مهنة سائق الأجرة","body":"يمكنك لاحقاً زيارة مركز سيارات الأجرة، استلام مركبة مرخصة، وقبول رحلات اللاعبين الحقيقيين."},
+        {"title":"الميكانيكي والمرآب","body":"تعرف على ورشة الصيانة والمرآب. إصلاح المركبات وتخزينها واسترجاعها يعتمد على ملكيتك وصلاحياتك."},
+        {"title":"الملابس والمتاجر","body":"يمكنك تخصيص مظهرك من الخدمات المسموحة، وزيارة المتاجر ومراكز التسوق داخل المدينة."},
+        {"title":"الفصائل والقانون","body":"الشرطة والجيش والحرس الجمهوري والإسعاف لها مقار ورتب وصلاحيات. الانضمام يتم عبر الطلب والتأهيل."},
+        {"title":"أنت جاهز للانطلاق","body":"اكتملت جولة التعريف. ستبدأ داخل المستشفى المركزي، ويمكنك استكشاف المدينة ومقابلة اللاعبين المتصلين."}
+    ]
+    var config := ConfigFile.new()
+    var config_path := "user://wise_city_onboarding.cfg"
+    config.load(config_path)
+    # The backend is authoritative; this local file is only a display cache.
+    _first_entry_tutorial_step = clampi(_first_entry_tutorial_step, 0, steps.size() - 1)
+    config.set_value(_first_entry_tutorial_key, "step", _first_entry_tutorial_step)
+    config.set_value(_first_entry_tutorial_key, "completed", false)
+    config.save(config_path)
+    var step: Dictionary = steps[_first_entry_tutorial_step]
+    _clear()
+    _title(str(step["title"]), "دليل اللاعب الجديد • %d من %d" % [_first_entry_tutorial_step + 1, steps.size()])
+    var description := Label.new()
+    description.text = str(step["body"])
+    description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    description.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    description.custom_minimum_size.y = 110
+    description.add_theme_color_override("font_color", INK)
+    _body.add_child(description)
+    var progress := ProgressBar.new()
+    progress.min_value = 0
+    progress.max_value = steps.size()
+    progress.value = _first_entry_tutorial_step + 1
+    _body.add_child(progress)
+    _button("متابعة", func(): _advance_first_entry_tutorial(steps.size()), true)
+    _button("العودة إلى واجهة اللاعب", func():
+        _show_player_lobby()
+    )
+
+func _advance_first_entry_tutorial(step_count: int) -> void:
+    if step_count != 7 or _first_entry_tutorial_step >= step_count:
+        _message("حالة الجولة غير صالحة. أعد تحميل تقدم التدريب من الخادم.")
+        return
+    var next_step := mini(_first_entry_tutorial_step + 1, step_count)
+    var save_error := ApiClient.save_onboarding_progress(next_step, next_step == step_count)
+    if save_error != OK:
+        _message("تعذر حفظ تقدم الجولة على الخادم: " + str(save_error) + ". لم يتم تجاوز هذه المرحلة.")
+        return
+    _message("جارٍ حفظ تقدم جولتك على الخادم…")
+
+func _enter_selected_character() -> void:
+    if _active_character_profile.is_empty() and _active_character_appearance.is_empty():
+        _message("لم يكتمل تحميل ملف الشخصية بعد.")
+        return
+    appearance_ready.emit(_active_character_appearance.duplicate(true))
+    _is_entered = true
+    _root.visible = false
+    entered_world.emit()
+
 func _show_character() -> void:
     _clear()
-    _title("إنشاء الشخصية", "شخصية واحدة لكل حساب. الاسم من بيانات التسجيل؛ اختر المظهر ثم احفظه على الخادم.")
+    _title("إنشاء الشخصية", "شخصية واحدة لكل حساب داخل هذا السيرفر. اختر اسمها ومظهرها؛ تقدمها وممتلكاتها تبقى مستقلة عن بقية السيرفرات.")
     var gender_select := OptionButton.new()
     gender_select.add_item("ذكر")
     gender_select.set_item_metadata(0, "male")
@@ -576,11 +745,9 @@ func _show_character() -> void:
     _appearance_controls["color"] = color_select
     _option_outfit("نوع الجسم", "body_type", [["نحيف","slim"],["متوسط","average"],["رياضي","athletic"],["منحنيات","curvy"],["ممتلئ","stocky"]])
     _option_outfit("الفئة العمرية", "age_group", [["شاب","young"],["بالغ","adult"],["ناضج","mature"],["كبير السن","senior"]])
-    _option_outfit("الملابس العلوية", "top", [["سترة حضرية","street_jacket"],["قميص","shirt"],["هودي","hoodie"],["سترة بدون أكمام","vest"]])
-    _option_outfit("البنطال", "bottom", [["جينز","denim"],["عملي","cargo"],["رسمي","formal"]])
-    _option_outfit("الأحذية", "shoes", [["رياضية","sneakers"],["جلدية","leather"],["عملية","boots"]])
-    _option_outfit("القبعة", "hat", [["بدون","none"],["قبعة","cap"],["صوفية","beanie"]])
-    _option_outfit("الإكسسوار", "accessory", [["بدون","none"],["نظارات","glasses"],["ساعة","watch"]])
+    _option_outfit("الملابس العلوية", "top", [["سترة حضرية","street_jacket"],["قميص","shirt"],["هودي","hoodie"],["فستان","dress"],["معطف طويل","trenchcoat"],["تي شيرت","tshirt"]])
+    _option_outfit("الملابس السفلية", "bottom", [["جينز","denim"],["شورت","shorts"],["تنورة","skirt"]])
+    _option_outfit("الأحذية", "shoes", [["أحذية يومية","sneakers"],["أحذية طويلة","boots"]])
     _button("حفظ الشخصية والدخول إلى المدينة", func():
         var err := ApiClient.save_character_appearance(_gender, _skin, _hair, _hair_color, _outfit.duplicate(true))
         if err != OK: _message("تعذر حفظ المظهر: " + str(err))
@@ -1065,8 +1232,12 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
     if not _root.visible and _is_entered: return
     if not success:
         var error_detail := str(payload.get("detail", "حدث خطأ غير معروف."))
-        if operation in ["register", "login", "profile", "appearance_save", "multiplayer_servers"]:
+        if operation in ["register", "login", "profile", "appearance_save", "multiplayer_servers", "characters", "character_create", "character_select", "onboarding_progress", "onboarding_save"]:
             _awaiting_server_selection = false
+            if operation == "onboarding_progress":
+                _onboarding = true
+                GameCore.profile["onboarding_completed"] = false
+                GameCore.profile["resume_last_position"] = false
             _show_loading_message("لم تكتمل العملية. يمكنك المحاولة مجدداً.", error_detail)
             _message("تعذر إكمال الرحلة: " + error_detail)
         elif _root.visible and _is_entered:
@@ -1082,12 +1253,49 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
                 _message("تعذر تحميل قائمة الخوادم: " + str(directory_error))
         "multiplayer_servers":
             _show_server_selection(payload.get("servers", []))
-        "profile":
+        "characters":
+            _show_character_slot(payload.get("characters", []))
+        "character_create":
+            _onboarding = true
+            _first_entry_tutorial_step = 0
+            _appearance_setup_required = true
             _current_account_id = int(payload.get("account_id", 0))
-            if _onboarding:
-                ApiClient.fetch_character_appearance()
-            else:
-                ApiClient.fetch_character_appearance()
+            _first_entry_tutorial_key = "%d_%s" % [_current_account_id, ApiClient.selected_server_id]
+            var tutorial_config := ConfigFile.new()
+            tutorial_config.set_value(_first_entry_tutorial_key, "step", 0)
+            tutorial_config.set_value(_first_entry_tutorial_key, "completed", false)
+            tutorial_config.save("user://wise_city_onboarding.cfg")
+            _message("تم إنشاء الشخصية في السيرفر. جارٍ تحميل ملفها ومظهرها…")
+            var new_profile_error := ApiClient.fetch_profile()
+            if new_profile_error != OK: _message("تعذر تحميل الشخصية الجديدة: " + str(new_profile_error))
+        "character_select":
+            _appearance_setup_required = false
+            _first_entry_tutorial_step = 0
+            _current_account_id = int(payload.get("account_id", 0))
+            _first_entry_tutorial_key = "%d_%s" % [_current_account_id, ApiClient.selected_server_id]
+            _onboarding = false # The server response below decides whether this character still needs the guide.
+            _message("تم استرجاع شخصيتك في هذا السيرفر. جارٍ تحميل بياناتها…")
+            var selected_profile_error := ApiClient.fetch_profile()
+            if selected_profile_error != OK: _message("تعذر تحميل الشخصية: " + str(selected_profile_error))
+        "profile":
+            # The API returns character fields under payload.profile; normalize them
+            # once so the lobby and the in-world systems read the real server values.
+            var profile_data: Dictionary = payload.get("profile", {})
+            _active_character_profile = profile_data.duplicate(true)
+            _active_character_profile["account_id"] = int(payload.get("account_id", 0))
+            _active_character_profile["server_id"] = str(payload.get("server_id", ApiClient.selected_server_id))
+            _current_account_id = int(payload.get("account_id", 0))
+            GameCore.profile.merge(_active_character_profile, true)
+            GameCore.profile["resume_last_position"] = not _onboarding
+            GameCore.profile["last_spawn"] = profile_data.get("last_position", [])
+            # Load authoritative tutorial state before the appearance response opens the lobby.
+            var onboarding_error := ApiClient.fetch_onboarding_progress()
+            if onboarding_error != OK:
+                _onboarding = true
+                _message("تعذر تحميل تقدم الجولة من الخادم: " + str(onboarding_error))
+            var appearance_error := ApiClient.fetch_character_appearance()
+            if appearance_error != OK:
+                _message("تعذر تحميل مظهر الشخصية: " + str(appearance_error))
         "v22_economy_account":
             var cash_balance := int(payload.get("cash", 0))
             var bank_balance := int(payload.get("bank", 0))
@@ -1107,6 +1315,29 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             _message("تم تأكيد التحويل من الخادم (%s USD). جارٍ تحديث المحفظة والسجل…" % str(payload.get("amount", 0)))
             ApiClient.fetch_v22_economy_account()
             ApiClient.fetch_v22_financial_ledger(10)
+        "onboarding_progress":
+            _first_entry_tutorial_step = clampi(int(payload.get("step", 0)), 0, 7)
+            _onboarding = not bool(payload.get("completed", false))
+            GameCore.profile["onboarding_completed"] = not _onboarding
+            GameCore.profile["resume_last_position"] = not _onboarding
+            var onboarding_cache := ConfigFile.new()
+            onboarding_cache.set_value(_first_entry_tutorial_key, "step", _first_entry_tutorial_step)
+            onboarding_cache.set_value(_first_entry_tutorial_key, "completed", not _onboarding)
+            onboarding_cache.save("user://wise_city_onboarding.cfg")
+        "onboarding_save":
+            _first_entry_tutorial_step = clampi(int(payload.get("step", 0)), 0, 7)
+            _onboarding = not bool(payload.get("completed", false))
+            var onboarding_cache := ConfigFile.new()
+            onboarding_cache.set_value(_first_entry_tutorial_key, "step", _first_entry_tutorial_step)
+            onboarding_cache.set_value(_first_entry_tutorial_key, "completed", not _onboarding)
+            onboarding_cache.save("user://wise_city_onboarding.cfg")
+            if not _onboarding:
+                GameCore.profile["resume_last_position"] = false
+                GameCore.profile["onboarding_completed"] = true
+                GameCore.profile["last_spawn"] = [0.0, 0.15, -1330.0]
+                _enter_selected_character()
+            else:
+                _show_first_entry_tutorial()
         "appearance_fetch":
             var a := payload
             _gender = str(a.get("gender", "male"))
@@ -1114,18 +1345,18 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             _hair = str(a.get("hair_style", "short"))
             _hair_color = str(a.get("hair_color", "black"))
             _outfit = a.get("outfit", _outfit)
-            if _onboarding:
+            _active_character_appearance = a.duplicate(true)
+            if _appearance_setup_required:
+                # Only a newly created character needs the appearance creator.
                 _show_character()
             else:
-                appearance_ready.emit(a)
-                _is_entered = true
-                _root.visible = false
-                entered_world.emit()
+                # Existing characters, including interrupted tutorials, resume at the lobby.
+                _show_player_lobby()
         "appearance_save":
-            appearance_ready.emit({"gender":_gender,"skin_tone":_skin,"hair_style":_hair,"hair_color":_hair_color,"outfit":_outfit.duplicate(true)})
-            _is_entered = true
-            _root.visible = false
-            entered_world.emit()
+            _appearance_setup_required = false
+            _active_character_appearance = {"gender":_gender,"skin_tone":_skin,"hair_style":_hair,"hair_color":_hair_color,"outfit":_outfit.duplicate(true)}
+            _active_character_profile["display_name"] = str(_active_character_profile.get("display_name", GameCore.profile.get("name", "شخصيتي")))
+            _show_player_lobby()
         "v23_training_exam":
             _show_v23_training_exam(payload)
         "v27_faction_roster":
