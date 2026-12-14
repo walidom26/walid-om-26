@@ -2735,7 +2735,7 @@ def settle_expired_auctions(actor:Account=Depends(admin_account),db:Session=Depe
 
 
 def _faction_leave_leader_threshold(faction_id: str) -> int:
-    return {"police": 12, "army": 11, "ems": 8, "republican_guard": 16}.get(faction_id, 999)
+    return {"police": 12, "army": 12, "ems": 12, "republican_guard": 12}.get(faction_id, 999)
 
 
 def _expire_faction_leave(db: Session, account_id: int, now: int) -> None:
