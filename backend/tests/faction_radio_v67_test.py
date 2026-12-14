@@ -28,14 +28,7 @@ def register(label: str) -> tuple[int, str]:
     })
     assert response.status_code == 200, response.text
     data = response.json()
-    global_token = str(data["access_token"])
-    character = client.post("/account/characters", headers=auth(global_token), json={
-        "server_id": "main",
-        "display_name": label,
-    })
-    assert character.status_code == 200, character.text
-    character_data = character.json()
-    return int(character_data["account_id"]), str(character_data["access_token"])
+    return int(data["account_id"]), str(data["access_token"])
 
 
 def auth(token: str) -> dict:
