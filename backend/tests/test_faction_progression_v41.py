@@ -1,5 +1,5 @@
 """V41 faction rank catalog and legacy rank mapping tests."""
-from app.faction_progression_v41 import RANKS, rank_payload
+from app.faction_progression_v41 import RANKS, rank_payload, rank_thresholds_for_faction
 
 
 def test_each_core_faction_has_fourteen_named_ranks():
@@ -20,3 +20,19 @@ def test_legacy_rank_values_outside_catalog_are_safely_clamped():
 
 def test_medical_rank_nine_uses_professional_title():
     assert rank_payload("ems", 10) == {"rank_number": 9, "rank_name": "استشاري أول"}
+
+import json
+
+
+def test_rank_thresholds_require_fourteen_non_decreasing_integers():
+    values = list(range(0, 1400, 100))
+    config = json.dumps({"police": values})
+    assert rank_thresholds_for_faction("police", config) == values
+    assert rank_thresholds_for_faction("army", config) is None
+    assert rank_thresholds_for_faction("police", "not-json") is None
+
+
+def test_rank_thresholds_reject_wrong_length_booleans_and_decreases():
+    assert rank_thresholds_for_faction("ems", json.dumps({"ems": [0, 100]})) is None
+    assert rank_thresholds_for_faction("ems", json.dumps({"ems": [0, True] + [200] * 12})) is None
+    assert rank_thresholds_for_faction("ems", json.dumps({"ems": [0, 200, 100] + [300] * 11})) is None
