@@ -25,7 +25,12 @@ static func apply_outfit(
     # The CC0 base body is a complete naked body mesh. Add the correct
     # underlayer before outer garments so avatar presets never spawn without
     # basic coverage. These meshes use the same rig as the outer layers.
-    var underwear_ids: Array[String] = ["panties", "bra"] if gender.to_lower() == "female" else ["briefs"]
+    var underwear_ids: Array[String] = []
+    if gender.to_lower() == "female":
+        underwear_ids.append("panties")
+        underwear_ids.append("bra")
+    else:
+        underwear_ids.append("briefs")
 
     var top_ids: Array[String] = []
     match top_choice:
@@ -213,8 +218,10 @@ static func _resolve_hair_id(style: String, gender: String) -> String:
             return "none"
         "long":
             return "long01"
-        "afro":
+        "curly", "afro":
             return "afro01"
+        "buzz":
+            return "short04"
         "bob":
             return "bob02"
         "braid":
