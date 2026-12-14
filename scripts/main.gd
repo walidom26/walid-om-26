@@ -2,8 +2,6 @@ extends Node3D
 ## V20 compatibility: preserve the account, appearance and touch-control journey.
 
 const WALKER_SCRIPT = preload("res://scripts/player.gd")
-const PEDESTRIAN_SCRIPT = preload("res://scripts/pedestrian.gd")
-const CROWD_NPC_VISUAL_SCRIPT = preload("res://scripts/crowd_npc_visual.gd")
 const VEHICLE_SCRIPT = preload("res://scripts/vehicle.gd")
 const VEHICLE_VISUAL_FACTORY = preload("res://scripts/vehicle_visual_factory.gd")
 const CHARACTER_VISUAL_SCRIPT = preload("res://scripts/character_visual.gd")
@@ -96,7 +94,6 @@ var admin_target_input: LineEdit
 var admin_reason_input: LineEdit
 var admin_action_select: OptionButton
 var remote_players: Dictionary = {}
-var pedestrians: Array[CharacterBody3D] = []
 var ticket_subject_input: LineEdit
 var ticket_message_input: LineEdit
 var chat_message_input: LineEdit
@@ -187,7 +184,6 @@ func _ready() -> void:
     _build_player()
     player.add_to_group("local_player")
     _setup_interaction_zones()
-    _build_pedestrians()
     weather_visuals = WEATHER_VISUALS.new()
     weather_visuals.name = "WorldWeatherVisuals"
     add_child(weather_visuals)
@@ -890,42 +886,8 @@ func _build_player() -> void:
     camera_spring_arm.add_child(camera)
     player.camera_pivot = camera_pivot
 
-func _build_pedestrians() -> void:
-    # Several independent male/female citizens make the city feel populated
-    # even in offline mode. Each uses the same articulated rig as the player.
-    # Routes stay on the inner sidewalk lanes of six city blocks.
-    # Previous routes cut across road lanes at x/z +/-5; these are now sidewalk-only loops.
-    var sidewalk_y := 0.28
-    var routes: Array[Array] = [
-        [Vector3(-42, sidewalk_y, 5.35), Vector3(-30, sidewalk_y, 5.35), Vector3(-30, sidewalk_y, 18.65), Vector3(-42, sidewalk_y, 18.65)],
-        [Vector3(30, sidewalk_y, 5.35), Vector3(42, sidewalk_y, 5.35), Vector3(42, sidewalk_y, 18.65), Vector3(30, sidewalk_y, 18.65)],
-        [Vector3(-42, sidewalk_y, -18.65), Vector3(-30, sidewalk_y, -18.65), Vector3(-30, sidewalk_y, -5.35), Vector3(-42, sidewalk_y, -5.35)],
-        [Vector3(30, sidewalk_y, -18.65), Vector3(42, sidewalk_y, -18.65), Vector3(42, sidewalk_y, -5.35), Vector3(30, sidewalk_y, -5.35)],
-        [Vector3(-18.65, sidewalk_y, 30), Vector3(-5.35, sidewalk_y, 30), Vector3(-5.35, sidewalk_y, 42), Vector3(-18.65, sidewalk_y, 42)],
-        [Vector3(5.35, sidewalk_y, -42), Vector3(18.65, sidewalk_y, -42), Vector3(18.65, sidewalk_y, -30), Vector3(5.35, sidewalk_y, -30)]
-    ]
-    for i in range(routes.size()):
-        var pedestrian := CharacterBody3D.new()
-        pedestrian.name = "CityPedestrian_%02d" % i
-        pedestrian.set_script(PEDESTRIAN_SCRIPT)
-        var visual := Node3D.new()
-        visual.name = "CharacterVisual"
-        visual.set_script(CROWD_NPC_VISUAL_SCRIPT)
-        visual.call("set_variant", i)
-        pedestrian.add_child(visual)
-        var collision := CollisionShape3D.new()
-        var shape := CapsuleShape3D.new()
-        shape.radius = 0.34
-        shape.height = 1.75
-        collision.shape = shape
-        collision.position.y = 0.88
-        pedestrian.add_child(collision)
-        add_child(pedestrian)
-        var typed_route: Array[Vector3] = []
-        for point in routes[i]:
-            typed_route.append(point)
-        pedestrian.configure(typed_route, 1.25 + float(i % 3) * 0.3, i)
-        pedestrians.append(pedestrian)
+## City population is exclusively real network-connected players.
+## No ambient pedestrians or AI-controlled civilian/faction NPCs are spawned.
 
 func _build_vehicle() -> void:
     vehicle = CharacterBody3D.new()

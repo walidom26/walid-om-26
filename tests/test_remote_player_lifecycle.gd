@@ -9,6 +9,8 @@ func _run() -> void:
 	var game := packed.instantiate()
 	root.add_child(game)
 	await process_frame
+	var pedestrians := game.find_children("CityPedestrian_*", "CharacterBody3D", true, false)
+	assert(pedestrians.is_empty(), "city must not spawn AI pedestrians; only real players populate the world")
 	game._on_live_player_update(990001, Vector3(3.0, 0.0, 4.0), 0.5)
 	var remote: Node3D = game.remote_players.get(990001)
 	assert(is_instance_valid(remote), "remote player should be created")
