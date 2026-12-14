@@ -1,0 +1,97 @@
+{
+  "schema": "wise-city-asset-acquisition-v55",
+  "repository": "walidom26/wise-city-2027",
+  "branch": "assets/full-world-acquisition-v55",
+  "policy": "Only count binary assets after license, integrity, Godot import, integration, and Android verification.",
+  "sources": [
+    {
+      "category": "animations",
+      "name": "KinemIQ 35 CC0 animations",
+      "license": "CC0",
+      "format": "GLB ZIP",
+      "url": "https://github.com/Kinemiq/free-game-animations/releases/download/v1.0/KinemIQ_Free_Animations_CC0_GLB.zip",
+      "status": "download_link_verified_binary_not_added"
+    },
+    {
+      "category": "characters",
+      "name": "Mint realistic game characters",
+      "license": "CC0",
+      "url": "https://mint.gg/free-3d-models/collection/game-characters/realistic",
+      "status": "catalog_only_select_individual_models"
+    },
+    {
+      "category": "clothing",
+      "name": "Mint realistic apparel",
+      "license": "CC0",
+      "url": "https://mint.gg/free-3d-models/collection/blank-apparel-and-clothing/realistic",
+      "status": "catalog_only_requires_skeleton_skinning"
+    },
+    {
+      "category": "vehicles",
+      "name": "Mint realistic cars",
+      "license": "CC0",
+      "url": "https://mint.gg/free-3d-models/style/realistic/cars",
+      "status": "catalog_only_requires_vehicle_rig"
+    },
+    {
+      "category": "vehicles",
+      "name": "Mint realistic vehicles",
+      "license": "CC0",
+      "url": "https://mint.gg/free-3d-models/collection/vehicles/realistic",
+      "status": "catalog_only_requires_vehicle_rig"
+    },
+    {
+      "category": "buildings_props",
+      "name": "Mint realistic props and environment",
+      "license": "CC0",
+      "url": "https://mint.gg/free-3d-models/collection/game-props-and-environment-assets/realistic",
+      "status": "catalog_only_select_individual_models"
+    },
+    {
+      "category": "materials",
+      "name": "ambientCG",
+      "license": "CC0",
+      "url": "https://ambientcg.com/",
+      "status": "catalog_only_download_individual_material_sets"
+    },
+    {
+      "category": "materials_hdris",
+      "name": "Poly Haven",
+      "license": "CC0",
+      "url": "https://polyhaven.com/",
+      "status": "catalog_only_download_individual_assets"
+    },
+    {
+      "category": "environment",
+      "name": "Free Game 3D Assets",
+      "license": "CC0",
+      "url": "https://3d.freegameui.net/en",
+      "status": "catalog_only_review_each_asset"
+    }
+  ],
+  "targets": {
+    "vehicles": 50,
+    "exterior_buildings": 100,
+    "interior_sets": 30,
+    "npc_characters": 30,
+    "modular_clothing_items": 40,
+    "animations_interactions": 60,
+    "pbr_material_sets": 40,
+    "audio_files": 50,
+    "urban_road_props": 100
+  },
+  "validation": [
+    "license",
+    "sha256",
+    "file_integrity",
+    "glb_gltf_structure",
+    "mesh_material_texture_audit",
+    "scale_orientation",
+    "collision",
+    "lod",
+    "skeleton_retarget_if_applicable",
+    "godot_import",
+    "runtime_integration",
+    "android_device_test"
+  ]
+}
