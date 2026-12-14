@@ -28,6 +28,21 @@ def rank_payload(faction_id: str, legacy_rank: int):
     return {"rank_number": index, "rank_name": names[index] if names else "غير محدد"}
 
 
+def rank_thresholds_for_faction(faction_id: str, raw_config: str | None):
+    try:
+        configured = json.loads(raw_config or "{}")
+    except (TypeError, ValueError):
+        return None
+    values = configured.get(faction_id) if isinstance(configured, dict) else None
+    if not isinstance(values, list) or len(values) != 14:
+        return None
+    if any(type(value) is not int or value < 0 for value in values):
+        return None
+    if any(values[index] > values[index + 1] for index in range(13)):
+        return None
+    return values
+
+
 def register_v41(app, ns):
     Account = ns["Account"]
     Profile = ns["Profile"]
@@ -111,16 +126,10 @@ def register_v41(app, ns):
         rank = rank_payload(membership.faction_id, membership.rank)
         names = RANKS[membership.faction_id]
         service_points = read_service_points(db, service_point_balances, account.id, membership.faction_id)
-        try:
-            configured_thresholds = json.loads(os.getenv("FACTION_RANK_POINT_THRESHOLDS", "{}"))
-        except (TypeError, ValueError):
-            configured_thresholds = {}
-        faction_thresholds = configured_thresholds.get(membership.faction_id) if isinstance(configured_thresholds, dict) else None
-        thresholds_valid = (
-            isinstance(faction_thresholds, list) and len(faction_thresholds) == 14
-            and all(isinstance(value, int) and value >= 0 for value in faction_thresholds)
-            and all(faction_thresholds[i] <= faction_thresholds[i + 1] for i in range(13))
+        faction_thresholds = rank_thresholds_for_faction(
+            membership.faction_id, os.getenv("FACTION_RANK_POINT_THRESHOLDS", "{}")
         )
+        thresholds_valid = faction_thresholds is not None
         next_rank_number = rank["rank_number"] + 1
         next_threshold = faction_thresholds[next_rank_number] if thresholds_valid and next_rank_number < 14 else None
         points_remaining = max(0, next_threshold - service_points) if next_threshold is not None else None
@@ -142,7 +151,6 @@ def register_v41(app, ns):
             "faction_id": membership.faction_id,
             "faction_name": FACTION_NAMES[membership.faction_id],
             **rank,
-            "rank_catalog": [{"rank_number": i, "rank_name": name} for i, name in enumerate(names)],
             "next_rank": ({"rank_number": next_rank_number, "rank_name": names[next_rank_number]} if next_rank_number < len(names) else None),
             "service_points": service_points,
             "next_rank_required_points": next_threshold,
