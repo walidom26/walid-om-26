@@ -92,7 +92,7 @@ def register_v42(app, ns):
     def write_audit(db, account, actor, actor_rank, target_account, target_rank, action, details):
         actor_name, target_name = member_names(account.id, target_account.id, db)
         snapshot = (
-            f"actor={account.id};actor_name={actor_name};actor_rank={actor_rank};"
+            f"server={account.server_id};actor={account.id};actor_name={actor_name};actor_rank={actor_rank};"
             f"target={target_account.id};target_name={target_name};target_rank={target_rank};{details}"
         )
         db.add(FactionActionLog(
@@ -221,8 +221,11 @@ def register_v42(app, ns):
         actor, actor_rank = actor_context(account, db)
         if actor_rank < 11:
             raise HTTPException(403, "سجل الإدارة متاح للقائد ونائبيه فقط")
-        rows = db.scalars(select(FactionActionLog).where(
-            FactionActionLog.faction_id == actor.faction_id
+        rows = db.scalars(select(FactionActionLog).join(
+            Account, Account.id == FactionActionLog.account_id
+        ).where(
+            FactionActionLog.faction_id == actor.faction_id,
+            Account.server_id == account.server_id,
         ).order_by(FactionActionLog.created_at.desc(), FactionActionLog.id.desc()).limit(limit)).all()
         return {
             "faction_id": actor.faction_id,
