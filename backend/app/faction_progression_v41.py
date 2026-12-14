@@ -118,6 +118,32 @@ def register_v41(app, ns):
             "members": members[start:start + per_page],
         }
 
+    @app.get("/v41/factions/service-points/ledger")
+    def v41_faction_service_point_ledger(
+        limit: int = Query(default=10, ge=1, le=50),
+        account=Depends(current_account),
+        db=Depends(db_dep),
+    ):
+        membership = db.get(FactionMembership, account.id)
+        if not membership or membership.faction_id not in RANKS:
+            raise HTTPException(403, "عضوية أحد الفصائل الأربعة مطلوبة")
+        rows = db.execute(
+            select(service_point_ledger.c.points, service_point_ledger.c.source, service_point_ledger.c.created_at)
+            .where(
+                service_point_ledger.c.account_id == account.id,
+                service_point_ledger.c.faction_id == membership.faction_id,
+            )
+            .order_by(service_point_ledger.c.created_at.desc(), service_point_ledger.c.id.desc())
+            .limit(limit)
+        ).mappings().all()
+        return {
+            "faction_id": membership.faction_id,
+            "entries": [
+                {"points": int(row["points"]), "source": row["source"], "created_at": int(row["created_at"])}
+                for row in rows
+            ],
+        }
+
     @app.get("/v41/factions/progression")
     def v41_faction_progression(account=Depends(current_account), db=Depends(db_dep)):
         membership = db.get(FactionMembership, account.id)
