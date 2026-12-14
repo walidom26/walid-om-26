@@ -156,6 +156,9 @@ func fetch_v41_faction_members(search_text: String = "", status: String = "all",
 func fetch_v41_faction_progression() -> Error:
     return _send("v41_faction_progression", "/v41/factions/progression", HTTPClient.METHOD_GET, {}, true)
 
+func fetch_v41_faction_service_points_ledger(limit: int = 10) -> Error:
+    return _send("v41_faction_service_points_ledger", "/v41/factions/service-points/ledger?limit=" + str(clampi(limit, 1, 50)), HTTPClient.METHOD_GET, {}, true)
+
 func fetch_v23_faction_catalog() -> Error:
     return _send("v23_faction_catalog", "/v23/factions/catalog", HTTPClient.METHOD_GET, {}, false)
 
