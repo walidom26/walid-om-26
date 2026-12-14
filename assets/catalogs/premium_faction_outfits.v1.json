@@ -51,73 +51,109 @@
       "rank_sets": [
         {
           "ranks": [
-            0
+            "applicant"
           ],
-          "name": "Recruit",
-          "silhouette": "entry patrol shirt, clean utility trousers, basic duty belt",
-          "insignia": "recruit chest and sleeve patch",
-          "equipment": "radio, flashlight, restrained belt"
+          "name": "Applicant / Probationary",
+          "name_ar": "متقدّم قبل القبول",
+          "silhouette": "distinct probationary training uniform, visibly different from every authorized police rank; restrained navy training polo or shirt, clean trousers, no command insignia",
+          "insignia": "applicant identifier only; no police rank badge",
+          "equipment": "basic training ID and radio only",
+          "authorization": "temporary applicant status; cannot equip rank 0 uniform or exercise police permissions"
         },
         {
           "ranks": [
-            1,
+            0,
+            1
+          ],
+          "name": "Junior Patrol",
+          "name_ar": "رتبتا 0 و1",
+          "silhouette": "one identical tailored navy patrol uniform set for both ranks",
+          "insignia": "rank 0/1 distinction only through small authorized rank tab",
+          "equipment": "standard patrol belt, radio, body camera"
+        },
+        {
+          "ranks": [
             2,
-            3
+            3,
+            4
           ],
-          "name": "Patrol",
-          "silhouette": "tailored navy patrol shirt, reinforced trousers, polished duty boots",
-          "insignia": "individual rank sleeve patch; patrol shoulder emblem",
-          "equipment": "radio, body camera, duty belt"
+          "name": "Experienced Patrol / FTO",
+          "name_ar": "الرتب 2 إلى 4",
+          "silhouette": "one shared upgraded patrol cut with more structured shirt, reinforced trousers and refined vest option",
+          "insignia": "rank tabs plus FTO instructor badge only when assigned",
+          "equipment": "radio, body camera, duty belt and approved training accessories"
         },
         {
           "ranks": [
-            4,
-            5
+            5,
+            6
           ],
-          "name": "FTO",
-          "silhouette": "senior patrol cut with field-training outer vest and instructor identifier",
-          "insignia": "rank patch plus FTO instructor badge",
-          "equipment": "training vest, radio, body camera"
+          "name": "Advanced Tactical",
+          "name_ar": "الرتبتان 5 و6",
+          "silhouette": "one shared advanced tactical uniform with fitted carrier, reinforced panels and premium stitching",
+          "insignia": "rank tabs and unit patch according to assignment",
+          "equipment": "helmet or cap by duty, gloves, radio, tactical belt"
         },
         {
           "ranks": [
-            6,
             7
           ],
-          "name": "SWAT",
-          "silhouette": "dark tactical uniform, fitted plate carrier, reinforced knee panels",
-          "insignia": "SWAT unit patch and rank identifier",
-          "equipment": "helmet, gloves, tactical belt, radio"
+          "name": "Senior Tactical",
+          "name_ar": "الرتبة 7",
+          "silhouette": "rank 5-6 base silhouette with clearly visible leadership refinements, upgraded collar/cuffs and tailored carrier details",
+          "insignia": "senior rank insignia and authorized leadership marker",
+          "equipment": "advanced duty equipment with refined accessories"
         },
         {
           "ranks": [
             8
           ],
-          "name": "UFS",
-          "silhouette": "distinct special-unit combat uniform with premium fitted carrier",
-          "insignia": "UFS insignia and rank identifier",
-          "equipment": "special-unit helmet, gloves, radio"
+          "name": "Special Unit",
+          "name_ar": "الرتبة 8",
+          "silhouette": "exclusive distinct special-unit uniform, unique silhouette and premium fitted tactical design",
+          "insignia": "special unit crest and rank insignia",
+          "equipment": "special-unit headwear, gloves, fitted carrier and role equipment"
         },
         {
           "ranks": [
-            9,
+            9
+          ],
+          "name": "Major General",
+          "name_ar": "لواء",
+          "silhouette": "luxurious bespoke formal navy command uniform, premium fabric, elegant gold piping, tailored jacket and distinctive shoulder boards",
+          "insignia": "Major General rank insignia, command crest and refined embroidery",
+          "equipment": "formal cap, ceremonial belt and discreet radio"
+        },
+        {
+          "ranks": [
             10
           ],
-          "name": "Senior Command",
-          "silhouette": "formal navy command uniform with tailored jacket and restrained gold trim",
-          "insignia": "rank shoulder boards and command badge",
-          "equipment": "formal belt, radio"
+          "name": "Senior Major General",
+          "name_ar": "الرتبة 10",
+          "silhouette": "rank 9 formal command base with additional premium detailing, richer embroidery and distinctive cuff/collar accents",
+          "insignia": "rank 10-specific insignia; never reuse rank 9 markings",
+          "equipment": "enhanced ceremonial accessories and formal headwear"
         },
         {
           "ranks": [
             11,
-            12,
-            13
+            12
           ],
           "name": "Executive Command",
-          "silhouette": "bespoke ceremonial command jacket, premium fabric, precise piping",
-          "insignia": "rank-specific one/two/three-star shoulder boards",
-          "equipment": "formal cap, ceremonial accessories"
+          "name_ar": "الرتبتان 11 و12",
+          "silhouette": "more luxurious executive command uniform with bespoke tailoring, premium fabric, detailed gold braid and rank-specific jacket variations",
+          "insignia": "separate rank 11 and 12 insignia, executive command crest",
+          "equipment": "luxury formal cap, ceremonial belt, gloves when assigned"
+        },
+        {
+          "ranks": [
+            13
+          ],
+          "name": "Chief of Police",
+          "name_ar": "القائد",
+          "silhouette": "most prestigious police uniform in the faction; exclusive bespoke command dress, exceptional tailoring, elaborate but restrained gold embroidery, unique collar, cuffs and shoulder design",
+          "insignia": "exclusive chief insignia and unique command emblem; cannot be equipped by any other rank",
+          "equipment": "exclusive formal cap, ceremonial accessories and discreet command radio"
         }
       ]
     },
@@ -336,5 +372,36 @@
       ],
       "gate": "clinical role separation and hospital-safe accessories"
     }
-  ]
+  ],
+  "progression_rules": {
+    "applicant_status": "Applicant outfit is a separate pre-acceptance status, not rank 0.",
+    "rank_zero_grant": "Only after explicit acceptance and authorization by the faction commander does the applicant become rank 0 and receive rank 0 permissions and uniform.",
+    "shared_uniform_groups": [
+      [
+        0,
+        1
+      ],
+      [
+        2,
+        3,
+        4
+      ],
+      [
+        5,
+        6
+      ],
+      [
+        11,
+        12
+      ]
+    ],
+    "unique_ranks": [
+      7,
+      8,
+      9,
+      10,
+      13
+    ],
+    "visual_progression": "Every group must have its own real garment design or modeled detail set; rank insignia alone is insufficient for the visual tiers specified by the faction commander."
+  }
 }
