@@ -171,6 +171,261 @@
     "The faction dashboard must not imply a fixed one-player-per-rank slot. Multiple members may share the same rank.",
     "Show a real roster row for every faction member, including each player's display name and current rank; do not substitute rank counts for the roster.",
     "Roster must be server-paginated and searchable, with online status, rank sorting and public profile opening.",
-    "Only show members from the current selected character's faction and only public in-game identity fields."
-  ]
+    "Only show members from the current selected character's faction and only public in-game identity fields.",
+    "Every roster row and rank ladder entry must display the faction-specific localized rank_name from the canonical rank catalog."
+  ],
+  "rank_catalog": {
+    "zero_based": true,
+    "range": [
+      0,
+      13
+    ],
+    "display_rule": "rank_name is resolved from the selected faction catalog; never use one shared label list",
+    "factions": {
+      "police": {
+        "faction_name": "الشرطة",
+        "ranks": [
+          {
+            "rank": 0,
+            "name": "شرطي متربص"
+          },
+          {
+            "rank": 1,
+            "name": "شرطي"
+          },
+          {
+            "rank": 2,
+            "name": "شرطي أول"
+          },
+          {
+            "rank": 3,
+            "name": "عريف"
+          },
+          {
+            "rank": 4,
+            "name": "عريف أول"
+          },
+          {
+            "rank": 5,
+            "name": "رقيب"
+          },
+          {
+            "rank": 6,
+            "name": "رقيب أول"
+          },
+          {
+            "rank": 7,
+            "name": "مساعد"
+          },
+          {
+            "rank": 8,
+            "name": "مساعد أول"
+          },
+          {
+            "rank": 9,
+            "name": "ملازم"
+          },
+          {
+            "rank": 10,
+            "name": "نقيب"
+          },
+          {
+            "rank": 11,
+            "name": "رائد"
+          },
+          {
+            "rank": 12,
+            "name": "عقيد"
+          },
+          {
+            "rank": 13,
+            "name": "عميد"
+          }
+        ]
+      },
+      "army": {
+        "faction_name": "الجيش",
+        "ranks": [
+          {
+            "rank": 0,
+            "name": "جندي"
+          },
+          {
+            "rank": 1,
+            "name": "جندي أول"
+          },
+          {
+            "rank": 2,
+            "name": "عريف"
+          },
+          {
+            "rank": 3,
+            "name": "عريف أول"
+          },
+          {
+            "rank": 4,
+            "name": "رقيب"
+          },
+          {
+            "rank": 5,
+            "name": "رقيب أول"
+          },
+          {
+            "rank": 6,
+            "name": "مساعد"
+          },
+          {
+            "rank": 7,
+            "name": "مساعد أول"
+          },
+          {
+            "rank": 8,
+            "name": "ملازم"
+          },
+          {
+            "rank": 9,
+            "name": "لواء"
+          },
+          {
+            "rank": 10,
+            "name": "فريق"
+          },
+          {
+            "rank": 11,
+            "name": "فريق أول"
+          },
+          {
+            "rank": 12,
+            "name": "فريق أول (نائب القائد)"
+          },
+          {
+            "rank": 13,
+            "name": "قائد الجيش"
+          }
+        ]
+      },
+      "republican_guard": {
+        "faction_name": "الحرس الجمهوري",
+        "ranks": [
+          {
+            "rank": 0,
+            "name": "جندي حرس"
+          },
+          {
+            "rank": 1,
+            "name": "جندي حرس أول"
+          },
+          {
+            "rank": 2,
+            "name": "عريف"
+          },
+          {
+            "rank": 3,
+            "name": "عريف أول"
+          },
+          {
+            "rank": 4,
+            "name": "رقيب"
+          },
+          {
+            "rank": 5,
+            "name": "رقيب أول"
+          },
+          {
+            "rank": 6,
+            "name": "مساعد"
+          },
+          {
+            "rank": 7,
+            "name": "مساعد أول"
+          },
+          {
+            "rank": 8,
+            "name": "ملازم"
+          },
+          {
+            "rank": 9,
+            "name": "لواء الحرس"
+          },
+          {
+            "rank": 10,
+            "name": "فريق الحرس"
+          },
+          {
+            "rank": 11,
+            "name": "فريق أول الحرس"
+          },
+          {
+            "rank": 12,
+            "name": "نائب قائد الحرس"
+          },
+          {
+            "rank": 13,
+            "name": "قائد الحرس الجمهوري"
+          }
+        ]
+      },
+      "ems": {
+        "faction_name": "الطب والإسعاف",
+        "ranks": [
+          {
+            "rank": 0,
+            "name": "متدرب إسعاف"
+          },
+          {
+            "rank": 1,
+            "name": "مسعف مبتدئ"
+          },
+          {
+            "rank": 2,
+            "name": "مسعف"
+          },
+          {
+            "rank": 3,
+            "name": "مسعف أول"
+          },
+          {
+            "rank": 4,
+            "name": "ممرض"
+          },
+          {
+            "rank": 5,
+            "name": "ممرض أول"
+          },
+          {
+            "rank": 6,
+            "name": "تقني إسعاف"
+          },
+          {
+            "rank": 7,
+            "name": "مشرف إسعاف"
+          },
+          {
+            "rank": 8,
+            "name": "طبيب مقيم"
+          },
+          {
+            "rank": 9,
+            "name": "طبيب عام"
+          },
+          {
+            "rank": 10,
+            "name": "طبيب مختص"
+          },
+          {
+            "rank": 11,
+            "name": "رئيس مصلحة طبية"
+          },
+          {
+            "rank": 12,
+            "name": "نائب المدير الطبي"
+          },
+          {
+            "rank": 13,
+            "name": "المدير الطبي"
+          }
+        ]
+      }
+    }
+  }
 }
