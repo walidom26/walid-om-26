@@ -20,6 +20,11 @@ with SessionLocal() as db:
 catalog=client.get('/v27/factions/catalog')
 assert catalog.status_code==200 and len(catalog.json()['factions'])==9
 assert len(catalog.json()['factions']['police']['ranks'])==14
+for faction_id in ('police','army','republican_guard','ems'):
+    definition=catalog.json()['factions'][faction_id]
+    assert len(definition['ranks'])==14
+    assert len(definition['uniforms'])==14
+    assert len(definition['salary'])==14
 assert catalog.json()['swat']['parent']=='police'
 cat=client.get('/v27/factions/facilities')
 assert cat.status_code==200 and set(cat.json()['facilities'])=={'police','army','republican_guard','ems','government','mechanic','taxi','media','gang'}
