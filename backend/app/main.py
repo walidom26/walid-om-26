@@ -917,6 +917,7 @@ def faction_my_access(account: Account = Depends(current_account), db: Session =
     return {"member":True,"faction_id":membership.faction_id,"faction_name":faction["name"],"rank":membership.rank,"rank_name":faction["ranks"][idx],"on_duty":membership.on_duty,"capabilities_preview":caps}
 
 # V17: server-enforced faction capabilities. Client catalog data is never trusted.
+# FactionMembership.rank remains one-based internally: public rank 13 is stored as 14.
 FACTION_CAPABILITY_THRESHOLDS = {
     "police": {"police.base_access":1,"faction.radio":1,"faction.tasks":1,"faction.vehicle_rank1":1,"dispatch.respond":2,"traffic.issue_fine":2,"police.detain":3,"police.investigate":5,"police.manage":12,"swat.deploy":7},
     "army": {"army.base_access":1,"faction.radio":1,"faction.tasks":1,"faction.vehicle_rank1":1,"army.vehicle_access":2,"army.training":3,"army.command":11},
