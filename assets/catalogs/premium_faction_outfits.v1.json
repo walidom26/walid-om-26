@@ -1,0 +1,340 @@
+{
+  "schema": "wise-city-premium-faction-outfits-v1",
+  "status": "design_catalog_only_no_new_3d_outfits_claimed",
+  "visual_target": "premium_photorealistic_original_open_world_rp_quality",
+  "compatibility": {
+    "engine": "Godot 4.7",
+    "formats": [
+      "glb",
+      "gltf"
+    ],
+    "rig": "existing shared humanoid Skeleton3D",
+    "materials": "PBR metallic-roughness",
+    "runtime": "modular skinned clothing and bone-attached accessories"
+  },
+  "rules": [
+    "Original WISE CITY designs; use genre-level inspiration only, never copy OneState meshes, logos, insignia, textures, or exact uniform layouts.",
+    "Rank authority comes from server payload; client cannot select or unlock a higher-rank uniform.",
+    "Rank progression changes tailoring, insignia, trim and approved equipment; avoid simple recolors.",
+    "Each garment is a separate skinned mesh with tested weights; accessories attach to named skeleton bones.",
+    "Do not mark a set production-ready until source license, mesh, UVs, PBR maps, skeleton compatibility, clipping and Android performance are verified."
+  ],
+  "common_asset_requirements": {
+    "per_set": [
+      "body-compatible jacket or shirt",
+      "trousers",
+      "boots or shoes",
+      "belt or role equipment where applicable",
+      "headwear where appropriate",
+      "rank insignia mesh or texture atlas",
+      "faction insignia",
+      "PBR base-color, normal, roughness and ambient-occlusion maps"
+    ],
+    "quality_gates": [
+      "no missing textures",
+      "no visible body through cloth",
+      "no severe clipping in idle/walk/run/sprint/sit",
+      "correct arm and leg skin weights",
+      "LOD0 and mobile LOD1",
+      "draw-call and texture budget recorded",
+      "commercial redistribution license recorded"
+    ]
+  },
+  "factions": [
+    {
+      "id": "police",
+      "name_ar": "الشرطة",
+      "rank_range": [
+        0,
+        13
+      ],
+      "rank_sets": [
+        {
+          "ranks": [
+            0
+          ],
+          "name": "Recruit",
+          "silhouette": "entry patrol shirt, clean utility trousers, basic duty belt",
+          "insignia": "recruit chest and sleeve patch",
+          "equipment": "radio, flashlight, restrained belt"
+        },
+        {
+          "ranks": [
+            1,
+            2,
+            3
+          ],
+          "name": "Patrol",
+          "silhouette": "tailored navy patrol shirt, reinforced trousers, polished duty boots",
+          "insignia": "individual rank sleeve patch; patrol shoulder emblem",
+          "equipment": "radio, body camera, duty belt"
+        },
+        {
+          "ranks": [
+            4,
+            5
+          ],
+          "name": "FTO",
+          "silhouette": "senior patrol cut with field-training outer vest and instructor identifier",
+          "insignia": "rank patch plus FTO instructor badge",
+          "equipment": "training vest, radio, body camera"
+        },
+        {
+          "ranks": [
+            6,
+            7
+          ],
+          "name": "SWAT",
+          "silhouette": "dark tactical uniform, fitted plate carrier, reinforced knee panels",
+          "insignia": "SWAT unit patch and rank identifier",
+          "equipment": "helmet, gloves, tactical belt, radio"
+        },
+        {
+          "ranks": [
+            8
+          ],
+          "name": "UFS",
+          "silhouette": "distinct special-unit combat uniform with premium fitted carrier",
+          "insignia": "UFS insignia and rank identifier",
+          "equipment": "special-unit helmet, gloves, radio"
+        },
+        {
+          "ranks": [
+            9,
+            10
+          ],
+          "name": "Senior Command",
+          "silhouette": "formal navy command uniform with tailored jacket and restrained gold trim",
+          "insignia": "rank shoulder boards and command badge",
+          "equipment": "formal belt, radio"
+        },
+        {
+          "ranks": [
+            11,
+            12,
+            13
+          ],
+          "name": "Executive Command",
+          "silhouette": "bespoke ceremonial command jacket, premium fabric, precise piping",
+          "insignia": "rank-specific one/two/three-star shoulder boards",
+          "equipment": "formal cap, ceremonial accessories"
+        }
+      ]
+    },
+    {
+      "id": "army",
+      "name_ar": "الجيش",
+      "rank_range": [
+        0,
+        13
+      ],
+      "rank_sets": [
+        {
+          "ranks": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "name": "Enlisted Field",
+          "silhouette": "original multi-tone field fatigues, reinforced seams and cargo pockets",
+          "insignia": "small rank tabs and army shoulder emblem",
+          "equipment": "field boots, web belt, helmet"
+        },
+        {
+          "ranks": [
+            4,
+            5,
+            6,
+            7
+          ],
+          "name": "NCO / Field Leader",
+          "silhouette": "enhanced field uniform with fitted load-bearing vest and reinforced panels",
+          "insignia": "rank tabs, unit patch and instructor/leader marker",
+          "equipment": "helmet, gloves, radio, field pack"
+        },
+        {
+          "ranks": [
+            8,
+            9,
+            10
+          ],
+          "name": "Officer",
+          "silhouette": "tailored officer field uniform plus separate service-dress variant",
+          "insignia": "rank shoulder boards and officer chest badge",
+          "equipment": "officer belt, beret or service cap"
+        },
+        {
+          "ranks": [
+            11,
+            12,
+            13
+          ],
+          "name": "High Command",
+          "silhouette": "premium service-dress jacket and distinct field-command variant",
+          "insignia": "senior rank braid and command emblem",
+          "equipment": "ceremonial cap, dress belt"
+        }
+      ]
+    },
+    {
+      "id": "republican_guard",
+      "name_ar": "الحرس الجمهوري",
+      "rank_range": [
+        0,
+        13
+      ],
+      "rank_sets": [
+        {
+          "ranks": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "name": "Guard Duty",
+          "silhouette": "precisely tailored dark formal-duty uniform with clean lines",
+          "insignia": "guard crest and rank tabs",
+          "equipment": "beret, gloves, polished boots"
+        },
+        {
+          "ranks": [
+            4,
+            5,
+            6,
+            7
+          ],
+          "name": "Protection Detail",
+          "silhouette": "premium close-protection suit or discreet protective uniform by assignment",
+          "insignia": "subtle guard insignia and rank tabs",
+          "equipment": "earpiece, discreet protective vest, gloves"
+        },
+        {
+          "ranks": [
+            8,
+            9,
+            10
+          ],
+          "name": "Ceremonial Officer",
+          "silhouette": "ceremonial tunic with original gold piping and fitted trousers",
+          "insignia": "rank shoulder boards and ceremonial crest",
+          "equipment": "ceremonial cap, white gloves, dress belt"
+        },
+        {
+          "ranks": [
+            11,
+            12,
+            13
+          ],
+          "name": "Senior Guard Command",
+          "silhouette": "bespoke high-command ceremonial dress with unique collar and cuff detailing",
+          "insignia": "senior rank braid and command crest",
+          "equipment": "formal headwear, ceremonial gloves, polished boots"
+        }
+      ]
+    },
+    {
+      "id": "ems",
+      "name_ar": "الطب والإسعاف",
+      "rank_range": [
+        0,
+        13
+      ],
+      "rank_sets": [
+        {
+          "ranks": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "name": "Nursing / EMS",
+          "silhouette": "modern technical medical scrubs or fitted paramedic polo and cargo trousers",
+          "insignia": "medical service patch and role badge",
+          "equipment": "medical gloves, ID card, radio"
+        },
+        {
+          "ranks": [
+            4,
+            5,
+            6,
+            7
+          ],
+          "name": "Clinician / Specialist",
+          "silhouette": "premium scrubs with tailored lab coat option",
+          "insignia": "specialty badge and rank marker",
+          "equipment": "stethoscope, ID, clinical accessories"
+        },
+        {
+          "ranks": [
+            8,
+            9,
+            10
+          ],
+          "name": "Senior Physician",
+          "silhouette": "tailored white coat over high-quality scrubs; surgeon variant",
+          "insignia": "department and seniority insignia",
+          "equipment": "stethoscope, ID, surgical cap when assigned"
+        },
+        {
+          "ranks": [
+            11,
+            12,
+            13
+          ],
+          "name": "Medical Leadership",
+          "silhouette": "executive medical coat and distinct department-head formal variant",
+          "insignia": "director and department insignia",
+          "equipment": "premium ID, formal medical accessories"
+        }
+      ]
+    }
+  ],
+  "delivery_batches": [
+    {
+      "id": "P1",
+      "focus": "police",
+      "first_sets": [
+        "patrol",
+        "SWAT",
+        "FTO",
+        "executive command"
+      ],
+      "gate": "one complete male and female rig-compatible sample per style before rank variants"
+    },
+    {
+      "id": "P2",
+      "focus": "army",
+      "first_sets": [
+        "field enlisted",
+        "field leader",
+        "officer dress",
+        "high command"
+      ],
+      "gate": "separate field and ceremonial silhouettes"
+    },
+    {
+      "id": "P3",
+      "focus": "republican_guard",
+      "first_sets": [
+        "guard duty",
+        "protection detail",
+        "ceremonial officer",
+        "senior command"
+      ],
+      "gate": "premium ceremonial tailoring and discreet protection variant"
+    },
+    {
+      "id": "P4",
+      "focus": "ems",
+      "first_sets": [
+        "paramedic",
+        "nurse",
+        "doctor",
+        "surgeon",
+        "medical leadership"
+      ],
+      "gate": "clinical role separation and hospital-safe accessories"
+    }
+  ]
+}
