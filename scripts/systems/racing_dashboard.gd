@@ -13,6 +13,18 @@ var _vehicle_select: OptionButton
 var _vehicle_ids: Array[int] = []
 var _race_title: LineEdit
 var _checkpoint_json: TextEdit
+var _schedule_poll_elapsed := 0.0
+var _schedule_week_key := ""
+var _last_hourly_notice := -1
+
+func _process(delta: float) -> void:
+    if not ApiClient.has_authenticated_session():
+        return
+    _schedule_poll_elapsed += delta
+    if _schedule_poll_elapsed >= 60.0:
+        _schedule_poll_elapsed = 0.0
+        ApiClient.fetch_v52_race_schedule()
+        ApiClient.fetch_v52_races()
 
 func configure(main_node: Node3D) -> void:
     _main = main_node
@@ -171,6 +183,24 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             ApiClient.fetch_v52_gold_balance()
         elif not success:
             _set_status("تعذر تحميل السباقات. تحقق من تسجيل الدخول واتصال السيرفر.")
+    elif operation == "v52_race_schedule":
+        if success:
+            var schedule: Variant = payload.get("data", payload)
+            if schedule is Dictionary:
+                var week_key := str(schedule.get("week_key", ""))
+                if week_key != _schedule_week_key:
+                    _schedule_week_key = week_key
+                    _last_hourly_notice = -1
+                var seconds_left := int(schedule.get("seconds_until_start", 0))
+                var race_status := str(schedule.get("race_status", ""))
+                if race_status == "running" and seconds_left == 0:
+                    _set_status("انطلق سباق الجمعة الأسبوعي! التسجيل مغلق والسباق بدأ تلقائياً.")
+                    ApiClient.fetch_v52_races()
+                elif seconds_left > 0 and seconds_left <= 86400:
+                    var hours_left := int(ceil(float(seconds_left) / 3600.0))
+                    if hours_left != _last_hourly_notice:
+                        _last_hourly_notice = hours_left
+                        _set_status("تذكير سباق الجمعة الأسبوعي: الانطلاق بعد %d ساعة تقريباً." % hours_left)
     elif operation == "v52_gold_balance":
         if success:
             var gold_data: Variant = payload.get("data", payload)
