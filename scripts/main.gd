@@ -39,6 +39,7 @@ var vehicle: CharacterBody3D
 var _vehicle_collision_layer_before_storage := 1
 var _vehicle_collision_mask_before_storage := 1
 var camera_pivot: Node3D
+var camera_spring_arm: SpringArm3D
 var camera: Camera3D
 var status_label: Label
 var mode_label: Label
@@ -869,13 +870,24 @@ func _build_player() -> void:
     camera_pivot.name = "CameraPivot"
     camera_pivot.position.y = 1.45
     player.add_child(camera_pivot)
+    camera_spring_arm = SpringArm3D.new()
+    camera_spring_arm.name = "CameraSpringArm"
+    camera_spring_arm.position = Vector3(0, 1.25, 0)
+    camera_spring_arm.spring_length = 6.8
+    camera_spring_arm.margin = 0.2
+    camera_spring_arm.collision_mask = 1
+    var camera_probe := SphereShape3D.new()
+    camera_probe.radius = 0.28
+    camera_spring_arm.shape = camera_probe
+    camera_pivot.add_child(camera_spring_arm)
+
     camera = Camera3D.new()
     camera.name = "FollowCamera"
-    camera.position = Vector3(0, 1.25, 6.8)
+    camera.position = Vector3.ZERO
     camera.rotation_degrees.x = -11
     camera.fov = 72
     camera.current = true
-    camera_pivot.add_child(camera)
+    camera_spring_arm.add_child(camera)
     player.camera_pivot = camera_pivot
 
 func _build_pedestrians() -> void:
@@ -2119,6 +2131,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             player.collision_mask = _player_collision_mask_before_vehicle
             if is_instance_valid(camera_pivot) and is_instance_valid(player): camera_pivot.reparent(player)
             camera_pivot.position = Vector3(0, 1.45, 0)
+            camera_spring_arm.position = Vector3(0, 1.25, 0)
             player.global_position = vehicle.global_position + vehicle.global_basis.x * 2.5
             player.set_physics_process(true); player.visible = true
             for child in vehicle.get_children():
@@ -2172,6 +2185,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                 player.collision_mask = _player_collision_mask_before_vehicle
                 if is_instance_valid(camera_pivot) and is_instance_valid(player): camera_pivot.reparent(player)
                 camera_pivot.position = Vector3(0, 1.45, 0)
+                camera_spring_arm.position = Vector3(0, 1.25, 0)
                 player.global_position = vehicle.global_position + vehicle.global_basis.x * 2.5
                 player.visible = true
                 player.set_physics_process(true)
@@ -2190,6 +2204,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                 player.collision_mask = _player_collision_mask_before_vehicle
                 if is_instance_valid(camera_pivot) and is_instance_valid(player): camera_pivot.reparent(player)
                 camera_pivot.position = Vector3(0, 1.45, 0)
+                camera_spring_arm.position = Vector3(0, 1.25, 0)
                 player.global_position = vehicle.global_position + vehicle.global_basis.x * 2.5
                 player.visible = true
                 player.set_physics_process(true)
@@ -2795,8 +2810,9 @@ func _toggle_vehicle() -> void:
                 engine_state["engine_on"] = true
                 VitalsVehicleSystem.set_vehicle_snapshot(str(active_server_vehicle_id), engine_state)
             camera_pivot.reparent(vehicle)
-            camera_pivot.position = Vector3(0, 2.8, 7.0)
+            camera_pivot.position = Vector3(0, 1.2, 0)
             camera_pivot.rotation = Vector3.ZERO
+            camera_spring_arm.position = Vector3(0, 0.7, 0)
             _set_status("دخلت المركبة. استخدم W/A/S/D أو أزرار الشاشة؛ أعد المركبة للمرآب لإنهاء العهدة.")
         else:
             _set_status("اقترب من المركبة ثم اضغط دخول/خروج.")
@@ -2807,6 +2823,7 @@ func _toggle_vehicle() -> void:
         player.collision_mask = _player_collision_mask_before_vehicle
         camera_pivot.reparent(player)
         camera_pivot.position = Vector3(0, 1.45, 0)
+        camera_spring_arm.position = Vector3(0, 1.25, 0)
         player.global_position = vehicle.global_position + vehicle.global_basis.x * 2.5
         player.visible = true
         player.set_physics_process(true)
@@ -4742,7 +4759,7 @@ func _input(event: InputEvent) -> void:
             var ids := _touch_points.keys()
             var pinch_distance := Vector2(_touch_points[ids[0]]).distance_to(Vector2(_touch_points[ids[1]]))
             if _pinch_last_distance > 0.0 and is_instance_valid(camera):
-                camera.position.z = clampf(camera.position.z - (pinch_distance - _pinch_last_distance) * 0.018, 4.0, 11.0)
+                camera_spring_arm.spring_length = clampf(camera_spring_arm.spring_length - (pinch_distance - _pinch_last_distance) * 0.018, 4.0, 11.0)
             _pinch_last_distance = pinch_distance
         elif event.index == touch_look_index:
             _rotate_camera(event.relative)
@@ -4750,9 +4767,9 @@ func _input(event: InputEvent) -> void:
         _rotate_camera(event.relative)
     elif event is InputEventMouseButton and event.pressed and is_instance_valid(camera):
         if event.button_index == MOUSE_BUTTON_WHEEL_UP:
-            camera.position.z = maxf(4.0, camera.position.z - 0.6)
+            camera_spring_arm.spring_length = maxf(4.0, camera_spring_arm.spring_length - 0.6)
         elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-            camera.position.z = minf(11.0, camera.position.z + 0.6)
+            camera_spring_arm.spring_length = minf(11.0, camera_spring_arm.spring_length + 0.6)
     elif event is InputEventKey and event.pressed and not event.echo:
         if event.keycode == KEY_E:
             _toggle_vehicle()
@@ -4767,9 +4784,8 @@ func _rotate_camera(delta_pos: Vector2) -> void:
     if not camera_pivot:
         return
     camera_pivot.rotation.y -= delta_pos.x * 0.004
-    var cam := camera_pivot.get_node_or_null("FollowCamera") as Camera3D
-    if cam:
-        cam.rotation.x = clamp(cam.rotation.x - delta_pos.y * 0.003, -0.5, 0.25)
+    if is_instance_valid(camera):
+        camera.rotation.x = clampf(camera.rotation.x - delta_pos.y * 0.003, -0.5, 0.25)
 
 func _notification(what: int) -> void:
     if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:

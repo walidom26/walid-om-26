@@ -21,6 +21,35 @@ func _run() -> void:
     await physics_frame
     await process_frame
 
+    var local_player := game.get_node_or_null("LocalPlayer") as CharacterBody3D
+    _check(local_player != null, "إنشاء لاعب محلي صالح للكاميرا")
+    if local_player != null:
+        var camera_pivot := local_player.get_node_or_null("CameraPivot") as Node3D
+        var camera_arm := camera_pivot.get_node_or_null("CameraSpringArm") as SpringArm3D if camera_pivot != null else null
+        var follow_camera := camera_arm.get_node_or_null("FollowCamera") as Camera3D if camera_arm != null else null
+        _check(camera_arm != null and follow_camera != null,
+            "كاميرا اللاعب مثبتة على ذراع تتبع قابل للاصطدام")
+        if camera_arm != null:
+            _check((camera_arm.collision_mask & 1) != 0 and camera_arm.shape is SphereShape3D,
+                "ذراع الكاميرا يفحص اصطدام الجدران والأجسام بهامش آمن")
+            _check(camera_arm.spring_length >= 4.0 and camera_arm.spring_length <= 11.0,
+                "مسافة الكاميرا محصورة ضمن مجال تكبير مناسب للهاتف")
+            var camera_wall := StaticBody3D.new()
+            camera_wall.name = "CameraCollisionRegressionWall"
+            var wall_shape := CollisionShape3D.new()
+            var wall_box := BoxShape3D.new()
+            wall_box.size = Vector3(4.0, 4.0, 0.5)
+            wall_shape.shape = wall_box
+            camera_wall.add_child(wall_shape)
+            root.add_child(camera_wall)
+            camera_wall.global_position = local_player.global_position + Vector3(0.0, 2.7, 3.0)
+            await physics_frame
+            await physics_frame
+            _check(camera_arm.get_hit_length() < camera_arm.spring_length - 0.5,
+                "ذراع الكاميرا يتوقف فعلياً أمام جدار بدلاً من اختراقه")
+            camera_wall.queue_free()
+            await physics_frame
+
     var expansion := game.get_node_or_null("WorldExpansion")
     if expansion == null:
         _fail("طبقة WorldExpansion غير موجودة في المشهد")

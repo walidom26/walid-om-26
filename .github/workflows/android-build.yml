@@ -746,6 +746,7 @@ jobs:
         run: |
           python tests/test_project_integrity.py
           python tests/test_vehicle_assets.py
+          python tests/test_v45_vehicle_tuning.py
           python tests/test_city_venues.py
           python tests/test_hospital_three_floor_layout.py
           python tests/test_hospital_medical_supply.py

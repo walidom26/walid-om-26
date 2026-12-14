@@ -18,11 +18,11 @@ class V45VehicleTuningTests(unittest.TestCase):
         cls.main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
         cls.manifest = json.loads((ROOT / "assets/models/vehicles/vehicle_asset_manifest.json").read_text(encoding="utf-8"))
 
-    def test_25_vehicle_models_are_manifested(self):
+    def test_35_vehicle_models_are_manifested(self):
         records = self.manifest["vehicles"]
-        self.assertEqual(self.manifest["count"], 25)
-        self.assertEqual(len(records), 25)
-        self.assertEqual(len({r["id"] for r in records}), 25)
+        self.assertEqual(self.manifest["count"], 35)
+        self.assertEqual(len(records), 35)
+        self.assertEqual(len({r["id"] for r in records}), 35)
         for record in records:
             self.assertTrue((ROOT / record["path"].replace("res://", "")).is_file())
 
@@ -43,6 +43,16 @@ class V45VehicleTuningTests(unittest.TestCase):
         self.assertIn('func upgrade_owned_vehicle(vehicle_id: int, upgrade: String)', self.client)
         self.assertIn('"/vehicles/%d/upgrade" % vehicle_id', self.client)
         self.assertIn('"vehicle_upgrade"', self.client)
+
+    def test_collision_damage_uses_velocity_into_surface(self):
+        self.assertIn("var pre_collision_velocity := velocity", self.vehicle)
+        self.assertIn("_check_collision_damage(pre_collision_velocity)", self.vehicle)
+        self.assertIn("for index in range(get_slide_collision_count()):", self.vehicle)
+        self.assertIn("var approach_speed := maxf(0.0, -pre_collision_velocity.dot(collision_normal))", self.vehicle)
+        self.assertIn("if approach_speed > impact_speed:", self.vehicle)
+        self.assertIn("if impact_speed < 8.0:", self.vehicle)
+        self.assertNotIn("absf(speed) < 8.0", self.vehicle)
+        self.assertIn("speed = move_toward(speed, 0.0, impact_speed * 0.55)", self.vehicle)
 
     def test_vehicle_physics_consumes_upgrade_levels(self):
         for field in ["engine_level", "brake_level", "suspension_level", "performance_level"]:
