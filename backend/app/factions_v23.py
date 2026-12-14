@@ -9,6 +9,8 @@ from datetime import datetime, timezone
 def install(app, ns):
     """Register V23 models and routes against the established V22 application namespace."""
     globals().update(ns)
+    from app.faction_service_points_v41 import install_service_point_tables, award_task_points
+    service_point_balances, service_point_ledger = install_service_point_tables(Base.metadata, engine)
     from sqlalchemy import Boolean, Column, ForeignKey, Integer, String, Text, DateTime, UniqueConstraint, select, or_
     from sqlalchemy.orm import Mapped, mapped_column
     from pydantic import BaseModel, Field
@@ -346,8 +348,14 @@ def install(app, ns):
         else:
             row.score, row.passed, row.completed_at = score, passed, datetime.now(timezone.utc)
         record_action(db, member, account, "training.complete", None, f"{course_id};score={score}/{len(course[3])};passed={passed}", "passed" if passed else "failed")
+        training_points_awarded = 0
+        if passed and member.faction_id in ("police", "army", "republican_guard", "ems"):
+            training_points_awarded = award_task_points(
+                db, service_point_balances, service_point_ledger,
+                account.id, member.faction_id, -row.id, 50, "training:" + course_id,
+            )
         db.commit()
-        return {"course_id": course_id, "score": score, "total": len(course[3]), "passed": passed, "required": course[2]}
+        return {"course_id": course_id, "score": score, "total": len(course[3]), "passed": passed, "required": course[2], "service_points_awarded": training_points_awarded}
 
     # One authoritative operational action endpoint covers police detention, search, transport,
     # investigation and SWAT deployment. It persists an RP record; it is not a client-side button gate.
