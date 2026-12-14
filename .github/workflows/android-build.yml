@@ -401,7 +401,15 @@ jobs:
             exit 1
           fi
           chmod +x "$GODOT_BIN"
-          "$GODOT_BIN" --headless --path . --script tests/account_flow_runtime.gd 2>&1 | tee /tmp/godot-account-flow.log
+          cat > tests/account_flow_runtime.ci.tscn <<'EOF'
+          [gd_scene load_steps=2 format=3]
+
+          [ext_resource type="Script" path="res://tests/account_flow_runtime.gd" id="1"]
+
+          [node name="AccountFlowRuntime" type="Node"]
+          script = ExtResource("1")
+          EOF
+          "$GODOT_BIN" --headless --path . res://tests/account_flow_runtime.ci.tscn 2>&1 | tee /tmp/godot-account-flow.log
           if grep -E '^(ERROR:|SCRIPT ERROR:|Parse Error:|Assertion failed:)' /tmp/godot-account-flow.log; then
             echo "Global-account and per-server character runtime flow failed."
             cat /tmp/wise-city-account-api.log
