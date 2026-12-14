@@ -726,3 +726,9 @@ require(brand_asset.is_file(), "WISE CITY splash artwork exists for startup bran
 require('load("res://assets/ui/wise_city_splash.svg")' in bootstrap_source, "Android bootstrap loads the WISE CITY splash artwork")
 require('name = "WiseCityBootLogo"' in bootstrap_source and 'Vector2(320, 180)' in bootstrap_source, "startup logo has a bounded mobile-friendly 16:9 presentation")
 require('name = "WiseCityBootBrand"' in bootstrap_source and 'STRETCH_KEEP_ASPECT_COVERED' in bootstrap_source, "startup background uses branded artwork without distorting its aspect ratio")
+
+project_source = (ROOT / "project.godot").read_text(encoding="utf-8")
+app_icon = ROOT / "assets/ui/wise_city_app_icon.svg"
+require(app_icon.is_file(), "premium WISE CITY application icon exists")
+require('config/icon="res://assets/ui/wise_city_app_icon.svg"' in project_source, "Godot exports the WISE CITY branded application icon")
+require('boot_splash/image="res://assets/ui/wise_city_splash.svg"' in project_source, "Godot engine splash uses the WISE CITY branded artwork")
