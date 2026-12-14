@@ -83,13 +83,28 @@ def register_v41(app, ns):
             if needle and needle not in profile.display_name.casefold():
                 continue
             rank = rank_payload(actor.faction_id, membership.rank)
-            search_matched.append({
+            reprimands_table = Account.metadata.tables.get("faction_member_reprimands")
+            reprimand_count = 0
+            if reprimands_table is not None:
+                reprimand_count = int(db.scalar(
+                    select(func.count()).select_from(reprimands_table).where(
+                        reprimands_table.c.account_id == member_account.id,
+                        reprimands_table.c.faction_id == actor.faction_id,
+                    )
+                ) or 0)
+            entry = {
                 "character_name": profile.display_name,
                 "rank_number": rank["rank_number"],
                 "rank_name": rank["rank_name"],
                 "online": is_online,
                 "on_duty": bool(membership.on_duty),
-            })
+                "reprimands": reprimand_count,
+            }
+            # Expose action target IDs only to command members who can manage this lower rank.
+            actor_rank = int(actor.rank or 1) - 1
+            if actor_rank in (11, 12, 13) and rank["rank_number"] < actor_rank and not (actor_rank in (11, 12) and rank["rank_number"] >= 11):
+                entry["target_account_id"] = int(member_account.id)
+            search_matched.append(entry)
         # Header counts stay stable while the user switches the online/offline filter.
         total = len(search_matched)
         online_count = sum(1 for item in search_matched if item["online"])
