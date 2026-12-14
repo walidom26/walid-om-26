@@ -423,5 +423,70 @@
       "A promotion or demotion must include a reason, actor, target, old rank, new rank, faction, server/character, timestamp and audit event.",
       "All actions are validated server-side against the authoritative membership table and same-faction boundary."
     ]
+  },
+  "rank_progression": {
+    "title": "Faction rank points and manual promotion",
+    "applies_to": [
+      "police",
+      "army",
+      "republican_guard",
+      "ems"
+    ],
+    "starting_rank": 0,
+    "points_name": "faction_service_points",
+    "thresholds_status": "configurable_balance_values_require_gameplay_validation",
+    "threshold_rule": "Each next rank requires strictly more cumulative eligible faction service points than the previous rank. Exact thresholds are configured per faction and target rank; they must not be hardcoded in client UI.",
+    "requirements": [
+      "A member cannot be promoted unless their authoritative faction service points meet the configured threshold for the target rank.",
+      "Points are earned only from server-validated eligible faction duties, tasks, training, and approved activities; client-submitted point totals are never trusted.",
+      "Points and rank progress are faction-specific and are not transferable between factions or characters.",
+      "Reaching the required points only unlocks promotion eligibility; it never changes the member's rank automatically.",
+      "A promotion still requires an explicit authorized command by the rank-13 commander or a rank-12/rank-11 deputy, subject to their target-rank limits.",
+      "The server rechecks points, current rank, faction membership, duty/leave status, qualifications, and actor authority at the moment of promotion.",
+      "A demotion does not grant a promotion or bypass point requirements; point retention or reset behavior is a separate configurable discipline policy."
+    ],
+    "promotion_limits": {
+      "rank_13_commander": {
+        "can_promote": true,
+        "max_target_rank": 12
+      },
+      "rank_12_deputy": {
+        "can_promote": true,
+        "max_target_rank": 10
+      },
+      "rank_11_deputy": {
+        "can_promote": true,
+        "max_target_rank": 10
+      }
+    },
+    "ui": {
+      "show_current_rank": true,
+      "show_current_points": true,
+      "show_next_rank_threshold": true,
+      "show_points_remaining": true,
+      "show_eligibility_state": true,
+      "eligible_state_text": "مستوفٍ للنقاط — بانتظار قرار القيادة",
+      "never_show_auto_promotion_countdown": true
+    },
+    "audit_fields": [
+      "actor_account_id",
+      "target_account_id",
+      "faction_id",
+      "server_id",
+      "character_id",
+      "old_rank",
+      "new_rank",
+      "points_at_promotion",
+      "required_points",
+      "reason",
+      "created_at"
+    ],
+    "security": [
+      "points are server-authoritative",
+      "prevent duplicate point awards by activity event id",
+      "rate-limit point awarding",
+      "audit manual adjustments",
+      "reject promotion if target threshold is not met"
+    ]
   }
 }
