@@ -1,3 +1,6 @@
+import json
+from pathlib import Path
+
 from app.faction_command_v42 import allowed_member_actions, can_manage_rank, canonical_rank
 
 
@@ -41,3 +44,20 @@ def test_rank_nine_and_ten_cannot_change_rank():
     assert can_manage_rank(10, 9)
     assert "promote" not in allowed_member_actions(10, 9)
     assert "demote" not in allowed_member_actions(9, 8)
+
+
+def test_authority_catalog_matches_server_enforced_rank_limits():
+    root = Path(__file__).resolve().parents[2]
+    catalog = json.loads((root / "assets/catalogs/faction_rank_authority.v1.json").read_text(encoding="utf-8"))
+    assert catalog["rank_model"]["minimum"] == 0
+    assert catalog["rank_model"]["maximum"] == 13
+    for faction_id in ("police", "army", "republican_guard", "ems"):
+        ranks = catalog["rank_catalog"]["factions"][faction_id]["ranks"]
+        assert [item["rank"] for item in ranks] == list(range(14))
+    limits = catalog["rank_progression"]["promotion_limits"]
+    assert limits["rank_13_commander"]["max_target_rank_before_promotion"] == 11
+    assert limits["rank_13_commander"]["max_promoted_rank"] == 12
+    for key in ("rank_12_deputy", "rank_11_deputy"):
+        assert limits[key]["max_target_rank_before_promotion"] == 9
+        assert limits[key]["max_promoted_rank"] == 10
+    assert catalog["migration_blockers"] == []
