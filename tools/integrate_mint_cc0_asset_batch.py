@@ -195,7 +195,9 @@ def patch_ci() -> None:
 def main() -> None:
     patch_world()
     patch_main()
-    patch_ci()
+    # The import workflow token cannot modify GitHub Actions workflows.
+    # The dedicated workflow already runs the integration test, so keep this
+    # asset commit limited to runtime code, license evidence and verified GLBs.
     print("Integrated 7 CC0 building variants and CC0 police, guard, hospital, bar, government and EMS interior assets.")
 
 if __name__ == "__main__":
