@@ -95,8 +95,11 @@ jobs:
       # even though the final export target is Android.
       - name: Install Linux runtime dependency for LiveKit project scan
         run: |
+          set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y libpipewire-0.3-0
+          # Ubuntu 24.04 uses the t64 package name; retain a fallback for runner image transitions.
+          sudo apt-get install -y libpipewire-0.3-0t64 || sudo apt-get install -y libpipewire-0.3-0
+          ldconfig -p | grep -F 'libpipewire-0.3.so.0'
 
       # Install the exact versioned template directory Godot checks. This also
       # avoids a stale action cache hiding a missing Android template.
