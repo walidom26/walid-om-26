@@ -159,6 +159,19 @@ func fetch_v41_faction_progression() -> Error:
 func fetch_v41_faction_service_points_ledger(limit: int = 10) -> Error:
     return _send("v41_faction_service_points_ledger", "/v41/factions/service-points/ledger?limit=" + str(clampi(limit, 1, 50)), HTTPClient.METHOD_GET, {}, true)
 
+func manage_v42_faction_member(action: String, target_account_id: int, reason: String) -> Error:
+    var routes := {
+        "promote": "/v42/factions/members/promote",
+        "demote": "/v42/factions/members/demote",
+        "reprimand": "/v42/factions/members/reprimand",
+        "expel": "/v42/factions/members/expel"
+    }
+    if not routes.has(action) or target_account_id <= 0 or reason.strip_edges().length() < 5:
+        return ERR_INVALID_PARAMETER
+    return _send("v42_faction_member_" + action, routes[action], HTTPClient.METHOD_POST,
+        {"target_account_id": target_account_id, "reason": reason.strip_edges()}, true)
+
+
 func fetch_v23_faction_catalog() -> Error:
     return _send("v23_faction_catalog", "/v23/factions/catalog", HTTPClient.METHOD_GET, {}, false)
 
