@@ -3027,6 +3027,7 @@ func _enter_interior(display_name: String, role: String, origin: Vector3) -> voi
         police_hq_offset = offset
         police_hq_floor = 0
         police_hq_points = POLICE_HEADQUARTERS.build(interior_root, offset)
+        _add_fitted_mint_asset("interiors", "police_station_interior", offset + Vector3(-10.0, 0.05, -5.0), Vector3(5.73, 2.523, 5.1))
         _add_recruitment_marker("police", offset + Vector3(0, 4.28, 8.5), Color("#0088FF"))
         _add_interview_room_marker(offset + Vector3(-10.5, 4.3, -7.0), Color("#0088FF"))
         player.global_position = offset + Vector3(0, 0.25, 5.5)
@@ -3047,6 +3048,8 @@ func _enter_interior(display_name: String, role: String, origin: Vector3) -> voi
         guard_floor = 0
         active_guard_site = "hq"
         guard_points = GUARD_FACILITIES.build_headquarters(interior_root, offset)
+        _add_fitted_mint_asset("interiors", "prison_cell_interior", offset + Vector3(-11.0, 0.05, -4.5), Vector3(1.86, 1.74, 2.46))
+        _add_fitted_mint_asset("interiors", "prison_cell_interior", offset + Vector3(11.0, 0.05, -4.5), Vector3(3.8, 2.8, 4.0))
         _add_recruitment_marker("republican_guard", offset + Vector3(-10, 0.12, 4.6), Color("#2B303A"))
         _add_interview_room_marker(offset + Vector3(0.0, 4.1, -5.0), Color("#2B303A"))
         active_interior_name = "مقر الحرس الجمهوري"
@@ -3113,13 +3116,10 @@ func _enter_interior(display_name: String, role: String, origin: Vector3) -> voi
                     _add_vinish_furniture("chairs/bentwood-chair", table_pos + Vector3(side*1.25,0,0), PI*0.5, Vector3(0.7,0.95,0.7))
         _build_food_service_panel("مطعم وايز • الطلب من الخادم", [["sandwich","طلب وجبة"],["water","طلب ماء"]])
     elif role == "Bar":
-        _interior_box("LoungeBarCounter", offset + Vector3(0,0.72,-5.0), Vector3(9.0,1.4,1.4), Color(0.20,0.12,0.09))
-        _interior_box("LoungeBackBar", offset + Vector3(0,2.3,-8.5), Vector3(8.0,2.4,0.35), Color(0.25,0.16,0.10))
+        _add_fitted_mint_asset("interiors", "pub_bar_interior", offset + Vector3(0,0,-5.0), Vector3(7.64,2.968,4.36))
         _add_vinish_furniture("sofas/curved-velvet-sofa", offset + Vector3(0,0,3.0), PI, Vector3(2.8,1.0,1.2))
         for x in [-5.5,5.5]:
             _add_vinish_furniture("chairs/wingback-chair", offset + Vector3(x,0,2.4), PI, Vector3(0.95,1.1,1.0))
-        for x in [-4.0,0.0,4.0]:
-            _add_vinish_furniture("chairs/counter-stool", offset + Vector3(x,0,-2.7), PI, Vector3(0.58,0.92,0.58))
         _build_food_service_panel("وايز لاونج • مشروبات غير كحولية", [["water","طلب مشروب"],["sandwich","طلب وجبة خفيفة"]])
         INTERACTION_ZONE_CATALOG.make_custom_zone(interior_root, "BarStageInteraction", "المسرح والرقص", "bar_stage", Color("#FFD600"), "", 1, "", offset + Vector3(0, 0.08, 2.0), {"faction":"commerce"}, "$")
     elif role == "Trading Center":
@@ -3247,9 +3247,7 @@ func _enter_interior(display_name: String, role: String, origin: Vector3) -> voi
         _interior_box("GuardOpsDesk", offset + Vector3(-4,2.1,-3.0), Vector3(3.0,0.8,1.2), Color(0.18,0.22,0.24))
         _interior_box("GuardMeetingScreen", offset + Vector3(4,3.45,-7.0), Vector3(4.0,1.0,0.12), Color(0.10,0.23,0.30))
     elif role == "Government":
-        _interior_box("CityHallCounter", offset + Vector3(0,0.65,-3.0), Vector3(8.0,1.2,1.0), Color(0.38,0.34,0.27))
-        for x in [-5.5,5.5]:
-            _interior_box("GovernmentOfficeDesk", offset + Vector3(x,0.55,1.0), Vector3(2.8,1.0,1.2), Color(0.30,0.23,0.16))
+        _add_fitted_mint_asset("interiors", "office_reception_lobby", offset + Vector3(0,0,-3.0), Vector3(4.76,3.126,3.64))
         _add_vinish_furniture("sofas/tufted-leather-sofa", offset + Vector3(0,0,2.7),
             PI, Vector3(2.2,0.95,1.0))
         _add_vinish_furniture("chairs/wingback-chair", offset + Vector3(-3.7,0,2.3),
@@ -3260,6 +3258,7 @@ func _enter_interior(display_name: String, role: String, origin: Vector3) -> voi
         for x in [-5.0,0.0,5.0]:
             _interior_box("EMSBed", offset + Vector3(x,0.35,1.5), Vector3(2.2,0.45,3.0), Color(0.83,0.88,0.89))
             _interior_box("EMSMonitor", offset + Vector3(x,1.35,-1.0), Vector3(0.8,1.0,0.25), Color(0.12,0.35,0.36))
+        _add_fitted_mint_asset("interiors", "dental_clinic_room", offset + Vector3(9.0,0.0,1.5), Vector3(3.8,4.4,4.75))
     elif role == "Mechanic":
         for x in [-5.5, 0.0, 5.5]:
             _interior_box("MechanicServiceBay", offset + Vector3(x,0.12,1.0), Vector3(4.2,0.24,6.0), Color(0.24,0.27,0.29))
@@ -3321,6 +3320,31 @@ func _add_fitted_user_material(relative_path: String, pos: Vector3, target_size:
     var instance: Node3D = USER_MATERIAL_FITTER.create_fitted(path, pos, target_size, yaw)
     if is_instance_valid(instance) and is_instance_valid(interior_root):
         interior_root.add_child(instance)
+    return instance
+
+
+func _add_fitted_mint_asset(category: String, asset_name: String, pos: Vector3,
+        target_size: Vector3, yaw: float = 0.0) -> Node3D:
+    var path := "res://assets/models/external/cc0_" + category + "/mint/" + asset_name + ".glb"
+    if not ResourceLoader.exists(path):
+        push_warning("[MintCC0] Missing imported asset: " + path)
+        return null
+    var instance: Node3D = USER_MATERIAL_FITTER.create_fitted(path, pos, target_size, yaw)
+    if is_instance_valid(instance) and is_instance_valid(interior_root):
+        instance.set_meta("asset_license", "CC0 1.0 Universal")
+        instance.set_meta("asset_source", "Mint")
+        interior_root.add_child(instance)
+        if category == "medical" or asset_name == "prison_cell_interior":
+            var blocker := StaticBody3D.new()
+            blocker.name = "MintMedicalCollision_" + asset_name
+            blocker.position = pos
+            blocker.rotation.y = yaw
+            var collision := CollisionShape3D.new()
+            var shape := BoxShape3D.new()
+            shape.size = target_size
+            collision.shape = shape
+            blocker.add_child(collision)
+            interior_root.add_child(blocker)
     return instance
 
 
@@ -3835,6 +3859,7 @@ func _build_hospital_interior(o: Vector3) -> void:
     # Dedicated ambulance bays remain clear of the lift and pedestrian route.
     for bay_x in [-10.0,-3.5,3.5,10.0]:
         _interior_box("Hospital_AmbulanceBayMarking",o+Vector3(bay_x,-4.985,-7.0),Vector3(0.12,0.025,8.0),Color(0.92,0.91,0.76))
+    _add_fitted_mint_asset("medical", "ambulance_medical_stretcher", o + Vector3(-10.0, -5.0, 5.0), Vector3(1.21, 1.55, 1.9))
     _interior_collision_box("Hospital_MedicalStoreCounterCollider",o+Vector3(-11.5,-4.35,6.5),Vector3(5.0,1.3,1.2),teal)
     _add_fitted_user_material("hospital/reception_desk",o+Vector3(-11.5,-5.0,6.5),Vector3(5.0,2.6,1.8))
     _interior_box("Hospital_MedicalStoreSign",o+Vector3(-11.5,-1.35,5.2),Vector3(4.5,0.12,0.12),teal)
@@ -3857,17 +3882,15 @@ func _build_hospital_interior(o: Vector3) -> void:
     for x in [-9,-4,4,9]:
         _interior_box("Hospital_ClinicalCrossWall",o+Vector3(x,1.55,2.2),Vector3(4.3,3.1,0.18),wall)
     for x in [-7.0,0.0,7.0]:
-        _interior_box("Hospital_ExamBed",o+Vector3(x,0.42,-0.25),Vector3(2.3,0.48,3.4),Color(0.84,0.91,0.92))
-        _interior_box("Hospital_ExamPillow",o+Vector3(x,0.72,-1.25),Vector3(1.25,0.18,0.7),white)
+        _add_fitted_mint_asset("medical", "adjustable_hospital_bed", o + Vector3(x,0.0,-0.25), Vector3(0.93,1.09,1.88))
         _interior_box("Hospital_VitalMonitor",o+Vector3(x+1.2,1.45,-2.5),Vector3(0.75,1.05,0.22),Color(0.10,0.18,0.20))
         _interior_box("Hospital_MonitorScreen",o+Vector3(x+1.2,1.52,-2.63),Vector3(0.55,0.38,0.04),Color(0.13,0.72,0.56))
         _interior_box("Hospital_InstrumentCart",o+Vector3(x-1.2,0.58,1.15),Vector3(0.8,1,0.65),Color(0.73,0.77,0.77))
-    _interior_box("Hospital_ORFloor",o+Vector3(10.2,0.015,7.4),Vector3(10.7,0.06,10.8),Color(0.20,0.39,0.38))
-    _interior_box("Hospital_OperatingTable",o+Vector3(10.2,0.72,7.2),Vector3(2.7,0.55,4.2),Color(0.85,0.88,0.86))
-    _interior_box("Hospital_SurgicalLamp",o+Vector3(10.2,3.35,7.2),Vector3(3.2,0.25,1.4),Color(0.91,0.89,0.70))
-    _interior_box("Hospital_ORMonitor",o+Vector3(13.6,1.55,6),Vector3(0.65,1.2,0.25),blue)
+    _interior_box("Hospital_RadiologyFloor",o+Vector3(10.2,0.015,7.4),Vector3(10.7,0.06,10.8),Color(0.20,0.39,0.38))
+    _add_fitted_mint_asset("medical", "ct_scanner_machine", o + Vector3(10.2,0.0,7.2), Vector3(1.88,1.75,1.61))
+    _interior_box("Hospital_RadiologyMonitor",o+Vector3(13.6,1.55,6),Vector3(0.65,1.2,0.25),blue)
     for z in [5.0,9.0]:
-        _interior_box("Hospital_WardBed",o+Vector3(-10.5,0.42,z),Vector3(2.25,0.48,3.3),Color(0.83,0.89,0.91))
+        _add_fitted_mint_asset("medical", "adjustable_hospital_bed", o + Vector3(-10.5,0.0,z), Vector3(0.93,1.09,1.88))
         _interior_box("Hospital_WardMonitor",o+Vector3(-8.9,1.45,z-0.8),Vector3(0.6,1,0.22),teal)
     _interior_box("Hospital_PharmaceuticalCabinet",o+Vector3(-13.5,1.1,10.5),Vector3(2,2.2,0.7),Color(0.74,0.80,0.77))
     _interior_box("Hospital_Elevator",o+Vector3(0,1.5,10.2),Vector3(3.2,3,0.25),blue)
