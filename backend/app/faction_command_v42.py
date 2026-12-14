@@ -32,7 +32,9 @@ def allowed_member_actions(actor_rank: int, target_rank: int) -> list[str]:
         return []
     actions: list[str] = []
     if actor_rank >= 11:
-        actions.extend(["promote", "demote"])
+        if actor_rank == 13 or target_rank < 10:
+            actions.append("promote")
+        actions.append("demote")
     if actor_rank >= 9:
         actions.append("reprimand")
     if actor_rank >= 10:
@@ -162,8 +164,8 @@ def register_v42(app, ns):
     @app.post("/v42/factions/members/promote")
     def v42_faction_promote(data: FactionCommandAction, account=Depends(current_account), db=Depends(db_dep)):
         actor, target, target_account, actor_rank, target_rank = load_command_target(account, data.target_account_id, "promote", db)
-        if target_rank >= 12:
-            raise HTTPException(403, "لا يمكن إنشاء قائد إضافي أو ترقية نائب إلى رتبة القائد")
+        if target_rank >= 12 or (actor_rank in (11, 12) and target_rank >= 10):
+            raise HTTPException(403, "لا يمكن تجاوز حدود الترقية المخصصة لرتبتك")
         next_rank = target_rank + 1
         target.rank = next_rank + 1
         write_audit(db, account, actor, actor_rank, target_account, target_rank, "faction.member.promote",
