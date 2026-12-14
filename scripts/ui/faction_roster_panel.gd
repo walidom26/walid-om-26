@@ -10,6 +10,8 @@ var sort_filter: OptionButton
 var roster_column: VBoxContainer
 var summary_label: Label
 var progression_label: Label
+var points_progress: ProgressBar
+var rank_ladder_column: VBoxContainer
 var status_label: Label
 var page_label: Label
 var _page := 1
@@ -61,6 +63,17 @@ func _build_ui() -> void:
     progression_label = Label.new()
     progression_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     column.add_child(progression_label)
+    points_progress = ProgressBar.new()
+    points_progress.custom_minimum_size = Vector2(0, 14)
+    points_progress.show_percentage = false
+    points_progress.visible = false
+    column.add_child(points_progress)
+    var ladder_title := Label.new()
+    ladder_title.text = "سُلّم الرتب"
+    column.add_child(ladder_title)
+    rank_ladder_column = VBoxContainer.new()
+    rank_ladder_column.add_theme_constant_override("separation", 2)
+    column.add_child(rank_ladder_column)
 
     search_input = LineEdit.new()
     search_input.placeholder_text = "ابحث باسم الشخصية..."
@@ -163,6 +176,19 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
             elif next_rank != null:
                 point_text += "\nحدود النقاط لم تُضبط بعد على الخادم."
             progression_label.text = "رتبتك: %s ( %d )\n%s\n%s\nالترقية يقررها القائد يدوياً." % [str(payload.get("rank_name", "غير محدد")), rank_no, next_text, point_text]
+            points_progress.visible = threshold_configured and next_rank != null
+            if points_progress.visible:
+                points_progress.max_value = max(1, int(payload.get("next_rank_required_points", 1)))
+                points_progress.value = min(points, points_progress.max_value)
+            for child in rank_ladder_column.get_children():
+                child.queue_free()
+            var rank_rows: Array = payload.get("rank_catalog", []) if payload.get("rank_catalog", []) is Array else []
+            for rank_row in rank_rows:
+                var rank_line := Label.new()
+                var marker := "●" if bool(rank_row.get("is_current", false)) else ("◉" if bool(rank_row.get("is_next", false)) else "○")
+                var required := " — %d نقطة" % int(rank_row.get("required_points", 0)) if rank_row.get("required_points", null) != null else ""
+                rank_line.text = "%s  %02d  %s%s" % [marker, int(rank_row.get("rank_number", 0)), str(rank_row.get("rank_name", "")), required]
+                rank_ladder_column.add_child(rank_line)
         else:
             progression_label.text = "تعذر تحميل سلم الرتب: " + str(payload.get("detail", ""))
         return
