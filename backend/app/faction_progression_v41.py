@@ -18,6 +18,12 @@ RANKS = {
 FACTION_NAMES = {"police": "الشرطة", "army": "الجيش", "republican_guard": "الحرس الجمهوري", "ems": "الطب والإسعاف"}
 
 
+def rank_payload(faction_id: str, legacy_rank: int):
+    names = RANKS.get(faction_id, [])
+    index = max(0, min(int(legacy_rank or 1) - 1, len(names) - 1))
+    return {"rank_number": index, "rank_name": names[index] if names else "غير محدد"}
+
+
 def register_v41(app, ns):
     Account = ns["Account"]
     Profile = ns["Profile"]
@@ -25,11 +31,6 @@ def register_v41(app, ns):
     current_account = ns["current_account"]
     db_dep = ns["db_dep"]
     live_world = ns["live_world"]
-
-    def rank_payload(faction_id: str, legacy_rank: int):
-        names = RANKS.get(faction_id, [])
-        index = max(0, min(int(legacy_rank or 1) - 1, len(names) - 1))
-        return {"rank_number": index, "rank_name": names[index] if names else "غير محدد"}
 
     @app.get("/v41/factions/members")
     def v41_faction_members(
