@@ -717,3 +717,12 @@ require('ClassDB.class_exists("LiveKitRoom")' in voice_client and 'capture_frame
 require('VoiceInterviewSystem.speaking_changed.connect(_on_speaking_changed)' in recruitment_ui and 'if not VoiceInterviewSystem.voice_connected' in recruitment_ui, "voice indicator is wired and passing an interview requires a connected media client")
 require('FactionRecruitmentSystem="*res://scripts/systems/faction_recruitment_system.gd"' in project and 'VoiceInterviewSystem="*res://scripts/systems/voice_interview_system.gd"' in project, "V65 recruitment and voice services are registered as autoloads")
 print("V65 faction recruitment integrity checks passed; native LiveKit media and Android runtime still require device verification.")
+
+
+# Branded Android startup uses the same WISE CITY artwork as the login identity.
+bootstrap_source = (ROOT / "scripts/bootstrap.gd").read_text(encoding="utf-8")
+brand_asset = ROOT / "assets/ui/wise_city_splash.svg"
+require(brand_asset.is_file(), "WISE CITY splash artwork exists for startup branding")
+require('load("res://assets/ui/wise_city_splash.svg")' in bootstrap_source, "Android bootstrap loads the WISE CITY splash artwork")
+require('name = "WiseCityBootLogo"' in bootstrap_source and 'Vector2(320, 180)' in bootstrap_source, "startup logo has a bounded mobile-friendly 16:9 presentation")
+require('name = "WiseCityBootBrand"' in bootstrap_source and 'STRETCH_KEEP_ASPECT_COVERED' in bootstrap_source, "startup background uses branded artwork without distorting its aspect ratio")
