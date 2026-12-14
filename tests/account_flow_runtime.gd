@@ -4,6 +4,7 @@ const UI_SCRIPT := preload("res://scripts/systems/player_experience_ui.gd")
 const TEST_API_URL := "http://127.0.0.1:8765"
 
 var _ui: CanvasLayer
+var _api
 var _events: Array[Dictionary] = []
 var _entered_world_count := 0
 
@@ -12,12 +13,14 @@ func _ready() -> void:
 
 func _run() -> void:
     await get_tree().process_frame
-    ApiClient.request_finished.connect(_on_request_finished)
+    _api = get_node_or_null("/root/ApiClient")
+    assert(_api != null, "ApiClient autoload must be available in the project runtime")
+    _api.request_finished.connect(_on_request_finished)
     _ui = UI_SCRIPT.new() as CanvasLayer
     get_tree().root.add_child(_ui)
     _ui.entered_world.connect(_on_entered_world)
     await get_tree().process_frame
-    assert(ApiClient.configure_server(TEST_API_URL), "test API URL must be accepted")
+    assert(_api.configure_server(TEST_API_URL), "test API URL must be accepted")
 
     var suffix := str(Time.get_unix_time_from_system()) + str(randi() % 100000)
     var email := "runtime-" + suffix + "@test.invalid"
@@ -31,7 +34,7 @@ func _run() -> void:
     _press_button("إنشاء حساب جديد")
     var registration := await _wait_for("register")
     _assert_ok(registration, "global account registration")
-    assert(not ApiClient.access_token.is_empty(), "registration must persist the global account token")
+    assert(not _api.access_token.is_empty(), "registration must persist the global account token")
 
     var servers := await _wait_for("multiplayer_servers")
     _assert_ok(servers, "server directory after registration")
