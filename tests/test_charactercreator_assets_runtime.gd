@@ -43,11 +43,11 @@ func _run() -> void:
         return
 
     for clothing_id in CLOTHING_IDS:
-        var path := CLOTHING_ROOT + "clothing_" + clothing_id + ".glb"
+        var path: String = CLOTHING_ROOT + "clothing_" + str(clothing_id) + ".glb"
         if not _verify_skinned_part(path, body_skeleton, "clothing/" + clothing_id):
             return
     for hair_id in HAIR_IDS:
-        var path := HAIR_ROOT + "hair_" + hair_id + ".glb"
+        var path: String = HAIR_ROOT + "hair_" + str(hair_id) + ".glb"
         if not _verify_skinned_part(path, body_skeleton, "hair/" + hair_id):
             return
 
