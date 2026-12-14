@@ -2955,8 +2955,9 @@ def set_faction_rank(data:FactionRankIn,actor:Account=Depends(admin_account),db:
     row=db.get(FactionMembership,data.account_id)
     if not row: raise HTTPException(404,"Faction member not found")
     faction_def=FACTION_REFERENCE_CATALOG.get(row.faction_id)
-    max_rank=len(faction_def["ranks"]) if faction_def else 10
-    if data.rank > max_rank: raise HTTPException(400,f"Rank exceeds faction maximum ({max_rank})")
+    # Official four factions use public ranks 0..13, stored as legacy 1..14.
+    max_rank = 14 if row.faction_id in {"police", "army", "republican_guard", "ems"} else (len(faction_def["ranks"]) if faction_def else 10)
+    if data.rank < 1 or data.rank > max_rank: raise HTTPException(400,f"Rank exceeds faction maximum ({max_rank})")
     row.rank=data.rank
     if row.faction_id in {"army", "police"} and data.rank >= 5:
         career = db.scalar(select(FactionCareerRecord).where(
