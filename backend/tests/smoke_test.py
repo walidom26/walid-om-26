@@ -10,16 +10,30 @@ from app.main import app, SessionLocal, Account
 
 client = TestClient(app)
 assert client.get('/health').status_code == 200
-owner = client.post('/auth/register', json={"email":"owner@test.invalid","password":"StrongPass!123","display_name":"OwnerTest"})
-player = client.post('/auth/register', json={"email":"player@test.invalid","password":"StrongPass!456","display_name":"PlayerTest"})
-assert owner.status_code == 200 and player.status_code == 200
-owner_token, player_token = owner.json()['access_token'], player.json()['access_token']
-owner_id, player_id = int(owner.json()['account_id']), int(player.json()['account_id'])
+owner = client.post('/auth/register', json={"email":"owner@test.invalid","password":"StrongPass!123"})
+player = client.post('/auth/register', json={"email":"player@test.invalid","password":"StrongPass!456"})
+assert owner.status_code == 200 and player.status_code == 200, (owner.text, player.text)
+owner_global_token, player_global_token = owner.json()['access_token'], player.json()['access_token']
+# Global credentials are independent from the server-specific character identity.
+assert client.post('/auth/login', json={"email":"owner@test.invalid","password":"StrongPass!123"}).status_code == 200
+assert client.get('/multiplayer/servers', headers={"Authorization":"Bearer "+owner_global_token}).status_code == 200
+owner_character = client.post('/account/characters', headers={"Authorization":"Bearer "+owner_global_token}, json={"server_id":"main","display_name":"OwnerTest"})
+player_character = client.post('/account/characters', headers={"Authorization":"Bearer "+player_global_token}, json={"server_id":"main","display_name":"PlayerTest"})
+assert owner_character.status_code == 200 and player_character.status_code == 200, (owner_character.text, player_character.text)
+owner_id, player_id = int(owner_character.json()['account_id']), int(player_character.json()['account_id'])
+owner_token, player_token = owner_character.json()['access_token'], player_character.json()['access_token']
+# A single global account can create only one character slot per server.
+assert client.post('/account/characters', headers={"Authorization":"Bearer "+owner_global_token}, json={"server_id":"main","display_name":"OwnerDuplicate"}).status_code == 409
+# The three future shards remain locked and cannot accept character creation.
+for locked_server in ("elite", "royal", "prime"):
+    assert client.post('/account/characters', headers={"Authorization":"Bearer "+owner_global_token}, json={"server_id":locked_server,"display_name":"LockedTest"}).status_code == 403
+assert client.get('/account/characters', headers={"Authorization":"Bearer "+owner_global_token}).json()['characters'][0]['server_id'] == "main"
 with SessionLocal() as db:
-    row = db.scalar(select(Account).where(Account.email == 'owner@test.invalid'))
+    row = db.scalar(select(Account).where(Account.id == owner_id))
     row.role = 'owner'
     db.commit()
 assert client.get('/me', headers={"Authorization":"Bearer "+owner_token}).status_code == 200
+assert client.get('/me', headers={"Authorization":"Bearer "+owner_global_token}).status_code == 401
 assert client.post('/wallet/transfer', headers={"Authorization":"Bearer "+owner_token}, json={"recipient_email":"player@test.invalid","amount":250,"reason":"smoke"}).status_code == 200
 assert client.post('/admin/actions', headers={"Authorization":"Bearer "+owner_token}, json={"target_account_id":player_id,"action":"warn","reason":"smoke test"}).status_code == 200
 assert client.get('/admin/audit', headers={"Authorization":"Bearer "+owner_token}).status_code == 200
