@@ -796,6 +796,7 @@ class NeedsUpdateIn(BaseModel):
     hunger_delta: int = Field(default=0, ge=-100, le=0)
     thirst_delta: int = Field(default=0, ge=-100, le=0)
 class PropertyAccessIn(BaseModel): account_id: int = Field(gt=0); access_level: str = Field(pattern="^(guest|resident|co_owner)$")
+# Rank mutation endpoints accept legacy 1-based values 1..14; the client displays 0..13.
 class FactionRankIn(BaseModel): account_id: int = Field(gt=0); rank: int = Field(ge=1, le=14)
 class FactionUnitIn(BaseModel): account_id: int = Field(gt=0); unit_id: str = Field(min_length=2, max_length=40)
 class FactionLeaveRequestIn(BaseModel):
