@@ -1,0 +1,130 @@
+"""End-to-end authorization tests for private V67 faction and gang radio rooms.
+
+Run from the repository root:
+    python backend/tests/faction_radio_v67_test.py
+"""
+import os
+import uuid
+
+os.environ["APP_ENV"] = "test"
+os.environ["JWT_SECRET"] = "test-only-v67-radio-secret-000000000000000000"
+os.environ["LIVEKIT_PUBLIC_URL"] = "ws://127.0.0.1:7880"
+os.environ["LIVEKIT_API_KEY"] = "test_livekit_key"
+os.environ["LIVEKIT_API_SECRET"] = "test_livekit_secret_000000000000000000000000"
+
+from fastapi.testclient import TestClient
+from sqlalchemy import text
+from app.main import app, SessionLocal, Account, FactionMembership
+
+client = TestClient(app)
+
+
+def register(label: str) -> tuple[int, str]:
+    email = f"{label.lower()}-{uuid.uuid4().hex[:10]}@radio.test"
+    response = client.post("/auth/register", json={
+        "email": email,
+        "password": "StrongRadioTest123!",
+        "display_name": label,
+    })
+    assert response.status_code == 200, response.text
+    data = response.json()
+    return int(data["account_id"]), str(data["access_token"])
+
+
+def auth(token: str) -> dict:
+    return {"Authorization": "Bearer " + token}
+
+
+def main() -> None:
+    gang_leader_id, gang_leader_token = register("RadioGangLeader")
+    gang_member_id, gang_member_token = register("RadioGangMember")
+    police_id, police_token = register("RadioPolice")
+    outsider_id, outsider_token = register("RadioOutsider")
+
+    # Create a real V24 gang and accept the member through the normal invitation flow.
+    created = client.post("/v24/gangs", headers=auth(gang_leader_token), json={
+        "name": "Radio Test " + uuid.uuid4().hex[:6],
+        "tag": "R" + uuid.uuid4().hex[:5].upper(),
+        "headquarters_key": "safehouse_1",
+    })
+    assert created.status_code == 200, created.text
+    gang_id = int(created.json()["gang_id"])
+    invite = client.post("/v24/gangs/invites", headers=auth(gang_leader_token),
+                         json={"account_id": gang_member_id})
+    assert invite.status_code == 200, invite.text
+    invitations = client.get("/v24/gangs/invites", headers=auth(gang_member_token))
+    assert invitations.status_code == 200, invitations.text
+    invitation_id = int(invitations.json()[0]["id"])
+    accepted = client.post("/v24/gangs/invites/accept", headers=auth(gang_member_token),
+                           json={"invite_id": invitation_id})
+    assert accepted.status_code == 200, accepted.text
+
+    # An accepted faction member receives their faction channel immediately,
+    # even when off duty. No other faction channel is listed or authorized.
+    with SessionLocal() as db:
+        db.add(FactionMembership(account_id=police_id, faction_id="police", rank=1, on_duty=False))
+        db.commit()
+
+    police_channels = client.get("/v67/radio/channels", headers=auth(police_token))
+    assert police_channels.status_code == 200, police_channels.text
+    police_ids = [item["id"] for item in police_channels.json()["channels"]]
+    assert police_ids == ["faction:police"], police_ids
+    own_police = client.post("/v67/radio/token", headers=auth(police_token),
+                             json={"channel_id": "faction:police"})
+    assert own_police.status_code == 200, own_police.text
+    assert own_police.json()["room"] == "wise-faction-police"
+    denied_other_faction = client.post("/v67/radio/token", headers=auth(police_token),
+                                       json={"channel_id": "faction:ems"})
+    assert denied_other_faction.status_code == 403, denied_other_faction.text
+
+    # If legacy records ever contain both membership types, faction membership
+    # remains the single radio identity; the account cannot also use the gang room.
+    with SessionLocal() as db:
+        db.add(FactionMembership(account_id=gang_leader_id, faction_id="ems", rank=1, on_duty=False))
+        db.commit()
+    dual_channels = client.get("/v67/radio/channels", headers=auth(gang_leader_token))
+    assert dual_channels.status_code == 200, dual_channels.text
+    assert [item["id"] for item in dual_channels.json()["channels"]] == ["faction:ems"]
+    denied_dual_gang = client.post("/v67/radio/token", headers=auth(gang_leader_token),
+                                   json={"channel_id": f"gang:{gang_id}"})
+    assert denied_dual_gang.status_code == 403, denied_dual_gang.text
+
+    # A gang member sees and can enter only the exact gang they joined.
+    gang_channels = client.get("/v67/radio/channels", headers=auth(gang_member_token))
+    assert gang_channels.status_code == 200, gang_channels.text
+    gang_ids = [item["id"] for item in gang_channels.json()["channels"]]
+    assert gang_ids == [f"gang:{gang_id}"], gang_ids
+    own_gang = client.post("/v67/radio/token", headers=auth(gang_member_token),
+                           json={"channel_id": f"gang:{gang_id}"})
+    assert own_gang.status_code == 200, own_gang.text
+    assert own_gang.json()["room"] == f"wise-gang-{gang_id}"
+    denied_other_gang = client.post("/v67/radio/token", headers=auth(gang_member_token),
+                                    json={"channel_id": f"gang:{gang_id + 100000}"})
+    assert denied_other_gang.status_code == 403, denied_other_gang.text
+
+    # A non-member cannot request faction or gang tokens; there is no shared frequency.
+    outsider_channels = client.get("/v67/radio/channels", headers=auth(outsider_token))
+    assert outsider_channels.status_code == 200, outsider_channels.text
+    assert outsider_channels.json()["channels"] == []
+    for forbidden in ("faction:police", f"gang:{gang_id}", "joint:operations"):
+        denied = client.post("/v67/radio/token", headers=auth(outsider_token),
+                             json={"channel_id": forbidden})
+        assert denied.status_code in (400, 403), (forbidden, denied.text)
+
+    # Removing active membership immediately removes gang radio authorization.
+    with SessionLocal() as db:
+        db.execute(text("UPDATE v24_gang_members SET active=FALSE WHERE account_id=:aid"),
+                   {"aid": gang_member_id})
+        db.commit()
+    inactive_channels = client.get("/v67/radio/channels", headers=auth(gang_member_token))
+    assert inactive_channels.status_code == 200, inactive_channels.text
+    assert inactive_channels.json()["channels"] == []
+    inactive_token = client.post("/v67/radio/token", headers=auth(gang_member_token),
+                                 json={"channel_id": f"gang:{gang_id}"})
+    assert inactive_token.status_code == 403, inactive_token.text
+
+    print("V67 radio authorization passed: faction-only, exact gang-only, off-duty faction unlock, no shared channels, inactive gang revoked.")
+
+
+if __name__ == "__main__":
+    main()
