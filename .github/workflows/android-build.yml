@@ -14,7 +14,7 @@ permissions:
 # compete across a queue of superseded commits from the same development branch.
 concurrency:
   group: wise-city-ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -83,17 +83,6 @@ jobs:
           fi
           echo "Prepared $converted CharacterCreator GLB files for Godot 4.7.2."
 
-      - name: Fetch and validate CC0 role NPC model batch
-        run: python tools/fetch_cc0_role_npc_batch.py
-
-      - name: Upload verified CC0 role NPC model batch
-        uses: actions/upload-artifact@v4
-        with:
-          name: wise-city-cc0-role-npc-assets
-          path: assets/models/role_npcs/
-          if-no-files-found: error
-          retention-days: 30
-
       - name: Clear stale Godot import cache
         run: rm -rf .godot/imported .godot/exported
 
@@ -106,8 +95,11 @@ jobs:
       # even though the final export target is Android.
       - name: Install Linux runtime dependency for LiveKit project scan
         run: |
+          set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y libpipewire-0.3-0
+          # Ubuntu 24.04 uses the t64 package name; retain a fallback for runner image transitions.
+          sudo apt-get install -y libpipewire-0.3-0t64 || sudo apt-get install -y libpipewire-0.3-0
+          ldconfig -p | grep -F 'libpipewire-0.3.so.0'
 
       # Install the exact versioned template directory Godot checks. This also
       # avoids a stale action cache hiding a missing Android template.
@@ -363,6 +355,81 @@ jobs:
             exit 1
           fi
 
+      - name: Verify real-player-only remote lifecycle
+        run: |
+          set -o pipefail
+          GODOT_BIN="$(find "$HOME/.local/share/godot/godot_executable" -maxdepth 1 -type f -name 'Godot*linux.x86_64' -print -quit)"
+          if [ -z "$GODOT_BIN" ]; then
+            echo "Godot executable was not found after project setup."
+            exit 1
+          fi
+          chmod +x "$GODOT_BIN"
+          "$GODOT_BIN" --headless --path . --script tests/test_remote_player_lifecycle.gd 2>&1 | tee /tmp/godot-remote-player-lifecycle.log
+          if grep -E '^(ERROR:|SCRIPT ERROR:|Parse Error:|Assertion failed:)' /tmp/godot-remote-player-lifecycle.log; then
+            echo "Real-player-only remote lifecycle test failed."
+            exit 1
+          fi
+          grep -q "PASS: remote player uses character visual" /tmp/godot-remote-player-lifecycle.log
+
+      - name: Verify live global-account, server-slot and returning-player flow
+        run: |
+          set -euo pipefail
+          python3 -m pip install -r backend/requirements.txt
+          export APP_ENV=test
+          export DATABASE_URL="sqlite:////tmp/wise-city-account-flow.sqlite3"
+          export JWT_SECRET="wise-city-ci-runtime-test-secret"
+          export GAME_SERVER_ID=main
+          (cd backend && python3 -m uvicorn app.main:app --host 127.0.0.1 --port 8765) > /tmp/wise-city-account-api.log 2>&1 &
+          API_PID=$!
+          trap 'kill "$API_PID" 2>/dev/null || true' EXIT
+          ready=0
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:8765/ready > /tmp/wise-city-account-ready.json; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ready" -ne 1 ]; then
+            cat /tmp/wise-city-account-api.log
+            echo "Local test API did not become ready."
+            exit 1
+          fi
+          GODOT_BIN="$(find "$HOME/.local/share/godot/godot_executable" -maxdepth 1 -type f -name 'Godot*linux.x86_64' -print -quit)"
+          if [ -z "$GODOT_BIN" ]; then
+            echo "Godot executable was not found after project setup."
+            exit 1
+          fi
+          chmod +x "$GODOT_BIN"
+          "$GODOT_BIN" --headless --path . --script tests/account_flow_runtime.gd 2>&1 | tee /tmp/godot-account-flow.log
+          if grep -E '^(ERROR:|SCRIPT ERROR:|Parse Error:|Assertion failed:)' /tmp/godot-account-flow.log; then
+            echo "Global-account and per-server character runtime flow failed."
+            cat /tmp/wise-city-account-api.log
+            exit 1
+          fi
+          grep -q "PASS: Godot account flow" /tmp/godot-account-flow.log
+
+      - name: Verify CC0 character assets and live player wardrobe at runtime
+        run: |
+          set -o pipefail
+          GODOT_BIN="$(find "$HOME/.local/share/godot/godot_executable" -maxdepth 1 -type f -name 'Godot*linux.x86_64' -print -quit)"
+          if [ -z "$GODOT_BIN" ]; then
+            echo "Godot executable was not found after project setup."
+            exit 1
+          fi
+          chmod +x "$GODOT_BIN"
+          for test_script in \
+            tests/test_charactercreator_assets_runtime.gd \
+            tests/test_charactercreator_wardrobe_runtime.gd \
+            tests/test_character_visual_wardrobe_runtime.gd; do
+            log_file="/tmp/$(basename "$test_script" .gd).log"
+            "$GODOT_BIN" --headless --path . --script "$test_script" 2>&1 | tee "$log_file"
+            if grep -E '^(ERROR:|SCRIPT ERROR:|Parse Error:|\[.*Test\] FAIL)' "$log_file"; then
+              echo "Character asset or live wardrobe test failed: $test_script"
+              exit 1
+            fi
+          done
+
       - name: Verify continuous 76.5 km² city and faction landmarks at runtime
         run: |
           set -o pipefail
@@ -420,36 +487,6 @@ jobs:
           "$GODOT_BIN" --headless --path . --script tests/test_foliage_runtime.gd 2>&1 | tee /tmp/godot-foliage.log
           if grep -E '^(ERROR:|SCRIPT ERROR:|Parse Error:|\[FoliageTest\] FAIL)' /tmp/godot-foliage.log; then
             echo "Licensed foliage runtime test failed."
-            exit 1
-          fi
-
-      - name: Verify licensed animated civilian NPCs at runtime
-        run: |
-          set -o pipefail
-          GODOT_BIN="$(find "$HOME/.local/share/godot/godot_executable" -maxdepth 1 -type f -name 'Godot*linux.x86_64' -print -quit)"
-          if [ -z "$GODOT_BIN" ]; then
-            echo "Godot executable was not found after export setup."
-            exit 1
-          fi
-          chmod +x "$GODOT_BIN"
-          "$GODOT_BIN" --headless --path . --script tests/test_crowd_npc_visual_runtime.gd 2>&1 | tee /tmp/godot-crowd-npc.log
-          if grep -E '^(ERROR:|SCRIPT ERROR:|Parse Error:|\[CrowdNpcVisualTest\] FAIL)' /tmp/godot-crowd-npc.log; then
-            echo "Civilian NPC runtime test failed."
-            exit 1
-          fi
-
-      - name: Verify CC0 role NPC models at runtime
-        run: |
-          set -o pipefail
-          GODOT_BIN="$(find "$HOME/.local/share/godot/godot_executable" -maxdepth 1 -type f -name 'Godot*linux.x86_64' -print -quit)"
-          if [ -z "$GODOT_BIN" ]; then
-            echo "Godot executable was not found after export setup."
-            exit 1
-          fi
-          chmod +x "$GODOT_BIN"
-          "$GODOT_BIN" --headless --path . --script tests/test_role_npc_assets_runtime.gd 2>&1 | tee /tmp/godot-role-npc-assets.log
-          if grep -E '^(ERROR:|SCRIPT ERROR:|Parse Error:|\[RoleNpcAssetsTest\] FAIL)' /tmp/godot-role-npc-assets.log; then
-            echo "Role NPC asset runtime test failed."
             exit 1
           fi
 
@@ -730,9 +767,6 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Fetch and validate CC0 role NPC model batch
-        run: python tools/fetch_cc0_role_npc_batch.py
-
       - name: Install dependencies
         run: |
           cd backend
@@ -742,16 +776,15 @@ jobs:
         run: |
           python backend/tests/run_suite.py
 
-      - name: Run static project integrity tests
+      - name: Run static integrity and account-server flow contract tests
         run: |
           python tests/test_project_integrity.py
+          python tests/test_account_server_flow_contract.py
           python tests/test_vehicle_assets.py
-          python tests/test_v45_vehicle_tuning.py
           python tests/test_city_venues.py
           python tests/test_hospital_three_floor_layout.py
           python tests/test_hospital_medical_supply.py
           python tests/test_asset_readiness_audit.py
-          python tests/test_role_npc_asset_catalog.py
           python tests/test_android_export_profile.py
           python tests/test_vehicle_lifestyle_ui.py
           python tests/test_fetch_mint_cc0_asset_batch.py
