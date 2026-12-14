@@ -4976,6 +4976,12 @@ register_v40(app, {"Base": Base, "engine": engine, "FactionMembership": FactionM
                    "db_dep": db_dep, "official_uniform_payload": official_uniform_payload})
 
 
+# V41: server-scoped faction roster and rank progression read API.
+from app.faction_progression_v41 import register_v41
+register_v41(app, {"Account": Account, "Profile": Profile, "FactionMembership": FactionMembership,
+                   "current_account": current_account, "db_dep": db_dep, "live_world": live_world})
+
+
 # V50: city challenge registration and server-side run lifecycle.
 # These modules were present and covered by backend tests but were not wired into the FastAPI app.
 from app.v50_challenge_league import register_v50
