@@ -147,6 +147,15 @@ func review_admin_faction_application(application_id: int, status: String) -> Er
     if application_id <= 0 or not status in ["approved", "rejected"]: return ERR_INVALID_PARAMETER
     return _send("admin_faction_application_review", "/admin/faction-applications/" + str(application_id), HTTPClient.METHOD_PATCH, {"status":status}, true)
 
+func fetch_v41_faction_members(search_text: String = "", status: String = "all", sort: String = "rank_desc", page: int = 1, per_page: int = 25) -> Error:
+    if not status in ["all", "online", "offline"] or not sort in ["rank_desc", "rank_asc", "name_asc", "name_desc"] or page < 1:
+        return ERR_INVALID_PARAMETER
+    var query := "?search=" + search_text.strip_edges().uri_encode() + "&status=" + status + "&sort=" + sort + "&page=" + str(page) + "&per_page=" + str(clampi(per_page, 1, 50))
+    return _send("v41_faction_members", "/v41/factions/members" + query, HTTPClient.METHOD_GET, {}, true)
+
+func fetch_v41_faction_progression() -> Error:
+    return _send("v41_faction_progression", "/v41/factions/progression", HTTPClient.METHOD_GET, {}, true)
+
 func fetch_v23_faction_catalog() -> Error:
     return _send("v23_faction_catalog", "/v23/factions/catalog", HTTPClient.METHOD_GET, {}, false)
 
