@@ -77,6 +77,7 @@ def register_v41(app, ns):
                 Account.server_id == account.server_id,
             )
         ).all()
+        actor_rank = int(actor.rank or 1) - 1
         search_matched = []
         needle = search.strip().casefold()
         for membership, member_account, profile in rows:
@@ -102,7 +103,6 @@ def register_v41(app, ns):
                 "reprimands": reprimand_count,
             }
             # Actions are computed from the same policy used by the mutation endpoints.
-            actor_rank = int(actor.rank or 1) - 1
             entry["allowed_actions"] = allowed_member_actions(actor_rank, rank["rank_number"])
             if entry["allowed_actions"]:
                 entry["target_account_id"] = int(member_account.id)
