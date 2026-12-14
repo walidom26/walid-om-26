@@ -36,6 +36,8 @@ const FACTION_RECRUITMENT_PANEL = preload("res://scripts/ui/faction_recruitment_
 
 var player: CharacterBody3D
 var vehicle: CharacterBody3D
+var _vehicle_collision_layer_before_storage := 1
+var _vehicle_collision_mask_before_storage := 1
 var camera_pivot: Node3D
 var camera: Camera3D
 var status_label: Label
@@ -919,6 +921,8 @@ func _build_vehicle() -> void:
     vehicle.position = Vector3(4, 0.55, 1)
     vehicle.set_script(VEHICLE_SCRIPT)
     add_child(vehicle)
+    _vehicle_collision_layer_before_storage = vehicle.collision_layer
+    _vehicle_collision_mask_before_storage = vehicle.collision_mask
     var collider := CollisionShape3D.new()
     collider.name = "VehicleCollision"
     var shape := BoxShape3D.new()
@@ -2069,6 +2073,10 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             var spawn_position: Dictionary = saved_vehicle.get("position", {})
             active_server_vehicle_id = int(saved_vehicle.get("id", 0))
             active_vehicle_lease_token = str(payload.get("lease_token", ""))
+            vehicle.visible = true
+            vehicle.set_physics_process(true)
+            vehicle.collision_layer = _vehicle_collision_layer_before_storage
+            vehicle.collision_mask = _vehicle_collision_mask_before_storage
             if is_instance_valid(vehicle_id_input): vehicle_id_input.text = str(active_server_vehicle_id)
             vehicle.global_position = Vector3(float(spawn_position.get("x", player.global_position.x + 3.0)), float(spawn_position.get("y", player.global_position.y)), float(spawn_position.get("z", player.global_position.z)))
             vehicle.rotation.y = float(spawn_position.get("heading", 0.0))
@@ -2101,6 +2109,10 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             _online_feedback("حُفظ ضرر التصادم على الخادم. سلامة المركبة: " + str(payload.get("health", 0)))
         "vehicle_store":
             vehicle.set("drive_enabled", false)
+            vehicle.set_physics_process(false)
+            vehicle.visible = false
+            vehicle.collision_layer = 0
+            vehicle.collision_mask = 0
             in_vehicle = false
             vehicle.remove_from_group("local_player_vehicle")
             player.collision_layer = _player_collision_layer_before_vehicle
@@ -2122,6 +2134,10 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             active_faction_lease_token = str(payload.get("lease_token", ""))
             var faction_model_id := str(payload.get("model_id", ""))
             if not faction_model_id.is_empty():
+                vehicle.visible = true
+                vehicle.set_physics_process(true)
+                vehicle.collision_layer = _vehicle_collision_layer_before_storage
+                vehicle.collision_mask = _vehicle_collision_mask_before_storage
                 VEHICLE_VISUAL_FACTORY.apply_model(vehicle, faction_model_id)
                 vehicle.call("configure_vehicle", VEHICLE_VISUAL_FACTORY.get_model_config(faction_model_id), {})
                 vehicle.global_position = player.global_position + Vector3(3.0, 0.55, 0.0)
@@ -2132,6 +2148,10 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             active_faction_lease_token = str(payload.get("lease_token", ""))
             var v27_model_id := str(payload.get("model_id", ""))
             if not v27_model_id.is_empty():
+                vehicle.visible = true
+                vehicle.set_physics_process(true)
+                vehicle.collision_layer = _vehicle_collision_layer_before_storage
+                vehicle.collision_mask = _vehicle_collision_mask_before_storage
                 VEHICLE_VISUAL_FACTORY.apply_model(vehicle, v27_model_id)
                 vehicle.call("configure_vehicle", VEHICLE_VISUAL_FACTORY.get_model_config(v27_model_id), {})
                 vehicle.global_position = player.global_position + Vector3(3.0, 0.55, 0.0)
@@ -2141,6 +2161,10 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         "v27_faction_vehicle_return":
             active_faction_lease_token = ""
             vehicle.set("drive_enabled", false)
+            vehicle.set_physics_process(false)
+            vehicle.visible = false
+            vehicle.collision_layer = 0
+            vehicle.collision_mask = 0
             if in_vehicle:
                 in_vehicle = false
                 vehicle.remove_from_group("local_player_vehicle")
@@ -2155,6 +2179,10 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         "faction_vehicle_return":
             active_faction_lease_token = ""
             vehicle.set("drive_enabled", false)
+            vehicle.set_physics_process(false)
+            vehicle.visible = false
+            vehicle.collision_layer = 0
+            vehicle.collision_mask = 0
             if in_vehicle:
                 in_vehicle = false
                 vehicle.remove_from_group("local_player_vehicle")
