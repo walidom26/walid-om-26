@@ -45,9 +45,15 @@ def test_v40_four_factions_profile_appointment_uniform_and_leave_guard():
     police_id = account_id("v40-police@test.invalid")
     target_id = account_id("v40-army@test.invalid")
     with SessionLocal() as db:
-        # A police commander cannot appoint outside their faction.
+        # Public rank 10 is not command; public rank 11 (stored 12) is.
+        db.get(FactionMembership, police_id).rank = 11
+        db.commit()
+    below_command = client.post("/v40/factions/members/appoint", headers=headers["police"], json={"account_id": target_id, "rank": 5, "unit_id": "patrol", "reason": "رتبة غير مخولة"})
+    assert below_command.status_code == 403
+    with SessionLocal() as db:
         db.get(FactionMembership, police_id).rank = 12
         db.commit()
+    # A police commander cannot appoint outside their faction.
     denied = client.post("/v40/factions/members/appoint", headers=headers["police"], json={"account_id": target_id, "rank": 5, "unit_id": "patrol", "reason": "اختبار تعيين"})
     assert denied.status_code == 404
 
