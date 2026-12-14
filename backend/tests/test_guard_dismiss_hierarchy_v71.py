@@ -49,7 +49,7 @@ with SessionLocal() as db:
 junior_headers = {"Authorization": "Bearer " + junior["access_token"]}
 chief_headers = {"Authorization": "Bearer " + chief["access_token"]}
 
-# Rank 16 cannot dismiss an equal-ranked peer or a superior officer.
+# Rank 11 (stored rank 12) cannot dismiss an equal-ranked peer or a superior officer.
 equal = client.post(
     f"/republican-guard/members/{peer_id}/dismiss",
     headers=junior_headers,
@@ -68,7 +68,7 @@ with SessionLocal() as db:
     assert db.get(FactionMembership, peer_id) is not None
     assert db.get(FactionMembership, senior_id) is not None
 
-# Rank 18 may dismiss a lower-ranked member, preserving permanent exclusion.
+# Rank 13 (stored rank 14) may dismiss a lower-ranked member, preserving permanent exclusion.
 valid = client.post(
     f"/republican-guard/members/{senior_id}/dismiss",
     headers=chief_headers,
