@@ -29,7 +29,7 @@ junior_guard,junior_guard_id=register("junior-guard-v23@example.com","JuniorGuar
 admin,admin_id=register("admin-v23@example.com","AdminV23")
 with SessionLocal() as db:
     db.get(Account,admin_id).role="owner"
-    rows=[(pid,"police",7,"swat"),(aid,"army",9,"logistics"),(gid,"republican_guard",18,"convoy"),(junior_guard_id,"republican_guard",10,"general"),(eid,"ems",4,"emergency")]
+    rows=[(pid,"police",7,"swat"),(aid,"army",9,"logistics"),(gid,"republican_guard",14,"convoy"),(junior_guard_id,"republican_guard",10,"general"),(eid,"ems",4,"emergency")]
     for account_id,faction,rank,unit in rows:
         profile=db.scalar(select(Profile).where(Profile.account_id==account_id)); profile.faction=faction
         db.add(FactionMembership(account_id=account_id,faction_id=faction,rank=rank,on_duty=True))
