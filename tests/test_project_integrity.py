@@ -732,3 +732,43 @@ app_icon = ROOT / "assets/ui/wise_city_app_icon.svg"
 require(app_icon.is_file(), "premium WISE CITY application icon exists")
 require('config/icon="res://assets/ui/wise_city_app_icon.svg"' in project_source, "Godot exports the WISE CITY branded application icon")
 require('boot_splash/image="res://assets/ui/wise_city_splash.svg"' in project_source, "Godot engine splash uses the WISE CITY branded artwork")
+
+
+# V65: server verifies that both interview participants publish an active, unmuted microphone track.
+recruitment_backend = (ROOT / "backend/app/faction_recruitment_v65.py").read_text(encoding="utf-8")
+require('_livekit_active_audio_identities' in recruitment_backend and 'track.get("name") == "interview_microphone"' in recruitment_backend and 'not bool(track.get("muted", False))' in recruitment_backend, "server requires both participants to publish an unmuted interview microphone track")
+
+# V66 city-wide push-to-talk voice checks.
+world_voice_backend = (ROOT / "backend/app/world_voice_v66.py").read_text(encoding="utf-8")
+world_voice_client = (ROOT / "scripts/systems/voice_interview_system.gd").read_text(encoding="utf-8")
+world_voice_api = (ROOT / "scripts/systems/api_client.gd").read_text(encoding="utf-8")
+require('register_v66_voice(app' in backend_source and 'from app.world_voice_v66 import register_v66_voice' in backend_source, "V66 world voice token route is registered")
+require('"/v66/voice/world-token"' in world_voice_backend and 'Depends(current_account)' in world_voice_backend, "world voice room tokens require authenticated accounts")
+require('"wise-city-world-main"' in world_voice_backend and 'livekit_access_token(account.id, room)' in world_voice_backend, "all ordinary players receive tokens for the shared city voice room")
+require('func fetch_world_voice_token()' in world_voice_api and 'world_voice_token' in world_voice_api, "Godot requests the authenticated city-wide voice token")
+require('func set_world_push_to_talk(pressed: bool)' in world_voice_client and 'world_microphone' in world_voice_client, "world microphone is published muted and toggled by press-and-hold")
+require('"voice"' in main_gd_source and 'VoiceInterviewSystem.set_world_push_to_talk(pressed)' in main_gd_source and '🎙 اضغط للتحدث' in main_gd_source, "always-visible gameplay HUD has a functional push-to-talk microphone button")
+
+# V67: private radio rooms isolated by faction or gang membership.
+radio_backend = (ROOT / "backend/app/faction_radio_v67.py").read_text(encoding="utf-8")
+radio_client = (ROOT / "scripts/systems/voice_interview_system.gd").read_text(encoding="utf-8")
+radio_api = (ROOT / "scripts/systems/api_client.gd").read_text(encoding="utf-8")
+radio_ui = (ROOT / "scripts/systems/radio_dashboard_v67.gd").read_text(encoding="utf-8")
+radio_main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
+require('FactionMembership' in radio_backend and 'member.faction_id != faction_id' in radio_backend, "V67 faction radio tokens are restricted to the authenticated member's own faction")
+require('"available": True' in radio_backend and '"on_duty": bool(member.on_duty)' in radio_backend, "V67 faction radio unlocks immediately on membership, including off-duty members")
+require('v24_gang_members' in radio_backend and 'm.active=TRUE' in radio_backend and 'int(gang["gang_id"]) != gang_id' in radio_backend, "V67 gang radio verifies active membership and exact gang identity")
+require('joint:operations' not in radio_backend and 'wise-joint-operations' not in radio_backend, "V67 exposes no cross-faction or cross-gang radio frequency")
+require('"wise-faction-" + faction_id' in radio_backend and '"wise-gang-" + str(gang_id)' in radio_backend, "V67 assigns isolated room identities to the exact faction or gang")
+require('if member and member.faction_id in FACTION_LABELS:' in radio_backend and radio_backend.index('if member and member.faction_id in FACTION_LABELS:') < radio_backend.index('return channels') and 'عضوية الفصيل تمنح لاسلكي الفصيل فقط.' in radio_backend, "V67 exposes one radio identity only when legacy faction and gang memberships overlap")
+require('livekit_access_token(account.id, room_name)' in radio_backend and '/v67/radio/token' in radio_backend, "V67 radio credentials are issued server-side and scoped to the authorized room")
+require('func fetch_radio_channels()' in radio_api and 'func fetch_radio_token(channel_id: String)' in radio_api, "V67 Godot API client fetches allowed channels and scoped tokens")
+require('func set_radio_push_to_talk(pressed: bool)' in radio_client and 'radio_microphone' in radio_client and 'button_down.connect(_on_talk_pressed)' in radio_ui and 'button_up.connect(_on_talk_released)' in radio_ui, "V67 radio uses the real LiveKit microphone track with press-and-release transmit")
+require('var _radio_room: Object' in radio_client and 'var radio_voice_connected := false' in radio_client, "V68 keeps an independent LiveKit radio room alongside city voice")
+require('_radio_audio_source.call("capture_frame"' in radio_client and '_audio_source.call("capture_frame"' in radio_client, "V68 publishes the captured microphone frame to both independently muted rooms")
+require('if _radio_room != null:\\n        leave_radio()' in radio_client and 'leave_interview()' not in radio_client[radio_client.index('func connect_radio_channel'):radio_client.index('func set_radio_push_to_talk')], "V68 switching radio channels does not disconnect city voice")
+require('صوت المدينة يبقى مستقلاً' in radio_client and 'صوت المدينة يبقى متصلاً' in radio_client, "V68 preserves the global microphone connection while radio is active")
+require('func update_local_voice_position(position: Vector3)' in radio_client and '"voice_position"' in radio_client and 'local_voice_position.distance_to(remote_position)' in radio_client, "V69 attenuates city voice by live player/vehicle proximity")
+require('distance / 35.0' in radio_client and 'position_age_ms > 1500' in radio_client and 'VoiceInterviewSystem.update_local_voice_position(voice_position_target.global_position)' in radio_main, "V69 fades speakers by distance and mutes stale remote positions")
+require('RADIO_DASHBOARD_V67' in radio_main and 'FactionGangRadioV67' in radio_main, "V67 radio dashboard is instantiated in the live gameplay scene")
+print("V67 faction/gang radio source-contract checks added; API runtime, LiveKit, and Android audio still require execution.")
