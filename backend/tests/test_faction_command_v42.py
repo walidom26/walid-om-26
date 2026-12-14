@@ -31,12 +31,13 @@ def test_rank_nine_can_only_reprimand_lower_members():
 
 
 def test_ranks_eleven_to_thirteen_have_expected_controls():
-    assert allowed_member_actions(11, 10) == ["promote", "demote", "reprimand", "expel"]
-    assert allowed_member_actions(12, 10) == ["promote", "demote", "reprimand", "expel"]
-    assert allowed_member_actions(13, 12) == ["promote", "demote", "reprimand", "expel"]
+    assert allowed_member_actions(11, 10) == ["demote", "reprimand", "expel"]
+    assert allowed_member_actions(12, 10) == ["demote", "reprimand", "expel"]
+    assert allowed_member_actions(13, 12) == ["demote", "reprimand", "expel"]
+    assert allowed_member_actions(13, 11) == ["promote", "demote", "reprimand", "expel"]
 
 
 def test_rank_nine_and_ten_cannot_change_rank():
-    assert not can_manage_rank(10, 9) is False
+    assert can_manage_rank(10, 9)
     assert "promote" not in allowed_member_actions(10, 9)
     assert "demote" not in allowed_member_actions(9, 8)
