@@ -1,6 +1,6 @@
 {
   "schema": "wise-city-faction-rank-authority-v1",
-  "status": "policy_catalog_requires_server_runtime_integration_and_tests",
+  "status": "server_runtime_integrated_ci_and_device_validation_pending",
   "rank_model": {
     "minimum": 0,
     "maximum": 13,
@@ -143,14 +143,14 @@
       "id": "faction.roster.promote",
       "min_rank": 11,
       "scope": "same_faction",
-      "max_target_rank": 10,
+      "max_target_rank": 12,
       "requires_audit": true
     },
     {
       "id": "faction.roster.demote",
       "min_rank": 11,
       "scope": "same_faction",
-      "max_target_rank": 10,
+      "max_target_rank": 12,
       "requires_audit": true
     },
     {
@@ -161,9 +161,10 @@
     },
     {
       "id": "faction.member.dismiss",
-      "min_rank": 13,
+      "min_rank": 10,
       "scope": "same_faction",
-      "requires_audit": true
+      "requires_audit": true,
+      "max_target_rank": 12
     },
     {
       "id": "faction.permissions.manage",
@@ -178,6 +179,20 @@
         11,
         12
       ],
+      "requires_audit": true
+    },
+    {
+      "id": "faction.roster.reprimand",
+      "min_rank": 9,
+      "scope": "same_faction",
+      "max_target_rank": 12,
+      "requires_audit": true
+    },
+    {
+      "id": "faction.member.add",
+      "min_rank": 10,
+      "scope": "same_server_civilian_only",
+      "initial_rank": 0,
       "requires_audit": true
     }
   ],
@@ -348,14 +363,13 @@
     ]
   },
   "command_rules": [
-    "A pending applicant has no faction rank, official uniform, duty toggle, faction vehicle, armory, detention, treatment or command permissions until approval.",
-    "Only the rank-13 faction commander may approve an application; approval creates rank 0, records the approving commander and audit event, and issues the rank-0 uniform.",
-    "Only rank 13 may promote, demote, dismiss, change unit leadership or delegate permissions. Promotion target cannot exceed 12; rank 13 is assigned only through the protected commander succession process.",
-    "A commander cannot promote an account in another faction; every command action must target an active member of the same faction.",
-    "Self-promotion, self-approval, client-supplied rank, client-supplied permissions and cross-faction command actions are forbidden.",
-    "Faction actions that require duty are denied while off duty or on approved leave.",
-    "Unit-restricted permissions require matching server-side unit assignment and any required qualification.",
-    "Every application decision, rank change, dismissal, leave override and permission delegation is written to an immutable audit trail."
+    "Ranks 13, 12 and 11 may promote, demote, reprimand and expel only strictly lower-ranked members; ranks 11 and 12 are limited to targets 0 through 10.",
+    "Rank 10 may add an eligible civilian to the same faction at rank 0, and may reprimand or expel targets ranked 0 through 9; rank 10 cannot promote or demote.",
+    "Rank 9 may reprimand targets ranked 0 through 8 only; rank 9 cannot add, expel, promote or demote.",
+    "Only rank 13 may approve pending applications and appoint or replace deputies 11 and 12.",
+    "Rank 13 is reserved for a separately audited commander succession process and cannot be assigned through ordinary promotion.",
+    "No officer may manage themselves or a member of equal or higher rank; every command action is validated server-side against the selected server and same-faction membership.",
+    "Every add, promotion, demotion, reprimand, expulsion and automatic three-reprimand expulsion records actor identity, target identity, rank snapshots, reason and server timestamp."
   ],
   "server_checks": [
     "Authenticate account and resolve selected server/character identity.",
@@ -393,7 +407,8 @@
         "army": "القائد العام / جنرال",
         "republican_guard": "قائد الحرس الجمهوري",
         "ems": "كبير الأطباء"
-      }
+      },
+      "can_reprimand": true
     },
     "rank_12": {
       "title": "First Deputy",
@@ -404,7 +419,7 @@
       "can_promote_to_rank_11": false,
       "can_promote_to_rank_12": false,
       "can_assign_rank_13": false,
-      "can_dismiss": false,
+      "can_dismiss": true,
       "can_delegate": false,
       "scope": "same faction only; cannot change commander or either deputy",
       "title_by_faction": {
@@ -412,7 +427,8 @@
         "army": "نائب القائد العام الأول",
         "republican_guard": "نائب قائد الحرس الجمهوري الأول",
         "ems": "نائب كبير الأطباء الأول"
-      }
+      },
+      "can_reprimand": true
     },
     "rank_11": {
       "title": "Second Deputy",
@@ -423,7 +439,7 @@
       "can_promote_to_rank_11": false,
       "can_promote_to_rank_12": false,
       "can_assign_rank_13": false,
-      "can_dismiss": false,
+      "can_dismiss": true,
       "can_delegate": false,
       "scope": "same faction only; cannot change commander or either deputy",
       "title_by_faction": {
@@ -431,7 +447,8 @@
         "army": "نائب القائد العام الثاني",
         "republican_guard": "نائب قائد الحرس الجمهوري الثاني",
         "ems": "نائب كبير الأطباء الثاني"
-      }
+      },
+      "can_reprimand": true
     },
     "safeguards": [
       "Only rank 13 appoints or replaces rank 11 and rank 12 deputies.",
@@ -439,8 +456,32 @@
       "No officer may promote or demote themselves.",
       "Rank 13 cannot be granted through ordinary promotion; it is reserved for a separate audited commander succession process.",
       "A promotion or demotion must include a reason, actor, target, old rank, new rank, faction, server/character, timestamp and audit event.",
-      "All actions are validated server-side against the authoritative membership table and same-faction boundary."
-    ]
+      "All actions are validated server-side against the authoritative membership table and same-faction boundary.",
+      "Rank 10 may add a civilian account to the same faction at rank 0 and may reprimand or dismiss only ranks 0-9.",
+      "Rank 9 may issue reprimands only to ranks 0-8.",
+      "Three accumulated reprimands automatically remove the member from the faction; reprimand history remains available for audit."
+    ],
+    "rank_10": {
+      "title": "Senior officer",
+      "can_add_members": true,
+      "initial_member_rank": 0,
+      "can_reprimand": true,
+      "can_dismiss": true,
+      "can_promote": false,
+      "can_demote": false,
+      "max_target_rank": 9,
+      "scope": "same faction and server"
+    },
+    "rank_9": {
+      "title": "Officer",
+      "can_add_members": false,
+      "can_reprimand": true,
+      "can_dismiss": false,
+      "can_promote": false,
+      "can_demote": false,
+      "max_target_rank": 8,
+      "scope": "same faction and server"
+    }
   },
   "rank_progression": {
     "title": "Faction rank points and manual promotion",
