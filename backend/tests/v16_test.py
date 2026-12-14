@@ -14,7 +14,7 @@ admin,admin_id=register('v16admin@example.com','Admin16')
 other,oid=register('v16other@example.com','Other16')
 with SessionLocal() as db:
  db.get(Account,admin_id).role='owner'
- db.add(FactionMembership(account_id=pid,faction_id='republican_guard',rank=18,on_duty=True))
+ db.add(FactionMembership(account_id=pid,faction_id='republican_guard',rank=14,on_duty=True))
  db.commit()
 # Ticket is created with a first immutable conversation message.
 r=c.post('/support/tickets',headers=h(player),json={'subject':'مشكلة في المركبة','message':'المركبة لا تتحرك بعد تسجيل الدخول.'}); assert r.status_code==200,r.text
@@ -31,7 +31,7 @@ assert c.post(f'/support/tickets/{tid}/messages',headers=h(player),json={'messag
 # Faction catalog and per-account membership display.
 cat=c.get('/factions/catalog'); assert cat.status_code==200
 factions=cat.json()['factions']; assert 'republican_guard' in factions and 'swat' in factions['police']['units']
-assert len(factions['republican_guard']['rank_permissions']) == 18
+assert len(factions['republican_guard']['rank_permissions']) == 14
 assert factions['republican_guard']['rank_permissions'][-1]['rank_name'] == 'قائد الحرس الجمهوري'
 access=c.get('/factions/my-access',headers=h(player)); assert access.status_code==200 and access.json()['faction_id']=='republican_guard' and access.json()['rank_name']=='قائد الحرس الجمهوري'
 assert 'guard.command' in access.json()['capabilities_preview']
