@@ -1,0 +1,96 @@
+{
+  "schema": "wise-city-faction-progress-dashboard-v1",
+  "status": "ui_and_api_contract_design_requires_runtime_integration",
+  "placement": {
+    "tab": "الفصائل",
+    "visibility": "show_active_members_faction_dashboard_only",
+    "faction_source": "server_authoritative_active_membership",
+    "faction_labels": {
+      "police": "الشرطة",
+      "army": "الجيش",
+      "republican_guard": "الحرس الجمهوري",
+      "ems": "الطب والإسعاف"
+    }
+  },
+  "layout": {
+    "header": [
+      "faction_emblem",
+      "faction_name",
+      "online_member_count",
+      "total_member_count"
+    ],
+    "member_card": [
+      "current_rank_name",
+      "current_rank_number",
+      "service_points",
+      "next_rank_name",
+      "next_rank_number",
+      "required_points",
+      "remaining_points",
+      "promotion_eligibility"
+    ],
+    "progress_bar": {
+      "value": "service_points",
+      "max": "next_rank_required_points",
+      "clamp": true,
+      "show_numeric_values": true,
+      "show_percentage": true,
+      "full_state_text": "اكتملت نقاط الرتبة — بانتظار قرار القيادة"
+    },
+    "rank_list": {
+      "show_all_ranks": true,
+      "show_rank_number": true,
+      "show_rank_name": true,
+      "show_points_required": true,
+      "highlight_current_rank": true,
+      "highlight_next_rank": true,
+      "lock_future_ranks": true,
+      "scrollable": true
+    },
+    "refresh": "refresh_from_server"
+  },
+  "rank_model": {
+    "minimum": 0,
+    "maximum": 13,
+    "zero_based": true,
+    "source": "canonical faction rank catalog",
+    "thresholds": "server_configured_per_faction_and_rank"
+  },
+  "data_contract": {
+    "endpoint": "GET /v41/factions/progression",
+    "response_fields": [
+      "faction_id",
+      "faction_name",
+      "rank",
+      "rank_name",
+      "service_points",
+      "next_rank",
+      "next_rank_name",
+      "next_rank_required_points",
+      "points_remaining",
+      "promotion_eligible",
+      "member_count_total",
+      "member_count_online",
+      "ranks"
+    ],
+    "rank_entry_fields": [
+      "rank",
+      "name",
+      "required_points",
+      "is_current",
+      "is_next"
+    ],
+    "no_membership_behavior": "show faction recruitment view; do not show a fake member dashboard",
+    "points_missing_behavior": "show server unavailable/configuration state; never substitute zero as an authoritative balance",
+    "online_count_definition": "active server session heartbeat within configured presence window"
+  },
+  "rules": [
+    "The displayed faction is derived from the player's selected character's authoritative active membership, never from a client-selected dropdown.",
+    "Show only that character's faction dashboard; do not mix faction catalogs or member counts.",
+    "The points bar fills proportionally from zero to the next rank threshold.",
+    "At threshold, show eligible/waiting-for-command status; never auto-promote.",
+    "The current and next rank are visually distinct in the complete rank ladder.",
+    "All rank thresholds and point totals come from server responses.",
+    "No exact OneState artwork, logos, or copied screen assets; implement an original WISE CITY layout with comparable clarity and usability."
+  ]
+}
