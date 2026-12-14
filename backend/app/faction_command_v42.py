@@ -32,7 +32,7 @@ def allowed_member_actions(actor_rank: int, target_rank: int) -> list[str]:
         return []
     actions: list[str] = []
     if actor_rank >= 11:
-        if actor_rank == 13 or target_rank < 10:
+        if (actor_rank == 13 and target_rank < 12) or (actor_rank in (11, 12) and target_rank < 10):
             actions.append("promote")
         actions.append("demote")
     if actor_rank >= 9:
