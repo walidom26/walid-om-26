@@ -17,7 +17,8 @@
       "faction_emblem",
       "faction_name",
       "online_member_count",
-      "total_member_count"
+      "total_member_count",
+      "rank_distribution_summary"
     ],
     "member_card": [
       "current_rank_name",
@@ -45,7 +46,22 @@
       "highlight_current_rank": true,
       "highlight_next_rank": true,
       "lock_future_ranks": true,
-      "scrollable": true
+      "scrollable": true,
+      "model": "one_rank_tier_contains_many_members",
+      "show_member_count_per_rank": true,
+      "show_all_members_in_rank": false,
+      "expandable_rank_rows": true,
+      "expanded_view": "authorized_roster_for_selected_rank",
+      "empty_rank_text": "لا يوجد أعضاء في هذه الرتبة حالياً",
+      "rank_row_fields": [
+        "rank",
+        "name",
+        "required_points",
+        "member_count",
+        "is_current",
+        "is_next"
+      ],
+      "note": "Each rank is a tier/group; member_count may be zero, one, or many. A rank is never an individual player slot."
     },
     "refresh": "refresh_from_server"
   },
@@ -71,18 +87,25 @@
       "promotion_eligible",
       "member_count_total",
       "member_count_online",
-      "ranks"
+      "ranks",
+      "rank_distribution"
     ],
     "rank_entry_fields": [
       "rank",
       "name",
       "required_points",
+      "member_count",
       "is_current",
       "is_next"
     ],
     "no_membership_behavior": "show faction recruitment view; do not show a fake member dashboard",
     "points_missing_behavior": "show server unavailable/configuration state; never substitute zero as an authoritative balance",
-    "online_count_definition": "active server session heartbeat within configured presence window"
+    "online_count_definition": "active server session heartbeat within configured presence window",
+    "rank_distribution": {
+      "per_rank_member_count": "count active faction memberships grouped by rank",
+      "optional_roster": "paginated roster only when authorized",
+      "no_member_limit_per_rank": true
+    }
   },
   "rules": [
     "The displayed faction is derived from the player's selected character's authoritative active membership, never from a client-selected dropdown.",
@@ -91,6 +114,8 @@
     "At threshold, show eligible/waiting-for-command status; never auto-promote.",
     "The current and next rank are visually distinct in the complete rank ladder.",
     "All rank thresholds and point totals come from server responses.",
-    "No exact OneState artwork, logos, or copied screen assets; implement an original WISE CITY layout with comparable clarity and usability."
+    "No exact OneState artwork, logos, or copied screen assets; implement an original WISE CITY layout with comparable clarity and usability.",
+    "Every rank represents a group/tier and can contain many players; show a live count beside each rank, not one player per rank.",
+    "The faction dashboard must not imply a fixed one-player-per-rank slot. Multiple members may share the same rank."
   ]
 }
