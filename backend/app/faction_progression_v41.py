@@ -54,24 +54,27 @@ def register_v41(app, ns):
                 Account.server_id == account.server_id,
             )
         ).all()
-        members = []
+        search_matched = []
         needle = search.strip().casefold()
         for membership, member_account, profile in rows:
             is_online = member_account.id in live_world.by_account
             if needle and needle not in profile.display_name.casefold():
                 continue
-            if status == "online" and not is_online:
-                continue
-            if status == "offline" and is_online:
-                continue
             rank = rank_payload(actor.faction_id, membership.rank)
-            members.append({
+            search_matched.append({
                 "character_name": profile.display_name,
                 "rank_number": rank["rank_number"],
                 "rank_name": rank["rank_name"],
                 "online": is_online,
                 "on_duty": bool(membership.on_duty),
             })
+        # Header counts stay stable while the user switches the online/offline filter.
+        total = len(search_matched)
+        online_count = sum(1 for item in search_matched if item["online"])
+        members = [
+            item for item in search_matched
+            if status == "all" or (status == "online" and item["online"]) or (status == "offline" and not item["online"])
+        ]
         if sort == "rank_desc":
             members.sort(key=lambda x: (-x["rank_number"], x["character_name"].casefold()))
         elif sort == "rank_asc":
@@ -80,8 +83,6 @@ def register_v41(app, ns):
             members.sort(key=lambda x: x["character_name"].casefold(), reverse=True)
         else:
             members.sort(key=lambda x: x["character_name"].casefold())
-        total = len(members)
-        online_count = sum(1 for item in members if item["online"])
         start = (page - 1) * per_page
         return {
             "faction_id": actor.faction_id,
