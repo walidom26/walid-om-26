@@ -18,6 +18,10 @@ var page_label: Label
 var _page := 1
 var _pages := 0
 var _busy := false
+var action_dialog: AcceptDialog
+var reason_input: LineEdit
+var pending_action := ""
+var pending_target_account_id := 0
 
 func _ready() -> void:
     layer = 46
@@ -110,6 +114,16 @@ func _build_ui() -> void:
     status_label = Label.new()
     status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     column.add_child(status_label)
+
+    action_dialog = AcceptDialog.new()
+    action_dialog.title = "تأكيد إجراء القيادة"
+    action_dialog.dialog_text = "اكتب سبب الإجراء:"
+    reason_input = LineEdit.new()
+    reason_input.placeholder_text = "سبب واضح لا يقل عن 5 أحرف"
+    reason_input.custom_minimum_size = Vector2(320, 42)
+    action_dialog.add_child(reason_input)
+    action_dialog.confirmed.connect(_submit_member_action)
+    add_child(action_dialog)
 
     roster_column = VBoxContainer.new()
     roster_column.add_theme_constant_override("separation", 5)
@@ -255,4 +269,35 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
             " • في الخدمة" if bool(member.get("on_duty", false)) else ""
         ]
         row.add_child(details)
+        var reprimands := Label.new()
+        reprimands.text = "التوبيخات: %d / 3" % int(member.get("reprimands", 0))
+        row.add_child(reprimands)
+        var target_id := int(member.get("target_account_id", 0))
+        if target_id > 0:
+            var actions := HBoxContainer.new()
+            for action in [["ترقية", "promote"], ["تخفيض", "demote"], ["توبيخ", "reprimand"], ["طرد", "expel"]]:
+                var action_button := Button.new()
+                action_button.text = action[0]
+                action_button.pressed.connect(_open_member_action.bind(str(action[1]), target_id, str(member.get("character_name", ""))))
+                actions.add_child(action_button)
+            row.add_child(actions)
         roster_column.add_child(card)
+
+
+func _open_member_action(action: String, target_id: int, display_name: String) -> void:
+    pending_action = action
+    pending_target_account_id = target_id
+    reason_input.text = ""
+    var labels := {"promote":"ترقية", "demote":"تخفيض", "reprimand":"توبيخ", "expel":"طرد"}
+    action_dialog.title = str(labels.get(action, "إجراء"))
+    action_dialog.dialog_text = "الإجراء على: %s\\nاكتب السبب:" % display_name
+    action_dialog.popup_centered()
+
+func _submit_member_action() -> void:
+    var reason := reason_input.text.strip_edges()
+    if pending_target_account_id <= 0 or reason.length() < 5:
+        status_label.text = "اكتب سبباً لا يقل عن 5 أحرف."
+        return
+    var err := ApiClient.manage_v42_faction_member(pending_action, pending_target_account_id, reason)
+    if err != OK:
+        status_label.text = "تعذر إرسال الإجراء: " + str(err)
