@@ -367,7 +367,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       for faction_id,cfg in FACILITIES.items():
         base=V23_FACTIONS.get(faction_id,{})
         ranks=base.get("ranks",FACTION_RANKS.get(faction_id,[]))
-        catalog[faction_id]={"name":base.get("name",cfg["name"]),"ranks":ranks,"units":base.get("units",sorted({r.get("unit","general") for r in cfg["rooms"]})),"facility":cfg["name"],"rooms":cfg["rooms"]}
+        catalog[faction_id]={"name":base.get("name",cfg["name"]),"ranks":ranks,"uniforms":base.get("uniforms",[]),"salary":base.get("salary",[]),"units":base.get("units",sorted({r.get("unit","general") for r in cfg["rooms"]})),"facility":cfg["name"],"rooms":cfg["rooms"]}
       return {"factions":catalog,"swat":{"name":"SWAT","parent":"police","unit_id":"swat","independent_membership":False},"gang_membership":"V24 gang membership and rank records are authoritative","court_roles":"V24 active court roles are authoritative"}
 
     @app.get("/v27/factions/facilities")
