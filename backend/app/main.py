@@ -4979,6 +4979,8 @@ register_v40(app, {"Base": Base, "engine": engine, "FactionMembership": FactionM
 # V41: server-scoped faction roster and rank progression read API.
 from app.faction_progression_v41 import register_v41
 register_v41(app, {"Account": Account, "Profile": Profile, "FactionMembership": FactionMembership,
+from app.faction_command_v42 import register_v42
+register_v42(app, {"Account": Account, "Profile": Profile, "FactionMembership": FactionMembership, "FactionMemberUnit": FactionMemberUnit, "FactionActionLog": FactionActionLog, "current_account": current_account, "db_dep": db_dep, "engine": engine})
                    "current_account": current_account, "db_dep": db_dep, "live_world": live_world,
                    "engine": engine})
 
