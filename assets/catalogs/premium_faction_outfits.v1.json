@@ -168,50 +168,110 @@
         {
           "ranks": [
             0,
-            1,
-            2,
-            3
+            1
           ],
-          "name": "Enlisted Field",
-          "silhouette": "original multi-tone field fatigues, reinforced seams and cargo pockets",
-          "insignia": "small rank tabs and army shoulder emblem",
-          "equipment": "field boots, web belt, helmet"
+          "name": "Junior / Entry",
+          "name_ar": "الرتبتان 0 و1",
+          "silhouette": "original field fatigues with faction camouflage, reinforced seams and cargo pockets; same garment design across this rank group",
+          "insignia": "standard rank insignia, faction crest and exact rank marker; rank-specific insignia must not be reused",
+          "equipment": "standard role equipment and identification"
         },
         {
           "ranks": [
-            4,
+            2,
+            3,
+            4
+          ],
+          "name": "Upgraded",
+          "name_ar": "الرتب 2 إلى 4",
+          "silhouette": "upgraded tailored field uniform with refined camouflage placement, reinforced panels and improved load-bearing fit; same garment design across this rank group",
+          "insignia": "upgraded rank insignia, faction crest and exact rank marker; rank-specific insignia must not be reused",
+          "equipment": "upgraded role equipment and refined accessories"
+        },
+        {
+          "ranks": [
             5,
-            6,
+            6
+          ],
+          "name": "Advanced",
+          "name_ar": "الرتبتان 5 و6",
+          "silhouette": "advanced field-command uniform with premium fitted carrier, reinforced panels and specialist equipment; same garment design across this rank group",
+          "insignia": "advanced rank insignia, faction crest and exact rank marker; rank-specific insignia must not be reused",
+          "equipment": "advanced role equipment, fitted accessories and reinforced footwear"
+        },
+        {
+          "ranks": [
             7
           ],
-          "name": "NCO / Field Leader",
-          "silhouette": "enhanced field uniform with fitted load-bearing vest and reinforced panels",
-          "insignia": "rank tabs, unit patch and instructor/leader marker",
-          "equipment": "helmet, gloves, radio, field pack"
+          "name": "Senior",
+          "name_ar": "الرتبة 7",
+          "silhouette": "advanced field uniform with visible leadership trim, refined collar/cuffs and command identifier",
+          "insignia": "senior rank insignia, faction crest and exact rank marker; rank-specific insignia must not be reused",
+          "equipment": "advanced equipment with authorized leadership details"
         },
         {
           "ranks": [
-            8,
-            9,
+            8
+          ],
+          "name": "Special",
+          "name_ar": "الرتبة 8",
+          "silhouette": "exclusive special-operations/officer cut with unique silhouette and premium field tailoring",
+          "insignia": "special rank insignia, faction crest and exact rank marker; rank-specific insignia must not be reused",
+          "equipment": "exclusive unit/role accessories and unique headwear where appropriate"
+        },
+        {
+          "ranks": [
+            9
+          ],
+          "name": "Major General",
+          "name_ar": "الرتبة 9 – لواء",
+          "silhouette": "luxurious army general service-dress uniform, bespoke jacket, premium fabric and restrained ceremonial braid",
+          "insignia": "major_general rank insignia, faction crest and exact rank marker; rank-specific insignia must not be reused",
+          "equipment": "formal headwear, ceremonial accessories and discreet communications"
+        },
+        {
+          "ranks": [
             10
           ],
-          "name": "Officer",
-          "silhouette": "tailored officer field uniform plus separate service-dress variant",
-          "insignia": "rank shoulder boards and officer chest badge",
-          "equipment": "officer belt, beret or service cap"
+          "name": "Major General Plus",
+          "name_ar": "الرتبة 10",
+          "silhouette": "general uniform enhanced with additional braid, cuff/collar detailing and rank-specific shoulder boards",
+          "insignia": "major_general_plus rank insignia, faction crest and exact rank marker; rank-specific insignia must not be reused",
+          "equipment": "enhanced ceremonial accessories and distinct rank-10 details"
         },
         {
           "ranks": [
             11,
-            12,
+            12
+          ],
+          "name": "Executive Command",
+          "name_ar": "الرتبتان 11 و12",
+          "silhouette": "executive high-command dress uniform with richer tailoring and rank-specific jacket detailing; same garment design across this rank group",
+          "insignia": "executive rank insignia, faction crest and exact rank marker; rank-specific insignia must not be reused",
+          "equipment": "luxury formal accessories and rank-specific shoulder/cuff details"
+        },
+        {
+          "ranks": [
             13
           ],
-          "name": "High Command",
-          "silhouette": "premium service-dress jacket and distinct field-command variant",
-          "insignia": "senior rank braid and command emblem",
-          "equipment": "ceremonial cap, dress belt"
+          "name": "Faction Commander",
+          "name_ar": "الرتبة 13 – القائد",
+          "silhouette": "exclusive commander-in-chief uniform, highest-grade tailoring, unique command collar, ceremonial braid and emblem",
+          "insignia": "commander rank insignia, faction crest and exact rank marker; rank-specific insignia must not be reused",
+          "equipment": "exclusive commander ceremonial accessories and discreet command communications"
         }
-      ]
+      ],
+      "applicant_set": {
+        "ranks": [
+          "applicant"
+        ],
+        "name": "Applicant",
+        "name_ar": "متقدّم قبل القبول",
+        "silhouette": "distinct recruit training fatigues without unit or command markings",
+        "insignia": "applicant/trainee identifier only; no rank insignia",
+        "equipment": "basic training ID and permitted training equipment only",
+        "authorization": "temporary applicant status; no rank 0 uniform or faction permissions before commander acceptance"
+      }
     },
     {
       "id": "republican_guard",
@@ -224,50 +284,110 @@
         {
           "ranks": [
             0,
-            1,
-            2,
-            3
+            1
           ],
-          "name": "Guard Duty",
-          "silhouette": "precisely tailored dark formal-duty uniform with clean lines",
-          "insignia": "guard crest and rank tabs",
-          "equipment": "beret, gloves, polished boots"
+          "name": "Junior / Entry",
+          "name_ar": "الرتبتان 0 و1",
+          "silhouette": "formal guard-duty uniform with precise tailoring, dark faction palette and polished details; same garment design across this rank group",
+          "insignia": "standard rank insignia, faction crest and exact rank marker; rank-specific insignia must not be reused",
+          "equipment": "standard role equipment and identification"
         },
         {
           "ranks": [
-            4,
+            2,
+            3,
+            4
+          ],
+          "name": "Upgraded",
+          "name_ar": "الرتب 2 إلى 4",
+          "silhouette": "upgraded guard uniform with structured jacket, refined piping and improved duty accessories; same garment design across this rank group",
+          "insignia": "upgraded rank insignia, faction crest and exact rank marker; rank-specific insignia must not be reused",
+          "equipment": "upgraded role equipment and refined accessories"
+        },
+        {
+          "ranks": [
             5,
-            6,
+            6
+          ],
+          "name": "Advanced",
+          "name_ar": "الرتبتان 5 و6",
+          "silhouette": "advanced protection-detail uniform with fitted discreet protective layer and premium equipment; same garment design across this rank group",
+          "insignia": "advanced rank insignia, faction crest and exact rank marker; rank-specific insignia must not be reused",
+          "equipment": "advanced role equipment, fitted accessories and reinforced footwear"
+        },
+        {
+          "ranks": [
             7
           ],
-          "name": "Protection Detail",
-          "silhouette": "premium close-protection suit or discreet protective uniform by assignment",
-          "insignia": "subtle guard insignia and rank tabs",
-          "equipment": "earpiece, discreet protective vest, gloves"
+          "name": "Senior",
+          "name_ar": "الرتبة 7",
+          "silhouette": "advanced guard uniform with leadership trim, refined cuffs/collar and command markers",
+          "insignia": "senior rank insignia, faction crest and exact rank marker; rank-specific insignia must not be reused",
+          "equipment": "advanced equipment with authorized leadership details"
         },
         {
           "ranks": [
-            8,
-            9,
+            8
+          ],
+          "name": "Special",
+          "name_ar": "الرتبة 8",
+          "silhouette": "exclusive ceremonial/protection uniform with unique silhouette and guard crest",
+          "insignia": "special rank insignia, faction crest and exact rank marker; rank-specific insignia must not be reused",
+          "equipment": "exclusive unit/role accessories and unique headwear where appropriate"
+        },
+        {
+          "ranks": [
+            9
+          ],
+          "name": "Major General",
+          "name_ar": "الرتبة 9 – لواء",
+          "silhouette": "luxurious ceremonial general uniform with bespoke tunic, premium fabric and elegant gold braid",
+          "insignia": "major_general rank insignia, faction crest and exact rank marker; rank-specific insignia must not be reused",
+          "equipment": "formal headwear, ceremonial accessories and discreet communications"
+        },
+        {
+          "ranks": [
             10
           ],
-          "name": "Ceremonial Officer",
-          "silhouette": "ceremonial tunic with original gold piping and fitted trousers",
-          "insignia": "rank shoulder boards and ceremonial crest",
-          "equipment": "ceremonial cap, white gloves, dress belt"
+          "name": "Major General Plus",
+          "name_ar": "الرتبة 10",
+          "silhouette": "general ceremonial uniform with richer embroidery, special shoulder boards and cuff accents",
+          "insignia": "major_general_plus rank insignia, faction crest and exact rank marker; rank-specific insignia must not be reused",
+          "equipment": "enhanced ceremonial accessories and distinct rank-10 details"
         },
         {
           "ranks": [
             11,
-            12,
+            12
+          ],
+          "name": "Executive Command",
+          "name_ar": "الرتبتان 11 و12",
+          "silhouette": "executive guard-command uniform with bespoke tailoring and rank-specific ceremonial details; same garment design across this rank group",
+          "insignia": "executive rank insignia, faction crest and exact rank marker; rank-specific insignia must not be reused",
+          "equipment": "luxury formal accessories and rank-specific shoulder/cuff details"
+        },
+        {
+          "ranks": [
             13
           ],
-          "name": "Senior Guard Command",
-          "silhouette": "bespoke high-command ceremonial dress with unique collar and cuff detailing",
-          "insignia": "senior rank braid and command crest",
-          "equipment": "formal headwear, ceremonial gloves, polished boots"
+          "name": "Faction Commander",
+          "name_ar": "الرتبة 13 – القائد",
+          "silhouette": "exclusive republican-guard commander uniform, highest ceremonial finish and unique command insignia",
+          "insignia": "commander rank insignia, faction crest and exact rank marker; rank-specific insignia must not be reused",
+          "equipment": "exclusive commander ceremonial accessories and discreet command communications"
         }
-      ]
+      ],
+      "applicant_set": {
+        "ranks": [
+          "applicant"
+        ],
+        "name": "Applicant",
+        "name_ar": "متقدّم قبل القبول",
+        "silhouette": "distinct recruit drill uniform, visibly separate from authorized guard duty uniform",
+        "insignia": "applicant/trainee identifier only; no rank insignia",
+        "equipment": "basic training ID and permitted training equipment only",
+        "authorization": "temporary applicant status; no rank 0 uniform or faction permissions before commander acceptance"
+      }
     },
     {
       "id": "ems",
@@ -280,50 +400,110 @@
         {
           "ranks": [
             0,
-            1,
-            2,
-            3
+            1
           ],
-          "name": "Nursing / EMS",
-          "silhouette": "modern technical medical scrubs or fitted paramedic polo and cargo trousers",
-          "insignia": "medical service patch and role badge",
-          "equipment": "medical gloves, ID card, radio"
+          "name": "Junior / Entry",
+          "name_ar": "الرتبتان 0 و1",
+          "silhouette": "professional medical/EMS uniform with technical scrubs or fitted paramedic polo and practical trousers; same garment design across this rank group",
+          "insignia": "standard rank insignia, faction crest and exact rank marker; rank-specific insignia must not be reused",
+          "equipment": "standard role equipment and identification"
         },
         {
           "ranks": [
-            4,
+            2,
+            3,
+            4
+          ],
+          "name": "Upgraded",
+          "name_ar": "الرتب 2 إلى 4",
+          "silhouette": "upgraded clinical uniform with tailored scrubs, reinforced utility details and refined coat option; same garment design across this rank group",
+          "insignia": "upgraded rank insignia, faction crest and exact rank marker; rank-specific insignia must not be reused",
+          "equipment": "upgraded role equipment and refined accessories"
+        },
+        {
+          "ranks": [
             5,
-            6,
+            6
+          ],
+          "name": "Advanced",
+          "name_ar": "الرتبتان 5 و6",
+          "silhouette": "advanced specialist uniform with premium scrubs, fitted clinical jacket and specialist equipment; same garment design across this rank group",
+          "insignia": "advanced rank insignia, faction crest and exact rank marker; rank-specific insignia must not be reused",
+          "equipment": "advanced role equipment, fitted accessories and reinforced footwear"
+        },
+        {
+          "ranks": [
             7
           ],
-          "name": "Clinician / Specialist",
-          "silhouette": "premium scrubs with tailored lab coat option",
-          "insignia": "specialty badge and rank marker",
-          "equipment": "stethoscope, ID, clinical accessories"
+          "name": "Senior",
+          "name_ar": "الرتبة 7",
+          "silhouette": "advanced medical uniform with senior-clinician trim, refined collar and department leadership marker",
+          "insignia": "senior rank insignia, faction crest and exact rank marker; rank-specific insignia must not be reused",
+          "equipment": "advanced equipment with authorized leadership details"
         },
         {
           "ranks": [
-            8,
-            9,
+            8
+          ],
+          "name": "Special",
+          "name_ar": "الرتبة 8",
+          "silhouette": "exclusive specialist/consultant uniform with distinct cut and premium clinical coat",
+          "insignia": "special rank insignia, faction crest and exact rank marker; rank-specific insignia must not be reused",
+          "equipment": "exclusive unit/role accessories and unique headwear where appropriate"
+        },
+        {
+          "ranks": [
+            9
+          ],
+          "name": "Major General",
+          "name_ar": "الرتبة 9 – لواء",
+          "silhouette": "luxurious medical director formal coat over premium clinical attire, bespoke tailoring and subtle insignia",
+          "insignia": "major_general rank insignia, faction crest and exact rank marker; rank-specific insignia must not be reused",
+          "equipment": "formal headwear, ceremonial accessories and discreet communications"
+        },
+        {
+          "ranks": [
             10
           ],
-          "name": "Senior Physician",
-          "silhouette": "tailored white coat over high-quality scrubs; surgeon variant",
-          "insignia": "department and seniority insignia",
-          "equipment": "stethoscope, ID, surgical cap when assigned"
+          "name": "Major General Plus",
+          "name_ar": "الرتبة 10",
+          "silhouette": "director uniform enhanced with refined embroidery, cuff/collar details and rank-specific ID",
+          "insignia": "major_general_plus rank insignia, faction crest and exact rank marker; rank-specific insignia must not be reused",
+          "equipment": "enhanced ceremonial accessories and distinct rank-10 details"
         },
         {
           "ranks": [
             11,
-            12,
+            12
+          ],
+          "name": "Executive Command",
+          "name_ar": "الرتبتان 11 و12",
+          "silhouette": "executive medical leadership coat with premium fabric, tailored silhouette and department-specific details; same garment design across this rank group",
+          "insignia": "executive rank insignia, faction crest and exact rank marker; rank-specific insignia must not be reused",
+          "equipment": "luxury formal accessories and rank-specific shoulder/cuff details"
+        },
+        {
+          "ranks": [
             13
           ],
-          "name": "Medical Leadership",
-          "silhouette": "executive medical coat and distinct department-head formal variant",
-          "insignia": "director and department insignia",
-          "equipment": "premium ID, formal medical accessories"
+          "name": "Faction Commander",
+          "name_ar": "الرتبة 13 – القائد",
+          "silhouette": "exclusive chief medical officer uniform, highest-grade tailoring, unique director insignia and ceremonial finish",
+          "insignia": "commander rank insignia, faction crest and exact rank marker; rank-specific insignia must not be reused",
+          "equipment": "exclusive commander ceremonial accessories and discreet command communications"
         }
-      ]
+      ],
+      "applicant_set": {
+        "ranks": [
+          "applicant"
+        ],
+        "name": "Applicant",
+        "name_ar": "متقدّم قبل القبول",
+        "silhouette": "distinct medical trainee uniform with trainee identification and no staff rank insignia",
+        "insignia": "applicant/trainee identifier only; no rank insignia",
+        "equipment": "basic training ID and permitted training equipment only",
+        "authorization": "temporary applicant status; no rank 0 uniform or faction permissions before commander acceptance"
+      }
     }
   ],
   "delivery_batches": [
@@ -402,6 +582,9 @@
       10,
       13
     ],
-    "visual_progression": "Every group must have its own real garment design or modeled detail set; rank insignia alone is insufficient for the visual tiers specified by the faction commander."
+    "visual_progression": "Every group must have its own real garment design or modeled detail set; rank insignia alone is insufficient for the visual tiers specified by the faction commander.",
+    "rank_template": "The same applicant-to-13 tier structure applies independently to police, army, republican_guard and ems; faction-specific garments, palettes, insignia and equipment remain distinct.",
+    "commander_acceptance_required_for_rank_zero": true,
+    "rank_13_is_exclusive_faction_commander": true
   }
 }
