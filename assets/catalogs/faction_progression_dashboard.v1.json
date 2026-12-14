@@ -63,7 +63,46 @@
       ],
       "note": "Each rank is a tier/group; member_count may be zero, one, or many. A rank is never an individual player slot."
     },
-    "refresh": "refresh_from_server"
+    "refresh": "refresh_from_server",
+    "member_roster": {
+      "enabled": true,
+      "title": "أعضاء الفصيل",
+      "show_all_faction_members": true,
+      "fields": [
+        "player_display_name",
+        "rank_number",
+        "rank_name",
+        "online_status"
+      ],
+      "sort_options": [
+        "rank_desc",
+        "rank_asc",
+        "name_asc",
+        "online_first"
+      ],
+      "default_sort": "rank_desc",
+      "search_by_player_name": true,
+      "filters": [
+        "all",
+        "online",
+        "offline",
+        "rank"
+      ],
+      "pagination": {
+        "enabled": true,
+        "page_size": 25,
+        "server_side": true
+      },
+      "row_click": "open_public_faction_member_profile",
+      "privacy": "show_only_public_game_identity_and_faction_rank; never expose account identifiers, private data, or hidden moderation data",
+      "access": "visible_to_members_of_same_faction",
+      "counts": {
+        "show_total": true,
+        "show_online": true,
+        "show_offline": true
+      },
+      "empty_state": "لا يوجد أعضاء لعرضهم حالياً"
+    }
   },
   "rank_model": {
     "minimum": 0,
@@ -88,7 +127,12 @@
       "member_count_total",
       "member_count_online",
       "ranks",
-      "rank_distribution"
+      "rank_distribution",
+      "members",
+      "members_total",
+      "members_online",
+      "members_offline",
+      "next_members_cursor"
     ],
     "rank_entry_fields": [
       "rank",
@@ -105,7 +149,15 @@
       "per_rank_member_count": "count active faction memberships grouped by rank",
       "optional_roster": "paginated roster only when authorized",
       "no_member_limit_per_rank": true
-    }
+    },
+    "member_entry_fields": [
+      "character_id_public",
+      "display_name",
+      "rank",
+      "rank_name",
+      "online_status"
+    ],
+    "roster_endpoint": "GET /v41/factions/members?sort=rank_desc&limit=25&cursor=..."
   },
   "rules": [
     "The displayed faction is derived from the player's selected character's authoritative active membership, never from a client-selected dropdown.",
@@ -116,6 +168,9 @@
     "All rank thresholds and point totals come from server responses.",
     "No exact OneState artwork, logos, or copied screen assets; implement an original WISE CITY layout with comparable clarity and usability.",
     "Every rank represents a group/tier and can contain many players; show a live count beside each rank, not one player per rank.",
-    "The faction dashboard must not imply a fixed one-player-per-rank slot. Multiple members may share the same rank."
+    "The faction dashboard must not imply a fixed one-player-per-rank slot. Multiple members may share the same rank.",
+    "Show a real roster row for every faction member, including each player's display name and current rank; do not substitute rank counts for the roster.",
+    "Roster must be server-paginated and searchable, with online status, rank sorting and public profile opening.",
+    "Only show members from the current selected character's faction and only public in-game identity fields."
   ]
 }
