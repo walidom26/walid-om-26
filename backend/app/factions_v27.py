@@ -343,6 +343,21 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
         task_point_awards.get((actor["faction_id"], row["title"]), 0),
         row["title"],
       )
+      # Keep the legacy police equipment-credit wallet in sync without using it
+      # as the rank-progression balance (equipment purchases must not erase service).
+      if awarded_points and actor["faction_id"] == "police":
+        legacy_balance_model = globals().get("V23PolicePointBalance")
+        legacy_ledger_model = globals().get("V23PolicePointLedger")
+        if legacy_balance_model and legacy_ledger_model:
+          legacy_entry = db.scalar(select(legacy_ledger_model).where(legacy_ledger_model.task_id == data.task_id))
+          if legacy_entry is None:
+            legacy_balance = db.scalar(select(legacy_balance_model).where(legacy_balance_model.account_id == account.id).with_for_update())
+            if legacy_balance is None:
+              legacy_balance = legacy_balance_model(account_id=account.id, points=0)
+              db.add(legacy_balance); db.flush()
+            legacy_balance.points += awarded_points
+            legacy_balance.updated_at = datetime.now(timezone.utc)
+            db.add(legacy_ledger_model(account_id=account.id, task_id=data.task_id, points=awarded_points, source=row["title"]))
       db.commit(); return {"success":True,"task_id":data.task_id,"status":"completed","completed_at":now,"report_recorded":True,"service_points_awarded":awarded_points,"faction_points_awarded":awarded_points}
 
     @app.get("/v27/factions/catalog")
