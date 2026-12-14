@@ -40,6 +40,7 @@ assert c.post('/admin/factions/unit',headers=h(admin),json={'account_id':mid,'un
 roster=c.get('/admin/factions/members?faction_id=republican_guard',headers=h(admin)).json()['members']
 assert any(x['account_id']==mid and x['unit_id']=='convoy' for x in roster)
 assert c.patch('/admin/factions/rank',headers=h(admin),json={'account_id':mid,'rank':14}).status_code==200
+assert c.patch('/admin/factions/rank',headers=h(admin),json={'account_id':mid,'rank':15}).status_code==422
 assert c.get('/republican-guard/headquarters/access',headers=h(member)).json()['floors']==[0,1,2]
 # Action audit is recorded and visible only to command ranks.
 logs=c.get('/factions/actions/log',headers=h(leader)).json()
