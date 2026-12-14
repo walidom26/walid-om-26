@@ -53,5 +53,17 @@ class V52RacingContractTests(unittest.TestCase):
         self.assertIn('len(set(keys)) != len(keys)', RACING)
 
 
+
+    def test_race_economy_writes_are_serialized_for_sqlite(self):
+        self.assertIn('def race_write_db_dep():', RACING)
+        self.assertIn('db.get_bind().dialect.name == "sqlite"', RACING)
+        self.assertIn('exec_driver_sql("BEGIN IMMEDIATE")', RACING)
+        self.assertIn('db_generator = db_dep()', RACING)
+
+    def test_capacity_and_payout_mutations_use_serialized_dependency(self):
+        self.assertIn('v52_join_race(race_id: int, data: RaceJoinIn, account=Depends(current_account), db: Session = Depends(race_write_db_dep))', RACING)
+        self.assertIn('v52_settle_race(race_id: int, account=Depends(admin_account), db: Session = Depends(race_write_db_dep))', RACING)
+        self.assertIn('v52_race_checkpoint(race_id: int, data: CheckpointIn, account=Depends(current_account), db: Session = Depends(race_write_db_dep))', RACING)
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

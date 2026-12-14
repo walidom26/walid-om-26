@@ -25,6 +25,21 @@ def register_v52(app, context: dict[str, Any]) -> None:
     admin_account = context["admin_account"]
     db_dep = context["db_dep"]
 
+    def race_write_db_dep():
+        """Serialize race/economy writes on SQLite; retain row locks on PostgreSQL."""
+        db_generator = db_dep()
+        db = next(db_generator)
+        try:
+            if db.get_bind().dialect.name == "sqlite":
+                # Prevent two concurrent joins from both observing a free final slot.
+                db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+            yield db
+        finally:
+            try:
+                next(db_generator)
+            except StopIteration:
+                pass
+
     class V52GoldWallet(Base):
         __tablename__ = "v52_gold_wallets"
         account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), primary_key=True)
@@ -130,7 +145,7 @@ def register_v52(app, context: dict[str, Any]) -> None:
         }
 
     @app.get("/v52/wallet/gold")
-    def v52_gold_balance(account=Depends(current_account), db: Session = Depends(db_dep)):
+    def v52_gold_balance(account=Depends(current_account), db: Session = Depends(race_write_db_dep)):
         wallet = _gold_wallet(db, account.id)
         db.commit()
         return {"currency": "GOLD", "balance": wallet.balance}
@@ -141,7 +156,7 @@ def register_v52(app, context: dict[str, Any]) -> None:
         return [{"reference": r.reference, "delta": r.delta, "before": r.before_balance, "after": r.after_balance, "kind": r.kind, "memo": r.memo, "created_at": r.created_at.isoformat()} for r in rows]
 
     @app.post("/v52/races")
-    def v52_create_race(data: RaceCreateIn, account=Depends(admin_account), db: Session = Depends(db_dep)):
+    def v52_create_race(data: RaceCreateIn, account=Depends(admin_account), db: Session = Depends(race_write_db_dep)):
         checkpoints = [item.model_dump() for item in data.checkpoints]
         keys = [item["key"].strip() for item in checkpoints]
         if any(not k or len(k) > 64 for k in keys) or len(set(keys)) != len(keys):
@@ -158,7 +173,7 @@ def register_v52(app, context: dict[str, Any]) -> None:
         return [_race_payload(db, race, account.id) for race in rows]
 
     @app.post("/v52/races/{race_id}/join")
-    def v52_join_race(race_id: int, data: RaceJoinIn, account=Depends(current_account), db: Session = Depends(db_dep)):
+    def v52_join_race(race_id: int, data: RaceJoinIn, account=Depends(current_account), db: Session = Depends(race_write_db_dep)):
         race = db.scalar(select(V52Race).where(V52Race.id == race_id).with_for_update())
         if not race or race.status != "open":
             raise HTTPException(404, "السباق غير متاح للتسجيل")
@@ -185,7 +200,7 @@ def register_v52(app, context: dict[str, Any]) -> None:
         return {"joined": True, "entry_id": entry.id, "registered_players": total + 1, "max_players": race.max_players}
 
     @app.post("/v52/races/{race_id}/start")
-    def v52_start_race(race_id: int, account=Depends(admin_account), db: Session = Depends(db_dep)):
+    def v52_start_race(race_id: int, account=Depends(admin_account), db: Session = Depends(race_write_db_dep)):
         race = db.scalar(select(V52Race).where(V52Race.id == race_id).with_for_update())
         if not race or race.status != "open":
             raise HTTPException(409, "لا يمكن بدء هذا السباق")
@@ -205,7 +220,7 @@ def register_v52(app, context: dict[str, Any]) -> None:
         return _race_payload(db, race)
 
     @app.post("/v52/races/{race_id}/checkpoint")
-    def v52_race_checkpoint(race_id: int, data: CheckpointIn, account=Depends(current_account), db: Session = Depends(db_dep)):
+    def v52_race_checkpoint(race_id: int, data: CheckpointIn, account=Depends(current_account), db: Session = Depends(race_write_db_dep)):
         race = db.get(V52Race, race_id)
         if not race or race.status != "running":
             raise HTTPException(409, "السباق غير نشط")
@@ -248,7 +263,7 @@ def register_v52(app, context: dict[str, Any]) -> None:
         return [{"place": i + 1, "account_id": row.account_id, "display_name": row.display_name, "elapsed_seconds": row.finished_at - row.started_at} for i, row in enumerate(rows)]
 
     @app.post("/v52/races/{race_id}/settle")
-    def v52_settle_race(race_id: int, account=Depends(admin_account), db: Session = Depends(db_dep)):
+    def v52_settle_race(race_id: int, account=Depends(admin_account), db: Session = Depends(race_write_db_dep)):
         race = db.scalar(select(V52Race).where(V52Race.id == race_id).with_for_update())
         if not race or race.status != "running":
             raise HTTPException(409, "السباق غير قابل للتسوية")
