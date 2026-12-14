@@ -114,7 +114,7 @@ class CityVenueTests(unittest.TestCase):
         venues = {v["id"]: v for v in self.catalog["venues"]}
         self.assertEqual(sum(1 for v in venues.values() if v["category"] == "weapon_shop"), 4)
         self.assertEqual(sum(1 for v in venues.values() if v["category"] == "pharmacy_shop"), 4)
-        self.assertEqual(sum(1 for v in venues.values() if v["category"] == "clothing_shop"), 3)
+        self.assertEqual(sum(1 for v in venues.values() if v["category"] == "clothing_shop"), 4)
         self.assertEqual(sum(1 for v in venues.values() if v["category"] == "fuel_station"), 9)
         for i in range(1, 5):
             self.assertIn(f"weapon_shop_{i:02d}", venues)
