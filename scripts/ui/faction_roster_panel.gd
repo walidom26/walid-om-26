@@ -12,6 +12,7 @@ var summary_label: Label
 var progression_label: Label
 var points_progress: ProgressBar
 var rank_ladder_column: VBoxContainer
+var service_points_history_column: VBoxContainer
 var status_label: Label
 var page_label: Label
 var _page := 1
@@ -74,6 +75,12 @@ func _build_ui() -> void:
     rank_ladder_column = VBoxContainer.new()
     rank_ladder_column.add_theme_constant_override("separation", 2)
     column.add_child(rank_ladder_column)
+    var history_title := Label.new()
+    history_title.text = "سجل نقاط الخدمة"
+    column.add_child(history_title)
+    service_points_history_column = VBoxContainer.new()
+    service_points_history_column.add_theme_constant_override("separation", 2)
+    column.add_child(service_points_history_column)
 
     search_input = LineEdit.new()
     search_input.placeholder_text = "ابحث باسم الشخصية..."
@@ -146,6 +153,7 @@ func _refresh() -> void:
     _busy = true
     status_label.text = "جارٍ جلب البيانات الحقيقية من الخادم..."
     ApiClient.fetch_v41_faction_progression()
+    ApiClient.fetch_v41_faction_service_points_ledger(10)
     var status := str(status_filter.get_item_metadata(status_filter.selected))
     var sorting := str(sort_filter.get_item_metadata(sort_filter.selected))
     var err := ApiClient.fetch_v41_faction_members(search_input.text, status, sorting, _page, 25)
@@ -191,6 +199,24 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
                 rank_ladder_column.add_child(rank_line)
         else:
             progression_label.text = "تعذر تحميل سلم الرتب: " + str(payload.get("detail", ""))
+        return
+    if operation == "v41_faction_service_points_ledger":
+        for child in service_points_history_column.get_children():
+            child.queue_free()
+        if success:
+            var entries: Array = payload.get("entries", []) if payload.get("entries", []) is Array else []
+            if entries.is_empty():
+                var empty_history := Label.new()
+                empty_history.text = "لا توجد نقاط مكتسبة مسجلة بعد."
+                service_points_history_column.add_child(empty_history)
+            for entry in entries:
+                var history_line := Label.new()
+                history_line.text = "+%d نقطة • %s" % [int(entry.get("points", 0)), str(entry.get("source", "نشاط معتمد"))]
+                service_points_history_column.add_child(history_line)
+        else:
+            var history_error := Label.new()
+            history_error.text = "تعذر تحميل سجل النقاط."
+            service_points_history_column.add_child(history_error)
         return
     if operation != "v41_faction_members":
         return
