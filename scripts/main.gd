@@ -1716,6 +1716,7 @@ func _build_online_panel(root: Control) -> void:
     close_button.pressed.connect(func(): online_panel.visible = false)
     column.add_child(close_button)
 
+# Do not spawn local pedestrian NPCs into the playable world; population is network-connected players only.
 func _on_player_entered_world() -> void:
     if not ApiClient.access_token.is_empty():
         # Returning characters resume their last server-validated position.
