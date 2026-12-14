@@ -937,21 +937,6 @@ func _process(delta: float) -> void:
             _animate_external_rig(delta)
         return
 
-func _resolve_external_motion_clip(animation_player: AnimationPlayer, desired: String) -> String:
-    var aliases: Array[String] = []
-    match desired:
-        "walk":
-            aliases = ["walk", "walk_forward", "walkforward"]
-        "run":
-            aliases = ["run", "run_forward", "run_sprint", "sprint"]
-        _:
-            return ""
-    for clip in animation_player.get_animation_list():
-        var normalized := str(clip).to_lower()
-        for alias in aliases:
-            if normalized == alias or normalized.ends_with("/" + alias) or normalized.ends_with(alias):
-                return str(clip)
-    return ""
     animation_clock += delta * (2.0 + motion_amount * 8.0)
     var swing := sin(animation_clock) * 0.62 * motion_amount
     var arm_swing := -swing * 0.78
@@ -1008,6 +993,21 @@ func _resolve_external_motion_clip(animation_player: AnimationPlayer, desired: S
         _set_bone_rotation("LeftUpperLeg", -0.22)
         _set_bone_rotation("RightUpperLeg", -0.22)
 
+func _resolve_external_motion_clip(animation_player: AnimationPlayer, desired: String) -> String:
+    var aliases: Array[String] = []
+    match desired:
+        "walk":
+            aliases = ["walk", "walk_forward", "walkforward"]
+        "run":
+            aliases = ["run", "run_forward", "run_sprint", "sprint"]
+        _:
+            return ""
+    for clip in animation_player.get_animation_list():
+        var normalized := str(clip).to_lower()
+        for alias in aliases:
+            if normalized == alias or normalized.ends_with("/" + alias) or normalized.ends_with(alias):
+                return str(clip)
+    return ""
 func _set_bone_rotation(bone_name: String, angle: float) -> void:
     if bone_ids.has(bone_name):
         skeleton.set_bone_pose_rotation(int(bone_ids[bone_name]), Quaternion(Vector3.RIGHT, angle))
