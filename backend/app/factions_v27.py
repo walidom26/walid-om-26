@@ -32,7 +32,7 @@ FACILITIES = {
   {"id":"protection_office","name":"مكتب الحماية الشخصية","floor":1,"min_rank":3,"unit":"personal_protection"},
   {"id":"convoy_ops","name":"تنسيق المواكب","floor":1,"min_rank":4,"unit":"convoy"},
   {"id":"ceremonial_hall","name":"قاعة المراسم","floor":2,"min_rank":10},
-  {"id":"commander_suite","name":"مكتب قائد الحرس","floor":2,"min_rank":16}]},
+  {"id":"commander_suite","name":"مكتب قائد الحرس","floor":2,"min_rank":14}]},
  "ems":{"name":"المستشفى المركزي ومركز الإسعاف","site":"وسط المدينة – المنطقة الطبية","rooms":[
   {"id":"reception","name":"الاستقبال والفرز","floor":0,"min_rank":1,"public":True},
   {"id":"triage","name":"فرز الحالات","floor":0,"min_rank":1},
@@ -115,7 +115,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
     service_point_balances, service_point_ledger = install_service_point_tables(metadata, engine)
     class CheckoutRequest(BaseModel): model_id:str=Field(min_length=3,max_length=48)
     class LeaseReturnRequest(BaseModel): lease_token:str=Field(min_length=32,max_length=64)
-    class RankUpdate(BaseModel): account_id:int=Field(gt=0); rank:int=Field(ge=1,le=20)
+    class RankUpdate(BaseModel): account_id:int=Field(gt=0); rank:int=Field(ge=1,le=14)
     class UnitUpdate(BaseModel): account_id:int=Field(gt=0); unit_id:str=Field(min_length=2,max_length=40)
     class MemberDismiss(BaseModel): account_id:int=Field(gt=0); reason:str=Field(min_length=5,max_length=300)
     class TaskClaim(BaseModel): task_id:int=Field(gt=0)
@@ -141,7 +141,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       return None
     def has_course(db,aid,cid):
       return bool(db.scalar(select(V23FactionTraining.id).where(V23FactionTraining.account_id==aid,V23FactionTraining.course_id==cid,V23FactionTraining.passed==True)))
-    management_rank={"police":12,"army":11,"republican_guard":16,"ems":8,"government":8,"mechanic":4,"taxi":4,"media":5}
+    management_rank={"police":12,"army":12,"republican_guard":12,"ems":12,"government":8,"mechanic":4,"taxi":4,"media":5}
     allowed_units={"police":{"general","patrol","traffic","investigations","fto","swat","ufs"},"army":{"general","infantry","training","base_security","logistics","operations"},"republican_guard":{"general","personal_protection","government_protection","convoy","ceremonial","operations","heavy_vehicles"},"ems":{"general","ambulance","emergency","triage","medical_center","transport"},"mechanic":{"general","repair","towing","diagnostics"},"taxi":{"general","dispatch","driver"},"media":{"general","reporting","broadcast","editing"},"government":{"general","civil_registry","prosecution","judiciary"}}
     TASKS = {
       "police":[("patrol","دورية ميدانية","نفّذ دورية في أحد أحياء المدينة وسجّل ملاحظاتك.","patrol",1),("traffic","تنظيم المرور","راقب حركة المرور وسجّل المخالفات المؤكدة.","traffic",2),("investigation","متابعة بلاغ","راجع بلاغاً مفتوحاً واجمع إفادة موثقة.","investigations",5)],
