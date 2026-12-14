@@ -70,5 +70,19 @@ func _run() -> void:
         quit(1)
         return
 
-    print("[ContentDeliveryTest] PASS: 11 validation checks, streaming SHA-256 and pre-world bootstrap structure")
+    var bootstrap_source := FileAccess.get_file_as_string("res://scripts/bootstrap.gd")
+    if not bootstrap_source.contains("func _require_restart()") or not bootstrap_source.contains("get_tree().quit()"):
+        push_error("[ContentDeliveryTest] FAIL: first content installation must require an explicit app restart")
+        quit(1)
+        return
+    if not bootstrap_source.contains("if _downloaded_any:") or not bootstrap_source.contains("_restart_required = true"):
+        push_error("[ContentDeliveryTest] FAIL: restart gate is not conditional on newly installed content")
+        quit(1)
+        return
+    if not bootstrap_source.contains("سيتم استئناف التنزيل من آخر نقطة") and not bootstrap_source.contains("سيُستأنف التنزيل من آخر نقطة"):
+        push_error("[ContentDeliveryTest] FAIL: bootstrap download UI must explain resumable progress")
+        quit(1)
+        return
+
+    print("[ContentDeliveryTest] PASS: validation, streaming SHA-256, pre-world bootstrap, resumable delivery and first-install restart gate")
     quit(0)
