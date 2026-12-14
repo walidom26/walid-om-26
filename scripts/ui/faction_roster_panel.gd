@@ -183,6 +183,15 @@ func _change_page(delta: int) -> void:
     _refresh()
 
 func _on_api_result(operation: String, success: bool, payload: Dictionary) -> void:
+    if operation.begins_with("v42_faction_member_"):
+        _busy = false
+        if success:
+            status_label.text = "تم طرد العضو بعد التوبيخ الثالث." if bool(payload.get("expelled", false)) else "تم تنفيذ الإجراء بنجاح."
+            _page = 1
+            _refresh()
+        else:
+            status_label.text = "رفض الخادم الإجراء: " + str(payload.get("detail", "تعذر التنفيذ"))
+        return
     if operation == "v41_faction_progression":
         if success:
             var rank_no := int(payload.get("rank_number", -1))
