@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from sqlalchemy import Table, Column, Integer, String, ForeignKey, select, insert, update, and_, or_, text
 from pydantic import BaseModel, Field
 from fastapi import Depends, HTTPException
+from app.faction_service_points_v41 import install_service_point_tables, award_task_points
 
 FACILITIES = {
  "police":{"name":"مجمّع قيادة الشرطة","site":"الحي الحكومي","rooms":[
@@ -111,6 +112,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       Column("unit_id",String(40),nullable=False), Column("checked_out_at",Integer,nullable=False),
       Column("returned_at",Integer,nullable=True), extend_existing=True)
     metadata.create_all(engine,tables=[checkouts,faction_tasks])
+    service_point_balances, service_point_ledger = install_service_point_tables(metadata, engine)
     class CheckoutRequest(BaseModel): model_id:str=Field(min_length=3,max_length=48)
     class LeaseReturnRequest(BaseModel): lease_token:str=Field(min_length=32,max_length=64)
     class RankUpdate(BaseModel): account_id:int=Field(gt=0); rank:int=Field(ge=1,le=20)
@@ -323,22 +325,25 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       completed=db.execute(update(faction_tasks).where(faction_tasks.c.id==data.task_id,faction_tasks.c.status=="claimed",faction_tasks.c.assigned_account_id==account.id).values(status="completed",completed_at=now))
       if completed.rowcount!=1: raise HTTPException(409,"تعذر إتمام المهمة؛ تغيّرت حالتها أو أُغلقت بالفعل")
       db.add(V23FactionRecord(faction_id=actor["faction_id"],actor_account_id=account.id,target_account_id=None,action_key="task.complete",details=f"task={data.task_id};report={data.report}",status="completed"))
-      awarded_points=0
-      if actor["faction_id"]=="police":
-        task_points={"دورية ميدانية":20,"تنظيم المرور":30,"متابعة بلاغ":40}
-        awarded_points=task_points.get(row["title"],0)
-        if awarded_points:
-          ledger=db.scalar(select(V23PolicePointLedger).where(V23PolicePointLedger.task_id==data.task_id))
-          if ledger:
-            awarded_points=0
-          else:
-            balance=db.scalar(select(V23PolicePointBalance).where(V23PolicePointBalance.account_id==account.id).with_for_update())
-            if balance is None:
-              balance=V23PolicePointBalance(account_id=account.id,points=0); db.add(balance); db.flush()
-            balance.points+=awarded_points; balance.updated_at=datetime.now(timezone.utc)
-            db.add(V23PolicePointLedger(account_id=account.id,task_id=data.task_id,points=awarded_points,source=row["title"]))
-            db.add(V23FactionRecord(faction_id="police",actor_account_id=account.id,target_account_id=None,action_key="police.points.earn",details=f"task={data.task_id};points={awarded_points};source={row['title']}",status="completed"))
-      db.commit(); return {"success":True,"task_id":data.task_id,"status":"completed","completed_at":now,"report_recorded":True,"police_points_awarded":awarded_points}
+      task_point_awards = {
+        ("police", "دورية ميدانية"): 20,
+        ("police", "تنظيم المرور"): 30,
+        ("police", "متابعة بلاغ"): 40,
+        ("army", "حراسة المحيط"): 20,
+        ("army", "جولة إمداد"): 30,
+        ("army", "تدريب الوحدة"): 25,
+        ("republican_guard", "تأمين المسار"): 30,
+        ("republican_guard", "حماية منشأة"): 25,
+        ("ems", "استجابة طوارئ"): 30,
+        ("ems", "فرز طبي"): 25,
+      }
+      awarded_points = award_task_points(
+        db, service_point_balances, service_point_ledger,
+        account.id, actor["faction_id"], data.task_id,
+        task_point_awards.get((actor["faction_id"], row["title"]), 0),
+        row["title"],
+      )
+      db.commit(); return {"success":True,"task_id":data.task_id,"status":"completed","completed_at":now,"report_recorded":True,"service_points_awarded":awarded_points,"faction_points_awarded":awarded_points}
 
     @app.get("/v27/factions/catalog")
     def v27_faction_catalog():
