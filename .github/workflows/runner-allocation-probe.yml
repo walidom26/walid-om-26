@@ -1,6 +1,9 @@
 name: GitHub Actions runner allocation probe
 
 on:
+  push:
+    branches:
+      - feature/global-account-server-characters-2026-12-13
   pull_request:
     branches: [main]
     paths:
