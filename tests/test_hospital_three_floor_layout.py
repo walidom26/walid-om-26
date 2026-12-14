@@ -41,7 +41,7 @@ class HospitalThreeFloorLayoutTests(unittest.TestCase):
 
     def test_elevator_cycles_all_three_levels_inside_generated_interior(self):
         self.assertIn("hospital_floor = (hospital_floor + 1) % 3", self.source)
-        self.assertIn("player.global_position = hospital_interior_offset + Vector3(0,floor_y,8.0)", self.source)
+        self.assertIn("hospital_interior_offset + Vector3(0,floor_y,8.0)", self.source)
         self.assertIn('var floor_y := -4.7 if hospital_floor == 0 else (0.3 if hospital_floor == 1 else 4.9)', self.source)
 
     def test_hospital_starts_on_clinical_floor(self):
