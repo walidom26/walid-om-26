@@ -11,7 +11,7 @@ on:
       asset_branch:
         description: Branch to create for the verified CC0 asset batch
         required: false
-        default: assets/mint-cc0-realistic-batch-2026-12-13
+        default: assets/mint-cc0-realistic-batch-2026-12-14
         type: string
 
 permissions:
@@ -38,7 +38,7 @@ jobs:
 
       - name: Create asset branch
         env:
-          ASSET_BRANCH: ${{ github.event.inputs.asset_branch || 'assets/mint-cc0-realistic-batch-2026-12-13' }}
+          ASSET_BRANCH: ${{ github.event.inputs.asset_branch || 'assets/mint-cc0-realistic-batch-2026-12-14' }}
         run: |
           set -euo pipefail
           git lfs install
@@ -79,7 +79,7 @@ jobs:
 
       - name: Commit and push verified binary assets
         env:
-          ASSET_BRANCH: ${{ github.event.inputs.asset_branch || 'assets/mint-cc0-realistic-batch-2026-12-13' }}
+          ASSET_BRANCH: ${{ github.event.inputs.asset_branch || 'assets/mint-cc0-realistic-batch-2026-12-14' }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
