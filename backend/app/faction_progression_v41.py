@@ -5,8 +5,12 @@ read-only layer. No salary, permission, or promotion semantics are changed here.
 """
 from __future__ import annotations
 
+import json
+import os
+
 from fastapi import Depends, HTTPException, Query
 from sqlalchemy import select, func
+from app.faction_service_points_v41 import install_service_point_tables, read_service_points
 
 
 RANKS = {
@@ -31,6 +35,8 @@ def register_v41(app, ns):
     current_account = ns["current_account"]
     db_dep = ns["db_dep"]
     live_world = ns["live_world"]
+    engine = ns["engine"]
+    service_point_balances, service_point_ledger = install_service_point_tables(Account.metadata, engine)
 
     @app.get("/v41/factions/members")
     def v41_faction_members(
@@ -104,6 +110,21 @@ def register_v41(app, ns):
             raise HTTPException(403, "عضوية أحد الفصائل الأربعة مطلوبة")
         rank = rank_payload(membership.faction_id, membership.rank)
         names = RANKS[membership.faction_id]
+        service_points = read_service_points(db, service_point_balances, account.id, membership.faction_id)
+        try:
+            configured_thresholds = json.loads(os.getenv("FACTION_RANK_POINT_THRESHOLDS", "{}"))
+        except (TypeError, ValueError):
+            configured_thresholds = {}
+        faction_thresholds = configured_thresholds.get(membership.faction_id) if isinstance(configured_thresholds, dict) else None
+        thresholds_valid = (
+            isinstance(faction_thresholds, list) and len(faction_thresholds) == 14
+            and all(isinstance(value, int) and value >= 0 for value in faction_thresholds)
+            and all(faction_thresholds[i] <= faction_thresholds[i + 1] for i in range(13))
+        )
+        next_rank_number = rank["rank_number"] + 1
+        next_threshold = faction_thresholds[next_rank_number] if thresholds_valid and next_rank_number < 14 else None
+        points_remaining = max(0, next_threshold - service_points) if next_threshold is not None else None
+        promotion_eligible = bool(next_threshold is not None and service_points >= next_threshold)
         counts = db.execute(
             select(FactionMembership.rank, func.count(FactionMembership.account_id))
             .join(Account, Account.id == FactionMembership.account_id)
@@ -122,7 +143,19 @@ def register_v41(app, ns):
             "faction_name": FACTION_NAMES[membership.faction_id],
             **rank,
             "rank_catalog": [{"rank_number": i, "rank_name": name} for i, name in enumerate(names)],
-            "next_rank": ({"rank_number": rank["rank_number"] + 1, "rank_name": names[rank["rank_number"] + 1]} if rank["rank_number"] + 1 < len(names) else None),
+            "next_rank": ({"rank_number": next_rank_number, "rank_name": names[next_rank_number]} if next_rank_number < len(names) else None),
+            "service_points": service_points,
+            "next_rank_required_points": next_threshold,
+            "points_remaining": points_remaining,
+            "promotion_eligible": promotion_eligible,
+            "thresholds_configured": bool(thresholds_valid),
+            "threshold_configuration": "FACTION_RANK_POINT_THRESHOLDS",
+            "rank_catalog": [
+                {"rank_number": i, "rank_name": name,
+                 "required_points": faction_thresholds[i] if thresholds_valid else None,
+                 "is_current": i == rank["rank_number"], "is_next": i == next_rank_number}
+                for i, name in enumerate(names)
+            ],
             "rank_distribution": sorted(distribution, key=lambda item: item["rank_number"]),
             "promotion_policy": "manual_command_approval",
         }
