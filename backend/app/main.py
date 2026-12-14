@@ -854,7 +854,7 @@ class CombatAuthorizeIn(BaseModel):
     target_account_id: int = Field(gt=0)
     action: str = Field(default="pvp_attack", pattern="^(pvp_attack)$")
 
-# V41 canonical faction reference catalog. Official faction ranks are public 0..13 and stored as legacy 1..14;
+# V41 canonical faction reference catalog; rank names and 0..13 bounds must match faction_rank_authority.v1.json.
 # enforcement must be added to each gameplay action before production use.
 FACTION_REFERENCE_CATALOG = {
     "police": {"name":"شرطة المدينة","units":["patrol","traffic","investigations","swat"],"ranks":["متدرب","طالب شرطة","ضابط شرطة أول","ضابط شرطة ثانٍ","عريف","رقيب","رقيب أول","ملازم","نقيب","لواء","قائد قطاع / آمر عام","نائب رئيس الشرطة الثاني","نائب رئيس الشرطة الأول","رئيس الشرطة"],"capabilities":["dispatch.respond","traffic.issue_fine","police.detain","police.investigate","police.manage"]},
