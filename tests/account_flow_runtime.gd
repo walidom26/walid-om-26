@@ -230,3 +230,9 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
 
 func _on_entered_world() -> void:
     _entered_world_count += 1
+
+
+func _press_button(button_text: String) -> void:
+    var button := _find_button(get_tree().root, button_text)
+    assert(button != null, "Required button not found: " + button_text)
+    button.pressed.emit()
