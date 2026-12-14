@@ -1,0 +1,352 @@
+{
+  "schema": "wise-city-faction-rank-authority-v1",
+  "status": "policy_catalog_requires_server_runtime_integration_and_tests",
+  "rank_model": {
+    "minimum": 0,
+    "maximum": 13,
+    "applicant_status": "applicant",
+    "rank_zero_grant": "Only the faction commander at rank 13 may approve a pending applicant and create membership at rank 0.",
+    "client_authority": "client values are display-only; server loads membership, rank, unit, duty, leave and permissions from database"
+  },
+  "factions": [
+    "police",
+    "army",
+    "republican_guard",
+    "ems"
+  ],
+  "common_rank_tiers": [
+    {
+      "ranks": [
+        0,
+        1
+      ],
+      "tier": "junior",
+      "uniform_group": "0_1"
+    },
+    {
+      "ranks": [
+        2,
+        3,
+        4
+      ],
+      "tier": "experienced",
+      "uniform_group": "2_4"
+    },
+    {
+      "ranks": [
+        5,
+        6
+      ],
+      "tier": "advanced",
+      "uniform_group": "5_6"
+    },
+    {
+      "ranks": [
+        7
+      ],
+      "tier": "senior",
+      "uniform_group": "7"
+    },
+    {
+      "ranks": [
+        8
+      ],
+      "tier": "specialist",
+      "uniform_group": "8"
+    },
+    {
+      "ranks": [
+        9
+      ],
+      "tier": "major_general",
+      "uniform_group": "9"
+    },
+    {
+      "ranks": [
+        10
+      ],
+      "tier": "major_general_plus",
+      "uniform_group": "10"
+    },
+    {
+      "ranks": [
+        11,
+        12
+      ],
+      "tier": "executive_command",
+      "uniform_group": "11_12"
+    },
+    {
+      "ranks": [
+        13
+      ],
+      "tier": "faction_commander",
+      "uniform_group": "13"
+    }
+  ],
+  "shared_permissions": [
+    {
+      "id": "faction.duty.toggle",
+      "min_rank": 0,
+      "requires_on_duty": false
+    },
+    {
+      "id": "faction.roster.read",
+      "min_rank": 2
+    },
+    {
+      "id": "faction.training.join",
+      "min_rank": 0
+    },
+    {
+      "id": "faction.training.manage",
+      "min_rank": 7
+    },
+    {
+      "id": "faction.vehicle.basic",
+      "min_rank": 2,
+      "requires_on_duty": true
+    },
+    {
+      "id": "faction.vehicle.special",
+      "min_rank": 5,
+      "requires_on_duty": true
+    },
+    {
+      "id": "faction.armory.basic",
+      "min_rank": 3,
+      "requires_on_duty": true
+    },
+    {
+      "id": "faction.armory.special",
+      "min_rank": 8,
+      "requires_on_duty": true
+    },
+    {
+      "id": "faction.records.read",
+      "min_rank": 5
+    },
+    {
+      "id": "faction.records.manage",
+      "min_rank": 9
+    },
+    {
+      "id": "faction.roster.promote",
+      "min_rank": 13
+    },
+    {
+      "id": "faction.roster.demote",
+      "min_rank": 13
+    },
+    {
+      "id": "faction.application.review",
+      "min_rank": 13
+    },
+    {
+      "id": "faction.member.dismiss",
+      "min_rank": 13
+    },
+    {
+      "id": "faction.permissions.manage",
+      "min_rank": 13
+    },
+    {
+      "id": "faction.uniform.issue",
+      "min_rank": 0,
+      "server_derived": true
+    },
+    {
+      "id": "faction.command.audit.read",
+      "min_rank": 11
+    }
+  ],
+  "faction_permissions": {
+    "police": [
+      {
+        "id": "police.patrol",
+        "min_rank": 0,
+        "requires_on_duty": true
+      },
+      {
+        "id": "police.traffic",
+        "min_rank": 2,
+        "requires_on_duty": true
+      },
+      {
+        "id": "police.investigation",
+        "min_rank": 5,
+        "requires_on_duty": true,
+        "unit": "investigations"
+      },
+      {
+        "id": "police.fto.instruct",
+        "min_rank": 4,
+        "requires_on_duty": true,
+        "unit": "fto"
+      },
+      {
+        "id": "police.swat.deploy",
+        "min_rank": 6,
+        "requires_on_duty": true,
+        "unit": "swat"
+      },
+      {
+        "id": "police.ufs.deploy",
+        "min_rank": 8,
+        "requires_on_duty": true,
+        "unit": "ufs"
+      },
+      {
+        "id": "police.custody.process",
+        "min_rank": 4,
+        "requires_on_duty": true
+      },
+      {
+        "id": "police.operations.command",
+        "min_rank": 7,
+        "requires_on_duty": true
+      }
+    ],
+    "army": [
+      {
+        "id": "army.field_duty",
+        "min_rank": 0,
+        "requires_on_duty": true
+      },
+      {
+        "id": "army.training.instruct",
+        "min_rank": 4,
+        "requires_on_duty": true
+      },
+      {
+        "id": "army.logistics.manage",
+        "min_rank": 4,
+        "requires_on_duty": true,
+        "unit": "logistics"
+      },
+      {
+        "id": "army.operations.command",
+        "min_rank": 7,
+        "requires_on_duty": true
+      },
+      {
+        "id": "army.vehicle.heavy",
+        "min_rank": 8,
+        "requires_on_duty": true
+      },
+      {
+        "id": "army.base.command",
+        "min_rank": 11
+      }
+    ],
+    "republican_guard": [
+      {
+        "id": "guard.site.access",
+        "min_rank": 0
+      },
+      {
+        "id": "guard.checkpoint.manage",
+        "min_rank": 2,
+        "requires_on_duty": true
+      },
+      {
+        "id": "guard.protection.detail",
+        "min_rank": 3,
+        "requires_on_duty": true,
+        "unit": "personal_protection"
+      },
+      {
+        "id": "guard.convoy.command",
+        "min_rank": 5,
+        "requires_on_duty": true,
+        "unit": "convoy"
+      },
+      {
+        "id": "guard.ceremonial.command",
+        "min_rank": 8,
+        "requires_on_duty": true,
+        "unit": "ceremonial"
+      },
+      {
+        "id": "guard.heavy_vehicle",
+        "min_rank": 10,
+        "requires_on_duty": true,
+        "unit": "heavy_vehicles"
+      },
+      {
+        "id": "guard.custody.process",
+        "min_rank": 5,
+        "requires_on_duty": true
+      },
+      {
+        "id": "guard.command.operations",
+        "min_rank": 9,
+        "requires_on_duty": true
+      }
+    ],
+    "ems": [
+      {
+        "id": "ems.patient.assist",
+        "min_rank": 0,
+        "requires_on_duty": true
+      },
+      {
+        "id": "ems.ambulance.drive",
+        "min_rank": 2,
+        "requires_on_duty": true
+      },
+      {
+        "id": "ems.triage",
+        "min_rank": 3,
+        "requires_on_duty": true
+      },
+      {
+        "id": "ems.clinical.treat",
+        "min_rank": 4,
+        "requires_on_duty": true
+      },
+      {
+        "id": "ems.specialist.procedure",
+        "min_rank": 8,
+        "requires_on_duty": true,
+        "requires_qualification": true
+      },
+      {
+        "id": "ems.training.instruct",
+        "min_rank": 7,
+        "requires_on_duty": true
+      },
+      {
+        "id": "ems.records.manage",
+        "min_rank": 9
+      },
+      {
+        "id": "ems.hospital.command",
+        "min_rank": 11
+      }
+    ]
+  },
+  "command_rules": [
+    "A pending applicant has no faction rank, official uniform, duty toggle, faction vehicle, armory, detention, treatment or command permissions until approval.",
+    "Only the rank-13 faction commander may approve an application; approval creates rank 0, records the approving commander and audit event, and issues the rank-0 uniform.",
+    "Only rank 13 may promote, demote, dismiss, change unit leadership or delegate permissions. Promotion target cannot exceed 12; rank 13 is assigned only through the protected commander succession process.",
+    "A commander cannot promote an account in another faction; every command action must target an active member of the same faction.",
+    "Self-promotion, self-approval, client-supplied rank, client-supplied permissions and cross-faction command actions are forbidden.",
+    "Faction actions that require duty are denied while off duty or on approved leave.",
+    "Unit-restricted permissions require matching server-side unit assignment and any required qualification.",
+    "Every application decision, rank change, dismissal, leave override and permission delegation is written to an immutable audit trail."
+  ],
+  "server_checks": [
+    "Authenticate account and resolve selected server/character identity.",
+    "Load faction membership and authoritative rank from database; never trust request body rank.",
+    "Check faction match, active membership, not on leave, on-duty state where required.",
+    "Check minimum rank, unit, qualification and target constraints.",
+    "Perform state change in one database transaction and write audit event.",
+    "Return refreshed membership, rank, unit, duty, leave, capability list and uniform identity."
+  ],
+  "migration_blockers": [
+    "Current backend contains legacy rank conventions that appear one-based in some endpoints while the new outfit catalog is explicitly 0-13.",
+    "Current application approval path appears to create rank 1 and is admin_account-protected rather than faction-commander-authorized.",
+    "Do not enable this policy until all backend endpoints, salary bands, room gates, UI labels, database constraints and tests are migrated together to the zero-based 0-13 model."
+  ]
+}
