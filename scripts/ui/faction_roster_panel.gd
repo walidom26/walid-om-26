@@ -208,7 +208,14 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
     if operation.begins_with("v42_faction_member_"):
         _busy = false
         if success:
-            status_label.text = "تم طرد العضو بعد التوبيخ الثالث." if bool(payload.get("expelled", false)) else "تم تنفيذ الإجراء بنجاح."
+            var expelled := bool(payload.get("expelled", false))
+            var third_reprimand := expelled and payload.has("reprimands")
+            if third_reprimand:
+                status_label.text = "تم طرد العضو تلقائياً بعد التوبيخ الثالث."
+            elif expelled:
+                status_label.text = "تم طرد العضو من الفصيل."
+            else:
+                status_label.text = str(payload.get("message", "تم تنفيذ الإجراء بنجاح."))
             _page = 1
             _refresh()
         else:
