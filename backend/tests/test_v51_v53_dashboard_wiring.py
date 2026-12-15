@@ -45,3 +45,18 @@ def test_faction_api_client_methods_are_available():
         "v57_faction_fleet_history",
     ):
         assert f"func {method}(" in api
+
+
+
+def test_business_plots_have_physical_storefronts_and_transit_shelters():
+    district = read("scripts/district_builder.gd")
+    main = read("scripts/main.gd")
+    for method in (
+        "func _build_business_storefronts()",
+        "func _build_transit_shelters()",
+        "func _build_business_interior(",
+    ):
+        assert method in district
+    assert "SHELTER_PATH" in district
+    assert "Vector3(36, 0, 36)" in main
+    assert "Vector3(156, 0, -36)" in main
