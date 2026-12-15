@@ -20,6 +20,9 @@ class BrokenRedis:
     def set(self, *args, **kwargs):
         raise OSError("redis connection refused")
 
+    def eval(self, *args, **kwargs):
+        raise OSError("redis connection refused")
+
 
 class ClusterRegistryProductionTests(unittest.TestCase):
     def test_production_requires_redis_url(self):
@@ -36,7 +39,7 @@ class ClusterRegistryProductionTests(unittest.TestCase):
         ), patch("app.cluster_registry.redis.Redis.from_url", return_value=broken):
             registry = ClusterRegistry()
             with self.assertRaisesRegex(RuntimeError, "production presence is fail-closed"):
-                registry.register(42, "main")
+                registry.register(42, "main", "production-session-token-42")
             self.assertIs(registry._redis, broken)
             self.assertEqual(registry.mode, "redis")
             self.assertEqual(registry._local, {})
@@ -59,7 +62,7 @@ class ClusterRegistryProductionTests(unittest.TestCase):
     def test_development_can_use_process_local_fallback(self):
         with patch.dict(os.environ, {"APP_ENV": "development"}, clear=True):
             registry = ClusterRegistry()
-            registry.register(7, "main")
+            registry.register(7, "main", "development-session-token-7")
             self.assertEqual(registry.mode, "process_local")
             self.assertEqual(registry.online_count(), 1)
 
