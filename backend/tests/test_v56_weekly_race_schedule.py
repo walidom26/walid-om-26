@@ -15,8 +15,8 @@ def test_friday_race_is_scheduled_for_20_and_reminder_one_hour_before():
     assert schedule["event_window"] is False
 
 
-def test_after_friday_start_next_occurrence_is_next_friday():
-    after_start = datetime(2026, 12, 4, 19, 5, tzinfo=timezone.utc)  # 20:05 game time
+def test_after_friday_event_window_next_occurrence_is_next_friday():
+    after_start = datetime(2026, 12, 4, 21, 5, tzinfo=timezone.utc)  # 22:05 game time
     schedule = weekly_race_schedule(after_start)
     start = datetime.fromisoformat(schedule["race_start"])
     assert start.date().isoformat() == "2026-12-11"
