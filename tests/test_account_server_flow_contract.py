@@ -21,6 +21,12 @@ assert '{"email":email,"password":password}' in register, "global account reques
 auth_screen = section(ui, "func _show_auth()", "\nfunc _enter_local_preview")
 assert '"إنشاء حساب جديد"' in auth_screen
 assert "ApiClient.register_account(_email.text.strip_edges(), _password.text)" in auth_screen
+
+# Empty or invalid HTTP bodies must be handled without emitting Godot JSON parse errors.
+response_handler = section(api, "func _on_request_completed(", "\n# V50:")
+assert "response_text.strip_edges().is_empty()" in response_handler
+assert "response_json.parse(response_text)" in response_handler
+assert "JSON.parse_string(body.get_string_from_utf8())" not in response_handler
 assert "ApiClient.create_character" not in auth_screen
 assert "اسم الشخصية" not in auth_screen
 
