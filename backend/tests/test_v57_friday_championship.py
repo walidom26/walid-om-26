@@ -1,6 +1,9 @@
 from datetime import datetime, timedelta, timezone
 import pytest
-from app.v57_friday_championship import ROUND_RULES, FINALIST_REWARD, registration_opens_at, registration_is_open, evaluate_round, final_prizes
+from app.v57_friday_championship import (
+    ROUND_RULES, FINALIST_REWARD, ENTRY_FEE_CASH, PODIUM_REWARDS,
+    registration_opens_at, registration_is_open, evaluate_round, final_prizes,
+)
 
 def test_registration_window_is_exactly_15_minutes():
     start = datetime(2026, 12, 18, 20, 0, tzinfo=timezone(timedelta(hours=1)))
@@ -8,6 +11,15 @@ def test_registration_window_is_exactly_15_minutes():
     assert registration_is_open(start - timedelta(minutes=15), start)
     assert registration_is_open(start - timedelta(seconds=1), start)
     assert not registration_is_open(start, start)
+
+def test_entry_fee_and_reward_configuration():
+    assert ENTRY_FEE_CASH == 30_000
+    assert FINALIST_REWARD == {"cash": 100_000, "gold": 0}
+    assert PODIUM_REWARDS == {
+        1: {"cash": 800_000, "gold": 30},
+        2: {"cash": 500_000, "gold": 20},
+        3: {"cash": 300_000, "gold": 10},
+    }
 
 def test_round_progression_counts():
     assert [(r["entrants"], r["advance"]) for r in ROUND_RULES] == [(100,80),(80,50),(50,30),(30,20),(20,10),(10,3)]
@@ -32,14 +44,15 @@ def test_invalid_and_duplicate_finishers_are_ignored():
     assert result["qualified_ids"] == [1,2,3]
     assert result["eliminated_ids"] == list(range(4,11))
 
-def test_all_finalists_get_base_reward_and_podium_adds_bonus():
+def test_top_ten_cash_and_only_podium_gets_gold():
     rows = {r["account_id"]: r for r in final_prizes(range(1,11), [7,2,9])}
     assert len(rows) == 10
-    assert all(r["participation_cash"] == 100000 and r["participation_gold"] == 2 for r in rows.values())
-    assert (rows[7]["cash"], rows[7]["gold"]) == (1100000,52)
-    assert (rows[2]["cash"], rows[2]["gold"]) == (900000,32)
-    assert (rows[9]["cash"], rows[9]["gold"]) == (600000,12)
-    assert rows[1]["cash"] == FINALIST_REWARD["cash"]
+    assert all(r["cash"] >= 100_000 for r in rows.values())
+    assert all(r["gold"] == 0 for pid, r in rows.items() if pid not in (7,2,9))
+    assert (rows[7]["cash"], rows[7]["gold"]) == (900_000,30)
+    assert (rows[2]["cash"], rows[2]["gold"]) == (600_000,20)
+    assert (rows[9]["cash"], rows[9]["gold"]) == (400_000,10)
+    assert (rows[1]["cash"], rows[1]["gold"]) == (100_000,0)
 
 def test_final_requires_ten_finalists_and_three_unique_podium_finishers():
     with pytest.raises(ValueError):
