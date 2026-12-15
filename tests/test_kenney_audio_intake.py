@@ -26,7 +26,33 @@ def make_archive(include_license: bool = True) -> bytes:
     return buffer.getvalue()
 
 
+class FakeResponse:
+    def __init__(self, payload: bytes):
+        self.payload = payload
+        self.status = 200
+        self.headers = {"Content-Type": "application/zip" if zipfile.is_zipfile(io.BytesIO(payload)) else "text/html"}
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+    def read(self):
+        return self.payload
+
+
 class KenneyAudioIntakeTests(unittest.TestCase):
+    def test_fetch_rejects_html_error_pages_instead_of_treating_them_as_archives(self):
+        with mock.patch.object(MODULE.urllib.request, "urlopen", return_value=FakeResponse(b"<html>edge error</html>")), mock.patch.object(MODULE.time, "sleep"):
+            with self.assertRaisesRegex(RuntimeError, "non-ZIP"):
+                MODULE.fetch("https://kenney.nl/example.zip")
+
+    def test_fetch_accepts_verified_zip_payload(self):
+        payload = make_archive()
+        with mock.patch.object(MODULE.urllib.request, "urlopen", return_value=FakeResponse(payload)):
+            self.assertEqual(MODULE.fetch("https://kenney.nl/example.zip"), payload)
+
     def test_archive_requires_embedded_cc0_license(self):
         with zipfile.ZipFile(io.BytesIO(make_archive(False))) as archive:
             with self.assertRaises(RuntimeError):
