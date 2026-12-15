@@ -126,14 +126,9 @@ jobs:
           # Template creates in a Godot editor session.
           rm -rf android
           mkdir -p android/build
-          unzip -q "$version_dir/android_source.zip" -d android/build
+          python tools/install_android_build_template.py "$archive" android/build "$template_version"
           test -f android/build/build.gradle
           test -f android/build/gradlew
-          # Godot's ExportTemplateManager writes this marker in android/ (the
-          # parent of android/build), and compares it with
-          # GODOT_VERSION_FULL_CONFIG (4.7.2.stable), not the CLI's full
-          # official-build string, which also includes build type and hash.
-          printf '%s\n' "$template_version" > android/.build_version
           test -s android/.build_version
           grep -qx "$template_version" android/.build_version
 
