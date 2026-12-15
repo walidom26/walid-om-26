@@ -34,7 +34,8 @@ func _run() -> void:
     _press_button("إنشاء حساب جديد")
     var registration := await _wait_for("register")
     _assert_ok(registration, "global account registration")
-    assert(not _api.access_token.is_empty(), "registration must persist the global account token")
+    assert(not _api.global_access_token.is_empty(), "registration must persist the global account token")
+    assert(_api.access_token.is_empty(), "global registration must not issue a character gameplay token before server selection")
 
     var servers := await _wait_for("multiplayer_servers")
     _assert_ok(servers, "server directory after registration")
