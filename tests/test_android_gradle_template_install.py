@@ -24,14 +24,14 @@ class AndroidGradleTemplateInstallTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             archive = self._archive(root, {
-                "gradlew": b"#!/bin/sh\\nexit 0\\n",
+                "gradlew": b"#!/bin/sh\nexit 0\n",
                 "build.gradle": b"// android gradle template",
             })
             build_dir = root / "project" / "android" / "build"
             install(archive, build_dir, "4.7.2.stable")
             self.assertTrue((build_dir / "gradlew").is_file())
             self.assertTrue((build_dir / ".gdignore").is_file())
-            self.assertEqual((root / "project" / "android" / ".build_version").read_text(), "4.7.2.stable\\n")
+            self.assertEqual((root / "project" / "android" / ".build_version").read_text(), "4.7.2.stable\n")
 
     def test_rejects_path_traversal_in_android_source_archive(self):
         with tempfile.TemporaryDirectory() as temp:
