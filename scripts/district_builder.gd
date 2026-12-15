@@ -31,6 +31,7 @@ const TREE_PATH := "res://assets/models/vegetation/quiver_tree_01/quiver_tree_01
 const FILLER_TREE_PATH := "res://assets/models/vegetation/filler_tree/low_poly_tree.glb"
 const CATALOG_COURTHOUSE_PATH := "res://assets/models/catalog/civic/city-courthouse-and-records-office-city--5a4acb9c-starter-scene.glb"
 const CATALOG_FIRE_STATION_PATH := "res://assets/models/catalog/emergency/fire-and-emergency-services-station-turn-9a0dc357-starter-scene.glb"
+const SHELTER_PATH := "res://assets/models/user_pack/costa_vista_cc0/models/props/bus_shelter.glb"
 
 const PBR_DIR := "res://assets/textures/pbr/"
 
@@ -83,6 +84,8 @@ func build(origin: Vector3, ground: bool = true, blocked: Array[Vector3] = []) -
 	_build_props()
 	_build_markings()
 	_build_catalog_landmarks()
+	_build_transit_shelters()
+	_build_business_storefronts()
 
 	print("[District] blocks=", _block_count, " variants=", _variants.size(),
 		" lamps_lit=", _night_lights.size())
@@ -802,3 +805,189 @@ func _lod_mesh(path: String) -> Mesh:
 		push_warning("[District] missing LOD mesh: " + path)
 		return null
 	return load(path) as Mesh
+
+
+func _build_business_storefronts() -> void:
+	# Reuse the imported modular facade kit for all nine individually addressable plots.
+	var storefront_mesh := _build_shell(3, 2, 2, 0, 1)
+	var plots := [
+		{"key":"cafe_01", "type":"corner_cafe", "label":"WISE CAFE", "position":Vector3(36, 0, 36)},
+		{"key":"cafe_02", "type":"corner_cafe", "label":"WISE CAFE", "position":Vector3(-36, 0, 36)},
+		{"key":"cafe_03", "type":"corner_cafe", "label":"WISE CAFE", "position":Vector3(36, 0, -36)},
+		{"key":"detail_01", "type":"auto_detail", "label":"AUTO DETAIL", "position":Vector3(-36, 0, -36)},
+		{"key":"detail_02", "type":"auto_detail", "label":"AUTO DETAIL", "position":Vector3(84, 0, 12)},
+		{"key":"detail_03", "type":"auto_detail", "label":"AUTO DETAIL", "position":Vector3(-84, 0, 12)},
+		{"key":"market_01", "type":"market_store", "label":"CITY MARKET", "position":Vector3(84, 0, -12)},
+		{"key":"market_02", "type":"market_store", "label":"CITY MARKET", "position":Vector3(-84, 0, -12)},
+		{"key":"market_03", "type":"market_store", "label":"CITY MARKET", "position":Vector3(108, 0, 12)}
+	]
+	for plot in plots:
+		var root := Node3D.new()
+		root.name = "BusinessStorefront_" + str(plot["key"])
+		root.position = district_origin + plot["position"]
+		root.add_to_group("business_storefront")
+		root.set_meta("business_location_key", str(plot["key"]))
+		root.set_meta("business_key", str(plot["type"]))
+		root.set_meta("store_name", str(plot["label"]))
+		_static_root.add_child(root)
+		var facade := MeshInstance3D.new()
+		facade.name = "ModularCommercialFacade"
+		facade.mesh = storefront_mesh
+		root.add_child(facade)
+		var sign := Label3D.new()
+		sign.name = "StorefrontSign"
+		sign.text = str(plot["label"])
+		sign.position = Vector3(0, 5.35, 3.12)
+		sign.rotation.y = PI
+		sign.font_size = 42
+		sign.pixel_size = 0.006
+		sign.modulate = Color(0.94, 0.79, 0.43)
+		sign.outline_size = 8
+		root.add_child(sign)
+		# Keep the entrance clear: collision is split into side, rear and front jambs.
+		_add_store_collision(root, "SideLeft", Vector3(-4.48, 3.0, 0.0), Vector3(0.28, 6.0, 5.8))
+		_add_store_collision(root, "SideRight", Vector3(4.48, 3.0, 0.0), Vector3(0.28, 6.0, 5.8))
+		_add_store_collision(root, "RearWall", Vector3(0.0, 3.0, -2.92), Vector3(8.8, 6.0, 0.28))
+		_add_store_collision(root, "FrontLeftJamb", Vector3(-3.25, 3.0, 2.92), Vector3(2.35, 6.0, 0.28))
+		_add_store_collision(root, "FrontRightJamb", Vector3(3.25, 3.0, 2.92), Vector3(2.35, 6.0, 0.28))
+		_build_business_interior(root, str(plot["type"]))
+	print("[District] commercial storefront plots=", plots.size(), " interiors=", plots.size())
+
+
+## V63.6: real CC0 bus shelters on the district sidewalks.
+## The model's own bounds drive placement and collision so the prop is not
+## represented by a visible primitive placeholder.
+
+
+func _build_transit_shelters() -> void:
+	const SHELTER_PATH := "res://assets/models/user_pack/costa_vista_cc0/models/props/bus_shelter.glb"
+	var shelter_mesh := _first_mesh(_scene(SHELTER_PATH))
+	if shelter_mesh == null:
+		push_warning("[District] CC0 bus shelter model unavailable; skipping transit shelters")
+		return
+	var bounds := shelter_mesh.get_aabb()
+	var horizontal := maxf(bounds.size.x, bounds.size.z)
+	if horizontal <= 0.01 or bounds.size.y <= 0.01:
+		push_warning("[District] bus shelter has invalid model bounds; skipping")
+		return
+	var scale_factor := clampf(3.8 / horizontal, 0.5, 2.0)
+	var extent := BLOCKS * PITCH * 0.5
+	var placed := 0
+	for i in range(1, BLOCKS, 2):
+		var road_x := -extent + i * PITCH
+		var along_z := -extent + PITCH * (i + 0.5)
+		for side in [-1.0, 1.0]:
+			var shelter := Node3D.new()
+			shelter.name = "TransitShelter_%02d_%s" % [i, "East" if side > 0.0 else "West"]
+			shelter.position = district_origin + Vector3(road_x + side * (ROAD_W * 0.5 + 1.5), 0.14, along_z)
+			shelter.rotation.y = -PI * 0.5 if side > 0.0 else PI * 0.5
+			shelter.scale = Vector3.ONE * scale_factor
+			shelter.set_meta("asset_license", "CC0 1.0 - Costa Vista 3D")
+			_prop_root.add_child(shelter)
+			var model := MeshInstance3D.new()
+			model.name = "ImportedBusShelter"
+			model.mesh = shelter_mesh
+			model.position = Vector3(-bounds.position.x - bounds.size.x * 0.5,
+				-bounds.position.y, -bounds.position.z - bounds.size.z * 0.5)
+			shelter.add_child(model)
+			var body := StaticBody3D.new()
+			body.name = "ShelterCollision"
+			var collision := CollisionShape3D.new()
+			var shape := BoxShape3D.new()
+			shape.size = bounds.size
+			collision.shape = shape
+			collision.position = Vector3(0.0, bounds.size.y * 0.5, 0.0)
+			body.add_child(collision)
+			shelter.add_child(body)
+			placed += 1
+	print("[District] imported CC0 transit shelters=", placed, " scale=", snappedf(scale_factor, 0.01))
+
+
+func _add_store_collision(parent: Node3D, node_name: String, pos: Vector3, size: Vector3) -> void:
+	var body := StaticBody3D.new()
+	body.name = "StoreCollision_" + node_name
+	body.position = pos
+	var collision := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = size
+	collision.shape = shape
+	body.add_child(collision)
+	parent.add_child(body)
+
+
+func _add_business_asset(parent: Node3D, node_name: String, scene_path: String,
+		pos: Vector3, yaw: float = 0.0, uniform_scale: float = 1.0) -> Node3D:
+	var packed := _scene(scene_path)
+	if packed == null:
+		push_warning("[District] business interior asset unavailable: " + scene_path)
+		return null
+	var instance := packed.instantiate() as Node3D
+	if instance == null:
+		push_warning("[District] business interior asset is not Node3D: " + scene_path)
+		return null
+	instance.name = node_name
+	instance.position = pos
+	instance.rotation.y = yaw
+	instance.scale = Vector3.ONE * uniform_scale
+	instance.set_meta("business_interior_asset", true)
+	parent.add_child(instance)
+	return instance
+
+
+func _build_business_interior(root: Node3D, business_type: String) -> void:
+	# Flat floor surface (not a block primitive); all visible furnishings below are imported GLB assets.
+	var floor_mesh := MeshInstance3D.new()
+	floor_mesh.name = "InteriorFloor"
+	var floor := PlaneMesh.new()
+	floor.size = Vector2(8.45, 5.55)
+	floor_mesh.mesh = floor
+	var floor_material := StandardMaterial3D.new()
+	floor_material.albedo_color = Color(0.43, 0.40, 0.35)
+	floor_material.roughness = 0.82
+	floor_mesh.material_override = _mats.get("concrete", floor_material)
+	floor_mesh.position = Vector3(0, 0.23, 0)
+	root.add_child(floor_mesh)
+
+	var light := OmniLight3D.new()
+	light.name = "InteriorWarmLight"
+	light.position = Vector3(0, 4.8, -0.3)
+	light.light_color = Color(1.0, 0.82, 0.61)
+	light.light_energy = 1.15
+	light.omni_range = 9.0
+	root.add_child(light)
+
+	var back_sign := Label3D.new()
+	back_sign.name = "InteriorBrandSign"
+	back_sign.position = Vector3(0, 2.5, -2.55)
+	back_sign.rotation.y = PI
+	back_sign.font_size = 26
+	back_sign.pixel_size = 0.008
+	back_sign.modulate = Color(0.95, 0.78, 0.43)
+	root.add_child(back_sign)
+
+	match business_type:
+		"corner_cafe":
+			back_sign.text = "WISE CAFE  •  COFFEE"
+			_add_business_asset(root, "CafeTable_01",
+				"res://assets/models/user_pack/costa_vista_cc0/models/props/cafe_table.glb",
+				Vector3(-2.15, 0.25, 1.0), 0.0, 1.0)
+			_add_business_asset(root, "CafeTable_02",
+				"res://assets/models/user_pack/costa_vista_cc0/models/props/cafe_table.glb",
+				Vector3(2.15, 0.25, 1.0), 0.0, 1.0)
+			for table_x in [-2.15, 2.15]:
+				for chair_z in [0.15, 1.85]:
+					_add_business_asset(root, "CafeChair",
+						"res://assets/models/user_pack/costa_vista_cc0/models/props/cafe_chair.glb",
+						Vector3(table_x, 0.25, chair_z), PI if chair_z < 1.0 else 0.0, 1.0)
+
+		"market_store":
+			back_sign.text = "CITY MARKET  •  DAILY GOODS"
+			# Keep the market uncluttered until purpose-built retail shelving and checkout GLBs are licensed and imported.
+			_add_business_asset(root, "MarketVendingMachine",
+				"res://assets/models/props/city_furniture/commerce/vending-machine.glb",
+				Vector3(-3.0, 0.25, 0.8), 0.0, 0.9)
+		"auto_detail":
+			back_sign.text = "AUTO DETAIL  •  SERVICE BAY"
+			# Existing project inventory has no verified car-lift or detailing-tool GLBs.
+			# Use actual imported workshop/garage assets only; do not fake equipment with cubes.
+			# Leave a clear service bay; no hotel trolley or office desk is misrepresented as workshop equipment.
