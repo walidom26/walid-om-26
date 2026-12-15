@@ -31,7 +31,6 @@ const TREE_PATH := "res://assets/models/vegetation/quiver_tree_01/quiver_tree_01
 const FILLER_TREE_PATH := "res://assets/models/vegetation/filler_tree/low_poly_tree.glb"
 const CATALOG_COURTHOUSE_PATH := "res://assets/models/catalog/civic/city-courthouse-and-records-office-city--5a4acb9c-starter-scene.glb"
 const CATALOG_FIRE_STATION_PATH := "res://assets/models/catalog/emergency/fire-and-emergency-services-station-turn-9a0dc357-starter-scene.glb"
-const SHELTER_PATH := "res://assets/models/user_pack/costa_vista_cc0/models/props/bus_shelter.glb"
 
 const PBR_DIR := "res://assets/textures/pbr/"
 
