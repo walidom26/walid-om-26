@@ -34,3 +34,15 @@ def test_race_schedule_does_not_disclose_location_timezone_to_players():
     assert '"timezone":' not in schedule
     assert '"timezone_offset":' not in schedule
     assert "بتوقيت اللعبة" in schedule
+
+def test_game_clock_is_bottom_center_compact_and_non_blocking():
+    main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
+    assert 'game_clock_panel.name = "GameClockPanel"' in main
+    assert "game_clock_panel.anchor_left = 0.5" in main
+    assert "game_clock_panel.anchor_right = 0.5" in main
+    assert "game_clock_panel.anchor_top = 1.0" in main
+    assert "game_clock_panel.anchor_bottom = 1.0" in main
+    assert "game_clock_panel.offset_top = -48" in main
+    assert "game_clock_panel.offset_bottom = -12" in main
+    assert "game_clock_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE" in main
+    assert "game_clock_label.add_theme_font_size_override(\"font_size\", 13)" in main
