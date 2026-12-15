@@ -18,7 +18,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 
 FACTIONS = {"police", "ems", "army", "republican_guard"}
-AUTHORITY_RANKS = {11: "النائب الثاني", 12: "النائب الأول", 13: "قائد الفصيل"}
+AUTHORITY_RANKS = {12: "النائب الثاني", 13: "النائب الأول", 14: "قائد الفصيل"}
 FACTION_LABELS = {
     "police": "الشرطة",
     "ems": "الطب والإسعاف",
@@ -233,12 +233,12 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
         }
 
     def _can_manage_invites(membership) -> bool:
-        return bool(membership and membership.faction_id in FACTIONS and int(membership.rank) in (11, 12, 13))
+        return bool(membership and membership.faction_id in FACTIONS and int(membership.rank) in (12, 13, 14))
 
     def _can_interview(db, membership, faction_id: str) -> bool:
         if not membership or membership.faction_id != faction_id:
             return False
-        return int(membership.rank) in (11, 12, 13) or db.scalar(select(FactionInterviewer.id).where(
+        return int(membership.rank) in (12, 13, 14) or db.scalar(select(FactionInterviewer.id).where(
             FactionInterviewer.faction_id == faction_id,
             FactionInterviewer.account_id == membership.account_id,
             FactionInterviewer.active == True,
@@ -342,7 +342,7 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
     @app.post("/factions/recruitment/interviewers")
     def recruitment_assign_interviewer(data: InterviewerAssignIn, account=Depends(current_account), db=Depends(db_dep)):
         leader = _membership(db, account.id)
-        if not leader or leader.faction_id not in FACTIONS or int(leader.rank) != 13:
+        if not leader or leader.faction_id not in FACTIONS or int(leader.rank) != 14:
             raise HTTPException(403, "تعيين لجنة المقابلات من صلاحية قائد الفصيل رتبة 14 فقط.")
         target = _membership(db, data.account_id)
         if not target or target.faction_id != leader.faction_id or data.account_id == account.id:
