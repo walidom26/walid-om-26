@@ -67,6 +67,14 @@ class V52RacingContractTests(unittest.TestCase):
         self.assertIn('def _settle_race(db: Session, race_id: int):', RACING)
         self.assertIn('انتهى التسجيل؛ يبدأ السباق الأسبوعي تلقائياً', RACING)
 
+    def test_weekly_race_has_background_scheduler_and_graceful_shutdown(self):
+        self.assertIn("async def _weekly_race_scheduler_loop()", RACING)
+        self.assertIn("await asyncio.to_thread(_advance_due_weekly_races)", RACING)
+        self.assertIn("@app.on_event(\"startup\")", RACING)
+        self.assertIn("@app.on_event(\"shutdown\")", RACING)
+        self.assertIn("_race_scheduler_task.cancel()", RACING)
+        self.assertIn("SessionLocal = context[\"SessionLocal\"]", RACING)
+
     def test_prize_settlement_has_duplicate_protection_and_terminal_state(self):
         self.assertIn('UniqueConstraint("race_id", "account_id", name="uq_v52_race_prize")', RACING)
         self.assertIn('if existing:', RACING)
