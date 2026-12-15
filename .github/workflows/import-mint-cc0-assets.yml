@@ -16,7 +16,7 @@ on:
       asset_branch:
         description: Branch to create for the verified CC0 asset batch
         required: false
-        default: assets/mint-cc0-realistic-batch-2026-12-13
+        default: assets/mint-cc0-realistic-batch-2026-12-14
         type: string
 
 permissions:
@@ -43,7 +43,7 @@ jobs:
 
       - name: Create asset branch
         env:
-          ASSET_BRANCH: ${{ github.event.inputs.asset_branch || 'assets/mint-cc0-realistic-batch-2026-12-13' }}
+          ASSET_BRANCH: ${{ github.event.inputs.asset_branch || 'assets/mint-cc0-realistic-batch-2026-12-14' }}
         run: |
           set -euo pipefail
           git lfs install
@@ -84,8 +84,7 @@ jobs:
 
       - name: Commit and push verified binary assets
         env:
-          ASSET_BRANCH: ${{ github.event.inputs.asset_branch || 'assets/mint-cc0-realistic-batch-2026-12-13' }}
-          GH_TOKEN: ${{ github.token }}
+          ASSET_BRANCH: ${{ github.event.inputs.asset_branch || 'assets/mint-cc0-realistic-batch-2026-12-14' }}
         run: |
           set -euo pipefail
           git add assets/models/external/cc0_buildings/mint \
@@ -94,12 +93,20 @@ jobs:
             assets/models/external/cc0_mint_batch_manifest.json \
             LICENSES/MINT_CC0_ASSET_BATCH.md \
             scripts/world_expansion.gd scripts/main.gd \
-            .github/workflows/android-build.yml tests/test_mint_cc0_asset_integration.py
+            tools/fetch_mint_cc0_asset_batch.py tools/integrate_mint_cc0_asset_batch.py \
+            tests/test_fetch_mint_cc0_asset_batch.py tests/test_mint_cc0_asset_integration.py
           git diff --cached --quiet && { echo "No asset changes to commit."; exit 0; }
           git commit -m "Add verified Mint CC0 city and interior asset batch"
           git lfs push origin "$ASSET_BRANCH"
           git push origin "$ASSET_BRANCH"
-          gh pr create --repo "$GITHUB_REPOSITORY" \
-            --base main --head "$ASSET_BRANCH" \
-            --title "Add verified Mint CC0 city and interior assets" \
-            --body "Adds 21 pinned CC0 GLB assets: 10 city buildings, 8 interior room sets and 3 medical equipment models. Each binary is fetched using a pinned Mint CDN asset ID; its actual SHA-256 is recorded and re-verified. GLB v2 structure, triangle count, mesh, material, texture, skin and animation facts are checked before commit. License evidence is recorded in LICENSES/MINT_CC0_ASSET_BATCH.md and exact file facts in the generated manifest. Godot import and runtime integration are then checked by repository CI."
+          echo "Verified assets pushed to $ASSET_BRANCH."
+          echo "If repository policy blocks GitHub Actions from opening pull requests, create the PR manually from this branch."
+          if gh pr view "$ASSET_BRANCH" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "A pull request already exists for $ASSET_BRANCH."
+          else
+            gh pr create --repo "$GITHUB_REPOSITORY" \
+              --base main --head "$ASSET_BRANCH" \
+              --title "Add verified Mint CC0 city and interior assets" \
+              --body "Adds 21 pinned CC0 GLB assets: 10 city buildings, 8 interior room sets and 3 medical equipment models. Each binary is fetched using a pinned Mint CDN asset ID; its actual SHA-256 is recorded and re-verified. GLB v2 structure, triangle count, mesh, material, texture, skin and animation facts are checked before commit. License evidence is recorded in LICENSES/MINT_CC0_ASSET_BATCH.md and exact file facts in the generated manifest. Godot import and runtime integration are then checked by repository CI." \
+              || echo "::warning::GitHub Actions cannot create pull requests under current repository policy; the verified branch was pushed successfully."
+          fi
