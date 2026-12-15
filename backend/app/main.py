@@ -5063,3 +5063,23 @@ register_v66_voice(app, current_account, livekit_access_token, configured_liveki
 # V67: membership-authorized faction and gang radio channels.
 from app.faction_radio_v67 import register_v67_radio
 register_v67_radio(app, current_account, db_dep, FactionMembership, livekit_access_token, configured_livekit_public_url)
+
+
+# Ported V51/V52 and V54-V57 server-authoritative systems from the legacy foundation PR.
+from app.v51_activity_board import register_v51_activity_board
+register_v51_activity_board(app, engine, current_account)
+
+from app.v52_daily_missions import register_v52_daily_missions
+register_v52_daily_missions(app, Base, engine, current_account, db_dep, Profile, WalletTransaction, JobRun)
+
+from app.v54_service_contracts import register_v54_contracts
+register_v54_contracts(app, Base, engine, current_account, db_dep, Profile, Account, WalletTransaction)
+
+from app.v55_gang_mentorship import register_v55_mentorship
+register_v55_mentorship(app, Base, engine, current_account, db_dep, Profile, WalletTransaction, JobRun, JOB_CATALOG_V22)
+
+from app.v56_faction_professions import register_v56
+register_v56(app, Base, engine, current_account, db_dep, FactionMembership, FactionMemberUnit, FactionActionLog)
+
+from app.v57_faction_fleet import register_v57_fleet
+register_v57_fleet(app, Base, engine, current_account, db_dep, FactionMembership, FactionVehicleLease, FactionActionLog)
