@@ -2003,7 +2003,14 @@ async def world_socket(websocket: WebSocket, room: str):
     except Exception:
         live_world.release_join(account_id)
         raise
-    await asyncio.to_thread(cluster_registry.register, account_id, safe_room)
+    try:
+        await asyncio.to_thread(cluster_registry.register, account_id, safe_room)
+    except RuntimeError:
+        # Shared Redis is mandatory in production. Roll back the accepted socket
+        # instead of leaving a ghost player in the local world.
+        live_world.leave(safe_room, account_id, websocket)
+        await websocket.close(code=1013, reason="presence_service_unavailable")
+        return
     current=live_world.rooms[safe_room][account_id]
     try:
         # Resume from authoritative durable position; V20 does not store health/vehicle occupancy in the live protocol.
@@ -2165,7 +2172,11 @@ async def world_socket(websocket: WebSocket, room: str):
     finally:
         active=live_world.by_account.get(account_id)
         if not active or active[1] is websocket:
-            await asyncio.to_thread(cluster_registry.remove, account_id)
+            try:
+                await asyncio.to_thread(cluster_registry.remove, account_id)
+            except RuntimeError:
+                # Keep local WebSocket cleanup reliable if Redis fails mid-session.
+                pass
         removed=live_world.leave(safe_room,account_id,websocket)
         if removed: await live_world.broadcast_leave(safe_room,account_id)
 
