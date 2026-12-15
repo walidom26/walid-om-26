@@ -173,11 +173,11 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
             assignment=unit, mission_profile="training" if trainee else "standard",
             on_duty=True, on_leave=False)
 
-    def _livekit_participant_identities(room_name: str, fallback_participants: list[int]) -> set[str]:
-        # Tests use a deterministic in-process room fixture. Production always
-        # queries the LiveKit RoomService and fails closed if media presence cannot be verified.
+    def _livekit_active_audio_identities(room_name: str, fallback_participants: list[int]) -> dict[str, bool]:
+        # Tests use a deterministic in-process room fixture. Production verifies
+        # the published, unmuted interview microphone track for each participant.
         if os.getenv("APP_ENV", "").lower() == "test":
-            return {str(value) for value in fallback_participants}
+            return {str(value): True for value in fallback_participants}
         key = os.getenv("LIVEKIT_API_KEY", "").strip()
         secret = os.getenv("LIVEKIT_API_SECRET", "").strip()
         public_url = configured_livekit_public_url()
@@ -204,7 +204,19 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
         except (urllib.error.URLError, TimeoutError, ValueError, OSError) as exc:
             raise HTTPException(503, "تعذر التحقق من اتصال طرفي المقابلة في LiveKit.") from exc
         participants = result.get("participants", [])
-        return {str(item.get("identity", "")) for item in participants if item.get("identity")}
+        active_audio: dict[str, bool] = {}
+        for participant in participants:
+            identity = str(participant.get("identity", "")).strip()
+            if not identity:
+                continue
+            tracks = participant.get("tracks", []) or []
+            active_audio[identity] = any(
+                track.get("type") in (1, "AUDIO", "audio")
+                and track.get("name") == "interview_microphone"
+                and not bool(track.get("muted", False))
+                for track in tracks if isinstance(track, dict)
+            )
+        return active_audio
 
     def _payload(row, db) -> dict:
         faction = row.faction_id
@@ -242,7 +254,7 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
             } for faction in FACTIONS
         }, "voice_provider": "LiveKit WebRTC", "voice_configured": bool(configured_livekit_public_url()),
             "authority_ranks": {str(rank): label for rank, label in AUTHORITY_RANKS.items()},
-            "interviewer_appointment": "rank_14_leader_only"}
+            "interviewer_appointment": "rank_13_leader_only"}
 
     @app.post("/factions/recruitment/sign")
     def recruitment_sign(data: dict, account=Depends(current_account), db=Depends(db_dep)):
@@ -402,9 +414,9 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
         token_participants = set(json.loads(row.voice_participants_json or "[]"))
         if row.account_id not in token_participants or row.interviewer_id not in token_participants:
             raise HTTPException(409, "يجب أن ينضم المتقدم والمقابِل إلى قناة الصوت قبل تسجيل النتيجة.")
-        active_participants = _livekit_participant_identities(row.interview_room, list(token_participants))
-        if str(row.account_id) not in active_participants or str(row.interviewer_id) not in active_participants:
-            raise HTTPException(409, "يجب أن يكون المتقدم والمقابِل متصلين فعلياً بغرفة LiveKit عند اعتماد النتيجة.")
+        active_audio = _livekit_active_audio_identities(row.interview_room, list(token_participants))
+        if not active_audio.get(str(row.account_id), False) or not active_audio.get(str(row.interviewer_id), False):
+            raise HTTPException(409, "يجب أن يكون المتقدم والمقابِل متصلين، مع نشر ميكروفون المقابلة وفتحه فعلياً في LiveKit، قبل اعتماد النتيجة.")
         if row.voice_token_issued_at <= 0 or int(time.time()) - row.voice_token_issued_at < 20:
             raise HTTPException(409, "يجب إتمام مدة المقابلة الصوتية قبل تسجيل النتيجة.")
         row.status = "passed_voice_interview" if data.passed else "ready_for_interview"
@@ -421,7 +433,7 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
     def recruitment_send_invite(data: RecruitmentActionIn, account=Depends(current_account), db=Depends(db_dep)):
         leader = _membership(db, account.id)
         if not _can_manage_invites(leader):
-            raise HTTPException(403, "رفض الإضافة: الدعوة الرسمية حصرية للرتب 12 و13 و14.")
+            raise HTTPException(403, "رفض الإضافة: الدعوة الرسمية حصرية للرتب 11 و12 و13.")
         row = db.get(FactionRecruitment, data.recruitment_id)
         if not row or row.faction_id != leader.faction_id or row.status != "passed_voice_interview":
             raise HTTPException(409, "لا يمكن إرسال الدعوة قبل اجتياز المقابلة الصوتية.")
