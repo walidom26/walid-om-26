@@ -7,7 +7,8 @@ func unix_time() -> int:
     return int(Time.get_unix_time_from_system())
 
 func datetime_dict() -> Dictionary:
-    return Time.get_datetime_dict_from_unix_time(unix_time() + GAME_UTC_OFFSET_SECONDS, true)
+    # Godot 4.7 accepts a single Unix timestamp; shift it before conversion.
+    return Time.get_datetime_dict_from_unix_time(unix_time() + GAME_UTC_OFFSET_SECONDS)
 
 func date_text() -> String:
     var value := datetime_dict()
