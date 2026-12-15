@@ -1,28 +1,33 @@
-# V57 — Friday Six-Round Elimination Championship
+# V57 — Twice-Weekly Six-Round Championship
+
+## Schedule
+- The event runs every Tuesday and Friday at 20:00 in the Africa/Algiers timezone.
+- Registration opens at 19:45 and closes at 20:00.
+- Game clock and event schedule use the IANA timezone `Africa/Algiers`, not a hard-coded UTC offset.
+- Entry fee: $30,000, charged once per registered account. The current schedule/rules configuration advertises this fee; the live V52 join endpoint still needs the atomic debit integration before this fee is actually collected.
 
 ## Player experience
-- Every Friday, registration opens at 19:45 (Africa/Algiers game clock); event starts at 20:00.
-- Registration closes at 20:00; capacity is 100 eligible unique players.
+- Capacity is 100 eligible unique players.
 - Six rounds progress 100→80→50→30→20→10→3.
-- Each round closes immediately when the required number of server-validated finishers is reached; no fixed duration.
-- Rounds 1–5 have a three-minute intermission with qualified/eliminated roster, next-route preview, countdown and grid assignment.
-- The first three valid final finishers form the podium. All ten final entrants receive the finalist reward.
+- Each round closes when the required number of server-validated finishers is reached.
+- Rounds 1–5 have a three-minute intermission with qualified/eliminated roster and next-route preview.
+- The first three valid final finishers form the podium.
 
 ## Rewards
-| Standing | Podium bonus | Finalist reward | Total |
+| Standing | Base award | Podium bonus | Total |
 |---|---:|---:|---:|
-| 1st | $1,000,000 + 50 Gold | $100,000 + 2 Gold | $1,100,000 + 52 Gold |
-| 2nd | $800,000 + 30 Gold | $100,000 + 2 Gold | $900,000 + 32 Gold |
-| 3rd | $500,000 + 10 Gold | $100,000 + 2 Gold | $600,000 + 12 Gold |
-| 4th–10th | — | $100,000 + 2 Gold | $100,000 + 2 Gold |
+| 1st | $100,000 | $800,000 + 30 Gold | $900,000 + 30 Gold |
+| 2nd | $100,000 | $500,000 + 20 Gold | $600,000 + 20 Gold |
+| 3rd | $100,000 | $300,000 + 10 Gold | $400,000 + 10 Gold |
+| 4th–10th | $100,000 | — | $100,000 |
 
-No entry fee. Settlement must be idempotent and recorded in cash transactions and Gold ledger.
+Only the top three receive Gold. The top ten receive the $100,000 base cash award. The $30,000 entry fee is separate from the prize settlement.
 
 ## Rules engine
-backend/app/v57_friday_championship.py contains pure helpers for registration timing, round thresholds, break timing and reward calculation. It filters duplicate finish events and non-entrants. Finish order must originate from server-validated checkpoint completion.
+`backend/app/v57_friday_championship.py` contains pure helpers for registration timing, round thresholds, break timing and reward calculation. It filters duplicate finish events and non-entrants. Finish order must originate from server-validated checkpoint completion.
 
 ## Integration status
-This rules engine is not yet a live tournament service. Existing V52 endpoints model one race and still require persistent tournament/round/entry records and routes. Required work: atomic 100-player registration; persisted weekly tournament; six rounds; authoritative finish ordering; 3-minute transitions; automatic one-time prize settlement; Arabic live dashboard, standings, countdown, route previews and podium; end-to-end API and Android tests.
+The rules engine and schedule configuration are not a live multi-round tournament service. The V52 endpoints currently model a single race and still require persistent tournament/round/entry records, fee debit/refund policy, automatic transitions, and one-time tournament settlement. Arabic live dashboard, standings, countdown, route previews, podium, and end-to-end tests are also still required.
 
 ## Fair engagement
-Use optional reminders, clear rules, visible progress, skill-based rewards and fair matchmaking. No paid entry, randomized paid rewards, artificial loss-aversion timers or pressure mechanics.
+Use optional reminders, clear rules, visible progress, skill-based rewards and fair matchmaking. Avoid coercive pressure mechanics or paid random rewards.
