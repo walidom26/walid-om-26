@@ -30,7 +30,8 @@ def test_saved_server_url_is_validated_before_session_is_loaded():
         "\nfunc ", 1
     )[0]
     assert "_is_valid_server_url(saved_url)" in load
-    assert 'access_token = str(cfg.get_value("session", "token", ""))' in load
+    assert 'access_token = str(cfg.get_value("session", "character_token", cfg.get_value("session", "token", "")))' in load
+    assert 'global_access_token = str(cfg.get_value("session", "global_token", ""))' in load
     assert 'access_token = ""' in load
 
 def test_remote_websocket_endpoint_is_not_persisted_with_bearer_session():
