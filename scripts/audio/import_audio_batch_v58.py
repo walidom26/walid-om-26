@@ -40,12 +40,30 @@ def sha(path):
         for b in iter(lambda:f.read(1024*1024),b""):h.update(b)
     return h.hexdigest()
 
+def download_with_retry(request, *, attempts=4):
+    last_error = None
+    for attempt in range(attempts):
+        try:
+            return urllib.request.urlopen(request, timeout=40)
+        except urllib.error.HTTPError as error:
+            last_error = error
+            if error.code not in (429, 500, 502, 503, 504) or attempt + 1 >= attempts:
+                raise
+            retry_after = error.headers.get("Retry-After", "").strip()
+            try:
+                delay = max(1, min(45, int(retry_after)))
+            except (TypeError, ValueError):
+                delay = min(45, 3 * (2 ** attempt))
+            time.sleep(delay)
+    raise last_error
+
+
 records=[]; failures=[]; hashes=set()
 for item in SOURCES:
     filename=item["name"]+".mp3"; dest=ROOT/filename
     req=urllib.request.Request(item["url"],headers={"User-Agent":"WISE-CITY-RP-audio-import/58"})
     try:
-        with urllib.request.urlopen(req,timeout=40) as response:
+        with download_with_retry(req) as response:
             data=response.read()
             ctype=response.headers.get("Content-Type","").lower()
             final_url=response.geturl()
@@ -62,7 +80,7 @@ for item in SOURCES:
                         "content_type":ctype,"downloaded_url":final_url})
     except Exception as e:
         failures.append({"name":item["name"],"url":item["url"],"error":str(e)})
-    time.sleep(0.15)
+    time.sleep(1.5)
 manifest={"schema":"wise-city-audio-v58","license":"CC0-1.0",
           "source":"SFXMint CC0 audio pages and pack",
           "requested_files":len(SOURCES),"downloaded_unique_files":len(records),
