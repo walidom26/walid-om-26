@@ -2190,6 +2190,7 @@ VEHICLE_CATALOG = {
     "track_day_coupe":{"name":"Wise Track Day","price":210000,"category":"sports","seats":2,"max_speed":72,"acceleration":16.0,"fuel_rate":1.45},
     "rear_engine_sports_coupe":{"name":"Wise Rear Engine GT","price":245000,"category":"sports","seats":2,"max_speed":74,"acceleration":16.5,"fuel_rate":1.50},
     "hypercar":{"name":"Wise Hyperion X","price":650000,"category":"legendary","seats":2,"max_speed":88,"acceleration":20.0,"fuel_rate":1.85},
+    "spectral_gt_rs":{"name":"Spectral GT RS","price":780000,"category":"legendary","seats":2,"max_speed":88,"acceleration":20.0,"fuel_rate":1.85},
     "taxi_sedan":{"name":"City Taxi","price":22000,"category":"taxi","seats":5,"max_speed":40,"acceleration":8.5,"fuel_rate":0.75},
     "delivery_van":{"name":"Delivery Van","price":29000,"category":"delivery","seats":3,"max_speed":34,"acceleration":7.0,"fuel_rate":0.95},
     "city_bus":{"name":"City Bus","price":90000,"category":"bus","seats":28,"max_speed":28,"acceleration":5.5,"fuel_rate":1.55},
