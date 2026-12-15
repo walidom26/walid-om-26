@@ -34,6 +34,7 @@ const PREMIUM_MODEL_MAP := {
 	"track_day_coupe": "user_track_day_coupe",
 	"rear_engine_sports_coupe": "user_rear_engine_sports_coupe",
 	"hypercar": "user_hypercar",
+	"spectral_gt_rs": "user_spectral_gt_rs",
 }
 const PAINT_PARTS := ["MainBody", "CabinPaint", "Roof", "CargoBody", "BedSide", "FrontFairing", "FuelTank"]
 const FALLBACK_MODEL := "compact_sedan"
@@ -65,6 +66,10 @@ static func apply_model(vehicle_root: Node3D, model_id: String, color_hex: Strin
 	var instance := packed.instantiate()
 	instance.name = "Model_" + safe_id
 	visual.add_child(instance)
+	if safe_id == "spectral_gt_rs":
+		# Source car is authored nose-forward on +X; WISE CITY vehicles face -Z.
+		instance.rotation.y = PI * 0.5
+		_build_spectral_gt_wheel_rigs(instance)
 
 	var paint := StandardMaterial3D.new()
 	paint.albedo_color = Color.from_string(color_hex, Color(0.78, 0.12, 0.12)) if not color_hex.is_empty() else Color(1, 1, 1)
@@ -102,6 +107,52 @@ static func apply_model(vehicle_root: Node3D, model_id: String, color_hex: Strin
 			collider.position = bounds.position + bounds.size * 0.5
 		_add_headlights(vehicle_root, bounds)
 	return true
+
+
+static func _build_spectral_gt_wheel_rigs(instance: Node3D) -> void:
+	# The CC0 model exports four detailed wheel assemblies as separate named nodes.
+	# Group each assembly under a pivot so the vehicle controller can spin and steer it.
+	for wheel_name in ["Front_Left", "Front_Right", "Rear_Left", "Rear_Right"]:
+		var tire := instance.find_child(wheel_name + "_Tire", true, false) as MeshInstance3D
+		if tire == null:
+			push_warning("[VehicleVisualFactory] Spectral GT wheel node missing: " + wheel_name)
+			continue
+		var wheel_center := instance.to_local(tire.global_transform * tire.get_aabb().get_center())
+		var parts: Array[Node3D] = []
+		for node in instance.find_children("*", "", true, false):
+			if node is Node3D and node.name.begins_with(wheel_name + "_"):
+				parts.append(node as Node3D)
+		var steering_pivot := Node3D.new()
+		steering_pivot.name = "WheelPivot_" + wheel_name
+		instance.add_child(steering_pivot)
+		steering_pivot.position = wheel_center
+		var spin_pivot := Node3D.new()
+		spin_pivot.name = "WheelSpin"
+		steering_pivot.add_child(spin_pivot)
+		for part in parts:
+			if part.name.ends_with("_Brake_Caliper"):
+				part.reparent(steering_pivot, true)
+			else:
+				part.reparent(spin_pivot, true)
+
+
+static func update_wheel_motion(vehicle_root: Node3D, speed_mps: float, steering_input: float, delta: float) -> void:
+	var visual := vehicle_root.get_node_or_null("VehicleVisual") as Node3D
+	if visual == null or visual.get_child_count() == 0:
+		return
+	var model := visual.get_child(0) as Node3D
+	if model == null:
+		return
+	# 0.54 m is the measured outer tyre radius in the source model.
+	var roll_angle := -speed_mps * delta / 0.54
+	for wheel_name in ["Front_Left", "Front_Right", "Rear_Left", "Rear_Right"]:
+		var steering_pivot := model.get_node_or_null("WheelPivot_" + wheel_name) as Node3D
+		if steering_pivot == null:
+			continue
+		steering_pivot.rotation.y = steering_input * 0.30 if wheel_name.begins_with("Front") else 0.0
+		var spin_pivot := steering_pivot.get_node_or_null("WheelSpin") as Node3D
+		if spin_pivot:
+			spin_pivot.rotate_object_local(Vector3(0, 0, 1), roll_angle)
 
 static func get_model_config(model_id: String) -> Dictionary:
 	var record := _read_manifest_record(model_id)

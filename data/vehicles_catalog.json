@@ -1,9 +1,9 @@
 {
-  "catalog_version": "3",
+  "catalog_version": "4",
   "currency": "USD",
-  "release": "V63",
-  "note": "Original fictional/procedural vehicle catalogue. Models are gameplay prototypes, not photorealistic production vehicles.",
-  "note_ar": "كتالوج المركبات يتضمن الآن 35 طرازاً: سيارات مدنية وفاخرة ورياضية وأساطير ودراجات نارية مرخصة، إضافة إلى أسطول الفصائل.",
+  "release": "V64",
+  "note": "Fictional WISE CITY vehicle catalogue with 36 models, including a high-detail CC0 flagship GT RS asset; other entries retain their documented original and licensed model status.",
+  "note_ar": "كتالوج وايز سيتي يضم الآن 36 طرازاً، مع سيارة GT RS فاخرة عالية التفاصيل بترخيص CC0، إلى جانب سيارات الفصائل والدراجات والمركبات المدنية.",
   "classes": [
     {
       "id": "economy",
@@ -478,6 +478,15 @@
       "label_ar": "هايبركار أسطورية",
       "class": "legendary",
       "price": 650000,
+      "seats": 2,
+      "max_speed_mps": 88,
+      "faction": null
+    },
+    {
+      "id": "spectral_gt_rs",
+      "label_ar": "سبكترال GT RS",
+      "class": "legendary",
+      "price": 780000,
       "seats": 2,
       "max_speed_mps": 88,
       "faction": null
