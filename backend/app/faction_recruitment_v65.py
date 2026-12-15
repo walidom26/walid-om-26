@@ -18,7 +18,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 
 FACTIONS = {"police", "ems", "army", "republican_guard"}
-AUTHORITY_RANKS = {12: "النائب الثاني", 13: "النائب الأول", 14: "قائد الفصيل"}
+AUTHORITY_RANKS = {11: "النائب الثاني", 12: "النائب الأول", 13: "قائد الفصيل"}
 FACTION_LABELS = {
     "police": "الشرطة",
     "ems": "الطب والإسعاف",
