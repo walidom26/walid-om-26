@@ -38,6 +38,9 @@ var active_v22_job_run_id := 0
 var active_v22_job_stage := 0
 var active_v27_faction_lease_token := ""
 
+func has_authenticated_session() -> bool:
+    return not access_token.strip_edges().is_empty()
+
 func _ready() -> void:
     set_process(true)
     _http = HTTPRequest.new()
@@ -1153,6 +1156,9 @@ func fetch_v52_gold_ledger(limit: int = 100) -> Error:
 
 func fetch_v52_races() -> Error:
     return _send("v52_races", "/v52/races", HTTPClient.METHOD_GET, {}, true)
+
+func fetch_v52_race_schedule() -> Error:
+    return _send("v52_race_schedule", "/v52/races/schedule", HTTPClient.METHOD_GET, {}, true)
 
 func create_v52_race(title: String, checkpoints: Array[Dictionary], max_players: int = 100) -> Error:
     var clean_title := title.strip_edges()

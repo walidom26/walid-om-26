@@ -1,16 +1,43 @@
 """V52 server-recorded street racing championships and premium Gold wallet."""
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import math
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from typing import Any
 
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, Session, mapped_column
+
+
+
+try:
+    WEEKLY_RACE_TIMEZONE = ZoneInfo("Africa/Algiers")
+except ZoneInfoNotFoundError:  # minimal production containers may omit system tzdata
+    WEEKLY_RACE_TIMEZONE = timezone(timedelta(hours=1), name="Africa/Algiers")
+WEEKLY_RACE_HOUR = 20
+WEEKLY_RACE_WEEKDAY = 4  # Friday, datetime.weekday()
+
+
+def next_weekly_race_start(now_utc: datetime | None = None) -> datetime:
+    """Return the next Friday 20:00 Africa/Algiers occurrence in UTC.
+
+    An occurrence is selected only while its Friday 20:00 start is still ahead.
+    Any already-persisted due occurrence is advanced before the next week is made.
+    """
+    current = (now_utc or datetime.now(timezone.utc)).astimezone(WEEKLY_RACE_TIMEZONE)
+    days = (WEEKLY_RACE_WEEKDAY - current.weekday()) % 7
+    candidate = current.replace(hour=WEEKLY_RACE_HOUR, minute=0, second=0, microsecond=0) + timedelta(days=days)
+    if current > candidate:
+        candidate += timedelta(days=7)
+    return candidate.astimezone(timezone.utc)
 
 
 def register_v52(app, context: dict[str, Any]) -> None:
@@ -24,6 +51,7 @@ def register_v52(app, context: dict[str, Any]) -> None:
     current_account = context["current_account"]
     admin_account = context["admin_account"]
     db_dep = context["db_dep"]
+    SessionLocal = context["SessionLocal"]
 
     class V52GoldWallet(Base):
         __tablename__ = "v52_gold_wallets"
@@ -79,7 +107,140 @@ def register_v52(app, context: dict[str, Any]) -> None:
         created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
         __table_args__ = (UniqueConstraint("race_id", "account_id", name="uq_v52_race_prize"),)
 
+
+    class V52WeeklyRaceSchedule(Base):
+        __tablename__ = "v52_weekly_race_schedule"
+        week_key: Mapped[str] = mapped_column(String(12), primary_key=True)
+        race_id: Mapped[int] = mapped_column(ForeignKey("v52_races.id"), unique=True, index=True)
+        scheduled_start_at: Mapped[int] = mapped_column(Integer, index=True)
+        status: Mapped[str] = mapped_column(String(16), default="scheduled", index=True)
+        created_at: Mapped[int] = mapped_column(Integer, default=0)
+
+
     Base.metadata.create_all(bind=engine)
+
+
+    def _ensure_weekly_race(db: Session, creator_id: int):
+        now = int(datetime.now(timezone.utc).timestamp())
+        pending = db.scalars(select(V52WeeklyRaceSchedule).where(
+            V52WeeklyRaceSchedule.status.in_(["scheduled", "running"]),
+            V52WeeklyRaceSchedule.scheduled_start_at <= now,
+        ).order_by(V52WeeklyRaceSchedule.scheduled_start_at.asc()).limit(4)).all()
+        for previous_occurrence in pending:
+            _advance_weekly_race(db, previous_occurrence)
+        scheduled_utc = next_weekly_race_start()
+        scheduled_local = scheduled_utc.astimezone(WEEKLY_RACE_TIMEZONE)
+        week_key = scheduled_local.strftime("%G-W%V")
+        existing = db.get(V52WeeklyRaceSchedule, week_key)
+        if existing:
+            return existing
+        points = [
+            {"key": "start", "x": 0.0, "y": 0.0, "z": -48.0, "radius": 14.0},
+            {"key": "north_bend", "x": 48.0, "y": 0.0, "z": -48.0, "radius": 14.0},
+            {"key": "east_turn", "x": 72.0, "y": 0.0, "z": 0.0, "radius": 14.0},
+            {"key": "south_curve", "x": 48.0, "y": 0.0, "z": 48.0, "radius": 14.0},
+            {"key": "finish", "x": 0.0, "y": 0.0, "z": 72.0, "radius": 14.0},
+        ]
+        race = V52Race(
+            title="سباق الجمعة الأسبوعي",
+            status="open",
+            checkpoint_keys_json=json.dumps(points, ensure_ascii=False),
+            max_players=100,
+            created_by=creator_id,
+        )
+        db.add(race)
+        db.flush()
+        schedule = V52WeeklyRaceSchedule(
+            week_key=week_key,
+            race_id=race.id,
+            scheduled_start_at=int(scheduled_utc.timestamp()),
+            status="scheduled",
+            created_at=int(datetime.now(timezone.utc).timestamp()),
+        )
+        db.add(schedule)
+        try:
+            db.commit()
+            db.refresh(schedule)
+            return schedule
+        except IntegrityError:
+            # Concurrent logins may both discover the same Friday. The unique
+            # week key ensures only one scheduled race survives.
+            db.rollback()
+            winner = db.get(V52WeeklyRaceSchedule, week_key)
+            if winner is None:
+                raise
+            return winner
+
+    def _settle_race(db: Session, race_id: int):
+        race = db.scalar(select(V52Race).where(V52Race.id == race_id).with_for_update())
+        if not race or race.status != "running":
+            return None
+        entries = db.scalars(select(V52RaceEntry).where(V52RaceEntry.race_id == race_id).with_for_update()).all()
+        unfinished = [entry for entry in entries if entry.status != "finished"]
+        now = int(datetime.now(timezone.utc).timestamp())
+        if unfinished and now - race.started_at < 900:
+            return None
+        for entry in unfinished:
+            entry.status = "dnf"
+        rows = db.scalars(select(V52RaceEntry).where(
+            V52RaceEntry.race_id == race_id,
+            V52RaceEntry.status == "finished"
+        ).order_by(V52RaceEntry.finished_at.asc(), V52RaceEntry.id.asc()).limit(10).with_for_update()).all()
+        rewards = [(1, 1_000_000, 15), (2, 700_000, 10), (3, 400_000, 5), (4, 200_000, 0), (5, 100_000, 0), (6, 50_000, 0), (7, 28_000, 0), (8, 14_000, 0), (9, 7_000, 0), (10, 5_000, 0)]
+        results = []
+        for row, (place, cash, gold) in zip(rows, rewards):
+            existing = db.scalar(select(V52RacePrize.id).where(V52RacePrize.race_id == race_id, V52RacePrize.account_id == row.account_id))
+            if existing:
+                continue
+            profile = db.scalar(select(Profile).where(Profile.account_id == row.account_id).with_for_update())
+            if not profile:
+                continue
+            before = int(profile.cash)
+            profile.cash = before + cash
+            db.add(WalletTransaction(account_id=row.account_id, amount=cash, kind="race_prize", reason=f"Race #{race_id} place {place}"))
+            wallet = _gold_wallet(db, row.account_id)
+            gold_before = int(wallet.balance)
+            wallet.balance = gold_before + gold
+            db.add(V52GoldLedger(reference="V52-GOLD-" + uuid.uuid4().hex, account_id=row.account_id, delta=gold, before_balance=gold_before, after_balance=wallet.balance, kind="race_prize", memo=f"Race #{race_id} place {place}"))
+            db.add(V52RacePrize(race_id=race_id, account_id=row.account_id, place=place, cash=cash, gold=gold))
+            results.append({"place": place, "account_id": row.account_id, "cash": cash, "gold": gold})
+        race.status = "finished"
+        race.settled_at = now
+        schedule = db.scalar(select(V52WeeklyRaceSchedule).where(V52WeeklyRaceSchedule.race_id == race_id))
+        if schedule:
+            schedule.status = "finished"
+        db.commit()
+        return {"race_id": race_id, "status": "finished", "prizes": results}
+
+    def _advance_weekly_race(db: Session, schedule):
+        schedule = db.scalar(select(V52WeeklyRaceSchedule).where(
+            V52WeeklyRaceSchedule.week_key == schedule.week_key
+        ).with_for_update()) or schedule
+        race = db.scalar(select(V52Race).where(V52Race.id == schedule.race_id).with_for_update())
+        if race is None:
+            schedule.status = "invalid"
+            db.commit()
+            return None
+        now = int(datetime.now(timezone.utc).timestamp())
+        if schedule.status == "scheduled" and now >= schedule.scheduled_start_at:
+            entries = db.scalars(select(V52RaceEntry).where(V52RaceEntry.race_id == race.id)).all()
+            if entries:
+                race.status = "running"
+                race.started_at = now
+                schedule.status = "running"
+                for entry in entries:
+                    entry.status = "racing"
+                    entry.next_checkpoint = 0
+                    entry.started_at = now
+                    entry.finished_at = 0
+                    entry.last_checkpoint_at = 0
+            else:
+                race.status = "cancelled"
+                schedule.status = "missed"
+            db.commit()
+        elif schedule.status == "running" and race.status == "running" and now - race.started_at >= 900:
+            _settle_race(db, race.id)
+        return race
 
     class CheckpointDefinition(BaseModel):
         key: str = Field(min_length=1, max_length=64)
@@ -152,8 +313,28 @@ def register_v52(app, context: dict[str, Any]) -> None:
         db.refresh(race)
         return _race_payload(db, race, account.id)
 
+    @app.get("/v52/races/schedule")
+    def v52_weekly_race_schedule(account=Depends(current_account), db: Session = Depends(db_dep)):
+        schedule = _ensure_weekly_race(db, account.id)
+        race = _advance_weekly_race(db, schedule)
+        now = int(datetime.now(timezone.utc).timestamp())
+        return {
+            "timezone": "Africa/Algiers",
+            "weekday": "Friday",
+            "local_start": "20:00",
+            "week_key": schedule.week_key,
+            "race_id": schedule.race_id,
+            "status": schedule.status,
+            "scheduled_start_at": schedule.scheduled_start_at,
+            "seconds_until_start": max(0, schedule.scheduled_start_at - now),
+            "race_status": race.status if race else "invalid",
+            "max_players": 100,
+        }
+
     @app.get("/v52/races")
     def v52_list_races(account=Depends(current_account), db: Session = Depends(db_dep)):
+        schedule = _ensure_weekly_race(db, account.id)
+        _advance_weekly_race(db, schedule)
         rows = db.scalars(select(V52Race).order_by(V52Race.id.desc()).limit(50)).all()
         return [_race_payload(db, race, account.id) for race in rows]
 
@@ -162,6 +343,9 @@ def register_v52(app, context: dict[str, Any]) -> None:
         race = db.scalar(select(V52Race).where(V52Race.id == race_id).with_for_update())
         if not race or race.status != "open":
             raise HTTPException(404, "السباق غير متاح للتسجيل")
+        schedule = db.scalar(select(V52WeeklyRaceSchedule).where(V52WeeklyRaceSchedule.race_id == race_id))
+        if schedule and int(datetime.now(timezone.utc).timestamp()) >= schedule.scheduled_start_at:
+            raise HTTPException(409, "انتهى التسجيل؛ يبدأ السباق الأسبوعي تلقائياً عند الساعة 20:00")
         existing = db.scalar(select(V52RaceEntry).where(V52RaceEntry.race_id == race_id, V52RaceEntry.account_id == account.id))
         if existing:
             return {"joined": True, "entry_id": existing.id}
@@ -249,37 +433,51 @@ def register_v52(app, context: dict[str, Any]) -> None:
 
     @app.post("/v52/races/{race_id}/settle")
     def v52_settle_race(race_id: int, account=Depends(admin_account), db: Session = Depends(db_dep)):
-        race = db.scalar(select(V52Race).where(V52Race.id == race_id).with_for_update())
-        if not race or race.status != "running":
-            raise HTTPException(409, "السباق غير قابل للتسوية")
-        entries = db.scalars(select(V52RaceEntry).where(V52RaceEntry.race_id == race_id).with_for_update()).all()
-        unfinished = [entry for entry in entries if entry.status != "finished"]
-        now = int(datetime.now(timezone.utc).timestamp())
-        if unfinished and now - race.started_at < 900:
-            raise HTTPException(409, "لا يمكن إغلاق السباق قبل انتهاء المشاركين أو مرور 15 دقيقة")
-        for entry in unfinished:
-            entry.status = "dnf"
-        rows = db.scalars(select(V52RaceEntry).where(V52RaceEntry.race_id == race_id, V52RaceEntry.status == "finished").order_by(V52RaceEntry.finished_at.asc(), V52RaceEntry.id.asc()).limit(10).with_for_update()).all()
-        rewards = [(1, 1_000_000, 15), (2, 700_000, 10), (3, 400_000, 5), (4, 200_000, 0), (5, 100_000, 0), (6, 50_000, 0), (7, 28_000, 0), (8, 14_000, 0), (9, 7_000, 0), (10, 5_000, 0)]
-        results = []
-        for row, (place, cash, gold) in zip(rows, rewards):
-            existing = db.scalar(select(V52RacePrize.id).where(V52RacePrize.race_id == race_id, V52RacePrize.account_id == row.account_id))
-            if existing:
-                continue
-            profile = db.scalar(select(Profile).where(Profile.account_id == row.account_id).with_for_update())
-            if not profile:
-                continue
-            before = int(profile.cash)
-            profile.cash = before + cash
-            db.add(WalletTransaction(account_id=row.account_id, amount=cash, kind="race_prize", reason=f"Race #{race_id} place {place}"))
-            wallet = _gold_wallet(db, row.account_id)
-            gold_before = int(wallet.balance)
-            wallet.balance = gold_before + gold
-            db.add(V52GoldLedger(reference="V52-GOLD-" + uuid.uuid4().hex, account_id=row.account_id, delta=gold, before_balance=gold_before, after_balance=wallet.balance, kind="race_prize", memo=f"Race #{race_id} place {place}"))
-            db.add(V52RacePrize(race_id=race_id, account_id=row.account_id, place=place, cash=cash, gold=gold))
-            results.append({"place": place, "account_id": row.account_id, "cash": cash, "gold": gold})
-        race.status = "finished"
-        race.settled_at = int(datetime.now(timezone.utc).timestamp())
-        db.commit()
-        return {"race_id": race_id, "status": "finished", "prizes": results}
+        result = _settle_race(db, race_id)
+        if result is None:
+            raise HTTPException(409, "السباق غير قابل للتسوية أو لم تنتهِ مهلة المشاركين")
+        return result
 
+
+    # Advance due weekly races without relying on a player polling the API.
+    # PostgreSQL row locks in _advance_weekly_race serialize ticks across workers.
+    _race_scheduler_logger = logging.getLogger(__name__)
+    _race_scheduler_task: asyncio.Task | None = None
+
+    def _advance_due_weekly_races() -> None:
+        with SessionLocal() as scheduler_db:
+            pending_schedules = scheduler_db.scalars(
+                select(V52WeeklyRaceSchedule)
+                .where(V52WeeklyRaceSchedule.status.in_(["scheduled", "running"]))
+                .order_by(V52WeeklyRaceSchedule.scheduled_start_at.asc())
+                .limit(8)
+            ).all()
+            for pending_schedule in pending_schedules:
+                _advance_weekly_race(scheduler_db, pending_schedule)
+
+    async def _weekly_race_scheduler_loop() -> None:
+        while True:
+            try:
+                await asyncio.to_thread(_advance_due_weekly_races)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                _race_scheduler_logger.exception("Weekly race scheduler tick failed")
+            await asyncio.sleep(5)
+
+    @app.on_event("startup")
+    async def _start_weekly_race_scheduler() -> None:
+        nonlocal _race_scheduler_task
+        if _race_scheduler_task is None or _race_scheduler_task.done():
+            _race_scheduler_task = asyncio.create_task(_weekly_race_scheduler_loop())
+
+    @app.on_event("shutdown")
+    async def _stop_weekly_race_scheduler() -> None:
+        nonlocal _race_scheduler_task
+        if _race_scheduler_task is not None:
+            _race_scheduler_task.cancel()
+            try:
+                await _race_scheduler_task
+            except asyncio.CancelledError:
+                pass
+            _race_scheduler_task = None

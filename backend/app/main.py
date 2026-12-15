@@ -4717,7 +4717,7 @@ from app.v52_racing import register_v52
 register_v52(app, {"Base": Base, "engine": engine, "Account": Account, "Profile": Profile,
                    "WalletTransaction": WalletTransaction, "OwnedVehicle": OwnedVehicle,
                    "PlayerState": PlayerState, "current_account": current_account,
-                   "admin_account": admin_account, "db_dep": db_dep})
+                   "admin_account": admin_account, "db_dep": db_dep, "SessionLocal": SessionLocal})
 
 
 # V64 persistent progression: created after all legacy models are registered.

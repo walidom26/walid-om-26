@@ -5,7 +5,11 @@ legacy isolated backend tests, while full database/API integration still require
 the deployment test environment.
 """
 from pathlib import Path
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 import unittest
+
+from app.v52_racing import next_weekly_race_start
 
 ROOT = Path(__file__).resolve().parents[1]
 RACING = (ROOT / "app" / "v52_racing.py").read_text(encoding="utf-8")
@@ -41,6 +45,35 @@ class V52RacingContractTests(unittest.TestCase):
         self.assertIn('rewards = [(1, 1_000_000, 15), (2, 700_000, 10), (3, 400_000, 5), (4, 200_000, 0), (5, 100_000, 0), (6, 50_000, 0), (7, 28_000, 0), (8, 14_000, 0), (9, 7_000, 0), (10, 5_000, 0)]', RACING)
         self.assertIn('V52GoldLedger(', RACING)
         self.assertIn('WalletTransaction(', RACING)
+
+    def test_weekly_race_start_uses_algeria_local_time_and_exact_cutoff(self):
+        local = ZoneInfo("Africa/Algiers")
+        before = datetime(2026, 12, 11, 19, 30, tzinfo=local).astimezone(timezone.utc)
+        at_start = datetime(2026, 12, 11, 20, 0, tzinfo=local).astimezone(timezone.utc)
+        after_start = datetime(2026, 12, 11, 20, 1, tzinfo=local).astimezone(timezone.utc)
+        self.assertEqual(next_weekly_race_start(before).astimezone(local), datetime(2026, 12, 11, 20, 0, tzinfo=local))
+        self.assertEqual(next_weekly_race_start(at_start).astimezone(local), datetime(2026, 12, 11, 20, 0, tzinfo=local))
+        self.assertEqual(next_weekly_race_start(after_start).astimezone(local), datetime(2026, 12, 18, 20, 0, tzinfo=local))
+
+    def test_weekly_race_is_scheduled_for_friday_at_20_algeria_time(self):
+        self.assertIn('WEEKLY_RACE_TIMEZONE = ZoneInfo("Africa/Algiers")', RACING)
+        self.assertIn('except ZoneInfoNotFoundError', RACING)
+        self.assertIn('WEEKLY_RACE_HOUR = 20', RACING)
+        self.assertIn('def next_weekly_race_start(', RACING)
+        self.assertIn('@app.get("/v52/races/schedule")', RACING)
+        self.assertIn('UniqueConstraint("race_id", "account_id", name="uq_v52_race_account")', RACING)
+        self.assertIn('schedule.status = "running"', RACING)
+        self.assertIn('elif schedule.status == "running" and race.status == "running" and now - race.started_at >= 900:', RACING)
+        self.assertIn('def _settle_race(db: Session, race_id: int):', RACING)
+        self.assertIn('انتهى التسجيل؛ يبدأ السباق الأسبوعي تلقائياً', RACING)
+
+    def test_weekly_race_has_background_scheduler_and_graceful_shutdown(self):
+        self.assertIn("async def _weekly_race_scheduler_loop()", RACING)
+        self.assertIn("await asyncio.to_thread(_advance_due_weekly_races)", RACING)
+        self.assertIn("@app.on_event(\"startup\")", RACING)
+        self.assertIn("@app.on_event(\"shutdown\")", RACING)
+        self.assertIn("_race_scheduler_task.cancel()", RACING)
+        self.assertIn("SessionLocal = context[\"SessionLocal\"]", RACING)
 
     def test_prize_settlement_has_duplicate_protection_and_terminal_state(self):
         self.assertIn('UniqueConstraint("race_id", "account_id", name="uq_v52_race_prize")', RACING)
