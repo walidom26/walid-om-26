@@ -2745,18 +2745,31 @@ func _action(action: String, pressed: bool) -> void:
             var voice_button: Button = touch_buttons.get("voice")
             if is_instance_valid(voice_button):
                 voice_button.text = "🎙 تتحدث الآن" if pressed else "🎙 اضغط للتحدث"
+                voice_button.modulate = Color(1.0, 0.82, 0.1) if pressed else Color.WHITE
 
 func _on_world_voice_state_changed(state: String, _message: String) -> void:
     var voice_button: Button = touch_buttons.get("voice")
     if not is_instance_valid(voice_button):
         return
     match state:
-        "connecting": voice_button.text = "🎙 جار الاتصال..."
-        "connected": voice_button.text = "🎙 اضغط للتحدث"
-        "talking": voice_button.text = "🎙 تتحدث الآن"
-        "permission": voice_button.text = "🎙 اسمح بالميكروفون"
-        "error", "unavailable": voice_button.text = "🎙 الصوت غير متاح"
-        "disconnected": voice_button.text = "🎙 إعادة الاتصال"
+        "connecting":
+            voice_button.text = "🎙 جار الاتصال..."
+            voice_button.modulate = Color.WHITE
+        "connected":
+            voice_button.text = "🎙 اضغط للتحدث"
+            voice_button.modulate = Color.WHITE
+        "talking":
+            voice_button.text = "🎙 تتحدث الآن"
+            voice_button.modulate = Color(1.0, 0.82, 0.1)
+        "permission":
+            voice_button.text = "🎙 اسمح بالميكروفون"
+            voice_button.modulate = Color.WHITE
+        "error", "unavailable":
+            voice_button.text = "🎙 الصوت غير متاح"
+            voice_button.modulate = Color.WHITE
+        "disconnected":
+            voice_button.text = "🎙 إعادة الاتصال"
+            voice_button.modulate = Color.WHITE
 
 func _toggle_headlights() -> void:
     var new_state := false
