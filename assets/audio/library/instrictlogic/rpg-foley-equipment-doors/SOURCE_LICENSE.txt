@@ -1,0 +1,3 @@
+Soundbank: rpg-foley-equipment-doors
+Source: https://www.instrictlogic.com/soundbank/pack.php?bank=35e3d0a12f79738734322ecb
+License: CC0-1.0 as stated on the source bank page.

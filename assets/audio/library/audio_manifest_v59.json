@@ -1,0 +1,150 @@
+{
+  "schema": "wise-city-audio-library-v59",
+  "status": "verified_download_batch",
+  "license": "CC0-1.0",
+  "new_unique_audio_files": 12,
+  "duplicate_files_skipped": 0,
+  "failed_downloads": [],
+  "duplicates": [],
+  "files": [
+    {
+      "name": "racing_engine_loop_0.wav",
+      "creator": "domasx2",
+      "page": "https://opengameart.org/content/racing-car-engine-sound-loops",
+      "license": "CC0-1.0",
+      "role": "racing_engine_loop",
+      "note": "Pitch variant; source author notes loops are quiet.",
+      "path": "assets/audio/library/vehicles-emergency-v59/racing_engine_loop_0.wav",
+      "bytes": 76332,
+      "sha256": "69d74b106509037ce547429e4c3f9ae906b0fffe88d0bb8b3b5a8b0cfc239048",
+      "source": "OpenGameArt.org"
+    },
+    {
+      "name": "racing_engine_loop_1.wav",
+      "creator": "domasx2",
+      "page": "https://opengameart.org/content/racing-car-engine-sound-loops",
+      "license": "CC0-1.0",
+      "role": "racing_engine_loop",
+      "note": "Pitch variant; source author notes loops are quiet.",
+      "path": "assets/audio/library/vehicles-emergency-v59/racing_engine_loop_1.wav",
+      "bytes": 71668,
+      "sha256": "96d971d5ab21681e4b5ae22bfdc48a598f3cb008c871f6445754259525b6442f",
+      "source": "OpenGameArt.org"
+    },
+    {
+      "name": "racing_engine_loop_2.wav",
+      "creator": "domasx2",
+      "page": "https://opengameart.org/content/racing-car-engine-sound-loops",
+      "license": "CC0-1.0",
+      "role": "racing_engine_loop",
+      "note": "Pitch variant; source author notes loops are quiet.",
+      "path": "assets/audio/library/vehicles-emergency-v59/racing_engine_loop_2.wav",
+      "bytes": 58220,
+      "sha256": "d21ad8a0c588b485abd0eda5724950483366a83cc3af4a64afb0cf4bd0be0f9a",
+      "source": "OpenGameArt.org"
+    },
+    {
+      "name": "racing_engine_loop_3.wav",
+      "creator": "domasx2",
+      "page": "https://opengameart.org/content/racing-car-engine-sound-loops",
+      "license": "CC0-1.0",
+      "role": "racing_engine_loop",
+      "note": "Pitch variant; source author notes loops are quiet.",
+      "path": "assets/audio/library/vehicles-emergency-v59/racing_engine_loop_3.wav",
+      "bytes": 73644,
+      "sha256": "06b71a433e06733167ead3f6b24c0078348bec594abe78cde2980b34e6d672a6",
+      "source": "OpenGameArt.org"
+    },
+    {
+      "name": "racing_engine_loop_4.wav",
+      "creator": "domasx2",
+      "page": "https://opengameart.org/content/racing-car-engine-sound-loops",
+      "license": "CC0-1.0",
+      "role": "racing_engine_loop",
+      "note": "Pitch variant; source author notes loops are quiet.",
+      "path": "assets/audio/library/vehicles-emergency-v59/racing_engine_loop_4.wav",
+      "bytes": 55820,
+      "sha256": "a526c06f9cd1db5b2d69695864316f48bec9089aa2ac3817ebf400fcd1c18a27",
+      "source": "OpenGameArt.org"
+    },
+    {
+      "name": "racing_engine_loop_5.wav",
+      "creator": "domasx2",
+      "page": "https://opengameart.org/content/racing-car-engine-sound-loops",
+      "license": "CC0-1.0",
+      "role": "racing_engine_loop",
+      "note": "Pitch variant; source author notes loops are quiet.",
+      "path": "assets/audio/library/vehicles-emergency-v59/racing_engine_loop_5.wav",
+      "bytes": 63420,
+      "sha256": "aea1e875b464c50e7c431e779759d3e070396dd29b5d1221911fa6f7d3f422f9",
+      "source": "OpenGameArt.org"
+    },
+    {
+      "name": "car_engine_start_01.wav",
+      "creator": "looneybits",
+      "page": "https://opengameart.org/content/car-engine-start-01",
+      "license": "CC0-1.0",
+      "role": "vehicle_engine_start",
+      "path": "assets/audio/library/vehicles-emergency-v59/car_engine_start_01.wav",
+      "bytes": 291074,
+      "sha256": "fa9c199daf6b06a53267f32d764fb19522fc364304ad009bf8b6e392adbe5654",
+      "source": "OpenGameArt.org"
+    },
+    {
+      "name": "car_engine_start_02.wav",
+      "creator": "looneybits",
+      "page": "https://opengameart.org/content/car-engine-start-01",
+      "license": "CC0-1.0",
+      "role": "vehicle_engine_start",
+      "path": "assets/audio/library/vehicles-emergency-v59/car_engine_start_02.wav",
+      "bytes": 177842,
+      "sha256": "1f50e855d5924221017093117407274ec1c929e83ec0f1940b1d6cdd941fc8ff",
+      "source": "OpenGameArt.org"
+    },
+    {
+      "name": "car_engine_start_03.wav",
+      "creator": "looneybits",
+      "page": "https://opengameart.org/content/car-engine-start-up-02",
+      "license": "CC0-1.0",
+      "role": "vehicle_engine_start",
+      "path": "assets/audio/library/vehicles-emergency-v59/car_engine_start_03.wav",
+      "bytes": 634438,
+      "sha256": "026311134479a4bb21f7f9a4a64c2b47791373c6e3613d36045387eee0fa0b23",
+      "source": "OpenGameArt.org"
+    },
+    {
+      "name": "car_signal.wav",
+      "creator": "Yaroslav_Novikov",
+      "page": "https://opengameart.org/content/car-signal",
+      "license": "CC0-1.0",
+      "role": "vehicle_signal",
+      "path": "assets/audio/library/vehicles-emergency-v59/car_signal.wav",
+      "bytes": 259404,
+      "sha256": "51732bfcb33198483ddab8f591641317445b993f56cd473eccd4641b0f8341c9",
+      "source": "OpenGameArt.org"
+    },
+    {
+      "name": "flood_warning_siren.ogg",
+      "creator": "TinyWorlds",
+      "page": "https://opengameart.org/content/storm-siren",
+      "license": "CC0-1.0",
+      "role": "environmental_emergency_siren",
+      "note": "Flood-warning siren mixed with storm/rain; not a police siren.",
+      "path": "assets/audio/library/vehicles-emergency-v59/flood_warning_siren.ogg",
+      "bytes": 1089954,
+      "sha256": "3658a27bde10028531371ffbc2d57810fad0cecbff4b2d496714cd4aa7176d99",
+      "source": "OpenGameArt.org"
+    },
+    {
+      "name": "alarm_alert.wav",
+      "creator": "Frenchyboy",
+      "page": "https://opengameart.org/content/alarm-2",
+      "license": "CC0-1.0",
+      "role": "alarm_alert",
+      "path": "assets/audio/library/vehicles-emergency-v59/alarm_alert.wav",
+      "bytes": 55475,
+      "sha256": "e278453d369fcdb0cee059ecf1047b32348c8cd85cde28d52212198dab769840",
+      "source": "OpenGameArt.org"
+    }
+  ]
+}

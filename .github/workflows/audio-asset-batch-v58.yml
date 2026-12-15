@@ -1,0 +1,34 @@
+name: Import WISE CITY RP emergency and racing audio V58
+on:
+  pull_request:
+    branches: [assets/audio-opengameart-batch-v57]
+    types: [opened, reopened, synchronize]
+    paths:
+      - "scripts/audio/import_audio_batch_v58.py"
+      - ".github/workflows/audio-asset-batch-v58.yml"
+permissions:
+  contents: write
+jobs:
+  download-audio:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref }}
+          lfs: true
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Download and validate CC0 files
+        run: python3 scripts/audio/import_audio_batch_v58.py
+      - name: Commit actual audio files and manifest
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/audio/library
+          if git diff --cached --quiet; then
+            echo "No new files"
+          else
+            git commit -m "Add CC0 emergency sirens and racing audio V58"
+            git push origin HEAD:${{ github.event.pull_request.head.ref }}
+          fi

@@ -1,0 +1,6 @@
+Selected OpenGameArt packs mirrored from Mcamento8/open-game-sfx-index.
+Only the seven listed CC0-verified packs are imported; the 8-bit retro pack is intentionally excluded.
+All included audio is CC0 1.0 according to the upstream source audit.
+Upstream provenance and creator credits are recorded in audio_manifest_v57.json.
+Index: https://github.com/Mcamento8/open-game-sfx-index
+License evidence: https://github.com/Mcamento8/open-game-sfx-index/blob/main/ATTRIBUTION.md
