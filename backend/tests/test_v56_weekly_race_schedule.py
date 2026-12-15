@@ -45,12 +45,13 @@ def test_finalist_and_podium_rewards_stack():
     assert PODIUM_REWARDS["3"] == {"usd": 500_000, "gold": 10}
 
 
-def test_after_friday_event_guard_next_occurrence_is_next_friday():
-    after_event = datetime(2026, 12, 4, 21, 5, tzinfo=timezone.utc)  # 22:05 game time
-    schedule = weekly_race_schedule(after_event)
+def test_friday_championship_has_no_fixed_two_hour_cutoff():
+    late_friday = datetime(2026, 12, 4, 22, 30, tzinfo=timezone.utc)  # 23:30 game time
+    schedule = weekly_race_schedule(late_friday)
     start = datetime.fromisoformat(schedule["race_start"])
-    assert start.date().isoformat() == "2026-12-11"
+    assert start.date().isoformat() == "2026-12-04"
     assert (start.hour, start.minute) == (20, 0)
+    assert schedule["event_window"] is True
 
 
 def test_timezone_offset_is_game_clock_plus_one():
