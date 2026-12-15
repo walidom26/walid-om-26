@@ -1,8 +1,8 @@
 {
   "schema": "wise-city-vehicle-assets-v1",
   "coordinate_system": "X width, Y up, front=-Z; metres",
-  "license_policy": "Original procedural WISE CITY RP assets plus explicitly attributed third-party CC BY 4.0 user-pack vehicles. Every external asset keeps its source license path.",
-  "count": 35,
+  "license_policy": "Original WISE CITY RP assets plus attributed CC BY 4.0 assets and pinned CC0 1.0 public-domain assets; every external asset retains its source license path.",
+  "count": 36,
   "vehicles": [
     {
       "id": "compact_sedan",
@@ -573,6 +573,28 @@
       "path": "res://assets/models/user_pack/luxury_vehicles/سيارات 9/hypercar.glb",
       "license": "CC BY 4.0; attribution to vinish.dev is required.",
       "source_license": "res://assets/models/user_pack/luxury_vehicles/سيارات 9/رخصة"
+    },
+    {
+      "id": "spectral_gt_rs",
+      "label_ar": "سبكترال GT RS",
+      "class": "legendary",
+      "faction": null,
+      "price": 780000,
+      "seats": 2,
+      "max_speed": 88,
+      "path": "res://assets/models/user_pack/flagship/spectral_gt_rs_game_ready.glb",
+      "geometry_count": 258,
+      "faces": 151722,
+      "license": "CC0-1.0 Universal; source: JaronKBragg7337/spectral-gt-rs",
+      "source_license": "res://assets/models/user_pack/flagship/CC0_LICENSE.txt",
+      "source_commit": "34499c501908818a2b08e589a7aecf963343cee7",
+      "source_blob_sha1": "f5b814848453a6c75a48f5047fdadaa7bdc78969",
+      "animations": [
+        "Doors_PingPong",
+        "Doors_PingPong.001",
+        "Hood_Service_PingPong",
+        "Steering_Input_PingPong"
+      ]
     }
   ]
 }
