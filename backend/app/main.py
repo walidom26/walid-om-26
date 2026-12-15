@@ -958,6 +958,13 @@ def _guard_record_discipline_event(db: Session, account_id: int, event_type: str
     if event_type not in {"guard_jail", "guard_fine"}:
         raise ValueError("Unsupported Republican Guard discipline event")
 
+    # Serialize rolling jail/fine counters for this target account.
+    target_profile = db.scalar(select(Profile).where(
+        Profile.account_id == account_id
+    ).with_for_update())
+    if target_profile is None:
+        raise ValueError("Discipline target profile not found")
+
     source_key = str(source_id)
     existing = db.scalar(select(GuardDisciplineEvent.id).where(
         GuardDisciplineEvent.account_id == account_id,
