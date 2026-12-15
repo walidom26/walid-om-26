@@ -4222,6 +4222,103 @@ JOB_CATALOG_V22 = {
  "security":("حارس أمن","مركز الأمن الخاص","المركز ← نقطة الحراسة",130,250,2,["استلم الموقع","أكمل الدورية"]),
  "street_racer":("متسابق سيارات","حلبة سباقات المدينة","منطقة الفحص الفني ← بوابة الانطلاق ← نقاط المسار ← خط النهاية",140,320,2,["اجتياز فحص المركبة والسلامة","الانطلاق بعد إشارة السباق","اجتياز نقاط المسار بالترتيب","عبور خط النهاية وتسجيل الزمن"]),
 }
+
+# Server-owned GPS checkpoints for every civilian job. Street racing is handled
+# by the dedicated weekly race system, never by generic job progress.
+JOB_STAGE_WAYPOINTS_V22 = {
+    "taxi_driver": [
+        {"name": "موقف سيارات الأجرة بالمطار", "x": 4250.0, "z": -300.0},
+        {"name": "وسط المدينة — المسرح", "x": 62.0, "z": 14.0},
+    ],
+    "bus_driver": [
+        {"name": "مأوى الحافلات وسط المدينة", "x": -82.0, "z": -18.0},
+        {"name": "محطة الميناء", "x": -4050.0, "z": 600.0},
+    ],
+    "delivery_driver": [
+        {"name": "شارع المطاعم", "x": 150.0, "z": -100.0},
+        {"name": "سوق السيارات وسط المدينة", "x": -14.0, "z": -14.0},
+    ],
+    "trucker": [
+        {"name": "مجمع الميناء", "x": -4200.0, "z": 0.0},
+        {"name": "ساحة الحاويات", "x": -4050.0, "z": 600.0},
+    ],
+    "mechanic": [
+        {"name": "معرض السيارات القياسي", "x": 112.0, "z": 30.0},
+        {"name": "مزاد المركبات", "x": -120.0, "z": -20.0},
+    ],
+    "medic": [
+        {"name": "المستشفى المركزي", "x": 0.0, "z": -1362.0},
+        {"name": "عيادة الإسعاف", "x": 180.0, "z": -1362.0},
+    ],
+    "cleaner": [
+        {"name": "ملحق البلدية", "x": 500.0, "z": -800.0},
+        {"name": "حديقة السوق القديم", "x": 125.0, "z": -125.0},
+    ],
+    "farmer": [
+        {"name": "مشتل السوق القديم", "x": 125.0, "z": -125.0},
+        {"name": "مركز توريد المنتجات — شارع المطاعم", "x": 150.0, "z": -100.0},
+    ],
+    "miner": [
+        {"name": "منطقة الجبال", "x": -2800.0, "z": -2800.0},
+        {"name": "الساحة الصناعية", "x": -3300.0, "z": -3300.0},
+    ],
+    "builder": [
+        {"name": "الساحة الصناعية", "x": -3300.0, "z": -3300.0},
+        {"name": "ملحق البلدية", "x": 500.0, "z": -800.0},
+    ],
+    "government": [
+        {"name": "ملحق البلدية", "x": 500.0, "z": -800.0},
+        {"name": "مقر البرلمان", "x": 900.0, "z": -800.0},
+    ],
+    "pilot": [
+        {"name": "حظيرة الطائرات", "x": 3900.0, "z": -300.0},
+        {"name": "مبنى المطار الدولي", "x": 4250.0, "z": -300.0},
+    ],
+    "courier_bike": [
+        {"name": "سوق السيارات وسط المدينة", "x": -14.0, "z": -14.0},
+        {"name": "شارع المطاعم", "x": 150.0, "z": -100.0},
+    ],
+    "security": [
+        {"name": "مقر الشرطة", "x": -2800.0, "z": 2800.0},
+        {"name": "مقر الحرس الجمهوري", "x": 2750.0, "z": -4075.0},
+    ],
+}
+JOB_STAGE_WAYPOINT_RADIUS_V22 = 18.0
+JOB_STAGE_POSE_MAX_AGE_SECONDS_V22 = 12.0
+
+
+def _v22_waypoint_payload(job_id: str, stage_index: int):
+    route = JOB_STAGE_WAYPOINTS_V22.get(job_id, [])
+    if stage_index < 0 or stage_index >= len(route):
+        return None
+    point = route[stage_index]
+    return {
+        "stage": stage_index + 1,
+        "name": point["name"],
+        "x": float(point["x"]),
+        "z": float(point["z"]),
+        "radius_m": JOB_STAGE_WAYPOINT_RADIUS_V22,
+    }
+
+
+def _v22_current_world_position(account_id: int):
+    session = live_world.by_account.get(account_id)
+    if not session:
+        return None
+    room, ws = session
+    entry = live_world.rooms.get(room, {}).get(account_id)
+    if not entry or entry.get("ws") is not ws:
+        return None
+    state = entry.get("state")
+    last_pose = live_world.last_pose.get(account_id)
+    if not state or not last_pose:
+        return None
+    age = time.monotonic() - float(last_pose[3])
+    if age > JOB_STAGE_POSE_MAX_AGE_SECONDS_V22:
+        return None
+    return {"x": float(state.get("x", 0.0)), "z": float(state.get("z", 0.0)), "age": age}
+
+
 class V22EconomyAudit(Base):
     __tablename__="v22_economy_audit"
     id: Mapped[int]=mapped_column(Integer,primary_key=True)
@@ -4389,6 +4486,7 @@ def v22_my_job(account:Account=Depends(current_account),db:Session=Depends(db_de
         "career_rank":1 + total_completed // 10,
         "career_progress":total_completed % 10,
         "career_next_rank_at":10 - (total_completed % 10),
+        "next_waypoint": _v22_waypoint_payload(run.job_id, active_stages) if run else None,
     }
 @app.post("/v22/jobs/accept")
 def v22_accept_job(data:V22JobStartIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
@@ -4409,7 +4507,7 @@ def v22_start_job(account:Account=Depends(current_account),db:Session=Depends(se
     if jid=="street_racer": raise HTTPException(409,"استخدم لوحة سباقات المدينة؛ لا تُحتسب مهنة السباق عبر مهام عامة")
     if db.scalar(select(JobRun).where(JobRun.account_id==account.id,JobRun.status=="active")): raise HTTPException(409,"A job run is already active")
     run=JobRun(account_id=account.id,job_id=jid,started_at=int(time.time())); db.add(run); db.commit(); db.refresh(run)
-    return {"run_id":run.id,"job_id":jid,"location":JOB_CATALOG_V22[jid][1],"stages":JOB_CATALOG_V22[jid][6],"started_at":run.started_at}
+    return {"run_id":run.id,"job_id":jid,"location":JOB_CATALOG_V22[jid][1],"stages":JOB_CATALOG_V22[jid][6],"started_at":run.started_at,"first_waypoint":_v22_waypoint_payload(jid,0)}
 JOB_STAGE_MIN_GAP_SECONDS = 8
 
 @app.post("/v22/jobs/progress")
@@ -4423,6 +4521,16 @@ def v22_job_progress(data:V22JobProgressIn,account:Account=Depends(current_accou
     done=db.scalars(select(V22JobProgress).where(V22JobProgress.run_id==run.id).order_by(V22JobProgress.id)).all()
     idx=len(done)
     if idx>=len(stages) or data.stage!=f"{idx+1}": raise HTTPException(409,"Submit the next server-defined stage number")
+    route = JOB_STAGE_WAYPOINTS_V22.get(run.job_id, [])
+    if idx >= len(route):
+        raise HTTPException(409, "No server route is configured for this job stage")
+    current_position = _v22_current_world_position(account.id)
+    if current_position is None:
+        raise HTTPException(409, detail={"message": "يجب الاتصال بالعالم وإرسال موقع حديث قبل اعتماد نقطة العمل", "reason": "fresh_world_pose_required"})
+    waypoint = route[idx]
+    distance = math.hypot(current_position["x"] - float(waypoint["x"]), current_position["z"] - float(waypoint["z"]))
+    if distance > JOB_STAGE_WAYPOINT_RADIUS_V22:
+        raise HTTPException(409, detail={"message": "أنت بعيد عن نقطة العمل المحددة على الخريطة", "distance_m": round(distance, 1), "required_radius_m": JOB_STAGE_WAYPOINT_RADIUS_V22})
     if done:
         last_stage=done[-1]
         last_created=last_stage.created_at
@@ -4435,7 +4543,7 @@ def v22_job_progress(data:V22JobProgressIn,account:Account=Depends(current_accou
     ref="V22-STAGE-"+data.idempotency_key
     if db.scalar(select(V22JobProgress).where(V22JobProgress.reference==ref)): raise HTTPException(409,"Stage already recorded")
     db.add(V22JobProgress(run_id=run.id,stage=str(idx+1),reference=ref)); db.commit()
-    return {"success":True,"completed_stages":idx+1,"required_stages":len(stages),"stage_name":stages[idx]}
+    return {"success":True,"completed_stages":idx+1,"required_stages":len(stages),"stage_name":stages[idx],"next_waypoint":_v22_waypoint_payload(run.job_id,idx+1)}
 @app.post("/v22/jobs/complete/{run_id}")
 def v22_complete_job(run_id:int,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     run=db.scalar(select(JobRun).where(JobRun.id==run_id).with_for_update())
