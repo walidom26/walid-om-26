@@ -1,69 +1,137 @@
 services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-wisecity}
+      POSTGRES_USER: ${POSTGRES_USER:-wiseadmin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the private .env file}
+    volumes:
+      - wise_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-wiseadmin} -d ${POSTGRES_DB:-wisecity}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [backend]
+
   redis:
     image: redis:7-alpine
+    restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
-    volumes: ["wise_redisdata:/data"]
+    volumes:
+      - wise_redisdata:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 3s
-      retries: 10
-  db:
-    image: postgres:16-alpine
-    environment:
-      POSTGRES_DB: wisecity
-      POSTGRES_USER: wiseadmin
-      POSTGRES_PASSWORD: CHANGE_THIS_DB_PASSWORD
-    volumes: ["wise_pgdata:/var/lib/postgresql/data"]
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U wiseadmin -d wisecity"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
+      retries: 20
+    networks: [backend]
+
   api:
-    build: .
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
     environment:
-      DATABASE_URL: postgresql+psycopg://wiseadmin:CHANGE_THIS_DB_PASSWORD@db:5432/wisecity
-      JWT_SECRET: CHANGE_THIS_TO_A_LONG_RANDOM_SECRET
-      TOKEN_TTL_SECONDS: 86400
+      APP_ENV: production
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-wiseadmin}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-wisecity}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET to a random secret of at least 32 characters}
+      TOKEN_TTL_SECONDS: ${TOKEN_TTL_SECONDS:-86400}
       REDIS_URL: redis://redis:6379/0
-      GAME_SERVER_ID: main
-      LIVEKIT_URL: ws://livekit:7880
-      LIVEKIT_API_KEY: CHANGE_THIS_LIVEKIT_KEY
-      LIVEKIT_API_SECRET: CHANGE_THIS_LIVEKIT_SECRET
-      TURN_PUBLIC_HOST: voice.wisecity.example
-      TURN_SHARED_SECRET: CHANGE_ME_TURN_SHARED_SECRET
-    ports: ["8000:8000"]
+      GAME_SERVER_ID: ${GAME_SERVER_ID:-main}
+      GAME_SERVER_NAME: ${GAME_SERVER_NAME:-WISE CITY RP - Main}
+      GAME_SERVER_REGION: ${GAME_SERVER_REGION:-eu-west}
+      GAME_SERVER_STATUS: online
+      GAME_SERVER_WS_URL: wss://${DOMAIN:?Set DOMAIN}/ws/world/main
+      LIVEKIT_URL: wss://${VOICE_DOMAIN:?Set VOICE_DOMAIN}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:?Set LIVEKIT_API_KEY}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?Set LIVEKIT_API_SECRET}
+      TURN_PUBLIC_HOST: ${TURN_DOMAIN:?Set TURN_DOMAIN}
+      TURN_SHARED_SECRET: ${TURN_SHARED_SECRET:?Set TURN_SHARED_SECRET}
+    expose:
+      - "8000"
     depends_on:
       db:
         condition: service_healthy
       redis:
         condition: service_healthy
-      livekit:
-        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=3).read()"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    networks: [backend, edge]
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN}
+      VOICE_DOMAIN: ${VOICE_DOMAIN:?Set VOICE_DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - wise_caddy_data:/data
+      - wise_caddy_config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+    networks: [edge]
+
   livekit:
     image: livekit/livekit-server:v1.9.0
+    restart: unless-stopped
     command: ["--config", "/etc/livekit.yaml"]
+    environment:
+      LIVEKIT_KEYS: "${LIVEKIT_API_KEY:?Set LIVEKIT_API_KEY}: ${LIVEKIT_API_SECRET:?Set LIVEKIT_API_SECRET}"
     volumes:
       - ../voice/livekit.yaml:/etc/livekit.yaml:ro
-    environment:
-      LIVEKIT_KEYS: "CHANGE_THIS_LIVEKIT_KEY: CHANGE_THIS_LIVEKIT_SECRET"
+    expose:
+      - "7880"
     ports:
-      - "7880:7880"
-      - "7881:7881"
+      - "7881:7881/tcp"
       - "7882:7882/udp"
     depends_on:
       redis:
         condition: service_healthy
+    networks: [backend, edge]
+
   coturn:
     image: coturn/coturn:4.6.3
-    command: ["-c", "/etc/coturn/turnserver.conf"]
+    restart: unless-stopped
+    command:
+      - "-c"
+      - "/etc/coturn/turnserver.conf"
+      - "--static-auth-secret=${TURN_SHARED_SECRET:?Set TURN_SHARED_SECRET}"
+      - "--realm=${TURN_DOMAIN:?Set TURN_DOMAIN}"
+      - "--external-ip=${TURN_EXTERNAL_IP:?Set TURN_EXTERNAL_IP}/${TURN_INTERNAL_IP:?Set TURN_INTERNAL_IP}"
     volumes:
       - ../voice/turnserver.conf:/etc/coturn/turnserver.conf:ro
     ports:
       - "3478:3478/tcp"
       - "3478:3478/udp"
       - "49152-49252:49152-49252/udp"
+      - "49152-49252:49152-49252/tcp"
+    networks:
+      edge:
+        ipv4_address: ${TURN_INTERNAL_IP:?Set TURN_INTERNAL_IP}
+
 volumes:
   wise_pgdata:
   wise_redisdata:
+  wise_caddy_data:
+  wise_caddy_config:
+
+networks:
+  backend:
+    internal: true
+  edge:
+    ipam:
+      config:
+        - subnet: 172.30.250.0/24

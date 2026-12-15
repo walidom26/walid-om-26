@@ -1,0 +1,103 @@
+name: Validate production deployment configuration
+
+on:
+  pull_request:
+    paths:
+      - "backend/docker-compose.yml"
+      - "backend/Caddyfile"
+      - "backend/.env.production.example"
+      - "voice/turnserver.conf"
+      - ".github/workflows/production-config.yml"
+  push:
+    branches: [main]
+    paths:
+      - "backend/docker-compose.yml"
+      - "backend/Caddyfile"
+      - "backend/.env.production.example"
+      - "voice/turnserver.conf"
+      - ".github/workflows/production-config.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate Docker Compose syntax and required substitutions
+        run: docker compose --env-file backend/.env.production.example -f backend/docker-compose.yml config --quiet
+
+      - name: Validate Caddy configuration
+        env:
+          DOMAIN: api.example.com
+          VOICE_DOMAIN: voice.example.com
+          ACME_EMAIL: admin@example.com
+        run: |
+          docker run --rm \
+            -e DOMAIN -e VOICE_DOMAIN -e ACME_EMAIL \
+            -v "$PWD/backend/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
+
+      - name: Reject committed deployment placeholders
+        run: |
+          if grep -nE 'CHANGE_THIS|CHANGE_ME|replace_with_' backend/docker-compose.yml backend/Caddyfile voice/turnserver.conf; then
+            echo "A deployment placeholder was found in an active configuration file."
+            exit 1
+          fi
+
+      - name: Verify TURN relay address and port-range consistency
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          compose = Path("backend/docker-compose.yml").read_text()
+          turn = Path("voice/turnserver.conf").read_text()
+          env = Path("backend/.env.production.example").read_text()
+          workflow = Path(".github/workflows/production-config.yml").read_text()
+          required_ports = [
+              '49152-49252:49152-49252/udp',
+              '49152-49252:49152-49252/tcp',
+          ]
+          missing = [item for item in required_ports if item not in compose]
+          if missing:
+              raise SystemExit(f"Missing TURN Compose port mappings: {missing}")
+          for setting in ("min-port=49152", "max-port=49252", "use-auth-secret"):
+              if setting not in turn:
+                  raise SystemExit(f"Missing coturn setting: {setting}")
+          for setting in ("TURN_EXTERNAL_IP", "TURN_INTERNAL_IP", "ipv4_address:", "subnet: 172.30.250.0/24"):
+              if setting not in compose:
+                  raise SystemExit(f"Missing Docker TURN NAT mapping: {setting}")
+          for key in ("TURN_EXTERNAL_IP=", "TURN_INTERNAL_IP="):
+              if key not in env:
+                  raise SystemExit(f"Missing {key} from production environment template")
+          for key in ('"TURN_EXTERNAL_IP"', '"TURN_INTERNAL_IP"'):
+              if key not in workflow:
+                  raise SystemExit(f"Missing {key} from required-key gate")
+          print("TURN public/private address mapping and relay port range are consistent.")
+          PY
+
+      - name: Check production secret template
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          required = {
+              "DOMAIN", "ACME_EMAIL", "VOICE_DOMAIN", "TURN_DOMAIN", "TURN_EXTERNAL_IP", "TURN_INTERNAL_IP",
+              "POSTGRES_PASSWORD", "JWT_SECRET", "LIVEKIT_API_KEY",
+              "LIVEKIT_API_SECRET", "TURN_SHARED_SECRET",
+          }
+          values = {}
+          for line in Path("backend/.env.production.example").read_text().splitlines():
+              line = line.strip()
+              if line and not line.startswith("#") and "=" in line:
+                  key, value = line.split("=", 1)
+                  values[key] = value
+          missing = sorted(required - values.keys())
+          empty = sorted(key for key in required if not values.get(key, "").strip())
+          if missing or empty:
+              raise SystemExit(f"Missing={missing}; empty={empty}")
+          print("Production environment template contains all required keys.")
+          PY
