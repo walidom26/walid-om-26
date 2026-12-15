@@ -71,12 +71,13 @@ func _run() -> void:
         return
 
     var original_public_key: Variant = ProjectSettings.get_setting("wise_city/content_manifest_public_key_pem", "")
-    var signing_key := CryptoKey.new()
-    if signing_key.generate_rsa(3072) != OK:
+    var test_crypto := Crypto.new()
+    var signing_key: CryptoKey = test_crypto.generate_rsa(3072)
+    if signing_key == null:
         push_error("[ContentDeliveryTest] FAIL: could not generate RSA-3072 test key")
         quit(1)
         return
-    var public_key_pem := signing_key.save_to_string(false)
+    var public_key_pem := signing_key.save_to_string(true)
     ProjectSettings.set_setting("wise_city/content_manifest_public_key_pem", public_key_pem)
 
     var unsigned_probe := {
@@ -92,7 +93,7 @@ func _run() -> void:
         return
     hash_context.update(payload)
     var digest := hash_context.finish()
-    var signature := Crypto.new().sign(HashingContext.HASH_SHA256, digest, signing_key)
+    var signature := test_crypto.sign(HashingContext.HASH_SHA256, digest, signing_key)
     var signed_probe: Dictionary = unsigned_probe.duplicate(true)
     signed_probe["signature"] = {
         "algorithm": "rsa-pkcs1v15-sha256",
