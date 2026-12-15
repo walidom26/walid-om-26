@@ -54,6 +54,11 @@ assert moderation.status_code == 200 and moderation.json()['muted'] is True
 with client.websocket_connect('/ws/world/main?token='+player_token) as ws:
     hello = ws.receive_json()
     assert hello['type'] == 'welcome'
+    # HTTP may persist only the pose accepted by this authenticated world session.
+    saved_pose = client.put('/player/position', headers={"Authorization":"Bearer "+player_token}, json={"x":9999,"y":9999,"z":9999,"heading":0})
+    assert saved_pose.status_code == 200, saved_pose.text
+    assert saved_pose.json()["source"] == "world_gateway"
+    assert saved_pose.json()["position"] != [9999.0,9999.0,9999.0]
 print('PASS: V11 jobs, saved position, support tickets, admin ticket workflow, moderation state and authenticated live-world websocket')
 # Extended V11: job payout, faction application, shops, vehicle/property ownership
 assert client.post('/jobs/start', headers={"Authorization":"Bearer "+player_token}).status_code == 200
