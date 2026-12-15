@@ -8,7 +8,8 @@ def test_canonical_game_clock_is_registered_and_uses_fixed_algeria_offset():
     clock = (ROOT / "scripts/systems/game_clock.gd").read_text(encoding="utf-8")
     assert 'GameClock="*res://scripts/systems/game_clock.gd"' in project
     assert "GAME_UTC_OFFSET_SECONDS := 3600" in clock
-    assert "Time.get_unix_time_from_system() + GAME_UTC_OFFSET_SECONDS" in clock
+    assert "return int(Time.get_unix_time_from_system())" in clock
+    assert "unix_time() + GAME_UTC_OFFSET_SECONDS" in clock
     assert 'return "توقيت اللعبة"' in clock
 
 
@@ -35,6 +36,7 @@ def test_race_schedule_does_not_disclose_location_timezone_to_players():
     assert '"timezone_offset":' not in schedule
     assert "بتوقيت اللعبة" in schedule
 
+
 def test_game_clock_is_bottom_center_compact_and_non_blocking():
     main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
     assert 'game_clock_panel.name = "GameClockPanel"' in main
@@ -45,4 +47,4 @@ def test_game_clock_is_bottom_center_compact_and_non_blocking():
     assert "game_clock_panel.offset_top = -48" in main
     assert "game_clock_panel.offset_bottom = -12" in main
     assert "game_clock_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE" in main
-    assert "game_clock_label.add_theme_font_size_override(\"font_size\", 13)" in main
+    assert 'game_clock_label.add_theme_font_size_override("font_size", 13)' in main
