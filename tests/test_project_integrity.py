@@ -91,6 +91,13 @@ for route in ["/licenses/request", "/admin/licenses", "/player-reports", "/admin
 api_client = (ROOT / "scripts/systems/api_client.gd").read_text(encoding="utf-8")
 for method in ["request_driving_license", "submit_player_report", "fetch_gang_territories", "claim_daily_reward", "review_license_request"]:
     require(f"func {method}" in api_client, f"Godot API bridge method exists: {method}")
+# Security hardening: only TLS public endpoints, loopback-only plaintext development,
+# no credential persistence in ConfigFile, and no server switch during an active session.
+require('var is_https := clean.begins_with("https://")' in api_client and 'var is_http := clean.begins_with("http://")' in api_client, "API server URLs explicitly distinguish TLS and plaintext schemes")
+require('local_host_pattern.compile' in api_client and 'local_ws_pattern.compile' in api_client, "HTTP/WS plaintext endpoints are restricted to loopback hosts")
+require('HTTPClient.STATUS_DISCONNECTED' in api_client and 'WebSocketPeer.STATE_CLOSED' in api_client, "server endpoint changes are blocked while network sessions are active")
+require('cfg.set_value("session", "character_token"' not in api_client and 'cfg.set_value("session", "global_token"' not in api_client, "bearer credentials are never written to plaintext ConfigFile")
+require('cfg.get_value("session", "character_token"' not in api_client and 'cfg.get_value("session", "global_token"' not in api_client, "legacy plaintext bearer credentials are not loaded on startup")
 for rel in ["backend/migrations/V13_SQLITE_FROM_V12.sql", "backend/migrations/V13_POSTGRES_FROM_V12.sql", "docs/IMPLEMENTATION_STATUS_V13_AR.md"]:
     require((ROOT / rel).is_file(), f"V13 delivery file exists: {rel}")
 print("V13 static integrity checks passed; Godot runtime and Android export still require device testing.")
