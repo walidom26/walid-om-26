@@ -1,7 +1,9 @@
 """V52 server-recorded street racing championships and premium Gold wallet."""
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import math
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -49,6 +51,7 @@ def register_v52(app, context: dict[str, Any]) -> None:
     current_account = context["current_account"]
     admin_account = context["admin_account"]
     db_dep = context["db_dep"]
+    SessionLocal = context["SessionLocal"]
 
     class V52GoldWallet(Base):
         __tablename__ = "v52_gold_wallets"
@@ -434,3 +437,47 @@ def register_v52(app, context: dict[str, Any]) -> None:
         if result is None:
             raise HTTPException(409, "السباق غير قابل للتسوية أو لم تنتهِ مهلة المشاركين")
         return result
+
+
+    # Advance due weekly races without relying on a player polling the API.
+    # PostgreSQL row locks in _advance_weekly_race serialize ticks across workers.
+    _race_scheduler_logger = logging.getLogger(__name__)
+    _race_scheduler_task: asyncio.Task | None = None
+
+    def _advance_due_weekly_races() -> None:
+        with SessionLocal() as scheduler_db:
+            pending_schedules = scheduler_db.scalars(
+                select(V52WeeklyRaceSchedule)
+                .where(V52WeeklyRaceSchedule.status.in_(["scheduled", "running"]))
+                .order_by(V52WeeklyRaceSchedule.scheduled_start_at.asc())
+                .limit(8)
+            ).all()
+            for pending_schedule in pending_schedules:
+                _advance_weekly_race(scheduler_db, pending_schedule)
+
+    async def _weekly_race_scheduler_loop() -> None:
+        while True:
+            try:
+                await asyncio.to_thread(_advance_due_weekly_races)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                _race_scheduler_logger.exception("Weekly race scheduler tick failed")
+            await asyncio.sleep(5)
+
+    @app.on_event("startup")
+    async def _start_weekly_race_scheduler() -> None:
+        nonlocal _race_scheduler_task
+        if _race_scheduler_task is None or _race_scheduler_task.done():
+            _race_scheduler_task = asyncio.create_task(_weekly_race_scheduler_loop())
+
+    @app.on_event("shutdown")
+    async def _stop_weekly_race_scheduler() -> None:
+        nonlocal _race_scheduler_task
+        if _race_scheduler_task is not None:
+            _race_scheduler_task.cancel()
+            try:
+                await _race_scheduler_task
+            except asyncio.CancelledError:
+                pass
+            _race_scheduler_task = None
