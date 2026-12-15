@@ -1,8 +1,9 @@
 # V57 — Twice-Weekly Six-Round Championship
 
 ## Schedule
-- Every Tuesday and Friday at 20:00 in the `Africa/Algiers` timezone.
+- Every Tuesday and Friday at 20:00 بتوقيت اللعبة.
 - Registration opens at 19:45 and closes at 20:00.
+- The game clock is internally aligned with Algeria's current civil time; player-facing labels must say only **توقيت اللعبة**.
 - Entry fee: $30,000, charged once per registered account. The schedule advertises the fee; the live V52 join endpoint still needs atomic debit integration before collection is active.
 
 ## Competition
@@ -26,7 +27,7 @@ The podium amounts are the complete prizes for those places. Do **not** add the 
 `backend/app/v57_friday_championship.py` calculates round progression and exact non-stacking payouts. Finish order must originate from server-validated checkpoint completion.
 
 ## Integration status
-The rules engine and schedule configuration are not yet a live multi-round tournament service. V52 currently models a single race; persistent tournament/round/entry records, atomic fee debit/refund policy, automatic transitions, idempotent one-time settlement, and the in-game dashboard remain to be integrated.
+The rules engine and schedule configuration are not yet a live multi-round tournament service. V52 currently models a single race; persistent tournament/round/entry records, atomic fee debit/refund policy, automatic transitions, idempotent one-time settlement, and the in-game dashboard remain to be integrated. The canonical clock helper is registered as an autoload; existing HUD/world-time consumers still need to be migrated to it.
 
 ## Fair engagement
 Use optional reminders, clear rules, visible progress, skill-based rewards and fair matchmaking. Avoid coercive pressure mechanics or paid random rewards.
