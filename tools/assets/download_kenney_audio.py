@@ -54,9 +54,36 @@ AUDIO_SUFFIXES = {".ogg", ".wav", ".mp3"}
 
 
 def fetch(url: str) -> bytes:
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(request, timeout=90) as response:
-        return response.read()
+    """Fetch a real ZIP, retrying transient CDN/edge HTML responses safely."""
+    last_error = ""
+    for attempt in range(4):
+        request = urllib.request.Request(
+            url,
+            headers={
+                "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36 " + USER_AGENT,
+                "Accept": "application/zip, application/octet-stream;q=0.9, */*;q=0.5",
+                "Referer": "https://kenney.nl/assets/",
+                "Cache-Control": "no-cache",
+            },
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=90) as response:
+                payload = response.read()
+                status = getattr(response, "status", 200)
+                content_type = response.headers.get("Content-Type", "unknown")
+            if status < 200 or status >= 300:
+                raise RuntimeError(f"HTTP {status}")
+            if not payload or not zipfile.is_zipfile(io.BytesIO(payload)):
+                raise RuntimeError(
+                    f"server returned non-ZIP data (HTTP {status}, "
+                    f"Content-Type {content_type}, {len(payload)} bytes)"
+                )
+            return payload
+        except Exception as exc:
+            last_error = str(exc)
+            if attempt < 3:
+                time.sleep(2 ** attempt)
+    raise RuntimeError(f"could not retrieve a valid ZIP after 4 attempts: {last_error}")
 
 
 def license_text(archive: zipfile.ZipFile) -> str:
