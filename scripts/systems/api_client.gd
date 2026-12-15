@@ -844,12 +844,7 @@ func _start_next_queued_request() -> void:
     _start_request(next_request)
 
 func _on_request_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
-    var response_text := body.get_string_from_utf8()
-    var parsed: Variant = {}
-    if not response_text.strip_edges().is_empty():
-        var response_json := JSON.new()
-        if response_json.parse(response_text) == OK:
-            parsed = response_json.data
+    var parsed: Variant = JSON.parse_string(body.get_string_from_utf8())
     var payload: Dictionary = parsed if parsed is Dictionary else ({"items":parsed} if parsed is Array else {"detail":"Invalid server response"})
     var success := result == HTTPRequest.RESULT_SUCCESS and response_code >= 200 and response_code < 300
     if success and _pending_operation in ["login", "register"] and payload.has("access_token"):
@@ -1249,9 +1244,6 @@ func fetch_v52_gold_ledger(limit: int = 100) -> Error:
 func fetch_v52_races() -> Error:
     return _send("v52_races", "/v52/races", HTTPClient.METHOD_GET, {}, true)
 
-func fetch_v52_race_schedule() -> Error:
-    return _send("v52_race_schedule", "/v52/races/schedule", HTTPClient.METHOD_GET, {}, true)
-
 func create_v52_race(title: String, checkpoints: Array[Dictionary], max_players: int = 100) -> Error:
     var clean_title := title.strip_edges()
     if clean_title.length() < 3 or clean_title.length() > 80 or checkpoints.size() < 2 or checkpoints.size() > 50:
@@ -1319,6 +1311,18 @@ func fetch_faction_interview_voice_token(recruitment_id: int) -> Error:
     if recruitment_id <= 0:
         return ERR_INVALID_PARAMETER
     return _send("faction_interview_voice_token", "/factions/recruitment/voice-token", HTTPClient.METHOD_POST, {"recruitment_id": recruitment_id}, true)
+
+func fetch_radio_channels() -> Error:
+    return _send("radio_channels", "/v67/radio/channels", HTTPClient.METHOD_GET, {}, true)
+
+func fetch_radio_token(channel_id: String) -> Error:
+    var clean := channel_id.strip_edges()
+    if clean.is_empty() or clean.length() > 64:
+        return ERR_INVALID_PARAMETER
+    return _send("radio_token", "/v67/radio/token", HTTPClient.METHOD_POST, {"channel_id":clean}, true)
+
+func fetch_world_voice_token() -> Error:
+    return _send("world_voice_token", "/v66/voice/world-token", HTTPClient.METHOD_POST, {}, true)
 
 func submit_faction_voice_interview_result(recruitment_id: int, passed: bool, note: String) -> Error:
     if recruitment_id <= 0 or note.strip_edges().length() > 240:

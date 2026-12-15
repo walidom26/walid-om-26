@@ -2,9 +2,17 @@ name: V63 Republican Guard backend checks
 
 on:
   push:
-    branches: [main, master, ai-development]
+    branches: [main, master, ai-development, integration/voice-radio-v66-v69-2026-12-14]
     paths:
       - "backend/app/main.py"
+      - "backend/app/world_voice_v66.py"
+      - "backend/app/faction_radio_v67.py"
+      - "backend/app/faction_recruitment_v65.py"
+      - "backend/tests/faction_radio_v67_test.py"
+      - "scripts/systems/voice_interview_system.gd"
+      - "scripts/systems/radio_dashboard_v67.gd"
+      - "scripts/systems/faction_recruitment_system.gd"
+      - "tests/test_project_integrity.py"
       - "backend/app/factions_v23.py"
       - "backend/app/factions_v27.py"
       - "backend/app/faction_progression_v41.py"
@@ -39,6 +47,14 @@ on:
   pull_request:
     paths:
       - "backend/app/main.py"
+      - "backend/app/world_voice_v66.py"
+      - "backend/app/faction_radio_v67.py"
+      - "backend/app/faction_recruitment_v65.py"
+      - "backend/tests/faction_radio_v67_test.py"
+      - "scripts/systems/voice_interview_system.gd"
+      - "scripts/systems/radio_dashboard_v67.gd"
+      - "scripts/systems/faction_recruitment_system.gd"
+      - "tests/test_project_integrity.py"
       - "backend/app/factions_v23.py"
       - "backend/app/factions_v27.py"
       - "backend/app/faction_progression_v41.py"

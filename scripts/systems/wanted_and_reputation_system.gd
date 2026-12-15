@@ -53,7 +53,7 @@ func apply_server_status(snapshot: Dictionary) -> void:
 func request_custody(minutes: int, reason: String, target_account_id: int, prison_type: String = "civilian") -> Error:
     if reason.strip_edges().length() < 5 or target_account_id <= 0 or not ["civilian","government"].has(prison_type):
         return ERR_INVALID_PARAMETER
-    var faction := str(PermissionManager.profile.get("faction_id")) if PermissionManager.profile != null else "civilian"
+    var faction := PermissionManager.profile.faction_id if PermissionManager.profile != null else "civilian"
     if not ["police","republican_guard"].has(faction):
         jurisdiction_denied.emit("لا تملك صلاحية تنفيذ الاحتجاز.")
         return ERR_UNAUTHORIZED
