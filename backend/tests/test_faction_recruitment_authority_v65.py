@@ -2,9 +2,9 @@
 from app.faction_recruitment_v65 import AUTHORITY_RANKS
 
 
-def test_recruitment_authority_uses_top_three_faction_ranks():
+def test_recruitment_authority_uses_public_ranks_11_through_13_with_one_based_storage():
     assert AUTHORITY_RANKS == {
-        11: "النائب الثاني",
-        12: "النائب الأول",
-        13: "قائد الفصيل",
+        12: "النائب الثاني",
+        13: "النائب الأول",
+        14: "قائد الفصيل",
     }
