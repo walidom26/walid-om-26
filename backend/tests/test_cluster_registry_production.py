@@ -1,43 +1,70 @@
-"""Production cluster presence must never silently degrade to process-local state."""
+"""Production Redis presence must fail closed instead of using process-local state."""
 from __future__ import annotations
 
 import os
-import subprocess
-import sys
 import unittest
+from unittest.mock import patch
+
+from app.cluster_registry import ClusterRegistry
 
 
-class ProductionClusterGuardTests(unittest.TestCase):
-    def _run_import(self, **overrides):
-        env = os.environ.copy()
-        env.update({
-            "PYTHONPATH": os.pathsep.join(filter(None, [os.path.abspath("backend"), env.get("PYTHONPATH", "")])),
-            "APP_ENV": "production",
-            "DATABASE_URL": "postgresql://unused:unused@127.0.0.1:5432/unused",
-            "JWT_SECRET": "production-guard-test-secret-at-least-32-chars",
-        })
-        env.pop("REDIS_URL", None)
-        env.update(overrides)
-        return subprocess.run(
-            [sys.executable, "-c", "from app.cluster_registry import ClusterRegistry; ClusterRegistry()"],
-            cwd=os.path.abspath("."),
-            env=env,
-            text=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            timeout=15,
-            check=False,
-        )
+class BrokenRedis:
+    def __init__(self) -> None:
+        self.fail_ping = False
 
+    def ping(self):
+        if self.fail_ping:
+            raise OSError("redis connection refused")
+        return True
+
+    def set(self, *args, **kwargs):
+        raise OSError("redis connection refused")
+
+    def eval(self, *args, **kwargs):
+        raise OSError("redis connection refused")
+
+
+class ClusterRegistryProductionTests(unittest.TestCase):
     def test_production_requires_redis_url(self):
-        result = self._run_import()
-        self.assertNotEqual(result.returncode, 0, result.stdout)
-        self.assertIn("Production requires REDIS_URL", result.stdout)
+        with patch.dict(os.environ, {"APP_ENV": "production"}, clear=True):
+            with self.assertRaisesRegex(RuntimeError, "requires REDIS_URL"):
+                ClusterRegistry()
 
-    def test_production_rejects_unreachable_redis(self):
-        result = self._run_import(REDIS_URL="redis://127.0.0.1:1/0")
-        self.assertNotEqual(result.returncode, 0, result.stdout)
-        self.assertIn("Production Redis is unavailable", result.stdout)
+    def test_production_redis_failure_never_falls_back_to_local(self):
+        broken = BrokenRedis()
+        with patch.dict(
+            os.environ,
+            {"APP_ENV": "production", "REDIS_URL": "redis://127.0.0.1:6379/0"},
+            clear=True,
+        ), patch("app.cluster_registry.redis.Redis.from_url", return_value=broken):
+            registry = ClusterRegistry()
+            with self.assertRaisesRegex(RuntimeError, "production presence is fail-closed"):
+                registry.register(42, "main", "production-session-token-42")
+            self.assertIs(registry._redis, broken)
+            self.assertEqual(registry.mode, "redis")
+            self.assertEqual(registry._local, {})
+
+    def test_production_health_reports_redis_unavailable_without_downgrade(self):
+        broken = BrokenRedis()
+        with patch.dict(
+            os.environ,
+            {"APP_ENV": "production", "REDIS_URL": "redis://127.0.0.1:6379/0"},
+            clear=True,
+        ), patch("app.cluster_registry.redis.Redis.from_url", return_value=broken):
+            registry = ClusterRegistry()
+            broken.fail_ping = True
+            result = registry.health()
+            self.assertFalse(result["shared"])
+            self.assertEqual(result["error"], "OSError")
+            self.assertIs(registry._redis, broken)
+            self.assertEqual(registry.mode, "redis")
+
+    def test_development_can_use_process_local_fallback(self):
+        with patch.dict(os.environ, {"APP_ENV": "development"}, clear=True):
+            registry = ClusterRegistry()
+            registry.register(7, "main", "development-session-token-7")
+            self.assertEqual(registry.mode, "process_local")
+            self.assertEqual(registry.online_count(), 1)
 
 
 if __name__ == "__main__":
