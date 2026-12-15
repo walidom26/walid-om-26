@@ -12,7 +12,7 @@ class AndroidBuildWorkflowTests(unittest.TestCase):
     def test_template_version_marker_matches_godot_full_config(self):
         self.assertIn("template_version='4.7.2.stable'", self.workflow)
         self.assertIn('version_dir="$HOME/.local/share/godot/export_templates/$template_version"', self.workflow)
-        self.assertIn('printf \'%s\\n\' "$template_version" > android/.build_version', self.workflow)
+        self.assertIn('python tools/install_android_build_template.py "$archive" android/build "$template_version"', self.workflow)
         self.assertIn('grep -qx "$template_version" android/.build_version', self.workflow)
         self.assertNotIn("4.7.2.stable.official.ed1daf0bf", self.workflow)
         self.assertNotIn("android/build/version.txt", self.workflow)
