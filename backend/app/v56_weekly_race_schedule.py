@@ -13,7 +13,9 @@ def weekly_race_schedule(now: datetime | None = None) -> dict:
     start = current.replace(hour=RACE_HOUR, minute=0, second=0, microsecond=0)
     if days_until_friday:
         start += timedelta(days=days_until_friday)
-    elif current >= start:
+    elif current >= start + timedelta(hours=2):
+        # Keep the current Friday's start while the two-hour event is live;
+        # only roll forward after the event window has ended.
         start += timedelta(days=7)
 
     reminder_at = start - timedelta(hours=1)
