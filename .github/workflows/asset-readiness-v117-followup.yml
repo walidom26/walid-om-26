@@ -1,0 +1,36 @@
+name: Asset readiness audit follow-up
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "tools/asset_readiness_audit.py"
+      - "tests/test_asset_readiness_audit.py"
+      - ".github/workflows/asset-readiness-v117-followup.yml"
+  push:
+    branches: [integration/asset-audit-hdr-tiff-v117]
+    paths:
+      - "tools/asset_readiness_audit.py"
+      - "tests/test_asset_readiness_audit.py"
+      - ".github/workflows/asset-readiness-v117-followup.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  asset-readiness:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install test runner
+        run: python -m pip install pytest
+      - name: Run asset readiness unit tests
+        run: python -m pytest -q tests/test_asset_readiness_audit.py
+      - name: Run repository asset integrity audit
+        run: python tools/asset_readiness_audit.py --output /tmp/asset-readiness-report.json
