@@ -1,10 +1,17 @@
-"""Pure rules engine for the six-round Friday elimination championship."""
+"""Pure rules engine for the twice-weekly elimination championship."""
 from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Iterable
 
 ROUND_BREAK_SECONDS = 180
 REGISTRATION_LEAD_SECONDS = 900
+ENTRY_FEE_CASH = 30_000
+FINALIST_REWARD = {"cash": 100_000, "gold": 0}
+PODIUM_REWARDS = {
+    1: {"cash": 800_000, "gold": 30},
+    2: {"cash": 500_000, "gold": 20},
+    3: {"cash": 300_000, "gold": 10},
+}
 ROUND_RULES = (
     {"number": 1, "name": "التصفيات الأولى", "entrants": 100, "advance": 80},
     {"number": 2, "name": "التصفيات الثانية", "entrants": 80, "advance": 50},
@@ -13,12 +20,6 @@ ROUND_RULES = (
     {"number": 5, "name": "ما قبل النهائي", "entrants": 20, "advance": 10},
     {"number": 6, "name": "النهائي الكبير", "entrants": 10, "advance": 3},
 )
-FINALIST_REWARD = {"cash": 100_000, "gold": 2}
-PODIUM_REWARDS = {
-    1: {"cash": 1_000_000, "gold": 50},
-    2: {"cash": 800_000, "gold": 30},
-    3: {"cash": 500_000, "gold": 10},
-}
 
 def registration_opens_at(start_at: datetime) -> datetime:
     if start_at.tzinfo is None:
@@ -64,6 +65,7 @@ def evaluate_round(round_number: int, entrants: Iterable[int], finish_order: Ite
     }
 
 def final_prizes(finalist_ids: Iterable[int], podium_order: Iterable[int]) -> list[dict]:
+    """Top ten receive $100k; podium adds cash and Gold, never a shared Gold grant."""
     finalists = list(dict.fromkeys(int(x) for x in finalist_ids))
     if len(finalists) != 10:
         raise ValueError("the final must contain exactly 10 finalists")
@@ -80,12 +82,13 @@ def final_prizes(finalist_ids: Iterable[int], podium_order: Iterable[int]) -> li
     places = {pid: place for place, pid in enumerate(podium, 1)}
     results = []
     for pid in finalists:
-        bonus = PODIUM_REWARDS.get(places.get(pid), {"cash": 0, "gold": 0})
+        place = places.get(pid)
+        bonus = PODIUM_REWARDS.get(place, {"cash": 0, "gold": 0})
         results.append({
-            "account_id": pid, "place": places.get(pid),
+            "account_id": pid, "place": place,
             "cash": FINALIST_REWARD["cash"] + bonus["cash"],
-            "gold": FINALIST_REWARD["gold"] + bonus["gold"],
-            "participation_cash": FINALIST_REWARD["cash"],
-            "participation_gold": FINALIST_REWARD["gold"],
+            "gold": bonus["gold"],
+            "finalist_cash": FINALIST_REWARD["cash"],
+            "finalist_gold": 0,
         })
     return results
