@@ -1,0 +1,28 @@
+name: PR119 Android Gradle template tests
+
+on:
+  push:
+    branches:
+      - fix/android-gradle-template-version-marker
+    paths:
+      - "tools/install_android_build_template.py"
+      - "tests/test_android_gradle_template_install.py"
+      - "tests/test_android_build_workflow.py"
+      - ".github/workflows/android-template-pr119.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  android-template:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify safe Gradle template installation
+        run: python tests/test_android_gradle_template_install.py
+      - name: Verify Android build workflow contract
+        run: python tests/test_android_build_workflow.py
