@@ -22,6 +22,8 @@ jobs:
         with:
           ref: ${{ github.head_ref || github.ref_name }}
           token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Validate audio importer syntax
+        run: python3 -m py_compile scripts/audio/import_audio_batch_v56.py
       - name: Download and verify CC0 audio packs
         run: python3 scripts/audio/import_audio_batch_v56.py
       - name: Commit imported audio assets
