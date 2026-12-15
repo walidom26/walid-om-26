@@ -232,12 +232,12 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
         }
 
     def _can_manage_invites(membership) -> bool:
-        return bool(membership and membership.faction_id in FACTIONS and int(membership.rank) in (12, 13, 14))
+        return bool(membership and membership.faction_id in FACTIONS and int(membership.rank) in (11, 12, 13))
 
     def _can_interview(db, membership, faction_id: str) -> bool:
         if not membership or membership.faction_id != faction_id:
             return False
-        return int(membership.rank) in (12, 13, 14) or db.scalar(select(FactionInterviewer.id).where(
+        return int(membership.rank) in (11, 12, 13) or db.scalar(select(FactionInterviewer.id).where(
             FactionInterviewer.faction_id == faction_id,
             FactionInterviewer.account_id == membership.account_id,
             FactionInterviewer.active == True,
@@ -253,7 +253,7 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
             } for faction in FACTIONS
         }, "voice_provider": "LiveKit WebRTC", "voice_configured": bool(configured_livekit_public_url()),
             "authority_ranks": {str(rank): label for rank, label in AUTHORITY_RANKS.items()},
-            "interviewer_appointment": "rank_14_leader_only"}
+            "interviewer_appointment": "rank_13_leader_only"}
 
     @app.post("/factions/recruitment/sign")
     def recruitment_sign(data: dict, account=Depends(current_account), db=Depends(db_dep)):
@@ -341,8 +341,8 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
     @app.post("/factions/recruitment/interviewers")
     def recruitment_assign_interviewer(data: InterviewerAssignIn, account=Depends(current_account), db=Depends(db_dep)):
         leader = _membership(db, account.id)
-        if not leader or leader.faction_id not in FACTIONS or int(leader.rank) != 14:
-            raise HTTPException(403, "تعيين لجنة المقابلات من صلاحية قائد الفصيل رتبة 14 فقط.")
+        if not leader or leader.faction_id not in FACTIONS or int(leader.rank) != 13:
+            raise HTTPException(403, "تعيين لجنة المقابلات من صلاحية قائد الفصيل رتبة 13 فقط.")
         target = _membership(db, data.account_id)
         if not target or target.faction_id != leader.faction_id or data.account_id == account.id:
             raise HTTPException(400, "يجب اختيار عضو آخر من الفصيل نفسه.")
@@ -432,7 +432,7 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
     def recruitment_send_invite(data: RecruitmentActionIn, account=Depends(current_account), db=Depends(db_dep)):
         leader = _membership(db, account.id)
         if not _can_manage_invites(leader):
-            raise HTTPException(403, "رفض الإضافة: الدعوة الرسمية حصرية للرتب 12 و13 و14.")
+            raise HTTPException(403, "رفض الإضافة: الدعوة الرسمية حصرية للرتب 11 و12 و13.")
         row = db.get(FactionRecruitment, data.recruitment_id)
         if not row or row.faction_id != leader.faction_id or row.status != "passed_voice_interview":
             raise HTTPException(409, "لا يمكن إرسال الدعوة قبل اجتياز المقابلة الصوتية.")
