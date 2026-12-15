@@ -979,17 +979,40 @@ func _build_hud() -> void:
     status_label.add_theme_color_override("font_color", Color(1.0, 0.91, 0.65))
     root.add_child(status_label)
 
+    var game_clock_panel := PanelContainer.new()
+    game_clock_panel.name = "GameClockPanel"
+    game_clock_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    game_clock_panel.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+    game_clock_panel.anchor_left = 0.5
+    game_clock_panel.anchor_right = 0.5
+    game_clock_panel.anchor_top = 1.0
+    game_clock_panel.anchor_bottom = 1.0
+    game_clock_panel.offset_left = -190
+    game_clock_panel.offset_top = -48
+    game_clock_panel.offset_right = 190
+    game_clock_panel.offset_bottom = -12
+    var clock_style := StyleBoxFlat.new()
+    clock_style.bg_color = Color(0.025, 0.04, 0.055, 0.76)
+    clock_style.border_color = Color(0.78, 0.66, 0.38, 0.72)
+    clock_style.set_border_width_all(1)
+    clock_style.set_corner_radius_all(10)
+    clock_style.content_margin_left = 12
+    clock_style.content_margin_right = 12
+    clock_style.content_margin_top = 4
+    clock_style.content_margin_bottom = 4
+    game_clock_panel.add_theme_stylebox_override("panel", clock_style)
+    root.add_child(game_clock_panel)
+
     game_clock_label = Label.new()
     game_clock_label.name = "GameClockLabel"
-    game_clock_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-    game_clock_label.offset_left = -360
-    game_clock_label.offset_top = 18
-    game_clock_label.offset_right = -18
-    game_clock_label.offset_bottom = 52
-    game_clock_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-    game_clock_label.add_theme_font_size_override("font_size", 16)
-    game_clock_label.add_theme_color_override("font_color", Color(1.0, 0.91, 0.65))
-    root.add_child(game_clock_label)
+    game_clock_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    game_clock_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    game_clock_label.add_theme_font_size_override("font_size", 13)
+    game_clock_label.add_theme_color_override("font_color", Color(1.0, 0.93, 0.72))
+    game_clock_label.add_theme_color_override("font_outline_color", Color(0.015, 0.02, 0.025, 0.95))
+    game_clock_label.add_theme_constant_override("outline_size", 2)
+    game_clock_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    game_clock_panel.add_child(game_clock_label)
     _refresh_game_clock_label()
 
     mode_label = Label.new()
