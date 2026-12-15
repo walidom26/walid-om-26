@@ -43,6 +43,8 @@ var camera_pivot: Node3D
 var camera_spring_arm: SpringArm3D
 var camera: Camera3D
 var status_label: Label
+var game_clock_label: Label
+var _game_clock_refresh_elapsed := 0.0
 var mode_label: Label
 var hint_label: Label
 var move_input := Vector2.ZERO
@@ -976,6 +978,19 @@ func _build_hud() -> void:
     status_label.add_theme_font_size_override("font_size", 15)
     status_label.add_theme_color_override("font_color", Color(1.0, 0.91, 0.65))
     root.add_child(status_label)
+
+    game_clock_label = Label.new()
+    game_clock_label.name = "GameClockLabel"
+    game_clock_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+    game_clock_label.offset_left = -360
+    game_clock_label.offset_top = 18
+    game_clock_label.offset_right = -18
+    game_clock_label.offset_bottom = 52
+    game_clock_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+    game_clock_label.add_theme_font_size_override("font_size", 16)
+    game_clock_label.add_theme_color_override("font_color", Color(1.0, 0.91, 0.65))
+    root.add_child(game_clock_label)
+    _refresh_game_clock_label()
 
     mode_label = Label.new()
     mode_label.position = Vector2(20, 76)
@@ -4718,6 +4733,10 @@ func _exit_interior() -> void:
     active_interior_role = ""
 
 func _process(delta: float) -> void:
+    _game_clock_refresh_elapsed += delta
+    if _game_clock_refresh_elapsed >= 0.5:
+        _game_clock_refresh_elapsed = 0.0
+        _refresh_game_clock_label()
     if is_instance_valid(player):
         var voice_position_target: Node3D = vehicle if in_vehicle and is_instance_valid(vehicle) else player
         VoiceInterviewSystem.update_local_voice_position(voice_position_target.global_position)
@@ -4895,8 +4914,8 @@ func _on_world_connection_changed(connected: bool) -> void:
 
 func _apply_world_state(payload: Dictionary) -> void:
     var state: Dictionary = payload.get("state", payload)
-    var day_seconds := float(state.get("day_seconds", 43200))
-    var hour := day_seconds / 3600.0
+    var game_clock: Dictionary = GameClock.datetime_dict()
+    var hour := float(game_clock.get("hour", 12)) + float(game_clock.get("minute", 0)) / 60.0
     var daylight := clampf(sin((hour - 6.0) * PI / 12.0) * 0.5 + 0.5, 0.08, 1.0)
     world_weather = str(state.get("weather", "clear"))
     if is_instance_valid(world_audio):
@@ -4922,6 +4941,10 @@ func _on_admin_notification(action: String, reason: String, duration_seconds: in
 func _set_status(value: String) -> void:
     if status_label:
         status_label.text = value
+
+func _refresh_game_clock_label() -> void:
+    if is_instance_valid(game_clock_label):
+        game_clock_label.text = "%s  |  %s  %s" % [GameClock.label_text(), GameClock.date_text(), GameClock.time_text(true)]
 
 func _touch_control_at(point: Vector2) -> bool:
     for action in touch_buttons:
