@@ -207,6 +207,7 @@ def register_v53_businesses(app, Base, engine, current_account, db_dep, Profile,
 
     # create_all does not add columns or change old uniqueness constraints.
     _migrate_v53_business_schema(engine)
+    with engine.begin() as connection:
         existing = connection.execute(text(
             "SELECT id, business_key FROM v53_player_businesses "
             "WHERE location_key IS NULL ORDER BY id"
