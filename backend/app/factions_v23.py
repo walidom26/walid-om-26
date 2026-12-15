@@ -40,7 +40,7 @@ def install(app, ns):
             "name": "الحرس الجمهوري", "units": ["personal_protection", "government_protection", "convoy", "ceremonial", "operations", "heavy_vehicles"],
             "ranks": list(CANONICAL_RANKS["republican_guard"]),
             "salary": [400, 470, 540, 620, 700, 790, 880, 980, 1080, 1190, 1425, 1700, 2025, 2400],
-            "caps": {"guard.checkpoint": 2, "guard.vehicle_light": 2, "guard.protect_person": 3, "guard.convoy": 4, "guard.armory": 5, "guard.building": 3, "guard.vehicle_heavy": 10, "guard.floor_1": 2, "guard.floor_2": 10, "guard.command": 14},
+            "caps": {"guard.checkpoint": 2, "guard.detain": 5, "guard.vehicle_light": 2, "guard.protect_person": 3, "guard.convoy": 4, "guard.armory": 5, "guard.building": 3, "guard.vehicle_heavy": 10, "guard.floor_1": 2, "guard.floor_2": 10, "guard.command": 14},
             "facility": {"name": "مقر الحرس الجمهوري", "floors": ["الأرضي: الاستقبال والمرائب والصيانة والمستودع", "الأول: مكاتب القيادة وغرفة العمليات ومكاتب الوحدات", "الثاني: المراسم والاجتماعات الرسمية ومكتب القائد"]},
             "uniforms": ["زي مجند", "زي جندي", "زي جندي أول", "زي أخصائي", "زي عريف", "زي رقيب", "زي رقيب أول", "زي ملازم", "زي نقيب", "زي لواء", "زي قائد قطاع / آمر حرس", "زي نائب قائد الحرس الجمهوري الثاني", "زي نائب قائد الحرس الجمهوري الأول", "الزي الرسمي للقائد"],
         },
