@@ -33,10 +33,6 @@ def weekly_race_schedule(now: datetime | None = None) -> dict:
     start = current.replace(hour=RACE_HOUR, minute=0, second=0, microsecond=0)
     if days_until_friday:
         start += timedelta(days=days_until_friday)
-    elif current >= start + timedelta(hours=2):
-        # The championship is expected to finish dynamically; this two-hour
-        # guard only prevents a stale Friday event from remaining current.
-        start += timedelta(days=7)
 
     registration = start - timedelta(minutes=REGISTRATION_MINUTES)
     reminder_at = registration
