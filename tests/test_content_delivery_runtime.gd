@@ -71,27 +71,34 @@ func _run() -> void:
         return
 
     var original_public_key: Variant = ProjectSettings.get_setting("wise_city/content_manifest_public_key_pem", "")
-    ProjectSettings.set_setting("wise_city/content_manifest_public_key_pem", """-----BEGIN PUBLIC KEY-----
-MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAlehSWu9HwKaiuo0PyLVn
-W1Cry0kr0Ycq0COE20edg2/dzKFDXb3eqbs37LWQG6A+b1L0R0b/b4NBquw2j1w9
-GxTSTwADEGfr0aDzJtOGpHOi0/x2rkqwLBkIXWVZ2bAWhOmsZdZ7r1W/PmZsdlHP
-pJxa6HDA+Wp6uDkOdGjjz4Q/1hCqOS6wlsSBIuGvZXhJgDhdaHEICbj9LCaln+XG
-8ov1hTp3nzi3WzkWYrbw0Wemtx7NquRfCX0wIbI3lyCAyM1n4DbwR/lS0y8SyPn1
-Jj2MF0tPquMJ7jicPusCuIyvrU9lP8P+5hxnW0J4I+aSP9Yd9jDipqPBIbjJTvpb
-PwfUC9sRaW0PLTepv5Eomln3VD28D3j7AIIY8LKeztIGZtsJZsgUSY/hN6vARPLZ
-768H4k+0IcaZwBXEcWBjY1wvL9fg5uTeaDq/IL/SC4xrYDNCIZhGG3ZW0iXSSVh+
-GhDEF2gwHF94GtsBXig1h1vEAMdl3W/Q3pNQPvlKXPY3AgMBAAE=
------END PUBLIC KEY-----""")
-    var signed_probe := {
+    var signing_key := CryptoKey.new()
+    if signing_key.generate_rsa(3072) != OK:
+        push_error("[ContentDeliveryTest] FAIL: could not generate RSA-3072 test key")
+        quit(1)
+        return
+    var public_key_pem := signing_key.save_to_string(false)
+    ProjectSettings.set_setting("wise_city/content_manifest_public_key_pem", public_key_pem)
+
+    var unsigned_probe := {
         "schema_version": 1,
         "game_version": "test",
-        "packages": [],
-        "signature": {
-            "algorithm": "rsa-pkcs1v15-sha256",
-            "encoding": "base64",
-            "payload": "eyJnYW1lX3ZlcnNpb24iOiJ0ZXN0IiwicGFja2FnZXMiOltdLCJzY2hlbWFfdmVyc2lvbiI6MX0=",
-            "value": "aFQQ8zEd2gFAvEUM1G/Q8x9Zc6lQUIia2pvNYG/IhHdoA3KTdxB1ECeRHWU3NwX9RfHxMI0e1yZ8lW77VC2Tb1zRWBTXZ0qgJNALrQ9XP8SB+1Oax3fHKQq6A8se0WUStnx8FBog8TmKCSCKf9VKvsvQgc61mslD1wWCyf6g6ts8thBieAUo4a+f3AhXch1EKdDNvYbV1sbOEoXA6Nm6sQ8Hi0Ya6kDbUmVweW9Itu4GjlPdnxGQW5nxYOZ4q6TvaRCMgbXf1ZBgxbqMT+iCiLSOzUX2cnWSi9HtNNF2X2PxnClQ3/Bmh4fWlaoIkdcx+y2Q3ysPBo3wgbcCK4G1FhaWInXqViapkrlD/Dx9Ty6si0pMUsbqy55xthapKjZjmuL0/imDLE0lmfIFcJ4/izGa3b7R2Oc496sw57V0SxuGe+1MtM8eDj8NhFw6PaKscwtnK/+C9l3LenWJskZW6Nf62MVbFJ9XdKeQtkFY+w+IB4eNCxlNgkIrLMx+TvfB"
-        }
+        "packages": []
+    }
+    var payload := JSON.stringify(unsigned_probe).to_utf8_buffer()
+    var hash_context := HashingContext.new()
+    if hash_context.start(HashingContext.HASH_SHA256) != OK:
+        push_error("[ContentDeliveryTest] FAIL: could not initialize RSA test digest")
+        quit(1)
+        return
+    hash_context.update(payload)
+    var digest := hash_context.finish()
+    var signature := Crypto.new().sign(HashingContext.HASH_SHA256, digest, signing_key)
+    var signed_probe: Dictionary = unsigned_probe.duplicate(true)
+    signed_probe["signature"] = {
+        "algorithm": "rsa-pkcs1v15-sha256",
+        "encoding": "base64",
+        "payload": Marshalls.raw_to_base64(payload),
+        "value": Marshalls.raw_to_base64(signature)
     }
     if not downloader._verify_manifest_signature(signed_probe):
         push_error("[ContentDeliveryTest] FAIL: valid RSA manifest signature was not accepted")
