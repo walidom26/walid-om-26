@@ -10,6 +10,7 @@ import time
 from sqlalchemy import Boolean, Integer, String, UniqueConstraint, select, update
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from fastapi import Depends, HTTPException
+from app.v57_economy_and_race_prizes import RACE_PRIZES
 
 
 class LeagueBase(DeclarativeBase):
@@ -50,22 +51,35 @@ SEED_EVENTS = (
 
 
 def _event_payload(row: ChallengeEvent) -> dict:
-    return {
+    payload = {
         "id": row.event_id, "name": row.name_ar, "category": row.category,
         "description": row.description_ar, "capacity": row.capacity,
         "registered": row.registered_count, "seats_left": max(0, row.capacity - row.registered_count),
         "active": row.active,
     }
+    if row.event_id == "city_sprint":
+        payload["max_participants"] = 100
+        payload["prizes"] = [
+            {"rank": rank, "cash": prize["cash"], "gold": prize["gold"]}
+            for rank, prize in sorted(RACE_PRIZES.items())
+        ]
+    return payload
 
 
 def register_v50(app, engine, SessionLocal, current_account, admin_account):
     LeagueBase.metadata.create_all(engine)
     with SessionLocal() as db:
         for event_id, name, category, description in SEED_EVENTS:
-            if db.get(ChallengeEvent, event_id) is None:
+            event = db.get(ChallengeEvent, event_id)
+            if event is None:
                 db.add(ChallengeEvent(event_id=event_id, name_ar=name, category=category,
-                                      description_ar=description, capacity=32,
+                                      description_ar=description,
+                                      capacity=100 if event_id == "city_sprint" else 32,
                                       registered_count=0, active=True, updated_at=int(time.time())))
+            elif event_id == "city_sprint" and event.capacity != 100:
+                # Migrate existing installations from the former 32-seat cap.
+                event.capacity = 100
+                event.updated_at = int(time.time())
         db.commit()
 
     @app.get("/v50/challenges")
