@@ -1,12 +1,13 @@
-"""Twice-weekly championship schedule using Algeria local time."""
+"""Twice-weekly championship schedule on the canonical WISE CITY game clock."""
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from fastapi import FastAPI
 
+# Internal conversion only. Player-facing payloads call this "توقيت اللعبة".
 try:
     GAME_TIMEZONE = ZoneInfo("Africa/Algiers")
 except ZoneInfoNotFoundError:
-    GAME_TIMEZONE = timezone(timedelta(hours=1), name="Africa/Algiers")
+    GAME_TIMEZONE = timezone(timedelta(hours=1), name="game-clock")
 
 RACE_WEEKDAYS = (1, 4)  # Tuesday and Friday; Monday=0
 RACE_HOUR = 20
@@ -45,8 +46,7 @@ def weekly_race_schedule(now: datetime | None = None) -> dict:
     registration = start - timedelta(minutes=REGISTRATION_MINUTES)
     weekday_name = "Tuesday" if start.weekday() == 1 else "Friday"
     return {
-        "timezone": "Africa/Algiers",
-        "timezone_offset": start.strftime("%z"),
+        "clock_label": "توقيت اللعبة",
         "game_time": current.isoformat(),
         "registration_start": registration.isoformat(),
         "registration_start_unix": int(registration.timestamp()),
@@ -65,8 +65,8 @@ def weekly_race_schedule(now: datetime | None = None) -> dict:
         "rounds": TOURNAMENT_ROUNDS,
         "finalist_reward_each": FINALIST_REWARD,
         "podium_rewards": PODIUM_REWARDS,
-        "prize_stacking": "top_ten_receive_100000_usd; podium_adds_cash_and_gold",
-        "notice": "يفتح التسجيل قبل السباق بـ15 دقيقة. الثلاثاء والجمعة الساعة 20:00 بتوقيت الجزائر."
+        "prize_stacking": "podium_places_1_to_3_only; places_4_to_10_receive_100000_usd",
+        "notice": "يفتح التسجيل قبل السباق بـ15 دقيقة. الثلاثاء والجمعة الساعة 20:00 بتوقيت اللعبة."
     }
 
 def register_v56_weekly_race(app: FastAPI) -> None:
