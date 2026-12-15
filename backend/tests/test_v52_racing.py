@@ -5,9 +5,14 @@ legacy isolated backend tests, while full database/API integration still require
 the deployment test environment.
 """
 from pathlib import Path
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
+import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from app.v52_racing import next_weekly_race_start
 RACING = (ROOT / "app" / "v52_racing.py").read_text(encoding="utf-8")
 
 
@@ -64,6 +69,24 @@ class V52RacingContractTests(unittest.TestCase):
         self.assertIn('v52_join_race(race_id: int, data: RaceJoinIn, account=Depends(current_account), db: Session = Depends(race_write_db_dep))', RACING)
         self.assertIn('v52_settle_race(race_id: int, account=Depends(admin_account), db: Session = Depends(race_write_db_dep))', RACING)
         self.assertIn('v52_race_checkpoint(race_id: int, data: CheckpointIn, account=Depends(current_account), db: Session = Depends(race_write_db_dep))', RACING)
+    def test_weekly_race_start_uses_algeria_local_time_and_exact_cutoff(self):
+        local = ZoneInfo("Africa/Algiers")
+        before = datetime(2026, 12, 11, 19, 30, tzinfo=local).astimezone(timezone.utc)
+        at_start = datetime(2026, 12, 11, 20, 0, tzinfo=local).astimezone(timezone.utc)
+        after_start = datetime(2026, 12, 11, 20, 1, tzinfo=local).astimezone(timezone.utc)
+        self.assertEqual(next_weekly_race_start(before).astimezone(local), datetime(2026, 12, 11, 20, 0, tzinfo=local))
+        self.assertEqual(next_weekly_race_start(at_start).astimezone(local), datetime(2026, 12, 11, 20, 0, tzinfo=local))
+        self.assertEqual(next_weekly_race_start(after_start).astimezone(local), datetime(2026, 12, 18, 20, 0, tzinfo=local))
+
+    def test_weekly_race_is_server_scheduled_for_friday_at_20(self):
+        self.assertIn('WEEKLY_RACE_TIMEZONE = ZoneInfo("Africa/Algiers")', RACING)
+        self.assertIn('WEEKLY_RACE_HOUR = 20', RACING)
+        self.assertIn('@app.get("/v52/races/schedule")', RACING)
+        self.assertIn('schedule.status = "running"', RACING)
+        self.assertIn('max_players=100', RACING)
+        self.assertIn('def _settle_race(db: Session, race_id: int):', RACING)
+        self.assertIn('انتهى التسجيل؛ يبدأ السباق الأسبوعي تلقائياً', RACING)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

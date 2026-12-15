@@ -14,6 +14,7 @@ signal multiplayer_servers_received(servers: Array)
 const CONFIG_PATH := "user://wise_city_connection.cfg"
 var api_base_url := ""
 var access_token := ""
+var global_access_token := ""
 var _http: HTTPRequest
 var _pending_operation := ""
 var _request_queue: Array[Dictionary] = []
@@ -38,6 +39,9 @@ var active_v22_job_run_id := 0
 var active_v22_job_stage := 0
 var active_v27_faction_lease_token := ""
 
+func has_authenticated_session() -> bool:
+    return not access_token.strip_edges().is_empty()
+
 func _ready() -> void:
     set_process(true)
     _http = HTTPRequest.new()
@@ -54,11 +58,23 @@ func configure_server(url: String) -> bool:
     _save_config()
     return true
 
-func register_account(email: String, password: String, display_name: String) -> Error:
-    return _send("register", "/auth/register", HTTPClient.METHOD_POST, {"email":email,"password":password,"display_name":display_name}, false)
+func register_account(email: String, password: String, _display_name: String = "") -> Error:
+    return _send("register", "/auth/register", HTTPClient.METHOD_POST, {"email":email,"password":password}, false)
 
 func login(email: String, password: String) -> Error:
     return _send("login", "/auth/login", HTTPClient.METHOD_POST, {"email":email,"password":password}, false)
+
+func fetch_characters() -> Error:
+    return _send_user("characters", "/account/characters", HTTPClient.METHOD_GET, {})
+
+func create_character(display_name: String) -> Error:
+    if selected_server_id.is_empty() or display_name.strip_edges().length() < 3:
+        return ERR_INVALID_PARAMETER
+    return _send_user("character_create", "/account/characters", HTTPClient.METHOD_POST, {"server_id":selected_server_id,"display_name":display_name.strip_edges()})
+
+func select_character(server_id: String) -> Error:
+    if server_id.is_empty(): return ERR_INVALID_PARAMETER
+    return _send_user("character_select", "/account/characters/select", HTTPClient.METHOD_POST, {"server_id":server_id})
 
 func check_server_health() -> Error:
     if api_base_url.strip_edges().is_empty():
@@ -133,6 +149,37 @@ func fetch_admin_faction_applications() -> Error:
 func review_admin_faction_application(application_id: int, status: String) -> Error:
     if application_id <= 0 or not status in ["approved", "rejected"]: return ERR_INVALID_PARAMETER
     return _send("admin_faction_application_review", "/admin/faction-applications/" + str(application_id), HTTPClient.METHOD_PATCH, {"status":status}, true)
+
+func fetch_v41_faction_members(search_text: String = "", status: String = "all", sort: String = "rank_desc", page: int = 1, per_page: int = 25) -> Error:
+    if not status in ["all", "online", "offline"] or not sort in ["rank_desc", "rank_asc", "name_asc", "name_desc"] or page < 1:
+        return ERR_INVALID_PARAMETER
+    var query := "?search=" + search_text.strip_edges().uri_encode() + "&status=" + status + "&sort=" + sort + "&page=" + str(page) + "&per_page=" + str(clampi(per_page, 1, 50))
+    return _send("v41_faction_members", "/v41/factions/members" + query, HTTPClient.METHOD_GET, {}, true)
+
+func fetch_v41_faction_progression() -> Error:
+    return _send("v41_faction_progression", "/v41/factions/progression", HTTPClient.METHOD_GET, {}, true)
+
+func fetch_v41_faction_service_points_ledger(limit: int = 10) -> Error:
+    return _send("v41_faction_service_points_ledger", "/v41/factions/service-points/ledger?limit=" + str(clampi(limit, 1, 50)), HTTPClient.METHOD_GET, {}, true)
+
+func manage_v42_faction_member(action: String, target_account_id: int, reason: String) -> Error:
+    var routes := {
+        "add": "/v42/factions/members/add",
+        "promote": "/v42/factions/members/promote",
+        "demote": "/v42/factions/members/demote",
+        "reprimand": "/v42/factions/members/reprimand",
+        "expel": "/v42/factions/members/expel"
+    }
+    if not routes.has(action) or target_account_id <= 0 or reason.strip_edges().length() < 5:
+        return ERR_INVALID_PARAMETER
+    return _send("v42_faction_member_" + action, routes[action], HTTPClient.METHOD_POST,
+        {"target_account_id": target_account_id, "reason": reason.strip_edges()}, true)
+
+
+
+func fetch_v42_faction_audit(limit: int = 50) -> Error:
+    return _send("v42_faction_audit", "/v42/factions/audit?limit=" + str(clampi(limit, 1, 100)), HTTPClient.METHOD_GET, {}, true)
+
 
 func fetch_v23_faction_catalog() -> Error:
     return _send("v23_faction_catalog", "/v23/factions/catalog", HTTPClient.METHOD_GET, {}, false)
@@ -483,6 +530,14 @@ func fetch_character_appearance() -> Error:
 func save_character_appearance(gender: String, skin_tone: String, hair_style: String, hair_color: String, outfit: Dictionary) -> Error:
     return _send("appearance_save", "/character/appearance", HTTPClient.METHOD_PUT, {"gender":gender,"skin_tone":skin_tone,"hair_style":hair_style,"hair_color":hair_color,"outfit":outfit}, true)
 
+func fetch_onboarding_progress() -> Error:
+    return _send("onboarding_progress", "/onboarding/progress", HTTPClient.METHOD_GET, {}, true)
+
+func save_onboarding_progress(step: int, completed: bool = false) -> Error:
+    if step < 0 or step > 7 or (completed and step != 7):
+        return ERR_INVALID_PARAMETER
+    return _send("onboarding_save", "/onboarding/progress", HTTPClient.METHOD_PUT, {"step":step,"completed":completed}, true)
+
 func set_vehicle_garage(vehicle_id: int, stored: bool) -> Error:
     return _send("vehicle_garage", "/vehicles/" + str(vehicle_id) + "/garage?stored=" + str(stored).to_lower(), HTTPClient.METHOD_PATCH, {}, true)
 
@@ -570,16 +625,20 @@ func fetch_admin_license_requests() -> Error:
 func review_license_request(license_id: int, status: String) -> Error:
     return _send("admin_license_review", "/admin/licenses/" + str(license_id), HTTPClient.METHOD_PATCH, {"status":status}, true)
 
-func start_world_session(room: String = "main") -> Error:
+func start_world_session(room: String = "") -> Error:
     if access_token.is_empty(): return ERR_UNAUTHORIZED
-    _world_room = room.strip_edges().substr(0, 40)
-    if _world_room.is_empty(): _world_room = "main"
+    # An empty argument preserves the world_id set by select_multiplayer_server().
+    # Explicit room arguments remain supported for administrative/manual sessions.
+    if not room.strip_edges().is_empty():
+        _world_room = room.strip_edges().substr(0, 40)
+    if _world_room.is_empty():
+        _world_room = "main"
     _world_wanted = true
     _world_retry_seconds = 1.0
     return _connect_world()
 
 func fetch_multiplayer_servers() -> Error:
-    return _send("multiplayer_servers", "/multiplayer/servers", HTTPClient.METHOD_GET, {}, true)
+    return _send_user("multiplayer_servers", "/multiplayer/servers", HTTPClient.METHOD_GET, {})
 
 func select_multiplayer_server(server_id: String, ws_url: String = "", world_id: String = "main") -> bool:
     var clean_id := server_id.strip_edges().substr(0, 40)
@@ -588,6 +647,9 @@ func select_multiplayer_server(server_id: String, ws_url: String = "", world_id:
     if clean_id.is_empty() or clean_world.is_empty(): return false
     if not clean_ws.is_empty() and not (clean_ws.begins_with("wss://") or clean_ws.begins_with("ws://")):
         return false
+    if selected_server_id != clean_id:
+        stop_world_session()
+        access_token = ""
     selected_server_id = clean_id
     selected_server_ws_url = clean_ws
     _world_room = clean_world
@@ -716,7 +778,20 @@ func submit_admin_action(target_account_id: int, action: String, reason: String,
 
 func logout() -> void:
     access_token = ""
+    global_access_token = ""
+    stop_world_session()
     _save_config()
+
+func _send_user(operation: String, path: String, method: int, data: Dictionary) -> Error:
+    if api_base_url.strip_edges().is_empty(): return ERR_INVALID_PARAMETER
+    if global_access_token.is_empty(): return ERR_UNAUTHORIZED
+    var request_data := {"operation":operation, "path":path, "method":method, "data":data.duplicate(true), "authenticated":true, "auth_kind":"user"}
+    if _http == null: return ERR_UNAVAILABLE
+    if _http.get_http_client_status() != HTTPClient.STATUS_DISCONNECTED:
+        if _request_queue.size() >= 64: return ERR_BUSY
+        _request_queue.append(request_data)
+        return OK
+    return _start_request(request_data)
 
 func _send(operation: String, path: String, method: int, data: Dictionary, authenticated: bool) -> Error:
     if api_base_url.strip_edges().is_empty():
@@ -745,10 +820,12 @@ func _start_request(request_data: Dictionary) -> Error:
     var data: Dictionary = request_data.get("data", {})
     var headers := PackedStringArray(["Content-Type: application/json"])
     if bool(request_data.get("authenticated", false)):
-        if access_token.is_empty():
-            request_finished.emit(operation, false, {"detail":"يلزم تسجيل الدخول لإرسال هذا الطلب."})
+        var auth_kind := str(request_data.get("auth_kind", "character"))
+        var request_token := global_access_token if auth_kind == "user" else access_token
+        if request_token.is_empty():
+            request_finished.emit(operation, false, {"detail":"يلزم تسجيل الدخول المناسب لإرسال هذا الطلب."})
             return ERR_UNAUTHORIZED
-        headers.append("Authorization: Bearer " + access_token)
+        headers.append("Authorization: Bearer " + request_token)
     var body := "" if method == HTTPClient.METHOD_GET else JSON.stringify(data)
     _pending_operation = operation
     request_started.emit(operation)
@@ -767,11 +844,25 @@ func _start_next_queued_request() -> void:
     _start_request(next_request)
 
 func _on_request_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
-    var parsed: Variant = JSON.parse_string(body.get_string_from_utf8())
+    var response_text := body.get_string_from_utf8()
+    var parsed: Variant = {}
+    if not response_text.strip_edges().is_empty():
+        var response_json := JSON.new()
+        if response_json.parse(response_text) == OK:
+            parsed = response_json.data
     var payload: Dictionary = parsed if parsed is Dictionary else ({"items":parsed} if parsed is Array else {"detail":"Invalid server response"})
     var success := result == HTTPRequest.RESULT_SUCCESS and response_code >= 200 and response_code < 300
     if success and _pending_operation in ["login", "register"] and payload.has("access_token"):
+        stop_world_session()
+        global_access_token = str(payload.access_token)
+        access_token = ""
+        selected_server_id = "main"
+        selected_server_ws_url = ""
+        _save_config()
+    if success and _pending_operation in ["character_create", "character_select"] and payload.has("access_token"):
         access_token = str(payload.access_token)
+        global_access_token = global_access_token
+        selected_server_id = str(payload.get("server_id", selected_server_id))
         _save_config()
     if success and _pending_operation == "progression":
         var progression_stats: Dictionary = payload.get("statistics", {})
@@ -812,7 +903,10 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
     var completed_operation := _pending_operation
     _pending_operation = ""
     request_finished.emit(completed_operation, success, payload)
-    if success and completed_operation in ["login", "register", "complete_job"]:
+    if success and completed_operation == "complete_job":
+        # Contract payouts are committed by the backend; refresh the authoritative
+        # wallet snapshot instead of trusting the client's pre-payout balance.
+        fetch_v22_economy_account()
         fetch_progression()
     elif success and completed_operation == "vehicle_state":
         var reported_km := int(float(payload.get("odometer", 0.0)) / 1000.0)
@@ -850,7 +944,8 @@ func _load_config() -> void:
     var cfg := ConfigFile.new()
     if cfg.load(CONFIG_PATH) == OK:
         api_base_url = str(cfg.get_value("server", "url", api_base_url))
-        access_token = str(cfg.get_value("session", "token", ""))
+        access_token = str(cfg.get_value("session", "character_token", cfg.get_value("session", "token", "")))
+        global_access_token = str(cfg.get_value("session", "global_token", ""))
         selected_server_id = str(cfg.get_value("server", "server_id", selected_server_id))
         selected_server_ws_url = str(cfg.get_value("server", "ws_url", selected_server_ws_url))
         _world_room = str(cfg.get_value("server", "world", _world_room))
@@ -860,7 +955,8 @@ func _save_config() -> void:
     cfg.set_value("server", "server_id", selected_server_id)
     cfg.set_value("server", "ws_url", selected_server_ws_url)
     cfg.set_value("server", "world", _world_room)
-    cfg.set_value("session", "token", access_token)
+    cfg.set_value("session", "character_token", access_token)
+    cfg.set_value("session", "global_token", global_access_token)
     cfg.save(CONFIG_PATH)
 
 # V14: medical, police fines and impound services.
@@ -1152,6 +1248,9 @@ func fetch_v52_gold_ledger(limit: int = 100) -> Error:
 
 func fetch_v52_races() -> Error:
     return _send("v52_races", "/v52/races", HTTPClient.METHOD_GET, {}, true)
+
+func fetch_v52_race_schedule() -> Error:
+    return _send("v52_race_schedule", "/v52/races/schedule", HTTPClient.METHOD_GET, {}, true)
 
 func create_v52_race(title: String, checkpoints: Array[Dictionary], max_players: int = 100) -> Error:
     var clean_title := title.strip_edges()

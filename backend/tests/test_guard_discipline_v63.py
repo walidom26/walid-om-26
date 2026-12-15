@@ -24,10 +24,20 @@ def make(email, display_name):
     response = client.post("/auth/register", json={
         "email": email,
         "password": "GuardPass!123",
-        "display_name": display_name,
     })
     assert response.status_code == 200, response.text
-    return response.json()
+    global_token = response.json()["access_token"]
+    character = client.post(
+        "/account/characters",
+        headers={"Authorization": "Bearer " + global_token},
+        json={"server_id": "main", "display_name": display_name},
+    )
+    assert character.status_code == 200, character.text
+    return {
+        "global_token": global_token,
+        "access_token": character.json()["access_token"],
+        "account_id": character.json()["account_id"],
+    }
 
 
 applicant = make("guard-applicant@test.invalid", "Applicant")
@@ -151,7 +161,13 @@ login = client.post("/auth/login", json={
     "email": "guard-jail-target@test.invalid",
     "password": "GuardPass!123",
 })
-assert login.status_code == 403, login.text
+assert login.status_code == 200, login.text
+blocked_character = client.post(
+    "/account/characters/select",
+    headers={"Authorization": "Bearer " + login.json()["access_token"]},
+    json={"server_id": "main"},
+)
+assert blocked_character.status_code == 403, blocked_character.text
 
 with SessionLocal() as db:
     jail_events = db.scalar(select(func.count(GuardDisciplineEvent.id)).where(

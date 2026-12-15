@@ -31,6 +31,7 @@ const INTERACTION_ZONE_CATALOG = preload("res://scripts/systems/interaction_zone
 const FACTION_TEST_PANEL = preload("res://scripts/ui/faction_test_panel.gd")
 const GAMEPLAY_SYSTEMS_PANEL = preload("res://scripts/ui/gameplay_systems_panel.gd")
 const FACTION_RECRUITMENT_PANEL = preload("res://scripts/ui/faction_recruitment_panel.gd")
+const FACTION_ROSTER_PANEL = preload("res://scripts/ui/faction_roster_panel.gd")
 
 var player: CharacterBody3D
 var vehicle: CharacterBody3D
@@ -125,7 +126,7 @@ var player_experience_ui: CanvasLayer
 var admin_dashboard: CanvasLayer
 var v26_social_dashboard: CanvasLayer
 var touch_buttons: Dictionary = {}
-var touch_settings: Dictionary = {"scale":1.0,"alpha":0.82,"positions":{},"shadows":true,"weather_effects":true,"crowd_effects":true,"low_end_mode":false}
+var touch_settings: Dictionary = {"scale":1.0,"alpha":0.82,"positions":{},"shadows":true,"weather_effects":true,"low_end_mode":false}
 var _pbr_texture_cache: Dictionary = {}
 var police_hq_points: Array[Dictionary] = []
 var police_hq_offset := Vector3.ZERO
@@ -171,6 +172,7 @@ var pending_challenge_checkpoint := 0
 var personal_parking_zone: Area3D
 var active_parking_spawn_position := Vector3.ZERO
 var faction_test_panel: CanvasLayer
+var faction_roster_panel: CanvasLayer
 
 func _ready() -> void:
     world_audio = WORLD_AUDIO_SCRIPT.new()
@@ -201,6 +203,10 @@ func _ready() -> void:
     recruitment_panel.name = "FactionRecruitmentPanel"
     add_child(recruitment_panel)
     recruitment_panel.call("configure", self)
+    faction_roster_panel = FACTION_ROSTER_PANEL.new()
+    faction_roster_panel.name = "FactionRosterPanel"
+    add_child(faction_roster_panel)
+    faction_roster_panel.call("configure", self)
     ems_hospital = EMS_HOSPITAL.new()
     ems_hospital.name = "EmsHospital"
     add_child(ems_hospital)
@@ -1515,7 +1521,7 @@ func _build_online_panel(root: Control) -> void:
     var world_button := Button.new()
     world_button.text = "دخول العالم الجماعي المباشر"
     world_button.pressed.connect(func():
-        var err: Error = ApiClient.start_world_session("main")
+        var err: Error = ApiClient.start_world_session()
         if err != OK: _online_feedback("تعذر الاتصال بالعالم الجماعي")
     )
     column.add_child(world_button)
@@ -1710,9 +1716,22 @@ func _build_online_panel(root: Control) -> void:
     close_button.pressed.connect(func(): online_panel.visible = false)
     column.add_child(close_button)
 
+# Do not spawn local pedestrian NPCs into the playable world; population is network-connected players only.
 func _on_player_entered_world() -> void:
     if not ApiClient.access_token.is_empty():
-        var err: Error = ApiClient.start_world_session("main")
+        # Returning characters resume their last server-validated position.
+        # New characters remain on the onboarding route and must not inherit a
+        # default or another character's spawn position.
+        if bool(GameCore.profile.get("resume_last_position", false)):
+            var saved_position: Array = GameCore.profile.get("last_spawn", [])
+            if saved_position.size() >= 3:
+                var candidate := Vector3(float(saved_position[0]), float(saved_position[1]), float(saved_position[2]))
+                if absf(candidate.x) < 4500.0 and absf(candidate.z) < 4250.0 and candidate.y >= -5.0 and candidate.y < 100.0:
+                    player.global_position = candidate
+        elif bool(GameCore.profile.get("onboarding_completed", false)):
+            # First-time characters begin at the central hospital entrance.
+            player.global_position = Vector3(0.0, 0.15, -1330.0)
+        var err: Error = ApiClient.start_world_session() # Keep the world selected for this server.
         if err != OK:
             _set_status("تم تحميل الشخصية، لكن تعذر بدء جلسة العالم: " + str(err))
         else:
@@ -2576,7 +2595,6 @@ func _load_touch_settings() -> void:
     touch_settings.alpha = clampf(float(config.get_value("controls", "alpha", 0.82)), 0.25, 1.0)
     touch_settings.shadows = bool(config.get_value("graphics", "shadows", true))
     touch_settings.weather_effects = bool(config.get_value("graphics", "weather_effects", true))
-    touch_settings.crowd_effects = bool(config.get_value("graphics", "crowd_effects", true))
     touch_settings.low_end_mode = bool(config.get_value("graphics", "low_end_mode", false))
     if is_instance_valid(world_sun): world_sun.shadow_enabled = touch_settings.shadows
     var positions: Dictionary = {}
@@ -2610,7 +2628,6 @@ func _show_touch_settings() -> void:
     _labeled_control(content, "شفافية الأزرار", alpha_slider)
     var shadows_toggle := CheckButton.new(); shadows_toggle.text = "الظلال الديناميكية"; shadows_toggle.button_pressed = bool(touch_settings.shadows); content.add_child(shadows_toggle)
     var weather_toggle := CheckButton.new(); weather_toggle.text = "مؤثرات الطقس"; weather_toggle.button_pressed = bool(touch_settings.weather_effects); content.add_child(weather_toggle)
-    var crowd_toggle := CheckButton.new(); crowd_toggle.text = "الحشود والتأثيرات المحيطة"; crowd_toggle.button_pressed = bool(touch_settings.crowd_effects); content.add_child(crowd_toggle)
     var low_end_toggle := CheckButton.new(); low_end_toggle.text = "وضع الجهاز الضعيف"; low_end_toggle.button_pressed = bool(touch_settings.low_end_mode); content.add_child(low_end_toggle)
     var x_slider := HSlider.new(); x_slider.min_value = 0; x_slider.max_value = 100; x_slider.step = 1
     var y_slider := HSlider.new(); y_slider.min_value = 0; y_slider.max_value = 100; y_slider.step = 1
@@ -2635,10 +2652,9 @@ func _show_touch_settings() -> void:
         touch_settings.alpha = alpha_slider.value
         touch_settings.shadows = shadows_toggle.button_pressed
         touch_settings.weather_effects = weather_toggle.button_pressed
-        touch_settings.crowd_effects = crowd_toggle.button_pressed
         touch_settings.low_end_mode = low_end_toggle.button_pressed
         if is_instance_valid(world_sun): world_sun.shadow_enabled = shadows_toggle.button_pressed
-        V26WorldService.set_preferences(true, false, weather_toggle.button_pressed, crowd_toggle.button_pressed, low_end_toggle.button_pressed)
+        V26WorldService.set_preferences(true, false, weather_toggle.button_pressed, false, low_end_toggle.button_pressed)
         for button_key in touch_buttons:
             var control: Control = touch_buttons[button_key]
             control.size = control.get_meta("default_size", control.size) * size_slider.value
@@ -2651,7 +2667,7 @@ func _show_touch_settings() -> void:
     content.add_child(save_button)
     var reset_button := Button.new(); reset_button.text = "إعادة الضبط للقيم الافتراضية"
     reset_button.pressed.connect(func():
-        touch_settings = {"scale":1.0,"alpha":0.82,"positions":{},"shadows":true,"weather_effects":true,"crowd_effects":true,"low_end_mode":false}
+        touch_settings = {"scale":1.0,"alpha":0.82,"positions":{},"shadows":true,"weather_effects":true,"low_end_mode":false}
         if is_instance_valid(world_sun): world_sun.shadow_enabled = true
         for key in touch_buttons:
             var control: Control = touch_buttons[key]
@@ -2688,7 +2704,6 @@ func _save_touch_settings() -> void:
     config.set_value("controls", "alpha", touch_settings.alpha)
     config.set_value("graphics", "shadows", touch_settings.shadows)
     config.set_value("graphics", "weather_effects", touch_settings.weather_effects)
-    config.set_value("graphics", "crowd_effects", touch_settings.crowd_effects)
     config.set_value("graphics", "low_end_mode", touch_settings.low_end_mode)
     for key in touch_settings.positions:
         var p: Vector2 = touch_settings.positions[key]

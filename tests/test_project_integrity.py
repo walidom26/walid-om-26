@@ -143,7 +143,13 @@ for rel in [
     require((ROOT / rel).is_file(), f"V18 delivery file exists: {rel}")
 character_source = (ROOT / "scripts/character_visual.gd").read_text(encoding="utf-8")
 require("Skeleton3D" in character_source and '"LeftUpperLeg"' in character_source and '"RightUpperArm"' in character_source, "V18 articulated Skeleton3D rig and limb bones exist")
+require('CHARACTER_CREATOR_FACTORY' in character_source and 'CHARACTER_CREATOR_BODY_PATH' in character_source and 'CHARACTER_CREATOR_FACTORY.apply_outfit(' in character_source, "live civilian CharacterVisual uses the real CC0 skinned clothing and hair factory")
+require('target_path := CHARACTER_CREATOR_BODY_PATH' in character_source and 'charactercreator_model_active = target_path == CHARACTER_CREATOR_BODY_PATH' in character_source, "civilian players use the modular 53-bone CharacterCreator body while faction duty models remain separate")
+require('tests/test_character_visual_wardrobe_runtime.gd' in (ROOT / ".github/workflows/android-build.yml").read_text(encoding="utf-8"), "Android CI runs the live player wardrobe binding test")
 main_source = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
+require('vehicle.visible = true' in main_source and 'vehicle.visible = false' in main_source, "server vehicle lifecycle restores visible vehicles on spawn and hides them after successful storage/return")
+require('vehicle.set_physics_process(false)' in main_source and 'vehicle.collision_layer = 0' in main_source and 'vehicle.collision_mask = 0' in main_source, "stored faction and personal vehicles are removed from physics until server dispatch")
+require('_vehicle_collision_layer_before_storage' in main_source and '_vehicle_collision_mask_before_storage' in main_source, "vehicle physics layers are restored from their original configuration on dispatch")
 world_expansion_source = (ROOT / "scripts/world_expansion.gd").read_text(encoding="utf-8")
 require("WORLD_EXPANSION" in main_source and "world_expansion.call(" in main_source and '"build_world"' in main_source, "continuous metropolitan world builder is mounted in the live game")
 require("func _create_complete_city()" in world_expansion_source and "CITY_NEIGHBORHOOD_COUNT := 5" in world_expansion_source, "continuous world contains the complete 25-neighborhood city")
@@ -190,9 +196,6 @@ require((ROOT / "scripts/vehicle_visual_factory.gd").is_file(), "V27.1.2 vehicle
 main_source = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
 require("VEHICLE_VISUAL_FACTORY.apply_model(vehicle, model_id" in main_source, "Owned vehicle spawn loads model-specific GLB")
 require("VEHICLE_VISUAL_FACTORY.apply_model(vehicle, faction_model_id" in main_source, "Faction vehicle dispatch loads faction-specific GLB")
-require('vehicle.visible = true' in main_source and 'vehicle.visible = false' in main_source, "server vehicle lifecycle restores visible vehicles on spawn and hides them after successful storage/return")
-require('vehicle.set_physics_process(false)' in main_source and 'vehicle.collision_layer = 0' in main_source and 'vehicle.collision_mask = 0' in main_source, "stored faction and personal vehicles are removed from physics until server dispatch")
-require('_vehicle_collision_layer_before_storage' in main_source and '_vehicle_collision_mask_before_storage' in main_source, "vehicle physics layers are restored from their original configuration on dispatch")
 require((ROOT / "tools/generate_vehicle_fleet.py").is_file(), "V27.1.2 original vehicle generator included")
 print("V27.1.2 vehicle asset integration static checks passed; Godot import/runtime remains unverified in this environment.")
 require('معاينة شكل المركبة المحددة في العالم' in main_source, "V27.1.2 local civilian vehicle preview control exists")
@@ -274,7 +277,7 @@ print("V50 mobile street-light integration static checks passed; night exposure 
 # imported GLB equivalents; Godot's documented project setting disables .blend import.
 project_config = (ROOT / "project.godot").read_text(encoding="utf-8")
 require("import/blender/enabled=false" in project_config, "CI disables optional Blender source import without removing source files")
-require('boot_splash/image="res://assets/ui/icon.png"' in project_config, "Godot boot splash uses the supported PNG game icon")
+require('boot_splash/image="res://assets/ui/icon.png"' in project_config, "Godot boot splash uses a supported WISE CITY PNG brand image")
 
 
 # V51: activate the existing CC0 coastal foliage pack instead of primitive tree crowns.
@@ -301,26 +304,28 @@ require('_tree_crowns.append' not in tree_fn and '_tree_trunks.append' not in tr
 require('anchor.add_to_group("world_costa_vista_foliage")' in world_v51, "V51 foliage instances expose a runtime verification group")
 
 
-# V53: preserve the licensed civilian model pack as optional source content,
-# but the live city is intentionally populated only by connected human players.
+# V53: the licensed civilian crowd pack must contain real hydrated GLBs,
+# provenance, and the three embedded movement clips; these assets are not spawned as ambient pedestrians.
 crowd_root = ROOT / "assets/models/user_pack/vinish_casual_people"
 crowd_manifest = json.loads((crowd_root / "manifest.json").read_text(encoding="utf-8"))
 crowd_license = (crowd_root / "LICENSE.txt").read_text(encoding="utf-8")
-require(crowd_manifest.get("count") == 12 and len(crowd_manifest.get("models", [])) == 12, "V53 optional civilian model pack contains 12 models")
-require(crowd_manifest.get("license") == "CC BY 4.0" and "vinish.dev" in crowd_license, "V53 optional civilian model attribution and CC BY 4.0 notice are present")
-require(crowd_manifest.get("embedded_animations") == ["Idle", "Walk", "Run"], "V53 optional civilian model pack documents its embedded movement clips")
-require("CROWD_NPC_VISUAL_SCRIPT" not in main_source and "set_script(CROWD_NPC_VISUAL_SCRIPT)" not in main_source, "V53 live world does not attach civilian NPC visual controllers")
-require("Pedestrian.new(" not in main_source and "CrowdNpcVisual.new(" not in main_source, "V53 live world does not spawn pedestrian or crowd NPC actors")
+crowd_visual_source = (ROOT / "scripts/crowd_npc_visual.gd").read_text(encoding="utf-8")
+require(crowd_manifest.get("count") == 12 and len(crowd_manifest.get("models", [])) == 12, "V53 includes 12 licensed civilian NPC models")
+require(crowd_manifest.get("license") == "CC BY 4.0" and "vinish.dev" in crowd_license, "V53 civilian NPC attribution and CC BY 4.0 notice are present")
+require(crowd_manifest.get("embedded_animations") == ["Idle", "Walk", "Run"], "V53 civilian NPC pack documents its embedded movement clips")
+require("func _build_pedestrians" not in main_source and "CityPedestrian_" not in main_source and "pedestrians.append" not in main_source, "multiplayer world has no ambient pedestrian NPC spawner; only connected human players populate it")
+require("AnimationPlayer" in crowd_visual_source and "set_motion" in crowd_visual_source, "V53 civilian NPC visual controller drives embedded animations")
 for record in crowd_manifest.get("models", []):
     model_path = crowd_root / str(record.get("file", ""))
-    require(model_path.is_file(), f"V53 optional civilian model exists: {record.get('id')}")
+    require(model_path.is_file(), f"V53 civilian model exists: {record.get('id')}")
     if model_path.is_file():
         model_bytes = model_path.read_bytes()
-        require(len(model_bytes) > 100_000 and model_bytes[:4] == b"glTF", f"V53 optional civilian model is a hydrated GLB: {record.get('id')}")
+        require(len(model_bytes) > 100_000 and model_bytes[:4] == b"glTF", f"V53 civilian model is a hydrated GLB: {record.get('id')}")
         model_lower = model_bytes.lower()
-        require(all(clip in model_lower for clip in (b"idle", b"walk", b"run")), f"V53 optional civilian model contains Idle/Walk/Run clips: {record.get('id')}")
-print("V53 optional civilian assets validated; no civilian NPCs are spawned in the live world.")
- 
+        require(all(clip in model_lower for clip in (b"idle", b"walk", b"run")), f"V53 civilian model contains Idle/Walk/Run clips: {record.get('id')}")
+print("V53 civilian NPC asset, attribution, hydration and integration checks passed; visual quality and Android frame time still require device review.")
+
+
 # V53: interior furniture is a real hydrated licensed GLB pack and is used by interiors.
 furniture_root = ROOT / "assets/models/user_pack/vinish_interior_furniture"
 furniture_manifest = json.loads((furniture_root / "manifest.json").read_text(encoding="utf-8"))
@@ -637,7 +642,7 @@ require('_v64_progression["record_contract_completion"]' in backend_source, "job
 require('_v64_progression["record_vehicle_distance"]' in backend_source, "server-validated vehicle telemetry advances driving milestones")
 require('_v64_progression["record_offence"]' in backend_source, "wanted-list increases create persistent offence records")
 require('func fetch_progression()' in api_source and '"/me/progression"' in api_source, "client fetches persistent progression from backend")
-require('completed_operation in ["login", "register", "complete_job"]' in api_source, "successful contract payouts refresh the authoritative wallet snapshot")
+require('completed_operation == "complete_job"' in api_source and "fetch_v22_economy_account()" in api_source, "successful contract payouts refresh the authoritative wallet snapshot")
 require('func set_progression_title(' in api_source and '"/me/progression/title"' in api_source, "client title selection uses authenticated server endpoint")
 require('func apply_server_progression(' in achievement_source, "profile UI hydrates stats and achievements from server snapshot")
 require('_evaluate_achievements(_changed_stat: String)' in achievement_source, "client does not award achievements optimistically")
@@ -712,3 +717,18 @@ require('ClassDB.class_exists("LiveKitRoom")' in voice_client and 'capture_frame
 require('VoiceInterviewSystem.speaking_changed.connect(_on_speaking_changed)' in recruitment_ui and 'if not VoiceInterviewSystem.voice_connected' in recruitment_ui, "voice indicator is wired and passing an interview requires a connected media client")
 require('FactionRecruitmentSystem="*res://scripts/systems/faction_recruitment_system.gd"' in project and 'VoiceInterviewSystem="*res://scripts/systems/voice_interview_system.gd"' in project, "V65 recruitment and voice services are registered as autoloads")
 print("V65 faction recruitment integrity checks passed; native LiveKit media and Android runtime still require device verification.")
+
+
+# Branded Android startup uses the same WISE CITY artwork as the login identity.
+bootstrap_source = (ROOT / "scripts/bootstrap.gd").read_text(encoding="utf-8")
+brand_asset = ROOT / "assets/ui/wise_city_splash.svg"
+require(brand_asset.is_file(), "WISE CITY splash artwork exists for startup branding")
+require('load("res://assets/ui/wise_city_splash.svg")' in bootstrap_source, "Android bootstrap loads the WISE CITY splash artwork")
+require('name = "WiseCityBootLogo"' in bootstrap_source and 'Vector2(320, 180)' in bootstrap_source, "startup logo has a bounded mobile-friendly 16:9 presentation")
+require('name = "WiseCityBootBrand"' in bootstrap_source and 'STRETCH_KEEP_ASPECT_COVERED' in bootstrap_source, "startup background uses branded artwork without distorting its aspect ratio")
+
+project_source = (ROOT / "project.godot").read_text(encoding="utf-8")
+app_icon = ROOT / "assets/ui/wise_city_app_icon.svg"
+require(app_icon.is_file(), "premium WISE CITY application icon exists")
+require('config/icon="res://assets/ui/wise_city_app_icon.svg"' in project_source, "Godot exports the WISE CITY branded application icon")
+require('boot_splash/image="res://assets/ui/icon.png"' in project_source, "Godot engine splash uses a supported WISE CITY PNG brand image")

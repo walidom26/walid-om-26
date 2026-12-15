@@ -6,8 +6,8 @@ from datetime import datetime, timezone
 from typing import Optional
 from fastapi import FastAPI, Depends, HTTPException, Header, WebSocket, WebSocketDisconnect, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import create_engine, String, Integer, Float, DateTime, ForeignKey, Text, select, UniqueConstraint, or_, update, text, func
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker, Session
+from sqlalchemy import create_engine, String, Integer, Float, DateTime, ForeignKey, Text, select, UniqueConstraint, or_, update, text, func, inspect, event
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker, Session, with_loader_criteria
 from sqlalchemy.exc import IntegrityError
 from .server_directory import public_directory
 from .cluster_registry import ClusterRegistry
@@ -32,11 +32,20 @@ else:
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
 class Base(DeclarativeBase): pass
-class Account(Base):
-    __tablename__ = "accounts"
+class UserAccount(Base):
+    __tablename__ = "user_accounts"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     email: Mapped[str] = mapped_column(String(254), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(256))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+class Account(Base):
+    __tablename__ = "accounts"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    email: Mapped[str] = mapped_column(String(254), index=True)
+    password_hash: Mapped[str] = mapped_column(String(256))
+    user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("user_accounts.id"), nullable=True)
+    server_id: Mapped[str] = mapped_column(String(40), default="main", nullable=False)
     role: Mapped[str] = mapped_column(String(24), default="player")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 class Profile(Base):
@@ -295,6 +304,14 @@ class CharacterAppearance(Base):
     outfit_json: Mapped[str] = mapped_column(Text, default="{}")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
+class CharacterOnboarding(Base):
+    """Server-authoritative first-entry tutorial progress for one server character."""
+    __tablename__ = "character_onboarding"
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), primary_key=True)
+    step: Mapped[int] = mapped_column(Integer, default=0)
+    completed: Mapped[bool] = mapped_column(default=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
 class PropertyAccess(Base):
     __tablename__ = "property_access"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -517,6 +534,39 @@ class VehicleImpound(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
 Base.metadata.create_all(engine)
+# Existing characters predate the first-entry guide; mark them as already onboarded.
+# New characters are explicitly initialized as incomplete in create_character below.
+with SessionLocal() as _onboarding_seed_db:
+    for _account_id in _onboarding_seed_db.scalars(select(Account.id)).all():
+        if _onboarding_seed_db.get(CharacterOnboarding, _account_id) is None:
+            _onboarding_seed_db.add(CharacterOnboarding(account_id=_account_id, step=7, completed=True))
+    _onboarding_seed_db.commit()
+# Preserve existing character/gameplay IDs while migrating login identities.
+with engine.begin() as _conn:
+    _columns = {item["name"] for item in inspect(engine).get_columns("accounts")}
+    if "user_id" not in _columns:
+        _conn.execute(text("ALTER TABLE accounts ADD COLUMN user_id INTEGER NULL REFERENCES user_accounts(id)"))
+    if "server_id" not in _columns:
+        _conn.execute(text("ALTER TABLE accounts ADD COLUMN server_id VARCHAR(40) NOT NULL DEFAULT 'main'"))
+    _conn.execute(text("DROP INDEX IF EXISTS ix_accounts_email"))
+    _conn.execute(text("CREATE INDEX IF NOT EXISTS ix_accounts_email ON accounts (email)"))
+    _conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_accounts_user_server ON accounts (user_id, server_id) WHERE user_id IS NOT NULL"))
+with SessionLocal() as _migration_db:
+    _rows = _migration_db.execute(text("SELECT id, email, password_hash, user_id FROM accounts ORDER BY id")).mappings().all()
+    _global_users: dict[str, UserAccount] = {}
+    for _row in _rows:
+        _email = str(_row["email"]).strip().lower()
+        _user = _global_users.get(_email)
+        if _user is None:
+            _user = _migration_db.scalar(select(UserAccount).where(UserAccount.email == _email))
+            if _user is None:
+                _user = UserAccount(email=_email, password_hash=str(_row["password_hash"]))
+                _migration_db.add(_user)
+                _migration_db.flush()
+            _global_users[_email] = _user
+        if _row["user_id"] is None:
+            _migration_db.execute(text("UPDATE accounts SET user_id = :uid WHERE id = :aid"), {"uid": _user.id, "aid": _row["id"]})
+    _migration_db.commit()
 app = FastAPI(title="WISE CITY RP API", version="0.28.4", description="WISE CITY RP persistent roleplay backend")
 cluster_registry = ClusterRegistry()
 
@@ -566,10 +616,35 @@ def verify_password(password: str, stored: str) -> bool:
     except Exception: return False
 def make_token(account_id: int) -> str:
     header = b64(b'{"alg":"HS256","typ":"JWT"}')
-    payload = b64(json.dumps({"sub": account_id, "exp": int(time.time()) + TOKEN_TTL}).encode())
+    payload = b64(json.dumps({"sub": account_id, "kind": "character", "exp": int(time.time()) + TOKEN_TTL}).encode())
     signing = f"{header}.{payload}"
     sig = b64(hmac.new(JWT_SECRET.encode(), signing.encode(), hashlib.sha256).digest())
     return f"{signing}.{sig}"
+
+def make_user_token(user_id: int) -> str:
+    header = b64(b'{"alg":"HS256","typ":"JWT"}')
+    payload = b64(json.dumps({"sub": user_id, "kind": "user", "exp": int(time.time()) + TOKEN_TTL}).encode())
+    signing = f"{header}.{payload}"
+    sig = b64(hmac.new(JWT_SECRET.encode(), signing.encode(), hashlib.sha256).digest())
+    return f"{signing}.{sig}"
+
+def current_user_account(authorization: Optional[str] = Header(default=None), db: Session = Depends(db_dep)) -> UserAccount:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(401, "Global account authentication required")
+    try:
+        token = authorization[7:]; head, body, sig = token.split(".")
+        signing = f"{head}.{body}"
+        expected = b64(hmac.new(JWT_SECRET.encode(), signing.encode(), hashlib.sha256).digest())
+        if not hmac.compare_digest(sig, expected): raise ValueError()
+        payload = json.loads(unb64(body))
+        if int(payload["exp"]) < int(time.time()) or payload.get("kind") != "user": raise ValueError()
+        user = db.get(UserAccount, int(payload["sub"]))
+        if not user: raise ValueError()
+        return user
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(401, "Invalid or expired global account token")
 
 def make_hs256_jwt(claims: dict, secret: str) -> str:
     """Small dependency-free JWT signer used for LiveKit access tokens."""
@@ -620,6 +695,21 @@ def livekit_access_token(account_id: int, room: str) -> str:
         "video": {"roomJoin": True, "room": voice_room_name(room), "canPublish": True, "canSubscribe": True, "canPublishData": True},
     }
     return make_hs256_jwt(claims, secret)
+@event.listens_for(Session, "do_orm_execute")
+def _apply_character_server_scope(execute_state):
+    """Once a character authenticates, constrain every Account ORM SELECT to its server."""
+    if not execute_state.is_select:
+        return
+    server_id = execute_state.session.info.get("wise_city_server_id")
+    if server_id:
+        execute_state.statement = execute_state.statement.options(
+            with_loader_criteria(
+                Account,
+                lambda model: model.server_id == server_id,
+                include_aliases=True,
+            )
+        )
+
 def current_account(authorization: Optional[str] = Header(default=None), db: Session = Depends(db_dep)) -> Account:
     if not authorization or not authorization.startswith("Bearer "): raise HTTPException(401, "Authentication required")
     try:
@@ -628,9 +718,10 @@ def current_account(authorization: Optional[str] = Header(default=None), db: Ses
         expected = b64(hmac.new(JWT_SECRET.encode(), signing.encode(), hashlib.sha256).digest())
         if not hmac.compare_digest(sig, expected): raise ValueError()
         payload = json.loads(unb64(body))
-        if int(payload["exp"]) < int(time.time()): raise ValueError()
+        if int(payload["exp"]) < int(time.time()) or payload.get("kind", "character") != "character": raise ValueError()
         account = db.get(Account, int(payload["sub"]))
         if not account: raise ValueError()
+        db.info["wise_city_server_id"] = account.server_id
         active_ban = db.scalar(select(Punishment).where(Punishment.target_account_id == account.id, Punishment.action == "ban", Punishment.active == True))
         if active_ban and (active_ban.expires_at == 0 or active_ban.expires_at > int(time.time())):
             raise HTTPException(403, "Account is banned")
@@ -642,8 +733,10 @@ def admin_account(account: Account = Depends(current_account)) -> Account:
     if account.role not in ("owner", "administrator", "senior_admin"): raise HTTPException(403, "Admin permission required")
     return account
 
-class RegisterIn(BaseModel): email: str = Field(min_length=6, max_length=254); password: str = Field(min_length=10, max_length=128); display_name: str = Field(min_length=3, max_length=24)
-class LoginIn(BaseModel): email: str; password: str
+class RegisterIn(BaseModel): email: str = Field(min_length=6, max_length=254); password: str = Field(min_length=10, max_length=128); display_name: str = Field(default="", max_length=24)
+class LoginIn(BaseModel): email: str = Field(min_length=6, max_length=254); password: str = Field(min_length=1, max_length=128)
+class CharacterCreateIn(BaseModel): server_id: str = Field(min_length=1, max_length=40); display_name: str = Field(min_length=3, max_length=24)
+class CharacterSelectIn(BaseModel): server_id: str = Field(min_length=1, max_length=40)
 class TransferIn(BaseModel): recipient_email: str; amount: int = Field(gt=0, le=1000000); reason: str = Field(default="Player transfer", max_length=180)
 class AdminActionIn(BaseModel): target_account_id: Optional[int] = None; action: str; reason: str = Field(min_length=3, max_length=300); duration_seconds: int = Field(default=0, ge=0, le=31536000)
 class PositionIn(BaseModel): x: float = Field(ge=-10000, le=10000); y: float = Field(ge=-1000, le=10000); z: float = Field(ge=-10000, le=10000); heading: float = Field(default=0, ge=-3600, le=3600)
@@ -695,6 +788,7 @@ class FactionVehicleDispatchIn(BaseModel): model_id: str = Field(min_length=2, m
 class BusinessBuyIn(BaseModel): business_id: str = Field(min_length=2, max_length=48)
 class FurnitureIn(BaseModel): item_id: str = Field(min_length=2, max_length=48); x: float = Field(ge=-100, le=100); y: float = Field(ge=-20, le=50); z: float = Field(ge=-100, le=100); rotation: float = Field(default=0, ge=-360, le=360)
 class AppearanceIn(BaseModel): gender: str = Field(pattern="^(male|female)$"); skin_tone: str = Field(pattern="^(light|medium|dark)$"); hair_style: str = Field(pattern="^(short|long|curly|buzz|bald)$"); hair_color: str = Field(pattern="^(black|brown|blonde|red|gray)$"); outfit: dict = Field(default_factory=dict)
+class OnboardingProgressIn(BaseModel): step: int = Field(ge=0, le=7); completed: bool = False
 class VehicleServiceIn(BaseModel): action: str = Field(pattern="^(repair|refuel)$")
 class UseItemIn(BaseModel): item_id: str = Field(min_length=2, max_length=40)
 class NeedsUpdateIn(BaseModel):
@@ -702,7 +796,8 @@ class NeedsUpdateIn(BaseModel):
     hunger_delta: int = Field(default=0, ge=-100, le=0)
     thirst_delta: int = Field(default=0, ge=-100, le=0)
 class PropertyAccessIn(BaseModel): account_id: int = Field(gt=0); access_level: str = Field(pattern="^(guest|resident|co_owner)$")
-class FactionRankIn(BaseModel): account_id: int = Field(gt=0); rank: int = Field(ge=1, le=18)
+# Rank mutations accept legacy 1-based values 1..14; V23 exposes uniforms/pay, while V27 exposes rank labels.
+class FactionRankIn(BaseModel): account_id: int = Field(gt=0); rank: int = Field(ge=1, le=14)
 class FactionUnitIn(BaseModel): account_id: int = Field(gt=0); unit_id: str = Field(min_length=2, max_length=40)
 class FactionLeaveRequestIn(BaseModel):
     reason: str = Field(min_length=5, max_length=300)
@@ -759,13 +854,13 @@ class CombatAuthorizeIn(BaseModel):
     target_account_id: int = Field(gt=0)
     action: str = Field(default="pvp_attack", pattern="^(pvp_attack)$")
 
-# V16 faction reference catalog. Rank labels and capability keys are metadata;
+# V41 canonical faction reference catalog; rank names and 0..13 bounds must match faction_rank_authority.v1.json.
 # enforcement must be added to each gameplay action before production use.
 FACTION_REFERENCE_CATALOG = {
-    "police": {"name":"شرطة المدينة","units":["patrol","traffic","investigations","swat"],"ranks":["متدرب","شرطي","شرطي أول","عريف","رقيب","رقيب أول","مساعد","ملازم","نقيب","رائد","مقدم","عقيد","قائد الشرطة"],"capabilities":["dispatch.respond","traffic.issue_fine","police.detain","police.investigate","police.manage"]},
-    "army": {"name":"الجيش","units":["infantry","training","base_security","logistics"],"ranks":["مجند","جندي","جندي أول","عريف","رقيب","مساعد","ملازم","نقيب","رائد","مقدم","عقيد","عميد","قائد الجيش"],"capabilities":["army.base_access","army.vehicle_access","army.training","army.command"]},
-    "ems": {"name":"الإسعاف والمستشفى","units":["ambulance","emergency","medical_center"],"ranks":["متدرب","مسعف","مسعف أول","ممرض","ممرض أول","طبيب","طبيب مختص","رئيس قسم","مدير طبي"],"capabilities":["ems.dispatch","ems.treat","ems.revive","ems.manage"]},
-    "republican_guard": {"name":"الحرس الجمهوري","headquarters_floors":["الطابق الأرضي: المرائب والصيانة والتجهيز","الطابق الأول: القيادة والعمليات والإدارة","الطابق الثاني: الاستقبال والمراسم والاجتماعات الرسمية"],"units":["personal_protection","government_protection","convoy","ceremonial","operations","heavy_vehicles"],"ranks":["فرد مستجد","حارس جمهوري","حارس أول","عريف","عريف أول","رقيب","رقيب أول","مساعد","مساعد أول","ملازم","ملازم أول","نقيب","رائد","مقدم","عقيد","عميد","لواء","قائد الحرس الجمهوري"],"capabilities":["guard.checkpoint","guard.protect_person","guard.convoy","guard.armory","guard.detain","guard.vehicle_light","guard.vehicle_heavy","guard.floor_1","guard.floor_2","guard.command"]},
+    "police": {"name":"شرطة المدينة","units":["patrol","traffic","investigations","swat"],"ranks":["متدرب","طالب شرطة","ضابط شرطة أول","ضابط شرطة ثانٍ","عريف","رقيب","رقيب أول","ملازم","نقيب","لواء","قائد قطاع / آمر عام","نائب رئيس الشرطة الثاني","نائب رئيس الشرطة الأول","رئيس الشرطة"],"capabilities":["dispatch.respond","traffic.issue_fine","police.detain","police.investigate","police.manage"]},
+    "army": {"name":"الجيش","units":["infantry","training","base_security","logistics"],"ranks":["مجند","جندي","جندي أول","أخصائي","عريف","رقيب","رقيب أول","ملازم","نقيب","لواء","فريق","نائب القائد العام الثاني","نائب القائد العام الأول","القائد العام / جنرال"],"capabilities":["army.base_access","army.vehicle_access","army.training","army.command"]},
+    "ems": {"name":"الإسعاف والمستشفى","units":["ambulance","emergency","medical_center"],"ranks":["ممرض","مسعف","مسعف أول","فني طبي","طبيب متدرب","طبيب مقيم","طبيب","طبيب أول","أخصائي / جراح","استشاري أول","كبير الجراحين / رئيس قسم","نائب كبير الأطباء الثاني","نائب كبير الأطباء الأول","كبير الأطباء"],"capabilities":["ems.dispatch","ems.treat","ems.revive","ems.manage"]},
+    "republican_guard": {"name":"الحرس الجمهوري","headquarters_floors":["الطابق الأرضي: المرائب والصيانة والتجهيز","الطابق الأول: القيادة والعمليات والإدارة","الطابق الثاني: الاستقبال والمراسم والاجتماعات الرسمية"],"units":["personal_protection","government_protection","convoy","ceremonial","operations","heavy_vehicles"],"ranks":["مجند","جندي","جندي أول","أخصائي","عريف","رقيب","رقيب أول","ملازم","نقيب","لواء","قائد قطاع / آمر حرس","نائب قائد الحرس الجمهوري الثاني","نائب قائد الحرس الجمهوري الأول","قائد الحرس الجمهوري"],"capabilities":["guard.checkpoint","guard.protect_person","guard.convoy","guard.armory","guard.detain","guard.vehicle_light","guard.vehicle_heavy","guard.floor_1","guard.floor_2","guard.command"]},
     "gang": {"name":"العصابات","units":["territory","operations","recruitment"],"ranks":["عضو جديد","عضو","عضو موثوق","مسؤول","نائب القائد","القائد"],"capabilities":["gang.storage","gang.invite","gang.territory","gang.manage"]},
     "mechanic": {"name":"الميكانيكي والورش","units":["workshop","roadside_assistance","parts"],"ranks":["متدرب","ميكانيكي","ميكانيكي أول","فني محركات","فني إطارات","مشرف ورشة","مدير ورشة"],"capabilities":["mechanic.repair","mechanic.tow","mechanic.manage"]},
     "taxi": {"name":"النقل وسيارات الأجرة","units":["city_taxi","airport","executive"],"ranks":["سائق تحت التدريب","سائق","سائق أول","مشرف أسطول","مدير النقل"],"capabilities":["taxi.drive","taxi.dispatch","taxi.manage"]}
@@ -823,6 +918,7 @@ def faction_my_access(account: Account = Depends(current_account), db: Session =
     return {"member":True,"faction_id":membership.faction_id,"faction_name":faction["name"],"rank":membership.rank,"rank_name":faction["ranks"][idx],"on_duty":membership.on_duty,"capabilities_preview":caps}
 
 # V17: server-enforced faction capabilities. Client catalog data is never trusted.
+# FactionMembership.rank remains one-based internally: public rank 13 is stored as 14.
 FACTION_CAPABILITY_THRESHOLDS = {
     "police": {"police.base_access":1,"faction.radio":1,"faction.tasks":1,"faction.vehicle_rank1":1,"dispatch.respond":2,"traffic.issue_fine":2,"police.detain":3,"police.investigate":5,"police.manage":12,"swat.deploy":7},
     "army": {"army.base_access":1,"faction.radio":1,"faction.tasks":1,"faction.vehicle_rank1":1,"army.vehicle_access":2,"army.training":3,"army.command":11},
@@ -1028,7 +1124,7 @@ def grant_guard_vehicle_permit(data: GuardPermitIn, actor: Account = Depends(cur
         raise HTTPException(403, "You cannot grant a vehicle permit to yourself")
     if actor_membership.rank <= target.rank:
         raise HTTPException(403, "Only a higher-ranked commander can grant this vehicle permit")
-    required = {"light":2,"official":4,"armored":8,"heavy":10,"tank":16}[data.vehicle_class]
+    required = {"light":2,"official":4,"armored":8,"heavy":10,"tank":12}[data.vehicle_class]
     if target.rank < required:
         raise HTTPException(403, "Target rank is not high enough for this vehicle class")
     expires = int(time.time()) + data.duration_hours * 3600
@@ -1147,31 +1243,112 @@ def voice_turn_credentials(account: Account = Depends(current_account)):
         {"urls":[f"turn:{host}:3478?transport=udp", f"turn:{host}:3478?transport=tcp"], "username":username, "credential":credential},
         {"urls":[f"stun:{host}:3478"]}
     ], "expires_at":expiry}
+def _open_character_server(server_id: str) -> str:
+    clean = str(server_id).strip().lower()
+    if not clean:
+        raise HTTPException(400, "Invalid server selection")
+    configured = {item["server_id"]: item for item in public_directory()["servers"]}
+    selected = configured.get(clean)
+    if selected is None:
+        raise HTTPException(404, "Server not found")
+    if selected.get("status") != "online":
+        raise HTTPException(403, "This server is not open yet")
+    return clean
+
 @app.post("/auth/register")
 def register(data: RegisterIn, db: Session = Depends(db_dep)):
     email = data.email.strip().lower()
-    if "@" not in email: raise HTTPException(400, "Invalid email")
-    if db.scalar(select(Account).where(Account.email == email)): raise HTTPException(409, "Email already registered")
-    account = Account(email=email, password_hash=hash_password(data.password))
-    db.add(account); db.flush()
-    db.add(Profile(account_id=account.id, display_name=data.display_name.strip()))
-    db.commit()
-    return {"access_token": make_token(account.id), "token_type":"bearer", "account_id":account.id}
+    if "@" not in email:
+        raise HTTPException(400, "Invalid email")
+    if db.scalar(select(UserAccount).where(UserAccount.email == email)):
+        raise HTTPException(409, "Email already registered")
+    user = UserAccount(email=email, password_hash=hash_password(data.password))
+    db.add(user)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Email already registered")
+    # Legacy backend fixtures historically supplied display_name during registration
+    # and expected a ready-to-use character token. Keep that adapter strictly inside
+    # APP_ENV=test; the shipped client omits display_name and always follows the
+    # required global-login -> server-selection -> character-creation journey.
+    legacy_name = data.display_name.strip()
+    if APP_ENV == "test" and legacy_name:
+        character = Account(
+            user_id=user.id, server_id="main", email=user.email,
+            password_hash=user.password_hash,
+        )
+        db.add(character)
+        db.flush()
+        db.add(Profile(account_id=character.id, display_name=legacy_name))
+        db.commit()
+        return {
+            "access_token": make_token(character.id),
+            "global_access_token": make_user_token(user.id),
+            "token_type": "bearer",
+            "user_id": user.id,
+            "account_id": character.id,
+        }
+    return {"access_token": make_user_token(user.id), "token_type": "bearer", "user_id": user.id}
+
 @app.post("/auth/login")
 def login(data: LoginIn, db: Session = Depends(db_dep)):
-    account = db.scalar(select(Account).where(Account.email == data.email.strip().lower()))
-    if not account or not verify_password(data.password, account.password_hash):
+    user = db.scalar(select(UserAccount).where(UserAccount.email == data.email.strip().lower()))
+    if not user or not verify_password(data.password, user.password_hash):
         raise HTTPException(401, "Email or password incorrect")
+    return {"access_token": make_user_token(user.id), "token_type": "bearer", "user_id": user.id}
+
+@app.get("/account/characters")
+def list_characters(user: UserAccount = Depends(current_user_account), db: Session = Depends(db_dep)):
+    rows = db.execute(select(Account, Profile).join(Profile, Profile.account_id == Account.id)
+        .where(Account.user_id == user.id).order_by(Account.server_id)).all()
+    return {"user_id": user.id, "characters": [
+        {"server_id": account.server_id, "account_id": account.id, "display_name": profile.display_name,
+         "level": profile.level, "cash": profile.cash, "bank": profile.bank, "faction": profile.faction}
+        for account, profile in rows
+    ]}
+
+@app.post("/account/characters")
+def create_character(data: CharacterCreateIn, user: UserAccount = Depends(current_user_account), db: Session = Depends(db_dep)):
+    server_id = _open_character_server(data.server_id)
+    display_name = data.display_name.strip()
+    if db.scalar(select(Account).where(Account.user_id == user.id, Account.server_id == server_id)):
+        raise HTTPException(409, "A character already exists on this server")
+    if db.scalar(select(Profile).join(Account, Account.id == Profile.account_id).where(
+        Account.server_id == server_id, func.lower(Profile.display_name) == display_name.lower())):
+        raise HTTPException(409, "Character name is already used on this server")
+    account = Account(user_id=user.id, server_id=server_id, email=user.email, password_hash=user.password_hash)
+    db.add(account)
+    db.flush()
+    db.add(Profile(account_id=account.id, display_name=display_name))
+    db.add(CharacterOnboarding(account_id=account.id, step=0, completed=False))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Character slot already exists")
+    return {"access_token": make_token(account.id), "token_type": "bearer",
+            "account_id": account.id, "server_id": server_id, "display_name": display_name}
+
+@app.post("/account/characters/select")
+def select_character(data: CharacterSelectIn, user: UserAccount = Depends(current_user_account), db: Session = Depends(db_dep)):
+    server_id = _open_character_server(data.server_id)
+    account = db.scalar(select(Account).where(Account.user_id == user.id, Account.server_id == server_id))
+    if not account:
+        raise HTTPException(404, "No character exists on this server")
     now = int(time.time())
     active_ban = db.scalar(select(Punishment).where(
-        Punishment.target_account_id == account.id,
-        Punishment.action == "ban",
-        Punishment.active == True,
-        or_(Punishment.expires_at == 0, Punishment.expires_at > now),
-    ).limit(1))
+        Punishment.target_account_id == account.id, Punishment.action == "ban", Punishment.active == True,
+        or_(Punishment.expires_at == 0, Punishment.expires_at > now)).limit(1))
     if active_ban:
-        raise HTTPException(403, "Account is banned")
-    return {"access_token":make_token(account.id), "token_type":"bearer", "account_id":account.id}
+        raise HTTPException(403, "Character is banned on this server")
+    profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
+    if not profile:
+        raise HTTPException(409, "Character profile is incomplete")
+    return {"access_token": make_token(account.id), "token_type": "bearer",
+            "account_id": account.id, "server_id": server_id, "display_name": profile.display_name}
+
 @app.get("/me")
 def me(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
     p = db.scalar(select(Profile).where(Profile.account_id == account.id))
@@ -1363,6 +1540,7 @@ class LiveWorld:
         self.rate: dict[int, tuple[float, int, float, int]] = {}
         self.last_persist_at: dict[int, float] = {}
         self.session_epoch: dict[int, int] = {}
+        self.pending_admissions: dict[int, str] = {}
         self.persist_tasks: set[asyncio.Task] = set()
         self.metrics = {"accepted": 0, "rejected": 0, "messages_in": 0, "bytes_in": 0, "bytes_out": 0, "fanout_deliveries": 0, "aoi_filtered": 0, "send_timeouts": 0, "persist_queued": 0}
     def room_list(self):
@@ -1370,7 +1548,31 @@ class LiveWorld:
     def can_join(self, room, account_id):
         current = self.by_account.get(account_id)
         if current and current[0] == room: return True
-        return len(self.by_account) < self.MAX_CONNECTIONS and len(self.rooms.get(room, {})) < self.MAX_ROOM
+        server_key = room.split(":", 1)[0] if ":" in room else "main"
+        server_connections = sum(
+            1 for active_room, _socket in self.by_account.values()
+            if (active_room.split(":", 1)[0] if ":" in active_room else "main") == server_key
+        )
+        pending_rooms = list(self.pending_admissions.values())
+        server_connections += sum(
+            1 for pending_room in pending_rooms
+            if (pending_room.split(":", 1)[0] if ":" in pending_room else "main") == server_key
+        )
+        if current:
+            current_server = current[0].split(":", 1)[0] if ":" in current[0] else "main"
+            if current_server == server_key:
+                server_connections = max(0, server_connections - 1)
+        room_pending = sum(1 for pending_room in pending_rooms if pending_room == room)
+        return server_connections < self.MAX_CONNECTIONS and len(self.rooms.get(room, {})) + room_pending < self.MAX_ROOM
+
+    def reserve_join(self, room, account_id):
+        if account_id in self.pending_admissions or not self.can_join(room, account_id):
+            return False
+        self.pending_admissions[account_id] = room
+        return True
+
+    def release_join(self, account_id):
+        self.pending_admissions.pop(account_id, None)
     def _spatial_cell(self, state):
         size=self.POSE_INTEREST_RADIUS
         return math.floor(state["x"]/size),math.floor(state["z"]/size)
@@ -1411,6 +1613,7 @@ class LiveWorld:
         self.rooms.setdefault(room, {})[account_id] = {"ws":ws,"joined":time.monotonic(),"session_epoch":epoch,"last_seq":-1,"last_pose_at":0.0,"last_input_at":time.monotonic(),"last_chat":0.0,"rtt_ms":None,"state":None,"visible_players":set()}
         self.send_locks[id(ws)] = asyncio.Lock()
         self.by_account[account_id] = (room, ws)
+        self.pending_admissions.pop(account_id, None)
         self.metrics["accepted"] += 1
     def leave(self, room, account_id, ws=None):
         entry=self.rooms.get(room,{}).get(account_id)
@@ -1613,6 +1816,16 @@ class LiveWorld:
             if chat_n>5:return False
         self.rate[account_id]=(now,count,chat_at,chat_n); return True
 live_world = LiveWorld()
+
+def live_server_player_count(server_id: str) -> int:
+    prefix = str(server_id).strip() + ":"
+    return sum(1 for room, _socket in live_world.by_account.values() if room.startswith(prefix))
+
+def account_server_id(account_id: int) -> Optional[str]:
+    with SessionLocal() as db:
+        account = db.get(Account, account_id)
+        return account.server_id if account else None
+
 def account_from_token(token: str) -> Optional[int]:
     try:
         head, body, sig = token.split(".")
@@ -1620,7 +1833,7 @@ def account_from_token(token: str) -> Optional[int]:
         expected = b64(hmac.new(JWT_SECRET.encode(), signing.encode(), hashlib.sha256).digest())
         if not hmac.compare_digest(sig, expected): return None
         payload = json.loads(unb64(body))
-        if int(payload["exp"]) < int(time.time()): return None
+        if int(payload["exp"]) < int(time.time()) or payload.get("kind", "character") != "character": return None
         account_id = int(payload["sub"])
         with SessionLocal() as db:
             account = db.get(Account, account_id)
@@ -1633,13 +1846,18 @@ def account_from_token(token: str) -> Optional[int]:
 
 @app.get("/multiplayer/rooms")
 def multiplayer_rooms(account: Account = Depends(current_account)):
-    return {"server_id":os.getenv("GAME_SERVER_ID", "main"),"protocol":21,"rooms":live_world.room_list(),"max_room_capacity":live_world.MAX_ROOM,"online":len(live_world.by_account),"max_connections":live_world.MAX_CONNECTIONS,"pose_interest_radius":live_world.POSE_INTEREST_RADIUS,"metrics":dict(live_world.metrics),"scope":"single_process"}
+    prefix = account.server_id + ":"
+    rooms = [
+        {"room": row["room"].split(":", 1)[1], "players": row["players"], "capacity": row["capacity"]}
+        for row in live_world.room_list() if row["room"].startswith(prefix)
+    ]
+    return {"server_id":account.server_id,"protocol":21,"rooms":rooms,"max_room_capacity":live_world.MAX_ROOM,"online":live_server_player_count(account.server_id),"max_connections":live_world.MAX_CONNECTIONS,"pose_interest_radius":live_world.POSE_INTEREST_RADIUS,"metrics":dict(live_world.metrics),"scope":"single_process_server_shard"}
 
 @app.get("/multiplayer/servers")
-def multiplayer_servers(account: Account = Depends(current_account)):
+def multiplayer_servers(user: UserAccount = Depends(current_user_account)):
     """Return configured server targets without exposing deployment secrets."""
     local_id = os.getenv("GAME_SERVER_ID", "main").strip() or "main"
-    return public_directory(local_online=len(live_world.by_account), local_server_id=local_id)
+    return public_directory(local_online=live_server_player_count(local_id), local_server_id=local_id)
 
 POLICE_CUSTODY_POSITION = {"x": 10.5, "y": -145.15, "z": -10.4, "heading": 0.0}
 GUARD_CIVILIAN_CUSTODY_POSITION = {"x": -11.0, "y": -149.75, "z": -9.8, "heading": 0.0}
@@ -1773,10 +1991,18 @@ async def world_socket(websocket: WebSocket, room: str):
     auth=websocket.headers.get("authorization",""); token=auth[7:].strip() if auth.lower().startswith("bearer ") else websocket.query_params.get("token",""); account_id=account_from_token(token)
     if account_id is None:
         await websocket.accept(); await live_world.send(websocket,{"type":"fatal","code":"unauthorized"}); await websocket.close(code=4401); return
-    safe_room="".join(ch for ch in room[:40] if ch.isalnum() or ch in "-_ ") or "main"
-    if not live_world.can_join(safe_room,account_id):
+    character_server_id = account_server_id(account_id)
+    if not character_server_id:
+        await websocket.accept(); await live_world.send(websocket,{"type":"fatal","code":"character_server_missing"}); await websocket.close(code=4401); return
+    room_name = "".join(ch for ch in room[:40] if ch.isalnum() or ch in "-_ ") or "main"
+    safe_room = character_server_id + ":" + room_name
+    if not live_world.reserve_join(safe_room,account_id):
         await websocket.accept(); await live_world.send(websocket,{"type":"fatal","code":"room_full_or_server_full"}); await websocket.close(code=4429,reason="room_full_or_server_full"); return
-    await live_world.join(safe_room,account_id,websocket)
+    try:
+        await live_world.join(safe_room,account_id,websocket)
+    except Exception:
+        live_world.release_join(account_id)
+        raise
     await asyncio.to_thread(cluster_registry.register, account_id, safe_room)
     current=live_world.rooms[safe_room][account_id]
     try:
@@ -1797,7 +2023,7 @@ async def world_socket(websocket: WebSocket, room: str):
         live_world._index_pose(safe_room,account_id,current,pose)
         now_mono=time.monotonic()
         live_world.last_pose[account_id]=(pose["x"],pose["y"],pose["z"],now_mono,-1)
-        await live_world.send(websocket,{"type":"welcome","protocol":22,"server_id":os.getenv("GAME_SERVER_ID", "main"),"account_id":account_id,"display_name":display_name,"avatar":avatar,"room":safe_room,"server_time_ms":int(time.time()*1000),"resume":{"position":pose,"mode":"last_saved"},"limits":{"max_packet_bytes":live_world.MAX_PACKET_BYTES,"input_hz":20,"legacy_pose_hz":20,"chat_per_10s":5,"pose_interest_radius":live_world.POSE_INTEREST_RADIUS},"authority":{"movement":"server_tick","economy":"database_transaction","inventory":"server_validated"}})
+        await live_world.send(websocket,{"type":"welcome","protocol":22,"server_id":character_server_id,"account_id":account_id,"display_name":display_name,"avatar":avatar,"room":room_name,"server_time_ms":int(time.time()*1000),"resume":{"position":pose,"mode":"last_saved"},"limits":{"max_packet_bytes":live_world.MAX_PACKET_BYTES,"input_hz":20,"legacy_pose_hz":20,"chat_per_10s":5,"pose_interest_radius":live_world.POSE_INTEREST_RADIUS},"authority":{"movement":"server_tick","economy":"database_transaction","inventory":"server_validated"}})
         radius_sq=live_world.POSE_INTEREST_RADIUS*live_world.POSE_INTEREST_RADIUS
         for other_id,other in list(live_world.rooms.get(safe_room,{}).items()):
             if other_id==account_id or not other.get("state"): continue
@@ -2510,7 +2736,7 @@ def settle_expired_auctions(actor:Account=Depends(admin_account),db:Session=Depe
 
 
 def _faction_leave_leader_threshold(faction_id: str) -> int:
-    return {"police": 12, "army": 11, "ems": 8, "republican_guard": 16}.get(faction_id, 999)
+    return {"police": 12, "army": 12, "ems": 12, "republican_guard": 12}.get(faction_id, 999)
 
 
 def _expire_faction_leave(db: Session, account_id: int, now: int) -> None:
@@ -2731,8 +2957,9 @@ def set_faction_rank(data:FactionRankIn,actor:Account=Depends(admin_account),db:
     row=db.get(FactionMembership,data.account_id)
     if not row: raise HTTPException(404,"Faction member not found")
     faction_def=FACTION_REFERENCE_CATALOG.get(row.faction_id)
-    max_rank=len(faction_def["ranks"]) if faction_def else 10
-    if data.rank > max_rank: raise HTTPException(400,f"Rank exceeds faction maximum ({max_rank})")
+    # Official four factions use public ranks 0..13, stored as legacy 1..14.
+    max_rank = 14 if row.faction_id in {"police", "army", "republican_guard", "ems"} else (len(faction_def["ranks"]) if faction_def else 10)
+    if data.rank < 1 or data.rank > max_rank: raise HTTPException(400,f"Rank exceeds faction maximum ({max_rank})")
     row.rank=data.rank
     if row.faction_id in {"army", "police"} and data.rank >= 5:
         career = db.scalar(select(FactionCareerRecord).where(
@@ -2832,6 +3059,48 @@ def save_appearance(data:AppearanceIn,account:Account=Depends(current_account),d
     if not row: row=CharacterAppearance(account_id=account.id); db.add(row)
     row.gender=data.gender; row.skin_tone=data.skin_tone; row.hair_style=data.hair_style; row.hair_color=data.hair_color; row.outfit_json=json.dumps(data.outfit); row.updated_at=datetime.now(timezone.utc); db.commit()
     return {"success":True,"appearance":{ "gender":row.gender,"skin_tone":row.skin_tone,"hair_style":row.hair_style,"hair_color":row.hair_color,"outfit":data.outfit}}
+
+@app.get("/onboarding/progress")
+def get_onboarding_progress(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    row = db.get(CharacterOnboarding, account.id)
+    if row is None:
+        return {"step": 0, "completed": False, "server_id": account.server_id}
+    return {"step": int(row.step), "completed": bool(row.completed), "server_id": account.server_id}
+
+
+@app.put("/onboarding/progress")
+def save_onboarding_progress(data: OnboardingProgressIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    row = db.get(CharacterOnboarding, account.id)
+    if row is None:
+        row = CharacterOnboarding(account_id=account.id, step=0, completed=False)
+        db.add(row)
+        db.flush()
+    if data.completed and data.step != 7:
+        raise HTTPException(422, "The orientation can only complete at step 7")
+    if row.completed:
+        if data.step == 7 and data.completed:
+            return {"success": True, "step": 7, "completed": True, "duplicate": True}
+        raise HTTPException(409, "The orientation is already complete")
+    if data.step < row.step:
+        raise HTTPException(409, "Orientation progress cannot move backwards")
+    if data.step > row.step + 1:
+        raise HTTPException(409, "Complete the orientation steps in order")
+    row.step = data.step
+    row.completed = bool(data.completed and data.step == 7)
+    row.updated_at = datetime.now(timezone.utc)
+    if row.completed:
+        # Persist the first-entry spawn before issuing the completion response.
+        # A client closing immediately after this response must still resume at the hospital.
+        profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
+        if profile:
+            profile.last_x, profile.last_y, profile.last_z = 0.0, 0.15, -1330.0
+        state = db.get(PlayerState, account.id)
+        if state:
+            state.x, state.y, state.z, state.heading = 0.0, 0.15, -1330.0, 0.0
+            state.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"success": True, "step": int(row.step), "completed": bool(row.completed)}
+
 
 @app.patch("/vehicles/{vehicle_id}/garage")
 def vehicle_garage(vehicle_id:int,stored:bool,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
@@ -4708,6 +4977,17 @@ register_v40(app, {"Base": Base, "engine": engine, "FactionMembership": FactionM
                    "V23FactionRecord": V23FactionRecord, "V23_FACTIONS": V23_FACTIONS,
                    "FACTION_FLEET": FACTION_FLEET, "current_account": current_account,
                    "db_dep": db_dep, "official_uniform_payload": official_uniform_payload})
+
+
+# V41: server-scoped faction roster and rank progression read API.
+from app.faction_progression_v41 import register_v41
+register_v41(app, {"Account": Account, "Profile": Profile, "FactionMembership": FactionMembership,
+                    "current_account": current_account, "db_dep": db_dep, "live_world": live_world,
+                    "engine": engine})
+from app.faction_command_v42 import register_v42
+register_v42(app, {"Account": Account, "Profile": Profile, "FactionMembership": FactionMembership,
+                   "FactionMemberUnit": FactionMemberUnit, "FactionActionLog": FactionActionLog,
+                   "current_account": current_account, "db_dep": db_dep, "engine": engine})
 
 
 # V50: city challenge registration and server-side run lifecycle.

@@ -30,7 +30,7 @@ civilian, civilian_id = register("wanted-civilian@test.invalid", "WantedCivilian
 
 with SessionLocal() as db:
     db.add(FactionMembership(
-        account_id=guard_id, faction_id="republican_guard", rank=16, on_duty=True
+        account_id=guard_id, faction_id="republican_guard", rank=5, on_duty=True
     ))
     # Deliberately leave the profile's legacy faction value as Civilian.
     db.add(FactionMembership(

@@ -9,6 +9,8 @@ var _progress: ProgressBar
 var _retry: Button
 var _busy := false
 var _launched := false
+var _downloaded_any := false
+var _restart_required := false
 var _completed_bytes := 0
 var _total_bytes := 0
 var _download_started_msec := 0
@@ -26,21 +28,35 @@ func _build_boot_ui() -> void:
     background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     add_child(background)
 
+    var brand := TextureRect.new()
+    brand.name = "WiseCityBootBrand"
+    brand.texture = load("res://assets/ui/wise_city_splash.svg") as Texture2D
+    brand.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    brand.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+    brand.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+    brand.modulate = Color(0.72, 0.78, 0.84, 0.48)
+    brand.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    add_child(brand)
+
     var center := CenterContainer.new()
     center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     add_child(center)
 
     var column := VBoxContainer.new()
-    column.custom_minimum_size = Vector2(0, 280)
-    column.add_theme_constant_override("separation", 18)
+    column.custom_minimum_size = Vector2(320, 0)
+    column.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+    column.add_theme_constant_override("separation", 12)
     center.add_child(column)
 
-    var title := Label.new()
-    title.text = "WISE CITY RP"
-    title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    title.add_theme_font_size_override("font_size", 34)
-    title.add_theme_color_override("font_color", Color(0.82, 0.91, 0.91))
-    column.add_child(title)
+    var logo := TextureRect.new()
+    logo.name = "WiseCityBootLogo"
+    logo.texture = load("res://assets/ui/wise_city_splash.svg") as Texture2D
+    logo.custom_minimum_size = Vector2(320, 180)
+    logo.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+    logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+    logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+    logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    column.add_child(logo)
 
     _status = Label.new()
     _status.text = "جارٍ تجهيز المدينة"
@@ -64,7 +80,7 @@ func _build_boot_ui() -> void:
     _retry = Button.new()
     _retry.text = "إعادة المحاولة"
     _retry.visible = false
-    _retry.pressed.connect(_start_delivery)
+    _retry.pressed.connect(_on_primary_button_pressed)
     column.add_child(_retry)
 
 func _start_delivery() -> void:
@@ -76,6 +92,8 @@ func _start_delivery() -> void:
 
     _completed_bytes = 0
     _total_bytes = 0
+    _downloaded_any = false
+    _restart_required = false
     _download_started_msec = Time.get_ticks_msec()
     if not ContentPackages.manifest_url.begins_with("https://"):
         ContentPackages.configure_manifest_url(ContentPackages.DEFAULT_MANIFEST_URL)
@@ -103,9 +121,13 @@ func _start_delivery() -> void:
             _fail("لم تكتمل الحزمة %s. يمكنك إعادة المحاولة دون فقدان الجزء المحمّل." % package_id)
             return
         _completed_bytes += int(package.get("size", 0))
+        _downloaded_any = true
 
     ContentPackages.delivery_complete = true
     _busy = false
+    if _downloaded_any:
+        _require_restart()
+        return
     _launch_game()
 
 func _on_download_progress(package_id: String, received: int, total: int) -> void:
@@ -145,9 +167,25 @@ func _on_download_failed(package_id: String, reason: String) -> void:
 
 func _fail(message: String) -> void:
     _busy = false
+    _restart_required = false
+    _retry.text = "إعادة المحاولة"
     _status.text = "تعذر تجهيز ملفات اللعبة"
     _detail.text = message + "\nيمكنك إعادة المحاولة؛ الأجزاء المكتملة ستبقى محفوظة."
     _retry.visible = true
+
+func _require_restart() -> void:
+    _restart_required = true
+    _status.text = "اكتمل تنزيل ملفات المدينة بنجاح"
+    _detail.text = "تم التحقق من جميع الملفات وحفظها. أغلق اللعبة الآن ثم أعد فتحها لإكمال التثبيت والدخول إلى حسابك."
+    _progress.value = 100.0
+    _retry.text = "إغلاق اللعبة الآن"
+    _retry.visible = true
+
+func _on_primary_button_pressed() -> void:
+    if _restart_required:
+        get_tree().quit()
+        return
+    _start_delivery()
 
 func _launch_game() -> void:
     if _launched:

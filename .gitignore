@@ -15,3 +15,29 @@ node_modules/
 Thumbs.db
 .idea/
 wise_city_dev.db
+
+# Local credentials, signing material, and private keys
+/secrets/
+/credentials/
+/.env
+/.env.*
+!/.env.example
+!/.env.template
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.mobileprovision
+*.provisionprofile
+*.key
+*_private.pem
+private_key.pem
+android/keystore.properties
+
+# Local database journals and backups
+*.sqlite-wal
+*.sqlite-shm
+*.db-wal
+*.db-shm
+*.bak
+*.backup

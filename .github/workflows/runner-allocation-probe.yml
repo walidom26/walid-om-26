@@ -1,0 +1,29 @@
+name: GitHub Actions runner allocation probe
+
+on:
+  push:
+    branches:
+      - feature/global-account-server-characters-2026-12-13
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/runner-allocation-probe.yml"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: wise-city-runner-probe-${{ github.event.pull_request.head.sha || github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    name: Minimal hosted runner probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Confirm hosted runner allocation
+        run: |
+          echo "WISE_CITY_RUNNER_ALLOCATED"
+          uname -a
+          python3 --version

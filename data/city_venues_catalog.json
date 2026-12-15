@@ -735,6 +735,34 @@
       ]
     },
     {
+      "id": "weapon_shop_04",
+      "name_ar": "متجر الأسلحة والذخيرة 4",
+      "role": "Weapon Shop 04",
+      "district": "الحي الشرقي",
+      "position": [
+        2310,
+        0,
+        2310
+      ],
+      "category": "weapon_shop",
+      "models": [],
+      "features": [
+        "بيع الأسلحة",
+        "بيع الذخيرة",
+        "مخزون المتجر"
+      ],
+      "building_position": [
+        2310,
+        0,
+        2310
+      ],
+      "entry_position": [
+        2310,
+        0,
+        2326
+      ]
+    },
+    {
       "id": "pharmacy_01",
       "name_ar": "صيدلية 1",
       "role": "Pharmacy 01",
@@ -928,6 +956,34 @@
         1060,
         0,
         -174
+      ]
+    },
+    {
+      "id": "clothing_shop_04",
+      "name_ar": "متجر الملابس 4",
+      "role": "Clothing Store 04",
+      "district": "الحي الجنوبي الشرقي",
+      "position": [
+        2310,
+        0,
+        -2690
+      ],
+      "category": "clothing_shop",
+      "models": [],
+      "features": [
+        "ملابس يومية",
+        "أزياء رسمية",
+        "تجهيزات وأحذية"
+      ],
+      "building_position": [
+        2310,
+        0,
+        -2690
+      ],
+      "entry_position": [
+        2310,
+        0,
+        -2674
       ]
     },
     {
