@@ -45,7 +45,7 @@ def install(template_archive: Path, build_dir: Path, version: str) -> None:
     if not (build_dir / "gradlew").is_file():
         raise SystemExit("Android source template did not provide android/build/gradlew.")
     (build_dir / ".gdignore").write_text("", encoding="utf-8")
-    (project_android_dir / ".build_version").write_text(version + "\\n", encoding="utf-8")
+    (project_android_dir / ".build_version").write_text(version + "\n", encoding="utf-8")
     print(f"Installed Android Gradle template; android/.build_version={version}")
 
 
