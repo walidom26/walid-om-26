@@ -6,6 +6,7 @@ on:
     paths:
       - "backend/app/main.py"
       - "scripts/main.gd"
+      - "scripts/district_builder.gd"
       - "scripts/systems/api_client.gd"
       - "scripts/systems/business_dashboard.gd"
       - "scripts/systems/v26_social_dashboard.gd"
@@ -45,6 +46,7 @@ on:
       - "backend/tests/faction_recruitment_v65_test.py"
       - "backend/app/faction_command_v40.py"
       - "scripts/main.gd"
+      - "scripts/district_builder.gd"
       - "scripts/systems/api_client.gd"
       - "scripts/ui/faction_roster_panel.gd"
       - "backend/tests/test_content_manifest_builder.py"
@@ -57,6 +59,7 @@ on:
     paths:
       - "backend/app/main.py"
       - "scripts/main.gd"
+      - "scripts/district_builder.gd"
       - "scripts/systems/api_client.gd"
       - "scripts/systems/business_dashboard.gd"
       - "scripts/systems/v26_social_dashboard.gd"
@@ -96,6 +99,7 @@ on:
       - "backend/tests/faction_recruitment_v65_test.py"
       - "backend/app/faction_command_v40.py"
       - "scripts/main.gd"
+      - "scripts/district_builder.gd"
       - "scripts/systems/api_client.gd"
       - "scripts/ui/faction_roster_panel.gd"
       - "backend/tests/test_guard_discipline_v63.py"
