@@ -9,12 +9,29 @@ import zlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tools.asset_readiness_audit import CATEGORY_PATHS, build_report, is_lfs_pointer, validate_payload
+from tools.asset_readiness_audit import CATEGORY_PATHS, build_report, is_lfs_pointer, is_tiny_png_swatch, validate_payload
 
 
 def png_chunk(kind: bytes, payload: bytes) -> bytes:
     body = kind + payload
     return struct.pack(">I", len(payload)) + body + struct.pack(">I", binascii.crc32(body) & 0xFFFFFFFF)
+
+
+def make_png(width: int, height: int) -> bytes:
+    def chunk(kind: bytes, payload: bytes) -> bytes:
+        return (
+            struct.pack(">I", len(payload))
+            + kind
+            + payload
+            + struct.pack(">I", zlib.crc32(kind + payload) & 0xFFFFFFFF)
+        )
+    scanlines = b"".join(b"\\x00" + bytes((120, 120, 120, 255)) * width for _ in range(height))
+    return (
+        b"\\x89PNG\\r\\n\\x1a\\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(scanlines))
+        + chunk(b"IEND", b"")
+    )
 
 
 class AssetReadinessAuditTests(unittest.TestCase):
@@ -131,6 +148,38 @@ class AssetReadinessAuditTests(unittest.TestCase):
             self.assertIn("role_npc_models", report["missing_categories"])
             self.assertIn("animations", report["missing_categories"])
             self.assertFalse(report["production_ready"])
+
+
+    def test_classifies_valid_one_pixel_png_as_palette_swatch_not_broken_asset(self):
+        png = make_png(1, 1)
+        self.assertTrue(is_tiny_png_swatch(Path("tile.png"), png))
+        self.assertIsNone(validate_payload(Path("tile.png"), png))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / "assets/models/props/tile.png"
+            target.parent.mkdir(parents=True)
+            target.write_bytes(png)
+            report = build_report(root)
+            self.assertEqual(report["invalid_or_unhydrated_count"], 0)
+            self.assertEqual(report["tiny_texture_swatch_count"], 1)
+            self.assertEqual(report["tiny_texture_swatches"][0]["width"], 1)
+            self.assertEqual(report["tiny_texture_swatches"][0]["height"], 1)
+
+    def test_does_not_allow_small_non_png_files_as_palette_swatches(self):
+        self.assertIn("suspiciously small", validate_payload(Path("small.jpg"), b"\\xff\\xd8" + bytes(20)))
+
+    def test_classifies_valid_16px_tile_as_auxiliary_not_production_pbr(self):
+        png = make_png(16, 16)
+        self.assertLessEqual(len(png), 100)
+        self.assertTrue(is_tiny_png_swatch(Path("tile16.png"), png))
+        self.assertIsNone(validate_payload(Path("tile16.png"), png))
+
+    def test_rejects_corrupt_tiny_png_even_if_dimensions_look_small(self):
+        png = bytearray(make_png(1, 1))
+        png[-5] ^= 0x01
+        self.assertFalse(is_tiny_png_swatch(Path("broken.png"), bytes(png)))
+        self.assertIn("suspiciously small", validate_payload(Path("broken.png"), bytes(png)))
+
 
 
 if __name__ == "__main__":
