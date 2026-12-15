@@ -123,6 +123,25 @@ def main() -> None:
                                  json={"channel_id": f"gang:{gang_id}"})
     assert inactive_token.status_code == 403, inactive_token.text
 
+    # The authenticated city-wide voice room is available to ordinary players too.
+    world_voice = client.post("/v66/voice/world-token", headers=auth(outsider_token))
+    assert world_voice.status_code == 200, world_voice.text
+    assert world_voice.json()["room"] == "wise-city-world-main"
+    assert world_voice.json()["url"] == "ws://127.0.0.1:7880"
+    assert world_voice.json()["mode"] == "world_push_to_talk"
+    assert world_voice.json()["token"]
+    unauthenticated_world_voice = client.post("/v66/voice/world-token")
+    assert unauthenticated_world_voice.status_code == 401, unauthenticated_world_voice.text
+
+    # Missing public LiveKit URL must fail closed rather than issue a misleading token.
+    configured_url = os.environ.get("LIVEKIT_PUBLIC_URL", "")
+    os.environ["LIVEKIT_PUBLIC_URL"] = ""
+    try:
+        unavailable_world_voice = client.post("/v66/voice/world-token", headers=auth(outsider_token))
+        assert unavailable_world_voice.status_code == 503, unavailable_world_voice.text
+    finally:
+        os.environ["LIVEKIT_PUBLIC_URL"] = configured_url
+
     print("V67 radio authorization passed: faction-only, exact gang-only, off-duty faction unlock, no shared channels, inactive gang revoked.")
 
 
