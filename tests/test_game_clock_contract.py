@@ -19,6 +19,15 @@ def test_game_clock_exposes_date_and_seconds_precision_time():
     assert '%02d:%02d:%02d' in clock
 
 
+def test_hud_displays_game_clock_and_world_lighting_uses_same_hour():
+    main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
+    assert 'game_clock_label.text = "%s  |  %s  %s"' in main
+    assert "GameClock.label_text()" in main
+    assert "GameClock.date_text()" in main
+    assert "GameClock.time_text(true)" in main
+    assert "var game_clock: Dictionary = GameClock.datetime_dict()" in main
+
+
 def test_race_schedule_does_not_disclose_location_timezone_to_players():
     schedule = (ROOT / "backend/app/v56_weekly_race_schedule.py").read_text(encoding="utf-8")
     assert '"clock_label": "توقيت اللعبة"' in schedule
