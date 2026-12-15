@@ -9,12 +9,29 @@ import zlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tools.asset_readiness_audit import CATEGORY_PATHS, build_report, is_lfs_pointer, validate_payload
+from tools.asset_readiness_audit import CATEGORY_PATHS, build_report, is_lfs_pointer, is_tiny_png_swatch, validate_payload
 
 
 def png_chunk(kind: bytes, payload: bytes) -> bytes:
     body = kind + payload
     return struct.pack(">I", len(payload)) + body + struct.pack(">I", binascii.crc32(body) & 0xFFFFFFFF)
+
+
+def make_png(width: int, height: int) -> bytes:
+    def chunk(kind: bytes, payload: bytes) -> bytes:
+        return (
+            struct.pack(">I", len(payload))
+            + kind
+            + payload
+            + struct.pack(">I", zlib.crc32(kind + payload) & 0xFFFFFFFF)
+        )
+    scanlines = b"".join(b"\x00" + bytes((120, 120, 120, 255)) * width for _ in range(height))
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(scanlines))
+        + chunk(b"IEND", b"")
+    )
 
 
 class AssetReadinessAuditTests(unittest.TestCase):
@@ -55,6 +72,45 @@ class AssetReadinessAuditTests(unittest.TestCase):
         self.assertLessEqual(len(tiny_png), 100)
         self.assertIsNone(validate_payload(Path("tile.png"), tiny_png))
 
+    def test_validates_tiff_openexr_and_radiance_hdr_signatures(self):
+        self.assertIsNone(validate_payload(Path("surface.tif"), b"II*\x00" + bytes(120)))
+        self.assertIsNone(validate_payload(Path("sky.exr"), b"\x76\x2f\x31\x01" + bytes(120)))
+        self.assertIsNone(validate_payload(Path("sky.hdr"), b"#?RADIANCE\n" + bytes(120)))
+        self.assertIn("invalid TIFF", validate_payload(Path("surface.tif"), bytes(128)))
+        self.assertIn("invalid OpenEXR", validate_payload(Path("sky.exr"), bytes(128)))
+        self.assertIn("invalid Radiance HDR", validate_payload(Path("sky.hdr"), bytes(128)))
+
+    def test_report_counts_new_external_intake_categories_separately(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            glb = b"glTF" + struct.pack("<II", 2, 128) + bytes(116)
+            category_files = {
+                "mint_cc0_architecture_and_interiors": "building.glb",
+                "additional_vehicle_models": "vehicle.glb",
+                "premium_building_models": "tower.glb",
+                "world_detail_models": "tree.glb",
+                "polyhaven_models": "prop.glb",
+                "cc0_animation_pack": "walk.glb",
+            }
+            for category, filename in category_files.items():
+                folder = root / CATEGORY_PATHS[category][0]
+                folder.mkdir(parents=True, exist_ok=True)
+                (folder / filename).write_bytes(glb)
+            texture_folder = root / CATEGORY_PATHS["external_pbr_texture_maps"][0]
+            texture_folder.mkdir(parents=True, exist_ok=True)
+            (texture_folder / "asphalt.png").write_bytes(b"\x89PNG\r\n\x1a\n" + bytes(120))
+            environment_folder = root / CATEGORY_PATHS["environment_surface_and_sky_maps"][0]
+            environment_folder.mkdir(parents=True, exist_ok=True)
+            (environment_folder / "sky.hdr").write_bytes(b"#?RADIANCE\n" + bytes(120))
+
+            report = build_report(root)
+
+            for category in category_files:
+                self.assertEqual(report["categories"][category]["file_count"], 1)
+            self.assertEqual(report["categories"]["external_pbr_texture_maps"]["file_count"], 1)
+            self.assertEqual(report["categories"]["environment_surface_and_sky_maps"]["file_count"], 1)
+            self.assertFalse(report["production_ready"])
+
     def test_present_and_valid_files_do_not_certify_production_readiness(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -92,6 +148,38 @@ class AssetReadinessAuditTests(unittest.TestCase):
             self.assertIn("role_npc_models", report["missing_categories"])
             self.assertIn("animations", report["missing_categories"])
             self.assertFalse(report["production_ready"])
+
+
+    def test_classifies_valid_one_pixel_png_as_palette_swatch_not_broken_asset(self):
+        png = make_png(1, 1)
+        self.assertTrue(is_tiny_png_swatch(Path("tile.png"), png))
+        self.assertIsNone(validate_payload(Path("tile.png"), png))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / "assets/models/props/tile.png"
+            target.parent.mkdir(parents=True)
+            target.write_bytes(png)
+            report = build_report(root)
+            self.assertEqual(report["invalid_or_unhydrated_count"], 0)
+            self.assertEqual(report["tiny_texture_swatch_count"], 1)
+            self.assertEqual(report["tiny_texture_swatches"][0]["width"], 1)
+            self.assertEqual(report["tiny_texture_swatches"][0]["height"], 1)
+
+    def test_does_not_allow_small_non_png_files_as_palette_swatches(self):
+        self.assertIn("suspiciously small", validate_payload(Path("small.jpg"), b"\xff\xd8" + bytes(20)))
+
+    def test_classifies_valid_16px_tile_as_auxiliary_not_production_pbr(self):
+        png = make_png(16, 16)
+        self.assertLessEqual(len(png), 100)
+        self.assertTrue(is_tiny_png_swatch(Path("tile16.png"), png))
+        self.assertIsNone(validate_payload(Path("tile16.png"), png))
+
+    def test_rejects_corrupt_tiny_png_even_if_dimensions_look_small(self):
+        png = bytearray(make_png(1, 1))
+        png[-5] ^= 0x01
+        self.assertFalse(is_tiny_png_swatch(Path("broken.png"), bytes(png)))
+        self.assertIn("suspiciously small", validate_payload(Path("broken.png"), bytes(png)))
+
 
 
 if __name__ == "__main__":
