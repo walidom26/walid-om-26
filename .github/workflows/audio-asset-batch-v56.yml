@@ -17,10 +17,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - name: Checkout PR branch
+      - name: Checkout PR branch with hydrated LFS assets
         uses: actions/checkout@v4
         with:
           ref: ${{ github.head_ref || github.ref_name }}
+          lfs: true
           token: ${{ secrets.GITHUB_TOKEN }}
       - name: Validate audio importer syntax
         run: python3 -m py_compile scripts/audio/import_audio_batch_v56.py
