@@ -4220,6 +4220,7 @@ JOB_CATALOG_V22 = {
  "pilot":("طيار مدني","مطار المدينة","المطار ← مطار الساحل",280,520,4,["أكمل فحص ما قبل الرحلة","أكمل مسار الرحلة"]),
  "courier_bike":("مندوب دراجة","سوق المدينة","السوق ← الحي القديم",80,170,1,["استلم الطلب","سلّم الطلب"]),
  "security":("حارس أمن","مركز الأمن الخاص","المركز ← نقطة الحراسة",130,250,2,["استلم الموقع","أكمل الدورية"]),
+ "street_racer":("متسابق سيارات","حلبة سباقات المدينة","منطقة الفحص الفني ← بوابة الانطلاق ← نقاط المسار ← خط النهاية",140,320,2,["اجتياز فحص المركبة والسلامة","الانطلاق بعد إشارة السباق","اجتياز نقاط المسار بالترتيب","عبور خط النهاية وتسجيل الزمن"]),
 }
 class V22EconomyAudit(Base):
     __tablename__="v22_economy_audit"
@@ -4392,6 +4393,7 @@ def v22_my_job(account:Account=Depends(current_account),db:Session=Depends(db_de
 @app.post("/v22/jobs/accept")
 def v22_accept_job(data:V22JobStartIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     if data.job_id not in JOB_CATALOG_V22: raise HTTPException(404,"Unknown job")
+    if data.job_id=="street_racer": raise HTTPException(409,"استخدم لوحة سباقات المدينة لاختيار سباق السيارات")
     p=_v22_profile(db,account.id); cat=JOB_CATALOG_V22[data.job_id]
     if p.level<cat[5]: raise HTTPException(403,"Character level is too low")
     # A running shift is bound to the job selected when it started. Prevent
@@ -4404,6 +4406,7 @@ def v22_accept_job(data:V22JobStartIn,account:Account=Depends(current_account),d
 def v22_start_job(account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     p=_v22_profile(db,account.id); jid=p.job if p.job in JOB_CATALOG_V22 else None
     if not jid: raise HTTPException(400,"Choose an eligible V22 job first")
+    if jid=="street_racer": raise HTTPException(409,"استخدم لوحة سباقات المدينة؛ لا تُحتسب مهنة السباق عبر مهام عامة")
     if db.scalar(select(JobRun).where(JobRun.account_id==account.id,JobRun.status=="active")): raise HTTPException(409,"A job run is already active")
     run=JobRun(account_id=account.id,job_id=jid,started_at=int(time.time())); db.add(run); db.commit(); db.refresh(run)
     return {"run_id":run.id,"job_id":jid,"location":JOB_CATALOG_V22[jid][1],"stages":JOB_CATALOG_V22[jid][6],"started_at":run.started_at}
@@ -4415,6 +4418,7 @@ def v22_job_progress(data:V22JobProgressIn,account:Account=Depends(current_accou
     # concurrent requests from both advancing the same run at once on PostgreSQL.
     run=db.scalar(select(JobRun).where(JobRun.id==data.run_id).with_for_update())
     if not run or run.account_id!=account.id or run.status!="active": raise HTTPException(404,"Active job run not found")
+    if run.job_id=="street_racer": raise HTTPException(409,"سباق السيارات لا يقبل مراحل الوظائف العامة؛ استخدم نقاط السباق المعتمدة")
     stages=JOB_CATALOG_V22.get(run.job_id,(None,None,None,0,0,0,[]))[6]
     done=db.scalars(select(V22JobProgress).where(V22JobProgress.run_id==run.id).order_by(V22JobProgress.id)).all()
     idx=len(done)
@@ -4437,6 +4441,7 @@ def v22_complete_job(run_id:int,account:Account=Depends(current_account),db:Sess
     run=db.scalar(select(JobRun).where(JobRun.id==run_id).with_for_update())
     if not run or run.account_id!=account.id: raise HTTPException(404,"Job run not found")
     if run.status!="active": raise HTTPException(409,"Job already completed")
+    if run.job_id=="street_racer": raise HTTPException(409,"لا تُصرف مكافأة السباق عبر إكمال الوظائف العامة")
     # Serialize all paid completions for this account, not merely this run.
     # Locking only JobRun allows two different active runs to pass the daily
     # cap check concurrently and both issue a payout at the limit.
@@ -5080,3 +5085,12 @@ register_v66_voice(app, current_account, livekit_access_token, configured_liveki
 # V67: membership-authorized faction and gang radio channels.
 from app.faction_radio_v67 import register_v67_radio
 register_v67_radio(app, current_account, db_dep, FactionMembership, livekit_access_token, configured_livekit_public_url)
+
+
+# V56: fixed weekly Friday 20:00 race schedule (+01:00 game clock).
+from app.v56_weekly_race_schedule import register_v56_weekly_race
+register_v56_weekly_race(app)
+
+# V57: separate USD/Gold balances and admin-reviewed weekly city sprint prizes.
+from app.v57_economy_and_race_prizes import register_v57_economy
+register_v57_economy(app, engine, SessionLocal, current_account, admin_account, Profile, WalletTransaction)

@@ -118,7 +118,7 @@ def test_challenge_run_requires_registration_and_validates_checkpoints(monkeypat
     assert client.post("/v50/challenges/city_sprint/start", headers=headers).status_code == 403
     assert client.post("/v50/challenges/city_sprint/join", headers=headers).status_code == 200
 
-    clock = {"now": 10_000}
+    clock = {"now": 1_796_410_800}
     monkeypatch.setattr(runs_module.time, "time", lambda: clock["now"])
     started = client.post("/v50/challenges/city_sprint/start", headers=headers)
     assert started.status_code == 200, started.text
@@ -152,11 +152,11 @@ def test_challenge_run_requires_registration_and_validates_checkpoints(monkeypat
                                json={"checkpoint_index":checkpoint}, headers=headers)
         assert response.status_code == 200, response.text
 
-    assert response.json()["status"] == "completed"
+    assert response.json()["status"] == "provisional"
     assert response.json()["elapsed_ms"] == 64_000
-    assert response.json()["reward"] == 200
-    assert response.json()["xp_awarded"] == 8
-    assert response.json()["prize_status"] == "paid"
+    assert response.json()["reward"] == 0
+    assert response.json()["xp_awarded"] == 0
+    assert response.json()["prize_status"] == "admin_review"
     # A replayed final checkpoint cannot complete or pay the same run twice.
     duplicate_finish = client.post(
         f"/v50/challenges/runs/{run_id}/checkpoint",
@@ -166,17 +166,17 @@ def test_challenge_run_requires_registration_and_validates_checkpoints(monkeypat
     with SessionLocal() as db:
         account = db.scalar(select(Account).where(Account.email == "league-runner@test.invalid"))
         profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
-        assert profile.cash == 2700
-        assert profile.xp == 8
+        assert profile.cash == 2500
+        assert profile.xp == 0
         prize_rows = db.scalars(select(V22EconomyAudit).where(
             V22EconomyAudit.account_id == account.id,
             V22EconomyAudit.kind == "challenge_prize",
         )).all()
-        assert len(prize_rows) == 1 and prize_rows[0].delta == 200
+        assert len(prize_rows) == 0
     board = client.get("/v50/challenges/city_sprint/leaderboard")
     assert board.status_code == 200
     assert board.json()["results"][0]["player"] == "Runner"
-    assert "ثلاث محاولات" in board.json()["notice"]
+    assert "الجمعة" in board.json()["notice"]
 
 
 def test_challenge_run_is_private_and_too_fast_attempt_is_invalid(monkeypatch):
@@ -205,17 +205,17 @@ def test_abandoned_challenge_run_expires_and_can_restart(monkeypatch):
     import app.v50_challenge_runs as runs_module
 
     headers = register("league-expiry@test.invalid", "ExpiryRunner")
-    assert client.post("/v50/challenges/city_sprint/join", headers=headers).status_code == 200
+    assert client.post("/v50/challenges/desert_drift/join", headers=headers).status_code == 200
     clock = {"now": 30_000}
     monkeypatch.setattr(runs_module.time, "time", lambda: clock["now"])
 
-    first = client.post("/v50/challenges/city_sprint/start", headers=headers)
+    first = client.post("/v50/challenges/desert_drift/start", headers=headers)
     assert first.status_code == 200
     first_id = first.json()["run_id"]
-    assert client.post("/v50/challenges/city_sprint/start", headers=headers).status_code == 409
+    assert client.post("/v50/challenges/desert_drift/start", headers=headers).status_code == 409
 
     clock["now"] += 601
-    second = client.post("/v50/challenges/city_sprint/start", headers=headers)
+    second = client.post("/v50/challenges/desert_drift/start", headers=headers)
     assert second.status_code == 200, second.text
     second_id = second.json()["run_id"]
     with SessionLocal() as db:
@@ -253,13 +253,13 @@ def test_challenge_prizes_stop_after_three_paid_runs_per_utc_day(monkeypatch):
     import app.v50_challenge_runs as runs_module
 
     headers = register("league-prize-cap@test.invalid", "PrizeCap")
-    assert client.post("/v50/challenges/city_sprint/join", headers=headers).status_code == 200
+    assert client.post("/v50/challenges/desert_drift/join", headers=headers).status_code == 200
     clock = {"now": 50_000}
     monkeypatch.setattr(runs_module.time, "time", lambda: clock["now"])
-    course = [(0, -48), (48, -48), (72, 0), (48, 48), (0, 72)]
+    course = [(335, 270), (424, 218), (470, 300), (393, 354), (350, 325)]
     rewards = []
     for attempt in range(4):
-        started = client.post("/v50/challenges/city_sprint/start", headers=headers)
+        started = client.post("/v50/challenges/desert_drift/start", headers=headers)
         assert started.status_code == 200, started.text
         run_id = started.json()["run_id"]
         for checkpoint, (x, z) in enumerate(course, start=1):
@@ -272,11 +272,11 @@ def test_challenge_prizes_stop_after_three_paid_runs_per_utc_day(monkeypatch):
             assert response.status_code == 200, response.text
         rewards.append(response.json()["reward"])
         assert response.json()["prize_status"] == ("paid" if attempt < 3 else "daily_limit")
-    assert rewards == [200, 200, 200, 0]
+    assert rewards == [220, 220, 220, 0]
     with SessionLocal() as db:
         account = db.scalar(select(Account).where(Account.email == "league-prize-cap@test.invalid"))
         profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
-        assert profile.cash == 3100
+        assert profile.cash == 3160
         prize_rows = db.scalars(select(V22EconomyAudit).where(
             V22EconomyAudit.account_id == account.id,
             V22EconomyAudit.kind == "challenge_prize",
