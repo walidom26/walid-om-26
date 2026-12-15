@@ -6,7 +6,6 @@ from typing import Iterable
 ROUND_BREAK_SECONDS = 180
 REGISTRATION_LEAD_SECONDS = 900
 ENTRY_FEE_CASH = 30_000
-FINALIST_REWARD = {"cash": 100_000, "gold": 0}
 PODIUM_REWARDS = {
     1: {"cash": 800_000, "gold": 30},
     2: {"cash": 500_000, "gold": 20},
@@ -65,7 +64,7 @@ def evaluate_round(round_number: int, entrants: Iterable[int], finish_order: Ite
     }
 
 def final_prizes(finalist_ids: Iterable[int], podium_order: Iterable[int]) -> list[dict]:
-    """Top ten receive $100k; podium adds cash and Gold, never a shared Gold grant."""
+    """Pay top three their stated cash+Gold only; places 4–10 get $100k cash."""
     finalists = list(dict.fromkeys(int(x) for x in finalist_ids))
     if len(finalists) != 10:
         raise ValueError("the final must contain exactly 10 finalists")
@@ -83,12 +82,12 @@ def final_prizes(finalist_ids: Iterable[int], podium_order: Iterable[int]) -> li
     results = []
     for pid in finalists:
         place = places.get(pid)
-        bonus = PODIUM_REWARDS.get(place, {"cash": 0, "gold": 0})
+        if place is not None:
+            prize = PODIUM_REWARDS[place]
+        else:
+            prize = {"cash": 100_000, "gold": 0}
         results.append({
             "account_id": pid, "place": place,
-            "cash": FINALIST_REWARD["cash"] + bonus["cash"],
-            "gold": bonus["gold"],
-            "finalist_cash": FINALIST_REWARD["cash"],
-            "finalist_gold": 0,
+            "cash": prize["cash"], "gold": prize["gold"],
         })
     return results
