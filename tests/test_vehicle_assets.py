@@ -10,9 +10,9 @@ class VehicleAssetTests(unittest.TestCase):
     def setUpClass(cls):
         cls.manifest=json.loads((ROOT/'assets/models/vehicles/vehicle_asset_manifest.json').read_text())
         cls.records=cls.manifest['vehicles']
-    def test_exactly_35_models(self):
-        self.assertEqual(self.manifest['count'],35)
-        self.assertEqual(len(self.records),35)
+    def test_exactly_36_models(self):
+        self.assertEqual(self.manifest['count'],36)
+        self.assertEqual(len(self.records),36)
     def test_unique_ids_and_paths(self):
         ids=[r['id'] for r in self.records]
         paths=[r['path'] for r in self.records]
@@ -38,13 +38,17 @@ class VehicleAssetTests(unittest.TestCase):
         for r in self.records:
             if str(r['license']).startswith('Original WISE CITY RP'):
                 continue
-            self.assertIn('CC BY 4.0',r['license'],r['id'])
             self.assertIn('source_license',r,r['id'])
             license_path=ROOT/r['source_license'].replace('res://','')
             self.assertTrue(license_path.is_file(),f'missing source license: {r["id"]}')
             license_text=license_path.read_text(encoding='utf-8')
-            self.assertIn('vinish.dev',license_text,r['id'])
-            self.assertIn('CC BY 4.0',license_text,r['id'])
+            if 'CC0-1.0' in r['license'] or 'CC0 1.0' in r['license']:
+                self.assertIn('CC0-1.0',license_text,r['id'])
+                self.assertIn('creativecommons.org/publicdomain/zero/1.0/legalcode',license_text,r['id'])
+            else:
+                self.assertIn('CC BY 4.0',r['license'],r['id'])
+                self.assertIn('vinish.dev',license_text,r['id'])
+                self.assertIn('CC BY 4.0',license_text,r['id'])
 
     def test_matches_backend_vehicle_catalog(self):
         source=(ROOT/'backend/app/main.py').read_text(encoding='utf-8')
@@ -85,6 +89,7 @@ class VehicleAssetTests(unittest.TestCase):
             'track_day_coupe': 'user_track_day_coupe',
             'rear_engine_sports_coupe': 'user_rear_engine_sports_coupe',
             'hypercar': 'user_hypercar',
+            'spectral_gt_rs': 'user_spectral_gt_rs',
         }.items():
             self.assertIn(f'"{model_id}": "{asset_id}"', source)
         self.assertIn('func _resolve_user_pack_path(asset_id: String)', source)
@@ -102,7 +107,8 @@ class VehicleAssetTests(unittest.TestCase):
                  'user_luxury_suv','user_boxy_off_roader','user_police_car','user_police_suv',
                  'user_chopper','user_scooter','user_moped','user_enduro_motorcycle',
                  'user_luxury_limousine','user_grand_tourer','user_drag_coupe',
-                 'user_track_day_coupe','user_rear_engine_sports_coupe','user_hypercar']
+                 'user_track_day_coupe','user_rear_engine_sports_coupe','user_hypercar',
+                 'user_spectral_gt_rs']
         hashes=[]
         for asset_id in aliases:
             self.assertIn(asset_id,records)
