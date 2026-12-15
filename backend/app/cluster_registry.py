@@ -1,12 +1,14 @@
-"""Shared session/presence registry for multi-server deployments.
+"""Shared Redis-backed account session and presence registry.
 
-Development may use process-local presence. Production requires a healthy,
-shared Redis registry and fails closed rather than silently splitting presence.
+Production never silently falls back to process-local state. Session ownership
+tokens ensure that a stale socket from an older connection cannot unregister a
+newer connection on another worker or shard.
 """
 from __future__ import annotations
 
 import json
 import os
+import secrets
 import time
 from typing import Any
 
@@ -15,6 +17,44 @@ try:
 except ImportError:  # pragma: no cover - dependency is pinned in production
     redis = None
 
+
+_REGISTER_LUA = """
+local old = redis.call('GET', KEYS[1])
+if old then
+  local ok, decoded = pcall(cjson.decode, old)
+  if ok and decoded.server_id and decoded.server_id ~= ARGV[2] then
+    redis.call('ZREM', 'wise:presence:' .. decoded.server_id, ARGV[1])
+  end
+end
+redis.call('SET', KEYS[1], ARGV[3], 'EX', ARGV[4])
+redis.call('ZADD', KEYS[2], ARGV[5], ARGV[1])
+return 1
+"""
+
+_REMOVE_LUA = """
+local current = redis.call('GET', KEYS[1])
+if not current then return 0 end
+local ok, decoded = pcall(cjson.decode, current)
+if not ok then return 0 end
+if decoded.session_token ~= ARGV[2] or decoded.server_id ~= ARGV[3] then return 0 end
+redis.call('DEL', KEYS[1])
+redis.call('ZREM', KEYS[2], ARGV[1])
+return 1
+"""
+
+
+_TOUCH_LUA = """
+local current = redis.call('GET', KEYS[1])
+if not current then return 0 end
+local ok, decoded = pcall(cjson.decode, current)
+if not ok then return 0 end
+if decoded.session_token ~= ARGV[2] or decoded.server_id ~= ARGV[3] then return 0 end
+decoded.last_seen = tonumber(ARGV[4])
+decoded.room = ARGV[5]
+redis.call('SET', KEYS[1], cjson.encode(decoded), 'EX', ARGV[6])
+redis.call('ZADD', KEYS[2], ARGV[4], ARGV[1])
+return 1
+"""
 
 class ClusterRegistry:
     def __init__(self) -> None:
@@ -62,33 +102,92 @@ class ClusterRegistry:
     def _presence_key(self) -> str:
         return f"wise:presence:{self.server_id}"
 
-    def register(self, account_id: int, room: str) -> None:
+    def register(self, account_id: int, room: str, session_token: str) -> None:
+        if not session_token or len(session_token) < 16:
+            raise ValueError("A per-connection session token is required")
         now = time.time()
-        payload = {"account_id": int(account_id), "server_id": self.server_id, "room": room[:40], "last_seen": now}
+        payload = {
+            "account_id": int(account_id),
+            "server_id": self.server_id,
+            "room": room[:40],
+            "last_seen": now,
+            "session_token": session_token,
+        }
         if self._redis is not None:
             try:
-                data = json.dumps(payload, separators=(",", ":"))
-                self._redis.set(self._session_key(account_id), data, ex=self.ttl_seconds)
-                self._redis.zadd(self._presence_key(), {str(account_id): now})
+                self._redis.eval(
+                    _REGISTER_LUA,
+                    2,
+                    self._session_key(account_id),
+                    self._presence_key(),
+                    str(int(account_id)),
+                    self.server_id,
+                    json.dumps(payload, separators=(",", ":")),
+                    str(self.ttl_seconds),
+                    str(now),
+                )
                 return
             except Exception as exc:
                 self._redis_failed(exc)
         self._require_redis()
+        previous = self._local.get(int(account_id))
         self._local[int(account_id)] = payload
+        # The local registry represents this process only; ownership is still
+        # checked before cleanup so stale connection callbacks are harmless.
+        if previous and previous.get("session_token") == session_token:
+            previous.update(payload)
 
-    def touch(self, account_id: int, room: str) -> None:
-        self.register(account_id, room)
-
-    def remove(self, account_id: int) -> None:
+    def touch(self, account_id: int, room: str, session_token: str) -> bool:
+        if not session_token:
+            return False
+        now = time.time()
         if self._redis is not None:
             try:
-                self._redis.delete(self._session_key(account_id))
-                self._redis.zrem(self._presence_key(), str(account_id))
-                return
+                return bool(self._redis.eval(
+                    _TOUCH_LUA,
+                    2,
+                    self._session_key(account_id),
+                    self._presence_key(),
+                    str(int(account_id)),
+                    session_token,
+                    self.server_id,
+                    str(now),
+                    room[:40],
+                    str(self.ttl_seconds),
+                ))
             except Exception as exc:
                 self._redis_failed(exc)
         self._require_redis()
+        current = self._local.get(int(account_id))
+        if not current or current.get("session_token") != session_token:
+            return False
+        current["last_seen"] = now
+        current["room"] = room[:40]
+        return True
+
+    def remove(self, account_id: int, session_token: str) -> bool:
+        if not session_token:
+            return False
+        if self._redis is not None:
+            try:
+                removed = self._redis.eval(
+                    _REMOVE_LUA,
+                    2,
+                    self._session_key(account_id),
+                    self._presence_key(),
+                    str(int(account_id)),
+                    session_token,
+                    self.server_id,
+                )
+                return bool(removed)
+            except Exception as exc:
+                self._redis_failed(exc)
+        self._require_redis()
+        current = self._local.get(int(account_id))
+        if not current or current.get("session_token") != session_token:
+            return False
         self._local.pop(int(account_id), None)
+        return True
 
     def online_count(self) -> int:
         cutoff = time.time() - self.ttl_seconds
