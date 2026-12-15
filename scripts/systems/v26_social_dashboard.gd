@@ -54,6 +54,8 @@ func _build() -> void:
     root.add_child(_label("المكالمات الصوتية غير مفعّلة: يعرض النظام signaling-only فقط حتى نشر WebRTC/SFU وTURN فعليين.", 13, GOLD))
     var row1 := HBoxContainer.new(); root.add_child(row1)
     row1.add_child(_button("كتالوج V26", func(): V26WorldService.catalog(), true)); row1.add_child(_button("حالة العالم", func(): V26WorldService.world_state())); row1.add_child(_button("الفعاليات", func(): V26WorldService.events())); row1.add_child(_button("الحوادث", func(): V26WorldService.incidents()))
+    row1.add_child(_button("المهام اليومية V52", func(): ApiClient.fetch_v52_daily_missions(), true))
+    row1.add_child(_button("استلام مكافأة المهمة", func(): ApiClient.claim_v52_daily_mission("two_civilian_jobs")))
     var card := PanelContainer.new(); card.add_theme_stylebox_override("panel", _style(CARD)); root.add_child(card)
     var social := VBoxContainer.new(); social.add_theme_constant_override("separation", 7); card.add_child(social); social.add_child(_label("العلاقات، الهدايا، المجموعات والراديو", 17, GOLD))
     target_input = _line("رقم حساب الصديق/المستلم"); social.add_child(target_input)
@@ -118,7 +120,7 @@ func _create_visit() -> void:
 
 func _on_request_finished(operation: String, success: bool, payload: Dictionary) -> void:
     if not visible: return
-    if not operation.begins_with("v26_"): return
+    if not operation.begins_with("v26_") and not operation.begins_with("v52_"): return
     if not success:
         status_line.text = "رفض/خطأ الخادم: " + str(payload.get("detail", payload)); status_line.add_theme_color_override("font_color", Color("#ff8e8e")); return
     status_line.text = "اكتمل الطلب الحقيقي: " + operation; status_line.add_theme_color_override("font_color", GOLD)
