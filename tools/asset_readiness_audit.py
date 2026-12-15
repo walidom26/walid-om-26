@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import struct
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -42,6 +43,54 @@ def is_lfs_pointer(data: bytes) -> bool:
     return data.startswith(b"version https://git-lfs.github.com/spec/v1")
 
 
+def png_dimensions(data: bytes) -> tuple[int, int] | None:
+    if len(data) < 24 or not data.startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
+        return None
+    return struct.unpack(">II", data[16:24])
+
+
+def is_valid_png_container(data: bytes) -> bool:
+    if not data.startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
+        return False
+    offset = 8
+    saw_ihdr = False
+    saw_iend = False
+    while offset + 12 <= len(data):
+        length = struct.unpack(">I", data[offset:offset + 4])[0]
+        chunk_type = data[offset + 4:offset + 8]
+        chunk_end = offset + 8 + length
+        if chunk_end + 4 > len(data):
+            return False
+        chunk_data = data[offset + 8:chunk_end]
+        expected_crc = struct.unpack(">I", data[chunk_end:chunk_end + 4])[0]
+        if zlib.crc32(chunk_type + chunk_data) & 0xFFFFFFFF != expected_crc:
+            return False
+        if chunk_type == b"IHDR":
+            if saw_ihdr or length != 13:
+                return False
+            saw_ihdr = True
+        elif chunk_type == b"IEND":
+            if length != 0:
+                return False
+            saw_iend = True
+            offset = chunk_end + 4
+            break
+        offset = chunk_end + 4
+    return saw_ihdr and saw_iend and offset == len(data)
+
+
+def is_tiny_png_swatch(path: Path, data: bytes) -> bool:
+    if path.suffix.lower() != ".png" or len(data) > 100:
+        return False
+    dimensions = png_dimensions(data)
+    return bool(
+        dimensions
+        and 1 <= dimensions[0] <= 32
+        and 1 <= dimensions[1] <= 32
+        and is_valid_png_container(data)
+    )
+
+
 def validate_payload(path: Path, data: bytes) -> str | None:
     if is_lfs_pointer(data):
         return "Git LFS pointer was not hydrated"
@@ -68,10 +117,11 @@ def validate_payload(path: Path, data: bytes) -> str | None:
         return "invalid OpenEXR payload"
     elif suffix == ".hdr" and not data.startswith((b"#?RADIANCE", b"#?RGBE")):
         return "invalid Radiance HDR payload"
-    # Tiny PNG/WebP/JPEG textures can be legitimate atlas/UI tiles. Their
-    # format signatures are validated above, so do not reject them solely
-    # because the compressed image is <= 100 bytes.
-    if len(data) <= 100 and suffix not in {".png", ".jpg", ".jpeg", ".webp"}:
+    # Only a complete, CRC-validated tiny PNG is accepted as a palette swatch.
+    # Small JPEG/WebP headers or truncated PNGs are not production textures.
+    if is_tiny_png_swatch(path, data):
+        return None
+    if len(data) <= 100:
         return "suspiciously small asset payload"
     return None
 
@@ -80,6 +130,7 @@ def build_report(root: Path = ROOT) -> dict:
     asset_root = root / "assets"
     files = sorted(p for p in asset_root.rglob("*") if p.is_file() and p.suffix.lower() in EXTENSIONS)
     invalid = []
+    tiny_swatches = []
     asset_sizes = []
     extension_summary = {}
     for path in files:
@@ -95,6 +146,16 @@ def build_report(root: Path = ROOT) -> dict:
         summary = extension_summary.setdefault(extension, {"file_count": 0, "size_bytes": 0})
         summary["file_count"] += 1
         summary["size_bytes"] += size_bytes
+        if is_tiny_png_swatch(path, data):
+            width, height = png_dimensions(data)
+            tiny_swatches.append({
+                "path": relative_path,
+                "width": width,
+                "height": height,
+                "bytes": size_bytes,
+                "classification": "valid low-resolution tile/swatch; not a production PBR map",
+            })
+            continue
         problem = validate_payload(path, data)
         if problem:
             invalid.append({"path": str(path.relative_to(root)), "error": problem})
@@ -136,12 +197,14 @@ def build_report(root: Path = ROOT) -> dict:
         "largest_assets": sorted(asset_sizes, key=lambda item: item["size_bytes"], reverse=True)[:20],
         "invalid_or_unhydrated_count": len(invalid),
         "invalid_or_unhydrated": invalid,
+        "tiny_texture_swatch_count": len(tiny_swatches),
+        "tiny_texture_swatches": tiny_swatches,
         "categories": categories,
         "missing_categories": missing,
         "asset_integrity_passed": asset_integrity_passed,
         "production_ready": False,
         "production_blockers": production_blockers,
-        "note": "This report validates payload integrity and category presence only. It never certifies production readiness; all listed production blockers require separate evidence.",
+        "note": "This report validates payload integrity and category presence only. It never certifies production readiness; all listed production blockers require separate evidence. CRC-validated PNG tiles up to 32x32 are reported separately and are not counted as production PBR materials.",
     }
 
 
@@ -155,6 +218,7 @@ def main() -> int:
     output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"Asset files scanned: {report['asset_file_count']}")
     print(f"Invalid/unhydrated files: {report['invalid_or_unhydrated_count']}")
+    print(f"Valid low-resolution tile swatches (not PBR maps): {report['tiny_texture_swatch_count']}")
     print(f"Missing asset categories: {', '.join(report['missing_categories']) or 'none'}")
     print(f"Asset payload integrity: {'PASS' if report['asset_integrity_passed'] else 'FAIL'}")
     print("Production readiness: NOT CERTIFIED (requires separate visual, runtime, licensing, retargeting, and Android device validation)")
