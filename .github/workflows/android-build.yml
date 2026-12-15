@@ -409,7 +409,7 @@ jobs:
           [node name="AccountFlowRuntime" type="Node"]
           script = ExtResource("1")
           EOF
-          "$GODOT_BIN" --headless --path . res://tests/account_flow_runtime.ci.tscn 2>&1 | tee /tmp/godot-account-flow.log
+          timeout 180s "$GODOT_BIN" --headless --path . --quit-after 6000 res://tests/account_flow_runtime.ci.tscn 2>&1 | tee /tmp/godot-account-flow.log
           if grep -E '^(ERROR:|SCRIPT ERROR:|Parse Error:|Assertion failed:)' /tmp/godot-account-flow.log; then
             echo "Global-account and per-server character runtime flow failed."
             cat /tmp/wise-city-account-api.log
