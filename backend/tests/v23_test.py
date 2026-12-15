@@ -28,7 +28,7 @@ applicant,ap_id=register("applicant-v23@example.com","ApplicantV23")
 admin,admin_id=register("admin-v23@example.com","AdminV23")
 with SessionLocal() as db:
     db.get(Account,admin_id).role="owner"
-    rows=[(pid,"police",7,"swat"),(aid,"army",9,"logistics"),(gid,"republican_guard",18,"convoy"),(eid,"ems",4,"emergency"),(ap_id,"republican_guard",8,"convoy")]
+    rows=[(pid,"police",7,"swat"),(aid,"army",9,"logistics"),(gid,"republican_guard",18,"convoy"),(eid,"ems",4,"emergency"),(ap_id,"republican_guard",10,"convoy")]
     for account_id,faction,rank,unit in rows:
         profile=db.scalar(select(Profile).where(Profile.account_id==account_id)); profile.faction=faction
         db.add(FactionMembership(account_id=account_id,faction_id=faction,rank=rank,on_duty=True))
