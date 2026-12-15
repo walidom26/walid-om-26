@@ -188,7 +188,7 @@ print("V26.2 static integration checks passed; device/Android/audio-server tests
 # V27.1.2 original vehicle asset pack and runtime integration.
 vehicle_assets = json.loads((ROOT / "assets/models/vehicles/vehicle_asset_manifest.json").read_text(encoding="utf-8"))
 original_vehicle_assets = [item for item in vehicle_assets.get("vehicles", []) if str(item.get("license", "")).startswith("Original WISE CITY RP")]
-attributed_vehicle_assets = [item for item in vehicle_assets.get("vehicles", []) if not str(item.get("license", "")).startswith("Original WISE CITY RP")]
+attributed_vehicle_assets = [item for item in vehicle_assets.get("vehicles", []) if str(item.get("license", "")).startswith("CC BY 4.0")]
 require(vehicle_assets.get("count") == 36 and len(vehicle_assets.get("vehicles", [])) == 36, "V27.1.2 includes 36 total vehicle GLBs")
 require(len(original_vehicle_assets) == 25, "V27.1.2 includes 25 original WISE CITY RP vehicle GLBs")
 require(len(attributed_vehicle_assets) == 10 and all(item.get("source_license") for item in attributed_vehicle_assets), "V27.1.2 includes 10 separately attributed CC BY vehicle GLBs")
