@@ -44,13 +44,13 @@ def is_lfs_pointer(data: bytes) -> bool:
 
 
 def png_dimensions(data: bytes) -> tuple[int, int] | None:
-    if len(data) < 24 or not data.startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
+    if len(data) < 24 or not data.startswith(b"\x89PNG\r\n\x1a\n"):
         return None
     return struct.unpack(">II", data[16:24])
 
 
 def is_valid_png_container(data: bytes) -> bool:
-    if not data.startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
+    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
         return False
     offset = 8
     saw_ihdr = False
