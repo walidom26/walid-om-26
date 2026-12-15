@@ -5,6 +5,7 @@ from fastapi import FastAPI
 GAME_TIMEZONE = timezone(timedelta(hours=1))
 RACE_WEEKDAY = 4  # datetime.weekday(): Monday=0, Friday=4
 RACE_HOUR = 20
+RACE_DURATION = timedelta(hours=2)
 
 
 def weekly_race_schedule(now: datetime | None = None) -> dict:
@@ -13,11 +14,13 @@ def weekly_race_schedule(now: datetime | None = None) -> dict:
     start = current.replace(hour=RACE_HOUR, minute=0, second=0, microsecond=0)
     if days_until_friday:
         start += timedelta(days=days_until_friday)
-    elif current >= start:
+    elif current >= start + RACE_DURATION:
+        # Keep today's occurrence during the live two-hour race window.
+        # Once it ends, expose the next Friday instead.
         start += timedelta(days=7)
 
     reminder_at = start - timedelta(hours=1)
-    end = start + timedelta(hours=2)
+    end = start + RACE_DURATION
     return {
         "timezone_offset": "+01:00",
         "game_time": current.isoformat(),
