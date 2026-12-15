@@ -1,0 +1,40 @@
+name: Import WISE CITY RP audio batch V56
+on:
+  push:
+    branches: [assets/audio-world-batch-v56]
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize]
+    paths:
+      - ".github/workflows/audio-asset-batch-v56.yml"
+      - "scripts/audio/import_audio_batch_v56.py"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  download-audio:
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout PR branch with hydrated LFS assets
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref || github.ref_name }}
+          lfs: true
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Validate audio importer syntax
+        run: python3 -m py_compile scripts/audio/import_audio_batch_v56.py
+      - name: Download and verify CC0 audio packs
+        run: python3 scripts/audio/import_audio_batch_v56.py
+      - name: Commit imported audio assets
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/audio/library
+          if git diff --cached --quiet; then
+            echo "No audio changes to commit."
+          else
+            git commit -m "Import large CC0 audio library batch V56"
+            git push
+          fi

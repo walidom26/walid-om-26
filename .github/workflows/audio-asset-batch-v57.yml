@@ -1,0 +1,43 @@
+name: Import WISE CITY RP CC0 audio batch V57
+on:
+  push:
+    branches: [assets/audio-opengameart-batch-v57]
+    paths:
+      - ".github/workflows/audio-asset-batch-v57.yml"
+      - "scripts/audio/import_audio_batch_v57.py"
+  pull_request:
+    branches: [assets/audio-world-batch-v56]
+    types: [opened, reopened, synchronize]
+    paths:
+      - ".github/workflows/audio-asset-batch-v57.yml"
+      - "scripts/audio/import_audio_batch_v57.py"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  download-audio:
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout V57 branch with LFS
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref || github.ref_name }}
+          lfs: true
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Prepare Git LFS
+        run: git lfs install
+      - name: Download, deduplicate and verify selected CC0 packs
+        run: python3 scripts/audio/import_audio_batch_v57.py
+      - name: Commit imported audio
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/audio/library
+          if git diff --cached --quiet; then
+            echo "No new audio files."
+          else
+            git commit -m "Import selected OpenGameArt CC0 audio batch V57"
+            git push
+          fi

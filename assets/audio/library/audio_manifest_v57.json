@@ -1,0 +1,2024 @@
+{
+  "schema": "wise-city-audio-library-v57",
+  "status": "imported_by_github_actions",
+  "source_repository": "https://github.com/Mcamento8/open-game-sfx-index",
+  "license": "CC0-1.0",
+  "new_unique_audio_files": 195,
+  "packs": [
+    {
+      "name": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "expected_upstream_count": 96,
+      "new_unique_files": 96,
+      "duplicates_skipped": 0,
+      "status": "imported"
+    },
+    {
+      "name": "oga-gui-lokif",
+      "creator": "LokiF",
+      "source_url": "https://opengameart.org/content/gui-sound-effects",
+      "expected_upstream_count": 13,
+      "new_unique_files": 13,
+      "duplicates_skipped": 0,
+      "status": "imported"
+    },
+    {
+      "name": "oga-hits-punches",
+      "creator": "qubodup",
+      "source_url": "https://opengameart.org/content/37-hitspunches",
+      "expected_upstream_count": 37,
+      "new_unique_files": 37,
+      "duplicates_skipped": 0,
+      "status": "imported"
+    },
+    {
+      "name": "oga-levelup-powerup",
+      "creator": "wobbleboxx",
+      "source_url": "https://opengameart.org/content/level-up-power-up-coin-get-13-sounds",
+      "expected_upstream_count": 13,
+      "new_unique_files": 13,
+      "duplicates_skipped": 0,
+      "status": "imported"
+    },
+    {
+      "name": "oga-zombies",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/zombies-sound-pack",
+      "expected_upstream_count": 24,
+      "new_unique_files": 24,
+      "duplicates_skipped": 0,
+      "status": "imported"
+    },
+    {
+      "name": "oga-footsteps",
+      "creator": "TinyWorlds",
+      "source_url": "https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud",
+      "expected_upstream_count": 8,
+      "new_unique_files": 8,
+      "duplicates_skipped": 0,
+      "status": "imported"
+    },
+    {
+      "name": "oga-battle",
+      "creator": "Ogrebane",
+      "source_url": "https://opengameart.org/content/battle-sound-effects",
+      "expected_upstream_count": 4,
+      "new_unique_files": 4,
+      "duplicates_skipped": 0,
+      "status": "imported"
+    }
+  ],
+  "files": [
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/beetle/bite-small.wav",
+      "bytes": 73804,
+      "sha256": "bc0e9d150aaf71aefa99111cfff90ca1deea5e72fb31c7371df75288d74ab2b5",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/beetle/bite-small2.wav",
+      "bytes": 101078,
+      "sha256": "58318528da572fc30eb50487aa733a6dc7f9c06d2ca5141dae8ab57aac022c96",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/beetle/bite-small3.wav",
+      "bytes": 149290,
+      "sha256": "6451f3d697ba8e741e1d4bc032d771a5bd3ee33c3c01e81417c60947d3d1b25d",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/giant/giant1.wav",
+      "bytes": 186990,
+      "sha256": "e9aeb6012c03fb426019f8d485d0da8a6aaf2e46499acd3636afe05966cd752e",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/giant/giant2.wav",
+      "bytes": 267794,
+      "sha256": "3e5b30a8fa8f6eb8f94bb50a43fb410669f78da13f4108f60f8a851ddde2f2a8",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/giant/giant3.wav",
+      "bytes": 180982,
+      "sha256": "90ecb38bb1a454668e95f85453c782a6b779addc2fe35f588c002c589f46b30e",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/giant/giant4.wav",
+      "bytes": 156950,
+      "sha256": "ad27630c04029a3b454f8e99d4b61aa3516666a0437d28e3ba2f67e4f6d46801",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/giant/giant5.wav",
+      "bytes": 205314,
+      "sha256": "663f4dbafdd680b9103f58066a433cfd4ba7150a759fdbeb510f7f753dab6f25",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/gutteral beast/mnstr1.wav",
+      "bytes": 126912,
+      "sha256": "4d4979bb409239dee5e7848c9931d2c28c165069db4cdab5a2e38be52d8fb10d",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/gutteral beast/mnstr10.wav",
+      "bytes": 157702,
+      "sha256": "57572215ae5c5fc093e500c2b68a4b5614bb1d314c0c23f2af6f50208a7e1c65",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/gutteral beast/mnstr11.wav",
+      "bytes": 217028,
+      "sha256": "d50f050e6de5557064e566b46646f7eeb337f9d7e04e6a538e350f5882c17239",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/gutteral beast/mnstr12.wav",
+      "bytes": 126912,
+      "sha256": "01a9842de18b0df4520aebdc864d4fa6235b4234fc4fb3352050c508ea71219b",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/gutteral beast/mnstr13.wav",
+      "bytes": 156800,
+      "sha256": "1742bd5415c37bbbbcbc1e6d99871a714a6f958ba0bc4af15f1fea1250dc1924",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/gutteral beast/mnstr14.wav",
+      "bytes": 305042,
+      "sha256": "c00485d1a395575ed85c7f49073cd9affa7fafcaaad2b23fcbea6cd162a4e366",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/gutteral beast/mnstr15.wav",
+      "bytes": 108888,
+      "sha256": "6fcfe0e796ac8746785c4ae36e85675395e0c5d6b06659cc150e100dd1ce1f1b",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/gutteral beast/mnstr2.wav",
+      "bytes": 144934,
+      "sha256": "5a017cb86406c3c6f4ffc1a26170654a41571c383091607392c491578cc33a60",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/gutteral beast/mnstr3.wav",
+      "bytes": 156950,
+      "sha256": "c0876bdcff8443cd50389ca296cb79dab225091a690b47b8f28ba4c520b196d2",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/gutteral beast/mnstr4.wav",
+      "bytes": 203510,
+      "sha256": "10ab9dbd3d804e86c84f37db4d17c054bb76505079ae616866237033e45b2389",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/gutteral beast/mnstr5.wav",
+      "bytes": 266292,
+      "sha256": "2037e71b73377e367764f9b0d8cae58073f1c0d15e951f69ef2951ffe7e2aebb",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/gutteral beast/mnstr6.wav",
+      "bytes": 205012,
+      "sha256": "508d933792943f0c68d1dd56d6d595a1c66b8f6372b307ebd030363d7babdedf",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/gutteral beast/mnstr7.wav",
+      "bytes": 188040,
+      "sha256": "16a9ed40187c22a16f8dac15eaba4ba0563e793ccbcc040a7d8968c2c4b47eeb",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/gutteral beast/mnstr8.wav",
+      "bytes": 168966,
+      "sha256": "d0d2fc0fb04e3f71a15b777671b04086c88f71cefeef6fdf18039a6ec68d0017",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/gutteral beast/mnstr9.wav",
+      "bytes": 217780,
+      "sha256": "a316d05d02e1afff715426280017baeebbe54a0820f276f7e8087bdb6ea4691c",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/misc/wolfman.wav",
+      "bytes": 120152,
+      "sha256": "32664036a8102ca6c733287d9e1483682daed3930304390d1d7adcfc2f8c38a6",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/ogre/ogre1.wav",
+      "bytes": 117148,
+      "sha256": "acd9428134c6a7c02458983596a084702a9317466c86e586e008a59dc623ea8c",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/ogre/ogre2.wav",
+      "bytes": 170468,
+      "sha256": "d2d27137448f24471cd401d8248920d8a2e9b903a097be7629b5c1927cd69daa",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/ogre/ogre3.wav",
+      "bytes": 167614,
+      "sha256": "06c563b15bcc99393492c5ac04bb58c57a591a85d158c963abebe1600a505910",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/ogre/ogre4.wav",
+      "bytes": 167464,
+      "sha256": "9c35b3748dbeb8c4f079996ce26a87237f513897fb66ce397f18c923a3cdfdb8",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/ogre/ogre5.wav",
+      "bytes": 99426,
+      "sha256": "893a01f352904ad3aa500d6a43fbed3af5d704565bc52d333c498a06e37cdeac",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/shade/shade1.wav",
+      "bytes": 153646,
+      "sha256": "962c30499b62b49eb78e70ae72073b26f3a6328bf3bab1ad093f3d7a4db26f7c",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/shade/shade10.wav",
+      "bytes": 292426,
+      "sha256": "fa24e693ffd4b900ac619b86f17e5bdd6fd9454108f9a89eec0baed99f0d97f5",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/shade/shade11.wav",
+      "bytes": 325168,
+      "sha256": "159cc829c0c411cb92805f580755fdae224dfeeb4b9cd05e012f2868e883e9b9",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/shade/shade12.wav",
+      "bytes": 379240,
+      "sha256": "1665fbb30a5707ad73b27dd451460a609ff531a29e74ec0b109df0ba97195e93",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/shade/shade13.wav",
+      "bytes": 331176,
+      "sha256": "e1706d07ba4e58f4624318c61c2c0e7712e4315040fef287b7c5947ee18e9f6c",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/shade/shade14.wav",
+      "bytes": 162958,
+      "sha256": "921ae98ce3775c60922d07caec1107690d9fd4f89ff3f46ec4d18bc83d8fc18f",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/shade/shade15.wav",
+      "bytes": 186990,
+      "sha256": "96558b2db7f912951e25cbe434bcb3801b80718d5c4a22c93fd33512b43e6601",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/shade/shade2.wav",
+      "bytes": 159654,
+      "sha256": "f83ebcb33463c08a8b1845adaee0df836f047ad05c91ac6ad57f9acd6813a76e",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/shade/shade3.wav",
+      "bytes": 172120,
+      "sha256": "e3835f7d72240580a609e40159a70cd084a4d9a851c5f6c469db385ba9691a05",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/shade/shade4.wav",
+      "bytes": 193448,
+      "sha256": "94ef9090546c68994b9cd4bef4099165834dd145a2be7b81c76a6c14e74e88e8",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/shade/shade5.wav",
+      "bytes": 192996,
+      "sha256": "7ab407c705e68e14b3c7c23aa2900b5e169241449b074e613864fdef81e71794",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/shade/shade6.wav",
+      "bytes": 316908,
+      "sha256": "7df08dffae2ab909de29f9b9349c38138b085f4f15aa6a47fedd6b8a6646936d",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/shade/shade7.wav",
+      "bytes": 358062,
+      "sha256": "225aeab01150fb8231b7a484a4651c3e163013b1c5b2725d017884ed08019ebd",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/shade/shade8.wav",
+      "bytes": 472510,
+      "sha256": "8e55517982029ffd12c4d4c1c4b84809d1c245dd757569754138a8ed6957cc5f",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/shade/shade9.wav",
+      "bytes": 451332,
+      "sha256": "43fce90072fd37e3084e2048160a371b2c805a1bc844d61961ad8450a39bd604",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/slime/slime1.wav",
+      "bytes": 49566,
+      "sha256": "522bbe111f080fa762d0109e99db5fef8e23d030003294562972d8dd49a744a8",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/slime/slime10.wav",
+      "bytes": 61942,
+      "sha256": "d1fb3c56e73d9739e71123f5ece3d9ba1b4a06af2c08e85d0d61b86f2658031d",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/slime/slime2.wav",
+      "bytes": 55846,
+      "sha256": "decdb2ac4c3dcc8db1a1b24a12bf4af2f599f993ed6aff0b180efeb3f192a3c2",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/slime/slime3.wav",
+      "bytes": 44524,
+      "sha256": "ed8d37011ad1b575553b6b683ad0b8e6cfe93940b79aead709acd3ba30eabf5b",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/slime/slime4.wav",
+      "bytes": 49566,
+      "sha256": "c190101f421fbcb2f364d3766e2c8ab5dbc9ee16bdab77e6fb84b666362d3fc7",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/slime/slime5.wav",
+      "bytes": 49566,
+      "sha256": "8e740858df62cc5e0604921d24875d1876b483040d03103953a2a1805578637a",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/slime/slime6.wav",
+      "bytes": 74318,
+      "sha256": "0a84418a672321c5615988062c71c7d28f31b132c5484275c2ef56389a62b8bd",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/slime/slime7.wav",
+      "bytes": 61942,
+      "sha256": "8145ccd81fc086aba7e05706c19833db20e165e96446d6ffc66130ec8dd6dac3",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/slime/slime8.wav",
+      "bytes": 99070,
+      "sha256": "2219772fd3a123cd5a9c1837c0b3b5b8df6c92739907e904cf1d3385e076d982",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/NPC/slime/slime9.wav",
+      "bytes": 86694,
+      "sha256": "b4c189ca09eac001aab23c52c260b48a59106b9dba2e04281e80804af9571560",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/battle/magic1.wav",
+      "bytes": 232576,
+      "sha256": "cadea162f3fe91c27666ab2a0516fa3bf156997d92d4f8145919126bca7b1e8a",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/battle/spell.wav",
+      "bytes": 861816,
+      "sha256": "61d79416a7cbb04e1f46618ded72386f82bb6bd9dc170170480d271f4efb3958",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/battle/swing.wav",
+      "bytes": 61462,
+      "sha256": "c7d50b9cb20ccda5aee6c023f4450915594061e36f3f9e78af241ca9fde0f817",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/battle/swing2.wav",
+      "bytes": 39384,
+      "sha256": "2e4064e294d136e06c40cc562df969493907e6873f39895ca86b4a6b2e034c6e",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/battle/swing3.wav",
+      "bytes": 37316,
+      "sha256": "d725421956c9958de6d7a17c4fca299abe583a1800c59eaec358ec2e82d79bae",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/battle/sword-unsheathe.wav",
+      "bytes": 156950,
+      "sha256": "2cc0518b65d3a11b4f7cf22a5be6700d36fa1e681491dfb71b87ae5bce2296f6",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/battle/sword-unsheathe2.wav",
+      "bytes": 107086,
+      "sha256": "1df8bdb5e4f852821a9b5b7cf27b2c1c516c3a6382cb14b2865005d786503b0a",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/battle/sword-unsheathe3.wav",
+      "bytes": 148990,
+      "sha256": "4a1a54402789bd08278c332086ed427805dc5d42c3e7c3fce0f30d1e19e20c91",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/battle/sword-unsheathe4.wav",
+      "bytes": 138926,
+      "sha256": "89202f82cfac83bdadbf41c88998cd5f60c00609a53c1ae769c00bf1031cd272",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/battle/sword-unsheathe5.wav",
+      "bytes": 123006,
+      "sha256": "7a6a08b555cd0948a7460b26f411448fbd28c03d0ef1baa3443008c0fb52efb7",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/interface/interface1.wav",
+      "bytes": 50150,
+      "sha256": "89290b137f013eb02f7f192069c7e3819a71cb87f56ce3832544cd49d410d5f8",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/interface/interface2.wav",
+      "bytes": 119004,
+      "sha256": "b900ac84cd3d7fa6e07f8accd68fd96c2b9493ea5dea7b6d29fa6ec676f0cb3a",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/interface/interface3.wav",
+      "bytes": 119010,
+      "sha256": "68f25d638cf4f82b26bcbe525a393b60b069591ad7054f62854215c81207a86f",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/interface/interface4.wav",
+      "bytes": 72414,
+      "sha256": "e9c30727c763338f64d17da1f338197ace4e59f6917c654f061daa8b3e89b1a8",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/interface/interface5.wav",
+      "bytes": 72326,
+      "sha256": "68ad13be55417e8ad6ebe150af9381b0ff4ab726f777458432b00c74c9c21aa8",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/interface/interface6.wav",
+      "bytes": 88434,
+      "sha256": "f35b9705613b208a9b7b351763016edec96ffe55d4a869af3f52e3ee60903708",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/inventory/armor-light.wav",
+      "bytes": 88434,
+      "sha256": "1600329c7607eede7a441f66152f0626dd84e4b13f84ccd07887d020ba1c6b9e",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/inventory/beads.wav",
+      "bytes": 88434,
+      "sha256": "dd8ae313bcb28b50725050780fe0d312d248e3aad15f33d7bea2ba58cbb2093b",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/inventory/bottle.wav",
+      "bytes": 127698,
+      "sha256": "b80e52ce602f0e8f75b3a80516771a759b815416f749888f72cadcd9448ecea0",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/inventory/bubble.wav",
+      "bytes": 121630,
+      "sha256": "c5f15d81e2b169784b737d31876ef67eb6957232f3e9c8186dde12c2370c822e",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/inventory/bubble2.wav",
+      "bytes": 116662,
+      "sha256": "fea5d8f0049a71b0a73b3086271fc18d0b5d733965b53fbfe550b6de26b1bef9",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/inventory/bubble3.wav",
+      "bytes": 193934,
+      "sha256": "d6a3d8e0119b902f5d01ceeda42bf34f31da6b53e854742db65f06b805a9c302",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/inventory/chainmail1.wav",
+      "bytes": 155298,
+      "sha256": "44d4d6b0cda8138c9d5545ba4f434f53b7817ba32d98ddfdf5bff6ae7acdefdf",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/inventory/chainmail2.wav",
+      "bytes": 199456,
+      "sha256": "74b5e34233ea69fd76b6f016bae74f3432d7ca1921fa403c32f6c45cab2fdfa8",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/inventory/cloth-heavy.wav",
+      "bytes": 108792,
+      "sha256": "73bbbd383b5bbc8b8313f6fee84040aecc1de09714afbe51ba4e5162cbac3528",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/inventory/cloth.wav",
+      "bytes": 132918,
+      "sha256": "d829b5ed7a47086771c639495713498e44ce28814f4ea6ddf30cb1f18c085c3f",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/inventory/coin.wav",
+      "bytes": 174974,
+      "sha256": "ee72adacc8630cb590f22130a9c7c855f6eeb698d9fce6461667255ec45ed184",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/inventory/coin2.wav",
+      "bytes": 289122,
+      "sha256": "4147e7fbe404d2cd97ba7b5af61e88ebe4f652626589c4ee9d570595262b8802",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/inventory/coin3.wav",
+      "bytes": 89812,
+      "sha256": "b7ee8ca02c9ba9293e6ea91bc518213b44aea39636c05801af7b7d8c542e738e",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/inventory/metal-ringing.wav",
+      "bytes": 149740,
+      "sha256": "55b1ba32e57070ef150c3fe88e1e04f0a4dc382f47e0bfc77249d1ac62dba517",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/inventory/metal-small1.wav",
+      "bytes": 140536,
+      "sha256": "8ebfaf55f946fd2af5086c333551dfc7c774a908759022081010c32085d600b3",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/inventory/metal-small2.wav",
+      "bytes": 96422,
+      "sha256": "19c13a87e0f241cf05417506760d32eb1e2a61dc77c7798ea86b22fa9260f596",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/inventory/metal-small3.wav",
+      "bytes": 132918,
+      "sha256": "d68a259dfe36bd8cb5974154cfabb7baeaf1c92bce4526352dbb103f1865e1e8",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/inventory/wood-small.wav",
+      "bytes": 83546,
+      "sha256": "679184e2a0c37e68450f8f2b511daca8ce187af306789215197dc73c0193386e",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/misc/burp.wav",
+      "bytes": 349200,
+      "sha256": "cebc5ef40701bd7916b7e9661f23fe431efa5df1d4a52aad769e27b4c7f29f15",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/misc/random1.wav",
+      "bytes": 174594,
+      "sha256": "78e5e6ff5761e168c099437f80c0d77cabaa274725e79ab9ca3499c6c40f272c",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/misc/random2.wav",
+      "bytes": 120904,
+      "sha256": "a9737e601ec31caf58d059c6fc7c3bb673426a254dd2644122f5a2d242eb1306",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/misc/random3.wav",
+      "bytes": 114896,
+      "sha256": "9cbcccd429442d5ae83ae4a243ce5e4f6d8900e9478f14f4001bc06bb2330744",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/misc/random4.wav",
+      "bytes": 199004,
+      "sha256": "a8870e97cab64305b2f8eeb10eee18c7c6e52bece60864f69f0d78f94ac41442",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/misc/random5.wav",
+      "bytes": 103000,
+      "sha256": "d1ebe23940f65efbfc952c7bfa05fdee514fc09259c7b5d6bab551287366e860",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/misc/random6.wav",
+      "bytes": 133220,
+      "sha256": "fb36dc8557f581f9d1e0e795f58f50cfafb3ba1e789549c9ba32cee8c0869e32",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-rpg-pack/RPG Sound Pack/world/door.wav",
+      "bytes": 265692,
+      "sha256": "a49cc72a835c1cbdb60877f8b926400e06d544a8d44f5eea2a7686a5f120a32d",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-rpg-pack",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/rpg-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-gui-lokif/GUI_Sound_Effects_by_Lokif/click.wav",
+      "bytes": 303364,
+      "sha256": "c2da7de1e7cfb6c5c952954e5e0e720697057b78d723328cfd2b2dbcca8dc605",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-gui-lokif",
+      "creator": "LokiF",
+      "source_url": "https://opengameart.org/content/gui-sound-effects",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-gui-lokif/GUI_Sound_Effects_by_Lokif/click_2.wav",
+      "bytes": 303364,
+      "sha256": "cb04bc963e1073aed9c4c3c9f6bbc6fb966e1059fefa1bf1304d7485e4e2a987",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-gui-lokif",
+      "creator": "LokiF",
+      "source_url": "https://opengameart.org/content/gui-sound-effects",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-gui-lokif/GUI_Sound_Effects_by_Lokif/load.wav",
+      "bytes": 303364,
+      "sha256": "01024968a1c4d76152b77851c14779717de2f97da5b3849d9246c21ce9714d50",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-gui-lokif",
+      "creator": "LokiF",
+      "source_url": "https://opengameart.org/content/gui-sound-effects",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-gui-lokif/GUI_Sound_Effects_by_Lokif/misc_menu.wav",
+      "bytes": 303364,
+      "sha256": "7e5fbb4974b70025a6f410499da92750376dcbda0c877fcae2af443c10756513",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-gui-lokif",
+      "creator": "LokiF",
+      "source_url": "https://opengameart.org/content/gui-sound-effects",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-gui-lokif/GUI_Sound_Effects_by_Lokif/misc_menu_2.wav",
+      "bytes": 303364,
+      "sha256": "f62a5dbc350a9b4fb4b93175eca4bf506872a5872d3206761ce8c36bd2b97286",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-gui-lokif",
+      "creator": "LokiF",
+      "source_url": "https://opengameart.org/content/gui-sound-effects",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-gui-lokif/GUI_Sound_Effects_by_Lokif/misc_menu_3.wav",
+      "bytes": 303364,
+      "sha256": "f4f1fd77e7c52e1691b1d7e67f92fbcdea1c6f50821d3d5a49d091c06ead94fb",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-gui-lokif",
+      "creator": "LokiF",
+      "source_url": "https://opengameart.org/content/gui-sound-effects",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-gui-lokif/GUI_Sound_Effects_by_Lokif/misc_menu_4.wav",
+      "bytes": 303364,
+      "sha256": "b9615e9d0a13a721cd9a011fa106b12114d4bc83f6bb9b76d4c63e57bac5fdf1",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-gui-lokif",
+      "creator": "LokiF",
+      "source_url": "https://opengameart.org/content/gui-sound-effects",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-gui-lokif/GUI_Sound_Effects_by_Lokif/misc_sound.wav",
+      "bytes": 605764,
+      "sha256": "66f606abe85db436181c554736c40f366b24031196a953c90583100f536bc2d0",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-gui-lokif",
+      "creator": "LokiF",
+      "source_url": "https://opengameart.org/content/gui-sound-effects",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-gui-lokif/GUI_Sound_Effects_by_Lokif/negative.wav",
+      "bytes": 303364,
+      "sha256": "1b8d94d220905624559a70e2eaca0ec6514a5f536cf58ad411b2906c8180c0ba",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-gui-lokif",
+      "creator": "LokiF",
+      "source_url": "https://opengameart.org/content/gui-sound-effects",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-gui-lokif/GUI_Sound_Effects_by_Lokif/negative_2.wav",
+      "bytes": 303364,
+      "sha256": "c9ea598461bd790e1049974a39a9f5cc9dd4a84887549c3c5c256d2abbd4d1a5",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-gui-lokif",
+      "creator": "LokiF",
+      "source_url": "https://opengameart.org/content/gui-sound-effects",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-gui-lokif/GUI_Sound_Effects_by_Lokif/positive.wav",
+      "bytes": 303364,
+      "sha256": "946a2de4c87dcb6c47edc3564e403944646ee9efa08dea0ce16fe2e78e125e03",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-gui-lokif",
+      "creator": "LokiF",
+      "source_url": "https://opengameart.org/content/gui-sound-effects",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-gui-lokif/GUI_Sound_Effects_by_Lokif/save.wav",
+      "bytes": 605764,
+      "sha256": "a9f06a17a431fcb8bb81b1b2f0eb908d1d00e41923763af32a0606b9ae945ab0",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-gui-lokif",
+      "creator": "LokiF",
+      "source_url": "https://opengameart.org/content/gui-sound-effects",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-gui-lokif/GUI_Sound_Effects_by_Lokif/sharp_echo.wav",
+      "bytes": 303364,
+      "sha256": "9173e9af54968f0e73a17123dfb0f7ba43deda6a14ca376b8a898eb634899197",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-gui-lokif",
+      "creator": "LokiF",
+      "source_url": "https://opengameart.org/content/gui-sound-effects",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-hits-punches/hits/hit01.mp3.flac",
+      "bytes": 73876,
+      "sha256": "bdab6cd6c1d261efc363da24e205372daa88718b98bb149677d74459b24245d8",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-hits-punches",
+      "creator": "qubodup",
+      "source_url": "https://opengameart.org/content/37-hitspunches",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-hits-punches/hits/hit02.mp3.flac",
+      "bytes": 77634,
+      "sha256": "31fe92be9bf7dccf2428ade7b680ee09e2f70c2aa2a3cbec502f4a9ff932249f",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-hits-punches",
+      "creator": "qubodup",
+      "source_url": "https://opengameart.org/content/37-hitspunches",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-hits-punches/hits/hit03.mp3.flac",
+      "bytes": 65846,
+      "sha256": "b97c1246a9b3c02f1d0e0ce6ce0f36a407de32ff912c00c1ddadcf0b8196235e",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-hits-punches",
+      "creator": "qubodup",
+      "source_url": "https://opengameart.org/content/37-hitspunches",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-hits-punches/hits/hit04.mp3.flac",
+      "bytes": 71727,
+      "sha256": "729d8301e133c3038ec5818b73965c7f2364dd49ba1347c7a057d74e3ffe8e10",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-hits-punches",
+      "creator": "qubodup",
+      "source_url": "https://opengameart.org/content/37-hitspunches",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-hits-punches/hits/hit05.mp3.flac",
+      "bytes": 59025,
+      "sha256": "f4185c56500bfdd48a09c1606d87a2262a90907e95f7d2a37000746bbb0f2cbf",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-hits-punches",
+      "creator": "qubodup",
+      "source_url": "https://opengameart.org/content/37-hitspunches",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-hits-punches/hits/hit06.mp3.flac",
+      "bytes": 57924,
+      "sha256": "e51601e681630928329da90b299e813b53be23b76a9db44716235ee3496f8174",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-hits-punches",
+      "creator": "qubodup",
+      "source_url": "https://opengameart.org/content/37-hitspunches",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-hits-punches/hits/hit07.mp3.flac",
+      "bytes": 71574,
+      "sha256": "fd0bddacf2daf2041be7196d1569b91cec2188ebdc66dc8bbf508f58c4d9baa4",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-hits-punches",
+      "creator": "qubodup",
+      "source_url": "https://opengameart.org/content/37-hitspunches",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-hits-punches/hits/hit08.mp3.flac",
+      "bytes": 75913,
+      "sha256": "1a1b39efc06ac641e80aec7ca78956d351aa9b0a9cdc89428688b8560c96bcdc",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-hits-punches",
+      "creator": "qubodup",
+      "source_url": "https://opengameart.org/content/37-hitspunches",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-hits-punches/hits/hit09.mp3.flac",
+      "bytes": 52079,
+      "sha256": "97666669bdb698ee5a9061a8dbe78fa6cb873f3158899f3689d5e9efdde8cf0a",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-hits-punches",
+      "creator": "qubodup",
+      "source_url": "https://opengameart.org/content/37-hitspunches",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-hits-punches/hits/hit10.mp3.flac",
+      "bytes": 55828,
+      "sha256": "1a1f4bec8fed5a1b785b9d43b335fa1cf99efcb85cf37507482f32e75a052265",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-hits-punches",
+      "creator": "qubodup",
+      "source_url": "https://opengameart.org/content/37-hitspunches",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-hits-punches/hits/hit11.mp3.flac",
+      "bytes": 72060,
+      "sha256": "106a25515b9c9183103a693d4b66070280324c1887557b0c273130abc0d31825",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-hits-punches",
+      "creator": "qubodup",
+      "source_url": "https://opengameart.org/content/37-hitspunches",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-hits-punches/hits/hit12.mp3.flac",
+      "bytes": 57718,
+      "sha256": "52525f064961a3bd752da87fb80a61399a05850a48976733ff623e0c3a91e444",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-hits-punches",
+      "creator": "qubodup",
+      "source_url": "https://opengameart.org/content/37-hitspunches",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-hits-punches/hits/hit13.mp3.flac",
+      "bytes": 61723,
+      "sha256": "8d9b26e5828db19d372bfcbe4c5bfaab1fd62f03529e02a3dc016abfe4e6f56f",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-hits-punches",
+      "creator": "qubodup",
+      "source_url": "https://opengameart.org/content/37-hitspunches",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-hits-punches/hits/hit14.mp3.flac",
+      "bytes": 67621,
+      "sha256": "cd2f5fe64cd3302fdf9a9f49f6e466cf6aae8719df388c589db7814d8c980638",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-hits-punches",
+      "creator": "qubodup",
+      "source_url": "https://opengameart.org/content/37-hitspunches",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-hits-punches/hits/hit15.mp3.flac",
+      "bytes": 58538,
+      "sha256": "17ae3b96c30b5da6dcd734e7735f7e62825c4a27f8ffdc24fd98c6a5f51cc334",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-hits-punches",
+      "creator": "qubodup",
+      "source_url": "https://opengameart.org/content/37-hitspunches",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-hits-punches/hits/hit16.mp3.flac",
+      "bytes": 69809,
+      "sha256": "dbadfea3b5900283e2368102baa7faef5d7721ad670ac865dd8a2fbc1b5c31cd",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-hits-punches",
+      "creator": "qubodup",
+      "source_url": "https://opengameart.org/content/37-hitspunches",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-hits-punches/hits/hit17.mp3.flac",
+      "bytes": 62368,
+      "sha256": "400d2064230b4fd8fb43b8f8692f3829688f58e3b5f61c8cc676601cd6bdbfb2",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-hits-punches",
+      "creator": "qubodup",
+      "source_url": "https://opengameart.org/content/37-hitspunches",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-hits-punches/hits/hit18.mp3.flac",
+      "bytes": 57851,
+      "sha256": "cdf99ae759f57199c9b6fce92666d5b63878c841ffa5f10522c7095143069afd",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-hits-punches",
+      "creator": "qubodup",
+      "source_url": "https://opengameart.org/content/37-hitspunches",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-hits-punches/hits/hit19.mp3.flac",
+      "bytes": 50521,
+      "sha256": "ef5773159eec3b6bc59f613acf7b7c8f0d7ff68d306f00f53dfa116f8c5bb438",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-hits-punches",
+      "creator": "qubodup",
+      "source_url": "https://opengameart.org/content/37-hitspunches",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-hits-punches/hits/hit20.mp3.flac",
+      "bytes": 51912,
+      "sha256": "661c38f1d5441ec0a24e191ba73af99d0a81db20fe2b528276a45e7e5d26f207",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-hits-punches",
+      "creator": "qubodup",
+      "source_url": "https://opengameart.org/content/37-hitspunches",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-hits-punches/hits/hit21.mp3.flac",
+      "bytes": 37898,
+      "sha256": "a06bbc200da3feaac635a29e9078a6a09d08d99ba11ca0f887b1f3a53fe745b3",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-hits-punches",
+      "creator": "qubodup",
+      "source_url": "https://opengameart.org/content/37-hitspunches",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-hits-punches/hits/hit22.mp3.flac",
+      "bytes": 31477,
+      "sha256": "7f84fafb6330910f960c2d9d5283fa1aef6e1d1737642c78d5bc57f9c556f313",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-hits-punches",
+      "creator": "qubodup",
+      "source_url": "https://opengameart.org/content/37-hitspunches",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-hits-punches/hits/hit23.mp3.flac",
+      "bytes": 34915,
+      "sha256": "68df3fb44642bf6a772024c563f5e7295a70f461fe2eb855984091f1acd29654",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-hits-punches",
+      "creator": "qubodup",
+      "source_url": "https://opengameart.org/content/37-hitspunches",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-hits-punches/hits/hit24.mp3.flac",
+      "bytes": 43640,
+      "sha256": "54cede756d133f5593f90dec636029841bb9a1cf294e97b18f159543d51c8469",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-hits-punches",
+      "creator": "qubodup",
+      "source_url": "https://opengameart.org/content/37-hitspunches",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-hits-punches/hits/hit25.mp3.flac",
+      "bytes": 33716,
+      "sha256": "054ba0631239bf8a9ea046632feeb3c499238e223d7960027576ef7f6590dafe",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-hits-punches",
+      "creator": "qubodup",
+      "source_url": "https://opengameart.org/content/37-hitspunches",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-hits-punches/hits/hit26.mp3.flac",
+      "bytes": 48599,
+      "sha256": "97372b2bf004556466355678ab64839fcf3ed5f9aed79cd23b79be321171ea77",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-hits-punches",
+      "creator": "qubodup",
+      "source_url": "https://opengameart.org/content/37-hitspunches",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-hits-punches/hits/hit27.mp3.flac",
+      "bytes": 42045,
+      "sha256": "7a59e325b59404f58128df58f0ec9af76dd80e68d47e81fe6755cd0736acccd5",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-hits-punches",
+      "creator": "qubodup",
+      "source_url": "https://opengameart.org/content/37-hitspunches",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-hits-punches/hits/hit28.mp3.flac",
+      "bytes": 34003,
+      "sha256": "7cdde53493ed3a19cb7bf2cb26551601fd07ed0c2c161e52bca47f97d16c47d3",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-hits-punches",
+      "creator": "qubodup",
+      "source_url": "https://opengameart.org/content/37-hitspunches",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-hits-punches/hits/hit29.mp3.flac",
+      "bytes": 51090,
+      "sha256": "19a08b9f12941475a0a234a6604cce44fb35f3cb2052c964f98d9ef2282077b3",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-hits-punches",
+      "creator": "qubodup",
+      "source_url": "https://opengameart.org/content/37-hitspunches",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-hits-punches/hits/hit30.mp3.flac",
+      "bytes": 50892,
+      "sha256": "b947ddabe1fa1f41668878326dee5988bf5e9a5f53f1b98624d3bbd40d18701f",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-hits-punches",
+      "creator": "qubodup",
+      "source_url": "https://opengameart.org/content/37-hitspunches",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-hits-punches/hits/hit31.mp3.flac",
+      "bytes": 46737,
+      "sha256": "fd7d981ec9e7a5af4d5b2048f74e3c0a9a6310e131e636e2cf80d50d586b0b1f",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-hits-punches",
+      "creator": "qubodup",
+      "source_url": "https://opengameart.org/content/37-hitspunches",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-hits-punches/hits/hit32.mp3.flac",
+      "bytes": 46930,
+      "sha256": "5ea032a535fc7e29ef16b5e1b7ad591b5f73b2b1fb502a405dc456df47bfc640",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-hits-punches",
+      "creator": "qubodup",
+      "source_url": "https://opengameart.org/content/37-hitspunches",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-hits-punches/hits/hit33.mp3.flac",
+      "bytes": 66649,
+      "sha256": "013094a9bb67e416b85768152b40b9fd166ce2b2f6d030623834bcac5e0a9917",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-hits-punches",
+      "creator": "qubodup",
+      "source_url": "https://opengameart.org/content/37-hitspunches",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-hits-punches/hits/hit34.mp3.flac",
+      "bytes": 60679,
+      "sha256": "3e9419b1229f014ba170ca268d973a9cbc6b8c572974f0c4140f6afd03745750",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-hits-punches",
+      "creator": "qubodup",
+      "source_url": "https://opengameart.org/content/37-hitspunches",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-hits-punches/hits/hit35.mp3.flac",
+      "bytes": 45165,
+      "sha256": "cc8bc4a1a8afa77cd7302486445b30d0632999a63e4b4237d3e22eed5eafedb3",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-hits-punches",
+      "creator": "qubodup",
+      "source_url": "https://opengameart.org/content/37-hitspunches",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-hits-punches/hits/hit36.mp3.flac",
+      "bytes": 43940,
+      "sha256": "0bd9a7c6230a1b23f581d638ea24ed5ec95dc83c05846aea8f8a0d81b50f4b06",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-hits-punches",
+      "creator": "qubodup",
+      "source_url": "https://opengameart.org/content/37-hitspunches",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-hits-punches/hits/hit37.mp3.flac",
+      "bytes": 37830,
+      "sha256": "c851594349aeca38b64a7520ba70841dae415a321e43da5e5a9b146c8814216d",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-hits-punches",
+      "creator": "qubodup",
+      "source_url": "https://opengameart.org/content/37-hitspunches",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-levelup-powerup/Alarm.wav",
+      "bytes": 1343532,
+      "sha256": "2b12f753ad2db8bf982aae2c8c7277feb75bd22d04cb58205149a138ea7cda49",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-levelup-powerup",
+      "creator": "wobbleboxx",
+      "source_url": "https://opengameart.org/content/level-up-power-up-coin-get-13-sounds",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-levelup-powerup/Coin01.wav",
+      "bytes": 450604,
+      "sha256": "8320f13cc99bc800f1691ab45c0fcf17ebe47ad47f6a970739a65b050f67dbaa",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-levelup-powerup",
+      "creator": "wobbleboxx",
+      "source_url": "https://opengameart.org/content/level-up-power-up-coin-get-13-sounds",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-levelup-powerup/Downer01.wav",
+      "bytes": 294956,
+      "sha256": "b869d54d0473b8e0bb481bb6b0e94d6b6f84979e61c55180b0edbed5ac991006",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-levelup-powerup",
+      "creator": "wobbleboxx",
+      "source_url": "https://opengameart.org/content/level-up-power-up-coin-get-13-sounds",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-levelup-powerup/FX01.wav",
+      "bytes": 419884,
+      "sha256": "9ac53482c72d63000dd6452accdd5721d15ea38db5fd1b180321d8999485bd69",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-levelup-powerup",
+      "creator": "wobbleboxx",
+      "source_url": "https://opengameart.org/content/level-up-power-up-coin-get-13-sounds",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-levelup-powerup/FX02.wav",
+      "bytes": 825388,
+      "sha256": "728703d82e8ddd7add0548b9bef459c5a83fcab8c8a42606d86e7c81a37877e0",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-levelup-powerup",
+      "creator": "wobbleboxx",
+      "source_url": "https://opengameart.org/content/level-up-power-up-coin-get-13-sounds",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-levelup-powerup/Rise01.wav",
+      "bytes": 311340,
+      "sha256": "02277d9b70d40e119b60473cce2842398463b4178ea407cf576273e12571748b",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-levelup-powerup",
+      "creator": "wobbleboxx",
+      "source_url": "https://opengameart.org/content/level-up-power-up-coin-get-13-sounds",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-levelup-powerup/Rise02.wav",
+      "bytes": 282668,
+      "sha256": "e85b94a2278c1ef282c03804fb05e1c428036231dea75ffc45be119840b0197b",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-levelup-powerup",
+      "creator": "wobbleboxx",
+      "source_url": "https://opengameart.org/content/level-up-power-up-coin-get-13-sounds",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-levelup-powerup/Rise03.wav",
+      "bytes": 274476,
+      "sha256": "11e9c529952eaa3c1424038ae2531576950c95d6df5762d3ca5f0a2e939860dc",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-levelup-powerup",
+      "creator": "wobbleboxx",
+      "source_url": "https://opengameart.org/content/level-up-power-up-coin-get-13-sounds",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-levelup-powerup/Rise04.wav",
+      "bytes": 600108,
+      "sha256": "b71f2415d16c18363cb221ab847ea30ada90377abbae4111e482f163cd4155e8",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-levelup-powerup",
+      "creator": "wobbleboxx",
+      "source_url": "https://opengameart.org/content/level-up-power-up-coin-get-13-sounds",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-levelup-powerup/Rise05.wav",
+      "bytes": 622636,
+      "sha256": "f73782f99429e30afb17a900506c9dc37fc4b00ad75d878f64b5541f8044ef8d",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-levelup-powerup",
+      "creator": "wobbleboxx",
+      "source_url": "https://opengameart.org/content/level-up-power-up-coin-get-13-sounds",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-levelup-powerup/Rise06.wav",
+      "bytes": 454700,
+      "sha256": "dacfd76b209ea141fcba1c1643c30cfd291015d45c919f11dd8993d423a37ce5",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-levelup-powerup",
+      "creator": "wobbleboxx",
+      "source_url": "https://opengameart.org/content/level-up-power-up-coin-get-13-sounds",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-levelup-powerup/Rise07.wav",
+      "bytes": 440364,
+      "sha256": "bec2b99e5d23bdd526cc5a6f09211c08e24143bb75a250d787dcb39451bfd586",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-levelup-powerup",
+      "creator": "wobbleboxx",
+      "source_url": "https://opengameart.org/content/level-up-power-up-coin-get-13-sounds",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-levelup-powerup/Upper01.wav",
+      "bytes": 606252,
+      "sha256": "5f25409adb836192e0ce7ed5c91c0ee902cbf40fc1a1b86cc8684a93a2dfdb2b",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-levelup-powerup",
+      "creator": "wobbleboxx",
+      "source_url": "https://opengameart.org/content/level-up-power-up-coin-get-13-sounds",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-zombies/zombies/zombie-1.wav",
+      "bytes": 227056,
+      "sha256": "dad8280256985cadc5745f407c53ebdcf428d55e6369a70847e5b83d60e98c17",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-zombies",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/zombies-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-zombies/zombies/zombie-10.wav",
+      "bytes": 182898,
+      "sha256": "be9223a5c65ad1c1444e6e2153918d8c2a2a1dee59efeb36fa5bbb060c2bfed8",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-zombies",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/zombies-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-zombies/zombies/zombie-11.wav",
+      "bytes": 133220,
+      "sha256": "edbe930f09f61f034c90b80a6f5b06757fbea2a8f2b9ccdc263ed9246b33a400",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-zombies",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/zombies-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-zombies/zombies/zombie-12.wav",
+      "bytes": 210492,
+      "sha256": "2b1984e3485715642a1195393fd35227eadc27b8f7eeb968956e18f4e8cb9400",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-zombies",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/zombies-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-zombies/zombies/zombie-13.wav",
+      "bytes": 149782,
+      "sha256": "b8a64c3a557d7ce0b69492717bc1a88706b69c499a2714f02527d822a8462545",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-zombies",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/zombies-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-zombies/zombies/zombie-14.wav",
+      "bytes": 177376,
+      "sha256": "b1fffbf93fd9cf353a9dd0d519b6cd6e739bd3fb28853a580e018ac73efdda4b",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-zombies",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/zombies-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-zombies/zombies/zombie-15.wav",
+      "bytes": 232570,
+      "sha256": "19d0955dfcca86939dbce76388dad5d3ad4dd8ed70bf7ce457d9a46b555e220b",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-zombies",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/zombies-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-zombies/zombies/zombie-16.wav",
+      "bytes": 381606,
+      "sha256": "637f8d26b186005246a279fb19def56c81eebcf144c2346460ac1e4fc0075fc7",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-zombies",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/zombies-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-zombies/zombies/zombie-17.wav",
+      "bytes": 420242,
+      "sha256": "c954b6173399ed574c1c1350b8da4a5b465e0454cc810d6e49779fe121fafa34",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-zombies",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/zombies-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-zombies/zombies/zombie-18.wav",
+      "bytes": 293286,
+      "sha256": "91c33adaf9efa32d87c364eb2a679833a24ac5586c52f675f3e9cf8cedfde199",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-zombies",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/zombies-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-zombies/zombies/zombie-19.wav",
+      "bytes": 260170,
+      "sha256": "79fa7bb077c0b5c46837a63299a1df3269a2310f25b6a3055dd27a4700c74789",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-zombies",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/zombies-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-zombies/zombies/zombie-2.wav",
+      "bytes": 188414,
+      "sha256": "b8833b90e2f929cb28ce067e10dacc6e807f47f92393b8f2e6fd17d34f207efe",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-zombies",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/zombies-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-zombies/zombies/zombie-20.wav",
+      "bytes": 254650,
+      "sha256": "3a962ea1d8517ad4c2fea8221e6a0e622dcad3ba34bae5a436d4f0971774b56d",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-zombies",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/zombies-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-zombies/zombies/zombie-21.wav",
+      "bytes": 287770,
+      "sha256": "d58c26ae8df808238becc3434cf46778fca4582e9fcda138bdc01f720ecbbefc",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-zombies",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/zombies-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-zombies/zombies/zombie-22.wav",
+      "bytes": 177376,
+      "sha256": "3224f8e3e9e446e5e424a9f6ce11ee78784ebd7bdc2db535306b337c973e6e02",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-zombies",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/zombies-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-zombies/zombies/zombie-23.wav",
+      "bytes": 216012,
+      "sha256": "d467553c380b0c2fb04cd5e5583ec53d0d3620902cf3b90e6aa64438f3e5e84c",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-zombies",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/zombies-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-zombies/zombies/zombie-24.wav",
+      "bytes": 89062,
+      "sha256": "3776a39a471c215f26115290837012084fc07f37e20b4808ce76f5dafe98f2fb",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-zombies",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/zombies-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-zombies/zombies/zombie-3.wav",
+      "bytes": 155298,
+      "sha256": "8097e5c1da76b30ae5a1dca0b85d70fab0e1386170a03acc77f9492047ac4e84",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-zombies",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/zombies-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-zombies/zombies/zombie-4.wav",
+      "bytes": 193940,
+      "sha256": "36b6376649969e11112361afb00e6d161a2433f9db045273d9ed40d6e9b06ab0",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-zombies",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/zombies-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-zombies/zombies/zombie-5.wav",
+      "bytes": 133220,
+      "sha256": "6920b559f953d19737f65a9da5b31f7bb3e1421c48552f52d7a57399d507574b",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-zombies",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/zombies-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-zombies/zombies/zombie-6.wav",
+      "bytes": 144256,
+      "sha256": "2ad9acaccc9bc29f77f89581767699c3ed8d9630c19a11a8bbf6332ce89686a2",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-zombies",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/zombies-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-zombies/zombies/zombie-7.wav",
+      "bytes": 155298,
+      "sha256": "8e63e327c960bfe76d0402f7a54f7629272e6346e5c6b84ac35ad52b9597dec8",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-zombies",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/zombies-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-zombies/zombies/zombie-8.wav",
+      "bytes": 221534,
+      "sha256": "98dadef79f3cdbf120277e24e95919dfc2e853a45a7d72273a1d3c2cbc1ea823",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-zombies",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/zombies-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-zombies/zombies/zombie-9.wav",
+      "bytes": 232570,
+      "sha256": "938c9a75828cda0ec78482e7a969cebc8f989968dcde15326e8c5a2f437fd468",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-zombies",
+      "creator": "artisticdude",
+      "source_url": "https://opengameart.org/content/zombies-sound-pack",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-footsteps/gravel.ogg",
+      "bytes": 21087,
+      "sha256": "34e6057ec1581b5cb8802e4942952b00b1dac235bfcb0ed8cff0ceb15a3ebbbf",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-footsteps",
+      "creator": "TinyWorlds",
+      "source_url": "https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-footsteps/leaves01.ogg",
+      "bytes": 11761,
+      "sha256": "93b3bbcd06380eec54335d1869924db6ff2cc6c1cb103502133d78484c5ca836",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-footsteps",
+      "creator": "TinyWorlds",
+      "source_url": "https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-footsteps/leaves02.ogg",
+      "bytes": 11823,
+      "sha256": "477c35bfd3f740915b24f93cb66364523217692d2749057f9b8be162eb8209f4",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-footsteps",
+      "creator": "TinyWorlds",
+      "source_url": "https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-footsteps/mud02.ogg",
+      "bytes": 9925,
+      "sha256": "354682c2cb340cd787d892d31beb87c45dda94ca6e8363b16828ab2f1d129b82",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-footsteps",
+      "creator": "TinyWorlds",
+      "source_url": "https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-footsteps/stone01.ogg",
+      "bytes": 9329,
+      "sha256": "99b04d784eb6b531777a64fb0e319f104eb7cdd6b625c1fac68f511605930a2c",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-footsteps",
+      "creator": "TinyWorlds",
+      "source_url": "https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-footsteps/wood01.ogg",
+      "bytes": 8569,
+      "sha256": "482d97c5e1e6eb7b239be46f25d093ebebb94cefb56eedb04807b6a5dc68e972",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-footsteps",
+      "creator": "TinyWorlds",
+      "source_url": "https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-footsteps/wood02.ogg",
+      "bytes": 8672,
+      "sha256": "588bb121bd3db005b4c2a5b55c1cf39b8ec620f820c2123ac1f62748d132dac2",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-footsteps",
+      "creator": "TinyWorlds",
+      "source_url": "https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-footsteps/wood03.ogg",
+      "bytes": 9832,
+      "sha256": "9b677c284389163f132b94e1323ea713a4c7ac9d5fba849cf7cbf8b53a1627e2",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-footsteps",
+      "creator": "TinyWorlds",
+      "source_url": "https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-battle/battle_sound_effects/Bow.wav",
+      "bytes": 96814,
+      "sha256": "0dc8cf132cf583563936ac3a4d776e196210d5f6703b4ebdd7c68e8f35b9f3e3",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-battle",
+      "creator": "Ogrebane",
+      "source_url": "https://opengameart.org/content/battle-sound-effects",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-battle/battle_sound_effects/swish_2.wav",
+      "bytes": 66114,
+      "sha256": "690725fd44a99a4abd32d59c0efe8e28486afb564d3f5710cca75a2c786cf0f1",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-battle",
+      "creator": "Ogrebane",
+      "source_url": "https://opengameart.org/content/battle-sound-effects",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-battle/battle_sound_effects/swish_3.wav",
+      "bytes": 102130,
+      "sha256": "7767c7b6ba063d8d5de6e05ba29c037af5c4a19d02b00b6b5ff398f72732e1c9",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-battle",
+      "creator": "Ogrebane",
+      "source_url": "https://opengameart.org/content/battle-sound-effects",
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/library/opengameart-v57/oga-battle/battle_sound_effects/swish_4.wav",
+      "bytes": 66850,
+      "sha256": "a53382f21d9c7e4d7a1d6e8cddc9ce9779740f9ad2ba4d9012ee20318c04f24c",
+      "source": "OpenGameArt.org",
+      "source_pack": "oga-battle",
+      "creator": "Ogrebane",
+      "source_url": "https://opengameart.org/content/battle-sound-effects",
+      "license": "CC0-1.0"
+    }
+  ]
+}

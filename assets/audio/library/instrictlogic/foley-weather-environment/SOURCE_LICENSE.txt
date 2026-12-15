@@ -1,0 +1,3 @@
+Soundbank: foley-weather-environment
+Source: https://www.instrictlogic.com/soundbank/pack.php?bank=2dbd2ff076b2fc2313d680b1
+License: CC0-1.0 as stated on the source bank page.

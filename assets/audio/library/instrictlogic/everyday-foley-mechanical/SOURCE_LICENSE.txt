@@ -1,0 +1,3 @@
+Soundbank: everyday-foley-mechanical
+Source: https://www.instrictlogic.com/soundbank/pack.php?bank=03d5f8b05977d92717018de6
+License: CC0-1.0 as stated on the source bank page.

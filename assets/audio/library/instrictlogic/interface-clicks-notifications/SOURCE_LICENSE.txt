@@ -1,0 +1,3 @@
+Soundbank: interface-clicks-notifications
+Source: https://www.instrictlogic.com/soundbank/pack.php?bank=26bde112da8be128d936170f
+License: CC0-1.0 as stated on the source bank page.

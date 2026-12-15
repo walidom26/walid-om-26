@@ -1,0 +1,3 @@
+Soundbank: material-impacts-footsteps
+Source: https://www.instrictlogic.com/soundbank/pack.php?bank=2362a2f7a55426bf0677c3ff
+License: CC0-1.0 as stated on the source bank page.
