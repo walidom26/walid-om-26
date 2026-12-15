@@ -409,6 +409,12 @@ for role, model_ids in showroom_contract.items():
     print(f"PASS: {role} dealership inventory is complete")
 assert len(all_showroom_models) == len(set(all_showroom_models)), "A civilian model must not appear in multiple dealership interiors"
 backend_main_source = (ROOT / "backend/app/main.py").read_text(encoding="utf-8")
+cluster_registry_source = (ROOT / "backend/app/cluster_registry.py").read_text(encoding="utf-8")
+require("cluster_session_token = secrets.token_urlsafe(24)" in backend_main_source, "each world WebSocket gets a unique cluster session token")
+require("cluster_registry.register, account_id, safe_room, cluster_session_token" in backend_main_source, "world session ownership is registered in shared Redis")
+require("cluster_registry.touch," in backend_main_source and 'current.get("cluster_session_token", "")' in backend_main_source, "heartbeats verify the owning WebSocket session")
+require("cluster_registry.remove, account_id, current.get(\"cluster_session_token\", \"\")" in backend_main_source, "disconnect cleanup cannot remove a replacement session")
+require("_REGISTER_LUA" in cluster_registry_source and "_REMOVE_LUA" in cluster_registry_source and "_TOUCH_LUA" in cluster_registry_source, "Redis ownership operations are atomic")
 vehicle_catalog_block = backend_main_source.split("VEHICLE_CATALOG = {", 1)[1].split("\n}\nFACTION_FLEET", 1)[0]
 backend_public_models = set()
 for vehicle_match in re.finditer(r'(?m)^\s*"([^"]+)":\s*\{"name":.*?"price":(\d+).*?"category":"[^"]+"([^}]*)\}', vehicle_catalog_block):
