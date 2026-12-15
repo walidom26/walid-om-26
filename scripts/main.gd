@@ -3736,7 +3736,7 @@ func _showroom_models_for_role(role: String) -> Array[String]:
         "Sports Dealership":
             return ["sport_coupe","grand_tourer","drag_coupe","track_day_coupe","rear_engine_sports_coupe"]
         "Legendary Dealership":
-            return ["hypercar"]
+            return ["hypercar","spectral_gt_rs"]
     return []
 
 
@@ -3748,7 +3748,7 @@ func _showroom_model_label(model_id: String) -> String:
         "sport_motorcycle":"دراجة رياضية","chopper_motorcycle":"دراجة كروزر","scooter_motorcycle":"سكوتر",
         "moped_motorcycle":"دراجة خفيفة","enduro_motorcycle":"دراجة إندورو",
         "sport_coupe":"كوبيه رياضية","grand_tourer":"جراند تورر","drag_coupe":"كوبيه دراغ",
-        "track_day_coupe":"كوبيه حلبات","rear_engine_sports_coupe":"كوبيه بمحرك خلفي","hypercar":"هايبركار أسطورية",
+        "track_day_coupe":"كوبيه حلبات","rear_engine_sports_coupe":"كوبيه بمحرك خلفي","hypercar":"هايبركار أسطورية","spectral_gt_rs":"Spectral GT RS",
         "taxi_sedan":"سيارة أجرة","delivery_van":"شاحنة توصيل","city_bus":"حافلة المدينة","cargo_truck":"شاحنة نقل بضائع"
     }
     return str(labels.get(model_id, model_id))

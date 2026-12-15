@@ -1,6 +1,6 @@
 {
   "schema": "wise-city-user-vehicle-v1",
-  "count": 27,
+  "count": 28,
   "vehicles": [
     {
       "id": "user_enduro_motorcycle",
@@ -190,6 +190,15 @@
       "category": "taxi",
       "path": "res://assets/models/user_pack/taxi/yellow-city-cab.glb",
       "source_license": "res://assets/models/user_pack/taxi/رخصة"
+    },
+    {
+      "id": "user_spectral_gt_rs",
+      "label_ar": "سبكترال GT RS — سيارة رياضية فائقة",
+      "category": "flagship_vehicles",
+      "path": "res://assets/models/user_pack/flagship/spectral_gt_rs_game_ready.glb",
+      "source_license": "res://assets/models/user_pack/flagship/CC0_LICENSE.txt",
+      "source_commit": "34499c501908818a2b08e589a7aecf963343cee7",
+      "source_blob_sha1": "f5b814848453a6c75a48f5047fdadaa7bdc78969"
     }
   ]
 }
