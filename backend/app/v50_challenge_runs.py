@@ -215,11 +215,13 @@ def register_v50_runs(app, engine, SessionLocal, current_account, Profile, live_
                     run.status = "invalid"
                     db.commit()
                     raise HTTPException(422, "زمن المحاولة أقل من الحد الواقعي المسموح")
-                run.status = "completed"
+                # City sprint payouts are weekly and require an administrator to
+                # verify the provisional finish order; never auto-pay client runs.
+                run.status = "provisional" if run.event_id == "city_sprint" else "completed"
                 run.finished_at = now
                 run.elapsed_ms = elapsed * 1000
-                prize_status = "daily_limit"
-                if money_posting is not None:
+                prize_status = "admin_review" if run.event_id == "city_sprint" else "daily_limit"
+                if money_posting is not None and run.event_id != "city_sprint":
                     utc_day_start = now - (now % 86400)
                     paid_today = db.scalars(select(ChallengeRun).where(
                         ChallengeRun.account_id == account.id,
@@ -257,7 +259,9 @@ def register_v50_runs(app, engine, SessionLocal, current_account, Profile, live_
         with SessionLocal() as db:
             rows = db.scalars(select(ChallengeRun).where(
                 ChallengeRun.event_id == event_id,
-                ChallengeRun.status == "completed",
+                ChallengeRun.status.in_(
+                    ["completed", "provisional", "verified"] if event_id == "city_sprint" else ["completed"]
+                ),
             ).order_by(ChallengeRun.elapsed_ms.asc(), ChallengeRun.finished_at.asc()).limit(20)).all()
             return {"event_id": event_id, "results": [
                 {"rank": index + 1, "player": row.player_name,
