@@ -22,6 +22,8 @@ def digest(path: pathlib.Path) -> dict:
 
 ROOT.mkdir(parents=True, exist_ok=True)
 records = []
+duplicates = []
+seen_hashes: dict[str, str] = {}
 # Public mirror of Kenney Interface Sounds + UI Audio, CC0-1.0.
 mirror = pathlib.Path("/tmp/wise-city-audio-mirror")
 if mirror.exists():
@@ -39,6 +41,12 @@ for source in src_assets.rglob("*"):
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(source, target)
     item = digest(target)
+    sha = item["sha256"]
+    if sha in seen_hashes:
+        target.unlink(missing_ok=True)
+        duplicates.append({"path": target.as_posix(), "duplicate_of": seen_hashes[sha], "sha256": sha, "source_pack": "kenney"})
+        continue
+    seen_hashes[sha] = item["path"]
     item.update({"source": "Kenney", "source_pack": rel.parts[0] if len(rel.parts) > 1 else "kenney-ui", "license": "CC0-1.0"})
     records.append(item)
 license_src = mirror / "LICENSES"
@@ -66,6 +74,7 @@ for bank_name, bank_url, expected_count in BANKS:
         archive = fetch(bank_url)
         with zipfile.ZipFile(io.BytesIO(archive)) as zf:
             imported = 0
+            duplicates_skipped = 0
             for info in zf.infolist():
                 if info.is_dir():
                     continue
@@ -83,23 +92,39 @@ for bank_name, bank_url, expected_count in BANKS:
                 raw = zf.read(info)
                 if len(raw) < 128:
                     continue
+                sha = hashlib.sha256(raw).hexdigest()
+                if sha in seen_hashes:
+                    out.unlink(missing_ok=True)
+                    duplicates.append({"path": out.as_posix(), "duplicate_of": seen_hashes[sha], "sha256": sha, "source_pack": bank_name})
+                    duplicates_skipped += 1
+                    continue
                 out.write_bytes(raw)
                 item = digest(out)
+                seen_hashes[sha] = item["path"]
                 item.update({"source": "InstrictLogic soundbank", "source_pack": bank_name, "source_url": bank_url, "license": "CC0-1.0"})
                 records.append(item)
                 imported += 1
         (bank_dir / "SOURCE_LICENSE.txt").write_text(
             "Soundbank: " + bank_name + "\nSource: " + bank_url + "\nLicense: CC0-1.0 as stated on the source bank page.\n",
             encoding="utf-8")
-        bank_results.append({"name": bank_name, "expected_audio_files": expected_count, "downloaded_audio_files": imported, "status": "downloaded"})
+        bank_results.append({
+            "name": bank_name,
+            "expected_audio_files": expected_count,
+            "downloaded_audio_files": imported,
+            "duplicate_audio_files_skipped": duplicates_skipped,
+            "status": "deduplicated" if duplicates_skipped and not imported else ("downloaded_with_deduplication" if duplicates_skipped else "downloaded"),
+        })
     except Exception as exc:
         bank_results.append({"name": bank_name, "expected_audio_files": expected_count, "status": "failed", "error": str(exc)[:500]})
         print("WARNING: " + bank_name + " could not be imported: " + str(exc))
 
 manifest = {
     "schema": "wise-city-audio-library-v56",
-    "status": "imported_by_github_actions",
+    "status": "imported_with_sha256_deduplication",
     "downloaded_file_count": len(records),
+    "duplicate_file_count": len(duplicates),
+    "deduplication_policy": "Keep the first byte-identical asset (Kenney is imported first); remove later copies.",
+    "duplicates": duplicates,
     "additional_soundbanks": bank_results,
     "source_packs": [
         {"name": "Kenney Interface Sounds", "source": "https://kenney.nl/assets/interface-sounds", "mirror": "https://github.com/GeorgeQLe/assets-sfx-ui", "license": "CC0-1.0"},
