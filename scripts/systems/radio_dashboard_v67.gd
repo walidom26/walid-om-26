@@ -133,16 +133,25 @@ func _on_talk_pressed() -> void:
     if _selected_channel.is_empty():
         _status.text = "اختر قناة لاسلكية أولاً."
         return
+    _talk_button.modulate = Color(1.0, 0.82, 0.1)
     VoiceInterviewSystem.set_radio_push_to_talk(true)
 
 func _on_talk_released() -> void:
+    _talk_button.modulate = Color.WHITE
     VoiceInterviewSystem.set_radio_push_to_talk(false)
 
 func _on_radio_state_changed(state: String, message: String) -> void:
     _status.text = message
     match state:
-        "connecting": _talk_button.disabled = true
-        "connected": _talk_button.disabled = false
-        "talking": _talk_button.disabled = false
+        "connecting":
+            _talk_button.disabled = true
+            _talk_button.modulate = Color.WHITE
+        "connected":
+            _talk_button.disabled = false
+            _talk_button.modulate = Color.WHITE
+        "talking":
+            _talk_button.disabled = false
+            _talk_button.modulate = Color(1.0, 0.82, 0.1)
         "permission", "error", "unavailable", "disconnected":
             _talk_button.disabled = false
+            _talk_button.modulate = Color.WHITE
