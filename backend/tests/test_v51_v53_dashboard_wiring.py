@@ -59,4 +59,24 @@ def test_business_plots_have_physical_storefronts_and_transit_shelters():
         assert method in district
     assert "SHELTER_PATH" in district
     assert "Vector3(36, 0, 36)" in main
-    assert "Vector3(156, 0, -36)" in main
+    assert "Vector3(-84, 0, -12)" in main
+    assert "Vector3(108, 0, 12)" in main
+
+
+def test_backend_storefront_locations_match_physical_plot_coordinates():
+    import re
+
+    backend = read("backend/app/v53_player_businesses.py")
+    district = read("scripts/district_builder.gd")
+    locations = {}
+    for line in backend.splitlines():
+        match = re.search(r'"([^"]+)": \{.*"x": (-?[0-9.]+), "z": (-?[0-9.]+)\}', line)
+        if match:
+            locations[match.group(1)] = (float(match.group(2)), float(match.group(3)))
+    plots = {}
+    for line in district.splitlines():
+        match = re.search(r'\{"key":"([^"]+)".*"position":Vector3\((-?[0-9.]+), 0, (-?[0-9.]+)\)\}', line)
+        if match:
+            plots[match.group(1)] = (float(match.group(2)), float(match.group(3)))
+    assert len(locations) == 9
+    assert plots == locations
