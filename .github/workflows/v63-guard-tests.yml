@@ -37,6 +37,7 @@ on:
       - "backend/app/faction_command_v40.py"
       - "scripts/main.gd"
       - "scripts/systems/api_client.gd"
+      - "tests/test_v88_api_server_session_isolation.py"
       - "scripts/ui/faction_roster_panel.gd"
       - "backend/tests/test_content_manifest_builder.py"
       - "tools/build_content_manifest.py"
@@ -111,7 +112,7 @@ jobs:
           APP_ENV: test
           JWT_SECRET: test-only-guard-v63-secret-000000000000000000
         run: python tests/test_guard_discipline_v63.py
-      - name: Run V61/V63 guard static contracts
-        run: python -m pytest -q backend/tests/test_faction_law_enforcement_v61.py
+      - name: Run V61/V63 guard and V88 API session isolation contracts
+        run: python -m pytest -q backend/tests/test_faction_law_enforcement_v61.py tests/test_v88_api_server_session_isolation.py
       - name: Run complete isolated backend suite
         run: python -u backend/tests/run_suite.py
