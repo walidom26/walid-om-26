@@ -198,10 +198,12 @@ def register_v50_runs(app, engine, SessionLocal, current_account, Profile, live_
                 run.finished_at = now
                 db.commit()
                 raise HTTPException(410, "انتهت مهلة المحاولة؛ ابدأ محاولة جديدة")
-            if now - run.last_checkpoint_at < MIN_CHECKPOINT_GAP_SECONDS:
-                raise HTTPException(429, "الوصول بين نقاط التحقق أسرع من الحد المسموح")
+            # Validate the authoritative live pose before applying timing throttles.
+            # A disconnected player or stale cached pose is a state conflict, not a rate-limit hit.
             if not _player_near_checkpoint(live_world, account.id, run.event_id, payload.checkpoint_index):
                 raise HTTPException(409, "لم تصل مركبتك إلى نقطة التحقق؛ اقترب من البوابة داخل العالم")
+            if now - run.last_checkpoint_at < MIN_CHECKPOINT_GAP_SECONDS:
+                raise HTTPException(429, "الوصول بين نقاط التحقق أسرع من الحد المسموح")
             run.checkpoint_index = payload.checkpoint_index
             run.last_checkpoint_at = now
             reward = 0
