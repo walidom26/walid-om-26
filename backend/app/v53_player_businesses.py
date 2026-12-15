@@ -75,7 +75,23 @@ def _migrate_v53_business_schema(engine) -> None:
         if item.get("unique") and set(item.get("column_names") or []) == {"business_key"}
     ]
 
-    if engine.dialect.name == "sqlite" and (legacy_constraint or legacy_indexes):
+    sqlite_legacy_business_unique = False
+    if engine.dialect.name == "sqlite":
+        with engine.connect() as connection:
+            for index in connection.exec_driver_sql("PRAGMA index_list('v53_player_businesses')").all():
+                if bool(index[2]):
+                    index_name = str(index[1]).replace('"', '""')
+                    indexed_columns = [
+                        row[2] for row in connection.exec_driver_sql(
+                            f'PRAGMA index_info("{index_name}")'
+                        ).all()
+                    ]
+                    if indexed_columns == ["business_key"]:
+                        sqlite_legacy_business_unique = True
+
+    if engine.dialect.name == "sqlite" and (
+        legacy_constraint or legacy_indexes or sqlite_legacy_business_unique
+    ):
         raw = engine.raw_connection()
         cursor = raw.cursor()
         try:
