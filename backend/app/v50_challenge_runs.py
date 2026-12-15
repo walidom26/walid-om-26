@@ -8,6 +8,7 @@ item rewards are issued by this module.
 from __future__ import annotations
 
 import time
+from datetime import datetime, timezone, timedelta
 from sqlalchemy import Integer, String, select, Index
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.exc import IntegrityError
@@ -57,6 +58,7 @@ EVENT_RULES = {
     "team_relay": {"checkpoints": 5, "minimum_seconds": 80, "maximum_seconds": 900},
     "stunt_arena": {"checkpoints": 5, "minimum_seconds": 42, "maximum_seconds": 600},
 }
+GAME_TIMEZONE = timezone(timedelta(hours=1))
 MIN_CHECKPOINT_GAP_SECONDS = 1
 # Modest, server-paid event prizes. A player can receive at most three paid
 # challenge completions per UTC day across the entire league.
@@ -144,6 +146,10 @@ def register_v50_runs(app, engine, SessionLocal, current_account, Profile, live_
             if not registration:
                 raise HTTPException(403, "سجّل في الفعالية أولاً")
             now = int(time.time())
+            if event_id == "city_sprint":
+                game_now = datetime.fromtimestamp(now, timezone.utc).astimezone(GAME_TIMEZONE)
+                if game_now.weekday() != 4 or not (20 <= game_now.hour < 22):
+                    raise HTTPException(409, "سباق المدينة الأسبوعي متاح يوم الجمعة من 20:00 إلى 22:00 بتوقيت اللعبة")
             active = db.scalar(select(ChallengeRun).where(
                 ChallengeRun.account_id == account.id, ChallengeRun.status == "running"
             ))
@@ -267,4 +273,8 @@ def register_v50_runs(app, engine, SessionLocal, current_account, Profile, live_
                 {"rank": index + 1, "player": row.player_name,
                  "elapsed_ms": row.elapsed_ms, "finished_at": row.finished_at}
                 for index, row in enumerate(rows)
-            ], "notice": "النتائج مرتبة بزمن الخادم ونقاط التحقق؛ تُمنح جوائز محدودة لأول ثلاث محاولات مكتملة يومياً لكل لاعب."}
+            ], "notice": (
+                "النتائج مؤقتة حتى اعتماد الإدارة؛ جوائز سباق المدينة تُصرف أسبوعياً بعد مراجعة ترتيب الجمعة."
+                if event_id == "city_sprint"
+                else "النتائج مرتبة بزمن الخادم ونقاط التحقق؛ تُمنح جوائز محدودة لأول ثلاث محاولات مكتملة يومياً لكل لاعب."
+            )}
