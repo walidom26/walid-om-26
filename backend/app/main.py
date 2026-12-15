@@ -603,6 +603,16 @@ def db_dep():
     db = SessionLocal()
     try: yield db
     finally: db.close()
+
+def serialized_write_db_dep():
+    """Acquire SQLite's writer lock before quota-sensitive reads and writes."""
+    db = SessionLocal()
+    try:
+        if db.get_bind().dialect.name == "sqlite":
+            db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+        yield db
+    finally:
+        db.close()
 def b64(data: bytes) -> str: return base64.urlsafe_b64encode(data).decode().rstrip("=")
 def unb64(value: str) -> bytes: return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
 def hash_password(password: str, salt: Optional[bytes] = None) -> str:
@@ -947,6 +957,13 @@ def _guard_record_discipline_event(db: Session, account_id: int, event_type: str
     """Persist one authoritative guard event; duplicate source IDs never inflate counters."""
     if event_type not in {"guard_jail", "guard_fine"}:
         raise ValueError("Unsupported Republican Guard discipline event")
+
+    # Serialize rolling jail/fine counters for this target account.
+    target_profile = db.scalar(select(Profile).where(
+        Profile.account_id == account_id
+    ).with_for_update())
+    if target_profile is None:
+        raise ValueError("Discipline target profile not found")
 
     source_key = str(source_id)
     existing = db.scalar(select(GuardDisciplineEvent.id).where(
@@ -3755,7 +3772,7 @@ def police_update_wanted(data: WantedUpdateIn, actor: Account = Depends(current_
     return {"success":True,"target_account_id":target.id,"wanted_level":profile.wanted}
 
 @app.post("/police/custody")
-async def police_custody(data: CustodyIn, actor: Account = Depends(current_account), db: Session = Depends(db_dep)):
+async def police_custody(data: CustodyIn, actor: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
     member = _require_law_enforcement(actor, db)
     target, profile = _target_profile(db, data.target_account_id)
     now = int(time.time())
@@ -3848,7 +3865,7 @@ def custody_status(account: Account = Depends(current_account), db: Session = De
 
 
 @app.post("/police/fines")
-async def issue_traffic_fine(data: FineCreateIn, actor: Account = Depends(current_account), db: Session = Depends(db_dep)):
+async def issue_traffic_fine(data: FineCreateIn, actor: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
     member = db.get(FactionMembership, actor.id)
     if member and member.faction_id == "republican_guard":
         if not member.on_duty or "guard.detain" not in faction_capabilities(member):
@@ -4376,6 +4393,7 @@ def v22_my_job(account:Account=Depends(current_account),db:Session=Depends(db_de
 @app.post("/v22/jobs/accept")
 def v22_accept_job(data:V22JobStartIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     if data.job_id not in JOB_CATALOG_V22: raise HTTPException(404,"Unknown job")
+    if data.job_id=="street_racer": raise HTTPException(409,"استخدم لوحة سباقات المدينة لاختيار سباق السيارات")
     p=_v22_profile(db,account.id); cat=JOB_CATALOG_V22[data.job_id]
     if p.level<cat[5]: raise HTTPException(403,"Character level is too low")
     # A running shift is bound to the job selected when it started. Prevent
@@ -4385,17 +4403,17 @@ def v22_accept_job(data:V22JobStartIn,account:Account=Depends(current_account),d
         raise HTTPException(409,"Finish or abandon the active shift before changing jobs")
     p.job=data.job_id; db.commit(); return {"success":True,"job_id":data.job_id,"name":cat[0],"location":cat[1]}
 @app.post("/v22/jobs/start")
-def v22_start_job(account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+def v22_start_job(account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     p=_v22_profile(db,account.id); jid=p.job if p.job in JOB_CATALOG_V22 else None
     if not jid: raise HTTPException(400,"Choose an eligible V22 job first")
-    if db.scalar(select(JobRun).where(JobRun.account_id==account.id,JobRun.status=="active")): raise HTTPException(409,"A job run is already active")
     if jid=="street_racer": raise HTTPException(409,"استخدم لوحة سباقات المدينة؛ لا تُحتسب مهنة السباق عبر مهام عامة")
+    if db.scalar(select(JobRun).where(JobRun.account_id==account.id,JobRun.status=="active")): raise HTTPException(409,"A job run is already active")
     run=JobRun(account_id=account.id,job_id=jid,started_at=int(time.time())); db.add(run); db.commit(); db.refresh(run)
     return {"run_id":run.id,"job_id":jid,"location":JOB_CATALOG_V22[jid][1],"stages":JOB_CATALOG_V22[jid][6],"started_at":run.started_at}
 JOB_STAGE_MIN_GAP_SECONDS = 8
 
 @app.post("/v22/jobs/progress")
-def v22_job_progress(data:V22JobProgressIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+def v22_job_progress(data:V22JobProgressIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     # Lock the run while checking and appending its next stage. This prevents
     # concurrent requests from both advancing the same run at once on PostgreSQL.
     run=db.scalar(select(JobRun).where(JobRun.id==data.run_id).with_for_update())
@@ -4419,10 +4437,11 @@ def v22_job_progress(data:V22JobProgressIn,account:Account=Depends(current_accou
     db.add(V22JobProgress(run_id=run.id,stage=str(idx+1),reference=ref)); db.commit()
     return {"success":True,"completed_stages":idx+1,"required_stages":len(stages),"stage_name":stages[idx]}
 @app.post("/v22/jobs/complete/{run_id}")
-def v22_complete_job(run_id:int,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+def v22_complete_job(run_id:int,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     run=db.scalar(select(JobRun).where(JobRun.id==run_id).with_for_update())
     if not run or run.account_id!=account.id: raise HTTPException(404,"Job run not found")
     if run.status!="active": raise HTTPException(409,"Job already completed")
+    if run.job_id=="street_racer": raise HTTPException(409,"لا تُصرف مكافأة السباق عبر إكمال الوظائف العامة")
     # Serialize all paid completions for this account, not merely this run.
     # Locking only JobRun allows two different active runs to pass the daily
     # cap check concurrently and both issue a payout at the limit.
@@ -4448,7 +4467,7 @@ def v22_complete_job(run_id:int,account:Account=Depends(current_account),db:Sess
     db.add(WalletTransaction(account_id=account.id,amount=reward,kind="job_reward",reason=f"v22:{run.job_id}:{run.id}"))
     db.commit(); return {"success":True,"reward":reward,"cash":p.cash,"xp":p.xp,"rank":rank+1}
 @app.post("/v22/jobs/abandon/{run_id}")
-def v22_abandon_job(run_id:int,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+def v22_abandon_job(run_id:int,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     run=db.scalar(select(JobRun).where(JobRun.id==run_id).with_for_update())
     if not run or run.account_id!=account.id:
         raise HTTPException(404,"Job run not found")
