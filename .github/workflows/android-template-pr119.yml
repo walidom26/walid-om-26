@@ -23,6 +23,10 @@ jobs:
         with:
           python-version: "3.12"
       - name: Verify safe Gradle template installation
+        env:
+          PYTHONPATH: .
         run: python tests/test_android_gradle_template_install.py
       - name: Verify Android build workflow contract
+        env:
+          PYTHONPATH: .
         run: python tests/test_android_build_workflow.py
