@@ -9,7 +9,8 @@ def test_canonical_game_clock_is_registered_and_uses_fixed_algeria_offset():
     assert 'GameClock="*res://scripts/systems/game_clock.gd"' in project
     assert "GAME_UTC_OFFSET_SECONDS := 3600" in clock
     assert "return int(Time.get_unix_time_from_system())" in clock
-    assert "unix_time() + GAME_UTC_OFFSET_SECONDS" in clock
+    assert "return Time.get_datetime_dict_from_unix_time(unix_time() + GAME_UTC_OFFSET_SECONDS)" in clock
+    assert "get_datetime_dict_from_unix_time(unix_time() + GAME_UTC_OFFSET_SECONDS, true)" not in clock
     assert 'return "توقيت اللعبة"' in clock
 
 
