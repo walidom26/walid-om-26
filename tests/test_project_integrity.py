@@ -389,7 +389,7 @@ showroom_contract = {
     "Luxury Dealership": ["luxury_sedan", "luxury_limousine"],
     "Motorcycle Dealership": ["sport_motorcycle", "chopper_motorcycle", "scooter_motorcycle", "moped_motorcycle", "enduro_motorcycle"],
     "Sports Dealership": ["sport_coupe", "grand_tourer", "drag_coupe", "track_day_coupe", "rear_engine_sports_coupe"],
-    "Legendary Dealership": ["hypercar"],
+    "Legendary Dealership": ["hypercar", "spectral_gt_rs"],
 }
 all_showroom_models = []
 for role, model_ids in showroom_contract.items():
