@@ -875,8 +875,16 @@ func _start_next_queued_request() -> void:
     _start_request(next_request)
 
 func _on_request_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
-    var parsed: Variant = JSON.parse_string(body.get_string_from_utf8())
-    var payload: Dictionary = parsed if parsed is Dictionary else ({"items":parsed} if parsed is Array else {"detail":"Invalid server response"})
+    var response_text := body.get_string_from_utf8()
+    var response_json := JSON.new()
+    var payload: Dictionary = {"detail": "Empty server response"}
+    if not response_text.strip_edges().is_empty():
+        var parse_error := response_json.parse(response_text)
+        if parse_error == OK:
+            var parsed: Variant = response_json.data
+            payload = parsed if parsed is Dictionary else ({"items": parsed} if parsed is Array else {"detail": "Invalid server response"})
+        else:
+            payload = {"detail": "Invalid server response"}
     var success := result == HTTPRequest.RESULT_SUCCESS and response_code >= 200 and response_code < 300
     if success and _pending_operation in ["login", "register"] and payload.has("access_token"):
         stop_world_session()
