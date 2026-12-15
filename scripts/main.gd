@@ -8,6 +8,7 @@ const CHARACTER_VISUAL_SCRIPT = preload("res://scripts/character_visual.gd")
 const PLAYER_EXPERIENCE_UI = preload("res://scripts/systems/player_experience_ui.gd")
 const ADMIN_DASHBOARD = preload("res://scripts/systems/admin_dashboard.gd")
 const V26_SOCIAL_DASHBOARD = preload("res://scripts/systems/v26_social_dashboard.gd")
+const BUSINESS_DASHBOARD = preload("res://scripts/systems/business_dashboard.gd")
 const DISTRICT_BUILDER = preload("res://scripts/district_builder.gd")
 const WORLD_EXPANSION = preload("res://scripts/world_expansion.gd")
 const WEATHER_VISUALS = preload("res://scripts/systems/weather_visuals.gd")
@@ -126,6 +127,10 @@ var world_traffic_level := 1
 var player_experience_ui: CanvasLayer
 var admin_dashboard: CanvasLayer
 var v26_social_dashboard: CanvasLayer
+var business_dashboard: CanvasLayer
+var activity_board_panel: PanelContainer
+var activity_board_status_label: Label
+var activity_board_list: VBoxContainer
 var touch_buttons: Dictionary = {}
 var touch_settings: Dictionary = {"scale":1.0,"alpha":0.82,"positions":{},"shadows":true,"weather_effects":true,"low_end_mode":false}
 var _pbr_texture_cache: Dictionary = {}
@@ -265,6 +270,10 @@ func _ready() -> void:
     add_child(admin_dashboard)
     v26_social_dashboard = V26_SOCIAL_DASHBOARD.new()
     add_child(v26_social_dashboard)
+    business_dashboard = BUSINESS_DASHBOARD.new()
+    business_dashboard.name = "BusinessDashboard"
+    add_child(business_dashboard)
+    business_dashboard.configure(player)
     law_enforcement_dashboard = LAW_ENFORCEMENT_DASHBOARD.new()
     law_enforcement_dashboard.name = "LawEnforcementDashboard"
     add_child(law_enforcement_dashboard)
@@ -996,10 +1005,150 @@ func _build_hud() -> void:
     _build_vehicle_panel(root)
     _build_online_panel(root)
     _build_challenge_panel(root)
+    _build_activity_board_panel(root)
     var gameplay_panel := GAMEPLAY_SYSTEMS_PANEL.new()
     gameplay_panel.name = "GameplaySystemsPanel"
     root.add_child(gameplay_panel)
     gameplay_panel.call("configure", self)
+
+func _build_activity_board_panel(root: Control) -> void:
+    activity_board_panel = PanelContainer.new()
+    activity_board_panel.name = "V51ActivityBoard"
+    var view_size := get_viewport().get_visible_rect().size
+    activity_board_panel.position = Vector2(maxf(12.0, view_size.x - 448.0), 64.0)
+    activity_board_panel.size = Vector2(minf(430.0, view_size.x - 24.0), maxf(220.0, view_size.y - 84.0))
+    activity_board_panel.visible = false
+    activity_board_panel.layout_direction = Control.LAYOUT_DIRECTION_RTL
+    var shell := StyleBoxFlat.new()
+    shell.bg_color = Color(0.035, 0.055, 0.085, 0.97)
+    shell.border_color = Color(0.72, 0.57, 0.29, 0.95)
+    shell.set_border_width_all(2)
+    shell.set_corner_radius_all(14)
+    shell.content_margin_left = 14
+    shell.content_margin_right = 14
+    shell.content_margin_top = 12
+    shell.content_margin_bottom = 12
+    activity_board_panel.add_theme_stylebox_override("panel", shell)
+    root.add_child(activity_board_panel)
+
+    var layout := VBoxContainer.new()
+    layout.add_theme_constant_override("separation", 8)
+    activity_board_panel.add_child(layout)
+
+    var heading := Label.new()
+    heading.text = "WISE CITY  •  لوحة الأنشطة"
+    heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    heading.add_theme_font_size_override("font_size", 21)
+    heading.add_theme_color_override("font_color", Color(0.93, 0.78, 0.47))
+    layout.add_child(heading)
+
+    activity_board_status_label = Label.new()
+    activity_board_status_label.text = "حمّل الأنشطة والفعاليات المتاحة في المدينة."
+    activity_board_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    activity_board_status_label.add_theme_color_override("font_color", Color(0.84, 0.86, 0.88))
+    layout.add_child(activity_board_status_label)
+
+    var scroll := ScrollContainer.new()
+    scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+    layout.add_child(scroll)
+    activity_board_list = VBoxContainer.new()
+    activity_board_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    activity_board_list.add_theme_constant_override("separation", 7)
+    scroll.add_child(activity_board_list)
+
+    var footer := HBoxContainer.new()
+    var refresh := Button.new()
+    refresh.text = "تحديث"
+    refresh.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    refresh.pressed.connect(func():
+        var err: Error = ApiClient.v51_activity_board()
+        if err != OK:
+            _set_activity_board_status("تعذر تحديث اللوحة: " + str(err))
+    )
+    footer.add_child(refresh)
+    var close := Button.new()
+    close.text = "إغلاق"
+    close.pressed.connect(func(): activity_board_panel.visible = false)
+    footer.add_child(close)
+    layout.add_child(footer)
+
+
+func _set_activity_board_status(message: String) -> void:
+    if is_instance_valid(activity_board_status_label):
+        activity_board_status_label.text = message
+
+
+func _render_activity_board(payload: Dictionary) -> void:
+    if not is_instance_valid(activity_board_list):
+        return
+    for child in activity_board_list.get_children():
+        child.queue_free()
+    var sections := [
+        {"key": "events", "title": "فعاليات المجتمع", "empty": "لا توجد فعاليات مجدولة حالياً."},
+        {"key": "groups", "title": "المجموعات الاجتماعية", "empty": "لا توجد مجموعات مفتوحة حالياً."},
+        {"key": "challenges", "title": "تحديات المدينة", "empty": "لا توجد تحديات نشطة حالياً."}
+    ]
+    var total := 0
+    for section in sections:
+        var section_title := Label.new()
+        section_title.text = str(section.title)
+        section_title.add_theme_font_size_override("font_size", 17)
+        section_title.add_theme_color_override("font_color", Color(0.93, 0.78, 0.47))
+        activity_board_list.add_child(section_title)
+        var entries: Array = payload.get(str(section.key), [])
+        if entries.is_empty():
+            var empty_label := Label.new()
+            empty_label.text = str(section.empty)
+            empty_label.add_theme_font_size_override("font_size", 12)
+            empty_label.add_theme_color_override("font_color", Color(0.65, 0.70, 0.76))
+            activity_board_list.add_child(empty_label)
+            continue
+        for raw_entry in entries:
+            if not raw_entry is Dictionary:
+                continue
+            var entry: Dictionary = raw_entry
+            total += 1
+            var card := PanelContainer.new()
+            var card_style := StyleBoxFlat.new()
+            card_style.bg_color = Color(0.075, 0.105, 0.145, 0.98)
+            card_style.border_color = Color(0.25, 0.34, 0.43, 1.0)
+            card_style.set_border_width_all(1)
+            card_style.set_corner_radius_all(8)
+            card_style.content_margin_left = 9
+            card_style.content_margin_right = 9
+            card_style.content_margin_top = 7
+            card_style.content_margin_bottom = 7
+            card.add_theme_stylebox_override("panel", card_style)
+            activity_board_list.add_child(card)
+            var content := VBoxContainer.new()
+            content.add_theme_constant_override("separation", 3)
+            card.add_child(content)
+            var name_label := Label.new()
+            name_label.text = str(entry.get("title", entry.get("name", "نشاط المدينة")))
+            name_label.add_theme_font_size_override("font_size", 15)
+            name_label.add_theme_color_override("font_color", Color(0.95, 0.82, 0.56))
+            content.add_child(name_label)
+            var details := ""
+            if str(section.key) == "events":
+                details = "الموقع: %s  •  الحالة: %s" % [str(entry.get("location_key", "غير محدد")), str(entry.get("status", "مجدول"))]
+            elif str(section.key) == "groups":
+                details = "النشاط: %s  •  الأعضاء: %s" % [str(entry.get("activity_key", "عام")), str(entry.get("member_count", 0))]
+            else:
+                details = "%s  •  المسجلون: %s / %s" % [str(entry.get("category", "تحدي")), str(entry.get("registered_count", 0)), str(entry.get("capacity", "—"))]
+            var detail_label := Label.new()
+            detail_label.text = details
+            detail_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+            detail_label.add_theme_font_size_override("font_size", 12)
+            detail_label.add_theme_color_override("font_color", Color(0.76, 0.81, 0.87))
+            content.add_child(detail_label)
+            var state_label := Label.new()
+            state_label.text = "أنت مشارك / عضو" if bool(entry.get("joined", false)) else "متاح للاستكشاف — استخدم نظام النشاط الأصلي"
+            state_label.add_theme_font_size_override("font_size", 11)
+            state_label.add_theme_color_override("font_color", Color(0.68, 0.82, 0.73) if bool(entry.get("joined", false)) else Color(0.72, 0.76, 0.81))
+            content.add_child(state_label)
+    _set_activity_board_status("تم تحميل %d نشاطاً من الخادم. هذه اللوحة للعرض؛ التسجيل يتم عبر نظام كل نشاط." % total)
+
 
 func _build_challenge_panel(root: Control) -> void:
     challenge_panel = PanelContainer.new()
@@ -1123,6 +1272,7 @@ func _build_rp_menu(root: Control) -> void:
     _menu_item(column, "الخريطة والمواقع", "map")
     _menu_item(column, "الوظائف المدنية", "jobs")
     _menu_item(column, "سباقات السيارات والتحديات", "car_racing")
+    _menu_item(column, "لوحة الأنشطة والفعاليات", "activity_board")
     _menu_item(column, "وظيفة سائق توصيل", "job_delivery")
     _menu_item(column, "وظيفة تاكسي", "job_taxi")
     _menu_item(column, "وظيفة ميكانيكي متنقل", "job_mechanic")
@@ -1786,6 +1936,8 @@ func _refresh_player_uniform() -> void:
 func _on_api_request_finished(operation: String, success: bool, payload: Dictionary) -> void:
     if is_instance_valid(ems_hospital): ems_hospital.call("handle_api_result", operation, success, payload)
     if not success:
+        if operation == "v51_activity_board":
+            _set_activity_board_status("تعذر تحميل لوحة الأنشطة: " + str(payload.get("detail", payload)))
         if operation == "faction_membership":
             GameCore.profile.police_on_duty = false
             _refresh_player_uniform()
@@ -1812,6 +1964,8 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         _online_feedback("فشل " + operation + ": " + str(payload.get("detail", payload)))
         return
     match operation:
+        "v51_activity_board":
+            _render_activity_board(payload)
         "challenge_catalog":
             var available_events: Array = payload.get("events", []) if payload.get("events", []) is Array else []
             _set_challenge_status("تم تحميل %d فعاليات من الخادم. سباقات السيارات الأربعة متاحة للاختيار." % available_events.size())
@@ -2349,6 +2503,13 @@ func _handle_menu(action: String) -> void:
         "law_enforcement":
             if is_instance_valid(law_enforcement_dashboard):
                 law_enforcement_dashboard.toggle_panel()
+        "activity_board":
+            if is_instance_valid(activity_board_panel):
+                activity_board_panel.visible = not activity_board_panel.visible
+                if activity_board_panel.visible:
+                    var board_error: Error = ApiClient.v51_activity_board()
+                    if board_error != OK:
+                        _set_activity_board_status("تعذر إرسال طلب لوحة الأنشطة: " + str(board_error))
         "emotes": _show_emote_window()
         "profile":
             GameCore.profile.last_spawn = [player.global_position.x, player.global_position.y, player.global_position.z]
@@ -5792,6 +5953,9 @@ func _v26_occupied_spots() -> Array[Vector3]:
         Vector3(112, 0, 30), Vector3(300, 0, 88), Vector3(-268, 0, 172),
         Vector3(412, 0, 342), Vector3(300, 0, 190), Vector3(150, 0, -100),
         Vector3(-150, 0, 190), Vector3(-260, 0, 225), Vector3(-120, 0, -20),
+        Vector3(36, 0, 36), Vector3(-36, 0, 36), Vector3(36, 0, -36),
+        Vector3(-36, 0, -36), Vector3(84, 0, 12), Vector3(-84, 0, 12),
+        Vector3(84, 0, -12), Vector3(-84, 0, -12), Vector3(108, 0, 12),
     ]
 
 func _set_district_night(on: bool) -> void:

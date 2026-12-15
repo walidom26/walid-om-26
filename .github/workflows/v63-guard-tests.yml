@@ -5,6 +5,13 @@ on:
     branches: [main, master, ai-development, integration/radio-voice-mainline-v2]
     paths:
       - "backend/app/main.py"
+      - "scripts/main.gd"
+      - "scripts/district_builder.gd"
+      - "scripts/systems/api_client.gd"
+      - "scripts/systems/business_dashboard.gd"
+      - "scripts/systems/v26_social_dashboard.gd"
+      - "backend/tests/test_v51_v53_dashboard_wiring.py"
+      - "tests/test_v88_api_server_session_isolation.py"
       - "backend/app/v53_player_businesses.py"
       - "backend/tests/test_v53_player_businesses.py"
       - "backend/tests/test_v53_business_storefront_migration.py"
@@ -39,6 +46,7 @@ on:
       - "backend/tests/faction_recruitment_v65_test.py"
       - "backend/app/faction_command_v40.py"
       - "scripts/main.gd"
+      - "scripts/district_builder.gd"
       - "scripts/systems/api_client.gd"
       - "scripts/ui/faction_roster_panel.gd"
       - "backend/tests/test_content_manifest_builder.py"
@@ -50,6 +58,13 @@ on:
   pull_request:
     paths:
       - "backend/app/main.py"
+      - "scripts/main.gd"
+      - "scripts/district_builder.gd"
+      - "scripts/systems/api_client.gd"
+      - "scripts/systems/business_dashboard.gd"
+      - "scripts/systems/v26_social_dashboard.gd"
+      - "backend/tests/test_v51_v53_dashboard_wiring.py"
+      - "tests/test_v88_api_server_session_isolation.py"
       - "backend/app/v53_player_businesses.py"
       - "backend/tests/test_v53_player_businesses.py"
       - "backend/tests/test_v53_business_storefront_migration.py"
@@ -84,6 +99,7 @@ on:
       - "backend/tests/faction_recruitment_v65_test.py"
       - "backend/app/faction_command_v40.py"
       - "scripts/main.gd"
+      - "scripts/district_builder.gd"
       - "scripts/systems/api_client.gd"
       - "scripts/ui/faction_roster_panel.gd"
       - "backend/tests/test_guard_discipline_v63.py"
@@ -118,6 +134,6 @@ jobs:
           JWT_SECRET: test-only-guard-v63-secret-000000000000000000
         run: python tests/test_guard_discipline_v63.py
       - name: Run V61/V63 guard static contracts
-        run: python -m pytest -q backend/tests/test_faction_law_enforcement_v61.py
+        run: python -m pytest -q backend/tests/test_faction_law_enforcement_v61.py tests/test_v88_api_server_session_isolation.py
       - name: Run complete isolated backend suite
         run: python -u backend/tests/run_suite.py
