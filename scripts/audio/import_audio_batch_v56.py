@@ -115,8 +115,58 @@ for bank_name, bank_url, expected_count in BANKS:
             "status": "deduplicated" if duplicates_skipped and not imported else ("downloaded_with_deduplication" if duplicates_skipped else "downloaded"),
         })
     except Exception as exc:
-        bank_results.append({"name": bank_name, "expected_audio_files": expected_count, "status": "failed", "error": str(exc)[:500]})
-        print("WARNING: " + bank_name + " could not be imported: " + str(exc))
+        # Source hosts may rate-limit or temporarily block archive downloads.
+        # Reuse the already-verified repository assets instead of discarding a
+        # complete bank; checkout must hydrate Git LFS before this fallback.
+        existing_audio = sorted(
+            p for p in bank_dir.rglob("*")
+            if p.is_file() and p.suffix.lower() in AUDIO_EXTS
+        )
+        retained = 0
+        duplicates_skipped = 0
+        for out in existing_audio:
+            raw = out.read_bytes()
+            if len(raw) < 128:
+                continue
+            sha = hashlib.sha256(raw).hexdigest()
+            if sha in seen_hashes:
+                duplicates.append({
+                    "path": out.as_posix(),
+                    "duplicate_of": seen_hashes[sha],
+                    "sha256": sha,
+                    "source_pack": bank_name,
+                })
+                out.unlink(missing_ok=True)
+                duplicates_skipped += 1
+                continue
+            seen_hashes[sha] = out.as_posix()
+            item = digest(out)
+            item.update({
+                "source": "InstrictLogic soundbank",
+                "source_pack": bank_name,
+                "source_url": bank_url,
+                "license": "CC0-1.0",
+            })
+            records.append(item)
+            retained += 1
+        fallback_status = (
+            "deduplicated_existing_after_source_error"
+            if duplicates_skipped and not retained
+            else ("retained_existing_after_source_error" if retained else "failed")
+        )
+        bank_results.append({
+            "name": bank_name,
+            "expected_audio_files": expected_count,
+            "downloaded_audio_files": retained,
+            "duplicate_audio_files_skipped": duplicates_skipped,
+            "status": fallback_status,
+            "error": str(exc)[:500],
+        })
+        print(
+            "WARNING: " + bank_name + " source unavailable; reused "
+            + str(retained) + " existing files and removed "
+            + str(duplicates_skipped) + " duplicates: " + str(exc)
+        )
 
 manifest = {
     "schema": "wise-city-audio-library-v56",
