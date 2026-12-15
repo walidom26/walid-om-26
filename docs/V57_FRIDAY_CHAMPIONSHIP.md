@@ -27,7 +27,7 @@ The podium amounts are the complete prizes for those places. Do **not** add the 
 `backend/app/v57_friday_championship.py` calculates round progression and exact non-stacking payouts. Finish order must originate from server-validated checkpoint completion.
 
 ## Integration status
-The rules engine and schedule configuration are not yet a live multi-round tournament service. V52 currently models a single race; persistent tournament/round/entry records, atomic fee debit/refund policy, automatic transitions, idempotent one-time settlement, and the in-game dashboard remain to be integrated. The canonical clock helper is registered as an autoload; existing HUD/world-time consumers still need to be migrated to it.
+The rules engine and schedule configuration are not yet a live multi-round tournament service. V52 currently models a single race; persistent tournament/round/entry records, atomic fee debit/refund policy, automatic transitions, idempotent one-time settlement, and the in-game dashboard remain to be integrated. The canonical clock helper is registered as an autoload and is now used by the main HUD date/time display and world day/night lighting. Other independent date/time consumers should be migrated to the same helper as they are touched.
 
 ## Fair engagement
 Use optional reminders, clear rules, visible progress, skill-based rewards and fair matchmaking. Avoid coercive pressure mechanics or paid random rewards.
