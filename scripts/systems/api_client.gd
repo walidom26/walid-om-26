@@ -1285,6 +1285,9 @@ func fetch_v52_gold_ledger(limit: int = 100) -> Error:
 func fetch_v52_races() -> Error:
     return _send("v52_races", "/v52/races", HTTPClient.METHOD_GET, {}, true)
 
+func fetch_v52_race_schedule() -> Error:
+    return _send("v52_race_schedule", "/v52/races/schedule", HTTPClient.METHOD_GET, {}, true)
+
 func create_v52_race(title: String, checkpoints: Array[Dictionary], max_players: int = 100) -> Error:
     var clean_title := title.strip_edges()
     if clean_title.length() < 3 or clean_title.length() > 80 or checkpoints.size() < 2 or checkpoints.size() > 50:
