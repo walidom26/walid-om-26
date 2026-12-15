@@ -25,9 +25,9 @@ def make_png(width: int, height: int) -> bytes:
             + payload
             + struct.pack(">I", zlib.crc32(kind + payload) & 0xFFFFFFFF)
         )
-    scanlines = b"".join(b"\\x00" + bytes((120, 120, 120, 255)) * width for _ in range(height))
+    scanlines = b"".join(b"\x00" + bytes((120, 120, 120, 255)) * width for _ in range(height))
     return (
-        b"\\x89PNG\\r\\n\\x1a\\n"
+        b"\x89PNG\r\n\x1a\n"
         + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
         + chunk(b"IDAT", zlib.compress(scanlines))
         + chunk(b"IEND", b"")
@@ -166,7 +166,7 @@ class AssetReadinessAuditTests(unittest.TestCase):
             self.assertEqual(report["tiny_texture_swatches"][0]["height"], 1)
 
     def test_does_not_allow_small_non_png_files_as_palette_swatches(self):
-        self.assertIn("suspiciously small", validate_payload(Path("small.jpg"), b"\\xff\\xd8" + bytes(20)))
+        self.assertIn("suspiciously small", validate_payload(Path("small.jpg"), b"\xff\xd8" + bytes(20)))
 
     def test_classifies_valid_16px_tile_as_auxiliary_not_production_pbr(self):
         png = make_png(16, 16)
