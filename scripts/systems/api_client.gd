@@ -50,14 +50,62 @@ func _ready() -> void:
     _http.request_completed.connect(_on_request_completed)
     _load_config()
 
+func _is_valid_server_url(url: String) -> bool:
+    var clean := url.strip_edges().trim_suffix("/")
+    if clean.is_empty() or clean.contains(" ") or clean.contains("?") or clean.contains("#"):
+        return false
+    var scheme := ""
+    if clean.begins_with("https://"):
+        scheme = "https://"
+    elif clean.begins_with("http://"):
+        scheme = "http://"
+    else:
+        return false
+    var remainder := clean.substr(scheme.length())
+    var authority := remainder.split("/", false, 1)[0]
+    if authority.is_empty() or authority.contains("@") or authority.contains("\\"):
+        return false
+    var host := authority
+    if authority.contains(":"):
+        var authority_parts := authority.split(":")
+        if authority_parts.size() != 2 or not authority_parts[1].is_valid_int():
+            return false
+        var port := int(authority_parts[1])
+        if port < 1 or port > 65535:
+            return false
+        host = authority_parts[0]
+    host = host.to_lower()
+    if host.is_empty() or host.begins_with(".") or host.ends_with(".") or host.contains(".."):
+        return false
+    for character in host:
+        if not (character >= "a" and character <= "z") and not (character >= "0" and character <= "9") and character != "." and character != "-":
+            return false
+    if scheme == "http://" and host not in ["localhost", "127.0.0.1"]:
+        return false
+    return true
+
 func configure_server(url: String) -> bool:
     var clean := url.strip_edges().trim_suffix("/")
-    if not clean.begins_with("https://") and not clean.begins_with("http://"):
+    if not _is_valid_server_url(clean):
         return false
+    if clean != api_base_url and _http != null and _http.get_http_client_status() != HTTPClient.STATUS_DISCONNECTED:
+        # Do not let an in-flight response from the old host populate the new host's session.
+        return false
+    if clean != api_base_url:
+        # Never send credentials or a faction lease from the old host to a new server.
+        stop_world_session()
+        selected_server_id = "main"
+        selected_server_ws_url = ""
+        connected_server_id = ""
+        access_token = ""
+        global_access_token = ""
+        active_job_run_id = 0
+        active_v22_job_run_id = 0
+        active_v22_job_stage = 0
+        active_v27_faction_lease_token = ""
     api_base_url = clean
     _save_config()
     return true
-
 func register_account(email: String, password: String, _display_name: String = "") -> Error:
     return _send("register", "/auth/register", HTTPClient.METHOD_POST, {"email":email,"password":password}, false)
 
@@ -943,23 +991,27 @@ func fetch_car_challenge_leaderboard(event_id: String) -> Error:
 func _load_config() -> void:
     var cfg := ConfigFile.new()
     if cfg.load(CONFIG_PATH) == OK:
-        api_base_url = str(cfg.get_value("server", "url", api_base_url))
-        access_token = str(cfg.get_value("session", "character_token", cfg.get_value("session", "token", "")))
-        global_access_token = str(cfg.get_value("session", "global_token", ""))
-        selected_server_id = str(cfg.get_value("server", "server_id", selected_server_id))
-        selected_server_ws_url = str(cfg.get_value("server", "ws_url", selected_server_ws_url))
-        _world_room = str(cfg.get_value("server", "world", _world_room))
+        var saved_url := str(cfg.get_value("server", "url", api_base_url))
+        if _is_valid_server_url(saved_url):
+            api_base_url = saved_url.trim_suffix("/")
+            access_token = str(cfg.get_value("session", "character_token", cfg.get_value("session", "token", "")))
+            global_access_token = str(cfg.get_value("session", "global_token", ""))
+            selected_server_id = str(cfg.get_value("server", "server_id", selected_server_id))
+            _world_room = str(cfg.get_value("server", "world", _world_room))
+        else:
+            # Unsafe or malformed saved endpoints must never restore credentials.
+            access_token = ""
+            global_access_token = ""
+            selected_server_id = "main"
+        # WebSocket endpoints are fetched from the authenticated server directory each session.
 func _save_config() -> void:
     var cfg := ConfigFile.new()
     cfg.set_value("server", "url", api_base_url)
     cfg.set_value("server", "server_id", selected_server_id)
-    cfg.set_value("server", "ws_url", selected_server_ws_url)
     cfg.set_value("server", "world", _world_room)
     cfg.set_value("session", "character_token", access_token)
     cfg.set_value("session", "global_token", global_access_token)
     cfg.save(CONFIG_PATH)
-
-# V14: medical, police fines and impound services.
 func fetch_medical_status() -> Error:
     return _send("medical_status", "/medical/status", HTTPClient.METHOD_GET, {}, true)
 
@@ -1347,3 +1399,234 @@ func accept_faction_recruitment_invite(recruitment_id: int) -> Error:
     if recruitment_id <= 0:
         return ERR_INVALID_PARAMETER
     return _send("faction_recruitment_accept", "/factions/recruitment/accept", HTTPClient.METHOD_POST, {"recruitment_id": recruitment_id}, true)
+
+
+# V51-V57 gameplay API methods for the server-authoritative systems.
+
+func v51_activity_board() -> Error:
+    return _send("v51_activity_board", "/v51/activity-board", HTTPClient.METHOD_GET, {}, true)
+
+
+# V52: server-verified daily missions; rewards are never calculated by the client.
+
+
+func fetch_v55_gang_mentorships() -> Error:
+    return _send("v55_mentorships", "/v55/mentorship", HTTPClient.METHOD_GET, {}, true)
+
+
+func assign_v55_gang_mentor(mentor_account_id: int, mentee_account_id: int) -> Error:
+    if mentor_account_id <= 0 or mentee_account_id <= 0 or mentor_account_id == mentee_account_id:
+        return ERR_INVALID_PARAMETER
+    return _send("v55_mentorship_assign", "/v55/mentorship", HTTPClient.METHOD_POST, {"mentor_account_id":mentor_account_id,"mentee_account_id":mentee_account_id}, true)
+
+
+func claim_v55_gang_mentorship_reward(mentorship_id: int, milestone: int) -> Error:
+    if mentorship_id <= 0 or not milestone in [1, 3, 5]:
+        return ERR_INVALID_PARAMETER
+    return _send("v55_mentorship_claim", "/v55/mentorship/" + str(mentorship_id) + "/claim/" + str(milestone), HTTPClient.METHOD_POST, {}, true)
+
+
+func fetch_v52_daily_missions() -> Error:
+    return _send("v52_daily_missions", "/v52/daily-missions", HTTPClient.METHOD_GET, {}, true)
+
+
+func claim_v52_daily_mission(mission_key: String) -> Error:
+    if not mission_key in ["two_civilian_jobs"]:
+        return ERR_INVALID_PARAMETER
+    return _send("v52_daily_mission_claim", "/v52/daily-missions/" + mission_key + "/claim", HTTPClient.METHOD_POST, {}, true)
+
+
+# V53 player-owned businesses and staff management.
+
+
+func fetch_v53_business_catalog() -> Error:
+    return _send("v53_business_catalog", "/v53/businesses/catalog", HTTPClient.METHOD_GET, {}, false)
+
+
+func fetch_v53_my_businesses() -> Error:
+    return _send("v53_my_businesses", "/v53/businesses/mine", HTTPClient.METHOD_GET, {}, true)
+
+
+func buy_v53_business(business_key: String, location_key: String = "") -> Error:
+    if not business_key in ["corner_cafe", "auto_detail", "market_store"]:
+        return ERR_INVALID_PARAMETER
+    var body := {"business_key":business_key}
+    if not location_key.strip_edges().is_empty():
+        if location_key.length() > 48:
+            return ERR_INVALID_PARAMETER
+        body["location_key"] = location_key
+    return _send("v53_business_buy", "/v53/businesses/buy", HTTPClient.METHOD_POST, body, true)
+
+
+func invite_v53_employee(business_id: int, employee_account_id: int) -> Error:
+    if business_id <= 0 or employee_account_id <= 0:
+        return ERR_INVALID_PARAMETER
+    return _send("v53_invite_employee", "/v53/businesses/" + str(business_id) + "/employees/invite", HTTPClient.METHOD_POST, {"employee_account_id":employee_account_id}, true)
+
+
+func accept_v53_business_invite(invitation_id: int) -> Error:
+    if invitation_id <= 0:
+        return ERR_INVALID_PARAMETER
+    return _send("v53_accept_business_invite", "/v53/businesses/invitations/" + str(invitation_id) + "/accept", HTTPClient.METHOD_POST, {}, true)
+
+
+func deposit_v53_business_funds(business_id: int, amount: int) -> Error:
+    if business_id <= 0 or amount <= 0:
+        return ERR_INVALID_PARAMETER
+    return _send("v53_business_deposit", "/v53/businesses/" + str(business_id) + "/deposit", HTTPClient.METHOD_POST, {"amount":amount}, true)
+
+
+func run_v53_business_payroll(business_id: int) -> Error:
+    if business_id <= 0:
+        return ERR_INVALID_PARAMETER
+    return _send("v53_business_payroll", "/v53/businesses/" + str(business_id) + "/payroll", HTTPClient.METHOD_POST, {}, true)
+
+
+# V54 service contracts: client funds stay escrowed until buyer approval or admin dispute resolution.
+
+
+func v54_service_catalog() -> Error:
+    return _send("v54_service_catalog", "/v54/contracts/catalog", HTTPClient.METHOD_GET, {}, false)
+
+
+func v54_my_contracts() -> Error:
+    return _send("v54_my_contracts", "/v54/contracts/mine", HTTPClient.METHOD_GET, {}, true)
+
+
+func v54_contract_detail(contract_id: int) -> Error:
+    if contract_id <= 0:
+        return ERR_INVALID_PARAMETER
+    return _send("v54_contract_detail", "/v54/contracts/" + str(contract_id), HTTPClient.METHOD_GET, {}, true)
+
+
+func v54_create_contract(provider_account_id: int, service_key: String, description: String, amount: int) -> Error:
+    if provider_account_id <= 0 or amount < 100 or amount > 250000 or description.strip_edges().length() < 8:
+        return ERR_INVALID_PARAMETER
+    if not ["mechanic", "transport", "security", "medical", "construction", "design"].has(service_key):
+        return ERR_INVALID_PARAMETER
+    return _send("v54_create_contract", "/v54/contracts", HTTPClient.METHOD_POST, {"provider_account_id":provider_account_id,"service_key":service_key,"description":description,"amount":amount}, true)
+
+
+func v54_contract_action(contract_id: int, action: String) -> Error:
+    if contract_id <= 0 or not ["accept", "decline", "cancel", "complete", "release"].has(action):
+        return ERR_INVALID_PARAMETER
+    return _send("v54_contract_" + action, "/v54/contracts/" + str(contract_id) + "/" + action, HTTPClient.METHOD_POST, {}, true)
+
+
+func v54_dispute_contract(contract_id: int, reason: String) -> Error:
+    if contract_id <= 0 or reason.strip_edges().length() < 8 or reason.length() > 300:
+        return ERR_INVALID_PARAMETER
+    return _send("v54_contract_dispute", "/v54/contracts/" + str(contract_id) + "/dispute", HTTPClient.METHOD_POST, {"reason":reason}, true)
+
+
+# V56 faction facilities and professional training.
+
+
+func v56_faction_facilities() -> Error:
+    return _send("v56_faction_facilities", "/v56/facilities", HTTPClient.METHOD_GET, {}, true)
+
+
+func v56_enter_facility_room(facility_key: String, room_key: String) -> Error:
+    if facility_key.strip_edges().is_empty() or room_key.strip_edges().is_empty():
+        return ERR_INVALID_PARAMETER
+    return _send("v56_enter_facility_room", "/v56/facilities/" + facility_key.uri_encode() + "/rooms/" + room_key.uri_encode() + "/enter", HTTPClient.METHOD_POST, {}, true)
+
+
+func v56_training_catalog() -> Error:
+    return _send("v56_training_catalog", "/v56/training/catalog", HTTPClient.METHOD_GET, {}, true)
+
+
+func v56_my_training() -> Error:
+    return _send("v56_my_training", "/v56/training/me", HTTPClient.METHOD_GET, {}, true)
+
+
+func v56_enroll_training(course_key: String) -> Error:
+    if course_key.strip_edges().is_empty():
+        return ERR_INVALID_PARAMETER
+    return _send("v56_enroll_training", "/v56/training/enroll", HTTPClient.METHOD_POST, {"course_key":course_key}, true)
+
+
+func v56_pending_training() -> Error:
+    return _send("v56_pending_training", "/v56/training/pending", HTTPClient.METHOD_GET, {}, true)
+
+
+func v56_review_training(enrollment_id: int, decision: String, note: String) -> Error:
+    if enrollment_id <= 0 or not ["approve", "reject"].has(decision) or note.strip_edges().length() < 5:
+        return ERR_INVALID_PARAMETER
+    return _send("v56_review_training", "/v56/training/" + str(enrollment_id) + "/review", HTTPClient.METHOD_POST, {"decision":decision,"note":note}, true)
+
+
+func v56_assess_training(enrollment_id: int, result: String, note: String) -> Error:
+    if enrollment_id <= 0 or not ["passed", "failed"].has(result) or note.strip_edges().length() < 8:
+        return ERR_INVALID_PARAMETER
+    return _send("v56_assess_training", "/v56/training/" + str(enrollment_id) + "/assess", HTTPClient.METHOD_POST, {"result":result,"note":note}, true)
+
+
+# V57 faction fleet condition and fuel reporting.
+
+
+func v57_active_faction_vehicle() -> Error:
+    return _send("v57_fleet_active", "/v57/fleet/active", HTTPClient.METHOD_GET, {}, true)
+
+
+func v57_inspect_faction_vehicle(lease_token: String, fuel_percent: int, condition: String, damage_note: String = "") -> Error:
+    if lease_token.strip_edges().length() < 24 or fuel_percent < 0 or fuel_percent > 100:
+        return ERR_INVALID_PARAMETER
+    if not ["excellent", "good", "minor_damage", "major_damage", "out_of_service"].has(condition):
+        return ERR_INVALID_PARAMETER
+    if condition in ["minor_damage", "major_damage", "out_of_service"] and damage_note.strip_edges().length() < 8:
+        return ERR_INVALID_PARAMETER
+    return _send("v57_fleet_inspection", "/v57/fleet/inspection", HTTPClient.METHOD_POST, {"lease_token":lease_token,"fuel_percent":fuel_percent,"condition":condition,"damage_note":damage_note}, true)
+
+
+# V57 atomic faction vehicle return: inspection is recorded before the lease closes.
+
+
+func v57_return_faction_vehicle(lease_token: String, fuel_percent: int, condition: String, damage_note: String = "") -> Error:
+    if lease_token.strip_edges().length() < 24 or fuel_percent < 0 or fuel_percent > 100:
+        return ERR_INVALID_PARAMETER
+    if not ["excellent", "good", "minor_damage", "major_damage", "out_of_service"].has(condition):
+        return ERR_INVALID_PARAMETER
+    if condition in ["minor_damage", "major_damage", "out_of_service"] and damage_note.strip_edges().length() < 8:
+        return ERR_INVALID_PARAMETER
+    return _send("v57_fleet_return", "/v57/fleet/return", HTTPClient.METHOD_POST, {"lease_token":lease_token,"fuel_percent":fuel_percent,"condition":condition,"damage_note":damage_note}, true)
+
+
+func v57_faction_fleet_history(limit: int = 50) -> Error:
+    return _send("v57_fleet_history", "/v57/fleet/history?limit=" + str(clampi(limit, 1, 100)), HTTPClient.METHOD_GET, {}, true)
+
+
+
+# V53 business storefront: stock, customer purchases, and owner sales reports.
+
+
+func v53_business_inventory(business_id: int) -> Error:
+    if business_id <= 0:
+        return ERR_INVALID_PARAMETER
+    return _send("v53_business_inventory", "/v53/businesses/" + str(business_id) + "/inventory", HTTPClient.METHOD_GET, {}, true)
+
+
+func v53_business_restock(business_id: int, product_key: String, quantity: int) -> Error:
+    if business_id <= 0 or quantity < 1 or quantity > 100:
+        return ERR_INVALID_PARAMETER
+    return _send("v53_business_restock", "/v53/businesses/" + str(business_id) + "/restock", HTTPClient.METHOD_POST, {"product_key":product_key,"quantity":quantity}, true)
+
+
+func v53_business_purchase(business_id: int, product_key: String, quantity: int = 1) -> Error:
+    if business_id <= 0 or quantity < 1 or quantity > 10:
+        return ERR_INVALID_PARAMETER
+    return _send("v53_business_purchase", "/v53/businesses/" + str(business_id) + "/purchase", HTTPClient.METHOD_POST, {"product_key":product_key,"quantity":quantity}, true)
+
+
+func v53_business_sales(business_id: int, limit: int = 50) -> Error:
+    if business_id <= 0:
+        return ERR_INVALID_PARAMETER
+    return _send("v53_business_sales", "/v53/businesses/" + str(business_id) + "/sales?limit=" + str(clampi(limit, 1, 100)), HTTPClient.METHOD_GET, {}, true)
+
+
+func fetch_v53_public_businesses() -> Error:
+    return _send("v53_public_businesses", "/v53/businesses/public", HTTPClient.METHOD_GET, {}, true)
+
+
+func fetch_v53_business_locations() -> Error:
+    return _send("v53_business_locations", "/v53/businesses/locations", HTTPClient.METHOD_GET, {}, true)
