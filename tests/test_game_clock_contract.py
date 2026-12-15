@@ -1,0 +1,27 @@
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_canonical_game_clock_is_registered_and_uses_fixed_algeria_offset():
+    project = (ROOT / "project.godot").read_text(encoding="utf-8")
+    clock = (ROOT / "scripts/systems/game_clock.gd").read_text(encoding="utf-8")
+    assert 'GameClock="*res://scripts/systems/game_clock.gd"' in project
+    assert "GAME_UTC_OFFSET_SECONDS := 3600" in clock
+    assert "Time.get_unix_time_from_system() + GAME_UTC_OFFSET_SECONDS" in clock
+    assert 'return "توقيت اللعبة"' in clock
+
+
+def test_game_clock_exposes_date_and_seconds_precision_time():
+    clock = (ROOT / "scripts/systems/game_clock.gd").read_text(encoding="utf-8")
+    assert 'func date_text() -> String:' in clock
+    assert 'func time_text(include_seconds: bool = true) -> String:' in clock
+    assert '%02d:%02d:%02d' in clock
+
+
+def test_race_schedule_does_not_disclose_location_timezone_to_players():
+    schedule = (ROOT / "backend/app/v56_weekly_race_schedule.py").read_text(encoding="utf-8")
+    assert '"clock_label": "توقيت اللعبة"' in schedule
+    assert '"timezone":' not in schedule
+    assert '"timezone_offset":' not in schedule
+    assert "بتوقيت اللعبة" in schedule
