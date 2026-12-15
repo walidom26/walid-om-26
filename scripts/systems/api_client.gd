@@ -52,7 +52,24 @@ func _ready() -> void:
 
 func configure_server(url: String) -> bool:
     var clean := url.strip_edges().trim_suffix("/")
-    if not clean.begins_with("https://") and not clean.begins_with("http://"):
+    if clean.is_empty() or clean.contains(" ") or clean.contains("\n") or clean.contains("\r"):
+        return false
+    # Public endpoints must use TLS. Plain HTTP is reserved for local development only.
+    var is_https := clean.begins_with("https://")
+    var is_http := clean.begins_with("http://")
+    if not is_https and not is_http:
+        return false
+    var authority := clean.trim_prefix("https://").trim_prefix("http://").split("/", false, 1)[0]
+    if authority.is_empty() or authority.contains("@"):
+        return false
+    if is_http:
+        # Do not allow lookalike hosts such as localhost.attacker.example.
+        var local_host_pattern := RegEx.new()
+        local_host_pattern.compile("^(localhost|127\\.0\\.0\\.1|\\[::1\\])(:[0-9]{1,5})?$")
+        if local_host_pattern.search(authority) == null:
+            return false
+    # Never switch hosts while an HTTP response from the previous host is pending.
+    if _http != null and _http.get_http_client_status() != HTTPClient.STATUS_DISCONNECTED:
         return false
     api_base_url = clean
     _save_config()
@@ -645,7 +662,21 @@ func select_multiplayer_server(server_id: String, ws_url: String = "", world_id:
     var clean_ws := ws_url.strip_edges().trim_suffix("/")
     var clean_world := world_id.strip_edges().substr(0, 48)
     if clean_id.is_empty() or clean_world.is_empty(): return false
-    if not clean_ws.is_empty() and not (clean_ws.begins_with("wss://") or clean_ws.begins_with("ws://")):
+    if not clean_ws.is_empty():
+        var is_wss := clean_ws.begins_with("wss://")
+        var is_ws := clean_ws.begins_with("ws://")
+        if not is_wss and not is_ws:
+            return false
+        var authority := clean_ws.trim_prefix("wss://").trim_prefix("ws://").split("/", false, 1)[0]
+        if authority.is_empty() or authority.contains("@") or clean_ws.contains(" "):
+            return false
+        if is_ws:
+            # Insecure WebSocket is permitted only for loopback development.
+            var local_ws_pattern := RegEx.new()
+            local_ws_pattern.compile("^(localhost|127\\.0\\.0\\.1|\\[::1\\])(:[0-9]{1,5})?$")
+            if local_ws_pattern.search(authority) == null:
+                return false
+    if _world_wanted or (_world_socket != null and _world_socket.get_ready_state() != WebSocketPeer.STATE_CLOSED):
         return false
     if selected_server_id != clean_id:
         stop_world_session()
@@ -937,21 +968,23 @@ func fetch_car_challenge_leaderboard(event_id: String) -> Error:
 
 func _load_config() -> void:
     var cfg := ConfigFile.new()
+    access_token = ""
+    global_access_token = ""
     if cfg.load(CONFIG_PATH) == OK:
         api_base_url = str(cfg.get_value("server", "url", api_base_url))
-        access_token = str(cfg.get_value("session", "character_token", cfg.get_value("session", "token", "")))
-        global_access_token = str(cfg.get_value("session", "global_token", ""))
         selected_server_id = str(cfg.get_value("server", "server_id", selected_server_id))
         selected_server_ws_url = str(cfg.get_value("server", "ws_url", selected_server_ws_url))
         _world_room = str(cfg.get_value("server", "world", _world_room))
+        # Migrate older installs by rewriting config without legacy plaintext bearer tokens.
+        if cfg.has_section_key("session", "character_token") or cfg.has_section_key("session", "global_token") or cfg.has_section_key("session", "token"):
+            _save_config()
 func _save_config() -> void:
     var cfg := ConfigFile.new()
     cfg.set_value("server", "url", api_base_url)
     cfg.set_value("server", "server_id", selected_server_id)
     cfg.set_value("server", "ws_url", selected_server_ws_url)
     cfg.set_value("server", "world", _world_room)
-    cfg.set_value("session", "character_token", access_token)
-    cfg.set_value("session", "global_token", global_access_token)
+    # Bearer credentials are memory-only until platform secure storage is implemented.
     cfg.save(CONFIG_PATH)
 
 # V14: medical, police fines and impound services.
