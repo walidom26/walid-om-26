@@ -216,12 +216,15 @@ func _http_post(path: String, payload: Dictionary, extra_headers: PackedStringAr
     return parsed as Dictionary
 
 func _wait_for(operation: String) -> Dictionary:
+    print("WAITING_FOR_API_OPERATION: " + operation)
     for _frame in range(3000):
         for i in range(_events.size()):
             if str(_events[i].get("operation", "")) == operation:
+                print("RECEIVED_API_OPERATION: " + operation)
                 return _events.pop_at(i)
         await get_tree().process_frame
-    assert(false, "timed out waiting for API operation: " + operation)
+    push_error("timed out waiting for API operation: " + operation)
+    get_tree().quit(1)
     return {}
 
 func _assert_ok(event: Dictionary, label: String) -> void:
