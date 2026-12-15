@@ -748,6 +748,7 @@ require('"wise-city-world-main"' in world_voice_backend and 'livekit_access_toke
 require('func fetch_world_voice_token()' in world_voice_api and 'world_voice_token' in world_voice_api, "Godot requests the authenticated city-wide voice token")
 require('func set_world_push_to_talk(pressed: bool)' in world_voice_client and 'world_microphone' in world_voice_client, "world microphone is published muted and toggled by press-and-hold")
 require('"voice"' in main_gd_source and 'VoiceInterviewSystem.set_world_push_to_talk(pressed)' in main_gd_source and '🎙 اضغط للتحدث' in main_gd_source, "always-visible gameplay HUD has a functional push-to-talk microphone button")
+require('voice_button.modulate = Color(1.0, 0.82, 0.1) if pressed else Color.WHITE' in main_gd_source and 'voice_button.modulate = Color(1.0, 0.82, 0.1)' in main_gd_source, "world microphone button turns yellow while push-to-talk is held and resets on release")
 
 # V67: private radio rooms isolated by faction or gang membership.
 radio_backend = (ROOT / "backend/app/faction_radio_v67.py").read_text(encoding="utf-8")
