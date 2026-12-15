@@ -3,12 +3,23 @@ fd, dbpath = tempfile.mkstemp(suffix='.db'); os.close(fd)
 os.environ['DATABASE_URL'] = 'sqlite:///' + dbpath
 os.environ['JWT_SECRET'] = 'test-secret-v22-only'
 from fastapi.testclient import TestClient
-from app.main import app, SessionLocal, Account, Profile, JobRun, V22EconomyAudit
+from app.main import app, SessionLocal, Account, Profile, JobRun, V22EconomyAudit, live_world
 c=TestClient(app)
 def register(email,name):
  r=c.post('/auth/register',json={'email':email,'password':'StrongPass123!','display_name':name}); assert r.status_code==200,r.text
  return r.json()['access_token'],r.json()['account_id']
 def h(token): return {'Authorization':'Bearer '+token}
+_live_sessions = {}
+def set_live_pose(account_id, waypoint):
+    room = f"v22-test-{account_id}"
+    ws = _live_sessions.setdefault(account_id, object())
+    x, z = float(waypoint["x"]), float(waypoint["z"])
+    live_world.by_account[account_id] = (room, ws)
+    live_world.rooms.setdefault(room, {})[account_id] = {
+        "ws": ws,
+        "state": {"x": x, "y": 0.0, "z": z},
+    }
+    live_world.last_pose[account_id] = (x, 0.0, z, time.monotonic(), 1)
 a,aid=register('v22a@example.com','V22Alpha'); b,bid=register('v22b@example.com','V22Bravo')
 with SessionLocal() as db:
     db.query(Profile).filter(Profile.account_id==aid).update({Profile.bank:100000}); db.commit()
@@ -51,16 +62,22 @@ with SessionLocal() as db:
 assert c.post('/v22/jobs/accept',headers=h(a),json={'job_id':'taxi_driver'}).status_code==200
 run=c.post('/v22/jobs/start',headers=h(a)); assert run.status_code==200,run.text
 rid=run.json()['run_id']
+set_live_pose(aid, run.json()['first_waypoint'])
 job_state=c.get('/v22/jobs/me',headers=h(a)).json()
 assert job_state['active_run']==rid and job_state['active_stages']==0 and job_state['required_stages']==2
 bad_stage=c.post('/v22/jobs/progress',headers=h(a),json={'run_id':rid,'stage':'2','idempotency_key':'v22-stage-out-of-order'}); assert bad_stage.status_code==409,bad_stage.text
-assert c.post('/v22/jobs/progress',headers=h(a),json={'run_id':rid,'stage':'1','idempotency_key':'v22-stage-0000001'}).status_code==200
+first_progress=c.post('/v22/jobs/progress',headers=h(a),json={'run_id':rid,'stage':'1','idempotency_key':'v22-stage-0000001'})
+assert first_progress.status_code==200,first_progress.text
+next_waypoint=first_progress.json()['next_waypoint']
+assert next_waypoint and next_waypoint['stage']==2
+set_live_pose(aid,next_waypoint)
 job_state=c.get('/v22/jobs/me',headers=h(a)).json()
 assert job_state['active_run']==rid and job_state['active_stages']==1 and job_state['next_stage']==2
 # The server enforces a real-time gap between work stages.
 too_fast=c.post('/v22/jobs/progress',headers=h(a),json={'run_id':rid,'stage':'2','idempotency_key':'v22-stage-too-fast'})
 assert too_fast.status_code==429,too_fast.text
 time.sleep(8)
+set_live_pose(aid,next_waypoint)
 assert c.post('/v22/jobs/progress',headers=h(a),json={'run_id':rid,'stage':'2','idempotency_key':'v22-stage-0000002'}).status_code==200
 with SessionLocal() as db: db.get(app.state.test_job_model if hasattr(app.state,'test_job_model') else __import__('app.main',fromlist=['JobRun']).JobRun,rid).started_at=int(time.time())-60; db.commit()
 r=c.post(f'/v22/jobs/complete/{rid}',headers=h(a)); assert r.status_code==200,r.text
@@ -106,4 +123,11 @@ with SessionLocal() as db:
  rows=db.query(V22EconomyAudit).filter(V22EconomyAudit.account_id==aid).all()
  assert rows and all(r.reference for r in rows)
 print('PASS V22: transfer debit/credit and idempotency, anti-inflation caps, occupational task stages and payout, invoice/tax settlement, property access/sale, global balance mutation audit')
+session=live_world.by_account.pop(aid, None)
+if session:
+    room, _ws = session
+    live_world.rooms.get(room, {}).pop(aid, None)
+    if not live_world.rooms.get(room):
+        live_world.rooms.pop(room, None)
+live_world.last_pose.pop(aid, None)
 os.unlink(dbpath)
