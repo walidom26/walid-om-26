@@ -18,6 +18,9 @@ def test_hud_subscribes_to_the_existing_authoritative_vitals_service():
     assert "VitalsVehicleSystem.vitals_changed.connect(_on_vitals_changed)" in HUD
     assert "func fetch_needs() -> Error:" in (ROOT / "scripts" / "systems" / "api_client.gd").read_text(encoding="utf-8")
     assert "ApiClient.fetch_needs()" in VITALS
+    assert 'if success and operation in ["character_create", "character_select"]:' in VITALS
+    assert "if not ApiClient.access_token.is_empty():" in VITALS
+    assert 'if success and operation in ["login", "register"]:' not in VITALS
     assert 'if operation in ["needs", "use_item"]:' in VITALS
     assert "ApiClient.fetch_needs()" not in HUD
 
