@@ -15,6 +15,7 @@ var _session_recheck_elapsed := 0.0
 var _request_pending := false
 var _has_session := false
 var _next_refresh_after := 0.0
+var _last_created_bar: ProgressBar
 
 func configure(_main_node: Node3D) -> void:
     if not ApiClient.request_finished.is_connected(_on_request_finished):
@@ -68,7 +69,6 @@ func _build_ui() -> void:
     _status.add_theme_color_override("font_color", Color("#b9c5ce"))
     body.add_child(_status)
 
-var _last_created_bar: ProgressBar
 
 func _create_need_row(parent: VBoxContainer, title: String, fill_color: Color) -> Label:
     var row := HBoxContainer.new()
