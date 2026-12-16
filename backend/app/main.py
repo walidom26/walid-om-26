@@ -3386,7 +3386,7 @@ def cancel_used_vehicle_listing(listing_id:int,account:Account=Depends(current_a
     return {"success":True,"listing_id":listing.id,"status":listing.status}
 
 @app.post("/vehicles/{vehicle_id}/sale-offers")
-def create_vehicle_sale_offer(vehicle_id:int,data:VehicleSaleOfferIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+def create_vehicle_sale_offer(vehicle_id:int,data:VehicleSaleOfferIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
     if data.buyer_account_id==account.id or not db.get(Account,data.buyer_account_id): raise HTTPException(400,"Invalid buyer")
@@ -3394,7 +3394,8 @@ def create_vehicle_sale_offer(vehicle_id:int,data:VehicleSaleOfferIn,account:Acc
     impound=db.scalar(select(VehicleImpound).where(VehicleImpound.vehicle_id==row.id,VehicleImpound.released==False))
     auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(row.id),AuctionListing.status=="open"))
     pending=db.scalar(select(VehicleSaleOffer).where(VehicleSaleOffer.vehicle_id==row.id,VehicleSaleOffer.status=="pending",VehicleSaleOffer.expires_at>int(time.time())))
-    if impound or auction or pending: raise HTTPException(409,"Vehicle is impounded, auction-listed or already has a pending offer")
+    market_listing=db.scalar(select(UsedVehicleListing).where(UsedVehicleListing.vehicle_id==row.id,UsedVehicleListing.status=="open",UsedVehicleListing.expires_at>int(time.time())))
+    if impound or auction or pending or market_listing: raise HTTPException(409,"Vehicle is impounded, auction-listed, publicly listed or already has a pending offer")
     offer=VehicleSaleOffer(vehicle_id=row.id,seller_id=account.id,buyer_id=data.buyer_account_id,price=data.price,expires_at=int(time.time())+86400)
     db.add(offer); db.commit(); db.refresh(offer)
     return {"success":True,"offer_id":offer.id,"seller_confirmed":False,"buyer_confirmed":False,"expires_at":offer.expires_at}
