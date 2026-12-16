@@ -150,6 +150,8 @@ var police_custody_roster_view := false
 var police_range_hits := 0
 var police_range_status_label: Label
 var army_hq_points: Array[Dictionary] = []
+var army_current_operation_id := 0
+var army_current_operation_next_stage := ""
 var army_hq_offset := Vector3.ZERO
 var army_hq_floor := 0
 var nearest_army_point := -1
@@ -2203,6 +2205,44 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         "court_evidence":
             _online_feedback("تم تسجيل الدليل وإرفاقه بسجل القضية على الخادم.")
             ApiClient.fetch_court_cases()
+        "v95_army_operation_start":
+            army_current_operation_id = int(payload.get("operation_id", 0))
+            army_current_operation_next_stage = str(payload.get("next_stage", ""))
+            _online_feedback("بدأت العملية العسكرية رقم %d. المرحلة الأولى: %s" % [army_current_operation_id, army_current_operation_next_stage])
+        "v95_army_operation_stage":
+            army_current_operation_next_stage = str(payload.get("next_stage", ""))
+            _online_feedback("تم اعتماد المرحلة %d من %d." % [int(payload.get("completed_stages", 0)), int(payload.get("required_stages", 0))])
+        "v95_army_operation_report":
+            army_current_operation_next_stage = ""
+            _online_feedback("تم رفع تقرير العملية إلى قيادة الجيش للمراجعة.")
+            ApiClient.fetch_v95_army_operations_me()
+        "v95_army_operations_catalog":
+            var army_ops: Array = payload.get("operations", [])
+            var eligible_ops: Array[String] = []
+            for op in army_ops:
+                if bool(op.get("eligible", false)): eligible_ops.append(str(op.get("name", op.get("id", ""))))
+            _online_feedback("تم تحديث كتالوج الجيش. العمليات المؤهلة: " + (", ".join(eligible_ops) if not eligible_ops.is_empty() else "لا توجد؛ تحقق من الوحدة والدورات والرتبة."))
+        "v95_army_operations_me":
+            var army_rows: Array = payload if payload is Array else []
+            if not army_rows.is_empty():
+                var latest: Dictionary = army_rows[0]
+                army_current_operation_id = int(latest.get("id", 0))
+                var cfg_stages := {"base_security":["briefing","checkpoint","perimeter_patrol","debrief"],"training_exercise":["safety_briefing","practical_drill","instructor_review"],"logistics":["load_manifest","dispatch_convoy","delivery_confirmation","return_inventory"],"search_and_rescue":["incident_briefing","search_area","assist_civilians","ems_handover"],"joint_ceremony":["command_briefing","site_sweep","joint_coordination","event_closeout"]}
+                var stage_list: Array = cfg_stages.get(str(latest.get("mission_id", "")), [])
+                var completed := int(latest.get("completed_stages", 0))
+                army_current_operation_next_stage = str(stage_list[completed]) if completed < stage_list.size() else ""
+                _online_feedback("آخر عملية #%d: %s | المراحل %d/%d | الحالة %s" % [army_current_operation_id, str(latest.get("mission_id", "")), completed, int(latest.get("required_stages", 0)), str(latest.get("status", ""))])
+            else:
+                army_current_operation_id = 0
+                army_current_operation_next_stage = ""
+                _online_feedback("لا توجد عمليات مسجلة في حسابك.")
+        "v95_army_operations_pending":
+            var pending_ops: Array = payload if payload is Array else []
+            var pending_ids: Array[String] = []
+            for op in pending_ops: pending_ids.append("#" + str(op.get("id", 0)) + " " + str(op.get("mission_id", "")))
+            _online_feedback("عمليات بانتظار المراجعة: " + (", ".join(pending_ids) if not pending_ids.is_empty() else "لا توجد عمليات معلقة."))
+        "v95_army_operation_review":
+            _online_feedback("تم تسجيل قرار القيادة للعملية #" + str(payload.get("operation_id", "")) + ": " + str(payload.get("status", "")))
         "v23_police_equipment_catalog": _show_police_equipment(payload)
         "v23_police_equipment_purchase":
             _online_feedback("تم شراء العنصر بنقاط الشرطة. الرصيد المتبقي: " + str(payload.get("points", 0)))
@@ -5632,21 +5672,110 @@ func _show_army_vehicle_window() -> void:
     ui.window.popup_centered()
 
 func _show_army_missions_window() -> void:
-    var ui := _army_window("مركز العمليات والمهام", Vector2i(560, 520))
+    var ui := _army_window("مركز العمليات العسكرية | WISE CITY ARMY", Vector2i(620, 620))
     var column: VBoxContainer = ui.column
-    for mission_id in ArmyFactionSystem.MISSIONS:
-        var item: Dictionary = ArmyFactionSystem.MISSIONS[mission_id]
-        var button := Button.new()
-        button.text = "%s | مكافأة %d" % [str(item.title), int(item.reward)]
-        button.pressed.connect(func(): _set_status("تم استلام المهمة" if ArmyFactionSystem.claim_mission(mission_id) else "لا تملك رتبة/وحدة أو لديك مهمة نشطة"))
-        column.add_child(button)
-    var complete := Button.new()
-    complete.text = "إكمال المهمة الحالية بتقرير RP"
-    complete.pressed.connect(func():
-        var reward := ArmyFactionSystem.complete_mission("تم تنفيذ المهمة ميدانياً وتوثيق النتيجة")
-        _set_status("اكتملت المهمة ومكافأتها " + str(reward))
-    )
-    column.add_child(complete)
+    if not ApiClient.access_token.is_empty():
+        _army_label(column, "عمليات الخادم: فريق متعدد الأفراد، مراحل إلزامية، تقرير نهائي واعتماد قيادة الجيش.")
+        var mission_select := OptionButton.new()
+        var mission_ids := ["base_security","training_exercise","logistics","search_and_rescue","joint_ceremony"]
+        var mission_names := ["تأمين القاعدة","تمرين ميداني","قافلة إمداد","بحث وإنقاذ مدني","تأمين فعالية مشتركة"]
+        for i in range(mission_ids.size()):
+            mission_select.add_item(mission_names[i])
+            mission_select.set_item_metadata(i, mission_ids[i])
+        column.add_child(mission_select)
+        var briefing := LineEdit.new()
+        briefing.placeholder_text = "ملخص المهمة وخطة التنفيذ"
+        briefing.text = "تأمين الموقع وتنفيذ مراحل المهمة حسب تعليمات القيادة"
+        column.add_child(briefing)
+        var refresh_catalog := Button.new()
+        refresh_catalog.text = "تحديث العمليات والتأهيل"
+        refresh_catalog.pressed.connect(func():
+            var err := ApiClient.fetch_v95_army_operations_catalog()
+            if err != OK: _set_status("تعذر تحميل كتالوج العمليات: " + str(err))
+        )
+        column.add_child(refresh_catalog)
+        var start := Button.new()
+        start.text = "إنشاء عملية جديدة"
+        start.pressed.connect(func():
+            var mission_id := str(mission_select.get_item_metadata(mission_select.selected))
+            var err := ApiClient.start_v95_army_operation(mission_id, briefing.text)
+            if err != OK: _set_status("تعذر إرسال طلب العملية: " + str(err))
+        )
+        column.add_child(start)
+        var join_id := LineEdit.new()
+        join_id.placeholder_text = "رقم العملية للانضمام"
+        join_id.input_type = LineEdit.INPUT_TYPE_NUMBER
+        column.add_child(join_id)
+        var join := Button.new()
+        join.text = "الانضمام إلى فريق عملية"
+        join.pressed.connect(func():
+            var err := ApiClient.join_v95_army_operation(int(join_id.text))
+            if err != OK: _set_status("تعذر الانضمام: " + str(err))
+        )
+        column.add_child(join)
+        var stage := Button.new()
+        stage.text = "اعتماد المرحلة التالية"
+        stage.pressed.connect(func():
+            if army_current_operation_id <= 0 or army_current_operation_next_stage.is_empty():
+                _set_status("لا توجد مرحلة نشطة محفوظة؛ حدّث سجل عملياتك أولاً.")
+                return
+            var err := ApiClient.advance_v95_army_operation(army_current_operation_id, army_current_operation_next_stage, "تم تنفيذ المرحلة ميدانياً وتوثيق نتيجتها ضمن قواعد RP.")
+            if err != OK: _set_status("تعذر تسجيل المرحلة: " + str(err))
+        )
+        column.add_child(stage)
+        var report := Button.new()
+        report.text = "رفع التقرير النهائي"
+        report.pressed.connect(func():
+            var err := ApiClient.report_v95_army_operation(army_current_operation_id, "اكتملت مراحل المهمة وتم تسليم الموقع والعهدة ومراجعة سلامة الفريق وتوثيق النتيجة النهائية.")
+            if err != OK: _set_status("تعذر رفع التقرير: " + str(err))
+        )
+        column.add_child(report)
+        var history := Button.new()
+        history.text = "تحديث سجل عملياتي"
+        history.pressed.connect(func():
+            var err := ApiClient.fetch_v95_army_operations_me()
+            if err != OK: _set_status("تعذر تحميل السجل: " + str(err))
+        )
+        column.add_child(history)
+        var pending := Button.new()
+        pending.text = "عمليات بانتظار اعتماد القيادة"
+        pending.pressed.connect(func():
+            var err := ApiClient.fetch_v95_army_operations_pending()
+            if err != OK: _set_status("تعذر تحميل العمليات المعلقة: " + str(err))
+        )
+        column.add_child(pending)
+        var review_id := LineEdit.new()
+        review_id.placeholder_text = "رقم العملية للمراجعة"
+        review_id.input_type = LineEdit.INPUT_TYPE_NUMBER
+        column.add_child(review_id)
+        var approve := Button.new()
+        approve.text = "اعتماد التقرير"
+        approve.pressed.connect(func():
+            var err := ApiClient.review_v95_army_operation(int(review_id.text), "approve", "تمت مراجعة التقرير وسجل مراحل العملية.")
+            if err != OK: _set_status("تعذر اعتماد العملية: " + str(err))
+        )
+        column.add_child(approve)
+        var reject := Button.new()
+        reject.text = "رفض التقرير"
+        reject.pressed.connect(func():
+            var err := ApiClient.review_v95_army_operation(int(review_id.text), "reject", "التقرير يحتاج إلى تصحيح ومراجعة إضافية.")
+            if err != OK: _set_status("تعذر رفض العملية: " + str(err))
+        )
+        column.add_child(reject)
+    else:
+        for mission_id in ArmyFactionSystem.MISSIONS:
+            var item: Dictionary = ArmyFactionSystem.MISSIONS[mission_id]
+            var button := Button.new()
+            button.text = "%s | مكافأة %d" % [str(item.title), int(item.reward)]
+            button.pressed.connect(func(): _set_status("تم استلام المهمة" if ArmyFactionSystem.claim_mission(mission_id) else "لا تملك رتبة/وحدة أو لديك مهمة نشطة"))
+            column.add_child(button)
+        var complete := Button.new()
+        complete.text = "إكمال المهمة الحالية بتقرير RP"
+        complete.pressed.connect(func():
+            var reward := ArmyFactionSystem.complete_mission("تم تنفيذ المهمة ميدانياً وتوثيق النتيجة")
+            _set_status("اكتملت المهمة ومكافأتها " + str(reward))
+        )
+        column.add_child(complete)
     ui.window.popup_centered()
 
 func _show_army_armory_window() -> void:
