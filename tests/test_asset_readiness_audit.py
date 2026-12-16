@@ -182,5 +182,21 @@ class AssetReadinessAuditTests(unittest.TestCase):
 
 
 
+    def test_report_counts_vinish_job_and_faction_role_categories(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            glb = b"glTF" + struct.pack("<II", 2, 128) + bytes(116)
+            for category, filename in (
+                ("job_npc_models", "mechanic.glb"),
+                ("faction_uniform_models", "field_officer.glb"),
+            ):
+                folder = root / CATEGORY_PATHS[category][0]
+                folder.mkdir(parents=True, exist_ok=True)
+                (folder / filename).write_bytes(glb)
+            report = build_report(root)
+            self.assertEqual(report["categories"]["job_npc_models"]["file_count"], 1)
+            self.assertEqual(report["categories"]["faction_uniform_models"]["file_count"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()
