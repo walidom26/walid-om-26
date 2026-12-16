@@ -29,3 +29,5 @@ jobs:
           python-version: "3.11"
       - name: Validate V89 server-authoritative needs HUD
         run: python tests/test_survival_needs_hud.py
+      - name: Validate elapsed decay before food and drink consumption
+        run: python backend/tests/test_v89_needs_decay.py
