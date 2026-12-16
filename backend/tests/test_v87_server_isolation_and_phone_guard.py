@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
@@ -19,71 +20,88 @@ def _register(client: TestClient, email: str) -> tuple[int, dict[str, str]]:
     return payload["account_id"], {"Authorization": f"Bearer {payload['access_token']}"}
 
 
-def test_cross_server_money_and_phone_writes_are_rejected_and_message_rate_is_atomic():
+def _setup_accounts():
     client = TestClient(app)
-    sender_id, sender_headers = _register(client, "v87-sender@example.test")
-    local_recipient_id, _ = _register(client, "v87-local@example.test")
-    remote_recipient_id, _ = _register(client, "v87-remote@example.test")
-
+    prefix = "v87-" + uuid4().hex[:12]
+    sender_id, sender_headers = _register(client, f"{prefix}-sender@example.test")
+    local_id, _ = _register(client, f"{prefix}-local@example.test")
+    remote_id, _ = _register(client, f"{prefix}-remote@example.test")
     with SessionLocal() as db:
-        remote = db.get(Account, remote_recipient_id)
+        remote = db.get(Account, remote_id)
         assert remote is not None
         remote.server_id = "elite"
         db.commit()
+    return client, prefix, sender_id, sender_headers, local_id, remote_id
 
-    cross_server_v22 = client.post("/v22/economy/transfer", headers=sender_headers, json={
-        "recipient_account_id": remote_recipient_id,
+
+def test_cross_server_wallet_and_v22_transfers_are_rejected_without_changes():
+    client, prefix, sender_id, headers, local_id, remote_id = _setup_accounts()
+    assert local_id != remote_id
+
+    v22 = client.post("/v22/economy/transfer", headers=headers, json={
+        "recipient_account_id": remote_id,
         "amount": 75,
         "from_pocket": "bank",
         "to_pocket": "bank",
         "memo": "must not cross servers",
-        "idempotency_key": "v87-cross-server-v22",
+        "idempotency_key": f"{prefix}-cross-server-v22",
     })
-    assert cross_server_v22.status_code == 404, cross_server_v22.text
+    assert v22.status_code == 404, v22.text
 
-    cross_server_legacy = client.post("/wallet/transfer", headers=sender_headers, json={
-        "recipient_email": "v87-remote@example.test",
+    legacy = client.post("/wallet/transfer", headers=headers, json={
+        "recipient_email": f"{prefix}-remote@example.test",
         "amount": 75,
         "reason": "must not cross servers",
     })
-    assert cross_server_legacy.status_code == 404, cross_server_legacy.text
-
-    cross_server_message = client.post("/phone/messages", headers=sender_headers, json={
-        "recipient_account_id": remote_recipient_id,
-        "message": "this must stay in the sender's server",
-    })
-    assert cross_server_message.status_code == 404, cross_server_message.text
-
-    blank_message = client.post("/phone/messages", headers=sender_headers, json={
-        "recipient_account_id": local_recipient_id,
-        "message": "   \n  \t  ",
-    })
-    assert blank_message.status_code == 400, blank_message.text
-
-    def send_message(text: str):
-        return client.post("/phone/messages", headers=sender_headers, json={
-            "recipient_account_id": local_recipient_id,
-            "message": text,
-        })
-
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        message_responses = list(pool.map(send_message, ["Hello from A", "Hello from B"]))
-    assert sorted(response.status_code for response in message_responses) == [200, 429], [
-        (response.status_code, response.text) for response in message_responses
-    ]
+    assert legacy.status_code == 404, legacy.text
 
     with SessionLocal() as db:
         sender = db.query(Profile).filter(Profile.account_id == sender_id).one()
-        local_recipient = db.query(Profile).filter(Profile.account_id == local_recipient_id).one()
-        remote_recipient = db.query(Profile).filter(Profile.account_id == remote_recipient_id).one()
-        assert sender.bank == 10000
-        assert local_recipient.bank == 10000
-        assert remote_recipient.bank == 10000
+        local = db.query(Profile).filter(Profile.account_id == local_id).one()
+        remote = db.query(Profile).filter(Profile.account_id == remote_id).one()
+        assert (sender.bank, local.bank, remote.bank) == (10000, 10000, 10000)
         assert db.query(V22EconomyAudit).filter(
             V22EconomyAudit.kind == "transfer_reference",
             V22EconomyAudit.actor_account_id == sender_id,
         ).count() == 0
         assert db.query(WalletTransaction).filter(WalletTransaction.account_id == sender_id).count() == 0
-        assert db.query(PhoneMessage).filter(PhoneMessage.sender_id == sender_id).count() == 1
-        saved = db.query(PhoneMessage).filter(PhoneMessage.sender_id == sender_id).one()
-        assert saved.body in {"Hello from A", "Hello from B"}
+
+
+def test_phone_messages_cannot_cross_servers():
+    client, _, _, headers, _, remote_id = _setup_accounts()
+    response = client.post("/phone/messages", headers=headers, json={
+        "recipient_account_id": remote_id,
+        "message": "this must stay in the sender's server",
+    })
+    assert response.status_code == 404, response.text
+
+
+def test_whitespace_only_phone_message_is_rejected_and_not_saved():
+    client, _, sender_id, headers, local_id, _ = _setup_accounts()
+    response = client.post("/phone/messages", headers=headers, json={
+        "recipient_account_id": local_id,
+        "message": "   \n  \t  ",
+    })
+    assert response.status_code == 400, response.text
+    with SessionLocal() as db:
+        assert db.query(PhoneMessage).filter(PhoneMessage.sender_id == sender_id).count() == 0
+
+
+def test_concurrent_phone_messages_allow_only_one_within_cooldown():
+    client, _, sender_id, headers, local_id, _ = _setup_accounts()
+
+    def send_message(text: str):
+        return client.post("/phone/messages", headers=headers, json={
+            "recipient_account_id": local_id,
+            "message": text,
+        })
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(send_message, ["Hello from A", "Hello from B"]))
+    assert sorted(response.status_code for response in responses) == [200, 429], [
+        (response.status_code, response.text) for response in responses
+    ]
+    with SessionLocal() as db:
+        saved = db.query(PhoneMessage).filter(PhoneMessage.sender_id == sender_id).all()
+        assert len(saved) == 1
+        assert saved[0].body in {"Hello from A", "Hello from B"}
