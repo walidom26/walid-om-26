@@ -2729,22 +2729,35 @@ def get_needs(account:Account=Depends(current_account),db:Session=Depends(db_dep
     return {"hunger":max(0,row.hunger-decay),"thirst":max(0,row.thirst-decay*2)}
 
 @app.post("/properties/{property_id}/furniture")
-def place_furniture(property_id:int,data:FurnitureIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
-    prop=db.get(OwnedProperty,property_id)
+def place_furniture(property_id:int,data:FurnitureIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
+    # Lock the owned property before counting/placing so concurrent requests cannot exceed the 40-item cap.
+    prop=db.scalar(select(OwnedProperty).where(OwnedProperty.id==property_id).with_for_update())
     if not prop or prop.owner_account_id!=account.id: raise HTTPException(404,"Owned property not found")
     allowed={"sofa","bed","table","chair","wardrobe","tv","lamp","plant","safe"}
     if data.item_id not in allowed: raise HTTPException(400,"Furniture item unavailable")
-    count=db.scalar(select(PropertyFurniture).where(PropertyFurniture.property_id==property_id))
-    rows=db.scalars(select(PropertyFurniture).where(PropertyFurniture.property_id==property_id)).all()
-    if len(rows)>=40: raise HTTPException(400,"Furniture limit reached")
-    row=PropertyFurniture(property_id=property_id,item_id=data.item_id,x=data.x,y=data.y,z=data.z,rotation=data.rotation); db.add(row); db.commit(); db.refresh(row)
+    furniture_count=db.scalar(select(func.count()).select_from(PropertyFurniture).where(PropertyFurniture.property_id==property_id)) or 0
+    if furniture_count>=40: raise HTTPException(400,"Furniture limit reached")
+    row=PropertyFurniture(property_id=property_id,item_id=data.item_id,x=data.x,y=data.y,z=data.z,rotation=data.rotation)
+    db.add(row)
+    db.commit()
+    db.refresh(row)
     return {"success":True,"furniture_id":row.id}
+
 
 @app.get("/properties/{property_id}/furniture")
 def list_furniture(property_id:int,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
-    prop=db.get(OwnedProperty,property_id)
-    if not prop or prop.owner_account_id!=account.id: raise HTTPException(404,"Owned property not found")
-    rows=db.scalars(select(PropertyFurniture).where(PropertyFurniture.property_id==property_id)).all()
+    prop=db.scalar(
+        select(OwnedProperty)
+        .join(Account, Account.id == OwnedProperty.owner_account_id)
+        .where(OwnedProperty.id==property_id, Account.server_id==account.server_id)
+    )
+    if not prop:
+        raise HTTPException(404,"Owned property not found")
+    if prop.owner_account_id != account.id:
+        access=db.scalar(select(PropertyAccess).where(PropertyAccess.property_id==property_id,PropertyAccess.account_id==account.id))
+        if not access:
+            raise HTTPException(404,"Owned property not found")
+    rows=db.scalars(select(PropertyFurniture).where(PropertyFurniture.property_id==property_id).order_by(PropertyFurniture.id.asc())).all()
     return [{"id":r.id,"item_id":r.item_id,"x":r.x,"y":r.y,"z":r.z,"rotation":r.rotation} for r in rows]
 
 
