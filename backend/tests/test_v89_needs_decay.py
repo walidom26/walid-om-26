@@ -29,6 +29,16 @@ def test_decay_is_capped_at_zero_for_long_absence():
     assert decayed_needs(40, 60, 0, 200 * 3600) == (0, 0)
 
 
+def test_needs_status_read_does_not_create_rows_or_mutate_player_state():
+    source = SOURCE.read_text(encoding="utf-8")
+    start = source.index("def get_needs(")
+    end = source.index("\n@app.post(\"/properties/{property_id}/furniture\")", start)
+    body = source[start:end]
+    assert 'return {"hunger": 100, "thirst": 100}' in body
+    assert "db.add(row)" not in body
+    assert "db.commit()" not in body
+
+
 def test_needs_update_uses_the_same_decay_rule_before_applying_adjustments():
     source = SOURCE.read_text(encoding="utf-8")
     start = source.index("def update_needs(")
