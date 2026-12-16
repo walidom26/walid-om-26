@@ -6,7 +6,7 @@ os.environ["DATABASE_URL"] = "sqlite:///" + str(Path(_tmp.name) / "v19.db")
 os.environ["JWT_SECRET"] = "test-only-v19-secret-do-not-use-in-production"
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from app.main import app, SessionLocal, Account, Profile, OwnedVehicle, FactionMembership, VehicleSaleOffer
+from app.main import app, SessionLocal, Account, Profile, OwnedVehicle, FactionMembership, VehicleSaleOffer, UsedVehicleListing
 client = TestClient(app)
 
 def register(email: str, display: str):
@@ -121,6 +121,8 @@ with SessionLocal() as db:
 second_buy=client.post('/vehicles/buy',headers=headers(seller_token),json={"item_id":"compact_sedan"})
 assert second_buy.status_code==200,second_buy.text
 market_vehicle_id=second_buy.json()["vehicle_id"]
+assert client.post('/vehicles/market-listings',headers=headers(seller_token),json={"vehicle_id":market_vehicle_id,"price":0,"duration_hours":72}).status_code==422
+assert client.post('/vehicles/market-listings',headers=headers(seller_token),json={"vehicle_id":market_vehicle_id,"price":62000,"duration_hours":200}).status_code==422
 listing_response=client.post('/vehicles/market-listings',headers=headers(seller_token),json={"vehicle_id":market_vehicle_id,"price":62000,"duration_hours":72})
 assert listing_response.status_code==200,listing_response.text
 market_listing_id=listing_response.json()["listing_id"]
@@ -136,9 +138,26 @@ assert client.post(f'/vehicles/market-listings/{market_listing_id}/buy',headers=
 cancelled=client.post(f'/vehicles/market-listings/{market_listing_id}/cancel',headers=headers(seller_token))
 assert cancelled.status_code==200 and cancelled.json()["status"]=="cancelled"
 assert client.get('/vehicles/market-listings',headers=headers(buyer_token)).json()==[]
+expired=client.post('/vehicles/market-listings',headers=headers(seller_token),json={"vehicle_id":market_vehicle_id,"price":61000,"duration_hours":1})
+assert expired.status_code==200,expired.text
+with SessionLocal() as db:
+    expired_row=db.get(UsedVehicleListing,expired.json()["listing_id"])
+    expired_row.expires_at=int(__import__("time").time())-1
+    db.commit()
+assert all(row["id"]!=expired.json()["listing_id"] for row in client.get('/vehicles/market-listings',headers=headers(buyer_token)).json())
+assert client.post(f'/vehicles/market-listings/{expired.json()["listing_id"]}/buy',headers=headers(outsider_token)).status_code==404
 relisted=client.post('/vehicles/market-listings',headers=headers(seller_token),json={"vehicle_id":market_vehicle_id,"price":62000,"duration_hours":72})
 assert relisted.status_code==200,relisted.text
 relisted_id=relisted.json()["listing_id"]
+with SessionLocal() as db:
+    poor_buyer=db.scalar(select(Profile).where(Profile.account_id==outsider_id))
+    poor_buyer.bank=0
+    db.commit()
+assert client.post(f'/vehicles/market-listings/{relisted_id}/buy',headers=headers(outsider_token)).status_code==400
+with SessionLocal() as db:
+    funded_buyer=db.scalar(select(Profile).where(Profile.account_id==outsider_id))
+    funded_buyer.bank=500000
+    db.commit()
 market_purchase=client.post(f'/vehicles/market-listings/{relisted_id}/buy',headers=headers(outsider_token))
 assert market_purchase.status_code==200,market_purchase.text
 assert market_purchase.json()["status"]=="sold" and market_purchase.json()["owner_account_id"]==outsider_id
