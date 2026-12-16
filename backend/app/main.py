@@ -2710,23 +2710,24 @@ def business_mine(account:Account=Depends(current_account),db:Session=Depends(db
     rows=db.scalars(select(BusinessOwnership).where(BusinessOwnership.owner_id==account.id)).all()
     return [{"id":r.id,"business_key":r.business_key,"name":r.name,"balance":r.balance,"level":r.level} for r in rows]
 
-@app.post("/needs/update")
-def update_needs(data:NeedsUpdateIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
-    row=db.get(PlayerNeeds,account.id)
-    now=int(time.time())
-    if not row: row=PlayerNeeds(account_id=account.id,hunger=100,thirst=100,last_update=now); db.add(row)
-    else:
-        elapsed=max(0,now-row.last_update); decay=min(100,elapsed//900)
-        row.hunger=max(0,row.hunger-decay); row.thirst=max(0,row.thirst-decay*2)
-    row.hunger=max(0,min(100,row.hunger+data.hunger_delta)); row.thirst=max(0,min(100,row.thirst+data.thirst_delta)); row.last_update=now; db.commit()
-    return {"hunger":row.hunger,"thirst":row.thirst,"updated_at":row.last_update}
-
 def _decayed_needs(hunger: int, thirst: int, last_update: int, now: int) -> tuple[int, int]:
     """Compute elapsed survival decay consistently for reads and item consumption."""
     elapsed = max(0, now - last_update)
     decay = min(100, elapsed // 900)
     return max(0, hunger - decay), max(0, thirst - decay * 2)
 
+
+@app.post("/needs/update")
+def update_needs(data:NeedsUpdateIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+    row=db.get(PlayerNeeds,account.id)
+    now=int(time.time())
+    if not row:
+        row=PlayerNeeds(account_id=account.id,hunger=100,thirst=100,last_update=now)
+        db.add(row)
+    else:
+        row.hunger, row.thirst = _decayed_needs(row.hunger, row.thirst, row.last_update, now)
+    row.hunger=max(0,min(100,row.hunger+data.hunger_delta)); row.thirst=max(0,min(100,row.thirst+data.thirst_delta)); row.last_update=now; db.commit()
+    return {"hunger":row.hunger,"thirst":row.thirst,"updated_at":row.last_update}
 
 @app.get("/needs")
 def get_needs(account:Account=Depends(current_account),db:Session=Depends(db_dep)):
