@@ -103,9 +103,9 @@ class VehicleLifestyleUiTests(unittest.TestCase):
         self.assertIn("Buyer must be a different account on the same server", BACKEND)
         self.assertIn("Sale offer participants must belong to the same server", BACKEND)
         self.assertIn('"seller_name":seller.display_name', BACKEND)
-        self.assertIn('seller_name = str(listing.get("seller_name", "لاعب"))', GARAGE)
+        self.assertIn('var seller_name := str(listing.get("seller_name", "لاعب"))', GARAGE)
         self.assertIn('"seller_name":seller.display_name', BACKEND)
-        self.assertIn('seller_name = str(listing.get("seller_name", "لاعب"))', GARAGE)
+        self.assertIn('var seller_name := str(listing.get("seller_name", "لاعب"))', GARAGE)
 
     def test_public_used_vehicle_market_is_connected_to_garage_ui(self):
         self.assertIn("func create_used_vehicle_listing", API)
@@ -118,7 +118,7 @@ class VehicleLifestyleUiTests(unittest.TestCase):
         self.assertIn("_market_model_filter = LineEdit.new()", GARAGE)
         self.assertIn("_market_min_price_filter = LineEdit.new()", GARAGE)
         self.assertIn("_market_max_price_filter = LineEdit.new()", GARAGE)
-        self.assertIn("fetch_used_vehicle_market(model_filter, min_price, max_price)", GARAGE)
+        self.assertIn("ApiClient.fetch_used_vehicle_market(model_filter, min_price, max_price, _market_page_size + 1, _market_offset)", GARAGE)
         self.assertIn('"used_market_buy"', GARAGE)
 
     def test_public_used_market_supports_duration_and_real_pagination(self):
