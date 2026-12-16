@@ -12,6 +12,9 @@ var _sale_price_input: LineEdit
 var _auction_buy_now_input: LineEdit
 var _offers_list: VBoxContainer
 var _market_list: VBoxContainer
+var _market_model_filter: LineEdit
+var _market_min_price_filter: LineEdit
+var _market_max_price_filter: LineEdit
 var _auction_list: VBoxContainer
 var _auction_history_list: VBoxContainer
 var _auction_bid_history_list: VBoxContainer
@@ -159,10 +162,26 @@ func _build_ui() -> void:
     _offers_list.add_theme_constant_override("separation", 5)
     body.add_child(_offers_list)
 
+    var public_market_filter_row := HBoxContainer.new()
+    body.add_child(public_market_filter_row)
+    _market_model_filter = LineEdit.new()
+    _market_model_filter.placeholder_text = "طراز المركبة (اختياري)"
+    _market_model_filter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    public_market_filter_row.add_child(_market_model_filter)
+    _market_min_price_filter = LineEdit.new()
+    _market_min_price_filter.placeholder_text = "أقل سعر"
+    _market_min_price_filter.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
+    _market_min_price_filter.custom_minimum_size.x = 78
+    public_market_filter_row.add_child(_market_min_price_filter)
+    _market_max_price_filter = LineEdit.new()
+    _market_max_price_filter.placeholder_text = "أعلى سعر"
+    _market_max_price_filter.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
+    _market_max_price_filter.custom_minimum_size.x = 78
+    public_market_filter_row.add_child(_market_max_price_filter)
     var public_market_actions := HBoxContainer.new()
     body.add_child(public_market_actions)
     _add_action_button(public_market_actions, "نشر السيارة المختارة", _publish_used_vehicle)
-    _add_action_button(public_market_actions, "تصفح سوق المستعمل", _load_used_vehicle_market)
+    _add_action_button(public_market_actions, "بحث وتحديث السوق", _load_used_vehicle_market)
     var public_market_title := Label.new()
     public_market_title.text = "إعلانات اللاعبين — سوق المستعمل العام"
     public_market_title.add_theme_font_size_override("font_size", 17)
@@ -216,6 +235,7 @@ func _toggle_panel() -> void:
         else:
             _load_sale_offers()
             _load_vehicle_auctions()
+            _load_used_vehicle_market()
 
 func _load_vehicles() -> void:
     if not _begin_request("vehicle_mine", "جارٍ تحميل المرآب..."):
@@ -522,7 +542,13 @@ func _publish_used_vehicle() -> void:
 func _load_used_vehicle_market() -> void:
     if not _begin_request("used_market_list", "جارٍ تحميل إعلانات اللاعبين..."):
         return
-    var err := ApiClient.fetch_used_vehicle_market()
+    var model_filter := _market_model_filter.text.strip_edges() if is_instance_valid(_market_model_filter) else ""
+    var min_price := int(_market_min_price_filter.text) if is_instance_valid(_market_min_price_filter) and _market_min_price_filter.text.is_valid_int() else 0
+    var max_price := int(_market_max_price_filter.text) if is_instance_valid(_market_max_price_filter) and _market_max_price_filter.text.is_valid_int() else 0
+    if max_price > 0 and min_price > max_price:
+        _end_request("الحد الأدنى للسعر أكبر من الحد الأعلى.")
+        return
+    var err := ApiClient.fetch_used_vehicle_market(model_filter, min_price, max_price)
     if err != OK:
         _end_request("تعذر تحميل سوق المستعمل.")
 
