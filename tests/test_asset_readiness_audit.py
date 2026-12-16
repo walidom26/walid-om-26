@@ -55,5 +55,25 @@ class AssetReadinessAuditTests(unittest.TestCase):
             self.assertFalse(report["production_ready"])
 
 
+    def test_submitted_faction_and_mechanic_paths_are_counted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            faction_root = (
+                "assets/models/submitted_materials/source_archive/"
+                "شخصيات و الزي الرسمي  الفصائل"
+            )
+            mechanic_dir = root / faction_root / "مكانيكي" / "ذكر"
+            guard_dir = root / faction_root / "الحرس الجمهوري" / "0.1" / "ذكر"
+            mechanic_dir.mkdir(parents=True)
+            guard_dir.mkdir(parents=True)
+            valid_glb = b"glTF" + struct.pack("<II", 2, 128) + bytes(116)
+            (mechanic_dir / "character.fbx").write_bytes(valid_glb)
+            (guard_dir / "guard.glb").write_bytes(valid_glb)
+
+            report = build_report(root)
+            self.assertEqual(report["categories"]["job_npc_models"]["file_count"], 1)
+            self.assertEqual(report["categories"]["faction_uniform_models"]["file_count"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()
