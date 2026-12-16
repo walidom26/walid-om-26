@@ -71,6 +71,8 @@ def test_listing_creation_serializes_item_reservation_for_vehicles_and_propertie
     assert "Depends(serialized_write_db_dep)" in source
     assert "select(OwnedVehicle).where(OwnedVehicle.id==data.item_id).with_for_update()" in source
     assert "select(OwnedProperty).where(OwnedProperty.id==data.item_id).with_for_update()" in source
+    assert 'item_type=="property"' in source
+    assert '"Property already has an active auction"' in source
 
 
 def test_wallet_and_listing_mutations_keep_ledger_entries():
