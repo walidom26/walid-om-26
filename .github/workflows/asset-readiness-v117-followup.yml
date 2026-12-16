@@ -6,6 +6,8 @@ on:
     paths:
       - "tools/asset_readiness_audit.py"
       - "tests/test_asset_readiness_audit.py"
+      - "tools/fetch_vinish_cc_by_packs.py"
+      - "tests/test_vinish_asset_packs.py"
       - ".github/workflows/asset-readiness-v117-followup.yml"
   push:
     branches: [integration/asset-audit-hdr-tiff-v117]
@@ -30,6 +32,10 @@ jobs:
           python-version: "3.12"
       - name: Install test runner
         run: python -m pip install pytest
+      - name: Fetch pinned licensed Vinish role and hospital models
+        run: python tools/fetch_vinish_cc_by_packs.py
+      - name: Verify all downloaded Vinish asset packs
+        run: python -m pytest -q tests/test_vinish_asset_packs.py
       - name: Run asset readiness unit tests
         run: python -m pytest -q tests/test_asset_readiness_audit.py
       - name: Run repository asset integrity audit
