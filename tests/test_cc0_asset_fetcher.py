@@ -24,7 +24,7 @@ class CC0AssetFetchTests(unittest.TestCase):
         self.assertTrue(all(a["license"] == "CC0-1.0" for a in assets))
         self.assertTrue(all(a["style"] == "realistic" for a in assets))
         self.assertTrue(all(a["url"].endswith(a["source_key"]) for a in assets))
-        self.assertTrue(all(a["sha256"] is None or len(a["sha256"]) == 64 for a in assets))
+        self.assertTrue(all(isinstance(a["sha256"], str) and len(a["sha256"]) == 64 for a in assets))
 
     def test_accepts_exact_pinned_glb(self):
         payload = b"glTF" + struct.pack("<II", 2, 128) + bytes(116)
@@ -38,7 +38,7 @@ class CC0AssetFetchTests(unittest.TestCase):
         self.assertEqual(validate_source_keyed_glb(payload, source_key, digest, len(payload)), digest)
         with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
             validate_source_keyed_glb(payload, source_key, "0" * 64, len(payload))
-        with self.assertRaisesRegex(ValueError, "invalid content-addressed source key"):
+        with self.assertRaisesRegex(ValueError, "invalid Mint source object key"):
             validate_source_keyed_glb(payload, "not-a-key", digest, len(payload))
 
     def test_rejects_wrong_digest(self):
