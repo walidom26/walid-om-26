@@ -42,6 +42,9 @@ services:
       TOKEN_TTL_SECONDS: \${TOKEN_TTL_SECONDS:-86400}
       REDIS_URL: redis://:\${REDIS_PASSWORD}@redis:6379/0
       GAME_SERVER_ID: main
+      GAME_SERVER_CAPACITY: "1000"
+      WORLD_ROOM_CAPACITY: "1000"
+      WORLD_MAX_CONNECTIONS: "1000"
       CORS_ALLOWED_ORIGINS: \${CORS_ALLOWED_ORIGINS:-}
     depends_on:
       db:

@@ -2019,6 +2019,16 @@ async def world_socket(websocket: WebSocket, room: str):
     character_server_id = account_server_id(account_id)
     if not character_server_id:
         await websocket.accept(); await live_world.send(websocket,{"type":"fatal","code":"character_server_missing"}); await websocket.close(code=4401); return
+    # Production runs one authoritative LiveWorld process per logical shard.
+    # Never let a load balancer route a character to a different shard: room
+    # state and AOI fan-out are intentionally process-local.
+    if APP_ENV == "production":
+        expected_server_id = os.getenv("GAME_SERVER_ID", "main").strip() or "main"
+        if character_server_id != expected_server_id:
+            await websocket.accept()
+            await live_world.send(websocket, {"type": "fatal", "code": "wrong_server"})
+            await websocket.close(code=4403, reason="wrong_server")
+            return
     room_name = "".join(ch for ch in room[:40] if ch.isalnum() or ch in "-_ ") or "main"
     safe_room = character_server_id + ":" + room_name
     if not live_world.reserve_join(safe_room,account_id):

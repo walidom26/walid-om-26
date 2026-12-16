@@ -1,0 +1,29 @@
+{
+  "created_utc": "2026-12-16T13:33:49.449231+00:00",
+  "result": "PASS",
+  "players": 1000,
+  "rooms": 1,
+  "players_per_room_max": 1000,
+  "target": "localhost TCP; one Uvicorn process; temporary SQLite; no TLS or internet",
+  "traffic": "one position update per player followed by complete AOI-filtered receipt verification",
+  "limitations": [
+    "Synthetic 100 m grid in one room; not a measured production city map or density distribution",
+    "Single process only; process-local room state cannot be shared across replicas",
+    "Local loopback and SQLite only; not a public production-capacity claim",
+    "One pose wave only; not a sustained 20 Hz or full gameplay/vehicle/voice test",
+    "No Redis broker, load balancer, TLS termination, packet loss, or internet latency"
+  ],
+  "accepted_websockets": 1000,
+  "rooms_created": 1,
+  "expected_aoi_pose_deliveries": 7614,
+  "verified_aoi_pose_deliveries": 7614,
+  "connection_setup_seconds": 7.22,
+  "one_pose_wave_complete_fanout_ms": 2475.846,
+  "process_cpu_seconds_delta": 2.56,
+  "process_rss_kib": 291340,
+  "server_config": {
+    "room_capacity": 1000,
+    "max_connections": 1000,
+    "pose_interest_radius_m": 180.0
+  }
+}

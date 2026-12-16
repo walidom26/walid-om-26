@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local 800-connection capacity probe; not a production or internet-capacity claim."""
+"""Local configurable WebSocket capacity probe; not a production capacity claim."""
 import asyncio
 import json
 import os
@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 import websockets
 
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
-TOTAL = int(os.getenv("V21_800_PLAYERS", "800"))
+TOTAL = int(os.getenv("GAME_LOAD_PLAYERS", os.getenv("V21_800_PLAYERS", "800")))
 PER_ROOM = int(os.getenv("V21_800_ROOM_SIZE", "1000"))
 ROOMS = (TOTAL + PER_ROOM - 1) // PER_ROOM
 AOI_RADIUS = 180.0
@@ -48,14 +48,14 @@ def process_stats(pid):
 async def run():
     if TOTAL < 1 or PER_ROOM < 2 or PER_ROOM > 1000:
         raise ValueError("Require total >= 1 and room size between 2 and 1000")
-    temp = tempfile.TemporaryDirectory(prefix="wise-800-load-")
+    temp = tempfile.TemporaryDirectory(prefix="wise-capacity-load-")
     port = free_port()
     base = f"http://127.0.0.1:{port}"
     ws_base = f"ws://127.0.0.1:{port}"
     env = os.environ.copy()
     env.update({
         "DATABASE_URL": "sqlite:///" + str(pathlib.Path(temp.name) / "load.db"),
-        "JWT_SECRET": "v21-800-local-load-only-not-for-production-secret",
+        "JWT_SECRET": "v21-local-load-only-not-for-production-secret",
         "WORLD_ROOM_CAPACITY": str(max(1000, PER_ROOM)),
         "WORLD_MAX_CONNECTIONS": str(max(1000, TOTAL)),
         "WORLD_POSE_INTEREST_RADIUS": str(AOI_RADIUS),
@@ -68,7 +68,7 @@ async def run():
 
     account_ids = []
     with SessionLocal() as db:
-        accounts = [Account(email=f"load800_{i}@test.invalid", password_hash="unused-load-hash") for i in range(TOTAL)]
+        accounts = [Account(email=f"loadprobe_{i}@test.invalid", password_hash="unused-load-hash") for i in range(TOTAL)]
         db.add_all(accounts)
         db.flush()
         for i, account in enumerate(accounts):
@@ -213,7 +213,8 @@ async def run():
             server.kill()
             server.wait()
         log.close()
-        pathlib.Path(__file__).resolve().parents[2].joinpath("docs", "performance_800_local.json").write_text(json.dumps(report, indent=2) + "\n")
+        report_path = pathlib.Path(__file__).resolve().parents[2].joinpath("docs", f"performance_{TOTAL}_local.json")
+        report_path.write_text(json.dumps(report, indent=2) + "\n")
         temp.cleanup()
     print(json.dumps(report, indent=2))
 
