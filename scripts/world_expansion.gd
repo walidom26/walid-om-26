@@ -1572,6 +1572,25 @@ func _add_lamp(pos: Vector3) -> void:
 	glow.add_to_group("world_street_lamp_light")
 	anchor.add_child(glow)
 
+	# A compact emissive bulb makes the lamp visibly glow at night without
+	# replacing the licensed street-light model or adding expensive shadows.
+	var bulb := MeshInstance3D.new()
+	bulb.name = "StreetLampBulb"
+	var bulb_mesh := SphereMesh.new()
+	bulb_mesh.radius = 0.11
+	bulb_mesh.height = 0.22
+	bulb.mesh = bulb_mesh
+	bulb.position = glow.position
+	var bulb_material := StandardMaterial3D.new()
+	bulb_material.albedo_color = Color("#ffd99a")
+	bulb_material.emission_enabled = true
+	bulb_material.emission = Color("#ffd18a")
+	bulb_material.emission_energy_multiplier = 2.0
+	bulb.material_override = bulb_material
+	bulb.visible = _night_lighting_enabled
+	bulb.add_to_group("world_street_lamp_light")
+	anchor.add_child(bulb)
+
 
 ## Called by the root's authoritative day/night state. Only streamed lamps exist.
 func set_night_lighting(enabled: bool) -> void:
