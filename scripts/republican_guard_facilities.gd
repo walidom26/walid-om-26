@@ -17,10 +17,11 @@ static func build_headquarters(root: Node3D, offset: Vector3) -> Array[Dictionar
         _box(root, "GuardRight_%d" % floor, offset + Vector3(17.8,y+2.0,0), Vector3(0.3,4,30), GUARD, true)
         _label(root, offset + Vector3(0,y+3.35,-14.15), ["الطابق 0 | البوابة والمرآب والتفتيش","الطابق 1 | القيادة والعمليات والوحدات","الطابق 2 | المراسم والقيادة العليا"][floor], 32, Color(0.98,0.84,0.48))
     _add_headquarters_facade(root, offset)
+    _add_separate_custody_wings(root, offset)
     _label(root, offset + Vector3(-11,2.7,-11), "بوابة الحرس ونقاط التفتيش", 23, Color(0.88,0.92,0.82))
     for slot in range(5):
         var x := -12.0 + slot * 6.0
-        _box(root,"GuardMotorpool_%d"%slot,offset+Vector3(x,0.04,-5),Vector3(4.5,0.06,8.6),Color(0.10,0.15,0.13),false)
+        _box(root,"GuardMotorpool_%d"%slot,offset+Vector3(x,0.04,-1.5),Vector3(4.5,0.06,5.0),Color(0.10,0.15,0.13),false)
         if slot < 3: _box(root,"GuardVehicle_%d"%slot,offset+Vector3(x,0.65,-5),Vector3(2.4,0.9,4.6),Color(0.20,0.25,0.22),false)
     _label(root, offset+Vector3(0,2.55,7.5), "قاعة المراسم وتدريب الحماية", 22, Color(0.90,0.88,0.76))
     _label(root, offset+Vector3(-11,2.7,-11.2), "السجن المدني | الحرس الجمهوري", 20, Color(0.94,0.88,0.72))
@@ -41,8 +42,8 @@ static func build_headquarters(root: Node3D, offset: Vector3) -> Array[Dictionar
     _marker(root,points,offset+Vector3(-10,0.08,4.6),"بوابة الدخول والتحقق","access")
     _marker(root,points,offset+Vector3(0,0.08,-8),"الدوام والتدريب","duty_training")
     _marker(root,points,offset+Vector3(10,0.08,4.6),"مرآب المواكب","vehicles")
-    _marker(root,points,offset+Vector3(-11,0.08,-9.8),"إدارة السجن المدني","civilian_prison")
-    _marker(root,points,offset+Vector3(11,0.08,-9.8),"إدارة السجن الحكومي","government_prison")
+    _marker(root,points,offset+Vector3(-12.7,0.08,-5.6),"إدارة السجن المدني","civilian_prison")
+    _marker(root,points,offset+Vector3(5.7,0.08,-5.6),"إدارة السجن الحكومي","government_prison")
     _marker(root,points,offset+Vector3(-10,FLOOR_HEIGHT+0.08,7),"عمليات الحماية","missions")
     _marker(root,points,offset+Vector3(10,FLOOR_HEIGHT+0.08,7),"تصاريح المناطق الحساسة","permits")
     _marker(root,points,offset+Vector3(0,FLOOR_HEIGHT+0.08,-7.5),"السجل والانضباط","records")
@@ -50,6 +51,27 @@ static func build_headquarters(root: Node3D, offset: Vector3) -> Array[Dictionar
     _marker(root,points,offset+Vector3(16,FLOOR_HEIGHT*2+0.08,0),"المصعد","elevator")
     INTERIOR_FURNITURE.decorate_faction(root, "republican_guard", offset)
     return points
+static func _add_separate_custody_wings(root: Node3D, offset: Vector3) -> void:
+    # Two physically separated holding wings on the ground floor: civilian and government custody.
+    for wing in range(2):
+        var center_x := -9.2 if wing == 0 else 9.2
+        var wing_color := Color(0.34,0.39,0.38) if wing == 0 else Color(0.34,0.36,0.43)
+        var wing_name := "Civilian" if wing == 0 else "Government"
+        _box(root, wing_name + "CustodyFloor", offset + Vector3(center_x,0.16,-10.5), Vector3(12.4,0.16,7.0), wing_color, true)
+        _box(root, wing_name + "CustodyRearWall", offset + Vector3(center_x,1.8,-13.9), Vector3(12.4,3.6,0.28), GUARD, true)
+        _box(root, wing_name + "CustodyOuterWall", offset + Vector3(center_x + (6.1 if wing == 0 else -6.1),1.8,-10.5), Vector3(0.28,3.6,7.0), GUARD, true)
+        _box(root, wing_name + "CustodyDivider", offset + Vector3(center_x,1.8,-10.5), Vector3(0.20,3.6,6.8), GUARD, true)
+        _box(root, wing_name + "CustodyFrontLintel", offset + Vector3(center_x,3.35,-7.0), Vector3(12.2,0.5,0.25), GOLD, true)
+        for bar_index in range(17):
+            var bar_x := center_x - 5.8 + float(bar_index) * 0.72
+            var is_gate_gap := bar_index in [3,12]
+            if not is_gate_gap:
+                _box(root, wing_name + "CustodyFrontBar", offset + Vector3(bar_x,1.65,-7.0), Vector3(0.11,3.0,0.11), GOLD, true)
+        _box(root, wing_name + "CustodyCellBench", offset + Vector3(center_x - 3.0,0.65,-12.8), Vector3(3.8,0.7,0.9), Color(0.22,0.25,0.25), false)
+        _box(root, wing_name + "CustodyCellBench", offset + Vector3(center_x + 3.0,0.65,-12.8), Vector3(3.8,0.7,0.9), Color(0.22,0.25,0.25), false)
+        _label(root, offset + Vector3(center_x,2.7,-13.2), "حجز مدني" if wing == 0 else "حجز حكومي", 18, Color(0.96,0.88,0.67))
+
+
 static func _add_headquarters_facade(root: Node3D, offset: Vector3) -> void:
     var trim := Color(0.10,0.15,0.13)
     var gold := Color(0.72,0.55,0.23)
