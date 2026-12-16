@@ -8,6 +8,7 @@ API = (ROOT / "scripts" / "systems" / "api_client.gd").read_text(encoding="utf-8
 RACING = (ROOT / "scripts" / "systems" / "racing_dashboard.gd").read_text(encoding="utf-8")
 DEALERSHIP = (ROOT / "scripts" / "systems" / "vehicle_dealership_dashboard.gd").read_text(encoding="utf-8")
 GARAGE = (ROOT / "scripts" / "systems" / "personal_garage_dashboard.gd").read_text(encoding="utf-8")
+BACKEND = (ROOT / "backend" / "app" / "main.py").read_text(encoding="utf-8")
 
 
 class VehicleLifestyleUiTests(unittest.TestCase):
@@ -85,6 +86,18 @@ class VehicleLifestyleUiTests(unittest.TestCase):
         self.assertNotIn("fetch_my_auction_bids", GARAGE)
 
 
+
+    def test_used_market_transactions_are_serialized_with_vehicle_sales_and_auctions(self):
+        for function_name in (
+            "create_used_vehicle_listing", "buy_used_vehicle_listing", "cancel_used_vehicle_listing",
+            "create_vehicle_sale_offer", "confirm_vehicle_sale_offer", "cancel_vehicle_sale_offer",
+            "auction_create", "auction_bid", "auction_buy_now", "cancel_auction",
+            "spawn_owned_vehicle", "vehicle_garage",
+        ):
+            start = BACKEND.index(f"def {function_name}(")
+            signature = BACKEND[start:BACKEND.index("\\n", start)]
+            self.assertIn("serialized_write_db_dep", signature, function_name)
+        self.assertIn("active_market_listing=db.scalar(select(UsedVehicleListing)", BACKEND)
 
     def test_public_used_vehicle_market_is_connected_to_garage_ui(self):
         self.assertIn("func create_used_vehicle_listing", API)
