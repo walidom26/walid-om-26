@@ -63,6 +63,13 @@ class VehicleLifestyleUiTests(unittest.TestCase):
         self.assertIn('item.get("category", "")', DEALERSHIP)
         self.assertNotIn('item.get("dealership_id"', DEALERSHIP)
 
+    def test_exactly_six_showrooms_and_used_market_is_not_a_dealership(self):
+        dealership_block = DEALERSHIP.split("var _catalog", 1)[0]
+        self.assertEqual(dealership_block.count('{"id":'), 6)
+        self.assertIn('"label":"الاقتصادي والعائلي"', dealership_block)
+        self.assertIn('"id":"commercial"', dealership_block)
+        self.assertIn("sold player-to-player", DEALERSHIP)
+
     def test_garage_vehicle_selection_uses_explicit_variant_type(self):
         self.assertIn("var item: Variant = _vehicles[index]", GARAGE)
 
