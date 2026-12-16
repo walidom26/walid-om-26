@@ -46,7 +46,7 @@ def validate_source_keyed_glb(
 ) -> str:
     key = str(source_key).lower()
     if len(key) != 64 or any(ch not in "0123456789abcdef" for ch in key):
-        raise ValueError("invalid content-addressed source key")
+        raise ValueError("invalid Mint source object key")
     if not expected_sha256 or len(str(expected_sha256)) != 64:
         raise ValueError("missing or invalid pinned payload SHA-256")
     return validate_glb(data, str(expected_sha256).lower(), expected_bytes)
