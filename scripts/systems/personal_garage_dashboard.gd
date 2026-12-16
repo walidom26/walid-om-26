@@ -11,6 +11,7 @@ var _buyer_account_input: LineEdit
 var _sale_price_input: LineEdit
 var _auction_buy_now_input: LineEdit
 var _offers_list: VBoxContainer
+var _market_list: VBoxContainer
 var _auction_list: VBoxContainer
 var _auction_history_list: VBoxContainer
 var _auction_bid_history_list: VBoxContainer
@@ -132,7 +133,7 @@ func _build_ui() -> void:
     body.add_child(market_title)
 
     var market_hint := Label.new()
-    market_hint.text = "يجب إيداع السيارة أولاً. البيع لا يتم إلا بعد موافقة البائع والمشتري."
+    market_hint.text = "انشر سيارتك المخزنة بسعر ثابت ليشتريها أي لاعب. وتبقى عروض البيع المباشرة بموافقة الطرفين."
     market_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     body.add_child(market_hint)
 
@@ -157,6 +158,23 @@ func _build_ui() -> void:
     _offers_list = VBoxContainer.new()
     _offers_list.add_theme_constant_override("separation", 5)
     body.add_child(_offers_list)
+
+    var public_market_actions := HBoxContainer.new()
+    body.add_child(public_market_actions)
+    _add_action_button(public_market_actions, "نشر السيارة المختارة", _publish_used_vehicle)
+    _add_action_button(public_market_actions, "تصفح سوق المستعمل", _load_used_vehicle_market)
+    var public_market_title := Label.new()
+    public_market_title.text = "إعلانات اللاعبين — سوق المستعمل العام"
+    public_market_title.add_theme_font_size_override("font_size", 17)
+    body.add_child(public_market_title)
+    var market_scroll := ScrollContainer.new()
+    market_scroll.custom_minimum_size = Vector2(0, 170)
+    market_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    body.add_child(market_scroll)
+    _market_list = VBoxContainer.new()
+    _market_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    _market_list.add_theme_constant_override("separation", 5)
+    market_scroll.add_child(_market_list)
 
     var auction_title := Label.new()
     auction_title.text = "مزاد السيارات المستعملة"
@@ -487,6 +505,84 @@ func _render_sale_offers(rows: Array) -> void:
         _add_action_button(actions, "موافقة", func(): _confirm_sale_offer(offer_id))
         _add_action_button(actions, "إلغاء العرض", func(): _cancel_sale_offer(offer_id))
 
+func _publish_used_vehicle() -> void:
+    var vehicle := _selected_vehicle()
+    if vehicle.is_empty():
+        _status.text = "اختر مركبة تملكها أولاً."
+        return
+    if not bool(vehicle.get("stored", true)):
+        _status.text = "أودع المركبة في المرآب قبل نشرها في السوق."
+        return
+    var price := int(_sale_price_input.text.strip_edges())
+    if price <= 1 or price > 10000000:
+        _status.text = "أدخل سعر بيع صحيحاً بالدولار في خانة السعر."
+        return
+    _send_vehicle_action("used_market_create", "جارٍ نشر المركبة في سوق المستعمل...", func(): return ApiClient.create_used_vehicle_listing(_selected_vehicle_id, price, 72))
+
+func _load_used_vehicle_market() -> void:
+    if not _begin_request("used_market_list", "جارٍ تحميل إعلانات اللاعبين..."):
+        return
+    var err := ApiClient.fetch_used_vehicle_market()
+    if err != OK:
+        _end_request("تعذر تحميل سوق المستعمل.")
+
+func _buy_used_vehicle_listing(listing_id: int) -> void:
+    if listing_id <= 0:
+        return
+    if not _begin_request("used_market_buy", "جارٍ تأكيد الشراء ونقل ملكية المركبة..."):
+        return
+    var err := ApiClient.buy_used_vehicle_listing(listing_id)
+    if err != OK:
+        _end_request("تعذر إرسال طلب الشراء.")
+
+func _cancel_used_vehicle_listing(listing_id: int) -> void:
+    if listing_id <= 0:
+        return
+    if not _begin_request("used_market_cancel", "جارٍ سحب إعلان المركبة..."):
+        return
+    var err := ApiClient.cancel_used_vehicle_listing(listing_id)
+    if err != OK:
+        _end_request("تعذر سحب الإعلان.")
+
+func _render_used_vehicle_market(rows: Array) -> void:
+    for child in _market_list.get_children():
+        child.queue_free()
+    if rows.is_empty():
+        var empty := Label.new()
+        empty.text = "لا توجد سيارات معروضة حالياً. كن أول من ينشر سيارته!"
+        _market_list.add_child(empty)
+        return
+    for listing in rows:
+        if not listing is Dictionary:
+            continue
+        var listing_id := int(listing.get("id", 0))
+        var vehicle_id := int(listing.get("vehicle_id", 0))
+        var seller_id := int(listing.get("seller_id", 0))
+        var card := PanelContainer.new()
+        _market_list.add_child(card)
+        var content := VBoxContainer.new()
+        card.add_child(content)
+        var heading := Label.new()
+        heading.text = "%s — %s$" % [str(listing.get("display_name", listing.get("model_id", "سيارة مستعملة"))), _format_money(int(listing.get("price", 0)))]
+        content.add_child(heading)
+        var condition := Label.new()
+        condition.text = "الحالة %d/1000 | الوقود %.0f%% | المسافة %.1f كم" % [int(listing.get("health", 1000)), float(listing.get("fuel", 100.0)), float(listing.get("odometer", 0.0))]
+        content.add_child(condition)
+        var details := Label.new()
+        details.text = "إعلان #%d | البائع #%d | المركبة #%d" % [listing_id, seller_id, vehicle_id]
+        content.add_child(details)
+        var owned_by_me := false
+        for owned in _vehicles:
+            if owned is Dictionary and int(owned.get("id", 0)) == vehicle_id:
+                owned_by_me = true
+                break
+        var actions := HBoxContainer.new()
+        content.add_child(actions)
+        if owned_by_me:
+            _add_action_button(actions, "سحب إعلاني", func(): _cancel_used_vehicle_listing(listing_id))
+        else:
+            _add_action_button(actions, "شراء الآن", func(): _buy_used_vehicle_listing(listing_id))
+
 func _repair_vehicle() -> void:
     var vehicle := _selected_vehicle()
     if bool(vehicle.get("stored", true)):
@@ -592,6 +688,26 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             _load_vehicle_auctions()
         else:
             _end_request("تعذرت عملية المزاد: " + str(payload.get("detail", "تحقق من الرصيد وحالة المزاد.")))
+        return
+    if operation == "used_market_list":
+        if not success:
+            _end_request("فشل تحميل سوق المستعمل: " + str(payload.get("detail", "خطأ في الاتصال")))
+            return
+        _pending_operation = ""
+        _set_controls_disabled(false)
+        var market_rows: Variant = payload.get("items", [])
+        _render_used_vehicle_market(market_rows if market_rows is Array else [])
+        _status.text = "تم تحديث إعلانات سوق المستعمل."
+        return
+    if operation in ["used_market_create", "used_market_buy", "used_market_cancel"]:
+        if success:
+            _pending_operation = ""
+            _set_controls_disabled(false)
+            _status.text = "تم نشر سيارتك في السوق العام." if operation == "used_market_create" else ("تم الشراء ونقل الملكية إلى حسابك." if operation == "used_market_buy" else "تم سحب إعلان سيارتك.")
+            _load_vehicles()
+            _load_used_vehicle_market()
+        else:
+            _end_request("لم تكتمل عملية سوق المستعمل: " + str(payload.get("detail", "تحقق من ملكية السيارة ورصيدك.")))
         return
     if operation == "vehicle_sale_offers":
         if not success:
