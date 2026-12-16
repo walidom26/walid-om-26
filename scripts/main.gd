@@ -2244,6 +2244,9 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             _online_feedback("عمليات بانتظار المراجعة: " + (str(pending_ids) if not pending_ids.is_empty() else "لا توجد عمليات معلقة."))
         "v95_army_operation_review":
             _online_feedback("تم تسجيل قرار القيادة للعملية #" + str(payload.get("operation_id", "")) + ": " + str(payload.get("status", "")))
+        "v95_army_operation_cancel":
+            army_current_operation_next_stage = ""
+            _online_feedback("تم إلغاء العملية العسكرية #" + str(payload.get("operation_id", "")) + ".")
         "v23_police_equipment_catalog": _show_police_equipment(payload)
         "v23_police_equipment_purchase":
             _online_feedback("تم شراء العنصر بنقاط الشرطة. الرصيد المتبقي: " + str(payload.get("points", 0)))
@@ -5744,6 +5747,13 @@ func _show_army_missions_window() -> void:
             if err != OK: _set_status("تعذر رفع التقرير: " + str(err))
         )
         column.add_child(report)
+        var cancel_operation := Button.new()
+        cancel_operation.text = "إلغاء العملية الحالية"
+        cancel_operation.pressed.connect(func():
+            var err := ApiClient.cancel_v95_army_operation(army_current_operation_id)
+            if err != OK: _set_status("تعذر إلغاء العملية: " + str(err))
+        )
+        column.add_child(cancel_operation)
         var history := Button.new()
         history.text = "تحديث سجل عملياتي"
         history.pressed.connect(func():
