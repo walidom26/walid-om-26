@@ -2734,9 +2734,8 @@ def get_needs(account:Account=Depends(current_account),db:Session=Depends(db_dep
     now = int(time.time())
     row = db.get(PlayerNeeds, account.id)
     if not row:
-        row = PlayerNeeds(account_id=account.id, last_update=now)
-        db.add(row)
-        db.commit()
+        # A read-only status request must not race to create the one-to-one needs row.
+        return {"hunger": 100, "thirst": 100}
     hunger, thirst = _decayed_needs(row.hunger, row.thirst, row.last_update, now)
     return {"hunger": hunger, "thirst": thirst}
 
