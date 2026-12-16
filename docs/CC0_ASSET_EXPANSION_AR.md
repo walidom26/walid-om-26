@@ -14,3 +14,7 @@ Sources:
 - Mint catalogue: https://github.com/mintdotgg/free-3d-models
 - Mint asset license: https://github.com/mintdotgg/free-3d-models/blob/main/LICENSE
 - CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/
+
+## أثاث CC0 للديكورات الداخلية
+
+أُضيفت حزمة مستقلة من 11 نموذج أثاث CC0 (أسرة، خزائن، مقاعد، طاولات ومكاتب ورفوف) في `assets/models/external/cc0_mint/furniture/`. يحتوي `asset_manifest.json` على الأحجام وبصمات SHA-256 لكل ملف، ويختبر `tests/test_cc0_furniture_manifest.py` سلامة ملفات GLB والترخيص قبل الدمج.
