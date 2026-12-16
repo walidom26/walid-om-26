@@ -2255,7 +2255,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             _online_feedback("تم إرجاع العهدة إلى مخزون الشرطة.")
             ApiClient.fetch_v23_police_equipment_catalog()
         "v23_police_points": _online_feedback("رصيد نقاط الشرطة: " + str(payload.get("points", 0)))
-        "v23_training_exam": _show_police_training_exam(payload)
+        "v23_training_exam": _show_faction_training_exam(payload)
         "v23_training_submit": _online_feedback("نتيجة التدريب: %d/%d — %s" % [int(payload.get("score", 0)), int(payload.get("total", 0)), "اجتياز مسجل على الخادم" if bool(payload.get("passed", false)) else "لم تجتز الاختبار؛ يمكنك المحاولة مرة أخرى"])
         "v23_police_custody_self": _show_police_custody_panel(payload, false)
         "v23_police_custody_roster": _show_police_custody_panel(payload, true)
@@ -5185,8 +5185,10 @@ func _show_police_equipment(payload: Dictionary) -> void:
         buttons.add_child(buy_button)
     window.popup_centered()
 
-func _show_police_training_exam(payload: Dictionary) -> void:
-    var ui := _police_window("اختبار الشرطة: " + str(payload.get("title", "التدريب")), Vector2i(560, 600))
+func _show_faction_training_exam(payload: Dictionary) -> void:
+    var course_id_for_title := str(payload.get("course_id", ""))
+    var faction_title := "الجيش" if course_id_for_title.begins_with("army_") else "الشرطة"
+    var ui := _police_window("اختبار " + faction_title + ": " + str(payload.get("title", "التدريب")), Vector2i(560, 600))
     var window: Window = ui["window"]
     var column: VBoxContainer = ui["column"]
     var course_id := str(payload.get("course_id", "police_basic"))
@@ -5651,14 +5653,26 @@ func _show_army_duty_window() -> void:
     ui.window.popup_centered()
 
 func _show_army_training_window() -> void:
-    var ui := _army_window("التدريب والاختبارات العسكرية", Vector2i(520, 420))
+    var ui := _army_window("أكاديمية الجيش | التدريب والتأهيل", Vector2i(540, 420))
     var column: VBoxContainer = ui.column
-    _army_label(column, "النجاح يتطلب 70/100 ويُحفظ في سجل الخدمة.")
-    for course in ["army_basic", "army_logistics", "army_security", "army_operations"]:
-        var button := Button.new()
-        button.text = "اختبار " + course
-        button.pressed.connect(func(): _set_status("تم اجتياز الاختبار" if ArmyFactionSystem.complete_training(course, 85) else "فشل الاختبار أو لا توجد عضوية"))
-        column.add_child(button)
+    _army_label(column, "الدورات والنتائج تُصحح وتحفظ على الخادم. لا يمكن منح شهادة من الهاتف دون اجتياز الاختبار.")
+    if ApiClient.access_token.is_empty():
+        _army_label(column, "سجّل الدخول إلى حسابك العسكري لبدء دورة معتمدة.")
+    else:
+        var course_select := OptionButton.new()
+        var course_ids := ["army_basic","army_logistics","army_security","army_field_first_aid","army_operations"]
+        var course_names := ["التدريب العسكري الأساسي","الإمداد والمستودعات","أمن المنشآت والتفتيش","الإسعاف الميداني","قيادة العمليات والتنسيق"]
+        for i in range(course_ids.size()):
+            course_select.add_item(course_names[i])
+            course_select.set_item_metadata(i, course_ids[i])
+        column.add_child(course_select)
+        var exam := Button.new()
+        exam.text = "بدء الاختبار المعتمد"
+        exam.pressed.connect(func():
+            var err := ApiClient.fetch_v23_training_exam(str(course_select.get_item_metadata(course_select.selected)))
+            if err != OK: _set_status("تعذر تحميل الاختبار: " + str(err))
+        )
+        column.add_child(exam)
     ui.window.popup_centered()
 
 func _show_army_vehicle_window() -> void:
