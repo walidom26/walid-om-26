@@ -2426,15 +2426,28 @@ def inventory(account: Account = Depends(current_account), db: Session = Depends
     return [{"item_id":r.item_id,"name":ITEM_CATALOG.get(r.item_id,(r.item_id,0))[0],"quantity":r.quantity} for r in rows]
 
 @app.post("/shop/buy")
-def shop_buy(data: PurchaseIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    if data.item_id not in ITEM_CATALOG: raise HTTPException(404, "Item not found")
+def shop_buy(data: PurchaseIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
+    if data.item_id not in ITEM_CATALOG:
+        raise HTTPException(404, "Item not found")
     name, price = ITEM_CATALOG[data.item_id]
-    profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
-    if profile.cash < price: raise HTTPException(400, "Insufficient cash")
-    item = db.scalar(select(PlayerItem).where(PlayerItem.account_id == account.id, PlayerItem.item_id == data.item_id))
-    if item is None: item = PlayerItem(account_id=account.id, item_id=data.item_id, quantity=0); db.add(item)
-    item.quantity += 1; profile.cash -= price
-    db.add(WalletTransaction(account_id=account.id, amount=-price, kind="shop_purchase", reason=data.item_id)); db.commit()
+    # Lock the account wallet first so concurrent purchases cannot overspend or create duplicate stacks.
+    profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
+    if not profile:
+        raise HTTPException(404, "Player wallet not found")
+    if profile.cash < price:
+        raise HTTPException(400, "Insufficient cash")
+    item = db.scalar(
+        select(PlayerItem)
+        .where(PlayerItem.account_id == account.id, PlayerItem.item_id == data.item_id)
+        .with_for_update()
+    )
+    if item is None:
+        item = PlayerItem(account_id=account.id, item_id=data.item_id, quantity=0)
+        db.add(item)
+    item.quantity += 1
+    profile.cash -= price
+    db.add(WalletTransaction(account_id=account.id, amount=-price, kind="shop_purchase", reason=data.item_id))
+    db.commit()
     return {"success":True,"item":name,"quantity":item.quantity,"cash":profile.cash}
 
 @app.post("/factions/apply")
