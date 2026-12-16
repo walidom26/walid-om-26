@@ -29,6 +29,10 @@ func _run() -> void:
 
     var civilian_parts := _count_named_colliders(root, "CivilianCustody")
     var government_parts := _count_named_colliders(root, "GovernmentCustody")
+    var civilian_bars := _count_named_colliders(root, "CivilianCustodyFrontBar_")
+    var government_bars := _count_named_colliders(root, "GovernmentCustodyFrontBar_")
+    _check(civilian_bars == 15, "civilian custody has 15 collidable bars and two gate openings (%d)" % civilian_bars)
+    _check(government_bars == 15, "government custody has 15 collidable bars and two gate openings (%d)" % government_bars)
     _check(civilian_parts >= 19, "civilian wing has separate walls, floor, lintel and barred frontage (%d)" % civilian_parts)
     _check(government_parts >= 19, "government wing has separate walls, floor, lintel and barred frontage (%d)" % government_parts)
     _check(root.find_child("CivilianCustodyDivider", true, false) != null,
