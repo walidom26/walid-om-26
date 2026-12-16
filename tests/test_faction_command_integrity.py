@@ -4,6 +4,7 @@ ROOT = Path(__file__).resolve().parents[1]
 V27 = (ROOT / "backend/app/factions_v27.py").read_text(encoding="utf-8")
 V40 = (ROOT / "backend/app/faction_command_v40.py").read_text(encoding="utf-8")
 V23 = (ROOT / "backend/app/factions_v23.py").read_text(encoding="utf-8")
+MAIN = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
 
 
 def test_claimed_faction_tasks_are_actionable_only_for_the_assignee():
@@ -24,3 +25,11 @@ def test_v27_training_catalog_matches_v23_authoritative_course_ids():
         assert f'"{course_id}":' in V23
         assert f'"id":"{course_id}"' in V27
     assert '"authority":"server_scored_and_persisted"' in V27
+
+
+def test_leadership_panel_uses_authenticated_server_appointments():
+    assert 'func _show_faction_command_panel(roster: Dictionary)' in MAIN
+    assert 'ApiClient.appoint_v40_faction_member(account_id' in MAIN
+    assert 'ApiClient.fetch_v27_faction_roster()' in MAIN
+    assert 'rank_input.max_value = max(1, faction_rank - 1)' in MAIN
+    assert '"v40_faction_appoint":' in MAIN
