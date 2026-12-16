@@ -1,27 +1,18 @@
 extends CanvasLayer
-## V89: compact server-authoritative hunger/thirst HUD with low-frequency polling.
-
-const REFRESH_INTERVAL := 60.0
-const RETRY_INTERVAL := 15.0
-const SESSION_RECHECK_INTERVAL := 5.0
+## V89: compact presentation for server-authoritative survival values.
+## VitalsAndVehicleSystem owns polling and applies only backend-confirmed values.
 
 var _hunger_bar: ProgressBar
 var _thirst_bar: ProgressBar
 var _hunger_value: Label
 var _thirst_value: Label
 var _status: Label
-var _refresh_elapsed := 0.0
-var _session_recheck_elapsed := 0.0
-var _request_pending := false
-var _has_session := false
-var _next_refresh_after := 0.0
 var _last_created_bar: ProgressBar
 
 func configure(_main_node: Node3D) -> void:
-    if not ApiClient.request_finished.is_connected(_on_request_finished):
-        ApiClient.request_finished.connect(_on_request_finished)
+    if not VitalsVehicleSystem.vitals_changed.is_connected(_on_vitals_changed):
+        VitalsVehicleSystem.vitals_changed.connect(_on_vitals_changed)
     _build_ui()
-    set_process(true)
 
 func _build_ui() -> void:
     var root := Control.new()
@@ -63,12 +54,11 @@ func _build_ui() -> void:
     _thirst_bar = _last_created_bar
 
     _status = Label.new()
-    _status.text = "بانتظار اتصال الحساب"
+    _status.text = "بانتظار بيانات الخادم"
     _status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     _status.add_theme_font_size_override("font_size", 9)
     _status.add_theme_color_override("font_color", Color("#b9c5ce"))
     body.add_child(_status)
-
 
 func _create_need_row(parent: VBoxContainer, title: String, fill_color: Color) -> Label:
     var row := HBoxContainer.new()
@@ -110,35 +100,11 @@ func _create_need_row(parent: VBoxContainer, title: String, fill_color: Color) -
     _last_created_bar = bar
     return value_label
 
-func _process(delta: float) -> void:
-    _session_recheck_elapsed += delta
-    if _session_recheck_elapsed >= SESSION_RECHECK_INTERVAL:
-        _session_recheck_elapsed = 0.0
-        var authenticated := ApiClient.has_authenticated_session()
-        if authenticated and not _has_session:
-            _has_session = true
-            _refresh_elapsed = REFRESH_INTERVAL
-        elif not authenticated:
-            _has_session = false
-            _request_pending = false
-            _status.text = "سجّل الدخول لعرض الاحتياجات"
-    if not _has_session or _request_pending:
+func _on_vitals_changed(snapshot: Dictionary) -> void:
+    if not is_instance_valid(_hunger_bar) or not is_instance_valid(_thirst_bar):
         return
-    _refresh_elapsed += delta
-    if _refresh_elapsed >= _next_refresh_after:
-        _refresh_elapsed = 0.0
-        _request_pending = true
-        _status.text = "جارٍ تحديث الاحتياجات..."
-        var err := ApiClient.fetch_needs()
-        if err != OK:
-            _request_pending = false
-            _refresh_elapsed = 0.0
-            _next_refresh_after = RETRY_INTERVAL
-            _status.text = "تعذر التحديث؛ ستتم إعادة المحاولة"
-
-func _apply_needs(hunger: int, thirst: int) -> void:
-    var safe_hunger := clampi(hunger, 0, 100)
-    var safe_thirst := clampi(thirst, 0, 100)
+    var safe_hunger := clampi(int(snapshot.get("hunger", 100)), 0, 100)
+    var safe_thirst := clampi(int(snapshot.get("thirst", 100)), 0, 100)
     _hunger_bar.value = safe_hunger
     _thirst_bar.value = safe_thirst
     _hunger_value.text = "%d%%" % safe_hunger
@@ -149,17 +115,3 @@ func _apply_needs(hunger: int, thirst: int) -> void:
     else:
         _status.text = "الحالة مستقرة"
         _status.add_theme_color_override("font_color", Color("#b9c5ce"))
-
-func _on_request_finished(operation: String, success: bool, payload: Dictionary) -> void:
-    if operation == "needs":
-        _request_pending = false
-        if success:
-            _next_refresh_after = REFRESH_INTERVAL
-            _apply_needs(int(payload.get("hunger", 100)), int(payload.get("thirst", 100)))
-        else:
-            _next_refresh_after = RETRY_INTERVAL
-            _status.text = "تعذر تحميل الاحتياجات"
-    elif operation == "use_item" and success:
-        _apply_needs(int(payload.get("hunger", 100)), int(payload.get("thirst", 100)))
-        _refresh_elapsed = 0.0
-        _next_refresh_after = REFRESH_INTERVAL
