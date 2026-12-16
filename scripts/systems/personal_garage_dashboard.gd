@@ -15,6 +15,13 @@ var _market_list: VBoxContainer
 var _market_model_filter: LineEdit
 var _market_min_price_filter: LineEdit
 var _market_max_price_filter: LineEdit
+var _market_duration_select: OptionButton
+var _market_previous_button: Button
+var _market_next_button: Button
+var _market_page_label: Label
+var _market_offset := 0
+var _market_page_size := 20
+var _market_has_next := false
 var _auction_list: VBoxContainer
 var _auction_history_list: VBoxContainer
 var _auction_bid_history_list: VBoxContainer
@@ -178,6 +185,15 @@ func _build_ui() -> void:
     _market_max_price_filter.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
     _market_max_price_filter.custom_minimum_size.x = 78
     public_market_filter_row.add_child(_market_max_price_filter)
+    _market_duration_select = OptionButton.new()
+    _market_duration_select.add_item("24 ساعة")
+    _market_duration_select.set_item_metadata(0, 24)
+    _market_duration_select.add_item("3 أيام")
+    _market_duration_select.set_item_metadata(1, 72)
+    _market_duration_select.add_item("7 أيام")
+    _market_duration_select.set_item_metadata(2, 168)
+    _market_duration_select.select(1)
+    public_market_filter_row.add_child(_market_duration_select)
     var public_market_actions := HBoxContainer.new()
     body.add_child(public_market_actions)
     _add_action_button(public_market_actions, "نشر السيارة المختارة", _publish_used_vehicle)
@@ -194,6 +210,23 @@ func _build_ui() -> void:
     _market_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     _market_list.add_theme_constant_override("separation", 5)
     market_scroll.add_child(_market_list)
+    var market_paging := HBoxContainer.new()
+    body.add_child(market_paging)
+    _market_previous_button = Button.new()
+    _market_previous_button.text = "السابق"
+    _market_previous_button.disabled = true
+    _market_previous_button.pressed.connect(func(): _change_market_page(-1))
+    market_paging.add_child(_market_previous_button)
+    _market_page_label = Label.new()
+    _market_page_label.text = "الصفحة 1"
+    _market_page_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    _market_page_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    market_paging.add_child(_market_page_label)
+    _market_next_button = Button.new()
+    _market_next_button.text = "التالي"
+    _market_next_button.disabled = true
+    _market_next_button.pressed.connect(func(): _change_market_page(1))
+    market_paging.add_child(_market_next_button)
 
     var auction_title := Label.new()
     auction_title.text = "مزاد السيارات المستعملة"
@@ -537,9 +570,21 @@ func _publish_used_vehicle() -> void:
     if price <= 1 or price > 10000000:
         _status.text = "أدخل سعر بيع صحيحاً بالدولار في خانة السعر."
         return
-    _send_vehicle_action("used_market_create", "جارٍ نشر المركبة في سوق المستعمل...", func(): return ApiClient.create_used_vehicle_listing(_selected_vehicle_id, price, 72))
+    var duration_hours := int(_market_duration_select.get_item_metadata(_market_duration_select.selected)) if is_instance_valid(_market_duration_select) else 72
+    _send_vehicle_action("used_market_create", "جارٍ نشر المركبة في سوق المستعمل...", func(): return ApiClient.create_used_vehicle_listing(_selected_vehicle_id, price, duration_hours))
 
-func _load_used_vehicle_market() -> void:
+func _change_market_page(direction: int) -> void:
+    if direction == 0:
+        return
+    var target_offset := _market_offset + direction * _market_page_size
+    if target_offset < 0 or (direction > 0 and not _market_has_next):
+        return
+    _market_offset = target_offset
+    _load_used_vehicle_market(false)
+
+func _load_used_vehicle_market(reset_page: bool = true) -> void:
+    if reset_page:
+        _market_offset = 0
     if not _begin_request("used_market_list", "جارٍ تحميل إعلانات اللاعبين..."):
         return
     var model_filter := _market_model_filter.text.strip_edges() if is_instance_valid(_market_model_filter) else ""
@@ -548,7 +593,7 @@ func _load_used_vehicle_market() -> void:
     if max_price > 0 and min_price > max_price:
         _end_request("الحد الأدنى للسعر أكبر من الحد الأعلى.")
         return
-    var err := ApiClient.fetch_used_vehicle_market(model_filter, min_price, max_price)
+    var err := ApiClient.fetch_used_vehicle_market(model_filter, min_price, max_price, _market_page_size + 1, _market_offset)
     if err != OK:
         _end_request("تعذر تحميل سوق المستعمل.")
 
@@ -573,12 +618,20 @@ func _cancel_used_vehicle_listing(listing_id: int) -> void:
 func _render_used_vehicle_market(rows: Array) -> void:
     for child in _market_list.get_children():
         child.queue_free()
+    _market_has_next = rows.size() > _market_page_size
+    if is_instance_valid(_market_previous_button):
+        _market_previous_button.disabled = _market_offset <= 0
+    if is_instance_valid(_market_next_button):
+        _market_next_button.disabled = not _market_has_next
+    if is_instance_valid(_market_page_label):
+        _market_page_label.text = "الصفحة " + str(int(_market_offset / _market_page_size) + 1)
     if rows.is_empty():
         var empty := Label.new()
-        empty.text = "لا توجد سيارات معروضة حالياً. كن أول من ينشر سيارته!"
+        empty.text = "لا توجد سيارات معروضة في هذه الصفحة. جرّب تغيير البحث أو العودة للصفحة السابقة."
         _market_list.add_child(empty)
         return
-    for listing in rows:
+    var visible_rows := rows.slice(0, mini(rows.size(), _market_page_size))
+    for listing in visible_rows:
         if not listing is Dictionary:
             continue
         var listing_id := int(listing.get("id", 0))
