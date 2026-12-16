@@ -51,11 +51,13 @@ class CC0AssetFetchTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "not a binary glTF"):
             validate_glb(payload, "0" * 64, len(payload))
 
-    def test_hospital_importer_checks_content_addressed_sha256(self):
+    def test_hospital_importer_checks_source_id_and_separate_payload_sha256(self):
         payload = b"glTF" + struct.pack("<II", 2, 128) + bytes(116)
-        record = {"id": "test-bed", "source_asset_id": hashlib.sha256(payload).hexdigest(), "bytes": len(payload)}
-        self.assertEqual(validate_asset_payload(record, payload), record["source_asset_id"])
-        record["source_asset_id"] = "0" * 64
+        digest = hashlib.sha256(payload).hexdigest()
+        record = {"id": "test-bed", "source_asset_id": "b" * 64, "sha256": digest, "bytes": len(payload)}
+        self.assertNotEqual(record["source_asset_id"], digest)
+        self.assertEqual(validate_asset_payload(record, payload), digest)
+        record["sha256"] = "0" * 64
         with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
             validate_asset_payload(record, payload)
 
