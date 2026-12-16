@@ -698,13 +698,13 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
         var market_rows: Variant = payload.get("items", [])
         _render_used_vehicle_market(market_rows if market_rows is Array else [])
         _status.text = "تم تحديث إعلانات سوق المستعمل."
+        _load_vehicles()
         return
     if operation in ["used_market_create", "used_market_buy", "used_market_cancel"]:
         if success:
             _pending_operation = ""
             _set_controls_disabled(false)
             _status.text = "تم نشر سيارتك في السوق العام." if operation == "used_market_create" else ("تم الشراء ونقل الملكية إلى حسابك." if operation == "used_market_buy" else "تم سحب إعلان سيارتك.")
-            _load_vehicles()
             _load_used_vehicle_market()
         else:
             _end_request("لم تكتمل عملية سوق المستعمل: " + str(payload.get("detail", "تحقق من ملكية السيارة ورصيدك.")))
