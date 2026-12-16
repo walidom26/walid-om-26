@@ -2208,7 +2208,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             _online_feedback("تم إرجاع العهدة إلى مخزون الشرطة.")
             ApiClient.fetch_v23_police_equipment_catalog()
         "v23_police_points": _online_feedback("رصيد نقاط الشرطة: " + str(payload.get("points", 0)))
-        "v23_training_exam": _show_police_training_exam(payload)
+        "v23_training_exam": _show_faction_training_exam(payload)
         "v23_training_submit": _online_feedback("نتيجة التدريب: %d/%d — %s" % [int(payload.get("score", 0)), int(payload.get("total", 0)), "اجتياز مسجل على الخادم" if bool(payload.get("passed", false)) else "لم تجتز الاختبار؛ يمكنك المحاولة مرة أخرى"])
         "v23_police_custody_self": _show_police_custody_panel(payload, false)
         "v23_police_custody_roster": _show_police_custody_panel(payload, true)
@@ -5131,8 +5131,8 @@ func _show_police_equipment(payload: Dictionary) -> void:
         buttons.add_child(buy_button)
     window.popup_centered()
 
-func _show_police_training_exam(payload: Dictionary) -> void:
-    var ui := _police_window("اختبار الشرطة: " + str(payload.get("title", "التدريب")), Vector2i(560, 600))
+func _show_faction_training_exam(payload: Dictionary) -> void:
+    var ui := _police_window("اختبار الفصيل: " + str(payload.get("title", "التدريب")), Vector2i(560, 600))
     var window: Window = ui["window"]
     var column: VBoxContainer = ui["column"]
     var course_id := str(payload.get("course_id", "police_basic"))
@@ -5599,11 +5599,23 @@ func _show_army_duty_window() -> void:
 func _show_army_training_window() -> void:
     var ui := _army_window("التدريب والاختبارات العسكرية", Vector2i(520, 420))
     var column: VBoxContainer = ui.column
-    _army_label(column, "النجاح يتطلب 70/100 ويُحفظ في سجل الخدمة.")
-    for course in ["army_basic", "army_logistics", "army_security", "army_operations"]:
+    _army_label(column, "اختر التأهيل المطلوب. الأسئلة والتصحيح وحفظ النتيجة تتم على الخادم؛ لا تُمنح شهادة بنتيجة محلية ثابتة.")
+    var courses := [
+        {"id":"army_basic","name":"التأهيل العسكري الأساسي"},
+        {"id":"army_logistics","name":"تأهيل الإمداد والتموين"}
+    ]
+    for course in courses:
+        var course_id := str(course.id)
         var button := Button.new()
-        button.text = "اختبار " + course
-        button.pressed.connect(func(): _set_status("تم اجتياز الاختبار" if ArmyFactionSystem.complete_training(course, 85) else "فشل الاختبار أو لا توجد عضوية"))
+        button.text = "بدء الاختبار: " + str(course.name)
+        var captured_course := course_id
+        button.pressed.connect(func():
+            if ApiClient.access_token.is_empty():
+                _set_status("سجّل الدخول أولاً لبدء اختبار عسكري محفوظ على الخادم.")
+                return
+            var err: Error = ApiClient.fetch_v23_training_exam(captured_course)
+            if err != OK: _set_status("تعذر فتح الاختبار: " + str(err))
+        )
         column.add_child(button)
     ui.window.popup_centered()
 
@@ -5901,10 +5913,22 @@ func _show_guard_duty_training_window() -> void:
     end.pressed.connect(func(): _guard_request_status("إنهاء الدوام", ApiClient.end_v27_faction_duty())); column.add_child(end)
     var status := Button.new(); status.text = "فحص حالة الدوام"
     status.pressed.connect(func(): _guard_request_status("حالة الدوام", ApiClient.fetch_v27_faction_duty_status())); column.add_child(status)
-    for course in ["guard_basic", "guard_palace_security", "guard_convoy", "guard_ceremonial"]:
-        var exam := Button.new(); exam.text = "فتح اختبار: " + course
-        var captured_course: String = str(course)
-        exam.pressed.connect(func(): _guard_request_status("اختبار " + captured_course, ApiClient.fetch_v23_training_exam(captured_course))); column.add_child(exam)
+    var courses := [
+        {"id":"guard_security","name":"تأهيل حراسة المنشآت"},
+        {"id":"guard_convoy","name":"تأهيل المرافقة والمواكب"}
+    ]
+    for course in courses:
+        var captured_course := str(course.id)
+        var exam := Button.new()
+        exam.text = "بدء الاختبار: " + str(course.name)
+        exam.pressed.connect(func():
+            if ApiClient.access_token.is_empty():
+                _set_status("سجّل الدخول أولاً لبدء اختبار الحرس المحفوظ على الخادم.")
+                return
+            var err: Error = ApiClient.fetch_v23_training_exam(captured_course)
+            if err != OK: _set_status("تعذر فتح الاختبار: " + str(err))
+        )
+        column.add_child(exam)
     ui.window.popup_centered()
 
 func _show_guard_vehicle_window() -> void:
