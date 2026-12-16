@@ -213,6 +213,13 @@ with SessionLocal() as db:
 assert client.post(f'/properties/{prop_id}/access', headers={"Authorization":"Bearer "+player_token}, json={"account_id":owner_id,"access_level":"guest"}).status_code == 200
 assert len(client.get(f'/properties/{prop_id}/access', headers={"Authorization":"Bearer "+player_token}).json()) == 1
 assert client.delete(f'/properties/{prop_id}/access/1', headers={"Authorization":"Bearer "+player_token}).status_code == 200
+# A newly purchased business starts accruing at purchase time; advance its clock
+# by one hour to verify collection and withdrawal without granting instant income.
+from app.main import BusinessOwnership
+with SessionLocal() as db:
+    business = db.scalar(select(BusinessOwnership).where(BusinessOwnership.owner_id == player_id))
+    business.last_collect = int(time.time()) - 3600
+    db.commit()
 assert client.post('/business/collect', headers={"Authorization":"Bearer "+player_token}).status_code == 200
 assert client.post('/business/withdraw', headers={"Authorization":"Bearer "+player_token}).status_code == 200
 print('PASS: V12.1 faction duty, salary, rank management, property guest access and business income')
