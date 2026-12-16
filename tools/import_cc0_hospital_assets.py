@@ -18,28 +18,37 @@ MANIFEST_PATH = ROOT / "tools" / "cc0_hospital_assets.json"
 OUTPUT_ROOT = ROOT / "assets" / "models" / "external" / "mint_cc0"
 
 
+def validate_asset_payload(record: dict, data: bytes) -> str:
+    source_asset_id = str(record["source_asset_id"]).lower()
+    expected_bytes = int(record["bytes"])
+    if len(source_asset_id) != 64 or any(ch not in "0123456789abcdef" for ch in source_asset_id):
+        raise ValueError(f"Invalid source asset SHA-256 for {record['id']}")
+    if len(data) != expected_bytes:
+        raise ValueError(f"{record['id']}: expected {expected_bytes} bytes, received {len(data)}")
+    if len(data) < 20 or data[:4] != b"glTF":
+        raise ValueError(f"{record['id']}: invalid GLB header")
+    version, declared_length = struct.unpack("<II", data[4:12])
+    if version != 2 or declared_length != len(data):
+        raise ValueError(f"{record['id']}: invalid GLB v2 length/version")
+    actual_sha = hashlib.sha256(data).hexdigest()
+    if actual_sha != source_asset_id:
+        raise ValueError(f"{record['id']}: SHA-256 mismatch: expected {source_asset_id}, received {actual_sha}")
+    return actual_sha
+
+
 def download_asset(record: dict) -> dict:
     url = str(record["url"])
     source_asset_id = str(record["source_asset_id"]).lower()
-    expected_bytes = int(record["bytes"])
-    if url.rsplit("/", 1)[-1].lower() != source_asset_id or len(source_asset_id) != 64:
+    if url.rsplit("/", 1)[-1].lower() != source_asset_id:
         raise ValueError(f"Source asset ID mismatch in manifest: {record['id']}")
+    expected_bytes = int(record["bytes"])
     request = urllib.request.Request(
         url,
         headers={"User-Agent": "WISE-CITY-RP-CC0-Asset-Importer/1.0"},
     )
     with urllib.request.urlopen(request, timeout=90) as response:
         data = response.read(expected_bytes + 1)
-    if len(data) != expected_bytes:
-        raise ValueError(
-            f"{record['id']}: expected {expected_bytes} bytes, received {len(data)}"
-        )
-    actual_sha = hashlib.sha256(data).hexdigest()
-    if len(data) < 20 or data[:4] != b"glTF":
-        raise ValueError(f"{record['id']}: invalid GLB header")
-    version, declared_length = struct.unpack("<II", data[4:12])
-    if version != 2 or declared_length != len(data):
-        raise ValueError(f"{record['id']}: invalid GLB v2 length/version")
+    actual_sha = validate_asset_payload(record, data)
 
     destination = ROOT / str(record["path"])
     destination.parent.mkdir(parents=True, exist_ok=True)
