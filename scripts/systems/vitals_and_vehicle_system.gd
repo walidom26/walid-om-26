@@ -27,8 +27,10 @@ func _process(delta: float) -> void:
     if _elapsed < 60.0:
         return
     _elapsed = fmod(_elapsed, 60.0)
-    # The backend owns needs decay; fetch its computed state instead of trusting client time.
-    ApiClient.fetch_needs()
+    # Needs belong to a selected character, not the global account session.
+    if not ApiClient.access_token.is_empty():
+        # The backend owns needs decay; fetch its computed state instead of trusting client time.
+        ApiClient.fetch_needs()
 
 func apply_server_vitals(snapshot: Dictionary) -> void:
     for key in ["hunger","thirst","health"]:
@@ -99,7 +101,8 @@ func apply_server_vehicle_state(vehicle_id: String, snapshot: Dictionary) -> voi
     set_vehicle_snapshot(vehicle_id, snapshot)
 
 func _on_api_request_finished(operation: String, success: bool, payload: Dictionary) -> void:
-    if success and operation in ["login", "register"]:
+    if success and operation in ["character_create", "character_select"]:
+        # A global login token cannot read character needs; wait for the server-issued character token.
         ApiClient.fetch_needs()
         return
     if not success:
