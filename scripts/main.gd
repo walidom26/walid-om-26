@@ -1714,7 +1714,8 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             _refresh_player_uniform()
             _online_feedback("تم تسجيل نهاية الدوام الشرطي على الخادم وإخفاء تجهيزات الدوام.")
         "v27_faction_tasks": _show_faction_task_board(payload)
-        "v27_faction_task_claim": _online_feedback("تم حجز المهمة للفصيل على الخادم. جارٍ تحديث لوحة المهام.")
+        "v27_faction_task_claim":
+            _online_feedback("تم حجز المهمة للفصيل على الخادم. جارٍ تحديث لوحة المهام.")
             ApiClient.fetch_v27_faction_tasks()
         "v27_faction_task_complete":
             _online_feedback("تم حفظ تقرير المهمة واحتساب النقاط المؤهلة على الخادم.")
