@@ -100,6 +100,8 @@ class VehicleLifestyleUiTests(unittest.TestCase):
         self.assertIn("active_market_listing=db.scalar(select(UsedVehicleListing)", BACKEND)
         self.assertIn("Account.server_id==account.server_id", BACKEND)
         self.assertIn("Used-car listings are limited to the same server", BACKEND)
+        self.assertIn("Buyer must be a different account on the same server", BACKEND)
+        self.assertIn("Sale offer participants must belong to the same server", BACKEND)
         self.assertIn('"seller_name":seller.display_name', BACKEND)
         self.assertIn('seller_name = str(listing.get("seller_name", "لاعب"))', GARAGE)
         self.assertIn('"seller_name":seller.display_name', BACKEND)
