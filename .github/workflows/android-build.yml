@@ -383,7 +383,7 @@ jobs:
           fi
           chmod +x "$GODOT_BIN"
           "$GODOT_BIN" --headless --path . --script tests/test_character_visual_faction_models.gd 2>&1 | tee /tmp/godot-vinish-faction-models.log
-          if grep -E '^(ERROR:|SCRIPT ERROR:|Parse Error:|\\[FactionCharacterVisualTest\\] FAIL)' /tmp/godot-vinish-faction-models.log; then
+          if grep -E '^(ERROR:|SCRIPT ERROR:|Parse Error:)' /tmp/godot-vinish-faction-models.log || grep -Fq '[FactionCharacterVisualTest] FAIL' /tmp/godot-vinish-faction-models.log; then
             echo "Licensed Army/Republican Guard character runtime test failed."
             exit 1
           fi
