@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Download and verify the pinned CC0 GLB pack used by WISE CITY RP.
 
-Each CDN object is content-addressed: the final URL segment is its SHA-256.
-No model is accepted from an unpinned host, and malformed/partial GLB files fail.
+The CDN URL ends with a stable 64-hex source-object key, not the file digest.
+Each downloaded GLB is independently checked against its manifest SHA-256 and
+exact byte count. No model is accepted from an unpinned host.
 """
 from __future__ import annotations
 
@@ -40,16 +41,15 @@ def validate_glb(data: bytes, expected_sha256: str | None, expected_bytes: int) 
     return digest
 
 
-def validate_content_addressed_glb(
+def validate_source_keyed_glb(
     data: bytes, source_key: str, expected_sha256: str | None, expected_bytes: int
 ) -> str:
     key = str(source_key).lower()
     if len(key) != 64 or any(ch not in "0123456789abcdef" for ch in key):
         raise ValueError("invalid content-addressed source key")
-    digest = validate_glb(data, expected_sha256, expected_bytes)
-    if digest != key:
-        raise ValueError(f"content-addressed source SHA-256 mismatch: expected {key}, received {digest}")
-    return digest
+    if not expected_sha256 or len(str(expected_sha256)) != 64:
+        raise ValueError("missing or invalid pinned payload SHA-256")
+    return validate_glb(data, str(expected_sha256).lower(), expected_bytes)
 
 
 def download_asset(record: dict) -> dict:
@@ -71,7 +71,7 @@ def download_asset(record: dict) -> dict:
     if target.is_file():
         existing = target.read_bytes()
         try:
-            digest = validate_content_addressed_glb(existing, source_key, expected_hash or None, expected_bytes)
+            digest = validate_source_keyed_glb(existing, source_key, expected_hash or None, expected_bytes)
             return {"id": record["id"], "path": record["path"], "bytes": len(existing), "sha256": digest, "status": "verified_existing"}
         except ValueError:
             target.unlink()
@@ -84,7 +84,7 @@ def download_asset(record: dict) -> dict:
         data = response.read(MAX_MODEL_BYTES + 1)
     if len(data) > MAX_MODEL_BYTES:
         raise ValueError(f"download exceeded safety limit for {record['id']}")
-    digest = validate_content_addressed_glb(data, source_key, expected_hash or None, expected_bytes)
+    digest = validate_source_keyed_glb(data, source_key, expected_hash or None, expected_bytes)
 
     fd, temporary = tempfile.mkstemp(prefix=target.name + ".", suffix=".tmp", dir=target.parent)
     try:
