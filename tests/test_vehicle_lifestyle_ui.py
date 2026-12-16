@@ -94,6 +94,10 @@ class VehicleLifestyleUiTests(unittest.TestCase):
         self.assertIn("func cancel_used_vehicle_listing", API)
         self.assertIn("func _publish_used_vehicle", GARAGE)
         self.assertIn("func _render_used_vehicle_market", GARAGE)
+        self.assertIn("_market_model_filter = LineEdit.new()", GARAGE)
+        self.assertIn("_market_min_price_filter = LineEdit.new()", GARAGE)
+        self.assertIn("_market_max_price_filter = LineEdit.new()", GARAGE)
+        self.assertIn("fetch_used_vehicle_market(model_filter, min_price, max_price)", GARAGE)
         self.assertIn('"used_market_buy"', GARAGE)
 
 
