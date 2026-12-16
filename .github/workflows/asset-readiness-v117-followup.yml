@@ -6,6 +6,13 @@ on:
     paths:
       - "tools/asset_readiness_audit.py"
       - "tests/test_asset_readiness_audit.py"
+      - "tests/test_makehuman_clothing_assets.py"
+      - "tests/test_cc0_furniture_manifest.py"
+      - "tests/test_vinish_asset_packs.py"
+      - "tools/fetch_cc0_city_assets.py"
+      - "tools/import_cc0_hospital_assets.py"
+      - "tools/fetch_makehuman_clothing.py"
+      - "tools/fetch_vinish_cc_by_packs.py"
       - ".github/workflows/asset-readiness-v117-followup.yml"
   push:
     branches: [integration/asset-audit-hdr-tiff-v117]
@@ -30,6 +37,18 @@ jobs:
           python-version: "3.12"
       - name: Install test runner
         run: python -m pip install pytest
+      - name: Fetch checksum-verified CC0 city and furniture models
+        run: python tools/fetch_cc0_city_assets.py
+      - name: Fetch pinned CC0 hospital medical equipment
+        run: python tools/import_cc0_hospital_assets.py
+      - name: Fetch checksum-verified MakeHuman body, clothing and hair
+        run: python tools/fetch_makehuman_clothing.py
+      - name: Fetch pinned licensed Vinish role and hospital models
+        run: python tools/fetch_vinish_cc_by_packs.py
+      - name: Verify CC0 furniture and Vinish role asset manifests
+        run: python -m pytest -q tests/test_cc0_furniture_manifest.py tests/test_vinish_asset_packs.py
+      - name: Verify MakeHuman clothing assets
+        run: python tests/test_makehuman_clothing_assets.py
       - name: Run asset readiness unit tests
         run: python -m pytest -q tests/test_asset_readiness_audit.py
       - name: Run repository asset integrity audit
