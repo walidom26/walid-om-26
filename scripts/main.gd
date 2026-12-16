@@ -4949,6 +4949,11 @@ func _on_world_protocol_notice(kind: String, payload: Dictionary) -> void:
     elif kind == "input_rejected" and str(payload.get("reason", "")) == "restrained":
         is_handcuffed = true
         _set_status("حركتك موقوفة بسبب الأصفاد. اطلب من الضابط فكها.")
+    elif kind == "world_state_update":
+        _apply_world_state(payload)
+    elif kind == "world_incident":
+        var incident: Dictionary = payload.get("incident", {})
+        _set_status("بلاغ حيّ | " + str(incident.get("incident_type", "حادث")) + " | الموقع: " + str(incident.get("location_key", "غير محدد")) + " | الخطورة: " + str(incident.get("severity", 1)))
 
 
 func _on_world_connection_changed(connected: bool) -> void:
@@ -4960,6 +4965,8 @@ func _on_world_connection_changed(connected: bool) -> void:
 
 func _apply_world_state(payload: Dictionary) -> void:
     var state: Dictionary = payload.get("state", payload)
+    if state.has("day_seconds"):
+        GameClock.set_server_day_seconds(int(state.get("day_seconds", 43200)))
     var game_clock: Dictionary = GameClock.datetime_dict()
     var hour := float(game_clock.get("hour", 12)) + float(game_clock.get("minute", 0)) / 60.0
     var daylight := clampf(sin((hour - 6.0) * PI / 12.0) * 0.5 + 0.5, 0.08, 1.0)

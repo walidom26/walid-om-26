@@ -3,7 +3,7 @@ Voice and calls are opt-in signaling/session records only. No audio is claimed w
 """
 import time, secrets, math
 from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import text, select
 
@@ -167,13 +167,20 @@ def register_v26(app, engine, SessionLocal, Account, Profile, PlayerItem, Factio
         if not r: db.execute(text("INSERT INTO v26_world_state(id,updated_at) VALUES(1,:t)"),{"t":now()}); db.commit(); r=one(db,"SELECT * FROM v26_world_state WHERE id=1")
         p=pref(db,account.id); return {"state":dict(r),"effects_enabled":{"weather":bool(p["weather_effects"]),"crowd":bool(p["crowd_effects"]),"low_end_mode":bool(p["low_end_mode"])},"server_time":now()}
     @router.put("/world/state")
-    def set_world(data:WorldIn,account=Depends(current_account),db=Depends(db_dep)):
+    def set_world(data:WorldIn,background_tasks:BackgroundTasks,account=Depends(current_account),db=Depends(db_dep)):
         if account.role not in ("owner","administrator","senior_admin"): raise HTTPException(403,"World control permission required")
-        db.execute(text("INSERT INTO v26_world_state(id,day_seconds,weather,intensity,traffic_level,updated_at) VALUES(1,:d,:w,:i,:v,:t) ON CONFLICT(id) DO UPDATE SET day_seconds=:d,weather=:w,intensity=:i,traffic_level=:v,updated_at=:t"),{"d":data.day_seconds,"w":data.weather,"i":data.intensity,"v":data.traffic_level,"t":now()}); audit(db,account.id,"world.state.set",None,data.weather); db.commit(); return {"success":True,"day_seconds":data.day_seconds,"weather":data.weather,"traffic_level":data.traffic_level}
+        updated_at=now(); state={"day_seconds":data.day_seconds,"weather":data.weather,"intensity":data.intensity,"traffic_level":data.traffic_level,"updated_at":updated_at}
+        db.execute(text("INSERT INTO v26_world_state(id,day_seconds,weather,intensity,traffic_level,updated_at) VALUES(1,:d,:w,:i,:v,:t) ON CONFLICT(id) DO UPDATE SET day_seconds=:d,weather=:w,intensity=:i,traffic_level=:v,updated_at=:t"),{"d":state["day_seconds"],"w":state["weather"],"i":state["intensity"],"v":state["traffic_level"],"t":updated_at}); audit(db,account.id,"world.state.set",None,data.weather); db.commit()
+        background_tasks.add_task(live_world.broadcast_server,account.server_id,{"type":"world_state_update","state":state,"server_time":now()})
+        return {"success":True,"state":state,"day_seconds":data.day_seconds,"weather":data.weather,"traffic_level":data.traffic_level}
     @router.post("/world/incidents")
-    def incident(data:IncidentIn,account=Depends(current_account),db=Depends(db_dep)):
+    def incident(data:IncidentIn,background_tasks:BackgroundTasks,account=Depends(current_account),db=Depends(db_dep)):
         if account.role not in ("owner","administrator","senior_admin"): raise HTTPException(403,"World control permission required")
-        r=db.execute(text("INSERT INTO v26_incidents(incident_type,location_key,severity,starts_at,ends_at,created_at) VALUES(:i,:l,:s,:x,:e,:t) RETURNING id"),{"i":data.incident_type,"l":data.location_key,"s":data.severity,"x":now(),"e":now()+data.duration_seconds,"t":now()}).first(); audit(db,account.id,"world.incident.create",None,data.location_key); db.commit(); return {"incident_id":r[0] if r else 0}
+        starts_at=now(); ends_at=starts_at+data.duration_seconds
+        r=db.execute(text("INSERT INTO v26_incidents(incident_type,location_key,severity,starts_at,ends_at,created_at) VALUES(:i,:l,:s,:x,:e,:t) RETURNING id"),{"i":data.incident_type,"l":data.location_key,"s":data.severity,"x":starts_at,"e":ends_at,"t":starts_at}).first(); audit(db,account.id,"world.incident.create",None,data.location_key); db.commit()
+        incident_id=r[0] if r else 0
+        background_tasks.add_task(live_world.broadcast_server,account.server_id,{"type":"world_incident","incident":{"id":incident_id,"incident_type":data.incident_type,"location_key":data.location_key,"severity":data.severity,"starts_at":starts_at,"ends_at":ends_at}})
+        return {"incident_id":incident_id}
     @router.get("/world/incidents")
     def incidents(account=Depends(current_account),db=Depends(db_dep)): return [dict(x) for x in many(db,"SELECT * FROM v26_incidents WHERE status='active' AND ends_at>:t ORDER BY severity DESC",t=now())]
     @router.get("/world/location/{location_key}")

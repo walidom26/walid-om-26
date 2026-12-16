@@ -1782,6 +1782,11 @@ class LiveWorld:
             if aid==sender or (predicate and not predicate(aid,entry)): continue
             entries.append((aid,entry))
         await self._broadcast_entries(room,entries,message)
+    async def broadcast_server(self, server_id, message):
+        server_key = str(server_id)
+        for room, members in list(self.rooms.items()):
+            if room.split(":", 1)[0] == server_key:
+                await self._broadcast_entries(room, list(members.items()), message)
     async def broadcast_pose(self, room, sender, message):
         room_players=self.rooms.get(room,{})
         source_entry=room_players.get(sender,{})
