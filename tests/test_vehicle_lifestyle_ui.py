@@ -98,6 +98,8 @@ class VehicleLifestyleUiTests(unittest.TestCase):
             signature = BACKEND[start:BACKEND.index("\n", start)]
             self.assertIn("serialized_write_db_dep", signature, function_name)
         self.assertIn("active_market_listing=db.scalar(select(UsedVehicleListing)", BACKEND)
+        self.assertIn('"seller_name":seller.display_name', BACKEND)
+        self.assertIn('seller_name = str(listing.get("seller_name", "لاعب"))', GARAGE)
 
     def test_public_used_vehicle_market_is_connected_to_garage_ui(self):
         self.assertIn("func create_used_vehicle_listing", API)
