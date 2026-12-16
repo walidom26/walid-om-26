@@ -87,6 +87,13 @@ assert client.post('/factions/garage/dispatch',headers=headers(seller_token),jso
 assert client.post('/factions/garage/return',headers=headers(seller_token),json={"lease_token":lease_response.json()["lease_token"]}).status_code==200
 
 # A pending sale offer is not a transfer: both the exact seller and buyer must confirm before escrowed settlement.
+with SessionLocal() as db:
+    db.get(Account,buyer_id).server_id="closed-2"
+    db.commit()
+assert client.post(f'/vehicles/{vehicle_id}/sale-offers',headers=headers(seller_token),json={"buyer_account_id":buyer_id,"price":45000}).status_code==400
+with SessionLocal() as db:
+    db.get(Account,buyer_id).server_id="main"
+    db.commit()
 offer_response=client.post(f'/vehicles/{vehicle_id}/sale-offers',headers=headers(seller_token),json={"buyer_account_id":buyer_id,"price":45000})
 assert offer_response.status_code==200,offer_response.text
 offer_id=offer_response.json()["offer_id"]
@@ -96,6 +103,12 @@ assert buyer_confirm.status_code==200 and buyer_confirm.json()["status"]=="pendi
 with SessionLocal() as db:
     current=db.get(OwnedVehicle,vehicle_id)
     assert current.owner_account_id==seller_id
+    db.get(Account,buyer_id).server_id="closed-2"
+    db.commit()
+assert client.post(f'/vehicles/sale-offers/{offer_id}/confirm',headers=headers(seller_token)).status_code==409
+with SessionLocal() as db:
+    db.get(Account,buyer_id).server_id="main"
+    db.commit()
 seller_confirm=client.post(f'/vehicles/sale-offers/{offer_id}/confirm',headers=headers(seller_token))
 assert seller_confirm.status_code==200 and seller_confirm.json()["status"]=="completed" and seller_confirm.json()["owner_account_id"]==buyer_id
 assert client.get('/vehicles/mine',headers=headers(seller_token)).json()==[]
