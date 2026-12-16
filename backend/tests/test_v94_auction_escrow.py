@@ -75,6 +75,21 @@ def test_listing_creation_serializes_item_reservation_for_vehicles_and_propertie
     assert '"Property already has an active auction"' in source
 
 
+def test_expired_auction_settlement_locks_one_listing_at_a_time_and_preserves_unpayable_escrow():
+    source = source_for("settle_expired_auctions")
+    assert "Depends(serialized_write_db_dep)" in source
+    assert ".order_by(AuctionListing.id.asc())" in source
+    assert "for listing_id in listing_ids:" in source
+    assert "select(AuctionListing).where(AuctionListing.id==listing_id).with_for_update()" in source
+    assert "_lock_auction_profiles(db,[row.seller_id,row.highest_bidder_id])" in source
+    assert 'if not buyer:' in source
+    assert '"review_required"' in source
+    assert "buyer.bank+=row.highest_bid" in source
+    assert 'kind="auction_refund"' in source
+    assert 'row.status="sold"' in source
+    assert 'row.status="cancelled"' in source
+
+
 def test_wallet_and_listing_mutations_keep_ledger_entries():
     bid = source_for("auction_bid")
     buy = source_for("auction_buy_now")
