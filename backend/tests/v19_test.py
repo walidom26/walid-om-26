@@ -127,7 +127,7 @@ listing_response=client.post('/vehicles/market-listings',headers=headers(seller_
 assert listing_response.status_code==200,listing_response.text
 market_listing_id=listing_response.json()["listing_id"]
 public_list=client.get('/vehicles/market-listings',headers=headers(buyer_token))
-assert public_list.status_code==200 and any(row["id"]==market_listing_id for row in public_list.json())
+assert public_list.status_code==200 and any(row["id"]==market_listing_id and row["seller_name"]=="SellerV19" and "seller_id" not in row for row in public_list.json())
 filtered=client.get('/vehicles/market-listings?min_price=60000&max_price=65000&model_id=compact_sedan',headers=headers(buyer_token))
 assert filtered.status_code==200 and len(filtered.json())==1 and filtered.json()[0]["vehicle_id"]==market_vehicle_id
 assert client.post(f'/vehicles/{market_vehicle_id}/sale-offers',headers=headers(seller_token),json={"buyer_account_id":buyer_id,"price":60000}).status_code==409
