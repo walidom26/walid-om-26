@@ -95,7 +95,7 @@ class VehicleLifestyleUiTests(unittest.TestCase):
             "spawn_owned_vehicle", "vehicle_garage",
         ):
             start = BACKEND.index(f"def {function_name}(")
-            signature = BACKEND[start:BACKEND.index("\\n", start)]
+            signature = BACKEND[start:BACKEND.index("\n", start)]
             self.assertIn("serialized_write_db_dep", signature, function_name)
         self.assertIn("active_market_listing=db.scalar(select(UsedVehicleListing)", BACKEND)
 
