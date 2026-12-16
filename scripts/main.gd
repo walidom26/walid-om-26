@@ -281,6 +281,7 @@ func _ready() -> void:
     add_child(player_experience_ui)
     player_experience_ui.entered_world.connect(_on_player_entered_world)
     player_experience_ui.control_settings_requested.connect(_show_touch_settings)
+    player_experience_ui.map_requested.connect(_show_map_from_phone)
     player_experience_ui.appearance_ready.connect(_apply_saved_appearance)
     admin_dashboard = ADMIN_DASHBOARD.new()
     add_child(admin_dashboard)
@@ -1953,6 +1954,11 @@ func _on_player_entered_world() -> void:
             if absf(candidate.x) < 4500.0 and absf(candidate.z) < 4250.0 and candidate.y >= -5.0 and candidate.y < 100.0:
                 player.global_position = candidate
         _set_status("دخلت العالم المحلي — الحفظ الجماعي يحتاج حساباً وخادماً")
+
+func _show_map_from_phone() -> void:
+    if is_instance_valid(world_map_overlay):
+        world_map_overlay.call("set_expanded", true)
+        _set_status("خريطة المدينة الحية — اضغط الخريطة لتصغيرها")
 
 func _apply_saved_appearance(data: Dictionary) -> void:
     var visual := player.get_node_or_null("CharacterVisual")

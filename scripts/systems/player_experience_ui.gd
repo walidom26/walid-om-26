@@ -3,6 +3,7 @@ extends CanvasLayer
 signal entered_world
 signal status_changed(message: String)
 signal control_settings_requested
+signal map_requested
 signal appearance_ready(data: Dictionary)
 
 var _root: Control
@@ -39,6 +40,11 @@ var _loading_reason: Label
 var _loading_detail: Label
 var _loading_active := false
 var _content_retry_button: Button
+var _phone_cash_label: Label
+var _phone_bank_label: Label
+var _phone_ledger_box: VBoxContainer
+var _phone_app_grid: GridContainer
+var _phone_wallet_updated := false
 
 const INK := Color("#eaf2f4")
 const MUTED := Color("#a6b7bb")
@@ -356,6 +362,10 @@ func _button(label: String, callback: Callable, primary := false) -> Button:
     var hover := normal.duplicate() as StyleBoxFlat
     hover.bg_color = Color("#70e6d0") if primary else Color("#263b44")
     b.add_theme_stylebox_override("hover", hover)
+    var pressed_style := normal.duplicate() as StyleBoxFlat
+    pressed_style.bg_color = Color("#37bda8") if primary else Color("#304852")
+    b.add_theme_stylebox_override("pressed", pressed_style)
+    b.add_theme_stylebox_override("focus", hover)
     b.pressed.connect(callback)
     _body.add_child(b)
     return b
@@ -785,27 +795,227 @@ func toggle_phone() -> void:
     _show_phone()
     _root.visible = true
 
+func _phone_panel_style(accent: Color = Color("#45d6bd")) -> StyleBoxFlat:
+    var style := StyleBoxFlat.new()
+    style.bg_color = Color("#17252d")
+    style.border_color = Color(accent, 0.32)
+    style.set_border_width_all(1)
+    style.set_corner_radius_all(16)
+    style.content_margin_left = 16
+    style.content_margin_right = 16
+    style.content_margin_top = 14
+    style.content_margin_bottom = 14
+    return style
+
+func _phone_header(title_text: String, subtitle: String, with_back := true) -> void:
+    var header := HBoxContainer.new()
+    header.layout_direction = Control.LAYOUT_DIRECTION_RTL
+    header.add_theme_constant_override("separation", 10)
+    _body.add_child(header)
+    var text_stack := VBoxContainer.new()
+    text_stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    text_stack.add_theme_constant_override("separation", 3)
+    header.add_child(text_stack)
+    var title_label := Label.new()
+    title_label.text = title_text
+    title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+    title_label.add_theme_font_size_override("font_size", 24)
+    title_label.add_theme_color_override("font_color", GOLD)
+    text_stack.add_child(title_label)
+    var subtitle_label := Label.new()
+    subtitle_label.text = subtitle
+    subtitle_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+    subtitle_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    subtitle_label.add_theme_font_size_override("font_size", 13)
+    subtitle_label.add_theme_color_override("font_color", MUTED)
+    text_stack.add_child(subtitle_label)
+    if with_back:
+        var back := Button.new()
+        back.text = "‹"
+        back.tooltip_text = "العودة إلى تطبيقات الهاتف"
+        back.custom_minimum_size = Vector2(48, 48)
+        back.add_theme_font_size_override("font_size", 28)
+        back.add_theme_color_override("font_color", INK)
+        back.add_theme_stylebox_override("normal", _phone_panel_style())
+        back.add_theme_stylebox_override("hover", _field_style(true))
+        back.pressed.connect(_show_phone)
+        header.add_child(back)
+    var rule := HSeparator.new()
+    _body.add_child(rule)
+
+func _phone_app_button(icon: String, label: String, app_key: String) -> void:
+    var button := Button.new()
+    button.text = icon + "\n" + label
+    button.tooltip_text = label
+    button.custom_minimum_size = Vector2(0, 82)
+    button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    button.add_theme_font_size_override("font_size", 16)
+    button.add_theme_color_override("font_color", INK)
+    button.add_theme_stylebox_override("normal", _phone_panel_style())
+    var hover := _phone_panel_style(TEAL)
+    hover.bg_color = Color("#213740")
+    button.add_theme_stylebox_override("hover", hover)
+    button.add_theme_stylebox_override("pressed", _field_style(true))
+    button.pressed.connect(func(): _open_phone_app(app_key))
+    _phone_app_grid.add_child(button)
+
+func _add_wallet_amount(parent: Control, caption: String, amount: String, accent: Color) -> Label:
+    var card := PanelContainer.new()
+    card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    card.add_theme_stylebox_override("panel", _phone_panel_style(accent))
+    parent.add_child(card)
+    var stack := VBoxContainer.new()
+    stack.alignment = BoxContainer.ALIGNMENT_CENTER
+    stack.add_theme_constant_override("separation", 6)
+    card.add_child(stack)
+    var caption_label := Label.new()
+    caption_label.text = caption
+    caption_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    caption_label.add_theme_font_size_override("font_size", 14)
+    caption_label.add_theme_color_override("font_color", MUTED)
+    stack.add_child(caption_label)
+    var amount_label := Label.new()
+    amount_label.text = amount
+    amount_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    amount_label.add_theme_font_size_override("font_size", 24)
+    amount_label.add_theme_color_override("font_color", accent)
+    stack.add_child(amount_label)
+    var currency_label := Label.new()
+    currency_label.text = "USD"
+    currency_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    currency_label.add_theme_font_size_override("font_size", 11)
+    currency_label.add_theme_color_override("font_color", MUTED)
+    stack.add_child(currency_label)
+    return amount_label
+
+func _render_phone_ledger(rows: Array) -> void:
+    if not is_instance_valid(_phone_ledger_box):
+        return
+    for child in _phone_ledger_box.get_children():
+        child.queue_free()
+    if rows.is_empty():
+        var empty := Label.new()
+        empty.text = "لا توجد حركات مالية حديثة."
+        empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+        empty.add_theme_color_override("font_color", MUTED)
+        _phone_ledger_box.add_child(empty)
+        return
+    var visible_count := 0
+    for raw_row in rows.slice(0, mini(rows.size(), 20)):
+        if not raw_row is Dictionary:
+            continue
+        var row: Dictionary = raw_row
+        if str(row.get("kind", "")) == "transfer_reference":
+            continue
+        var transaction := PanelContainer.new()
+        transaction.add_theme_stylebox_override("panel", _phone_panel_style())
+        _phone_ledger_box.add_child(transaction)
+        var line := HBoxContainer.new()
+        line.layout_direction = Control.LAYOUT_DIRECTION_RTL
+        line.add_theme_constant_override("separation", 10)
+        transaction.add_child(line)
+        var detail := VBoxContainer.new()
+        detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        detail.add_theme_constant_override("separation", 3)
+        line.add_child(detail)
+        var memo_label := Label.new()
+        memo_label.text = str(row.get("memo", row.get("kind", "حركة مالية")))
+        memo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+        memo_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+        memo_label.add_theme_color_override("font_color", INK)
+        detail.add_child(memo_label)
+        var pocket_label := Label.new()
+        pocket_label.text = "النقد المحمول" if str(row.get("pocket", "bank")) == "cash" else "الحساب البنكي"
+        pocket_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+        pocket_label.add_theme_font_size_override("font_size", 11)
+        pocket_label.add_theme_color_override("font_color", MUTED)
+        detail.add_child(pocket_label)
+        var delta := int(row.get("delta", 0))
+        var amount := Label.new()
+        amount.text = ("+" if delta > 0 else "") + _format_currency(delta)
+        amount.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+        amount.add_theme_font_size_override("font_size", 17)
+        amount.add_theme_color_override("font_color", TEAL if delta >= 0 else Color("#ff8b86"))
+        line.add_child(amount)
+        visible_count += 1
+    if visible_count == 0:
+        var empty_after_filter := Label.new()
+        empty_after_filter.text = "لا توجد حركات مالية حديثة."
+        empty_after_filter.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+        empty_after_filter.add_theme_color_override("font_color", MUTED)
+        _phone_ledger_box.add_child(empty_after_filter)
+
+func _format_currency(amount: int) -> String:
+    var digits := str(abs(amount))
+    var grouped := ""
+    for index in range(digits.length()):
+        if index > 0 and (digits.length() - index) % 3 == 0:
+            grouped += ","
+        grouped += digits[index]
+    return ("-" if amount < 0 else "") + grouped
+
 func _show_phone() -> void:
     _clear()
-    _title("WISE PHONE", "هاتف المدينة  •  " + _phone_page)
+    _phone_page = "الرئيسية"
+    _phone_cash_label = null
+    _phone_bank_label = null
+    _phone_ledger_box = null
+    _phone_header("WISE CITY", "هاتف المدينة الذكي  •  الخدمات الرسمية", false)
+    var player_name := str(_active_character_profile.get("display_name", GameCore.profile.get("name", "لاعب المدينة")))
+    var welcome := PanelContainer.new()
+    welcome.add_theme_stylebox_override("panel", _phone_panel_style(GOLD))
+    _body.add_child(welcome)
+    var welcome_stack := VBoxContainer.new()
+    welcome_stack.add_theme_constant_override("separation", 5)
+    welcome.add_child(welcome_stack)
+    var greeting := Label.new()
+    greeting.text = "مرحباً، " + player_name
+    greeting.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+    greeting.add_theme_font_size_override("font_size", 21)
+    greeting.add_theme_color_override("font_color", INK)
+    welcome_stack.add_child(greeting)
+    var account_line := Label.new()
+    account_line.text = "وضع تجريبي محلي  •  الخدمات السحابية تتطلب تسجيل الدخول" if _current_account_id <= 0 else "حساب %d  •  خادم %s  •  بياناتك محفوظة" % [_current_account_id, ApiClient.selected_server_id.to_upper()]
+    account_line.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+    account_line.add_theme_font_size_override("font_size", 12)
+    account_line.add_theme_color_override("font_color", MUTED)
+    welcome_stack.add_child(account_line)
+    var section := Label.new()
+    section.text = "خدماتك"
+    section.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+    section.add_theme_font_size_override("font_size", 17)
+    section.add_theme_color_override("font_color", GOLD)
+    _body.add_child(section)
+    _phone_app_grid = GridContainer.new()
+    _phone_app_grid.columns = 2
+    _phone_app_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    _phone_app_grid.add_theme_constant_override("h_separation", 10)
+    _phone_app_grid.add_theme_constant_override("v_separation", 10)
+    _body.add_child(_phone_app_grid)
     var apps := [
-        ["جهات الاتصال","contacts"],["الرسائل","messages"],["المكالمات","calls"],["الطوارئ 911","emergency"],["الخرائط","map"],
-        ["البنك والتحويل","bank"],["الوظائف","jobs"],["الفصائل","factions"],["العقارات","properties"],
-        ["المركبات","vehicles"],["الهوية والتراخيص","civic"],["سوق اللاعبين","market"],["المزادات","auctions"],["البلاغات","reports"],
-        ["الإعدادات","settings"],["الإشعارات","notifications"]
+        ["◈", "البنك والتحويل", "bank"], ["⌖", "الوظائف", "jobs"],
+        ["✦", "الفصائل", "factions"], ["▰", "المركبات", "vehicles"],
+        ["▤", "الهوية والتراخيص", "civic"], ["⌂", "العقارات", "properties"],
+        ["✉", "الرسائل", "messages"], ["♧", "جهات الاتصال", "contacts"],
+        ["!", "الطوارئ", "emergency"], ["⌕", "الخريطة", "map"],
+        ["↗", "المكالمات", "calls"], ["◇", "سوق اللاعبين", "market"],
+        ["▱", "المزادات", "auctions"], ["⚑", "البلاغات", "reports"],
+        ["⚙", "الإعدادات", "settings"], ["●", "الإشعارات", "notifications"]
     ]
-    for app in apps:
-        var label := str(app[0])
-        var key := str(app[1])
-        _button(label, func(): _open_phone_app(key))
+    for app_data in apps:
+        _phone_app_button(str(app_data[0]), str(app_data[1]), str(app_data[2]))
     _status_line()
     _button("إغلاق الهاتف", func(): _root.visible = false)
+    if not _phone_wallet_updated and not ApiClient.global_access_token.is_empty():
+        var wallet_error := ApiClient.fetch_v22_economy_account()
+        if wallet_error == OK:
+            _phone_wallet_updated = true
 
 func _open_phone_app(app: String) -> void:
     _clear()
     var names := {"contacts":"جهات الاتصال","messages":"الرسائل","calls":"المكالمات","emergency":"الطوارئ 911","map":"الخرائط","bank":"البنك","jobs":"الوظائف","factions":"الفصائل","properties":"العقارات","vehicles":"المركبات","civic":"الهوية والتراخيص","market":"سوق اللاعبين","auctions":"المزادات","reports":"البلاغات","settings":"الإعدادات","notifications":"الإشعارات"}
     _phone_page = str(names.get(app, "الهاتف"))
-    _title(_phone_page, "تطبيق مربوط بخدمات الحساب عند توفر اتصال بالخادم.")
+    _phone_header(_phone_page, "خدمات آمنة مرتبطة بحسابك في خادم المدينة.")
     match app:
         "contacts":
             _button("تحميل جهات الاتصال/الأصدقاء", func():
@@ -904,18 +1114,59 @@ func _open_phone_app(app: String) -> void:
                 _message("تعذر الفحص: " + str(e) if e != OK else "أُرسل طلب الفحص المروري إلى الخادم.")
             )
         "map":
-            _message("مواقع المدينة: البلدية (-82,48)، المستشفى (14,-14)، مركز الشرطة (14,14)، المرآب (82,-48)، السوق التجاري (62,-14).")
+            var map_card := PanelContainer.new()
+            map_card.add_theme_stylebox_override("panel", _phone_panel_style(GOLD))
+            _body.add_child(map_card)
+            var map_description := Label.new()
+            map_description.text = "افتح خريطة المدينة الحية لمشاهدة موقعك والطرق والمناطق الرئيسية."
+            map_description.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+            map_description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+            map_description.add_theme_color_override("font_color", INK)
+            map_card.add_child(map_description)
+            _button("عرض خريطة المدينة", func():
+                _root.visible = false
+                map_requested.emit()
+            , true)
         "bank":
-            _status_line()
-            _message("رقم حسابك: %d — العملة: USD" % _current_account_id)
+            var account_card := PanelContainer.new()
+            account_card.add_theme_stylebox_override("panel", _phone_panel_style(GOLD))
+            _body.add_child(account_card)
+            var account_label := Label.new()
+            account_label.text = "رقم الحساب  %d     •     العملة  USD" % _current_account_id
+            account_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+            account_label.add_theme_color_override("font_color", INK)
+            account_card.add_child(account_label)
+            var balances := HBoxContainer.new()
+            balances.layout_direction = Control.LAYOUT_DIRECTION_RTL
+            balances.add_theme_constant_override("separation", 10)
+            _body.add_child(balances)
+            _phone_bank_label = _add_wallet_amount(balances, "الرصيد البنكي", "—", GOLD)
+            _phone_cash_label = _add_wallet_amount(balances, "النقد المحمول", "—", TEAL)
+            var wallet_status := Label.new()
+            wallet_status.name = "WalletDataStatus"
+            wallet_status.text = "جارٍ مزامنة الأرصدة الآمنة من الخادم…"
+            wallet_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+            wallet_status.add_theme_color_override("font_color", MUTED)
+            _body.add_child(wallet_status)
             _button("تحديث أرصدة المحفظة", func():
                 var e := ApiClient.fetch_v22_economy_account()
                 if e != OK: _message("تعذر تحميل الأرصدة: " + str(e))
             , true)
-            _button("عرض آخر الحركات المالية", func():
+            _button("تحديث سجل المعاملات", func():
                 var e := ApiClient.fetch_v22_financial_ledger(10)
                 if e != OK: _message("تعذر تحميل سجل المعاملات: " + str(e))
             )
+            var ledger_title := Label.new()
+            ledger_title.text = "آخر الحركات"
+            ledger_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+            ledger_title.add_theme_font_size_override("font_size", 17)
+            ledger_title.add_theme_color_override("font_color", GOLD)
+            _body.add_child(ledger_title)
+            _phone_ledger_box = VBoxContainer.new()
+            _phone_ledger_box.name = "WalletLedger"
+            _phone_ledger_box.add_theme_constant_override("separation", 7)
+            _body.add_child(_phone_ledger_box)
+            _render_phone_ledger([])
             var recipient := _field("رقم حساب المستلم")
             recipient.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
             var amount := _field("قيمة التحويل (حد أقصى 50,000)")
@@ -951,6 +1202,13 @@ func _open_phone_app(app: String) -> void:
                     str(to_pocket.get_item_metadata(to_pocket.selected)), note)
                 _message("تعذر بدء التحويل: " + str(e) if e != OK else "جارٍ التحقق من التحويل لدى الخادم…")
             , true)
+            var transfer_note := Label.new()
+            transfer_note.text = "لن يُخصم المبلغ إلا بعد اعتماد التحويل من الخادم. الحد الأعلى للعملية 50,000 USD."
+            transfer_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+            transfer_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+            transfer_note.add_theme_font_size_override("font_size", 12)
+            transfer_note.add_theme_color_override("font_color", MUTED)
+            _body.add_child(transfer_note)
             var refresh_error := ApiClient.fetch_v22_economy_account()
             if refresh_error != OK: _message("تعذر تحميل الأرصدة: " + str(refresh_error))
         "jobs": _service_button("تحميل الوظائف المتاحة", func(): ApiClient.fetch_jobs())
@@ -1057,7 +1315,7 @@ func _open_phone_app(app: String) -> void:
         "settings":
             _root.visible = false
             control_settings_requested.emit()
-        "notifications": _message("إشعارات الحساب تظهر هنا عند استقبالها من خدمات اللعبة.")
+        "notifications": _service_button("تحميل الرسائل والتنبيهات غير المقروءة", func(): ApiClient.fetch_phone_messages(true))
     _status_line()
     _button("رجوع إلى تطبيقات الهاتف", func(): _show_phone())
 
@@ -1299,9 +1557,23 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
         "v22_economy_account":
             var cash_balance := int(payload.get("cash", 0))
             var bank_balance := int(payload.get("bank", 0))
+            _phone_wallet_updated = true
+            _active_character_profile["cash"] = cash_balance
+            _active_character_profile["bank"] = bank_balance
+            GameCore.profile["cash"] = cash_balance
+            GameCore.profile["bank"] = bank_balance
+            if is_instance_valid(_phone_cash_label):
+                _phone_cash_label.text = _format_currency(cash_balance)
+            if is_instance_valid(_phone_bank_label):
+                _phone_bank_label.text = _format_currency(bank_balance)
+            var wallet_status := _body.find_child("WalletDataStatus", true, false) if is_instance_valid(_body) else null
+            if wallet_status is Label:
+                wallet_status.text = "تم التحديث من الخادم الآن  •  الأرصدة محمية ومسجلة"
+                wallet_status.add_theme_color_override("font_color", TEAL)
             _message("رقم الحساب %d | النقد المحمول: %s USD | البنك: %s USD" % [_current_account_id, str(cash_balance), str(bank_balance)])
         "v22_ledger":
             var rows: Array = payload.get("items", [])
+            _render_phone_ledger(rows)
             if rows.is_empty():
                 _message("لا توجد حركات مالية مسجلة بعد.")
             else:

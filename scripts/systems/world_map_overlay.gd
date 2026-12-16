@@ -51,6 +51,12 @@ func _apply_layout() -> void:
     offset_bottom = 12.0 + side
     custom_minimum_size = Vector2(side, side)
     size = Vector2(side, side)
+func set_expanded(value: bool) -> void:
+    if _expanded == value:
+        return
+    _expanded = value
+    _apply_layout()
+    queue_redraw()
 func _gui_input(event: InputEvent) -> void:
     var activate := false
     if event is InputEventScreenTouch and event.pressed:
