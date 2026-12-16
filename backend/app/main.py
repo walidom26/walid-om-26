@@ -3903,13 +3903,21 @@ def my_fines(account: Account = Depends(current_account), db: Session = Depends(
     return [{"id": r.id, "reason": r.reason, "amount": r.amount, "paid": r.paid, "created_at": r.created_at.isoformat()} for r in rows]
 
 @app.post("/police/fines/{fine_id}/pay")
-def pay_fine(fine_id: int, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    fine = db.get(TrafficFine, fine_id)
-    if not fine or fine.account_id != account.id: raise HTTPException(404, "Fine not found")
-    if fine.paid: raise HTTPException(409, "Fine already paid")
-    profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
-    if not profile or profile.cash < fine.amount: raise HTTPException(400, "Insufficient cash")
-    profile.cash -= fine.amount; fine.paid = True
+def pay_fine(fine_id: int, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
+    fine = db.scalar(
+        select(TrafficFine)
+        .where(TrafficFine.id == fine_id, TrafficFine.account_id == account.id)
+        .with_for_update()
+    )
+    if not fine:
+        raise HTTPException(404, "Fine not found")
+    if fine.paid:
+        raise HTTPException(409, "Fine already paid")
+    profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
+    if not profile or profile.cash < fine.amount:
+        raise HTTPException(400, "Insufficient cash")
+    profile.cash -= fine.amount
+    fine.paid = True
     db.add(WalletTransaction(account_id=account.id, amount=-fine.amount, kind="traffic_fine", reason=fine.reason))
     db.commit()
     return {"success": True, "cash": profile.cash}
@@ -3931,17 +3939,31 @@ def my_impounded_vehicles(account: Account = Depends(current_account), db: Sessi
     return [{"id": r.id, "vehicle_id": r.vehicle_id, "reason": r.reason, "fee": r.fee} for r in rows]
 
 @app.post("/vehicles/impounded/{impound_id}/release")
-def release_impounded_vehicle(impound_id: int, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    row = db.get(VehicleImpound, impound_id)
-    if not row or row.owner_account_id != account.id or row.released: raise HTTPException(404, "Impound record not found")
-    profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
-    if not profile or profile.cash < row.fee: raise HTTPException(400, "Insufficient cash")
-    vehicle = db.get(OwnedVehicle, row.vehicle_id)
-    profile.cash -= row.fee; row.released = True
-    if vehicle: vehicle.stored = True
+def release_impounded_vehicle(impound_id: int, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
+    row = db.scalar(
+        select(VehicleImpound)
+        .where(VehicleImpound.id == impound_id, VehicleImpound.owner_account_id == account.id)
+        .with_for_update()
+    )
+    if not row or row.released:
+        raise HTTPException(404, "Impound record not found")
+    profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
+    if not profile or profile.cash < row.fee:
+        raise HTTPException(400, "Insufficient cash")
+    vehicle = db.scalar(select(OwnedVehicle).where(OwnedVehicle.id == row.vehicle_id).with_for_update())
+    if not vehicle or vehicle.owner_account_id != account.id:
+        raise HTTPException(404, "Impounded vehicle not found")
+    profile.cash -= row.fee
+    row.released = True
+    # A released impound returns to the garage; it never restores a stale driving lease.
+    vehicle.stored = True
+    vehicle.locked = True
+    vehicle.lease_token = None
+    vehicle.lease_until = 0
+    vehicle.last_state_at = 0
     db.add(WalletTransaction(account_id=account.id, amount=-row.fee, kind="impound_release", reason="Vehicle impound release"))
     db.commit()
-    return {"success": True, "cash": profile.cash}
+    return {"success": True, "cash": profile.cash, "vehicle_id": vehicle.id, "stored": True}
 
 
 # V15: expanded staff player directory and controlled teleport action.
