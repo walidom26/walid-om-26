@@ -1014,12 +1014,12 @@ func _set_bone_rotation(bone_name: String, angle: float) -> void:
 
 func _index_external_bones() -> void:
     # Accept common Mixamo, Blender, Rigify and game-rig naming conventions.
-    external_bones["left_leg"] = _find_external_bone(["L_Thigh", "LeftUpLeg", "LeftUpperLeg", "thigh_l", "Thigh_L", "UpperLeg_L", "LeftLeg", "Left_Up_Leg", "Bip01_L_Thigh", "thigh.L", "upper_leg.L", "leg_l"])
-    external_bones["right_leg"] = _find_external_bone(["R_Thigh", "RightUpLeg", "RightUpperLeg", "thigh_r", "Thigh_R", "UpperLeg_R", "RightLeg", "Right_Up_Leg", "Bip01_R_Thigh", "thigh.R", "upper_leg.R", "leg_r"])
+    external_bones["left_leg"] = _find_external_bone(["L_Thigh", "LeftUpLeg", "LeftUpperLeg", "thigh_l", "Thigh_L", "UpperLeg_L", "LeftLeg", "Left_Up_Leg", "Bip01_L_Thigh", "Bip001_L_Thigh", "thigh.L", "upper_leg.L", "leg_l"])
+    external_bones["right_leg"] = _find_external_bone(["R_Thigh", "RightUpLeg", "RightUpperLeg", "thigh_r", "Thigh_R", "UpperLeg_R", "RightLeg", "Right_Up_Leg", "Bip01_R_Thigh", "Bip001_R_Thigh", "thigh.R", "upper_leg.R", "leg_r"])
     external_bones["left_calf"] = _find_external_bone(["L_Calf", "LeftLeg", "LeftLowerLeg", "calf_l", "Calf_L", "LowerLeg_L", "Shin_L", "shin.L", "lower_leg.L"])
     external_bones["right_calf"] = _find_external_bone(["R_Calf", "RightLeg", "RightLowerLeg", "calf_r", "Calf_R", "LowerLeg_R", "Shin_R", "shin.R", "lower_leg.R"])
-    external_bones["left_arm"] = _find_external_bone(["L_Upperarm", "LeftArm", "LeftUpperArm", "upperarm_l", "UpperArm_L", "Arm_L", "upper_arm.L", "Bip01_L_UpperArm"])
-    external_bones["right_arm"] = _find_external_bone(["R_Upperarm", "RightArm", "RightUpperArm", "upperarm_r", "UpperArm_R", "Arm_R", "upper_arm.R", "Bip01_R_UpperArm"])
+    external_bones["left_arm"] = _find_external_bone(["L_Upperarm", "LeftArm", "LeftUpperArm", "upperarm_l", "UpperArm_L", "Arm_L", "upper_arm.L", "Bip01_L_UpperArm", "Bip001_L_UpperArm"])
+    external_bones["right_arm"] = _find_external_bone(["R_Upperarm", "RightArm", "RightUpperArm", "upperarm_r", "UpperArm_R", "Arm_R", "upper_arm.R", "Bip01_R_UpperArm", "Bip001_R_UpperArm"])
     external_bones["left_forearm"] = _find_external_bone(["L_Forearm", "LeftForeArm", "LeftLowerArm", "forearm_l"])
     external_bones["right_forearm"] = _find_external_bone(["R_Forearm", "RightForeArm", "RightLowerArm", "forearm_r"])
     external_bones["spine"] = _find_external_bone(["Spine2", "Spine1", "Spine", "spine_02"])
