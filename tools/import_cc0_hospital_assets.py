@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Fetch and verify pinned CC0 GLB assets for WISE CITY RP.
 
-Every URL is a content-addressed Mint CDN object. The downloader verifies the
-SHA-256 digest, exact byte count, GLB v2 header and duplicate hashes before
-placing any file into the Godot project.
+The Mint CDN URL ends with a stable source-object ID, not the raw file digest.
+The downloader verifies the separate manifest SHA-256, exact byte count and
+GLB v2 header before placing any file into the Godot project.
 """
 from __future__ import annotations
 
@@ -20,9 +20,12 @@ OUTPUT_ROOT = ROOT / "assets" / "models" / "external" / "mint_cc0"
 
 def validate_asset_payload(record: dict, data: bytes) -> str:
     source_asset_id = str(record["source_asset_id"]).lower()
+    expected_sha256 = str(record.get("sha256") or "").lower()
     expected_bytes = int(record["bytes"])
     if len(source_asset_id) != 64 or any(ch not in "0123456789abcdef" for ch in source_asset_id):
-        raise ValueError(f"Invalid source asset SHA-256 for {record['id']}")
+        raise ValueError(f"Invalid Mint source object ID for {record['id']}")
+    if len(expected_sha256) != 64 or any(ch not in "0123456789abcdef" for ch in expected_sha256):
+        raise ValueError(f"Missing or invalid pinned payload SHA-256 for {record['id']}")
     if len(data) != expected_bytes:
         raise ValueError(f"{record['id']}: expected {expected_bytes} bytes, received {len(data)}")
     if len(data) < 20 or data[:4] != b"glTF":
@@ -31,8 +34,8 @@ def validate_asset_payload(record: dict, data: bytes) -> str:
     if version != 2 or declared_length != len(data):
         raise ValueError(f"{record['id']}: invalid GLB v2 length/version")
     actual_sha = hashlib.sha256(data).hexdigest()
-    if actual_sha != source_asset_id:
-        raise ValueError(f"{record['id']}: SHA-256 mismatch: expected {source_asset_id}, received {actual_sha}")
+    if actual_sha != expected_sha256:
+        raise ValueError(f"{record['id']}: SHA-256 mismatch: expected {expected_sha256}, received {actual_sha}")
     return actual_sha
 
 
