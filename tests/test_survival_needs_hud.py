@@ -28,7 +28,8 @@ def test_hud_subscribes_to_the_existing_authoritative_vitals_service():
 def test_vitals_service_refreshes_from_server_and_consumption_updates_the_same_snapshot():
     assert "The backend owns needs decay" in VITALS
     assert "apply_server_vitals(payload)" in VITALS
-    assert 'return {"hunger":max(0,row.hunger-decay),"thirst":max(0,row.thirst-decay*2)}' in BACKEND
+    assert "def _decayed_needs(hunger: int, thirst: int, last_update: int, now: int)" in BACKEND
+    assert "hunger, thirst = _decayed_needs(row.hunger, row.thirst, row.last_update, now)" in BACKEND
 
 
 def test_hud_displays_bounded_hunger_and_thirst_without_client_authority():
