@@ -37,6 +37,7 @@ const GAMEPLAY_SYSTEMS_PANEL = preload("res://scripts/ui/gameplay_systems_panel.
 const FACTION_RECRUITMENT_PANEL = preload("res://scripts/ui/faction_recruitment_panel.gd")
 const FACTION_ROSTER_PANEL = preload("res://scripts/ui/faction_roster_panel.gd")
 const RADIO_DASHBOARD_V67 = preload("res://scripts/systems/radio_dashboard_v67.gd")
+const BANKING_DASHBOARD = preload("res://scripts/systems/banking_dashboard.gd")
 
 var player: CharacterBody3D
 var vehicle: CharacterBody3D
@@ -189,6 +190,7 @@ var active_parking_spawn_position := Vector3.ZERO
 var faction_test_panel: CanvasLayer
 var faction_roster_panel: CanvasLayer
 var radio_dashboard_v67: CanvasLayer
+var banking_dashboard: CanvasLayer
 
 func _ready() -> void:
     world_audio = WORLD_AUDIO_SCRIPT.new()
@@ -268,6 +270,10 @@ func _ready() -> void:
     inventory_dashboard.name = "InventoryDashboard"
     add_child(inventory_dashboard)
     inventory_dashboard.configure(self)
+    banking_dashboard = BANKING_DASHBOARD.new()
+    banking_dashboard.name = "BankingDashboard"
+    add_child(banking_dashboard)
+    banking_dashboard.configure(self)
     ApiClient.request_finished.connect(_on_api_request_finished)
     if not FactionRecruitmentSystem.outfit_changed.is_connected(_on_recruitment_outfit_changed):
         FactionRecruitmentSystem.outfit_changed.connect(_on_recruitment_outfit_changed)
@@ -2600,15 +2606,15 @@ func _handle_menu(action: String) -> void:
         "factions": _set_status("الفصائل: الشرطة (SWAT وحدة تابعة لها)، الجيش، الحرس الجمهوري المستقل، EMS، الحكومة، الإعلام، الميكانيكي، التاكسي والعصابات. لا توجد فصيلة حماية مدنية.")
         "army_system": _show_army_command_window()
         "guard_system": _show_guard_command_window()
-        "bank": _set_status("الرصيد النقدي: " + str(GameCore.profile.cash) + " | رصيد البنك: " + str(GameCore.profile.bank) + ". استخدم أزرار الإيداع والسحب لإجراء معاملة محلية.")
+        "bank": if is_instance_valid(banking_dashboard): banking_dashboard.open_dashboard()
         "delivery":
             _start_local_job("delivery", "Delivery Driver", Vector3(62, 0, -28), "مركز التداول")
         "deposit":
-            var deposit_ok: bool = GameCore.deposit(500)
-            _set_status(("تم إيداع 500. " if deposit_ok else "تعذر الإيداع: تحقق من النقد المتاح. ") + "النقد " + str(GameCore.profile.cash) + " | البنك " + str(GameCore.profile.bank))
+            if is_instance_valid(banking_dashboard): banking_dashboard.open_dashboard()
+            _set_status("الإيداع النقدي أصبح من البنك المتصل بالخادم؛ افتح لوحة البنك وحدد المبلغ.")
         "withdraw":
-            var withdraw_ok: bool = GameCore.withdraw(500)
-            _set_status(("تم سحب 500. " if withdraw_ok else "تعذر السحب: رصيد البنك غير كافٍ. ") + "النقد " + str(GameCore.profile.cash) + " | البنك " + str(GameCore.profile.bank))
+            if is_instance_valid(banking_dashboard): banking_dashboard.open_dashboard()
+            _set_status("السحب النقدي أصبح من البنك المتصل بالخادم؛ افتح لوحة البنك وحدد المبلغ.")
         "rename":
             var dialog := AcceptDialog.new()
             dialog.title = "اسم الشخصية"
