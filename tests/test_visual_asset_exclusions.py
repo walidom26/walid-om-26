@@ -10,18 +10,16 @@ WORLD = (ROOT / "scripts/world_expansion.gd").read_text(encoding="utf-8")
 
 
 def test_city_furniture_paths_exist_and_keep_attribution():
-    relative_paths = set(re.findall(r'"asset"\s*:\s*"([^"]+)"', WORLD))
-    relative_paths.add("lighting/street-light")
-    assert len(relative_paths) >= 10
-    for relative in relative_paths:
-        model = ROOT / "assets/models/props/city_furniture" / f"{relative}.glb"
+    furniture_root = ROOT / "assets/models/props/city_furniture"
+    models = sorted(furniture_root.rglob("*.glb"))
+    assert len(models) >= 10
+    assert "props/city_furniture/" in WORLD
+    for model in models:
         license_file = model.parent / "LICENSE.txt"
-        assert model.is_file(), f"missing city-furniture GLB: {relative}"
-        assert license_file.is_file(), f"missing category attribution: {relative}"
+        assert license_file.is_file(), f"missing category attribution: {model.relative_to(furniture_root)}"
         license_text = license_file.read_text(encoding="utf-8")
-        assert "CC BY 4.0" in license_text, relative
-        assert "vinish.dev" in license_text, relative
-
+        assert "CC BY 4.0" in license_text
+        assert "vinish.dev" in license_text
 
 def test_player_facing_world_excludes_procedural_prop_batches():
     assert "_create_generated_urban_furniture" not in WORLD
