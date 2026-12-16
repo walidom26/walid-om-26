@@ -11,7 +11,7 @@ BACKEND = (ROOT / "backend" / "app" / "main.py").read_text(encoding="utf-8")
 def test_bank_dashboard_is_mounted_and_legacy_local_money_actions_are_disabled():
     assert 'const BANKING_DASHBOARD = preload("res://scripts/systems/banking_dashboard.gd")' in MAIN
     assert 'banking_dashboard.configure(self)' in MAIN
-    assert '"bank": if is_instance_valid(banking_dashboard): banking_dashboard.open_dashboard()' in MAIN
+    assert '"bank":\n            if is_instance_valid(banking_dashboard):\n                banking_dashboard.open_dashboard()' in MAIN
     assert 'GameCore.deposit(500)' not in MAIN
     assert 'GameCore.withdraw(500)' not in MAIN
 
