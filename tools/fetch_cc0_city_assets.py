@@ -46,7 +46,7 @@ def download_asset(record: dict) -> dict:
     source_key = str(record.get("source_key") or "")
     if not url.startswith("https://cdn.mint.gg/owned-artifacts/"):
         raise ValueError(f"unapproved asset host: {url}")
-    if not source_key or url.rsplit("/", 1)[-1] != source_key:
+    if len(source_key) != 64 or any(ch not in "0123456789abcdef" for ch in source_key.lower()) or url.rsplit("/", 1)[-1].lower() != source_key.lower():
         raise ValueError(f"URL/source-object pin mismatch for {record['id']}")
     if expected_hash and len(expected_hash) != 64:
         raise ValueError(f"invalid SHA-256 lock for {record['id']}")
@@ -60,6 +60,8 @@ def download_asset(record: dict) -> dict:
         existing = target.read_bytes()
         try:
             digest = validate_glb(existing, expected_hash or None, expected_bytes)
+            if digest != source_key.lower():
+                raise ValueError(f"content-addressed source SHA-256 mismatch for {record['id']}")
             return {"id": record["id"], "path": record["path"], "bytes": len(existing), "sha256": digest, "status": "verified_existing"}
         except ValueError:
             target.unlink()
@@ -73,6 +75,8 @@ def download_asset(record: dict) -> dict:
     if len(data) > MAX_MODEL_BYTES:
         raise ValueError(f"download exceeded safety limit for {record['id']}")
     digest = validate_glb(data, expected_hash or None, expected_bytes)
+    if digest != source_key.lower():
+        raise ValueError(f"content-addressed source SHA-256 mismatch for {record['id']}")
 
     fd, temporary = tempfile.mkstemp(prefix=target.name + ".", suffix=".tmp", dir=target.parent)
     try:
