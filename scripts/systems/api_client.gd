@@ -1184,6 +1184,15 @@ func fetch_v22_economy_account() -> Error:
     return _send("v22_economy_account", "/v22/economy/account", HTTPClient.METHOD_GET, {}, true)
 func fetch_v22_financial_ledger(limit: int = 100) -> Error:
     return _send("v22_ledger", "/v22/economy/ledger?limit=%d" % clampi(limit, 1, 200), HTTPClient.METHOD_GET, {}, true)
+func deposit_v22_cash_to_bank(amount: int, idempotency_key: String) -> Error:
+    if amount <= 0 or amount > 50000 or idempotency_key.length() < 12 or idempotency_key.length() > 48:
+        return ERR_INVALID_PARAMETER
+    return _send("v22_deposit", "/v22/economy/deposit", HTTPClient.METHOD_POST, {"amount":amount,"idempotency_key":idempotency_key}, true)
+
+func withdraw_v22_bank_to_cash(amount: int, idempotency_key: String) -> Error:
+    if amount <= 0 or amount > 50000 or idempotency_key.length() < 12 or idempotency_key.length() > 48:
+        return ERR_INVALID_PARAMETER
+    return _send("v22_withdraw", "/v22/economy/withdraw", HTTPClient.METHOD_POST, {"amount":amount,"idempotency_key":idempotency_key}, true)
 func transfer_v22_money(recipient_account_id: int, amount: int, idempotency_key: String, from_pocket: String = "bank", to_pocket: String = "bank", memo: String = "تحويل لاعب") -> Error:
     if idempotency_key.length() < 12 or amount <= 0: return ERR_INVALID_PARAMETER
     return _send("v22_transfer", "/v22/economy/transfer", HTTPClient.METHOD_POST, {"recipient_account_id":recipient_account_id,"amount":amount,"idempotency_key":idempotency_key,"from_pocket":from_pocket,"to_pocket":to_pocket,"memo":memo}, true)
