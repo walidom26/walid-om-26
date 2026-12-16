@@ -28,6 +28,7 @@ const RACING_DASHBOARD = preload("res://scripts/systems/racing_dashboard.gd")
 const VEHICLE_DEALERSHIP_DASHBOARD = preload("res://scripts/systems/vehicle_dealership_dashboard.gd")
 const PERSONAL_GARAGE_DASHBOARD = preload("res://scripts/systems/personal_garage_dashboard.gd")
 const PROPERTY_DASHBOARD = preload("res://scripts/systems/property_dashboard.gd")
+const INVENTORY_DASHBOARD = preload("res://scripts/systems/inventory_dashboard.gd")
 const LAW_ENFORCEMENT_DASHBOARD = preload("res://scripts/systems/law_enforcement_dashboard.gd")
 const INTERACTION_ZONE_SCENE = preload("res://scenes/zones/InteractionZone.tscn")
 const INTERACTION_ZONE_CATALOG = preload("res://scripts/systems/interaction_zone_catalog.gd")
@@ -165,6 +166,7 @@ var racing_dashboard: CanvasLayer
 var vehicle_dealership_dashboard: CanvasLayer
 var personal_garage_dashboard: CanvasLayer
 var property_dashboard: CanvasLayer
+var inventory_dashboard: CanvasLayer
 var law_enforcement_dashboard: CanvasLayer
 var active_emote_state := ""
 var active_emote_remaining := 0.0
@@ -262,6 +264,10 @@ func _ready() -> void:
     property_dashboard.name = "PropertyDashboard"
     add_child(property_dashboard)
     property_dashboard.configure(self)
+    inventory_dashboard = INVENTORY_DASHBOARD.new()
+    inventory_dashboard.name = "InventoryDashboard"
+    add_child(inventory_dashboard)
+    inventory_dashboard.configure(self)
     ApiClient.request_finished.connect(_on_api_request_finished)
     if not FactionRecruitmentSystem.outfit_changed.is_connected(_on_recruitment_outfit_changed):
         FactionRecruitmentSystem.outfit_changed.connect(_on_recruitment_outfit_changed)
