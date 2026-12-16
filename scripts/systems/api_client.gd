@@ -435,6 +435,27 @@ func buy_vehicle(model_id: String) -> Error:
 func buy_property(property_id: String) -> Error:
     return _send("property_buy", "/properties/buy", HTTPClient.METHOD_POST, {"item_id":property_id}, true)
 
+func fetch_property_catalog() -> Error:
+    return _send("property_catalog", "/properties/catalog", HTTPClient.METHOD_GET, {}, false)
+
+func fetch_my_properties() -> Error:
+    return _send("property_mine", "/properties/mine", HTTPClient.METHOD_GET, {}, true)
+
+func fetch_property_access(property_id: int) -> Error:
+    if property_id <= 0:
+        return ERR_INVALID_PARAMETER
+    return _send("property_access_list", "/properties/" + str(property_id) + "/access", HTTPClient.METHOD_GET, {}, true)
+
+func grant_property_access(property_id: int, account_id: int, access_level: String = "guest") -> Error:
+    if property_id <= 0 or account_id <= 0 or not access_level in ["guest", "resident"]:
+        return ERR_INVALID_PARAMETER
+    return _send("property_access_grant", "/properties/" + str(property_id) + "/access", HTTPClient.METHOD_POST, {"account_id":account_id,"access_level":access_level}, true)
+
+func revoke_property_access(property_id: int, account_id: int) -> Error:
+    if property_id <= 0 or account_id <= 0:
+        return ERR_INVALID_PARAMETER
+    return _send("property_access_revoke", "/properties/" + str(property_id) + "/access/" + str(account_id), HTTPClient.METHOD_DELETE, {}, true)
+
 func send_chat(channel: String, message: String, recipient_account_id: int = 0) -> Error:
     var payload := {"channel":channel,"message":message}
     if recipient_account_id > 0: payload["recipient_account_id"] = recipient_account_id
