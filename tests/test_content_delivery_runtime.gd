@@ -84,5 +84,54 @@ func _run() -> void:
         quit(1)
         return
 
-    print("[ContentDeliveryTest] PASS: validation, streaming SHA-256, pre-world bootstrap, resumable delivery and first-install restart gate")
+
+    # Generate an ephemeral key pair and verify valid, tampered and unsigned manifests.
+    var original_public_key: Variant = ProjectSettings.get_setting("wise_city/content_manifest_public_key_pem", "")
+    var test_crypto := Crypto.new()
+    var signing_key: CryptoKey = test_crypto.generate_rsa(3072)
+    if signing_key == null:
+        push_error("[ContentDeliveryTest] FAIL: could not generate RSA-3072 test key")
+        quit(1)
+        return
+    var public_key_pem := signing_key.save_to_string(true)
+    ProjectSettings.set_setting("wise_city/content_manifest_public_key_pem", public_key_pem)
+
+    var unsigned_probe := {
+        "schema_version": 1,
+        "game_version": "test",
+        "packages": []
+    }
+    var payload := JSON.stringify(unsigned_probe).to_utf8_buffer()
+    var hash_context := HashingContext.new()
+    if hash_context.start(HashingContext.HASH_SHA256) != OK:
+        push_error("[ContentDeliveryTest] FAIL: could not initialize RSA test digest")
+        quit(1)
+        return
+    hash_context.update(payload)
+    var digest := hash_context.finish()
+    var signature := test_crypto.sign(HashingContext.HASH_SHA256, digest, signing_key)
+    var signed_probe: Dictionary = unsigned_probe.duplicate(true)
+    signed_probe["signature"] = {
+        "algorithm": "rsa-pkcs1v15-sha256",
+        "encoding": "base64",
+        "payload": Marshalls.raw_to_base64(payload),
+        "value": Marshalls.raw_to_base64(signature)
+    }
+    if not downloader._verify_manifest_signature(signed_probe):
+        push_error("[ContentDeliveryTest] FAIL: valid RSA manifest signature was not accepted")
+        quit(1)
+        return
+    var tampered_probe: Dictionary = signed_probe.duplicate(true)
+    tampered_probe["game_version"] = "tampered"
+    if downloader._verify_manifest_signature(tampered_probe):
+        push_error("[ContentDeliveryTest] FAIL: tampered signed manifest was accepted")
+        quit(1)
+        return
+    if downloader._verify_manifest_signature({"schema_version": 1}):
+        push_error("[ContentDeliveryTest] FAIL: unsigned manifest was accepted")
+        quit(1)
+        return
+    ProjectSettings.set_setting("wise_city/content_manifest_public_key_pem", original_public_key)
+
+    print("[ContentDeliveryTest] PASS: validation, RSA signature verification/rejection, streaming SHA-256, pre-world bootstrap and restart gate")
     quit(0)
