@@ -14,7 +14,9 @@ permissions:
 # compete across a queue of superseded commits from the same development branch.
 concurrency:
   group: wise-city-ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}
-  cancel-in-progress: true
+  # Asset-persistence jobs push verified payload commits to this same branch.
+  # Do not cancel an in-flight push build when that follow-up commit arrives.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
