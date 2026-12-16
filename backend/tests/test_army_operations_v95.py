@@ -111,6 +111,13 @@ assert pending.status_code == 200 and any(row["id"] == operation_id for row in p
 review = client.post(f"/v95/army/operations/{operation_id}/review", headers=headers(commander), json={"decision":"approve","note":"تم التحقق من التقرير وسجل مراحل العملية"})
 assert review.status_code == 200 and review.json()["status"] == "approved", review.text
 
+# A fresh operation can be cancelled by its own leader and leaves a durable terminal state.
+cancel_start = client.post("/v95/army/operations", headers=headers(leader), json={"mission_id":"base_security","briefing":"دورية ثانية لتجربة مسار الإلغاء"})
+assert cancel_start.status_code == 200, cancel_start.text
+cancel_id = cancel_start.json()["operation_id"]
+cancel = client.post(f"/v95/army/operations/{cancel_id}/cancel", headers=headers(leader))
+assert cancel.status_code == 200 and cancel.json()["status"] == "cancelled", cancel.text
+
 history = client.get("/v95/army/operations/me", headers=headers(leader))
 assert history.status_code == 200 and any(row["id"] == operation_id and row["status"] == "approved" for row in history.json())
 print("PASS V95 Army operations: server-side eligibility, specialist training, duty checks, squad membership, ordered stages, report submission, independent command review and persistent history")
