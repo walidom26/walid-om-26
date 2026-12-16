@@ -2182,9 +2182,11 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             _refresh_player_uniform()
             _online_feedback("تم تسجيل نهاية الدوام الشرطي على الخادم وإخفاء تجهيزات الدوام.")
         "v27_faction_tasks": _show_police_task_board(payload)
-        "v27_faction_task_claim": _online_feedback("تم حجز المهمة على الخادم. بعد تنفيذ RP سجّل تقريرها من واجهة المهام.")
+        "v27_faction_task_claim":
+            _online_feedback("تم حجز المهمة على الخادم. بعد تنفيذ RP سجّل تقريرها من واجهة المهام.")
+            ApiClient.fetch_v27_faction_tasks()
         "v27_faction_task_complete":
-            _online_feedback("تم حفظ تقرير إتمام المهمة واحتساب نقاط الشرطة المؤهلة على الخادم.")
+            _online_feedback("تم حفظ تقرير إتمام المهمة واحتساب نقاط الخدمة المؤهلة على الخادم.")
             ApiClient.fetch_v27_faction_tasks()
         "v27_faction_fleet": _show_police_fleet(payload)
         "v27_faction_vehicle_return": _online_feedback("تم تسجيل إرجاع مركبة الشرطة وإقفال عهدتها على الخادم.")
@@ -4587,7 +4589,7 @@ func _show_faction_leave_requests(payload: Dictionary) -> void:
 
 func _show_police_task_board(payload: Dictionary) -> void:
     var window := Window.new()
-    window.title = "مهام الشرطة المحفوظة على الخادم"
+    window.title = ("مهام الجيش" if str(payload.get("faction_id", "")) == "army" else "مهام الشرطة") + " المحفوظة على الخادم"
     window.size = Vector2i(480, 520)
     window.unresizable = false
     add_child(window)
@@ -4596,7 +4598,7 @@ func _show_police_task_board(payload: Dictionary) -> void:
     column.add_theme_constant_override("separation", 8)
     window.add_child(column)
     var header := Label.new()
-    header.text = "احجز مهمة مفتوحة، ثم أرسل تقرير RP لإتمام المهمة المسندة. التحقق والنقاط على الخادم."
+    header.text = "احجز مهمة مفتوحة، ثم نفّذ نشاط RP فعلياً وأرسل تقريراً واضحاً. التحقق من العضوية والدوام والرتبة والوحدة والنقاط يتم على الخادم."
     header.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     column.add_child(header)
     var scroll := ScrollContainer.new()
@@ -5642,22 +5644,9 @@ func _show_army_vehicle_window() -> void:
     ui.window.popup_centered()
 
 func _show_army_missions_window() -> void:
-    var ui := _army_window("مركز العمليات والمهام", Vector2i(560, 520))
-    var column: VBoxContainer = ui.column
-    for mission_id in ArmyFactionSystem.MISSIONS:
-        var item: Dictionary = ArmyFactionSystem.MISSIONS[mission_id]
-        var button := Button.new()
-        button.text = "%s | مكافأة %d" % [str(item.title), int(item.reward)]
-        button.pressed.connect(func(): _set_status("تم استلام المهمة" if ArmyFactionSystem.claim_mission(mission_id) else "لا تملك رتبة/وحدة أو لديك مهمة نشطة"))
-        column.add_child(button)
-    var complete := Button.new()
-    complete.text = "إكمال المهمة الحالية بتقرير RP"
-    complete.pressed.connect(func():
-        var reward := ArmyFactionSystem.complete_mission("تم تنفيذ المهمة ميدانياً وتوثيق النتيجة")
-        _set_status("اكتملت المهمة ومكافأتها " + str(reward))
-    )
-    column.add_child(complete)
-    ui.window.popup_centered()
+    var err: Error = ApiClient.fetch_v27_faction_tasks()
+    if err != OK:
+        _set_status("تعذر تحميل مهام الجيش من الخادم: " + str(err))
 
 func _show_army_armory_window() -> void:
     var ui := _army_window("مستودع المعدات حسب الصلاحية", Vector2i(520, 460))
