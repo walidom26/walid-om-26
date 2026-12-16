@@ -1,0 +1,56 @@
+"""V94 atomic fine payment and vehicle impound release contracts."""
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+TEXT = (ROOT / "backend" / "app" / "main.py").read_text(encoding="utf-8")
+
+
+def source_for(name: str) -> str:
+    start = TEXT.index(f"def {name}(")
+    next_route = TEXT.find("\n@app.", start)
+    return TEXT[start: next_route if next_route >= 0 else len(TEXT)]
+
+
+def test_fine_payment_serializes_and_locks_fine_and_wallet():
+    source = source_for("pay_fine")
+    assert "Depends(serialized_write_db_dep)" in source
+    assert "TrafficFine.id == fine_id, TrafficFine.account_id == account.id" in source
+    assert "Profile.account_id == account.id).with_for_update()" in source
+    assert "if fine.paid:" in source
+    assert 'raise HTTPException(409, "Fine already paid")' in source
+
+
+def test_fine_payment_debit_and_paid_flag_share_one_ledger_commit():
+    source = source_for("pay_fine")
+    assert "profile.cash -= fine.amount" in source
+    assert "fine.paid = True" in source
+    assert 'kind="traffic_fine"' in source
+    assert source.count("db.commit()") == 1
+
+
+def test_impound_release_locks_owned_record_wallet_and_vehicle():
+    source = source_for("release_impounded_vehicle")
+    assert "Depends(serialized_write_db_dep)" in source
+    assert "VehicleImpound.id == impound_id, VehicleImpound.owner_account_id == account.id" in source
+    assert "Profile.account_id == account.id).with_for_update()" in source
+    assert "OwnedVehicle.id == row.vehicle_id).with_for_update()" in source
+
+
+def test_impound_release_never_charges_if_vehicle_record_is_missing():
+    source = source_for("release_impounded_vehicle")
+    assert 'if not vehicle or vehicle.owner_account_id != account.id:' in source
+    assert source.index("if not vehicle or vehicle.owner_account_id != account.id:") < source.index("profile.cash -= row.fee")
+
+
+def test_impound_release_invalidates_any_stale_vehicle_lease():
+    source = source_for("release_impounded_vehicle")
+    assert "vehicle.stored = True" in source
+    assert "vehicle.locked = True" in source
+    assert "vehicle.lease_token = None" in source
+    assert "vehicle.lease_until = 0" in source
+    assert "vehicle.last_state_at = 0" in source
+
+
+def test_both_payments_record_one_wallet_transaction():
+    assert source_for("pay_fine").count("db.add(WalletTransaction") == 1
+    assert source_for("release_impounded_vehicle").count("db.add(WalletTransaction") == 1
