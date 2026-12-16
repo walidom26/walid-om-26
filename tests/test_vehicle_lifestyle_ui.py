@@ -121,6 +121,18 @@ class VehicleLifestyleUiTests(unittest.TestCase):
         self.assertIn("fetch_used_vehicle_market(model_filter, min_price, max_price)", GARAGE)
         self.assertIn('"used_market_buy"', GARAGE)
 
+    def test_public_used_market_supports_duration_and_real_pagination(self):
+        self.assertIn("_market_duration_select.set_item_metadata(0, 24)", GARAGE)
+        self.assertIn("_market_duration_select.set_item_metadata(1, 72)", GARAGE)
+        self.assertIn("_market_duration_select.set_item_metadata(2, 168)", GARAGE)
+        self.assertIn("create_used_vehicle_listing(_selected_vehicle_id, price, duration_hours)", GARAGE)
+        self.assertIn("func _change_market_page(direction: int)", GARAGE)
+        self.assertIn("_market_page_size + 1, _market_offset", GARAGE)
+        self.assertIn("_market_has_next = rows.size() > _market_page_size", GARAGE)
+        self.assertIn("rows.slice(0, mini(rows.size(), _market_page_size))", GARAGE)
+        self.assertIn("_market_previous_button.disabled = _market_offset <= 0", GARAGE)
+        self.assertIn("_market_next_button.disabled = not _market_has_next", GARAGE)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
