@@ -49,7 +49,14 @@ def test_registration_login_profile_and_character_appearance_persist():
         },
     )
     assert login.status_code == 200, login.text
-    second_headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    global_headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    selected = client.post(
+        "/account/characters/select",
+        json={"server_id": "main"},
+        headers=global_headers,
+    )
+    assert selected.status_code == 200, selected.text
+    second_headers = {"Authorization": f"Bearer {selected.json()['access_token']}"}
 
     profile_after = client.get("/me", headers=second_headers)
     appearance_after = client.get("/character/appearance", headers=second_headers)
