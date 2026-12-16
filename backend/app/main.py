@@ -2405,15 +2405,39 @@ def property_catalog():
     return [{"id":key,"name":value[0],"price":value[1]} for key,value in PROPERTY_CATALOG.items()]
 
 @app.post("/properties/buy")
-def buy_property(data: PurchaseIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    if data.item_id not in PROPERTY_CATALOG: raise HTTPException(404, "Property not found")
+def buy_property(data: PurchaseIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
+    if data.item_id not in PROPERTY_CATALOG:
+        raise HTTPException(404, "Property not found")
     name, price = PROPERTY_CATALOG[data.item_id]
-    if db.scalar(select(OwnedProperty).where(OwnedProperty.property_key == data.item_id)): raise HTTPException(409, "Property already owned")
-    profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
-    if profile.bank < price: raise HTTPException(400, "Insufficient bank balance")
+
+    # Serialize claims for the same physical property within each game server.
+    # SQLite acquires BEGIN IMMEDIATE through serialized_write_db_dep; PostgreSQL
+    # uses a transaction-scoped advisory lock to prevent two buyers winning at once.
+    if db.get_bind().dialect.name == "postgresql":
+        lock_digest = hashlib.sha256(f"{account.server_id}:{data.item_id}".encode("utf-8")).digest()
+        lock_key = int.from_bytes(lock_digest[:8], "big", signed=True)
+        db.execute(text("SELECT pg_advisory_xact_lock(:lock_key)"), {"lock_key": lock_key})
+
+    existing = db.scalar(
+        select(OwnedProperty)
+        .join(Account, Account.id == OwnedProperty.owner_account_id)
+        .where(OwnedProperty.property_key == data.item_id, Account.server_id == account.server_id)
+    )
+    if existing:
+        raise HTTPException(409, "Property already owned on this server")
+
+    profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
+    if not profile:
+        raise HTTPException(404, "Profile missing")
+    if profile.bank < price:
+        raise HTTPException(400, "Insufficient bank balance")
+
     profile.bank -= price
     prop = OwnedProperty(owner_account_id=account.id, property_key=data.item_id, display_name=name)
-    db.add(prop); db.add(WalletTransaction(account_id=account.id, amount=-price, kind="property_purchase", reason=data.item_id)); db.commit(); db.refresh(prop)
+    db.add(prop)
+    db.add(WalletTransaction(account_id=account.id, amount=-price, kind="property_purchase", reason=data.item_id))
+    db.commit()
+    db.refresh(prop)
     return {"success":True,"property_id":prop.id,"bank":profile.bank}
 
 @app.get("/shop/catalog")
