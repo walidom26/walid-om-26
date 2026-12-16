@@ -2606,7 +2606,9 @@ func _handle_menu(action: String) -> void:
         "factions": _set_status("الفصائل: الشرطة (SWAT وحدة تابعة لها)، الجيش، الحرس الجمهوري المستقل، EMS، الحكومة، الإعلام، الميكانيكي، التاكسي والعصابات. لا توجد فصيلة حماية مدنية.")
         "army_system": _show_army_command_window()
         "guard_system": _show_guard_command_window()
-        "bank": if is_instance_valid(banking_dashboard): banking_dashboard.open_dashboard()
+        "bank":
+            if is_instance_valid(banking_dashboard):
+                banking_dashboard.open_dashboard()
         "delivery":
             _start_local_job("delivery", "Delivery Driver", Vector3(62, 0, -28), "مركز التداول")
         "deposit":
