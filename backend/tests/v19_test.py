@@ -116,5 +116,32 @@ assert auction_buy.status_code==200,auction_buy.text
 with SessionLocal() as db:
     current=db.get(OwnedVehicle,vehicle_id)
     assert current.owner_account_id==outsider_id and current.stored is True and current.lease_token is None
+
+# Public used-car market: publish, browse/filter, cancel, relist, buy exactly once.
+second_buy=client.post('/vehicles/buy',headers=headers(seller_token),json={"item_id":"compact_sedan"})
+assert second_buy.status_code==200,second_buy.text
+market_vehicle_id=second_buy.json()["vehicle_id"]
+listing_response=client.post('/vehicles/market-listings',headers=headers(seller_token),json={"vehicle_id":market_vehicle_id,"price":62000,"duration_hours":72})
+assert listing_response.status_code==200,listing_response.text
+market_listing_id=listing_response.json()["listing_id"]
+public_list=client.get('/vehicles/market-listings',headers=headers(buyer_token))
+assert public_list.status_code==200 and any(row["id"]==market_listing_id for row in public_list.json())
+filtered=client.get('/vehicles/market-listings?min_price=60000&max_price=65000&model_id=compact_sedan',headers=headers(buyer_token))
+assert filtered.status_code==200 and len(filtered.json())==1 and filtered.json()[0]["vehicle_id"]==market_vehicle_id
+assert client.post(f'/vehicles/{market_vehicle_id}/spawn',headers=headers(seller_token)).status_code==409
+assert client.post(f'/vehicles/market-listings/{market_listing_id}/buy',headers=headers(seller_token)).status_code==400
+cancelled=client.post(f'/vehicles/market-listings/{market_listing_id}/cancel',headers=headers(seller_token))
+assert cancelled.status_code==200 and cancelled.json()["status"]=="cancelled"
+assert client.get('/vehicles/market-listings',headers=headers(buyer_token)).json()==[]
+relisted=client.post('/vehicles/market-listings',headers=headers(seller_token),json={"vehicle_id":market_vehicle_id,"price":62000,"duration_hours":72})
+assert relisted.status_code==200,relisted.text
+relisted_id=relisted.json()["listing_id"]
+market_purchase=client.post(f'/vehicles/market-listings/{relisted_id}/buy',headers=headers(outsider_token))
+assert market_purchase.status_code==200,market_purchase.text
+assert market_purchase.json()["status"]=="sold" and market_purchase.json()["owner_account_id"]==outsider_id
+assert client.post(f'/vehicles/market-listings/{relisted_id}/buy',headers=headers(buyer_token)).status_code==404
+assert client.post(f'/vehicles/{market_vehicle_id}/spawn',headers=headers(seller_token)).status_code==404
+assert len([v for v in client.get('/vehicles/mine',headers=headers(outsider_token)).json() if v["id"]==market_vehicle_id])==1
+
 print('PASS V19: catalog, faction-only restriction, purchase, owner isolation, lease/movement validation, fuel/odometer/collision damage, service/customization/insurance, faction duty leases, dual-confirm sale, locked vehicle auction and buy-now transfer')
 _tmp.cleanup()
