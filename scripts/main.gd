@@ -5811,6 +5811,19 @@ func _show_army_leadership_window() -> void:
     var ui := _army_window("قيادة الجيش والتعيينات", Vector2i(560, 520))
     var column: VBoxContainer = ui.column
     _army_label(column, "الصلاحيات: " + ("قيادة كاملة" if ArmyFactionSystem.has_permission("leadership") else "قراءة محدودة"))
+    var roster_button := Button.new()
+    roster_button.text = "سجل أعضاء الجيش والترقيات والتعيينات"
+    roster_button.pressed.connect(func():
+        if ApiClient.access_token.is_empty():
+            _set_status("سجّل الدخول لعرض سجل أعضاء الفصيل.")
+            return
+        pending_faction_command_panel = true
+        var roster_error: Error = ApiClient.fetch_v27_faction_roster()
+        if roster_error != OK:
+            pending_faction_command_panel = false
+            _set_status("تعذر تحميل سجل الأعضاء: " + str(roster_error))
+    )
+    column.add_child(roster_button)
     for unit_id in ArmyFactionSystem.UNITS:
         var button := Button.new()
         button.text = "تعيين: " + str(ArmyFactionSystem.UNITS[unit_id].name)
@@ -6052,6 +6065,19 @@ func _show_guard_duty_training_window() -> void:
     end.pressed.connect(func(): _guard_request_status("إنهاء الدوام", ApiClient.end_v27_faction_duty())); column.add_child(end)
     var status := Button.new(); status.text = "فحص حالة الدوام"
     status.pressed.connect(func(): _guard_request_status("حالة الدوام", ApiClient.fetch_v27_faction_duty_status())); column.add_child(status)
+    var roster_button := Button.new()
+    roster_button.text = "سجل أعضاء الحرس والتعيينات"
+    roster_button.pressed.connect(func():
+        if ApiClient.access_token.is_empty():
+            _set_status("سجّل الدخول لعرض سجل أعضاء الفصيل.")
+            return
+        pending_faction_command_panel = true
+        var roster_error: Error = ApiClient.fetch_v27_faction_roster()
+        if roster_error != OK:
+            pending_faction_command_panel = false
+            _set_status("تعذر تحميل سجل الأعضاء: " + str(roster_error))
+    )
+    column.add_child(roster_button)
     var courses := [
         {"id":"guard_security","name":"تأهيل حراسة المنشآت"},
         {"id":"guard_convoy","name":"تأهيل المرافقة والمواكب"}
