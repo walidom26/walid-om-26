@@ -1685,7 +1685,12 @@ async def world_socket(websocket: WebSocket, room: str):
     finally:
         active=live_world.by_account.get(account_id)
         if not active or active[1] is websocket:
-            await asyncio.to_thread(cluster_registry.remove, account_id)
+            # WebSocket teardown can run while Starlette's TestClient is closing
+            # its AnyIO portal. Awaiting to_thread here lets portal cancellation
+            # leak as concurrent.futures.CancelledError from the context manager.
+            # remove() is bounded by the registry's 1s Redis socket timeout and
+            # must complete before this connection is considered fully closed.
+            cluster_registry.remove(account_id)
         removed=live_world.leave(safe_room,account_id,websocket)
         if removed: await live_world.broadcast_leave(safe_room,account_id)
 
