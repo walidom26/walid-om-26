@@ -414,6 +414,10 @@ func report_v95_army_operation(operation_id: int, report: String) -> Error:
         return ERR_INVALID_PARAMETER
     return _send("v95_army_operation_report", "/v95/army/operations/%d/report" % operation_id, HTTPClient.METHOD_POST, {"report":report.strip_edges()}, true)
 
+func cancel_v95_army_operation(operation_id: int) -> Error:
+    if operation_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v95_army_operation_cancel", "/v95/army/operations/%d/cancel" % operation_id, HTTPClient.METHOD_POST, {}, true)
+
 func fetch_v95_army_operations_me() -> Error:
     return _send("v95_army_operations_me", "/v95/army/operations/me", HTTPClient.METHOD_GET, {}, true)
 
