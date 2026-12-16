@@ -67,3 +67,8 @@ environment/defaults/default_clear_color=Color(0.42, 0.63, 0.82, 1)
 driver/enable_input=true
 driver/mix_rate=48000
 default_bus_layout="res://audio/default_bus_layout.tres"
+
+[wise_city]
+
+; Empty by default: signed remote content is rejected until a trusted release key is pinned.
+content_manifest_public_key_pem=""
