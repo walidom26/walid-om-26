@@ -1,10 +1,10 @@
-"""V89 survival needs HUD integration and server-authority contracts."""
+"""V89 survival needs HUD presentation and single-source-of-truth contracts."""
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 MAIN = (ROOT / "scripts" / "main.gd").read_text(encoding="utf-8")
 HUD = (ROOT / "scripts" / "systems" / "survival_needs_hud.gd").read_text(encoding="utf-8")
-API = (ROOT / "scripts" / "systems" / "api_client.gd").read_text(encoding="utf-8")
+VITALS = (ROOT / "scripts" / "systems" / "vitals_and_vehicle_system.gd").read_text(encoding="utf-8")
 BACKEND = (ROOT / "backend" / "app" / "main.py").read_text(encoding="utf-8")
 
 
@@ -14,20 +14,24 @@ def test_survival_hud_is_attached_to_the_live_game_scene():
     assert "survival_needs_hud.configure(self)" in MAIN
 
 
-def test_hud_reads_server_needs_and_refreshes_at_a_mobile_safe_interval():
-    assert "func fetch_needs() -> Error:" in API
-    assert '"/needs"' in API
-    assert "REFRESH_INTERVAL := 60.0" in HUD
-    assert "RETRY_INTERVAL := 15.0" in HUD
-    assert "ApiClient.fetch_needs()" in HUD
-    assert "ApiClient.has_authenticated_session()" in HUD
+def test_hud_subscribes_to_the_existing_authoritative_vitals_service():
+    assert "VitalsVehicleSystem.vitals_changed.connect(_on_vitals_changed)" in HUD
+    assert "func fetch_needs() -> Error:" in (ROOT / "scripts" / "systems" / "api_client.gd").read_text(encoding="utf-8")
+    assert "ApiClient.fetch_needs()" in VITALS
+    assert 'if operation in ["needs", "use_item"]:' in VITALS
+    assert "ApiClient.fetch_needs()" not in HUD
+
+
+def test_vitals_service_refreshes_from_server_and_consumption_updates_the_same_snapshot():
+    assert "The backend owns needs decay" in VITALS
+    assert "apply_server_vitals(payload)" in VITALS
+    assert 'return {"hunger":max(0,row.hunger-decay),"thirst":max(0,row.thirst-decay*2)}' in BACKEND
 
 
 def test_hud_displays_bounded_hunger_and_thirst_without_client_authority():
     assert 'title.text = "احتياجات الشخصية"' in HUD
     assert "_hunger_bar.value = safe_hunger" in HUD
     assert "_thirst_bar.value = safe_thirst" in HUD
-    assert "clampi(hunger, 0, 100)" in HUD
-    assert "clampi(thirst, 0, 100)" in HUD
-    assert 'elif operation == "use_item" and success:' in HUD
-    assert 'return {"hunger":max(0,row.hunger-decay),"thirst":max(0,row.thirst-decay*2)}' in BACKEND
+    assert "clampi(int(snapshot.get(\"hunger\", 100)), 0, 100)" in HUD
+    assert "clampi(int(snapshot.get(\"thirst\", 100)), 0, 100)" in HUD
+    assert 'if safe_hunger <= 20 or safe_thirst <= 20:' in HUD
