@@ -4453,6 +4453,9 @@ class V22Invoice(Base):
 class V22Input(BaseModel):
     idempotency_key: str=Field(min_length=12,max_length=64)
 class V22TransferIn(V22Input): recipient_account_id:int=Field(gt=0); amount:int=Field(gt=0,le=1000000); from_pocket:str=Field(default="bank",pattern="^(cash|bank)$"); to_pocket:str=Field(default="bank",pattern="^(cash|bank)$"); memo:str=Field(default="تحويل لاعب",max_length=120)
+class V22PocketMoveIn(V22Input):
+    idempotency_key: str=Field(min_length=12,max_length=48)
+    amount: int=Field(gt=0,le=50000)
 class V22JobStartIn(BaseModel): job_id:str=Field(min_length=2,max_length=32)
 class V22JobProgressIn(V22Input): run_id:int=Field(gt=0); stage:str=Field(min_length=1,max_length=40)
 class V22RentIn(V22Input): tenant_id:int=Field(gt=0); weekly_rent:int=Field(gt=50,le=50000)
@@ -4495,6 +4498,38 @@ def _v22_profile(db, account_id):
 def v22_account(account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     p=_v22_profile(db,account.id)
     return {"cash":p.cash,"bank":p.bank,"currency":"USD","tax_rate":0.05,"transaction_policy":"all_profile_balance_changes_audited"}
+def _v91_move_pocket(data: V22PocketMoveIn, account: Account, db: Session, kind: str, source: str, destination: str):
+    reference = "V91-" + kind.upper() + "-" + data.idempotency_key
+    fingerprint = f"amount:{data.amount}|from:{source}|to:{destination}"
+    existing = db.scalar(select(V22EconomyAudit).where(V22EconomyAudit.reference == reference))
+    if existing:
+        if existing.account_id != account.id or existing.actor_account_id != account.id or existing.memo != fingerprint:
+            raise HTTPException(409, "Idempotency key already used for a different pocket move")
+        profile = db.get(Profile, account.id)
+        return {"success": True, "duplicate": True, "amount": data.amount, "cash": profile.cash, "bank": profile.bank}
+    profile = _v22_profile(db, account.id)
+    if not profile:
+        raise HTTPException(404, "Account profile not found")
+    before_source = int(getattr(profile, source))
+    _v22_money(db, profile, source, -data.amount, kind, "نقل بين النقد والبنك", account.id)
+    _v22_money(db, profile, destination, data.amount, kind, "نقل بين النقد والبنك", account.id)
+    db.add(V22EconomyAudit(reference=reference, account_id=account.id, actor_account_id=account.id,
+        currency="USD", pocket=source, delta=0, before_balance=before_source, after_balance=before_source,
+        kind="pocket_move_reference", memo=fingerprint))
+    db.commit()
+    return {"success": True, "duplicate": False, "amount": data.amount, "cash": profile.cash, "bank": profile.bank}
+
+
+@app.post("/v22/economy/deposit")
+def v91_deposit_cash(data: V22PocketMoveIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
+    return _v91_move_pocket(data, account, db, "cash_deposit", "cash", "bank")
+
+
+@app.post("/v22/economy/withdraw")
+def v91_withdraw_cash(data: V22PocketMoveIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
+    return _v91_move_pocket(data, account, db, "cash_withdrawal", "bank", "cash")
+
+
 @app.get("/v22/economy/ledger")
 def v22_ledger(limit:int=100,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     rows=db.scalars(select(V22EconomyAudit).where(V22EconomyAudit.account_id==account.id).order_by(V22EconomyAudit.id.desc()).limit(max(1,min(limit,200)))).all()
