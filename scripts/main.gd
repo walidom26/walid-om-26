@@ -2210,7 +2210,8 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             army_current_operation_next_stage = str(payload.get("next_stage", ""))
             _online_feedback("بدأت العملية العسكرية رقم %d. المرحلة الأولى: %s" % [army_current_operation_id, army_current_operation_next_stage])
         "v95_army_operation_stage":
-            army_current_operation_next_stage = str(payload.get("next_stage", ""))
+            var returned_stage: Variant = payload.get("next_stage", null)
+            army_current_operation_next_stage = str(returned_stage) if returned_stage != null else ""
             _online_feedback("تم اعتماد المرحلة %d من %d." % [int(payload.get("completed_stages", 0)), int(payload.get("required_stages", 0))])
         "v95_army_operation_report":
             army_current_operation_next_stage = ""
@@ -2223,7 +2224,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                 if bool(op.get("eligible", false)): eligible_ops.append(str(op.get("name", op.get("id", ""))))
             _online_feedback("تم تحديث كتالوج الجيش. العمليات المؤهلة: " + (str(eligible_ops) if not eligible_ops.is_empty() else "لا توجد؛ تحقق من الوحدة والدورات والرتبة."))
         "v95_army_operations_me":
-            var army_rows: Array = payload if payload is Array else []
+            var army_rows: Array = payload.get("items", []) if payload.get("items", []) is Array else []
             if not army_rows.is_empty():
                 var latest: Dictionary = army_rows[0]
                 army_current_operation_id = int(latest.get("id", 0))
@@ -2237,7 +2238,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                 army_current_operation_next_stage = ""
                 _online_feedback("لا توجد عمليات مسجلة في حسابك.")
         "v95_army_operations_pending":
-            var pending_ops: Array = payload if payload is Array else []
+            var pending_ops: Array = payload.get("items", []) if payload.get("items", []) is Array else []
             var pending_ids: Array[String] = []
             for op in pending_ops: pending_ids.append("#" + str(op.get("id", 0)) + " " + str(op.get("mission_id", "")))
             _online_feedback("عمليات بانتظار المراجعة: " + (str(pending_ids) if not pending_ids.is_empty() else "لا توجد عمليات معلقة."))
