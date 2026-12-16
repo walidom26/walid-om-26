@@ -33,3 +33,5 @@ def test_leadership_panel_uses_authenticated_server_appointments():
     assert 'ApiClient.fetch_v27_faction_roster()' in MAIN
     assert 'rank_input.max_value = max(1, faction_rank - 1)' in MAIN
     assert '"v40_faction_appoint":' in MAIN
+    assert "سجل أعضاء الجيش والترقيات والتعيينات" in MAIN
+    assert "سجل أعضاء الحرس والتعيينات" in MAIN
