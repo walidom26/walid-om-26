@@ -2649,8 +2649,12 @@ def auction_create(data:AuctionCreateIn,account:Account=Depends(current_account)
         item.stored=False; item.locked=True; item.lease_token=None; item.lease_until=0
     else:
         item=db.scalar(select(OwnedProperty).where(OwnedProperty.id==data.item_id).with_for_update())
-        if not item or item.owner_account_id!=account.id: raise HTTPException(404,"Owned property not found")
+        if not item or item.owner_account_id!=account.id:
+            raise HTTPException(404,"Owned property not found")
         ref=str(item.id)
+        active=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="property",AuctionListing.item_ref==ref,AuctionListing.status=="open"))
+        if active:
+            raise HTTPException(409,"Property already has an active auction")
     row=AuctionListing(seller_id=account.id,item_type=data.item_type,item_ref=ref,title=data.title.strip(),start_price=data.start_price,buy_now_price=data.buy_now_price,ends_at=int(time.time())+data.duration_hours*3600)
     db.add(row); db.commit(); db.refresh(row); return {"success":True,"listing_id":row.id,"ends_at":row.ends_at}
 
