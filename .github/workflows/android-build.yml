@@ -37,6 +37,9 @@ jobs:
       - name: Fetch checksum-verified MakeHuman body, clothing and hair
         run: python tools/fetch_makehuman_clothing.py
 
+      - name: Fetch pinned licensed Vinish role and hospital models
+        run: python3 tools/fetch_vinish_cc_by_packs.py
+
       - name: Configure production API and content endpoints when repository variables are set
         env:
           WISE_CITY_API_BASE_URL: ${{ vars.WISE_CITY_API_BASE_URL }}
@@ -376,6 +379,21 @@ jobs:
           "$GODOT_BIN" --headless --path . --quit 2>&1 | tee /tmp/godot-main-load.log
           if grep -E '^(ERROR:|SCRIPT ERROR:|Parse Error:)' /tmp/godot-main-load.log; then
             echo "Godot reported project or main-scene load errors."
+            exit 1
+          fi
+
+      - name: Verify licensed Army and Republican Guard character models at runtime
+        run: |
+          set -o pipefail
+          GODOT_BIN="$(find "$HOME/.local/share/godot/godot_executable" -maxdepth 1 -type f -name 'Godot*linux.x86_64' -print -quit)"
+          if [ -z "$GODOT_BIN" ]; then
+            echo "Godot executable was not found after project setup."
+            exit 1
+          fi
+          chmod +x "$GODOT_BIN"
+          "$GODOT_BIN" --headless --path . --script tests/test_character_visual_faction_models.gd 2>&1 | tee /tmp/godot-vinish-faction-models.log
+          if grep -E '^(ERROR:|SCRIPT ERROR:|Parse Error:)' /tmp/godot-vinish-faction-models.log || grep -Fq '[FactionCharacterVisualTest] FAIL' /tmp/godot-vinish-faction-models.log; then
+            echo "Licensed Army/Republican Guard character runtime test failed."
             exit 1
           fi
 
@@ -815,6 +833,18 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Fetch checksum-verified CC0 city and furniture models
+        run: python tools/fetch_cc0_city_assets.py
+
+      - name: Fetch pinned CC0 hospital medical equipment
+        run: python tools/import_cc0_hospital_assets.py
+
+      - name: Fetch checksum-verified MakeHuman body, clothing and hair
+        run: python tools/fetch_makehuman_clothing.py
+
+      - name: Fetch pinned licensed Vinish role and hospital models
+        run: python3 tools/fetch_vinish_cc_by_packs.py
+
       - name: Install dependencies
         run: |
           cd backend
@@ -839,6 +869,7 @@ jobs:
           python tests/test_vehicle_lifestyle_ui.py
           python tests/test_fetch_mint_cc0_asset_batch.py
           python tests/test_kenney_audio_intake.py
+          python -m pytest -q tests/test_cc0_furniture_manifest.py tests/test_vinish_asset_packs.py
           python -m py_compile tools/integrate_mint_cc0_asset_batch.py
 
       - name: Audit real asset payloads and missing categories
