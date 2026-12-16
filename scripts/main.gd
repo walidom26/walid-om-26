@@ -2221,7 +2221,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             var eligible_ops: Array[String] = []
             for op in army_ops:
                 if bool(op.get("eligible", false)): eligible_ops.append(str(op.get("name", op.get("id", ""))))
-            _online_feedback("تم تحديث كتالوج الجيش. العمليات المؤهلة: " + (", ".join(eligible_ops) if not eligible_ops.is_empty() else "لا توجد؛ تحقق من الوحدة والدورات والرتبة."))
+            _online_feedback("تم تحديث كتالوج الجيش. العمليات المؤهلة: " + (str(eligible_ops) if not eligible_ops.is_empty() else "لا توجد؛ تحقق من الوحدة والدورات والرتبة."))
         "v95_army_operations_me":
             var army_rows: Array = payload if payload is Array else []
             if not army_rows.is_empty():
@@ -2240,7 +2240,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             var pending_ops: Array = payload if payload is Array else []
             var pending_ids: Array[String] = []
             for op in pending_ops: pending_ids.append("#" + str(op.get("id", 0)) + " " + str(op.get("mission_id", "")))
-            _online_feedback("عمليات بانتظار المراجعة: " + (", ".join(pending_ids) if not pending_ids.is_empty() else "لا توجد عمليات معلقة."))
+            _online_feedback("عمليات بانتظار المراجعة: " + (str(pending_ids) if not pending_ids.is_empty() else "لا توجد عمليات معلقة."))
         "v95_army_operation_review":
             _online_feedback("تم تسجيل قرار القيادة للعملية #" + str(payload.get("operation_id", "")) + ": " + str(payload.get("status", "")))
         "v23_police_equipment_catalog": _show_police_equipment(payload)
@@ -5704,7 +5704,6 @@ func _show_army_missions_window() -> void:
         column.add_child(start)
         var join_id := LineEdit.new()
         join_id.placeholder_text = "رقم العملية للانضمام"
-        join_id.input_type = LineEdit.INPUT_TYPE_NUMBER
         column.add_child(join_id)
         var join := Button.new()
         join.text = "الانضمام إلى فريق عملية"
@@ -5746,7 +5745,6 @@ func _show_army_missions_window() -> void:
         column.add_child(pending)
         var review_id := LineEdit.new()
         review_id.placeholder_text = "رقم العملية للمراجعة"
-        review_id.input_type = LineEdit.INPUT_TYPE_NUMBER
         column.add_child(review_id)
         var approve := Button.new()
         approve.text = "اعتماد التقرير"
