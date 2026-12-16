@@ -37,6 +37,17 @@ def test_dashboard_supports_catalog_purchase_and_owned_property_management():
         assert token in UI
 
 
+def test_property_purchase_is_atomic_and_scoped_per_server():
+    start = BACKEND.index('def buy_property(')
+    end = BACKEND.index('\n@app.get("/shop/catalog")', start)
+    purchase = BACKEND[start:end]
+    assert "Depends(serialized_write_db_dep)" in purchase
+    assert "pg_advisory_xact_lock" in purchase
+    assert "Account.server_id == account.server_id" in purchase
+    assert ".with_for_update()" in purchase
+    assert "Insufficient bank balance" in purchase
+
+
 def test_guest_access_is_server_authoritative_and_server_scoped():
     assert '@app.post("/properties/{property_id}/access")' in BACKEND
     assert '@app.get("/properties/{property_id}/access")' in BACKEND
