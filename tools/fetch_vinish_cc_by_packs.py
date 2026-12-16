@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DEST_ROOT = ROOT / "assets" / "models" / "user_pack" / "vinish_assets"
 PACKS = {
     "soldiers": {
+        "archive_sha256": "cf5909d273eefcd6bb2de07bd9b26a96e658ef4f8041d07c4afdc2ae5a3fa4bf",
         "url": "https://vinish-models.pages.dev/soldiers/soldiers.zip",
         "expected_count": 12,
         "max_archive_bytes": 8_000_000,
@@ -27,6 +28,7 @@ PACKS = {
         "rigged": True,
     },
     "workers_and_jobs": {
+        "archive_sha256": "3f7c0aea621737ad35c71f09ed461da1f3ff5f50f0127c24d9c71adca31ed010",
         "url": "https://vinish-models.pages.dev/workers-and-jobs/workers-and-jobs.zip",
         "expected_count": 12,
         "max_archive_bytes": 7_000_000,
@@ -34,6 +36,7 @@ PACKS = {
         "rigged": True,
     },
     "hospital_room": {
+        "archive_sha256": "c63bca03b0ab08a894962008e7470f2cac01ddf6d8c0b1424e9fcce2f07de207",
         "url": "https://vinish-models.pages.dev/hospital-room/hospital-room.zip",
         "expected_count": 12,
         "max_archive_bytes": 7_000_000,
@@ -41,6 +44,7 @@ PACKS = {
         "rigged": False,
     },
     "medical_equipment": {
+        "archive_sha256": "5f106521170218195e6763d702c50f9c8822d14956e747168e09457a5ab5bd0b",
         "url": "https://vinish-models.pages.dev/medical-equipment/medical-equipment.zip",
         "expected_count": 12,
         "max_archive_bytes": 4_000_000,
@@ -125,6 +129,12 @@ def install_pack(pack_id: str, config: dict) -> dict:
     destination = DEST_ROOT / pack_id
     archive = download(config["url"], config["max_archive_bytes"])
     archive_hash = sha256(archive)
+    expected_archive_hash = str(config.get("archive_sha256", "")).lower()
+    if not expected_archive_hash or archive_hash != expected_archive_hash:
+        raise RuntimeError(
+            f"{pack_id}: upstream archive SHA-256 mismatch; "
+            f"expected {expected_archive_hash or '<missing>'}, got {archive_hash}"
+        )
     records = []
     credits_text = ""
 
