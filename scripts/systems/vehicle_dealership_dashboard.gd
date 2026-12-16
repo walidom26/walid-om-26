@@ -63,8 +63,11 @@ func _build_ui() -> void:
     subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     body.add_child(subtitle)
 
-    var tabs := HBoxContainer.new()
-    tabs.add_theme_constant_override("separation", 4)
+    # A 3-column grid keeps all six categories usable on narrow Android screens.
+    var tabs := GridContainer.new()
+    tabs.columns = 3
+    tabs.add_theme_constant_override("h_separation", 4)
+    tabs.add_theme_constant_override("v_separation", 4)
     body.add_child(tabs)
     for dealer in DEALERSHIPS:
         var tab := Button.new()
