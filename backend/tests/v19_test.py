@@ -146,5 +146,5 @@ assert client.post(f'/vehicles/market-listings/{relisted_id}/buy',headers=header
 assert client.post(f'/vehicles/{market_vehicle_id}/spawn',headers=headers(seller_token)).status_code==404
 assert len([v for v in client.get('/vehicles/mine',headers=headers(outsider_token)).json() if v["id"]==market_vehicle_id])==1
 
-print('PASS V19: catalog, faction-only restriction, purchase, owner isolation, lease/movement validation, fuel/odometer/collision damage, service/customization/insurance, faction duty leases, dual-confirm sale, locked vehicle auction and buy-now transfer')
+print('PASS V19: catalog, faction-only restriction, purchase, owner isolation, lease/movement validation, fuel/odometer/collision damage, service/customization/insurance, faction duty leases, dual-confirm sale, locked vehicle auction, buy-now transfer and public used-car market')
 _tmp.cleanup()
