@@ -2630,7 +2630,7 @@ def decide_case(case_id:int,data:CourtDecisionIn,actor:Account=Depends(admin_acc
     return {"success":True,"status":row.status,"fine":row.fine,"jail_seconds":row.jail_seconds}
 
 @app.post("/auction/listings")
-def auction_create(data:AuctionCreateIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+def auction_create(data:AuctionCreateIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     if data.item_type=="vehicle":
         item=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==data.item_id).with_for_update())
         if not item or item.owner_account_id!=account.id or not item.stored: raise HTTPException(404,"Stored owned vehicle not found")
@@ -3195,7 +3195,7 @@ def service_vehicle(vehicle_id:int,data:VehicleServiceIn,account:Account=Depends
 
 # V19: server-issued vehicle leases. Clients never choose owners, fuel, health or odometer values.
 @app.post("/vehicles/{vehicle_id}/spawn")
-def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
     active_auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(row.id),AuctionListing.status=="open"))
@@ -3406,7 +3406,7 @@ def my_vehicle_sale_offers(account:Account=Depends(current_account),db:Session=D
     return [{"id":r.id,"vehicle_id":r.vehicle_id,"seller_id":r.seller_id,"buyer_id":r.buyer_id,"price":r.price,"seller_confirmed":r.seller_confirmed,"buyer_confirmed":r.buyer_confirmed,"expires_at":r.expires_at} for r in rows]
 
 @app.post("/vehicles/sale-offers/{offer_id}/confirm")
-def confirm_vehicle_sale_offer(offer_id:int,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+def confirm_vehicle_sale_offer(offer_id:int,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     offer=db.scalar(select(VehicleSaleOffer).where(VehicleSaleOffer.id==offer_id).with_for_update())
     now=int(time.time())
     if not offer or offer.status!="pending" or offer.expires_at<=now: raise HTTPException(404,"Pending sale offer not found")
@@ -3427,7 +3427,7 @@ def confirm_vehicle_sale_offer(offer_id:int,account:Account=Depends(current_acco
     return {"success":True,"offer_id":offer.id,"status":offer.status,"seller_confirmed":offer.seller_confirmed,"buyer_confirmed":offer.buyer_confirmed,"owner_account_id":vehicle.owner_account_id if offer.status=="completed" else None}
 
 @app.post("/vehicles/sale-offers/{offer_id}/cancel")
-def cancel_vehicle_sale_offer(offer_id:int,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+def cancel_vehicle_sale_offer(offer_id:int,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     offer=db.scalar(select(VehicleSaleOffer).where(VehicleSaleOffer.id==offer_id).with_for_update())
     if not offer or offer.status!="pending" or account.id not in (offer.seller_id,offer.buyer_id): raise HTTPException(404,"Pending offer not found")
     offer.status="cancelled"; db.commit(); return {"success":True,"status":offer.status}
