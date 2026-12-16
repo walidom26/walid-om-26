@@ -43,6 +43,7 @@ func has_authenticated_session() -> bool:
     return not access_token.strip_edges().is_empty()
 
 func _ready() -> void:
+    api_base_url = str(ProjectSettings.get_setting("wise_city/api_base_url", "")).strip_edges().trim_suffix("/")
     set_process(true)
     _http = HTTPRequest.new()
     _http.timeout = 20.0
@@ -86,6 +87,8 @@ func _is_valid_server_url(url: String) -> bool:
 
 func configure_server(url: String) -> bool:
     var clean := url.strip_edges().trim_suffix("/")
+    if not clean.begins_with("https://"):
+        return false
     if not _is_valid_server_url(clean):
         return false
     if clean != api_base_url and _http != null and _http.get_http_client_status() != HTTPClient.STATUS_DISCONNECTED:
