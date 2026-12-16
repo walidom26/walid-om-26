@@ -1,0 +1,59 @@
+"""End-to-end account and character persistence across a fresh login token."""
+from __future__ import annotations
+
+from fastapi.testclient import TestClient
+
+from app.main import app
+
+
+def test_registration_login_profile_and_character_appearance_persist():
+    client = TestClient(app)
+    registration = client.post(
+        "/auth/register",
+        json={
+            "email": "persist.player@example.test",
+            "password": "WiseCity-Test-Password-2026",
+            "display_name": "PersistentHero",
+        },
+    )
+    assert registration.status_code == 200, registration.text
+    first_token = registration.json()["access_token"]
+    first_headers = {"Authorization": f"Bearer {first_token}"}
+
+    profile_before = client.get("/me", headers=first_headers)
+    assert profile_before.status_code == 200, profile_before.text
+    assert profile_before.json()["profile"]["display_name"] == "PersistentHero"
+
+    appearance_payload = {
+        "gender": "female",
+        "skin_tone": "dark",
+        "hair_style": "curly",
+        "hair_color": "brown",
+        "outfit": {
+            "top": "urban_jacket_04",
+            "bottom": "cargo_pants_02",
+            "shoes": "sneakers_black_01",
+        },
+    }
+    saved = client.put("/character/appearance", json=appearance_payload, headers=first_headers)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["appearance"] == appearance_payload
+
+    # A separate login request creates a fresh token and proves data is loaded
+    # from the persistent database rather than the first request's memory.
+    login = client.post(
+        "/auth/login",
+        json={
+            "email": "PERSIST.PLAYER@example.test",
+            "password": "WiseCity-Test-Password-2026",
+        },
+    )
+    assert login.status_code == 200, login.text
+    second_headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+    profile_after = client.get("/me", headers=second_headers)
+    appearance_after = client.get("/character/appearance", headers=second_headers)
+    assert profile_after.status_code == 200, profile_after.text
+    assert profile_after.json()["profile"]["display_name"] == "PersistentHero"
+    assert appearance_after.status_code == 200, appearance_after.text
+    assert appearance_after.json() == appearance_payload
