@@ -23,7 +23,7 @@ The catalog endpoint `GET /vehicles/catalog` keeps the existing vehicle identifi
 - Purchase calls the existing `ApiClient.buy_vehicle(model_id)` / `POST /vehicles/buy` flow.
 - Purchase remains server-authoritative: only catalog models with a positive price are sold, and the current backend charges the player's bank balance in dollars.
 - Public used-market endpoints: `POST /vehicles/market-listings`, `GET /vehicles/market-listings`, `POST /vehicles/market-listings/{id}/buy`, and `POST /vehicles/market-listings/{id}/cancel`. Listing durations are limited to 1–168 hours and prices to 1–10,000,000 dollars.
-- Market purchases lock the listing and vehicle, validate current ownership/storage/impound status and buyer funds, then transfer ownership and settle both wallet transactions in one database commit.
+- Market purchases lock the listing and vehicle, validate current ownership/storage/impound status, same-server membership and buyer funds, then transfer ownership and settle both wallet transactions in one database commit. Public cards show the seller's display name rather than exposing the account ID.
 - The UI reports the server-issued vehicle ID, plate and remaining bank balance.
 
 ## Boundaries / not yet completed
