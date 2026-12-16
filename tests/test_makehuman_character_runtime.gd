@@ -15,7 +15,8 @@ func _run() -> void:
         return
     await process_frame
 
-    var skeleton := character.find_child("*", "Skeleton3D", true, false) as Skeleton3D
+    var skeleton_nodes := character.find_children("*", "Skeleton3D", true, false)
+    var skeleton := skeleton_nodes[0] as Skeleton3D if not skeleton_nodes.is_empty() else null
     if skeleton == null or skeleton.get_bone_count() != 53:
         _fail("base character does not expose the expected 53-bone rig")
         return
