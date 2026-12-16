@@ -11,6 +11,7 @@ const V26_SOCIAL_DASHBOARD = preload("res://scripts/systems/v26_social_dashboard
 const BUSINESS_DASHBOARD = preload("res://scripts/systems/business_dashboard.gd")
 const DISTRICT_BUILDER = preload("res://scripts/district_builder.gd")
 const WORLD_EXPANSION = preload("res://scripts/world_expansion.gd")
+const WORLD_MAP_OVERLAY = preload("res://scripts/systems/world_map_overlay.gd")
 const WEATHER_VISUALS = preload("res://scripts/systems/weather_visuals.gd")
 const MATERIAL_QUALITY = preload("res://scripts/material_quality.gd")
 const PBR_TEXTURE_ROOT := "res://assets/textures/pbr/"
@@ -65,6 +66,8 @@ var interact_cooldown := 0.0
 var buildings: Array[Node3D] = []
 var district: Node3D
 var world_expansion: Node3D
+var world_map_overlay: Control
+var world_map_layer: CanvasLayer
 var district_night := false
 ## Screenshot/debug only: hides UI layers while a verification capture
 ## runs, then restores normal behaviour. Never on during play.
@@ -210,6 +213,17 @@ func _ready() -> void:
     challenge_course.configure(player, vehicle)
     challenge_course.checkpoint_reached.connect(_on_car_challenge_checkpoint_reached)
     _build_hud()
+    world_map_layer = CanvasLayer.new()
+    world_map_layer.name = "WorldMapLayer"
+    world_map_layer.layer = 10
+    add_child(world_map_layer)
+    world_map_overlay = WORLD_MAP_OVERLAY.new()
+    world_map_overlay.name = "WorldMapOverlay"
+    world_map_layer.add_child(world_map_overlay)
+    if is_instance_valid(world_expansion):
+        var world_summary: Dictionary = world_expansion.call("get_world_summary")
+        world_map_overlay.call("set_world_roads", world_summary.get("roads", []))
+        world_map_overlay.call("set_world_regions", world_summary.get("regions", []))
     radio_dashboard_v67 = RADIO_DASHBOARD_V67.new()
     radio_dashboard_v67.name = "FactionGangRadioV67"
     add_child(radio_dashboard_v67)
@@ -4756,6 +4770,9 @@ func _exit_interior() -> void:
     active_interior_role = ""
 
 func _process(delta: float) -> void:
+    if is_instance_valid(world_map_overlay) and is_instance_valid(player):
+        var map_target: Node3D = vehicle if in_vehicle and is_instance_valid(vehicle) else player
+        world_map_overlay.call("set_player_state", map_target.global_position, map_target.rotation.y)
     _game_clock_refresh_elapsed += delta
     if _game_clock_refresh_elapsed >= 0.5:
         _game_clock_refresh_elapsed = 0.0
