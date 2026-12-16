@@ -1,0 +1,6 @@
+Mint free 3D model library — CC0 1.0 Universal
+Source catalogue: https://github.com/mintdotgg/free-3d-models
+Model pages and individual sources are recorded in asset_manifest.json.
+License: https://creativecommons.org/publicdomain/zero/1.0/
+The selected GLB models and their embedded textures are dedicated to the public domain.
+Models are third-party source assets; WISE CITY RP does not claim authorship.

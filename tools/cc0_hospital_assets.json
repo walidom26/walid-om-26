@@ -1,0 +1,103 @@
+{
+  "schema": "wise-city-mint-cc0-import-v1",
+  "license": "CC0-1.0",
+  "source_catalog": "https://github.com/mintdotgg/free-3d-models",
+  "source_license": "https://github.com/mintdotgg/free-3d-models/blob/main/LICENSE",
+  "assets": [
+    {
+      "id": "adjustable-hospital-bed",
+      "name": "Adjustable Hospital Bed",
+      "category": "Medical and science lab",
+      "source": "Mint free 3D models",
+      "license": "CC0-1.0",
+      "url": "https://cdn.mint.gg/owned-artifacts/617638f1fecda1335e7639c972810a9bf08d4d5ac912620ea3968df2312a808c",
+      "bytes": 1777988,
+      "triangles": 19814,
+      "materials": 1,
+      "textures": 4,
+      "dimensions_m": [
+        0.9302,
+        1.0935,
+        1.8789
+      ],
+      "path": "assets/models/external/mint_cc0/medical/adjustable-hospital-bed.glb",
+      "source_asset_id": "617638f1fecda1335e7639c972810a9bf08d4d5ac912620ea3968df2312a808c"
+    },
+    {
+      "id": "laboratory-microscope",
+      "name": "Laboratory Microscope",
+      "category": "Medical and science lab",
+      "source": "Mint free 3D models",
+      "license": "CC0-1.0",
+      "url": "https://cdn.mint.gg/owned-artifacts/ac399484b79aba04119acc2590d91bb43b90b93dfc194aa41565ac7a428a9689",
+      "bytes": 1662612,
+      "triangles": 19668,
+      "materials": 1,
+      "textures": 4,
+      "dimensions_m": [
+        0.8581,
+        1.8999,
+        1.1253
+      ],
+      "path": "assets/models/external/mint_cc0/medical/laboratory-microscope.glb",
+      "source_asset_id": "ac399484b79aba04119acc2590d91bb43b90b93dfc194aa41565ac7a428a9689"
+    },
+    {
+      "id": "medical-stethoscope",
+      "name": "Medical Stethoscope",
+      "category": "Medical and science lab",
+      "source": "Mint free 3D models",
+      "license": "CC0-1.0",
+      "url": "https://cdn.mint.gg/owned-artifacts/25a99159749979a9463c5032429a7f73a50592892779174583f7f9a206c79828",
+      "bytes": 1124004,
+      "triangles": 18764,
+      "materials": 1,
+      "textures": 4,
+      "dimensions_m": [
+        1.8981,
+        1.4653,
+        0.8409
+      ],
+      "path": "assets/models/external/mint_cc0/medical/medical-stethoscope.glb",
+      "source_asset_id": "25a99159749979a9463c5032429a7f73a50592892779174583f7f9a206c79828"
+    },
+    {
+      "id": "plastic-medical-syringe",
+      "name": "Plastic Medical Syringe",
+      "category": "Medical and science lab",
+      "source": "Mint free 3D models",
+      "license": "CC0-1.0",
+      "url": "https://cdn.mint.gg/owned-artifacts/1274ac08742f5414b11b5da5ecfb2a7c1a94a13c26b28cdd5fc35c3c6e776a89",
+      "bytes": 1510312,
+      "triangles": 19832,
+      "materials": 1,
+      "textures": 4,
+      "dimensions_m": [
+        0.5268,
+        1.8984,
+        0.5236
+      ],
+      "path": "assets/models/external/mint_cc0/medical/plastic-medical-syringe.glb",
+      "source_asset_id": "1274ac08742f5414b11b5da5ecfb2a7c1a94a13c26b28cdd5fc35c3c6e776a89"
+    },
+    {
+      "id": "steel-wheelchair",
+      "name": "Steel Wheelchair",
+      "category": "Medical and science lab",
+      "source": "Mint free 3D models",
+      "license": "CC0-1.0",
+      "url": "https://cdn.mint.gg/owned-artifacts/8fd58eb4c78579c853b85fd9a6d241ed959747180649942927ec3408a3854489",
+      "bytes": 1803144,
+      "triangles": 18894,
+      "materials": 1,
+      "textures": 4,
+      "dimensions_m": [
+        1.3946,
+        1.8224,
+        1.8938
+      ],
+      "path": "assets/models/external/mint_cc0/medical/steel-wheelchair.glb",
+      "source_asset_id": "8fd58eb4c78579c853b85fd9a6d241ed959747180649942927ec3408a3854489"
+    }
+  ]
+}
