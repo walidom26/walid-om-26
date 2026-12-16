@@ -40,6 +40,18 @@ def validate_glb(data: bytes, expected_sha256: str | None, expected_bytes: int) 
     return digest
 
 
+def validate_content_addressed_glb(
+    data: bytes, source_key: str, expected_sha256: str | None, expected_bytes: int
+) -> str:
+    key = str(source_key).lower()
+    if len(key) != 64 or any(ch not in "0123456789abcdef" for ch in key):
+        raise ValueError("invalid content-addressed source key")
+    digest = validate_glb(data, expected_sha256, expected_bytes)
+    if digest != key:
+        raise ValueError(f"content-addressed source SHA-256 mismatch: expected {key}, received {digest}")
+    return digest
+
+
 def download_asset(record: dict) -> dict:
     url = str(record["url"])
     expected_hash = str(record.get("sha256") or "").lower()
@@ -59,9 +71,7 @@ def download_asset(record: dict) -> dict:
     if target.is_file():
         existing = target.read_bytes()
         try:
-            digest = validate_glb(existing, expected_hash or None, expected_bytes)
-            if digest != source_key.lower():
-                raise ValueError(f"content-addressed source SHA-256 mismatch for {record['id']}")
+            digest = validate_content_addressed_glb(existing, source_key, expected_hash or None, expected_bytes)
             return {"id": record["id"], "path": record["path"], "bytes": len(existing), "sha256": digest, "status": "verified_existing"}
         except ValueError:
             target.unlink()
@@ -74,9 +84,7 @@ def download_asset(record: dict) -> dict:
         data = response.read(MAX_MODEL_BYTES + 1)
     if len(data) > MAX_MODEL_BYTES:
         raise ValueError(f"download exceeded safety limit for {record['id']}")
-    digest = validate_glb(data, expected_hash or None, expected_bytes)
-    if digest != source_key.lower():
-        raise ValueError(f"content-addressed source SHA-256 mismatch for {record['id']}")
+    digest = validate_content_addressed_glb(data, source_key, expected_hash or None, expected_bytes)
 
     fd, temporary = tempfile.mkstemp(prefix=target.name + ".", suffix=".tmp", dir=target.parent)
     try:
