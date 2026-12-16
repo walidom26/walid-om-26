@@ -35,6 +35,19 @@ def test_inventory_ui_lists_items_and_exposes_only_supported_consumables():
         assert token in UI
 
 
+def test_shop_purchases_and_consumption_are_serialized_writes():
+    shop_start = BACKEND.index("def shop_buy(")
+    shop_end = BACKEND.index('\n@app.post("/factions/apply")', shop_start)
+    shop = BACKEND[shop_start:shop_end]
+    assert "Depends(serialized_write_db_dep)" in shop
+    assert "with_for_update()" in shop
+    use_start = BACKEND.index("def use_inventory_item(")
+    use_end = BACKEND.index("\n\n# V13 expansion", use_start)
+    use = BACKEND[use_start:use_end]
+    assert "Depends(serialized_write_db_dep)" in use
+    assert "with_for_update()" in use
+
+
 def test_inventory_and_consumption_are_server_validated():
     assert '@app.get("/inventory")' in BACKEND
     assert '@app.post("/shop/buy")' in BACKEND
