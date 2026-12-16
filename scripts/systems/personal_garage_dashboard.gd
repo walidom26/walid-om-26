@@ -165,7 +165,7 @@ func _build_ui() -> void:
     var public_market_filter_row := HBoxContainer.new()
     body.add_child(public_market_filter_row)
     _market_model_filter = LineEdit.new()
-    _market_model_filter.placeholder_text = "طراز المركبة (اختياري)"
+    _market_model_filter.placeholder_text = "معرّف الطراز (اختياري)"
     _market_model_filter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     public_market_filter_row.add_child(_market_model_filter)
     _market_min_price_filter = LineEdit.new()
