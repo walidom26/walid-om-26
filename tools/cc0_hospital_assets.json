@@ -21,7 +21,8 @@
         1.8789
       ],
       "path": "assets/models/external/mint_cc0/medical/adjustable-hospital-bed.glb",
-      "source_asset_id": "617638f1fecda1335e7639c972810a9bf08d4d5ac912620ea3968df2312a808c"
+      "source_asset_id": "617638f1fecda1335e7639c972810a9bf08d4d5ac912620ea3968df2312a808c",
+      "sha256": "b11411315c480b2877b8a42d68889e985a8b69172f09371efee4ee2fb7daa94d"
     },
     {
       "id": "laboratory-microscope",
@@ -40,7 +41,8 @@
         1.1253
       ],
       "path": "assets/models/external/mint_cc0/medical/laboratory-microscope.glb",
-      "source_asset_id": "ac399484b79aba04119acc2590d91bb43b90b93dfc194aa41565ac7a428a9689"
+      "source_asset_id": "ac399484b79aba04119acc2590d91bb43b90b93dfc194aa41565ac7a428a9689",
+      "sha256": "01214429ab6b898c3527a8875c641125a71a7caa9846d76cad352469cf9d3541"
     },
     {
       "id": "medical-stethoscope",
@@ -59,7 +61,8 @@
         0.8409
       ],
       "path": "assets/models/external/mint_cc0/medical/medical-stethoscope.glb",
-      "source_asset_id": "25a99159749979a9463c5032429a7f73a50592892779174583f7f9a206c79828"
+      "source_asset_id": "25a99159749979a9463c5032429a7f73a50592892779174583f7f9a206c79828",
+      "sha256": "1a76944506c438b97fd2019040fd37274f4102940d72308413cebba2205d6657"
     },
     {
       "id": "plastic-medical-syringe",
@@ -78,7 +81,8 @@
         0.5236
       ],
       "path": "assets/models/external/mint_cc0/medical/plastic-medical-syringe.glb",
-      "source_asset_id": "1274ac08742f5414b11b5da5ecfb2a7c1a94a13c26b28cdd5fc35c3c6e776a89"
+      "source_asset_id": "1274ac08742f5414b11b5da5ecfb2a7c1a94a13c26b28cdd5fc35c3c6e776a89",
+      "sha256": "a398153a52fda5db02bdf2bfeec75ac139fa927a4d6af87b2cc3daad7c79bbe1"
     },
     {
       "id": "steel-wheelchair",
@@ -97,7 +101,8 @@
         1.8938
       ],
       "path": "assets/models/external/mint_cc0/medical/steel-wheelchair.glb",
-      "source_asset_id": "8fd58eb4c78579c853b85fd9a6d241ed959747180649942927ec3408a3854489"
+      "source_asset_id": "8fd58eb4c78579c853b85fd9a6d241ed959747180649942927ec3408a3854489",
+      "sha256": "d224fd5bd6178a9f002a865a34e3d471a1ce2f982937f133f8507173e74d73d4"
     }
   ]
 }
