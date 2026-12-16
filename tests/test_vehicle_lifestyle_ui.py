@@ -97,16 +97,16 @@ class VehicleLifestyleUiTests(unittest.TestCase):
         self.assertIn('"used_market_buy"', GARAGE)
 
 
-if __name__ == "__main__":
-    unittest.main(verbosity=2)
-
-    
     def test_public_used_vehicle_market_is_connected_to_garage_ui(self):
-        self.assertIn("func create_used_vehicle_listing", API_CLIENT)
-        self.assertIn('"/vehicles/market-listings"', API_CLIENT)
-        self.assertIn("func fetch_used_vehicle_market", API_CLIENT)
-        self.assertIn("func buy_used_vehicle_listing", API_CLIENT)
-        self.assertIn("func cancel_used_vehicle_listing", API_CLIENT)
+        self.assertIn("func create_used_vehicle_listing", API)
+        self.assertIn('"/vehicles/market-listings"', API)
+        self.assertIn("func fetch_used_vehicle_market", API)
+        self.assertIn("func buy_used_vehicle_listing", API)
+        self.assertIn("func cancel_used_vehicle_listing", API)
         self.assertIn("func _publish_used_vehicle", GARAGE)
         self.assertIn("func _render_used_vehicle_market", GARAGE)
         self.assertIn('"used_market_buy"', GARAGE)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
