@@ -2721,12 +2721,23 @@ def update_needs(data:NeedsUpdateIn,account:Account=Depends(current_account),db:
     row.hunger=max(0,min(100,row.hunger+data.hunger_delta)); row.thirst=max(0,min(100,row.thirst+data.thirst_delta)); row.last_update=now; db.commit()
     return {"hunger":row.hunger,"thirst":row.thirst,"updated_at":row.last_update}
 
+def _decayed_needs(hunger: int, thirst: int, last_update: int, now: int) -> tuple[int, int]:
+    """Compute elapsed survival decay consistently for reads and item consumption."""
+    elapsed = max(0, now - last_update)
+    decay = min(100, elapsed // 900)
+    return max(0, hunger - decay), max(0, thirst - decay * 2)
+
+
 @app.get("/needs")
 def get_needs(account:Account=Depends(current_account),db:Session=Depends(db_dep)):
-    row=db.get(PlayerNeeds,account.id)
-    if not row: row=PlayerNeeds(account_id=account.id,last_update=int(time.time())); db.add(row); db.commit()
-    elapsed=max(0,int(time.time())-row.last_update); decay=min(100,elapsed//900)
-    return {"hunger":max(0,row.hunger-decay),"thirst":max(0,row.thirst-decay*2)}
+    now = int(time.time())
+    row = db.get(PlayerNeeds, account.id)
+    if not row:
+        row = PlayerNeeds(account_id=account.id, last_update=now)
+        db.add(row)
+        db.commit()
+    hunger, thirst = _decayed_needs(row.hunger, row.thirst, row.last_update, now)
+    return {"hunger": hunger, "thirst": thirst}
 
 @app.post("/properties/{property_id}/furniture")
 def place_furniture(property_id:int,data:FurnitureIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
@@ -3428,9 +3439,18 @@ def use_inventory_item(data:UseItemIn,account:Account=Depends(current_account),d
     if data.item_id not in effects: raise HTTPException(400,"This item cannot be consumed")
     item=db.scalar(select(PlayerItem).where(PlayerItem.account_id==account.id,PlayerItem.item_id==data.item_id))
     if not item or item.quantity<=0: raise HTTPException(404,"Item not in inventory")
+    now = int(time.time())
     needs=db.get(PlayerNeeds,account.id)
-    if not needs: needs=PlayerNeeds(account_id=account.id,last_update=int(time.time())); db.add(needs)
-    hunger,thirst=effects[data.item_id]; needs.hunger=min(100,needs.hunger+hunger); needs.thirst=min(100,needs.thirst+thirst); needs.last_update=int(time.time())
+    if not needs:
+        needs=PlayerNeeds(account_id=account.id,hunger=100,thirst=100,last_update=now)
+        db.add(needs)
+    else:
+        # Apply all elapsed server-side decay before restoring needs with food or drink.
+        needs.hunger, needs.thirst = _decayed_needs(needs.hunger, needs.thirst, needs.last_update, now)
+    hunger,thirst=effects[data.item_id]
+    needs.hunger=min(100,needs.hunger+hunger)
+    needs.thirst=min(100,needs.thirst+thirst)
+    needs.last_update=now
     item.quantity-=1
     if item.quantity<=0: db.delete(item)
     db.commit(); return {"success":True,"hunger":needs.hunger,"thirst":needs.thirst}
