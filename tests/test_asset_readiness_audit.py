@@ -202,5 +202,22 @@ class AssetReadinessAuditTests(unittest.TestCase):
             self.assertEqual(report["categories"]["faction_uniform_models"]["file_count"], 1)
 
 
+    def test_vinish_role_and_hospital_categories_are_counted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            valid_glb = b"glTF" + struct.pack("<II", 2, 128) + bytes(116)
+            for category, filename in (
+                ("job_npc_models", "worker.glb"),
+                ("faction_uniform_models", "soldier.glb"),
+                ("hospital_equipment", "bed.glb"),
+            ):
+                folder = root / CATEGORY_PATHS[category][0]
+                folder.mkdir(parents=True, exist_ok=True)
+                (folder / filename).write_bytes(valid_glb)
+            report = build_report(root)
+            for category in ("job_npc_models", "faction_uniform_models", "hospital_equipment"):
+                self.assertEqual(report["categories"][category]["file_count"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()
