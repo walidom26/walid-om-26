@@ -1,0 +1,4 @@
+WISE CITY RP imported model assets in this folder are CC0 1.0 Universal.
+Source: Mint free 3D models (https://mint.gg/free-3d-models).
+Source license: https://creativecommons.org/publicdomain/zero/1.0/
+Each asset has a pinned source URL and SHA-256 digest in asset_manifest.json.
