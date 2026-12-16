@@ -28,7 +28,7 @@ The catalog endpoint `GET /vehicles/catalog` keeps the existing vehicle identifi
 
 - The player-to-player used-car market is not yet a public searchable listing board. Existing direct buyer offers require a buyer account ID and bilateral confirmation; a full public market still needs listing publication, browse/search/filter, offer acceptance, expiry/cancellation and concurrency-safe ownership/payment tests.
 
-- This is a working UI integration scaffold, not a completed physical 3D dealership interior. Building shells, showroom display stands, test-drive lanes, salesperson NPCs and world interaction triggers still need to be connected to actual city coordinates and approved 3D assets.
+- Six dealership venue records, exterior building placements and the commercial/heavy generated showroom interior are now connected to the world catalog. The current showroom interior builder is shared/generated rather than six individually art-directed interiors; dedicated display assets, test-drive lanes, vehicle inspection, salesperson-free interaction UX and per-showroom visual polish still need validation.
 - Vehicle catalog specs are game balance values, not measured real-world performance.
 - Existing vehicle purchase endpoint and pricing are retained; this update does not convert bank charges to cash or alter the economy.
 - No Godot editor/runtime, backend integration or Android device tests have been run for this update. Validate the script in Godot 4.7 and test catalog/purchase against a staging database before release.
