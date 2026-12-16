@@ -121,6 +121,18 @@ func _select_dealership(dealer_id: String) -> void:
     _render_catalog()
 
 func open_dealership(dealer_id: String) -> void:
+    # The city venue catalog uses stable physical venue IDs, while the six
+    # showroom filters use concise category IDs. Resolve the venue ID before
+    # validating it so every physical showroom opens its own inventory.
+    var venue_to_dealer := {
+        "standard_dealership": "regular",
+        "luxury_dealership": "luxury",
+        "motorcycle_dealership": "motorcycles",
+        "sports_dealership": "sports",
+        "legendary_dealership": "legendary",
+        "commercial_dealership": "commercial"
+    }
+    dealer_id = str(venue_to_dealer.get(dealer_id, dealer_id))
     var valid_ids := ["regular", "luxury", "motorcycles", "sports", "legendary", "commercial"]
     if not valid_ids.has(dealer_id):
         dealer_id = "regular"
