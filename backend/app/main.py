@@ -3393,7 +3393,8 @@ def cancel_used_vehicle_listing(listing_id:int,account:Account=Depends(current_a
 def create_vehicle_sale_offer(vehicle_id:int,data:VehicleSaleOfferIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
-    if data.buyer_account_id==account.id or not db.get(Account,data.buyer_account_id): raise HTTPException(400,"Invalid buyer")
+    buyer_account=db.get(Account,data.buyer_account_id)
+    if data.buyer_account_id==account.id or not buyer_account or buyer_account.server_id!=account.server_id: raise HTTPException(400,"Buyer must be a different account on the same server")
     if not row.stored: raise HTTPException(409,"Store the vehicle before sale")
     impound=db.scalar(select(VehicleImpound).where(VehicleImpound.vehicle_id==row.id,VehicleImpound.released==False))
     auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(row.id),AuctionListing.status=="open"))
@@ -3417,6 +3418,10 @@ def confirm_vehicle_sale_offer(offer_id:int,account:Account=Depends(current_acco
     if account.id==offer.seller_id: offer.seller_confirmed=True
     elif account.id==offer.buyer_id: offer.buyer_confirmed=True
     else: raise HTTPException(403,"Only the named seller and buyer can confirm")
+    seller_account=db.get(Account,offer.seller_id)
+    buyer_account=db.get(Account,offer.buyer_id)
+    if not seller_account or not buyer_account or seller_account.server_id!=buyer_account.server_id or account.server_id!=seller_account.server_id:
+        raise HTTPException(409,"Sale offer participants must belong to the same server")
     if offer.seller_confirmed and offer.buyer_confirmed:
         vehicle=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==offer.vehicle_id).with_for_update())
         seller=db.scalar(select(Profile).where(Profile.account_id==offer.seller_id).with_for_update())
