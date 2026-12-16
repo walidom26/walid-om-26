@@ -13,17 +13,33 @@ ASSET_ROOT = ROOT / "assets"
 EXTENSIONS = {".glb", ".gltf", ".fbx", ".obj", ".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".exr", ".hdr", ".wav", ".ogg", ".mp3", ".ttf", ".otf"}
 CATEGORY_PATHS = {
     "characters": ["assets/models/characters"],
-    "role_npc_models": ["assets/models/role_npcs"],
+    "role_npc_models": [
+        "assets/models/role_npcs",
+        "assets/models/user_pack/vinish_assets/soldiers",
+        "assets/models/user_pack/vinish_assets/workers_and_jobs",
+    ],
+    "job_npc_models": ["assets/models/user_pack/vinish_assets/workers_and_jobs"],
+    "faction_uniform_models": ["assets/models/user_pack/vinish_assets/soldiers"],
+    "hospital_equipment": [
+        "assets/models/user_pack/vinish_assets/hospital_room",
+        "assets/models/user_pack/vinish_assets/medical_equipment",
+    ],
     "clothing": ["assets/models/clothing"],
     "vehicles": ["assets/models/vehicles"],
     "buildings": ["assets/models/buildings", "assets/models/user_pack/new_city_bundle"],
     "props": ["assets/models/props", "assets/models/user_pack/costa_vista_cc0/models/props"],
     "animations": ["assets/animations"],
-    "embedded_animations": ["assets/models/user_pack/vinish_casual_people"],
+    "embedded_animations": [
+        "assets/models/user_pack/vinish_casual_people",
+        "assets/models/user_pack/vinish_assets/soldiers",
+        "assets/models/user_pack/vinish_assets/workers_and_jobs",
+    ],
     "civilian_npc_outfits": ["assets/models/user_pack/vinish_casual_people"],
     "interior_furniture": [
         "assets/models/user_pack/vinish_interior_furniture/chairs",
         "assets/models/user_pack/vinish_interior_furniture/sofas",
+        "assets/models/user_pack/vinish_assets/hospital_room",
+        "assets/models/user_pack/vinish_assets/medical_equipment",
     ],
     "pbr_textures": ["assets/textures/pbr"],
     "audio": ["assets/audio"],
