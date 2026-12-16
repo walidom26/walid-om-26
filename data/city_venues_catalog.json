@@ -5,6 +5,41 @@
   "coordinate_note": "إحداثيات داخل عالم اللعبة وليست إحداثيات GPS حقيقية",
   "venues": [
     {
+      "id": "commercial_dealership",
+      "name_ar": "معرض وايز للمركبات التجارية والثقيلة",
+      "role": "Commercial Dealership",
+      "district": "المنطقة الصناعية واللوجستية",
+      "position": [
+        -420,
+        0,
+        360
+      ],
+      "category": "vehicle_dealership",
+      "models": [
+        "delivery_van",
+        "city_bus",
+        "cargo_truck"
+      ],
+      "features": [
+        "فانات التوصيل",
+        "حافلات النقل",
+        "شاحنات البضائع",
+        "معاينة قبل الشراء",
+        "تسليم إلى المرآب"
+      ],
+      "building_position": [
+        -420,
+        0,
+        360
+      ],
+      "entry_position": [
+        -420,
+        0,
+        344
+      ],
+      "asset": "external/cc0_buildings/industrial_metal_warehouse.glb"
+    },
+    {
       "id": "standard_dealership",
       "name_ar": "معرض وايز للسيارات العادية",
       "role": "Standard Dealership",
