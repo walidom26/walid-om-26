@@ -1374,7 +1374,10 @@ def me(account: Account = Depends(current_account), db: Session = Depends(db_dep
 @app.post("/wallet/transfer")
 def transfer(data: TransferIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
     sender = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
-    recipient_account = db.scalar(select(Account).where(Account.email == data.recipient_email.strip().lower()))
+    recipient_account = db.scalar(select(Account).where(
+        Account.email == data.recipient_email.strip().lower(),
+        Account.server_id == account.server_id,
+    ))
     recipient = db.scalar(select(Profile).where(Profile.account_id == recipient_account.id).with_for_update()) if recipient_account else None
     if not sender or not recipient: raise HTTPException(404, "Recipient not found")
     if recipient_account.id == account.id: raise HTTPException(400, "Cannot transfer to yourself")
@@ -3989,14 +3992,21 @@ async def admin_teleport(data: AdminTeleportIn, actor: Account = Depends(admin_a
 PHONE_MESSAGE_COOLDOWN_SECONDS = 3
 
 @app.post("/phone/messages")
-def phone_send(data: PhoneMessageIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    if data.recipient_account_id == account.id or not db.get(Account, data.recipient_account_id):
+def phone_send(data: PhoneMessageIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
+    body = data.message.strip()
+    if not body:
+        raise HTTPException(400, "Message cannot be empty")
+    recipient = db.scalar(select(Account).where(Account.id == data.recipient_account_id))
+    if data.recipient_account_id == account.id or not recipient or recipient.server_id != account.server_id:
         raise HTTPException(404, "Recipient not found")
+    sender_profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
+    if not sender_profile:
+        raise HTTPException(404, "Sender profile not found")
     now = datetime.now(timezone.utc)
     recent = db.scalar(select(PhoneMessage).where(PhoneMessage.sender_id == account.id).order_by(PhoneMessage.id.desc()).limit(1))
     if recent and (now - recent.created_at.replace(tzinfo=timezone.utc)).total_seconds() < PHONE_MESSAGE_COOLDOWN_SECONDS:
         raise HTTPException(429, "Please wait before sending another message")
-    row = PhoneMessage(sender_id=account.id, recipient_id=data.recipient_account_id, body=data.message.strip())
+    row = PhoneMessage(sender_id=account.id, recipient_id=data.recipient_account_id, body=body)
     db.add(row); db.commit(); db.refresh(row)
     return {"success": True, "message_id": row.id, "created_at": row.created_at.isoformat()}
 
@@ -4437,6 +4447,9 @@ def v22_transfer(data:V22TransferIn,account:Account=Depends(current_account),db:
             raise HTTPException(409,"Idempotency key already used for a different transfer")
         return {"success":True,"reference":ref,"duplicate":True}
     if account.id==data.recipient_account_id: raise HTTPException(400,"Cannot transfer to yourself")
+    recipient_account = db.scalar(select(Account).where(Account.id == data.recipient_account_id))
+    if not recipient_account or recipient_account.server_id != account.server_id:
+        raise HTTPException(404, "Recipient profile not found on this server")
     payer=_v22_profile(db,account.id); payee=_v22_profile(db,data.recipient_account_id)
     if not payer or not payee: raise HTTPException(404,"Account profile not found")
     if data.amount>50000: raise HTTPException(400,"Per-transfer anti-inflation limit is 50000")
