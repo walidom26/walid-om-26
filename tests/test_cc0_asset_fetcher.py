@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools.fetch_cc0_city_assets import MANIFEST, validate_glb, validate_content_addressed_glb
+from tools.fetch_cc0_city_assets import MANIFEST, validate_glb, validate_source_keyed_glb
 from tools.import_cc0_hospital_assets import validate_asset_payload
 
 
@@ -30,12 +30,16 @@ class CC0AssetFetchTests(unittest.TestCase):
         payload = b"glTF" + struct.pack("<II", 2, 128) + bytes(116)
         validate_glb(payload, hashlib.sha256(payload).hexdigest(), len(payload))
 
-    def test_content_addressed_key_must_match_payload_digest(self):
+    def test_source_object_key_is_independent_of_pinned_payload_digest(self):
         payload = b"glTF" + struct.pack("<II", 2, 128) + bytes(116)
         digest = hashlib.sha256(payload).hexdigest()
-        self.assertEqual(validate_content_addressed_glb(payload, digest, None, len(payload)), digest)
-        with self.assertRaisesRegex(ValueError, "content-addressed source SHA-256 mismatch"):
-            validate_content_addressed_glb(payload, "0" * 64, None, len(payload))
+        source_key = "a" * 64
+        self.assertNotEqual(source_key, digest)
+        self.assertEqual(validate_source_keyed_glb(payload, source_key, digest, len(payload)), digest)
+        with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+            validate_source_keyed_glb(payload, source_key, "0" * 64, len(payload))
+        with self.assertRaisesRegex(ValueError, "invalid content-addressed source key"):
+            validate_source_keyed_glb(payload, "not-a-key", digest, len(payload))
 
     def test_rejects_wrong_digest(self):
         payload = b"glTF" + struct.pack("<II", 2, 128) + bytes(116)
