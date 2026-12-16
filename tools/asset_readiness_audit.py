@@ -41,8 +41,17 @@ CATEGORY_PATHS = {
         "assets/models/user_pack/vinish_assets/workers_and_jobs",
     ],
     "civilian_npc_outfits": ["assets/models/user_pack/vinish_casual_people"],
-    "job_npc_models": ["assets/models/user_pack/vinish_assets/workers_and_jobs"],
-    "faction_uniform_models": ["assets/models/user_pack/vinish_assets/soldiers"],
+    "job_npc_models": [
+        "assets/models/user_pack/vinish_assets/workers_and_jobs",
+        "assets/models/submitted_materials/source_archive/شخصيات و الزي الرسمي  الفصائل/مكانيكي",
+    ],
+    "faction_uniform_models": [
+        "assets/models/user_pack/vinish_assets/soldiers",
+        "assets/models/submitted_materials/source_archive/شخصيات و الزي الرسمي  الفصائل/الجيش",
+        "assets/models/submitted_materials/source_archive/شخصيات و الزي الرسمي  الفصائل/الحرس الجمهوري",
+        "assets/models/submitted_materials/source_archive/شخصيات و الزي الرسمي  الفصائل/شرطة",
+        "assets/models/submitted_materials/source_archive/شخصيات و الزي الرسمي  الفصائل/الطب",
+    ],
     "hospital_equipment": [
         "assets/models/user_pack/vinish_assets/hospital_room",
         "assets/models/user_pack/vinish_assets/medical_equipment", "assets/models/external/mint_cc0/medical",
