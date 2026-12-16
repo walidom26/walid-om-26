@@ -271,7 +271,7 @@ func _render_access(rows: Array) -> void:
         _access_list.add_child(empty)
 
 func _format_money(amount: int) -> String:
-    return String.num_int64(maxi(0, amount), 0)
+    return str(maxi(0, amount))
 
 func _on_request_finished(operation: String, success: bool, payload: Dictionary) -> void:
     if operation != _pending_operation:
