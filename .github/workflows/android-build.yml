@@ -28,6 +28,12 @@ jobs:
         with:
           lfs: true
 
+      - name: Configure production API and content endpoints when repository variables are set
+        env:
+          WISE_CITY_API_BASE_URL: ${{ vars.WISE_CITY_API_BASE_URL }}
+          WISE_CITY_CONTENT_MANIFEST_URL: ${{ vars.WISE_CITY_CONTENT_MANIFEST_URL }}
+        run: python3 tools/configure_android_endpoints.py
+
       # CharacterCreator CC0 meshes use KHR_mesh_quantization, which the
       # stock Godot 4.7.2 importer rejects. Convert the vertex data itself;
       # never just strip the extension declaration. The checkout remains the
