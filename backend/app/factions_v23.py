@@ -785,6 +785,8 @@ def install(app, ns):
         cfg = army_operation_catalog[operation.mission_id]
         if unit_id != operation.unit_id or member.rank < cfg["min_rank"]:
             raise HTTPException(403, "يجب أن تكون من الوحدة والرتبة المؤهلة للعملية")
+        if not db.scalar(select(V23FactionTraining.id).where(V23FactionTraining.account_id == account.id, V23FactionTraining.course_id == cfg["course"], V23FactionTraining.passed == True)):
+            raise HTTPException(403, "يجب أن تجتاز الدورة المطلوبة قبل الانضمام إلى العملية")
         if db.scalar(select(V23ArmyOperationMember.id).where(V23ArmyOperationMember.operation_id == operation_id, V23ArmyOperationMember.account_id == account.id)):
             raise HTTPException(409, "أنت عضو بالفعل في هذه العملية")
         active_member = db.scalar(select(V23ArmyOperationMember).join(V23ArmyOperation, V23ArmyOperation.id == V23ArmyOperationMember.operation_id).where(V23ArmyOperationMember.account_id == account.id, V23ArmyOperation.status.in_(["active", "pending_review"])).limit(1))
@@ -839,6 +841,22 @@ def install(app, ns):
         record_action(db, member, account, "army.operation.submitted", operation.leader_account_id, f"operation={operation.id};report={data.report.strip()}", "pending_review")
         db.commit()
         return {"success":True,"operation_id":operation.id,"status":operation.status}
+
+    @app.post("/v95/army/operations/{operation_id}/cancel")
+    def v95_army_operation_cancel(operation_id:int, account=Depends(current_account), db=Depends(db_dep)):
+        member = require_v23_capability(account, db, "army.base_access", "army")
+        operation = db.scalar(select(V23ArmyOperation).where(V23ArmyOperation.id == operation_id).with_for_update())
+        if not operation or operation.status != "active":
+            raise HTTPException(404, "لا توجد عملية نشطة لإلغائها")
+        if operation.leader_account_id != account.id and member.rank < 11:
+            raise HTTPException(403, "إلغاء العملية متاح لقائدها أو القيادة العليا فقط")
+        operation.status = "cancelled"
+        operation.review_note = "تم إلغاء العملية بواسطة " + str(account.id)
+        operation.reviewed_by = account.id
+        operation.reviewed_at = int(time.time())
+        record_action(db, member, account, "army.operation.cancelled", operation.leader_account_id, f"operation={operation.id}", "cancelled")
+        db.commit()
+        return {"success":True,"operation_id":operation.id,"status":"cancelled"}
 
     @app.get("/v95/army/operations/me")
     def v95_army_operations_me(account=Depends(current_account), db=Depends(db_dep)):
