@@ -587,11 +587,6 @@ func fetch_faction_action_log(limit: int = 50) -> Error:
 func claim_faction_salary() -> Error:
     return _send("faction_salary", "/factions/salary", HTTPClient.METHOD_POST, {}, true)
 
-func grant_property_access(property_id: int, account_id: int, access_level: String = "guest") -> Error:
-    return _send("property_access_grant", "/properties/" + str(property_id) + "/access", HTTPClient.METHOD_POST, {"account_id":account_id,"access_level":access_level}, true)
-
-func revoke_property_access(property_id: int, account_id: int) -> Error:
-    return _send("property_access_revoke", "/properties/" + str(property_id) + "/access/" + str(account_id), HTTPClient.METHOD_DELETE, {}, true)
 
 func collect_business_income() -> Error:
     return _send("business_collect", "/business/collect", HTTPClient.METHOD_POST, {}, true)
