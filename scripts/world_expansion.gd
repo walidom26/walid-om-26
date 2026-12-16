@@ -1571,6 +1571,20 @@ func _add_lamp(pos: Vector3) -> void:
 	glow.visible = _night_lighting_enabled
 	glow.add_to_group("world_street_lamp_light")
 	anchor.add_child(glow)
+	var bulb := MeshInstance3D.new()
+	bulb.name = "WarmLampBulb"
+	var bulb_mesh := SphereMesh.new()
+	bulb_mesh.radius = 0.11
+	bulb_mesh.height = 0.22
+	bulb.mesh = bulb_mesh
+	var bulb_material := StandardMaterial3D.new()
+	bulb_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bulb_material.albedo_color = Color("#ffe4b0")
+	bulb_material.emission_enabled = true
+	bulb_material.emission = Color("#ffca79")
+	bulb_material.emission_energy_multiplier = 2.0
+	bulb.material_override = bulb_material
+	glow.add_child(bulb)
 
 
 ## Called by the root's authoritative day/night state. Only streamed lamps exist.
