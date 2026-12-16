@@ -130,6 +130,14 @@ public_list=client.get('/vehicles/market-listings',headers=headers(buyer_token))
 assert public_list.status_code==200 and any(row["id"]==market_listing_id and row["seller_name"]=="SellerV19" and "seller_id" not in row for row in public_list.json())
 filtered=client.get('/vehicles/market-listings?min_price=60000&max_price=65000&model_id=compact_sedan',headers=headers(buyer_token))
 assert filtered.status_code==200 and len(filtered.json())==1 and filtered.json()[0]["vehicle_id"]==market_vehicle_id
+with SessionLocal() as db:
+    db.get(Account,buyer_id).server_id="closed-2"
+    db.commit()
+assert client.get('/vehicles/market-listings',headers=headers(buyer_token)).json()==[]
+assert client.post(f'/vehicles/market-listings/{market_listing_id}/buy',headers=headers(buyer_token)).status_code==409
+with SessionLocal() as db:
+    db.get(Account,buyer_id).server_id="main"
+    db.commit()
 assert client.post(f'/vehicles/{market_vehicle_id}/sale-offers',headers=headers(seller_token),json={"buyer_account_id":buyer_id,"price":60000}).status_code==409
 assert client.post('/auction/listings',headers=headers(seller_token),json={"item_type":"vehicle","item_id":market_vehicle_id,"title":"duplicate listing","start_price":1000}).status_code==409
 assert client.post(f'/vehicles/market-listings/{market_listing_id}/cancel',headers=headers(outsider_token)).status_code==404
