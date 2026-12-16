@@ -98,6 +98,10 @@ class VehicleLifestyleUiTests(unittest.TestCase):
             signature = BACKEND[start:BACKEND.index("\n", start)]
             self.assertIn("serialized_write_db_dep", signature, function_name)
         self.assertIn("active_market_listing=db.scalar(select(UsedVehicleListing)", BACKEND)
+        self.assertIn("Account.server_id==account.server_id", BACKEND)
+        self.assertIn("Used-car listings are limited to the same server", BACKEND)
+        self.assertIn('"seller_name":seller.display_name', BACKEND)
+        self.assertIn('seller_name = str(listing.get("seller_name", "لاعب"))', GARAGE)
         self.assertIn('"seller_name":seller.display_name', BACKEND)
         self.assertIn('seller_name = str(listing.get("seller_name", "لاعب"))', GARAGE)
 
