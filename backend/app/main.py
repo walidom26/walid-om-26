@@ -3353,12 +3353,12 @@ def create_used_vehicle_listing(data:UsedVehicleListingIn,account:Account=Depend
 def browse_used_vehicle_listings(model_id:Optional[str]=Query(default=None,min_length=2,max_length=48),min_price:Optional[int]=Query(default=None,ge=1),max_price:Optional[int]=Query(default=None,ge=1),limit:int=Query(default=50,ge=1,le=100),offset:int=Query(default=0,ge=0,le=10000),account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     if min_price is not None and max_price is not None and min_price>max_price: raise HTTPException(400,"Minimum price exceeds maximum price")
     now=int(time.time())
-    query=select(UsedVehicleListing,OwnedVehicle).join(OwnedVehicle,OwnedVehicle.id==UsedVehicleListing.vehicle_id).where(UsedVehicleListing.status=="open",UsedVehicleListing.expires_at>now,OwnedVehicle.stored==True)
+    query=select(UsedVehicleListing,OwnedVehicle,Profile).join(OwnedVehicle,OwnedVehicle.id==UsedVehicleListing.vehicle_id).join(Profile,Profile.account_id==UsedVehicleListing.seller_id).where(UsedVehicleListing.status=="open",UsedVehicleListing.expires_at>now,OwnedVehicle.stored==True)
     if model_id: query=query.where(OwnedVehicle.model_id==model_id)
     if min_price is not None: query=query.where(UsedVehicleListing.price>=min_price)
     if max_price is not None: query=query.where(UsedVehicleListing.price<=max_price)
     rows=db.execute(query.order_by(UsedVehicleListing.created_at.desc(),UsedVehicleListing.id.desc()).offset(offset).limit(limit)).all()
-    return [{"id":listing.id,"vehicle_id":vehicle.id,"seller_id":listing.seller_id,"model_id":vehicle.model_id,"display_name":vehicle.display_name,"color":vehicle.color,"health":vehicle.health,"fuel":vehicle.fuel,"odometer":vehicle.odometer,"price":listing.price,"expires_at":listing.expires_at,"created_at":int(listing.created_at.timestamp()) if listing.created_at else 0} for listing,vehicle in rows]
+    return [{"id":listing.id,"vehicle_id":vehicle.id,"seller_name":seller.display_name,"model_id":vehicle.model_id,"display_name":vehicle.display_name,"color":vehicle.color,"health":vehicle.health,"fuel":vehicle.fuel,"odometer":vehicle.odometer,"price":listing.price,"expires_at":listing.expires_at,"created_at":int(listing.created_at.timestamp()) if listing.created_at else 0} for listing,vehicle,seller in rows]
 
 @app.post("/vehicles/market-listings/{listing_id}/buy")
 def buy_used_vehicle_listing(listing_id:int,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
