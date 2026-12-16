@@ -1,0 +1,42 @@
+name: V91 Server-Authoritative Banking
+
+on:
+  pull_request:
+    branches: [main, feature/v87-property-management-dashboard]
+    paths:
+      - "backend/app/main.py"
+      - "backend/tests/v91_banking_test.py"
+      - "scripts/main.gd"
+      - "scripts/systems/api_client.gd"
+      - "scripts/systems/banking_dashboard.gd"
+      - "tests/test_banking_dashboard.py"
+      - ".github/workflows/v91-banking-dashboard.yml"
+  push:
+    branches: [main]
+    paths:
+      - "backend/app/main.py"
+      - "backend/tests/v91_banking_test.py"
+      - "scripts/main.gd"
+      - "scripts/systems/api_client.gd"
+      - "scripts/systems/banking_dashboard.gd"
+      - "tests/test_banking_dashboard.py"
+      - ".github/workflows/v91-banking-dashboard.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  banking:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install backend requirements
+        run: pip install -r backend/requirements.txt
+      - name: Exercise cash and bank endpoints
+        working-directory: backend
+        run: python -m pytest tests/v91_banking_test.py -q
+      - name: Validate Godot banking integration contracts
+        run: python tests/test_banking_dashboard.py
