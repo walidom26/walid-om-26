@@ -1004,7 +1004,8 @@ func _create_commercial_venues() -> void:
 		{"id": "luxury_dealership", "asset": "external/cc0_buildings/glass_skyscraper_tower.glb", "position": Vector3(300,0,88), "scale": 0.48},
 		{"id": "legendary_dealership", "asset": "external/cc0_buildings/hotel_building.glb", "position": Vector3(300,0,190), "scale": 0.52},
 		{"id": "motorcycle_dealership", "asset": "external/cc0_buildings/corner_grocery_store.glb", "position": Vector3(-268,0,172), "scale": 0.60},
-		{"id": "sports_dealership", "asset": "external/cc0_buildings/modern_office_skyscraper.glb", "position": Vector3(412,0,342), "scale": 0.50}
+		{"id": "sports_dealership", "asset": "external/cc0_buildings/modern_office_skyscraper.glb", "position": Vector3(412,0,342), "scale": 0.50},
+		{"id": "commercial_dealership", "asset": "external/cc0_buildings/industrial_metal_warehouse.glb", "position": Vector3(-420,0,360), "scale": 0.58}
 	]
 	for venue in venues:
 		_add_commercial_venue(str(venue["id"]), str(venue["asset"]),
