@@ -445,8 +445,6 @@ func collect_business_income() -> Error:
 func withdraw_business_income() -> Error:
     return _send("business_withdraw", "/business/withdraw", HTTPClient.METHOD_POST, {}, true)
 
-func cancel_auction(listing_id: int) -> Error:
-    return _send("auction_cancel", "/auction/listings/" + str(listing_id) + "/cancel", HTTPClient.METHOD_POST, {}, true)
 
 func fetch_character_appearance() -> Error:
     return _send("appearance_fetch", "/character/appearance", HTTPClient.METHOD_GET, {}, true)
