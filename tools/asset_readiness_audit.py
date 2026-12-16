@@ -13,8 +13,19 @@ ASSET_ROOT = ROOT / "assets"
 EXTENSIONS = {".glb", ".gltf", ".fbx", ".obj", ".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".exr", ".hdr", ".wav", ".ogg", ".mp3", ".ttf", ".otf"}
 CATEGORY_PATHS = {
     "characters": ["assets/models/characters"],
-    "role_npc_models": ["assets/models/role_npcs"],
-    "clothing": ["assets/models/clothing"],
+    "role_npc_models": ["assets/models/role_npcs", "assets/models/user_pack/vinish_casual_people"],
+    "job_npc_models": [
+        "assets/models/role_npcs",
+        "assets/models/submitted_materials/source_archive/شخصيات و الزي الرسمي  الفصائل/مكانيكي",
+    ],
+    "faction_uniform_models": [
+        "assets/models/submitted_materials/source_archive/شخصيات و الزي الرسمي  الفصائل/الجيش",
+        "assets/models/submitted_materials/source_archive/شخصيات و الزي الرسمي  الفصائل/الحرس الجمهوري",
+        "assets/models/submitted_materials/source_archive/شخصيات و الزي الرسمي  الفصائل/شرطة",
+        "assets/models/submitted_materials/source_archive/شخصيات و الزي الرسمي  الفصائل/الطب",
+    ],
+    "clothing": ["assets/models/clothing", "assets/models/characters/makehuman/clothing"],
+    "hair": ["assets/models/characters/makehuman/hair"],
     "vehicles": ["assets/models/vehicles"],
     "buildings": ["assets/models/buildings", "assets/models/user_pack/new_city_bundle"],
     "props": ["assets/models/props", "assets/models/user_pack/costa_vista_cc0/models/props"],
@@ -28,7 +39,7 @@ CATEGORY_PATHS = {
     "pbr_textures": ["assets/textures/pbr"],
     "audio": ["assets/audio"],
     # New CC0 intake batches are counted separately from existing production assets.
-    "mint_cc0_architecture_and_interiors": ["assets/models/external/mint_cc0"],
+    "mint_cc0_architecture_and_interiors": [\n        "assets/models/external/mint_cc0", "assets/models/external/cc0_mint",\n    ],
     "additional_vehicle_models": ["assets/models/external/mint_vehicle_towers/vehicles"],
     "premium_building_models": ["assets/models/external/mint_vehicle_towers/glass_towers_and_premium_buildings"],
     "world_detail_models": ["assets/models/external/mint_world_detail"],
