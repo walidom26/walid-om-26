@@ -1,0 +1,29 @@
+name: V92 Atomic Shop Purchases
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "backend/app/main.py"
+      - "backend/tests/test_v92_shop_purchases.py"
+      - ".github/workflows/v92-atomic-shop-purchases.yml"
+  push:
+    branches: [main]
+    paths:
+      - "backend/app/main.py"
+      - "backend/tests/test_v92_shop_purchases.py"
+      - ".github/workflows/v92-atomic-shop-purchases.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  shop-purchase-contract:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Validate atomic shop purchases
+        run: python backend/tests/test_v92_shop_purchases.py
