@@ -178,8 +178,19 @@ class CityVenueTests(unittest.TestCase):
         self.assertIn("func open_dealership(dealer_id: String) -> void:", dashboard)
         self.assertIn('"Commercial Dealership"', self.main)
         self.assertIn('return ["delivery_van","city_bus","cargo_truck"]', self.main)
-        for dealer_id in ["regular", "luxury", "motorcycles", "sports", "legendary", "commercial"]:
-            self.assertIn('"id":"%s"' % dealer_id, self.main)
+        # The world catalog's physical venue IDs must resolve to the six
+        # concise inventory categories used by the dealership dashboard.
+        venue_to_dealer = {
+            "standard_dealership": "regular",
+            "luxury_dealership": "luxury",
+            "motorcycle_dealership": "motorcycles",
+            "sports_dealership": "sports",
+            "legendary_dealership": "legendary",
+            "commercial_dealership": "commercial",
+        }
+        for venue_id, dealer_id in venue_to_dealer.items():
+            self.assertIn('"%s": "%s"' % (venue_id, dealer_id), dashboard)
+        self.assertIn('str(payload.get("dealership_id", "regular"))', self.main)
         self.assertIn('vehicle.add_to_group("local_player_vehicle")', self.main)
         self.assertIn("player.global_position = vehicle.global_position", self.main)
         interaction_zone = (ROOT / "scripts/systems/interaction_zone.gd").read_text(encoding="utf-8")
