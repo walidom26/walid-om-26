@@ -2805,38 +2805,73 @@ def list_furniture(property_id:int,account:Account=Depends(current_account),db:S
 
 
 @app.post("/auction/settle-expired")
-def settle_expired_auctions(actor:Account=Depends(admin_account),db:Session=Depends(db_dep)):
-    now=int(time.time()); rows=db.scalars(select(AuctionListing).where(AuctionListing.status=="open",AuctionListing.ends_at<=now).with_for_update()).all(); settled=[]
-    for row in rows:
+def settle_expired_auctions(actor:Account=Depends(admin_account),db:Session=Depends(serialized_write_db_dep)):
+    now=int(time.time())
+    # Read IDs first, then lock and settle one listing at a time. This avoids holding
+    # a batch of listing locks while waiting on player wallets.
+    listing_ids=db.scalars(
+        select(AuctionListing.id)
+        .where(AuctionListing.status=="open",AuctionListing.ends_at<=now)
+        .order_by(AuctionListing.id.asc())
+        .limit(100)
+    ).all()
+    settled=[]
+    for listing_id in listing_ids:
+        row=db.scalar(select(AuctionListing).where(AuctionListing.id==listing_id).with_for_update())
+        if not row or row.status!="open" or row.ends_at>now:
+            continue
+        vehicle=None
+        property_row=None
+        if row.item_type=="vehicle":
+            vehicle=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==int(row.item_ref)).with_for_update())
+        elif row.item_type=="property" and row.highest_bidder_id:
+            property_row=db.scalar(select(OwnedProperty).where(OwnedProperty.id==int(row.item_ref)).with_for_update())
+
         if row.highest_bidder_id:
-            seller=db.scalar(select(Profile).where(Profile.account_id==row.seller_id)); buyer=db.scalar(select(Profile).where(Profile.account_id==row.highest_bidder_id))
-            if seller and buyer:
-                if row.item_type=="vehicle":
-                    obj=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==int(row.item_ref)).with_for_update())
-                    if obj and obj.owner_account_id==row.seller_id and not obj.stored and not obj.lease_token and obj.lease_until<=now:
-                        obj.owner_account_id=row.highest_bidder_id; obj.stored=True; obj.locked=True; obj.lease_token=None; obj.lease_until=0
-                        seller.bank+=row.highest_bid; row.status="sold"
-                        db.add(WalletTransaction(account_id=row.seller_id,amount=row.highest_bid,kind="auction_sale",reason=f"Auction #{row.id}"))
-                    else:
-                        buyer.bank+=row.highest_bid; row.status="cancelled"
-                        db.add(WalletTransaction(account_id=row.highest_bidder_id,amount=row.highest_bid,kind="auction_refund",reason=f"Invalid vehicle auction #{row.id}"))
-                else:
-                    obj=db.get(OwnedProperty,int(row.item_ref))
-                    if obj and obj.owner_account_id==row.seller_id:
-                        obj.owner_account_id=row.highest_bidder_id; seller.bank+=row.highest_bid; row.status="sold"
-                        db.add(WalletTransaction(account_id=row.seller_id,amount=row.highest_bid,kind="auction_sale",reason=f"Auction #{row.id}"))
-                    else:
-                        buyer.bank+=row.highest_bid; row.status="cancelled"
-                        db.add(WalletTransaction(account_id=row.highest_bidder_id,amount=row.highest_bid,kind="auction_refund",reason=f"Invalid property auction #{row.id}"))
-            else: row.status="cancelled"
-        else:
+            wallets=_lock_auction_profiles(db,[row.seller_id,row.highest_bidder_id])
+            seller=wallets.get(row.seller_id)
+            buyer=wallets.get(row.highest_bidder_id)
+            if not buyer:
+                # Escrow cannot safely be released without a destination wallet.
+                settled.append({"listing_id":row.id,"status":"review_required"})
+                continue
+            item_valid=False
             if row.item_type=="vehicle":
-                obj=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==int(row.item_ref)).with_for_update())
-                if obj and obj.owner_account_id==row.seller_id:
-                    obj.stored=True; obj.locked=True; obj.lease_token=None; obj.lease_until=0
+                item_valid=bool(vehicle and vehicle.owner_account_id==row.seller_id and not vehicle.stored and not vehicle.lease_token and vehicle.lease_until<=now)
+            elif row.item_type=="property":
+                item_valid=bool(property_row and property_row.owner_account_id==row.seller_id)
+            if seller and item_valid and row.seller_id!=row.highest_bidder_id:
+                if row.item_type=="vehicle":
+                    vehicle.owner_account_id=row.highest_bidder_id
+                    vehicle.stored=True
+                    vehicle.locked=True
+                    vehicle.lease_token=None
+                    vehicle.lease_until=0
+                else:
+                    property_row.owner_account_id=row.highest_bidder_id
+                seller.bank+=row.highest_bid
+                row.status="sold"
+                db.add(WalletTransaction(account_id=row.seller_id,amount=row.highest_bid,kind="auction_sale",reason=f"Auction #{row.id}"))
+            else:
+                # Invalid item or missing seller wallet: refund the escrowed bidder.
+                buyer.bank+=row.highest_bid
+                row.status="cancelled"
+                db.add(WalletTransaction(account_id=row.highest_bidder_id,amount=row.highest_bid,kind="auction_refund",reason=f"Invalid or unsettled auction #{row.id}"))
+                if vehicle and vehicle.owner_account_id==row.seller_id:
+                    vehicle.stored=True
+                    vehicle.locked=True
+                    vehicle.lease_token=None
+                    vehicle.lease_until=0
+        else:
+            if vehicle and vehicle.owner_account_id==row.seller_id:
+                vehicle.stored=True
+                vehicle.locked=True
+                vehicle.lease_token=None
+                vehicle.lease_until=0
             row.status="expired"
         settled.append({"listing_id":row.id,"status":row.status})
-    db.commit(); return {"success":True,"settled":settled}
+    db.commit()
+    return {"success":True,"settled":settled}
 
 
 def _faction_leave_leader_threshold(faction_id: str) -> int:
