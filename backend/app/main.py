@@ -1372,7 +1372,7 @@ def me(account: Account = Depends(current_account), db: Session = Depends(db_dep
     if not p: raise HTTPException(404, "Profile missing")
     return {"account_id":account.id,"email":account.email,"role":account.role,"profile":{"display_name":p.display_name,"level":p.level,"xp":p.xp,"cash":p.cash,"bank":p.bank,"faction":p.faction,"job":p.job,"wanted":p.wanted,"jail_until":p.jail_until,"last_position":[p.last_x,p.last_y,p.last_z]}}
 @app.post("/wallet/transfer")
-def transfer(data: TransferIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+def transfer(data: TransferIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
     sender = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
     recipient_account = db.scalar(select(Account).where(Account.email == data.recipient_email.strip().lower()))
     recipient = db.scalar(select(Profile).where(Profile.account_id == recipient_account.id).with_for_update()) if recipient_account else None
@@ -4427,7 +4427,7 @@ def v22_ledger(limit:int=100,account:Account=Depends(current_account),db:Session
     rows=db.scalars(select(V22EconomyAudit).where(V22EconomyAudit.account_id==account.id).order_by(V22EconomyAudit.id.desc()).limit(max(1,min(limit,200)))).all()
     return [dict(reference=r.reference,currency=("USD" if r.currency in ("WCR","USD") else r.currency),pocket=r.pocket,delta=r.delta,before=r.before_balance,after=r.after_balance,kind=r.kind,memo=r.memo,created_at=r.created_at.isoformat()) for r in rows]
 @app.post("/v22/economy/transfer")
-def v22_transfer(data:V22TransferIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+def v22_transfer(data:V22TransferIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     # Idempotency is enforced by the audit reference, and both sides commit together.
     ref="V22-XFER-"+data.idempotency_key
     request_fingerprint=f"to:{data.recipient_account_id}|amount:{data.amount}|from:{data.from_pocket}|to:{data.to_pocket}|memo:{data.memo}"
