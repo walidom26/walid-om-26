@@ -29,6 +29,16 @@ def test_decay_is_capped_at_zero_for_long_absence():
     assert decayed_needs(40, 60, 0, 200 * 3600) == (0, 0)
 
 
+def test_needs_update_uses_the_same_decay_rule_before_applying_adjustments():
+    source = SOURCE.read_text(encoding="utf-8")
+    start = source.index("def update_needs(")
+    end = source.index("\n@app.get(\"/needs\")", start)
+    body = source[start:end]
+    decay_line = body.index("_decayed_needs(row.hunger, row.thirst, row.last_update, now)")
+    adjustment_line = body.index("row.hunger=max(0,min(100,row.hunger+data.hunger_delta))")
+    assert decay_line < adjustment_line
+
+
 def test_consuming_food_or_drink_applies_elapsed_decay_before_restoration():
     source = SOURCE.read_text(encoding="utf-8")
     start = source.index("def use_inventory_item(")
