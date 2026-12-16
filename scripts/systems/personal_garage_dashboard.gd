@@ -583,7 +583,7 @@ func _render_used_vehicle_market(rows: Array) -> void:
             continue
         var listing_id := int(listing.get("id", 0))
         var vehicle_id := int(listing.get("vehicle_id", 0))
-        var seller_id := int(listing.get("seller_id", 0))
+        var seller_name := str(listing.get("seller_name", "لاعب"))
         var card := PanelContainer.new()
         _market_list.add_child(card)
         var content := VBoxContainer.new()
@@ -595,7 +595,7 @@ func _render_used_vehicle_market(rows: Array) -> void:
         condition.text = "الحالة %d/1000 | الوقود %.0f%% | المسافة %.1f كم" % [int(listing.get("health", 1000)), float(listing.get("fuel", 100.0)), float(listing.get("odometer", 0.0))]
         content.add_child(condition)
         var details := Label.new()
-        details.text = "إعلان #%d | البائع #%d | المركبة #%d" % [listing_id, seller_id, vehicle_id]
+        details.text = "إعلان #%d | البائع: %s" % [listing_id, seller_name]
         content.add_child(details)
         var owned_by_me := false
         for owned in _vehicles:
