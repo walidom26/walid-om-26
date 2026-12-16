@@ -9,7 +9,9 @@ MANIFEST = ROOT / "assets/models/external/cc0_mint/asset_manifest.json"
 def test_cc0_furniture_manifest_and_payloads():
     data = json.loads(MANIFEST.read_text(encoding="utf-8"))
     assert data["license"] == "CC0-1.0"
-    assert data["model_count"] == len(data["assets"]) == 11
+    assert data["model_count"] == len(data["assets"]) == 24
+    assert sum(item["category"] == "furniture" for item in data["assets"]) == 11
+    assert sum(item["category"] == "buildings" for item in data["assets"]) == 13
     assert data["asset_bytes_total"] == sum(int(item["expected_bytes"]) for item in data["assets"])
     seen = set()
     for item in data["assets"]:
