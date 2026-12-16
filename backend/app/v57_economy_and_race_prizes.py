@@ -18,16 +18,10 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 GAME_TZ = timezone(timedelta(hours=1))
 RACE_PRIZES = {
-    1: {"cash": 1_000_000, "gold": 15},
-    2: {"cash": 700_000, "gold": 10},
-    3: {"cash": 400_000, "gold": 5},
-    4: {"cash": 200_000, "gold": 0},
-    5: {"cash": 100_000, "gold": 0},
-    6: {"cash": 50_000, "gold": 0},
-    7: {"cash": 28_000, "gold": 0},
-    8: {"cash": 14_000, "gold": 0},
-    9: {"cash": 7_000, "gold": 0},
-    10: {"cash": 5_000, "gold": 0},
+    1: {"cash": 800_000, "gold": 30},
+    2: {"cash": 500_000, "gold": 20},
+    3: {"cash": 300_000, "gold": 10},
+    **{rank: {"cash": 100_000, "gold": 0} for rank in range(4, 11)},
 }
 
 
@@ -97,11 +91,11 @@ def register_v57_economy(app: FastAPI, engine, SessionLocal, current_account,
             local_fridays = []
             for run in runs:
                 local_start = datetime.fromtimestamp(run.started_at, timezone.utc).astimezone(GAME_TZ)
-                if local_start.weekday() != 4 or not (20 <= local_start.hour < 22):
-                    raise HTTPException(409, "المحاولة ليست ضمن نافذة سباق الجمعة من 20:00 إلى 22:00")
+                if local_start.weekday() not in (1, 4) or not (20 <= local_start.hour < 22):
+                    raise HTTPException(409, "المحاولة ليست ضمن نافذة سباق الثلاثاء أو الجمعة من 20:00 إلى 22:00")
                 local_fridays.append(local_start.date().isoformat())
             if len(set(local_fridays)) != 1:
-                raise HTTPException(409, "يجب أن تكون النتائج من نفس سباق الجمعة")
+                raise HTTPException(409, "يجب أن تكون النتائج من نفس سباق الثلاثاء أو الجمعة")
             week_key = local_fridays[0]
             paid = []
             for rank, run in enumerate(runs, start=1):
@@ -113,7 +107,7 @@ def register_v57_economy(app: FastAPI, engine, SessionLocal, current_account,
                     EconomyLedger.reference.like(f"city_sprint:{week_key}:%"),
                 ))
                 if prior_week_award or db.scalar(select(EconomyLedger).where(EconomyLedger.reference == reference)):
-                    raise HTTPException(409, "لا يمكن للاعب الحصول على أكثر من جائزة واحدة في سباق الجمعة نفسه")
+                    raise HTTPException(409, "لا يمكن للاعب الحصول على أكثر من جائزة واحدة في السباق نفسه")
                 profile = db.scalar(select(Profile).where(Profile.account_id == run.account_id).with_for_update())
                 if profile is None:
                     raise HTTPException(404, "ملف أحد الفائزين غير موجود")
