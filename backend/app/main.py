@@ -3026,7 +3026,11 @@ def set_faction_rank(data:FactionRankIn,actor:Account=Depends(admin_account),db:
 def grant_property_access(property_id:int,data:PropertyAccessIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     prop=db.get(OwnedProperty,property_id)
     if not prop or prop.owner_account_id!=account.id: raise HTTPException(404,"Owned property not found")
-    if data.account_id==account.id or not db.get(Account,data.account_id): raise HTTPException(400,"Invalid guest account")
+    guest = db.get(Account, data.account_id)
+    if data.account_id == account.id or not guest:
+        raise HTTPException(400, "Invalid guest account")
+    if guest.server_id != account.server_id:
+        raise HTTPException(400, "Property access can only be granted to an account on the same server")
     row=db.scalar(select(PropertyAccess).where(PropertyAccess.property_id==property_id,PropertyAccess.account_id==data.account_id))
     if row: row.access_level=data.access_level
     else: db.add(PropertyAccess(property_id=property_id,account_id=data.account_id,access_level=data.access_level))
