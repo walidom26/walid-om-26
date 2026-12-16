@@ -28,6 +28,12 @@ jobs:
         with:
           lfs: true
 
+      - name: Fetch checksum-verified CC0 city and furniture models
+        run: python tools/fetch_cc0_city_assets.py
+
+      - name: Fetch checksum-verified MakeHuman body, clothing and hair
+        run: python tools/fetch_makehuman_clothing.py
+
       - name: Configure production API and content endpoints when repository variables are set
         env:
           WISE_CITY_API_BASE_URL: ${{ vars.WISE_CITY_API_BASE_URL }}
@@ -459,7 +465,8 @@ jobs:
           for test_script in \
             tests/test_charactercreator_assets_runtime.gd \
             tests/test_charactercreator_wardrobe_runtime.gd \
-            tests/test_character_visual_wardrobe_runtime.gd; do
+            tests/test_character_visual_wardrobe_runtime.gd \
+            tests/test_makehuman_character_runtime.gd; do
             log_file="/tmp/$(basename "$test_script" .gd).log"
             "$GODOT_BIN" --headless --path . --script "$test_script" 2>&1 | tee "$log_file"
             if grep -E '^(ERROR:|SCRIPT ERROR:|Parse Error:|\[.*Test\] FAIL)' "$log_file"; then
@@ -819,6 +826,8 @@ jobs:
           python tests/test_project_integrity.py
           python tests/test_account_server_flow_contract.py
           python tests/test_vehicle_assets.py
+          python tests/test_cc0_asset_fetcher.py
+          python tests/test_makehuman_clothing_assets.py
           python tests/test_city_venues.py
           python tests/test_hospital_three_floor_layout.py
           python tests/test_hospital_medical_supply.py
