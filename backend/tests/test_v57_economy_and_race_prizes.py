@@ -20,16 +20,10 @@ def test_city_sprint_is_capped_at_100_and_exposes_requested_prizes():
     assert event["capacity"] == 100
     assert event["max_participants"] == 100
     assert event["prizes"] == [
-        {"rank": 1, "cash": 1_000_000, "gold": 15},
-        {"rank": 2, "cash": 700_000, "gold": 10},
-        {"rank": 3, "cash": 400_000, "gold": 5},
-        {"rank": 4, "cash": 200_000, "gold": 0},
-        {"rank": 5, "cash": 100_000, "gold": 0},
-        {"rank": 6, "cash": 50_000, "gold": 0},
-        {"rank": 7, "cash": 28_000, "gold": 0},
-        {"rank": 8, "cash": 14_000, "gold": 0},
-        {"rank": 9, "cash": 7_000, "gold": 0},
-        {"rank": 10, "cash": 5_000, "gold": 0},
+        {"rank": 1, "cash": 800_000, "gold": 30},
+        {"rank": 2, "cash": 500_000, "gold": 20},
+        {"rank": 3, "cash": 300_000, "gold": 10},
+        *[{"rank": rank, "cash": 100_000, "gold": 0} for rank in range(4, 11)],
     ]
 
 
@@ -48,3 +42,12 @@ def test_new_player_wallet_uses_usd_and_gold_as_separate_balances():
     assert data["bank"] == 10000
     assert data["gold"] == 0
     assert data["currency_labels"] == {"cash": "$", "bank": "$", "gold": "Gold"}
+
+
+def test_race_prize_contract_has_no_extra_cash_or_gold_for_places_four_to_ten():
+    from app.v57_economy_and_race_prizes import RACE_PRIZES
+    assert RACE_PRIZES[1] == {"cash": 800_000, "gold": 30}
+    assert RACE_PRIZES[2] == {"cash": 500_000, "gold": 20}
+    assert RACE_PRIZES[3] == {"cash": 300_000, "gold": 10}
+    assert all(RACE_PRIZES[rank] == {"cash": 100_000, "gold": 0} for rank in range(4, 11))
+    assert len(RACE_PRIZES) == 10
