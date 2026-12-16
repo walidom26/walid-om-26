@@ -10,6 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from tools.fetch_cc0_city_assets import MANIFEST, validate_glb
+from tools.import_cc0_hospital_assets import validate_asset_payload
 
 
 class CC0AssetFetchTests(unittest.TestCase):
@@ -38,6 +39,14 @@ class CC0AssetFetchTests(unittest.TestCase):
         payload = b"version https://git-lfs.github.com/spec/v1"
         with self.assertRaisesRegex(ValueError, "not a binary glTF"):
             validate_glb(payload, "0" * 64, len(payload))
+
+    def test_hospital_importer_checks_content_addressed_sha256(self):
+        payload = b"glTF" + struct.pack("<II", 2, 128) + bytes(116)
+        record = {"id": "test-bed", "source_asset_id": hashlib.sha256(payload).hexdigest(), "bytes": len(payload)}
+        self.assertEqual(validate_asset_payload(record, payload), record["source_asset_id"])
+        record["source_asset_id"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+            validate_asset_payload(record, payload)
 
     def test_rejects_declared_length_mismatch(self):
         payload = b"glTF" + struct.pack("<II", 2, 256) + bytes(116)
