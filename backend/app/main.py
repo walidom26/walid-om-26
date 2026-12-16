@@ -3469,6 +3469,9 @@ def use_inventory_item(data:UseItemIn,account:Account=Depends(current_account),d
     effects={"water":(0,35),"soda":(0,25),"sandwich":(30,5),"burger":(40,0),"meal":(50,20)}
     if data.item_id not in effects:
         raise HTTPException(400,"This item cannot be consumed")
+    # Serialize all consumption for this account so concurrent different items
+    # cannot race to create/update the single PlayerNeeds row.
+    db.scalar(select(Account).where(Account.id==account.id).with_for_update())
     item=db.scalar(
         select(PlayerItem)
         .where(PlayerItem.account_id==account.id,PlayerItem.item_id==data.item_id)
