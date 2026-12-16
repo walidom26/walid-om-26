@@ -57,6 +57,9 @@ class VehicleLifestyleUiTests(unittest.TestCase):
         self.assertIn('"motorcycles"', DEALERSHIP)
         self.assertIn('"sports"', DEALERSHIP)
         self.assertIn('"legendary"', DEALERSHIP)
+        self.assertIn('"commercial"', DEALERSHIP)
+        self.assertIn('category in ["truck", "bus", "delivery", "commercial", "heavy"]', DEALERSHIP)
+        self.assertIn("Used vehicles are deliberately excluded", DEALERSHIP)
         self.assertIn('item.get("category", "")', DEALERSHIP)
         self.assertNotIn('item.get("dealership_id"', DEALERSHIP)
 
