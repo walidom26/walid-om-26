@@ -370,6 +370,21 @@ jobs:
             exit 1
           fi
 
+      - name: Verify separate Republican Guard custody wings at runtime
+        run: |
+          set -o pipefail
+          GODOT_BIN="$(find "$HOME/.local/share/godot/godot_executable" -maxdepth 1 -type f -name 'Godot*linux.x86_64' -print -quit)"
+          if [ -z "$GODOT_BIN" ]; then
+            echo "Godot executable was not found after export setup."
+            exit 1
+          fi
+          chmod +x "$GODOT_BIN"
+          "$GODOT_BIN" --headless --path . --script tests/test_guard_custody_runtime.gd 2>&1 | tee /tmp/godot-guard-custody.log
+          if grep -E '^(ERROR:|SCRIPT ERROR:|Parse Error:|\\[GuardCustodyTest\\] FAIL)' /tmp/godot-guard-custody.log; then
+            echo "Republican Guard custody runtime test failed."
+            exit 1
+          fi
+
       - name: Verify real-player-only remote lifecycle
         run: |
           set -o pipefail
