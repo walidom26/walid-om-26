@@ -2193,6 +2193,9 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             ApiClient.fetch_v27_faction_duty_status()
         "v27_faction_duty_status":
             GameCore.profile.faction_on_duty = bool(payload.get("on_duty", false))
+            if str(payload.get("faction_id", "")).to_lower() == "police":
+                GameCore.profile.police_on_duty = bool(payload.get("on_duty", false))
+                _refresh_player_uniform()
             _online_feedback("حالة الدوام: " + ("نشط" if bool(payload.get("on_duty", false)) else "منتهٍ") + " | مدة الحضور: " + str(int(payload.get("elapsed_seconds", 0))) + " ثانية.")
         "faction_leave_request":
             _online_feedback("تم إرسال طلب الإجازة إلى قيادة الفصيل.")
