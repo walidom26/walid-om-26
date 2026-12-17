@@ -2149,6 +2149,7 @@ func _create_capture_mountain_environment(center: Vector3, mountain_height: floa
 			var step_size := Vector3(8.0, 0.7, 4.2) if route_index == 0 else Vector3(3.8, 0.55, 2.8)
 			var stair := _add_capture_static_box(hill, "MountainAscent_%d_Step_%02d" % [route_index + 1, step_index + 1],
 				pos, step_size, _get_material(CONCRETE))
+			stair.add_to_group("wise_city_capture_mountain_routes")
 			stair.set_meta("ascent_route", ["main_wide","secondary_narrow","rock_scramble"][route_index])
 			if route_index == 2:
 				stair.set_meta("surface_style", "rough_rock_step")
@@ -2171,6 +2172,7 @@ func _create_capture_mountain_environment(center: Vector3, mountain_height: floa
 	var tower_surface_y := mountain_height * sqrt(maxf(0.0, 1.0 - (tower_radius * tower_radius) / (132.0 * 132.0)))
 	tower.position = Vector3(-13.0, tower_surface_y, 9.0)
 	tower.add_to_group("wise_city_capture_landmarks")
+	tower.add_to_group("wise_city_capture_watchtowers")
 	tower.set_meta("tower_height_m", 6.0)
 	hill.add_child(tower)
 	_add_capture_static_box(tower, "WoodenTowerDeck", Vector3(0, 3.2, 0), Vector3(4.2, 0.3, 4.2), _colored_material(Color("#76583f"), 0.92, 0.0))
@@ -2181,9 +2183,11 @@ func _create_capture_mountain_environment(center: Vector3, mountain_height: floa
 	var tent := _add_capture_static_box(hill, "AbandonedMountainTent",
 		Vector3(18.0, mountain_height * sqrt(maxf(0.0, 1.0 - (sqrt(18.0 * 18.0 + 13.0 * 13.0) * sqrt(18.0 * 18.0 + 13.0 * 13.0)) / (132.0 * 132.0))) + 1.2, -13.0), Vector3(5.0, 2.4, 3.8), _get_material("military_olive"), false)
 	tent.add_to_group("wise_city_capture_landmarks")
+	tent.add_to_group("wise_city_capture_abandoned_tents")
 	var sniper := _add_capture_static_box(hill, "MountainSniperOverlook",
 		Vector3(0.0, mountain_height * sqrt(maxf(0.0, 1.0 - (35.0 * 35.0) / (132.0 * 132.0))) + 0.3, -35.0), Vector3(10.0, 0.6, 7.0), _get_material(METAL))
 	sniper.add_to_group("wise_city_capture_landmarks")
+	sniper.add_to_group("wise_city_capture_sniper_spots")
 	sniper.set_meta("position_role", "high_sniper_spot")
 	var crate := Area3D.new()
 	crate.name = "MountainAmmunitionSupplyCrate"
@@ -2286,9 +2290,9 @@ func _create_capture_city_environment(center: Vector3) -> void:
 				Vector3(3.2, 0.45, 2.4), _get_material(CONCRETE))
 	# A low rooftop bridge links the second and third roofs as a deliberate jump route.
 	var roof_jump := _add_capture_static_box(district, "CityRooftopJumpBridge",
-		Vector3(14.0, 7.55, -8.0), Vector3(16.0, 0.35, 2.2), _get_material(METAL), true)
+		Vector3(0.0, 7.55, -11.0), Vector3(40.0, 0.35, 2.2), _get_material(METAL), true)
 	roof_jump.add_to_group("wise_city_capture_landmarks")
-	roof_jump.set_meta("jump_link", "building_02_to_building_03")
+	roof_jump.set_meta("jump_link", "building_01_to_building_03")
 	# Eight wrecked vehicles: simple damaged silhouettes with physical cover collision.
 	for i in range(8):
 		var angle := TAU * float(i) / 8.0
@@ -2298,8 +2302,9 @@ func _create_capture_city_environment(center: Vector3) -> void:
 	for i in range(6):
 		var angle := TAU * float(i) / 6.0
 		var pos := Vector3(cos(angle) * 34.0, 0.0, sin(angle) * 34.0)
-		_add_capture_static_box(district, "CityRoadBarrier_%02d" % (i + 1), pos,
+		var barrier := _add_capture_static_box(district, "CityRoadBarrier_%02d" % (i + 1), pos,
 			Vector3(5.0, 1.2, 0.8), _colored_material(Color("#d0a044"), 0.78, 0.12))
+		barrier.add_to_group("wise_city_capture_city_barriers")
 	for i in range(12):
 		var angle := TAU * float(i) / 12.0
 		var pos := Vector3(cos(angle) * 61.0, 0.0, sin(angle) * 61.0)
