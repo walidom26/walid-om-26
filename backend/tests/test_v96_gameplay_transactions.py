@@ -177,3 +177,17 @@ def test_daily_rewards_inventory_consumption_and_survival_updates_lock_state():
     assert "Depends(serialized_write_db_dep)" in needs
     assert "select(Account).where(Account.id==account.id).with_for_update()" in needs
     assert "PlayerNeeds.account_id==account.id).with_for_update()" in needs
+
+
+def test_global_registration_and_character_slots_are_serialized():
+    register = source_for("register")
+    character = source_for("create_character")
+    assert "Depends(serialized_write_db_dep)" in register
+    assert "wise_city_email:" in register
+    assert "pg_advisory_xact_lock(hashtext(:lock_key))" in register
+    assert "Depends(serialized_write_db_dep)" in character
+    assert "select(UserAccount).where(UserAccount.id == user.id).with_for_update()" in character
+    assert "wise_city_character_name:" in character
+    assert "pg_advisory_xact_lock(hashtext(:lock_key))" in character
+    assert "A character already exists on this server" in character
+    assert "Character name is already used on this server" in character
