@@ -841,6 +841,9 @@ func get_world_summary() -> Dictionary:
 	return {
 		"world_mode": "single_continuous_city",
 		"onestate_capture_points": get_tree().get_nodes_in_group("onestate_capture_points").size(),
+		"capture_zone_boundaries": get_tree().get_nodes_in_group("wise_city_capture_zone_boundaries").size(),
+		"capture_cover_objects": get_tree().get_nodes_in_group("wise_city_capture_cover").size(),
+		"capture_port_containers": get_tree().get_nodes_in_group("wise_city_capture_port_containers").size(),
 		"gang_headquarters": get_tree().get_nodes_in_group("gang_headquarters").size(),
 		"gang_hq_parking": get_tree().get_nodes_in_group("gang_headquarters_parking").size(),
 		"civic_faction_landmarks": get_tree().get_nodes_in_group("wise_city_civic_landmarks").size(),
@@ -1955,50 +1958,369 @@ func _add_venue_sign(anchor: Node3D, text_value: String) -> void:
 
 
 func _create_onestate_capture_points() -> void:
-	var points: Array[Dictionary] = [
-		{"id":"onestate_capture_01","name":"نقطة الاستيلاء الأولى","position":Vector3(-1000,0,-1000)},
-		{"id":"onestate_capture_02","name":"نقطة الاستيلاء الثانية","position":Vector3(0,0,1500)},
-		{"id":"onestate_capture_03","name":"نقطة الاستيلاء الثالثة","position":Vector3(0,0,3000)}
+	var zones: Array[Dictionary] = [
+		{"id":"mountain","name":"استيلاء الجبل","center":Vector3(-3500.0, 0.0, -2700.0),
+			"radius":45.0,"combat_diameter":250.0,"height":45.0,"interval":2.0,
+			"bonus_streets":3,"bonus_rate":1.0,"reward":{"cash":15000,"influence":5,
+			"shop_seconds":1800,"buff_id":"weapon_power","buff_percent":10,"buff_seconds":1200}},
+		{"id":"city","name":"استيلاء المدينة","center":Vector3(0.0, 0.0, 0.0),
+			"radius":37.5,"combat_diameter":180.0,"height":0.0,"interval":1.5,
+			"bonus_streets":3,"bonus_rate":1.2,"reward":{"cash":10000,"influence":3,
+			"shop_discount_percent":10,"shop_seconds":3600,"mission_seconds":1800}},
+		{"id":"port","name":"استيلاء الميناء","center":Vector3(-4200.0, 0.0, 0.0),
+			"radius":50.0,"combat_diameter":300.0,"height":0.0,"interval":1.0,
+			"bonus_streets":3,"bonus_rate":1.3,"reward":{"cash":20000,"influence":7,
+			"trade_seconds":3600,"movement_percent":15,"buff_seconds":1200}}
 	]
-	for point in points:
+	for config in zones:
+		var zone_id := str(config["id"])
+		var center: Vector3 = config["center"] as Vector3
+		if zone_id == "mountain":
+			_create_capture_mountain_environment(center, float(config["height"]))
+		elif zone_id == "city":
+			_create_capture_city_environment(center)
+		elif zone_id == "port":
+			_create_capture_port_environment(center)
 		var area := Area3D.new()
-		area.name = "OneStateCapturePoint_" + str(point["id"])
-		area.position = point["position"]
+		area.name = "CaptureZone_" + zone_id.capitalize()
+		area.position = center + Vector3(0.0, float(config["height"]), 0.0)
 		area.monitoring = true
 		area.monitorable = true
 		area.add_to_group("onestate_capture_points")
 		area.add_to_group("world_control_points")
-		area.set_meta("control_point_id", str(point["id"]))
-		area.set_meta("control_point_name", str(point["name"]))
-		area.set_meta("capture_mode", "onestate_style_faction_control")
-		area.set_meta("capture_radius_m", 85.0)
+		area.add_to_group("wise_city_capture_zones")
+		area.set_meta("control_point_id", "onestate_capture_" + zone_id)
+		area.set_meta("capture_zone_id", zone_id)
+		area.set_meta("control_point_name", str(config["name"]))
+		area.set_meta("capture_mode", "server_authoritative_faction_control")
+		area.set_meta("capture_radius_m", float(config["radius"]))
+		area.set_meta("capture_diameter_m", float(config["radius"]) * 2.0)
+		area.set_meta("combat_envelope_diameter_m", float(config["combat_diameter"]))
+		area.set_meta("capture_interval_seconds", float(config["interval"]))
+		area.set_meta("capture_rate_percent", 1.0)
+		area.set_meta("capture_decay_percent", 1.0)
+		area.set_meta("capture_decay_interval_seconds", 3.0)
+		area.set_meta("bonus_control_points_required", int(config["bonus_streets"]))
+		area.set_meta("bonus_capture_rate_multiplier", float(config["bonus_rate"]))
+		area.set_meta("reward_config", (config["reward"] as Dictionary).duplicate(true))
 		var shape := CollisionShape3D.new()
+		shape.name = "CaptureCylinder"
 		var cylinder := CylinderShape3D.new()
-		cylinder.radius = 85.0
-		cylinder.height = 12.0
+		cylinder.radius = float(config["radius"])
+		cylinder.height = 24.0 if zone_id != "mountain" else 34.0
 		shape.shape = cylinder
 		area.add_child(shape)
 		add_child(area)
-		var marker := MeshInstance3D.new()
-		marker.name = "OneStateCaptureMarker_" + str(point["id"])
-		var ring := TorusMesh.new()
-		ring.inner_radius = 82.0
-		ring.outer_radius = 85.0
-		ring.rings = 4
-		ring.ring_segments = 64
-		marker.mesh = ring
-		marker.position = point["position"] + Vector3(0.0, 0.25, 0.0)
-		marker.material_override = _colored_material(Color("#e3b64c"), 0.12, 0.38)
-		add_child(marker)
+		_create_capture_zone_boundary(area, zone_id, float(config["radius"]), float(config["combat_diameter"]) * 0.5)
 		var label := Label3D.new()
-		label.name = "OneStateCaptureLabel_" + str(point["id"])
-		label.text = str(point["name"])
-		label.position = point["position"] + Vector3(0.0, 4.0, 0.0)
+		label.name = "CaptureZoneLabel_" + zone_id
+		label.text = str(config["name"])
+		label.position = center + Vector3(0.0, float(config["height"]) + 5.0, 0.0)
 		label.font_size = 28
-		label.outline_size = 5
+		label.outline_size = 6
 		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		label.modulate = Color("#f5d78d")
 		add_child(label)
+		var service := get_node_or_null("/root/CaptureControlService")
+		if service != null and service.has_method("register_zone"):
+			service.call("register_zone", config)
+
+
+func _create_capture_zone_boundary(area: Area3D, zone_id: String, radius: float, outer_radius: float) -> void:
+	var boundary := Node3D.new()
+	boundary.name = "CaptureCircleBoundary_" + zone_id
+	boundary.add_to_group("wise_city_capture_zone_boundaries")
+	boundary.set_meta("boundary_shape", "circle")
+	boundary.set_meta("capture_zone_id", zone_id)
+	boundary.set_meta("radius_m", radius)
+	boundary.set_meta("outer_combat_radius_m", outer_radius)
+	area.add_child(boundary)
+	var ring := MeshInstance3D.new()
+	ring.name = "CaptureRadiusRing"
+	var torus := TorusMesh.new()
+	torus.inner_radius = radius - 0.65
+	torus.outer_radius = radius
+	torus.rings = 8
+	torus.ring_segments = 96
+	ring.mesh = torus
+	ring.position.y = 0.18
+	ring.material_override = _colored_material(Color("#e3b64c"), 0.18, 0.32)
+	var ring_material := ring.material_override as StandardMaterial3D
+	ring_material.emission_enabled = true
+	ring_material.emission = Color("#c28b28")
+	boundary.add_child(ring)
+	var outer := MeshInstance3D.new()
+	outer.name = "CombatEnvelopeGuide"
+	var outer_torus := TorusMesh.new()
+	outer_torus.inner_radius = outer_radius - 0.24
+	outer_torus.outer_radius = outer_radius
+	outer_torus.rings = 4
+	outer_torus.ring_segments = 128
+	outer.mesh = outer_torus
+	outer.position.y = 0.12
+	outer.material_override = _colored_material(Color("#b6a078"), 0.05, 0.75)
+	outer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	boundary.add_child(outer)
+
+
+func _add_capture_static_box(parent: Node3D, object_name: String, local_position: Vector3,
+		size: Vector3, material: Material, collision_enabled: bool = true) -> StaticBody3D:
+	var body := StaticBody3D.new()
+	body.name = object_name
+	body.position = local_position
+	body.add_to_group("wise_city_capture_cover")
+	var visual := MeshInstance3D.new()
+	visual.name = "VisibleGeometry"
+	var box_mesh := BoxMesh.new()
+	box_mesh.size = size
+	visual.mesh = box_mesh
+	visual.material_override = material
+	visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	body.add_child(visual)
+	if collision_enabled:
+		var collision := CollisionShape3D.new()
+		collision.name = "CoverCollision"
+		var box_shape := BoxShape3D.new()
+		box_shape.size = size
+		collision.shape = box_shape
+		body.add_child(collision)
+	parent.add_child(body)
+	return body
+
+
+func _add_capture_rock(parent: Node3D, object_name: String, local_position: Vector3,
+		radius: float, height: float, large_cover: bool) -> void:
+	var body := StaticBody3D.new()
+	body.name = object_name
+	body.position = local_position
+	body.add_to_group("wise_city_capture_cover")
+	body.set_meta("cover_class", "primary" if large_cover else "secondary")
+	var visual := MeshInstance3D.new()
+	visual.name = "RockMesh"
+	var sphere := SphereMesh.new()
+	sphere.radius = radius
+	sphere.height = height
+	sphere.radial_segments = 12
+	sphere.rings = 6
+	visual.mesh = sphere
+	visual.scale = Vector3(1.0, 0.82, 1.12)
+	visual.material_override = _get_material(STONE)
+	visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	body.add_child(visual)
+	var collision := CollisionShape3D.new()
+	var shape := SphereShape3D.new()
+	shape.radius = radius
+	collision.shape = shape
+	body.add_child(collision)
+	parent.add_child(body)
+
+
+func _create_capture_mountain_environment(center: Vector3, mountain_height: float) -> void:
+	var hill := StaticBody3D.new()
+	hill.name = "MountainCaptureHill"
+	hill.position = center
+	hill.add_to_group("wise_city_capture_mountain_terrain")
+	var hill_mesh := MeshInstance3D.new()
+	hill_mesh.name = "RockyMountainDome"
+	var sphere := SphereMesh.new()
+	sphere.radius = 132.0
+	sphere.height = mountain_height * 2.0
+	sphere.radial_segments = 32
+	sphere.rings = 16
+	hill_mesh.mesh = sphere
+	hill_mesh.material_override = _get_material(STONE)
+	hill_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	hill.add_child(hill_mesh)
+	var hill_collision := CollisionShape3D.new()
+	var hill_shape := SphereShape3D.new()
+	hill_shape.radius = 132.0
+	hill_collision.shape = hill_shape
+	hill.add_child(hill_collision)
+	add_child(hill)
+	# Three distinct ascent routes: broad switchback, narrow service stair and rocky scramble.
+	for route_index in range(3):
+		for step_index in range(10):
+			var t := float(step_index + 1) / 10.0
+			var angle := [-PI * 0.5, 0.15, PI * 0.78][route_index]
+			var radius := lerpf(122.0, 28.0, t)
+			var pos := Vector3(cos(angle) * radius, mountain_height * t * 0.88, sin(angle) * radius)
+			var step_size := Vector3(8.0, 0.7, 4.2) if route_index == 0 else Vector3(3.8, 0.55, 2.8)
+			var stair := _add_capture_static_box(hill, "MountainAscent_%d_Step_%02d" % [route_index + 1, step_index + 1],
+				pos, step_size, _get_material(CONCRETE))
+			stair.set_meta("ascent_route", ["main_wide","secondary_narrow","rock_scramble"][route_index])
+			if route_index == 2:
+				stair.set_meta("surface_style", "rough_rock_step")
+	# Eight primary and twelve secondary rock-cover positions around the summit.
+	for i in range(8):
+		var angle := TAU * float(i) / 8.0
+		var pos := Vector3(cos(angle) * 31.0, mountain_height * 0.83, sin(angle) * 31.0)
+		_add_capture_rock(hill, "MountainPrimaryCover_%02d" % (i + 1), pos, 3.8, 5.8, true)
+	for i in range(12):
+		var angle := TAU * float(i) / 12.0 + 0.18
+		var pos := Vector3(cos(angle) * 39.0, mountain_height * 0.72, sin(angle) * 39.0)
+		_add_capture_rock(hill, "MountainSecondaryCover_%02d" % (i + 1), pos, 1.8, 2.7, false)
+	var tower := Node3D.new()
+	tower.name = "MountainCaptureWoodenWatchtower"
+	tower.position = Vector3(-13.0, mountain_height * 0.86, 9.0)
+	tower.add_to_group("wise_city_capture_landmarks")
+	tower.set_meta("tower_height_m", 6.0)
+	hill.add_child(tower)
+	_add_capture_static_box(tower, "WoodenTowerDeck", Vector3(0, 3.2, 0), Vector3(4.2, 0.3, 4.2), _get_material("wood"))
+	for x in [-1.8, 1.8]:
+		for z in [-1.8, 1.8]:
+			_add_capture_static_box(tower, "WoodenTowerPost", Vector3(x, 1.6, z), Vector3(0.22, 3.2, 0.22), _get_material("wood"))
+	_add_capture_static_box(tower, "WoodenTowerRoof", Vector3(0, 6.0, 0), Vector3(5.0, 0.25, 5.0), _get_material("wood"))
+	var tent := _add_capture_static_box(hill, "AbandonedMountainTent",
+		Vector3(18.0, mountain_height * 0.74, -13.0), Vector3(5.0, 2.4, 3.8), _get_material("military_olive"), false)
+	tent.add_to_group("wise_city_capture_landmarks")
+	var sniper := _add_capture_static_box(hill, "MountainSniperOverlook",
+		Vector3(0.0, mountain_height * 0.93, -35.0), Vector3(10.0, 0.6, 7.0), _get_material(METAL))
+	sniper.add_to_group("wise_city_capture_landmarks")
+	sniper.set_meta("position_role", "high_sniper_spot")
+	var crate := Area3D.new()
+	crate.name = "MountainAmmunitionSupplyCrate"
+	crate.position = Vector3(9.0, mountain_height * 0.78, 18.0)
+	crate.monitoring = true
+	crate.add_to_group("wise_city_capture_supply_crates")
+	crate.set_meta("crate_id", "mountain_ammo_crate_01")
+	crate.set_meta("respawn_seconds", 300.0)
+	crate.set_meta("authority", "server_required")
+	var crate_visual := MeshInstance3D.new()
+	var crate_mesh := BoxMesh.new()
+	crate_mesh.size = Vector3(1.5, 1.0, 1.1)
+	crate_visual.mesh = crate_mesh
+	crate_visual.material_override = _get_material("wood")
+	crate.add_child(crate_visual)
+	var crate_collision := CollisionShape3D.new()
+	var crate_shape := BoxShape3D.new()
+	crate_shape.size = Vector3(2.0, 2.0, 2.0)
+	crate_collision.shape = crate_shape
+	crate.add_child(crate_collision)
+	hill.add_child(crate)
+	var service := get_node_or_null("/root/CaptureControlService")
+	if service != null and service.has_method("register_supply_crate"):
+		service.call("register_supply_crate", "mountain_ammo_crate_01", crate, 300.0)
+
+
+func _create_capture_city_environment(center: Vector3) -> void:
+	var district := Node3D.new()
+	district.name = "CityCaptureUrbanCombatSet"
+	district.position = center
+	district.add_to_group("wise_city_capture_city_environment")
+	add_child(district)
+	# Three climbable two-storey structures; stair flights lead to connected roof-jump points.
+	for i in range(3):
+		var building := Node3D.new()
+		building.name = "CityCaptureClimbableBuilding_%02d" % (i + 1)
+		building.position = Vector3([-28.0, 0.0, 28.0][i], 0.0, [-12.0, 26.0, -10.0][i])
+		building.add_to_group("wise_city_capture_climbable_buildings")
+		building.set_meta("storeys", 2)
+		building.set_meta("building_height_m", 7.2)
+		district.add_child(building)
+		_add_capture_static_box(building, "TwoStoreyBuildingShell", Vector3(0, 3.6, 0),
+			Vector3(18.0, 7.2, 14.0), _get_material("concrete"), true)
+		_add_capture_static_box(building, "AccessibleRoofDeck", Vector3(0, 7.35, 0),
+			Vector3(18.5, 0.3, 14.5), _get_material(ROOF), false)
+		for step_index in range(9):
+			_add_capture_static_box(building, "ExternalRoofStair_%02d" % step_index,
+				Vector3(-11.0 + float(step_index) * 1.25, 0.38 + float(step_index) * 0.78, 5.0),
+				Vector3(3.2, 0.45, 2.4), _get_material(CONCRETE))
+	# A low rooftop bridge links the second and third roofs as a deliberate jump route.
+	var roof_jump := _add_capture_static_box(district, "CityRooftopJumpBridge",
+		Vector3(14.0, 7.55, -8.0), Vector3(16.0, 0.35, 2.2), _get_material(METAL), false)
+	roof_jump.add_to_group("wise_city_capture_landmarks")
+	roof_jump.set_meta("jump_link", "building_02_to_building_03")
+	# Eight wrecked vehicles: simple damaged silhouettes with physical cover collision.
+	for i in range(8):
+		var angle := TAU * float(i) / 8.0
+		var pos := Vector3(cos(angle) * 51.0, 0.0, sin(angle) * 51.0)
+		var wreck := _add_capture_static_box(district, "CityWreckedVehicle_%02d" % (i + 1),
+			pos, Vector3(5.2, 1.5, 2.5), _get_material("rusted_metal"))
+		wreck.add_to_group("wise_city_capture_wrecked_vehicles")
+		wreck.rotation.y = angle
+	# Six roadblocks plus twenty-four smaller secondary cover points.
+	for i in range(6):
+		var angle := TAU * float(i) / 6.0
+		var pos := Vector3(cos(angle) * 34.0, 0.0, sin(angle) * 34.0)
+		_add_capture_static_box(district, "CityRoadBarrier_%02d" % (i + 1), pos,
+			Vector3(5.0, 1.2, 0.8), _get_material("traffic_barrier"))
+	for i in range(24):
+		var angle := TAU * float(i) / 24.0
+		var pos := Vector3(cos(angle) * 61.0, 0.0, sin(angle) * 61.0)
+		var cover := _add_capture_static_box(district, "CitySecondaryCover_%02d" % (i + 1),
+			pos, Vector3(1.5, 1.1, 1.5), _get_material(CONCRETE))
+		cover.set_meta("cover_class", "secondary")
+	var tavern := _add_capture_static_box(district, "CityCaptureCornerTavern",
+		Vector3(0.0, 1.8, -59.0), Vector3(12.0, 3.6, 8.0), _get_material("dark_brick"), false)
+	tavern.add_to_group("wise_city_capture_landmarks")
+	var alley := _add_capture_static_box(district, "CityNarrowRearAlleyMarker",
+		Vector3(0.0, 0.1, 42.0), Vector3(2.8, 0.2, 18.0), _get_material(ASPHALT), false)
+	alley.add_to_group("wise_city_capture_landmarks")
+	alley.set_meta("passage_width_m", 2.8)
+
+
+func _create_capture_port_environment(center: Vector3) -> void:
+	var port := Node3D.new()
+	port.name = "PortCaptureContainerYard"
+	port.position = center
+	port.add_to_group("wise_city_capture_port_environment")
+	add_child(port)
+	# 45 climbable freight containers in nine columns and five rows.
+	for row in range(5):
+		for column in range(9):
+			var index := row * 9 + column + 1
+			var pos := Vector3(-64.0 + float(column) * 16.0, 3.0, -38.0 + float(row) * 18.0)
+			var container := _add_capture_static_box(port, "PortFreightContainer_%02d" % index,
+				pos, Vector3(12.0, 6.0, 2.6), _get_material("shipping_container"))
+			container.add_to_group("wise_city_capture_port_containers")
+			container.set_meta("climbable_surface", true)
+			container.set_meta("container_index", index)
+			# Ladder rungs at selected columns provide deliberate access to container tops.
+			if column in [1, 4, 7] and row in [0, 2, 4]:
+				for rung in range(8):
+					_add_capture_static_box(container, "ContainerLadderRung_%02d" % rung,
+						Vector3(0.0, -2.65 + float(rung) * 0.72, 1.38),
+						Vector3(0.65, 0.12, 0.12), _get_material(METAL))
+	# Three narrow cargo lanes are separately represented for server-side lane-control checks.
+	for lane_index in range(3):
+		var lane := Area3D.new()
+		lane.name = "PortNarrowCargoLane_%02d" % (lane_index + 1)
+		lane.position = Vector3(-48.0 + float(lane_index) * 48.0, 1.5, 0.0)
+		lane.add_to_group("wise_city_capture_control_lanes")
+		lane.set_meta("capture_zone_id", "port")
+		lane.set_meta("lane_id", "port_lane_%02d" % (lane_index + 1))
+		lane.set_meta("authority", "server_required")
+		var lane_shape := CollisionShape3D.new()
+		var lane_box := BoxShape3D.new()
+		lane_box.size = Vector3(3.0, 3.0, 80.0)
+		lane_shape.shape = lane_box
+		lane.add_child(lane_shape)
+		port.add_child(lane)
+	# Twenty-metre gantry crane, two heavy trucks and timber cargo stacks.
+	var crane := Node3D.new()
+	crane.name = "PortGantryCrane20m"
+	crane.position = Vector3(0.0, 0.0, -66.0)
+	crane.add_to_group("wise_city_capture_landmarks")
+	crane.set_meta("height_m", 20.0)
+	port.add_child(crane)
+	for x in [-8.0, 8.0]:
+		_add_capture_static_box(crane, "CraneLeg", Vector3(x, 10.0, 0.0),
+			Vector3(0.8, 20.0, 0.8), _get_material(METAL))
+	_add_capture_static_box(crane, "CraneTopBeam", Vector3(0.0, 19.6, 0.0),
+		Vector3(18.0, 0.8, 1.2), _get_material(METAL))
+	for i in range(2):
+		var truck := _add_capture_static_box(port, "PortHeavyTruck_%02d" % (i + 1),
+			Vector3(-32.0 + float(i) * 64.0, 1.4, 62.0), Vector3(10.0, 2.8, 3.4),
+			_get_material("rusted_metal"))
+		truck.add_to_group("wise_city_capture_heavy_trucks")
+	for i in range(12):
+		_add_capture_static_box(port, "PortWoodenCargoCrate_%02d" % (i + 1),
+			Vector3(-22.0 + float(i % 4) * 14.0, 1.0, 48.0 + float(i / 4) * 5.0),
+			Vector3(2.4, 2.0, 2.4), _get_material("wood"))
+	var lookout := _add_capture_static_box(port, "PortContainerTopLookout",
+		Vector3(0.0, 10.0, -8.0), Vector3(10.0, 0.5, 7.0), _get_material(METAL), false)
+	lookout.add_to_group("wise_city_capture_landmarks")
+	lookout.set_meta("position_role", "elevated_container_lookout")
 
 
 func _add_commercial_venue(venue_id: String, asset_path: String,
