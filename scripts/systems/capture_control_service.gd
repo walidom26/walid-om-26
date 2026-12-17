@@ -154,8 +154,9 @@ func _step_zone(zone_id: String, delta: float) -> void:
 			_publish_capture_state(zone_id, state)
 		return
 	if bool(state["contested"]):
+		state["contested"] = false
 		capture_contested.emit(zone_id, false, present_teams.keys())
-	state["contested"] = false
+		_publish_capture_state(zone_id, state)
 	if team_count == 1:
 		var active_team := str(present_teams.keys()[0])
 		if str(state["progress_team"]).is_empty():
