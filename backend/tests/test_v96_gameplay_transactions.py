@@ -195,3 +195,28 @@ def test_global_registration_and_character_slots_are_serialized():
     assert "pg_advisory_xact_lock(hashtext(:lock_key))" in character
     assert "A character already exists on this server" in character
     assert "Character name is already used on this server" in character
+
+
+def test_gang_territory_control_and_catalog_seed_are_serialized():
+    capture = source_for("capture_gang_territory")
+    update = source_for("update_territory")
+    listing = source_for("list_territories")
+    assert "Depends(serialized_write_db_dep)" in capture
+    assert "select(Account).where(Account.id == account.id).with_for_update()" in capture
+    assert "GangTerritory.territory_key == territory_key).with_for_update()" in capture
+    assert "Depends(serialized_write_db_dep)" in update
+    assert "GangTerritory.id==territory_id).with_for_update()" in update
+    assert "db.add(AdminAudit(" in update
+    assert update.count("db.commit()") == 1
+    assert "Depends(serialized_write_db_dep)" in listing
+    assert "wise_city_territory_catalog_seed" in listing
+    assert listing.count("GangTerritory.id).with_for_update()") == 2
+
+
+def test_achievement_claims_lock_character_wallet_and_claim_state():
+    source = source_for("progression_claim")
+    assert "Depends(serialized_write_db_dep)" in source
+    assert "select(Account).where(Account.id == account.id).with_for_update()" in source
+    assert "Achievement.achievement_key == achievement_key).with_for_update()" in source
+    assert "Profile.account_id == account.id).with_for_update()" in source
+    assert 'kind="achievement"' in source
