@@ -156,6 +156,21 @@ func _run() -> void:
     _check(traffic_sign_labels_valid,
         "لوحات التوجيه مرتبطة بعناوين وجهات عربية وليس زخرفة فارغة")
 
+    var stop_line_junctions := get_nodes_in_group("wise_city_traffic_stop_line_junctions")
+    var stop_line_contract_valid := stop_line_junctions.size() == 9
+        and int(summary.get("traffic_stop_line_junctions", 0)) == 9
+    for stop_junction in stop_line_junctions:
+        if int(stop_junction.get_meta("approach_count", 0)) != 4:
+            stop_line_contract_valid = false
+        if str(stop_junction.get_meta("marking_style", "")) != "high_visibility_solid_stop_bar":
+            stop_line_contract_valid = false
+    var reflective_studs := expansion.get_node_or_null("TrafficStopLineReflectiveStuds") as MultiMeshInstance3D
+    var reflective_studs_valid := reflective_studs != null
+        and reflective_studs.multimesh != null
+        and reflective_studs.multimesh.instance_count == 288
+    _check(stop_line_contract_valid and reflective_studs_valid,
+        "36 خط توقف واضحاً و288 عاكساً طريقياً مجمعة عند مداخل التقاطعات التسعة")
+
     var transit_stops := get_nodes_in_group("wise_city_transit_stops")
     _check(transit_stops.size() == 8 and int(summary.get("transit_stops", 0)) == 8,
         "ثماني محطات نقل حضرية موزعة على محاور المدينة (%d)" % transit_stops.size())
