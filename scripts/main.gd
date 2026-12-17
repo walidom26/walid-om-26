@@ -181,6 +181,7 @@ var challenge_event_select: OptionButton
 var challenge_status_label: Label
 var active_challenge_event_id := ""
 var pending_challenge_checkpoint := 0
+var pending_quick_action := ""
 var personal_parking_zone: Area3D
 var active_parking_spawn_position := Vector3.ZERO
 var faction_test_panel: CanvasLayer
@@ -1375,42 +1376,111 @@ func _on_quick_action_requested(action_key: String) -> void:
         "interactions":
             _show_emote_window()
         "documents":
-            _set_status("طلب الوثائق يتطلب اختيار لاعب قريب وموافقته على مشاركة بطاقة التعريف ورخصة السياقة ورخصة حمل السلاح. لن نعرض بيانات دون موافقته.")
-        "medical_treat":
-            _show_quick_target_dialog("علاج لاعب قريب", "treat")
-        "medical_revive":
-            _show_quick_target_dialog("إنعاش لاعب مصاب", "revive")
-        "cuff", "uncuff", "fines", "jail":
-            _set_status("تم تحديد الإجراء: %s. لا يُرسل قبل ربط قائمة اللاعبين القريبين والتحقق من سجل المخالفات على الخادم." % action_key)
+            _set_status("طلب الوثائق يتطلب اختيار لاعب قريب وموافقته على مشاركة الوثائق الثلاث. لن نعرض بيانات دون موافقته.")
+        "cuff", "uncuff", "medical_treat", "medical_revive":
+            _fetch_nearby_for_quick_action(action_key)
+        "fines", "jail":
+            _set_status("هذا الإجراء ينتظر سجل المخالفات الرسمي ورموز العقوبات المعتمدة؛ لن نستخدم نظام مخالفات المرور.")
         "invite_faction", "invite_gang":
-            _set_status("الدعوات تحتاج قائمة اللاعبين القريبين وواجهة قبول/رفض خادمية؛ لن نرسل دعوة غير موثقة.")
+            _set_status("الدعوات المباشرة تحتاج تأكيد عضوية الفصيل/العصابة وقبول الطرف الآخر عبر الخادم.")
         "medical_sell_blood", "medical_sell_medicine", "medical_sell_pills", "medical_emergency":
             _set_status("هذا الإجراء يحتاج معاملة طبية/تجارية خادمية مؤكدة للطرفين؛ لم يتم تنفيذ معاملة وهمية.")
         _:
             _set_status("إجراء غير معروف: " + action_key)
 
 
-func _show_quick_target_dialog(title_text: String, action_key: String) -> void:
+func _fetch_nearby_for_quick_action(action_key: String) -> void:
     if ApiClient.access_token.is_empty():
         _set_status("يجب تسجيل الدخول أولاً.")
         return
-    var dialog := ConfirmationDialog.new()
-    dialog.title = title_text
-    dialog.dialog_text = "أدخل رقم حساب اللاعب المستهدف. سيعيد الخادم التحقق من القرب والصلاحيات."
-    var target_input := LineEdit.new()
-    target_input.placeholder_text = "رقم حساب اللاعب"
-    target_input.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
-    dialog.add_child(target_input)
-    dialog.confirmed.connect(func():
-        var target_id := target_input.text.strip_edges().to_int()
+    pending_quick_action = action_key
+    var request_error := ApiClient.fetch_nearby_players(12.0)
+    if request_error != OK:
+        pending_quick_action = ""
+        _set_status("تعذر تحميل اللاعبين القريبين: " + error_string(request_error))
+    else:
+        _set_status("جارٍ تحميل اللاعبين المتصلين في محيطك...")
+
+
+func _show_nearby_quick_action_picker(payload: Dictionary) -> void:
+    var players_nearby: Array = payload.get("players", []) if payload.get("players", []) is Array else []
+    if players_nearby.is_empty():
+        pending_quick_action = ""
+        _set_status("لا يوجد لاعب متصل قريب منك حالياً.")
+        return
+    var action_key := pending_quick_action
+    var dialog := Window.new()
+    dialog.title = "اختر لاعباً قريباً"
+    dialog.size = Vector2i(340, 300)
+    dialog.min_size = Vector2i(300, 240)
+    var margin := MarginContainer.new()
+    margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    margin.add_theme_constant_override("margin_left", 12)
+    margin.add_theme_constant_override("margin_right", 12)
+    margin.add_theme_constant_override("margin_top", 12)
+    margin.add_theme_constant_override("margin_bottom", 12)
+    dialog.add_child(margin)
+    var column := VBoxContainer.new()
+    column.add_theme_constant_override("separation", 8)
+    margin.add_child(column)
+    var note := Label.new()
+    note.text = "القائمة تعرض لاعبي الغرفة الحالية ضمن 12 متراً فقط."
+    note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    column.add_child(note)
+    var scroll := ScrollContainer.new()
+    scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    column.add_child(scroll)
+    var list := VBoxContainer.new()
+    list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    scroll.add_child(list)
+    for item in players_nearby:
+        if not item is Dictionary:
+            continue
+        var target_id := int(item.get("account_id", 0))
         if target_id <= 0:
-            _set_status("رقم حساب غير صالح.")
-            return
-        var request_error := ApiClient.treat_v23_ems_patient(target_id, "علاج ميداني") if action_key == "treat" else ApiClient.revive_v23_ems_patient(target_id, "إنعاش ميداني")
-        _set_status("تم إرسال طلب %s للتحقق الخادمي." % ("العلاج" if action_key == "treat" else "الإنعاش") if request_error == OK else "تعذر إرسال الطلب: " + error_string(request_error))
+            continue
+        var display_name := str(item.get("display_name", "لاعب"))
+        var distance := float(item.get("distance_m", 0.0))
+        var target_button := Button.new()
+        target_button.text = "%s  •  %.1f م" % [display_name, distance]
+        target_button.custom_minimum_size.y = 42
+        target_button.pressed.connect(func():
+            dialog.hide()
+            _execute_nearby_quick_action(action_key, target_id, display_name)
+            dialog.queue_free()
+        )
+        list.add_child(target_button)
+    var close_button := Button.new()
+    close_button.text = "إلغاء"
+    close_button.pressed.connect(func():
+        pending_quick_action = ""
+        dialog.queue_free()
     )
+    column.add_child(close_button)
     add_child(dialog)
+    dialog.close_requested.connect(func():
+        pending_quick_action = ""
+        dialog.queue_free()
+    )
     dialog.popup_centered()
+
+
+func _execute_nearby_quick_action(action_key: String, target_id: int, display_name: String) -> void:
+    pending_quick_action = ""
+    var request_error: Error = ERR_INVALID_PARAMETER
+    match action_key:
+        "cuff":
+            request_error = ApiClient.police_set_restraint(target_id, "cuff", "تقييد ميداني")
+        "uncuff":
+            request_error = ApiClient.police_set_restraint(target_id, "uncuff", "فك تقييد ميداني")
+        "medical_treat":
+            request_error = ApiClient.treat_v23_ems_patient(target_id, "علاج ميداني")
+        "medical_revive":
+            request_error = ApiClient.revive_v23_ems_patient(target_id, "إنعاش ميداني")
+    if request_error == OK:
+        _set_status("أُرسل طلب الإجراء على %s؛ ينتظر اعتماد الخادم." % display_name)
+    else:
+        _set_status("تعذر إرسال الإجراء: " + error_string(request_error))
 
 
 func _show_emote_window() -> void:
@@ -2043,6 +2113,10 @@ func _refresh_player_uniform() -> void:
 func _on_api_request_finished(operation: String, success: bool, payload: Dictionary) -> void:
     if is_instance_valid(ems_hospital): ems_hospital.call("handle_api_result", operation, success, payload)
     if not success:
+        if operation == "nearby_players":
+            pending_quick_action = ""
+            _set_status("تعذر تحميل اللاعبين القريبين: " + str(payload.get("detail", payload)))
+            return
         if operation == "v51_activity_board":
             _set_activity_board_status("تعذر تحميل لوحة الأنشطة: " + str(payload.get("detail", payload)))
         if operation == "faction_membership":
@@ -2071,6 +2145,8 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         _online_feedback("فشل " + operation + ": " + str(payload.get("detail", payload)))
         return
     match operation:
+        "nearby_players":
+            _show_nearby_quick_action_picker(payload)
         "v51_activity_board":
             _render_activity_board(payload)
         "challenge_catalog":
