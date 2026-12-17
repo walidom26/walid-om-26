@@ -114,6 +114,20 @@ func _run() -> void:
     hash_context.update(payload)
     var digest := hash_context.finish()
     var signature := test_crypto.sign(HashingContext.HASH_SHA256, digest, signing_key)
+    var verification_key := CryptoKey.new()
+    if verification_key.load_from_string(public_key_pem, true) != OK:
+        push_error("[ContentDeliveryTest] FAIL: generated public-only PEM could not be reloaded")
+        quit(1)
+        return
+    if not test_crypto.verify(HashingContext.HASH_SHA256, digest, signature, verification_key):
+        push_error("[ContentDeliveryTest] FAIL: direct RSA sign/verify round-trip failed")
+        quit(1)
+        return
+    var parsed_payload: Variant = JSON.parse_string(payload.get_string_from_utf8())
+    if parsed_payload != unsigned_probe:
+        push_error("[ContentDeliveryTest] FAIL: canonical signed payload does not match the unsigned manifest")
+        quit(1)
+        return
     var signed_probe: Dictionary = unsigned_probe.duplicate(true)
     signed_probe["signature"] = {
         "algorithm": "rsa-pkcs1v15-sha256",
