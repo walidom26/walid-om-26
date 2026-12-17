@@ -5431,13 +5431,14 @@ func _on_world_protocol_notice(kind: String, payload: Dictionary) -> void:
 func _show_gang_threat_overlay(attacker_name: String) -> void:
     if is_instance_valid(gang_threat_overlay):
         gang_threat_overlay.queue_free()
-    gang_threat_overlay = CanvasLayer.new()
-    gang_threat_overlay.layer = 120
-    add_child(gang_threat_overlay)
+    var active_overlay := CanvasLayer.new()
+    gang_threat_overlay = active_overlay
+    active_overlay.layer = 120
+    add_child(active_overlay)
     var root := Control.new()
     root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    gang_threat_overlay.add_child(root)
+    active_overlay.add_child(root)
     var tint := ColorRect.new()
     tint.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     tint.color = Color(0.72, 0.02, 0.04, 0.38)
@@ -5459,8 +5460,9 @@ func _show_gang_threat_overlay(attacker_name: String) -> void:
     tween.tween_property(tint, "modulate:a", 0.0, 0.4)
     tween.parallel().tween_property(label, "modulate:a", 0.0, 0.4)
     tween.finished.connect(func():
-        if is_instance_valid(gang_threat_overlay):
-            gang_threat_overlay.queue_free()
+        if is_instance_valid(active_overlay):
+            active_overlay.queue_free()
+        if gang_threat_overlay == active_overlay:
             gang_threat_overlay = null
     )
 
