@@ -112,3 +112,8 @@ def test_army_armory_tracks_member_leases_and_blocks_stock_inflation():
     assert "لديك عهدة نشطة من هذا العنصر" in V23
     assert "لا توجد عهدة نشطة بهذه الكمية لإرجاعها" in V23
     assert "lease_remaining=" in V23
+
+
+def test_army_roster_displays_canonical_zero_based_public_ranks():
+    assert "الرتبة العامة %d/13" in MAIN
+    assert 'int(member.get("rank", 1)) - 1' in MAIN
