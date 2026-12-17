@@ -103,7 +103,7 @@ func _run() -> void:
     _check(is_equal_approx(float(summary.get("world_bounds_area_km2", 0.0)), 76.5),
         "مساحة حدود العالم 76.5 كم²")
     _check(int(summary.get("sidewalk_segments", 0)) >= 1000,
-        "أرصفة حضرية متصلة بحواف مرتفعة على الشوارع الرئيسية (%d مقطعاً)" % int(summary.get("sidewalk_segments", 0)))
+        "أرصفة حضرية متصلة مع شرائط حواف حجرية على الشوارع الرئيسية (%d مقطعاً)" % int(summary.get("sidewalk_segments", 0)))
 
     var premium_world_detail := get_nodes_in_group("wise_city_polyhaven_world_detail")
     _check(premium_world_detail.size() >= 20,
@@ -126,7 +126,7 @@ func _run() -> void:
         if str(crossing.get_meta("crossing_style", "")) != "high_visibility_zebra" or int(crossing.get_meta("stripe_count", 0)) != 28 or not is_equal_approx(float(crossing.get_meta("stripe_span_m", 0.0)), 19.0):
             crosswalk_stripes_valid = false
     _check(crosswalk_stripes_valid,
-        "كل تقاطع يضم 28 شريط عبور وأرضيات تحذيرية للمكفوفين")
+        "كل تقاطع يضم 28 شريط عبور ومساحات انتقال حجرية عند زوايا التقاطعات")
 
     _check(expansion.get_node_or_null("OpenOcean") != null,
         "وجود البحر المفتوح حول اليابسة والجزر")
