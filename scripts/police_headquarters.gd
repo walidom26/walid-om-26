@@ -2,6 +2,7 @@ extends RefCounted
 
 const INTERIOR_FURNITURE = preload("res://scripts/systems/faction_interior_furniture.gd")
 const INTERACTION_ZONE_CATALOG = preload("res://scripts/systems/interaction_zone_catalog.gd")
+const CUSTODY_ARCHITECTURE = preload("res://scripts/systems/custody_facility_architecture.gd")
 
 const FLOOR_HEIGHT := 4.25
 const BLUE := Color(0.12, 0.62, 1.0)
@@ -37,6 +38,7 @@ static func build(root: Node3D, offset: Vector3) -> Array[Dictionary]:
 		_add_lights(root, offset, floor_index)
 
 	_add_exterior_facade(root, offset)
+	CUSTODY_ARCHITECTURE.build_police(root, offset)
 
 	# Ground floor: service garage, equipment, medical return, training and range.
 	_add_label(root, offset + Vector3(-9.5, 2.7, -10.0), "مرآب أسطول الشرطة", 27, Color(0.80, 0.89, 0.95))
