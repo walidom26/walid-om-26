@@ -461,9 +461,9 @@ func get_world_summary() -> Dictionary:
 func _setup_materials() -> void:
 	_materials[ASPHALT] = _surface_material("Asphalt012", Color(0.32, 0.34, 0.36), 0.95)
 	_materials[CONCRETE] = _surface_material("Concrete034", Color(0.55, 0.54, 0.50), 0.92)
-	_materials[STONE] = _surface_material("Concrete034", Color(0.70, 0.65, 0.55), 0.90)
+	_materials[STONE] = _surface_material("PavingStones138", Color(0.86, 0.82, 0.74), 0.88)
 	_materials[GRASS] = _surface_material("Grass004", Color(0.34, 0.42, 0.28), 1.0)
-	_materials[SAND] = _surface_material("", Color(0.68, 0.53, 0.34), 1.0)
+	_materials[SAND] = _surface_material_from_paths(\n\t\t"res://assets/models/submitted_materials/expanded_kenney_buildings/fps-buildings-env-kit-main/environment/ground-textures/ambientcg/Ground037_2K-JPG/Ground037_2K-JPG_Color.jpg",\n\t\t"res://assets/models/submitted_materials/expanded_kenney_buildings/fps-buildings-env-kit-main/environment/ground-textures/ambientcg/Ground037_2K-JPG/Ground037_2K-JPG_NormalGL.jpg",\n\t\t"res://assets/models/submitted_materials/expanded_kenney_buildings/fps-buildings-env-kit-main/environment/ground-textures/ambientcg/Ground037_2K-JPG/Ground037_2K-JPG_Roughness.jpg",\n\t\tColor(0.82, 0.70, 0.53), 1.0)
 	_materials[GLASS] = _colored_material(Color(0.10, 0.28, 0.36), 0.25, 0.35)
 	_materials[METAL] = _colored_material(Color(0.20, 0.25, 0.28), 0.78, 0.45)
 	_materials[PAINT] = _colored_material(Color(0.90, 0.77, 0.49), 0.06, 0.75)
@@ -472,30 +472,31 @@ func _setup_materials() -> void:
 
 
 func _surface_material(texture_id: String, tint: Color, roughness_value: float) -> StandardMaterial3D:
+	if texture_id.is_empty():
+		return _surface_material_from_paths("", "", "", tint, roughness_value)
+	var root := "res://assets/textures/pbr/%s" % texture_id
+	return _surface_material_from_paths(root + "_Color.jpg", root + "_NormalGL.jpg",
+		root + "_Roughness.jpg", tint, roughness_value)
+
+
+func _surface_material_from_paths(color_path: String, normal_path: String,
+		roughness_path: String, tint: Color, roughness_value: float) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = tint
 	mat.roughness = roughness_value
 	mat.uv1_triplanar = true
 	mat.uv1_scale = Vector3(0.14, 0.14, 0.14)
-	if not texture_id.is_empty():
-		var path := "res://assets/textures/pbr/%s_Color.jpg" % texture_id
-		if ResourceLoader.exists(path):
-			mat.albedo_texture = load(path) as Texture2D
-			mat.albedo_color = tint
-		var normal_path := "res://assets/textures/pbr/%s_NormalGL.jpg" % texture_id
-		if ResourceLoader.exists(normal_path):
-			mat.normal_enabled = true
-			mat.normal_texture = load(normal_path) as Texture2D
-			mat.normal_scale = 0.55
-		var roughness_path := "res://assets/textures/pbr/%s_Roughness.jpg" % texture_id
-		if ResourceLoader.exists(roughness_path):
-			mat.roughness_texture = load(roughness_path) as Texture2D
-	# Keep texture detail crisp at oblique mobile-camera angles without forcing
-	# expensive parallax or tessellation on the Android renderer.
+	if not color_path.is_empty() and ResourceLoader.exists(color_path):
+		mat.albedo_texture = load(color_path) as Texture2D
+	if not normal_path.is_empty() and ResourceLoader.exists(normal_path):
+		mat.normal_enabled = true
+		mat.normal_texture = load(normal_path) as Texture2D
+		mat.normal_scale = 0.55
+	if not roughness_path.is_empty() and ResourceLoader.exists(roughness_path):
+		mat.roughness_texture = load(roughness_path) as Texture2D
 	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	mat.uv1_triplanar_sharpness = 0.62
 	return mat
-
 
 func _colored_material(color: Color, metallic_value: float, roughness_value: float) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
