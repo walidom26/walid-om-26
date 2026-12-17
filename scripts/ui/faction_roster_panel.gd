@@ -26,6 +26,7 @@ var audit_button: Button
 var audit_column: VBoxContainer
 var pending_action := ""
 var pending_target_account_id := 0
+var uniform_status_label: Label
 
 func _ready() -> void:
     layer = 46
@@ -119,6 +120,10 @@ func _build_ui() -> void:
     uniform_button.tooltip_text = "يصرف الخادم الزي الموافق للرتبة والوحدة والمهمة الحالية"
     uniform_button.pressed.connect(_issue_official_uniform)
     column.add_child(uniform_button)
+    uniform_status_label = Label.new()
+    uniform_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    uniform_status_label.text = "الزي الرسمي: لم يتم تحميل ملف الفصيل بعد."
+    column.add_child(uniform_status_label)
     add_member_button = Button.new()
     add_member_button.text = "إضافة لاعب إلى الفصيل"
     add_member_button.visible = false
@@ -220,6 +225,20 @@ func _change_page(delta: int) -> void:
     _refresh()
 
 func _on_api_result(operation: String, success: bool, payload: Dictionary) -> void:
+    if operation == "v40_faction_profile":
+        if success:
+            if not bool(payload.get("member", false)):
+                uniform_status_label.text = "الزي الرسمي: لا توجد عضوية فصيل معتمدة."
+            else:
+                var uniform: Dictionary = payload.get("uniform", {}) if payload.get("uniform", {}) is Dictionary else {}
+                var uniform_name := str(uniform.get("label", uniform.get("id", "زي الفصيل")))
+                var unit_name := str(payload.get("unit_id", "غير محددة"))
+                var rank_value := int(payload.get("rank", 0))
+                var duty_text := "في الخدمة" if bool(payload.get("on_duty", false)) else "خارج الخدمة"
+                uniform_status_label.text = "الزي المعتمد: %s\\nالوحدة: %s • الرتبة: %d • %s" % [uniform_name, unit_name, rank_value, duty_text]
+        else:
+            uniform_status_label.text = "تعذر تحميل بيانات الزي: " + str(payload.get("detail", ""))
+        return
     if operation == "v40_uniform_refresh":
         if success:
             status_label.text = "اعتمد الخادم صرف الزي الرسمي. جارٍ تحديث ملف الفصيل والمظهر..."
