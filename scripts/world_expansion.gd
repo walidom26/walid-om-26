@@ -463,7 +463,11 @@ func _setup_materials() -> void:
 	_materials[CONCRETE] = _surface_material("Concrete034", Color(0.55, 0.54, 0.50), 0.92)
 	_materials[STONE] = _surface_material("PavingStones138", Color(0.86, 0.82, 0.74), 0.88)
 	_materials[GRASS] = _surface_material("Grass004", Color(0.34, 0.42, 0.28), 1.0)
-	_materials[SAND] = _surface_material_from_paths(\n\t\t"res://assets/models/submitted_materials/expanded_kenney_buildings/fps-buildings-env-kit-main/environment/ground-textures/ambientcg/Ground037_2K-JPG/Ground037_2K-JPG_Color.jpg",\n\t\t"res://assets/models/submitted_materials/expanded_kenney_buildings/fps-buildings-env-kit-main/environment/ground-textures/ambientcg/Ground037_2K-JPG/Ground037_2K-JPG_NormalGL.jpg",\n\t\t"res://assets/models/submitted_materials/expanded_kenney_buildings/fps-buildings-env-kit-main/environment/ground-textures/ambientcg/Ground037_2K-JPG/Ground037_2K-JPG_Roughness.jpg",\n\t\tColor(0.82, 0.70, 0.53), 1.0)
+	_materials[SAND] = _surface_material_from_paths(
+		"res://assets/models/submitted_materials/expanded_kenney_buildings/fps-buildings-env-kit-main/environment/ground-textures/ambientcg/Ground037_2K-JPG/Ground037_2K-JPG_Color.jpg",
+		"res://assets/models/submitted_materials/expanded_kenney_buildings/fps-buildings-env-kit-main/environment/ground-textures/ambientcg/Ground037_2K-JPG/Ground037_2K-JPG_NormalGL.jpg",
+		"res://assets/models/submitted_materials/expanded_kenney_buildings/fps-buildings-env-kit-main/environment/ground-textures/ambientcg/Ground037_2K-JPG/Ground037_2K-JPG_Roughness.jpg",
+		Color(0.82, 0.70, 0.53), 1.0)
 	_materials[GLASS] = _colored_material(Color(0.10, 0.28, 0.36), 0.25, 0.35)
 	_materials[METAL] = _colored_material(Color(0.20, 0.25, 0.28), 0.78, 0.45)
 	_materials[PAINT] = _colored_material(Color(0.90, 0.77, 0.49), 0.06, 0.75)
