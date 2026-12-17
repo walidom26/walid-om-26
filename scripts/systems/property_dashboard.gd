@@ -1,6 +1,7 @@
 extends CanvasLayer
 ## V87: server-backed property ownership and guest-access management.
 ## The backend remains authoritative for purchases and access permissions.
+signal property_selected(property_id: int)
 
 var _panel: PanelContainer
 var _status: Label
@@ -214,6 +215,7 @@ func _select_property(property_id: int) -> void:
     if property_id <= 0:
         return
     _selected_property_id = property_id
+    property_selected.emit(property_id)
     _load_access()
 
 func _load_access() -> void:
