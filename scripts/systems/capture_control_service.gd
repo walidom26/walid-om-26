@@ -4,6 +4,7 @@ extends Node
 ## before calling player_enter_zone or request_supply_crate_claim.
 
 signal capture_progress_changed(zone_id: String, progress: float, team_key: String, contested: bool)
+signal capture_contested(zone_id: String, contested: bool, team_keys: Array)
 signal capture_completed(zone_id: String, team_key: String, reward: Dictionary)
 signal global_announcement_requested(message: String, payload: Dictionary)
 signal reward_requested(team_key: String, zone_id: String, reward: Dictionary)
@@ -112,11 +113,16 @@ func _step_zone(zone_id: String, delta: float) -> void:
 		present_teams[str(team_key)] = true
 	var team_count := present_teams.size()
 	if team_count > 1:
+		var was_contested := bool(state["contested"])
 		state["contested"] = true
 		state["capture_accumulator"] = 0.0
 		state["decay_accumulator"] = 0.0
+		if not was_contested:
+			capture_contested.emit(zone_id, true, present_teams.keys())
 		capture_progress_changed.emit(zone_id, float(state["progress"]), str(state["progress_team"]), true)
 		return
+	if bool(state["contested"]):
+		capture_contested.emit(zone_id, false, present_teams.keys())
 	state["contested"] = false
 	if team_count == 1:
 		var active_team := str(present_teams.keys()[0])
