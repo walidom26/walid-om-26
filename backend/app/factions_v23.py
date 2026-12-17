@@ -571,6 +571,40 @@ def install(app, ns):
 
     ns["revoke_police_loadout"] = revoke_police_loadout
 
+    def revoke_army_equipment(db, account_id, faction_id):
+        if faction_id != "army":
+            return 0
+        member = db.get(FactionMembership, account_id)
+        actor = db.get(Account, account_id)
+        if not member or not actor or member.faction_id != "army":
+            return 0
+        leases = db.scalars(select(V23ArmyEquipmentLease).where(
+            V23ArmyEquipmentLease.account_id == account_id,
+            V23ArmyEquipmentLease.active == True,
+        ).with_for_update()).all()
+        returned_quantity = 0
+        now = int(time.time())
+        for lease in leases:
+            stock = db.scalar(select(V23FactionStock).where(
+                V23FactionStock.faction_id == "army",
+                V23FactionStock.item_id == lease.item_id,
+            ).with_for_update())
+            if stock is None:
+                stock = V23FactionStock(faction_id="army", item_id=lease.item_id, quantity=0)
+                db.add(stock)
+                db.flush()
+            stock.quantity += lease.quantity
+            stock.updated_at = datetime.now(timezone.utc)
+            lease.quantity = 0
+            lease.active = False
+            lease.returned_at = now
+            record_action(db, member, actor, "army.armory.auto_return", None,
+                          f"item={lease.item_id};reason=duty_end", "returned")
+            returned_quantity += 1
+        return returned_quantity
+
+    ns["revoke_army_equipment"] = revoke_army_equipment
+
     @app.post("/v23/police/warrants")
     def v23_police_warrant(data: V23WarrantRequest, account=Depends(current_account), db=Depends(db_dep)):
         member = require_v23_capability(account, db, "police.investigate", "police", unit_id="investigations")
