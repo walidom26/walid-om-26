@@ -1923,7 +1923,88 @@ func _add_commercial_venue(venue_id: String, asset_path: String,
 	landmark.add_to_group("wise_city_commercial_venues")
 	landmark.set_meta("venue_id", venue_id)
 	landmark.set_meta("venue_asset", asset_path)
+	_create_commercial_entrance(landmark, venue_id)
 	return landmark
+
+
+## Authored access portal and queryable entry volume for each commercial building.
+## The portal is visual/physical infrastructure; the actual interior transition remains server/gameplay-owned.
+func _create_commercial_entrance(landmark: Node3D, venue_id: String) -> void:
+	var portal := Node3D.new()
+	portal.name = "CommercialEntrance_" + venue_id
+	portal.position = Vector3(0.0, 0.0, 7.0)
+	portal.add_to_group("wise_city_commercial_entrances")
+	portal.set_meta("venue_id", venue_id)
+	portal.set_meta("interaction_kind", "enter_commercial_venue")
+	portal.set_meta("authority", "server_required")
+	portal.set_meta("interior_transition", "not_connected")
+	landmark.add_child(portal)
+
+	var frame_material := _colored_material(Color("#b88b43"), 0.78, 0.28)
+	var glass_material := _colored_material(Color("#172d38"), 0.42, 0.18)
+	var threshold_material := _colored_material(Color("#e0b85e"), 0.32, 0.3)
+	threshold_material.emission_enabled = true
+	threshold_material.emission = Color("#8b6427")
+	threshold_material.emission_energy_multiplier = 0.55
+
+	for side in [-1.0, 1.0]:
+		var pillar := MeshInstance3D.new()
+		pillar.name = "BrushedGoldDoorJamb"
+		var pillar_mesh := BoxMesh.new()
+		pillar_mesh.size = Vector3(0.18, 2.9, 0.22)
+		pillar.mesh = pillar_mesh
+		pillar.position = Vector3(side * 1.18, 1.45, 0.0)
+		pillar.material_override = frame_material
+		pillar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		portal.add_child(pillar)
+
+	var header := MeshInstance3D.new()
+	header.name = "GoldPortalHeader"
+	var header_mesh := BoxMesh.new()
+	header_mesh.size = Vector3(2.52, 0.18, 0.24)
+	header.mesh = header_mesh
+	header.position = Vector3(0.0, 2.88, 0.0)
+	header.material_override = frame_material
+	header.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	portal.add_child(header)
+
+	var door := MeshInstance3D.new()
+	door.name = "TintedGlassEntranceDoor"
+	var door_mesh := BoxMesh.new()
+	door_mesh.size = Vector3(2.12, 2.62, 0.075)
+	door.mesh = door_mesh
+	door.position = Vector3(0.0, 1.31, -0.08)
+	door.material_override = glass_material
+	door.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	portal.add_child(door)
+
+	var threshold := MeshInstance3D.new()
+	threshold.name = "IlluminatedEntranceThreshold"
+	var threshold_mesh := BoxMesh.new()
+	threshold_mesh.size = Vector3(2.42, 0.055, 0.72)
+	threshold.mesh = threshold_mesh
+	threshold.position = Vector3(0.0, 0.045, 0.22)
+	threshold.material_override = threshold_material
+	threshold.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	portal.add_child(threshold)
+
+	var access_area := Area3D.new()
+	access_area.name = "CommercialEntryInteractionArea"
+	access_area.position = Vector3(0.0, 1.15, 1.15)
+	access_area.monitoring = true
+	access_area.monitorable = true
+	access_area.collision_layer = 1 << 18
+	access_area.collision_mask = 1
+	access_area.add_to_group("wise_city_building_entry_areas")
+	access_area.set_meta("venue_id", venue_id)
+	access_area.set_meta("interaction_radius_m", 2.2)
+	var access_shape := CollisionShape3D.new()
+	access_shape.name = "PlayerAccessVolume"
+	var access_box := BoxShape3D.new()
+	access_box.size = Vector3(3.2, 2.5, 3.2)
+	access_shape.shape = access_box
+	access_area.add_child(access_shape)
+	portal.add_child(access_area)
 
 
 ## Furnish the central pedestrian/commercial district with unique licensed CC0 props.
