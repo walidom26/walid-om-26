@@ -24,6 +24,9 @@ class CustodyFacilityArchitectureTests(unittest.TestCase):
 
     def test_guard_has_two_separate_forty_cell_compounds(self):
         self.assertIn('CUSTODY_ARCHITECTURE.build_guard(self, GUARD_ISLAND_CENTER + Vector3(0.0, 0.0, 110.0))', WORLD)
+        self.assertIn('"GuardIslandPrisonAccessRoad"', WORLD)
+        self.assertIn('"GuardCivilianPrisonDriveway"', WORLD)
+        self.assertIn('"GuardGovernmentPrisonDriveway"', WORLD)
         self.assertIn('_cell_levels(root, offset, civilian, "GuardCivilianPrison", 4, 10, GOLD)', ARCH)
         self.assertIn('_cell_levels(root, offset, government, "GuardGovernmentPrison", 4, 10, Color(0.54, 0.28, 0.22))', ARCH)
         self.assertIn('GUARD_CIVILIAN_CUSTODY_POSITION = {"x": 2718.0, "y": 0.25, "z": -3938.0', BACKEND)
