@@ -1029,9 +1029,9 @@ func fetch_nearby_players(radius_m: float = 12.0) -> Error:
     if radius_m < 1.0 or radius_m > 20.0: return ERR_INVALID_PARAMETER
     return _send("nearby_players", "/rp/nearby-players?radius=" + str(radius_m), HTTPClient.METHOD_GET, {}, true)
 
-func request_rp_documents(target_account_id: int) -> Error:
-    if target_account_id <= 0: return ERR_INVALID_PARAMETER
-    return _send("rp_documents_request", "/rp/documents/request", HTTPClient.METHOD_POST, {"target_account_id":target_account_id}, true)
+func request_rp_documents(target_account_id: int, document_type: String = "identity") -> Error:
+    if target_account_id <= 0 or not document_type in ["identity", "driving_license", "weapon_permit"]: return ERR_INVALID_PARAMETER
+    return _send("rp_documents_request", "/rp/documents/request", HTTPClient.METHOD_POST, {"target_account_id":target_account_id,"document_type":document_type}, true)
 
 func fetch_rp_pending_documents() -> Error:
     return _send("rp_documents_pending", "/rp/documents/pending", HTTPClient.METHOD_GET, {}, true)
@@ -1050,6 +1050,21 @@ func fetch_rp_pending_faction_invites() -> Error:
 func respond_rp_faction_invite(invite_id: int, accepted: bool) -> Error:
     if invite_id <= 0: return ERR_INVALID_PARAMETER
     return _send("rp_faction_invite_respond", "/rp/faction-invites/%d/respond" % invite_id, HTTPClient.METHOD_POST, {"accepted":accepted}, true)
+
+func invite_rp_gang(target_account_id: int) -> Error:
+    if target_account_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("rp_gang_invite", "/rp/gang-invites", HTTPClient.METHOD_POST, {"target_account_id":target_account_id}, true)
+
+func fetch_rp_pending_gang_invites() -> Error:
+    return _send("rp_gang_invites_pending", "/rp/gang-invites/pending", HTTPClient.METHOD_GET, {}, true)
+
+func respond_rp_gang_invite(invite_id: int, accepted: bool) -> Error:
+    if invite_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("rp_gang_invite_respond", "/rp/gang-invites/%d/respond" % invite_id, HTTPClient.METHOD_POST, {"accepted":accepted}, true)
+
+func threaten_rp_player(target_account_id: int, reason: String = "تهديد عصابة") -> Error:
+    if target_account_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("rp_gang_threat", "/rp/gang-threat", HTTPClient.METHOD_POST, {"target_account_id":target_account_id,"reason":reason}, true)
 
 func create_rp_medical_sale(target_account_id: int, item_id: String, quantity: int = 1) -> Error:
     if target_account_id <= 0 or not item_id in ["medkit", "bandage", "medicine", "pills"] or quantity < 1 or quantity > 5: return ERR_INVALID_PARAMETER
