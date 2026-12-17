@@ -1273,10 +1273,12 @@ def _open_character_server(server_id: str) -> str:
     return clean
 
 @app.post("/auth/register")
-def register(data: RegisterIn, db: Session = Depends(db_dep)):
+def register(data: RegisterIn, db: Session = Depends(serialized_write_db_dep)):
     email = data.email.strip().lower()
     if "@" not in email:
         raise HTTPException(400, "Invalid email")
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:lock_key))"), {"lock_key": f"wise_city_email:{email}"})
     if db.scalar(select(UserAccount).where(UserAccount.email == email)):
         raise HTTPException(409, "Email already registered")
     user = UserAccount(email=email, password_hash=hash_password(data.password))
@@ -1327,9 +1329,12 @@ def list_characters(user: UserAccount = Depends(current_user_account), db: Sessi
     ]}
 
 @app.post("/account/characters")
-def create_character(data: CharacterCreateIn, user: UserAccount = Depends(current_user_account), db: Session = Depends(db_dep)):
+def create_character(data: CharacterCreateIn, user: UserAccount = Depends(current_user_account), db: Session = Depends(serialized_write_db_dep)):
     server_id = _open_character_server(data.server_id)
     display_name = data.display_name.strip()
+    db.scalar(select(UserAccount).where(UserAccount.id == user.id).with_for_update())
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:lock_key))"), {"lock_key": f"wise_city_character_name:{server_id}:{display_name.lower()}"})
     if db.scalar(select(Account).where(Account.user_id == user.id, Account.server_id == server_id)):
         raise HTTPException(409, "A character already exists on this server")
     if db.scalar(select(Profile).join(Account, Account.id == Profile.account_id).where(
