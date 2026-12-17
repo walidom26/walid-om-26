@@ -182,6 +182,8 @@ var challenge_status_label: Label
 var active_challenge_event_id := ""
 var pending_challenge_checkpoint := 0
 var pending_quick_action := ""
+var pending_document_type := "identity"
+var gang_threat_overlay: CanvasLayer
 var personal_parking_zone: Area3D
 var active_parking_spawn_position := Vector3.ZERO
 var faction_test_panel: CanvasLayer
@@ -1375,14 +1377,34 @@ func _on_quick_action_requested(action_key: String) -> void:
     match action_key:
         "interactions":
             _show_emote_window()
-        "documents", "cuff", "uncuff", "fines", "jail", "medical_treat", "medical_revive", "medical_sell_medicine", "medical_sell_pills", "invite_faction":
+        "documents":
+            _show_quick_document_type_picker()
+        "cuff", "uncuff", "fines", "jail", "medical_treat", "medical_revive", "medical_sell_medicine", "medical_sell_pills", "invite_faction", "invite_gang", "gang_threat":
             _fetch_nearby_for_quick_action(action_key)
-        "invite_gang":
-            _set_status("دعوات العصابات ستُربط بصلاحيات قائد العصابة في دفعة مستقلة.")
-        "medical_emergency":
-            _set_status("تفعيل الطوارئ يحتاج نقطة إرسال الإسعاف ونظام البلاغات.")
         _:
             _set_status("إجراء غير معروف: " + action_key)
+
+
+func _show_quick_document_type_picker() -> void:
+    var dialog := ConfirmationDialog.new()
+    dialog.title = "اختيار الوثيقة المطلوبة"
+    dialog.dialog_text = "حدد نوع الوثيقة التي تريد طلبها من اللاعب."
+    dialog.size = Vector2i(340, 230)
+    var column := VBoxContainer.new()
+    column.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    column.add_theme_constant_override("separation", 10)
+    dialog.add_child(column)
+    var choice := OptionButton.new()
+    choice.add_item("بطاقة التعريف", 0)
+    choice.add_item("رخصة السياقة", 1)
+    choice.add_item("رخصة السلاح", 2)
+    column.add_child(choice)
+    dialog.confirmed.connect(func():
+        pending_document_type = ["identity", "driving_license", "weapon_permit"][choice.get_selected_id()]
+        _fetch_nearby_for_quick_action("documents")
+    )
+    add_child(dialog)
+    dialog.popup_centered()
 
 
 func _fetch_nearby_for_quick_action(action_key: String) -> void:
@@ -1467,10 +1489,14 @@ func _execute_nearby_quick_action(action_key: String, target_id: int, display_na
     var request_error: Error = ERR_INVALID_PARAMETER
     match action_key:
         "documents":
-            request_error = ApiClient.request_rp_documents(target_id)
+            request_error = ApiClient.request_rp_documents(target_id, pending_document_type)
         "invite_faction":
             var faction_id := str(PermissionManager.profile.get("faction_id")).to_lower() if PermissionManager.profile != null else ""
             request_error = ApiClient.invite_rp_faction(target_id, faction_id)
+        "invite_gang":
+            request_error = ApiClient.invite_rp_gang(target_id)
+        "gang_threat":
+            request_error = ApiClient.threaten_rp_player(target_id)
         "cuff":
             request_error = ApiClient.police_set_restraint(target_id, "cuff", "تقييد ميداني")
         "uncuff":
@@ -1610,14 +1636,18 @@ func _show_quick_jail_dialog(target_id: int, display_name: String, target_factio
 
 
 func _show_rp_document_requests(payload: Dictionary) -> void:
+    var document_labels := {"identity":"بطاقة التعريف", "driving_license":"رخصة السياقة", "weapon_permit":"رخصة السلاح"}
     var requests: Array = payload.get("requests", [])
     for request in requests:
         if not request is Dictionary: continue
         var request_id := int(request.get("id", 0))
         if request_id <= 0: continue
+        var document_type := str(request.get("document_type", "identity"))
         var dialog := ConfirmationDialog.new()
-        dialog.title = "طلب وثائق رسمي"
-        dialog.dialog_text = "طلبت منك جهة %s عرض بطاقة الهوية وبطاقة الفصيل والتراخيص المتاحة. هل توافق؟" % str(request.get("faction_id", "جهة رسمية"))
+        dialog.title = "طلب وثيقة رسمي"
+        dialog.dialog_text = "طلبت منك جهة %s تقديم: %s. هل توافق على عرضها؟" % [
+            str(request.get("faction_id", "جهة رسمية")), str(document_labels.get(document_type, "وثيقة"))
+        ]
         dialog.confirmed.connect(func(): ApiClient.respond_rp_documents(request_id, true))
         dialog.canceled.connect(func(): ApiClient.respond_rp_documents(request_id, false))
         add_child(dialog)
@@ -1625,26 +1655,58 @@ func _show_rp_document_requests(payload: Dictionary) -> void:
     var accepted: Array = payload.get("accepted", [])
     for item in accepted:
         if item is Dictionary:
-            _show_rp_document_card(item.get("documents", {}))
+            _show_rp_document_card(item.get("documents", {}), str(item.get("document_type", "identity")))
+    var declined: Array = payload.get("declined", [])
+    for item in declined:
+        if item is Dictionary:
+            _online_feedback("رفض اللاعب رقم %s تقديم الوثيقة المطلوبة." % str(item.get("target_id", "—")))
 
 
-func _show_rp_document_card(documents: Dictionary) -> void:
+func _show_rp_document_card(documents: Dictionary, document_type: String = "identity") -> void:
     var identity: Dictionary = documents.get("identity", {})
     var faction_card_value: Variant = documents.get("faction_card", {})
     var faction_card: Dictionary = faction_card_value if faction_card_value is Dictionary else {}
     var driving_license: Dictionary = documents.get("driving_license", {}) if documents.get("driving_license", {}) is Dictionary else {}
     var weapon_permit: Dictionary = documents.get("weapon_permit", {}) if documents.get("weapon_permit", {}) is Dictionary else {}
     var dialog := AcceptDialog.new()
-    dialog.title = "الوثائق المعتمدة"
-    dialog.dialog_text = "بطاقة الهوية\nالاسم: %s\nرقم الحساب: %s\nالمستوى: %s\nالفصيل: %s\nالرتبة: %s\nرخصة القيادة: %s\nترخيص السلاح: %s" % [
-        str(identity.get("display_name", "لاعب")), str(identity.get("account_id", "")),
-        str(identity.get("level", 1)), str(faction_card.get("faction_id", "مدني")),
-        str(faction_card.get("rank", "—")),
-        str(driving_license.get("status", "غير متوفر")),
-        str(weapon_permit.get("status", "غير متوفر"))
-    ]
+    dialog.title = "الوثيقة المعتمدة"
+    match document_type:
+        "driving_license":
+            dialog.dialog_text = "رخصة السياقة\nالنوع: %s\nالحالة: %s" % [
+                str(driving_license.get("license_type", "غير محدد")),
+                str(driving_license.get("status", "غير متوفر"))
+            ]
+        "weapon_permit":
+            dialog.dialog_text = "رخصة السلاح\nالحالة: %s" % str(weapon_permit.get("status", "غير متوفر"))
+        _:
+            dialog.dialog_text = "بطاقة التعريف\nالاسم: %s\nرقم الحساب: %s\nالمستوى: %s" % [
+                str(identity.get("display_name", "لاعب")),
+                str(identity.get("account_id", "")),
+                str(identity.get("level", 1))
+            ]
+    if not faction_card.is_empty():
+        dialog.dialog_text += "\nالفصيل: %s\nالرتبة: %s" % [
+            str(faction_card.get("faction_id", "مدني")), str(faction_card.get("rank", "—"))
+        ]
     add_child(dialog)
     dialog.popup_centered()
+
+
+func _show_rp_gang_invites(payload: Dictionary) -> void:
+    var invites: Array = payload.get("invites", [])
+    for invite in invites:
+        if not invite is Dictionary: continue
+        var invite_id := int(invite.get("id", 0))
+        if invite_id <= 0: continue
+        var dialog := ConfirmationDialog.new()
+        dialog.title = "دعوة انضمام إلى عصابة"
+        dialog.dialog_text = "دعوة للانضمام إلى عصابة %s [%s]. هل تقبل؟" % [
+            str(invite.get("gang_name", "عصابة")), str(invite.get("gang_tag", ""))
+        ]
+        dialog.confirmed.connect(func(): ApiClient.respond_rp_gang_invite(invite_id, true))
+        dialog.canceled.connect(func(): ApiClient.respond_rp_gang_invite(invite_id, false))
+        add_child(dialog)
+        dialog.popup_centered()
 
 
 func _show_rp_faction_invites(payload: Dictionary) -> void:
@@ -2373,7 +2435,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         "nearby_players":
             _show_nearby_quick_action_picker(payload)
         "rp_documents_request":
-            _online_feedback("تم إرسال طلب الوثائق؛ لا تُعرض بيانات اللاعب إلا بعد موافقته.")
+            _online_feedback("تم إرسال طلب الوثيقة المحددة؛ لا تُعرض بيانات اللاعب إلا بعد موافقته.")
         "rp_documents_pending":
             _show_rp_document_requests(payload)
         "rp_documents_respond":
@@ -2383,6 +2445,20 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                 _online_feedback("تم تسجيل ردك على طلب الوثائق.")
         "rp_faction_invite":
             _online_feedback("تم إرسال دعوة الفصيل، وتنتظر قبول اللاعب.")
+        "rp_gang_profile":
+            if bool(payload.get("member", false)):
+                PermissionManager.apply_server_profile({"faction_id":"gang","rank":int(payload.get("rank", 10))})
+            elif PermissionManager.profile != null and str(PermissionManager.profile.get("faction_id")) == "gang":
+                PermissionManager.apply_server_profile({"faction_id":"civilian","rank":1})
+        "rp_gang_invite":
+            _online_feedback("تم إرسال دعوة العصابة، وتنتظر موافقة اللاعب.")
+        "rp_gang_invites_pending":
+            _show_rp_gang_invites(payload)
+        "rp_gang_invite_respond":
+            _online_feedback("تم تسجيل رد دعوة العصابة.")
+            ApiClient.fetch_rp_gang_profile()
+        "rp_gang_threat":
+            _online_feedback("وصل إشعار التهديد إلى اللاعب المستهدف لمدة أربع ثوانٍ.")
         "rp_faction_invites_pending":
             _show_rp_faction_invites(payload)
         "rp_faction_invite_respond":
@@ -2500,6 +2576,8 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             var permission_faction_v40 := str(payload.get("faction_id", "")).to_lower() if v40_member else "civilian"
             var permission_rank_v40 := int(payload.get("rank", 1)) if v40_member else 1
             PermissionManager.apply_server_profile({"faction_id":permission_faction_v40,"rank":permission_rank_v40})
+            if not v40_member:
+                ApiClient.fetch_rp_gang_profile()
             _refresh_player_uniform()
         "faction_leave_request": _online_feedback("تم إرسال طلب الإجازة إلى قيادة الفصيل.")
         "faction_leave_status":
@@ -5310,7 +5388,9 @@ func _on_world_player_left(account_id: int) -> void:
     remote_players.erase(account_id)
 
 func _on_world_protocol_notice(kind: String, payload: Dictionary) -> void:
-    if kind == "restraint_update":
+    if kind == "gang_threat":
+        _show_gang_threat_overlay(str(payload.get("attacker_name", "لاعب")))
+    elif kind == "restraint_update":
         is_handcuffed = bool(payload.get("restrained", false))
         active_emote_state = "cuffed" if is_handcuffed else ""
         active_emote_remaining = 0.0
@@ -5326,6 +5406,43 @@ func _on_world_protocol_notice(kind: String, payload: Dictionary) -> void:
     elif kind == "world_incident":
         var incident: Dictionary = payload.get("incident", {})
         _set_status("بلاغ حيّ | " + str(incident.get("incident_type", "حادث")) + " | الموقع: " + str(incident.get("location_key", "غير محدد")) + " | الخطورة: " + str(incident.get("severity", 1)))
+
+
+func _show_gang_threat_overlay(attacker_name: String) -> void:
+    if is_instance_valid(gang_threat_overlay):
+        gang_threat_overlay.queue_free()
+    gang_threat_overlay = CanvasLayer.new()
+    gang_threat_overlay.layer = 120
+    add_child(gang_threat_overlay)
+    var root := Control.new()
+    root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    gang_threat_overlay.add_child(root)
+    var tint := ColorRect.new()
+    tint.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    tint.color = Color(0.72, 0.02, 0.04, 0.38)
+    tint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    root.add_child(tint)
+    var label := Label.new()
+    label.text = "👊 تم تهديدك من قبل " + attacker_name
+    label.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+    label.position = Vector2(-260, -42)
+    label.size = Vector2(520, 84)
+    label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    label.add_theme_font_size_override("font_size", 24)
+    label.add_theme_color_override("font_color", Color("#FFFFFF"))
+    root.add_child(label)
+    var tween := create_tween()
+    tween.tween_interval(3.6)
+    tween.tween_property(tint, "modulate:a", 0.0, 0.4)
+    tween.parallel().tween_property(label, "modulate:a", 0.0, 0.4)
+    tween.finished.connect(func():
+        if is_instance_valid(gang_threat_overlay):
+            gang_threat_overlay.queue_free()
+            gang_threat_overlay = null
+    )
 
 
 func _on_world_connection_changed(connected: bool) -> void:
