@@ -309,12 +309,14 @@ func _publish_capture_state(zone_id: String, state: Dictionary) -> void:
 	var contested := bool(state["contested"])
 	capture_progress_changed.emit(zone_id, progress, team_key, contested)
 	if multiplayer.multiplayer_peer != null and multiplayer.is_server():
-		_receive_capture_state.rpc(zone_id, progress, team_key, contested, str(state["owner_team"]))
+		var owner_team := str(state["owner_team"])
+		var owner_metadata: Dictionary = state["team_metadata"].get(owner_team, {})
+		_receive_capture_state.rpc(zone_id, progress, team_key, contested, owner_team, owner_metadata)
 
 
 @rpc("authority", "call_remote", "unreliable")
 func _receive_capture_state(zone_id: String, progress: float, team_key: String,
-		contested: bool, owner_team: String) -> void:
+		contested: bool, owner_team: String, owner_metadata: Dictionary) -> void:
 	if _is_authority() or not _zones.has(zone_id):
 		return
 	var state: Dictionary = _zones[zone_id]
@@ -323,6 +325,8 @@ func _receive_capture_state(zone_id: String, progress: float, team_key: String,
 	state["progress_team"] = team_key
 	state["contested"] = contested
 	state["owner_team"] = owner_team
+	if not owner_team.is_empty():
+		state["team_metadata"][owner_team] = owner_metadata.duplicate(true)
 	if was_contested != contested:
 		capture_contested.emit(zone_id, contested, [team_key] if not team_key.is_empty() else [])
 	capture_progress_changed.emit(zone_id, float(state["progress"]), team_key, contested)
@@ -359,16 +363,18 @@ func _complete_capture(zone_id: String, team_key: String, state: Dictionary) -> 
 		str(presentation.get("gang_color", "")), str(presentation.get("gang_logo", "")))
 	reward_requested.emit(team_key, zone_id, reward)
 	capture_completed.emit(zone_id, team_key, reward)
+	var owner_metadata: Dictionary = state["team_metadata"].get(team_key, {})
 	if multiplayer.multiplayer_peer != null and multiplayer.is_server():
-		_receive_capture_complete.rpc(zone_id, team_key, reward)
+		_receive_capture_complete.rpc(zone_id, team_key, reward, owner_metadata)
+	var presentation := get_owner_presentation(zone_id)
 	global_announcement_requested.emit(
-		"تمت السيطرة على %s بواسطة %s" % [str(state["config"].get("name", zone_id)), team_key],
-		{"zone_id": zone_id, "team_key": team_key})
+		"تمت السيطرة على %s بواسطة %s" % [str(state["config"].get("name", zone_id)), str(presentation.get("public_label", "تحت سيطرة الدولة"))],
+		{"zone_id": zone_id, "team_key": team_key, "owner": presentation})
 	_emit_reward_perks(team_key, zone_id, reward)
 
 
 @rpc("authority", "call_remote", "reliable")
-func _receive_capture_complete(zone_id: String, team_key: String, reward: Dictionary) -> void:
+func _receive_capture_complete(zone_id: String, team_key: String, reward: Dictionary, owner_metadata: Dictionary) -> void:
 	if _is_authority():
 		return
 	if _zones.has(zone_id):
@@ -376,12 +382,19 @@ func _receive_capture_complete(zone_id: String, team_key: String, reward: Dictio
 		state["progress"] = 100.0
 		state["progress_team"] = team_key
 		state["owner_team"] = team_key
+		state["team_metadata"][team_key] = owner_metadata.duplicate(true)
 		state["contested"] = false
 		capture_progress_changed.emit(zone_id, 100.0, team_key, false)
+		var presentation := get_owner_presentation(zone_id)
+		capture_owner_presentation_changed.emit(
+			zone_id, str(presentation.get("owner_kind", "")), str(presentation.get("public_label", "")),
+			str(presentation.get("faction_id", "")), str(presentation.get("gang_id", "")),
+			str(presentation.get("gang_name", "")), str(presentation.get("gang_tag", "")),
+			str(presentation.get("gang_color", "")), str(presentation.get("gang_logo", "")))
+		global_announcement_requested.emit(
+			"تمت السيطرة على %s بواسطة %s" % [zone_id, str(presentation.get("public_label", "تحت سيطرة الدولة"))],
+			{"zone_id": zone_id, "team_key": team_key, "owner": presentation})
 	capture_completed.emit(zone_id, team_key, reward.duplicate(true))
-	global_announcement_requested.emit(
-		"تمت السيطرة على %s بواسطة %s" % [zone_id, team_key],
-		{"zone_id": zone_id, "team_key": team_key})
 
 
 func _emit_reward_perks(team_key: String, zone_id: String, reward: Dictionary) -> void:
