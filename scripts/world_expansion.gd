@@ -71,7 +71,7 @@ func build_world() -> void:
 	_create_roads()
 	_create_premium_pedestrian_crossings()
 	_flush_geometry(true)
- 	_create_road_collision()
+	_create_road_collision()
 	_create_sidewalk_collision()
 	_water_surface("OpenOcean", Vector3(0, -0.52, 0), WORLD_SIZE)
 	_ground_patch("ContinuousMetroMainland", Vector3(0, -0.18, 0), MAINLAND_SIZE, GRASS)
@@ -503,7 +503,7 @@ func _create_coastal_terrain() -> void:
 		{"name":"SouthernCoastalDunes", "center":Vector3(0.0, 0.0, 3415.0), "span":Vector2(6200.0, 110.0), "phase":2.8},
 		{"name":"WesternRockyShore", "center":Vector3(-3370.0, 0.0, 1700.0), "span":Vector2(110.0, 2500.0), "phase":3.6},
 		{"name":"EasternRockyShore", "center":Vector3(3370.0, 0.0, 1700.0), "span":Vector2(110.0, 2500.0), "phase":4.5},
-		{"name":"SouthwestBeachRise", "center":Vector3(-1850.0, 0.0, 3370.0), "span":Vector2(2100.0, 72.0), "phase":5.2}
+		{"name":"NorthCentralCoastalDunes", "center":Vector3(25.0, 0.0, -3415.0), "span":Vector2(500.0, 110.0), "phase":5.2}
 	]
 	for patch in patches:
 		var patch_name := str(patch["name"])
