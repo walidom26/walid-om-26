@@ -216,7 +216,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       member.on_duty=False
       db.add(V23FactionRecord(faction_id=member.faction_id,actor_account_id=account.id,target_account_id=None,action_key="duty.end",details=f"أنهى الدوام؛ المدة={active.duration_seconds if active else 0};equipment_returned={returned_equipment};vehicles_returned={','.join(returned_vehicle_models)}",status="completed"))
       db.commit()
-      return {"success":True,"on_duty":False,"ended_at":now,"duration_seconds":active.duration_seconds if active else 0,"equipment_returned":returned_equipment,"vehicle_returned":bool(returned_vehicle_models),"returned_vehicles":returned_vehicle_models}
+      return {"success":True,"faction_id":member.faction_id,"on_duty":False,"ended_at":now,"duration_seconds":active.duration_seconds if active else 0,"equipment_returned":returned_equipment,"vehicle_returned":bool(returned_vehicle_models),"returned_vehicles":returned_vehicle_models}
 
     @app.get("/v27/factions/duty/status")
     def faction_duty_status(account=Depends(current_account),db=Depends(db_dep)):
