@@ -7,7 +7,7 @@ os.environ["JWT_SECRET"] = "test-secret-army-operations-v95"
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select, update, func
-from app.main import app, SessionLocal, Base, Account, Profile, FactionMembership, FactionMemberUnit, V23FactionTraining, V23ArmyOperation
+from app.main import app, SessionLocal, Base, Account, Profile, FactionMembership, FactionMemberUnit, V23FactionTraining, V23ArmyOperation, V23ArmyEquipmentLease
 
 client = TestClient(app)
 
@@ -35,6 +35,30 @@ with SessionLocal() as db:
         db.add(FactionMembership(account_id=account_id, faction_id="army", rank=rank, on_duty=True))
         db.add(FactionMemberUnit(account_id=account_id, unit_id=unit_id))
     db.commit()
+
+# Army equipment returns are bound to the member's own active lease; stock cannot be inflated.
+stock = client.get("/v23/army/armory", headers=headers(commander))
+assert stock.status_code == 200, stock.text
+initial_radio_stock = next(item["quantity"] for item in stock.json()["items"] if item["item_id"] == "radio")
+assert client.post("/v23/army/armory", headers=headers(leader), json={"item_id":"radio","quantity":1,"action":"issue"}).status_code == 403
+assert client.post("/v23/army/armory", headers=headers(leader), json={"item_id":"radio","quantity":1,"action":"return"}).status_code == 409
+issued = client.post("/v23/army/armory", headers=headers(commander), json={"item_id":"radio","quantity":3,"action":"issue"})
+assert issued.status_code == 200 and issued.json()["issued_quantity"] == 3, issued.text
+assert issued.json()["quantity"] == initial_radio_stock - 3
+assert client.post("/v23/army/armory", headers=headers(commander), json={"item_id":"radio","quantity":1,"action":"issue"}).status_code == 409
+assert client.post("/v23/army/armory", headers=headers(commander), json={"item_id":"radio","quantity":4,"action":"return"}).status_code == 409
+partial_return = client.post("/v23/army/armory", headers=headers(commander), json={"item_id":"radio","quantity":2,"action":"return"})
+assert partial_return.status_code == 200 and partial_return.json()["issued_quantity"] == 1
+full_return = client.post("/v23/army/armory", headers=headers(commander), json={"item_id":"radio","quantity":1,"action":"return"})
+assert full_return.status_code == 200 and full_return.json()["lease_active"] is False
+assert full_return.json()["quantity"] == initial_radio_stock
+assert client.post("/v23/army/armory", headers=headers(commander), json={"item_id":"radio","quantity":1,"action":"return"}).status_code == 409
+with SessionLocal() as db:
+    lease = db.scalar(select(V23ArmyEquipmentLease).where(
+        V23ArmyEquipmentLease.account_id == commander_id,
+        V23ArmyEquipmentLease.item_id == "radio",
+    ))
+    assert lease is not None and lease.active is False and lease.quantity == 0
 
 # The new specialist courses are server-scored and persist as qualifications.
 exam = client.get("/v23/factions/training/army_security", headers=headers(leader))
