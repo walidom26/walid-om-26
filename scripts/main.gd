@@ -4393,6 +4393,12 @@ func _interact_police_hq() -> void:
             else:
                 var custody_error: Error = ApiClient.fetch_v23_police_custody_self()
                 if custody_error != OK: _set_status("تعذر تحميل حالة التوقيف: " + str(custody_error))
+        "custody_roster":
+            police_custody_roster_view = true
+            if ApiClient.access_token.is_empty(): _set_status("سجل المحتجزين يتطلب تسجيل الدخول وصلاحية الشرطة.")
+            else:
+                var roster_error: Error = ApiClient.fetch_v23_police_custody_roster()
+                if roster_error != OK: _set_status("تعذر تحميل سجل المحتجزين: " + str(roster_error))
         "warrants":
             if ApiClient.access_token.is_empty(): _set_status("نظام المطلوبين يتطلب تسجيل الدخول.")
             else:
