@@ -35,3 +35,17 @@ def test_runtime_visual_builds_rank_marks_on_both_shoulders():
 
 def test_visual_registry_remains_presentation_only():
     assert "Membership, rank, unit and duty state are server-issued" in REGISTRY
+
+def test_rank_titles_match_the_canonical_faction_progression_catalog():
+    import json
+    import re
+
+    catalog = json.loads(
+        (ROOT / "assets/catalogs/faction_progression_dashboard.v1.json").read_text(encoding="utf-8")
+    )["rank_catalog"]["factions"]
+    for faction in ("army", "republican_guard", "ems"):
+        match = re.search(rf'"{faction}": \[(.*?)\]', REGISTRY)
+        assert match, f"missing {faction} rank title list"
+        visual_titles = re.findall(r'"([^"]*)"', match.group(1))
+        canonical_titles = [entry["name"] for entry in catalog[faction]["ranks"]]
+        assert visual_titles == canonical_titles
