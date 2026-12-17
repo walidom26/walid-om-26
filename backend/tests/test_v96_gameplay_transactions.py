@@ -102,3 +102,74 @@ def test_court_cases_evidence_and_verdicts_are_server_scoped_and_locked():
     assert "Profile.account_id==row.defendant_id).with_for_update()" in verdict
     assert "server_account_ids=select(Account.id).where(Account.server_id==account.server_id)" in listing
     assert "CourtCase.defendant_id.in_(server_account_ids)" in listing
+
+
+def test_job_accept_and_cancel_are_serialized():
+    accept = source_for("accept_job")
+    abandon = source_for("abandon_job")
+    assert "Depends(serialized_write_db_dep)" in accept
+    assert "select(Account).where(Account.id == account.id).with_for_update()" in accept
+    assert "Profile.account_id == account.id).with_for_update()" in accept
+    assert "Depends(serialized_write_db_dep)" in abandon
+    assert "select(Account).where(Account.id == account.id).with_for_update()" in abandon
+    assert "JobRun.id == data.run_id, JobRun.account_id == account.id" in abandon
+    assert ".with_for_update()" in abandon
+
+
+def test_support_ticket_updates_keep_audit_atomic_and_server_local():
+    create = source_for("create_ticket")
+    listing = source_for("admin_tickets")
+    update = source_for("update_ticket")
+    messages = source_for("ticket_messages")
+    reply = source_for("reply_ticket")
+    assert "Depends(serialized_write_db_dep)" in create
+    assert "Account.server_id == actor.server_id" in listing
+    assert "Depends(serialized_write_db_dep)" in update
+    assert "SupportTicket.id == ticket_id, Account.server_id == actor.server_id).with_for_update()" in update
+    assert update.count("db.commit()") == 1
+    assert "db.add(AdminAudit(" in update
+    assert "Account.server_id == account.server_id" in messages
+    assert "Depends(serialized_write_db_dep)" in reply
+    assert "Account.server_id == account.server_id).with_for_update()" in reply
+
+
+def test_friendship_requests_are_pair_locked_and_server_scoped():
+    request = source_for("friend_request")
+    review = source_for("friend_review")
+    assert "Depends(serialized_write_db_dep)" in request
+    assert "Account.server_id == account.server_id" in request
+    assert "wise_city_friend:" in request
+    assert "pg_advisory_xact_lock(hashtext(:lock_key))" in request
+    assert ".with_for_update()" in request
+    assert "Depends(serialized_write_db_dep)" in review
+    assert "Friendship.id==request_id).with_for_update()" in review
+
+
+def test_player_reports_and_licenses_are_locked_and_server_scoped():
+    create_report = source_for("create_player_report")
+    review_report = source_for("review_player_report")
+    request_license = source_for("request_license")
+    review_license = source_for("review_license")
+    assert "Depends(serialized_write_db_dep)" in create_report
+    assert "Account.server_id==account.server_id" in create_report
+    assert "Depends(serialized_write_db_dep)" in review_report
+    assert "Account.server_id==actor.server_id).with_for_update()" in review_report
+    assert "Depends(serialized_write_db_dep)" in request_license
+    assert "PlayerLicense.status.in_([\\"pending\\",\\"approved\\"])).with_for_update()" in request_license
+    assert "Depends(serialized_write_db_dep)" in review_license
+    assert "Account.server_id==actor.server_id).with_for_update()" in review_license
+
+
+def test_daily_rewards_inventory_consumption_and_survival_updates_lock_state():
+    reward = source_for("claim_daily_reward")
+    consume = source_for("use_inventory_item")
+    needs = source_for("update_needs")
+    assert "Depends(serialized_write_db_dep)" in reward
+    assert "DailyClaim.account_id==account.id).with_for_update()" in reward
+    assert "Profile.account_id==account.id).with_for_update()" in reward
+    assert 'kind="daily_reward"' in reward
+    assert "Depends(serialized_write_db_dep)" in consume
+    assert "PlayerItem.item_id==data.item_id).with_for_update()" in consume
+    assert "PlayerNeeds.account_id==account.id).with_for_update()" in consume
+    assert "Depends(serialized_write_db_dep)" in needs
+    assert "PlayerNeeds.account_id==account.id).with_for_update()" in needs
