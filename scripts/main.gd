@@ -2199,7 +2199,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             ApiClient.fetch_faction_leave_status()
         "faction_leave_status":
             GameCore.profile.faction_on_leave = bool(payload.get("on_leave", false))
-            if str(payload.get("faction_id", "")) == "police":
+            if str(payload.get("faction_id", GameCore.profile.faction)).to_lower() == "police":
                 GameCore.profile.police_on_leave = bool(payload.get("on_leave", false))
             GameCore.profile.leave_ends_at = int(payload.get("ends_at", 0)) if bool(payload.get("on_leave", false)) else 0
             _online_feedback("حالة الإجازة: " + str(payload.get("status", "لا يوجد طلب")) + (" | إجازة سارية" if bool(payload.get("on_leave", false)) else ""))
