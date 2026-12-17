@@ -143,6 +143,8 @@ func _step_zone(zone_id: String, delta: float) -> void:
 		state["decay_accumulator"] = 0.0
 		capture_progress_changed.emit(zone_id, float(state["progress"]), active_team, false)
 		return
+	if not str(state["owner_team"]).is_empty() and float(state["progress"]) >= 100.0:
+		return
 	if float(state["progress"]) > 0.0:
 		_apply_decay(zone_id, state, delta)
 	else:
