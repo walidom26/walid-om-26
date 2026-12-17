@@ -36,3 +36,11 @@ def test_guard_headquarters_zone_minimums_match_rank_authority():
     assert "var minimum_rank := 0" in guard_hq
     assert '"missions":' in guard_hq and 'permission_key = "guard_site"; minimum_rank = 3' in guard_hq
     assert '"records":' in guard_hq and 'permission_key = "guard_site"; minimum_rank = 5' in guard_hq
+
+def test_interaction_zone_catalog_preserves_rank_zero_and_canonical_maximum():
+    zones = (ROOT / "scripts/systems/interaction_zone_catalog.gd").read_text(encoding="utf-8")
+    assert '"permission":"guard_site","rank":0' in zones
+    assert '"permission":"army_base","rank":0' in zones
+    assert '"permission":"ems_duty","rank":0' in zones
+    assert "clampi(minimum_rank, 0, FACTION_DATA_SCRIPT.MAX_RANK)" in zones
+    assert "clampi(minimum_rank, 1, 14)" not in zones
