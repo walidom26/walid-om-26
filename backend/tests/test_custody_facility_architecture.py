@@ -33,6 +33,8 @@ class CustodyFacilityArchitectureTests(unittest.TestCase):
         self.assertIn('"cell_number":cell_slot + 1', BACKEND)
         self.assertIn('"guard_detention_complex"', ARCH)
         self.assertIn('_create_guard_prison_island_markers()', MAIN)
+        self.assertIn('if action_key == &"guard_civilian_prison":', MAIN)
+        self.assertIn('if action_key == &"guard_government_prison":', MAIN)
         self.assertIn('"floor_number":cell_slot // 10 + 1', BACKEND)
         self.assertIn('cell = _custody_position_for_facility_slot(facility, cell_slot)', BACKEND)
 
