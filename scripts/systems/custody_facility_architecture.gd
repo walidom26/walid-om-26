@@ -93,7 +93,13 @@ static func _cell_levels(root: Node3D, offset: Vector3, center: Vector3, prefix:
                 # One static body per cell keeps mobile physics overhead controlled.
                 var cell_body := StaticBody3D.new()
                 cell_body.name = cell_name
-                cell_body.add_to_group("guard_detention_complex" if prefix.begins_with("Guard") else "police_detention_complex")
+                if prefix.begins_with("Guard"):
+                    cell_body.add_to_group("guard_detention_complex")
+                    cell_body.add_to_group("guard_detention_cells")
+                    cell_body.add_to_group("guard_civilian_prison_cells" if prefix == "GuardCivilianPrison" else "guard_government_prison_cells")
+                else:
+                    cell_body.add_to_group("police_detention_complex")
+                    cell_body.add_to_group("police_detention_cells")
                 cell_body.position = offset + cell_center
                 root.add_child(cell_body)
                 _cell_box(cell_body, "Floor", Vector3(0, 0.10, 0), Vector3(6.4, 0.2, 3.7), Color(0.31, 0.35, 0.38), true, 0.02)
