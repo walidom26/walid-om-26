@@ -172,11 +172,10 @@ def install(app, ns):
                 documents["identity"] = {"display_name": profile.display_name if profile else "لاعب",
                                          "account_id": row.target_id, "level": profile.level if profile else 1}
             elif document_type == "driving_license":
-                license_row = db.execute(text("SELECT license_type,status,created_at FROM licenses WHERE account_id=:aid ORDER BY id DESC LIMIT 1"), {"aid": row.target_id}).mappings().first()
+                license_row = db.execute(text("SELECT license_type,status,created_at FROM player_licenses WHERE account_id=:aid ORDER BY id DESC LIMIT 1"), {"aid": row.target_id}).mappings().first()
                 documents["driving_license"] = dict(license_row) if license_row else {"status": "لا توجد رخصة قيادة مسجلة"}
             elif document_type == "weapon_permit":
-                permit_row = db.execute(text("SELECT permit_type,status,created_at FROM weapon_permits WHERE account_id=:aid ORDER BY id DESC LIMIT 1"), {"aid": row.target_id}).mappings().first()
-                documents["weapon_permit"] = dict(permit_row) if permit_row else {"status": "لا يوجد ترخيص سلاح مسجل"}
+                documents["weapon_permit"] = {"status": "لا يوجد سجل تراخيص أسلحة مفعّل لهذا الحساب حالياً"}
             documents["faction_card"] = {"faction_id": member.faction_id, "rank": member.rank} if member else None
             accepted.append({"id": row.id, "document_type": document_type, "documents": documents})
             row.status = "delivered"
@@ -393,13 +392,17 @@ def install(app, ns):
         ), {"gid": gang["gang_id"], "tid": target.id, "now": now}).mappings().first()
         if pending:
             return {"success": True, "invite_id": int(pending["id"]), "status": "pending"}
-        result = db.execute(text(
+        db.execute(text(
             "INSERT INTO v24_gang_invites(gang_id,inviter_id,invitee_id,status,expires_at,created_at) "
             "VALUES(:gid,:iid,:tid,'pending',:expires,:created)"
         ), {"gid": gang["gang_id"], "iid": account.id, "tid": target.id,
             "expires": now + 120, "created": now})
+        invite_row = db.execute(text(
+            "SELECT id FROM v24_gang_invites WHERE gang_id=:gid AND inviter_id=:iid "
+            "AND invitee_id=:tid AND status='pending' ORDER BY id DESC LIMIT 1"
+        ), {"gid": gang["gang_id"], "iid": account.id, "tid": target.id}).mappings().first()
         db.commit()
-        return {"success": True, "invite_id": int(result.lastrowid or 0), "status": "pending"}
+        return {"success": True, "invite_id": int(invite_row["id"]) if invite_row else 0, "status": "pending"}
 
     @app.get("/rp/gang-invites/pending")
     def rp_gang_invites_pending(account=Depends(current_account), db=Depends(db_dep)):
@@ -438,6 +441,18 @@ def install(app, ns):
             db.execute(text("UPDATE v24_gang_invites SET status='declined' WHERE id=:iid"), {"iid": invite_id})
         db.commit()
         return {"success": True, "status": "accepted" if data.accepted else "declined"}
+
+    @app.get("/rp/gang-profile")
+    def rp_gang_profile(account=Depends(current_account), db=Depends(db_dep)):
+        row = db.execute(text(
+            "SELECT g.name AS gang_name,m.rank AS rank FROM v24_gang_members m "
+            "JOIN v24_gangs g ON g.id=m.gang_id WHERE m.account_id=:aid AND m.active=1 LIMIT 1"
+        ), {"aid": account.id}).mappings().first()
+        if not row:
+            return {"member": False, "faction_id": "civilian", "rank": 1}
+        public_rank = {"member": 10, "officer": 11, "deputy": 12, "leader": 13}.get(str(row["rank"]), 10)
+        return {"member": True, "faction_id": "gang", "rank": public_rank,
+                "gang_name": str(row["gang_name"]), "gang_role": str(row["rank"])}
 
     @app.post("/rp/gang-threat")
     async def rp_gang_threat(data: GangThreatIn, account=Depends(current_account), db=Depends(write_db_dep)):
