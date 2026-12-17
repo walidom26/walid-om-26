@@ -762,7 +762,7 @@ func _add_route(label: String, road_type: String, width: float, points: Array) -
 			var bb := b0 + Vector3(0.0, 0.08, 0.0)
 			_add_road_quad(_shoulder_tool, aa, bb, route_width * 0.5 + edge_width, Vector3.UP, null)
 			_add_road_quad(_road_tool, aa + Vector3(0.0, 0.035, 0.0), bb + Vector3(0.0, 0.035, 0.0), route_width * 0.5, Vector3.UP, null)
-			# Raised kerbs and continuous pedestrian sidewalks on urban arterial roads.
+			# Stone edge strips and continuous pedestrian sidewalks on urban arterial roads.
 			# Kept in shared SurfaceTools so the Android renderer draws only a few batches.
 			if road_type == "arterial":
 				var sidewalk_y := 0.13
