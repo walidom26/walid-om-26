@@ -151,7 +151,7 @@ func _step_zone(zone_id: String, delta: float) -> void:
 		state["decay_accumulator"] = 0.0
 		if not was_contested:
 			capture_contested.emit(zone_id, true, present_teams.keys())
-		capture_progress_changed.emit(zone_id, float(state["progress"]), str(state["progress_team"]), true)
+		_publish_capture_state(zone_id, state)
 		return
 	if bool(state["contested"]):
 		capture_contested.emit(zone_id, false, present_teams.keys())
@@ -179,7 +179,7 @@ func _step_zone(zone_id: String, delta: float) -> void:
 				_complete_capture(zone_id, active_team, state)
 				break
 		state["decay_accumulator"] = 0.0
-		capture_progress_changed.emit(zone_id, float(state["progress"]), active_team, false)
+		_publish_capture_state(zone_id, state)
 		return
 	if not str(state["owner_team"]).is_empty() and float(state["progress"]) >= 100.0:
 		return
@@ -209,7 +209,32 @@ func _apply_decay(zone_id: String, state: Dictionary, delta: float) -> void:
 		state["progress"] = 0.0
 		state["progress_team"] = ""
 		state["capture_accumulator"] = 0.0
-	capture_progress_changed.emit(zone_id, float(state["progress"]), str(state["progress_team"]), false)
+	_publish_capture_state(zone_id, state)
+
+
+func _publish_capture_state(zone_id: String, state: Dictionary) -> void:
+	var progress := float(state["progress"])
+	var team_key := str(state["progress_team"])
+	var contested := bool(state["contested"])
+	capture_progress_changed.emit(zone_id, progress, team_key, contested)
+	if multiplayer.multiplayer_peer != null and multiplayer.is_server():
+		_receive_capture_state.rpc(zone_id, progress, team_key, contested, str(state["owner_team"]))
+
+
+@rpc("authority", "call_remote", "unreliable")
+func _receive_capture_state(zone_id: String, progress: float, team_key: String,
+		contested: bool, owner_team: String) -> void:
+	if _is_authority() or not _zones.has(zone_id):
+		return
+	var state: Dictionary = _zones[zone_id]
+	var was_contested := bool(state["contested"])
+	state["progress"] = clampf(progress, 0.0, 100.0)
+	state["progress_team"] = team_key
+	state["contested"] = contested
+	state["owner_team"] = owner_team
+	if was_contested != contested:
+		capture_contested.emit(zone_id, contested, [team_key] if not team_key.is_empty() else [])
+	capture_progress_changed.emit(zone_id, float(state["progress"]), team_key, contested)
 
 
 func _complete_capture(zone_id: String, team_key: String, state: Dictionary) -> void:
@@ -220,10 +245,22 @@ func _complete_capture(zone_id: String, team_key: String, state: Dictionary) -> 
 	var reward: Dictionary = (state["reward"] as Dictionary).duplicate(true)
 	reward_requested.emit(team_key, zone_id, reward)
 	capture_completed.emit(zone_id, team_key, reward)
+	if multiplayer.multiplayer_peer != null and multiplayer.is_server():
+		_receive_capture_complete.rpc(zone_id, team_key, reward)
 	global_announcement_requested.emit(
 		"تمت السيطرة على %s بواسطة %s" % [str(state["config"].get("name", zone_id)), team_key],
 		{"zone_id": zone_id, "team_key": team_key})
 	_emit_reward_perks(team_key, zone_id, reward)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _receive_capture_complete(zone_id: String, team_key: String, reward: Dictionary) -> void:
+	if _is_authority():
+		return
+	capture_completed.emit(zone_id, team_key, reward.duplicate(true))
+	global_announcement_requested.emit(
+		"تمت السيطرة على %s بواسطة %s" % [zone_id, team_key],
+		{"zone_id": zone_id, "team_key": team_key})
 
 
 func _emit_reward_perks(team_key: String, zone_id: String, reward: Dictionary) -> void:
