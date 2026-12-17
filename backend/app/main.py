@@ -1458,17 +1458,18 @@ def list_jobs():
     ]
 
 @app.post("/jobs/accept")
-def accept_job(data: JobIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+def accept_job(data: JobIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
+    db.scalar(select(Account).where(Account.id == account.id).with_for_update())
     allowed = {"delivery_driver":"Delivery Driver", "taxi_driver":"Taxi Driver", "mechanic":"Mechanic", "trucker":"Trucker", "farmer":"Farmer", "quick_delivery":"Delivery Driver", "quick_taxi":"Taxi Driver", "quick_mechanic":"Mechanic"}
     if data.job_id not in allowed: raise HTTPException(400, "Unknown job")
-    profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
+    profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
     if not profile: raise HTTPException(404, "Profile missing")
     profile.job = allowed[data.job_id]
     db.commit()
     return {"success":True,"job":profile.job}
 
 @app.post("/support/tickets")
-def create_ticket(data: TicketIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+def create_ticket(data: TicketIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
     ticket = SupportTicket(account_id=account.id, subject=data.subject.strip(), message=data.message.strip())
     db.add(ticket); db.flush()
     db.add(TicketMessage(ticket_id=ticket.id, author_account_id=account.id, author_role="player", message=data.message.strip()))
@@ -1482,30 +1483,30 @@ def my_tickets(account: Account = Depends(current_account), db: Session = Depend
 
 @app.get("/admin/tickets")
 def admin_tickets(actor: Account = Depends(admin_account), db: Session = Depends(db_dep)):
-    rows = db.scalars(select(SupportTicket).order_by(SupportTicket.id.desc()).limit(200)).all()
+    rows = db.scalars(select(SupportTicket).join(Account, Account.id == SupportTicket.account_id).where(Account.server_id == actor.server_id).order_by(SupportTicket.id.desc()).limit(200)).all()
     return [{"id":r.id,"account_id":r.account_id,"subject":r.subject,"message":r.message,"status":r.status} for r in rows]
 
 @app.patch("/admin/tickets/{ticket_id}")
-def update_ticket(ticket_id: int, data: TicketUpdateIn, actor: Account = Depends(admin_account), db: Session = Depends(db_dep)):
-    ticket = db.get(SupportTicket, ticket_id)
+def update_ticket(ticket_id: int, data: TicketUpdateIn, actor: Account = Depends(admin_account), db: Session = Depends(serialized_write_db_dep)):
+    ticket = db.scalar(select(SupportTicket).join(Account, Account.id == SupportTicket.account_id).where(SupportTicket.id == ticket_id, Account.server_id == actor.server_id).with_for_update())
     if not ticket: raise HTTPException(404, "Ticket not found")
     ticket.status = data.status
     if data.status == "in_progress": ticket.assigned_admin_id = actor.id
+    db.add(AdminAudit(actor_account_id=actor.id, target_account_id=ticket.account_id, action="ticket_"+data.status, reason=f"Ticket #{ticket.id}", duration_seconds=0))
     db.commit()
-    db.add(AdminAudit(actor_account_id=actor.id, target_account_id=ticket.account_id, action="ticket_"+data.status, reason=f"Ticket #{ticket.id}", duration_seconds=0)); db.commit()
     return {"success":True,"ticket_id":ticket.id,"status":ticket.status}
 
 @app.get("/support/tickets/{ticket_id}/messages")
 def ticket_messages(ticket_id: int, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    ticket = db.get(SupportTicket, ticket_id)
+    ticket = db.scalar(select(SupportTicket).join(Account, Account.id == SupportTicket.account_id).where(SupportTicket.id == ticket_id, Account.server_id == account.server_id))
     if not ticket or (ticket.account_id != account.id and account.role not in ("owner", "administrator", "senior_admin")):
         raise HTTPException(404, "Ticket not found")
     rows = db.scalars(select(TicketMessage).where(TicketMessage.ticket_id == ticket_id).order_by(TicketMessage.id.asc())).all()
     return [{"id":m.id,"author_account_id":m.author_account_id,"author_role":m.author_role,"message":m.message,"created_at":m.created_at.isoformat()} for m in rows]
 
 @app.post("/support/tickets/{ticket_id}/messages")
-def reply_ticket(ticket_id: int, data: TicketReplyIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    ticket = db.get(SupportTicket, ticket_id)
+def reply_ticket(ticket_id: int, data: TicketReplyIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
+    ticket = db.scalar(select(SupportTicket).join(Account, Account.id == SupportTicket.account_id).where(SupportTicket.id == ticket_id, Account.server_id == account.server_id).with_for_update())
     is_admin = account.role in ("owner", "administrator", "senior_admin")
     if not ticket or (ticket.account_id != account.id and not is_admin):
         raise HTTPException(404, "Ticket not found")
@@ -2350,7 +2351,8 @@ def complete_job(data: JobCompleteIn, account: Account = Depends(current_account
             "cash":profile.cash,"xp":profile.xp,"progression":progression_result}
 
 @app.post("/jobs/abandon")
-def abandon_job(data: JobCompleteIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+def abandon_job(data: JobCompleteIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
+    db.scalar(select(Account).where(Account.id == account.id).with_for_update())
     run = db.scalar(select(JobRun).where(JobRun.id == data.run_id, JobRun.account_id == account.id).with_for_update())
     if not run:
         raise HTTPException(404, "Job run not found")
@@ -2528,9 +2530,17 @@ def get_chat_messages(channel: str = "general", account: Account = Depends(curre
 
 # V12: social, emergency, justice, auction, business, housing and survival systems.
 @app.post("/friends/request")
-def friend_request(data: FriendIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    if data.account_id == account.id or not db.get(Account, data.account_id): raise HTTPException(400, "Invalid friend account")
-    existing = db.scalar(select(Friendship).where(((Friendship.requester_id == account.id) & (Friendship.addressee_id == data.account_id)) | ((Friendship.requester_id == data.account_id) & (Friendship.addressee_id == account.id))))
+def friend_request(data: FriendIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
+    if data.account_id == account.id:
+        raise HTTPException(400, "Invalid friend account")
+    db.scalar(select(Account).where(Account.id == account.id).with_for_update())
+    target = db.scalar(select(Account).where(Account.id == data.account_id, Account.server_id == account.server_id))
+    if not target:
+        raise HTTPException(400, "Invalid friend account")
+    if db.get_bind().dialect.name == "postgresql":
+        low_id, high_id = sorted((account.id, data.account_id))
+        db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:lock_key))"), {"lock_key": f"wise_city_friend:{low_id}:{high_id}"})
+    existing = db.scalar(select(Friendship).where(((Friendship.requester_id == account.id) & (Friendship.addressee_id == data.account_id)) | ((Friendship.requester_id == data.account_id) & (Friendship.addressee_id == account.id))).with_for_update())
     if existing:
         if existing.status == "rejected": existing.requester_id, existing.addressee_id, existing.status = account.id, data.account_id, "pending"; db.commit(); return {"success":True,"status":"pending"}
         raise HTTPException(409, "Friend request already exists")
@@ -2543,8 +2553,8 @@ def friends(account: Account = Depends(current_account), db: Session = Depends(d
     return [{"id":r.id,"account_id":r.addressee_id if r.requester_id == account.id else r.requester_id,"status":r.status,"incoming":r.addressee_id == account.id} for r in rows]
 
 @app.patch("/friends/{request_id}")
-def friend_review(request_id: int, data: FriendReviewIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    row=db.get(Friendship,request_id)
+def friend_review(request_id: int, data: FriendReviewIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
+    row=db.scalar(select(Friendship).where(Friendship.id==request_id).with_for_update())
     if not row or row.addressee_id != account.id or row.status != "pending": raise HTTPException(404,"Incoming request not found")
     row.status = "accepted" if data.decision == "accept" else "rejected"; db.commit()
     return {"success":True,"status":row.status}
