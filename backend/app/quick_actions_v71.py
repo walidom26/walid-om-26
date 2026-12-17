@@ -290,7 +290,7 @@ def install(app, ns):
                            "expires_at": r.expires_at} for r in rows]}
 
     @app.post("/rp/medical-sales/{sale_id}/respond")
-    def rp_medical_sale_respond(sale_id: int, data: DecisionIn, account=Depends(current_account), db=Depends(write_db_dep)):
+    async def rp_medical_sale_respond(sale_id: int, data: DecisionIn, account=Depends(current_account), db=Depends(write_db_dep)):
         row = db.scalar(select(V71MedicalSale).where(V71MedicalSale.id == sale_id).with_for_update())
         now = int(__import__("time").time())
         if not row or row.buyer_id != account.id:
@@ -302,6 +302,7 @@ def install(app, ns):
             row.responded_at = now
             _log(db, account, "ems", "ems.sale.declined", row.seller_id, f"sale_id={row.id}")
             db.commit()
+            await live_world.notify_account(row.seller_id, {"type":"rp_medical_sale_response","buyer_id":account.id,"accepted":False,"item_id":row.item_id})
             return {"success": True, "status": row.status}
         seller_member = db.get(FactionMembership, row.seller_id)
         if not seller_member or seller_member.faction_id != "ems" or not seller_member.on_duty:
@@ -334,6 +335,7 @@ def install(app, ns):
         _log(db, account, "ems", "ems.sale.accepted", row.seller_id,
              f"sale_id={row.id};item={row.item_id};quantity={row.quantity};total={total}")
         db.commit()
+        await live_world.notify_account(row.seller_id, {"type":"rp_medical_sale_response","buyer_id":account.id,"accepted":True,"item_id":row.item_id,"quantity":row.quantity,"total":total})
         return {"success": True, "status": row.status, "item_id": row.item_id,
                 "quantity": row.quantity, "total": total, "cash": buyer_profile.cash}
 
@@ -347,7 +349,7 @@ def install(app, ns):
                              "faction_id": r.faction_id, "expires_at": r.expires_at} for r in rows]}
 
     @app.post("/rp/faction-invites/{invite_id}/respond")
-    def rp_faction_invite_respond(invite_id: int, data: DecisionIn, account=Depends(current_account), db=Depends(write_db_dep)):
+    async def rp_faction_invite_respond(invite_id: int, data: DecisionIn, account=Depends(current_account), db=Depends(write_db_dep)):
         row = db.get(RPFactionInvite, invite_id)
         now = int(__import__("time").time())
         if not row or row.target_id != account.id:
@@ -370,6 +372,7 @@ def install(app, ns):
                 profile.faction = row.faction_id
         _log(db, account, row.faction_id, "faction.invite.respond", row.inviter_id, row.status)
         db.commit()
+        await live_world.notify_account(row.inviter_id, {"type":"rp_faction_invite_response","target_id":account.id,"faction_id":row.faction_id,"accepted":bool(data.accepted)})
         return {"success": True, "status": row.status, "faction_id": row.faction_id if data.accepted else None}
 
 
