@@ -297,35 +297,31 @@ func _create_neighborhood_buildings(center: Vector3, neighborhood_name: String, 
 	var tower_assets := [
 		"external/cc0_mint/buildings/modern-office-skyscraper.glb",
 		"external/cc0_mint/buildings/art-deco-skyscraper.glb",
-		"external/cc0_mint/buildings/modern-office-skyscraper.glb",
-		"external/cc0_buildings/mid_rise_office_building.glb",
 		"external/cc0_mint/buildings/apartment-tower-block.glb",
+		"external/cc0_mint/buildings/brick-apartment-building.glb",
+		"external/cc0_mint/buildings/city-block-corner-building.glb",
+		"external/cc0_mint/buildings/hotel-building.glb",
+		"external/cc0_mint/buildings/restaurant-building.glb",
+		"external/cc0_mint/buildings/shopping-mall-building.glb",
+		"external/cc0_buildings/mid_rise_office_building.glb",
 		"user_pack/new_city_bundle/buildings/apartment_block.glb",
 		"user_pack/new_city_bundle/buildings/corner_shop_block.glb",
 		"user_pack/new_city_bundle/buildings/workshop_building.glb",
-		"external/cc0_mint/buildings/hotel-building.glb",
-		"external/cc0_mint/buildings/city-block-corner-building.glb",
 		"external/cc0_buildings/downtown_storefront_row.glb",
 		"external/cc0_buildings/corner_cafe_building.glb",
 		"external/cc0_buildings/corner_grocery_store.glb",
-		"external/cc0_mint/buildings/restaurant-building.glb",
 		"external/cc0_buildings/public_library_building.glb",
 		"external/cc0_buildings/movie_theater_building.glb",
 		"external/cc0_buildings/modern_school_building.glb",
 		"external/cc0_buildings/supermarket_building.glb",
-		"external/cc0_mint/buildings/shopping-mall-building.glb",
 		"external/cc0_buildings/concrete_parking_garage.glb",
 		"external/cc0_buildings/industrial_factory_building.glb",
 		"external/cc0_buildings/industrial_metal_warehouse.glb",
 		"external/cc0_buildings/baseball_stadium.glb",
-		"external/cc0_mint/buildings/apartment-tower-block.glb",
-		"external/cc0_mint/buildings/city-block-corner-building.glb",
 		"external/cc0_buildings/mint/modern_library_building.glb",
-		"external/cc0_buildings/mint/modern_university_building.glb",
-		"external/cc0_mint/buildings/modern-office-skyscraper.glb",
-		"external/cc0_mint/buildings/restaurant-building.glb",
-		"external/cc0_mint/buildings/shopping-mall-building.glb"
+		"external/cc0_buildings/mint/modern_university_building.glb"
 	]
+	var used_asset_paths: Array[String] = []
 	var is_core := row == 2 and col == 2
 	var is_waterfront := row == 0 or row == 4
 	var is_port := row == 2 and col <= 1
@@ -337,6 +333,15 @@ func _create_neighborhood_buildings(center: Vector3, neighborhood_name: String, 
 			if _is_reserved_city_lot(lot):
 				continue
 			var pick := posmod(row * 97 + col * 43 + lot_row * 7 + lot_col * 11, tower_assets.size())
+			# Avoid repeating the same exterior within one neighborhood.
+			for offset in range(tower_assets.size()):
+				var candidate_index := posmod(pick + offset, tower_assets.size())
+				var candidate_path := str(tower_assets[candidate_index])
+				if not used_asset_paths.has(candidate_path):
+					pick = candidate_index
+					break
+			var selected_asset_path := str(tower_assets[pick])
+			used_asset_paths.append(selected_asset_path)
 			var scale_value := 0.56
 			if is_core:
 				scale_value = 0.82 if (lot_row + lot_col) % 3 == 0 else 0.68
@@ -347,7 +352,7 @@ func _create_neighborhood_buildings(center: Vector3, neighborhood_name: String, 
 			elif (row + col + lot_row + lot_col) % 4 == 0:
 				scale_value = 0.66
 			var yaw := float(posmod(row * 3 + col + lot_row * 2 + lot_col, 4)) * PI * 0.5
-			var building := _add_city_asset(str(tower_assets[pick]), lot, yaw, scale_value)
+			var building := _add_city_asset(selected_asset_path, lot, yaw, scale_value)
 			if building != null:
 				building.add_to_group("wise_metro_buildings")
 				building.set_meta("land_use", "central_business" if is_core else ("waterfront" if is_waterfront else ("port_industrial" if is_port else "mixed_urban")))
@@ -363,7 +368,7 @@ func _create_neighborhood_buildings(center: Vector3, neighborhood_name: String, 
 			city_hall.set_meta("landmark_role", "Government")
 		_add_city_asset("external/cc0_mint/buildings/neoclassical-bank-building.glb", center + Vector3(112,0,0), 0.0, 0.76)
 	elif row == 1 and col == 2:
-		var hospital := _add_city_asset("user_pack/new_city_bundle/buildings/hospital_building.glb", center + Vector3(0,0,-112), 0.0, 0.76)
+		var hospital := _add_city_asset("external/cc0_mint/buildings/large-city-hospital.glb", center + Vector3(0,0,-112), 0.0, 0.76)
 		if hospital != null:
 			hospital.name = "CentralHospital"
 			hospital.add_to_group("wise_city_civic_landmarks")
@@ -1092,7 +1097,7 @@ func _create_civic_faction_landmarks() -> void:
 	# Dedicated faction/civic exteriors stay separate from the commercial venues
 	# and use hydrated project GLBs instead of the retired compact-city boxes.
 	var sites: Array[Dictionary] = [
-		{"id":"police_hq","name":"مركز الشرطة الرئيسي","role":"Police","asset":"user_pack/faction_buildings/city-police-station.glb","position":Vector3(-2800,0,2800),"scale":0.66},
+		{"id":"police_hq","name":"مركز الشرطة الرئيسي","role":"Police","asset":"external/cc0_mint/buildings/police-station-building.glb","position":Vector3(-2800,0,2800),"scale":0.66},
 		{"id":"army_hq","name":"القاعدة العسكرية الرئيسية","role":"Mountain Military","asset":"user_pack/new_city_bundle/buildings/aircraft_hangar.glb","position":Vector3(-2800,0,-2800),"scale":0.62},
 		{"id":"republican_guard_hq","name":"مقر الحرس الجمهوري","role":"Republican Guard","asset":"user_pack/landmarks/قصر/domed-palace.glb","position":Vector3(2750,0,-4075),"scale":0.58},
 		{"id":"ems_clinic","name":"عيادة الإسعاف","role":"EMS","asset":"external/cc0_mint/buildings/hospital-building.glb","position":Vector3(180,0,-1362),"scale":0.46},
