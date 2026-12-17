@@ -56,6 +56,8 @@ var _menu_button: Button
 var _panel: PanelContainer
 var _column: VBoxContainer
 var _profile: Resource
+var _last_voice_position := Vector2(-999.0, -999.0)
+var _last_view_size := Vector2.ZERO
 
 func configure(host: Node, root: Control, voice_button: Button) -> void:
     _host = host
@@ -103,7 +105,13 @@ func _build() -> void:
     _layout_controls()
 
 func _process(_delta: float) -> void:
-    if is_instance_valid(_menu_button) and is_instance_valid(_voice_button):
+    if not is_instance_valid(_menu_button) or not is_instance_valid(_voice_button) or not is_instance_valid(_root):
+        return
+    var current_voice_position := _voice_button.position
+    var current_view_size := _root.get_viewport_rect().size
+    if current_voice_position != _last_voice_position or current_view_size != _last_view_size:
+        _last_voice_position = current_voice_position
+        _last_view_size = current_view_size
         _layout_controls()
 
 func _layout_controls() -> void:
