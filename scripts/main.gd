@@ -5875,14 +5875,13 @@ func _show_guard_custody_roster(payload: Dictionary) -> void:
             int(booking.get("seconds_remaining", 0)),
             str(booking.get("reason", "")),
         ])
+        var release_id := account_id
         var release := Button.new()
-        release.text = "الإفراج المصرح عن الحساب #%d" % account_id
+        release.text = "الإفراج المصرح عن الحساب #%d" % release_id
         release.custom_minimum_size.y = 44
         release.pressed.connect(func():
-            var error_code: Error = ApiClient.release_v23_police_custody(account_id)
+            var error_code: Error = ApiClient.release_v23_police_custody(release_id)
             _guard_request_status("الإفراج من سجن الحرس", error_code)
-            if error_code == OK:
-                ui.window.queue_free()
         )
         column.add_child(release)
     ui.window.popup_centered()
