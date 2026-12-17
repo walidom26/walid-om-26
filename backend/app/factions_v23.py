@@ -800,6 +800,10 @@ def install(app, ns):
         "V95ArmyOperationReview": V95ArmyOperationReview,
     })
 
+    def _v95_army_operation_same_server(db, operation, account) -> bool:
+        leader = db.get(Account, operation.leader_account_id)
+        return bool(leader and leader.server_id == account.server_id)
+
     @app.get("/v95/army/operations/catalog")
     def v95_army_operation_catalog(account=Depends(current_account), db=Depends(db_dep)):
         member = require_v23_capability(account, db, "army.base_access", "army", require_duty=False)
@@ -837,6 +841,8 @@ def install(app, ns):
         operation = db.scalar(select(V23ArmyOperation).where(V23ArmyOperation.id == operation_id).with_for_update())
         if not operation or operation.status != "active":
             raise HTTPException(404, "العملية غير متاحة للانضمام")
+        if not _v95_army_operation_same_server(db, operation, account):
+            raise HTTPException(404, "العملية غير متاحة على هذا الخادم")
         unit = db.get(FactionMemberUnit, account.id)
         unit_id = unit.unit_id if unit else "general"
         cfg = army_operation_catalog[operation.mission_id]
@@ -865,6 +871,8 @@ def install(app, ns):
         operation = db.scalar(select(V23ArmyOperation).where(V23ArmyOperation.id == operation_id).with_for_update())
         if not operation or operation.status != "active":
             raise HTTPException(404, "العملية غير نشطة")
+        if not _v95_army_operation_same_server(db, operation, account):
+            raise HTTPException(404, "العملية غير متاحة على هذا الخادم")
         participant = db.scalar(select(V23ArmyOperationMember).where(V23ArmyOperationMember.operation_id == operation_id, V23ArmyOperationMember.account_id == account.id))
         if not participant:
             raise HTTPException(403, "لست عضواً في فريق هذه العملية")
@@ -888,6 +896,8 @@ def install(app, ns):
         operation = db.scalar(select(V23ArmyOperation).where(V23ArmyOperation.id == operation_id).with_for_update())
         if not operation or operation.status != "active":
             raise HTTPException(404, "العملية غير نشطة")
+        if not _v95_army_operation_same_server(db, operation, account):
+            raise HTTPException(404, "العملية غير متاحة على هذا الخادم")
         participant = db.scalar(select(V23ArmyOperationMember.id).where(V23ArmyOperationMember.operation_id == operation_id, V23ArmyOperationMember.account_id == account.id))
         if not participant:
             raise HTTPException(403, "لست عضواً في فريق هذه العملية")
@@ -907,6 +917,8 @@ def install(app, ns):
         operation = db.scalar(select(V23ArmyOperation).where(V23ArmyOperation.id == operation_id).with_for_update())
         if not operation or operation.status != "active":
             raise HTTPException(404, "لا توجد عملية نشطة لإلغائها")
+        if not _v95_army_operation_same_server(db, operation, account):
+            raise HTTPException(404, "العملية غير متاحة على هذا الخادم")
         if operation.leader_account_id != account.id and member.rank < 11:
             raise HTTPException(403, "إلغاء العملية متاح لقائدها أو القيادة العليا فقط")
         operation.status = "cancelled"
@@ -926,7 +938,16 @@ def install(app, ns):
     @app.get("/v95/army/operations/pending")
     def v95_army_operations_pending(account=Depends(current_account), db=Depends(db_dep)):
         require_v23_capability(account, db, "army.command", "army")
-        rows = db.scalars(select(V23ArmyOperation).where(V23ArmyOperation.status == "pending_review").order_by(V23ArmyOperation.submitted_at.asc()).limit(100)).all()
+        rows = db.scalars(
+            select(V23ArmyOperation)
+            .join(Account, Account.id == V23ArmyOperation.leader_account_id)
+            .where(
+                V23ArmyOperation.status == "pending_review",
+                Account.server_id == account.server_id,
+            )
+            .order_by(V23ArmyOperation.submitted_at.asc())
+            .limit(100)
+        ).all()
         return [{"id":r.id,"mission_id":r.mission_id,"leader_account_id":r.leader_account_id,"unit_id":r.unit_id,"report":r.report,"submitted_at":r.submitted_at} for r in rows]
 
     @app.post("/v95/army/operations/{operation_id}/review")
@@ -935,6 +956,8 @@ def install(app, ns):
         operation = db.scalar(select(V23ArmyOperation).where(V23ArmyOperation.id == operation_id).with_for_update())
         if not operation or operation.status != "pending_review":
             raise HTTPException(404, "لا توجد عملية بانتظار المراجعة")
+        if not _v95_army_operation_same_server(db, operation, account):
+            raise HTTPException(404, "العملية غير متاحة على هذا الخادم")
         if operation.leader_account_id == account.id:
             raise HTTPException(403, "لا يمكنك مراجعة عملية كنت قائدها")
         operation.status = "approved" if data.decision == "approve" else "rejected"
