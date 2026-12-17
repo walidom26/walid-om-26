@@ -44,7 +44,8 @@ class PublicCaptureRewardContractTests(unittest.TestCase):
     def test_capture_event_has_stable_retry_key(self):
         self.assertIn('"capture_sequence": 0', SERVICE)
         self.assertIn('state["last_capture_event_id"] = capture_event_id', SERVICE)
-        self.assertIn('zone_id, int(state["capture_sequence"]), int(Time.get_unix_time_from_system())', SERVICE)
+        self.assertIn('var capture_nonce := Crypto.new().generate_random_bytes(16).hex_encode()', SERVICE)
+        self.assertIn('state["last_capture_event_id"] = capture_event_id', SERVICE)
 
 
 if __name__ == "__main__":
