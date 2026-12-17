@@ -1664,35 +1664,11 @@ func _flush_surface_tool(st: SurfaceTool, material_key: String, node_name: Strin
 func _create_instanced_props() -> void:
 	_add_multimesh("StreetLights", _make_box_mesh(Vector3(0.14, 1.0, 0.14)), _lamp_posts, METAL, 0.0, 620.0)
 	_add_multimesh("StreetLightHeads", _make_box_mesh(Vector3(1.0, 1.0, 1.0)), _lamp_heads, PAINT, 0.0, 360.0)
-	_add_multimesh("TreeTrunks", _make_cylinder_mesh(Color("#70503a")), _tree_trunks, "tree_trunk", 0.0, 540.0)
-	_add_multimesh("TreeCrowns", _make_sphere_mesh(Color("#294937")), _tree_crowns, "tree_crown", 0.0, 540.0)
 
 
 func _make_box_mesh(size: Vector3) -> Mesh:
 	var mesh := BoxMesh.new()
 	mesh.size = size
-	return mesh
-
-
-func _make_cylinder_mesh(color: Color) -> Mesh:
-	var mesh := CylinderMesh.new()
-	mesh.top_radius = 0.12
-	mesh.bottom_radius = 0.18
-	mesh.height = 1.0
-	mesh.radial_segments = 6
-	var mat := _colored_material(color, 0.0, 0.94)
-	mesh.material = mat
-	return mesh
-
-
-func _make_sphere_mesh(color: Color) -> Mesh:
-	var mesh := SphereMesh.new()
-	mesh.radius = 1.0
-	mesh.height = 2.0
-	mesh.radial_segments = 8
-	mesh.rings = 5
-	var mat := _colored_material(color, 0.0, 0.92)
-	mesh.material = mat
 	return mesh
 
 
