@@ -7,6 +7,8 @@ BACKEND = (ROOT / "backend" / "app" / "main.py").read_text(encoding="utf-8")
 POLICE = (ROOT / "scripts" / "police_headquarters.gd").read_text(encoding="utf-8")
 GUARD = (ROOT / "scripts" / "republican_guard_facilities.gd").read_text(encoding="utf-8")
 MAIN = (ROOT / "scripts" / "main.gd").read_text(encoding="utf-8")
+API = (ROOT / "scripts" / "systems" / "api_client.gd").read_text(encoding="utf-8")
+WANTED = (ROOT / "scripts" / "systems" / "wanted_and_reputation_system.gd").read_text(encoding="utf-8")
 ARCH = (ROOT / "scripts" / "systems" / "custody_facility_architecture.gd").read_text(encoding="utf-8")
 
 
@@ -57,6 +59,23 @@ class CustodyFacilityArchitectureTests(unittest.TestCase):
         self.assertIn('"استقبال سجن المواطنين"', GUARD)
         self.assertIn('"استقبال السجن الحكومي المشدد"', GUARD)
         self.assertIn('permission_key = "guard_custody"; minimum_rank = 5', GUARD)
+
+    def test_rosters_release_and_booking_use_one_server_authoritative_service(self):
+        self.assertIn('@app.get("/police/custody")', BACKEND)
+        self.assertIn('@app.post("/police/custody/{target_account_id}/release")', BACKEND)
+        self.assertIn('member.faction_id == "police" and facility != "police_civilian"', BACKEND)
+        self.assertIn('member.faction_id == "republican_guard" and not facility.startswith("guard_")', BACKEND)
+        self.assertIn('"/police/custody/status"', API)
+        self.assertIn('"/police/custody"', API)
+        self.assertIn('"/police/custody/%d/release" % target_account_id', API)
+        self.assertIn('ApiClient.transfer_player_to_custody(account_id, "civilian", reason_text, duration)', MAIN)
+        self.assertIn('duration_input.add_item("5 دقائق", 5)', MAIN)
+        self.assertIn('duration_input.add_item("10 دقائق", 10)', MAIN)
+        self.assertIn('duration_input.add_item("20 دقيقة", 20)', MAIN)
+        self.assertIn('duration.add_item("10 دقائق", 10)', MAIN)
+        self.assertIn('duration.add_item("20 دقيقة", 20)', MAIN)
+        self.assertIn('duration.add_item("40 دقيقة", 40)', MAIN)
+        self.assertIn('GUARD_CUSTODY_MINUTES := [10, 20, 40]', WANTED)
 
     def test_all_cell_walls_and_bars_have_collision(self):
         self.assertIn('cell_name + "_Rear"', ARCH)
