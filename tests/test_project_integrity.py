@@ -770,7 +770,7 @@ require(quick_actions.is_file(), "V70 mobile quick-action dock module exists")
 quick_action_source = quick_actions.read_text(encoding="utf-8")
 for faction_id in ["civilian", "gang", "army", "police", "republican_guard", "ems"]:
     require(f'"{faction_id}": [' in quick_action_source, f"V70 quick actions define an explicit menu for {faction_id}")
-for action_key in ["interactions", "documents", "cuff", "uncuff", "fines", "jail", "medical_treat", "medical_sell_medicine", "medical_sell_pills", "invite_faction", "invite_gang"]:
+for action_key in ["interactions", "documents", "cuff", "uncuff", "fines", "jail", "medical_treat", "medical_sell_medicine", "medical_sell_pills", "invite_faction", "invite_gang", "gang_threat"]:
     require(f'"{action_key}"' in quick_action_source, f"V70 quick-action catalog contains {action_key}")
 require('if rank < min_rank:' in quick_action_source and '"invite_faction", 11' in quick_action_source, "V71 faction invitations are hidden below public rank 10")
 require('_voice_button.position.x - 66.0' in quick_action_source and '_voice_button.position.y' in quick_action_source, "V70 three-dot action button is a separate circle beside push-to-talk")
