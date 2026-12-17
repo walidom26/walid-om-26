@@ -103,6 +103,19 @@ func _run() -> void:
     _check(is_equal_approx(float(summary.get("world_bounds_area_km2", 0.0)), 76.5),
         "مساحة حدود العالم 76.5 كم²")
 
+    var premium_world_detail := get_nodes_in_group("wise_city_polyhaven_world_detail")
+    _check(premium_world_detail.size() >= 20,
+        "تحميل 20 أصلاً بيئياً فاخراً على الأقل من مكتبة Poly Haven CC0 (%d)" % premium_world_detail.size())
+    var premium_asset_sources := {}
+    var premium_asset_provenance_valid := true
+    for detail_asset in premium_world_detail:
+        var source_path := str(detail_asset.get_meta("city_asset_source", ""))
+        premium_asset_sources[source_path] = true
+        if not source_path.begins_with("assets/models/external/polyhaven/"):
+            premium_asset_provenance_valid = false
+    _check(premium_asset_sources.size() >= 10 and premium_asset_provenance_valid,
+        "تنوع الأصول البيئية الفاخرة والتحقق من مسارات مصدرها المرخص")
+
     _check(expansion.get_node_or_null("OpenOcean") != null,
         "وجود البحر المفتوح حول اليابسة والجزر")
     _check(expansion.get_node_or_null("ContinuousMetroMainland") != null,
