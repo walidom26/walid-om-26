@@ -215,6 +215,11 @@ func _create_republican_guard_island() -> void:
 	island_sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	island_sign.modulate = Color("#e8d4a2")
 	add_child(island_sign)
+	# A dedicated access road links the bridge, both prison gates and the Guard campus.
+	_ground_patch("GuardIslandPrisonAccessRoad", Vector3(2750.0, -0.035, -3900.0), Vector2(7.5, 260.0), ASPHALT)
+	_ground_patch("GuardCivilianPrisonDriveway", Vector3(2734.0, -0.02, -3909.0), Vector2(32.0, 7.5), ASPHALT)
+	_ground_patch("GuardGovernmentPrisonDriveway", Vector3(2766.0, -0.02, -3909.0), Vector2(32.0, 7.5), ASPHALT)
+	_add_box(PAINT, Vector3(2750.0, 0.025, -3900.0), Vector3(0.16, 0.035, 238.0))
 	# Full-size Guard civilian and government prisons are physically placed on the island.
 	CUSTODY_ARCHITECTURE.build_guard(self, GUARD_ISLAND_CENTER + Vector3(0.0, 0.0, 110.0))
 
