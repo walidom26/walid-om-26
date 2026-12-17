@@ -353,8 +353,52 @@ func _create_traffic_infrastructure() -> void:
 	_add_multimesh("TrafficSignalRedLenses", _make_box_mesh(Vector3.ONE), red_transforms, "traffic_lens_red", 0.0, 360.0)
 	_add_multimesh("TrafficSignalAmberLenses", _make_box_mesh(Vector3.ONE), amber_transforms, "traffic_lens_amber", 0.0, 360.0)
 	_add_multimesh("TrafficSignalGreenLenses", _make_box_mesh(Vector3.ONE), green_transforms, "traffic_lens_green", 0.0, 360.0)
+	_create_traffic_stop_lines()
 	_create_traffic_direction_signs()
 
+
+
+
+## High-visibility stop bars and reflective lane studs at all signalized junction approaches.
+func _create_traffic_stop_lines() -> void:
+	var stud_transforms: Array[Transform3D] = []
+	var stop_line_count := 0
+	var junction_coordinates: Array[float] = [-1500.0, 0.0, 1500.0]
+	for junction_x in junction_coordinates:
+		for junction_z in junction_coordinates:
+			var junction := Node3D.new()
+			junction.name = "TrafficStopMarkings_%d_%d" % [roundi(junction_x), roundi(junction_z)]
+			junction.position = Vector3(junction_x, 0.0, junction_z)
+			junction.add_to_group("wise_city_traffic_stop_line_junctions")
+			junction.set_meta("approach_count", 4)
+			junction.set_meta("marking_style", "high_visibility_solid_stop_bar")
+			junction.set_meta("reflective_stud_spacing_m", 2.5)
+			add_child(junction)
+			var approaches: Array[Dictionary] = [
+				{"center":Vector3(0.0, 0.205, -27.0), "along_x":true},
+				{"center":Vector3(0.0, 0.205, 27.0), "along_x":true},
+				{"center":Vector3(-27.0, 0.205, 0.0), "along_x":false},
+				{"center":Vector3(27.0, 0.205, 0.0), "along_x":false}
+			]
+			for approach in approaches:
+				var center: Vector3 = approach["center"]
+				var a := junction.position + center
+				var b := a + (Vector3(19.0, 0.0, 0.0) if bool(approach["along_x"]) else Vector3(0.0, 0.0, 19.0))
+				_add_road_quad(_marking_tool, a, b, 0.19, Vector3.UP, null)
+				for stud_index in range(8):
+					var along := -8.75 + float(stud_index) * 2.5
+					var stud_position := junction.position + center
+					if bool(approach["along_x"]):
+						stud_position.x += along
+					else:
+						stud_position.z += along
+					stud_position.y = 0.225
+					stud_transforms.append(Transform3D(
+						Basis.IDENTITY.scaled(Vector3(0.16, 0.035, 0.16)), stud_position))
+				stop_line_count += 1
+	_add_multimesh("TrafficStopLineReflectiveStuds", _make_box_mesh(Vector3.ONE),
+		stud_transforms, "traffic_stop_reflector", 0.0, 160.0)
+	print("[WISE TRAFFIC] stop_lines=", stop_line_count, " reflective_studs=", stud_transforms.size())
 
 func _create_traffic_direction_signs() -> void:
 	var sign_positions: Array[Vector3] = [
@@ -840,6 +884,7 @@ func get_world_summary() -> Dictionary:
 		"mountain_training_targets": get_tree().get_nodes_in_group("wise_city_military_training_targets").size(),
 		"traffic_signal_junctions": get_tree().get_nodes_in_group("wise_city_traffic_signal_junctions").size(),
 		"traffic_signal_heads": get_tree().get_nodes_in_group("wise_city_traffic_signal_heads").size(),
+		"traffic_stop_line_junctions": get_tree().get_nodes_in_group("wise_city_traffic_stop_line_junctions").size(),
 		"traffic_direction_signs": get_tree().get_nodes_in_group("wise_city_traffic_direction_signs").size(),
 		"public_realm_districts": get_tree().get_nodes_in_group("wise_city_public_realm_districts").size(),
 		"district_furniture": get_tree().get_nodes_in_group("wise_city_district_furniture").size(),
