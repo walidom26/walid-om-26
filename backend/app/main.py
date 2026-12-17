@@ -3684,8 +3684,9 @@ GUARD_GOVERNMENT_JAIL_CAPACITY = 40
 GUARD_SERIOUS_WANTED_LEVEL = 3
 GUARD_PROTECTED_FACTIONS = {"police", "army", "ems", "medical", "emergency medical services", "government", "republican_guard", "mechanic", "taxi", "media"}
 
-def _require_law_enforcement(account: Account, db: Session, guard_allowed: bool = True) -> FactionMembership:
-    # FactionMembership.account_id is the model primary key.
+def _require_law_enforcement(account: Account, db: Session, guard_allowed: bool = True, minimum_public_rank: Optional[int] = None) -> FactionMembership:
+    # FactionMembership.account_id is the model primary key. Public faction
+    # ranks are zero-based in the RP ladder; stored membership ranks are +1.
     member = db.get(FactionMembership, account.id)
     if not member or not member.on_duty:
         raise HTTPException(403, "Active on-duty law-enforcement membership required")
@@ -3694,11 +3695,15 @@ def _require_law_enforcement(account: Account, db: Session, guard_allowed: bool 
         rank = int(member.rank or 0)
     except (TypeError, ValueError):
         rank = 0
+    if minimum_public_rank is not None:
+        required_stored_rank = int(minimum_public_rank) + 1
+        if faction_id == "police" and rank >= required_stored_rank:
+            return member
+        if guard_allowed and faction_id == "republican_guard" and rank >= required_stored_rank:
+            return member
+        raise HTTPException(403, "Your faction rank does not grant this law-enforcement action")
     thresholds = FACTION_CAPABILITY_THRESHOLDS.get(faction_id, {})
     police_custody_rank = int(thresholds.get("police.detain", 3))
-    # Guard custody is a fixed constitutional authority threshold (rank 5+).
-    # Keep it explicit so changes to unrelated capability catalogues cannot
-    # silently remove the Guard's legal custody authority.
     guard_custody_rank = 5
     if faction_id == "police" and rank >= police_custody_rank:
         return member
@@ -3774,7 +3779,7 @@ def rp_nearby_players(account: Account = Depends(current_account), db: Session =
 
 @app.post("/police/restraints")
 async def police_restraints(data: RestraintIn, actor: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    member = _require_law_enforcement(actor, db)
+    member = _require_law_enforcement(actor, db, minimum_public_rank=1)
     target, profile = _target_profile(db, data.target_account_id)
     if target.id == actor.id:
         raise HTTPException(400, "You cannot restrain yourself")
@@ -3852,7 +3857,7 @@ def police_update_wanted(data: WantedUpdateIn, actor: Account = Depends(current_
 
 @app.post("/police/custody")
 async def police_custody(data: CustodyIn, actor: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
-    member = _require_law_enforcement(actor, db)
+    member = _require_law_enforcement(actor, db, minimum_public_rank=2)
     target, profile = _target_profile(db, data.target_account_id)
     now = int(time.time())
     if target.id == actor.id:
@@ -3919,6 +3924,14 @@ async def police_custody(data: CustodyIn, actor: Account = Depends(current_accou
         state.x, state.y, state.z, state.heading = cell["x"], cell["y"], cell["z"], cell["heading"]
     db.commit()
     await live_world.notify_account(target.id, {"type":"admin_teleport","x":cell["x"],"y":cell["y"],"z":cell["z"]})
+    actor_profile = db.scalar(select(Profile).where(Profile.account_id == actor.id))
+    actor_name = actor_profile.display_name if actor_profile else ("الحرس الجمهوري" if member.faction_id == "republican_guard" else "الشرطة")
+    announcement = "%s أدخل %s إلى السجن لمدة %d دقيقة." % (actor_name, profile.display_name, data.duration_minutes)
+    actor_session = live_world.by_account.get(actor.id)
+    if actor_session:
+        chat_event = {"type":"chat_message","channel":"general","account_id":actor.id,"message":announcement}
+        await live_world.broadcast(actor_session[0], actor.id, chat_event)
+        await live_world.notify_account(actor.id, chat_event)
     if guard_event and guard_event.get("banned"):
         await live_world.notify_account(target.id, {"type":"admin_notice","action":"ban","reason":"تجاوز حد مخالفات/توقيف الحرس الجمهوري","duration_seconds":10 * 3600})
     return {"success":True,"target_account_id":target.id,"facility":facility,"capacity":capacity,"jail_until":profile.jail_until,"position":[cell["x"],cell["y"],cell["z"]],"guard_discipline":guard_event}
@@ -3944,16 +3957,9 @@ def custody_status(account: Account = Depends(current_account), db: Session = De
 
 @app.post("/police/fines")
 async def issue_traffic_fine(data: FineCreateIn, actor: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
-    member = db.get(FactionMembership, actor.id)
-    if member and member.faction_id == "republican_guard":
-        if not member.on_duty or "guard.detain" not in faction_capabilities(member):
-            raise HTTPException(403, "Republican Guard rank 5 and active duty are required to issue a fine")
-        fine_reason = "الحرس الجمهوري | " + data.reason.strip()
-        action_faction = "republican_guard"
-    else:
-        require_v23_capability(actor, db, "traffic.issue_fine", "police", allow_admin=True, unit_id="traffic")
-        fine_reason = data.reason.strip()
-        action_faction = "police"
+    member = _require_law_enforcement(actor, db, minimum_public_rank=2)
+    action_faction = str(member.faction_id)
+    fine_reason = ("الحرس الجمهوري | " if action_faction == "republican_guard" else "الشرطة | ") + data.reason.strip()
     target = db.get(Account, data.target_account_id)
     if not target: raise HTTPException(404, "Player not found")
     if target.id == actor.id: raise HTTPException(400, "You cannot fine yourself")
@@ -3963,6 +3969,13 @@ async def issue_traffic_fine(data: FineCreateIn, actor: Account = Depends(curren
     guard_event = _guard_record_discipline_event(db, target.id, "guard_fine", str(fine.id), actor.id, int(time.time())) if action_faction == "republican_guard" else None
     db.add(FactionActionLog(account_id=actor.id, faction_id=action_faction, action_key="discipline.issue_fine", target_account_id=target.id, details=f"amount={data.amount};reason={data.reason.strip()}"))
     db.commit(); db.refresh(fine)
+    issuer_profile = db.scalar(select(Profile).where(Profile.account_id == actor.id))
+    await live_world.notify_account(target.id, {
+        "type":"rp_fine_notice",
+        "issuer_name": issuer_profile.display_name if issuer_profile else ("الحرس الجمهوري" if action_faction == "republican_guard" else "الشرطة"),
+        "reason": fine_reason,
+        "amount": fine.amount
+    })
     if guard_event and guard_event.get("banned"):
         await live_world.notify_account(target.id, {"type":"admin_notice","action":"ban","reason":"تجاوز 5 مخالفات من الحرس الجمهوري خلال يوم واحد","duration_seconds":10 * 3600})
     return {"success": True, "fine_id": fine.id, "amount": fine.amount, "issued_by_faction": action_faction, "guard_discipline": guard_event}
