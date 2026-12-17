@@ -2190,7 +2190,9 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         "v27_faction_duty_status":
             _online_feedback("حالة الدوام: " + ("نشط" if bool(payload.get("on_duty", false)) else "منتهٍ") + " | مدة الحضور: " + str(int(payload.get("elapsed_seconds", 0))) + " ثانية.")
         "v27_faction_tasks": _show_police_task_board(payload)
-        "v27_faction_task_claim": _online_feedback("تم حجز المهمة على الخادم. بعد تنفيذ RP سجّل تقريرها من واجهة المهام.")
+        "v27_faction_task_claim":
+            _online_feedback("تم حجز المهمة على الخادم. بعد تنفيذ RP سجّل تقريرها من واجهة المهام.")
+            ApiClient.fetch_v27_faction_tasks()
         "v27_faction_task_complete":
             _online_feedback("تم حفظ تقرير إتمام المهمة واحتساب نقاط الخدمة للفصيل على الخادم.")
             ApiClient.fetch_v27_faction_tasks()
@@ -5932,6 +5934,17 @@ func _show_army_armory_window() -> void:
         column.add_child(return_item)
     ui.window.popup_centered()
 
+func _show_army_armory(payload: Dictionary) -> void:
+    var ui := _army_window("مخزون الجيش الحالي", Vector2i(520, 500))
+    var column: VBoxContainer = ui.column
+    var rows: Array = payload.get("items", []) if payload.get("items", []) is Array else []
+    if rows.is_empty():
+        _army_label(column, "لا توجد بيانات مخزون متاحة.")
+    for item in rows:
+        if item is Dictionary:
+            _army_label(column, "%s | الكمية المتاحة: %d" % [str(item.get("item_id", "")), int(item.get("quantity", 0))])
+    ui.window.popup_centered()
+
 func _show_army_records_window() -> void:
     var ui := _army_window("سجل الخدمة والعقوبات ونقاط الفصيل", Vector2i(620, 420))
     var column: VBoxContainer = ui.column
@@ -5966,13 +5979,15 @@ func _show_army_records(payload: Dictionary) -> void:
     ui.window.popup_centered()
 
 func _show_army_service_points(payload: Dictionary) -> void:
-    var ui := _army_window("نقاط الخدمة العسكرية", Vector2i(560, 520))
+    var ui := _army_window("آخر مكافآت نقاط الخدمة العسكرية", Vector2i(560, 520))
     var column: VBoxContainer = ui.column
-    _army_label(column, "إجمالي نقاط الخدمة: " + str(payload.get("total_points", payload.get("points", 0))))
-    var rows: Array = payload.get("items", []) if payload.get("items", []) is Array else []
+    _army_label(column, "سجل النقاط محفوظ على الخادم. تعرض هذه النافذة آخر القيود المسترجعة.")
+    var rows: Array = payload.get("entries", []) if payload.get("entries", []) is Array else []
+    if rows.is_empty():
+        _army_label(column, "لا توجد قيود نقاط خدمة مسجلة بعد.")
     for entry in rows:
         if entry is Dictionary:
-            _army_label(column, "%s | +%s | %s" % [str(entry.get("source", "")), str(entry.get("points", 0)), str(entry.get("created_at", ""))])
+            _army_label(column, "%s | +%s نقطة | %s" % [str(entry.get("source", "")), str(entry.get("points", 0)), str(entry.get("created_at", ""))])
     ui.window.popup_centered()
 
 func _show_army_roster(payload: Dictionary) -> void:
