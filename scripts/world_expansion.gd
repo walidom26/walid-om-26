@@ -2228,7 +2228,7 @@ func _create_capture_city_environment(center: Vector3) -> void:
 				Vector3(3.2, 0.45, 2.4), _get_material(CONCRETE))
 	# A low rooftop bridge links the second and third roofs as a deliberate jump route.
 	var roof_jump := _add_capture_static_box(district, "CityRooftopJumpBridge",
-		Vector3(14.0, 7.55, -8.0), Vector3(16.0, 0.35, 2.2), _get_material(METAL), false)
+		Vector3(14.0, 7.55, -8.0), Vector3(16.0, 0.35, 2.2), _get_material(METAL), true)
 	roof_jump.add_to_group("wise_city_capture_landmarks")
 	roof_jump.set_meta("jump_link", "building_02_to_building_03")
 	# Eight wrecked vehicles: simple damaged silhouettes with physical cover collision.
@@ -2319,7 +2319,7 @@ func _create_capture_port_environment(center: Vector3) -> void:
 			Vector3(-22.0 + float(i % 4) * 14.0, 1.0, 48.0 + float(i / 4) * 5.0),
 			Vector3(2.4, 2.0, 2.4), _get_material("wood"))
 	var lookout := _add_capture_static_box(port, "PortContainerTopLookout",
-		Vector3(0.0, 10.0, -8.0), Vector3(10.0, 0.5, 7.0), _get_material(METAL), false)
+		Vector3(0.0, 10.0, -8.0), Vector3(10.0, 0.5, 7.0), _get_material(METAL), true)
 	lookout.add_to_group("wise_city_capture_landmarks")
 	lookout.set_meta("position_role", "elevated_container_lookout")
 
