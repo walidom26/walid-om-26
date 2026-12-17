@@ -35,6 +35,7 @@ const GAMEPLAY_SYSTEMS_PANEL = preload("res://scripts/ui/gameplay_systems_panel.
 const FACTION_RECRUITMENT_PANEL = preload("res://scripts/ui/faction_recruitment_panel.gd")
 const FACTION_ROSTER_PANEL = preload("res://scripts/ui/faction_roster_panel.gd")
 const RADIO_DASHBOARD_V67 = preload("res://scripts/systems/radio_dashboard_v67.gd")
+const QUICK_ACTION_MENU = preload("res://scripts/systems/quick_action_menu.gd")
 
 var player: CharacterBody3D
 var vehicle: CharacterBody3D
@@ -1054,6 +1055,10 @@ func _build_hud() -> void:
     _button(root, "فرملة يد", Vector2(-154, -218), Vector2(132, 58), "handbrake")
     _button(root, "أضواء", Vector2(-154, -286), Vector2(132, 58), "lights")
     _button(root, "🎙 اضغط للتحدث", Vector2(-174, -360), Vector2(154, 58), "voice")
+    var quick_action_menu := QUICK_ACTION_MENU.new()
+    quick_action_menu.name = "MobileQuickActionMenu"
+    root.add_child(quick_action_menu)
+    quick_action_menu.configure(self, root, touch_buttons.get("voice"))
     _build_rp_menu(root)
     _build_vehicle_panel(root)
     _build_online_panel(root)
@@ -1362,6 +1367,55 @@ func _build_rp_menu(root: Control) -> void:
         else:
             panel.visible = not panel.visible
     )
+
+
+
+func _on_quick_action_requested(action_key: String) -> void:
+    match action_key:
+        "interactions":
+            _show_emote_window()
+        "documents":
+            if ApiClient.access_token.is_empty():
+                _set_status("يجب تسجيل الدخول لعرض الوثائق.")
+                return
+            var docs_error := ApiClient.fetch_v28_civic_identity()
+            if docs_error != OK:
+                _set_status("تعذر طلب الوثائق: " + error_string(docs_error))
+        "medical_treat":
+            _show_quick_target_dialog("علاج لاعب قريب", "treat")
+        "medical_revive":
+            _show_quick_target_dialog("إنعاش لاعب مصاب", "revive")
+        "cuff", "uncuff", "fines", "jail":
+            _set_status("تم تحديد الإجراء: %s. لا يُرسل قبل ربط قائمة اللاعبين القريبين والتحقق من سجل المخالفات على الخادم." % action_key)
+        "invite_faction", "invite_gang":
+            _set_status("الدعوات تحتاج قائمة اللاعبين القريبين وواجهة قبول/رفض خادمية؛ لن نرسل دعوة غير موثقة.")
+        "medical_sell_blood", "medical_sell_medicine", "medical_sell_pills", "medical_emergency":
+            _set_status("هذا الإجراء يحتاج معاملة طبية/تجارية خادمية مؤكدة للطرفين؛ لم يتم تنفيذ معاملة وهمية.")
+        _:
+            _set_status("إجراء غير معروف: " + action_key)
+
+
+func _show_quick_target_dialog(title_text: String, action_key: String) -> void:
+    if ApiClient.access_token.is_empty():
+        _set_status("يجب تسجيل الدخول أولاً.")
+        return
+    var dialog := ConfirmationDialog.new()
+    dialog.title = title_text
+    dialog.dialog_text = "أدخل رقم حساب اللاعب المستهدف. سيعيد الخادم التحقق من القرب والصلاحيات."
+    var target_input := LineEdit.new()
+    target_input.placeholder_text = "رقم حساب اللاعب"
+    target_input.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
+    dialog.add_child(target_input)
+    dialog.confirmed.connect(func():
+        var target_id := target_input.text.strip_edges().to_int()
+        if target_id <= 0:
+            _set_status("رقم حساب غير صالح.")
+            return
+        var request_error := ApiClient.treat_v23_ems_patient(target_id, "علاج ميداني") if action_key == "treat" else ApiClient.revive_v23_ems_patient(target_id, "إنعاش ميداني")
+        _set_status("تم إرسال طلب %s للتحقق الخادمي." % ("العلاج" if action_key == "treat" else "الإنعاش") if request_error == OK else "تعذر إرسال الطلب: " + error_string(request_error))
+    )
+    add_child(dialog)
+    dialog.popup_centered()
 
 
 func _show_emote_window() -> void:
