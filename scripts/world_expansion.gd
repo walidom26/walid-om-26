@@ -92,6 +92,7 @@ func build_world() -> void:
 	_create_complete_city()
 	_create_civic_faction_landmarks()
 	_create_mountain_military_complex()
+	_create_traffic_infrastructure()
 	_create_commercial_venues()
 	_create_costa_vista_foliage()
 	_create_polyhaven_world_detail()
@@ -289,6 +290,116 @@ func _create_military_training_target(target_index: int, center: Vector3) -> voi
 	shape.position.y = 1.4
 	collision.add_child(shape)
 	target.add_child(collision)
+
+
+
+## City traffic infrastructure: compact MultiMesh batching keeps the visual system affordable on mobile.
+func _create_traffic_infrastructure() -> void:
+	var pole_transforms: Array[Transform3D] = []
+	var housing_transforms: Array[Transform3D] = []
+	var red_transforms: Array[Transform3D] = []
+	var amber_transforms: Array[Transform3D] = []
+	var green_transforms: Array[Transform3D] = []
+	var junction_coordinates: Array[float] = [-1500.0, 0.0, 1500.0]
+	var junction_index := 0
+	for junction_x in junction_coordinates:
+		for junction_z in junction_coordinates:
+			junction_index += 1
+			var junction := Node3D.new()
+			junction.name = "TrafficSignalJunction_%02d" % junction_index
+			junction.position = Vector3(junction_x, 0.0, junction_z)
+			junction.add_to_group("wise_city_traffic_signal_junctions")
+			junction.set_meta("junction_id", "traffic_junction_%02d" % junction_index)
+			junction.set_meta("signal_heads", 4)
+			junction.set_meta("control_mode", "server_authoritative_cycle")
+			junction.set_meta("phase_order", ["north_south_green", "north_south_amber", "all_red", "east_west_green", "east_west_amber", "all_red"])
+			junction.set_meta("phase_durations_seconds", [22, 3, 1, 22, 3, 1])
+			junction.set_meta("pedestrian_crossing_group", "wise_city_crosswalks")
+			add_child(junction)
+			for corner_x in [-1.0, 1.0]:
+				for corner_z in [-1.0, 1.0]:
+					var pole_position := Vector3(junction_x + corner_x * 20.0, 3.2, junction_z + corner_z * 20.0)
+					var facing := atan2(-corner_z, -corner_x)
+					var basis := Basis(Vector3.UP, facing)
+					pole_transforms.append(Transform3D(basis.scaled(Vector3(0.18, 6.4, 0.18)), pole_position))
+					var head_position := Vector3(junction_x + corner_x * 17.7, 4.75, junction_z + corner_z * 17.7)
+					housing_transforms.append(Transform3D(basis.scaled(Vector3(0.72, 1.9, 0.42)), head_position))
+					# Three non-animated lens meshes are intentionally dark; the server-owned
+					# phase metadata is the contract for the live traffic controller.
+					for lens_index in range(3):
+						var lens_position := head_position + Vector3(0.0, 0.52 - float(lens_index) * 0.52, 0.28)
+						var lens_transform := Transform3D(basis.scaled(Vector3(0.25, 0.25, 0.08)), lens_position)
+						if lens_index == 0:
+							red_transforms.append(lens_transform)
+						elif lens_index == 1:
+							amber_transforms.append(lens_transform)
+						else:
+							green_transforms.append(lens_transform)
+					var head_marker := Node3D.new()
+					head_marker.name = "SignalHead_%02d_%s_%s" % [junction_index, str(corner_x), str(corner_z)]
+					head_marker.position = head_position
+					head_marker.add_to_group("wise_city_traffic_signal_heads")
+					head_marker.set_meta("junction_id", "traffic_junction_%02d" % junction_index)
+					head_marker.set_meta("phase_controlled", true)
+					junction.add_child(head_marker)
+	_add_multimesh("TrafficSignalPoles", _make_box_mesh(Vector3.ONE), pole_transforms, METAL, 0.0, 520.0)
+	_add_multimesh("TrafficSignalHousings", _make_box_mesh(Vector3.ONE), housing_transforms, "traffic_housing", 0.0, 420.0)
+	_add_multimesh("TrafficSignalRedLenses", _make_box_mesh(Vector3.ONE), red_transforms, "traffic_lens_red", 0.0, 360.0)
+	_add_multimesh("TrafficSignalAmberLenses", _make_box_mesh(Vector3.ONE), amber_transforms, "traffic_lens_amber", 0.0, 360.0)
+	_add_multimesh("TrafficSignalGreenLenses", _make_box_mesh(Vector3.ONE), green_transforms, "traffic_lens_green", 0.0, 360.0)
+	_create_traffic_direction_signs()
+
+
+func _create_traffic_direction_signs() -> void:
+	var sign_positions: Array[Vector3] = [
+		Vector3(-1420.0, 4.2, -1515.0), Vector3(-80.0, 4.2, -1515.0),
+		Vector3(1420.0, 4.2, -1515.0), Vector3(-1420.0, 4.2, 1515.0),
+		Vector3(-80.0, 4.2, 1515.0), Vector3(1420.0, 4.2, 1515.0),
+		Vector3(-1515.0, 4.2, -1420.0), Vector3(-1515.0, 4.2, 80.0),
+		Vector3(-1515.0, 4.2, 1420.0), Vector3(1515.0, 4.2, -1420.0),
+		Vector3(1515.0, 4.2, 80.0), Vector3(1515.0, 4.2, 1420.0),
+		Vector3(-3000.0, 4.2, -2700.0), Vector3(3000.0, 4.2, -2700.0),
+		Vector3(-3000.0, 4.2, 2700.0), Vector3(3000.0, 4.2, 2700.0),
+		Vector3(3900.0, 4.2, 0.0), Vector3(-4200.0, 4.2, 0.0)
+	]
+	var destinations := ["وسط المدينة", "الميناء", "المطار", "المستشفى", "السوق", "الواجهة البحرية"]
+	for index in range(sign_positions.size()):
+		var sign := Node3D.new()
+		sign.name = "TrafficDirectionSign_%02d" % (index + 1)
+		sign.position = sign_positions[index]
+		sign.add_to_group("wise_city_traffic_direction_signs")
+		sign.set_meta("sign_id", "direction_sign_%02d" % (index + 1))
+		sign.set_meta("destination", destinations[index % destinations.size()])
+		sign.set_meta("sign_type", "directional")
+		add_child(sign)
+		var board := MeshInstance3D.new()
+		board.name = "ReflectiveDirectionalBoard"
+		var board_mesh := BoxMesh.new()
+		board_mesh.size = Vector3(3.2, 1.35, 0.12)
+		board.mesh = board_mesh
+		board.material_override = _get_material("traffic_sign_blue")
+		sign.add_child(board)
+		var label := Label3D.new()
+		label.name = "ArabicDestinationLabel"
+		label.text = destinations[index % destinations.size()] + "  →"
+		label.font_size = 48
+		label.pixel_size = 0.012
+		label.position = Vector3(0.0, 0.0, 0.075)
+		label.modulate = Color("#ffffff")
+		label.outline_size = 8
+		label.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+		sign.add_child(label)
+		var pole := MeshInstance3D.new()
+		pole.name = "SignSupportPole"
+		var pole_mesh := CylinderMesh.new()
+		pole_mesh.top_radius = 0.07
+		pole_mesh.bottom_radius = 0.09
+		pole_mesh.height = 3.6
+		pole.mesh = pole_mesh
+		pole.position.y = -2.0
+		pole.material_override = _get_material(METAL)
+		sign.add_child(pole)
+		sign.set_meta("has_arabic_destination_label", true)
 
 
 func _water_surface(label: String, center: Vector3, span: Vector2) -> void:
@@ -686,7 +797,10 @@ func get_world_summary() -> Dictionary:
 		"mountain_road_guardrail_segments": _mountain_guardrail_segments,
 		"mountain_road_guardrail_posts": _mountain_guardrail_posts,
 		"mountain_watchtowers": get_tree().get_nodes_in_group("wise_city_mountain_watchtowers").size(),
-		"mountain_training_targets": get_tree().get_nodes_in_group("wise_city_military_training_targets").size()
+		"mountain_training_targets": get_tree().get_nodes_in_group("wise_city_military_training_targets").size(),
+		"traffic_signal_junctions": get_tree().get_nodes_in_group("wise_city_traffic_signal_junctions").size(),
+		"traffic_signal_heads": get_tree().get_nodes_in_group("wise_city_traffic_signal_heads").size(),
+		"traffic_direction_signs": get_tree().get_nodes_in_group("wise_city_traffic_direction_signs").size()
 	}
 
 
@@ -794,6 +908,12 @@ func _setup_materials() -> void:
 	_materials[PAINT] = _colored_material(Color(0.90, 0.77, 0.49), 0.06, 0.75)
 	_materials[ROOF] = _colored_material(Color(0.27, 0.26, 0.24), 0.0, 0.93)
 	_materials["wayfinding_board"] = _colored_material(Color("#174b3a"), 0.12, 0.42)
+	_materials["traffic_housing"] = _colored_material(Color("#20272b"), 0.72, 0.38)
+	_materials["traffic_lens_red"] = _emissive_material(Color("#7b2020"), Color("#ff2525"), 0.25)
+	_materials["traffic_lens_amber"] = _emissive_material(Color("#80601c"), Color("#ffbf32"), 0.22)
+	_materials["traffic_lens_green"] = _emissive_material(Color("#1e633c"), Color("#32df76"), 0.22)
+	_materials["traffic_sign_white"] = _colored_material(Color("#e8e6dc"), 0.0, 0.65)
+	_materials["traffic_sign_blue"] = _colored_material(Color("#174a72"), 0.08, 0.52)
 
 
 func _surface_material(texture_id: String, tint: Color, roughness_value: float) -> StandardMaterial3D:
