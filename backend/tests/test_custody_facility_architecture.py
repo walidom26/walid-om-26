@@ -20,7 +20,7 @@ class CustodyFacilityArchitectureTests(unittest.TestCase):
         self.assertIn('_cell_levels(root, offset, center, "PolicePrison", 2, 10, BLUE)', ARCH)
         self.assertIn('POLICE_CUSTODY_POSITION = {"x": 42.0, "y": -149.75, "z": -45.0', BACKEND)
         self.assertIn('def custody_position_for_account(account_id: int)', BACKEND)
-        self.assertIn('"police_civilian": POLICE_CUSTODY_POSITION', BACKEND)
+        self.assertIn('"police_civilian": (42.0, -150.0, -45.0, 2)', BACKEND)
 
     def test_guard_has_two_separate_forty_cell_compounds(self):
         self.assertIn('CUSTODY_ARCHITECTURE.build_guard(self, GUARD_ISLAND_CENTER + Vector3(0.0, 0.0, 110.0))', WORLD)
