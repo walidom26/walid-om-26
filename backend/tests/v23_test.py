@@ -99,7 +99,10 @@ with SessionLocal() as db:
     db.get(FactionMembership,gid).rank=14
     db.commit()
 assert c.post("/v23/police/actions",headers=h(police),json={"action":"evidence","target_account_id":tid,"details":"دليل مروري موثق"}).status_code==403
-with SessionLocal() as db: db.get(FactionMemberUnit,pid).unit_id="investigations"; db.commit()
+with SessionLocal() as db:
+    db.get(FactionMembership,pid).rank=7  # Restore the qualified investigations rank after the fine-permission boundary checks.
+    db.get(FactionMemberUnit,pid).unit_id="investigations"
+    db.commit()
 assert c.post("/v23/police/actions",headers=h(police),json={"action":"evidence","target_account_id":tid,"details":"دليل قضية موثق"}).status_code==200
 # Army base permissions, seeded controlled stock, certified missions and rank-limited withdrawal.
 assert c.get("/v23/army/base/access",headers=h(army)).status_code==200
