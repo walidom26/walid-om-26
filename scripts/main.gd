@@ -183,6 +183,7 @@ var active_challenge_event_id := ""
 var pending_challenge_checkpoint := 0
 var pending_quick_action := ""
 var pending_document_type := "identity"
+var active_dispatch_service := "police"
 var gang_threat_overlay: CanvasLayer
 var personal_parking_zone: Area3D
 var active_parking_spawn_position := Vector3.ZERO
@@ -1379,6 +1380,16 @@ func _on_quick_action_requested(action_key: String) -> void:
             _show_emote_window()
         "documents":
             _show_quick_document_type_picker()
+        "dispatch":
+            var faction_id := str(PermissionManager.profile.get("faction_id")).to_lower() if PermissionManager.profile != null else "civilian"
+            active_dispatch_service = "security" if faction_id == "republican_guard" else faction_id
+            if not active_dispatch_service in ["police", "ems", "security"]:
+                _set_status("صندوق البلاغات غير متاح لفصيلك.")
+            elif ApiClient.access_token.is_empty():
+                _set_status("يجب تسجيل الدخول لعرض البلاغات.")
+            else:
+                var dispatch_error: Error = ApiClient.fetch_dispatch_calls(active_dispatch_service)
+                if dispatch_error != OK: _set_status("تعذر تحميل البلاغات: " + error_string(dispatch_error))
         "cuff", "uncuff", "fines", "jail", "medical_treat", "medical_revive", "medical_sell_medicine", "medical_sell_pills", "invite_faction", "invite_gang", "gang_threat":
             _fetch_nearby_for_quick_action(action_key)
         _:
@@ -2668,7 +2679,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         "dispatch_list": _show_dispatch_calls(payload)
         "dispatch_update":
             _online_feedback("تم تحديث حالة البلاغ على الخادم.")
-            ApiClient.fetch_dispatch_calls("police")
+            ApiClient.fetch_dispatch_calls(active_dispatch_service)
         "court_cases": _show_court_cases(payload)
         "court_file":
             _online_feedback("تم إنشاء ملف القضية على الخادم رقم " + str(payload.get("case_id", "")))
@@ -5997,7 +6008,9 @@ func _show_police_range_training() -> void:
     window.popup_centered()
 
 func _show_dispatch_calls(payload: Dictionary) -> void:
-    var ui := _police_window("بلاغات الشرطة", Vector2i(540, 540))
+    var service_labels := {"police":"بلاغات الشرطة", "ems":"بلاغات الإسعاف", "security":"بلاغات الحماية"}
+    var window_title := str(service_labels.get(active_dispatch_service, "البلاغات"))
+    var ui := _police_window(window_title, Vector2i(540, 540))
     var window: Window = ui["window"]
     var column: VBoxContainer = ui["column"]
     var calls: Array = payload.get("items", [])
