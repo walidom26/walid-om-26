@@ -783,6 +783,7 @@ print("V70 mobile quick-action dock static integrity checks passed; multiplayer 
 # V70 live nearby-player roster and server-side proximity checks.
 require('@app.get("/rp/nearby-players")' in backend_main_source, "V70 backend exposes a live nearby-player roster")
 require('target_session[0] != own_room' in backend_main_source and 'now_mono - float(target_pose[3]) > 8.0' in backend_main_source, "V70 nearby roster filters to same room and fresh position samples")
+require('select(Profile).where(Profile.account_id == target_id)' in backend_main_source, "V70 nearby roster resolves profile rows by account ID, not database row ID")
 require('def _require_nearby_live_target' in backend_main_source and '_require_nearby_live_target(actor.id, target.id)' in backend_main_source, "V70 restraint and custody endpoints enforce server-side live proximity")
 require('func fetch_nearby_players' in radio_api and '"/rp/nearby-players?radius="' in radio_api, "V70 Godot API retrieves nearby player choices")
 require('func _show_nearby_quick_action_picker' in main_gd_source and 'func _execute_nearby_quick_action' in main_gd_source, "V70 cuff and EMS actions use a real nearby-player picker")
