@@ -67,6 +67,7 @@ class CustodyFacilityArchitectureTests(unittest.TestCase):
         self.assertIn('member.faction_id == "police" and facility != "police_civilian"', BACKEND)
         self.assertIn('member.faction_id == "republican_guard" and not facility.startswith("guard_")', BACKEND)
         self.assertIn("Legacy custody booking is disabled", V23)
+        self.assertIn("Legacy self-surrender is disabled", V23)
         self.assertIn('"/police/custody/status"', API)
         self.assertIn('"/police/custody"', API)
         self.assertIn('"/police/custody/%d/release" % target_account_id', API)
