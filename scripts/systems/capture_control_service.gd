@@ -46,6 +46,34 @@ func register_zone(config: Dictionary) -> void:
 	}
 
 
+func bind_zone_area(area: Area3D, zone_id: String) -> void:
+	if area == null or not _zones.has(zone_id):
+		return
+	var entered := Callable(self, "_on_zone_body_entered").bind(zone_id)
+	var exited := Callable(self, "_on_zone_body_exited").bind(zone_id)
+	if not area.body_entered.is_connected(entered):
+		area.body_entered.connect(entered)
+	if not area.body_exited.is_connected(exited):
+		area.body_exited.connect(exited)
+
+
+func _on_zone_body_entered(body: Node3D, zone_id: String) -> void:
+	if not _is_authority() or body == null:
+		return
+	var player_id := int(body.get_meta("peer_id", body.get_multiplayer_authority()))
+	var faction_id := str(body.get_meta("faction_id", ""))
+	var gang_id := str(body.get_meta("gang_id", ""))
+	var authenticated := bool(body.get_meta("authenticated", false))
+	player_enter_zone(zone_id, player_id, faction_id, gang_id, authenticated)
+
+
+func _on_zone_body_exited(body: Node3D, zone_id: String) -> void:
+	if not _is_authority() or body == null:
+		return
+	var player_id := int(body.get_meta("peer_id", body.get_multiplayer_authority()))
+	player_exit_zone(zone_id, player_id)
+
+
 func player_enter_zone(zone_id: String, player_id: int, faction_id: String,
 		gang_id: String = "", authenticated: bool = false) -> bool:
 	if not _is_authority() or not _zones.has(zone_id) or player_id <= 0 or not authenticated:
