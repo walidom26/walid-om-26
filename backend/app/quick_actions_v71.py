@@ -16,6 +16,7 @@ def install(app, ns):
     Profile = ns["Profile"]
     FactionMembership = ns["FactionMembership"]
     FactionActionLog = ns["FactionActionLog"]
+    GuardPermanentExclusion = ns["GuardPermanentExclusion"]
     PlayerItem = ns["PlayerItem"]
     WalletTransaction = ns["WalletTransaction"]
     faction_capabilities = ns["faction_capabilities"]
@@ -304,6 +305,8 @@ def install(app, ns):
         if data.accepted:
             if db.get(FactionMembership, account.id):
                 raise HTTPException(409, "لديك عضوية فصيل بالفعل")
+            if row.faction_id == "republican_guard" and db.get(GuardPermanentExclusion, account.id):
+                raise HTTPException(403, "تم استبعادك نهائياً من الحرس الجمهوري ولا يمكن إعادة قبولك")
             db.add(FactionMembership(account_id=account.id, faction_id=row.faction_id, rank=1, on_duty=False))
             profile = db.get(Profile, account.id)
             if profile:
