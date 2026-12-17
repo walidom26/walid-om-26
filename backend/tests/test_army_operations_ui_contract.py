@@ -103,3 +103,12 @@ def test_army_armory_and_service_points_render_actual_server_payloads():
     assert "آخر القيود المسترجعة" in MAIN
     assert '"v23_armory": _show_army_armory(payload)' in MAIN
     assert '"v41_faction_service_points_ledger": _show_army_service_points(payload)' in MAIN
+
+
+def test_army_armory_tracks_member_leases_and_blocks_stock_inflation():
+    assert "class V23ArmyEquipmentLease(Base):" in V23
+    assert "uq_v23_army_equipment_lease" in V23
+    assert "lease is None or not lease.active or lease.quantity < data.quantity" in V23
+    assert "لديك عهدة نشطة من هذا العنصر" in V23
+    assert "لا توجد عهدة نشطة بهذه الكمية لإرجاعها" in V23
+    assert "lease_remaining=" in V23
