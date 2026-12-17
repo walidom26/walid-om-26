@@ -5292,12 +5292,10 @@ func _show_police_custody_panel(payload: Dictionary, show_roster: bool) -> void:
             if restraint_error != OK: _set_status("تعذر فك الأصفاد: " + str(restraint_error))
         )
         column.add_child(uncuff_button)
-        var duration_input := SpinBox.new()
-        duration_input.min_value = 5
-        duration_input.max_value = 20
-        duration_input.step = 5
-        duration_input.value = 5
-        duration_input.suffix = " دقيقة"
+        var duration_input := OptionButton.new()
+        duration_input.add_item("5 دقائق", 5)
+        duration_input.add_item("10 دقائق", 10)
+        duration_input.add_item("20 دقيقة", 20)
         column.add_child(duration_input)
         var custody_policy := Label.new()
         custody_policy.text = "مدد سجن الشرطة المعتمدة: 5 أو 10 أو 20 دقيقة. يجب تقييد اللاعب أولاً؛ الخادم يرفض أي مدة أخرى."
@@ -5309,7 +5307,7 @@ func _show_police_custody_panel(payload: Dictionary, show_roster: bool) -> void:
         book.pressed.connect(func():
             var account_id := int(account_input.text)
             var reason_text := reason_input.text.strip_edges()
-            var duration := int(duration_input.value)
+            var duration := duration_input.get_selected_id()
             window.queue_free()
             var err: Error = ApiClient.transfer_player_to_custody(account_id, "civilian", reason_text, duration)
             if err != OK: _set_status("بيانات التوقيف غير صالحة أو تعذر إرسالها: " + str(err))
@@ -5870,12 +5868,10 @@ func _show_guard_custody_window(prison_type: String) -> void:
     var reason := LineEdit.new()
     reason.placeholder_text = "سبب التوقيف الموثق (5 أحرف على الأقل)"
     column.add_child(reason)
-    var duration := SpinBox.new()
-    duration.min_value = 10
-    duration.max_value = 40
-    duration.step = 10
-    duration.value = 10
-    duration.suffix = " دقيقة"
+    var duration := OptionButton.new()
+    duration.add_item("10 دقائق", 10)
+    duration.add_item("20 دقيقة", 20)
+    duration.add_item("40 دقيقة", 40)
     column.add_child(duration)
     _guard_label(column, "عقوبات الحرس الجمهوري مضاعفة ×2 عن الشرطة: 10 أو 20 أو 40 دقيقة، ويثبت الخادم المدة والغرامة.")
     var fine_amount := SpinBox.new()
@@ -5913,7 +5909,7 @@ func _show_guard_custody_window(prison_type: String) -> void:
     var arrest := Button.new()
     arrest.text = "نقل إلى هذا السجن"
     arrest.pressed.connect(func():
-        var error_code: Error = ApiClient.transfer_player_to_custody(int(target.text), prison_type, reason.text, int(duration.value))
+        var error_code: Error = ApiClient.transfer_player_to_custody(int(target.text), prison_type, reason.text, duration.get_selected_id())
         _guard_request_status("نقل إلى السجن", error_code))
     column.add_child(arrest)
     var release := Button.new()
