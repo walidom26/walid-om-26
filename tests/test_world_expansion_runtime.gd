@@ -591,7 +591,7 @@ func _run() -> void:
     var civic_access_valid := true
     for access_zone in civic_access_zones:
         civic_access_ids[str(access_zone.get_meta("landmark_id", ""))] = true
-        if (not access_zone is Area3D
+        if (not (access_zone is Area3D)
             or str(access_zone.get_meta("authority", "")) != "server_required"
             or str(access_zone.get_meta("authorization_state", "")) != "not_connected"):
             civic_access_valid = false
