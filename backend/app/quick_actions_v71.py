@@ -446,10 +446,18 @@ def install(app, ns):
             ), {"aid": invite["inviter_id"], "gid": invite["gang_id"]}).mappings().first()
             if not inviter or str(inviter["rank"]) not in {"member", "officer", "deputy", "leader"}:
                 raise HTTPException(403, "لم تعد الدعوة صالحة؛ صلاحية الداعي تغيرت")
-            db.execute(text(
-                "INSERT INTO v24_gang_members(gang_id,account_id,rank,joined_at,active) "
-                "VALUES(:gid,:aid,'member',:now,1)"
-            ), {"gid": invite["gang_id"], "aid": account.id, "now": now})
+            inactive_membership = db.execute(text(
+                "SELECT account_id FROM v24_gang_members WHERE account_id=:aid LIMIT 1"
+            ), {"aid": account.id}).first()
+            if inactive_membership:
+                db.execute(text(
+                    "UPDATE v24_gang_members SET gang_id=:gid,rank='member',joined_at=:now,active=1 WHERE account_id=:aid"
+                ), {"gid": invite["gang_id"], "aid": account.id, "now": now})
+            else:
+                db.execute(text(
+                    "INSERT INTO v24_gang_members(gang_id,account_id,rank,joined_at,active) "
+                    "VALUES(:gid,:aid,'member',:now,1)"
+                ), {"gid": invite["gang_id"], "aid": account.id, "now": now})
             db.execute(text("UPDATE v24_gang_invites SET status='accepted' WHERE id=:iid"), {"iid": invite_id})
         else:
             db.execute(text("UPDATE v24_gang_invites SET status='declined' WHERE id=:iid"), {"iid": invite_id})
