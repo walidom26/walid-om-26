@@ -1498,14 +1498,34 @@ func _execute_nearby_quick_action(action_key: String, target_id: int, display_na
 func _show_quick_fine_dialog(target_id: int, display_name: String) -> void:
     var dialog := Window.new()
     dialog.title = "إصدار مخالفة — " + display_name
-    dialog.size = Vector2i(340, 250)
+    dialog.size = Vector2i(360, 330)
+    var margin := MarginContainer.new()
+    margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    margin.add_theme_constant_override("margin_left", 12)
+    margin.add_theme_constant_override("margin_right", 12)
+    margin.add_theme_constant_override("margin_top", 12)
+    margin.add_theme_constant_override("margin_bottom", 12)
+    dialog.add_child(margin)
     var column := VBoxContainer.new()
-    column.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-    column.add_theme_constant_override("separation", 10)
-    dialog.add_child(column)
+    column.add_theme_constant_override("separation", 9)
+    margin.add_child(column)
+    var category_label := Label.new()
+    category_label.text = "تصنيف المخالفة"
+    column.add_child(category_label)
+    var category := OptionButton.new()
+    category.add_item("جنحة", 0)
+    category.add_item("انتهاك", 1)
+    category.add_item("جناية", 2)
+    column.add_child(category)
+    var code_label := Label.new()
+    code_label.text = "رقم المخالفة"
+    column.add_child(code_label)
+    var code := LineEdit.new()
+    code.placeholder_text = "مثال: 1.1"
+    code.max_length = 12
+    column.add_child(code)
     var reason := LineEdit.new()
-    reason.placeholder_text = "سبب المخالفة"
-    reason.text = "مخالفة مرورية"
+    reason.placeholder_text = "سبب المخالفة بالتفصيل"
     column.add_child(reason)
     var amount := SpinBox.new()
     amount.min_value = 100
@@ -1517,10 +1537,21 @@ func _show_quick_fine_dialog(target_id: int, display_name: String) -> void:
     var issue := Button.new()
     issue.text = "تأكيد وإصدار المخالفة"
     issue.pressed.connect(func():
-        var err: Error = ApiClient.issue_v23_police_fine(target_id, reason.text.strip_edges(), int(amount.value))
+        var clean_code := code.text.strip_edges()
+        var code_pattern := RegEx.new()
+        code_pattern.compile("^[0-9]+\\.[0-9]+$")
+        if not code_pattern.search(clean_code):
+            _set_status("أدخل رقم مخالفة صحيحاً مثل 1.1.")
+            return
+        if reason.text.strip_edges().length() < 3:
+            _set_status("اكتب سبب المخالفة قبل التأكيد.")
+            return
+        var category_name := ["جنحة", "انتهاك", "جناية"][category.get_selected_id()]
+        var full_reason := "%s | رقم %s | %s" % [category_name, clean_code, reason.text.strip_edges()]
+        var err: Error = ApiClient.issue_v23_police_fine(target_id, full_reason, int(amount.value))
         if err == OK:
             dialog.queue_free()
-            _set_status("أُرسلت المخالفة إلى الخادم للتسجيل.")
+            _set_status("أُرسلت المخالفة إلى الخادم للتسجيل في سجل اللاعب.")
         else:
             _set_status("تعذر إصدار المخالفة: " + error_string(err))
     )
