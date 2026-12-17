@@ -121,6 +121,17 @@ def install(app, ns):
         quantity: Mapped[int] = mapped_column(Integer, default=0)
         updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
+    class V23ArmyEquipmentLease(Base):
+        __tablename__ = "v23_army_equipment_leases"
+        __table_args__ = (UniqueConstraint("account_id", "item_id", name="uq_v23_army_equipment_lease"),)
+        id: Mapped[int] = mapped_column(Integer, primary_key=True)
+        account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
+        item_id: Mapped[str] = mapped_column(String(48), index=True)
+        quantity: Mapped[int] = mapped_column(Integer, default=0)
+        active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+        issued_at: Mapped[int] = mapped_column(Integer)
+        returned_at: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
     class V23PolicePointBalance(Base):
         __tablename__ = "v23_police_point_balances"
         id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -187,7 +198,7 @@ def install(app, ns):
         closed_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
         closed_at: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
-    ns.update({"V23FactionRecord": V23FactionRecord, "V23ArmyOperation": V23ArmyOperation, "V23ArmyOperationMember": V23ArmyOperationMember, "V23FactionTraining": V23FactionTraining, "V23FactionAttendance": V23FactionAttendance, "V23FactionStock": V23FactionStock, "V23PolicePointBalance": V23PolicePointBalance, "V23PolicePointLedger": V23PolicePointLedger, "V23PoliceEquipmentStock": V23PoliceEquipmentStock, "V23PoliceEquipmentLease": V23PoliceEquipmentLease, "V23PoliceEquipmentPurchase": V23PoliceEquipmentPurchase, "V23PoliceCustody": V23PoliceCustody, "V23PoliceWarrant": V23PoliceWarrant})
+    ns.update({"V23FactionRecord": V23FactionRecord, "V23ArmyOperation": V23ArmyOperation, "V23ArmyOperationMember": V23ArmyOperationMember, "V23FactionTraining": V23FactionTraining, "V23FactionAttendance": V23FactionAttendance, "V23FactionStock": V23FactionStock, "V23ArmyEquipmentLease": V23ArmyEquipmentLease, "V23PolicePointBalance": V23PolicePointBalance, "V23PolicePointLedger": V23PolicePointLedger, "V23PoliceEquipmentStock": V23PoliceEquipmentStock, "V23PoliceEquipmentLease": V23PoliceEquipmentLease, "V23PoliceEquipmentPurchase": V23PoliceEquipmentPurchase, "V23PoliceCustody": V23PoliceCustody, "V23PoliceWarrant": V23PoliceWarrant})
 
     # Course answer keys remain only on the server; clients receive prompts and option lists.
     courses = {
@@ -922,16 +933,57 @@ def install(app, ns):
     def v23_armory_change(data: V23ArmoryChange, account=Depends(current_account), db=Depends(db_dep)):
         cap = "army.armory.withdraw" if data.action == "issue" else "army.armory.read"
         member = require_v23_capability(account, db, cap, "army")
-        row = db.scalar(select(V23FactionStock).where(V23FactionStock.faction_id == "army", V23FactionStock.item_id == data.item_id).with_for_update())
-        if row is None:
-            row = V23FactionStock(faction_id="army", item_id=data.item_id, quantity=0); db.add(row); db.flush()
-        if data.action == "issue" and row.quantity < data.quantity:
-            raise HTTPException(409, "الكمية غير متوفرة في المستودع")
-        row.quantity += -data.quantity if data.action == "issue" else data.quantity
+        row = db.scalar(select(V23FactionStock).where(
+            V23FactionStock.faction_id == "army",
+            V23FactionStock.item_id == data.item_id,
+        ).with_for_update())
+        lease = db.scalar(select(V23ArmyEquipmentLease).where(
+            V23ArmyEquipmentLease.account_id == account.id,
+            V23ArmyEquipmentLease.item_id == data.item_id,
+        ).with_for_update())
+        now = int(time.time())
+        if data.action == "issue":
+            if lease and lease.active:
+                raise HTTPException(409, "لديك عهدة نشطة من هذا العنصر؛ أعدها قبل طلب كمية أخرى")
+            if row is None:
+                row = V23FactionStock(faction_id="army", item_id=data.item_id, quantity=0)
+                db.add(row)
+                db.flush()
+            if row.quantity < data.quantity:
+                raise HTTPException(409, "الكمية غير متوفرة في المستودع")
+            row.quantity -= data.quantity
+            if lease is None:
+                lease = V23ArmyEquipmentLease(
+                    account_id=account.id, item_id=data.item_id, quantity=data.quantity,
+                    active=True, issued_at=now, returned_at=None,
+                )
+                db.add(lease)
+            else:
+                lease.quantity = data.quantity
+                lease.active = True
+                lease.issued_at = now
+                lease.returned_at = None
+        else:
+            if lease is None or not lease.active or lease.quantity < data.quantity:
+                raise HTTPException(409, "لا توجد عهدة نشطة بهذه الكمية لإرجاعها")
+            if row is None:
+                raise HTTPException(409, "سجل مخزون المستودع غير موجود")
+            row.quantity += data.quantity
+            lease.quantity -= data.quantity
+            if lease.quantity == 0:
+                lease.active = False
+                lease.returned_at = now
         row.updated_at = datetime.now(timezone.utc)
-        record_action(db, member, account, "army.armory." + data.action, None, f"{data.item_id};quantity={data.quantity}")
+        record_action(
+            db, member, account, "army.armory." + data.action, None,
+            f"{data.item_id};quantity={data.quantity};lease_remaining={lease.quantity}",
+        )
         db.commit()
-        return {"success": True, "item_id": row.item_id, "quantity": row.quantity}
+        return {
+            "success": True, "item_id": data.item_id, "action": data.action,
+            "quantity": row.quantity, "issued_quantity": lease.quantity,
+            "lease_active": lease.active,
+        }
 
     @app.post("/v23/army/permits")
     def v23_army_permit(data: V23Permit, account=Depends(current_account), db=Depends(db_dep)):
