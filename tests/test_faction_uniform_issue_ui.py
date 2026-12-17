@@ -11,6 +11,8 @@ assert 'func _issue_official_uniform() -> void:' in panel
 assert 'ApiClient.refresh_v40_official_uniform(true)' in panel
 assert 'operation == "v40_uniform_refresh"' in panel
 assert 'ApiClient.fetch_v40_faction_profile()' in panel
+assert 'uniform_status_label.text = "الزي المعتمد:' in panel
+assert 'operation == "v40_faction_profile"' in panel
 assert '"/v40/factions/uniform/refresh"' in api
 assert 'if not row.on_duty: raise HTTPException(403' in backend
 assert 'official_uniform_payload(row.faction_id, row.rank, uid, assignment, mission, True, False)' in backend
