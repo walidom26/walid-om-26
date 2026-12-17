@@ -2465,9 +2465,19 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             _online_feedback("تم إرسال دعوة الفصيل، وتنتظر قبول اللاعب.")
         "rp_gang_profile":
             if bool(payload.get("member", false)):
-                PermissionManager.apply_server_profile({"faction_id":"gang","rank":int(payload.get("rank", 10))})
+                var gang_public_rank := int(payload.get("rank", 10))
+                GameCore.profile.faction = "Gang"
+                GameCore.profile.faction_id = "gang"
+                GameCore.profile.faction_rank = gang_public_rank
+                GameCore.profile.faction_on_duty = true
+                PermissionManager.apply_server_profile({"faction_id":"gang","rank":gang_public_rank})
             elif PermissionManager.profile != null and str(PermissionManager.profile.get("faction_id")) == "gang":
+                GameCore.profile.faction = "Civilian"
+                GameCore.profile.faction_id = "civilian"
+                GameCore.profile.faction_rank = 1
+                GameCore.profile.faction_on_duty = false
                 PermissionManager.apply_server_profile({"faction_id":"civilian","rank":1})
+            _refresh_player_uniform()
         "rp_gang_invite":
             _online_feedback("تم إرسال دعوة العصابة، وتنتظر موافقة اللاعب.")
         "rp_gang_invites_pending":
