@@ -23,7 +23,7 @@ def test_wallet_is_locked_and_checked_before_inventory_changes():
     balance_check = source.index("if profile.cash < price:")
     item_lookup = source.index("select(PlayerItem)")
     assert wallet_lock < balance_check < item_lookup
-    assert 'raise HTTPException(404, "Player wallet not found")' in source
+    assert 'raise HTTPException(404, "Profile missing")' in source
 
 
 def test_existing_inventory_stack_is_locked_before_increment():
