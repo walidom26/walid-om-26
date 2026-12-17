@@ -5390,6 +5390,20 @@ func _on_world_player_left(account_id: int) -> void:
 func _on_world_protocol_notice(kind: String, payload: Dictionary) -> void:
     if kind == "gang_threat":
         _show_gang_threat_overlay(str(payload.get("attacker_name", "لاعب")))
+    elif kind == "rp_document_request_notice":
+        ApiClient.fetch_rp_pending_documents()
+    elif kind == "rp_document_accepted":
+        ApiClient.fetch_rp_pending_documents()
+    elif kind == "rp_document_declined":
+        _set_status("رفض اللاعب رقم %s تقديم الوثيقة المطلوبة." % str(payload.get("target_id", "—")))
+    elif kind == "rp_faction_invite_notice":
+        ApiClient.fetch_rp_pending_faction_invites()
+    elif kind == "rp_medical_sale_notice":
+        ApiClient.fetch_rp_pending_medical_sales()
+    elif kind == "rp_gang_invite_notice":
+        ApiClient.fetch_rp_pending_gang_invites()
+    elif kind == "rp_gang_invite_response":
+        _set_status("رد اللاعب على دعوة العصابة: " + ("قبل الدعوة" if bool(payload.get("accepted", false)) else "رفض الدعوة"))
     elif kind == "rp_fine_notice":
         _set_status("تلقيت مخالفة من %s | السبب: %s | المبلغ: %s WC$" % [
             str(payload.get("issuer_name", "الشرطة")),
