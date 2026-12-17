@@ -587,31 +587,9 @@ def install(app, ns):
 
     @app.post("/v23/police/custody")
     def v23_police_custody_book(data: V23CustodyRequest, account=Depends(current_account), db=Depends(db_dep)):
-        member = require_v23_capability(account, db, "police.detain", "police")
-        target = db.get(Account, data.target_account_id)
-        if not target:
-            raise HTTPException(404, "اللاعب المستهدف غير موجود")
-        if target.id == account.id:
-            raise HTTPException(400, "لا يمكن توقيف حسابك بنفسك")
-        now = int(time.time())
-        profile = db.scalar(select(Profile).where(Profile.account_id == target.id).with_for_update())
-        if profile and profile.jail_until > now:
-            raise HTTPException(409, "اللاعب يقضي حكماً أو مدة توقيف نشطة بالفعل")
-        row = db.get(V23PoliceCustody, target.id)
-        if row and row.status == "active":
-            raise HTTPException(409, "يوجد سجل توقيف نشط بالفعل")
-        if profile is None:
-            raise HTTPException(404, "ملف اللاعب غير موجود")
-        expires = now + data.duration_seconds
-        if row is None:
-            row = V23PoliceCustody(target_account_id=target.id, booked_by=account.id, reason=data.reason.strip(), started_at=now, expires_at=expires, status="active")
-            db.add(row)
-        else:
-            row.booked_by=account.id; row.reason=data.reason.strip(); row.started_at=now; row.expires_at=expires; row.status="active"; row.released_by=None; row.released_at=None
-        profile.jail_until = expires
-        record_action(db, member, account, "police.custody.book", target.id, f"duration={data.duration_seconds};reason={data.reason.strip()};expires={expires}", "active")
-        db.commit()
-        return {"success": True, "target_account_id": target.id, "started_at": now, "expires_at": expires, "duration_seconds": data.duration_seconds, "reason": data.reason.strip()}
+        # Legacy booking bypassed handcuff checks, the 5/10/20-minute presets,
+        # and the physical cell allocator. Keep the route explicit but fail closed.
+        raise HTTPException(410, "Legacy custody booking is disabled; use the unified /police/custody arrest workflow")
 
     @app.post("/v23/police/custody/surrender")
     def v23_police_custody_surrender(account=Depends(current_account), db=Depends(db_dep)):
