@@ -66,8 +66,9 @@ static func _block_shell(root: Node3D, offset: Vector3, center: Vector3, prefix:
         var y := float(floor_index) * FLOOR_HEIGHT
         _box(root, prefix + "_Floor_%d" % floor_index, offset + center + Vector3(0, y, 0), Vector3(width, 0.28, depth), CONCRETE, true, 0.08)
         _box(root, prefix + "_BackWall_%d" % floor_index, offset + center + Vector3(0, y + 2.0, -depth * 0.5), Vector3(width, 4.0, 0.35), WALL, true, 0.12)
-        _box(root, prefix + "_FrontWallLeft_%d" % floor_index, offset + center + Vector3(-width * 0.43, y + 2.0, depth * 0.5), Vector3(width * 0.14, 4.0, 0.35), WALL, true, 0.12)
-        _box(root, prefix + "_FrontWallRight_%d" % floor_index, offset + center + Vector3(width * 0.43, y + 2.0, depth * 0.5), Vector3(width * 0.14, 4.0, 0.35), WALL, true, 0.12)
+        _box(root, prefix + "_FrontWallLeft_%d" % floor_index, offset + center + Vector3(-width * 0.295, y + 2.0, depth * 0.5), Vector3(width * 0.41, 4.0, 0.35), WALL, true, 0.12)
+        _box(root, prefix + "_FrontWallRight_%d" % floor_index, offset + center + Vector3(width * 0.295, y + 2.0, depth * 0.5), Vector3(width * 0.41, 4.0, 0.35), WALL, true, 0.12)
+        _box(root, prefix + "_FrontDoorLintel_%d" % floor_index, offset + center + Vector3(0, y + 3.88, depth * 0.5), Vector3(8.0, 0.24, 0.35), accent, false, 0.52)
         _box(root, prefix + "_WestWall_%d" % floor_index, offset + center + Vector3(-width * 0.5, y + 2.0, 0), Vector3(0.35, 4.0, depth), WALL, true, 0.12)
         _box(root, prefix + "_EastWall_%d" % floor_index, offset + center + Vector3(width * 0.5, y + 2.0, 0), Vector3(0.35, 4.0, depth), WALL, true, 0.12)
         _box(root, prefix + "_CorridorFloorStripe_%d" % floor_index, offset + center + Vector3(0, y + 0.025, 0), Vector3(2.2, 0.04, depth - 1.0), accent, false, 0.12)
