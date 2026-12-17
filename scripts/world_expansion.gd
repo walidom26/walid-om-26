@@ -64,6 +64,7 @@ func build_world() -> void:
 	_shoulder_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_marking_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_create_roads()
+	_create_premium_pedestrian_crossings()
 	_flush_geometry(true)
 	_create_road_collision()
 	_water_surface("OpenOcean", Vector3(0, -0.52, 0), WORLD_SIZE)
@@ -103,6 +104,47 @@ func _water_surface(label: String, center: Vector3, span: Vector2) -> void:
 	visual.material_override = _get_material("water")
 	visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(visual)
+
+
+## Marked pedestrian crossings at the nine central arterial junctions.
+## Geometry is batched into the existing paint/concrete surfaces for Android.
+func _create_premium_pedestrian_crossings() -> void:
+	var junction_coordinates: Array[float] = [-1500.0, 0.0, 1500.0]
+	var crossing_count := 0
+	var stripe_count := 0
+	for junction_x in junction_coordinates:
+		for junction_z in junction_coordinates:
+			var crossing := Node3D.new()
+			crossing.name = "PremiumPedestrianCrossing_%d_%d" % [roundi(junction_x), roundi(junction_z)]
+			crossing.position = Vector3(junction_x, 0.0, junction_z)
+			crossing.add_to_group("wise_city_crosswalks")
+			crossing.set_meta("crossing_style", "high_visibility_zebra")
+			crossing.set_meta("stripe_count", 28)
+			add_child(crossing)
+			# Two approaches across the east-west carriageway.
+			for approach_z in [-14.5, 14.5]:
+				for stripe_index in range(7):
+					var stripe_x := -7.2 + float(stripe_index) * 2.4
+					_add_box(PAINT, Vector3(junction_x + stripe_x, 0.19, junction_z + approach_z),
+						Vector3(1.55, 0.035, 0.62))
+					stripe_count += 1
+			# Two approaches across the north-south carriageway.
+			for approach_x in [-14.5, 14.5]:
+				for stripe_index in range(7):
+					var stripe_z := -7.2 + float(stripe_index) * 2.4
+					_add_box(PAINT, Vector3(junction_x + approach_x, 0.19, junction_z + stripe_z),
+						Vector3(0.62, 0.035, 1.55))
+					stripe_count += 1
+			# Tactile paving pads make the curb transition visually legible.
+			for pad_offset in [Vector3(-14.5, 0.13, -10.5), Vector3(14.5, 0.13, -10.5),
+				Vector3(-14.5, 0.13, 10.5), Vector3(14.5, 0.13, 10.5)]:
+				_add_box(STONE, Vector3(junction_x, 0.0, junction_z) + pad_offset,
+					Vector3(2.0, 0.08, 1.8))
+			crossing_count += 1
+	if crossing_count != 9 or stripe_count != 252:
+		push_warning("[WISE ROAD DETAIL] pedestrian crossings=%d stripes=%d" % [crossing_count, stripe_count])
+	else:
+		print("[WISE ROAD DETAIL] premium_crossings=9 zebra_stripes=252 tactile_pads=36")
 
 
 func _create_airport_access_and_runway() -> void:
