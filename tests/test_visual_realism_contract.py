@@ -47,6 +47,8 @@ def test_premium_architecture_is_fitted_with_real_scale_and_collision():
     assert 'anchor.set_meta("asset_quality_tier", "premium_realistic_architecture")' in WORLD
     assert 'blocker.name = "PremiumBuildingCollision"' in WORLD
     assert 'anchor.add_to_group("wise_city_premium_architecture")' in WORLD
+    assert "visibility_range_end = 2200.0" in WORLD
+    assert "VISIBILITY_RANGE_FADE_SELF" in WORLD
 
 
 def test_low_poly_tree_placeholders_are_not_in_the_live_world():
