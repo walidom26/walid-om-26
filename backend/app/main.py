@@ -1888,8 +1888,52 @@ POLICE_CUSTODY_POSITION = {"x": 42.0, "y": -149.75, "z": -45.0, "heading": 0.0}
 GUARD_CIVILIAN_CUSTODY_POSITION = {"x": -32.0, "y": -449.75, "z": -48.0, "heading": 0.0}
 GUARD_GOVERNMENT_CUSTODY_POSITION = {"x": 32.0, "y": -449.75, "z": -48.0, "heading": 0.0}
 
+def _custody_position_for_facility_slot(facility: str, cell_slot: int) -> dict:
+    layouts = {
+        "police_civilian": (42.0, -150.0, -45.0, 2),
+        "guard_civilian": (-32.0, -450.0, -48.0, 4),
+        "guard_government": (32.0, -450.0, -48.0, 4),
+    }
+    center_x, base_y, center_z, floor_count = layouts.get(facility, layouts["police_civilian"])
+    capacity = floor_count * 10
+    slot = max(0, min(int(cell_slot), capacity - 1))
+    floor_index = slot // 10
+    floor_cell = slot % 10
+    side = -1.0 if floor_cell < 5 else 1.0
+    row = floor_cell % 5
+    return {
+        "x": center_x + side * 13.0,
+        "y": base_y + floor_index * 4.25 + 0.25,
+        "z": center_z - 8.0 + row * 4.0,
+        "heading": 0.0 if side < 0 else 3.14159,
+    }
+
+
+def _custody_cell_slot(reason: str, fallback: int = 0) -> int:
+    for part in str(reason or "").split(";"):
+        token = part.strip()
+        if token.startswith("cell="):
+            try:
+                return max(0, int(token.split("=", 1)[1]))
+            except (TypeError, ValueError):
+                break
+    return max(0, int(fallback))
+
+
+def _custody_position_from_row(row) -> dict:
+    if not row:
+        return dict(POLICE_CUSTODY_POSITION)
+    facility = row.reason.split(";", 1)[0].split("=", 1)[1] if row.reason.startswith("facility=") else "police_civilian"
+    fallback_slot = int(row.id) % max(1, {
+        "police_civilian": POLICE_JAIL_CAPACITY,
+        "guard_civilian": GUARD_CIVILIAN_JAIL_CAPACITY,
+        "guard_government": GUARD_GOVERNMENT_JAIL_CAPACITY,
+    }.get(facility, POLICE_JAIL_CAPACITY))
+    return _custody_position_for_facility_slot(facility, _custody_cell_slot(row.reason, fallback_slot))
+
+
 def refresh_socket_custody(account_id: int, session: dict) -> int:
-    """Refresh persisted jail_until at most once per second per live session."""
+    """Refresh persisted jail time and assigned cell at most once per second."""
     now = int(time.time())
     if time.monotonic() - float(session.get("custody_checked_at", 0.0)) < 1.0:
         return int(session.get("jailed_until", 0))
@@ -1902,13 +1946,8 @@ def refresh_socket_custody(account_id: int, session: dict) -> int:
             Punishment.active == True,
             Punishment.expires_at > now,
         ).order_by(Punishment.id.desc()).limit(1)) if until > now else None
-        facility = custody.reason.split(";", 1)[0].split("=", 1)[1] if custody and custody.reason.startswith("facility=") else "police_civilian"
-    positions = {
-        "guard_civilian": GUARD_CIVILIAN_CUSTODY_POSITION,
-        "guard_government": GUARD_GOVERNMENT_CUSTODY_POSITION,
-        "police_civilian": POLICE_CUSTODY_POSITION,
-    }
-    session["custody_position"] = dict(positions.get(facility, POLICE_CUSTODY_POSITION))
+        position = _custody_position_from_row(custody)
+    session["custody_position"] = position
     session["custody_checked_at"] = time.monotonic()
     session["jailed_until"] = until
     return until
@@ -1951,13 +1990,7 @@ def custody_position_for_account(account_id: int) -> dict:
             Punishment.active == True,
             Punishment.expires_at > now,
         ).order_by(Punishment.id.desc()).limit(1))
-        facility = row.reason.split(";", 1)[0].split("=", 1)[1] if row and row.reason.startswith("facility=") else "police_civilian"
-    positions = {
-        "guard_civilian": GUARD_CIVILIAN_CUSTODY_POSITION,
-        "guard_government": GUARD_GOVERNMENT_CUSTODY_POSITION,
-        "police_civilian": POLICE_CUSTODY_POSITION,
-    }
-    return dict(positions.get(facility, POLICE_CUSTODY_POSITION))
+        return _custody_position_from_row(row)
 
 def pin_socket_to_custody(room: str, account_id: int, session: dict) -> dict:
     cell = dict(session.get("custody_position", POLICE_CUSTODY_POSITION))
@@ -3822,13 +3855,35 @@ async def police_custody(data: CustodyIn, actor: Account = Depends(current_accou
             capacity = GUARD_CIVILIAN_JAIL_CAPACITY
             if profile.wanted < GUARD_SERIOUS_WANTED_LEVEL:
                 raise HTTPException(403, "Guard civilian custody requires a serious recorded offense")
-    count = db.scalar(select(func.count(Punishment.id)).where(
+    active_rows = db.scalars(select(Punishment).where(
         Punishment.action == "jail",
         Punishment.active == True,
         Punishment.expires_at > now,
         Punishment.reason.like(f"facility={facility};%"),
-    )) or 0
-    if count >= capacity:
+    ).order_by(Punishment.id.asc())).all()
+    used_cells = set()
+    for existing in active_rows:
+        explicit_slot = None
+        for part in str(existing.reason or "").split(";"):
+            token = part.strip()
+            if token.startswith("cell="):
+                try:
+                    explicit_slot = int(token.split("=", 1)[1])
+                except (TypeError, ValueError):
+                    explicit_slot = None
+                break
+        if explicit_slot is not None and 0 <= explicit_slot < capacity:
+            used_cells.add(explicit_slot)
+    # Migrate active legacy sentences into stable free cell slots before assigning a new prisoner.
+    for existing in active_rows:
+        has_slot = any(part.strip().startswith("cell=") for part in str(existing.reason or "").split(";"))
+        if not has_slot:
+            free_slot = next((slot for slot in range(capacity) if slot not in used_cells), None)
+            if free_slot is not None:
+                existing.reason = str(existing.reason) + f";cell={free_slot}"
+                used_cells.add(free_slot)
+    cell_slot = next((slot for slot in range(capacity) if slot not in used_cells), None)
+    if cell_slot is None:
         raise HTTPException(409, "Selected detention facility is at capacity")
     # Guard sentence choices are the exact x2 of police custody choices.
     # The client submits the already doubled duration; the server independently
@@ -3837,14 +3892,14 @@ async def police_custody(data: CustodyIn, actor: Account = Depends(current_accou
     profile.jail_until = now + seconds
     profile.wanted = 0
     cuff.active = False
-    custody = Punishment(target_account_id=target.id, actor_account_id=actor.id, action="jail", reason=f"facility={facility}; {data.reason}", expires_at=profile.jail_until, active=True)
+    custody = Punishment(target_account_id=target.id, actor_account_id=actor.id, action="jail", reason=f"facility={facility};cell={cell_slot}; {data.reason}", expires_at=profile.jail_until, active=True)
     db.add(custody)
     db.flush()
     guard_event = None
     if member.faction_id == "republican_guard":
         guard_event = _guard_record_discipline_event(db, target.id, "guard_jail", str(custody.id), actor.id, now)
     db.add(FactionActionLog(account_id=actor.id, faction_id=member.faction_id, action_key="custody.jail", target_account_id=target.id, details=f"{facility};duration={seconds};{data.reason}"))
-    cell = GUARD_CIVILIAN_CUSTODY_POSITION if facility == "guard_civilian" else GUARD_GOVERNMENT_CUSTODY_POSITION if facility == "guard_government" else POLICE_CUSTODY_POSITION
+    cell = _custody_position_for_facility_slot(facility, cell_slot)
     profile.last_x, profile.last_y, profile.last_z = cell["x"], cell["y"], cell["z"]
     state = db.get(PlayerState, target.id)
     if state is None:
@@ -3855,7 +3910,7 @@ async def police_custody(data: CustodyIn, actor: Account = Depends(current_accou
     await live_world.notify_account(target.id, {"type":"admin_teleport","x":cell["x"],"y":cell["y"],"z":cell["z"]})
     if guard_event and guard_event.get("banned"):
         await live_world.notify_account(target.id, {"type":"admin_notice","action":"ban","reason":"تجاوز حد مخالفات/توقيف الحرس الجمهوري","duration_seconds":10 * 3600})
-    return {"success":True,"target_account_id":target.id,"facility":facility,"capacity":capacity,"jail_until":profile.jail_until,"position":[cell["x"],cell["y"],cell["z"]],"guard_discipline":guard_event}
+    return {"success":True,"target_account_id":target.id,"facility":facility,"capacity":capacity,"cell_number":cell_slot + 1,"floor_number":cell_slot // 10 + 1,"jail_until":profile.jail_until,"position":[cell["x"],cell["y"],cell["z"]],"guard_discipline":guard_event}
 
 @app.get("/police/custody/status")
 def custody_status(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
