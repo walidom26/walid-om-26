@@ -226,16 +226,6 @@ func _step_zone(zone_id: String, delta: float) -> void:
 		var active_team := str(present_teams.keys()[0])
 		if str(state["progress_team"]).is_empty():
 			state["progress_team"] = active_team
-			state["participants"] = {}
-			var initial_participants: Dictionary = state["participants"]
-			for player_id in players.keys():
-				if str(players[player_id]) == active_team:
-					var player_node_account := int(state["account_by_peer"].get(int(player_id), 0)) if state.has("account_by_peer") else 0
-					if player_node_account > 0:
-						if not initial_participants.has(active_team):
-							initial_participants[active_team] = {}
-						initial_participants[active_team][player_node_account] = true
-			state["participants"] = initial_participants
 		if str(state["progress_team"]) != active_team:
 			_apply_decay(zone_id, state, delta)
 			if float(state["progress"]) <= 0.0:
@@ -267,6 +257,7 @@ func _step_zone(zone_id: String, delta: float) -> void:
 	else:
 		state["progress_team"] = ""
 		state["capture_accumulator"] = 0.0
+		state["participants"] = {}
 
 
 func _capture_rate_multiplier(state: Dictionary, team_key: String, config: Dictionary) -> float:
@@ -322,7 +313,6 @@ func _complete_capture(zone_id: String, team_key: String, state: Dictionary) -> 
 	state["progress"] = 100.0
 	state["progress_team"] = team_key
 	if str(state.get("last_capture_event_id", "")) != "":
-		var prior_presentation := get_owner_presentation(zone_id)
 		if str(state["owner_team"]) == team_key and float(state["progress"]) >= 100.0:
 			return
 	state["owner_team"] = team_key
