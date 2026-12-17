@@ -223,7 +223,7 @@ func _create_mountain_watchtower(tower_index: int, center: Vector3) -> void:
 	roof_mesh.radial_segments = 10
 	roof.mesh = roof_mesh
 	roof.position.y = 9.4
-	roof.material_override = _get_material("military_olive")
+	roof.material_override = _colored_material(Color("#4d5941"), 0.9, 0.1)
 	tower.add_child(roof)
 	for post_angle in range(8):
 		var angle := TAU * float(post_angle) / 8.0
@@ -283,7 +283,7 @@ func _create_military_training_target(target_index: int, center: Vector3) -> voi
 	board_mesh.size = Vector3(2.0, 1.35, 0.16)
 	board.mesh = board_mesh
 	board.position.y = 2.0
-	board.material_override = _get_material("military_olive")
+	board.material_override = _colored_material(Color("#4d5941"), 0.9, 0.1)
 	target.add_child(board)
 	var collision := StaticBody3D.new()
 	collision.name = "TrainingTargetCollision"
@@ -2068,7 +2068,6 @@ func _add_capture_static_box(parent: Node3D, object_name: String, local_position
 	var body := StaticBody3D.new()
 	body.name = object_name
 	body.position = local_position
-	body.add_to_group("wise_city_capture_cover")
 	var visual := MeshInstance3D.new()
 	visual.name = "VisibleGeometry"
 	var box_mesh := BoxMesh.new()
@@ -2178,10 +2177,10 @@ func _create_capture_mountain_environment(center: Vector3, mountain_height: floa
 	_add_capture_static_box(tower, "WoodenTowerDeck", Vector3(0, 3.2, 0), Vector3(4.2, 0.3, 4.2), _colored_material(Color("#76583f"), 0.92, 0.0))
 	for x in [-1.8, 1.8]:
 		for z in [-1.8, 1.8]:
-			_add_capture_static_box(tower, "WoodenTowerPost", Vector3(x, 1.6, z), Vector3(0.22, 3.2, 0.22), _get_material("wood"))
-	_add_capture_static_box(tower, "WoodenTowerRoof", Vector3(0, 6.0, 0), Vector3(5.0, 0.25, 5.0), _get_material("wood"))
+			_add_capture_static_box(tower, "WoodenTowerPost", Vector3(x, 1.6, z), Vector3(0.22, 3.2, 0.22), _colored_material(Color("#76583f"), 0.92, 0.0))
+	_add_capture_static_box(tower, "WoodenTowerRoof", Vector3(0, 6.0, 0), Vector3(5.0, 0.25, 5.0), _colored_material(Color("#76583f"), 0.92, 0.0))
 	var tent := _add_capture_static_box(hill, "AbandonedMountainTent",
-		Vector3(18.0, mountain_height * sqrt(maxf(0.0, 1.0 - (sqrt(18.0 * 18.0 + 13.0 * 13.0) * sqrt(18.0 * 18.0 + 13.0 * 13.0)) / (132.0 * 132.0))) + 1.2, -13.0), Vector3(5.0, 2.4, 3.8), _get_material("military_olive"), false)
+		Vector3(18.0, mountain_height * sqrt(maxf(0.0, 1.0 - (sqrt(18.0 * 18.0 + 13.0 * 13.0) * sqrt(18.0 * 18.0 + 13.0 * 13.0)) / (132.0 * 132.0))) + 1.2, -13.0), Vector3(5.0, 2.4, 3.8), _colored_material(Color("#4d5941"), 0.9, 0.1), false)
 	tent.add_to_group("wise_city_capture_landmarks")
 	tent.add_to_group("wise_city_capture_abandoned_tents")
 	var sniper := _add_capture_static_box(hill, "MountainSniperOverlook",
@@ -2201,7 +2200,7 @@ func _create_capture_mountain_environment(center: Vector3, mountain_height: floa
 	var crate_mesh := BoxMesh.new()
 	crate_mesh.size = Vector3(1.5, 1.0, 1.1)
 	crate_visual.mesh = crate_mesh
-	crate_visual.material_override = _get_material("wood")
+	crate_visual.material_override = _colored_material(Color("#76583f"), 0.92, 0.0)
 	crate.add_child(crate_visual)
 	var crate_collision := CollisionShape3D.new()
 	var crate_shape := BoxShape3D.new()
@@ -2221,6 +2220,7 @@ func _create_capture_wrecked_vehicle(parent: Node3D, index: int, local_position:
 	wreck.rotation.y = yaw
 	wreck.add_to_group("wise_city_capture_wrecked_vehicles")
 	wreck.add_to_group("wise_city_capture_cover")
+	wreck.add_to_group("wise_city_capture_city_cover")
 	wreck.set_meta("vehicle_state", "wrecked_static_cover")
 	parent.add_child(wreck)
 	var rust := _colored_material(Color("#68483b"), 0.86, 0.28)
@@ -2305,14 +2305,18 @@ func _create_capture_city_environment(center: Vector3) -> void:
 		var barrier := _add_capture_static_box(district, "CityRoadBarrier_%02d" % (i + 1), pos,
 			Vector3(5.0, 1.2, 0.8), _colored_material(Color("#d0a044"), 0.78, 0.12))
 		barrier.add_to_group("wise_city_capture_city_barriers")
+		barrier.add_to_group("wise_city_capture_cover")
+		barrier.add_to_group("wise_city_capture_city_cover")
 	for i in range(12):
 		var angle := TAU * float(i) / 12.0
 		var pos := Vector3(cos(angle) * 61.0, 0.0, sin(angle) * 61.0)
 		var cover := _add_capture_static_box(district, "CitySecondaryCover_%02d" % (i + 1),
 			pos, Vector3(1.5, 1.1, 1.5), _get_material(CONCRETE))
 		cover.set_meta("cover_class", "secondary")
+		cover.add_to_group("wise_city_capture_cover")
+		cover.add_to_group("wise_city_capture_city_cover")
 	var tavern := _add_capture_static_box(district, "CityCaptureCornerTavern",
-		Vector3(0.0, 1.8, -59.0), Vector3(12.0, 3.6, 8.0), _get_material("dark_brick"), false)
+		Vector3(0.0, 1.8, -59.0), Vector3(12.0, 3.6, 8.0), _colored_material(Color("#4a3430"), 0.92, 0.0), false)
 	tavern.add_to_group("wise_city_capture_landmarks")
 	var alley := _add_capture_static_box(district, "CityNarrowRearAlleyMarker",
 		Vector3(0.0, 0.1, 42.0), Vector3(2.8, 0.2, 18.0), _get_material(ASPHALT), false)
@@ -2334,6 +2338,7 @@ func _create_capture_port_environment(center: Vector3) -> void:
 			var container := _add_capture_static_box(port, "PortFreightContainer_%02d" % index,
 				pos, Vector3(12.0, 6.0, 2.6), _colored_material(Color("#315a70"), 0.82, 0.25))
 			container.add_to_group("wise_city_capture_port_containers")
+			container.add_to_group("wise_city_capture_cover")
 			container.set_meta("climbable_surface", true)
 			container.set_meta("container_index", index)
 			# Ladder rungs at selected columns provide deliberate access to container tops.
@@ -2372,12 +2377,12 @@ func _create_capture_port_environment(center: Vector3) -> void:
 	for i in range(2):
 		var truck := _add_capture_static_box(port, "PortHeavyTruck_%02d" % (i + 1),
 			Vector3(-32.0 + float(i) * 64.0, 1.4, 62.0), Vector3(10.0, 2.8, 3.4),
-			_get_material("rusted_metal"))
+			_colored_material(Color("#68483b"), 0.86, 0.28))
 		truck.add_to_group("wise_city_capture_heavy_trucks")
 	for i in range(12):
 		_add_capture_static_box(port, "PortWoodenCargoCrate_%02d" % (i + 1),
 			Vector3(-22.0 + float(i % 4) * 14.0, 1.0, 48.0 + float(i / 4) * 5.0),
-			Vector3(2.4, 2.0, 2.4), _get_material("wood"))
+			Vector3(2.4, 2.0, 2.4), _colored_material(Color("#76583f"), 0.92, 0.0))
 	var lookout := _add_capture_static_box(port, "PortContainerTopLookout",
 		Vector3(0.0, 10.0, -8.0), Vector3(10.0, 0.5, 7.0), _get_material(METAL), true)
 	lookout.add_to_group("wise_city_capture_landmarks")
