@@ -145,8 +145,7 @@ def install(app, ns):
             RPDocumentRequest.expires_at > now).order_by(RPDocumentRequest.id.desc()).limit(20)).all()
         accepted_rows = db.scalars(select(RPDocumentRequest).where(
             RPDocumentRequest.requester_id == account.id,
-            RPDocumentRequest.status == "accepted",
-            RPDocumentRequest.responded_at >= now - 60).order_by(RPDocumentRequest.id.desc()).limit(20)).all()
+            RPDocumentRequest.status == "accepted").order_by(RPDocumentRequest.id.desc()).limit(20)).all()
         accepted = []
         for row in accepted_rows:
             profile = db.scalar(select(Profile).where(Profile.account_id == row.target_id))
