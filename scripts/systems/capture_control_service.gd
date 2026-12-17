@@ -45,6 +45,7 @@ func register_zone(config: Dictionary) -> void:
 		"decay_accumulator": 0.0,
 		"street_control": {},
 		"participants": {},
+		"account_by_peer": {},
 		"team_metadata": {},
 		"capture_sequence": 0,
 		"last_capture_event_id": "",
@@ -109,6 +110,8 @@ func player_enter_zone(zone_id: String, player_id: int, faction_id: String,
 		team_key = faction
 	var state: Dictionary = _zones[zone_id]
 	state["players"][player_id] = team_key
+	if account_id > 0:
+		state["account_by_peer"][player_id] = account_id
 	state["team_metadata"][team_key] = {
 		"faction_id": faction if faction != "gang" else "",
 		"gang_id": gang_id.strip_edges(),
@@ -226,6 +229,16 @@ func _step_zone(zone_id: String, delta: float) -> void:
 		var active_team := str(present_teams.keys()[0])
 		if str(state["progress_team"]).is_empty():
 			state["progress_team"] = active_team
+			state["participants"] = {}
+			var active_participants: Dictionary = {}
+			for peer_id in players.keys():
+				if str(players[peer_id]) == active_team:
+					var account_id := int(state["account_by_peer"].get(int(peer_id), 0))
+					if account_id > 0:
+						active_participants[account_id] = true
+			var participant_map: Dictionary = state["participants"]
+			participant_map[active_team] = active_participants
+			state["participants"] = participant_map
 		if str(state["progress_team"]) != active_team:
 			_apply_decay(zone_id, state, delta)
 			if float(state["progress"]) <= 0.0:
