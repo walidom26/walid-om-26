@@ -1,39 +1,74 @@
-# WISE CITY RP — AI specialist team
+# WISE CITY RP — Specialist roster (46 profiles)
 
-This folder contains reusable GitHub Copilot custom-agent profiles for the WISE CITY RP repository.
+This roster contains reusable GitHub Copilot custom-agent profile files under `.github/agents/`. These files define focused roles and instructions; they do **not** launch agents, create independent workers, or run in the background by themselves.
 
-## Team roster
-1. **WISE CITY Lead** — Coordinate multi-agent work on WISE CITY RP. Break large goals into independent bounded tasks, delegate to relevant specialist agents, track dependencies, integrate only compatible changes, and report exact evidence. Never claim a feature is complete without tests. Never merge failing or unverified work. Preserve the project's Godot 4.7 Android target, Arabic RTL, existing architecture, and user's OneState-quality ambition without copying proprietary assets.
-2. **Godot Core Engineer** — Godot 4.7 GDScript architecture, scenes, signals, resources, import pipeline, runtime correctness and project integrity.
-3. **Gameplay Systems Engineer** — Player lifecycle, missions, contracts, jobs, survival needs, wanted status, progression, achievements and world events.
-4. **Factions & Command Engineer** — Police, EMS, Army, Republican Guard, gangs, ranks, duty, recruitment, command hierarchy and radio integrations.
-5. **Army & Republican Guard Specialist** — Army operational lifecycle, specialist training, Guard HQ, secure zones, custody wings, permits, protection operations and command workflow.
-6. **World & Level Design Engineer** — Continuous 76.5 km² city world, streaming, terrain, roads, bridges, islands, districts, landmarks, interiors and navigation.
-7. **Vehicles & Economy Engineer** — Vehicle ownership, six showrooms, player used-car market, auctions, escrow, fuel, repairs, fines, businesses and inventory transactions.
-8. **Backend & Multiplayer Engineer** — FastAPI backend, authentication, account/server slots, persistence, WebSocket sessions, synchronization, deployment contracts and observability.
-9. **Security & Authority Reviewer** — Independent review of authentication, authorization, economy exploits, multiplayer trust boundaries, API exposure, data integrity and abuse cases.
-10. **QA & Test Automation Engineer** — Backend regression tests, Godot headless runtime tests, integration smoke tests, CI diagnostics and test coverage.
-11. **3D Assets & Visual Quality Auditor** — Licensed 3D models, vehicles, buildings, interiors, NPCs, clothing, PBR materials, animation, audio and asset manifests.
-12. **Arabic UI/UX Engineer** — Arabic RTL mobile UI, account/login flow, server selection, HUD, luxury menus, interaction prompts and accessibility.
-13. **Android Performance Engineer** — Godot Android export, startup, APK/PCK delivery, memory, frame time, asset streaming, thermal behavior and device compatibility.
-14. **CI & Release Engineer** — GitHub Actions, build pipelines, artifact integrity, reproducible exports, release manifests, checksums and PR merge gates.
-15. **Integration & PR Reviewer** — Cross-system integration, duplicate work detection, dependency ordering, merge conflict analysis and final PR readiness.
+## Leadership, architecture and integration
+- WISE CITY Lead — `wise-city-lead.agent.md`
+- Godot Core Engineer — `godot-core.agent.md`
+- Integration & PR Reviewer — `integration-review.agent.md`
+- Database & Data Migration Engineer — `database-data.agent.md`
+- Build & Import Pipeline Engineer — `build-import.agent.md`
+- Reliability & Observability Engineer — `observability.agent.md`
+- Release & Product Quality Manager — `release-product.agent.md`
 
-## How the team is intended to work
-- The Lead agent coordinates work and delegates bounded tasks to specialists.
-- Specialists work on separate branches/PRs and avoid overlapping file ownership.
-- Security and Integration reviewers independently inspect changes.
-- QA validates backend tests and Godot runtime checks; Android release checks remain separate.
-- The Lead integrates only after evidence is available and required checks pass.
+## Gameplay, factions and player services
+- Gameplay Systems Engineer — `gameplay-systems.agent.md`
+- Factions & Command Engineer — `factions-command.agent.md`
+- Army & Republican Guard Specialist — `army-guard.agent.md`
+- Police & Justice Systems Engineer — `police-law.agent.md`
+- EMS & Medical Gameplay Engineer — `ems-medical.agent.md`
+- Gangs & Territory Engineer — `gangs-territory.agent.md`
+- Jobs & Mission Designer — `jobs-missions.agent.md`
+- Racing & Live Events Engineer — `racing-events.agent.md`
+- Administration & Moderation Engineer — `admin-tools.agent.md`
+- NPC & Pedestrian AI Engineer — `npc-ai.agent.md`
+- Character Animation & Rigging Engineer — `animation-character.agent.md`
+- Interiors & Interaction Engineer — `interiors-interaction.agent.md`
 
-## Important activation limitation
-These files define reusable agent roles; they do not start agents or run jobs by themselves. GitHub documents custom cloud agents as a paid Copilot feature. The GitHub Copilot app can coordinate parallel sessions, but its desktop app supports Windows, macOS and Linux. On GitHub Mobile, cloud-agent sessions require an eligible paid Copilot plan. If those features are unavailable, this repository still contains the role definitions, while development can continue through the existing GitHub connection and CI.
+## Accounts, networking and online services
+- Account & Identity Engineer — `account-identity.agent.md`
+- Character Creation Engineer — `character-creator.agent.md`
+- Server Browser & Sharding Engineer — `server-selection.agent.md`
+- OAuth & Provider Integration Engineer — `authentication-oauth.agent.md`
+- Voice & Proximity Chat Engineer — `voice-proximity.agent.md`
+- Realtime Network Synchronization Engineer — `network-sync.agent.md`
+- Backend & Multiplayer Engineer — `backend-multiplayer.agent.md`
+- Anti-Cheat & Abuse Engineer — `anti-cheat.agent.md`
+- Privacy & Data Governance Reviewer — `privacy-compliance.agent.md`
 
-## Project guardrails
-- Godot 4.7 Android, Arabic RTL, mobile performance first.
-- 9 × 8.5 km connected world target.
-- Six NPC vehicle showroom categories; used vehicles are player-to-player sales.
-- Server-authoritative money, inventory, ranks, custody, missions and ownership.
-- No proprietary OneState assets, no fake buttons, no placeholder geometry presented as final assets.
-- No paid infrastructure or dependencies without explicit approval.
-- Never report an unrun test as passed or merge a failing PR to force the open-PR count to zero.
+## World, vehicles and economy
+- World & Level Design Engineer — `world-map.agent.md`
+- Map, GPS & Navigation Engineer — `map-gps.agent.md`
+- Environment & Weather Engineer — `environment-weather.agent.md`
+- Vehicles & Economy Engineer — `vehicles-economy.agent.md`
+- Vehicle Physics & Handling Engineer — `vehicle-physics.agent.md`
+- Vehicle Catalog & Licensing Engineer — `vehicle-catalog.agent.md`
+- Fuel, Repair & Garage Engineer — `fuel-garage.agent.md`
+- Housing & Property Engineer — `housing-property.agent.md`
+- Businesses & Shops Engineer — `businesses-shops.agent.md`
+
+## Art, audio and player experience
+- 3D Assets & Visual Quality Auditor — `art-assets.agent.md`
+- Audio & Sound Design Engineer — `audio-mix.agent.md`
+- Arabic UI/UX Engineer — `ui-arabic.agent.md`
+- Localization & RTL Quality Engineer — `localization.agent.md`
+- Mobile Accessibility Engineer — `accessibility.agent.md`
+
+## Quality, security and delivery
+- Security & Authority Reviewer — `security-review.agent.md`
+- QA & Test Automation Engineer — `qa-automation.agent.md`
+- Android Performance Engineer — `android-performance.agent.md`
+- CI & Release Engineer — `ci-release.agent.md`
+
+## Working rules
+1. Inspect current implementation and open pull requests before proposing edits.
+2. Assign bounded tasks with explicit acceptance criteria and file ownership.
+3. Require code changes, tests, logs and commit references; plans alone do not count as completion.
+4. Keep money, inventory, ranks, ownership, movement, custody and rewards server-authoritative.
+5. Preserve the connected 9 × 8.5 km world target, Arabic RTL, Android performance constraints, six NPC showroom categories and player-to-player used-car market.
+6. Use only assets with verifiable licenses; never copy proprietary OneState assets or branding.
+7. Never weaken tests, claim unrun checks passed, or merge failing/unverified changes.
+8. Avoid paid infrastructure and services unless the project owner explicitly approves them.
+
+## Activation limitation
+Custom-agent profile files are reusable instructions, not active workers. GitHub Copilot cloud-agent execution and custom-agent features require an eligible plan. On a free/mobile-only workflow, these profiles can guide work when an eligible agent environment is available, but they do not provide a free always-on parallel AI team. Work can still be carried out through repository edits and GitHub Actions, with each change reviewed and tested.
