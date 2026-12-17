@@ -830,6 +830,7 @@ def install(app, ns):
             raise HTTPException(403, "اجتياز تأهيل الطوارئ المتقدم مطلوب")
         if not db.get(Account, data.target_account_id):
             raise HTTPException(404, "المريض غير موجود")
+        require_nearby_player(account.id, data.target_account_id, 12.0)
         state = db.get(MedicalState, data.target_account_id)
         if not state:
             state = MedicalState(account_id=data.target_account_id, health=50, is_down=False); db.add(state)
