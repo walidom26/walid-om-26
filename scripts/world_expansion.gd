@@ -100,6 +100,7 @@ func build_world() -> void:
 	_create_costa_vista_foliage()
 	_create_polyhaven_world_detail()
 	_create_costa_vista_street_furniture()
+	_create_district_public_realm()
 	_create_public_transit_stops()
 	_create_instanced_props()
 	_flush_geometry(false)
@@ -840,6 +841,8 @@ func get_world_summary() -> Dictionary:
 		"traffic_signal_junctions": get_tree().get_nodes_in_group("wise_city_traffic_signal_junctions").size(),
 		"traffic_signal_heads": get_tree().get_nodes_in_group("wise_city_traffic_signal_heads").size(),
 		"traffic_direction_signs": get_tree().get_nodes_in_group("wise_city_traffic_direction_signs").size(),
+		"public_realm_districts": get_tree().get_nodes_in_group("wise_city_public_realm_districts").size(),
+		"district_furniture": get_tree().get_nodes_in_group("wise_city_district_furniture").size(),
 		"transit_stops": get_tree().get_nodes_in_group("wise_city_transit_stops").size(),
 		"transit_routes": _get_transit_route_count(),
 		"crosswalk_tactile_studs": _crosswalk_tactile_stud_transforms.size(),
@@ -1942,6 +1945,53 @@ func _create_public_transit_stops() -> void:
 		label.billboard = BaseMaterial3D.BILLBOARD_DISABLED
 		stop.add_child(label)
 	print("[WISE TRANSIT] licensed bus shelters placed=", get_tree().get_nodes_in_group("wise_city_transit_stops").size())
+
+
+
+
+
+## Licensed civic furniture in five public destinations.
+func _create_district_public_realm() -> void:
+	var districts: Array[Dictionary] = [
+		{"id":"civic_square", "center":Vector3(175.0, 0.0, 95.0), "yaw":0.0},
+		{"id":"medical_precinct", "center":Vector3(110.0, 0.0, -1450.0), "yaw":PI * 0.5},
+		{"id":"police_precinct", "center":Vector3(-2700.0, 0.0, 2700.0), "yaw":-PI * 0.5},
+		{"id":"harbor_prom", "center":Vector3(-4200.0, 0.0, 560.0), "yaw":PI},
+		{"id":"amusement_entrance", "center":Vector3(1750.0, 0.0, 3900.0), "yaw":0.0}
+	]
+	var created := 0
+	for district in districts:
+		var center: Vector3 = district["center"]
+		var yaw := float(district["yaw"])
+		var placements: Array[Dictionary] = [
+			{"asset":"models/props/bench_park.glb", "offset":Vector3(-8.0, 0.0, -3.0), "height":1.15},
+			{"asset":"models/props/bench_park.glb", "offset":Vector3(8.0, 0.0, -3.0), "height":1.15},
+			{"asset":"models/props/trash_bin.glb", "offset":Vector3(-11.0, 0.0, 6.0), "height":0.9},
+			{"asset":"models/props/fire_hydrant.glb", "offset":Vector3(11.0, 0.0, 6.0), "height":0.85}
+		]
+		var district_node := Node3D.new()
+		district_node.name = "PublicRealm_" + str(district["id"])
+		district_node.position = center
+		district_node.rotation.y = yaw
+		district_node.add_to_group("wise_city_public_realm_districts")
+		district_node.set_meta("district_id", str(district["id"]))
+		district_node.set_meta("furniture_target_count", placements.size())
+		add_child(district_node)
+		for placement in placements:
+			var local_offset: Vector3 = placement["offset"]
+			var world_offset := Basis(Vector3.UP, yaw) * local_offset
+			var prop := _add_costa_vista_prop(str(placement["asset"]),
+				center + world_offset, float(placement["height"]))
+			if prop == null:
+				continue
+			prop.name = "PublicRealm_%s_%s_%02d" % [
+				str(district["id"]), str(placement["asset"]).get_file().trim_suffix(".glb"), created + 1]
+			prop.rotation.y = yaw
+			prop.add_to_group("wise_city_district_furniture")
+			prop.set_meta("district_id", str(district["id"]))
+			prop.set_meta("placement_class", "civic_public_realm")
+			created += 1
+	print("[WISE PUBLIC REALM] licensed props loaded=", created, " districts=", districts.size())
 
 
 func _get_transit_route_count() -> int:
