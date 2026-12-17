@@ -13,7 +13,6 @@ RACE_WEEKDAYS = (4,)  # Friday only; Monday=0
 RACE_HOUR = 20
 REGISTRATION_MINUTES = 15
 ROUND_BREAK_MINUTES = 3
-ENTRY_FEE_CASH = 30_000
 TOURNAMENT_ROUNDS = [
     {"round": 1, "name": "التصفيات الأولى", "entrants": 100, "qualifiers": 80, "eliminated": 20},
     {"round": 2, "name": "التصفيات الثانية", "entrants": 80, "qualifiers": 50, "eliminated": 30},
@@ -60,7 +59,6 @@ def weekly_race_schedule(now: datetime | None = None) -> dict:
         "hour": "20:00",
         "capacity": 100,
         "recurrence": "weekly",
-        "entry_fee": {"cash": ENTRY_FEE_CASH, "currency": "USD"},
         "round_break_minutes": ROUND_BREAK_MINUTES,
         "round_end_rule": "end_when_qualifier_target_reached",
         "rounds": TOURNAMENT_ROUNDS,
