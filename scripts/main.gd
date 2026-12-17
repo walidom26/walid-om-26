@@ -5390,6 +5390,12 @@ func _on_world_player_left(account_id: int) -> void:
 func _on_world_protocol_notice(kind: String, payload: Dictionary) -> void:
     if kind == "gang_threat":
         _show_gang_threat_overlay(str(payload.get("attacker_name", "لاعب")))
+    elif kind == "rp_fine_notice":
+        _set_status("تلقيت مخالفة من %s | السبب: %s | المبلغ: %s WC$" % [
+            str(payload.get("issuer_name", "الشرطة")),
+            str(payload.get("reason", "غير محدد")),
+            str(payload.get("amount", 0))
+        ])
     elif kind == "restraint_update":
         is_handcuffed = bool(payload.get("restrained", false))
         active_emote_state = "cuffed" if is_handcuffed else ""
