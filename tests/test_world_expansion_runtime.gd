@@ -155,6 +155,28 @@ func _run() -> void:
             traffic_sign_labels_valid = false
     _check(traffic_sign_labels_valid,
         "لوحات التوجيه مرتبطة بعناوين وجهات عربية وليس زخرفة فارغة")
+
+    var transit_stops := get_nodes_in_group("wise_city_transit_stops")
+    _check(transit_stops.size() == 8 and int(summary.get("transit_stops", 0)) == 8,
+        "ثماني محطات نقل حضرية موزعة على محاور المدينة (%d)" % transit_stops.size())
+    var transit_routes := {}
+    var transit_stop_assets_valid := true
+    for transit_stop in transit_stops:
+        var route_id := str(transit_stop.get_meta("route_id", ""))
+        transit_routes[route_id] = true
+        var route_board := transit_stop.get_node_or_null("TransitRouteBoard") as MeshInstance3D
+        var route_label := transit_stop.get_node_or_null("TransitRouteBoardLabel") as Label3D
+        if route_id.is_empty() or route_board == null or route_label == null:
+            transit_stop_assets_valid = false
+        if str(transit_stop.get_meta("asset_license", "")) != "CC0 1.0":
+            transit_stop_assets_valid = false
+        if not str(transit_stop.get_meta("asset_source", "")).ends_with("models/props/bus_shelter.glb"):
+            transit_stop_assets_valid = false
+        if not is_equal_approx(float(transit_stop.get_meta("road_offset_m", 0.0)), 11.55):
+            transit_stop_assets_valid = false
+    _check(transit_routes.size() == 2 and transit_stop_assets_valid
+        and int(summary.get("transit_routes", 0)) == 2,
+        "محطتا خطين حضريين بلوحات مسارات عربية وأصول مأوى مرخصة ومثبتة على الأرصفة")
     var sidewalk_body := expansion.get_node_or_null("ConnectedPedestrianSidewalkNetwork") as StaticBody3D
     _check(sidewalk_body != null and int(summary.get("sidewalk_collision_triangles", 0)) >= 2000,
         "شبكة الأرصفة لها تصادم مشاة فعلي منفصل عن تصادم الطريق")
