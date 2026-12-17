@@ -2659,9 +2659,9 @@ def auction_create(data:AuctionCreateIn,account:Account=Depends(current_account)
     db.add(row); db.commit(); db.refresh(row); return {"success":True,"listing_id":row.id,"ends_at":row.ends_at}
 
 @app.get("/auction/listings")
-def auction_list(db:Session=Depends(db_dep)):
-    rows=db.scalars(select(AuctionListing).where(AuctionListing.status=="open",AuctionListing.ends_at>int(time.time())).order_by(AuctionListing.id.desc()).limit(100)).all()
-    return [{"id":r.id,"seller_id":r.seller_id,"item_type":r.item_type,"title":r.title,"start_price":r.start_price,"highest_bid":r.highest_bid,"buy_now_price":r.buy_now_price,"ends_at":r.ends_at} for r in rows]
+def auction_list(account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+    rows=db.execute(select(AuctionListing,Profile).join(Account,Account.id==AuctionListing.seller_id).join(Profile,Profile.account_id==AuctionListing.seller_id).where(AuctionListing.status=="open",AuctionListing.ends_at>int(time.time()),Account.server_id==account.server_id).order_by(AuctionListing.id.desc()).limit(100)).all()
+    return [{"id":row.id,"seller_name":seller.display_name,"item_type":row.item_type,"title":row.title,"start_price":row.start_price,"highest_bid":row.highest_bid,"buy_now_price":row.buy_now_price,"ends_at":row.ends_at} for row,seller in rows]
 
 @app.post("/auction/listings/{listing_id}/bid")
 def auction_bid(listing_id:int,data:AuctionBidIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
@@ -2671,6 +2671,13 @@ def auction_bid(listing_id:int,data:AuctionBidIn,account:Account=Depends(current
         raise HTTPException(404,"Auction is closed")
     if row.seller_id==account.id:
         raise HTTPException(400,"Cannot bid on own listing")
+    seller_account=db.get(Account,row.seller_id)
+    if not seller_account or seller_account.server_id!=account.server_id:
+        raise HTTPException(404,"Auction is not available on this server")
+    if row.highest_bidder_id:
+        highest_account=db.get(Account,row.highest_bidder_id)
+        if not highest_account or highest_account.server_id!=account.server_id:
+            raise HTTPException(409,"Current bidder belongs to another server")
     if row.highest_bidder_id==account.id:
         raise HTTPException(409,"You are already the highest bidder")
     if row.item_type=="vehicle":
@@ -2708,6 +2715,13 @@ def auction_buy_now(listing_id:int,account:Account=Depends(current_account),db:S
         raise HTTPException(404,"Buy-now unavailable")
     if row.seller_id==account.id:
         raise HTTPException(400,"Cannot buy own listing")
+    seller_account=db.get(Account,row.seller_id)
+    if not seller_account or seller_account.server_id!=account.server_id:
+        raise HTTPException(404,"Auction is not available on this server")
+    if row.highest_bidder_id:
+        highest_account=db.get(Account,row.highest_bidder_id)
+        if not highest_account or highest_account.server_id!=account.server_id:
+            raise HTTPException(409,"Current bidder belongs to another server")
     auction_vehicle=None
     if row.item_type=="vehicle":
         auction_vehicle=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==int(row.item_ref)).with_for_update())
@@ -2828,6 +2842,20 @@ def settle_expired_auctions(actor:Account=Depends(admin_account),db:Session=Depe
             property_row=db.scalar(select(OwnedProperty).where(OwnedProperty.id==int(row.item_ref)).with_for_update())
 
         if row.highest_bidder_id:
+            seller_account=db.get(Account,row.seller_id)
+            buyer_account=db.get(Account,row.highest_bidder_id)
+            if not seller_account or not buyer_account or seller_account.server_id!=buyer_account.server_id:
+                wallets=_lock_auction_profiles(db,[row.highest_bidder_id])
+                buyer=wallets.get(row.highest_bidder_id)
+                if not buyer:
+                    settled.append({"listing_id":row.id,"status":"review_required"})
+                    continue
+                buyer.bank+=row.highest_bid
+                row.status="cancelled"
+                db.add(WalletTransaction(account_id=row.highest_bidder_id,amount=row.highest_bid,kind="auction_refund",reason=f"Cross-server auction #{row.id}"))
+                db.commit()
+                settled.append({"listing_id":row.id,"status":"cancelled"})
+                continue
             wallets=_lock_auction_profiles(db,[row.seller_id,row.highest_bidder_id])
             seller=wallets.get(row.seller_id)
             buyer=wallets.get(row.highest_bidder_id)
