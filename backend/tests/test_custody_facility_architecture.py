@@ -85,8 +85,9 @@ class CustodyFacilityArchitectureTests(unittest.TestCase):
         self.assertIn('ApiClient.release_v23_police_custody(release_id)', MAIN)
 
     def test_all_cell_walls_and_bars_have_collision(self):
-        self.assertIn('cell_name + "_Rear"', ARCH)
-        self.assertIn('cell_name + "_Bar_%d" % bar_index', ARCH)
+        self.assertIn('_cell_box(cell_body, "Rear"', ARCH)
+        self.assertIn('_cell_box(cell_body, "Bar_%d" % bar_index', ARCH)
+        self.assertIn("One static body per cell", ARCH)
         self.assertIn('STEEL, true, 0.78', ARCH)
         self.assertIn('collision_shape.shape = shape', ARCH)
 
