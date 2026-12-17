@@ -366,7 +366,6 @@ func _complete_capture(zone_id: String, team_key: String, state: Dictionary) -> 
 	var owner_metadata: Dictionary = state["team_metadata"].get(team_key, {})
 	if multiplayer.multiplayer_peer != null and multiplayer.is_server():
 		_receive_capture_complete.rpc(zone_id, team_key, reward, owner_metadata)
-	var presentation := get_owner_presentation(zone_id)
 	global_announcement_requested.emit(
 		"تمت السيطرة على %s بواسطة %s" % [str(state["config"].get("name", zone_id)), str(presentation.get("public_label", "تحت سيطرة الدولة"))],
 		{"zone_id": zone_id, "team_key": team_key, "owner": presentation})
