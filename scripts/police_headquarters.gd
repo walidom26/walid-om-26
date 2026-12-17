@@ -39,6 +39,7 @@ static func build(root: Node3D, offset: Vector3) -> Array[Dictionary]:
 
 	_add_exterior_facade(root, offset)
 	CUSTODY_ARCHITECTURE.build_police(root, offset)
+	_add_marker(root, points, offset + Vector3(42.0, 0.08, -16.0), "استقبال السجن وسجل المحتجزين", "custody_roster", "police_custody")
 
 	# Ground floor: service garage, equipment, medical return, training and range.
 	_add_label(root, offset + Vector3(-9.5, 2.7, -10.0), "مرآب أسطول الشرطة", 27, Color(0.80, 0.89, 0.95))
@@ -186,7 +187,7 @@ static func _add_marker(root: Node3D, points: Array[Dictionary], pos: Vector3, t
 			faction_id = "police"; permission_key = "police_vehicle"; minimum_rank = 2
 		"armory", "weapon_shop":
 			faction_id = "police"; permission_key = "police_armory"; minimum_rank = 3
-		"custody":
+		"custody", "custody_roster":
 			faction_id = "police"; permission_key = "police_custody"; minimum_rank = 4
 		"investigations":
 			faction_id = "police"; permission_key = "police_investigations"; minimum_rank = 5
