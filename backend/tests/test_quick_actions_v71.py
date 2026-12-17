@@ -15,6 +15,8 @@ def test_document_requests_are_consent_gated_and_limited_to_official_factions():
     assert 'member.faction_id not in {"army", "police", "republican_guard"}' in BACKEND
     assert 'row.status = "accepted" if data.accepted else "declined"' in BACKEND
     assert 'if data.accepted:' in BACKEND
+    assert 'RPDocumentRequest.requester_id == account.id' in BACKEND
+    assert 'row.status = "delivered"' in BACKEND
     assert 'profile.email' not in BACKEND
 
 
