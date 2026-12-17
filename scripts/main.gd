@@ -5837,12 +5837,13 @@ func _show_guard_custody_window(prison_type: String) -> void:
     reason.placeholder_text = "سبب التوقيف الموثق (5 أحرف على الأقل)"
     column.add_child(reason)
     var duration := SpinBox.new()
-    duration.min_value = 120
-    duration.max_value = 43200
-    duration.value = 120
+    duration.min_value = 10
+    duration.max_value = 40
+    duration.step = 10
+    duration.value = 10
     duration.suffix = " دقيقة"
     column.add_child(duration)
-    _guard_label(column, "الحد الأدنى لعقوبة الحرس الجمهوري ساعتان. يرفض الخادم أي مدة أقل من ذلك.")
+    _guard_label(column, "عقوبات الحرس الجمهوري مضاعفة ×2 عن الشرطة: 10 أو 20 أو 40 دقيقة، ويثبت الخادم المدة والغرامة.")
     var fine_amount := SpinBox.new()
     fine_amount.min_value = 100
     fine_amount.max_value = 100000
