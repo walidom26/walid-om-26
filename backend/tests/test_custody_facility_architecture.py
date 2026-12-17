@@ -28,8 +28,8 @@ class CustodyFacilityArchitectureTests(unittest.TestCase):
         self.assertIn('_cell_levels(root, offset, government, "GuardGovernmentPrison", 4, 10, Color(0.54, 0.28, 0.22))', ARCH)
         self.assertIn('GUARD_CIVILIAN_CUSTODY_POSITION = {"x": 2718.0, "y": 0.25, "z": -3938.0', BACKEND)
         self.assertIn('GUARD_GOVERNMENT_CUSTODY_POSITION = {"x": 2782.0, "y": 0.25, "z": -3938.0', BACKEND)
-        self.assertIn('"guard_civilian": GUARD_CIVILIAN_CUSTODY_POSITION', BACKEND)
-        self.assertIn('"guard_government": GUARD_GOVERNMENT_CUSTODY_POSITION', BACKEND)
+        self.assertIn('"guard_civilian": (2718.0, 0.0, -3938.0, 4)', BACKEND)
+        self.assertIn('"guard_government": (2782.0, 0.0, -3938.0, 4)', BACKEND)
         self.assertIn('"cell_number":cell_slot + 1', BACKEND)
         self.assertIn('"guard_detention_complex"', ARCH)
         self.assertIn('_create_guard_prison_island_markers()', MAIN)
@@ -63,8 +63,8 @@ class CustodyFacilityArchitectureTests(unittest.TestCase):
     def test_prison_intake_points_open_server_authoritative_rosters(self):
         self.assertIn('"custody_roster"', POLICE)
         self.assertIn('ApiClient.fetch_v23_police_custody_roster()', MAIN)
-        self.assertIn('"استقبال سجن المواطنين"', GUARD)
-        self.assertIn('"استقبال السجن الحكومي المشدد"', GUARD)
+        self.assertIn('"إدارة سجن المواطنين في الجزيرة"', GUARD)
+        self.assertIn('"إدارة السجن الحكومي في الجزيرة"', GUARD)
         self.assertIn('permission_key = "guard_custody"; minimum_rank = 5', GUARD)
 
     def test_rosters_release_and_booking_use_one_server_authoritative_service(self):
