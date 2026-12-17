@@ -14,6 +14,9 @@ def install(app, ns):
     Profile = ns["Profile"]
     FactionMembership = ns["FactionMembership"]
     FactionActionLog = ns["FactionActionLog"]
+    PlayerItem = ns["PlayerItem"]
+    WalletTransaction = ns["WalletTransaction"]
+    faction_capabilities = ns["faction_capabilities"]
     current_account = ns["current_account"]
     db_dep = ns["db_dep"]
     live_world = ns["live_world"]
@@ -24,6 +27,19 @@ def install(app, ns):
         requester_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
         target_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
         faction_id: Mapped[str] = mapped_column(String(32), index=True)
+        status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
+        created_at: Mapped[int] = mapped_column(Integer, default=0, index=True)
+        expires_at: Mapped[int] = mapped_column(Integer, default=0, index=True)
+        responded_at: Mapped[int] = mapped_column(Integer, default=0)
+
+    class V71MedicalSale(Base):
+        __tablename__ = "rp_medical_sales_v71"
+        id: Mapped[int] = mapped_column(Integer, primary_key=True)
+        seller_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
+        buyer_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
+        item_id: Mapped[str] = mapped_column(String(40))
+        quantity: Mapped[int] = mapped_column(Integer)
+        unit_price: Mapped[int] = mapped_column(Integer)
         status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
         created_at: Mapped[int] = mapped_column(Integer, default=0, index=True)
         expires_at: Mapped[int] = mapped_column(Integer, default=0, index=True)
@@ -42,6 +58,11 @@ def install(app, ns):
 
     class TargetIn(BaseModel):
         target_account_id: int = Field(gt=0)
+
+    class MedicalSaleIn(BaseModel):
+        target_account_id: int = Field(gt=0)
+        item_id: str = Field(pattern="^(medkit|bandage|medicine|pills)$")
+        quantity: int = Field(default=1, ge=1, le=5)
 
     class InviteIn(BaseModel):
         target_account_id: int = Field(gt=0)
@@ -133,7 +154,7 @@ def install(app, ns):
         row.responded_at = now
         result = {"success": True, "status": row.status}
         if data.accepted:
-            profile = db.get(Profile, account.id)
+            profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
             member = db.get(FactionMembership, account.id)
             result["documents"] = {
                 "identity": {"display_name": profile.display_name if profile else "لاعب",
@@ -172,6 +193,92 @@ def install(app, ns):
         db.refresh(row)
         return {"success": True, "invite_id": row.id, "status": row.status, "expires_at": row.expires_at}
 
+    MEDICAL_ITEM_PRICES = {"medkit": 180, "bandage": 25, "medicine": 120, "pills": 90}
+
+    @app.post("/rp/medical-sales")
+    def rp_medical_sale_create(data: MedicalSaleIn, account=Depends(current_account), db=Depends(db_dep)):
+        member = _official_member(account, db, "ems")
+        if "ems.treat" not in faction_capabilities(member):
+            raise HTTPException(403, "رتبتك لا تسمح ببيع المستلزمات الطبية")
+        target = db.get(Account, data.target_account_id)
+        if not target:
+            raise HTTPException(404, "المشتري غير موجود")
+        _nearby(account.id, target.id)
+        stock = db.scalar(select(PlayerItem).where(
+            PlayerItem.account_id == account.id, PlayerItem.item_id == data.item_id).with_for_update())
+        if not stock or stock.quantity < data.quantity:
+            raise HTTPException(409, "المخزون الطبي غير كافٍ")
+        now = int(__import__("time").time())
+        unit_price = MEDICAL_ITEM_PRICES[data.item_id]
+        row = V71MedicalSale(seller_id=account.id, buyer_id=target.id, item_id=data.item_id,
+                             quantity=data.quantity, unit_price=unit_price, status="pending",
+                             created_at=now, expires_at=now + 60)
+        db.add(row)
+        _log(db, account, "ems", "ems.sale.offer", target.id,
+             f"item={data.item_id};quantity={data.quantity};total={unit_price * data.quantity}")
+        db.commit()
+        db.refresh(row)
+        return {"success": True, "sale_id": row.id, "item_id": row.item_id,
+                "quantity": row.quantity, "total": unit_price * row.quantity, "status": row.status}
+
+    @app.get("/rp/medical-sales/pending")
+    def rp_medical_sales_pending(account=Depends(current_account), db=Depends(db_dep)):
+        now = int(__import__("time").time())
+        rows = db.scalars(select(V71MedicalSale).where(
+            V71MedicalSale.buyer_id == account.id, V71MedicalSale.status == "pending",
+            V71MedicalSale.expires_at > now).order_by(V71MedicalSale.id.desc()).limit(20)).all()
+        return {"sales": [{"id": r.id, "seller_id": r.seller_id, "item_id": r.item_id,
+                           "quantity": r.quantity, "total": r.unit_price * r.quantity,
+                           "expires_at": r.expires_at} for r in rows]}
+
+    @app.post("/rp/medical-sales/{sale_id}/respond")
+    def rp_medical_sale_respond(sale_id: int, data: DecisionIn, account=Depends(current_account), db=Depends(db_dep)):
+        row = db.scalar(select(V71MedicalSale).where(V71MedicalSale.id == sale_id).with_for_update())
+        now = int(__import__("time").time())
+        if not row or row.buyer_id != account.id:
+            raise HTTPException(404, "عرض البيع غير موجود")
+        if row.status != "pending" or row.expires_at <= now:
+            raise HTTPException(409, "انتهت صلاحية عرض البيع")
+        if not data.accepted:
+            row.status = "declined"
+            row.responded_at = now
+            _log(db, account, "ems", "ems.sale.declined", row.seller_id, f"sale_id={row.id}")
+            db.commit()
+            return {"success": True, "status": row.status}
+        seller_member = db.get(FactionMembership, row.seller_id)
+        if not seller_member or seller_member.faction_id != "ems" or not seller_member.on_duty:
+            raise HTTPException(403, "البائع لم يعد على رأس عمله في الإسعاف")
+        _nearby(row.seller_id, account.id)
+        seller_stock = db.scalar(select(PlayerItem).where(
+            PlayerItem.account_id == row.seller_id, PlayerItem.item_id == row.item_id).with_for_update())
+        buyer_profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
+        seller_profile = db.scalar(select(Profile).where(Profile.account_id == row.seller_id).with_for_update())
+        total = row.unit_price * row.quantity
+        if not seller_stock or seller_stock.quantity < row.quantity:
+            raise HTTPException(409, "نفد مخزون البائع")
+        if not buyer_profile or buyer_profile.cash < total or not seller_profile:
+            raise HTTPException(400, "رصيد المشتري غير كافٍ أو ملف البائع غير متاح")
+        buyer_stock = db.scalar(select(PlayerItem).where(
+            PlayerItem.account_id == account.id, PlayerItem.item_id == row.item_id).with_for_update())
+        if not buyer_stock:
+            buyer_stock = PlayerItem(account_id=account.id, item_id=row.item_id, quantity=0)
+            db.add(buyer_stock)
+        seller_stock.quantity -= row.quantity
+        if seller_stock.quantity <= 0:
+            db.delete(seller_stock)
+        buyer_stock.quantity += row.quantity
+        buyer_profile.cash -= total
+        seller_profile.cash += total
+        row.status = "accepted"
+        row.responded_at = now
+        db.add(WalletTransaction(account_id=account.id, amount=-total, kind="medical_purchase", reason=row.item_id))
+        db.add(WalletTransaction(account_id=row.seller_id, amount=total, kind="medical_sale", reason=row.item_id))
+        _log(db, account, "ems", "ems.sale.accepted", row.seller_id,
+             f"sale_id={row.id};item={row.item_id};quantity={row.quantity};total={total}")
+        db.commit()
+        return {"success": True, "status": row.status, "item_id": row.item_id,
+                "quantity": row.quantity, "total": total, "cash": buyer_profile.cash}
+
     @app.get("/rp/faction-invites/pending")
     def rp_faction_invites_pending(account=Depends(current_account), db=Depends(db_dep)):
         now = int(__import__("time").time())
@@ -202,4 +309,4 @@ def install(app, ns):
         db.commit()
         return {"success": True, "status": row.status, "faction_id": row.faction_id if data.accepted else None}
 
-    ns.update({"RPDocumentRequestV71": RPDocumentRequest, "RPFactionInviteV71": RPFactionInvite})
+    ns.update({"RPDocumentRequestV71": RPDocumentRequest, "RPFactionInviteV71": RPFactionInvite, "V71MedicalSale": V71MedicalSale})
