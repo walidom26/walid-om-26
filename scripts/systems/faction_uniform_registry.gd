@@ -25,6 +25,13 @@ const RANK_TITLES := {
 }
 
 const PROFILE_STYLE := {
+    "police": {
+        "patrol":{"base":Color("#172d45"),"gear":Color("#101c29"),"accent":Color("#d5b25d"),"head":"cap","vest":false},
+        "traffic":{"base":Color("#172d45"),"gear":Color("#172b3b"),"accent":Color("#e2bd55"),"head":"cap","vest":true},
+        "plainclothes":{"base":Color("#29323a"),"gear":Color("#171f27"),"accent":Color("#c6ad70"),"head":"none","vest":false},
+        "training":{"base":Color("#24374c"),"gear":Color("#152638"),"accent":Color("#b9c5d0"),"head":"cap","vest":true},
+        "operations":{"base":Color("#172331"),"gear":Color("#0d1722"),"accent":Color("#d0b66c"),"head":"helmet","vest":true}
+    },
     "army": {
         "field":{"base":Color("#596344"),"gear":Color("#303a2c"),"accent":Color("#c7b16b"),"head":"helmet","vest":true},
         "operations":{"base":Color("#303c32"),"gear":Color("#18231f"),"accent":Color("#d0b66c"),"head":"helmet","vest":true},
