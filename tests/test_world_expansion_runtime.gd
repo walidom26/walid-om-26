@@ -116,6 +116,16 @@ func _run() -> void:
     _check(premium_asset_sources.size() >= 10 and premium_asset_provenance_valid,
         "تنوع الأصول البيئية الفاخرة والتحقق من مسارات مصدرها المرخص")
 
+    var premium_crosswalks := get_nodes_in_group("wise_city_crosswalks")
+    _check(premium_crosswalks.size() == 9,
+        "تسعة تقاطعات مركزية مجهزة بمعابر مشاة واضحة (%d/9)" % premium_crosswalks.size())
+    var crosswalk_stripes_valid := true
+    for crossing in premium_crosswalks:
+        if str(crossing.get_meta("crossing_style", "")) != "high_visibility_zebra" or int(crossing.get_meta("stripe_count", 0)) != 28:
+            crosswalk_stripes_valid = false
+    _check(crosswalk_stripes_valid,
+        "كل تقاطع يضم 28 شريط عبور وأرضيات تحذيرية للمكفوفين")
+
     _check(expansion.get_node_or_null("OpenOcean") != null,
         "وجود البحر المفتوح حول اليابسة والجزر")
     _check(expansion.get_node_or_null("ContinuousMetroMainland") != null,
