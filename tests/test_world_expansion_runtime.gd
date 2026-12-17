@@ -143,6 +143,37 @@ func _run() -> void:
     var capture_service := root.get_node_or_null("CaptureControlService")
     _check(capture_service != null, "خدمة الاستيلاء الخادمية مسجلة كـ Autoload")
     if capture_service != null:
+        _check(capture_service.has_method("bind_zone_area"),
+            "مناطق الاستيلاء مربوطة بأحداث دخول وخروج اللاعبين على الخادم")
+        var mountain_area: Area3D = null
+        for point in onestate_points:
+            if str(point.get_meta("capture_zone_id", "")) == "mountain":
+                mountain_area = point as Area3D
+        if mountain_area != null:
+            var capture_probe := CharacterBody3D.new()
+            capture_probe.name = "CaptureAuthenticatedPlayerProbe"
+            capture_probe.collision_layer = 1
+            capture_probe.collision_mask = 1
+            capture_probe.set_meta("peer_id", 9501)
+            capture_probe.set_meta("faction_id", "gang")
+            capture_probe.set_meta("gang_id", "probe_team")
+            capture_probe.set_meta("authenticated", true)
+            var probe_shape := CollisionShape3D.new()
+            var probe_sphere := SphereShape3D.new()
+            probe_sphere.radius = 0.6
+            probe_shape.shape = probe_sphere
+            capture_probe.add_child(probe_shape)
+            root.add_child(capture_probe)
+            capture_probe.global_position = mountain_area.global_position
+            await physics_frame
+            var probe_state: Dictionary = capture_service.call("get_zone_state", "mountain")
+            _check(int(probe_state.get("present_players", 0)) == 1,
+                "دخول جسم لاعب موثّق يضيفه تلقائياً إلى فريق الاستيلاء")
+            capture_probe.queue_free()
+            await physics_frame
+            probe_state = capture_service.call("get_zone_state", "mountain")
+            _check(int(probe_state.get("present_players", 1)) == 0,
+                "خروج جسم اللاعب يزيله من قائمة المتواجدين تلقائياً")
         _check(capture_service.call("player_enter_zone", "mountain", 9101, "gang", "test_alpha", true),
             "السماح لفريق موثّق بدخول منطق الاستيلاء")
         capture_service.call("_process", 2.0)
