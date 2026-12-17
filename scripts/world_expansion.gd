@@ -2057,7 +2057,7 @@ func _create_capture_zone_boundary(area: Area3D, zone_id: String, radius: float,
 	outer_torus.rings = 4
 	outer_torus.ring_segments = 128
 	outer.mesh = outer_torus
-	outer.position.y = 0.12
+	outer.position.y = -28.0 if zone_id == "mountain" else 0.12
 	outer.material_override = _colored_material(Color("#b6a078"), 0.05, 0.75)
 	outer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	boundary.add_child(outer)
@@ -2144,7 +2144,8 @@ func _create_capture_mountain_environment(center: Vector3, mountain_height: floa
 			var t := float(step_index + 1) / 10.0
 			var angle := [-PI * 0.5, 0.15, PI * 0.78][route_index]
 			var radius := lerpf(122.0, 28.0, t)
-			var pos := Vector3(cos(angle) * radius, mountain_height * t * 0.88, sin(angle) * radius)
+			var surface_y := mountain_height * sqrt(maxf(0.0, 1.0 - (radius * radius) / (132.0 * 132.0)))
+			var pos := Vector3(cos(angle) * radius, surface_y + 0.35, sin(angle) * radius)
 			var step_size := Vector3(8.0, 0.7, 4.2) if route_index == 0 else Vector3(3.8, 0.55, 2.8)
 			var stair := _add_capture_static_box(hill, "MountainAscent_%d_Step_%02d" % [route_index + 1, step_index + 1],
 				pos, step_size, _get_material(CONCRETE))
@@ -2154,15 +2155,21 @@ func _create_capture_mountain_environment(center: Vector3, mountain_height: floa
 	# Eight primary and twelve secondary rock-cover positions around the summit.
 	for i in range(8):
 		var angle := TAU * float(i) / 8.0
-		var pos := Vector3(cos(angle) * 31.0, mountain_height * 0.83, sin(angle) * 31.0)
+		var rock_radius := 31.0
+		var surface_y := mountain_height * sqrt(maxf(0.0, 1.0 - (rock_radius * rock_radius) / (132.0 * 132.0)))
+		var pos := Vector3(cos(angle) * rock_radius, surface_y + 1.0, sin(angle) * rock_radius)
 		_add_capture_rock(hill, "MountainPrimaryCover_%02d" % (i + 1), pos, 3.8, 5.8, true)
 	for i in range(12):
 		var angle := TAU * float(i) / 12.0 + 0.18
-		var pos := Vector3(cos(angle) * 39.0, mountain_height * 0.72, sin(angle) * 39.0)
+		var rock_radius := 39.0
+		var surface_y := mountain_height * sqrt(maxf(0.0, 1.0 - (rock_radius * rock_radius) / (132.0 * 132.0)))
+		var pos := Vector3(cos(angle) * rock_radius, surface_y + 0.55, sin(angle) * rock_radius)
 		_add_capture_rock(hill, "MountainSecondaryCover_%02d" % (i + 1), pos, 1.8, 2.7, false)
 	var tower := Node3D.new()
 	tower.name = "MountainCaptureWoodenWatchtower"
-	tower.position = Vector3(-13.0, mountain_height * 0.86, 9.0)
+	var tower_radius := Vector2(13.0, 9.0).length()
+	var tower_surface_y := mountain_height * sqrt(maxf(0.0, 1.0 - (tower_radius * tower_radius) / (132.0 * 132.0)))
+	tower.position = Vector3(-13.0, tower_surface_y, 9.0)
 	tower.add_to_group("wise_city_capture_landmarks")
 	tower.set_meta("tower_height_m", 6.0)
 	hill.add_child(tower)
@@ -2172,15 +2179,15 @@ func _create_capture_mountain_environment(center: Vector3, mountain_height: floa
 			_add_capture_static_box(tower, "WoodenTowerPost", Vector3(x, 1.6, z), Vector3(0.22, 3.2, 0.22), _get_material("wood"))
 	_add_capture_static_box(tower, "WoodenTowerRoof", Vector3(0, 6.0, 0), Vector3(5.0, 0.25, 5.0), _get_material("wood"))
 	var tent := _add_capture_static_box(hill, "AbandonedMountainTent",
-		Vector3(18.0, mountain_height * 0.74, -13.0), Vector3(5.0, 2.4, 3.8), _get_material("military_olive"), false)
+		Vector3(18.0, mountain_height * sqrt(maxf(0.0, 1.0 - (sqrt(18.0 * 18.0 + 13.0 * 13.0) * sqrt(18.0 * 18.0 + 13.0 * 13.0)) / (132.0 * 132.0))) + 1.2, -13.0), Vector3(5.0, 2.4, 3.8), _get_material("military_olive"), false)
 	tent.add_to_group("wise_city_capture_landmarks")
 	var sniper := _add_capture_static_box(hill, "MountainSniperOverlook",
-		Vector3(0.0, mountain_height * 0.93, -35.0), Vector3(10.0, 0.6, 7.0), _get_material(METAL))
+		Vector3(0.0, mountain_height * sqrt(maxf(0.0, 1.0 - (35.0 * 35.0) / (132.0 * 132.0))) + 0.3, -35.0), Vector3(10.0, 0.6, 7.0), _get_material(METAL))
 	sniper.add_to_group("wise_city_capture_landmarks")
 	sniper.set_meta("position_role", "high_sniper_spot")
 	var crate := Area3D.new()
 	crate.name = "MountainAmmunitionSupplyCrate"
-	crate.position = Vector3(9.0, mountain_height * 0.78, 18.0)
+	crate.position = Vector3(9.0, mountain_height * sqrt(maxf(0.0, 1.0 - (sqrt(9.0 * 9.0 + 18.0 * 18.0) * sqrt(9.0 * 9.0 + 18.0 * 18.0)) / (132.0 * 132.0))) + 0.5, 18.0)
 	crate.monitoring = true
 	crate.add_to_group("wise_city_capture_supply_crates")
 	crate.set_meta("crate_id", "mountain_ammo_crate_01")
