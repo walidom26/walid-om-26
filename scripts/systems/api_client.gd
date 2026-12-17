@@ -1051,6 +1051,9 @@ func respond_rp_faction_invite(invite_id: int, accepted: bool) -> Error:
     if invite_id <= 0: return ERR_INVALID_PARAMETER
     return _send("rp_faction_invite_respond", "/rp/faction-invites/%d/respond" % invite_id, HTTPClient.METHOD_POST, {"accepted":accepted}, true)
 
+func fetch_rp_gang_profile() -> Error:
+    return _send("rp_gang_profile", "/rp/gang-profile", HTTPClient.METHOD_GET, {}, true)
+
 func invite_rp_gang(target_account_id: int) -> Error:
     if target_account_id <= 0: return ERR_INVALID_PARAMETER
     return _send("rp_gang_invite", "/rp/gang-invites", HTTPClient.METHOD_POST, {"target_account_id":target_account_id}, true)
