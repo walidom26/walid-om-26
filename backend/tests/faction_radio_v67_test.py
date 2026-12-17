@@ -72,7 +72,7 @@ def main() -> None:
     own_police = client.post("/v67/radio/token", headers=auth(police_token),
                              json={"channel_id": "faction:police"})
     assert own_police.status_code == 200, own_police.text
-    assert own_police.json()["room"] == "wise-faction-police"
+    assert own_police.json()["room"] == "wise-main-faction-police"
     denied_other_faction = client.post("/v67/radio/token", headers=auth(police_token),
                                        json={"channel_id": "faction:ems"})
     assert denied_other_faction.status_code == 403, denied_other_faction.text
@@ -97,7 +97,7 @@ def main() -> None:
     own_gang = client.post("/v67/radio/token", headers=auth(gang_member_token),
                            json={"channel_id": f"gang:{gang_id}"})
     assert own_gang.status_code == 200, own_gang.text
-    assert own_gang.json()["room"] == f"wise-gang-{gang_id}"
+    assert own_gang.json()["room"] == f"wise-main-gang-{gang_id}"
     denied_other_gang = client.post("/v67/radio/token", headers=auth(gang_member_token),
                                     json={"channel_id": f"gang:{gang_id + 100000}"})
     assert denied_other_gang.status_code == 403, denied_other_gang.text
