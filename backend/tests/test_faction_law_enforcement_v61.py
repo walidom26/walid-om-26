@@ -64,11 +64,11 @@ class FactionLawEnforcementV61Tests(unittest.TestCase):
         self.assertIn('await live_world.notify_account(target.id, {"type":"admin_teleport"', BACKEND)
 
     def test_guard_headquarters_exposes_two_ground_floor_prison_entries(self):
+        main = (ROOT / "scripts" / "main.gd").read_text(encoding="utf-8")
         self.assertIn('"إدارة سجن المواطنين في الجزيرة", "civilian_prison"', GUARD)
         self.assertIn('"إدارة السجن الحكومي في الجزيرة", "government_prison"', GUARD)
         self.assertIn('"GuardCivilianPrisonIslandEntry"', main)
         self.assertIn('"GuardGovernmentPrisonIslandEntry"', main)
-        main = (ROOT / "scripts" / "main.gd").read_text(encoding="utf-8")
         self.assertIn('"civilian_prison": _show_guard_custody_window("civilian")', main)
         self.assertIn('"government_prison": _show_guard_custody_window("government")', main)
         self.assertIn("ApiClient.transfer_player_to_custody", main)
