@@ -24,3 +24,10 @@ def test_faction_furniture_remains_decorative_not_authoritative():
     assert "server-authoritative" in FURNITURE
     assert "static func decorate_faction" in FURNITURE
     assert "static func get_layout_count" in FURNITURE
+
+def test_faction_furniture_models_are_unique_across_headquarters():
+    import re
+    entries = re.findall(r'"model":"([^"]+)","category":"([^"]+)"', FURNITURE)
+    model_ids = [model for model, _category in entries]
+    assert len(model_ids) == 15
+    assert len(set(model_ids)) == 15
