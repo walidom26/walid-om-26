@@ -55,17 +55,19 @@ class FactionLawEnforcementV61Tests(unittest.TestCase):
         self.assertIn('reason=f"facility={facility};cell={cell_slot}; {data.reason}"', BACKEND)
 
     def test_arrest_routes_to_distinct_ground_floor_prisons(self):
-        self.assertIn('GUARD_CIVILIAN_CUSTODY_POSITION = {"x": -32.0, "y": -449.75, "z": -48.0', BACKEND)
-        self.assertIn('GUARD_GOVERNMENT_CUSTODY_POSITION = {"x": 32.0, "y": -449.75, "z": -48.0', BACKEND)
+        self.assertIn('GUARD_CIVILIAN_CUSTODY_POSITION = {"x": 2718.0, "y": 0.25, "z": -3938.0', BACKEND)
+        self.assertIn('GUARD_GOVERNMENT_CUSTODY_POSITION = {"x": 2782.0, "y": 0.25, "z": -3938.0', BACKEND)
         self.assertIn("def custody_position_for_account(", BACKEND)
-        self.assertIn('"guard_civilian": (-32.0, -450.0, -48.0, 4)', BACKEND)
-        self.assertIn('"guard_government": (32.0, -450.0, -48.0, 4)', BACKEND)
+        self.assertIn('"guard_civilian": (2718.0, 0.0, -3938.0, 4)', BACKEND)
+        self.assertIn('"guard_government": (2782.0, 0.0, -3938.0, 4)', BACKEND)
         self.assertIn("def _custody_position_for_facility_slot", BACKEND)
         self.assertIn('await live_world.notify_account(target.id, {"type":"admin_teleport"', BACKEND)
 
     def test_guard_headquarters_exposes_two_ground_floor_prison_entries(self):
-        self.assertIn('"إدارة السجن المدني","civilian_prison"', GUARD)
-        self.assertIn('"إدارة السجن الحكومي","government_prison"', GUARD)
+        self.assertIn('"إدارة سجن المواطنين في الجزيرة", "civilian_prison"', GUARD)
+        self.assertIn('"إدارة السجن الحكومي في الجزيرة", "government_prison"', GUARD)
+        self.assertIn('"GuardCivilianPrisonIslandEntry"', main)
+        self.assertIn('"GuardGovernmentPrisonIslandEntry"', main)
         main = (ROOT / "scripts" / "main.gd").read_text(encoding="utf-8")
         self.assertIn('"civilian_prison": _show_guard_custody_window("civilian")', main)
         self.assertIn('"government_prison": _show_guard_custody_window("government")', main)
