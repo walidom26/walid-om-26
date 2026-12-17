@@ -44,3 +44,12 @@ def test_interaction_zone_catalog_preserves_rank_zero_and_canonical_maximum():
     assert '"permission":"ems_duty","rank":0' in zones
     assert "clampi(minimum_rank, 0, FACTION_DATA_SCRIPT.MAX_RANK)" in zones
     assert "clampi(minimum_rank, 1, 14)" not in zones
+
+def test_legacy_faction_rank_endpoints_receive_zero_based_public_rank_translation():
+    api = (ROOT / "scripts/systems/api_client.gd").read_text(encoding="utf-8")
+    assert 'rank < 0 or rank > 13' in api
+    assert '"rank":rank + 1' in api
+    assert 'rank < 1 or rank > 20' not in api
+    assert 'rank < 1 or rank > 18' not in api
+    assert "Public/gameplay ranks are zero-based" in api
+    assert "public rank 0..13" in api
