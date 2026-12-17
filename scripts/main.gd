@@ -6017,22 +6017,9 @@ func _show_army_leadership_window() -> void:
         var target := LineEdit.new()
         target.placeholder_text = "رقم حساب العضو المستهدف"
         column.add_child(target)
-        var rank := SpinBox.new()
-        rank.min_value = 1
-        rank.max_value = 14
-        rank.step = 1
-        rank.value = 1
-        column.add_child(rank)
         var reason := LineEdit.new()
         reason.placeholder_text = "سبب القرار الإداري (5 أحرف على الأقل)"
         column.add_child(reason)
-        var set_rank := Button.new()
-        set_rank.text = "حفظ رتبة العضو"
-        set_rank.pressed.connect(func():
-            var err := ApiClient.set_v27_faction_member_rank(int(target.text), int(rank.value))
-            if err != OK: _set_status("تعذر تعديل الرتبة: " + str(err))
-        )
-        column.add_child(set_rank)
         var unit_select := OptionButton.new()
         var unit_ids := ["infantry", "training", "base_security", "logistics", "operations"]
         var unit_names := ["المشاة", "التدريب", "أمن القاعدة", "الإمداد", "العمليات"]
