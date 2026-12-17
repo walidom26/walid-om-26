@@ -818,3 +818,20 @@ require('seller_member.faction_id != "ems" or not seller_member.on_duty' in quic
 require('WalletTransaction(account_id=account.id, amount=-total' in quick_backend_v72 and 'WalletTransaction(account_id=row.seller_id, amount=total' in quick_backend_v72, "medical trades write both buyer and seller wallet ledger entries")
 require('row.status = "accepted"' in quick_backend_v72 and 'with_for_update()' in quick_backend_v72, "medical sale settlement serializes the pending offer before transfer")
 print("V71/V72 quick-action, EMS revival, consent, proximity and two-party settlement contracts passed.")
+
+
+# V72: Live dispatch inbox actions are reachable from the mobile faction menu.
+dispatch_menu_v72 = (ROOT / "scripts/systems/quick_action_menu.gd").read_text(encoding="utf-8")
+dispatch_host_v72 = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
+dispatch_backend_v72 = (ROOT / "backend/app/main.py").read_text(encoding="utf-8")
+for dispatch_faction in ["police", "republican_guard", "ems"]:
+    require(f'"{dispatch_faction}": [' in dispatch_menu_v72, f"V72 dispatch faction menu exists for {dispatch_faction}")
+require('"dispatch"' in dispatch_menu_v72, "V72 quick-action catalog exposes dispatch inbox entry")
+require('active_dispatch_service = "security" if faction_id == "republican_guard" else faction_id' in dispatch_host_v72, "Republican Guard dispatch maps to its protected security service")
+require('ApiClient.fetch_dispatch_calls(active_dispatch_service)' in dispatch_host_v72, "mobile dispatch action fetches the selected faction inbox")
+require('var service_labels := {"police":"بلاغات الشرطة", "ems":"بلاغات الإسعاف", "security":"بلاغات الحماية"}' in dispatch_host_v72, "dispatch window title reflects the actual receiving service")
+require('ApiClient.fetch_dispatch_calls(active_dispatch_service)' in dispatch_host_v72, "dispatch status refresh stays scoped to the active service")
+require('require_v23_capability(account, db, "dispatch.respond", "police")' in dispatch_backend_v72, "Police dispatch inbox requires the server capability")
+require('require_v23_capability(account, db, "ems.dispatch", "ems")' in dispatch_backend_v72, "EMS dispatch inbox requires the server capability")
+require('allowed={"mechanic":"Mechanic","security":"republican_guard"}' in dispatch_backend_v72, "Republican Guard security dispatch checks the actual faction profile")
+print("V72 Police, Republican Guard and EMS dispatch inbox integration contracts passed.")
