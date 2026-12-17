@@ -12,6 +12,8 @@ func _run() -> void:
     var packed := load("res://scenes/main.tscn") as PackedScene
     if packed == null:
         _fail("تعذر تحميل المشهد الرئيسي")
+        _finish()
+        return
 
     var game := packed.instantiate()
     root.add_child(game)
