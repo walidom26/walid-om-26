@@ -65,6 +65,8 @@ class ContentDeliveryPipelineTests(unittest.TestCase):
     def test_downloader_has_stable_release_url_chunk_resume_and_sha_verification(self):
         downloader = (ROOT / "scripts/systems/content_package_downloader.gd").read_text(encoding="utf-8")
         self.assertIn("releases/latest/download/wise-city-content-manifest.json", downloader)
+        self.assertIn("https://github.com/walidom26/walid-om-26/releases/latest/download/wise-city-content-manifest.json", downloader)
+        self.assertNotIn("github.com/walidom26/wise-city-2027/", downloader)
         self.assertIn('schema_version', downloader)
         self.assertIn("raw_chunks", downloader)
         self.assertIn("_download_chunked_package", downloader)
