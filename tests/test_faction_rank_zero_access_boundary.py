@@ -1,0 +1,32 @@
+"""Regression tests for the canonical zero-based faction rank contract."""
+from pathlib import Path
+import json
+import re
+
+ROOT = Path(__file__).resolve().parents[1]
+FACTION_DATA = (ROOT / "scripts/factions/faction_data.gd").read_text(encoding="utf-8")
+PERMISSION_MANAGER = (ROOT / "scripts/systems/permission_manager.gd").read_text(encoding="utf-8")
+PROGRESSION = json.loads(
+    (ROOT / "assets/catalogs/faction_progression_dashboard.v1.json").read_text(encoding="utf-8")
+)
+
+
+def test_shared_rank_maximum_matches_canonical_catalog():
+    assert PROGRESSION["rank_catalog"]["range"] == [0, 13]
+    assert "const MAX_RANK := 13" in FACTION_DATA
+
+
+def test_rank_zero_site_access_is_preserved_for_approved_members():
+    assert re.search(r'"guard_site"\\s*:\\s*0', FACTION_DATA)
+    assert re.search(r'"army_base"\\s*:\\s*0', FACTION_DATA)
+    assert re.search(r'"ems_duty"\\s*:\\s*0', FACTION_DATA)
+    assert "PERMISSION_MIN_RANK.get(permission_key, 0)" in FACTION_DATA
+
+
+def test_permission_hint_does_not_raise_rank_zero_to_rank_one():
+    assert "clampi(required, 0, FACTION_DATA_SCRIPT.MAX_RANK)" in PERMISSION_MANAGER
+    assert "clampi(required, 1, FACTION_DATA_SCRIPT.MAX_RANK)" not in PERMISSION_MANAGER
+
+
+def test_client_permission_manager_remains_hint_only():
+    assert "Every gameplay action must still be validated by the API." in PERMISSION_MANAGER
