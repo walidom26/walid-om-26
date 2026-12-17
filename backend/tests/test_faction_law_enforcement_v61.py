@@ -58,8 +58,9 @@ class FactionLawEnforcementV61Tests(unittest.TestCase):
         self.assertIn('GUARD_CIVILIAN_CUSTODY_POSITION = {"x": -32.0, "y": -449.75, "z": -48.0', BACKEND)
         self.assertIn('GUARD_GOVERNMENT_CUSTODY_POSITION = {"x": 32.0, "y": -449.75, "z": -48.0', BACKEND)
         self.assertIn("def custody_position_for_account(", BACKEND)
-        self.assertIn('"guard_civilian": GUARD_CIVILIAN_CUSTODY_POSITION', BACKEND)
-        self.assertIn('"guard_government": GUARD_GOVERNMENT_CUSTODY_POSITION', BACKEND)
+        self.assertIn('"guard_civilian": (-32.0, -450.0, -48.0, 4)', BACKEND)
+        self.assertIn('"guard_government": (32.0, -450.0, -48.0, 4)', BACKEND)
+        self.assertIn("def _custody_position_for_facility_slot", BACKEND)
         self.assertIn('await live_world.notify_account(target.id, {"type":"admin_teleport"', BACKEND)
 
     def test_guard_headquarters_exposes_two_ground_floor_prison_entries(self):
