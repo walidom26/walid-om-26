@@ -3928,7 +3928,14 @@ def custody_status(account: Account = Depends(current_account), db: Session = De
     facility = "unknown"
     if row and row.reason.startswith("facility="):
         facility = row.reason.split(";",1)[0].split("=",1)[1]
-    return {"in_custody":True,"facility":facility,"jail_until":profile.jail_until,"remaining_seconds":profile.jail_until-now}
+    capacity = {
+        "police_civilian": POLICE_JAIL_CAPACITY,
+        "guard_civilian": GUARD_CIVILIAN_JAIL_CAPACITY,
+        "guard_government": GUARD_GOVERNMENT_JAIL_CAPACITY,
+    }.get(facility, POLICE_JAIL_CAPACITY)
+    fallback_slot = int(row.id) % max(1, capacity) if row else 0
+    cell_slot = _custody_cell_slot(row.reason, fallback_slot) if row else 0
+    return {"in_custody":True,"facility":facility,"cell_number":cell_slot + 1,"floor_number":cell_slot // 10 + 1,"jail_until":profile.jail_until,"remaining_seconds":profile.jail_until-now}
 
 
 @app.post("/police/fines")
