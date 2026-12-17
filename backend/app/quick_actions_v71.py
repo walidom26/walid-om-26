@@ -1,6 +1,8 @@
 """V71 consent-based documents and senior-rank faction invitations for mobile quick actions."""
 from __future__ import annotations
 
+from sqlalchemy.orm import Mapped, mapped_column
+
 
 def install(app, ns):
     from datetime import datetime, timezone
