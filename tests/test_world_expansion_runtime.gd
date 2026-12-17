@@ -63,19 +63,107 @@ func _run() -> void:
         "إنشاء 25 حياً داخل شبكة حضرية واحدة")
     var onestate_points := get_nodes_in_group("onestate_capture_points")
     var onestate_point_ids := {}
+    var expected_capture_radii := {"mountain":45.0,"city":37.5,"port":50.0}
+    var capture_zones_have_correct_geometry := true
     for point in onestate_points:
+        var zone_id := str(point.get_meta("capture_zone_id", ""))
         var point_id := str(point.get_meta("control_point_id", ""))
-        onestate_point_ids[point_id] = true
-        _check(str(point.get_meta("capture_mode", "")) == "onestate_style_faction_control" and point.monitoring,
-            "نقاط الاستيلاء المستقلة تراقب اللاعبين بنظام سيطرة الفصائل")
-        var point_marker := expansion.get_node_or_null("OneStateCaptureMarker_" + point_id) as MeshInstance3D
-        var point_ring: TorusMesh = null
-        if point_marker != null:
-            point_ring = point_marker.mesh as TorusMesh
-        _check(point_ring != null and is_equal_approx(point_ring.outer_radius, 85.0),
-            "حدود نقطة الاستيلاء مرئية بكامل نصف قطر 85 متراً")
-    _check(onestate_points.size() == 3 and onestate_point_ids.size() == 3,
-        "ثلاث نقاط استيلاء مستقلة مثل OneState وليست مناطق نفوذ العصابات")
+        onestate_point_ids[zone_id] = true
+        var expected_radius := float(expected_capture_radii.get(zone_id, -1.0))
+        var shape := point.get_node_or_null("CaptureCylinder") as CollisionShape3D
+        var cylinder := shape.shape as CylinderShape3D if shape != null else null
+        var boundary := point.get_node_or_null("CaptureCircleBoundary_" + zone_id)
+        var ring_node := boundary.get_node_or_null("CaptureRadiusRing") as MeshInstance3D if boundary != null else null
+        var ring := ring_node.mesh as TorusMesh if ring_node != null else null
+        if (expected_radius <= 0.0 or cylinder == null or ring == null
+            or not is_equal_approx(cylinder.radius, expected_radius)
+            or not is_equal_approx(ring.outer_radius, expected_radius)
+            or str(point.get_meta("capture_mode", "")) != "server_authoritative_faction_control"
+            or not point.monitoring):
+            capture_zones_have_correct_geometry = false
+        _check(is_equal_approx(float(point.get_meta("capture_diameter_m", 0.0)), expected_radius * 2.0),
+            "قطر دائرة %s مضبوط بالمتر" % zone_id)
+    _check(onestate_points.size() == 3 and onestate_point_ids.size() == 3
+        and onestate_point_ids.has("mountain") and onestate_point_ids.has("city") and onestate_point_ids.has("port"),
+        "ثلاث ساحات استيلاء مستقلة: الجبل والمدينة والميناء")
+    _check(capture_zones_have_correct_geometry,
+        "دوائر الاستيلاء الثلاث لها حدود Torus وتصادم أسطواني مطابق للشعاع الدقيق")
+    var mountain_cover := get_nodes_in_group("wise_city_capture_cover")
+    var mountain_primary := 0
+    var mountain_secondary := 0
+    for cover in mountain_cover:
+        if str(cover.get_meta("cover_class", "")) == "primary":
+            mountain_primary += 1
+        elif str(cover.get_meta("cover_class", "")) == "secondary":
+            mountain_secondary += 1
+    _check(mountain_primary == 8 and mountain_secondary == 20,
+        "تغطية الجبل: 8 صخور رئيسية و12 ثانوية مع تغطية المدينة الثانوية")
+    _check(get_nodes_in_group("wise_city_capture_mountain_terrain").size() == 1
+        and get_nodes_in_group("wise_city_capture_supply_crates").size() == 1,
+        "تضاريس الجبل وصندوق الذخيرة ذي إعادة الظهور مسجلان")
+    _check(get_nodes_in_group("wise_city_capture_climbable_buildings").size() == 3
+        and get_nodes_in_group("wise_city_capture_wrecked_vehicles").size() == 8,
+        "المدينة تضم ثلاثة مبانٍ قابلة للصعود وثماني مركبات محطمة")
+    _check(get_nodes_in_group("wise_city_capture_port_containers").size() == 45
+        and get_nodes_in_group("wise_city_capture_control_lanes").size() == 3
+        and get_nodes_in_group("wise_city_capture_heavy_trucks").size() == 2,
+        "الميناء يضم 45 حاوية وثلاثة ممرات سيطرة وشاحنتين")
+    _check(int(summary.get("capture_zone_boundaries", 0)) == 3,
+        "كل منطقة استيلاء لها حد دائري مرئي مستقل")
+
+    var capture_service := root.get_node_or_null("CaptureControlService")
+    _check(capture_service != null, "خدمة الاستيلاء الخادمية مسجلة كـ Autoload")
+    if capture_service != null:
+        _check(capture_service.call("player_enter_zone", "mountain", 9101, "gang", "test_alpha", true),
+            "السماح لفريق موثّق بدخول منطق الاستيلاء")
+        capture_service.call("_process", 2.0)
+        var mountain_state: Dictionary = capture_service.call("get_zone_state", "mountain")
+        _check(float(mountain_state.get("progress", 0.0)) >= 1.0
+            and str(mountain_state.get("progress_team", "")) == "gang:test_alpha",
+            "شريط الجبل يتقدم 1% كل ثانيتين")
+        var before_contest := float(mountain_state.get("progress", 0.0))
+        capture_service.call("player_enter_zone", "mountain", 9102, "gang", "test_beta", true)
+        capture_service.call("_process", 2.0)
+        mountain_state = capture_service.call("get_zone_state", "mountain")
+        _check(bool(mountain_state.get("contested", false))
+            and is_equal_approx(float(mountain_state.get("progress", 0.0)), before_contest),
+            "دخول فريق منافس يوقف التقدم ويفعّل حالة القتال المتنازع")
+        capture_service.call("player_exit_zone", "mountain", 9102)
+        capture_service.call("player_exit_zone", "mountain", 9101)
+        capture_service.call("_process", 3.0)
+        mountain_state = capture_service.call("get_zone_state", "mountain")
+        _check(float(mountain_state.get("progress", 100.0)) < before_contest,
+            "خروج الفريق المسيطر يخفض الشريط 1% كل ثلاث ثوانٍ")
+
+        capture_service.call("set_street_control", "city", "gang:test_city", "street_a", true)
+        capture_service.call("set_street_control", "city", "gang:test_city", "street_b", true)
+        capture_service.call("set_street_control", "city", "gang:test_city", "street_c", true)
+        capture_service.call("player_enter_zone", "city", 9201, "gang", "test_city", true)
+        capture_service.call("_process", 1.5)
+        var city_state: Dictionary = capture_service.call("get_zone_state", "city")
+        _check(is_equal_approx(float(city_state.get("progress", 0.0)), 1.2),
+            "السيطرة على ثلاثة شوارع ترفع سرعة المدينة 20%")
+        capture_service.call("player_exit_zone", "city", 9201)
+
+        capture_service.call("set_street_control", "port", "gang:test_port", "lane_a", true)
+        capture_service.call("set_street_control", "port", "gang:test_port", "lane_b", true)
+        capture_service.call("set_street_control", "port", "gang:test_port", "lane_c", true)
+        capture_service.call("player_enter_zone", "port", 9301, "gang", "test_port", true)
+        capture_service.call("_process", 1.0)
+        var port_state: Dictionary = capture_service.call("get_zone_state", "port")
+        _check(is_equal_approx(float(port_state.get("progress", 0.0)), 1.3),
+            "السيطرة على ثلاثة ممرات ترفع سرعة الميناء 30%")
+        capture_service.call("player_exit_zone", "port", 9301)
+
+        var supply_crates := get_nodes_in_group("wise_city_capture_supply_crates")
+        if supply_crates.size() == 1:
+            var crate_id := str(supply_crates[0].get_meta("crate_id", ""))
+            _check(capture_service.call("request_supply_crate_claim", crate_id, 9401, true),
+                "صندوق الذخيرة يُحجز مرة واحدة بطلب خادمي موثّق")
+            capture_service.call("_process", 300.0)
+            _check(bool(supply_crates[0].visible),
+                "صندوق الذخيرة يعود بعد 300 ثانية")
+
     var capture_points_clear_of_gang_hqs := true
     for point in onestate_points:
         for hq in get_nodes_in_group("gang_headquarters"):
