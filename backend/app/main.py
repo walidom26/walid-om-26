@@ -1884,9 +1884,9 @@ def multiplayer_servers(user: UserAccount = Depends(current_user_account)):
     local_id = os.getenv("GAME_SERVER_ID", "main").strip() or "main"
     return public_directory(local_online=live_server_player_count(local_id), local_server_id=local_id)
 
-POLICE_CUSTODY_POSITION = {"x": 10.5, "y": -145.15, "z": -10.4, "heading": 0.0}
-GUARD_CIVILIAN_CUSTODY_POSITION = {"x": -11.0, "y": -149.75, "z": -9.8, "heading": 0.0}
-GUARD_GOVERNMENT_CUSTODY_POSITION = {"x": 11.0, "y": -149.75, "z": -9.8, "heading": 0.0}
+POLICE_CUSTODY_POSITION = {"x": 42.0, "y": -149.75, "z": -45.0, "heading": 0.0}
+GUARD_CIVILIAN_CUSTODY_POSITION = {"x": -32.0, "y": -449.75, "z": -48.0, "heading": 0.0}
+GUARD_GOVERNMENT_CUSTODY_POSITION = {"x": 32.0, "y": -449.75, "z": -48.0, "heading": 0.0}
 
 def refresh_socket_custody(account_id: int, session: dict) -> int:
     """Refresh persisted jail_until at most once per second per live session."""
