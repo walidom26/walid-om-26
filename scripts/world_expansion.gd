@@ -698,6 +698,12 @@ func _add_mint_city_asset(relative_path: String, position: Vector3, yaw: float,
 	collision.position.y = fitted_bounds.y * 0.5
 	blocker.add_child(collision)
 	anchor.add_child(blocker)
+	# Keep the detailed architecture local to the player; distant skyline load is bounded for Android.
+	for mesh_node in anchor.find_children("*", "MeshInstance3D", true, false):
+		var mesh_instance := mesh_node as MeshInstance3D
+		mesh_instance.visibility_range_end = 2200.0
+		mesh_instance.visibility_range_end_margin = 240.0
+		mesh_instance.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	add_child(anchor)
 	_building_count += 1
 	return anchor
