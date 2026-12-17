@@ -2411,6 +2411,11 @@ def buy_property(data: PurchaseIn, account: Account = Depends(current_account), 
     db.scalar(select(Account).where(Account.id == account.id).with_for_update())
     if data.item_id not in PROPERTY_CATALOG: raise HTTPException(404, "Property not found")
     name, price = PROPERTY_CATALOG[data.item_id]
+    # A server-scoped advisory lock prevents two different accounts buying the same
+    # unique world property concurrently on PostgreSQL. SQLite is already serialized
+    # by serialized_write_db_dep's BEGIN IMMEDIATE.
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:lock_key))"), {"lock_key": f"wise_city_property:{account.server_id}:{data.item_id}"})
     if db.scalar(select(OwnedProperty).join(Account, Account.id == OwnedProperty.owner_account_id).where(OwnedProperty.property_key == data.item_id, Account.server_id == account.server_id)):
         raise HTTPException(409, "Property already owned on this server")
     profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
