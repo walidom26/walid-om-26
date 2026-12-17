@@ -3504,8 +3504,9 @@ def admin_licenses(actor: Account = Depends(admin_account), db: Session = Depend
 def review_license(license_id:int, data:LicenseReviewIn, actor:Account=Depends(admin_account), db:Session=Depends(serialized_write_db_dep)):
     row=db.scalar(select(PlayerLicense).join(Account,Account.id==PlayerLicense.account_id).where(PlayerLicense.id==license_id,Account.server_id==actor.server_id).with_for_update())
     if not row: raise HTTPException(404,"License request not found")
-    row.status=data.status; row.reviewed_by=actor.id; db.commit()
-    db.add(AdminAudit(actor_account_id=actor.id,target_account_id=row.account_id,action="license_"+data.status,reason="License review")); db.commit()
+    row.status=data.status; row.reviewed_by=actor.id
+    db.add(AdminAudit(actor_account_id=actor.id,target_account_id=row.account_id,action="license_"+data.status,reason="License review"))
+    db.commit()
     return {"success":True,"id":row.id,"status":row.status}
 
 @app.post("/player-reports")
