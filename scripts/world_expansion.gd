@@ -15,6 +15,7 @@ const ROOF := "roof"
 const ROAD_MEDIAN_PATH := "res://assets/models/roads/median-barrier-glare-screen.glb"
 const CITY_MODEL_ROOT := "res://assets/models/"
 const USER_MATERIAL_FITTER := preload("res://scripts/user_material_fitter.gd")
+const VEHICLE_VISUAL_FACTORY = preload("res://scripts/vehicle_visual_factory.gd")
 const CITY_NEIGHBORHOOD_SPACING := 1250.0
 const CITY_NEIGHBORHOOD_COUNT := 5
 const WORLD_SIZE := Vector2(9000.0, 8500.0)
@@ -2222,7 +2223,7 @@ func _create_capture_mountain_environment(center: Vector3, mountain_height: floa
 
 
 func _create_capture_wrecked_vehicle(parent: Node3D, index: int, local_position: Vector3, yaw: float) -> void:
-	var wreck := Node3D.new()
+	var wreck := StaticBody3D.new()
 	wreck.name = "CityWreckedVehicle_%02d" % index
 	wreck.position = local_position
 	wreck.rotation.y = yaw
@@ -2231,6 +2232,20 @@ func _create_capture_wrecked_vehicle(parent: Node3D, index: int, local_position:
 	wreck.add_to_group("wise_city_capture_city_cover")
 	wreck.set_meta("vehicle_state", "wrecked_static_cover")
 	parent.add_child(wreck)
+	var vehicle_collision := CollisionShape3D.new()
+	vehicle_collision.name = "VehicleCollision"
+	var vehicle_box := BoxShape3D.new()
+	vehicle_box.size = Vector3(5.2, 1.6, 2.5)
+	vehicle_collision.shape = vehicle_box
+	vehicle_collision.position.y = 0.8
+	wreck.add_child(vehicle_collision)
+	var model_ids := ["compact_sedan", "family_suv", "delivery_van", "offroad_4x4",
+		"taxi_sedan", "police_sedan", "sport_coupe", "family_sedan"]
+	var paint_colors := ["#55483f", "#6b5143", "#485052", "#625a4d",
+		"#554b38", "#4a5055", "#493d38", "#55514b"]
+	if VEHICLE_VISUAL_FACTORY.apply_model(wreck, model_ids[(index - 1) % model_ids.size()],
+			paint_colors[(index - 1) % paint_colors.size()]):
+		return
 	var rust := _colored_material(Color("#68483b"), 0.86, 0.28)
 	var dark_rust := _colored_material(Color("#392f2c"), 0.94, 0.12)
 	_add_capture_static_box(wreck, "BurnedVehicleChassis", Vector3(0.0, 0.78, 0.0),
