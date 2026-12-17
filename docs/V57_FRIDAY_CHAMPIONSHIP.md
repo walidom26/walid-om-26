@@ -1,7 +1,7 @@
-# V57 — Twice-Weekly Six-Round Championship
+# V57 — Friday Six-Round Championship
 
 ## Schedule
-- Every Tuesday and Friday at 20:00 بتوقيت اللعبة.
+- Every Friday at 20:00 بتوقيت اللعبة.
 - Registration opens at 19:45 and closes at 20:00.
 - The game clock is internally aligned with Algeria's current civil time; player-facing labels must say only **توقيت اللعبة**.
 - Entry fee: $30,000, charged once per registered account. The schedule advertises the fee; the live V52 join endpoint still needs atomic debit integration before collection is active.
