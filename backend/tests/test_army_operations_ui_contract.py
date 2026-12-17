@@ -76,7 +76,7 @@ def test_army_duty_fleet_armory_records_and_leadership_use_server_apis():
     assert "ApiClient.fetch_v23_faction_records(" in records
     assert "ApiClient.fetch_v41_faction_service_points_ledger(" in records
     assert "ApiClient.fetch_v27_faction_roster()" in leadership
-    assert "ApiClient.set_v27_faction_member_rank(" in leadership
+    assert "ApiClient.set_v27_faction_member_rank(" not in leadership
     assert "ApiClient.set_v27_faction_member_unit(" in leadership
     assert "ApiClient.manage_v42_faction_member(" in leadership
     assert "ArmyFactionSystem." not in duty + vehicles + armory + records + leadership
