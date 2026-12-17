@@ -188,17 +188,23 @@ func _complete_capture(zone_id: String, team_key: String, state: Dictionary) -> 
 
 func _emit_reward_perks(team_key: String, zone_id: String, reward: Dictionary) -> void:
 	if int(reward.get("shop_seconds", 0)) > 0:
+		grant_timed_perk(team_key, "special_shop:" + zone_id, int(reward["shop_seconds"]))
 		perk_unlocked.emit(team_key, "special_shop:" + zone_id, int(reward["shop_seconds"]), 1.0)
 	if int(reward.get("trade_seconds", 0)) > 0:
+		grant_timed_perk(team_key, "special_trade:" + zone_id, int(reward["trade_seconds"]))
 		perk_unlocked.emit(team_key, "special_trade:" + zone_id, int(reward["trade_seconds"]), 1.0)
 	if int(reward.get("mission_seconds", 0)) > 0:
+		grant_timed_perk(team_key, "special_missions:" + zone_id, int(reward["mission_seconds"]))
 		perk_unlocked.emit(team_key, "special_missions:" + zone_id, int(reward["mission_seconds"]), 1.0)
 	if int(reward.get("shop_discount_percent", 0)) > 0:
+		grant_timed_perk(team_key, "weapon_shop_discount", int(reward.get("shop_seconds", 0)))
 		perk_unlocked.emit(team_key, "weapon_shop_discount", int(reward.get("shop_seconds", 0)), float(reward["shop_discount_percent"]))
 	if int(reward.get("buff_seconds", 0)) > 0:
 		if reward.has("buff_percent"):
+			grant_timed_perk(team_key, str(reward.get("buff_id", "capture_buff")), int(reward["buff_seconds"]))
 			perk_unlocked.emit(team_key, str(reward.get("buff_id", "capture_buff")), int(reward["buff_seconds"]), float(reward["buff_percent"]))
 		if reward.has("movement_percent"):
+			grant_timed_perk(team_key, "movement_speed", int(reward["buff_seconds"]))
 			perk_unlocked.emit(team_key, "movement_speed", int(reward["buff_seconds"]), float(reward["movement_percent"]))
 
 
