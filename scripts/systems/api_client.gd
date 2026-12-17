@@ -1051,6 +1051,17 @@ func respond_rp_faction_invite(invite_id: int, accepted: bool) -> Error:
     if invite_id <= 0: return ERR_INVALID_PARAMETER
     return _send("rp_faction_invite_respond", "/rp/faction-invites/%d/respond" % invite_id, HTTPClient.METHOD_POST, {"accepted":accepted}, true)
 
+func create_rp_medical_sale(target_account_id: int, item_id: String, quantity: int = 1) -> Error:
+    if target_account_id <= 0 or not item_id in ["medkit", "bandage", "medicine", "pills"] or quantity < 1 or quantity > 5: return ERR_INVALID_PARAMETER
+    return _send("rp_medical_sale", "/rp/medical-sales", HTTPClient.METHOD_POST, {"target_account_id":target_account_id,"item_id":item_id,"quantity":quantity}, true)
+
+func fetch_rp_pending_medical_sales() -> Error:
+    return _send("rp_medical_sales_pending", "/rp/medical-sales/pending", HTTPClient.METHOD_GET, {}, true)
+
+func respond_rp_medical_sale(sale_id: int, accepted: bool) -> Error:
+    if sale_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("rp_medical_sale_respond", "/rp/medical-sales/%d/respond" % sale_id, HTTPClient.METHOD_POST, {"accepted":accepted}, true)
+
 func police_set_restraint(target_account_id: int, action: String, reason: String) -> Error:
     if target_account_id <= 0 or not action in ["cuff", "uncuff"] or reason.strip_edges().length() < 5: return ERR_INVALID_PARAMETER
     return _send("police_restraints", "/police/restraints", HTTPClient.METHOD_POST, {"target_account_id":target_account_id,"action":action,"reason":reason.strip_edges()}, true)
