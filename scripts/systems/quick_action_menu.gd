@@ -8,7 +8,7 @@ const MUTED := Color("#AAB3C2")
 
 const ACTIONS := {
     "civilian": [
-        ["التفاعلات", "interactions"]
+        ["الإيموجي والرقصات والتحيات", "interactions"]
     ],
     "gang": [
         ["التفاعلات", "interactions"],
@@ -40,7 +40,6 @@ const ACTIONS := {
     "ems": [
         ["التفاعلات", "interactions"],
         ["علاج", "medical_treat"],
-        ["بيع دم", "medical_sell_blood"],
         ["بيع دواء", "medical_sell_medicine"],
         ["بيع حبوب", "medical_sell_pills"],
         ["تفعيل الطوارئ", "medical_emergency"],
@@ -154,7 +153,7 @@ func _rebuild_actions() -> void:
     _column.add_child(heading)
     for item in ACTIONS[faction]:
         var action_key := str(item[1])
-        if action_key in ["invite_faction", "invite_gang"] and rank < 12:
+        if action_key in ["invite_faction", "invite_gang"] and rank < 11:
             continue
         var button := Button.new()
         button.text = str(item[0])
