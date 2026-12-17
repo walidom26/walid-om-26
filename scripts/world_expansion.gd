@@ -2322,6 +2322,20 @@ func _create_capture_city_environment(center: Vector3) -> void:
 		Vector3(0.0, 0.1, 42.0), Vector3(2.8, 0.2, 18.0), _get_material(ASPHALT), false)
 	alley.add_to_group("wise_city_capture_landmarks")
 	alley.set_meta("passage_width_m", 2.8)
+	for street_index in range(3):
+		var street := Area3D.new()
+		street.name = "CityCaptureMainStreet_%02d" % (street_index + 1)
+		street.position = Vector3(-55.0 + float(street_index) * 55.0, 1.5, 0.0)
+		street.add_to_group("wise_city_capture_control_streets")
+		street.set_meta("capture_zone_id", "city")
+		street.set_meta("street_id", "city_street_%02d" % (street_index + 1))
+		street.set_meta("authority", "server_required")
+		var street_shape := CollisionShape3D.new()
+		var street_box := BoxShape3D.new()
+		street_box.size = Vector3(10.0, 3.0, 90.0)
+		street_shape.shape = street_box
+		street.add_child(street_shape)
+		district.add_child(street)
 
 
 func _create_capture_port_environment(center: Vector3) -> void:
