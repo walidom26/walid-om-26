@@ -81,9 +81,9 @@ class FactionLawEnforcementV61Tests(unittest.TestCase):
         self.assertIn("assessed_amount = data.amount * (GUARD_PUNISHMENT_MULTIPLIER if action_faction == \"republican_guard\" else 1)", BACKEND)
         self.assertIn('"multiplier": GUARD_PUNISHMENT_MULTIPLIER', BACKEND)
         main = (ROOT / "scripts" / "main.gd").read_text(encoding="utf-8")
-        self.assertIn("duration.min_value = 10", main)
-        self.assertIn("duration.max_value = 40", main)
-        self.assertIn("duration.value = 10", main)
+        self.assertIn('duration.add_item("10 دقائق", 10)', main)
+        self.assertIn('duration.add_item("20 دقيقة", 20)', main)
+        self.assertIn('duration.add_item("40 دقيقة", 40)', main)
         self.assertIn("10 أو 20 أو 40 دقيقة", main)
 
     def test_guard_rank_five_can_issue_audited_fines(self):
