@@ -73,7 +73,7 @@ func _build() -> void:
     _menu_button.name = "QuickActionsButton"
     _menu_button.text = "⋮"
     _menu_button.tooltip_text = "الإجراءات المتاحة حسب الفصيل والرتبة"
-    _menu_button.custom_minimum_size = Vector2(58, 58)
+    _menu_button.custom_minimum_size = Vector2(48, 48)
     _menu_button.add_theme_font_size_override("font_size", 30)
     _menu_button.add_theme_color_override("font_color", GOLD)
     _menu_button.add_theme_stylebox_override("normal", _circle_style(false))
@@ -117,12 +117,12 @@ func _layout_controls() -> void:
         return
     var view := _root.get_viewport_rect().size
     # A separate circular button directly beside the push-to-talk control.
-    _menu_button.position = Vector2(maxf(8.0, _voice_button.position.x - 66.0), _voice_button.position.y)
-    _menu_button.size = Vector2(58, 58)
+    _menu_button.position = Vector2(maxf(8.0, _voice_button.position.x - 41.0), maxf(8.0, _voice_button.position.y - 60.0))
+    _menu_button.size = Vector2(48, 48)
     var panel_width := minf(310.0, maxf(230.0, view.x - 24.0))
     var available_height := maxf(120.0, _menu_button.position.y - 16.0)
     var panel_height := minf(430.0, minf(view.y * 0.62, available_height))
-    _panel.position = Vector2(clampf(_menu_button.position.x + 58.0 - panel_width, 12.0, maxf(12.0, view.x - panel_width - 12.0)), maxf(12.0, _menu_button.position.y - panel_height - 10.0))
+    _panel.position = Vector2(clampf(_menu_button.position.x + 48.0 - panel_width, 12.0, maxf(12.0, view.x - panel_width - 12.0)), maxf(12.0, _menu_button.position.y - panel_height - 10.0))
     _panel.size = Vector2(panel_width, panel_height)
 
 func _on_profile_changed(profile: Resource) -> void:
