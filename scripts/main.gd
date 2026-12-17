@@ -1662,6 +1662,32 @@ func _show_emote_window() -> void:
     intro.text = "اختر حركة. تظهر للاعبين القريبين عبر مزامنة العالم."
     intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     column.add_child(intro)
+    var emoji_title := Label.new()
+    emoji_title.text = "الإيموجيات السريعة"
+    emoji_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    column.add_child(emoji_title)
+    var emoji_grid := GridContainer.new()
+    emoji_grid.columns = 5
+    emoji_grid.add_theme_constant_override("h_separation", 5)
+    emoji_grid.add_theme_constant_override("v_separation", 5)
+    column.add_child(emoji_grid)
+    for emoji in ["😀", "😎", "😂", "😭", "😡", "❤️", "👍", "👎", "🙏", "👋", "🤝", "💪", "🔥", "🎉", "💯", "🚓", "🚑", "🚗", "😴", "🤔"]:
+        var emoji_button := Button.new()
+        emoji_button.text = emoji
+        emoji_button.custom_minimum_size = Vector2(48, 42)
+        emoji_button.pressed.connect(func():
+            var emoji_error: Error = ApiClient.send_world_chat("nearby", emoji)
+            if emoji_error == OK:
+                _set_status("تم إرسال الإيموجي للاعبين القريبين.")
+            else:
+                _set_status("تعذر إرسال الإيموجي: " + error_string(emoji_error))
+            window.hide()
+        )
+        emoji_grid.add_child(emoji_button)
+    var action_title := Label.new()
+    action_title.text = "الرقصات والتحيات وحركات الشخصية"
+    action_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    column.add_child(action_title)
     var actions := [
         ["تحية ودية", "greet", 3.0],
         ["تلويح باليد", "wave", 4.0],
