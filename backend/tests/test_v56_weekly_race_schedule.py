@@ -19,6 +19,7 @@ def test_friday_only_race_uses_game_clock_and_one_hundred_player_capacity():
     assert tuesday["weekdays"] == ["Friday"]
     assert friday["capacity"] == 100
     assert friday["recurrence"] == "weekly"
+    assert "entry_fee" not in friday
 
 
 def test_registration_opens_fifteen_minutes_before_race():
