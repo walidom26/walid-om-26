@@ -57,7 +57,9 @@ def test_server_checks_duty_training_unit_and_independent_command_review():
 
 def test_guard_custody_geometry_creates_distinct_collidable_front_bars():
     assert 'var bar_name := wing_name + "CustodyFrontBar_%02d" % bar_index' in GUARD
-    assert "if bar_index == 3 or bar_index == 12:" in GUARD
+    assert "if bar_index != 3 and bar_index != 12:" in GUARD
+    assert "if front_bar_count != 15:" in GUARD
+    assert "front_bar_count += 1" in GUARD
     assert "var collision_shape := CollisionShape3D.new()" in GUARD
     assert "body.add_child(collision_shape)" in GUARD
 
