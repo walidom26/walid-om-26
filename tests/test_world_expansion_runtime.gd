@@ -147,7 +147,7 @@ func _run() -> void:
         if wreck.get_node_or_null("VehicleVisual") != null:
             wreck_visual_count += 1
         var wreck_shape := wreck.get_node_or_null("VehicleCollision") as CollisionShape3D
-        if wreck_shape == null or not wreck_shape.shape is BoxShape3D:
+        if wreck_shape == null or not (wreck_shape.shape is BoxShape3D):
             wreck_collision_valid = false
     _check(wreck_visual_count >= 6 and wreck_collision_valid,
         "معظم سيارات الحطام تستخدم موديلات GLB الأصلية مع تصادم مركبات فعلي")
