@@ -73,6 +73,18 @@ def main() -> None:
                              json={"channel_id": "faction:police"})
     assert own_police.status_code == 200, own_police.text
     assert own_police.json()["room"] == "wise-main-faction-police"
+    # The same faction on another game server must receive a different LiveKit room.
+    with SessionLocal() as db:
+        db.get(Account, police_id).server_id = "elite"
+        db.commit()
+    elite_police = client.post("/v67/radio/token", headers=auth(police_token),
+                               json={"channel_id": "faction:police"})
+    assert elite_police.status_code == 200, elite_police.text
+    assert elite_police.json()["room"] == "wise-elite-faction-police"
+    assert elite_police.json()["room"] != own_police.json()["room"]
+    with SessionLocal() as db:
+        db.get(Account, police_id).server_id = "main"
+        db.commit()
     denied_other_faction = client.post("/v67/radio/token", headers=auth(police_token),
                                        json={"channel_id": "faction:ems"})
     assert denied_other_faction.status_code == 403, denied_other_faction.text
@@ -127,6 +139,17 @@ def main() -> None:
     world_voice = client.post("/v66/voice/world-token", headers=auth(outsider_token))
     assert world_voice.status_code == 200, world_voice.text
     assert world_voice.json()["room"] == "wise-city-world-main"
+    # City-wide proximity voice is also isolated across selected game servers.
+    with SessionLocal() as db:
+        db.get(Account, outsider_id).server_id = "elite"
+        db.commit()
+    elite_world_voice = client.post("/v66/voice/world-token", headers=auth(outsider_token))
+    assert elite_world_voice.status_code == 200, elite_world_voice.text
+    assert elite_world_voice.json()["room"] == "wise-city-world-elite"
+    assert elite_world_voice.json()["room"] != world_voice.json()["room"]
+    with SessionLocal() as db:
+        db.get(Account, outsider_id).server_id = "main"
+        db.commit()
     assert world_voice.json()["url"] == "ws://127.0.0.1:7880"
     assert world_voice.json()["mode"] == "world_push_to_talk"
     assert world_voice.json()["token"]
