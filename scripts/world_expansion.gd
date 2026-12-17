@@ -2150,8 +2150,8 @@ func _create_capture_mountain_environment(center: Vector3, mountain_height: floa
 			var angle := [-PI * 0.5, 0.15, PI * 0.78][route_index]
 			var radius := lerpf(130.0, 48.0, t)
 			var surface_y := mountain_height * (132.0 - radius) / (132.0 - 45.0)
-			var pos := Vector3(cos(angle) * radius, surface_y + 0.35, sin(angle) * radius)
-			var step_size := Vector3(8.0, 0.7, 4.2) if route_index == 0 else Vector3(3.8, 0.55, 2.8)
+			var pos := Vector3(cos(angle) * radius, surface_y + 0.06, sin(angle) * radius)
+			var step_size := Vector3(8.0, 0.12, 4.2) if route_index == 0 else Vector3(3.8, 0.12, 2.8)
 			var stair := _add_capture_static_box(hill, "MountainAscent_%d_Step_%02d" % [route_index + 1, step_index + 1],
 				pos, step_size, _get_material(CONCRETE))
 			stair.add_to_group("wise_city_capture_mountain_routes")
@@ -2304,7 +2304,7 @@ func _create_capture_city_environment(center: Vector3) -> void:
 		var angle := TAU * float(i) / 8.0
 		var pos := Vector3(cos(angle) * 51.0, 0.0, sin(angle) * 51.0)
 		_create_capture_wrecked_vehicle(district, i + 1, pos, angle)
-	# Six roadblocks plus twenty-four smaller secondary cover points.
+	# Six roadblocks plus twelve smaller secondary cover points.
 	for i in range(6):
 		var angle := TAU * float(i) / 6.0
 		var pos := Vector3(cos(angle) * 34.0, 0.0, sin(angle) * 34.0)
