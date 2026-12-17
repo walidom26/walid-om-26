@@ -84,7 +84,7 @@ static func _cell_levels(root: Node3D, offset: Vector3, center: Vector3, prefix:
     for floor_index in range(floors):
         var floor_y := float(floor_index) * FLOOR_HEIGHT
         for side in [-1.0, 1.0]:
-            for cell_index in range(cells_per_floor / 2):
+            for cell_index in range(int(cells_per_floor / 2)):
                 var z := -8.0 + float(cell_index) * 4.0
                 var cell_center := center + Vector3(side * 13.0, floor_y, z)
                 var cell_number := int((side + 1.0) * 2.5) * 5 + cell_index + 1
