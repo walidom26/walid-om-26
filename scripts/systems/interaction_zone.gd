@@ -6,7 +6,7 @@ class_name InteractionZone
 @export var zone_title: String = "تفاعل"
 @export var action_key: StringName = &"open"
 @export var required_faction: String = ""
-@export_range(1, 14, 1) var minimum_rank: int = 1
+@export_range(0, 13, 1) var minimum_rank: int = 0
 @export var permission_key: String = ""
 @export var activation_payload: Dictionary = {}
 @export var zone_color: Color = Color("#0088FF")
