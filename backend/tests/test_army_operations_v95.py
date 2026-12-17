@@ -7,7 +7,7 @@ os.environ["JWT_SECRET"] = "test-secret-army-operations-v95"
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select, update, func
-from app.main import app, SessionLocal, Base, Account, Profile, FactionMembership, FactionMemberUnit, V23FactionTraining, V23ArmyOperation, V23ArmyEquipmentLease
+from app.main import app, SessionLocal, Base, Account, Profile, FactionMembership, FactionMemberUnit, V23FactionTraining, V23ArmyOperation, V23ArmyEquipmentLease, FactionVehicleLease
 
 client = TestClient(app)
 
@@ -60,6 +60,30 @@ with SessionLocal() as db:
         V23ArmyEquipmentLease.item_id == "radio",
     ))
     assert lease is not None and lease.active is False and lease.quantity == 0
+
+# Ending duty automatically returns Army equipment and any active faction vehicle.
+with SessionLocal() as db:
+    db.add(V23FactionTraining(account_id=commander_id, faction_id="army", course_id="army_basic", score=3, passed=True))
+    db.commit()
+reissued = client.post("/v23/army/armory", headers=headers(commander), json={"item_id":"radio","quantity":2,"action":"issue"})
+assert reissued.status_code == 200, reissued.text
+vehicle_checkout = client.post("/v27/factions/vehicles/checkout", headers=headers(commander), json={"model_id":"army_suv"})
+assert vehicle_checkout.status_code == 200, vehicle_checkout.text
+duty_end = client.post("/v27/factions/duty/end", headers=headers(commander))
+assert duty_end.status_code == 200, duty_end.text
+assert duty_end.json()["equipment_returned"] == 1
+assert duty_end.json()["vehicle_returned"] is True
+assert "army_suv" in duty_end.json()["returned_vehicles"]
+with SessionLocal() as db:
+    lease = db.scalar(select(V23ArmyEquipmentLease).where(
+        V23ArmyEquipmentLease.account_id == commander_id,
+        V23ArmyEquipmentLease.item_id == "radio",
+    ))
+    assert lease is not None and lease.active is False and lease.quantity == 0
+    vehicle_lease = db.scalar(select(FactionVehicleLease).where(
+        FactionVehicleLease.lease_token == vehicle_checkout.json()["lease_token"]
+    ))
+    assert vehicle_lease is not None and vehicle_lease.active is False
 
 # The new specialist courses are server-scored and persist as qualifications.
 exam = client.get("/v23/factions/training/army_security", headers=headers(leader))
