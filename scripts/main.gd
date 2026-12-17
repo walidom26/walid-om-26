@@ -2192,7 +2192,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         "v27_faction_tasks": _show_police_task_board(payload)
         "v27_faction_task_claim": _online_feedback("تم حجز المهمة على الخادم. بعد تنفيذ RP سجّل تقريرها من واجهة المهام.")
         "v27_faction_task_complete":
-            _online_feedback("تم حفظ تقرير إتمام المهمة واحتساب نقاط الشرطة المؤهلة على الخادم.")
+            _online_feedback("تم حفظ تقرير إتمام المهمة واحتساب نقاط الخدمة للفصيل على الخادم.")
             ApiClient.fetch_v27_faction_tasks()
         "v27_faction_fleet": _show_police_fleet(payload)
         "v27_faction_vehicle_return":
@@ -4824,10 +4824,21 @@ func _show_police_fleet(payload: Dictionary) -> void:
     column.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     column.add_theme_constant_override("separation", 8)
     window.add_child(column)
-    var active: Dictionary = payload.get("active_checkout", {})
+    var active_value: Variant = payload.get("active_checkout", null)
+    var active: Dictionary = active_value if active_value is Dictionary else {}
     var header := Label.new()
     header.text = "العهدة النشطة: " + (str(active.get("model_id", "لا توجد")) if not active.is_empty() else "لا توجد")
     column.add_child(header)
+    if not active.is_empty():
+        var return_vehicle := Button.new()
+        return_vehicle.text = "إرجاع الآلية الحالية وإقفال العهدة"
+        return_vehicle.custom_minimum_size.y = 48
+        return_vehicle.pressed.connect(func():
+            window.queue_free()
+            var err := ApiClient.return_v27_faction_vehicle()
+            if err != OK: _set_status("تعذر إرجاع الآلية: " + str(err))
+        )
+        column.add_child(return_vehicle)
     var scroll := ScrollContainer.new()
     scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
     column.add_child(scroll)
@@ -5665,21 +5676,26 @@ func _army_label(column: VBoxContainer, text_value: String) -> void:
     column.add_child(label)
 
 func _show_army_command_window() -> void:
-    var ui := _army_window("WISE CITY ARMY | نظام القيادة والخدمة")
+    var ui := _army_window("WISE CITY ARMY | الانضمام والقيادة")
     var column: VBoxContainer = ui.column
-    _army_label(column, ArmyFactionSystem.summary())
-    _army_label(column, "الرتب: %d | الوحدات: %d | المهام: %d" % [ArmyFactionSystem.RANKS.size(), ArmyFactionSystem.UNITS.size(), ArmyFactionSystem.MISSIONS.size()])
-    for unit_id in ArmyFactionSystem.UNITS:
-        var unit: Dictionary = ArmyFactionSystem.UNITS[unit_id]
-        _army_label(column, "• %s — %s" % [str(unit.name), str(unit.description)])
-    var apply := Button.new()
-    apply.text = "إرسال طلب انضمام للجيش"
-    apply.pressed.connect(func(): _set_status("تم إرسال طلب الجيش محلياً" if ArmyFactionSystem.apply("طلب من لوحة الهاتف") else "لديك طلب سابق أو عضوية قائمة"))
-    column.add_child(apply)
-    var close := Button.new()
-    close.text = "إغلاق"
-    close.pressed.connect(func(): ui.window.queue_free())
-    column.add_child(close)
+    if ApiClient.access_token.is_empty():
+        _army_label(column, "سجّل الدخول أولاً. طلب الانضمام والمقابلة الصوتية يعتمدان على حسابك.")
+    else:
+        _army_label(column, "طلبات الانضمام والعضوية والتعيينات تُدار على الخادم، ولا تُسجل عضوية محلية.")
+        var apply := Button.new()
+        apply.text = "بدء طلب الانضمام إلى الجيش"
+        apply.pressed.connect(func():
+            var err := ApiClient.sign_faction_recruitment("army")
+            if err != OK: _set_status("تعذر بدء طلب الانضمام: " + str(err))
+        )
+        column.add_child(apply)
+        var leadership := Button.new()
+        leadership.text = "فتح لوحة قيادة الجيش"
+        leadership.pressed.connect(func():
+            ui.window.queue_free()
+            _show_army_leadership_window()
+        )
+        column.add_child(leadership)
     ui.window.popup_centered()
 
 func _show_army_duty_window() -> void:
