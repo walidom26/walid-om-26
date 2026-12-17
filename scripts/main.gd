@@ -5202,25 +5202,33 @@ func _show_police_custody_panel(payload: Dictionary, show_roster: bool) -> void:
     var window: Window = ui["window"]
     var column: VBoxContainer = ui["column"]
     if not show_roster:
-        var active := bool(payload.get("active", false))
+        var active := bool(payload.get("active", payload.get("in_custody", false)))
         var status := Label.new()
-        status.text = "حالة التوقيف: %s" % ("نشط — المتبقي %d ثانية" % int(payload.get("seconds_remaining", 0)) if active else "لا يوجد توقيف نشط")
+        status.text = "حالة التوقيف: %s" % ("نشط — المتبقي %d ثانية" % int(payload.get("seconds_remaining", payload.get("remaining_seconds", 0))) if active else "لا يوجد توقيف نشط")
         status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
         column.add_child(status)
         if active:
+            var facility_names := {
+                "police_civilian":"سجن الشرطة",
+                "guard_civilian":"سجن المواطنين للحرس الجمهوري",
+                "guard_government":"السجن الحكومي للحرس الجمهوري",
+            }
+            var cell_info := Label.new()
+            cell_info.text = "%s | الزنزانة %02d | الطابق %d" % [
+                str(facility_names.get(str(payload.get("facility", "")), "منشأة التوقيف")),
+                int(payload.get("cell_number", 0)),
+                int(payload.get("floor_number", 0)),
+            ]
+            cell_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+            column.add_child(cell_info)
             var reason := Label.new()
             reason.text = "السبب: " + str(payload.get("reason", ""))
             reason.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
             column.add_child(reason)
-        var surrender := Button.new()
-        surrender.text = "تسليم ذاتي (يتطلب أمراً أو حكماً قائماً)"
-        surrender.custom_minimum_size.y = 48
-        surrender.pressed.connect(func():
-            window.queue_free()
-            var err: Error = ApiClient.surrender_v23_police_custody()
-            if err != OK: _set_status("تعذر إرسال طلب التسليم الذاتي: " + str(err))
-        )
-        column.add_child(surrender)
+        var surrender_note := Label.new()
+        surrender_note.text = "التسليم الذاتي للأحكام القضائية يُدار من سجل المحكمة؛ لا يمكن تجاوز الحجز النشط من هذه النافذة."
+        surrender_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+        column.add_child(surrender_note)
         var manage := Button.new()
         manage.text = "فتح سجل التوقيف وإجراءات الضبط (للمصرح لهم)"
         manage.custom_minimum_size.y = 48
@@ -5239,7 +5247,14 @@ func _show_police_custody_panel(payload: Dictionary, show_roster: bool) -> void:
         for booking in roster:
             if not booking is Dictionary: continue
             var line := Label.new()
-            line.text = "الحساب #%d | متبقٍ %d ثانية | %s" % [int(booking.get("target_account_id", 0)), int(booking.get("seconds_remaining", 0)), str(booking.get("reason", ""))]
+            line.text = "الحساب #%d | %s | زنزانة %02d / طابق %d | متبقٍ %d ثانية | %s" % [
+                int(booking.get("target_account_id", 0)),
+                str(booking.get("facility", "منشأة التوقيف")),
+                int(booking.get("cell_number", 0)),
+                int(booking.get("floor_number", 0)),
+                int(booking.get("seconds_remaining", 0)),
+                str(booking.get("reason", "")),
+            ]
             line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
             column.add_child(line)
             var release := Button.new()
@@ -5278,12 +5293,16 @@ func _show_police_custody_panel(payload: Dictionary, show_roster: bool) -> void:
         )
         column.add_child(uncuff_button)
         var duration_input := SpinBox.new()
-        duration_input.min_value = 60
-        duration_input.max_value = 86400
-        duration_input.step = 60
-        duration_input.value = 300
-        duration_input.prefix = "المدة بالثواني: "
+        duration_input.min_value = 5
+        duration_input.max_value = 20
+        duration_input.step = 5
+        duration_input.value = 5
+        duration_input.suffix = " دقيقة"
         column.add_child(duration_input)
+        var custody_policy := Label.new()
+        custody_policy.text = "مدد سجن الشرطة المعتمدة: 5 أو 10 أو 20 دقيقة. يجب تقييد اللاعب أولاً؛ الخادم يرفض أي مدة أخرى."
+        custody_policy.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+        column.add_child(custody_policy)
         var book := Button.new()
         book.text = "إرسال طلب التوقيف للخادم"
         book.custom_minimum_size.y = 48
@@ -5292,7 +5311,7 @@ func _show_police_custody_panel(payload: Dictionary, show_roster: bool) -> void:
             var reason_text := reason_input.text.strip_edges()
             var duration := int(duration_input.value)
             window.queue_free()
-            var err: Error = ApiClient.book_v23_police_custody(account_id, reason_text, duration)
+            var err: Error = ApiClient.transfer_player_to_custody(account_id, "civilian", reason_text, duration)
             if err != OK: _set_status("بيانات التوقيف غير صالحة أو تعذر إرسالها: " + str(err))
         )
         column.add_child(book)
@@ -5897,6 +5916,12 @@ func _show_guard_custody_window(prison_type: String) -> void:
         var error_code: Error = ApiClient.transfer_player_to_custody(int(target.text), prison_type, reason.text, int(duration.value))
         _guard_request_status("نقل إلى السجن", error_code))
     column.add_child(arrest)
+    var release := Button.new()
+    release.text = "الإفراج المصرح عن اللاعب"
+    release.pressed.connect(func():
+        var error_code: Error = ApiClient.release_v23_police_custody(int(target.text))
+        _guard_request_status("الإفراج من منشأة الحرس", error_code))
+    column.add_child(release)
     var roster := Button.new()
     roster.text = "عرض قائمة المطلوبين"
     roster.pressed.connect(func():
