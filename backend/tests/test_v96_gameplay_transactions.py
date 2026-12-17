@@ -155,7 +155,7 @@ def test_player_reports_and_licenses_are_locked_and_server_scoped():
     assert "Depends(serialized_write_db_dep)" in review_report
     assert "Account.server_id==actor.server_id).with_for_update()" in review_report
     assert "Depends(serialized_write_db_dep)" in request_license
-    assert "PlayerLicense.status.in_([\\"pending\\",\\"approved\\"])).with_for_update()" in request_license
+    assert 'PlayerLicense.status.in_(["pending","approved"])).with_for_update()' in request_license
     assert "Depends(serialized_write_db_dep)" in review_license
     assert "Account.server_id==actor.server_id).with_for_update()" in review_license
 
