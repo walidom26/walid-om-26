@@ -2094,6 +2094,7 @@ func _add_capture_rock(parent: Node3D, object_name: String, local_position: Vect
 	body.name = object_name
 	body.position = local_position
 	body.add_to_group("wise_city_capture_cover")
+	body.add_to_group("wise_city_capture_mountain_cover")
 	body.set_meta("cover_class", "primary" if large_cover else "secondary")
 	var visual := MeshInstance3D.new()
 	visual.name = "RockMesh"
@@ -2132,8 +2133,8 @@ func _create_capture_mountain_environment(center: Vector3, mountain_height: floa
 	hill_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	hill.add_child(hill_mesh)
 	var hill_collision := CollisionShape3D.new()
-	var hill_shape := SphereShape3D.new()
-	hill_shape.radius = 132.0
+	var hill_shape := ConcavePolygonShape3D.new()
+	hill_shape.set_faces(sphere.get_faces())
 	hill_collision.shape = hill_shape
 	hill.add_child(hill_collision)
 	add_child(hill)
@@ -2165,7 +2166,7 @@ func _create_capture_mountain_environment(center: Vector3, mountain_height: floa
 	tower.add_to_group("wise_city_capture_landmarks")
 	tower.set_meta("tower_height_m", 6.0)
 	hill.add_child(tower)
-	_add_capture_static_box(tower, "WoodenTowerDeck", Vector3(0, 3.2, 0), Vector3(4.2, 0.3, 4.2), _get_material("wood"))
+	_add_capture_static_box(tower, "WoodenTowerDeck", Vector3(0, 3.2, 0), Vector3(4.2, 0.3, 4.2), _colored_material(Color("#76583f"), 0.92, 0.0))
 	for x in [-1.8, 1.8]:
 		for z in [-1.8, 1.8]:
 			_add_capture_static_box(tower, "WoodenTowerPost", Vector3(x, 1.6, z), Vector3(0.22, 3.2, 0.22), _get_material("wood"))
@@ -2235,7 +2236,7 @@ func _create_capture_city_environment(center: Vector3) -> void:
 		var angle := TAU * float(i) / 8.0
 		var pos := Vector3(cos(angle) * 51.0, 0.0, sin(angle) * 51.0)
 		var wreck := _add_capture_static_box(district, "CityWreckedVehicle_%02d" % (i + 1),
-			pos, Vector3(5.2, 1.5, 2.5), _get_material("rusted_metal"))
+			pos, Vector3(5.2, 1.5, 2.5), _colored_material(Color("#68483b"), 0.86, 0.28))
 		wreck.add_to_group("wise_city_capture_wrecked_vehicles")
 		wreck.rotation.y = angle
 	# Six roadblocks plus twenty-four smaller secondary cover points.
@@ -2243,9 +2244,9 @@ func _create_capture_city_environment(center: Vector3) -> void:
 		var angle := TAU * float(i) / 6.0
 		var pos := Vector3(cos(angle) * 34.0, 0.0, sin(angle) * 34.0)
 		_add_capture_static_box(district, "CityRoadBarrier_%02d" % (i + 1), pos,
-			Vector3(5.0, 1.2, 0.8), _get_material("traffic_barrier"))
-	for i in range(24):
-		var angle := TAU * float(i) / 24.0
+			Vector3(5.0, 1.2, 0.8), _colored_material(Color("#d0a044"), 0.78, 0.12))
+	for i in range(12):
+		var angle := TAU * float(i) / 12.0
 		var pos := Vector3(cos(angle) * 61.0, 0.0, sin(angle) * 61.0)
 		var cover := _add_capture_static_box(district, "CitySecondaryCover_%02d" % (i + 1),
 			pos, Vector3(1.5, 1.1, 1.5), _get_material(CONCRETE))
@@ -2271,7 +2272,7 @@ func _create_capture_port_environment(center: Vector3) -> void:
 			var index := row * 9 + column + 1
 			var pos := Vector3(-64.0 + float(column) * 16.0, 3.0, -38.0 + float(row) * 18.0)
 			var container := _add_capture_static_box(port, "PortFreightContainer_%02d" % index,
-				pos, Vector3(12.0, 6.0, 2.6), _get_material("shipping_container"))
+				pos, Vector3(12.0, 6.0, 2.6), _colored_material(Color("#315a70"), 0.82, 0.25))
 			container.add_to_group("wise_city_capture_port_containers")
 			container.set_meta("climbable_surface", true)
 			container.set_meta("container_index", index)
