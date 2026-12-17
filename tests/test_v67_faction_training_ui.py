@@ -45,3 +45,31 @@ def test_api_and_backend_persist_exam_results():
     assert '@app.get("/v23/factions/training/{course_id}")' in V23
     assert '@app.post("/v23/factions/training/{course_id}/submit")' in V23
     assert 'row.score, row.passed, row.completed_at = score, passed, datetime.now(timezone.utc)' in V23
+
+
+def test_army_missions_use_authoritative_v27_task_board():
+    assert 'func _show_army_missions_window() -> void:' in MAIN
+    army_window = MAIN.split('func _show_army_missions_window() -> void:', 1)[1].split('func _show_army_armory_window()', 1)[0]
+    assert 'ApiClient.fetch_v27_faction_tasks()' in army_window
+    assert 'ArmyFactionSystem.claim_mission(' not in army_window
+    assert 'ArmyFactionSystem.complete_mission(' not in army_window
+    assert 'func fetch_v27_faction_tasks()' in API
+
+
+def test_server_task_completion_checks_assignment_and_awards_army_service_points():
+    assert '@app.get("/v27/factions/tasks")' in V27
+    assert '@app.post("/v27/factions/tasks/claim")' in V27
+    assert '@app.post("/v27/factions/tasks/complete")' in V27
+    assert 'row["assigned_account_id"]!=account.id' in V27
+    assert '("army", "حراسة المحيط"): 20' in V27
+    assert '("army", "جولة إمداد"): 30' in V27
+    assert '("army", "تدريب الوحدة"): 25' in V27
+
+
+def test_army_operations_dashboard_requires_server_and_submits_real_reports():
+    army_window = MAIN.split('func _show_army_missions_window() -> void:', 1)[1].split('func _show_army_armory_window()', 1)[0]
+    assert 'يجب تسجيل الدخول أولاً' in army_window
+    assert 'report_input.text' in army_window
+    assert 'stage_note.text' in army_window
+    assert 'ArmyFactionSystem.complete_mission(' not in army_window
+    assert '"v95_army_operation_join":' in MAIN
