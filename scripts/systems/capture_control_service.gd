@@ -73,6 +73,10 @@ func player_exit_zone(zone_id: String, player_id: int) -> void:
 func set_street_control(zone_id: String, team_key: String, street_id: String, controlled: bool) -> bool:
 	if not _is_authority() or not _zones.has(zone_id) or team_key.strip_edges().is_empty() or street_id.strip_edges().is_empty():
 		return false
+	var config: Dictionary = _zones[zone_id]["config"]
+	var allowed_control_ids: Array = config.get("control_ids", [])
+	if allowed_control_ids.is_empty() or street_id not in allowed_control_ids:
+		return false
 	var controls: Dictionary = _zones[zone_id]["street_control"]
 	if not controls.has(team_key):
 		controls[team_key] = {}
