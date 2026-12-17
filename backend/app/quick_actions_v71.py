@@ -139,7 +139,10 @@ def install(app, ns):
             RPDocumentRequest.status == "pending",
             RPDocumentRequest.expires_at > now).limit(1))
         if pending:
-            return {"success": True, "request_id": pending.id, "status": "pending"}
+            pending_selection = db.get(RPDocumentSelection, pending.id)
+            if pending_selection and pending_selection.document_type == data.document_type:
+                return {"success": True, "request_id": pending.id, "status": "pending"}
+            raise HTTPException(409, "يوجد طلب وثائق آخر قيد الانتظار لهذا اللاعب")
         row = RPDocumentRequest(requester_id=account.id, target_id=target.id,
                                 faction_id=member.faction_id, status="pending",
                                 created_at=now, expires_at=now + 60)
