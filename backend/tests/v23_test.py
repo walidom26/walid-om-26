@@ -64,6 +64,16 @@ assert r.status_code==200,r.text
 lease=c.post("/factions/garage/dispatch",headers=h(police),json={"model_id":"swat_van"})
 assert lease.status_code==200,lease.text
 assert c.post("/factions/garage/return",headers=h(police),json={"lease_token":lease.json()["lease_token"]}).status_code==200
+# Fine actions verify live same-room proximity and push the fine notice to the target.
+class FineTestSocket:
+    async def send_text(self, message):
+        return None
+fine_actor_socket = FineTestSocket()
+fine_target_socket = FineTestSocket()
+live_world.by_account[pid] = ("main", fine_actor_socket)
+live_world.by_account[tid] = ("main", fine_target_socket)
+live_world.last_pose[pid] = (0.0, 0.0, 0.0, time.monotonic(), 1)
+live_world.last_pose[tid] = (2.0, 0.0, 0.0, time.monotonic(), 1)
 # Quick-action fines require public rank 2, but do not force the officer into a traffic sub-unit.
 with SessionLocal() as db:
     db.get(FactionMembership,pid).rank=2
