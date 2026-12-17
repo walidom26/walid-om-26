@@ -1988,8 +1988,15 @@ func _create_onestate_capture_points() -> void:
 		area.monitoring = true
 		area.monitorable = true
 		area.add_to_group("onestate_capture_points")
+		area.add_to_group("public_capture_points")
 		area.add_to_group("world_control_points")
 		area.add_to_group("wise_city_capture_zones")
+		area.set_meta("capture_system", "public_faction_capture")
+		area.set_meta("territory_system", "independent_from_gang_territories")
+		area.set_meta("owner_display_policy", "government_generic_gang_named")
+		area.set_meta("reward_policy", "government_participants_only_gang_all_members")
+		area.set_meta("fixed_world_location", true)
+		area.set_meta("open_to_all_eligible_factions", true)
 		area.set_meta("control_point_id", "onestate_capture_" + zone_id)
 		area.set_meta("capture_zone_id", zone_id)
 		area.set_meta("control_point_name", str(config["name"]))
