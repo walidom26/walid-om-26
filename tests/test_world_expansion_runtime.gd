@@ -79,6 +79,8 @@ func _run() -> void:
             or not is_equal_approx(cylinder.radius, expected_radius)
             or not is_equal_approx(ring.outer_radius, expected_radius)
             or str(point.get_meta("capture_mode", "")) != "server_authoritative_faction_control"
+            or str(point.get_meta("combat_policy", "")) != "pvp_when_contested"
+            or str(point.get_meta("combat_state_authority", "")) != "server_required"
             or not point.monitoring):
             capture_zones_have_correct_geometry = false
         _check(is_equal_approx(float(point.get_meta("capture_diameter_m", 0.0)), expected_radius * 2.0),
@@ -101,6 +103,9 @@ func _run() -> void:
     _check(get_nodes_in_group("wise_city_capture_mountain_terrain").size() == 1
         and get_nodes_in_group("wise_city_capture_supply_crates").size() == 1,
         "تضاريس الجبل وصندوق الذخيرة ذي إعادة الظهور مسجلان")
+    var mountain_hills := get_nodes_in_group("wise_city_capture_mountain_terrain")
+    _check(mountain_hills.size() == 1 and is_equal_approx(float(mountain_hills[0].get_meta("height_m", 0.0)), 45.0),
+        "ارتفاع جبل الاستيلاء مضبوط على 45 متراً ضمن المجال المطلوب")
     var ascent_routes := get_nodes_in_group("wise_city_capture_mountain_routes")
     var route_names := {}
     for route_step in ascent_routes:
@@ -124,6 +129,14 @@ func _run() -> void:
         and get_nodes_in_group("wise_city_capture_control_lanes").size() == 3
         and get_nodes_in_group("wise_city_capture_heavy_trucks").size() == 2,
         "الميناء يضم 45 حاوية وثلاثة ممرات سيطرة وشاحنتين")
+    _check(get_nodes_in_group("wise_city_capture_port_cranes").size() == 1
+        and is_equal_approx(float(get_nodes_in_group("wise_city_capture_port_cranes")[0].get_meta("height_m", 0.0)), 20.0),
+        "رافعة الميناء بارتفاع 20 متراً")
+    _check(get_nodes_in_group("wise_city_capture_taverns").size() == 1
+        and get_nodes_in_group("wise_city_capture_narrow_alleys").size() == 1,
+        "حانة وزقاق خلفي ضيق داخل ساحة استيلاء المدينة")
+    _check(get_nodes_in_group("wise_city_capture_cover").size() == 91,
+        "إجمالي التغطية المادية: 20 جبلاً و26 مدينة و45 حاوية ميناء")
     _check(int(summary.get("capture_zone_boundaries", 0)) == 3,
         "كل منطقة استيلاء لها حد دائري مرئي مستقل")
 
