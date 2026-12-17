@@ -368,6 +368,10 @@ func _create_traffic_direction_signs() -> void:
 		var sign := Node3D.new()
 		sign.name = "TrafficDirectionSign_%02d" % (index + 1)
 		sign.position = sign_positions[index]
+		if absf(sign_positions[index].x) > absf(sign_positions[index].z):
+			sign.rotation.y = PI * 0.5 if sign_positions[index].x < 0.0 else -PI * 0.5
+		else:
+			sign.rotation.y = 0.0 if sign_positions[index].z < 0.0 else PI
 		sign.add_to_group("wise_city_traffic_direction_signs")
 		sign.set_meta("sign_id", "direction_sign_%02d" % (index + 1))
 		sign.set_meta("destination", destinations[index % destinations.size()])
