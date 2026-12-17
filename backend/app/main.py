@@ -3747,7 +3747,7 @@ def rp_nearby_players(account: Account = Depends(current_account), db: Session =
         distance = math.sqrt(dx * dx + dy * dy + dz * dz)
         if distance > safe_radius:
             continue
-        profile = db.get(Profile, target_id)
+        profile = db.scalar(select(Profile).where(Profile.account_id == target_id))
         if profile is None:
             continue
         membership = db.get(FactionMembership, target_id)
