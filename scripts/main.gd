@@ -1386,23 +1386,41 @@ func _on_quick_action_requested(action_key: String) -> void:
 
 
 func _show_quick_document_type_picker() -> void:
-    var dialog := ConfirmationDialog.new()
+    var dialog := Window.new()
     dialog.title = "اختيار الوثيقة المطلوبة"
-    dialog.dialog_text = "حدد نوع الوثيقة التي تريد طلبها من اللاعب."
     dialog.size = Vector2i(340, 230)
+    var margin := MarginContainer.new()
+    margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    margin.add_theme_constant_override("margin_left", 14)
+    margin.add_theme_constant_override("margin_right", 14)
+    margin.add_theme_constant_override("margin_top", 14)
+    margin.add_theme_constant_override("margin_bottom", 14)
+    dialog.add_child(margin)
     var column := VBoxContainer.new()
-    column.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     column.add_theme_constant_override("separation", 10)
-    dialog.add_child(column)
+    margin.add_child(column)
+    var prompt := Label.new()
+    prompt.text = "حدد نوع الوثيقة التي تريد طلبها من اللاعب القريب."
+    prompt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    column.add_child(prompt)
     var choice := OptionButton.new()
     choice.add_item("بطاقة التعريف", 0)
     choice.add_item("رخصة السياقة", 1)
     choice.add_item("رخصة السلاح", 2)
     column.add_child(choice)
-    dialog.confirmed.connect(func():
+    var submit := Button.new()
+    submit.text = "اختيار لاعب قريب"
+    submit.pressed.connect(func():
         pending_document_type = ["identity", "driving_license", "weapon_permit"][choice.get_selected_id()]
+        dialog.queue_free()
         _fetch_nearby_for_quick_action("documents")
     )
+    column.add_child(submit)
+    var cancel := Button.new()
+    cancel.text = "إلغاء"
+    cancel.pressed.connect(func(): dialog.queue_free())
+    column.add_child(cancel)
+    dialog.close_requested.connect(func(): dialog.queue_free())
     add_child(dialog)
     dialog.popup_centered()
 
