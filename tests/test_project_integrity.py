@@ -762,3 +762,19 @@ require('button_down.connect(_on_talk_pressed)' in radio_ui and 'button_up.conne
 require('var _radio_room: Object' in voice_client and 'radio_voice_connected' in voice_client and 'world_voice_mode' in voice_client, "radio and city voice maintain independent LiveKit rooms")
 require('local_voice_position.distance_to(remote_position)' in voice_client and 'position_age_ms > 1500' in voice_client, "city voice attenuates distant speakers and mutes stale position data")
 print("V65–V69 voice, radio, interview-audio and session-ownership static checks passed.")
+
+
+# V70 premium mobile quick-action dock and faction/rank visibility contract.
+quick_actions = ROOT / "scripts/systems/quick_action_menu.gd"
+require(quick_actions.is_file(), "V70 mobile quick-action dock module exists")
+quick_action_source = quick_actions.read_text(encoding="utf-8")
+for faction_id in ["civilian", "gang", "army", "police", "republican_guard", "ems"]:
+    require(f'"{faction_id}": [' in quick_action_source, f"V70 quick actions define an explicit menu for {faction_id}")
+for action_key in ["interactions", "documents", "cuff", "uncuff", "fines", "jail", "medical_treat", "medical_sell_blood", "medical_sell_medicine", "medical_sell_pills", "medical_emergency", "medical_revive", "invite_faction", "invite_gang"]:
+    require(f'"{action_key}"' in quick_action_source, f"V70 quick-action catalog contains {action_key}")
+require('rank < 12' in quick_action_source, "V70 faction and gang invitations are hidden below rank 12")
+require('_voice_button.position.y - _menu_button.custom_minimum_size.y - gap' in quick_action_source, "V70 three-dot action button is positioned directly above push-to-talk")
+require('Color("#D4AF37")' in quick_action_source and 'Color("#0F141E")' in quick_action_source, "V70 quick-action dock uses the approved dark and gold palette")
+require('quick_action_menu.configure(self, root, touch_buttons.get("voice"))' in main_gd_source, "V70 quick-action dock is connected to the actual gameplay microphone control")
+require('func _on_quick_action_requested(action_key: String)' in main_gd_source and '_show_emote_window()' in main_gd_source, "V70 menu dispatch is wired to gameplay action handlers")
+print("V70 mobile quick-action dock static integrity checks passed; multiplayer proximity and device interaction require runtime validation.")
