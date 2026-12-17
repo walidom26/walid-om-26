@@ -43,7 +43,7 @@ def test_rank_titles_match_the_canonical_faction_progression_catalog():
     catalog = json.loads(
         (ROOT / "assets/catalogs/faction_progression_dashboard.v1.json").read_text(encoding="utf-8")
     )["rank_catalog"]["factions"]
-    for faction in ("army", "republican_guard", "ems"):
+    for faction in ("police", "army", "republican_guard", "ems"):
         match = re.search(rf'"{faction}": \[(.*?)\]', REGISTRY)
         assert match, f"missing {faction} rank title list"
         visual_titles = re.findall(r'"([^"]*)"', match.group(1))
