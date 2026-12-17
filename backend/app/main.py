@@ -3864,6 +3864,8 @@ async def police_custody(data: CustodyIn, actor: Account = Depends(current_accou
         facility = "police_civilian"
         capacity = POLICE_JAIL_CAPACITY
     else:
+        if data.duration_minutes not in {10, 20, 40}:
+            raise HTTPException(400, "Republican Guard custody duration must be exactly double the Police options: 10, 20 or 40 minutes")
         if target_faction in GUARD_PROTECTED_FACTIONS:
             if data.prison_type != "government":
                 raise HTTPException(403, "Faction personnel must be transferred to the government prison")
@@ -3886,10 +3888,6 @@ async def police_custody(data: CustodyIn, actor: Account = Depends(current_accou
     )) or 0
     if count >= capacity:
         raise HTTPException(409, "Selected detention facility is at capacity")
-    # Republican Guard custody has a strict two-hour minimum sentence.
-    # Ordinary police custody keeps its own configured duration.
-    if member.faction_id == "republican_guard" and data.duration_minutes < 120:
-        raise HTTPException(400, "Republican Guard minimum custody is 120 minutes")
     seconds = data.duration_minutes * 60
     profile.jail_until = now + seconds
     profile.wanted = 0
