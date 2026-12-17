@@ -3425,15 +3425,26 @@ def return_faction_vehicle(data:LeaseTokenIn,account:Account=Depends(current_acc
 @app.post("/inventory/use")
 def use_inventory_item(data:UseItemIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     effects={"water":(0,35),"soda":(0,25),"sandwich":(30,5),"burger":(40,0),"meal":(50,20)}
-    if data.item_id not in effects: raise HTTPException(400,"This item cannot be consumed")
+    medical_effects={"medkit":40,"bandage":15,"medicine":25,"pills":10}
+    if data.item_id not in effects and data.item_id not in medical_effects: raise HTTPException(400,"This item cannot be consumed")
     item=db.scalar(select(PlayerItem).where(PlayerItem.account_id==account.id,PlayerItem.item_id==data.item_id))
     if not item or item.quantity<=0: raise HTTPException(404,"Item not in inventory")
-    needs=db.get(PlayerNeeds,account.id)
-    if not needs: needs=PlayerNeeds(account_id=account.id,last_update=int(time.time())); db.add(needs)
-    hunger,thirst=effects[data.item_id]; needs.hunger=min(100,needs.hunger+hunger); needs.thirst=min(100,needs.thirst+thirst); needs.last_update=int(time.time())
+    health_value = None
+    if data.item_id in effects:
+        needs=db.get(PlayerNeeds,account.id)
+        if not needs: needs=PlayerNeeds(account_id=account.id,last_update=int(time.time())); db.add(needs)
+        hunger,thirst=effects[data.item_id]; needs.hunger=min(100,needs.hunger+hunger); needs.thirst=min(100,needs.thirst+thirst); needs.last_update=int(time.time())
+    else:
+        medical=db.get(MedicalState,account.id)
+        if not medical: medical=MedicalState(account_id=account.id,health=100,is_down=False); db.add(medical)
+        if medical.is_down: raise HTTPException(409,"EMS revival is required before using medicine")
+        medical.health=min(100,medical.health+medical_effects[data.item_id])
+        medical.updated_at=datetime.now(timezone.utc)
+        health_value=medical.health
     item.quantity-=1
     if item.quantity<=0: db.delete(item)
-    db.commit(); return {"success":True,"hunger":needs.hunger,"thirst":needs.thirst}
+    db.commit()
+    return {"success":True,"hunger":needs.hunger if data.item_id in effects else None,"thirst":needs.thirst if data.item_id in effects else None,"health":health_value}
 
 
 # V13 expansion: driving licenses, player reports, gang territory control and daily rewards.
