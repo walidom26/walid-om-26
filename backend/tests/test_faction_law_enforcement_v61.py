@@ -74,12 +74,12 @@ class FactionLawEnforcementV61Tests(unittest.TestCase):
         self.assertIn("world_protocol_notice.connect(_on_world_protocol_notice)", main)
         self.assertIn("تم تقييد شخصيتك بالأصفاد", main)
 
-    def test_guard_custody_enforces_two_hour_minimum(self):
-        self.assertIn('member.faction_id == "republican_guard" and data.duration_minutes < 120', BACKEND)
-        self.assertIn('Republican Guard minimum custody is 120 minutes', BACKEND)
-        main = (ROOT / "scripts" / "main.gd").read_text(encoding="utf-8")
-        self.assertIn('duration.min_value = 120', main)
-        self.assertIn('duration.value = 120', main)
+    def test_guard_custody_uses_exact_double_police_durations(self):
+        self.assertIn('data.duration_minutes not in {10, 20, 40}', BACKEND)
+        self.assertIn('data.duration_minutes not in {5, 10, 20}', BACKEND)
+        law_ui = (ROOT / "scripts" / "systems" / "law_enforcement_dashboard.gd").read_text(encoding="utf-8")
+        self.assertIn('not [10, 20, 40].has(duration)', law_ui)
+        self.assertIn('else "10"', law_ui)
 
     def test_guard_rank_five_can_issue_audited_fines(self):
         self.assertIn('member.faction_id == "republican_guard"', BACKEND)
