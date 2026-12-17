@@ -82,6 +82,7 @@ func build_world() -> void:
 	_create_civic_faction_landmarks()
 	_create_commercial_venues()
 	_create_costa_vista_foliage()
+	_create_polyhaven_world_detail()
 	_create_costa_vista_street_furniture()
 	_create_instanced_props()
 	_flush_geometry(false)
@@ -1369,6 +1370,59 @@ func _create_costa_vista_foliage() -> void:
 	for index in range(mountain_approach_clusters.size()):
 		var mountain_scale := 0.90 + float(index % 2) * 0.16
 		_add_costa_vista_prop("models/nature/plant_agave.glb", mountain_approach_clusters[index], 1.35 * mountain_scale)
+
+
+
+## V1 premium world-detail pass: licensed, textured Poly Haven CC0 assets.
+## Instances are sparse and grouped so mobile profiling/LOD can target them independently.
+func _create_polyhaven_world_detail() -> void:
+	var placements: Array[Dictionary] = [
+		# Coastal promenade: distinctive sculptural landmarks and a real timber pier.
+		{"asset": "external/polyhaven/bronze_ray_statue/bronze_ray_statue_2k.gltf", "position": Vector3(520.0, 0.0, 2940.0), "yaw": 0.0, "scale": 0.72},
+		{"asset": "external/polyhaven/bronze_whale_statue/bronze_whale_statue_2k.gltf", "position": Vector3(680.0, 0.0, 2940.0), "yaw": PI * 0.5, "scale": 0.68},
+		{"asset": "external/polyhaven/modular_wooden_pier/modular_wooden_pier_2k.gltf", "position": Vector3(860.0, 0.0, 3060.0), "yaw": 0.0, "scale": 0.82},
+		{"asset": "external/polyhaven/stone_fire_pit/stone_fire_pit_2k.gltf", "position": Vector3(430.0, 0.0, 3070.0), "yaw": 0.0, "scale": 0.72},
+		{"asset": "external/polyhaven/coastal_cliff_01/coastal_cliff_01_2k.gltf", "position": Vector3(-3300.0, -1.0, 1180.0), "yaw": PI * 0.5, "scale": 1.35},
+		{"asset": "external/polyhaven/coastal_cliff_01/coastal_cliff_01_2k.gltf", "position": Vector3(-3300.0, -1.0, -1180.0), "yaw": -PI * 0.5, "scale": 1.25},
+		{"asset": "external/polyhaven/coastal_cliff_01/coastal_cliff_01_2k.gltf", "position": Vector3(3300.0, -1.0, 1120.0), "yaw": -PI * 0.5, "scale": 1.2},
+		# Upscale civic gardens: varied species instead of repeated placeholder trees.
+		{"asset": "external/polyhaven/pachira_aquatica_01/pachira_aquatica_01_2k.gltf", "position": Vector3(120.0, 0.0, 110.0), "yaw": 0.3, "scale": 0.88},
+		{"asset": "external/polyhaven/pachira_aquatica_01/pachira_aquatica_01_2k.gltf", "position": Vector3(-120.0, 0.0, 110.0), "yaw": 2.2, "scale": 0.78},
+		{"asset": "external/polyhaven/searsia_lucida/searsia_lucida_2k.gltf", "position": Vector3(145.0, 0.0, 145.0), "yaw": 0.4, "scale": 0.62},
+		{"asset": "external/polyhaven/shrub_01/shrub_01_2k.gltf", "position": Vector3(-150.0, 0.0, 145.0), "yaw": 1.1, "scale": 0.7},
+		{"asset": "external/polyhaven/shrub_02/shrub_02_2k.gltf", "position": Vector3(165.0, 0.0, 85.0), "yaw": 2.0, "scale": 0.66},
+		{"asset": "external/polyhaven/shrub_04/shrub_04_2k.gltf", "position": Vector3(-165.0, 0.0, 85.0), "yaw": 0.8, "scale": 0.64},
+		{"asset": "external/polyhaven/didelta_spinosa/didelta_spinosa_2k.gltf", "position": Vector3(190.0, 0.0, 130.0), "yaw": 0.0, "scale": 0.52},
+		{"asset": "external/polyhaven/cheiridopsis_succulent/cheiridopsis_succulent_2k.gltf", "position": Vector3(-190.0, 0.0, 130.0), "yaw": 0.0, "scale": 0.48},
+		# Mountain access and dry outer suburbs receive region-appropriate scrub.
+		{"asset": "external/polyhaven/dry_branches_medium_01/dry_branches_medium_01_2k.gltf", "position": Vector3(1040.0, 0.0, -1480.0), "yaw": 0.2, "scale": 0.82},
+		{"asset": "external/polyhaven/dry_branches_medium_01/dry_branches_medium_01_2k.gltf", "position": Vector3(1460.0, 0.0, -1540.0), "yaw": 1.8, "scale": 0.76},
+		{"asset": "external/polyhaven/othonna_cerarioides/othonna_cerarioides_2k.gltf", "position": Vector3(-1540.0, 0.0, 1060.0), "yaw": 0.6, "scale": 0.62},
+		{"asset": "external/polyhaven/othonna_cerarioides/othonna_cerarioides_2k.gltf", "position": Vector3(-1660.0, 0.0, 1190.0), "yaw": 1.3, "scale": 0.58},
+		{"asset": "external/polyhaven/grass_medium_01/grass_medium_01_2k.gltf", "position": Vector3(-1450.0, 0.0, 1320.0), "yaw": 0.0, "scale": 0.7},
+		{"asset": "external/polyhaven/grass_medium_02/grass_medium_02_2k.gltf", "position": Vector3(-1320.0, 0.0, 1390.0), "yaw": 0.8, "scale": 0.66},
+		# Waterfront and civic architecture get authored decorative focal points.
+		{"asset": "external/polyhaven/gothic_statue/gothic_statue_2k.gltf", "position": Vector3(0.0, 0.0, -180.0), "yaw": PI, "scale": 0.58},
+		{"asset": "external/polyhaven/lion_head/lion_head_2k.gltf", "position": Vector3(45.0, 2.0, -178.0), "yaw": 0.0, "scale": 0.42},
+		{"asset": "external/polyhaven/large_iron_gate/large_iron_gate_2k.gltf", "position": Vector3(2780.0, 0.0, -3890.0), "yaw": PI * 0.5, "scale": 0.72},
+		{"asset": "external/polyhaven/utility_box_02/utility_box_02_2k.gltf", "position": Vector3(-4320.0, 0.0, 520.0), "yaw": 0.0, "scale": 0.62}
+	]
+	var loaded := 0
+	for placement in placements:
+		var asset := _add_city_asset(
+			str(placement["asset"]),
+			placement["position"] as Vector3,
+			float(placement["yaw"]),
+			float(placement["scale"])
+		)
+		if asset != null:
+			asset.add_to_group("wise_city_polyhaven_world_detail")
+			asset.set_meta("world_detail_category", "premium_environment")
+			loaded += 1
+	if loaded < placements.size():
+		push_warning("[WISE WORLD DETAIL] Loaded %d/%d licensed environment assets" % [loaded, placements.size()])
+	else:
+		print("[WISE WORLD DETAIL] premium CC0 environment assets loaded=", loaded)
 
 
 func _create_road_collision() -> void:
