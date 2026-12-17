@@ -844,6 +844,8 @@ func get_world_summary() -> Dictionary:
 		"gang_headquarters": get_tree().get_nodes_in_group("gang_headquarters").size(),
 		"gang_hq_parking": get_tree().get_nodes_in_group("gang_headquarters_parking").size(),
 		"civic_faction_landmarks": get_tree().get_nodes_in_group("wise_city_civic_landmarks").size(),
+		"civic_vehicle_parking": get_tree().get_nodes_in_group("wise_city_civic_vehicle_parking").size(),
+		"civic_vehicle_access_zones": get_tree().get_nodes_in_group("wise_city_civic_vehicle_access_zones").size(),
 		"weapon_shops": weapon_shop_count,
 		"pharmacies": pharmacy_count,
 		"clothing_shops": clothing_shop_count,
@@ -1666,6 +1668,92 @@ func _create_civic_faction_landmarks() -> void:
 		sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		sign.modulate = Color("#f3e2b8")
 		landmark.add_child(sign)
+		_create_civic_vehicle_compound(str(site["id"]), site["position"] as Vector3, str(site["role"]))
+
+
+## Dedicated civic and faction vehicle compounds with server-gated access volumes.
+## These are physical parking lots and queryable access zones; occupancy/authorization
+## decisions remain server-owned and are not simulated by this static world builder.
+func _create_civic_vehicle_compound(landmark_id: String, center: Vector3, access_role: String) -> void:
+	var lot := Node3D.new()
+	lot.name = "CivicVehicleParking_" + landmark_id
+	lot.add_to_group("wise_city_civic_vehicle_parking")
+	lot.set_meta("landmark_id", landmark_id)
+	lot.set_meta("parking_spaces", 6)
+	lot.set_meta("access_role", access_role)
+	lot.set_meta("parking_mode", "static_server_authorized")
+	add_child(lot)
+	lot.global_position = center + Vector3(0.0, 0.0, 34.0)
+
+	var asphalt := MeshInstance3D.new()
+	asphalt.name = "CivicParkingAsphalt"
+	var asphalt_mesh := BoxMesh.new()
+	asphalt_mesh.size = Vector3(22.0, 0.14, 18.0)
+	asphalt.mesh = asphalt_mesh
+	asphalt.position.y = -0.07
+	asphalt.material_override = _colored_material(Color("#292f35"), 0.08, 0.9)
+	asphalt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	lot.add_child(asphalt)
+
+	var body := StaticBody3D.new()
+	body.name = "CivicParkingCollision"
+	body.collision_layer = 1
+	body.collision_mask = 0
+	body.position.y = -0.08
+	var shape := CollisionShape3D.new()
+	shape.name = "ParkingSurfaceShape"
+	var box := BoxShape3D.new()
+	box.size = Vector3(22.0, 0.16, 18.0)
+	shape.shape = box
+	body.add_child(shape)
+	lot.add_child(body)
+
+	var stripe_material := _colored_material(Color("#e8dfc9"), 0.04, 0.62)
+	for row in range(2):
+		for divider in range(4):
+			var line := MeshInstance3D.new()
+			line.name = "ParkingBayDivider_%d_%d" % [row, divider]
+			var line_mesh := BoxMesh.new()
+			line_mesh.size = Vector3(0.10, 0.025, 7.0)
+			line.mesh = line_mesh
+			line.position = Vector3(-9.0 + float(divider) * 6.0, 0.012, -4.2 + float(row) * 8.4)
+			line.material_override = stripe_material
+			line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			lot.add_child(line)
+
+	var area := Area3D.new()
+	area.name = "CivicVehicleAccessArea"
+	area.add_to_group("wise_city_civic_vehicle_access_zones")
+	area.set_meta("landmark_id", landmark_id)
+	area.set_meta("access_role", access_role)
+	area.set_meta("authority", "server_required")
+	area.set_meta("authorization_state", "not_connected")
+	area.collision_layer = 1 << 18
+	area.collision_mask = 1
+	area.monitoring = true
+	area.monitorable = true
+	var area_shape := CollisionShape3D.new()
+	area_shape.name = "VehicleAccessVolume"
+	var area_box := BoxShape3D.new()
+	area_box.size = Vector3(24.0, 3.0, 20.0)
+	area_shape.shape = area_box
+	area_shape.position.y = 1.5
+	area.add_child(area_shape)
+	lot.add_child(area)
+
+	# Low-profile entrance bollards define the driveway without blocking vehicles.
+	for side in [-1.0, 1.0]:
+		var bollard := MeshInstance3D.new()
+		bollard.name = "DrivewayBollard"
+		var bollard_mesh := CylinderMesh.new()
+		bollard_mesh.top_radius = 0.10
+		bollard_mesh.bottom_radius = 0.15
+		bollard_mesh.height = 0.72
+		bollard.mesh = bollard_mesh
+		bollard.position = Vector3(side * 10.4, 0.36, 8.1)
+		bollard.material_override = _colored_material(Color("#b58a48"), 0.7, 0.3)
+		bollard.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		lot.add_child(bollard)
 
 
 func _create_ten_gang_headquarters() -> void:
