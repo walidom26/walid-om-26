@@ -49,3 +49,19 @@ def test_furniture_coordinates_remain_server_validated_by_schema():
     assert "y: float = Field(ge=-20, le=50)" in model
     assert "z: float = Field(ge=-100, le=100)" in model
     assert "rotation: float = Field(default=0, ge=-360, le=360)" in model
+
+def test_property_guests_renters_and_buyers_are_limited_to_the_same_server():
+    guest = source_for("grant_property_access")
+    assert "guest=db.get(Account,data.account_id)" in guest
+    assert "guest.server_id!=account.server_id" in guest
+    rent_offer = source_for("v22_offer_rent")
+    assert "tenant_account=db.get(Account,data.tenant_id)" in rent_offer
+    assert "tenant_account.server_id!=account.server_id" in rent_offer
+    keys = source_for("v22_property_key")
+    assert "guest.server_id!=account.server_id" in keys
+    sale = source_for("v22_sell_property")
+    assert "buyer_account.server_id!=account.server_id" in sale
+    rent_accept = source_for("v22_accept_rent")
+    assert "landlord_account.server_id!=account.server_id" in rent_accept
+    doors = source_for("v22_list_doors")
+    assert "Account.server_id == account.server_id" in doors
