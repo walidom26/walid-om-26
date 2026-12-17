@@ -15,7 +15,7 @@ const ACTIONS := {
     "gang": [
         ["✦", "التفاعلات", "interactions", 0],
         ["👊", "تهديد", "gang_threat", 0],
-        ["♟＋", "دعوة للعصابة", "invite_gang", 11]
+        ["♟＋", "دعوة للعصابة", "invite_gang", 10]
     ],
     "army": [
         ["▣", "طلب الوثائق", "documents", 2],
@@ -144,6 +144,9 @@ func _rebuild_actions() -> void:
     elif not ACTIONS.has(faction):
         faction = "civilian"
     var rank := int(_profile.get("rank")) if _profile != null else 0
+    if faction == "gang":
+        # V24 gang roles are translated into the game's public seniority ladder.
+        rank = {1:10, 3:11, 5:12, 6:13}.get(rank, 0)
 
     var heading := Label.new()
     heading.text = "مركز الإجراءات"
@@ -204,6 +207,7 @@ func _toggle() -> void:
             ApiClient.fetch_rp_pending_documents()
             ApiClient.fetch_rp_pending_faction_invites()
             ApiClient.fetch_rp_pending_medical_sales()
+            ApiClient.fetch_rp_pending_gang_invites()
 
 func _circle_style(hovered: bool) -> StyleBoxFlat:
     var style := StyleBoxFlat.new()
