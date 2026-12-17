@@ -84,7 +84,7 @@ class FactionLawEnforcementV61Tests(unittest.TestCase):
     def test_ems_field_treatment_requires_same_room_live_proximity(self):
         self.assertIn("def require_nearby_player(actor_id, target_id, radius=12.0):", V23)
         self.assertEqual(V23.count("require_nearby_player(account.id, data.target_account_id, 12.0)"), 2)
-        self.assertIn("target_session[0] != actor_session[0]", V23)
+        self.assertIn("actor_session[0] != target_session[0]", V23)
         self.assertIn("now_mono - float(target_pose[3]) > 8.0", V23)
 
     def test_guard_rank_five_can_issue_audited_fines(self):
