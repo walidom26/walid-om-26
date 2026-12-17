@@ -27,6 +27,7 @@ const ACTIONS := {
         ["🔗", "تقييد", "cuff", 2],
         ["🔓", "فك القيود", "uncuff", 2],
         ["⚖", "المخالفات", "fines", 3],
+        ["🚨", "البلاغات", "dispatch", 2],
         ["▥", "السجن", "jail", 3],
         ["✦", "التفاعلات", "interactions", 0],
         ["♟＋", "دعوة للفصيل", "invite_faction", 11]
@@ -37,6 +38,7 @@ const ACTIONS := {
         ["⛓", "فك القيود", "uncuff", 2],
         ["⚖", "المخالفات", "fines", 3],
         ["▤", "السجن", "jail", 3],
+        ["🚨", "بلاغات الحماية", "dispatch", 2],
         ["✦", "التفاعلات", "interactions", 0],
         ["♟＋", "دعوة للفصيل", "invite_faction", 11]
     ],
@@ -44,6 +46,7 @@ const ACTIONS := {
         ["✦", "التفاعلات", "interactions", 0],
         ["✚", "العلاج", "medical_treat", 0],
         ["✚", "الإنعاش", "medical_revive", 4],
+        ["🚨", "بلاغات الإسعاف", "dispatch", 2],
         ["▰", "بيع الدواء", "medical_sell_medicine", 0],
         ["▥", "بيع الحبوب", "medical_sell_pills", 0],
         ["♟＋", "دعوة للفصيل الطبي", "invite_faction", 11]
