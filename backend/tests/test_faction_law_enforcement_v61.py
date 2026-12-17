@@ -52,11 +52,11 @@ class FactionLawEnforcementV61Tests(unittest.TestCase):
         self.assertIn('Target must be handcuffed before custody transfer', BACKEND)
         self.assertIn('profile.jail_until = now + seconds', BACKEND)
         self.assertIn('action="jail"', BACKEND)
-        self.assertIn('reason=f"facility={facility};cell={cell_slot}; {data.reason}"', BACKEND)
+        self.assertIn('reason=f"facility={facility}; {data.reason}"', BACKEND)
 
     def test_arrest_routes_to_distinct_ground_floor_prisons(self):
-        self.assertIn('GUARD_CIVILIAN_CUSTODY_POSITION = {"x": -32.0, "y": -449.75, "z": -48.0', BACKEND)
-        self.assertIn('GUARD_GOVERNMENT_CUSTODY_POSITION = {"x": 32.0, "y": -449.75, "z": -48.0', BACKEND)
+        self.assertIn('GUARD_CIVILIAN_CUSTODY_POSITION = {"x": -11.0, "y": -149.75, "z": -9.8', BACKEND)
+        self.assertIn('GUARD_GOVERNMENT_CUSTODY_POSITION = {"x": 11.0, "y": -149.75, "z": -9.8', BACKEND)
         self.assertIn("def custody_position_for_account(", BACKEND)
         self.assertIn('"guard_civilian": GUARD_CIVILIAN_CUSTODY_POSITION', BACKEND)
         self.assertIn('"guard_government": GUARD_GOVERNMENT_CUSTODY_POSITION', BACKEND)
