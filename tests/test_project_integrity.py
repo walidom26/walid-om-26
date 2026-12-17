@@ -602,7 +602,7 @@ vitals_source = (ROOT / gameplay_services["VitalsVehicleSystem"]).read_text(enco
 require("server_sync_required.emit" in vitals_source, "vitals and vehicle actions explicitly request authoritative server sync")
 require("ApiClient.use_inventory_item(item_id)" in vitals_source and "apply_server_vitals(payload)" in vitals_source, "consumables reconcile only after backend confirmation")
 wanted_source = (ROOT / gameplay_services["WantedReputationSystem"]).read_text(encoding="utf-8")
-require("POLICE_CUSTODY_MINUTES := [5, 10, 20]" in wanted_source and "GUARD_MINIMUM_CUSTODY_MINUTES := 120" in wanted_source, "police custody presets and separate two-hour Guard minimum are enforced")
+require("POLICE_CUSTODY_MINUTES := [5, 10, 20]" in wanted_source and "GUARD_CUSTODY_MINUTES := [10, 20, 40]" in wanted_source, "Police and Guard custody durations enforce the exact 2x rule")
 require("server_sync_required.emit(\"custody\"" in wanted_source, "custody requests are routed for server validation")
 achievement_source = (ROOT / gameplay_services["ProfileAchievementsSystem"]).read_text(encoding="utf-8")
 require("ContractSystem.contract_completed.connect" in achievement_source, "completed contracts advance achievement statistics")
@@ -788,3 +788,11 @@ require('func fetch_nearby_players' in radio_api and '"/rp/nearby-players?radius
 require('func _show_nearby_quick_action_picker' in main_gd_source and 'func _execute_nearby_quick_action' in main_gd_source, "V70 cuff and EMS actions use a real nearby-player picker")
 require('ApiClient.police_set_restraint(target_id, "cuff"' in main_gd_source and 'ApiClient.police_set_restraint(target_id, "uncuff"' in main_gd_source, "V70 cuff and uncuff buttons call the server restraint API")
 print("V70 nearby-player and proximity enforcement integrity checks passed.")
+
+
+# V70 custody policy is exactly 5/10/20 minutes for Police and 2x for Guard.
+require('data.duration_minutes not in {5, 10, 20}' in backend_main_source, "V70 Police custody accepts only 5, 10 or 20 minutes")
+require('data.duration_minutes not in {10, 20, 40}' in backend_main_source, "V70 Republican Guard custody accepts only doubled 10, 20 or 40 minute durations")
+require('GUARD_CUSTODY_MINUTES := [10, 20, 40]' in wanted_source, "V70 client custody policy matches the Guard double-duration rule")
+require('not [10, 20, 40].has(duration)' in law_ui, "V70 custody dashboard validates Guard double durations before sending")
+print("V70 Police/Guard custody duration policy integrity checks passed.")
