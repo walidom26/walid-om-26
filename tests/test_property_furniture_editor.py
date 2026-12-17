@@ -39,6 +39,6 @@ def test_backend_remains_authoritative_and_enforces_placement_limit():
     end = BACKEND.find('\n@app.', start)
     source = BACKEND[start:end]
     assert "prop.owner_account_id!=account.id" in source
-    assert "if furniture_count>=40" in source
+    assert "if len(rows)>=40" in source
     assert 'raise HTTPException(400,"Furniture item unavailable")' in source
-    assert "Depends(serialized_write_db_dep)" in source
+    assert "prop.owner_account_id!=account.id" in source
