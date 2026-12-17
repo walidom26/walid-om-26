@@ -1548,7 +1548,8 @@ func _show_quick_jail_dialog(target_id: int, display_name: String) -> void:
     column.add_child(duration)
     var facility := OptionButton.new()
     facility.add_item("السجن المدني", 0)
-    facility.add_item("السجن الحكومي", 1)
+    if faction_id == "republican_guard":
+        facility.add_item("السجن الحكومي", 1)
     column.add_child(facility)
     var reason := LineEdit.new()
     reason.placeholder_text = "سبب الإيداع"
@@ -1591,15 +1592,18 @@ func _show_rp_document_requests(payload: Dictionary) -> void:
 
 func _show_rp_document_card(documents: Dictionary) -> void:
     var identity: Dictionary = documents.get("identity", {})
-    var faction_card: Dictionary = documents.get("faction_card", {})
+    var faction_card_value: Variant = documents.get("faction_card", {})
+    var faction_card: Dictionary = faction_card_value if faction_card_value is Dictionary else {}
+    var driving_license: Dictionary = documents.get("driving_license", {}) if documents.get("driving_license", {}) is Dictionary else {}
+    var weapon_permit: Dictionary = documents.get("weapon_permit", {}) if documents.get("weapon_permit", {}) is Dictionary else {}
     var dialog := AcceptDialog.new()
     dialog.title = "الوثائق المعتمدة"
     dialog.dialog_text = "بطاقة الهوية\nالاسم: %s\nرقم الحساب: %s\nالمستوى: %s\nالفصيل: %s\nالرتبة: %s\nرخصة القيادة: %s\nترخيص السلاح: %s" % [
         str(identity.get("display_name", "لاعب")), str(identity.get("account_id", "")),
         str(identity.get("level", 1)), str(faction_card.get("faction_id", "مدني")),
         str(faction_card.get("rank", "—")),
-        str(documents.get("driving_license", {}).get("status", "غير متوفر")),
-        str(documents.get("weapon_permit", {}).get("status", "غير متوفر"))
+        str(driving_license.get("status", "غير متوفر")),
+        str(weapon_permit.get("status", "غير متوفر"))
     ]
     add_child(dialog)
     dialog.popup_centered()
@@ -1671,7 +1675,7 @@ func _show_emote_window() -> void:
     emoji_grid.add_theme_constant_override("h_separation", 5)
     emoji_grid.add_theme_constant_override("v_separation", 5)
     column.add_child(emoji_grid)
-    for emoji in ["😀", "😎", "😂", "😭", "😡", "❤️", "👍", "👎", "🙏", "👋", "🤝", "💪", "🔥", "🎉", "💯", "🚓", "🚑", "🚗", "😴", "🤔"]:
+    for emoji in ["😀", "😃", "😄", "😁", "😆", "😅", "🤣", "😂", "🙂", "🙃", "😉", "😊", "😍", "🥰", "😘", "😎", "🤩", "🥳", "😏", "😢", "😭", "😡", "🤬", "😱", "😴", "🤔", "🤫", "🤗", "😇", "🤝", "🙏", "👏", "🙌", "👍", "👎", "👊", "✊", "🤟", "🤘", "👌", "❤️", "🧡", "💛", "💚", "💙", "💜", "🖤", "💔", "💖", "🔥", "💯", "✨", "⭐", "🎉", "🎊", "🏆", "⚽", "🏎️", "🚗", "🚕", "🚓", "🚑", "🚒", "🚁", "✈️", "🚢", "🏍️", "🛠️", "💊", "💉", "🩺", "🏥", "🚨", "⚠️", "✅", "❌", "⛔", "🔒", "🔑", "📱", "💰", "💎", "🌹", "☀️", "🌙", "☕", "🍔", "🍕", "🎮", "🎵", "📸", "👮", "🫡"]:
         var emoji_button := Button.new()
         emoji_button.text = emoji
         emoji_button.custom_minimum_size = Vector2(48, 42)
