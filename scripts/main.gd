@@ -5998,7 +5998,7 @@ func _show_army_roster(payload: Dictionary) -> void:
         _army_label(column, "لا توجد أسماء أعضاء متاحة في سجل الفصيل.")
     for member in members:
         if member is Dictionary:
-            _army_label(column, "الحساب #%s | الرتبة %s | الوحدة %s | %s" % [str(member.get("account_id", "")), str(member.get("rank", "")), str(member.get("unit_id", "general")), "في الدوام" if bool(member.get("on_duty", false)) else "خارج الدوام"])
+            _army_label(column, "الحساب #%s | الرتبة العامة %d/13 | الوحدة %s | %s" % [str(member.get("account_id", "")), maxi(0, int(member.get("rank", 1)) - 1), str(member.get("unit_id", "general")), "في الدوام" if bool(member.get("on_duty", false)) else "خارج الدوام"])
     ui.window.popup_centered()
 
 func _show_army_leadership_window() -> void:
