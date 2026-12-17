@@ -335,7 +335,9 @@ jobs:
           # load and runtime checks below still run with LiveKit enabled.
           rm -rf .godot/imported .godot/exported
           rm -f .godot/extension_list.cfg
-          "$GODOT_BIN" --headless --recovery-mode --editor --path . --import 2>&1 | tee /tmp/godot-import.log
+          # Godot 4.7.2 can crash when an import worker propagates scene notifications off-thread.
+          # Keep the editor scene tree single-threaded for deterministic CI resource import.
+          "$GODOT_BIN" --headless --recovery-mode --single-threaded-scene --editor --path . --import 2>&1 | tee /tmp/godot-import.log
           # Godot 4.7.2 can emit this recoverable FileAccessMemory
           # bounds diagnostic while importing two legacy assets. Keep all
           # other import errors fatal and require both imported outputs.
