@@ -151,7 +151,7 @@ func _step_zone(zone_id: String, delta: float) -> void:
 		state["decay_accumulator"] = 0.0
 		if not was_contested:
 			capture_contested.emit(zone_id, true, present_teams.keys())
-		_publish_capture_state(zone_id, state)
+			_publish_capture_state(zone_id, state)
 		return
 	if bool(state["contested"]):
 		capture_contested.emit(zone_id, false, present_teams.keys())
@@ -168,6 +168,7 @@ func _step_zone(zone_id: String, delta: float) -> void:
 			return
 		if str(state["owner_team"]) == active_team and float(state["progress"]) >= 100.0:
 			return
+		var previous_progress := float(state["progress"])
 		var config: Dictionary = state["config"]
 		var interval := maxf(float(config.get("interval", 1.0)), 0.1)
 		var rate_multiplier := _capture_rate_multiplier(state, active_team, config)
@@ -179,7 +180,8 @@ func _step_zone(zone_id: String, delta: float) -> void:
 				_complete_capture(zone_id, active_team, state)
 				break
 		state["decay_accumulator"] = 0.0
-		_publish_capture_state(zone_id, state)
+		if not is_equal_approx(previous_progress, float(state["progress"])):
+			_publish_capture_state(zone_id, state)
 		return
 	if not str(state["owner_team"]).is_empty() and float(state["progress"]) >= 100.0:
 		return
@@ -201,6 +203,7 @@ func _capture_rate_multiplier(state: Dictionary, team_key: String, config: Dicti
 
 
 func _apply_decay(zone_id: String, state: Dictionary, delta: float) -> void:
+	var previous_progress := float(state["progress"])
 	state["decay_accumulator"] = float(state["decay_accumulator"]) + delta
 	while float(state["decay_accumulator"]) >= DECAY_INTERVAL_SECONDS and float(state["progress"]) > 0.0:
 		state["decay_accumulator"] = float(state["decay_accumulator"]) - DECAY_INTERVAL_SECONDS
@@ -209,7 +212,8 @@ func _apply_decay(zone_id: String, state: Dictionary, delta: float) -> void:
 		state["progress"] = 0.0
 		state["progress_team"] = ""
 		state["capture_accumulator"] = 0.0
-	_publish_capture_state(zone_id, state)
+	if not is_equal_approx(previous_progress, float(state["progress"])):
+		_publish_capture_state(zone_id, state)
 
 
 func _publish_capture_state(zone_id: String, state: Dictionary) -> void:
@@ -257,6 +261,13 @@ func _complete_capture(zone_id: String, team_key: String, state: Dictionary) -> 
 func _receive_capture_complete(zone_id: String, team_key: String, reward: Dictionary) -> void:
 	if _is_authority():
 		return
+	if _zones.has(zone_id):
+		var state: Dictionary = _zones[zone_id]
+		state["progress"] = 100.0
+		state["progress_team"] = team_key
+		state["owner_team"] = team_key
+		state["contested"] = false
+		capture_progress_changed.emit(zone_id, 100.0, team_key, false)
 	capture_completed.emit(zone_id, team_key, reward.duplicate(true))
 	global_announcement_requested.emit(
 		"تمت السيطرة على %s بواسطة %s" % [zone_id, team_key],
