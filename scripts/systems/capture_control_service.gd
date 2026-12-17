@@ -1,0 +1,255 @@
+extends Node
+## Server-authoritative capture progress and timed territory rewards.
+## Player identity, authentication and faction membership must be verified by the trusted game server
+## before calling player_enter_zone or request_supply_crate_claim.
+
+signal capture_progress_changed(zone_id: String, progress: float, team_key: String, contested: bool)
+signal capture_completed(zone_id: String, team_key: String, reward: Dictionary)
+signal global_announcement_requested(message: String, payload: Dictionary)
+signal reward_requested(team_key: String, zone_id: String, reward: Dictionary)
+signal perk_unlocked(team_key: String, perk_id: String, duration_seconds: int, value: float)
+signal supply_crate_state_changed(crate_id: String, available: bool)
+
+const DECAY_INTERVAL_SECONDS := 3.0
+const DECAY_PERCENT := 1.0
+const CAPTURE_RATE_PERCENT := 1.0
+const CAPTURE_FACTIONS := ["gang", "police", "army", "republican_guard", "ems"]
+
+var _zones: Dictionary = {}
+var _supply_crates: Dictionary = {}
+var _active_perks: Dictionary = {}
+
+
+func _is_authority() -> bool:
+	if multiplayer.multiplayer_peer == null:
+		return true
+	return multiplayer.is_server()
+
+
+func register_zone(config: Dictionary) -> void:
+	var zone_id := str(config.get("id", "")).strip_edges().to_lower()
+	if zone_id.is_empty() or _zones.has(zone_id):
+		return
+	var reward: Dictionary = config.get("reward", {}).duplicate(true)
+	_zones[zone_id] = {
+		"config": config.duplicate(true),
+		"players": {},
+		"progress": 0.0,
+		"progress_team": "",
+		"owner_team": "",
+		"contested": false,
+		"capture_accumulator": 0.0,
+		"decay_accumulator": 0.0,
+		"street_control": {},
+		"reward": reward
+	}
+
+
+func player_enter_zone(zone_id: String, player_id: int, faction_id: String,
+		gang_id: String = "", authenticated: bool = false) -> bool:
+	if not _is_authority() or not _zones.has(zone_id) or player_id <= 0 or not authenticated:
+		return false
+	var faction := faction_id.strip_edges().to_lower()
+	if faction not in CAPTURE_FACTIONS:
+		return false
+	var team_key := ""
+	if faction == "gang":
+		if gang_id.strip_edges().is_empty():
+			return false
+		team_key = "gang:" + gang_id.strip_edges().to_lower()
+	else:
+		team_key = faction
+	_zones[zone_id]["players"][player_id] = team_key
+	return true
+
+
+func player_exit_zone(zone_id: String, player_id: int) -> void:
+	if not _is_authority() or not _zones.has(zone_id):
+		return
+	_zones[zone_id]["players"].erase(player_id)
+
+
+func set_street_control(zone_id: String, team_key: String, street_id: String, controlled: bool) -> bool:
+	if not _is_authority() or not _zones.has(zone_id) or team_key.strip_edges().is_empty() or street_id.strip_edges().is_empty():
+		return false
+	var controls: Dictionary = _zones[zone_id]["street_control"]
+	if not controls.has(team_key):
+		controls[team_key] = {}
+	if controlled:
+		controls[team_key][street_id] = true
+	else:
+		controls[team_key].erase(street_id)
+	_zones[zone_id]["street_control"] = controls
+	return true
+
+
+func get_zone_state(zone_id: String) -> Dictionary:
+	if not _zones.has(zone_id):
+		return {}
+	var state: Dictionary = _zones[zone_id]
+	return {
+		"progress": float(state["progress"]),
+		"progress_team": str(state["progress_team"]),
+		"owner_team": str(state["owner_team"]),
+		"contested": bool(state["contested"]),
+		"present_players": (state["players"] as Dictionary).size()
+	}
+
+
+func _process(delta: float) -> void:
+	if not _is_authority():
+		return
+	for zone_id in _zones.keys():
+		_step_zone(str(zone_id), maxf(delta, 0.0))
+	_step_supply_crates(maxf(delta, 0.0))
+
+
+func _step_zone(zone_id: String, delta: float) -> void:
+	var state: Dictionary = _zones[zone_id]
+	var players: Dictionary = state["players"]
+	var present_teams: Dictionary = {}
+	for team_key in players.values():
+		present_teams[str(team_key)] = true
+	var team_count := present_teams.size()
+	if team_count > 1:
+		state["contested"] = true
+		state["capture_accumulator"] = 0.0
+		state["decay_accumulator"] = 0.0
+		capture_progress_changed.emit(zone_id, float(state["progress"]), str(state["progress_team"]), true)
+		return
+	state["contested"] = false
+	if team_count == 1:
+		var active_team := str(present_teams.keys()[0])
+		if str(state["progress_team"]).is_empty():
+			state["progress_team"] = active_team
+		if str(state["progress_team"]) != active_team:
+			_apply_decay(zone_id, state, delta)
+			if float(state["progress"]) <= 0.0:
+				state["progress_team"] = active_team
+				state["capture_accumulator"] = 0.0
+			return
+		if str(state["owner_team"]) == active_team and float(state["progress"]) >= 100.0:
+			return
+		var config: Dictionary = state["config"]
+		var interval := maxf(float(config.get("interval", 1.0)), 0.1)
+		var rate_multiplier := _capture_rate_multiplier(state, active_team, config)
+		state["capture_accumulator"] = float(state["capture_accumulator"]) + delta
+		while float(state["capture_accumulator"]) >= interval and float(state["progress"]) < 100.0:
+			state["capture_accumulator"] = float(state["capture_accumulator"]) - interval
+			state["progress"] = minf(100.0, float(state["progress"]) + CAPTURE_RATE_PERCENT * rate_multiplier)
+			if float(state["progress"]) >= 100.0:
+				_complete_capture(zone_id, active_team, state)
+				break
+		state["decay_accumulator"] = 0.0
+		capture_progress_changed.emit(zone_id, float(state["progress"]), active_team, false)
+		return
+	if float(state["progress"]) > 0.0:
+		_apply_decay(zone_id, state, delta)
+	else:
+		state["progress_team"] = ""
+		state["capture_accumulator"] = 0.0
+
+
+func _capture_rate_multiplier(state: Dictionary, team_key: String, config: Dictionary) -> float:
+	var required := int(config.get("bonus_streets", 3))
+	var controls: Dictionary = state["street_control"]
+	var team_controls: Dictionary = controls.get(team_key, {})
+	var controlled_count := team_controls.size()
+	if required > 0 and controlled_count >= required:
+		return 1.0 + maxf(float(config.get("bonus_rate", 0.0)), 0.0)
+	return 1.0
+
+
+func _apply_decay(zone_id: String, state: Dictionary, delta: float) -> void:
+	state["decay_accumulator"] = float(state["decay_accumulator"]) + delta
+	while float(state["decay_accumulator"]) >= DECAY_INTERVAL_SECONDS and float(state["progress"]) > 0.0:
+		state["decay_accumulator"] = float(state["decay_accumulator"]) - DECAY_INTERVAL_SECONDS
+		state["progress"] = maxf(0.0, float(state["progress"]) - DECAY_PERCENT)
+	if float(state["progress"]) <= 0.0:
+		state["progress"] = 0.0
+		state["progress_team"] = ""
+		state["capture_accumulator"] = 0.0
+	capture_progress_changed.emit(zone_id, float(state["progress"]), str(state["progress_team"]), false)
+
+
+func _complete_capture(zone_id: String, team_key: String, state: Dictionary) -> void:
+	state["progress"] = 100.0
+	state["progress_team"] = team_key
+	state["owner_team"] = team_key
+	state["capture_accumulator"] = 0.0
+	var reward: Dictionary = (state["reward"] as Dictionary).duplicate(true)
+	reward_requested.emit(team_key, zone_id, reward)
+	capture_completed.emit(zone_id, team_key, reward)
+	global_announcement_requested.emit(
+		"تمت السيطرة على %s بواسطة %s" % [str(state["config"].get("name", zone_id)), team_key],
+		{"zone_id": zone_id, "team_key": team_key})
+	_emit_reward_perks(team_key, zone_id, reward)
+
+
+func _emit_reward_perks(team_key: String, zone_id: String, reward: Dictionary) -> void:
+	if int(reward.get("shop_seconds", 0)) > 0:
+		perk_unlocked.emit(team_key, "special_shop:" + zone_id, int(reward["shop_seconds"]), 1.0)
+	if int(reward.get("trade_seconds", 0)) > 0:
+		perk_unlocked.emit(team_key, "special_trade:" + zone_id, int(reward["trade_seconds"]), 1.0)
+	if int(reward.get("mission_seconds", 0)) > 0:
+		perk_unlocked.emit(team_key, "special_missions:" + zone_id, int(reward["mission_seconds"]), 1.0)
+	if int(reward.get("shop_discount_percent", 0)) > 0:
+		perk_unlocked.emit(team_key, "weapon_shop_discount", int(reward.get("shop_seconds", 0)), float(reward["shop_discount_percent"]))
+	if int(reward.get("buff_seconds", 0)) > 0:
+		if reward.has("buff_percent"):
+			perk_unlocked.emit(team_key, str(reward.get("buff_id", "capture_buff")), int(reward["buff_seconds"]), float(reward["buff_percent"]))
+		if reward.has("movement_percent"):
+			perk_unlocked.emit(team_key, "movement_speed", int(reward["buff_seconds"]), float(reward["movement_percent"]))
+
+
+func register_supply_crate(crate_id: String, crate_node: Node3D, respawn_seconds: float = 300.0) -> void:
+	if crate_id.is_empty() or crate_node == null:
+		return
+	_supply_crates[crate_id] = {
+		"node": crate_node,
+		"available": true,
+		"remaining": 0.0,
+		"respawn_seconds": maxf(respawn_seconds, 1.0)
+	}
+
+
+func request_supply_crate_claim(crate_id: String, player_id: int, authenticated: bool) -> bool:
+	if not _is_authority() or player_id <= 0 or not authenticated or not _supply_crates.has(crate_id):
+		return false
+	var crate: Dictionary = _supply_crates[crate_id]
+	if not bool(crate["available"]):
+		return false
+	crate["available"] = false
+	crate["remaining"] = float(crate["respawn_seconds"])
+	var node := crate["node"] as Node3D
+	if is_instance_valid(node):
+		node.visible = false
+	supply_crate_state_changed.emit(crate_id, false)
+	return true
+
+
+func _step_supply_crates(delta: float) -> void:
+	for crate_id in _supply_crates.keys():
+		var crate: Dictionary = _supply_crates[crate_id]
+		if bool(crate["available"]):
+			continue
+		crate["remaining"] = maxf(0.0, float(crate["remaining"]) - delta)
+		if float(crate["remaining"]) <= 0.0:
+			crate["available"] = true
+			var node := crate["node"] as Node3D
+			if is_instance_valid(node):
+				node.visible = true
+			supply_crate_state_changed.emit(str(crate_id), true)
+
+
+func is_perk_active(team_key: String, perk_id: String) -> bool:
+	var key := team_key + "|" + perk_id
+	if not _active_perks.has(key):
+		return false
+	return float(_active_perks[key]) > Time.get_unix_time_from_system()
+
+
+func grant_timed_perk(team_key: String, perk_id: String, duration_seconds: int) -> void:
+	if not _is_authority() or team_key.is_empty() or perk_id.is_empty() or duration_seconds <= 0:
+		return
+	_active_perks[team_key + "|" + perk_id] = Time.get_unix_time_from_system() + duration_seconds
