@@ -47,6 +47,8 @@ def test_property_ownership_is_scoped_to_the_active_game_server():
     source = source_for("buy_property")
     assert "join(Account, Account.id == OwnedProperty.owner_account_id)" in source
     assert "Account.server_id == account.server_id" in source
+    assert 'pg_advisory_xact_lock(hashtext(:lock_key))' in source
+    assert "wise_city_property:" in source
     assert "Property already owned on this server" in source
 
 
