@@ -51,6 +51,16 @@ def test_premium_architecture_is_fitted_with_real_scale_and_collision():
     assert "VISIBILITY_RANGE_FADE_SELF" in WORLD
 
 
+def test_city_ground_uses_pbr_asphalt_paving_grass_and_sand_maps():
+    assert '_surface_material("Asphalt012"' in WORLD
+    assert '_surface_material("Concrete034"' in WORLD
+    assert '_surface_material("PavingStones138"' in WORLD
+    assert '_surface_material("Grass004"' in WORLD
+    for suffix in ("Color.jpg", "NormalGL.jpg", "Roughness.jpg"):
+        assert (ROOT / "assets/models/submitted_materials/expanded_kenney_buildings/fps-buildings-env-kit-main/environment/ground-textures/ambientcg/Ground037_2K-JPG" / f"Ground037_2K-JPG_{suffix}").is_file()
+    assert "Ground037_2K-JPG_Color.jpg" in WORLD
+
+
 def test_low_poly_tree_placeholders_are_not_in_the_live_world():
     assert 'models/nature/palm_tall.glb' in WORLD
     assert "low_poly_tree.glb" not in WORLD
@@ -74,6 +84,7 @@ if __name__ == "__main__":
     test_live_city_uses_checksum_manifested_premium_architecture()
     test_district_exterior_pool_has_no_duplicate_paths()
     test_premium_architecture_is_fitted_with_real_scale_and_collision()
+    test_city_ground_uses_pbr_asphalt_paving_grass_and_sand_maps()
     test_low_poly_tree_placeholders_are_not_in_the_live_world()
     test_replacement_models_are_downloaded_by_the_android_ci_asset_intake()
     print("V98_VISUAL_REALISM_CONTRACTS_PASSED checks=5")
