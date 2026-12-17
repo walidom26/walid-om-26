@@ -31,7 +31,7 @@ class AndroidBuildWorkflowTests(unittest.TestCase):
 
     def test_fresh_import_uses_recovery_mode_for_editor_only_extensions(self):
         self.assertIn("rm -f .godot/extension_list.cfg", self.workflow)
-        self.assertIn('"$GODOT_BIN" --headless --recovery-mode --editor --path . --import', self.workflow)
+        self.assertIn('"$GODOT_BIN" --headless --recovery-mode --single-threaded-scene --editor --path . --import', self.workflow)
 
     def test_android_and_livekit_regression_tests_run_before_export(self):
         self.assertIn("Run Android export and LiveKit configuration tests", self.workflow)
