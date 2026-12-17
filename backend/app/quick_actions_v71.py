@@ -314,7 +314,7 @@ def install(app, ns):
             if row.faction_id == "republican_guard" and db.get(GuardPermanentExclusion, account.id):
                 raise HTTPException(403, "تم استبعادك نهائياً من الحرس الجمهوري ولا يمكن إعادة قبولك")
             db.add(FactionMembership(account_id=account.id, faction_id=row.faction_id, rank=1, on_duty=False))
-            profile = db.get(Profile, account.id)
+            profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
             if profile:
                 profile.faction = row.faction_id
         _log(db, account, row.faction_id, "faction.invite.respond", row.inviter_id, row.status)
