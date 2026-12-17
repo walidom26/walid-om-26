@@ -158,6 +158,9 @@ def install(app, ns):
         row.responded_at = now
         result = {"success": True, "status": row.status}
         if data.accepted:
+            requester_member = db.get(FactionMembership, row.requester_id)
+            if not requester_member or requester_member.faction_id != row.faction_id or not requester_member.on_duty:
+                raise HTTPException(403, "انتهت صلاحية طلب الجهة؛ لم يعد صاحبه على رأس العمل")
             profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
             member = db.get(FactionMembership, account.id)
             result["documents"] = {
@@ -303,6 +306,9 @@ def install(app, ns):
         row.status = "accepted" if data.accepted else "declined"
         row.responded_at = now
         if data.accepted:
+            inviter_member = db.get(FactionMembership, row.inviter_id)
+            if not inviter_member or inviter_member.faction_id != row.faction_id or not inviter_member.on_duty or int(inviter_member.rank or 0) < 11:
+                raise HTTPException(403, "لم تعد الدعوة صالحة؛ صلاحية الداعي تغيرت")
             if db.get(FactionMembership, account.id):
                 raise HTTPException(409, "لديك عضوية فصيل بالفعل")
             if row.faction_id == "republican_guard" and db.get(GuardPermanentExclusion, account.id):
