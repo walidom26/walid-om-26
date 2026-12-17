@@ -97,6 +97,7 @@ func build_world() -> void:
 	_create_costa_vista_foliage()
 	_create_polyhaven_world_detail()
 	_create_costa_vista_street_furniture()
+	_create_public_transit_stops()
 	_create_instanced_props()
 	_flush_geometry(false)
 	print("[WISE METRO] world=single_continuous_city mainland=%s airport_island=%s bridge_m=990 port=west neighborhoods=%d buildings=%d roads=%d" % [
@@ -805,7 +806,9 @@ func get_world_summary() -> Dictionary:
 		"mountain_training_targets": get_tree().get_nodes_in_group("wise_city_military_training_targets").size(),
 		"traffic_signal_junctions": get_tree().get_nodes_in_group("wise_city_traffic_signal_junctions").size(),
 		"traffic_signal_heads": get_tree().get_nodes_in_group("wise_city_traffic_signal_heads").size(),
-		"traffic_direction_signs": get_tree().get_nodes_in_group("wise_city_traffic_direction_signs").size()
+		"traffic_direction_signs": get_tree().get_nodes_in_group("wise_city_traffic_direction_signs").size(),
+		"transit_stops": get_tree().get_nodes_in_group("wise_city_transit_stops").size(),
+		"transit_routes": _get_transit_route_count()
 	}
 
 
@@ -1846,6 +1849,68 @@ func _create_costa_vista_street_furniture() -> void:
 			created += 1
 	if created < 3:
 		push_warning("[CostaVista] Only %d licensed street-furniture props loaded in downtown" % created)
+
+
+## Eight premium, licensed bus shelters placed on the actual arterial sidewalk corridors.
+## This pass authors stop scenery and route identity only; vehicle dispatch/timetables remain a separate gameplay system.
+func _create_public_transit_stops() -> void:
+	var stop_placements: Array[Dictionary] = [
+		{"id":"r1_01","route":"R1","route_name":"خط الواجهة البحرية","stop_name":"محطة الساحل الغربي","position":Vector3(-2250.0, 0.0, -1511.55),"yaw":0.0,"index":1},
+		{"id":"r1_02","route":"R1","route_name":"خط الواجهة البحرية","stop_name":"محطة السوق القديم","position":Vector3(-750.0, 0.0, -1511.55),"yaw":0.0,"index":2},
+		{"id":"r1_03","route":"R1","route_name":"خط الواجهة البحرية","stop_name":"محطة وسط المدينة","position":Vector3(750.0, 0.0, -1511.55),"yaw":0.0,"index":3},
+		{"id":"r1_04","route":"R1","route_name":"خط الواجهة البحرية","stop_name":"محطة الحي الشرقي","position":Vector3(2250.0, 0.0, -1511.55),"yaw":0.0,"index":4},
+		{"id":"r2_01","route":"R2","route_name":"خط الأحياء الشرقية","stop_name":"محطة المرتفعات","position":Vector3(1511.55, 0.0, -2250.0),"yaw":-PI * 0.5,"index":1},
+		{"id":"r2_02","route":"R2","route_name":"خط الأحياء الشرقية","stop_name":"محطة الحي السكني","position":Vector3(1511.55, 0.0, -750.0),"yaw":-PI * 0.5,"index":2},
+		{"id":"r2_03","route":"R2","route_name":"خط الأحياء الشرقية","stop_name":"محطة الحي الطبي","position":Vector3(1511.55, 0.0, 750.0),"yaw":-PI * 0.5,"index":3},
+		{"id":"r2_04","route":"R2","route_name":"خط الأحياء الشرقية","stop_name":"محطة الجنوب الشرقي","position":Vector3(1511.55, 0.0, 2250.0),"yaw":-PI * 0.5,"index":4}
+	]
+	for placement in stop_placements:
+		var stop := _add_costa_vista_prop(
+			"models/props/bus_shelter.glb",
+			placement["position"] as Vector3,
+			2.8
+		)
+		if stop == null:
+			push_warning("[WISE TRANSIT] Unable to load bus shelter: " + str(placement["id"]))
+			continue
+		stop.name = "TransitStop_" + str(placement["id"])
+		stop.rotation.y = float(placement["yaw"])
+		stop.add_to_group("wise_city_transit_stops")
+		stop.set_meta("stop_id", str(placement["id"]))
+		stop.set_meta("route_id", str(placement["route"]))
+		stop.set_meta("route_name_ar", str(placement["route_name"]))
+		stop.set_meta("stop_name_ar", str(placement["stop_name"]))
+		stop.set_meta("stop_index", int(placement["index"]))
+		stop.set_meta("road_offset_m", 11.55)
+		stop.set_meta("stop_asset_style", "licensed_glass_and_steel_bus_shelter")
+		stop.set_meta("service_state", "visual_stop_only")
+		var board := MeshInstance3D.new()
+		board.name = "TransitRouteBoard"
+		var board_mesh := BoxMesh.new()
+		board_mesh.size = Vector3(1.35, 0.72, 0.12)
+		board.mesh = board_mesh
+		board.position = Vector3(0.0, 2.18, 0.78)
+		board.material_override = _colored_material(Color("#173a48"), 0.32, 0.34)
+		board.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		stop.add_child(board)
+		var label := Label3D.new()
+		label.name = "TransitRouteBoardLabel"
+		label.text = "WISE TRANSIT  •  " + str(placement["route"]) + "\n" + str(placement["stop_name"])
+		label.font_size = 22
+		label.pixel_size = 0.012
+		label.outline_size = 4
+		label.position = Vector3(0.0, 2.18, 0.855)
+		label.modulate = Color("#fff3d8")
+		label.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+		stop.add_child(label)
+	print("[WISE TRANSIT] licensed bus shelters placed=", get_tree().get_nodes_in_group("wise_city_transit_stops").size())
+
+
+func _get_transit_route_count() -> int:
+	var routes := {}
+	for stop in get_tree().get_nodes_in_group("wise_city_transit_stops"):
+		routes[str(stop.get_meta("route_id", ""))] = true
+	return routes.size()
 
 
 ## Place licensed agave clusters in the dry outer districts and mountain approaches.
