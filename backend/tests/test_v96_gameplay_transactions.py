@@ -82,10 +82,15 @@ def test_chat_private_recipients_and_history_are_server_scoped():
     assert "Depends(serialized_write_db_dep)" in send
     assert "Account.server_id == account.server_id" in send
     assert "Private recipient not found on this server" in send
+    assert "FactionMembership, account.id" in send
+    assert "v24_gang_members WHERE account_id=:aid AND active=TRUE" in send
     assert "server_account_ids = select(Account.id).where(Account.server_id == account.server_id)" in read
     assert "ChatMessage.sender_account_id.in_(server_account_ids)" in read
     assert "ChatMessage.recipient_account_id.in_(server_account_ids)" in read
     assert "Account.server_id == account.server_id" in read
+    assert "FactionMembership.faction_id == membership.faction_id" in read
+    assert "gang_account_ids" in read
+    assert "ChatMessage.channel == \"gang\"" in read
 
 
 def test_court_cases_evidence_and_verdicts_are_server_scoped_and_locked():
