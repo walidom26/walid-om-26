@@ -121,7 +121,7 @@ func _run() -> void:
         "تسعة تقاطعات مركزية مجهزة بمعابر مشاة واضحة (%d/9)" % premium_crosswalks.size())
     var crosswalk_stripes_valid := true
     for crossing in premium_crosswalks:
-        if str(crossing.get_meta("crossing_style", "")) != "high_visibility_zebra" or int(crossing.get_meta("stripe_count", 0)) != 28:
+        if str(crossing.get_meta("crossing_style", "")) != "high_visibility_zebra" or int(crossing.get_meta("stripe_count", 0)) != 28 or not is_equal_approx(float(crossing.get_meta("stripe_span_m", 0.0)), 19.0):
             crosswalk_stripes_valid = false
     _check(crosswalk_stripes_valid,
         "كل تقاطع يضم 28 شريط عبور وأرضيات تحذيرية للمكفوفين")
