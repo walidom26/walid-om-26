@@ -240,7 +240,7 @@ func _create_mountain_watchtower(tower_index: int, center: Vector3) -> void:
 	beacon.omni_range = 18.0
 	beacon.shadow_enabled = false
 	beacon.visible = _night_lighting_enabled
-	tower.add_child(beacon)
+	beacon.add_to_group("world_street_lamp_light")	tower.add_child(beacon)
 	var blocker := StaticBody3D.new()
 	blocker.name = "WatchtowerCollision"
 	blocker.collision_layer = 1
