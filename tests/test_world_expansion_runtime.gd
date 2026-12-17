@@ -141,6 +141,16 @@ func _run() -> void:
     _check(get_nodes_in_group("wise_city_capture_climbable_buildings").size() == 3
         and get_nodes_in_group("wise_city_capture_wrecked_vehicles").size() == 8,
         "المدينة تضم ثلاثة مبانٍ قابلة للصعود وثماني مركبات محطمة")
+    var wreck_visual_count := 0
+    var wreck_collision_valid := true
+    for wreck in get_nodes_in_group("wise_city_capture_wrecked_vehicles"):
+        if wreck.get_node_or_null("VehicleVisual") != null:
+            wreck_visual_count += 1
+        var wreck_shape := wreck.get_node_or_null("VehicleCollision") as CollisionShape3D
+        if wreck_shape == null or not wreck_shape.shape is BoxShape3D:
+            wreck_collision_valid = false
+    _check(wreck_visual_count >= 6 and wreck_collision_valid,
+        "معظم سيارات الحطام تستخدم موديلات GLB الأصلية مع تصادم مركبات فعلي")
     _check(get_nodes_in_group("wise_city_capture_city_cover").size() == 26,
         "المدينة تضم 26 نقطة تغطية موزعة بين السيارات والحواجز والعناصر الثانوية")
     _check(get_nodes_in_group("wise_city_capture_control_streets").size() == 3,
