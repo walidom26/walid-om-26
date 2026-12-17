@@ -23,6 +23,15 @@ leader, leader_id = register("army-ops-leader@example.com", "ArmyOpsLeader")
 member, member_id = register("army-ops-member@example.com", "ArmyOpsMember")
 commander, commander_id = register("army-ops-commander@example.com", "ArmyOpsCommander")
 outsider, outsider_id = register("army-ops-outsider@example.com", "ArmyOpsOutsider")
+foreign_commander, foreign_commander_id = register("army-ops-foreign-commander@example.com", "ForeignArmyCommander")
+with SessionLocal() as db:
+    foreign_account = db.get(Account, foreign_commander_id)
+    foreign_account.server_id = "server-2"
+    foreign_profile = db.scalar(select(Profile).where(Profile.account_id == foreign_commander_id))
+    foreign_profile.faction = "army"
+    db.add(FactionMembership(account_id=foreign_commander_id, faction_id="army", rank=11, on_duty=True))
+    db.add(FactionMemberUnit(account_id=foreign_commander_id, unit_id="general"))
+    db.commit()
 
 with SessionLocal() as db:
     for account_id, rank, unit_id in [
@@ -128,6 +137,18 @@ assert start.json()["next_stage"] == "briefing"
 
 # Outsiders and different-unit members cannot join the operation.
 assert client.post(f"/v95/army/operations/{operation_id}/join", headers=headers(outsider)).status_code == 403
+# A qualified Army member on another server cannot join this operation.
+with SessionLocal() as db:
+    foreign_account = db.get(Account, outsider_id)
+    foreign_account.server_id = "server-2"
+    foreign_profile = db.scalar(select(Profile).where(Profile.account_id == outsider_id))
+    foreign_profile.faction = "army"
+    db.add(FactionMembership(account_id=outsider_id, faction_id="army", rank=2, on_duty=True))
+    db.add(FactionMemberUnit(account_id=outsider_id, unit_id="base_security"))
+    db.add(V23FactionTraining(account_id=outsider_id, faction_id="army", course_id="army_security", score=2, passed=True))
+    db.commit()
+foreign_join = client.post(f"/v95/army/operations/{operation_id}/join", headers=headers(outsider))
+assert foreign_join.status_code == 404, foreign_join.text
 with SessionLocal() as db:
     db.get(FactionMemberUnit, member_id).unit_id = "logistics"
     db.commit()
@@ -163,6 +184,10 @@ assert client.get("/v95/army/operations/pending", headers=headers(leader)).statu
 assert client.post(f"/v95/army/operations/{operation_id}/review", headers=headers(leader), json={"decision":"approve","note":"تمت المراجعة والتأكد من التقرير"}).status_code == 403
 pending = client.get("/v95/army/operations/pending", headers=headers(commander))
 assert pending.status_code == 200 and any(row["id"] == operation_id for row in pending.json())
+foreign_pending = client.get("/v95/army/operations/pending", headers=headers(foreign_commander))
+assert foreign_pending.status_code == 200 and all(row["id"] != operation_id for row in foreign_pending.json())
+foreign_review = client.post(f"/v95/army/operations/{operation_id}/review", headers=headers(foreign_commander), json={"decision":"approve","note":"مراجعة من خادم مختلف"})
+assert foreign_review.status_code == 404, foreign_review.text
 service_ledger = Base.metadata.tables["v41_faction_service_point_ledger"]
 with SessionLocal() as db:
     leader_points_before = int(db.execute(select(func.coalesce(func.sum(service_ledger.c.points), 0)).where(
