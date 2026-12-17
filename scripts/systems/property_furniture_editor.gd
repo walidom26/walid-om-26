@@ -20,7 +20,7 @@ var _saved_layout: Array = []
 const FURNITURE_MODELS := {
     "chair": {"path":"res://assets/models/user_pack/vinish_interior_furniture/chairs/wingback-chair.glb","scale":Vector3.ONE,"collision":Vector3(0.9,1.0,0.9)},
     "sofa": {"path":"res://assets/models/user_pack/vinish_interior_furniture/sofas/corner-sofa.glb","scale":Vector3.ONE,"collision":Vector3(2.2,1.0,1.1)},
-    "bed": {"path":"res://assets/models/external/cc0_medical/mint/adjustable_hospital_bed.glb","scale":Vector3.ONE,"collision":Vector3(1.2,0.8,2.2)}
+    "bed": {"path":"res://assets/models/user_pack/vinish_interior_furniture/sofas/sofa-bed.glb","scale":Vector3.ONE,"collision":Vector3(1.2,0.9,2.1)}
 }
 
 func configure(main_node: Node3D) -> void:
@@ -81,7 +81,7 @@ func _build_ui() -> void:
     _item_select.set_item_metadata(0, "chair")
     _item_select.add_item("أريكة زاوية")
     _item_select.set_item_metadata(1, "sofa")
-    _item_select.add_item("سرير طبي/منزلي")
+    _item_select.add_item("أريكة تتحول إلى سرير")
     _item_select.set_item_metadata(2, "bed")
     item_row.add_child(_item_select)
 
@@ -258,7 +258,9 @@ func _spawn_saved_item(entry: Dictionary) -> void:
     collision.position.y = config.collision.y * 0.5
     body.add_child(collision)
     body.set_meta("property_furniture_id", int(entry.get("id", 0)))
-    body.set_meta("asset_license", "CC BY 4.0 / CC0")
+    body.set_meta("asset_license", "CC BY 4.0")
+    body.set_meta("asset_creator", "vinish.dev")
+    body.set_meta("asset_source", str(config.path))
     body.add_to_group("wise_city_property_furniture")
     _interior_root.add_child(body)
 
@@ -266,7 +268,7 @@ func _item_name(item_id: String) -> String:
     match item_id:
         "chair": return "كرسي"
         "sofa": return "أريكة"
-        "bed": return "سرير"
+        "bed": return "أريكة سرير"
         _: return item_id
 
 func _on_request_finished(operation: String, success: bool, payload: Dictionary) -> void:
