@@ -26,11 +26,22 @@ class CustodyFacilityArchitectureTests(unittest.TestCase):
         self.assertIn('GUARD_GOVERNMENT_CUSTODY_POSITION = {"x": 32.0, "y": -449.75, "z": -48.0', BACKEND)
         self.assertIn('"guard_civilian": GUARD_CIVILIAN_CUSTODY_POSITION', BACKEND)
         self.assertIn('"guard_government": GUARD_GOVERNMENT_CUSTODY_POSITION', BACKEND)
+        self.assertIn('"cell_number":cell_slot + 1', BACKEND)
+        self.assertIn('"floor_number":cell_slot // 10 + 1', BACKEND)
+        self.assertIn('cell = _custody_position_for_facility_slot(facility, cell_slot)', BACKEND)
 
     def test_guard_custody_spawns_in_guard_interior_not_police_interior(self):
         self.assertIn('offset_y = -450.0', MAIN)
         self.assertIn('"y": -449.75', BACKEND)
         self.assertNotIn('"y": -149.75, "z": -9.8', BACKEND)
+
+    def test_prisoners_receive_distinct_persistent_cell_slots(self):
+        self.assertIn("used_cells = set()", BACKEND)
+        self.assertIn("free_slot = next((slot for slot in range(capacity) if slot not in used_cells), None)", BACKEND)
+        self.assertIn('reason=f"facility={facility};cell={cell_slot}; {data.reason}"', BACKEND)
+        self.assertIn("def _custody_position_for_facility_slot(facility: str, cell_slot: int)", BACKEND)
+        self.assertIn("def _custody_position_from_row(row)", BACKEND)
+        self.assertIn("session[\"custody_position\"] = position", BACKEND)
 
     def test_compounds_have_perimeter_security_yards_and_intake(self):
         for required in [
