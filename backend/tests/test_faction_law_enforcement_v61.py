@@ -81,6 +81,12 @@ class FactionLawEnforcementV61Tests(unittest.TestCase):
         self.assertIn('not [10, 20, 40].has(duration)', law_ui)
         self.assertIn('else "10"', law_ui)
 
+    def test_ems_field_treatment_requires_same_room_live_proximity(self):
+        self.assertIn("def require_nearby_player(actor_id, target_id, radius=12.0):", V23)
+        self.assertEqual(V23.count("require_nearby_player(account.id, data.target_account_id, 12.0)"), 2)
+        self.assertIn("target_session[0] != actor_session[0]", V23)
+        self.assertIn("now_mono - float(target_pose[3]) > 8.0", V23)
+
     def test_guard_rank_five_can_issue_audited_fines(self):
         self.assertIn('member.faction_id == "republican_guard"', BACKEND)
         self.assertIn('"guard.detain" not in faction_capabilities(member)', BACKEND)
