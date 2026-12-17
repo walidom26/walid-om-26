@@ -214,6 +214,11 @@ func _run() -> void:
         and safety_bollards.multimesh.instance_count == 36
         and int(summary.get("crosswalk_safety_bollards", 0)) == 36,
         "36 حاجز حماية معدني عاكس عند زوايا المعابر بعيداً عن مسارات العبور")
+    var bollard_collision := expansion.get_node_or_null("CrosswalkSafetyBollardCollision") as StaticBody3D
+    _check(bollard_collision != null and bollard_collision.is_in_group("wise_city_crosswalk_safety_collision")
+        and bollard_collision.get_child_count() == 36
+        and int(summary.get("crosswalk_safety_collision_shapes", 0)) == 36,
+        "أجسام تصادم فعلية للحواجز الستة والثلاثين لحماية المشاة والمركبات")
 
     _check(expansion.get_node_or_null("OpenOcean") != null,
         "وجود البحر المفتوح حول اليابسة والجزر")
