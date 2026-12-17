@@ -308,6 +308,21 @@ func _run() -> void:
             guard_hq_island_positioned = landmark.global_position.distance_to(Vector3(2750,0,-4075)) < 1.0
     _check(guard_hq_island_positioned,
         "مقر الحرس الجمهوري موضوع فعلياً داخل جزيرته وليس بجانب القاعدة العسكرية")
+    var guard_prison_cells := get_nodes_in_group("guard_detention_cells")
+    var guard_civilian_cells := get_nodes_in_group("guard_civilian_prison_cells")
+    var guard_government_cells := get_nodes_in_group("guard_government_prison_cells")
+    var police_prison_cells := get_nodes_in_group("police_detention_cells")
+    _check(guard_civilian_cells.size() == 40 and guard_government_cells.size() == 40
+        and guard_prison_cells.size() == 80,
+        "سجنا الحرس منفصلان فعلياً ويحتوي كل واحد على 40 زنزانة")
+    _check(police_prison_cells.size() == 20,
+        "سجن الشرطة يحتوي على 20 زنزانة فعلية")
+    var guard_cells_on_island := true
+    for cell in guard_prison_cells:
+        if cell.global_position.distance_to(Vector3(2750.0, 0.0, -4000.0)) > 300.0:
+            guard_cells_on_island = false
+    _check(guard_cells_on_island,
+        "كل زنزانات الحرس الجمهوري موجودة داخل حدود الجزيرة المخصصة")
     var retail := get_nodes_in_group("wise_city_commercial_venues")
     var weapon_count := 0
     var pharmacy_count := 0
