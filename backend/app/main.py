@@ -3702,8 +3702,1583 @@ def _target_profile(db: Session, target_id: int) -> tuple[Account, Profile]:
         raise HTTPException(404, "Target player not found")
     return target, profile
 
+@app.get("/rp/nearby-players")
+def rp_nearby_players(account: Account = Depends(current_account), db: Session = Depends(db_dep), radius: float = 12.0):
+    """Return privacy-minimal online players in the caller's current world room and nearby radius."""
+    own_session = live_world.by_account.get(account.id)
+    own_pose = live_world.last_pose.get(account.id)
+    now_mono = time.monotonic()
+    safe_radius = max(1.0, min(float(radius), 20.0))
+    if not own_session or not own_pose or len(own_pose) < 4 or now_mono - float(own_pose[3]) > 8.0:
+        raise HTTPException(409, "A fresh live-world position is required to list nearby players")
+    own_room = own_session[0]
+    ox, oy, oz = (float(own_pose[index]) for index in range(3))
+    results = []
+    for target_id, target_session in list(live_world.by_account.items()):
+        if target_id == account.id or not target_session or target_session[0] != own_room:
+            continue
+        target_pose = live_world.last_pose.get(target_id)
+        if not target_pose or len(target_pose) < 4 or now_mono - float(target_pose[3]) > 8.0:
+            continue
+        dx = float(target_pose[0]) - ox
+        dy = float(target_pose[1]) - oy
+        dz = float(target_pose[2]) - oz
+        distance = math.sqrt(dx * dx + dy * dy + dz * dz)
+        if distance > safe_radius:
+            continue
+        profile = db.get(Profile, target_id)
+        if profile is None:
+            continue
+        membership = db.get(FactionMembership, target_id)
+        results.append({
+            "account_id": target_id,
+            "display_name": str(profile.display_name or "Player")[:48],
+            "faction_id": str(membership.faction_id if membership else "civilian"),
+            "distance_m": round(distance, 1),
+        })
+    results.sort(key=lambda item: (item["distance_m"], item["display_name"].casefold()))
+    return {"players": results, "radius_m": safe_radius, "room": str(own_room)}
+
+
 @app.post("/police/restraints")
 async def police_restraints(data: RestraintIn, actor: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    member = _require_law_enforcement(actor, db)
+    target, profile = _target_profile(db, data.target_account_id)
+    if target.id == actor.id:
+        raise HTTPException(400, "You cannot restrain yourself")
+    if profile.jail_until > int(time.time()):
+        raise HTTPException(409, "Target is already in custody")
+    active = db.scalar(select(Punishment).where(Punishment.target_account_id == target.id, Punishment.action == "cuff", Punishment.active == True, Punishment.expires_at > int(time.time())).order_by(Punishment.id.desc()).limit(1))
+    if data.action == "cuff":
+        if active:
+            raise HTTPException(409, "Target is already handcuffed")
+        row = Punishment(target_account_id=target.id, actor_account_id=actor.id, action="cuff", reason=f"{member.faction_id}: {data.reason}", expires_at=int(time.time()) + 1800, active=True)
+        db.add(row)
+    else:
+        if not active:
+            raise HTTPException(409, "Target is not handcuffed")
+        active.active = False
+        active.reason = active.reason[:220] + " | released: " + data.reason
+    db.add(FactionActionLog(account_id=actor.id, faction_id=member.faction_id, action_key="custody." + data.action, target_account_id=target.id, details=data.reason))
+    db.commit()
+    await live_world.notify_account(target.id, {"type":"restraint_update","restrained":data.action == "cuff","actor_id":actor.id})
+    return {"success":True,"target_account_id":target.id,"restrained":data.action == "cuff"}
+
+@app.get("/police/wanted")
+def police_wanted_list(actor: Account = Depends(current_account), db: Session = Depends(db_dep), limit: int = 100):
+    _require_law_enforcement(actor, db)
+    rows = db.scalars(select(Profile).where(Profile.wanted > 0).order_by(Profile.wanted.desc(), Profile.account_id.asc()).limit(max(1,min(limit,200)))).all()
+    return [{"account_id":p.account_id,"display_name":p.display_name,"wanted_level":p.wanted,"faction":p.faction,"jail_until":p.jail_until} for p in rows]
+
+@app.post("/police/wanted")
+def police_update_wanted(data: WantedUpdateIn, actor: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    # Wanted-list authority is intentionally checked independently from custody
+    # actions: the Guard may issue ordinary civilian wanted levels, while its
+    # custody capability remains governed by the stricter detention policy.
+    member = db.get(FactionMembership, actor.id)
+    if not member or not member.on_duty:
+        raise HTTPException(403, "Active on-duty law-enforcement membership required")
+    actor_faction = str(member.faction_id or "").strip().lower()
+    try:
+        actor_rank = int(member.rank or 0)
+    except (TypeError, ValueError):
+        actor_rank = 0
+    wanted_rank = {"police": 3, "republican_guard": 5}.get(actor_faction)
+    if wanted_rank is None or actor_rank < wanted_rank:
+        raise HTTPException(403, "Your faction rank does not grant wanted-list authority")
+    target, profile = _target_profile(db, data.target_account_id)
+    if target.id == actor.id:
+        raise HTTPException(400, "You cannot issue a wanted status to yourself")
+    actor_faction = str(member.faction_id or "").strip().lower()
+    if actor_faction == "republican_guard":
+        target_membership = db.get(FactionMembership, target.id)
+        target_faction = str(
+            target_membership.faction_id if target_membership else profile.faction
+        ).strip().lower()
+        # Membership is authoritative: even if the legacy Profile.faction is
+        # stale ("Civilian"), an active member of any non-civilian faction is
+        # protected from ordinary Guard wanted levels.
+        target_is_faction_personnel = (
+            target_faction in GUARD_PROTECTED_FACTIONS
+            or (target_membership is not None and target_faction not in {"", "civilian", "none"})
+        )
+        if data.level > 0 and target_is_faction_personnel and data.level < GUARD_SERIOUS_WANTED_LEVEL:
+            raise HTTPException(403, "Guard jurisdiction requires a serious offense for faction personnel")
+    elif actor_faction != "police":
+        raise HTTPException(403, "Police wanted-list authority required")
+    previous_wanted = int(profile.wanted)
+    profile.wanted = data.level
+    if data.level > previous_wanted:
+        _v64_progression["record_offence"](
+            db, target.id, actor.id, "wanted_status", data.reason,
+            max(1, min(5, data.level - previous_wanted)),
+        )
+    db.add(FactionActionLog(account_id=actor.id, faction_id=member.faction_id, action_key="wanted.update", target_account_id=target.id, details=f"level={data.level}; {data.reason}"))
+    db.commit()
+    return {"success":True,"target_account_id":target.id,"wanted_level":profile.wanted}
+
+@app.post("/police/custody")
+async def police_custody(data: CustodyIn, actor: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
+    member = _require_law_enforcement(actor, db)
+    target, profile = _target_profile(db, data.target_account_id)
+    now = int(time.time())
+    if target.id == actor.id:
+        raise HTTPException(400, "You cannot arrest yourself")
+    cuff = db.scalar(select(Punishment).where(Punishment.target_account_id == target.id, Punishment.action == "cuff", Punishment.active == True, Punishment.expires_at > int(time.time())).order_by(Punishment.id.desc()).limit(1))
+    if not cuff:
+        raise HTTPException(409, "Target must be handcuffed before custody transfer")
+    if profile.jail_until > now:
+        raise HTTPException(409, "Target is already in custody")
+    target_membership = db.get(FactionMembership, target.id)
+    target_faction = target_membership.faction_id if target_membership else profile.faction.strip().lower()
+    if member.faction_id == "police":
+        if data.duration_minutes not in {5, 10, 20}:
+            raise HTTPException(400, "Police custody duration must be 5, 10 or 20 minutes")
+        if data.prison_type != "civilian":
+            raise HTTPException(403, "Police custody is limited to the city detention facility")
+        if target_faction in GUARD_PROTECTED_FACTIONS and profile.wanted < 1:
+            raise HTTPException(403, "Faction personnel require a recorded wanted status")
+        facility = "police_civilian"
+        capacity = POLICE_JAIL_CAPACITY
+    else:
+        if target_faction in GUARD_PROTECTED_FACTIONS:
+            if data.prison_type != "government":
+                raise HTTPException(403, "Faction personnel must be transferred to the government prison")
+            facility = "guard_government"
+            capacity = GUARD_GOVERNMENT_JAIL_CAPACITY
+            if profile.wanted < GUARD_SERIOUS_WANTED_LEVEL:
+                raise HTTPException(403, "Guard government custody requires a serious recorded offense")
+        else:
+            if data.prison_type != "civilian":
+                raise HTTPException(403, "Civilians must be transferred to the civilian prison")
+            facility = "guard_civilian"
+            capacity = GUARD_CIVILIAN_JAIL_CAPACITY
+            if profile.wanted < GUARD_SERIOUS_WANTED_LEVEL:
+                raise HTTPException(403, "Guard civilian custody requires a serious recorded offense")
+    count = db.scalar(select(func.count(Punishment.id)).where(
+        Punishment.action == "jail",
+        Punishment.active == True,
+        Punishment.expires_at > now,
+        Punishment.reason.like(f"facility={facility};%"),
+    )) or 0
+    if count >= capacity:
+        raise HTTPException(409, "Selected detention facility is at capacity")
+    # Republican Guard custody has a strict two-hour minimum sentence.
+    # Ordinary police custody keeps its own configured duration.
+    if member.faction_id == "republican_guard" and data.duration_minutes < 120:
+        raise HTTPException(400, "Republican Guard minimum custody is 120 minutes")
+    seconds = data.duration_minutes * 60
+    profile.jail_until = now + seconds
+    profile.wanted = 0
+    cuff.active = False
+    custody = Punishment(target_account_id=target.id, actor_account_id=actor.id, action="jail", reason=f"facility={facility}; {data.reason}", expires_at=profile.jail_until, active=True)
+    db.add(custody)
+    db.flush()
+    guard_event = None
+    if member.faction_id == "republican_guard":
+        guard_event = _guard_record_discipline_event(db, target.id, "guard_jail", str(custody.id), actor.id, now)
+    db.add(FactionActionLog(account_id=actor.id, faction_id=member.faction_id, action_key="custody.jail", target_account_id=target.id, details=f"{facility};duration={seconds};{data.reason}"))
+    cell = GUARD_CIVILIAN_CUSTODY_POSITION if facility == "guard_civilian" else GUARD_GOVERNMENT_CUSTODY_POSITION if facility == "guard_government" else POLICE_CUSTODY_POSITION
+    profile.last_x, profile.last_y, profile.last_z = cell["x"], cell["y"], cell["z"]
+    state = db.get(PlayerState, target.id)
+    if state is None:
+        db.add(PlayerState(account_id=target.id, x=cell["x"], y=cell["y"], z=cell["z"], heading=cell["heading"]))
+    else:
+        state.x, state.y, state.z, state.heading = cell["x"], cell["y"], cell["z"], cell["heading"]
+    db.commit()
+    await live_world.notify_account(target.id, {"type":"admin_teleport","x":cell["x"],"y":cell["y"],"z":cell["z"]})
+    if guard_event and guard_event.get("banned"):
+        await live_world.notify_account(target.id, {"type":"admin_notice","action":"ban","reason":"تجاوز حد مخالفات/توقيف الحرس الجمهوري","duration_seconds":10 * 3600})
+    return {"success":True,"target_account_id":target.id,"facility":facility,"capacity":capacity,"jail_until":profile.jail_until,"position":[cell["x"],cell["y"],cell["z"]],"guard_discipline":guard_event}
+
+@app.get("/police/custody/status")
+def custody_status(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
+    if not profile:
+        raise HTTPException(404, "Profile not found")
+    now = int(time.time())
+    row = db.scalar(select(Punishment).where(Punishment.target_account_id == account.id, Punishment.action == "jail", Punishment.active == True).order_by(Punishment.id.desc()).limit(1))
+    if profile.jail_until <= now:
+        if row:
+            row.active = False
+        profile.jail_until = 0
+        db.commit()
+        return {"in_custody":False,"remaining_seconds":0}
+    facility = "unknown"
+    if row and row.reason.startswith("facility="):
+        facility = row.reason.split(";",1)[0].split("=",1)[1]
+    return {"in_custody":True,"facility":facility,"jail_until":profile.jail_until,"remaining_seconds":profile.jail_until-now}
+
+
+@app.post("/police/fines")
+async def issue_traffic_fine(data: FineCreateIn, actor: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
+    member = db.get(FactionMembership, actor.id)
+    if member and member.faction_id == "republican_guard":
+        if not member.on_duty or "guard.detain" not in faction_capabilities(member):
+            raise HTTPException(403, "Republican Guard rank 5 and active duty are required to issue a fine")
+        fine_reason = "الحرس الجمهوري | " + data.reason.strip()
+        action_faction = "republican_guard"
+    else:
+        require_v23_capability(actor, db, "traffic.issue_fine", "police", allow_admin=True, unit_id="traffic")
+        fine_reason = data.reason.strip()
+        action_faction = "police"
+    target = db.get(Account, data.target_account_id)
+    if not target: raise HTTPException(404, "Player not found")
+    if target.id == actor.id: raise HTTPException(400, "You cannot fine yourself")
+    fine = TrafficFine(account_id=target.id, issued_by=actor.id, reason=fine_reason, amount=data.amount)
+    db.add(fine)
+    db.flush()
+    guard_event = _guard_record_discipline_event(db, target.id, "guard_fine", str(fine.id), actor.id, int(time.time())) if action_faction == "republican_guard" else None
+    db.add(FactionActionLog(account_id=actor.id, faction_id=action_faction, action_key="discipline.issue_fine", target_account_id=target.id, details=f"amount={data.amount};reason={data.reason.strip()}"))
+    db.commit(); db.refresh(fine)
+    if guard_event and guard_event.get("banned"):
+        await live_world.notify_account(target.id, {"type":"admin_notice","action":"ban","reason":"تجاوز 5 مخالفات من الحرس الجمهوري خلال يوم واحد","duration_seconds":10 * 3600})
+    return {"success": True, "fine_id": fine.id, "amount": fine.amount, "issued_by_faction": action_faction, "guard_discipline": guard_event}
+
+@app.get("/police/fines")
+def my_fines(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    rows = db.scalars(select(TrafficFine).where(TrafficFine.account_id == account.id).order_by(TrafficFine.id.desc()).limit(100)).all()
+    return [{"id": r.id, "reason": r.reason, "amount": r.amount, "paid": r.paid, "created_at": r.created_at.isoformat()} for r in rows]
+
+@app.post("/police/fines/{fine_id}/pay")
+def pay_fine(fine_id: int, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    fine = db.get(TrafficFine, fine_id)
+    if not fine or fine.account_id != account.id: raise HTTPException(404, "Fine not found")
+    if fine.paid: raise HTTPException(409, "Fine already paid")
+    profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
+    if not profile or profile.cash < fine.amount: raise HTTPException(400, "Insufficient cash")
+    profile.cash -= fine.amount; fine.paid = True
+    db.add(WalletTransaction(account_id=account.id, amount=-fine.amount, kind="traffic_fine", reason=fine.reason))
+    db.commit()
+    return {"success": True, "cash": profile.cash}
+
+@app.post("/admin/vehicles/impound")
+def impound_vehicle(data: ImpoundIn, actor: Account = Depends(admin_account), db: Session = Depends(db_dep)):
+    vehicle = db.get(OwnedVehicle, data.vehicle_id)
+    if not vehicle: raise HTTPException(404, "Vehicle not found")
+    existing = db.scalar(select(VehicleImpound).where(VehicleImpound.vehicle_id == vehicle.id, VehicleImpound.released == False))
+    if existing: raise HTTPException(409, "Vehicle already impounded")
+    vehicle.stored = True; vehicle.locked = True; vehicle.lease_token = None; vehicle.lease_until = 0; vehicle.last_state_at = 0
+    row = VehicleImpound(vehicle_id=vehicle.id, owner_account_id=vehicle.owner_account_id, reason=data.reason, fee=data.fee)
+    db.add(row); db.add(AdminAudit(actor_account_id=actor.id, target_account_id=vehicle.owner_account_id, action="vehicle_impound", reason=data.reason)); db.commit()
+    return {"success": True, "impound_id": row.id, "fee": row.fee}
+
+@app.get("/vehicles/impounded")
+def my_impounded_vehicles(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    rows = db.scalars(select(VehicleImpound).where(VehicleImpound.owner_account_id == account.id, VehicleImpound.released == False)).all()
+    return [{"id": r.id, "vehicle_id": r.vehicle_id, "reason": r.reason, "fee": r.fee} for r in rows]
+
+@app.post("/vehicles/impounded/{impound_id}/release")
+def release_impounded_vehicle(impound_id: int, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    row = db.get(VehicleImpound, impound_id)
+    if not row or row.owner_account_id != account.id or row.released: raise HTTPException(404, "Impound record not found")
+    profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
+    if not profile or profile.cash < row.fee: raise HTTPException(400, "Insufficient cash")
+    vehicle = db.get(OwnedVehicle, row.vehicle_id)
+    profile.cash -= row.fee; row.released = True
+    if vehicle: vehicle.stored = True
+    db.add(WalletTransaction(account_id=account.id, amount=-row.fee, kind="impound_release", reason="Vehicle impound release"))
+    db.commit()
+    return {"success": True, "cash": profile.cash}
+
+
+# V15: expanded staff player directory and controlled teleport action.
+@app.get("/admin/players")
+def admin_players(search: str = "", limit: int = 50, actor: Account = Depends(admin_account), db: Session = Depends(db_dep)):
+    safe_limit = max(1, min(limit, 100))
+    query = select(Account).order_by(Account.id.desc())
+    if search.strip():
+        term = "%" + search.strip().lower()[:64] + "%"
+        query = query.where(or_(Account.email.ilike(term), Account.id.in_(select(Profile.account_id).where(Profile.display_name.ilike(term)))))
+    accounts = db.scalars(query.limit(safe_limit)).all()
+    result = []
+    for item in accounts:
+        profile = db.scalar(select(Profile).where(Profile.account_id == item.id))
+        result.append({"account_id":item.id,"email":item.email,"role":item.role,
+            "display_name":profile.display_name if profile else "",
+            "level":profile.level if profile else 0,"faction":profile.faction if profile else "",
+            "job":profile.job if profile else "","wanted":profile.wanted if profile else 0,
+            "online":live_world.is_online(item.id)})
+    return result
+
+@app.get("/admin/players/{target_account_id}")
+def admin_player_detail(target_account_id: int, actor: Account = Depends(admin_account), db: Session = Depends(db_dep)):
+    target = db.get(Account, target_account_id)
+    if not target: raise HTTPException(404, "Player not found")
+    profile = db.scalar(select(Profile).where(Profile.account_id == target.id))
+    state = db.get(PlayerState, target.id)
+    punishments = db.scalars(select(Punishment).where(Punishment.target_account_id == target.id).order_by(Punishment.id.desc()).limit(20)).all()
+    return {"account_id":target.id,"email":target.email,"role":target.role,
+        "profile":{"display_name":profile.display_name,"level":profile.level,"xp":profile.xp,"cash":profile.cash,"bank":profile.bank,"faction":profile.faction,"job":profile.job,"wanted":profile.wanted,"jail_until":profile.jail_until} if profile else None,
+        "online":live_world.is_online(target.id),
+        "last_position":{"x":state.x,"y":state.y,"z":state.z,"heading":state.heading} if state else None,
+        "recent_punishments":[{"action":p.action,"reason":p.reason,"active":p.active,"expires_at":p.expires_at} for p in punishments]}
+
+@app.post("/admin/players/teleport")
+async def admin_teleport(data: AdminTeleportIn, actor: Account = Depends(admin_account), db: Session = Depends(db_dep)):
+    target = db.get(Account, data.target_account_id)
+    if not target: raise HTTPException(404, "Player not found")
+    state = db.get(PlayerState, target.id)
+    if state is None:
+        state = PlayerState(account_id=target.id,x=data.x,y=data.y,z=data.z)
+        db.add(state)
+    else:
+        state.x,state.y,state.z=data.x,data.y,data.z
+    profile = db.scalar(select(Profile).where(Profile.account_id == target.id))
+    if profile: profile.last_x,profile.last_y,profile.last_z=data.x,data.y,data.z
+    db.add(AdminAudit(actor_account_id=actor.id,target_account_id=target.id,action="teleport",reason="Admin teleport to configured coordinates"))
+    db.commit()
+    await live_world.notify_account(target.id,{"type":"admin_teleport","x":data.x,"y":data.y,"z":data.z})
+    return {"success":True,"target_account_id":target.id,"online":live_world.is_online(target.id),"position":[data.x,data.y,data.z]}
+
+# V15: persistent phone inbox, crafting, achievements and player-to-player market.
+PHONE_MESSAGE_COOLDOWN_SECONDS = 3
+
+@app.post("/phone/messages")
+def phone_send(data: PhoneMessageIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
+    body = data.message.strip()
+    if not body:
+        raise HTTPException(400, "Message cannot be empty")
+    recipient = db.scalar(select(Account).where(Account.id == data.recipient_account_id))
+    if data.recipient_account_id == account.id or not recipient or recipient.server_id != account.server_id:
+        raise HTTPException(404, "Recipient not found")
+    sender_profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
+    if not sender_profile:
+        raise HTTPException(404, "Sender profile not found")
+    now = datetime.now(timezone.utc)
+    recent = db.scalar(select(PhoneMessage).where(PhoneMessage.sender_id == account.id).order_by(PhoneMessage.id.desc()).limit(1))
+    if recent and (now - recent.created_at.replace(tzinfo=timezone.utc)).total_seconds() < PHONE_MESSAGE_COOLDOWN_SECONDS:
+        raise HTTPException(429, "Please wait before sending another message")
+    row = PhoneMessage(sender_id=account.id, recipient_id=data.recipient_account_id, body=body)
+    db.add(row); db.commit(); db.refresh(row)
+    return {"success": True, "message_id": row.id, "created_at": row.created_at.isoformat()}
+
+@app.get("/phone/messages")
+def phone_inbox(unread_only: bool = False, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    query = select(PhoneMessage).where((PhoneMessage.sender_id == account.id) | (PhoneMessage.recipient_id == account.id))
+    if unread_only: query = query.where(PhoneMessage.recipient_id == account.id, PhoneMessage.read_at.is_(None))
+    rows = db.scalars(query.order_by(PhoneMessage.id.desc()).limit(100)).all()
+    return [{"id":r.id,"sender_id":r.sender_id,"recipient_id":r.recipient_id,"message":r.body,"read":r.read_at is not None,"created_at":r.created_at.isoformat()} for r in reversed(rows)]
+
+@app.post("/phone/messages/{message_id}/read")
+def phone_mark_read(message_id: int, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    row = db.get(PhoneMessage, message_id)
+    if not row or row.recipient_id != account.id: raise HTTPException(404, "Message not found")
+    if row.read_at is None: row.read_at = datetime.now(timezone.utc); db.commit()
+    return {"success": True, "read": True}
+
+CRAFT_RECIPES = {
+    "basic_medkit": {"requires": {"bandage": 2, "water": 1}, "gives": {"medkit": 1}, "label": "حقيبة إسعاف بسيطة"},
+    "repair_kit": {"requires": {"metal_scrap": 3, "toolbox": 1}, "gives": {"repair_kit": 1}, "label": "عدة إصلاح"},
+    "sandwich": {"requires": {"bread": 1, "water": 1}, "gives": {"sandwich": 2}, "label": "شطيرتان"},
+}
+
+@app.get("/crafting/recipes")
+def crafting_recipes(account: Account = Depends(current_account)):
+    return [{"recipe_id":k,"name":v["label"],"requires":v["requires"],"gives":v["gives"]} for k,v in CRAFT_RECIPES.items()]
+
+@app.post("/crafting/craft")
+def crafting_craft(data: CraftIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    recipe = CRAFT_RECIPES.get(data.recipe_id)
+    if not recipe: raise HTTPException(404, "Recipe not found")
+    rows = {r.item_id:r for r in db.scalars(select(PlayerItem).where(PlayerItem.account_id == account.id)).all()}
+    for item_id, needed in recipe["requires"].items():
+        if not rows.get(item_id) or rows[item_id].quantity < needed * data.quantity:
+            raise HTTPException(400, "Missing crafting materials: " + item_id)
+    for item_id, needed in recipe["requires"].items():
+        rows[item_id].quantity -= needed * data.quantity
+        if rows[item_id].quantity == 0: db.delete(rows[item_id])
+    for item_id, amount in recipe["gives"].items():
+        output = rows.get(item_id)
+        if output: output.quantity += amount * data.quantity
+        else: db.add(PlayerItem(account_id=account.id,item_id=item_id,quantity=amount*data.quantity))
+    db.commit()
+    return {"success":True,"crafted":recipe["gives"],"quantity":data.quantity}
+
+ACHIEVEMENT_CATALOG = {
+    "first_job": (250, 50, "أول وظيفة"),
+    "social_butterfly": (500, 100, "تكوين صداقات"),
+    "first_property": (1500, 250, "أول عقار"),
+    "first_vehicle": (1000, 150, "أول مركبة"),
+    "law_abiding": (300, 75, "مواطن ملتزم"),
+    "veteran_10": (2500, 500, "مخضرم المستوى 10"),
+}
+
+@app.get("/progression/achievements")
+def progression_achievements(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    unlocked = {r.achievement_key:r for r in db.scalars(select(Achievement).where(Achievement.account_id == account.id)).all()}
+    return [{"key":k,"name":v[2],"reward_cash":v[0],"reward_xp":v[1],"unlocked":k in unlocked,"unlocked_at":unlocked[k].unlocked_at.isoformat() if k in unlocked else None} for k,v in ACHIEVEMENT_CATALOG.items()]
+
+@app.post("/progression/achievements/{achievement_key}/claim")
+def progression_claim(achievement_key: str, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    reward = ACHIEVEMENT_CATALOG.get(achievement_key)
+    if not reward: raise HTTPException(404, "Achievement not found")
+    if db.scalar(select(Achievement).where(Achievement.account_id == account.id, Achievement.achievement_key == achievement_key)):
+        raise HTTPException(409, "Achievement already claimed")
+    profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
+    if not profile: raise HTTPException(404, "Profile missing")
+    eligible = {
+        "first_job": db.scalar(select(JobRun).where(JobRun.account_id == account.id, JobRun.status == "completed")) is not None,
+        "social_butterfly": db.scalar(select(Friendship).where(((Friendship.requester_id == account.id) | (Friendship.addressee_id == account.id)), Friendship.status == "accepted")) is not None,
+        "first_property": db.scalar(select(OwnedProperty).where(OwnedProperty.owner_account_id == account.id)) is not None,
+        "first_vehicle": db.scalar(select(OwnedVehicle).where(OwnedVehicle.owner_account_id == account.id)) is not None,
+        "law_abiding": profile.wanted == 0,
+        "veteran_10": profile.level >= 10,
+    }
+    if not eligible[achievement_key]: raise HTTPException(400, "Achievement requirements not met")
+    cash, xp, _ = reward
+    profile.cash += cash; profile.xp += xp
+    while profile.xp >= profile.level * 1000:
+        profile.xp -= profile.level * 1000; profile.level += 1
+    db.add(Achievement(account_id=account.id,achievement_key=achievement_key,reward_cash=cash,reward_xp=xp))
+    db.add(WalletTransaction(account_id=account.id,amount=cash,kind="achievement",reason=achievement_key))
+    db.commit()
+    return {"success":True,"cash_reward":cash,"xp_reward":xp,"level":profile.level,"xp":profile.xp}
+
+@app.post("/market/trades")
+def market_create(data: TradeCreateIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    item = db.scalar(select(PlayerItem).where(PlayerItem.account_id == account.id, PlayerItem.item_id == data.item_id))
+    if not item or item.quantity < data.quantity: raise HTTPException(400, "Insufficient item quantity")
+    item.quantity -= data.quantity
+    if item.quantity == 0: db.delete(item)
+    listing = TradeListing(seller_id=account.id,item_id=data.item_id,quantity=data.quantity,price=data.price)
+    db.add(listing); db.commit(); db.refresh(listing)
+    return {"success":True,"listing_id":listing.id,"status":listing.status}
+
+@app.get("/market/trades")
+def market_list(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    rows = db.scalars(select(TradeListing).where(TradeListing.status == "active").order_by(TradeListing.id.desc()).limit(100)).all()
+    return [{"id":r.id,"seller_id":r.seller_id,"item_id":r.item_id,"quantity":r.quantity,"price":r.price,"created_at":r.created_at.isoformat()} for r in rows]
+
+@app.post("/market/trades/{listing_id}/buy")
+def market_buy(listing_id: int, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    listing = db.scalar(select(TradeListing).where(TradeListing.id == listing_id).with_for_update())
+    if not listing or listing.status != "active": raise HTTPException(404, "Active listing not found")
+    if listing.seller_id == account.id: raise HTTPException(400, "Cannot buy your own listing")
+    buyer = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
+    seller = db.scalar(select(Profile).where(Profile.account_id == listing.seller_id).with_for_update())
+    if not buyer or not seller or buyer.bank < listing.price: raise HTTPException(400, "Insufficient bank balance")
+    buyer.bank -= listing.price; seller.bank += listing.price; listing.status = "sold"; listing.buyer_id = account.id
+    item = db.scalar(select(PlayerItem).where(PlayerItem.account_id == account.id, PlayerItem.item_id == listing.item_id))
+    if item: item.quantity += listing.quantity
+    else: db.add(PlayerItem(account_id=account.id,item_id=listing.item_id,quantity=listing.quantity))
+    db.add(WalletTransaction(account_id=account.id,amount=-listing.price,kind="market_purchase",reason=f"listing:{listing.id}"))
+    db.add(WalletTransaction(account_id=listing.seller_id,amount=listing.price,kind="market_sale",reason=f"listing:{listing.id}"))
+    db.commit()
+    return {"success":True,"listing_id":listing.id,"bank_balance":buyer.bank,"item_id":listing.item_id,"quantity":listing.quantity}
+
+@app.post("/market/trades/{listing_id}/cancel")
+def market_cancel(listing_id: int, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    listing = db.get(TradeListing, listing_id)
+    if not listing or listing.seller_id != account.id or listing.status != "active": raise HTTPException(404, "Active listing not found")
+    listing.status = "cancelled"
+    item = db.scalar(select(PlayerItem).where(PlayerItem.account_id == account.id, PlayerItem.item_id == listing.item_id))
+    if item: item.quantity += listing.quantity
+    else: db.add(PlayerItem(account_id=account.id,item_id=listing.item_id,quantity=listing.quantity))
+    db.commit()
+    return {"success":True,"returned_item":listing.item_id,"quantity":listing.quantity}
+
+
+# V18: server-side zone policy. Coordinates are read from persisted player states, never from this request.
+def _zone_for_position(db: Session, state: Optional[PlayerState]):
+    if state is None:
+        return None
+    zones = db.scalars(select(WorldZone).where(WorldZone.active == True).order_by(WorldZone.radius.asc())).all()
+    for zone in zones:
+        dx = state.x - zone.center_x
+        dy = state.y - zone.center_y
+        dz = state.z - zone.center_z
+        if dx*dx + dy*dy + dz*dz <= zone.radius*zone.radius:
+            return zone
+    return None
+
+@app.post("/admin/world-zones")
+def admin_create_world_zone(data: WorldZoneIn, actor: Account = Depends(admin_account), db: Session = Depends(db_dep)):
+    if db.scalar(select(WorldZone).where(WorldZone.zone_key == data.zone_key)):
+        raise HTTPException(409, "Zone key already exists")
+    zone = WorldZone(zone_key=data.zone_key, display_name=data.display_name.strip(), zone_type=data.zone_type,
+                     center_x=data.x, center_y=data.y, center_z=data.z, radius=data.radius,
+                     active=data.active, created_by=actor.id)
+    db.add(zone); db.flush()
+    db.add(AdminAudit(actor_account_id=actor.id, target_account_id=None, action="zone_create", reason=f"{zone.zone_key}:{zone.zone_type}", duration_seconds=0))
+    db.commit(); db.refresh(zone)
+    return {"success":True,"zone":_zone_payload(zone)}
+
+def _zone_payload(zone: WorldZone):
+    return {"id":zone.id,"zone_key":zone.zone_key,"display_name":zone.display_name,"zone_type":zone.zone_type,
+            "center":[zone.center_x,zone.center_y,zone.center_z],"radius":zone.radius,"active":zone.active}
+
+@app.get("/world-zones")
+def list_world_zones(db: Session = Depends(db_dep)):
+    rows = db.scalars(select(WorldZone).where(WorldZone.active == True).order_by(WorldZone.id)).all()
+    return {"zones":[_zone_payload(z) for z in rows],"policy":{"safe":"لا يسمح بالاعتداء","public":"منطقة عامة؛ لا يسمح بالاعتداء","red":"منطقة خطرة؛ يسمح بالقتال وفق قواعد اللعبة"}}
+
+@app.patch("/admin/world-zones/{zone_id}")
+def admin_update_world_zone(zone_id: int, data: WorldZoneIn, actor: Account = Depends(admin_account), db: Session = Depends(db_dep)):
+    zone = db.get(WorldZone, zone_id)
+    if not zone: raise HTTPException(404, "Zone not found")
+    duplicate = db.scalar(select(WorldZone).where(WorldZone.zone_key == data.zone_key, WorldZone.id != zone_id))
+    if duplicate: raise HTTPException(409, "Zone key already exists")
+    zone.zone_key=data.zone_key; zone.display_name=data.display_name.strip(); zone.zone_type=data.zone_type
+    zone.center_x=data.x; zone.center_y=data.y; zone.center_z=data.z; zone.radius=data.radius; zone.active=data.active
+    db.add(AdminAudit(actor_account_id=actor.id, target_account_id=None, action="zone_update", reason=f"{zone.zone_key}:{zone.zone_type}:active={zone.active}", duration_seconds=0))
+    db.commit(); db.refresh(zone)
+    return {"success":True,"zone":_zone_payload(zone)}
+
+@app.get("/world-zones/me")
+def my_world_zone(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    state = db.get(PlayerState, account.id)
+    zone = _zone_for_position(db, state)
+    return {"inside_zone":zone is not None,"zone":_zone_payload(zone) if zone else None,
+            "combat_allowed":bool(zone and zone.zone_type == "red"),"position_source":"server_saved_player_state"}
+
+@app.post("/combat/authorize")
+def authorize_pvp(data: CombatAuthorizeIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    if data.target_account_id == account.id: raise HTTPException(400, "Cannot target yourself")
+    if not db.get(Account, data.target_account_id): raise HTTPException(404, "Target player not found")
+    attacker_state = db.get(PlayerState, account.id)
+    target_state = db.get(PlayerState, data.target_account_id)
+    attacker_zone = _zone_for_position(db, attacker_state)
+    target_zone = _zone_for_position(db, target_state)
+    allowed = bool(attacker_zone and target_zone and attacker_zone.id == target_zone.id and attacker_zone.zone_type == "red")
+    reason = "both_players_inside_same_active_red_zone" if allowed else "pvp_requires_both_players_inside_same_red_zone"
+    db.add(ZoneSecurityLog(actor_account_id=account.id,target_account_id=data.target_account_id,
+                           zone_id=attacker_zone.id if attacker_zone else None,action=data.action,
+                           decision="allowed" if allowed else "blocked",reason=reason))
+    db.commit()
+    if not allowed: raise HTTPException(403, "القتال مسموح فقط عندما يكون اللاعبان داخل نفس المنطقة الحمراء")
+    return {"authorized":True,"zone":_zone_payload(attacker_zone),"logged":True}
+
+@app.get("/admin/world-zones/security-log")
+def admin_zone_security_log(limit: int = 100, actor: Account = Depends(admin_account), db: Session = Depends(db_dep)):
+    rows = db.scalars(select(ZoneSecurityLog).order_by(ZoneSecurityLog.id.desc()).limit(max(1,min(limit,500)))).all()
+    return [{"id":r.id,"actor":r.actor_account_id,"target":r.target_account_id,"zone_id":r.zone_id,
+             "action":r.action,"decision":r.decision,"reason":r.reason,"created_at":r.created_at.isoformat()} for r in rows]
+# V22 cumulative economy, civic jobs, property rentals, businesses, and auditable money.
+import uuid
+from sqlalchemy import event
+
+JOB_CATALOG_V22 = {
+ "taxi_driver":("سائق أجرة","موقف سيارات الأجرة","مطار ← وسط المدينة",95,185,1,["استلام راكب","توصيل الراكب"]),
+ "bus_driver":("سائق حافلة","محطة الحافلات المركزية","المحطة ← الجامعة ← الميناء",130,240,1,["مرّ بالمحطة الجامعية","أكمل الجولة"]),
+ "delivery_driver":("توصيل الطلبات","مركز التوصيل","المتجر ← الحي السكني",90,190,1,["استلم الطرد","سلّم الطرد"]),
+ "trucker":("نقل البضائع","مستودع الميناء","الميناء ← المنطقة الصناعية",180,340,2,["حمّل الشحنة","سلّم الشحنة"]),
+ "mechanic":("ميكانيكي","ورشة المدينة","الورشة ← موقع المركبة المعطلة",150,280,2,["افحص المركبة","أكمل الإصلاح"]),
+ "medic":("مسعف","المستشفى المركزي","المستشفى ← نقطة البلاغ",160,300,2,["استلم نداء الإسعاف","أكمل الاستجابة"]),
+ "cleaner":("عامل نظافة","مستودع البلدية","ساحة البلدية ← الحديقة العامة",75,145,1,["نظّف الموقع الأول","نظّف الموقع الثاني"]),
+ "farmer":("مزارع","مزارع الوادي","الحقل ← سوق المزارعين",100,205,1,["احصد المحصول","ورّد المحصول"]),
+ "miner":("عامل مناجم","منجم التلال","المنجم ← مصنع الصهر",155,310,2,["استخرج الخام","ورّد الخام"]),
+ "builder":("عامل بناء","مكتب المقاولات","موقع البناء ← مستودع المواد",145,290,2,["استلم المواد","أنجز مرحلة البناء"]),
+ "government":("موظف حكومي","مبنى البلدية","البلدية ← مكتب الخدمات",170,320,3,["استقبل معاملة","أنجز المعاملة"]),
+ "pilot":("طيار مدني","مطار المدينة","المطار ← مطار الساحل",280,520,4,["أكمل فحص ما قبل الرحلة","أكمل مسار الرحلة"]),
+ "courier_bike":("مندوب دراجة","سوق المدينة","السوق ← الحي القديم",80,170,1,["استلم الطلب","سلّم الطلب"]),
+ "security":("حارس أمن","مركز الأمن الخاص","المركز ← نقطة الحراسة",130,250,2,["استلم الموقع","أكمل الدورية"]),
+ "street_racer":("متسابق سيارات","حلبة سباقات المدينة","منطقة الفحص الفني ← بوابة الانطلاق ← نقاط المسار ← خط النهاية",140,320,2,["اجتياز فحص المركبة والسلامة","الانطلاق بعد إشارة السباق","اجتياز نقاط المسار بالترتيب","عبور خط النهاية وتسجيل الزمن"]),
+}
+
+# Server-owned GPS checkpoints for every civilian job. Street racing is handled
+# by the dedicated weekly race system, never by generic job progress.
+JOB_STAGE_WAYPOINTS_V22 = {
+    "taxi_driver": [
+        {"name": "موقف سيارات الأجرة بالمطار", "x": 4250.0, "z": -300.0},
+        {"name": "وسط المدينة — المسرح", "x": 62.0, "z": 14.0},
+    ],
+    "bus_driver": [
+        {"name": "مأوى الحافلات وسط المدينة", "x": -82.0, "z": -18.0},
+        {"name": "محطة الميناء", "x": -4050.0, "z": 600.0},
+    ],
+    "delivery_driver": [
+        {"name": "شارع المطاعم", "x": 150.0, "z": -100.0},
+        {"name": "سوق السيارات وسط المدينة", "x": -14.0, "z": -14.0},
+    ],
+    "trucker": [
+        {"name": "مجمع الميناء", "x": -4200.0, "z": 0.0},
+        {"name": "ساحة الحاويات", "x": -4050.0, "z": 600.0},
+    ],
+    "mechanic": [
+        {"name": "معرض السيارات القياسي", "x": 112.0, "z": 30.0},
+        {"name": "مزاد المركبات", "x": -120.0, "z": -20.0},
+    ],
+    "medic": [
+        {"name": "المستشفى المركزي", "x": 0.0, "z": -1362.0},
+        {"name": "عيادة الإسعاف", "x": 180.0, "z": -1362.0},
+    ],
+    "cleaner": [
+        {"name": "ملحق البلدية", "x": 500.0, "z": -800.0},
+        {"name": "حديقة السوق القديم", "x": 125.0, "z": -125.0},
+    ],
+    "farmer": [
+        {"name": "مشتل السوق القديم", "x": 125.0, "z": -125.0},
+        {"name": "مركز توريد المنتجات — شارع المطاعم", "x": 150.0, "z": -100.0},
+    ],
+    "miner": [
+        {"name": "منطقة الجبال", "x": -2800.0, "z": -2800.0},
+        {"name": "الساحة الصناعية", "x": -3300.0, "z": -3300.0},
+    ],
+    "builder": [
+        {"name": "الساحة الصناعية", "x": -3300.0, "z": -3300.0},
+        {"name": "ملحق البلدية", "x": 500.0, "z": -800.0},
+    ],
+    "government": [
+        {"name": "ملحق البلدية", "x": 500.0, "z": -800.0},
+        {"name": "مقر البرلمان", "x": 900.0, "z": -800.0},
+    ],
+    "pilot": [
+        {"name": "حظيرة الطائرات", "x": 3900.0, "z": -300.0},
+        {"name": "مبنى المطار الدولي", "x": 4250.0, "z": -300.0},
+    ],
+    "courier_bike": [
+        {"name": "سوق السيارات وسط المدينة", "x": -14.0, "z": -14.0},
+        {"name": "شارع المطاعم", "x": 150.0, "z": -100.0},
+    ],
+    "security": [
+        {"name": "مقر الشرطة", "x": -2800.0, "z": 2800.0},
+        {"name": "مقر الحرس الجمهوري", "x": 2750.0, "z": -4075.0},
+    ],
+}
+JOB_STAGE_WAYPOINT_RADIUS_V22 = 18.0
+JOB_STAGE_POSE_MAX_AGE_SECONDS_V22 = 12.0
+
+
+def _v22_waypoint_payload(job_id: str, stage_index: int):
+    route = JOB_STAGE_WAYPOINTS_V22.get(job_id, [])
+    if stage_index < 0 or stage_index >= len(route):
+        return None
+    point = route[stage_index]
+    return {
+        "stage": stage_index + 1,
+        "name": point["name"],
+        "x": float(point["x"]),
+        "z": float(point["z"]),
+        "radius_m": JOB_STAGE_WAYPOINT_RADIUS_V22,
+    }
+
+
+def _v22_current_world_position(account_id: int):
+    session = live_world.by_account.get(account_id)
+    if not session:
+        return None
+    room, ws = session
+    entry = live_world.rooms.get(room, {}).get(account_id)
+    if not entry or entry.get("ws") is not ws:
+        return None
+    state = entry.get("state")
+    last_pose = live_world.last_pose.get(account_id)
+    if not state or not last_pose:
+        return None
+    age = time.monotonic() - float(last_pose[3])
+    if age > JOB_STAGE_POSE_MAX_AGE_SECONDS_V22:
+        return None
+    return {"x": float(state.get("x", 0.0)), "z": float(state.get("z", 0.0)), "age": age}
+
+
+class V22EconomyAudit(Base):
+    __tablename__="v22_economy_audit"
+    id: Mapped[int]=mapped_column(Integer,primary_key=True)
+    reference: Mapped[str]=mapped_column(String(64),unique=True,index=True)
+    account_id: Mapped[int]=mapped_column(ForeignKey("accounts.id"),index=True)
+    actor_account_id: Mapped[Optional[int]]=mapped_column(Integer,nullable=True)
+    currency: Mapped[str]=mapped_column(String(8))
+    pocket: Mapped[str]=mapped_column(String(12))
+    delta: Mapped[int]=mapped_column(Integer)
+    before_balance: Mapped[int]=mapped_column(Integer)
+    after_balance: Mapped[int]=mapped_column(Integer)
+    kind: Mapped[str]=mapped_column(String(32),index=True)
+    memo: Mapped[str]=mapped_column(String(180))
+    created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+class V22JobProgress(Base):
+    __tablename__="v22_job_progress"
+    id: Mapped[int]=mapped_column(Integer,primary_key=True)
+    run_id: Mapped[int]=mapped_column(ForeignKey("job_runs.id"),index=True)
+    stage: Mapped[str]=mapped_column(String(40))
+    reference: Mapped[str]=mapped_column(String(64),unique=True)
+    created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+class V22Rental(Base):
+    __tablename__="v22_rentals"
+    id: Mapped[int]=mapped_column(Integer,primary_key=True)
+    property_id: Mapped[int]=mapped_column(ForeignKey("owned_properties.id"),index=True)
+    landlord_id: Mapped[int]=mapped_column(ForeignKey("accounts.id"),index=True)
+    tenant_id: Mapped[int]=mapped_column(ForeignKey("accounts.id"),index=True)
+    weekly_rent: Mapped[int]=mapped_column(Integer)
+    expires_at: Mapped[int]=mapped_column(Integer)
+    status: Mapped[str]=mapped_column(String(16),default="active",index=True)
+    created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+class V22BusinessEmployee(Base):
+    __tablename__="v22_business_employees"
+    id: Mapped[int]=mapped_column(Integer,primary_key=True)
+    business_id: Mapped[int]=mapped_column(ForeignKey("business_ownership.id"),index=True)
+    account_id: Mapped[int]=mapped_column(ForeignKey("accounts.id"),index=True)
+    role: Mapped[str]=mapped_column(String(24),default="staff")
+    salary: Mapped[int]=mapped_column(Integer,default=0)
+    active: Mapped[bool]=mapped_column(default=True)
+    __table_args__=(UniqueConstraint("business_id","account_id",name="uq_v22_business_employee"),)
+class V22BusinessStock(Base):
+    __tablename__="v22_business_stock"
+    id: Mapped[int]=mapped_column(Integer,primary_key=True)
+    business_id: Mapped[int]=mapped_column(ForeignKey("business_ownership.id"),index=True)
+    item_id: Mapped[str]=mapped_column(String(40))
+    quantity: Mapped[int]=mapped_column(Integer,default=0)
+    __table_args__=(UniqueConstraint("business_id","item_id",name="uq_v22_business_stock"),)
+class V22Invoice(Base):
+    __tablename__="v22_invoices"
+    id: Mapped[int]=mapped_column(Integer,primary_key=True)
+    issuer_id: Mapped[int]=mapped_column(ForeignKey("accounts.id"),index=True)
+    payer_id: Mapped[int]=mapped_column(ForeignKey("accounts.id"),index=True)
+    business_id: Mapped[Optional[int]]=mapped_column(ForeignKey("business_ownership.id"),nullable=True)
+    amount: Mapped[int]=mapped_column(Integer)
+    memo: Mapped[str]=mapped_column(String(160))
+    status: Mapped[str]=mapped_column(String(16),default="open",index=True)
+    due_at: Mapped[int]=mapped_column(Integer)
+    created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+class V22Input(BaseModel):
+    idempotency_key: str=Field(min_length=12,max_length=64)
+class V22TransferIn(V22Input): recipient_account_id:int=Field(gt=0); amount:int=Field(gt=0,le=1000000); from_pocket:str=Field(default="bank",pattern="^(cash|bank)$"); to_pocket:str=Field(default="bank",pattern="^(cash|bank)$"); memo:str=Field(default="تحويل لاعب",max_length=120)
+class V22JobStartIn(BaseModel): job_id:str=Field(min_length=2,max_length=32)
+class V22JobProgressIn(V22Input): run_id:int=Field(gt=0); stage:str=Field(min_length=1,max_length=40)
+class V22RentIn(V22Input): tenant_id:int=Field(gt=0); weekly_rent:int=Field(gt=50,le=50000)
+class V22InvoiceIn(BaseModel): payer_id:int=Field(gt=0); amount:int=Field(gt=1,le=500000); memo:str=Field(min_length=2,max_length=160)
+class V22HireIn(BaseModel): account_id:int=Field(gt=0); salary:int=Field(ge=50,le=50000); role:str=Field(default="staff",pattern="^(staff|manager)$")
+class V22StockIn(BaseModel): item_id:str=Field(min_length=2,max_length=40); quantity:int=Field(gt=0,le=10000)
+class V22TradeIn(BaseModel): recipient_account_id:int=Field(gt=0); amount:int=Field(gt=0,le=1000000)
+
+# Global ORM guard: every persisted cash/bank mutation, including older V21 codepaths,
+# receives immutable before/after evidence in the same database transaction.
+@event.listens_for(Session,"before_flush")
+def _v22_audit_profile_balance_changes(session, flush_context, instances):
+    if session.info.get("v22_auditing"): return
+    session.info["v22_auditing"]=True
+    try:
+        for obj in list(session.dirty):
+            if not isinstance(obj,Profile): continue
+            for pocket in ("cash","bank"):
+                hist=__import__("sqlalchemy").inspect(obj).attrs[pocket].history
+                if hist.has_changes() and hist.deleted and hist.added:
+                    before,after=int(hist.deleted[0]),int(hist.added[0])
+                    if before!=after:
+                        if after < 0 or after > 2_000_000_000:
+                            raise HTTPException(409,"Balance mutation rejected by V22 wallet bounds")
+                        session.add(V22EconomyAudit(reference="V22-"+uuid.uuid4().hex,account_id=obj.account_id,actor_account_id=session.info.get("actor_account_id"),currency="USD",pocket=pocket,delta=after-before,before_balance=before,after_balance=after,kind="balance_mutation",memo="تسجيل تلقائي لتغيير رصيد"))
+    finally: session.info.pop("v22_auditing",None)
+
+def _v22_money(session, profile, pocket, delta, kind, memo, actor_id=None):
+    if pocket not in ("cash","bank") or not isinstance(delta,int) or delta==0: raise HTTPException(400,"Invalid monetary posting")
+    before=int(getattr(profile,pocket)); after=before+delta
+    if after<0 or after>2_000_000_000: raise HTTPException(400,"Insufficient funds or wallet cap exceeded")
+    setattr(profile,pocket,after)
+    session.add(V22EconomyAudit(reference="V22-"+uuid.uuid4().hex,account_id=profile.account_id,actor_account_id=actor_id,currency="USD",pocket=pocket,delta=delta,before_balance=before,after_balance=after,kind=kind,memo=memo[:180]))
+    return after
+
+def _v22_profile(db, account_id):
+    return db.scalar(select(Profile).where(Profile.account_id==account_id).with_for_update())
+
+@app.get("/v22/economy/account")
+def v22_account(account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+    p=_v22_profile(db,account.id)
+    return {"cash":p.cash,"bank":p.bank,"currency":"USD","tax_rate":0.05,"transaction_policy":"all_profile_balance_changes_audited"}
+@app.get("/v22/economy/ledger")
+def v22_ledger(limit:int=100,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+    rows=db.scalars(select(V22EconomyAudit).where(V22EconomyAudit.account_id==account.id).order_by(V22EconomyAudit.id.desc()).limit(max(1,min(limit,200)))).all()
+    return [dict(reference=r.reference,currency=("USD" if r.currency in ("WCR","USD") else r.currency),pocket=r.pocket,delta=r.delta,before=r.before_balance,after=r.after_balance,kind=r.kind,memo=r.memo,created_at=r.created_at.isoformat()) for r in rows]
+@app.post("/v22/economy/transfer")
+def v22_transfer(data:V22TransferIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
+    # Idempotency is enforced by the audit reference, and both sides commit together.
+    ref="V22-XFER-"+data.idempotency_key
+    request_fingerprint=f"to:{data.recipient_account_id}|amount:{data.amount}|from:{data.from_pocket}|to:{data.to_pocket}|memo:{data.memo}"
+    existing=db.scalar(select(V22EconomyAudit).where(V22EconomyAudit.reference==ref))
+    if existing:
+        if existing.actor_account_id!=account.id or existing.memo!=request_fingerprint:
+            raise HTTPException(409,"Idempotency key already used for a different transfer")
+        return {"success":True,"reference":ref,"duplicate":True}
+    if account.id==data.recipient_account_id: raise HTTPException(400,"Cannot transfer to yourself")
+    recipient_account = db.scalar(select(Account).where(Account.id == data.recipient_account_id))
+    if not recipient_account or recipient_account.server_id != account.server_id:
+        raise HTTPException(404, "Recipient profile not found on this server")
+    payer=_v22_profile(db,account.id); payee=_v22_profile(db,data.recipient_account_id)
+    if not payer or not payee: raise HTTPException(404,"Account profile not found")
+    if data.amount>50000: raise HTTPException(400,"Per-transfer anti-inflation limit is 50000")
+    _v22_money(db,payer,data.from_pocket,-data.amount,"player_transfer",data.memo,account.id)
+    _v22_money(db,payee,data.to_pocket,data.amount,"player_transfer",data.memo,account.id)
+    db.add(V22EconomyAudit(reference=ref,account_id=account.id,actor_account_id=account.id,currency="USD",pocket="bank",delta=0,before_balance=payer.bank,after_balance=payer.bank,kind="transfer_reference",memo=request_fingerprint))
+    db.commit(); return {"success":True,"reference":ref,"amount":data.amount,"tax":0}
+@app.get("/v22/jobs")
+def v22_jobs():
+    return [{"id":k,"name":v[0],"location":v[1],"route":v[2],"pay_min":v[3],"pay_max":v[4],"min_level":v[5],"stages":v[6],"progression":"rank increases every 10 completed tasks; +3% pay per rank capped at 30%"} for k,v in JOB_CATALOG_V22.items()]
+@app.get("/v22/jobs/me")
+def v22_my_job(account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+    profile=_v22_profile(db,account.id)
+    # Retire legacy fishing jobs without leaving players locked in an active run.
+    legacy_runs=db.scalars(select(JobRun).where(JobRun.account_id==account.id,JobRun.job_id=="fisher",JobRun.status=="active")).all()
+    changed=bool(legacy_runs)
+    for legacy_run in legacy_runs:
+        legacy_run.status="cancelled"
+        legacy_run.completed_at=int(time.time())
+    if profile.job == "fisher":
+        profile.job = "Unemployed"
+        changed=True
+    if changed:
+        db.commit()
+    run=db.scalar(select(JobRun).where(JobRun.account_id==account.id,JobRun.status=="active"))
+    active_stages=db.query(V22JobProgress).filter(V22JobProgress.run_id==run.id).count() if run else 0
+    required_stages=len(JOB_CATALOG_V22.get(run.job_id,(None,None,None,0,0,0,[]))[6]) if run else 0
+    now_utc = datetime.now(timezone.utc)
+    day_start = int(now_utc.replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
+    daily_runs = db.scalars(select(JobRun).where(
+        JobRun.account_id == account.id,
+        JobRun.status == "completed",
+        JobRun.completed_at >= day_start,
+    )).all()
+    total_completed = db.query(JobRun).filter(JobRun.account_id==account.id,JobRun.status=="completed").count()
+    return {
+        "job_id":profile.job,
+        "active_run":run.id if run else None,
+        "active_stages":active_stages,
+        "required_stages":required_stages,
+        "next_stage":active_stages+1 if run else None,
+        "completed":total_completed,
+        "daily_completed":len(daily_runs),
+        "daily_limit":8,
+        "daily_remaining":max(0, 8-len(daily_runs)),
+        "daily_earnings":sum(int(item.reward or 0) for item in daily_runs),
+        "career_rank":1 + total_completed // 10,
+        "career_progress":total_completed % 10,
+        "career_next_rank_at":10 - (total_completed % 10),
+        "next_waypoint": _v22_waypoint_payload(run.job_id, active_stages) if run else None,
+    }
+@app.post("/v22/jobs/accept")
+def v22_accept_job(data:V22JobStartIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+    if data.job_id not in JOB_CATALOG_V22: raise HTTPException(404,"Unknown job")
+    if data.job_id=="street_racer": raise HTTPException(409,"استخدم لوحة سباقات المدينة لاختيار سباق السيارات")
+    p=_v22_profile(db,account.id); cat=JOB_CATALOG_V22[data.job_id]
+    if p.level<cat[5]: raise HTTPException(403,"Character level is too low")
+    # A running shift is bound to the job selected when it started. Prevent
+    # switching careers mid-shift and changing the reward/stage contract.
+    active_run=db.scalar(select(JobRun).where(JobRun.account_id==account.id,JobRun.status=="active"))
+    if active_run:
+        raise HTTPException(409,"Finish or abandon the active shift before changing jobs")
+    p.job=data.job_id; db.commit(); return {"success":True,"job_id":data.job_id,"name":cat[0],"location":cat[1]}
+@app.post("/v22/jobs/start")
+def v22_start_job(account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
+    p=_v22_profile(db,account.id); jid=p.job if p.job in JOB_CATALOG_V22 else None
+    if not jid: raise HTTPException(400,"Choose an eligible V22 job first")
+    if jid=="street_racer": raise HTTPException(409,"استخدم لوحة سباقات المدينة؛ لا تُحتسب مهنة السباق عبر مهام عامة")
+    if db.scalar(select(JobRun).where(JobRun.account_id==account.id,JobRun.status=="active")): raise HTTPException(409,"A job run is already active")
+    run=JobRun(account_id=account.id,job_id=jid,started_at=int(time.time())); db.add(run); db.commit(); db.refresh(run)
+    return {"run_id":run.id,"job_id":jid,"location":JOB_CATALOG_V22[jid][1],"stages":JOB_CATALOG_V22[jid][6],"started_at":run.started_at,"first_waypoint":_v22_waypoint_payload(jid,0)}
+JOB_STAGE_MIN_GAP_SECONDS = 8
+
+@app.post("/v22/jobs/progress")
+def v22_job_progress(data:V22JobProgressIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
+    # Lock the run while checking and appending its next stage. This prevents
+    # concurrent requests from both advancing the same run at once on PostgreSQL.
+    run=db.scalar(select(JobRun).where(JobRun.id==data.run_id).with_for_update())
+    if not run or run.account_id!=account.id or run.status!="active": raise HTTPException(404,"Active job run not found")
+    if run.job_id=="street_racer": raise HTTPException(409,"سباق السيارات لا يقبل مراحل الوظائف العامة؛ استخدم نقاط السباق المعتمدة")
+    stages=JOB_CATALOG_V22.get(run.job_id,(None,None,None,0,0,0,[]))[6]
+    done=db.scalars(select(V22JobProgress).where(V22JobProgress.run_id==run.id).order_by(V22JobProgress.id)).all()
+    idx=len(done)
+    if idx>=len(stages) or data.stage!=f"{idx+1}": raise HTTPException(409,"Submit the next server-defined stage number")
+    route = JOB_STAGE_WAYPOINTS_V22.get(run.job_id, [])
+    if idx >= len(route):
+        raise HTTPException(409, "No server route is configured for this job stage")
+    current_position = _v22_current_world_position(account.id)
+    if current_position is None:
+        raise HTTPException(409, detail={"message": "يجب الاتصال بالعالم وإرسال موقع حديث قبل اعتماد نقطة العمل", "reason": "fresh_world_pose_required"})
+    waypoint = route[idx]
+    distance = math.hypot(current_position["x"] - float(waypoint["x"]), current_position["z"] - float(waypoint["z"]))
+    if distance > JOB_STAGE_WAYPOINT_RADIUS_V22:
+        raise HTTPException(409, detail={"message": "أنت بعيد عن نقطة العمل المحددة على الخريطة", "distance_m": round(distance, 1), "required_radius_m": JOB_STAGE_WAYPOINT_RADIUS_V22})
+    if done:
+        last_stage=done[-1]
+        last_created=last_stage.created_at
+        if last_created.tzinfo is None:
+            last_created=last_created.replace(tzinfo=timezone.utc)
+        elapsed_since_stage=(datetime.now(timezone.utc)-last_created).total_seconds()
+        if elapsed_since_stage<JOB_STAGE_MIN_GAP_SECONDS:
+            retry_after=max(1,int(JOB_STAGE_MIN_GAP_SECONDS-elapsed_since_stage))
+            raise HTTPException(429,detail={"message":"تم تسجيل المرحلة السابقة؛ انتظر قبل تسجيل المرحلة التالية","retry_after":retry_after})
+    ref="V22-STAGE-"+data.idempotency_key
+    if db.scalar(select(V22JobProgress).where(V22JobProgress.reference==ref)): raise HTTPException(409,"Stage already recorded")
+    db.add(V22JobProgress(run_id=run.id,stage=str(idx+1),reference=ref)); db.commit()
+    return {"success":True,"completed_stages":idx+1,"required_stages":len(stages),"stage_name":stages[idx],"next_waypoint":_v22_waypoint_payload(run.job_id,idx+1)}
+@app.post("/v22/jobs/complete/{run_id}")
+def v22_complete_job(run_id:int,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
+    run=db.scalar(select(JobRun).where(JobRun.id==run_id).with_for_update())
+    if not run or run.account_id!=account.id: raise HTTPException(404,"Job run not found")
+    if run.status!="active": raise HTTPException(409,"Job already completed")
+    if run.job_id=="street_racer": raise HTTPException(409,"لا تُصرف مكافأة السباق عبر إكمال الوظائف العامة")
+    # Serialize all paid completions for this account, not merely this run.
+    # Locking only JobRun allows two different active runs to pass the daily
+    # cap check concurrently and both issue a payout at the limit.
+    p=_v22_profile(db,account.id)
+    if not p:
+        raise HTTPException(404,"Account profile not found")
+    cat=JOB_CATALOG_V22.get(run.job_id)
+    if not cat: raise HTTPException(400,"Unsupported legacy run")
+    count=db.query(V22JobProgress).filter(V22JobProgress.run_id==run.id).count()
+    if count<len(cat[6]) or int(time.time())-run.started_at<30: raise HTTPException(400,"Complete all work stages and minimum 30 seconds")
+    day_start = int(datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
+    daily_completed = db.query(JobRun).filter(
+        JobRun.account_id == account.id,
+        JobRun.status == "completed",
+        JobRun.completed_at >= day_start,
+    ).count()
+    if daily_completed >= 8:
+        raise HTTPException(429, detail={"message":"بلغت الحد اليومي لإكمال 8 ورديات مدفوعة","daily_limit":8,"retry_after_utc":"00:00"})
+    completed=db.query(JobRun).filter(JobRun.account_id==account.id,JobRun.job_id==run.job_id,JobRun.status=="completed").count()
+    rank=completed//10; reward=min(cat[4]*1.3,int((cat[3]+(account.id*17+run.id*13)%(cat[4]-cat[3]+1))*(1+min(.30,rank*.03))))
+    _v22_money(db,p,"cash",reward,"job_salary",f"{run.job_id} run:{run.id}",account.id)
+    p.xp+=max(5,reward//10); run.status="completed"; run.completed_at=int(time.time()); run.reward=reward
+    db.add(WalletTransaction(account_id=account.id,amount=reward,kind="job_reward",reason=f"v22:{run.job_id}:{run.id}"))
+    db.commit(); return {"success":True,"reward":reward,"cash":p.cash,"xp":p.xp,"rank":rank+1}
+@app.post("/v22/jobs/abandon/{run_id}")
+def v22_abandon_job(run_id:int,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
+    run=db.scalar(select(JobRun).where(JobRun.id==run_id).with_for_update())
+    if not run or run.account_id!=account.id:
+        raise HTTPException(404,"Job run not found")
+    if run.status!="active":
+        raise HTTPException(409,"Only an active shift can be abandoned")
+    run.status="cancelled"
+    run.completed_at=int(time.time())
+    db.commit()
+    return {"success":True,"run_id":run.id,"status":"cancelled","message":"تم إلغاء الوردية دون مكافأة"}
+
+@app.post("/v22/properties/{property_id}/rent")
+def v22_offer_rent(property_id:int,data:V22RentIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+    prop=db.get(OwnedProperty,property_id)
+    if not prop or prop.owner_account_id!=account.id: raise HTTPException(404,"Property not owned")
+    if data.tenant_id==account.id or not db.get(Account,data.tenant_id): raise HTTPException(400,"Invalid tenant")
+    rental=V22Rental(property_id=property_id,landlord_id=account.id,tenant_id=data.tenant_id,weekly_rent=data.weekly_rent,expires_at=int(time.time())+86400,status="pending")
+    db.add(rental); db.commit(); db.refresh(rental); return {"rental_id":rental.id,"status":"pending","expires_at":rental.expires_at}
+@app.post("/v22/properties/{property_id}/keys")
+def v22_property_key(property_id:int,data:PropertyAccessIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+    prop=db.get(OwnedProperty,property_id)
+    if not prop or prop.owner_account_id!=account.id: raise HTTPException(404,"Property not owned")
+    if not db.get(Account,data.account_id): raise HTTPException(404,"Player not found")
+    row=db.scalar(select(PropertyAccess).where(PropertyAccess.property_id==property_id,PropertyAccess.account_id==data.account_id))
+    if row: row.access_level=data.access_level
+    else: db.add(PropertyAccess(property_id=property_id,account_id=data.account_id,access_level=data.access_level))
+    db.commit(); return {"success":True,"account_id":data.account_id,"access_level":data.access_level}
+@app.post("/v22/properties/{property_id}/sell")
+def v22_sell_property(property_id:int,data:V22TradeIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+    prop=db.scalar(select(OwnedProperty).where(OwnedProperty.id==property_id).with_for_update())
+    buyer=_v22_profile(db,data.recipient_account_id); seller=_v22_profile(db,account.id)
+    if not prop or prop.owner_account_id!=account.id: raise HTTPException(404,"Property not owned")
+    if not buyer or data.recipient_account_id==account.id: raise HTTPException(404,"Buyer invalid")
+    if data.amount>10000000: raise HTTPException(400,"Sale price exceeds cap")
+    _v22_money(db,buyer,"bank",-data.amount,"property_sale",f"property:{property_id}",account.id)
+    _v22_money(db,seller,"bank",data.amount,"property_sale",f"property:{property_id}",account.id)
+    prop.owner_account_id=data.recipient_account_id; db.commit(); return {"success":True,"property_id":property_id,"new_owner":data.recipient_account_id,"price":data.amount}
+@app.get("/v22/businesses/me")
+def v22_businesses(account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+    rows=db.scalars(select(BusinessOwnership).where(BusinessOwnership.owner_id==account.id)).all()
+    return [{"id":b.id,"business_key":b.business_key,"name":b.name,"balance":b.balance,"level":b.level,"employees":db.query(V22BusinessEmployee).filter(V22BusinessEmployee.business_id==b.id,V22BusinessEmployee.active==True).count(),"stock":[{"item_id":s.item_id,"quantity":s.quantity} for s in db.scalars(select(V22BusinessStock).where(V22BusinessStock.business_id==b.id)).all()]} for b in rows]
+@app.post("/v22/businesses/{business_id}/hire")
+def v22_hire(business_id:int,data:V22HireIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+    b=db.get(BusinessOwnership,business_id)
+    if not b or b.owner_id!=account.id: raise HTTPException(404,"Business not managed")
+    if data.account_id==account.id or not db.get(Account,data.account_id): raise HTTPException(400,"Invalid employee")
+    row=db.scalar(select(V22BusinessEmployee).where(V22BusinessEmployee.business_id==business_id,V22BusinessEmployee.account_id==data.account_id))
+    if row: row.salary=data.salary; row.role=data.role; row.active=True
+    else: db.add(V22BusinessEmployee(business_id=business_id,account_id=data.account_id,salary=data.salary,role=data.role))
+    db.commit(); return {"success":True,"employee_id":data.account_id,"salary":data.salary}
+@app.post("/v22/businesses/{business_id}/payroll")
+def v22_payroll(business_id:int,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+    b=db.scalar(select(BusinessOwnership).where(BusinessOwnership.id==business_id).with_for_update())
+    if not b or b.owner_id!=account.id: raise HTTPException(404,"Business not managed")
+    day=datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    if db.scalar(select(V22PayrollLog).where(V22PayrollLog.business_id==business_id,V22PayrollLog.day_key==day)): raise HTTPException(409,"Payroll already issued for this UTC day")
+    staff=db.scalars(select(V22BusinessEmployee).where(V22BusinessEmployee.business_id==business_id,V22BusinessEmployee.active==True).with_for_update()).all()
+    total=sum(e.salary for e in staff)
+    if total<=0 or b.balance<total: raise HTTPException(400,"Insufficient business balance")
+    b.balance-=total
+    for e in staff:
+        p=_v22_profile(db,e.account_id); _v22_money(db,p,"bank",e.salary,"business_payroll",f"business:{business_id}",account.id)
+    db.add(V22EconomyAudit(reference="V22-BPAY-"+uuid.uuid4().hex,account_id=account.id,actor_account_id=account.id,currency="USD",pocket="business",delta=-total,before_balance=b.balance+total,after_balance=b.balance,kind="business_payroll",memo=f"business:{business_id}"))
+    db.add(V22PayrollLog(business_id=business_id,day_key=day,amount=total))
+    db.commit(); return {"success":True,"paid":total,"employees":len(staff),"business_balance":b.balance,"day":day}
+@app.post("/v22/businesses/{business_id}/stock")
+def v22_stock(business_id:int,data:V22StockIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+    b=db.get(BusinessOwnership,business_id)
+    if not b or b.owner_id!=account.id: raise HTTPException(404,"Business not managed")
+    row=db.scalar(select(V22BusinessStock).where(V22BusinessStock.business_id==business_id,V22BusinessStock.item_id==data.item_id))
+    if not row: row=V22BusinessStock(business_id=business_id,item_id=data.item_id,quantity=0); db.add(row)
+    row.quantity=min(100000,row.quantity+data.quantity); db.commit(); return {"success":True,"item_id":data.item_id,"quantity":row.quantity}
+@app.post("/v22/invoices")
+def v22_create_invoice(data:V22InvoiceIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+    if data.payer_id==account.id or not db.get(Account,data.payer_id): raise HTTPException(400,"Invalid payer")
+    row=V22Invoice(issuer_id=account.id,payer_id=data.payer_id,amount=data.amount,memo=data.memo.strip(),due_at=int(time.time())+7*86400)
+    db.add(row); db.commit(); db.refresh(row); return {"invoice_id":row.id,"status":row.status,"due_at":row.due_at}
+@app.get("/v22/invoices")
+def v22_invoices(account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+    rows=db.scalars(select(V22Invoice).where(or_(V22Invoice.issuer_id==account.id,V22Invoice.payer_id==account.id)).order_by(V22Invoice.id.desc()).limit(100)).all()
+    return [{"id":r.id,"issuer_id":r.issuer_id,"payer_id":r.payer_id,"amount":r.amount,"memo":r.memo,"status":r.status,"due_at":r.due_at} for r in rows]
+@app.post("/v22/invoices/{invoice_id}/pay")
+def v22_pay_invoice(invoice_id:int,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+    row=db.scalar(select(V22Invoice).where(V22Invoice.id==invoice_id).with_for_update())
+    if not row or row.payer_id!=account.id: raise HTTPException(404,"Invoice not found")
+    if row.status!="open": raise HTTPException(409,"Invoice already paid or closed")
+    payer=_v22_profile(db,account.id); issuer=_v22_profile(db,row.issuer_id)
+    tax=(row.amount*5)//100
+    _v22_money(db,payer,"bank",-row.amount,"invoice_payment",f"invoice:{row.id}",account.id)
+    _v22_money(db,issuer,"bank",row.amount-tax,"invoice_income",f"invoice:{row.id}",account.id)
+    # Tax is sunk into a system account entry; it cannot be claimed by a player.
+    db.add(V22EconomyAudit(reference="V22-TAX-"+uuid.uuid4().hex,account_id=account.id,actor_account_id=account.id,currency="USD",pocket="treasury",delta=tax,before_balance=0,after_balance=tax,kind="tax",memo=f"invoice:{row.id}"))
+    row.status="paid"; db.commit(); return {"success":True,"paid":row.amount,"tax":tax,"credited":row.amount-tax}
+@app.get("/v22/economy/taxes")
+def v22_tax_summary(account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+    rows=db.scalars(select(V22EconomyAudit).where(V22EconomyAudit.account_id==account.id,V22EconomyAudit.kind=="tax").order_by(V22EconomyAudit.id.desc()).limit(100)).all()
+    return {"paid_total":sum(r.delta for r in rows),"records":len(rows),"rate":0.05}
+
+Base.metadata.create_all(engine)
+
+# V22 civic ownership extensions (created alongside the initial V22 models).
+class V22PropertyDoor(Base):
+    __tablename__="v22_property_doors"
+    id: Mapped[int]=mapped_column(Integer,primary_key=True)
+    property_id: Mapped[int]=mapped_column(ForeignKey("owned_properties.id"),index=True)
+    door_key: Mapped[str]=mapped_column(String(48))
+    locked: Mapped[bool]=mapped_column(default=True)
+    __table_args__=(UniqueConstraint("property_id","door_key",name="uq_v22_property_door"),)
+class V22FoundBusinessIn(BaseModel):
+    business_key:str=Field(min_length=3,max_length=48,pattern="^[a-z0-9_]+$")
+    name:str=Field(min_length=3,max_length=100)
+class V22DoorIn(BaseModel):
+    door_key:str=Field(min_length=2,max_length=48)
+    locked:bool
+class V22AcceptRentIn(BaseModel): pass
+
+@app.post("/v22/businesses/found")
+def v22_found_business(data:V22FoundBusinessIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+    if db.scalar(select(BusinessOwnership).where(BusinessOwnership.business_key==data.business_key)): raise HTTPException(409,"Business name is already registered")
+    p=_v22_profile(db,account.id)
+    if p.bank<10000: raise HTTPException(400,"Founding capital requires 10000 bank credits")
+    _v22_money(db,p,"bank",-10000,"business_foundation",data.business_key,account.id)
+    b=BusinessOwnership(owner_id=account.id,business_key=data.business_key,name=data.name.strip(),balance=0,level=1)
+    db.add(b); db.flush()
+    db.add(V22EconomyAudit(reference="V22-BFOUND-"+uuid.uuid4().hex,account_id=account.id,actor_account_id=account.id,currency="USD",pocket="business",delta=0,before_balance=0,after_balance=0,kind="business_foundation",memo=f"business:{b.id}"))
+    db.commit(); db.refresh(b); return {"success":True,"business_id":b.id,"business_key":b.business_key,"startup_fee":10000,"balance":b.balance}
+@app.post("/v22/properties/{property_id}/rent/{rental_id}/accept")
+def v22_accept_rent(property_id:int,rental_id:int,data:V22AcceptRentIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+    rent=db.scalar(select(V22Rental).where(V22Rental.id==rental_id,V22Rental.property_id==property_id).with_for_update())
+    if not rent or rent.tenant_id!=account.id: raise HTTPException(404,"Rental offer not found")
+    if rent.status!="pending": raise HTTPException(409,"Rental offer is not pending")
+    tenant=_v22_profile(db,account.id); landlord=_v22_profile(db,rent.landlord_id)
+    _v22_money(db,tenant,"bank",-rent.weekly_rent,"rent_payment",f"rental:{rent.id}",account.id)
+    _v22_money(db,landlord,"bank",rent.weekly_rent,"rent_income",f"rental:{rent.id}",account.id)
+    rent.status="active"; rent.expires_at=int(time.time())+7*86400
+    access=db.scalar(select(PropertyAccess).where(PropertyAccess.property_id==property_id,PropertyAccess.account_id==account.id))
+    if access: access.access_level="resident"
+    else: db.add(PropertyAccess(property_id=property_id,account_id=account.id,access_level="resident"))
+    db.commit(); return {"success":True,"rental_id":rent.id,"paid":rent.weekly_rent,"expires_at":rent.expires_at}
+@app.post("/v22/properties/{property_id}/doors")
+def v22_set_door(property_id:int,data:V22DoorIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+    prop=db.get(OwnedProperty,property_id)
+    if not prop or prop.owner_account_id!=account.id: raise HTTPException(404,"Property not owned")
+    door=db.scalar(select(V22PropertyDoor).where(V22PropertyDoor.property_id==property_id,V22PropertyDoor.door_key==data.door_key))
+    if not door: door=V22PropertyDoor(property_id=property_id,door_key=data.door_key,locked=data.locked); db.add(door)
+    else: door.locked=data.locked
+    db.commit(); return {"success":True,"door_key":door.door_key,"locked":door.locked}
+@app.get("/v22/properties/{property_id}/doors")
+def v22_list_doors(property_id:int,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+    prop=db.get(OwnedProperty,property_id)
+    permitted=prop and (prop.owner_account_id==account.id or db.scalar(select(PropertyAccess).where(PropertyAccess.property_id==property_id,PropertyAccess.account_id==account.id)))
+    if not permitted: raise HTTPException(403,"Property access denied")
+    rows=db.scalars(select(V22PropertyDoor).where(V22PropertyDoor.property_id==property_id)).all()
+    return [{"door_key":r.door_key,"locked":r.locked} for r in rows]
+# Re-run create_all after V22 classes declared; create_all is additive and preserves V21 tables/data.
+Base.metadata.create_all(engine)
+@app.post("/v22/businesses/{business_id}/deposit")
+def v22_business_deposit(business_id:int,data:V22Input,amount:int=Query(gt=0,le=50000),account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+    b=db.scalar(select(BusinessOwnership).where(BusinessOwnership.id==business_id).with_for_update())
+    p=_v22_profile(db,account.id)
+    if not b or b.owner_id!=account.id: raise HTTPException(404,"Business not managed")
+    ref="V22-BDEP-"+data.idempotency_key
+    if db.scalar(select(V22EconomyAudit).where(V22EconomyAudit.reference==ref)): return {"success":True,"duplicate":True,"business_balance":b.balance}
+    _v22_money(db,p,"bank",-amount,"business_deposit",f"business:{business_id}",account.id)
+    before=b.balance; b.balance+=amount
+    db.add(V22EconomyAudit(reference=ref,account_id=account.id,actor_account_id=account.id,currency="USD",pocket="business",delta=amount,before_balance=before,after_balance=b.balance,kind="business_deposit",memo=f"business:{business_id}"))
+    db.commit(); return {"success":True,"deposited":amount,"business_balance":b.balance}
+class V22CommercialSite(Base):
+    __tablename__="v22_commercial_sites"
+    id: Mapped[int]=mapped_column(Integer,primary_key=True)
+    site_key: Mapped[str]=mapped_column(String(48),unique=True,index=True)
+    owner_id: Mapped[int]=mapped_column(ForeignKey("accounts.id"),index=True)
+    property_id: Mapped[int]=mapped_column(ForeignKey("owned_properties.id"),unique=True)
+    purchase_price: Mapped[int]=mapped_column(Integer)
+    created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+class V22CommercialBuyIn(V22Input): site_key:str=Field(pattern="^(market_stall|workshop_lot|office_suite)$")
+COMMERCIAL_SITES={"market_stall":("كشك السوق المركزي",80000),"workshop_lot":("قطعة ورشة تجارية",180000),"office_suite":("مكتب خدمات مدني",320000)}
+@app.get("/v22/properties/commercial/catalog")
+def v22_commercial_catalog(db:Session=Depends(db_dep)):
+    owned={r.site_key for r in db.scalars(select(V22CommercialSite)).all()}
+    return [{"site_key":k,"name":v[0],"price":v[1],"available":k not in owned} for k,v in COMMERCIAL_SITES.items()]
+@app.post("/v22/properties/commercial/buy")
+def v22_commercial_buy(data:V22CommercialBuyIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+    if db.scalar(select(V22CommercialSite).where(V22CommercialSite.site_key==data.site_key).with_for_update()): raise HTTPException(409,"Commercial site already owned")
+    p=_v22_profile(db,account.id); name,price=COMMERCIAL_SITES[data.site_key]
+    _v22_money(db,p,"bank",-price,"commercial_property_purchase",data.site_key,account.id)
+    prop=OwnedProperty(owner_account_id=account.id,property_key="commercial_"+data.site_key,display_name=name)
+    db.add(prop); db.flush()
+    site=V22CommercialSite(site_key=data.site_key,owner_id=account.id,property_id=prop.id,purchase_price=price); db.add(site)
+    db.commit(); return {"success":True,"site_key":site.site_key,"property_id":prop.id,"price":price,"bank":p.bank}
+Base.metadata.create_all(engine)
+class V22PayrollLog(Base):
+    __tablename__="v22_payroll_logs"
+    id: Mapped[int]=mapped_column(Integer,primary_key=True)
+    business_id: Mapped[int]=mapped_column(ForeignKey("business_ownership.id"),index=True)
+    day_key: Mapped[str]=mapped_column(String(10))
+    amount: Mapped[int]=mapped_column(Integer)
+    created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+    __table_args__=(UniqueConstraint("business_id","day_key",name="uq_v22_payroll_daily"),)
+
+Base.metadata.create_all(engine)
+
+
+# V23 official faction operations are additive and retain all V22 rows.
+from . import factions_v23 as _factions_v23
+_factions_v23.install(app, globals())
+Base.metadata.create_all(engine)
+
+# V24 additive crime, gang, combat and justice systems. Imported after V23 definitions
+# so it can reuse the existing authentication, database session and ORM entities.
+from app.v24_systems import register_v24
+register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction, CourtCase, EvidenceRecord, current_account, db_dep, admin_account)
+
+# V25 administration, support, permissions and immutable action audit.
+from app.v25_admin import register_v25
+register_v25(app, engine, SessionLocal, Account, Profile, Punishment, PlayerState, OwnedVehicle, OwnedProperty, FactionMembership, FactionApplication, AuctionListing, current_account, db_dep, live_world)
+from app.v26_world import register_v26
+register_v26(app, engine, SessionLocal, Account, Profile, PlayerItem, FactionMembership, current_account, db_dep, live_world)
+from app.factions_v27 import register_v27
+register_v27(app, engine, Account, current_account, db_dep, globals())
+
+
+# V28.4: server-authoritative emergency dispatch workflow and medical field-care records.
+class RpEmergencyIncident(Base):
+    __tablename__ = "rp_emergency_incidents"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    caller_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
+    service: Mapped[str] = mapped_column(String(16), index=True)
+    category: Mapped[str] = mapped_column(String(24))
+    description: Mapped[str] = mapped_column(String(500))
+    x: Mapped[float] = mapped_column(Float, default=0.0)
+    y: Mapped[float] = mapped_column(Float, default=0.0)
+    z: Mapped[float] = mapped_column(Float, default=0.0)
+    status: Mapped[str] = mapped_column(String(16), default="open", index=True)
+    assigned_to: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
+    created_at: Mapped[int] = mapped_column(Integer, default=0)
+    accepted_at: Mapped[int] = mapped_column(Integer, default=0)
+    resolved_at: Mapped[int] = mapped_column(Integer, default=0)
+    outcome: Mapped[str] = mapped_column(String(300), default="")
+
+class RpEmergencyEvent(Base):
+    __tablename__ = "rp_emergency_events"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    incident_id: Mapped[int] = mapped_column(ForeignKey("rp_emergency_incidents.id"), index=True)
+    actor_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
+    event: Mapped[str] = mapped_column(String(24))
+    details: Mapped[str] = mapped_column(String(300), default="")
+    created_at: Mapped[int] = mapped_column(Integer, default=0)
+
+class RpMedicalCareLog(Base):
+    __tablename__ = "rp_medical_care_logs"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    incident_id: Mapped[int] = mapped_column(ForeignKey("rp_emergency_incidents.id"), index=True)
+    patient_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
+    medic_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
+    treatment: Mapped[str] = mapped_column(String(24))
+    health_before: Mapped[int] = mapped_column(Integer)
+    health_after: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[int] = mapped_column(Integer, default=0)
+
+class RpMedicalSupplyIssue(Base):
+    __tablename__ = "rp_medical_supply_issues"
+    __table_args__ = (UniqueConstraint("account_id", "issue_day", name="uq_ems_medical_supply_daily"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
+    issue_day: Mapped[str] = mapped_column(String(10), index=True)
+    item_id: Mapped[str] = mapped_column(String(40), default="medical_kit")
+    created_at: Mapped[int] = mapped_column(Integer, default=0)
+
+Base.metadata.create_all(engine)
+
+# Additive migration for existing SQLite development databases. PostgreSQL
+# deployments use schema_postgresql.sql; both paths preserve existing records.
+with engine.begin() as _migration_conn:
+    for _column, _definition in [("assignment", "VARCHAR(64) DEFAULT 'general'"), ("mission_profile", "VARCHAR(64) DEFAULT 'standard'")]:
+        try:
+            _migration_conn.execute(text(f"ALTER TABLE faction_member_units ADD COLUMN {_column} {_definition}"))
+        except Exception:
+            pass
+
+class RpEmergencyCreateIn(BaseModel):
+    service: str = Field(pattern="^(police|ems|mechanic|security)$")
+    category: str = Field(default="assistance", pattern="^(assistance|medical|traffic|crime|fire|vehicle|security|other)$")
+    description: str = Field(min_length=5, max_length=500)
+
+class RpEmergencyStatusIn(BaseModel):
+    status: str = Field(pattern="^(enroute|on_scene|transporting|resolved|cancelled)$")
+    outcome: str = Field(default="", max_length=300)
+
+class RpMedicalCareIn(BaseModel):
+    treatment: str = Field(pattern="^(first_aid|stabilize|revive|medical_kit)$")
+
+_RP_EMERGENCY_FACTIONS = {
+    "police": ("police", 2),
+    "ems": ("ems", 1),
+    "mechanic": ("mechanic", 1),
+    "security": ("republican_guard", 2),
+}
+
+def _rp_emergency_responder(account: Account, db: Session, service: str) -> FactionMembership:
+    expected, min_rank = _RP_EMERGENCY_FACTIONS[service]
+    member = db.get(FactionMembership, account.id)
+    if not member or member.faction_id != expected or member.rank < min_rank or not member.on_duty:
+        raise HTTPException(403, "Responder must be an eligible on-duty member of this service")
+    return member
+
+def _rp_player_position(db: Session, account_id: int) -> tuple[float, float, float]:
+    state = db.get(PlayerState, account_id)
+    if state:
+        return (float(state.x), float(state.y), float(state.z))
+    profile = db.scalar(select(Profile).where(Profile.account_id == account_id))
+    if profile:
+        return (float(profile.last_x), float(profile.last_y), float(profile.last_z))
+    raise HTTPException(409, "Player location is not available yet")
+
+def _rp_incident_payload(row: RpEmergencyIncident) -> dict:
+    return {
+        "id": row.id, "caller_id": row.caller_id, "service": row.service,
+        "category": row.category, "description": row.description,
+        "position": {"x": row.x, "y": row.y, "z": row.z},
+        "status": row.status, "assigned_to": row.assigned_to,
+        "created_at": row.created_at, "outcome": row.outcome,
+    }
+
+def _rp_incident_distance(db: Session, incident: RpEmergencyIncident, account_id: int) -> float:
+    x, y, z = _rp_player_position(db, account_id)
+    return math.sqrt((x - incident.x) ** 2 + (y - incident.y) ** 2 + (z - incident.z) ** 2)
+
+@app.post("/rp/emergency/incidents")
+def rp_create_emergency_incident(data: RpEmergencyCreateIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    now = int(time.time())
+    active = db.scalar(select(RpEmergencyIncident).where(
+        RpEmergencyIncident.caller_id == account.id,
+        RpEmergencyIncident.status.in_(["open", "accepted", "enroute", "on_scene", "transporting"])
+    ).order_by(RpEmergencyIncident.id.desc()))
+    if active:
+        raise HTTPException(409, f"An active incident already exists: {active.id}")
+    recent = db.scalar(select(RpEmergencyIncident).where(
+        RpEmergencyIncident.caller_id == account.id,
+        RpEmergencyIncident.created_at > now - 15
+    ).order_by(RpEmergencyIncident.id.desc()))
+    if recent:
+        raise HTTPException(429, "Please wait before creating another emergency call")
+    x, y, z = _rp_player_position(db, account.id)
+    row = RpEmergencyIncident(
+        caller_id=account.id, service=data.service, category=data.category,
+        description=data.description.strip(), x=x, y=y, z=z, status="open", created_at=now
+    )
+    db.add(row)
+    db.flush()
+    db.add(RpEmergencyEvent(incident_id=row.id, actor_id=account.id, event="created", details=data.description.strip()[:300], created_at=now))
+    db.commit()
+    db.refresh(row)
+    return {"success": True, "incident": _rp_incident_payload(row)}
+
+@app.get("/rp/emergency/incidents")
+def rp_list_emergency_incidents(service: str, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    if service not in _RP_EMERGENCY_FACTIONS:
+        raise HTTPException(400, "Unsupported emergency service")
+    _rp_emergency_responder(account, db, service)
+    rows = db.scalars(select(RpEmergencyIncident).where(
+        RpEmergencyIncident.service == service,
+        RpEmergencyIncident.status.in_(["open", "accepted", "enroute", "on_scene", "transporting"])
+    ).order_by(RpEmergencyIncident.created_at.asc()).limit(100)).all()
+    return {"service": service, "incidents": [_rp_incident_payload(row) for row in rows]}
+
+@app.post("/rp/emergency/incidents/{incident_id}/claim")
+def rp_claim_emergency_incident(incident_id: int, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    row = db.get(RpEmergencyIncident, incident_id)
+    if not row:
+        raise HTTPException(404, "Emergency incident not found")
+    _rp_emergency_responder(account, db, row.service)
+    now = int(time.time())
+    claimed = db.execute(update(RpEmergencyIncident).where(
+        RpEmergencyIncident.id == incident_id,
+        RpEmergencyIncident.status == "open",
+        RpEmergencyIncident.assigned_to.is_(None)
+    ).values(assigned_to=account.id, status="accepted", accepted_at=now))
+    if claimed.rowcount != 1:
+        db.rollback()
+        raise HTTPException(409, "Incident is no longer available")
+    row = db.get(RpEmergencyIncident, incident_id)
+    db.add(RpEmergencyEvent(incident_id=row.id, actor_id=account.id, event="accepted", details="Responder accepted the call", created_at=now))
+    db.commit()
+    return {"success": True, "incident": _rp_incident_payload(row)}
+
+@app.patch("/rp/emergency/incidents/{incident_id}/status")
+def rp_update_emergency_status(incident_id: int, data: RpEmergencyStatusIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    row = db.get(RpEmergencyIncident, incident_id)
+    if not row:
+        raise HTTPException(404, "Emergency incident not found")
+    if data.status == "cancelled":
+        if row.caller_id != account.id or row.status != "open":
+            raise HTTPException(403, "Only the caller can cancel an unassigned open incident")
+    else:
+        _rp_emergency_responder(account, db, row.service)
+        if row.assigned_to != account.id:
+            raise HTTPException(403, "Only the assigned responder can update this incident")
+        allowed = {"accepted": "enroute", "enroute": "on_scene", "on_scene": "transporting", "transporting": "resolved"}
+        if allowed.get(row.status) != data.status:
+            raise HTTPException(409, "Invalid incident status transition")
+        if data.status == "on_scene":
+            if _rp_incident_distance(db, row, account.id) > 35.0:
+                raise HTTPException(409, "Responder must be at the incident location")
+        elif data.status == "transporting":
+            if row.status != "on_scene" or _rp_incident_distance(db, row, account.id) > 45.0:
+                raise HTTPException(409, "Responder must be at the incident before transport")
+        elif data.status == "resolved":
+            if row.service == "ems":
+                x, y, z = _rp_player_position(db, account.id)
+                hospital_distance = math.sqrt((x - 14.0) ** 2 + y ** 2 + (z + 14.0) ** 2)
+                # Hospital interior is isolated below the city at y=-150.
+                inside_hospital_interior = abs(x) <= 18.0 and -160.0 <= y <= -140.0 and -15.0 <= z <= 15.0
+                if row.status != "transporting" or (hospital_distance > 30.0 and not inside_hospital_interior):
+                    raise HTTPException(409, "EMS responder must complete patient handoff at the hospital")
+            elif _rp_incident_distance(db, row, account.id) > 45.0:
+                raise HTTPException(409, "Responder must be at the incident location")
+    now = int(time.time())
+    row.status = data.status
+    if data.status == "resolved":
+        row.resolved_at = now
+        row.outcome = data.outcome.strip() or "Service completed"
+    elif data.outcome.strip():
+        row.outcome = data.outcome.strip()
+    db.add(RpEmergencyEvent(incident_id=row.id, actor_id=account.id, event=data.status, details=data.outcome.strip()[:300], created_at=now))
+    db.commit()
+    return {"success": True, "incident": _rp_incident_payload(row)}
+
+@app.post("/medical/supplies/issue")
+def issue_ems_medical_supply(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    member = db.get(FactionMembership, account.id)
+    if not member or member.faction_id != "ems" or member.rank < 1 or not member.on_duty:
+        raise HTTPException(403, "Medical supplies require an on-duty EMS member")
+    today = datetime.now(timezone.utc).date().isoformat()
+    previous = db.scalar(select(RpMedicalSupplyIssue).where(
+        RpMedicalSupplyIssue.account_id == account.id,
+        RpMedicalSupplyIssue.issue_day == today
+    ).with_for_update())
+    if previous:
+        raise HTTPException(409, "Daily medical supply allowance already issued")
+    item = db.scalar(select(PlayerItem).where(
+        PlayerItem.account_id == account.id,
+        PlayerItem.item_id == "medical_kit"
+    ).with_for_update())
+    if item is None:
+        item = PlayerItem(account_id=account.id, item_id="medical_kit", quantity=0)
+        db.add(item)
+    item.quantity += 1
+    db.add(RpMedicalSupplyIssue(account_id=account.id, issue_day=today, item_id="medical_kit", created_at=int(time.time())))
+    db.add(FactionActionLog(account_id=account.id, faction_id="ems", action_key="ems.medical_supply_issue", details="medical_kit;daily_allowance=1"))
+    try:
+        db.commit()
+    except IntegrityError:
+        # A concurrent request may win the unique daily-allowance constraint.
+        # Roll back the item increment too, then return the same clear conflict.
+        db.rollback()
+        raise HTTPException(409, "Daily medical supply allowance already issued")
+    return {"success": True, "item_id": "medical_kit", "quantity": item.quantity, "issue_day": today}
+
+
+@app.post("/rp/emergency/incidents/{incident_id}/treat")
+def rp_treat_emergency_patient(incident_id: int, data: RpMedicalCareIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    row = db.get(RpEmergencyIncident, incident_id)
+    if not row:
+        raise HTTPException(404, "Emergency incident not found")
+    if row.service != "ems" or row.status != "on_scene" or row.assigned_to != account.id:
+        raise HTTPException(403, "Treatment requires the assigned EMS responder to be on scene")
+    member = _rp_emergency_responder(account, db, "ems")
+    if data.treatment == "revive" and member.rank < 4:
+        raise HTTPException(403, "Advanced resuscitation requires EMS rank 4 or higher")
+    if _rp_incident_distance(db, row, account.id) > 20.0:
+        raise HTTPException(409, "Medic must be within 20 metres of the patient")
+    patient = db.get(MedicalState, row.caller_id)
+    if not patient:
+        patient = MedicalState(account_id=row.caller_id, health=100, is_down=False)
+        db.add(patient)
+        db.flush()
+    before = int(patient.health)
+    previous_treatment = db.scalar(select(RpMedicalCareLog).where(
+        RpMedicalCareLog.incident_id == row.id,
+        RpMedicalCareLog.patient_id == row.caller_id,
+        RpMedicalCareLog.treatment == data.treatment
+    ))
+    if previous_treatment:
+        raise HTTPException(409, "This treatment has already been recorded for this incident")
+    if data.treatment == "medical_kit":
+        if member.rank < 2:
+            raise HTTPException(403, "Medical kit treatment requires EMS rank 2 or higher")
+        item = db.scalar(select(PlayerItem).where(
+            PlayerItem.account_id == account.id,
+            PlayerItem.item_id == "medical_kit"
+        ).with_for_update())
+        if not item or item.quantity <= 0:
+            raise HTTPException(409, "An issued medical kit is required")
+        if patient.is_down:
+            raise HTTPException(409, "Unconscious patient requires stabilization or resuscitation")
+        patient.health = min(100, patient.health + 22)
+        item.quantity -= 1
+        if item.quantity <= 0:
+            db.delete(item)
+    elif data.treatment == "first_aid":
+        if patient.is_down:
+            raise HTTPException(409, "Unconscious patient requires stabilization or resuscitation")
+        patient.health = min(100, patient.health + 20)
+    elif data.treatment == "stabilize":
+        if not patient.is_down:
+            raise HTTPException(409, "Patient is not unconscious")
+        patient.health = max(10, patient.health)
+        patient.is_down = True
+    elif data.treatment == "revive":
+        if not patient.is_down:
+            raise HTTPException(409, "Patient is not unconscious")
+        patient.health = max(35, patient.health)
+        patient.is_down = False
+    patient.updated_at = datetime.now(timezone.utc)
+    now = int(time.time())
+    db.add(RpMedicalCareLog(
+        incident_id=row.id, patient_id=row.caller_id, medic_id=account.id,
+        treatment=data.treatment, health_before=before, health_after=int(patient.health), created_at=now
+    ))
+    db.add(RpEmergencyEvent(incident_id=row.id, actor_id=account.id, event="medical_treatment", details=data.treatment, created_at=now))
+    db.commit()
+    return {"success": True, "patient_id": row.caller_id, "treatment": data.treatment, "health_before": before, "health_after": patient.health, "is_down": patient.is_down}
+
+@app.get("/rp/emergency/incidents/{incident_id}/history")
+def rp_emergency_history(incident_id: int, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    row = db.get(RpEmergencyIncident, incident_id)
+    if not row:
+        raise HTTPException(404, "Emergency incident not found")
+    if account.id not in (row.caller_id, row.assigned_to) and account.role not in ("owner", "administrator", "senior_admin"):
+        raise HTTPException(403, "Incident history is private")
+    events = db.scalars(select(RpEmergencyEvent).where(RpEmergencyEvent.incident_id == incident_id).order_by(RpEmergencyEvent.id.asc())).all()
+    care = db.scalars(select(RpMedicalCareLog).where(RpMedicalCareLog.incident_id == incident_id).order_by(RpMedicalCareLog.id.asc())).all()
+    return {
+        "incident": _rp_incident_payload(row),
+        "events": [{"event": e.event, "details": e.details, "actor_id": e.actor_id, "created_at": e.created_at} for e in events],
+        "medical_care": [{"treatment": c.treatment, "patient_id": c.patient_id, "medic_id": c.medic_id, "health_before": c.health_before, "health_after": c.health_after, "created_at": c.created_at} for c in care],
+    }
+
+# V28.5 additive civic identity, driver licensing, vehicle registration and police road checks.
+from app.v28_civic import register_v28
+register_v28(app, engine, current_account, db_dep, Profile, WalletTransaction, FactionMembership, OwnedVehicle)
+
+# V39: playable mechanic workshop and taxi dispatch, billing and trip records.
+from app.v39_services import register_v39
+register_v39(app, engine, current_account, db_dep, Profile, WalletTransaction, FactionMembership, OwnedVehicle)
+
+# V40: one authoritative command/uniform contract for the four main factions.
+from app.faction_command_v40 import register_v40
+register_v40(app, {"Base": Base, "engine": engine, "FactionMembership": FactionMembership,
+                   "FactionMemberUnit": FactionMemberUnit, "CharacterAppearance": CharacterAppearance,
+                   "FactionActionLog": FactionActionLog, "FactionLeave": FactionLeave,
+                   "V23FactionRecord": V23FactionRecord, "V23_FACTIONS": V23_FACTIONS,
+                   "FACTION_FLEET": FACTION_FLEET, "current_account": current_account,
+                   "db_dep": db_dep, "official_uniform_payload": official_uniform_payload})
+
+
+# V41: server-scoped faction roster and rank progression read API.
+from app.faction_progression_v41 import register_v41
+register_v41(app, {"Account": Account, "Profile": Profile, "FactionMembership": FactionMembership,
+                    "current_account": current_account, "db_dep": db_dep, "live_world": live_world,
+                    "engine": engine})
+from app.faction_command_v42 import register_v42
+register_v42(app, {"Account": Account, "Profile": Profile, "FactionMembership": FactionMembership,
+                   "FactionMemberUnit": FactionMemberUnit, "FactionActionLog": FactionActionLog,
+                   "current_account": current_account, "db_dep": db_dep, "engine": engine})
+
+
+# V50: city challenge registration and server-side run lifecycle.
+# These modules were present and covered by backend tests but were not wired into the FastAPI app.
+from app.v50_challenge_league import register_v50
+register_v50(app, engine, SessionLocal, current_account, admin_account)
+
+from app.v50_challenge_runs import register_v50_runs
+register_v50_runs(app, engine, SessionLocal, current_account, Profile, live_world, _v22_money)
+
+
+# V53: player-owned businesses, employee invitations and business payroll.
+from app.v53_player_businesses import register_v53_businesses
+register_v53_businesses(app, Base, engine, current_account, db_dep, Profile, Account, WalletTransaction)
+
+
+# V52: authoritative weekly street-racing API and Gold prize ledger.
+from app.v52_racing import register_v52
+register_v52(app, {"Base": Base, "engine": engine, "Account": Account, "Profile": Profile,
+                   "WalletTransaction": WalletTransaction, "OwnedVehicle": OwnedVehicle,
+                   "PlayerState": PlayerState, "current_account": current_account,
+                   "admin_account": admin_account, "db_dep": db_dep})
+
+
+# V64 persistent progression: created after all legacy models are registered.
+from app.v64_progression import register_v64
+_v64_progression = register_v64(app, {
+    "Base": Base, "engine": engine, "Account": Account, "Profile": Profile,
+    "WalletTransaction": WalletTransaction, "current_account": current_account,
+    "db_dep": db_dep,
+})
+
+# V65: server-authoritative four-faction recruitment, voice interview permissions and rank-one onboarding.
+from app.faction_recruitment_v65 import register_v65
+register_v65(app, {
+    "Base": Base, "engine": engine, "Account": Account, "Profile": Profile,
+    "FactionMembership": FactionMembership, "GuardPermanentExclusion": GuardPermanentExclusion,
+    "CharacterAppearance": CharacterAppearance, "current_account": current_account,
+    "db_dep": db_dep, "live_world": live_world,
+    "livekit_access_token": livekit_access_token,
+    "configured_livekit_public_url": configured_livekit_public_url,
+    "official_uniform_payload": official_uniform_payload,
+})
+
+
+# V66: authenticated, non-faction city-wide push-to-talk voice room.
+from app.world_voice_v66 import register_v66_voice
+register_v66_voice(app, current_account, livekit_access_token, configured_livekit_public_url)
+
+# V67: membership-authorized faction and gang radio channels.
+from app.faction_radio_v67 import register_v67_radio
+register_v67_radio(app, current_account, db_dep, FactionMembership, livekit_access_token, configured_livekit_public_url)
+
+
+# V56: fixed weekly Friday 20:00 race schedule (+01:00 game clock).
+from app.v56_weekly_race_schedule import register_v56_weekly_race
+register_v56_weekly_race(app)
+
+# V57: separate USD/Gold balances and admin-reviewed weekly city sprint prizes.
+from app.v57_economy_and_race_prizes import register_v57_economy
+register_v57_economy(app, engine, SessionLocal, current_account, admin_account, Profile, WalletTransaction)
+
+
+# Ported V51/V52 and V54-V57 server-authoritative systems from the legacy foundation PR.
+from app.v51_activity_board import register_v51_activity_board
+register_v51_activity_board(app, engine, current_account)
+
+from app.v52_daily_missions import register_v52_daily_missions
+register_v52_daily_missions(app, Base, engine, current_account, db_dep, Profile, WalletTransaction, JobRun)
+
+from app.v54_service_contracts import register_v54_contracts
+register_v54_contracts(app, Base, engine, current_account, db_dep, Profile, Account, WalletTransaction)
+
+from app.v55_gang_mentorship import register_v55_mentorship
+register_v55_mentorship(app, Base, engine, current_account, db_dep, Profile, WalletTransaction, JobRun, JOB_CATALOG_V22)
+
+from app.v56_faction_professions import register_v56
+register_v56(app, Base, engine, current_account, db_dep, FactionMembership, FactionMemberUnit, FactionActionLog)
+
+from app.v57_faction_fleet import register_v57_fleet
+register_v57_fleet(app, Base, engine, current_account, db_dep, FactionMembership, FactionVehicleLease, FactionActionLog)
+(data: RestraintIn, actor: Account = Depends(current_account), db: Session = Depends(db_dep)):
     member = _require_law_enforcement(actor, db)
     target, profile = _target_profile(db, data.target_account_id)
     if target.id == actor.id:
