@@ -56,6 +56,7 @@ def test_low_poly_tree_placeholders_are_not_in_the_live_world():
     assert "low_poly_tree.glb" not in WORLD
     assert "_make_sphere_mesh" not in WORLD
     assert "_tree_crowns" not in WORLD
+    assert "_tree_trunks" not in WORLD
     assert "TreeCrowns" not in WORLD
     assert "TreeTrunks" not in WORLD
 
