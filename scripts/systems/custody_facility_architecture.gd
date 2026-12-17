@@ -87,23 +87,48 @@ static func _cell_levels(root: Node3D, offset: Vector3, center: Vector3, prefix:
             for cell_index in range(cells_per_floor / 2):
                 var z := -8.0 + float(cell_index) * 4.0
                 var cell_center := center + Vector3(side * 13.0, floor_y, z)
-                var cell_name := "%s_Cell_%d_%d" % [prefix, floor_index + 1, int((side + 1.0) * 2.5) * 5 + cell_index + 1]
-                var back_x := side * 16.2
-                var front_x := side * 9.8
-                _box(root, cell_name + "_Floor", offset + cell_center + Vector3(0, 0.10, 0), Vector3(6.4, 0.2, 3.7), Color(0.31, 0.35, 0.38), true, 0.02)
-                _box(root, cell_name + "_Rear", offset + cell_center + Vector3(back_x - side * 13.0, 1.95, 0), Vector3(0.22, 3.7, 3.7), WALL, true, 0.08)
-                _box(root, cell_name + "_SideA", offset + cell_center + Vector3(0, 1.95, -1.85), Vector3(6.4, 3.7, 0.18), WALL, true, 0.08)
-                _box(root, cell_name + "_SideB", offset + cell_center + Vector3(0, 1.95, 1.85), Vector3(6.4, 3.7, 0.18), WALL, true, 0.08)
+                var cell_number := int((side + 1.0) * 2.5) * 5 + cell_index + 1
+                var cell_name := "%s_Cell_%d_%d" % [prefix, floor_index + 1, cell_number]
+                # One static body per cell keeps mobile physics overhead controlled.
+                var cell_body := StaticBody3D.new()
+                cell_body.name = cell_name
+                cell_body.position = offset + cell_center
+                root.add_child(cell_body)
+                _cell_box(cell_body, "Floor", Vector3(0, 0.10, 0), Vector3(6.4, 0.2, 3.7), Color(0.31, 0.35, 0.38), true, 0.02)
+                _cell_box(cell_body, "Rear", Vector3(side * 3.2, 1.95, 0), Vector3(0.22, 3.7, 3.7), WALL, true, 0.08)
+                _cell_box(cell_body, "SideA", Vector3(0, 1.95, -1.85), Vector3(6.4, 3.7, 0.18), WALL, true, 0.08)
+                _cell_box(cell_body, "SideB", Vector3(0, 1.95, 1.85), Vector3(6.4, 3.7, 0.18), WALL, true, 0.08)
                 for bar_index in range(9):
                     if bar_index == 4:
                         continue
                     var bar_z := -1.62 + float(bar_index) * 0.405
-                    _box(root, cell_name + "_Bar_%d" % bar_index, offset + cell_center + Vector3(side * -3.2, 1.85, bar_z), Vector3(0.12, 3.35, 0.12), STEEL, true, 0.78)
-                _box(root, cell_name + "_GateLintel", offset + cell_center + Vector3(side * -9.8, 3.72, 0), Vector3(0.18, 0.22, 3.7), accent, false, 0.62)
-                _box(root, cell_name + "_Bed", offset + cell_center + Vector3(side * 1.4, 0.55, -0.75), Vector3(2.5, 0.45, 1.15), STEEL, false, 0.32)
-                _box(root, cell_name + "_Bench", offset + cell_center + Vector3(side * 1.4, 0.42, 0.95), Vector3(2.1, 0.36, 0.55), DARK, false, 0.42)
-                _box(root, cell_name + "_Sanitary", offset + cell_center + Vector3(side * -1.5, 0.32, 1.15), Vector3(0.7, 0.55, 0.75), Color(0.72, 0.76, 0.77), false, 0.08)
-                _box(root, cell_name + "_Camera", offset + cell_center + Vector3(0, 3.35, -1.45), Vector3(0.42, 0.22, 0.28), DARK, false, 0.7)
+                    _cell_box(cell_body, "Bar_%d" % bar_index, Vector3(side * -3.2, 1.85, bar_z), Vector3(0.12, 3.35, 0.12), STEEL, true, 0.78)
+                _cell_box(cell_body, "GateLintel", Vector3(side * -3.2, 3.72, 0), Vector3(0.18, 0.22, 3.7), accent, false, 0.62)
+                _cell_box(cell_body, "Bed", Vector3(side * 1.4, 0.55, -0.75), Vector3(2.5, 0.45, 1.15), STEEL, false, 0.32)
+                _cell_box(cell_body, "Bench", Vector3(side * 1.4, 0.42, 0.95), Vector3(2.1, 0.36, 0.55), DARK, false, 0.42)
+                _cell_box(cell_body, "Sanitary", Vector3(side * -1.5, 0.32, 1.15), Vector3(0.7, 0.55, 0.75), Color(0.72, 0.76, 0.77), false, 0.08)
+                _cell_box(cell_body, "Camera", Vector3(0, 3.35, -1.45), Vector3(0.42, 0.22, 0.28), DARK, false, 0.7)
+
+static func _cell_box(parent: Node3D, node_name: String, local_pos: Vector3, size: Vector3, color: Color, collision: bool, metallic: float) -> void:
+    var mesh_instance := MeshInstance3D.new()
+    mesh_instance.name = node_name
+    var mesh := BoxMesh.new()
+    mesh.size = size
+    mesh_instance.mesh = mesh
+    var material := StandardMaterial3D.new()
+    material.albedo_color = color
+    material.metallic = metallic
+    material.roughness = 0.48
+    mesh_instance.material_override = material
+    mesh_instance.position = local_pos
+    parent.add_child(mesh_instance)
+    if collision:
+        var collision_shape := CollisionShape3D.new()
+        var shape := BoxShape3D.new()
+        shape.size = size
+        collision_shape.shape = shape
+        collision_shape.position = local_pos
+        parent.add_child(collision_shape)
 
 static func _intake_and_services(root: Node3D, offset: Vector3, center: Vector3, prefix: String, accent: Color, high_security: bool) -> void:
     var front_z := 14.0
