@@ -139,3 +139,9 @@ def test_ending_army_duty_returns_equipment_and_vehicle_leases_server_side():
     assert '"vehicle_returned":bool(returned_vehicle_models)' in V27
     assert "_clear_faction_vehicle_after_server_return()" in MAIN
     assert 'if bool(payload.get("vehicle_returned", false))' in MAIN
+
+
+def test_duty_end_response_identifies_faction_for_correct_client_state():
+    assert '"faction_id":member.faction_id,"on_duty":False' in V27
+    assert 'GameCore.profile.faction_on_duty = false' in MAIN
+    assert 'if bool(payload.get("vehicle_returned", false))' in MAIN
