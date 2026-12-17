@@ -116,6 +116,8 @@ func _run() -> void:
         "المدينة تضم ثلاثة مبانٍ قابلة للصعود وثماني مركبات محطمة")
     _check(get_nodes_in_group("wise_city_capture_city_cover").size() == 26,
         "المدينة تضم 26 نقطة تغطية موزعة بين السيارات والحواجز والعناصر الثانوية")
+    _check(get_nodes_in_group("wise_city_capture_control_streets").size() == 3,
+        "ثلاثة شوارع رئيسية قابلة لتسجيل السيطرة عليها في المدينة")
     _check(get_nodes_in_group("wise_city_capture_city_barriers").size() == 6,
         "المدينة تضم ستة حواجز طرق ذات تصادم فعلي")
     _check(get_nodes_in_group("wise_city_capture_port_containers").size() == 45
