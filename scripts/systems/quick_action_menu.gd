@@ -25,9 +25,9 @@ const ACTIONS := {
     "police": [
         ["▣", "طلب الوثائق", "documents", 2],
         ["🔗", "تقييد", "cuff", 2],
-        ["⛓", "فك القيود", "uncuff", 2],
+        ["🔓", "فك القيود", "uncuff", 2],
         ["⚖", "المخالفات", "fines", 3],
-        ["▤", "السجن", "jail", 3],
+        ["▥", "السجن", "jail", 3],
         ["✦", "التفاعلات", "interactions", 0],
         ["♟＋", "دعوة للفصيل", "invite_faction", 11]
     ],
@@ -124,6 +124,21 @@ func _layout_controls() -> void:
     var panel_height := minf(430.0, minf(view.y * 0.62, available_height))
     _panel.position = Vector2(clampf(_menu_button.position.x + 48.0 - panel_width, 12.0, maxf(12.0, view.x - panel_width - 12.0)), maxf(12.0, _menu_button.position.y - panel_height - 10.0))
     _panel.size = Vector2(panel_width, panel_height)
+
+func _input(event: InputEvent) -> void:
+    if not is_instance_valid(_panel) or not _panel.visible:
+        return
+    var point := Vector2.ZERO
+    var pressed := false
+    if event is InputEventScreenTouch and event.pressed:
+        point = event.position
+        pressed = true
+    elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+        point = event.position
+        pressed = true
+    if pressed and not _panel.get_global_rect().has_point(point) and not _menu_button.get_global_rect().has_point(point):
+        _panel.hide()
+
 
 func _on_profile_changed(profile: Resource) -> void:
     _profile = profile
