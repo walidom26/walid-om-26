@@ -2211,6 +2211,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             _online_feedback("بدأت العملية العسكرية رقم %d. المرحلة الأولى: %s" % [army_current_operation_id, army_current_operation_next_stage])
         "v95_army_operation_join":
             _online_feedback("تم الانضمام إلى فريق العملية العسكرية على الخادم.")
+            ApiClient.fetch_v95_army_operations_me()
         "v95_army_operation_stage":
             var returned_stage: Variant = payload.get("next_stage", null)
             army_current_operation_next_stage = str(returned_stage) if returned_stage != null else ""
@@ -2227,18 +2228,26 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             _online_feedback("تم تحديث كتالوج الجيش. العمليات المؤهلة: " + (str(eligible_ops) if not eligible_ops.is_empty() else "لا توجد؛ تحقق من الوحدة والدورات والرتبة."))
         "v95_army_operations_me":
             var army_rows: Array = payload.get("items", []) if payload.get("items", []) is Array else []
-            if not army_rows.is_empty():
-                var latest: Dictionary = army_rows[0]
-                army_current_operation_id = int(latest.get("id", 0))
+            var latest: Dictionary = army_rows[0] if not army_rows.is_empty() else {}
+            var active_operation: Dictionary = {}
+            for operation_row in army_rows:
+                if str(operation_row.get("status", "")) == "active":
+                    active_operation = operation_row
+                    break
+            if not active_operation.is_empty():
+                army_current_operation_id = int(active_operation.get("id", 0))
                 var cfg_stages := {"base_security":["briefing","checkpoint","perimeter_patrol","debrief"],"training_exercise":["safety_briefing","practical_drill","instructor_review"],"logistics":["load_manifest","dispatch_convoy","delivery_confirmation","return_inventory"],"search_and_rescue":["incident_briefing","search_area","assist_civilians","ems_handover"],"joint_ceremony":["command_briefing","site_sweep","joint_coordination","event_closeout"]}
-                var stage_list: Array = cfg_stages.get(str(latest.get("mission_id", "")), [])
-                var completed := int(latest.get("completed_stages", 0))
+                var stage_list: Array = cfg_stages.get(str(active_operation.get("mission_id", "")), [])
+                var completed := int(active_operation.get("completed_stages", 0))
                 army_current_operation_next_stage = str(stage_list[completed]) if completed < stage_list.size() else ""
-                _online_feedback("آخر عملية #%d: %s | المراحل %d/%d | الحالة %s" % [army_current_operation_id, str(latest.get("mission_id", "")), completed, int(latest.get("required_stages", 0)), str(latest.get("status", ""))])
+                _online_feedback("العملية النشطة #%d: %s | المراحل %d/%d" % [army_current_operation_id, str(active_operation.get("mission_id", "")), completed, int(active_operation.get("required_stages", 0))])
             else:
                 army_current_operation_id = 0
                 army_current_operation_next_stage = ""
-                _online_feedback("لا توجد عمليات مسجلة في حسابك.")
+                if not latest.is_empty():
+                    _online_feedback("لا توجد عملية نشطة. آخر عملية #%d: %s | الحالة %s" % [int(latest.get("id", 0)), str(latest.get("mission_id", "")), str(latest.get("status", ""))])
+                else:
+                    _online_feedback("لا توجد عمليات مسجلة في حسابك.")
         "v95_army_operations_pending":
             var pending_ops: Array = payload.get("items", []) if payload.get("items", []) is Array else []
             var pending_ids: Array[String] = []
