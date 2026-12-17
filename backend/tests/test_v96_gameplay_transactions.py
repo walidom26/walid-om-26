@@ -1,0 +1,102 @@
+"""V96 gameplay transaction and server-isolation regression contracts."""
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+SOURCE = ROOT / "backend" / "app" / "main.py"
+TEXT = SOURCE.read_text(encoding="utf-8")
+
+
+def source_for(name: str) -> str:
+    marker = f"def {name}("
+    start = TEXT.index(marker)
+    next_route = TEXT.find("\n@app.", start)
+    return TEXT[start: next_route if next_route >= 0 else len(TEXT)]
+
+
+def test_job_start_and_completion_are_serialized_and_reward_once():
+    start = source_for("start_job")
+    complete = source_for("complete_job")
+    assert "Depends(serialized_write_db_dep)" in start
+    assert "select(Account).where(Account.id == account.id).with_for_update()" in start
+    assert "select(Profile).where(Profile.account_id == account.id).with_for_update()" in start
+    assert '.where(JobRun.account_id == account.id, JobRun.status == "active").with_for_update()' in start
+    assert "Depends(serialized_write_db_dep)" in complete
+    assert "JobRun.id == data.run_id, JobRun.account_id == account.id" in complete
+    assert ".with_for_update()" in complete
+    assert "Profile.account_id == account.id).with_for_update()" in complete
+    assert 'kind="job_reward"' in complete
+
+
+def test_vehicle_property_and_shop_purchases_lock_wallets_and_inventory():
+    vehicle = source_for("buy_vehicle")
+    prop = source_for("buy_property")
+    shop = source_for("shop_buy")
+    for source in (vehicle, prop, shop):
+        assert "Depends(serialized_write_db_dep)" in source
+        assert "select(Account).where(Account.id == account.id).with_for_update()" in source
+    assert "Profile.account_id == account.id).with_for_update()" in vehicle
+    assert "Profile.account_id == account.id).with_for_update()" in prop
+    assert "Profile.account_id == account.id).with_for_update()" in shop
+    assert "PlayerItem.item_id == data.item_id).with_for_update()" in shop
+    assert 'kind="vehicle_purchase"' in vehicle
+    assert 'kind="property_purchase"' in prop
+    assert 'kind="shop_purchase"' in shop
+
+
+def test_property_ownership_is_scoped_to_the_active_game_server():
+    source = source_for("buy_property")
+    assert "join(Account, Account.id == OwnedProperty.owner_account_id)" in source
+    assert "Account.server_id == account.server_id" in source
+    assert "Property already owned on this server" in source
+
+
+def test_faction_application_and_review_are_serialized():
+    apply = source_for("faction_apply")
+    review = source_for("review_faction_application")
+    assert "Depends(serialized_write_db_dep)" in apply
+    assert "FactionMembership.account_id == account.id).with_for_update()" in apply
+    assert 'FactionApplication.status == "pending").with_for_update()' in apply
+    assert "Depends(serialized_write_db_dep)" in review
+    assert "FactionApplication.id == application_id).with_for_update()" in review
+    assert "select(Account).where(Account.id == row.account_id).with_for_update()" in review
+
+
+def test_dispatch_claims_are_locked_and_calls_never_cross_servers():
+    listing = source_for("dispatch_calls")
+    update = source_for("update_dispatch")
+    create = source_for("create_dispatch")
+    assert "join(Account, Account.id==DispatchCall.caller_id)" in listing
+    assert "Account.server_id==account.server_id" in listing
+    assert "Depends(serialized_write_db_dep)" in create
+    assert "Depends(serialized_write_db_dep)" in update
+    assert "DispatchCall.id==call_id).with_for_update()" in update
+    assert "Account.server_id==account.server_id" in update
+    assert "Call not found on this server" in update
+
+
+def test_chat_private_recipients_and_history_are_server_scoped():
+    send = source_for("send_chat_message")
+    read = source_for("get_chat_messages")
+    assert "Depends(serialized_write_db_dep)" in send
+    assert "Account.server_id == account.server_id" in send
+    assert "Private recipient not found on this server" in send
+    assert "server_account_ids = select(Account.id).where(Account.server_id == account.server_id)" in read
+    assert "ChatMessage.sender_account_id.in_(server_account_ids)" in read
+    assert "ChatMessage.recipient_account_id.in_(server_account_ids)" in read
+    assert "Account.server_id == account.server_id" in read
+
+
+def test_court_cases_evidence_and_verdicts_are_server_scoped_and_locked():
+    filing = source_for("file_case")
+    evidence = source_for("add_evidence")
+    verdict = source_for("decide_case")
+    listing = source_for("court_cases")
+    assert "Depends(serialized_write_db_dep)" in filing
+    assert "Account.server_id==account.server_id" in filing
+    assert "Depends(serialized_write_db_dep)" in evidence
+    assert "CourtCase.defendant_id).where(CourtCase.id==case_id,Account.server_id==account.server_id).with_for_update()" in evidence
+    assert "Depends(serialized_write_db_dep)" in verdict
+    assert "Account.server_id==actor.server_id).with_for_update()" in verdict
+    assert "Profile.account_id==row.defendant_id).with_for_update()" in verdict
+    assert "server_account_ids=select(Account.id).where(Account.server_id==account.server_id)" in listing
+    assert "CourtCase.defendant_id.in_(server_account_ids)" in listing
