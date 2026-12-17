@@ -1,6 +1,7 @@
 extends RefCounted
 const INTERIOR_FURNITURE = preload("res://scripts/systems/faction_interior_furniture.gd")
 const INTERACTION_ZONE_CATALOG = preload("res://scripts/systems/interaction_zone_catalog.gd")
+const CUSTODY_ARCHITECTURE = preload("res://scripts/systems/custody_facility_architecture.gd")
 ## هندسة مرافق الحرس فقط؛ لا تمنح صلاحية. كل الأبواب والخدمات الحساسة تتحقق من الخادم.
 const GOLD := Color(0.82, 0.63, 0.20)
 const GUARD := Color(0.16, 0.22, 0.19)
@@ -18,6 +19,7 @@ static func build_headquarters(root: Node3D, offset: Vector3) -> Array[Dictionar
         _label(root, offset + Vector3(0,y+3.35,-14.15), ["الطابق 0 | البوابة والمرآب والتفتيش","الطابق 1 | القيادة والعمليات والوحدات","الطابق 2 | المراسم والقيادة العليا"][floor], 32, Color(0.98,0.84,0.48))
     _add_headquarters_facade(root, offset)
     _add_separate_custody_wings(root, offset)
+    CUSTODY_ARCHITECTURE.build_guard(root, offset)
     _label(root, offset + Vector3(-11,2.7,-11), "بوابة الحرس ونقاط التفتيش", 23, Color(0.88,0.92,0.82))
     for slot in range(5):
         var x := -12.0 + slot * 6.0
