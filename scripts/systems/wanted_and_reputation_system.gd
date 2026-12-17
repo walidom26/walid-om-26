@@ -9,7 +9,7 @@ signal jurisdiction_denied(message: String)
 signal server_sync_required(operation: String, payload: Dictionary)
 
 const POLICE_CUSTODY_MINUTES := [5, 10, 20]
-const GUARD_MINIMUM_CUSTODY_MINUTES := 120
+const GUARD_CUSTODY_MINUTES := [10, 20, 40]
 var wanted_level := 0
 var reputation := 0
 var offence_history: Array[Dictionary] = []
@@ -62,8 +62,8 @@ func request_custody(minutes: int, reason: String, target_account_id: int, priso
             jurisdiction_denied.emit("الشرطة تستخدم مركز الاحتجاز المدني ومدد 5 أو 10 أو 20 دقيقة.")
             return ERR_INVALID_PARAMETER
     elif faction == "republican_guard":
-        if minutes < GUARD_MINIMUM_CUSTODY_MINUTES:
-            jurisdiction_denied.emit("الحد الأدنى لاحتجاز الحرس الجمهوري ساعتان.")
+        if not GUARD_CUSTODY_MINUTES.has(minutes):
+            jurisdiction_denied.emit("مدد احتجاز الحرس الجمهوري المعتمدة: 10 أو 20 أو 40 دقيقة.")
             return ERR_INVALID_PARAMETER
     var err: Error = ApiClient.police_transfer_to_custody(target_account_id, prison_type, reason.strip_edges(), minutes)
     if err != OK:
