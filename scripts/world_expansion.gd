@@ -53,6 +53,10 @@ var _city_asset_serial := 0
 var _airport_bridge_guardrail_segments := 0
 var _airport_bridge_guardrail_posts := 0
 var _sidewalk_segment_count := 0
+var _sidewalk_faces := PackedVector3Array()
+var _coastal_terrain_patch_count := 0
+var _coastal_terrain_triangle_count := 0
+var _coastal_terrain_collision_count := 0
 
 
 func build_world() -> void:
@@ -67,12 +71,14 @@ func build_world() -> void:
 	_create_roads()
 	_create_premium_pedestrian_crossings()
 	_flush_geometry(true)
-	_create_road_collision()
+ 	_create_road_collision()
+	_create_sidewalk_collision()
 	_water_surface("OpenOcean", Vector3(0, -0.52, 0), WORLD_SIZE)
 	_ground_patch("ContinuousMetroMainland", Vector3(0, -0.18, 0), MAINLAND_SIZE, GRASS)
 	_ground_patch("WesternPortReclaimedCoast", Vector3(PORT_COMPLEX_CENTER.x, -0.17, PORT_COMPLEX_CENTER.z), PORT_COMPLEX_SIZE, GRASS)
 	_ground_patch("EasternAirportIsland", Vector3(AIRPORT_ISLAND_CENTER.x, -0.18, AIRPORT_ISLAND_CENTER.z), AIRPORT_ISLAND_SIZE, GRASS)
 	_ground_patch("AmusementIsland", Vector3(AMUSEMENT_ISLAND_CENTER.x, -0.18, AMUSEMENT_ISLAND_CENTER.z), AMUSEMENT_ISLAND_SIZE, GRASS)
+	_create_coastal_terrain()
 	_create_amusement_island()
 	_create_airport_access_and_runway()
 	_create_opposite_coast_port()
@@ -480,8 +486,105 @@ func get_world_summary() -> Dictionary:
 		"roads": _road_records.duplicate(true),
 		"regions": _region_records.duplicate(true),
 		"road_triangles": _road_faces.size() / 3,
-		"sidewalk_segments": _sidewalk_segment_count
+		"sidewalk_segments": _sidewalk_segment_count,
+		"sidewalk_collision_triangles": _sidewalk_faces.size() / 3,
+		"coastal_terrain_patches": _coastal_terrain_patch_count,
+		"coastal_terrain_triangles": _coastal_terrain_triangle_count,
+		"coastal_terrain_collisions": _coastal_terrain_collision_count
 	}
+
+
+## Sculpted coastal berms and sandy shoulders, kept outside the arterial corridors.
+## The same generated mesh supplies both the visible terrain and its physical collision.
+func _create_coastal_terrain() -> void:
+	var patches: Array[Dictionary] = [
+		{"name":"NorthwestCoastalDunes", "center":Vector3(-1600.0, 0.0, -3415.0), "span":Vector2(2700.0, 110.0), "phase":0.4},
+		{"name":"NortheastCoastalDunes", "center":Vector3(1450.0, 0.0, -3415.0), "span":Vector2(2300.0, 110.0), "phase":1.7},
+		{"name":"SouthernCoastalDunes", "center":Vector3(0.0, 0.0, 3415.0), "span":Vector2(6200.0, 110.0), "phase":2.8},
+		{"name":"WesternRockyShore", "center":Vector3(-3370.0, 0.0, 1700.0), "span":Vector2(110.0, 2500.0), "phase":3.6},
+		{"name":"EasternRockyShore", "center":Vector3(3370.0, 0.0, 1700.0), "span":Vector2(110.0, 2500.0), "phase":4.5},
+		{"name":"SouthwestBeachRise", "center":Vector3(-1850.0, 0.0, 3370.0), "span":Vector2(2100.0, 72.0), "phase":5.2}
+	]
+	for patch in patches:
+		var patch_name := str(patch["name"])
+		var center: Vector3 = patch["center"]
+		var span: Vector2 = patch["span"]
+		var phase := float(patch["phase"])
+		var divisions_x := 32 if span.x > span.y else 6
+		var divisions_z := 32 if span.y > span.x else 6
+		var mesh_builder := SurfaceTool.new()
+		mesh_builder.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for iz in range(divisions_z):
+			for ix in range(divisions_x):
+				var u0 := float(ix) / float(divisions_x)
+				var u1 := float(ix + 1) / float(divisions_x)
+				var v0 := float(iz) / float(divisions_z)
+				var v1 := float(iz + 1) / float(divisions_z)
+				var p00 := _coastal_terrain_vertex(center, span, u0, v0, phase)
+				var p10 := _coastal_terrain_vertex(center, span, u1, v0, phase)
+				var p01 := _coastal_terrain_vertex(center, span, u0, v1, phase)
+				var p11 := _coastal_terrain_vertex(center, span, u1, v1, phase)
+				mesh_builder.add_vertex(p00)
+				mesh_builder.add_vertex(p01)
+				mesh_builder.add_vertex(p11)
+				mesh_builder.add_vertex(p00)
+				mesh_builder.add_vertex(p11)
+				mesh_builder.add_vertex(p10)
+		mesh_builder.generate_normals()
+		var dune_mesh := mesh_builder.commit()
+		var dune_visual := MeshInstance3D.new()
+		dune_visual.name = patch_name
+		dune_visual.mesh = dune_mesh
+		dune_visual.material_override = _get_material(SAND)
+		dune_visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		dune_visual.add_to_group("wise_city_coastal_terrain")
+		dune_visual.set_meta("terrain_style", "sculpted_coastal_berm")
+		dune_visual.set_meta("terrain_span_m", span)
+		add_child(dune_visual)
+		var dune_body := StaticBody3D.new()
+		dune_body.name = patch_name + "Collision"
+		dune_body.collision_layer = 1
+		dune_body.collision_mask = 1
+		var dune_shape := CollisionShape3D.new()
+		var dune_collision := ConcavePolygonShape3D.new()
+		dune_collision.backface_collision = true
+		dune_collision.set_faces(dune_mesh.get_faces())
+		dune_shape.shape = dune_collision
+		dune_body.add_child(dune_shape)
+		dune_body.add_to_group("wise_city_coastal_terrain_collision")
+		add_child(dune_body)
+		_coastal_terrain_patch_count += 1
+		_coastal_terrain_triangle_count += dune_mesh.get_faces().size() / 3
+		_coastal_terrain_collision_count += 1
+
+
+func _coastal_terrain_vertex(center: Vector3, span: Vector2, u: float, v: float, phase: float) -> Vector3:
+	var local_x := (u - 0.5) * span.x
+	var local_z := (v - 0.5) * span.y
+	var narrow_axis := (v - 0.5) * 2.0 if span.x >= span.y else (u - 0.5) * 2.0
+	var shoulder := pow(maxf(0.0, 1.0 - absf(narrow_axis)), 1.65)
+	var undulation := 0.78 + 0.22 * sin((u * 3.2 + v * 2.1) * PI + phase)
+	var micro_relief := 0.16 * sin((u * 8.0 + phase) * PI) * cos((v * 5.0 - phase) * PI)
+	var height := 0.18 + 2.65 * shoulder * undulation + micro_relief
+	return Vector3(center.x + local_x, center.y + maxf(0.08, height), center.z + local_z)
+
+
+func _create_sidewalk_collision() -> void:
+	if _sidewalk_faces.is_empty():
+		return
+	var sidewalk_body := StaticBody3D.new()
+	sidewalk_body.name = "ConnectedPedestrianSidewalkNetwork"
+	sidewalk_body.collision_layer = 1
+	sidewalk_body.collision_mask = 1
+	sidewalk_body.add_to_group("wise_city_sidewalk_collision")
+	var sidewalk_shape := CollisionShape3D.new()
+	sidewalk_shape.name = "PedestrianSurfaceCollision"
+	var sidewalk_mesh := ConcavePolygonShape3D.new()
+	sidewalk_mesh.backface_collision = true
+	sidewalk_mesh.set_faces(_sidewalk_faces)
+	sidewalk_shape.shape = sidewalk_mesh
+	sidewalk_body.add_child(sidewalk_shape)
+	add_child(sidewalk_body)
 
 
 func _setup_materials() -> void:
@@ -775,6 +878,16 @@ func _add_route(label: String, road_type: String, width: float, points: Array) -
 					var walk_a := aa + side * (sidewalk_offset * side_sign) + Vector3(0.0, 0.045, 0.0)
 					var walk_b := bb + side * (sidewalk_offset * side_sign) + Vector3(0.0, 0.045, 0.0)
 					_add_road_quad(_get_visual_tool(CONCRETE), walk_a, walk_b, 1.65, Vector3.UP, null)
+					var walk_left_a := walk_a + side * 1.65
+					var walk_right_a := walk_a - side * 1.65
+					var walk_left_b := walk_b + side * 1.65
+					var walk_right_b := walk_b - side * 1.65
+					_sidewalk_faces.append(walk_left_a)
+					_sidewalk_faces.append(walk_left_b)
+					_sidewalk_faces.append(walk_right_b)
+					_sidewalk_faces.append(walk_left_a)
+					_sidewalk_faces.append(walk_right_b)
+					_sidewalk_faces.append(walk_right_a)
 				_sidewalk_segment_count += 1
 			var face_height_a := aa.y + 0.035
 			var face_height_b := bb.y + 0.035
