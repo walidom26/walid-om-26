@@ -131,6 +131,30 @@ func _run() -> void:
         "طريق عسكري جبلي متعرج يتجاوز كيلومتراً مع حواجز جانبية مزدوجة")
     _check(int(summary.get("mountain_road_guardrail_posts", 0)) >= 40,
         "دعامات معدنية متكررة لحواجز طريق القاعدة العسكرية")
+
+    var traffic_junctions := get_nodes_in_group("wise_city_traffic_signal_junctions")
+    var traffic_heads := get_nodes_in_group("wise_city_traffic_signal_heads")
+    var traffic_signs := get_nodes_in_group("wise_city_traffic_direction_signs")
+    _check(traffic_junctions.size() == 9 and int(summary.get("traffic_signal_junctions", 0)) == 9,
+        "تجهيز التقاطعات التسعة المركزية بمنظومة إشارات مرورية")
+    _check(traffic_heads.size() == 36 and int(summary.get("traffic_signal_heads", 0)) == 36,
+        "36 رأس إشارة مرورية موزعة على زوايا التقاطعات")
+    var traffic_phase_contract_valid := true
+    for junction in traffic_junctions:
+        var phases: Array = junction.get_meta("phase_order", [])
+        var durations: Array = junction.get_meta("phase_durations_seconds", [])
+        if phases.size() != 6 or durations.size() != 6 or str(junction.get_meta("control_mode", "")) != "server_authoritative_cycle":
+            traffic_phase_contract_valid = false
+    _check(traffic_phase_contract_valid,
+        "كل تقاطع يحمل مخطط دورة إشارة سداسي المراحل جاهزاً للتحكم السلطوي من الخادم")
+    _check(traffic_signs.size() == 18 and int(summary.get("traffic_direction_signs", 0)) == 18,
+        "18 لوحة توجيه طريق مع وجهات عربية ظاهرة (%d)" % traffic_signs.size())
+    var traffic_sign_labels_valid := true
+    for direction_sign in traffic_signs:
+        if not bool(direction_sign.get_meta("has_arabic_destination_label", false)):
+            traffic_sign_labels_valid = false
+    _check(traffic_sign_labels_valid,
+        "لوحات التوجيه مرتبطة بعناوين وجهات عربية وليس زخرفة فارغة")
     var sidewalk_body := expansion.get_node_or_null("ConnectedPedestrianSidewalkNetwork") as StaticBody3D
     _check(sidewalk_body != null and int(summary.get("sidewalk_collision_triangles", 0)) >= 2000,
         "شبكة الأرصفة لها تصادم مشاة فعلي منفصل عن تصادم الطريق")
