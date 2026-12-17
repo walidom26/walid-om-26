@@ -2739,8 +2739,8 @@ def business_mine(account:Account=Depends(current_account),db:Session=Depends(db
     return [{"id":r.id,"business_key":r.business_key,"name":r.name,"balance":r.balance,"level":r.level} for r in rows]
 
 @app.post("/needs/update")
-def update_needs(data:NeedsUpdateIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
-    row=db.get(PlayerNeeds,account.id)
+def update_needs(data:NeedsUpdateIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
+    row=db.scalar(select(PlayerNeeds).where(PlayerNeeds.account_id==account.id).with_for_update())
     now=int(time.time())
     if not row: row=PlayerNeeds(account_id=account.id,hunger=100,thirst=100,last_update=now); db.add(row)
     else:
@@ -3451,12 +3451,12 @@ def return_faction_vehicle(data:LeaseTokenIn,account:Account=Depends(current_acc
     return {"success":True,"returned":lease.model_id}
 
 @app.post("/inventory/use")
-def use_inventory_item(data:UseItemIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+def use_inventory_item(data:UseItemIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     effects={"water":(0,35),"soda":(0,25),"sandwich":(30,5),"burger":(40,0),"meal":(50,20)}
     if data.item_id not in effects: raise HTTPException(400,"This item cannot be consumed")
-    item=db.scalar(select(PlayerItem).where(PlayerItem.account_id==account.id,PlayerItem.item_id==data.item_id))
+    item=db.scalar(select(PlayerItem).where(PlayerItem.account_id==account.id,PlayerItem.item_id==data.item_id).with_for_update())
     if not item or item.quantity<=0: raise HTTPException(404,"Item not in inventory")
-    needs=db.get(PlayerNeeds,account.id)
+    needs=db.scalar(select(PlayerNeeds).where(PlayerNeeds.account_id==account.id).with_for_update())
     if not needs: needs=PlayerNeeds(account_id=account.id,last_update=int(time.time())); db.add(needs)
     hunger,thirst=effects[data.item_id]; needs.hunger=min(100,needs.hunger+hunger); needs.thirst=min(100,needs.thirst+thirst); needs.last_update=int(time.time())
     item.quantity-=1
@@ -3485,8 +3485,9 @@ def list_licenses(account: Account = Depends(current_account), db: Session = Dep
     return [{"id":r.id,"type":r.license_type,"status":r.status} for r in rows]
 
 @app.post("/licenses/request")
-def request_license(data: LicenseRequestIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    existing = db.scalar(select(PlayerLicense).where(PlayerLicense.account_id == account.id, PlayerLicense.license_type == data.license_type, PlayerLicense.status.in_(["pending","approved"])))
+def request_license(data: LicenseRequestIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
+    db.scalar(select(Account).where(Account.id == account.id).with_for_update())
+    existing = db.scalar(select(PlayerLicense).where(PlayerLicense.account_id == account.id, PlayerLicense.license_type == data.license_type, PlayerLicense.status.in_(["pending","approved"])).with_for_update())
     if existing: raise HTTPException(409, "License request already exists")
     row = PlayerLicense(account_id=account.id, license_type=data.license_type)
     db.add(row); db.commit(); db.refresh(row)
@@ -3498,17 +3499,18 @@ def admin_licenses(actor: Account = Depends(admin_account), db: Session = Depend
     return [{"id":r.id,"account_id":r.account_id,"type":r.license_type,"status":r.status} for r in rows]
 
 @app.patch("/admin/licenses/{license_id}")
-def review_license(license_id:int, data:LicenseReviewIn, actor:Account=Depends(admin_account), db:Session=Depends(db_dep)):
-    row=db.get(PlayerLicense,license_id)
+def review_license(license_id:int, data:LicenseReviewIn, actor:Account=Depends(admin_account), db:Session=Depends(serialized_write_db_dep)):
+    row=db.scalar(select(PlayerLicense).join(Account,Account.id==PlayerLicense.account_id).where(PlayerLicense.id==license_id,Account.server_id==actor.server_id).with_for_update())
     if not row: raise HTTPException(404,"License request not found")
     row.status=data.status; row.reviewed_by=actor.id; db.commit()
     db.add(AdminAudit(actor_account_id=actor.id,target_account_id=row.account_id,action="license_"+data.status,reason="License review")); db.commit()
     return {"success":True,"id":row.id,"status":row.status}
 
 @app.post("/player-reports")
-def create_player_report(data:ReportIn, account:Account=Depends(current_account), db:Session=Depends(db_dep)):
+def create_player_report(data:ReportIn, account:Account=Depends(current_account), db:Session=Depends(serialized_write_db_dep)):
     if data.target_account_id == account.id: raise HTTPException(400,"Cannot report yourself")
-    if not db.get(Account,data.target_account_id): raise HTTPException(404,"Player not found")
+    target=db.scalar(select(Account).where(Account.id==data.target_account_id,Account.server_id==account.server_id))
+    if not target: raise HTTPException(404,"Player not found on this server")
     row=PlayerReport(reporter_id=account.id,target_id=data.target_account_id,category=data.category,description=data.description.strip())
     db.add(row); db.commit(); db.refresh(row)
     return {"id":row.id,"status":row.status}
@@ -3519,8 +3521,8 @@ def admin_player_reports(actor:Account=Depends(admin_account), db:Session=Depend
     return [{"id":r.id,"reporter_id":r.reporter_id,"target_id":r.target_id,"category":r.category,"description":r.description,"status":r.status} for r in rows]
 
 @app.patch("/admin/player-reports/{report_id}")
-def review_player_report(report_id:int,data:ReportReviewIn,actor:Account=Depends(admin_account),db:Session=Depends(db_dep)):
-    row=db.get(PlayerReport,report_id)
+def review_player_report(report_id:int,data:ReportReviewIn,actor:Account=Depends(admin_account),db:Session=Depends(serialized_write_db_dep)):
+    row=db.scalar(select(PlayerReport).join(Account,Account.id==PlayerReport.target_id).where(PlayerReport.id==report_id,Account.server_id==actor.server_id).with_for_update())
     if not row: raise HTTPException(404,"Report not found")
     row.status=data.status; row.reviewed_by=actor.id
     db.add(AdminAudit(actor_account_id=actor.id,target_account_id=row.target_id,action="report_"+data.status,reason="Player report review")); db.commit()
@@ -3620,15 +3622,16 @@ def capture_gang_territory(territory_key: str, account: Account = Depends(curren
     }
 
 @app.post("/rewards/daily")
-def claim_daily_reward(account:Account=Depends(current_account),db:Session=Depends(db_dep)):
-    today=datetime.now(timezone.utc).date().isoformat(); row=db.get(DailyClaim,account.id)
+def claim_daily_reward(account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
+    db.scalar(select(Account).where(Account.id==account.id).with_for_update())
+    today=datetime.now(timezone.utc).date().isoformat(); row=db.scalar(select(DailyClaim).where(DailyClaim.account_id==account.id).with_for_update())
     if row and row.claim_day==today: raise HTTPException(409,"Daily reward already claimed")
     yesterday=(datetime.now(timezone.utc).date()).fromordinal(datetime.now(timezone.utc).date().toordinal()-1).isoformat()
     streak=(row.streak+1 if row and row.claim_day==yesterday else 1) if row else 1
     reward=min(2500,500+max(0,streak-1)*100)
     if row: row.claim_day=today; row.streak=streak
     else: db.add(DailyClaim(account_id=account.id,claim_day=today,streak=streak))
-    profile=db.scalar(select(Profile).where(Profile.account_id==account.id))
+    profile=db.scalar(select(Profile).where(Profile.account_id==account.id).with_for_update())
     profile.cash += reward
     db.add(WalletTransaction(account_id=account.id,amount=reward,kind="daily_reward",reason=f"Daily reward streak {streak}"))
     db.commit()
