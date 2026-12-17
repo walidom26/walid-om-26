@@ -59,3 +59,38 @@ def test_guard_custody_geometry_creates_distinct_collidable_front_bars():
     assert "if bar_index == 3 or bar_index == 12:" in GUARD
     assert "var collision_shape := CollisionShape3D.new()" in GUARD
     assert "body.add_child(collision_shape)" in GUARD
+
+
+def test_army_duty_fleet_armory_records_and_leadership_use_server_apis():
+    duty = MAIN.split("func _show_army_duty_window() -> void:", 1)[1].split("func _show_army_training_window()", 1)[0]
+    vehicles = MAIN.split("func _show_army_vehicle_window() -> void:", 1)[1].split("func _show_army_missions_window()", 1)[0]
+    armory = MAIN.split("func _show_army_armory_window() -> void:", 1)[1].split("func _show_army_records_window()", 1)[0]
+    records = MAIN.split("func _show_army_records_window() -> void:", 1)[1].split("func _show_army_records(payload", 1)[0]
+    leadership = MAIN.split("func _show_army_leadership_window() -> void:", 1)[1].split("func _show_army_elevator()", 1)[0]
+    assert "ApiClient.fetch_v27_faction_duty_status()" in duty
+    assert "ApiClient.start_v27_faction_duty()" in duty
+    assert "ApiClient.end_v27_faction_duty()" in duty
+    assert "ApiClient.fetch_v27_faction_fleet()" in vehicles
+    assert "ApiClient.fetch_v23_armory()" in armory
+    assert "ApiClient.change_v23_armory(" in armory
+    assert "ApiClient.fetch_v23_faction_records(" in records
+    assert "ApiClient.fetch_v41_faction_service_points_ledger(" in records
+    assert "ApiClient.fetch_v27_faction_roster()" in leadership
+    assert "ApiClient.set_v27_faction_member_rank(" in leadership
+    assert "ApiClient.set_v27_faction_member_unit(" in leadership
+    assert "ApiClient.manage_v42_faction_member(" in leadership
+    assert "ArmyFactionSystem." not in duty + vehicles + armory + records + leadership
+
+
+def test_army_recruitment_is_not_saved_as_local_fake_membership():
+    command = MAIN.split("func _show_army_command_window() -> void:", 1)[1].split("func _show_army_duty_window()", 1)[0]
+    assert 'ApiClient.sign_faction_recruitment("army")' in command
+    assert "ArmyFactionSystem.apply(" not in command
+
+
+def test_shared_fleet_and_task_windows_are_faction_aware_and_null_safe():
+    assert 'payload.get("faction_id", "الفصيل")' in MAIN
+    assert 'var active_value: Variant = payload.get("active_checkout", null)' in MAIN
+    assert 'active_value if active_value is Dictionary else {}' in MAIN
+    assert 'payload.get("faction_id", "")) == "army"' in MAIN
+    assert "ApiClient.return_v27_faction_vehicle()" in MAIN
