@@ -2189,6 +2189,15 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             ApiClient.fetch_v27_faction_duty_status()
         "v27_faction_duty_status":
             _online_feedback("حالة الدوام: " + ("نشط" if bool(payload.get("on_duty", false)) else "منتهٍ") + " | مدة الحضور: " + str(int(payload.get("elapsed_seconds", 0))) + " ثانية.")
+        "faction_leave_request":
+            _online_feedback("تم إرسال طلب الإجازة إلى قيادة الفصيل.")
+            ApiClient.fetch_faction_leave_status()
+        "faction_leave_status":
+            _online_feedback("حالة الإجازة: " + str(payload.get("status", "لا يوجد طلب")) + (" | إجازة سارية" if bool(payload.get("on_leave", false)) else ""))
+        "faction_leave_pending": _show_faction_leave_pending(payload)
+        "faction_leave_review":
+            _online_feedback("تم تسجيل قرار القيادة بشأن الإجازة.")
+            ApiClient.fetch_pending_faction_leaves()
         "v27_faction_tasks": _show_police_task_board(payload)
         "v27_faction_task_claim":
             _online_feedback("تم حجز المهمة على الخادم. بعد تنفيذ RP سجّل تقريرها من واجهة المهام.")
@@ -5728,6 +5737,29 @@ func _show_army_duty_window() -> void:
             if err != OK: _set_status("تعذر إنهاء الدوام: " + str(err))
         )
         column.add_child(finish)
+        var leave_reason := LineEdit.new()
+        leave_reason.placeholder_text = "سبب الإجازة العسكرية (5 أحرف على الأقل)"
+        column.add_child(leave_reason)
+        var leave_hours := SpinBox.new()
+        leave_hours.min_value = 1
+        leave_hours.max_value = 336
+        leave_hours.step = 1
+        leave_hours.value = 24
+        column.add_child(leave_hours)
+        var request_leave := Button.new()
+        request_leave.text = "إرسال طلب إجازة للقيادة"
+        request_leave.pressed.connect(func():
+            var err := ApiClient.request_faction_leave(leave_reason.text, int(leave_hours.value))
+            if err != OK: _set_status("تعذر إرسال طلب الإجازة: " + str(err))
+        )
+        column.add_child(request_leave)
+        var leave_status := Button.new()
+        leave_status.text = "عرض حالة الإجازة"
+        leave_status.pressed.connect(func():
+            var err := ApiClient.fetch_faction_leave_status()
+            if err != OK: _set_status("تعذر تحميل حالة الإجازة: " + str(err))
+        )
+        column.add_child(leave_status)
     ui.window.popup_centered()
 
 func _show_army_training_window() -> void:
@@ -5990,6 +6022,17 @@ func _show_army_service_points(payload: Dictionary) -> void:
             _army_label(column, "%s | +%s نقطة | %s" % [str(entry.get("source", "")), str(entry.get("points", 0)), str(entry.get("created_at", ""))])
     ui.window.popup_centered()
 
+func _show_faction_leave_pending(payload: Dictionary) -> void:
+    var ui := _army_window("طلبات الإجازة العسكرية", Vector2i(560, 520))
+    var column: VBoxContainer = ui.column
+    var requests: Array = payload.get("requests", []) if payload.get("requests", []) is Array else []
+    if requests.is_empty():
+        _army_label(column, "لا توجد طلبات إجازة معلقة.")
+    for request in requests:
+        if request is Dictionary:
+            _army_label(column, "طلب #%s | الحساب #%s | %s ساعة | %s" % [str(request.get("leave_id", "")), str(request.get("account_id", "")), str(request.get("duration_hours", 0)), str(request.get("reason", ""))])
+    ui.window.popup_centered()
+
 func _show_army_roster(payload: Dictionary) -> void:
     var ui := _army_window("سجل أفراد الجيش والوحدات", Vector2i(620, 600))
     var column: VBoxContainer = ui.column
@@ -6048,6 +6091,29 @@ func _show_army_leadership_window() -> void:
             if err != OK: _set_status("تعذر تنفيذ القرار: " + str(err))
         )
         column.add_child(manage)
+        var pending_leave := Button.new()
+        pending_leave.text = "طلبات الإجازة بانتظار القيادة"
+        pending_leave.pressed.connect(func():
+            var err := ApiClient.fetch_pending_faction_leaves()
+            if err != OK: _set_status("تعذر تحميل طلبات الإجازة: " + str(err))
+        )
+        column.add_child(pending_leave)
+        var leave_id := LineEdit.new()
+        leave_id.placeholder_text = "رقم طلب الإجازة للمراجعة"
+        column.add_child(leave_id)
+        var leave_decision := OptionButton.new()
+        leave_decision.add_item("موافقة")
+        leave_decision.set_item_metadata(0, "approve")
+        leave_decision.add_item("رفض")
+        leave_decision.set_item_metadata(1, "reject")
+        column.add_child(leave_decision)
+        var review_leave := Button.new()
+        review_leave.text = "اعتماد أو رفض طلب الإجازة"
+        review_leave.pressed.connect(func():
+            var err := ApiClient.review_faction_leave(int(leave_id.text), str(leave_decision.get_item_metadata(leave_decision.selected)))
+            if err != OK: _set_status("تعذر مراجعة طلب الإجازة: " + str(err))
+        )
+        column.add_child(review_leave)
     ui.window.popup_centered()
 
 func _show_army_elevator() -> void:
