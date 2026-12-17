@@ -2176,23 +2176,32 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             ApiClient.fetch_v22_job_state()
         "faction_apply": _online_feedback("تم إرسال طلب الانضمام للفصيل للإدارة.")
         "v27_faction_duty_start":
+            GameCore.profile.faction_on_duty = true
             if str(payload.get("faction_id", "")) == "police":
                 GameCore.profile.police_on_duty = true
                 _refresh_player_uniform()
             _online_feedback("تم تسجيل بدء دوام الفصيل على الخادم.")
             ApiClient.fetch_v27_faction_duty_status()
         "v27_faction_duty_end":
+            GameCore.profile.faction_on_duty = false
             if str(payload.get("faction_id", "")) == "police":
                 GameCore.profile.police_on_duty = false
                 _refresh_player_uniform()
-            _online_feedback("تم تسجيل إنهاء دوام الفصيل وإقفال الحضور على الخادم.")
+            if bool(payload.get("vehicle_returned", false)):
+                _clear_faction_vehicle_after_server_return()
+            _online_feedback("تم إنهاء الدوام وإرجاع العهدة والمركبة تلقائياً حسب سجلات الخادم.")
             ApiClient.fetch_v27_faction_duty_status()
         "v27_faction_duty_status":
+            GameCore.profile.faction_on_duty = bool(payload.get("on_duty", false))
             _online_feedback("حالة الدوام: " + ("نشط" if bool(payload.get("on_duty", false)) else "منتهٍ") + " | مدة الحضور: " + str(int(payload.get("elapsed_seconds", 0))) + " ثانية.")
         "faction_leave_request":
             _online_feedback("تم إرسال طلب الإجازة إلى قيادة الفصيل.")
             ApiClient.fetch_faction_leave_status()
         "faction_leave_status":
+            GameCore.profile.faction_on_leave = bool(payload.get("on_leave", false))
+            if str(payload.get("faction_id", "")) == "police":
+                GameCore.profile.police_on_leave = bool(payload.get("on_leave", false))
+            GameCore.profile.leave_ends_at = int(payload.get("ends_at", 0)) if bool(payload.get("on_leave", false)) else 0
             _online_feedback("حالة الإجازة: " + str(payload.get("status", "لا يوجد طلب")) + (" | إجازة سارية" if bool(payload.get("on_leave", false)) else ""))
         "faction_leave_pending": _show_faction_leave_pending(payload)
         "faction_leave_review":
@@ -2474,23 +2483,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                 vehicle.set("drive_enabled", false)
             _online_feedback("تم تسليم " + v27_model_id + " بعهدة V27 للفصيل. اقترب منها واضغط دخول/خروج.")
         "v27_faction_vehicle_return":
-            active_faction_lease_token = ""
-            vehicle.set("drive_enabled", false)
-            vehicle.set_physics_process(false)
-            vehicle.visible = false
-            vehicle.collision_layer = 0
-            vehicle.collision_mask = 0
-            if in_vehicle:
-                in_vehicle = false
-                vehicle.remove_from_group("local_player_vehicle")
-                player.collision_layer = _player_collision_layer_before_vehicle
-                player.collision_mask = _player_collision_mask_before_vehicle
-                if is_instance_valid(camera_pivot) and is_instance_valid(player): camera_pivot.reparent(player)
-                camera_pivot.position = Vector3(0, 1.45, 0)
-                camera_spring_arm.position = Vector3(0, 1.25, 0)
-                player.global_position = vehicle.global_position + vehicle.global_basis.x * 2.5
-                player.visible = true
-                player.set_physics_process(true)
+            _clear_faction_vehicle_after_server_return()
             _online_feedback("تم تسجيل إعادة مركبة الفصيل وإلغاء عهدتها.")
         "faction_vehicle_return":
             active_faction_lease_token = ""
@@ -4825,6 +4818,32 @@ func _show_faction_vehicle_garage(payload: Dictionary) -> void:
     close.pressed.connect(func(): window.queue_free())
     column.add_child(close)
     window.popup_centered()
+
+func _clear_faction_vehicle_after_server_return() -> void:
+    active_faction_lease_token = ""
+    ApiClient.active_v27_faction_lease_token = ""
+    if is_instance_valid(vehicle):
+        vehicle.set("drive_enabled", false)
+        vehicle.set_physics_process(false)
+        vehicle.visible = false
+        vehicle.collision_layer = 0
+        vehicle.collision_mask = 0
+    if in_vehicle:
+        in_vehicle = false
+        if is_instance_valid(vehicle):
+            vehicle.remove_from_group("local_player_vehicle")
+        if is_instance_valid(player):
+            player.collision_layer = _player_collision_layer_before_vehicle
+            player.collision_mask = _player_collision_mask_before_vehicle
+            if is_instance_valid(camera_pivot):
+                camera_pivot.reparent(player)
+                camera_pivot.position = Vector3(0, 1.45, 0)
+            if is_instance_valid(camera_spring_arm):
+                camera_spring_arm.position = Vector3(0, 1.25, 0)
+            if is_instance_valid(vehicle):
+                player.global_position = vehicle.global_position + vehicle.global_basis.x * 2.5
+            player.visible = true
+            player.set_physics_process(true)
 
 func _show_police_fleet(payload: Dictionary) -> void:
     var window := Window.new()
