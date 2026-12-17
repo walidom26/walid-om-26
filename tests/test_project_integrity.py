@@ -602,7 +602,7 @@ vitals_source = (ROOT / gameplay_services["VitalsVehicleSystem"]).read_text(enco
 require("server_sync_required.emit" in vitals_source, "vitals and vehicle actions explicitly request authoritative server sync")
 require("ApiClient.use_inventory_item(item_id)" in vitals_source and "apply_server_vitals(payload)" in vitals_source, "consumables reconcile only after backend confirmation")
 wanted_source = (ROOT / gameplay_services["WantedReputationSystem"]).read_text(encoding="utf-8")
-require("POLICE_CUSTODY_MINUTES := [5, 10, 20]" in wanted_source and "GUARD_MINIMUM_CUSTODY_MINUTES := 120" in wanted_source, "police custody presets and separate two-hour Guard minimum are enforced")
+require("POLICE_CUSTODY_MINUTES := [5, 10, 20]" in wanted_source and "GUARD_CUSTODY_MINUTES := [10, 20, 40]" in wanted_source, "Police and Guard custody presets enforce exact x2 durations")
 require("server_sync_required.emit(\"custody\"" in wanted_source, "custody requests are routed for server validation")
 achievement_source = (ROOT / gameplay_services["ProfileAchievementsSystem"]).read_text(encoding="utf-8")
 require("ContractSystem.contract_completed.connect" in achievement_source, "completed contracts advance achievement statistics")
