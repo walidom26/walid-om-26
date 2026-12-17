@@ -114,6 +114,11 @@ func _build_ui() -> void:
     refresh_button.text = "تحديث القائمة والتقدم"
     refresh_button.pressed.connect(_refresh)
     column.add_child(refresh_button)
+    var uniform_button := Button.new()
+    uniform_button.text = "استلام الزي الرسمي للفصيل"
+    uniform_button.tooltip_text = "يصرف الخادم الزي الموافق للرتبة والوحدة والمهمة الحالية"
+    uniform_button.pressed.connect(_issue_official_uniform)
+    column.add_child(uniform_button)
     add_member_button = Button.new()
     add_member_button.text = "إضافة لاعب إلى الفصيل"
     add_member_button.visible = false
@@ -197,6 +202,16 @@ func _refresh() -> void:
         _busy = false
         status_label.text = "تعذر إرسال الطلب: " + str(err)
 
+func _issue_official_uniform() -> void:
+    if ApiClient.access_token.is_empty():
+        status_label.text = "سجّل الدخول واختر شخصية داخل السيرفر أولاً."
+        return
+    status_label.text = "جارٍ طلب صرف الزي الرسمي من الخادم..."
+    var err := ApiClient.refresh_v40_official_uniform(true)
+    if err != OK:
+        status_label.text = "تعذر إرسال طلب الزي الرسمي: " + str(err)
+
+
 func _change_page(delta: int) -> void:
     var target := _page + delta
     if target < 1 or target > _pages:
@@ -205,6 +220,13 @@ func _change_page(delta: int) -> void:
     _refresh()
 
 func _on_api_result(operation: String, success: bool, payload: Dictionary) -> void:
+    if operation == "v40_uniform_refresh":
+        if success:
+            status_label.text = "اعتمد الخادم صرف الزي الرسمي. جارٍ تحديث ملف الفصيل والمظهر..."
+            ApiClient.fetch_v40_faction_profile()
+        else:
+            status_label.text = "رفض الخادم صرف الزي: " + str(payload.get("detail", "تحقق من العضوية وحالة الدوام"))
+        return
     if operation.begins_with("v42_faction_member_"):
         _busy = false
         if success:
