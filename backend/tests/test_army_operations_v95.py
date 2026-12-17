@@ -7,7 +7,7 @@ os.environ["JWT_SECRET"] = "test-secret-army-operations-v95"
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select, update, func
-from app.main import app, SessionLocal, Base, Account, Profile, FactionMembership, FactionMemberUnit, V23FactionTraining, V23ArmyOperation, V23ArmyEquipmentLease, FactionVehicleLease
+from app.main import app, SessionLocal, Base, Account, Profile, FactionMembership, FactionMemberUnit, V23FactionTraining, V23ArmyOperation, V23ArmyEquipmentLease, V23FactionStock, FactionVehicleLease
 
 client = TestClient(app)
 
@@ -84,6 +84,8 @@ with SessionLocal() as db:
         FactionVehicleLease.lease_token == vehicle_checkout.json()["lease_token"]
     ))
     assert vehicle_lease is not None and vehicle_lease.active is False
+    radio_stock = db.scalar(select(V23FactionStock).where(V23FactionStock.faction_id == "army", V23FactionStock.item_id == "radio"))
+    assert radio_stock is not None and radio_stock.quantity == initial_radio_stock
 
 # The new specialist courses are server-scored and persist as qualifications.
 exam = client.get("/v23/factions/training/army_security", headers=headers(leader))
