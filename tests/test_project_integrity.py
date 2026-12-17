@@ -778,3 +778,13 @@ require('Color("#D4AF37")' in quick_action_source and 'Color("#0F141E")' in quic
 require('quick_action_menu.configure(self, root, touch_buttons.get("voice"))' in main_gd_source, "V70 quick-action dock is connected to the actual gameplay microphone control")
 require('func _on_quick_action_requested(action_key: String)' in main_gd_source and '_show_emote_window()' in main_gd_source, "V70 menu dispatch is wired to gameplay action handlers")
 print("V70 mobile quick-action dock static integrity checks passed; multiplayer proximity and device interaction require runtime validation.")
+
+
+# V70 live nearby-player roster and server-side proximity checks.
+require('@app.get("/rp/nearby-players")' in backend_main_source, "V70 backend exposes a live nearby-player roster")
+require('target_session[0] != own_room' in backend_main_source and 'now_mono - float(target_pose[3]) > 8.0' in backend_main_source, "V70 nearby roster filters to same room and fresh position samples")
+require('def _require_nearby_live_target' in backend_main_source and '_require_nearby_live_target(actor.id, target.id)' in backend_main_source, "V70 restraint and custody endpoints enforce server-side live proximity")
+require('func fetch_nearby_players' in radio_api and '"/rp/nearby-players?radius="' in radio_api, "V70 Godot API retrieves nearby player choices")
+require('func _show_nearby_quick_action_picker' in main_gd_source and 'func _execute_nearby_quick_action' in main_gd_source, "V70 cuff and EMS actions use a real nearby-player picker")
+require('ApiClient.police_set_restraint(target_id, "cuff"' in main_gd_source and 'ApiClient.police_set_restraint(target_id, "uncuff"' in main_gd_source, "V70 cuff and uncuff buttons call the server restraint API")
+print("V70 nearby-player and proximity enforcement integrity checks passed.")
