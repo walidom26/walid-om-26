@@ -209,7 +209,7 @@ func _create_republican_guard_island() -> void:
 	var island_sign := Label3D.new()
 	island_sign.name = "RepublicanGuardIslandSign"
 	island_sign.text = "الحرس الجمهوري • المنطقة العسكرية"
-	island_sign.position = GUARD_ISLAND_CENTER + Vector3(0.0, 15.0, 185.0)
+	island_sign.position = GUARD_ISLAND_CENTER + Vector3(110.0, 15.0, 185.0)
 	island_sign.font_size = 36
 	island_sign.outline_size = 6
 	island_sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
