@@ -168,8 +168,11 @@ func _run() -> void:
     var reflective_studs_valid := reflective_studs != null
         and reflective_studs.multimesh != null
         and reflective_studs.multimesh.instance_count == 288
-    _check(stop_line_contract_valid and reflective_studs_valid,
-        "36 خط توقف واضحاً و288 عاكساً طريقياً مجمعة عند مداخل التقاطعات التسعة")
+    var stop_bar_visual := expansion.get_node_or_null("TrafficStopBars") as MeshInstance3D
+    var stop_bar_mesh_valid := stop_bar_visual != null and stop_bar_visual.mesh != null
+        and stop_bar_visual.mesh.get_surface_count() == 1
+    _check(stop_line_contract_valid and reflective_studs_valid and stop_bar_mesh_valid,
+        "36 خط توقف مرئي فعلياً و288 عاكساً طريقياً مجمعة عند مداخل التقاطعات التسعة")
 
     var transit_stops := get_nodes_in_group("wise_city_transit_stops")
     _check(transit_stops.size() == 8 and int(summary.get("transit_stops", 0)) == 8,
