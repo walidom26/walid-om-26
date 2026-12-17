@@ -7,6 +7,7 @@ BACKEND = (ROOT / "backend" / "app" / "main.py").read_text(encoding="utf-8")
 POLICE = (ROOT / "scripts" / "police_headquarters.gd").read_text(encoding="utf-8")
 GUARD = (ROOT / "scripts" / "republican_guard_facilities.gd").read_text(encoding="utf-8")
 MAIN = (ROOT / "scripts" / "main.gd").read_text(encoding="utf-8")
+WORLD = (ROOT / "scripts" / "world_expansion.gd").read_text(encoding="utf-8")
 API = (ROOT / "scripts" / "systems" / "api_client.gd").read_text(encoding="utf-8")
 WANTED = (ROOT / "scripts" / "systems" / "wanted_and_reputation_system.gd").read_text(encoding="utf-8")
 V23 = (ROOT / "backend" / "app" / "factions_v23.py").read_text(encoding="utf-8")
@@ -22,20 +23,25 @@ class CustodyFacilityArchitectureTests(unittest.TestCase):
         self.assertIn('"police_civilian": POLICE_CUSTODY_POSITION', BACKEND)
 
     def test_guard_has_two_separate_forty_cell_compounds(self):
-        self.assertIn('CUSTODY_ARCHITECTURE.build_guard(root, offset)', GUARD)
+        self.assertIn('CUSTODY_ARCHITECTURE.build_guard(self, GUARD_ISLAND_CENTER + Vector3(0.0, 0.0, 110.0))', WORLD)
         self.assertIn('_cell_levels(root, offset, civilian, "GuardCivilianPrison", 4, 10, GOLD)', ARCH)
         self.assertIn('_cell_levels(root, offset, government, "GuardGovernmentPrison", 4, 10, Color(0.54, 0.28, 0.22))', ARCH)
-        self.assertIn('GUARD_CIVILIAN_CUSTODY_POSITION = {"x": -32.0, "y": -449.75, "z": -48.0', BACKEND)
-        self.assertIn('GUARD_GOVERNMENT_CUSTODY_POSITION = {"x": 32.0, "y": -449.75, "z": -48.0', BACKEND)
+        self.assertIn('GUARD_CIVILIAN_CUSTODY_POSITION = {"x": 2718.0, "y": 0.25, "z": -3938.0', BACKEND)
+        self.assertIn('GUARD_GOVERNMENT_CUSTODY_POSITION = {"x": 2782.0, "y": 0.25, "z": -3938.0', BACKEND)
         self.assertIn('"guard_civilian": GUARD_CIVILIAN_CUSTODY_POSITION', BACKEND)
         self.assertIn('"guard_government": GUARD_GOVERNMENT_CUSTODY_POSITION', BACKEND)
         self.assertIn('"cell_number":cell_slot + 1', BACKEND)
+        self.assertIn('"guard_detention_complex"', ARCH)
+        self.assertIn('_create_guard_prison_island_markers()', MAIN)
         self.assertIn('"floor_number":cell_slot // 10 + 1', BACKEND)
         self.assertIn('cell = _custody_position_for_facility_slot(facility, cell_slot)', BACKEND)
 
-    def test_guard_custody_spawns_in_guard_interior_not_police_interior(self):
-        self.assertIn('offset_y = -450.0', MAIN)
-        self.assertIn('"y": -449.75', BACKEND)
+    def test_guard_custody_spawns_on_its_dedicated_island(self):
+        self.assertIn('GUARD_ISLAND_CENTER := Vector3(2750.0, 0.0, -4000.0)', WORLD)
+        self.assertIn('CUSTODY_ARCHITECTURE.build_guard(self, GUARD_ISLAND_CENTER + Vector3(0.0, 0.0, 110.0))', WORLD)
+        self.assertIn('Vector3(2718.0, 0.08, -3909.0)', MAIN)
+        self.assertIn('Vector3(2782.0, 0.08, -3909.0)', MAIN)
+        self.assertIn('"y": 0.25, "z": -3938.0', BACKEND)
         self.assertNotIn('"y": -149.75, "z": -9.8', BACKEND)
 
     def test_prisoners_receive_distinct_persistent_cell_slots(self):
