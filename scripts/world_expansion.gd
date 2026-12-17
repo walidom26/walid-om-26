@@ -362,6 +362,8 @@ func _create_traffic_infrastructure() -> void:
 ## High-visibility stop bars and reflective lane studs at all signalized junction approaches.
 func _create_traffic_stop_lines() -> void:
 	var stud_transforms: Array[Transform3D] = []
+	var stop_line_tool := SurfaceTool.new()
+	stop_line_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var stop_line_count := 0
 	var junction_coordinates: Array[float] = [-1500.0, 0.0, 1500.0]
 	for junction_x in junction_coordinates:
@@ -384,7 +386,7 @@ func _create_traffic_stop_lines() -> void:
 				var center: Vector3 = approach["center"]
 				var a := junction.position + center
 				var b := a + (Vector3(19.0, 0.0, 0.0) if bool(approach["along_x"]) else Vector3(0.0, 0.0, 19.0))
-				_add_road_quad(_marking_tool, a, b, 0.19, Vector3.UP, null)
+				_add_road_quad(stop_line_tool, a, b, 0.19, Vector3.UP, null)
 				for stud_index in range(8):
 					var along := -8.75 + float(stud_index) * 2.5
 					var stud_position := junction.position + center
@@ -396,6 +398,15 @@ func _create_traffic_stop_lines() -> void:
 					stud_transforms.append(Transform3D(
 						Basis.IDENTITY.scaled(Vector3(0.16, 0.035, 0.16)), stud_position))
 				stop_line_count += 1
+	var stop_line_mesh := stop_line_tool.commit()
+	if stop_line_mesh != null:
+		var stop_line_visual := MeshInstance3D.new()
+		stop_line_visual.name = "TrafficStopBars"
+		stop_line_visual.mesh = stop_line_mesh
+		stop_line_visual.material_override = _get_material(PAINT)
+		stop_line_visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		stop_line_visual.add_to_group("wise_city_traffic_stop_bar_visuals")
+		add_child(stop_line_visual)
 	_add_multimesh("TrafficStopLineReflectiveStuds", _make_box_mesh(Vector3.ONE),
 		stud_transforms, "traffic_stop_reflector", 0.0, 160.0)
 	print("[WISE TRAFFIC] stop_lines=", stop_line_count, " reflective_studs=", stud_transforms.size())
