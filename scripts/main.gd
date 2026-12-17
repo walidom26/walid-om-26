@@ -1375,12 +1375,7 @@ func _on_quick_action_requested(action_key: String) -> void:
         "interactions":
             _show_emote_window()
         "documents":
-            if ApiClient.access_token.is_empty():
-                _set_status("يجب تسجيل الدخول لعرض الوثائق.")
-                return
-            var docs_error := ApiClient.fetch_v28_civic_identity()
-            if docs_error != OK:
-                _set_status("تعذر طلب الوثائق: " + error_string(docs_error))
+            _set_status("طلب الوثائق يتطلب اختيار لاعب قريب وموافقته على مشاركة بطاقة التعريف ورخصة السياقة ورخصة حمل السلاح. لن نعرض بيانات دون موافقته.")
         "medical_treat":
             _show_quick_target_dialog("علاج لاعب قريب", "treat")
         "medical_revive":
