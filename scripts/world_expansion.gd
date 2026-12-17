@@ -2210,6 +2210,57 @@ func _create_capture_mountain_environment(center: Vector3, mountain_height: floa
 		service.call("register_supply_crate", "mountain_ammo_crate_01", crate, 300.0)
 
 
+func _create_capture_wrecked_vehicle(parent: Node3D, index: int, local_position: Vector3, yaw: float) -> void:
+	var wreck := Node3D.new()
+	wreck.name = "CityWreckedVehicle_%02d" % index
+	wreck.position = local_position
+	wreck.rotation.y = yaw
+	wreck.add_to_group("wise_city_capture_wrecked_vehicles")
+	wreck.add_to_group("wise_city_capture_cover")
+	wreck.set_meta("vehicle_state", "wrecked_static_cover")
+	parent.add_child(wreck)
+	var rust := _colored_material(Color("#68483b"), 0.86, 0.28)
+	var dark_rust := _colored_material(Color("#392f2c"), 0.94, 0.12)
+	_add_capture_static_box(wreck, "BurnedVehicleChassis", Vector3(0.0, 0.78, 0.0),
+		Vector3(5.2, 0.92, 2.45), rust)
+	_add_capture_static_box(wreck, "DamagedPassengerCabin", Vector3(-0.25, 1.48, 0.0),
+		Vector3(2.75, 0.72, 2.0), dark_rust)
+	_add_capture_static_box(wreck, "BentFrontHood", Vector3(1.72, 1.18, 0.0),
+		Vector3(1.35, 0.18, 2.15), rust)
+	for x in [-1.72, 1.72]:
+		for z in [-1.28, 1.28]:
+			var wheel := StaticBody3D.new()
+			wheel.name = "BurnedWheel"
+			wheel.position = Vector3(x, 0.62, z)
+			var wheel_mesh := MeshInstance3D.new()
+			var tire := CylinderMesh.new()
+			tire.top_radius = 0.62
+			tire.bottom_radius = 0.62
+			tire.height = 0.34
+			tire.radial_segments = 12
+			wheel_mesh.mesh = tire
+			wheel_mesh.rotation.x = PI * 0.5
+			wheel_mesh.material_override = _colored_material(Color("#1d2022"), 0.98, 0.0)
+			wheel.add_child(wheel_mesh)
+			var wheel_collision := CollisionShape3D.new()
+			var wheel_shape := CylinderShape3D.new()
+			wheel_shape.radius = 0.62
+			wheel_shape.height = 0.34
+			wheel_collision.shape = wheel_shape
+			wheel_collision.rotation.x = PI * 0.5
+			wheel.add_child(wheel_collision)
+			wreck.add_child(wheel)
+	var broken_glass := MeshInstance3D.new()
+	broken_glass.name = "BrokenWindshield"
+	var glass_mesh := BoxMesh.new()
+	glass_mesh.size = Vector3(0.08, 0.62, 1.75)
+	broken_glass.mesh = glass_mesh
+	broken_glass.position = Vector3(0.42, 1.52, -0.02)
+	broken_glass.rotation.z = -0.12
+	broken_glass.material_override = _colored_material(Color("#293c42"), 0.2, 0.22)
+	wreck.add_child(broken_glass)
+
+
 func _create_capture_city_environment(center: Vector3) -> void:
 	var district := Node3D.new()
 	district.name = "CityCaptureUrbanCombatSet"
@@ -2242,10 +2293,7 @@ func _create_capture_city_environment(center: Vector3) -> void:
 	for i in range(8):
 		var angle := TAU * float(i) / 8.0
 		var pos := Vector3(cos(angle) * 51.0, 0.0, sin(angle) * 51.0)
-		var wreck := _add_capture_static_box(district, "CityWreckedVehicle_%02d" % (i + 1),
-			pos, Vector3(5.2, 1.5, 2.5), _colored_material(Color("#68483b"), 0.86, 0.28))
-		wreck.add_to_group("wise_city_capture_wrecked_vehicles")
-		wreck.rotation.y = angle
+		_create_capture_wrecked_vehicle(district, i + 1, pos, angle)
 	# Six roadblocks plus twenty-four smaller secondary cover points.
 	for i in range(6):
 		var angle := TAU * float(i) / 6.0
