@@ -120,22 +120,23 @@ func _create_premium_pedestrian_crossings() -> void:
 			crossing.add_to_group("wise_city_crosswalks")
 			crossing.set_meta("crossing_style", "high_visibility_zebra")
 			crossing.set_meta("stripe_count", 28)
+			crossing.set_meta("stripe_span_m", 19.0)
 			add_child(crossing)
-			# Two approaches across the east-west carriageway.
-			for approach_z in [-14.5, 14.5]:
-				for stripe_index in range(7):
-					var stripe_x := -7.2 + float(stripe_index) * 2.4
-					_add_box(PAINT, Vector3(junction_x + stripe_x, 0.19, junction_z + approach_z),
-						Vector3(1.55, 0.035, 0.62))
-					stripe_count += 1
-			# Two approaches across the north-south carriageway.
+			# East/west arms: zebra bars span the north/south carriageway width.
 			for approach_x in [-14.5, 14.5]:
 				for stripe_index in range(7):
 					var stripe_z := -7.2 + float(stripe_index) * 2.4
 					_add_box(PAINT, Vector3(junction_x + approach_x, 0.19, junction_z + stripe_z),
-						Vector3(0.62, 0.035, 1.55))
+						Vector3(0.62, 0.035, 19.0))
 					stripe_count += 1
-			# Tactile paving pads make the curb transition visually legible.
+			# North/south arms: zebra bars span the east/west carriageway width.
+			for approach_z in [-14.5, 14.5]:
+				for stripe_index in range(7):
+					var stripe_x := -7.2 + float(stripe_index) * 2.4
+					_add_box(PAINT, Vector3(junction_x + stripe_x, 0.19, junction_z + approach_z),
+						Vector3(19.0, 0.035, 0.62))
+					stripe_count += 1
+			# Contrasting curb-transition pads at all four pedestrian corners.
 			for pad_offset in [Vector3(-14.5, 0.13, -10.5), Vector3(14.5, 0.13, -10.5),
 				Vector3(-14.5, 0.13, 10.5), Vector3(14.5, 0.13, 10.5)]:
 				_add_box(STONE, Vector3(junction_x, 0.0, junction_z) + pad_offset,
@@ -144,7 +145,7 @@ func _create_premium_pedestrian_crossings() -> void:
 	if crossing_count != 9 or stripe_count != 252:
 		push_warning("[WISE ROAD DETAIL] pedestrian crossings=%d stripes=%d" % [crossing_count, stripe_count])
 	else:
-		print("[WISE ROAD DETAIL] premium_crossings=9 zebra_stripes=252 tactile_pads=36")
+		print("[WISE ROAD DETAIL] premium_crossings=9 zebra_stripes=252 curb_transition_pads=36")
 
 
 func _create_airport_access_and_runway() -> void:
