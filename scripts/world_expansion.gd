@@ -909,9 +909,9 @@ func _setup_materials() -> void:
 	_materials[ROOF] = _colored_material(Color(0.27, 0.26, 0.24), 0.0, 0.93)
 	_materials["wayfinding_board"] = _colored_material(Color("#174b3a"), 0.12, 0.42)
 	_materials["traffic_housing"] = _colored_material(Color("#20272b"), 0.72, 0.38)
-	_materials["traffic_lens_red"] = _emissive_material(Color("#7b2020"), Color("#ff2525"), 0.25)
-	_materials["traffic_lens_amber"] = _emissive_material(Color("#80601c"), Color("#ffbf32"), 0.22)
-	_materials["traffic_lens_green"] = _emissive_material(Color("#1e633c"), Color("#32df76"), 0.22)
+	_materials["traffic_lens_red"] = _colored_material(Color("#7b2020"), 0.0, 0.3)
+	_materials["traffic_lens_amber"] = _colored_material(Color("#80601c"), 0.0, 0.3)
+	_materials["traffic_lens_green"] = _colored_material(Color("#1e633c"), 0.0, 0.3)
 	_materials["traffic_sign_white"] = _colored_material(Color("#e8e6dc"), 0.0, 0.65)
 	_materials["traffic_sign_blue"] = _colored_material(Color("#174a72"), 0.08, 0.52)
 
