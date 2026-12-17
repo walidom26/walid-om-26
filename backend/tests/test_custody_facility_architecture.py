@@ -83,6 +83,7 @@ class CustodyFacilityArchitectureTests(unittest.TestCase):
         self.assertIn('"guard_custody_roster": _show_guard_custody_roster(payload)', MAIN)
         self.assertIn('ApiClient.fetch_guard_custody_roster()', MAIN)
         self.assertIn('ApiClient.release_v23_police_custody(release_id)', MAIN)
+        self.assertIn('if str(payload.get("facility", "")).begins_with("guard_"):', MAIN)
 
     def test_all_cell_walls_and_bars_have_collision(self):
         self.assertIn('_cell_box(cell_body, "Rear"', ARCH)
