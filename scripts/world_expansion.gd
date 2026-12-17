@@ -1924,7 +1924,91 @@ func _add_commercial_venue(venue_id: String, asset_path: String,
 	landmark.set_meta("venue_id", venue_id)
 	landmark.set_meta("venue_asset", asset_path)
 	_create_commercial_entrance(landmark, venue_id)
+	_create_commercial_parking(landmark, venue_id)
 	return landmark
+
+
+## Six marked customer spaces and a collision-backed forecourt beside each commercial venue.
+## This is static parking infrastructure; vehicle ownership/slot reservation remains gameplay-owned.
+func _create_commercial_parking(landmark: Node3D, venue_id: String) -> void:
+	var parking := Node3D.new()
+	parking.name = "CommercialParking_" + venue_id
+	parking.position = Vector3(0.0, 0.0, 27.0)
+	parking.add_to_group("wise_city_commercial_parking")
+	parking.set_meta("venue_id", venue_id)
+	parking.set_meta("parking_spaces", 6)
+	parking.set_meta("parking_mode", "unreserved_static")
+	landmark.add_child(parking)
+
+	var asphalt := MeshInstance3D.new()
+	asphalt.name = "CommercialParkingAsphalt"
+	var asphalt_mesh := BoxMesh.new()
+	asphalt_mesh.size = Vector3(25.0, 0.12, 19.0)
+	asphalt.mesh = asphalt_mesh
+	asphalt.position.y = -0.06
+	asphalt.material_override = _colored_material(Color("#343a3e"), 0.06, 0.88)
+	asphalt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parking.add_child(asphalt)
+
+	var parking_body := StaticBody3D.new()
+	parking_body.name = "CommercialParkingCollision"
+	parking_body.position.y = -0.08
+	parking_body.collision_layer = 1
+	parking_body.collision_mask = 0
+	var parking_shape := CollisionShape3D.new()
+	parking_shape.name = "ParkingSurfaceShape"
+	var parking_box := BoxShape3D.new()
+	parking_box.size = Vector3(25.0, 0.16, 19.0)
+	parking_shape.shape = parking_box
+	parking_body.add_child(parking_shape)
+	parking.add_child(parking_body)
+
+	var stripe_material := _colored_material(Color("#e7e1cf"), 0.04, 0.62)
+	for slot_index in range(7):
+		var stripe := MeshInstance3D.new()
+		stripe.name = "ParkingBayDivider_%02d" % slot_index
+		var stripe_mesh := BoxMesh.new()
+		stripe_mesh.size = Vector3(0.11, 0.025, 6.2)
+		stripe.mesh = stripe_mesh
+		stripe.position = Vector3(-9.0 + float(slot_index) * 3.0, 0.012, -4.0)
+		stripe.material_override = stripe_material
+		stripe.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		parking.add_child(stripe)
+
+	var end_line := MeshInstance3D.new()
+	end_line.name = "ParkingBayEndLine"
+	var end_mesh := BoxMesh.new()
+	end_mesh.size = Vector3(18.0, 0.025, 0.11)
+	end_line.mesh = end_mesh
+	end_line.position = Vector3(0.0, 0.012, -7.1)
+	end_line.material_override = stripe_material
+	end_line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parking.add_child(end_line)
+
+	var curb_material := _colored_material(Color("#858b89"), 0.18, 0.72)
+	for side in [-1.0, 1.0]:
+		var curb := MeshInstance3D.new()
+		curb.name = "ParkingEdgeKerb"
+		var curb_mesh := BoxMesh.new()
+		curb_mesh.size = Vector3(0.22, 0.18, 18.0)
+		curb.mesh = curb_mesh
+		curb.position = Vector3(side * 12.35, 0.04, 0.0)
+		curb.material_override = curb_material
+		curb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		parking.add_child(curb)
+
+	for side in [-1.0, 1.0]:
+		var bollard := MeshInstance3D.new()
+		bollard.name = "ParkingEntranceBollard"
+		var bollard_mesh := CylinderMesh.new()
+		bollard_mesh.top_radius = 0.12
+		bollard_mesh.bottom_radius = 0.16
+		bollard_mesh.height = 0.85
+		bollard.mesh = bollard_mesh
+		bollard.position = Vector3(side * 11.0, 0.425, 8.0)
+		bollard.material_override = _colored_material(Color("#b58a48"), 0.72, 0.3)
+		bollard.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		parking.add_child(bollard)
 
 
 ## Authored access portal and queryable entry volume for each commercial building.
