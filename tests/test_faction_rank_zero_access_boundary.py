@@ -17,9 +17,9 @@ def test_shared_rank_maximum_matches_canonical_catalog():
 
 
 def test_rank_zero_site_access_is_preserved_for_approved_members():
-    assert re.search(r'"guard_site"\\s*:\\s*0', FACTION_DATA)
-    assert re.search(r'"army_base"\\s*:\\s*0', FACTION_DATA)
-    assert re.search(r'"ems_duty"\\s*:\\s*0', FACTION_DATA)
+    assert re.search(r'"guard_site"\s*:\s*0', FACTION_DATA)
+    assert re.search(r'"army_base"\s*:\s*0', FACTION_DATA)
+    assert re.search(r'"ems_duty"\s*:\s*0', FACTION_DATA)
     assert "PERMISSION_MIN_RANK.get(permission_key, 0)" in FACTION_DATA
 
 
