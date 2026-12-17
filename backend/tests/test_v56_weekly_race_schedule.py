@@ -1,4 +1,5 @@
 from datetime import datetime, timezone, timedelta
+from pathlib import Path
 
 from app.v56_weekly_race_schedule import (
     weekly_race_schedule,
@@ -56,3 +57,9 @@ def test_exact_non_stacking_prizes():
         "2": {"usd": 500_000, "gold": 20},
         "3": {"usd": 300_000, "gold": 10},
     }
+
+
+def test_race_awards_accept_friday_only():
+    source = (Path(__file__).resolve().parents[1] / "app" / "v57_economy_and_race_prizes.py").read_text(encoding="utf-8")
+    assert "if local_start.weekday() != 4" in source
+    assert "weekday() not in (1, 4)" not in source
