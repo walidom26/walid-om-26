@@ -756,6 +756,16 @@ def install(app, ns):
         decision: str = Field(pattern="^(approve|reject)$")
         note: str = Field(min_length=8, max_length=1000)
 
+    # FastAPI resolves postponed annotations against the module namespace.
+    # These schemas are declared inside install(), so publish them before the
+    # route decorators inspect the `data` annotations.
+    globals().update({
+        "V95ArmyOperationStart": V95ArmyOperationStart,
+        "V95ArmyOperationStage": V95ArmyOperationStage,
+        "V95ArmyOperationReport": V95ArmyOperationReport,
+        "V95ArmyOperationReview": V95ArmyOperationReview,
+    })
+
     @app.get("/v95/army/operations/catalog")
     def v95_army_operation_catalog(account=Depends(current_account), db=Depends(db_dep)):
         member = require_v23_capability(account, db, "army.base_access", "army", require_duty=False)
