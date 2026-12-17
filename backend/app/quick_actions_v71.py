@@ -176,7 +176,8 @@ def install(app, ns):
                 license_row = db.execute(text("SELECT license_type,status,created_at FROM player_licenses WHERE account_id=:aid ORDER BY id DESC LIMIT 1"), {"aid": row.target_id}).mappings().first()
                 documents["driving_license"] = dict(license_row) if license_row else {"status": "لا توجد رخصة قيادة مسجلة"}
             elif document_type == "weapon_permit":
-                documents["weapon_permit"] = {"status": "لا يوجد سجل تراخيص أسلحة مفعّل لهذا الحساب حالياً"}
+                permit_row = db.execute(text("SELECT license_type,status,created_at FROM player_licenses WHERE account_id=:aid AND license_type='weapon' ORDER BY id DESC LIMIT 1"), {"aid": row.target_id}).mappings().first()
+                documents["weapon_permit"] = dict(permit_row) if permit_row else {"status": "لا يوجد ترخيص سلاح مسجل"}
             documents["faction_card"] = {"faction_id": member.faction_id, "rank": member.rank} if member else None
             accepted.append({"id": row.id, "document_type": document_type, "documents": documents})
             row.status = "delivered"
