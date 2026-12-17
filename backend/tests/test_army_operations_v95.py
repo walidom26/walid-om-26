@@ -162,7 +162,8 @@ assert joined.json()["members"] == 2
 
 # Stage order is server-owned; skipped stages and non-participants are denied.
 assert client.post(f"/v95/army/operations/{operation_id}/stage", headers=headers(leader), json={"stage_id":"perimeter_patrol","note":"تم تنفيذ المرحلة بشكل موثق"}).status_code == 409
-assert client.post(f"/v95/army/operations/{operation_id}/stage", headers=headers(outsider), json={"stage_id":"briefing","note":"محاولة غير مصرح بها"}).status_code == 403
+# The outsider was moved to server-2 above; cross-server operations deliberately return 404.
+assert client.post(f"/v95/army/operations/{operation_id}/stage", headers=headers(outsider), json={"stage_id":"briefing","note":"محاولة غير مصرح بها"}).status_code == 404
 
 stages = ["briefing", "checkpoint", "perimeter_patrol", "debrief"]
 for stage in stages:
