@@ -1375,12 +1375,10 @@ func _on_quick_action_requested(action_key: String) -> void:
     match action_key:
         "interactions":
             _show_emote_window()
-        "documents", "cuff", "uncuff", "fines", "jail", "medical_treat", "medical_revive", "invite_faction":
+        "documents", "cuff", "uncuff", "fines", "jail", "medical_treat", "medical_revive", "medical_sell_medicine", "medical_sell_pills", "invite_faction":
             _fetch_nearby_for_quick_action(action_key)
         "invite_gang":
             _set_status("دعوات العصابات ستُربط بصلاحيات قائد العصابة في دفعة مستقلة.")
-        "medical_sell_medicine", "medical_sell_pills":
-            _set_status("بيع الدواء والحبوب سيُفعّل بعد ربط مخزون المستشفى وتسوية الدفع بموافقة الطرفين؛ لم نفعّل بيعاً بلا مخزون.")
         "medical_emergency":
             _set_status("تفعيل الطوارئ يحتاج نقطة إرسال الإسعاف ونظام البلاغات.")
         _:
@@ -1486,6 +1484,10 @@ func _execute_nearby_quick_action(action_key: String, target_id: int, display_na
             request_error = ApiClient.treat_v23_ems_patient(target_id, "علاج ميداني")
         "medical_revive":
             request_error = ApiClient.revive_v23_ems_patient(target_id, "إنعاش ميداني")
+        "medical_sell_medicine":
+            request_error = ApiClient.create_rp_medical_sale(target_id, "medicine", 1)
+        "medical_sell_pills":
+            request_error = ApiClient.create_rp_medical_sale(target_id, "pills", 1)
     if request_error == OK:
         _set_status("تم إرسال الإجراء إلى الخادم للاعب %s." % display_name)
     else:
@@ -1614,6 +1616,25 @@ func _show_rp_faction_invites(payload: Dictionary) -> void:
         dialog.dialog_text = "دعوة رسمية للانضمام إلى: %s. قبول الدعوة ينشئ عضويتك برتبة البداية." % str(invite.get("faction_id", "فصيل"))
         dialog.confirmed.connect(func(): ApiClient.respond_rp_faction_invite(invite_id, true))
         dialog.canceled.connect(func(): ApiClient.respond_rp_faction_invite(invite_id, false))
+        add_child(dialog)
+        dialog.popup_centered()
+
+
+func _show_rp_medical_sales(payload: Dictionary) -> void:
+    var sales: Array = payload.get("sales", [])
+    for sale in sales:
+        if not sale is Dictionary: continue
+        var sale_id := int(sale.get("id", 0))
+        if sale_id <= 0: continue
+        var item_id := str(sale.get("item_id", "medicine"))
+        var item_name := "حبوب علاجية" if item_id == "pills" else ("حقيبة إسعاف" if item_id == "medkit" else ("ضماد" if item_id == "bandage" else "دواء"))
+        var dialog := ConfirmationDialog.new()
+        dialog.title = "عرض بيع من الفصيل الطبي"
+        dialog.dialog_text = "عرض: %s × %s\nالسعر الإجمالي: %s WC$\nهل تقبل الشراء؟" % [
+            item_name, str(sale.get("quantity", 1)), str(sale.get("total", 0))
+        ]
+        dialog.confirmed.connect(func(): ApiClient.respond_rp_medical_sale(sale_id, true))
+        dialog.canceled.connect(func(): ApiClient.respond_rp_medical_sale(sale_id, false))
         add_child(dialog)
         dialog.popup_centered()
 
@@ -2298,6 +2319,12 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         "rp_faction_invite_respond":
             _online_feedback("تم تسجيل رد الدعوة وتحديث عضوية الفصيل.")
             ApiClient.fetch_faction_membership()
+        "rp_medical_sale":
+            _online_feedback("تم إرسال عرض بيع المستلزمات الطبية، وينتظر موافقة المشتري.")
+        "rp_medical_sales_pending":
+            _show_rp_medical_sales(payload)
+        "rp_medical_sale_respond":
+            _online_feedback("تمت معالجة عرض البيع وتحديث المخزون والمحفظة.")
         "v51_activity_board":
             _render_activity_board(payload)
         "challenge_catalog":
