@@ -45,6 +45,7 @@ assert client.post("/v23/army/armory", headers=headers(leader), json={"item_id":
 issued = client.post("/v23/army/armory", headers=headers(commander), json={"item_id":"radio","quantity":3,"action":"issue"})
 assert issued.status_code == 200 and issued.json()["issued_quantity"] == 3, issued.text
 assert issued.json()["quantity"] == initial_radio_stock - 3
+assert client.post("/v23/army/armory", headers=headers(leader), json={"item_id":"radio","quantity":1,"action":"return"}).status_code == 409
 assert client.post("/v23/army/armory", headers=headers(commander), json={"item_id":"radio","quantity":1,"action":"issue"}).status_code == 409
 assert client.post("/v23/army/armory", headers=headers(commander), json={"item_id":"radio","quantity":4,"action":"return"}).status_code == 409
 partial_return = client.post("/v23/army/armory", headers=headers(commander), json={"item_id":"radio","quantity":2,"action":"return"})
