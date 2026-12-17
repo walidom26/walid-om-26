@@ -2554,12 +2554,17 @@ def friend_request(data: FriendIn, account: Account = Depends(current_account), 
 
 @app.get("/friends")
 def friends(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    rows = db.scalars(select(Friendship).where(((Friendship.requester_id == account.id) | (Friendship.addressee_id == account.id)) & (Friendship.status.in_(["pending","accepted"]))).order_by(Friendship.id.desc()).limit(100)).all()
+    server_account_ids = select(Account.id).where(Account.server_id == account.server_id)
+    rows = db.scalars(select(Friendship).where(
+        (((Friendship.requester_id == account.id) & Friendship.addressee_id.in_(server_account_ids)) |
+         ((Friendship.addressee_id == account.id) & Friendship.requester_id.in_(server_account_ids))) &
+        (Friendship.status.in_(["pending","accepted"]))
+    ).order_by(Friendship.id.desc()).limit(100)).all()
     return [{"id":r.id,"account_id":r.addressee_id if r.requester_id == account.id else r.requester_id,"status":r.status,"incoming":r.addressee_id == account.id} for r in rows]
 
 @app.patch("/friends/{request_id}")
 def friend_review(request_id: int, data: FriendReviewIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
-    row=db.scalar(select(Friendship).where(Friendship.id==request_id).with_for_update())
+    row=db.scalar(select(Friendship).join(Account, Account.id==Friendship.requester_id).where(Friendship.id==request_id,Account.server_id==account.server_id).with_for_update())
     if not row or row.addressee_id != account.id or row.status != "pending": raise HTTPException(404,"Incoming request not found")
     row.status = "accepted" if data.decision == "accept" else "rejected"; db.commit()
     return {"success":True,"status":row.status}
