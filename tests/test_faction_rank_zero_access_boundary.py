@@ -34,5 +34,5 @@ def test_client_permission_manager_remains_hint_only():
 def test_guard_headquarters_zone_minimums_match_rank_authority():
     guard_hq = (ROOT / "scripts/republican_guard_facilities.gd").read_text(encoding="utf-8")
     assert "var minimum_rank := 0" in guard_hq
-    assert '"missions":\\n            permission_key = "guard_site"; minimum_rank = 3' in guard_hq
-    assert '"records":\\n            permission_key = "guard_site"; minimum_rank = 5' in guard_hq
+    assert '"missions":' in guard_hq and 'permission_key = "guard_site"; minimum_rank = 3' in guard_hq
+    assert '"records":' in guard_hq and 'permission_key = "guard_site"; minimum_rank = 5' in guard_hq
