@@ -2756,8 +2756,10 @@ def _decayed_needs(hunger: int, thirst: int, last_update: int, now: int) -> tupl
 
 
 @app.post("/needs/update")
-def update_needs(data:NeedsUpdateIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
-    row=db.get(PlayerNeeds,account.id)
+def update_needs(data:NeedsUpdateIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
+    # Serialize first-time row creation and concurrent food/drink or needs updates.
+    db.scalar(select(Account.id).where(Account.id == account.id).with_for_update())
+    row=db.scalar(select(PlayerNeeds).where(PlayerNeeds.account_id == account.id).with_for_update())
     now=int(time.time())
     if not row:
         row=PlayerNeeds(account_id=account.id,hunger=100,thirst=100,last_update=now)
