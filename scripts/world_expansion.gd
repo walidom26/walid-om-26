@@ -1,4 +1,6 @@
 extends Node3D
+
+const CUSTODY_ARCHITECTURE = preload("res://scripts/systems/custody_facility_architecture.gd")
 ## WISE CITY RP — original open-world expansion.
 ## Geometry is generated in world space and batched by material for mobile GPUs.
 
@@ -213,6 +215,8 @@ func _create_republican_guard_island() -> void:
 	island_sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	island_sign.modulate = Color("#e8d4a2")
 	add_child(island_sign)
+	# Full-size Guard civilian and government prisons are physically placed on the island.
+	CUSTODY_ARCHITECTURE.build_guard(self, GUARD_ISLAND_CENTER + Vector3(0.0, 0.0, 110.0))
 
 
 func _load_city_reserved_positions() -> void:
