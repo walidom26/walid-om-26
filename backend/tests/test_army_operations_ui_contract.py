@@ -5,6 +5,7 @@ MAIN = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
 API = (ROOT / "scripts/systems/api_client.gd").read_text(encoding="utf-8")
 ARMY = (ROOT / "scripts/systems/army_faction_system.gd").read_text(encoding="utf-8")
 V23 = (ROOT / "backend/app/factions_v23.py").read_text(encoding="utf-8")
+V27 = (ROOT / "backend/app/factions_v27.py").read_text(encoding="utf-8")
 GUARD = (ROOT / "scripts/republican_guard_facilities.gd").read_text(encoding="utf-8")
 
 
@@ -129,3 +130,12 @@ def test_army_leave_requests_and_command_reviews_use_server_workflow():
     assert "func _show_faction_leave_pending(payload: Dictionary) -> void:" in MAIN
     assert '"/factions/leave/request"' in API
     assert '"/factions/leave/pending"' in API
+
+
+def test_ending_army_duty_returns_equipment_and_vehicle_leases_server_side():
+    assert 'globals().get("revoke_army_equipment"' in V27
+    assert "returned_vehicle_models=[]" in V27
+    assert "FactionVehicleLease.active==True" in V27
+    assert '"vehicle_returned":bool(returned_vehicle_models)' in V27
+    assert "_clear_faction_vehicle_after_server_return()" in MAIN
+    assert 'if bool(payload.get("vehicle_returned", false))' in MAIN
