@@ -110,6 +110,17 @@ def main() -> None:
                            json={"channel_id": f"gang:{gang_id}"})
     assert own_gang.status_code == 200, own_gang.text
     assert own_gang.json()["room"] == f"wise-main-gang-{gang_id}"
+    with SessionLocal() as db:
+        db.get(Account, gang_member_id).server_id = "elite"
+        db.commit()
+    elite_gang = client.post("/v67/radio/token", headers=auth(gang_member_token),
+                             json={"channel_id": f"gang:{gang_id}"})
+    assert elite_gang.status_code == 200, elite_gang.text
+    assert elite_gang.json()["room"] == f"wise-elite-gang-{gang_id}"
+    assert elite_gang.json()["room"] != own_gang.json()["room"]
+    with SessionLocal() as db:
+        db.get(Account, gang_member_id).server_id = "main"
+        db.commit()
     denied_other_gang = client.post("/v67/radio/token", headers=auth(gang_member_token),
                                     json={"channel_id": f"gang:{gang_id + 100000}"})
     assert denied_other_gang.status_code == 403, denied_other_gang.text
