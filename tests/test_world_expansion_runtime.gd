@@ -105,6 +105,18 @@ func _run() -> void:
     _check(int(summary.get("sidewalk_segments", 0)) >= 1000,
         "أرصفة حضرية متصلة مع شرائط حواف حجرية على الشوارع الرئيسية (%d مقطعاً)" % int(summary.get("sidewalk_segments", 0)))
 
+    _check(int(summary.get("coastal_terrain_patches", 0)) == 6
+        and int(summary.get("coastal_terrain_collisions", 0)) == 6
+        and int(summary.get("coastal_terrain_triangles", 0)) >= 2000,
+        "ستة قطاعات تضاريس ساحلية منحوتة مع تصادم فعلي ومثلثات ثلاثية الأبعاد")
+    var coastal_terrain := get_nodes_in_group("wise_city_coastal_terrain")
+    var coastal_collision := get_nodes_in_group("wise_city_coastal_terrain_collision")
+    _check(coastal_terrain.size() == 6 and coastal_collision.size() == 6,
+        "كل تضاريس ساحلية مرئية لها جسم تصادم مستقل")
+    var sidewalk_body := expansion.get_node_or_null("ConnectedPedestrianSidewalkNetwork") as StaticBody3D
+    _check(sidewalk_body != null and int(summary.get("sidewalk_collision_triangles", 0)) >= 2000,
+        "شبكة الأرصفة لها تصادم مشاة فعلي منفصل عن تصادم الطريق")
+
     var premium_world_detail := get_nodes_in_group("wise_city_polyhaven_world_detail")
     _check(premium_world_detail.size() >= 20,
         "تحميل 20 أصلاً بيئياً فاخراً على الأقل من مكتبة Poly Haven CC0 (%d)" % premium_world_detail.size())
@@ -412,6 +424,19 @@ func _run() -> void:
     var road_collision := expansion.get_node_or_null("ConnectedDriveableRoadNetwork")
     _check(road_collision is StaticBody3D and (road_collision as StaticBody3D).collision_layer == (1 << 19),
         "وجود جسم تصادم authoritative لشبكة الطرق")
+
+    var sidewalk_space: PhysicsDirectSpaceState3D = game.get_world_3d().direct_space_state
+    var sidewalk_query := PhysicsRayQueryParameters3D.create(Vector3(100.0, 6.0, 12.0), Vector3(100.0, -1.0, 12.0))
+    sidewalk_query.collision_mask = 1
+    var sidewalk_hit: Dictionary = sidewalk_space.intersect_ray(sidewalk_query)
+    _check(not sidewalk_hit.is_empty() and sidewalk_hit.get("collider") == sidewalk_body,
+        "اختبار تصادم مشاة مباشر فوق الرصيف بمحور وسط المدينة")
+    var coastal_query := PhysicsRayQueryParameters3D.create(Vector3(-1600.0, 12.0, -3415.0), Vector3(-1600.0, -1.0, -3415.0))
+    coastal_query.collision_mask = 1
+    var coastal_hit: Dictionary = sidewalk_space.intersect_ray(coastal_query)
+    _check(not coastal_hit.is_empty() and coastal_hit.get("collider") is StaticBody3D
+        and str((coastal_hit.get("collider") as Node).name) == "NorthwestCoastalDunesCollision",
+        "اختبار تصادم فعلي على سطح الكثبان الساحلية الشمالية الغربية")
 
     if road_collision is StaticBody3D:
         var space: PhysicsDirectSpaceState3D = game.get_world_3d().direct_space_state
