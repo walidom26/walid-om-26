@@ -114,7 +114,8 @@ func _layout_controls() -> void:
     _menu_button.size = _menu_button.custom_minimum_size
     var view := _root.get_viewport_rect().size
     var panel_width := minf(300.0, maxf(220.0, view.x - 24.0))
-    var panel_height := minf(420.0, maxf(180.0, view.y * 0.58))
+    var available_height := maxf(120.0, _menu_button.position.y - 20.0)
+    var panel_height := minf(420.0, minf(view.y * 0.58, available_height))
     _panel.position = Vector2(clampf(_menu_button.position.x + _menu_button.size.x - panel_width, 12.0, maxf(12.0, view.x - panel_width - 12.0)), maxf(12.0, _menu_button.position.y - panel_height - 8.0))
     _panel.size = Vector2(panel_width, panel_height)
 
