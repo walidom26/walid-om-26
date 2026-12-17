@@ -575,10 +575,10 @@ func _run() -> void:
     for lot in commercial_parking:
         var venue_id := str(lot.get_meta("venue_id", ""))
         commercial_parking_ids[venue_id] = true
-        if int(lot.get_meta("parking_spaces", 0)) != 6 \
-            or lot.get_node_or_null("CommercialParkingAsphalt") == null \
-            or lot.get_node_or_null("CommercialParkingCollision/ParkingSurfaceShape") == null \
-            or lot.get_node_or_null("ParkingBayEndLine") == null:
+        if (int(lot.get_meta("parking_spaces", 0)) != 6
+            or lot.get_node_or_null("CommercialParkingAsphalt") == null
+            or lot.get_node_or_null("CommercialParkingCollision/ParkingSurfaceShape") == null
+            or lot.get_node_or_null("ParkingBayEndLine") == null):
             commercial_parking_geometry_valid = false
         var divider_count := 0
         for child in lot.get_children():
@@ -598,11 +598,11 @@ func _run() -> void:
     for portal in commercial_entrances:
         var venue_id := str(portal.get_meta("venue_id", ""))
         entrance_ids[venue_id] = true
-        if portal.get_node_or_null("BrushedGoldDoorJamb") == null \
-            or portal.get_node_or_null("GoldPortalHeader") == null \
-            or portal.get_node_or_null("TintedGlassEntranceDoor") == null \
-            or portal.get_node_or_null("IlluminatedEntranceThreshold") == null \
-            or portal.get_node_or_null("CommercialEntryInteractionArea/PlayerAccessVolume") == null:
+        if (portal.get_node_or_null("BrushedGoldDoorJamb") == null
+            or portal.get_node_or_null("GoldPortalHeader") == null
+            or portal.get_node_or_null("TintedGlassEntranceDoor") == null
+            or portal.get_node_or_null("IlluminatedEntranceThreshold") == null
+            or portal.get_node_or_null("CommercialEntryInteractionArea/PlayerAccessVolume") == null):
             entrances_have_visuals_and_volumes = false
     var entry_area_ids := {}
     for entry_area in commercial_entry_areas:
