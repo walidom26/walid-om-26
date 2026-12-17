@@ -8,7 +8,7 @@ def install(app, ns):
     from datetime import datetime, timezone
     from fastapi import Depends, HTTPException
     from pydantic import BaseModel, Field
-    from sqlalchemy import Integer, String, DateTime, ForeignKey, select
+    from sqlalchemy import Integer, String, DateTime, ForeignKey, select, text
     from sqlalchemy.orm import Mapped, mapped_column
 
     Base = ns["Base"]
@@ -36,6 +36,11 @@ def install(app, ns):
         expires_at: Mapped[int] = mapped_column(Integer, default=0, index=True)
         responded_at: Mapped[int] = mapped_column(Integer, default=0)
 
+    class RPDocumentSelection(Base):
+        __tablename__ = "rp_document_selections_v71"
+        request_id: Mapped[int] = mapped_column(ForeignKey("rp_document_requests_v71.id"), primary_key=True)
+        document_type: Mapped[str] = mapped_column(String(24))
+
     class V71MedicalSale(Base):
         __tablename__ = "rp_medical_sales_v71"
         id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -62,6 +67,12 @@ def install(app, ns):
 
     class TargetIn(BaseModel):
         target_account_id: int = Field(gt=0)
+
+    class DocumentRequestIn(TargetIn):
+        document_type: str = Field(pattern="^(identity|driving_license|weapon_permit)$")
+
+    class GangThreatIn(TargetIn):
+        reason: str = Field(default="تهديد عصابة", min_length=3, max_length=120)
 
     class MedicalSaleIn(BaseModel):
         target_account_id: int = Field(gt=0)
@@ -111,10 +122,12 @@ def install(app, ns):
                                 target_account_id=target_id, details=details[:500]))
 
     @app.post("/rp/documents/request")
-    def rp_documents_request(data: TargetIn, account=Depends(current_account), db=Depends(write_db_dep)):
+    def rp_documents_request(data: DocumentRequestIn, account=Depends(current_account), db=Depends(write_db_dep)):
         member = _official_member(account, db)
         if member.faction_id not in {"army", "police", "republican_guard"}:
             raise HTTPException(403, "طلب الوثائق متاح للشرطة والجيش والحرس الجمهوري")
+        if int(member.rank or 0) < 2:
+            raise HTTPException(403, "طلب الوثائق متاح من الرتبة الأولى فما فوق")
         target = db.get(Account, data.target_account_id)
         if not target:
             raise HTTPException(404, "اللاعب غير موجود")
@@ -131,7 +144,9 @@ def install(app, ns):
                                 faction_id=member.faction_id, status="pending",
                                 created_at=now, expires_at=now + 60)
         db.add(row)
-        _log(db, account, member.faction_id, "documents.request", target.id, "طلب وثائق بموافقة اللاعب")
+        db.flush()
+        db.add(RPDocumentSelection(request_id=row.id, document_type=data.document_type))
+        _log(db, account, member.faction_id, "documents.request", target.id, "document=" + data.document_type)
         db.commit()
         db.refresh(row)
         return {"success": True, "request_id": row.id, "status": row.status, "expires_at": row.expires_at}
@@ -150,23 +165,38 @@ def install(app, ns):
         for row in accepted_rows:
             profile = db.scalar(select(Profile).where(Profile.account_id == row.target_id))
             member = db.get(FactionMembership, row.target_id)
-            accepted.append({
-                "id": row.id,
-                "documents": {
-                    "identity": {"display_name": profile.display_name if profile else "لاعب",
-                                 "account_id": row.target_id, "level": profile.level if profile else 1},
-                    "faction_card": {"faction_id": member.faction_id, "rank": member.rank} if member else None,
-                    "driving_license": {"status": "غير متوفر في السجل الحالي"},
-                    "weapon_permit": {"status": "غير متوفر في السجل الحالي"}
-                }
-            })
+            selection = db.get(RPDocumentSelection, row.id)
+            document_type = selection.document_type if selection else "identity"
+            documents = {}
+            if document_type == "identity":
+                documents["identity"] = {"display_name": profile.display_name if profile else "لاعب",
+                                         "account_id": row.target_id, "level": profile.level if profile else 1}
+            elif document_type == "driving_license":
+                license_row = db.execute(text("SELECT license_type,status,created_at FROM licenses WHERE account_id=:aid ORDER BY id DESC LIMIT 1"), {"aid": row.target_id}).mappings().first()
+                documents["driving_license"] = dict(license_row) if license_row else {"status": "لا توجد رخصة قيادة مسجلة"}
+            elif document_type == "weapon_permit":
+                permit_row = db.execute(text("SELECT permit_type,status,created_at FROM weapon_permits WHERE account_id=:aid ORDER BY id DESC LIMIT 1"), {"aid": row.target_id}).mappings().first()
+                documents["weapon_permit"] = dict(permit_row) if permit_row else {"status": "لا يوجد ترخيص سلاح مسجل"}
+            documents["faction_card"] = {"faction_id": member.faction_id, "rank": member.rank} if member else None
+            accepted.append({"id": row.id, "document_type": document_type, "documents": documents})
             row.status = "delivered"
         if accepted_rows:
             db.commit()
+        declined_rows = db.scalars(select(RPDocumentRequest).where(
+            RPDocumentRequest.requester_id == account.id,
+            RPDocumentRequest.status == "declined").order_by(RPDocumentRequest.id.desc()).limit(20)).all()
+        declined = [{"id": r.id, "target_id": r.target_id} for r in declined_rows]
+        for row in declined_rows:
+            row.status = "declined_seen"
+        if declined_rows:
+            db.commit()
         return {
             "requests": [{"id": r.id, "requester_id": r.requester_id,
-                          "faction_id": r.faction_id, "expires_at": r.expires_at} for r in pending_rows],
-            "accepted": accepted
+                          "faction_id": r.faction_id,
+                          "document_type": (db.get(RPDocumentSelection, r.id).document_type if db.get(RPDocumentSelection, r.id) else "identity"),
+                          "expires_at": r.expires_at} for r in pending_rows],
+            "accepted": accepted,
+            "declined": declined
         }
 
     @app.post("/rp/documents/{request_id}/respond")
@@ -334,4 +364,105 @@ def install(app, ns):
         db.commit()
         return {"success": True, "status": row.status, "faction_id": row.faction_id if data.accepted else None}
 
-    ns.update({"RPDocumentRequestV71": RPDocumentRequest, "RPFactionInviteV71": RPFactionInvite, "V71MedicalSale": V71MedicalSale})
+
+    @app.post("/rp/gang-invites")
+    def rp_gang_invite(data: TargetIn, account=Depends(current_account), db=Depends(write_db_dep)):
+        gang = db.execute(text(
+            "SELECT g.id AS gang_id,g.name AS gang_name,m.rank AS rank "
+            "FROM v24_gang_members m JOIN v24_gangs g ON g.id=m.gang_id "
+            "WHERE m.account_id=:aid AND m.active=1 LIMIT 1"
+        ), {"aid": account.id}).mappings().first()
+        if not gang:
+            raise HTTPException(403, "عضوية عصابة فعالة مطلوبة")
+        gang_rank = {"member": 10, "officer": 11, "deputy": 12, "leader": 13}.get(str(gang["rank"]), 0)
+        if gang_rank not in {10, 11, 12, 13}:
+            raise HTTPException(403, "رتبتك لا تسمح بدعوة أعضاء جدد")
+        target = db.get(Account, data.target_account_id)
+        if not target:
+            raise HTTPException(404, "اللاعب غير موجود")
+        _nearby(account.id, target.id)
+        existing = db.execute(text(
+            "SELECT 1 FROM v24_gang_members WHERE account_id=:aid AND active=1 LIMIT 1"
+        ), {"aid": target.id}).first()
+        if existing:
+            raise HTTPException(409, "اللاعب عضو بالفعل في عصابة")
+        now = int(__import__("time").time())
+        pending = db.execute(text(
+            "SELECT id FROM v24_gang_invites WHERE gang_id=:gid AND invitee_id=:tid "
+            "AND status='pending' AND expires_at>:now ORDER BY id DESC LIMIT 1"
+        ), {"gid": gang["gang_id"], "tid": target.id, "now": now}).mappings().first()
+        if pending:
+            return {"success": True, "invite_id": int(pending["id"]), "status": "pending"}
+        result = db.execute(text(
+            "INSERT INTO v24_gang_invites(gang_id,inviter_id,invitee_id,status,expires_at,created_at) "
+            "VALUES(:gid,:iid,:tid,'pending',:expires,:created)"
+        ), {"gid": gang["gang_id"], "iid": account.id, "tid": target.id,
+            "expires": now + 120, "created": now})
+        db.commit()
+        return {"success": True, "invite_id": int(result.lastrowid or 0), "status": "pending"}
+
+    @app.get("/rp/gang-invites/pending")
+    def rp_gang_invites_pending(account=Depends(current_account), db=Depends(db_dep)):
+        now = int(__import__("time").time())
+        rows = db.execute(text(
+            "SELECT i.id,i.inviter_id,g.name AS gang_name,g.tag AS gang_tag "
+            "FROM v24_gang_invites i JOIN v24_gangs g ON g.id=i.gang_id "
+            "WHERE i.invitee_id=:aid AND i.status='pending' AND i.expires_at>:now "
+            "ORDER BY i.id DESC LIMIT 20"
+        ), {"aid": account.id, "now": now}).mappings().all()
+        return {"invites": [dict(row) for row in rows]}
+
+    @app.post("/rp/gang-invites/{invite_id}/respond")
+    def rp_gang_invite_respond(invite_id: int, data: DecisionIn, account=Depends(current_account), db=Depends(write_db_dep)):
+        now = int(__import__("time").time())
+        invite = db.execute(text(
+            "SELECT * FROM v24_gang_invites WHERE id=:iid AND invitee_id=:aid "
+            "AND status='pending' AND expires_at>:now"
+        ), {"iid": invite_id, "aid": account.id, "now": now}).mappings().first()
+        if not invite:
+            raise HTTPException(404, "دعوة العصابة غير موجودة أو انتهت صلاحيتها")
+        if data.accepted:
+            if db.execute(text("SELECT 1 FROM v24_gang_members WHERE account_id=:aid AND active=1"), {"aid": account.id}).first():
+                raise HTTPException(409, "لديك عضوية عصابة بالفعل")
+            inviter = db.execute(text(
+                "SELECT rank FROM v24_gang_members WHERE account_id=:aid AND gang_id=:gid AND active=1"
+            ), {"aid": invite["inviter_id"], "gid": invite["gang_id"]}).mappings().first()
+            if not inviter or str(inviter["rank"]) not in {"member", "officer", "deputy", "leader"}:
+                raise HTTPException(403, "لم تعد الدعوة صالحة؛ صلاحية الداعي تغيرت")
+            db.execute(text(
+                "INSERT INTO v24_gang_members(gang_id,account_id,rank,joined_at,active) "
+                "VALUES(:gid,:aid,'member',:now,1)"
+            ), {"gid": invite["gang_id"], "aid": account.id, "now": now})
+            db.execute(text("UPDATE v24_gang_invites SET status='accepted' WHERE id=:iid"), {"iid": invite_id})
+        else:
+            db.execute(text("UPDATE v24_gang_invites SET status='declined' WHERE id=:iid"), {"iid": invite_id})
+        db.commit()
+        return {"success": True, "status": "accepted" if data.accepted else "declined"}
+
+    @app.post("/rp/gang-threat")
+    async def rp_gang_threat(data: GangThreatIn, account=Depends(current_account), db=Depends(write_db_dep)):
+        gang = db.execute(text(
+            "SELECT g.id AS gang_id FROM v24_gang_members m "
+            "JOIN v24_gangs g ON g.id=m.gang_id "
+            "WHERE m.account_id=:aid AND m.active=1 LIMIT 1"
+        ), {"aid": account.id}).mappings().first()
+        if not gang:
+            raise HTTPException(403, "تهديد اللاعبين متاح لأعضاء العصابات فقط")
+        target = db.get(Account, data.target_account_id)
+        if not target:
+            raise HTTPException(404, "اللاعب غير موجود")
+        distance = _nearby(account.id, target.id)
+        actor_profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
+        attacker_name = actor_profile.display_name if actor_profile else "لاعب عصابة"
+        db.execute(text(
+            "INSERT INTO v24_audit(account_id,operation,entity_id,payload,created_at) "
+            "VALUES(:aid,'gang.threat',:target,:payload,:now)"
+        ), {"aid": account.id, "target": target.id, "payload": data.reason[:120], "now": int(__import__("time").time())})
+        db.commit()
+        await live_world.notify_account(target.id, {
+            "type": "gang_threat", "attacker_name": attacker_name,
+            "duration_seconds": 4, "distance_m": round(distance, 1)
+        })
+        return {"success": True, "target_account_id": target.id, "duration_seconds": 4}
+
+    ns.update({"RPDocumentRequestV71": RPDocumentRequest, "RPDocumentSelectionV71": RPDocumentSelection, "RPFactionInviteV71": RPFactionInvite, "V71MedicalSale": V71MedicalSale})
