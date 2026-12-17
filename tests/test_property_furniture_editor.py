@@ -24,6 +24,11 @@ def test_apartment_entry_and_exit_bind_editor_to_live_interior():
 def test_editor_uses_server_persisted_layout_and_supported_asset_catalog():
     assert "ApiClient.fetch_property_furniture(_selected_property_id)" in EDITOR
     assert "ApiClient.place_property_furniture(_selected_property_id" in EDITOR
+    assert "func fetch_property_furniture(" in API
+    assert "func place_property_furniture(" in API
+    assert (ROOT / "assets/models/user_pack/vinish_interior_furniture/chairs/wingback-chair.glb").is_file()
+    assert (ROOT / "assets/models/user_pack/vinish_interior_furniture/sofas/corner-sofa.glb").is_file()
+    assert (ROOT / "assets/models/external/cc0_medical/mint/adjustable_hospital_bed.glb").is_file()
     assert '"chair"' in EDITOR and '"sofa"' in EDITOR and '"bed"' in EDITOR
     assert "func _spawn_saved_item(" in EDITOR
     assert "wise_city_property_furniture" in EDITOR
