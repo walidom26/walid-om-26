@@ -87,11 +87,11 @@ class FactionLawEnforcementV61Tests(unittest.TestCase):
         self.assertIn("actor_session[0] != target_session[0]", V23)
         self.assertIn("now_mono - float(target_pose[3]) > 8.0", V23)
 
-    def test_guard_rank_five_can_issue_audited_fines(self):
-        self.assertIn('member.faction_id == "republican_guard"', BACKEND)
-        self.assertIn('"guard.detain" not in faction_capabilities(member)', BACKEND)
+    def test_police_and_guard_rank_two_can_issue_audited_fines(self):
+        self.assertIn('member = _require_law_enforcement(actor, db, minimum_public_rank=2)', BACKEND)
         self.assertIn('action_key="discipline.issue_fine"', BACKEND)
         self.assertIn('issued_by_faction', BACKEND)
+        self.assertIn('type":"rp_fine_notice"', BACKEND)
         main = (ROOT / "scripts" / "main.gd").read_text(encoding="utf-8")
         self.assertIn('ApiClient.issue_v23_police_fine', main)
         self.assertIn('"v23_police_fine": _online_feedback', main)
