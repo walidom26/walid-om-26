@@ -13,7 +13,7 @@ const MAX_RETRIES := 3
 const DATA_ROOT := "user://game_data/"
 const MANIFEST_URL_SETTING := "wise_city/content_manifest_url"
 const MANIFEST_PUBLIC_KEY_SETTING := "wise_city/content_manifest_public_key_pem"
-const DEFAULT_MANIFEST_URL := "https://github.com/walidom26/wise-city-2027/releases/latest/download/wise-city-content-manifest.json"
+const DEFAULT_MANIFEST_URL := "https://github.com/walidom26/walid-om-26/releases/latest/download/wise-city-content-manifest.json"
 const MANIFEST_CACHE_PATH := "user://game_data/wise-city-content-manifest.json"
 
 var manifest_url := ""
