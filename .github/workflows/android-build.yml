@@ -62,15 +62,18 @@ jobs:
           npm install --no-save @gltf-transform/core@4.5.0
           gltf-transform --version
 
-      - name: Dequantize CharacterCreator assets for Godot
+      - name: Dequantize CharacterCreator and MakeHuman assets for Godot
         run: |
           set -euo pipefail
           converted=0
           for directory in \
             assets/models/characters/charactercreator_cc0 \
-            assets/models/clothing/charactercreator_cc0; do
+            assets/models/clothing/charactercreator_cc0 \
+            assets/models/characters/makehuman/body \
+            assets/models/characters/makehuman/clothing \
+            assets/models/characters/makehuman/hair; do
             if [ ! -d "$directory" ]; then
-              echo "Required CharacterCreator asset directory is missing: $directory"
+              echo "Required character asset directory is missing: $directory"
               exit 1
             fi
             while IFS= read -r -d '' source; do
@@ -96,10 +99,10 @@ jobs:
             done < <(find "$directory" -type f -name '*.glb' -print0)
           done
           if [ "$converted" -eq 0 ]; then
-            echo "No CharacterCreator GLB assets were converted."
+            echo "No CharacterCreator or MakeHuman GLB assets were converted."
             exit 1
           fi
-          echo "Prepared $converted CharacterCreator GLB files for Godot 4.7.2."
+          echo "Prepared $converted CharacterCreator and MakeHuman GLB files for Godot 4.7.2."
 
       - name: Clear stale Godot import cache
         run: rm -rf .godot/imported .godot/exported
