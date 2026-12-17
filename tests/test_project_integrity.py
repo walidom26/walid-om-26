@@ -807,7 +807,7 @@ quick_backend_v72 = (ROOT / "backend/app/quick_actions_v71.py").read_text(encodi
 require('["✚", "الإنعاش", "medical_revive", 4]' in quick_menu_v72, "EMS revival is visible from its configured minimum stored rank")
 require('"medical_revive"' in quick_host_v72 and 'ApiClient.revive_v23_ems_patient(target_id' in quick_host_v72, "EMS revival quick action reaches the authenticated server API")
 require('func revive_v23_ems_patient(' in quick_api_v72, "Godot API exposes the EMS revival request")
-require('if actor_session[0] != target_session[0]' in quick_backend_v72, "quick actions reject targets in another live room")
+require('actor_session[0] != target_session[0]' in quick_backend_v72, "quick actions reject targets in another live room")
 require('now_mono - float(actor_pose[3]) > 8.0' in quick_backend_v72 and 'now_mono - float(target_pose[3]) > 8.0' in quick_backend_v72, "quick actions reject stale actor or target position samples")
 require('if distance > radius:' in quick_backend_v72 and 'radius: float = 12.0' in quick_backend_v72, "quick actions enforce the 12-metre server proximity boundary")
 require('int(member.rank or 0) < 11' in quick_backend_v72 and 'senior=True' in quick_backend_v72, "direct official-faction invitations are limited to public ranks 10–13")
