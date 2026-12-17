@@ -313,9 +313,46 @@ func _setup_interaction_zones() -> void:
     personal_parking_zone = parking
     active_parking_spawn_position = parking.global_position
     _create_city_entry_markers()
+    _create_guard_prison_island_markers()
     _create_city_parking_markers()
     _create_vehicle_market_markers()
     _build_gang_territory_zones()
+
+func _create_guard_prison_island_markers() -> void:
+    var civilian_index := -1
+    var government_index := -1
+    for i in range(guard_points.size()):
+        var point: Dictionary = guard_points[i]
+        var action := str(point.get("action", ""))
+        if action == "civilian_prison":
+            civilian_index = i
+        elif action == "government_prison":
+            government_index = i
+    if civilian_index < 0 or government_index < 0:
+        push_warning("[GuardPrison] Guard prison management points are missing.")
+        return
+    var civilian_zone := _create_city_marker(
+        "GuardCivilianPrisonIslandEntry",
+        "سجن المواطنين | الحرس الجمهوري",
+        "civilian_prison",
+        Vector3(2718.0, 0.08, -3909.0),
+        {"faction":"republican_guard", "point_index":civilian_index},
+        Color("#D7B36A"), "E", false, 4.5
+    )
+    var government_zone := _create_city_marker(
+        "GuardGovernmentPrisonIslandEntry",
+        "السجن الحكومي المشدد | الحرس الجمهوري",
+        "government_prison",
+        Vector3(2782.0, 0.08, -3909.0),
+        {"faction":"republican_guard", "point_index":government_index},
+        Color("#B77B62"), "E", false, 4.5
+    )
+    for zone in [civilian_zone, government_zone]:
+        if is_instance_valid(zone):
+            zone.set("required_faction", "republican_guard")
+            zone.set("minimum_rank", 5)
+            zone.set("permission_key", "guard_custody")
+
 
 func _create_city_marker(zone_id: String, title: String, action: String, position: Vector3,
         payload: Dictionary = {}, marker_color: Color = Color("#F2C94C"), icon: String = "E",
