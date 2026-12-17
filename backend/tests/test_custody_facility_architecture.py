@@ -76,6 +76,10 @@ class CustodyFacilityArchitectureTests(unittest.TestCase):
         self.assertIn('duration.add_item("20 دقيقة", 20)', MAIN)
         self.assertIn('duration.add_item("40 دقيقة", 40)', MAIN)
         self.assertIn('GUARD_CUSTODY_MINUTES := [10, 20, 40]', WANTED)
+        self.assertIn('func fetch_guard_custody_roster() -> Error:', API)
+        self.assertIn('"guard_custody_roster": _show_guard_custody_roster(payload)', MAIN)
+        self.assertIn('ApiClient.fetch_guard_custody_roster()', MAIN)
+        self.assertIn('ApiClient.release_v23_police_custody(release_id)', MAIN)
 
     def test_all_cell_walls_and_bars_have_collision(self):
         self.assertIn('cell_name + "_Rear"', ARCH)
