@@ -158,7 +158,7 @@ func _capture_rate_multiplier(state: Dictionary, team_key: String, config: Dicti
 	var team_controls: Dictionary = controls.get(team_key, {})
 	var controlled_count := team_controls.size()
 	if required > 0 and controlled_count >= required:
-		return 1.0 + maxf(float(config.get("bonus_rate", 0.0)), 0.0)
+		return maxf(float(config.get("bonus_rate", 1.0)), 1.0)
 	return 1.0
 
 
