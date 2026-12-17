@@ -104,6 +104,8 @@ func _run() -> void:
     _check(get_nodes_in_group("wise_city_capture_climbable_buildings").size() == 3
         and get_nodes_in_group("wise_city_capture_wrecked_vehicles").size() == 8,
         "المدينة تضم ثلاثة مبانٍ قابلة للصعود وثماني مركبات محطمة")
+    _check(get_nodes_in_group("wise_city_capture_cover").size() == 26,
+        "المدينة تضم 26 نقطة تغطية موزعة بين السيارات والحواجز والعناصر الثانوية")
     _check(get_nodes_in_group("wise_city_capture_port_containers").size() == 45
         and get_nodes_in_group("wise_city_capture_control_lanes").size() == 3
         and get_nodes_in_group("wise_city_capture_heavy_trucks").size() == 2,
@@ -153,6 +155,12 @@ func _run() -> void:
         var port_state: Dictionary = capture_service.call("get_zone_state", "port")
         _check(is_equal_approx(float(port_state.get("progress", 0.0)), 1.3),
             "السيطرة على ثلاثة ممرات ترفع سرعة الميناء 30%")
+        for capture_tick in range(80):
+            capture_service.call("_process", 1.0)
+        port_state = capture_service.call("get_zone_state", "port")
+        _check(str(port_state.get("owner_team", "")) == "gang:test_port"
+            and capture_service.call("is_perk_active", "gang:test_port", "special_trade:port"),
+            "إكمال الاستيلاء يثبت ملكية الفريق ويفتح التجارة الخاصة لمدة ساعة")
         capture_service.call("player_exit_zone", "port", 9301)
 
         var supply_crates := get_nodes_in_group("wise_city_capture_supply_crates")
