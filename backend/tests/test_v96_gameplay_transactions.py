@@ -142,7 +142,11 @@ def test_friendship_requests_are_pair_locked_and_server_scoped():
     assert "pg_advisory_xact_lock(hashtext(:lock_key))" in request
     assert ".with_for_update()" in request
     assert "Depends(serialized_write_db_dep)" in review
-    assert "Friendship.id==request_id).with_for_update()" in review
+    assert "Friendship.requester_id).where(Friendship.id==request_id,Account.server_id==account.server_id).with_for_update()" in review
+    listing = source_for("friends")
+    assert "server_account_ids = select(Account.id).where(Account.server_id == account.server_id)" in listing
+    assert "Friendship.addressee_id.in_(server_account_ids)" in listing
+    assert "Friendship.requester_id.in_(server_account_ids)" in listing
 
 
 def test_player_reports_and_licenses_are_locked_and_server_scoped():
