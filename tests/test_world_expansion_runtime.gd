@@ -372,7 +372,39 @@ func _run() -> void:
     _check(forecourt_count == 9, "تسع ساحات إسفلتية لمحطات الوقود")
 
 
+    var premium_architecture := get_nodes_in_group("wise_city_premium_architecture")
+    var premium_assets_valid := premium_architecture.size() >= 20
+    for premium in premium_architecture:
+        var fitted_bounds: Vector3 = premium.get_meta("fitted_bounds", Vector3.ZERO)
+        var blocker := premium.get_node_or_null("PremiumBuildingCollision") as StaticBody3D
+        if str(premium.get_meta("asset_license", "")) != "CC0-1.0":
+            premium_assets_valid = false
+        if str(premium.get_meta("asset_quality_tier", "")) != "premium_realistic_architecture":
+            premium_assets_valid = false
+        if fitted_bounds.x <= 1.0 or fitted_bounds.y <= 1.0 or fitted_bounds.z <= 1.0:
+            premium_assets_valid = false
+        if blocker == null or blocker.get_child_count() == 0:
+            premium_assets_valid = false
+    _check(premium_assets_valid,
+        "المباني المعمارية الفاخرة مستوردة بترخيص موثق ومقاس حقيقي وتصادم فعلي (%d)" % premium_architecture.size())
+
     var building_nodes := get_nodes_in_group("wise_metro_buildings")
+    var district_asset_sources := {}
+    var district_exteriors_unique := true
+    for building in building_nodes:
+        var district := str(building.get_meta("neighborhood", ""))
+        var source := str(building.get_meta("city_asset_source", ""))
+        if district.is_empty() or source.is_empty():
+            continue
+        if not district_asset_sources.has(district):
+            district_asset_sources[district] = {}
+        var used_in_district: Dictionary = district_asset_sources[district]
+        if used_in_district.has(source):
+            district_exteriors_unique = false
+        used_in_district[source] = true
+        district_asset_sources[district] = used_in_district
+    _check(district_exteriors_unique,
+        "لا يتكرر نموذج الواجهة نفسه داخل الحي الواحد")
     _check(building_nodes.size() >= 500,
         "تحميل 500 مبنى حضري فعلي على الأقل موزع على المدينة (%d)" % building_nodes.size())
     _check(float(summary.get("city_block_spacing_m", 0.0)) == 250.0
