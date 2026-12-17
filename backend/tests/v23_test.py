@@ -84,6 +84,20 @@ with SessionLocal() as db:
     db.get(FactionMembership,pid).rank=3
     db.commit()
 assert c.post("/police/fines",headers=h(police),json={"target_account_id":tid,"reason":"مخالفة سرعة موثقة","amount":100}).status_code==200
+# Republican Guard receives the same public rank-two fine authority.
+live_world.by_account[gid] = ("main", FineTestSocket())
+live_world.last_pose[gid] = (0.0, 0.0, 0.0, time.monotonic(), 1)
+with SessionLocal() as db:
+    db.get(FactionMembership,gid).rank=2
+    db.commit()
+assert c.post("/police/fines",headers=h(guard),json={"target_account_id":tid,"reason":"مخالفة حرس اختبار","amount":100}).status_code==403
+with SessionLocal() as db:
+    db.get(FactionMembership,gid).rank=3
+    db.commit()
+assert c.post("/police/fines",headers=h(guard),json={"target_account_id":tid,"reason":"مخالفة حرس اختبار","amount":100}).status_code==200
+with SessionLocal() as db:
+    db.get(FactionMembership,gid).rank=14
+    db.commit()
 assert c.post("/v23/police/actions",headers=h(police),json={"action":"evidence","target_account_id":tid,"details":"دليل مروري موثق"}).status_code==403
 with SessionLocal() as db: db.get(FactionMemberUnit,pid).unit_id="investigations"; db.commit()
 assert c.post("/v23/police/actions",headers=h(police),json={"action":"evidence","target_account_id":tid,"details":"دليل قضية موثق"}).status_code==200
