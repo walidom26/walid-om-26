@@ -1965,11 +1965,11 @@ func _create_onestate_capture_points() -> void:
 			"shop_seconds":1800,"buff_id":"weapon_power","buff_percent":10,"buff_seconds":1200}},
 		{"id":"city","name":"استيلاء المدينة","center":Vector3(0.0, 0.0, 0.0),
 			"radius":37.5,"combat_diameter":180.0,"height":0.0,"interval":1.5,
-			"bonus_streets":3,"bonus_rate":1.2,"reward":{"cash":10000,"influence":3,
+			"bonus_streets":3,"bonus_rate":1.2,"control_ids":["city_street_01","city_street_02","city_street_03"],"reward":{"cash":10000,"influence":3,
 			"shop_discount_percent":10,"shop_seconds":3600,"mission_seconds":1800}},
 		{"id":"port","name":"استيلاء الميناء","center":Vector3(-4200.0, 0.0, 0.0),
 			"radius":50.0,"combat_diameter":300.0,"height":0.0,"interval":1.0,
-			"bonus_streets":3,"bonus_rate":1.3,"reward":{"cash":20000,"influence":7,
+			"bonus_streets":3,"bonus_rate":1.3,"control_ids":["port_lane_01","port_lane_02","port_lane_03"],"reward":{"cash":20000,"influence":7,
 			"trade_seconds":3600,"movement_percent":15,"buff_seconds":1200}}
 	]
 	for config in zones:
