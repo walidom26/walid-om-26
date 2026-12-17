@@ -88,7 +88,7 @@ func _run() -> void:
         "ثلاث ساحات استيلاء مستقلة: الجبل والمدينة والميناء")
     _check(capture_zones_have_correct_geometry,
         "دوائر الاستيلاء الثلاث لها حدود Torus وتصادم أسطواني مطابق للشعاع الدقيق")
-    var mountain_cover := get_nodes_in_group("wise_city_capture_cover")
+    var mountain_cover := get_nodes_in_group("wise_city_capture_mountain_cover")
     var mountain_primary := 0
     var mountain_secondary := 0
     for cover in mountain_cover:
@@ -96,8 +96,8 @@ func _run() -> void:
             mountain_primary += 1
         elif str(cover.get_meta("cover_class", "")) == "secondary":
             mountain_secondary += 1
-    _check(mountain_primary == 8 and mountain_secondary == 20,
-        "تغطية الجبل: 8 صخور رئيسية و12 ثانوية مع تغطية المدينة الثانوية")
+    _check(mountain_primary == 8 and mountain_secondary == 12,
+        "تغطية الجبل: 8 صخور رئيسية و12 صخرة ثانوية")
     _check(get_nodes_in_group("wise_city_capture_mountain_terrain").size() == 1
         and get_nodes_in_group("wise_city_capture_supply_crates").size() == 1,
         "تضاريس الجبل وصندوق الذخيرة ذي إعادة الظهور مسجلان")
