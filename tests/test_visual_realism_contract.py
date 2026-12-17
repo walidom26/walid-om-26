@@ -66,3 +66,13 @@ def test_replacement_models_are_downloaded_by_the_android_ci_asset_intake():
     assert fetcher.is_file()
     assert "python tools/fetch_cc0_city_assets.py" in workflow
     assert REALISM_DOC.is_file()
+
+
+
+if __name__ == "__main__":
+    test_live_city_uses_checksum_manifested_premium_architecture()
+    test_district_exterior_pool_has_no_duplicate_paths()
+    test_premium_architecture_is_fitted_with_real_scale_and_collision()
+    test_low_poly_tree_placeholders_are_not_in_the_live_world()
+    test_replacement_models_are_downloaded_by_the_android_ci_asset_intake()
+    print("V98_VISUAL_REALISM_CONTRACTS_PASSED checks=5")
