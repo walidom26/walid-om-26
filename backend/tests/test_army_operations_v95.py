@@ -6,7 +6,7 @@ os.environ["DATABASE_URL"] = "sqlite:///" + dbpath
 os.environ["JWT_SECRET"] = "test-secret-army-operations-v95"
 
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, update
 from app.main import app, SessionLocal, Account, Profile, FactionMembership, FactionMemberUnit, V23FactionTraining, V23ArmyOperation
 
 client = TestClient(app)
@@ -54,11 +54,13 @@ assert len(catalog.json()["operations"]) == 5
 
 # No member can start a mission while off duty or without the required qualification.
 with SessionLocal() as db:
-    db.get(FactionMembership, leader_id).on_duty = False
+    db.execute(update(FactionMembership).where(FactionMembership.account_id == leader_id).values(on_duty=False))
     db.commit()
-assert client.post("/v95/army/operations", headers=headers(leader), json={"mission_id":"base_security","briefing":"تأمين محيط القاعدة خلال الوردية"}).status_code == 403
+    assert db.get(FactionMembership, leader_id).on_duty is False
+off_duty_response = client.post("/v95/army/operations", headers=headers(leader), json={"mission_id":"base_security","briefing":"تأمين محيط القاعدة خلال الوردية"})
+assert off_duty_response.status_code == 403, f"off-duty operation was not rejected: {off_duty_response.status_code} {off_duty_response.text}"
 with SessionLocal() as db:
-    db.get(FactionMembership, leader_id).on_duty = True
+    db.execute(update(FactionMembership).where(FactionMembership.account_id == leader_id).values(on_duty=True))
     db.query(V23FactionTraining).filter_by(account_id=leader_id, course_id="army_security").delete()
     db.commit()
 assert client.post("/v95/army/operations", headers=headers(leader), json={"mission_id":"base_security","briefing":"تأمين محيط القاعدة خلال الوردية"}).status_code == 403
