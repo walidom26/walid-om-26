@@ -137,7 +137,7 @@ def install(app, ns):
         return {"success": True, "request_id": row.id, "status": row.status, "expires_at": row.expires_at}
 
     @app.get("/rp/documents/pending")
-    def rp_documents_pending(account=Depends(current_account), db=Depends(db_dep)):
+    def rp_documents_pending(account=Depends(current_account), db=Depends(write_db_dep)):
         now = int(__import__("time").time())
         pending_rows = db.scalars(select(RPDocumentRequest).where(
             RPDocumentRequest.target_id == account.id,
