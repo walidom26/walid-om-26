@@ -1808,7 +1808,7 @@ func _show_emote_window() -> void:
         )
         emoji_grid.add_child(emoji_button)
     var action_title := Label.new()
-    action_title.text = "الرقصات والتحيات وحركات الشخصية"
+    action_title.text = "الرقصات والتحيات ورفع اليدين"
     action_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     column.add_child(action_title)
     var actions := [
@@ -1817,12 +1817,7 @@ func _show_emote_window() -> void:
         ["تحية عسكرية", "salute", 3.0],
         ["رقص", "dance", 6.0],
         ["تصفيق", "clap", 4.0],
-        ["رفع اليدين", "hands_up", 5.0],
-        ["الإشارة إلى الأمام", "point", 3.0],
-        ["استخدام الهاتف", "phone", 5.0],
-        ["الجلوس", "sit", 8.0],
-        ["الضحك", "laugh", 4.0],
-        ["الركوع", "kneel", 6.0]
+        ["رفع اليدين", "hands_up", 5.0]
     ]
     for item in actions:
         var action_button := Button.new()
