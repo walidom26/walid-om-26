@@ -312,18 +312,25 @@ func _run() -> void:
     var weapon_count := 0
     var pharmacy_count := 0
     var clothing_count := 0
+    var weapon_fourth_found := false
+    var clothing_fourth_found := false
     var lounge_found := false
     for venue in retail:
         var venue_id := str(venue.get_meta("venue_id", ""))
         if venue_id.begins_with("weapon_shop_"): weapon_count += 1
         if venue_id.begins_with("pharmacy_"): pharmacy_count += 1
         if venue_id.begins_with("clothing_shop_"): clothing_count += 1
+        if venue_id == "weapon_shop_04":
+            weapon_fourth_found = venue.global_position.distance_to(Vector3(2310,0,2310)) < 1.0
+        if venue_id == "clothing_shop_04":
+            clothing_fourth_found = venue.global_position.distance_to(Vector3(2310,0,-2690)) < 1.0
         if venue_id == "night_lounge":
             lounge_found = true
             _check(venue.global_position.distance_to(Vector3(1900,0,3885)) < 1.0,
                 "الحانة انتقلت فعلياً إلى جزيرة الملاهي")
-    _check(weapon_count == 3 and pharmacy_count == 4 and clothing_count == 3,
-        "ثلاثة متاجر أسلحة وأربع صيدليات وثلاثة متاجر ملابس")
+    _check(weapon_count == 4 and pharmacy_count == 4 and clothing_count == 4
+        and weapon_fourth_found and clothing_fourth_found,
+        "أربعة متاجر أسلحة وأربع صيدليات وأربعة متاجر ملابس موضوعة عند إحداثيات الكتالوج")
     _check(lounge_found, "وجود الحانة ضمن منشآت جزيرة الملاهي")
     var fuel_stations := get_nodes_in_group("wise_city_fuel_stations")
     var service_garages := get_nodes_in_group("wise_city_service_garages")
