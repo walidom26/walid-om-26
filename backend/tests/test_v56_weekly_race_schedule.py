@@ -21,8 +21,8 @@ def test_friday_only_race_uses_game_clock_and_one_hundred_player_capacity():
 
 
 def test_registration_opens_fifteen_minutes_before_race():
-    before = weekly_race_schedule(datetime(2026, 12, 15, 18, 44, tzinfo=timezone.utc))
-    during = weekly_race_schedule(datetime(2026, 12, 15, 18, 50, tzinfo=timezone.utc))
+    before = weekly_race_schedule(datetime(2026, 12, 18, 18, 44, tzinfo=timezone.utc))
+    during = weekly_race_schedule(datetime(2026, 12, 18, 18, 50, tzinfo=timezone.utc))
     start = datetime.fromisoformat(during["race_start"])
     registration = datetime.fromisoformat(during["registration_start"])
     assert registration == start - timedelta(minutes=15)
