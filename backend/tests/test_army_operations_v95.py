@@ -86,6 +86,8 @@ with SessionLocal() as db:
     assert vehicle_lease is not None and vehicle_lease.active is False
     radio_stock = db.scalar(select(V23FactionStock).where(V23FactionStock.faction_id == "army", V23FactionStock.item_id == "radio"))
     assert radio_stock is not None and radio_stock.quantity == initial_radio_stock
+restarted_duty = client.post("/v27/factions/duty/start", headers=headers(commander))
+assert restarted_duty.status_code == 200, restarted_duty.text
 
 # The new specialist courses are server-scored and persist as qualifications.
 exam = client.get("/v23/factions/training/army_security", headers=headers(leader))
