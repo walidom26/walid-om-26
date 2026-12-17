@@ -94,3 +94,12 @@ def test_shared_fleet_and_task_windows_are_faction_aware_and_null_safe():
     assert 'active_value if active_value is Dictionary else {}' in MAIN
     assert 'payload.get("faction_id", "")) == "army"' in MAIN
     assert "ApiClient.return_v27_faction_vehicle()" in MAIN
+
+
+def test_army_armory_and_service_points_render_actual_server_payloads():
+    assert "func _show_army_armory(payload: Dictionary) -> void:" in MAIN
+    assert 'payload.get("items", [])' in MAIN
+    assert 'payload.get("entries", [])' in MAIN
+    assert "آخر القيود المسترجعة" in MAIN
+    assert '"v23_armory": _show_army_armory(payload)' in MAIN
+    assert '"v41_faction_service_points_ledger": _show_army_service_points(payload)' in MAIN
