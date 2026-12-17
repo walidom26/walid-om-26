@@ -54,6 +54,9 @@ var _airport_bridge_guardrail_segments := 0
 var _airport_bridge_guardrail_posts := 0
 var _sidewalk_segment_count := 0
 var _sidewalk_faces := PackedVector3Array()
+var _crosswalk_tactile_stud_transforms: Array[Transform3D] = []
+var _crosswalk_bollard_transforms: Array[Transform3D] = []
+var _crosswalk_bollard_reflector_transforms: Array[Transform3D] = []
 var _coastal_terrain_patch_count := 0
 var _coastal_terrain_triangle_count := 0
 var _coastal_terrain_collision_count := 0
@@ -423,7 +426,7 @@ func _water_surface(label: String, center: Vector3, span: Vector2) -> void:
 
 
 ## Marked pedestrian crossings at the nine central arterial junctions.
-## Geometry is batched into the existing paint/concrete surfaces for Android.
+## Geometry is batched into shared surfaces and MultiMeshes for Android.
 func _create_premium_pedestrian_crossings() -> void:
 	var junction_coordinates: Array[float] = [-1500.0, 0.0, 1500.0]
 	var crossing_count := 0
@@ -437,6 +440,8 @@ func _create_premium_pedestrian_crossings() -> void:
 			crossing.set_meta("crossing_style", "high_visibility_zebra")
 			crossing.set_meta("stripe_count", 28)
 			crossing.set_meta("stripe_span_m", 19.0)
+			crossing.set_meta("tactile_stud_count", 96)
+			crossing.set_meta("safety_bollard_count", 4)
 			add_child(crossing)
 			# East/west arms: zebra bars span the north/south carriageway width.
 			for approach_x in [-14.5, 14.5]:
@@ -452,16 +457,44 @@ func _create_premium_pedestrian_crossings() -> void:
 					_add_box(PAINT, Vector3(junction_x + stripe_x, 0.19, junction_z + approach_z),
 						Vector3(19.0, 0.035, 0.62))
 					stripe_count += 1
-			# Contrasting curb-transition pads at all four pedestrian corners.
+			# Contrasting curb-transition pads with tactile warning studs.
 			for pad_offset in [Vector3(-14.5, 0.13, -10.5), Vector3(14.5, 0.13, -10.5),
 				Vector3(-14.5, 0.13, 10.5), Vector3(14.5, 0.13, 10.5)]:
-				_add_box(STONE, Vector3(junction_x, 0.0, junction_z) + pad_offset,
-					Vector3(2.0, 0.08, 1.8))
+				var pad_center := Vector3(junction_x, 0.0, junction_z) + pad_offset
+				_add_box(STONE, pad_center, Vector3(2.0, 0.08, 1.8))
+				for stud_row in range(4):
+					for stud_col in range(6):
+						var stud_position := pad_center + Vector3(-0.70 + float(stud_col) * 0.28,
+							0.20, -0.51 + float(stud_row) * 0.34)
+						_crosswalk_tactile_stud_transforms.append(Transform3D(
+							Basis.IDENTITY.scaled(Vector3(0.12, 0.05, 0.12)), stud_position))
+				# One short steel bollard protects each curb corner; its amber band is a separate batch.
+				var corner_direction := Vector3(signf(pad_offset.x), 0.0, signf(pad_offset.z))
+				var bollard_position := pad_center + corner_direction * 1.35 + Vector3(0.0, 0.39, 0.0)
+				_crosswalk_bollard_transforms.append(Transform3D(
+					Basis.IDENTITY.scaled(Vector3(0.22, 0.78, 0.22)), bollard_position))
+				_crosswalk_bollard_reflector_transforms.append(Transform3D(
+					Basis.IDENTITY.scaled(Vector3(0.25, 0.10, 0.25)),
+					bollard_position + Vector3(0.0, 0.22, 0.0)))
 			crossing_count += 1
+	var bollard_collision := StaticBody3D.new()
+	bollard_collision.name = "CrosswalkSafetyBollardCollision"
+	bollard_collision.collision_layer = 1
+	bollard_collision.collision_mask = 1
+	bollard_collision.add_to_group("wise_city_crosswalk_safety_collision")
+	for bollard_transform in _crosswalk_bollard_transforms:
+		var collision_shape := CollisionShape3D.new()
+		var bollard_shape := BoxShape3D.new()
+		bollard_shape.size = Vector3(0.22, 0.78, 0.22)
+		collision_shape.shape = bollard_shape
+		collision_shape.position = bollard_transform.origin
+		bollard_collision.add_child(collision_shape)
+	add_child(bollard_collision)
 	if crossing_count != 9 or stripe_count != 252:
 		push_warning("[WISE ROAD DETAIL] pedestrian crossings=%d stripes=%d" % [crossing_count, stripe_count])
 	else:
-		print("[WISE ROAD DETAIL] premium_crossings=9 zebra_stripes=252 curb_transition_pads=36")
+		print("[WISE ROAD DETAIL] premium_crossings=9 zebra_stripes=252 tactile_studs=",
+			_crosswalk_tactile_stud_transforms.size(), " safety_bollards=", _crosswalk_bollard_transforms.size())
 
 
 func _create_airport_access_and_runway() -> void:
@@ -808,7 +841,11 @@ func get_world_summary() -> Dictionary:
 		"traffic_signal_heads": get_tree().get_nodes_in_group("wise_city_traffic_signal_heads").size(),
 		"traffic_direction_signs": get_tree().get_nodes_in_group("wise_city_traffic_direction_signs").size(),
 		"transit_stops": get_tree().get_nodes_in_group("wise_city_transit_stops").size(),
-		"transit_routes": _get_transit_route_count()
+		"transit_routes": _get_transit_route_count(),
+		"crosswalk_tactile_studs": _crosswalk_tactile_stud_transforms.size(),
+		"crosswalk_safety_bollards": _crosswalk_bollard_transforms.size(),
+		"crosswalk_bollard_reflectors": _crosswalk_bollard_reflector_transforms.size(),
+		"crosswalk_safety_collision_shapes": _crosswalk_bollard_transforms.size()
 	}
 
 
@@ -922,6 +959,7 @@ func _setup_materials() -> void:
 	_materials["traffic_lens_green"] = _colored_material(Color("#1e633c"), 0.0, 0.3)
 	_materials["traffic_sign_white"] = _colored_material(Color("#e8e6dc"), 0.0, 0.65)
 	_materials["traffic_sign_blue"] = _colored_material(Color("#174a72"), 0.08, 0.52)
+	_materials["tactile_warning"] = _colored_material(Color("#d9b45e"), 0.04, 0.82)
 
 
 func _surface_material(texture_id: String, tint: Color, roughness_value: float) -> StandardMaterial3D:
@@ -2224,6 +2262,12 @@ func _create_instanced_props() -> void:
 	_add_multimesh("StreetLightHeads", _make_box_mesh(Vector3(1.0, 1.0, 1.0)), _lamp_heads, PAINT, 0.0, 360.0)
 	_add_multimesh("TreeTrunks", _make_cylinder_mesh(Color("#70503a")), _tree_trunks, "tree_trunk", 0.0, 540.0)
 	_add_multimesh("TreeCrowns", _make_sphere_mesh(Color("#294937")), _tree_crowns, "tree_crown", 0.0, 540.0)
+	_add_multimesh("CrosswalkTactileWarningStuds", _make_box_mesh(Vector3.ONE),
+		_crosswalk_tactile_stud_transforms, "tactile_warning", 0.0, 180.0)
+	_add_multimesh("CrosswalkSafetyBollards", _make_box_mesh(Vector3.ONE),
+		_crosswalk_bollard_transforms, METAL, 0.0, 220.0)
+	_add_multimesh("CrosswalkSafetyBollardReflectors", _make_box_mesh(Vector3.ONE),
+		_crosswalk_bollard_reflector_transforms, PAINT, 0.0, 220.0)
 
 
 func _make_box_mesh(size: Vector3) -> Mesh:
