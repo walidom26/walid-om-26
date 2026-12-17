@@ -323,6 +323,16 @@ func _run() -> void:
             guard_cells_on_island = false
     _check(guard_cells_on_island,
         "كل زنزانات الحرس الجمهوري موجودة داخل حدود الجزيرة المخصصة")
+    var civilian_prison_entry := game.get_node_or_null("GuardCivilianPrisonIslandEntry") as Area3D
+    var government_prison_entry := game.get_node_or_null("GuardGovernmentPrisonIslandEntry") as Area3D
+    _check(civilian_prison_entry != null and government_prison_entry != null,
+        "بوابتا سجن المواطنين والسجن الحكومي ظاهرتان على جزيرة الحرس")
+    if civilian_prison_entry != null and government_prison_entry != null:
+        _check(str(civilian_prison_entry.get("required_faction")) == "republican_guard"
+            and int(civilian_prison_entry.get("minimum_rank")) == 5
+            and str(government_prison_entry.get("required_faction")) == "republican_guard"
+            and int(government_prison_entry.get("minimum_rank")) == 5,
+            "دخول سجني الحرس محصور بالرتبة المخولة من الخادم")
     var retail := get_nodes_in_group("wise_city_commercial_venues")
     var weapon_count := 0
     var pharmacy_count := 0
