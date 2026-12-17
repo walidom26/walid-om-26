@@ -2026,6 +2026,8 @@ func _create_onestate_capture_points() -> void:
 		var service := get_node_or_null("/root/CaptureControlService")
 		if service != null and service.has_method("register_zone"):
 			service.call("register_zone", config)
+		if service != null and service.has_method("bind_zone_area"):
+			service.call("bind_zone_area", area, zone_id)
 
 
 func _create_capture_zone_boundary(area: Area3D, zone_id: String, radius: float, outer_radius: float) -> void:
