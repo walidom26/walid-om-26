@@ -244,7 +244,13 @@ func _step_zone(zone_id: String, delta: float) -> void:
 			if float(state["progress"]) <= 0.0:
 				state["progress_team"] = active_team
 				state["capture_accumulator"] = 0.0
-				state["participants"] = {}
+				var takeover_participants: Dictionary = {}
+				for peer_id in players.keys():
+					if str(players[peer_id]) == active_team:
+						var account_id := int(state["account_by_peer"].get(int(peer_id), 0))
+						if account_id > 0:
+							takeover_participants[account_id] = true
+				state["participants"] = {active_team: takeover_participants}
 			return
 		if str(state["owner_team"]) == active_team and float(state["progress"]) >= 100.0:
 			return
