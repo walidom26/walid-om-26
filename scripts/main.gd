@@ -5836,12 +5836,10 @@ func _show_guard_custody_window(prison_type: String) -> void:
     var reason := LineEdit.new()
     reason.placeholder_text = "سبب التوقيف الموثق (5 أحرف على الأقل)"
     column.add_child(reason)
-    var duration := SpinBox.new()
-    duration.min_value = 10
-    duration.max_value = 40
-    duration.step = 10
-    duration.value = 10
-    duration.suffix = " دقيقة"
+    var duration := OptionButton.new()
+    duration.add_item("10 دقائق", 10)
+    duration.add_item("20 دقيقة", 20)
+    duration.add_item("40 دقيقة", 40)
     column.add_child(duration)
     _guard_label(column, "عقوبات الحرس الجمهوري مضاعفة ×2 عن الشرطة: 10 أو 20 أو 40 دقيقة، ويثبت الخادم المدة والغرامة.")
     var fine_amount := SpinBox.new()
@@ -5879,7 +5877,7 @@ func _show_guard_custody_window(prison_type: String) -> void:
     var arrest := Button.new()
     arrest.text = "نقل إلى هذا السجن"
     arrest.pressed.connect(func():
-        var error_code: Error = ApiClient.transfer_player_to_custody(int(target.text), prison_type, reason.text, int(duration.value))
+        var error_code: Error = ApiClient.transfer_player_to_custody(int(target.text), prison_type, reason.text, duration.get_selected_id())
         _guard_request_status("نقل إلى السجن", error_code))
     column.add_child(arrest)
     var roster := Button.new()
