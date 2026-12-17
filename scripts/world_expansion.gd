@@ -2322,9 +2322,11 @@ func _create_capture_city_environment(center: Vector3) -> void:
 	var tavern := _add_capture_static_box(district, "CityCaptureCornerTavern",
 		Vector3(0.0, 1.8, -59.0), Vector3(12.0, 3.6, 8.0), _colored_material(Color("#4a3430"), 0.92, 0.0), false)
 	tavern.add_to_group("wise_city_capture_landmarks")
+	tavern.add_to_group("wise_city_capture_taverns")
 	var alley := _add_capture_static_box(district, "CityNarrowRearAlleyMarker",
 		Vector3(0.0, 0.1, 42.0), Vector3(2.8, 0.2, 18.0), _get_material(ASPHALT), false)
 	alley.add_to_group("wise_city_capture_landmarks")
+	alley.add_to_group("wise_city_capture_narrow_alleys")
 	alley.set_meta("passage_width_m", 2.8)
 	for street_index in range(3):
 		var street := Area3D.new()
@@ -2385,6 +2387,7 @@ func _create_capture_port_environment(center: Vector3) -> void:
 	crane.name = "PortGantryCrane20m"
 	crane.position = Vector3(0.0, 0.0, -66.0)
 	crane.add_to_group("wise_city_capture_landmarks")
+	crane.add_to_group("wise_city_capture_port_cranes")
 	crane.set_meta("height_m", 20.0)
 	port.add_child(crane)
 	for x in [-8.0, 8.0]:
