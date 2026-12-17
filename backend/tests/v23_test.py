@@ -64,9 +64,15 @@ assert r.status_code==200,r.text
 lease=c.post("/factions/garage/dispatch",headers=h(police),json={"model_id":"swat_van"})
 assert lease.status_code==200,lease.text
 assert c.post("/factions/garage/return",headers=h(police),json={"lease_token":lease.json()["lease_token"]}).status_code==200
-# A police rank alone cannot issue traffic fines or file investigation evidence outside the relevant unit.
+# Quick-action fines require public rank 2, but do not force the officer into a traffic sub-unit.
+with SessionLocal() as db:
+    db.get(FactionMembership,pid).rank=2
+    db.get(FactionMemberUnit,pid).unit_id="general"
+    db.commit()
 assert c.post("/police/fines",headers=h(police),json={"target_account_id":tid,"reason":"مخالفة سرعة موثقة","amount":100}).status_code==403
-with SessionLocal() as db: db.get(FactionMemberUnit,pid).unit_id="traffic"; db.commit()
+with SessionLocal() as db:
+    db.get(FactionMembership,pid).rank=3
+    db.commit()
 assert c.post("/police/fines",headers=h(police),json={"target_account_id":tid,"reason":"مخالفة سرعة موثقة","amount":100}).status_code==200
 assert c.post("/v23/police/actions",headers=h(police),json={"action":"evidence","target_account_id":tid,"details":"دليل مروري موثق"}).status_code==403
 with SessionLocal() as db: db.get(FactionMemberUnit,pid).unit_id="investigations"; db.commit()
