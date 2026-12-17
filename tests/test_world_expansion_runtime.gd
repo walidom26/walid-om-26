@@ -569,6 +569,40 @@ func _run() -> void:
         _check(bridge_surface_hits == 5,
             "اختبار تصادم سطح الجسر في خمسة مواقع (%d/5)" % bridge_surface_hits)
 
+    var civic_vehicle_lots := get_nodes_in_group("wise_city_civic_vehicle_parking")
+    var civic_access_zones := get_nodes_in_group("wise_city_civic_vehicle_access_zones")
+    var civic_lot_ids := {}
+    var civic_lots_valid := true
+    for lot in civic_vehicle_lots:
+        var landmark_id := str(lot.get_meta("landmark_id", ""))
+        civic_lot_ids[landmark_id] = true
+        if (int(lot.get_meta("parking_spaces", 0)) != 6
+            or lot.get_node_or_null("CivicParkingAsphalt") == null
+            or lot.get_node_or_null("CivicParkingCollision/ParkingSurfaceShape") == null
+            or lot.get_node_or_null("CivicVehicleAccessArea/VehicleAccessVolume") == null):
+            civic_lots_valid = false
+        var bay_dividers := 0
+        for child in lot.get_children():
+            if str(child.name).begins_with("ParkingBayDivider_"):
+                bay_dividers += 1
+        if bay_dividers != 8:
+            civic_lots_valid = false
+    var civic_access_ids := {}
+    var civic_access_valid := true
+    for access_zone in civic_access_zones:
+        civic_access_ids[str(access_zone.get_meta("landmark_id", ""))] = true
+        if (not access_zone is Area3D
+            or str(access_zone.get_meta("authority", "")) != "server_required"
+            or str(access_zone.get_meta("authorization_state", "")) != "not_connected"):
+            civic_access_valid = false
+    _check(civic_vehicle_lots.size() >= 6 and civic_lot_ids.size() == civic_vehicle_lots.size()
+        and civic_vehicle_lots.size() == civic_landmarks.size(),
+        "مواقف حكومية وفصائلية مستقلة مرتبطة بكل معلم مدني (%d)" % civic_vehicle_lots.size())
+    _check(civic_lots_valid,
+        "كل موقف حكومي يضم ستة أماكن مرسومة وسطحاً إسفلتياً وتصادماً فعلياً ومنطقة وصول للمركبات")
+    _check(civic_access_valid and civic_access_ids.size() == civic_vehicle_lots.size(),
+        "مناطق وصول المركبات الحكومية موسومة بصلاحية خادمية صريحة دون ادعاء فتح آلي")
+
     var commercial_parking := get_nodes_in_group("wise_city_commercial_parking")
     var commercial_parking_ids := {}
     var commercial_parking_geometry_valid := true
