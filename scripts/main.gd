@@ -2218,6 +2218,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         "v23_training_submit": _online_feedback("نتيجة التدريب: %d/%d — %s" % [int(payload.get("score", 0)), int(payload.get("total", 0)), "اجتياز مسجل على الخادم" if bool(payload.get("passed", false)) else "لم تجتز الاختبار؛ يمكنك المحاولة مرة أخرى"])
         "v23_police_custody_self": _show_police_custody_panel(payload, false)
         "v23_police_custody_roster": _show_police_custody_panel(payload, true)
+        "guard_custody_roster": _show_guard_custody_roster(payload)
         "v23_police_custody_book":
             _online_feedback("سُجل التوقيف خادمياً لمدة %d ثانية. يسري الحبس عند الحركة المتصلة/إعادة الاتصال." % int(payload.get("duration_seconds", 0)))
             ApiClient.fetch_v23_police_custody_roster()
@@ -5856,6 +5857,37 @@ func _show_guard_wanted(payload: Dictionary) -> void:
     ui.window.popup_centered()
 
 
+func _show_guard_custody_roster(payload: Dictionary) -> void:
+    var ui := _guard_window("سجل محتجزي الحرس الجمهوري", Vector2i(640, 600))
+    var column: VBoxContainer = ui.column
+    var items: Array = payload.get("items", [])
+    if items.is_empty():
+        _guard_label(column, "لا يوجد محتجزون حالياً في منشأتي الحرس.")
+    for booking in items:
+        if not booking is Dictionary:
+            continue
+        var account_id := int(booking.get("target_account_id", 0))
+        _guard_label(column, "الحساب #%d | %s | الزنزانة %02d | الطابق %d | المتبقي %d ثانية | %s" % [
+            account_id,
+            str(booking.get("facility", "منشأة الحرس")),
+            int(booking.get("cell_number", 0)),
+            int(booking.get("floor_number", 0)),
+            int(booking.get("seconds_remaining", 0)),
+            str(booking.get("reason", "")),
+        ])
+        var release := Button.new()
+        release.text = "الإفراج المصرح عن الحساب #%d" % account_id
+        release.custom_minimum_size.y = 44
+        release.pressed.connect(func():
+            var error_code: Error = ApiClient.release_v23_police_custody(account_id)
+            _guard_request_status("الإفراج من سجن الحرس", error_code)
+            if error_code == OK:
+                ui.window.queue_free()
+        )
+        column.add_child(release)
+    ui.window.popup_centered()
+
+
 func _show_guard_custody_window(prison_type: String) -> void:
     var title := "سجن المواطنين | الحرس الجمهوري" if prison_type == "civilian" else "السجن الحكومي | الحرس الجمهوري"
     var ui := _guard_window(title, Vector2i(620, 570))
@@ -5918,6 +5950,12 @@ func _show_guard_custody_window(prison_type: String) -> void:
         var error_code: Error = ApiClient.release_v23_police_custody(int(target.text))
         _guard_request_status("الإفراج من منشأة الحرس", error_code))
     column.add_child(release)
+    var custody_roster := Button.new()
+    custody_roster.text = "عرض سجل المحتجزين في منشأتي الحرس"
+    custody_roster.pressed.connect(func():
+        ui.window.queue_free()
+        _guard_request_status("سجل محتجزي الحرس", ApiClient.fetch_guard_custody_roster()))
+    column.add_child(custody_roster)
     var roster := Button.new()
     roster.text = "عرض قائمة المطلوبين"
     roster.pressed.connect(func():
