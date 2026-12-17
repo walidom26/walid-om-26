@@ -4860,6 +4860,11 @@ from . import factions_v23 as _factions_v23
 _factions_v23.install(app, globals())
 Base.metadata.create_all(engine)
 
+# V71 consent-based document requests and senior-rank direct faction invitations.
+from app.quick_actions_v71 import install as install_quick_actions_v71
+install_quick_actions_v71(app, globals())
+Base.metadata.create_all(engine)
+
 # V24 additive crime, gang, combat and justice systems. Imported after V23 definitions
 # so it can reuse the existing authentication, database session and ORM entities.
 from app.v24_systems import register_v24
