@@ -3670,6 +3670,9 @@ def revive_player(data: HealIn, actor: Account = Depends(current_account), db: S
 POLICE_JAIL_CAPACITY = 20
 GUARD_CIVILIAN_JAIL_CAPACITY = 40
 GUARD_GOVERNMENT_JAIL_CAPACITY = 40
+GUARD_PUNISHMENT_MULTIPLIER = 2
+POLICE_CUSTODY_OPTIONS_MINUTES = (5, 10, 20)
+GUARD_CUSTODY_OPTIONS_MINUTES = tuple(value * GUARD_PUNISHMENT_MULTIPLIER for value in POLICE_CUSTODY_OPTIONS_MINUTES)
 GUARD_SERIOUS_WANTED_LEVEL = 3
 GUARD_PROTECTED_FACTIONS = {"police", "army", "ems", "medical", "emergency medical services", "government", "republican_guard", "mechanic", "taxi", "media"}
 
@@ -3794,7 +3797,7 @@ async def police_custody(data: CustodyIn, actor: Account = Depends(current_accou
     target_membership = db.get(FactionMembership, target.id)
     target_faction = target_membership.faction_id if target_membership else profile.faction.strip().lower()
     if member.faction_id == "police":
-        if data.duration_minutes not in {5, 10, 20}:
+        if data.duration_minutes not in POLICE_CUSTODY_OPTIONS_MINUTES:
             raise HTTPException(400, "Police custody duration must be 5, 10 or 20 minutes")
         if data.prison_type != "civilian":
             raise HTTPException(403, "Police custody is limited to the city detention facility")
@@ -3803,6 +3806,8 @@ async def police_custody(data: CustodyIn, actor: Account = Depends(current_accou
         facility = "police_civilian"
         capacity = POLICE_JAIL_CAPACITY
     else:
+        if data.duration_minutes not in GUARD_CUSTODY_OPTIONS_MINUTES:
+            raise HTTPException(400, "Republican Guard custody durations must be exactly double the police options: 10, 20 or 40 minutes")
         if target_faction in GUARD_PROTECTED_FACTIONS:
             if data.prison_type != "government":
                 raise HTTPException(403, "Faction personnel must be transferred to the government prison")
@@ -3825,10 +3830,9 @@ async def police_custody(data: CustodyIn, actor: Account = Depends(current_accou
     )) or 0
     if count >= capacity:
         raise HTTPException(409, "Selected detention facility is at capacity")
-    # Republican Guard custody has a strict two-hour minimum sentence.
-    # Ordinary police custody keeps its own configured duration.
-    if member.faction_id == "republican_guard" and data.duration_minutes < 120:
-        raise HTTPException(400, "Republican Guard minimum custody is 120 minutes")
+    # Guard sentence choices are the exact x2 of police custody choices.
+    # The client submits the already doubled duration; the server independently
+    # validates the allowed set so a modified client cannot reduce the penalty.
     seconds = data.duration_minutes * 60
     profile.jail_until = now + seconds
     profile.wanted = 0
@@ -3887,15 +3891,17 @@ async def issue_traffic_fine(data: FineCreateIn, actor: Account = Depends(curren
     target = db.get(Account, data.target_account_id)
     if not target: raise HTTPException(404, "Player not found")
     if target.id == actor.id: raise HTTPException(400, "You cannot fine yourself")
-    fine = TrafficFine(account_id=target.id, issued_by=actor.id, reason=fine_reason, amount=data.amount)
+    assessed_amount = data.amount * (GUARD_PUNISHMENT_MULTIPLIER if action_faction == "republican_guard" else 1)
+    fine_reason = (fine_reason + " | غرامة مضاعفة ×2") if action_faction == "republican_guard" else fine_reason
+    fine = TrafficFine(account_id=target.id, issued_by=actor.id, reason=fine_reason, amount=assessed_amount)
     db.add(fine)
     db.flush()
     guard_event = _guard_record_discipline_event(db, target.id, "guard_fine", str(fine.id), actor.id, int(time.time())) if action_faction == "republican_guard" else None
-    db.add(FactionActionLog(account_id=actor.id, faction_id=action_faction, action_key="discipline.issue_fine", target_account_id=target.id, details=f"amount={data.amount};reason={data.reason.strip()}"))
+    db.add(FactionActionLog(account_id=actor.id, faction_id=action_faction, action_key="discipline.issue_fine", target_account_id=target.id, details=f"amount={assessed_amount};multiplier={GUARD_PUNISHMENT_MULTIPLIER if action_faction == 'republican_guard' else 1};reason={data.reason.strip()}"))
     db.commit(); db.refresh(fine)
     if guard_event and guard_event.get("banned"):
         await live_world.notify_account(target.id, {"type":"admin_notice","action":"ban","reason":"تجاوز 5 مخالفات من الحرس الجمهوري خلال يوم واحد","duration_seconds":10 * 3600})
-    return {"success": True, "fine_id": fine.id, "amount": fine.amount, "issued_by_faction": action_faction, "guard_discipline": guard_event}
+    return {"success": True, "fine_id": fine.id, "amount": fine.amount, "base_amount": data.amount, "multiplier": GUARD_PUNISHMENT_MULTIPLIER if action_faction == "republican_guard" else 1, "issued_by_faction": action_faction, "guard_discipline": guard_event}
 
 @app.get("/police/fines")
 def my_fines(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
