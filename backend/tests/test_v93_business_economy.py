@@ -78,3 +78,18 @@ def test_missing_wallet_and_empty_income_fail_without_credit():
     assert 'raise HTTPException(404,"Player wallet not found")' in buy
     assert 'raise HTTPException(404,"Player wallet not found")' in withdraw
     assert 'raise HTTPException(400,"No business balance available")' in withdraw
+
+def test_business_staff_and_invoice_counterparties_are_server_scoped():
+    hire = source_for("v22_hire")
+    assert "employee=db.get(Account,data.account_id)" in hire
+    assert "employee.server_id!=account.server_id" in hire
+    payroll = source_for("v22_payroll")
+    assert "employee_account=db.get(Account,employee.account_id)" in payroll
+    assert "employee_account.server_id!=account.server_id" in payroll
+    assert "Business payroll contains an employee from another server" in payroll
+    invoice = source_for("v22_create_invoice")
+    assert "payer_account=db.get(Account,data.payer_id)" in invoice
+    assert "payer_account.server_id!=account.server_id" in invoice
+    payment = source_for("v22_pay_invoice")
+    assert "issuer_account=db.get(Account,row.issuer_id)" in payment
+    assert "issuer_account.server_id!=account.server_id" in payment
