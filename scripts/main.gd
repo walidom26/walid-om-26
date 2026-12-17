@@ -2239,7 +2239,16 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         "police_wanted_update": _online_feedback("تم تحديث مستوى المطلوبية في سجل الخادم.")
         "police_restraints": _online_feedback("تم تحديث حالة الأصفاد من الخادم.")
         "police_custody":
-            _online_feedback("تم نقل اللاعب إلى منشأة التوقيف المحددة.")
+            var facility_name := {
+                "police_civilian":"سجن الشرطة",
+                "guard_civilian":"سجن المواطنين للحرس الجمهوري",
+                "guard_government":"السجن الحكومي للحرس الجمهوري",
+            }.get(str(payload.get("facility", "")), "منشأة التوقيف")
+            _online_feedback("تم الإيداع في %s | الزنزانة %02d | الطابق %d." % [
+                facility_name,
+                int(payload.get("cell_number", 0)),
+                int(payload.get("floor_number", 0)),
+            ])
             ApiClient.fetch_police_wanted()
         "shop_buy": _online_feedback("تم الشراء وإضافة الغرض إلى المخزون.")
         "vehicle_buy": _online_feedback("تم شراء المركبة وتسجيل ملكيتها.")
