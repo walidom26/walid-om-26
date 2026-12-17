@@ -164,9 +164,9 @@ func _run() -> void:
         _check(float(mountain_state.get("progress", 100.0)) < before_contest,
             "خروج الفريق المسيطر يخفض الشريط 1% كل ثلاث ثوانٍ")
 
-        capture_service.call("set_street_control", "city", "gang:test_city", "street_a", true)
-        capture_service.call("set_street_control", "city", "gang:test_city", "street_b", true)
-        capture_service.call("set_street_control", "city", "gang:test_city", "street_c", true)
+        capture_service.call("set_street_control", "city", "gang:test_city", "city_street_01", true)
+        capture_service.call("set_street_control", "city", "gang:test_city", "city_street_02", true)
+        capture_service.call("set_street_control", "city", "gang:test_city", "city_street_03", true)
         capture_service.call("player_enter_zone", "city", 9201, "gang", "test_city", true)
         capture_service.call("_process", 1.5)
         var city_state: Dictionary = capture_service.call("get_zone_state", "city")
@@ -174,9 +174,9 @@ func _run() -> void:
             "السيطرة على ثلاثة شوارع ترفع سرعة المدينة 20%")
         capture_service.call("player_exit_zone", "city", 9201)
 
-        capture_service.call("set_street_control", "port", "gang:test_port", "lane_a", true)
-        capture_service.call("set_street_control", "port", "gang:test_port", "lane_b", true)
-        capture_service.call("set_street_control", "port", "gang:test_port", "lane_c", true)
+        capture_service.call("set_street_control", "port", "gang:test_port", "port_lane_01", true)
+        capture_service.call("set_street_control", "port", "gang:test_port", "port_lane_02", true)
+        capture_service.call("set_street_control", "port", "gang:test_port", "port_lane_03", true)
         capture_service.call("player_enter_zone", "port", 9301, "gang", "test_port", true)
         capture_service.call("_process", 1.0)
         var port_state: Dictionary = capture_service.call("get_zone_state", "port")
