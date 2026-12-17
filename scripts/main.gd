@@ -2226,8 +2226,11 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             _online_feedback("تم تسجيل التسليم الذاتي بناءً على أمر أو حكم قائم.")
             ApiClient.fetch_v23_police_custody_self()
         "v23_police_custody_release":
-            _online_feedback("تم الإفراج بتصريح شرطي خادمي.")
-            ApiClient.fetch_v23_police_custody_roster()
+            _online_feedback("تم الإفراج بتصريح خادمي من المنشأة المختصة.")
+            if str(payload.get("facility", "")).begins_with("guard_"):
+                ApiClient.fetch_guard_custody_roster()
+            else:
+                ApiClient.fetch_v23_police_custody_roster()
         "v23_police_warrant":
             _online_feedback("تم تحديث أمر البحث وسجل المطلوبين خادمياً.")
             ApiClient.fetch_v23_police_warrants()
