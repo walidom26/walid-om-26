@@ -113,6 +113,24 @@ func _run() -> void:
     var coastal_collision := get_nodes_in_group("wise_city_coastal_terrain_collision")
     _check(coastal_terrain.size() == 6 and coastal_collision.size() == 6,
         "كل تضاريس ساحلية مرئية لها جسم تصادم مستقل")
+
+    var mountain_towers := get_nodes_in_group("wise_city_mountain_watchtowers")
+    var mountain_targets := get_nodes_in_group("wise_city_military_training_targets")
+    var mountain_ranges := get_nodes_in_group("wise_city_military_training_range")
+    _check(mountain_towers.size() == 4 and int(summary.get("mountain_watchtowers", 0)) == 4,
+        "أربعة أبراج مراقبة عسكرية مرتفعة ومصنفة ضمن منشآت الجبال (%d)" % mountain_towers.size())
+    _check(mountain_targets.size() == 3 and int(summary.get("mountain_training_targets", 0)) == 3,
+        "ثلاثة أهداف تدريبية مستقلة مع تصادم فعلي (%d)" % mountain_targets.size())
+    _check(mountain_ranges.size() == 1 and str(mountain_ranges[0].get_meta("faction_access", "")) == "Army",
+        "ميدان تدريب جبلي مستقل ومقيد لفصيل الجيش")
+    var mountain_road_length := 0.0
+    for route in summary.get("roads", []):
+        if str(route.get("name", "")) == "طريق القاعدة العسكرية الجبلي":
+            mountain_road_length += float(route.get("length", 0.0))
+    _check(mountain_road_length > 1000.0 and int(summary.get("mountain_road_guardrail_segments", 0)) >= 10,
+        "طريق عسكري جبلي متعرج يتجاوز كيلومتراً مع حواجز جانبية مزدوجة")
+    _check(int(summary.get("mountain_road_guardrail_posts", 0)) >= 40,
+        "دعامات معدنية متكررة لحواجز طريق القاعدة العسكرية")
     var sidewalk_body := expansion.get_node_or_null("ConnectedPedestrianSidewalkNetwork") as StaticBody3D
     _check(sidewalk_body != null and int(summary.get("sidewalk_collision_triangles", 0)) >= 2000,
         "شبكة الأرصفة لها تصادم مشاة فعلي منفصل عن تصادم الطريق")
