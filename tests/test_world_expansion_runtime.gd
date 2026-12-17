@@ -102,6 +102,8 @@ func _run() -> void:
         "امتداد العالم شرقاً وغرباً 9 كم")
     _check(is_equal_approx(float(summary.get("world_bounds_area_km2", 0.0)), 76.5),
         "مساحة حدود العالم 76.5 كم²")
+    _check(int(summary.get("sidewalk_segments", 0)) >= 1000,
+        "أرصفة حضرية متصلة بحواف مرتفعة على الشوارع الرئيسية (%d مقطعاً)" % int(summary.get("sidewalk_segments", 0)))
 
     var premium_world_detail := get_nodes_in_group("wise_city_polyhaven_world_detail")
     _check(premium_world_detail.size() >= 20,
