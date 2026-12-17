@@ -4681,7 +4681,9 @@ def v22_businesses(account:Account=Depends(current_account),db:Session=Depends(d
 def v22_hire(business_id:int,data:V22HireIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     b=db.get(BusinessOwnership,business_id)
     if not b or b.owner_id!=account.id: raise HTTPException(404,"Business not managed")
-    if data.account_id==account.id or not db.get(Account,data.account_id): raise HTTPException(400,"Invalid employee")
+    employee=db.get(Account,data.account_id)
+    if data.account_id==account.id or not employee or employee.server_id!=account.server_id:
+        raise HTTPException(400,"Employee must be a different account on the same server")
     row=db.scalar(select(V22BusinessEmployee).where(V22BusinessEmployee.business_id==business_id,V22BusinessEmployee.account_id==data.account_id))
     if row: row.salary=data.salary; row.role=data.role; row.active=True
     else: db.add(V22BusinessEmployee(business_id=business_id,account_id=data.account_id,salary=data.salary,role=data.role))
@@ -4693,6 +4695,10 @@ def v22_payroll(business_id:int,account:Account=Depends(current_account),db:Sess
     day=datetime.now(timezone.utc).strftime("%Y-%m-%d")
     if db.scalar(select(V22PayrollLog).where(V22PayrollLog.business_id==business_id,V22PayrollLog.day_key==day)): raise HTTPException(409,"Payroll already issued for this UTC day")
     staff=db.scalars(select(V22BusinessEmployee).where(V22BusinessEmployee.business_id==business_id,V22BusinessEmployee.active==True).with_for_update()).all()
+    for employee in staff:
+        employee_account=db.get(Account,employee.account_id)
+        if not employee_account or employee_account.server_id!=account.server_id:
+            raise HTTPException(409,"Business payroll contains an employee from another server")
     total=sum(e.salary for e in staff)
     if total<=0 or b.balance<total: raise HTTPException(400,"Insufficient business balance")
     b.balance-=total
@@ -4710,7 +4716,9 @@ def v22_stock(business_id:int,data:V22StockIn,account:Account=Depends(current_ac
     row.quantity=min(100000,row.quantity+data.quantity); db.commit(); return {"success":True,"item_id":data.item_id,"quantity":row.quantity}
 @app.post("/v22/invoices")
 def v22_create_invoice(data:V22InvoiceIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
-    if data.payer_id==account.id or not db.get(Account,data.payer_id): raise HTTPException(400,"Invalid payer")
+    payer_account=db.get(Account,data.payer_id)
+    if data.payer_id==account.id or not payer_account or payer_account.server_id!=account.server_id:
+        raise HTTPException(400,"Invoice payer must be a different account on the same server")
     row=V22Invoice(issuer_id=account.id,payer_id=data.payer_id,amount=data.amount,memo=data.memo.strip(),due_at=int(time.time())+7*86400)
     db.add(row); db.commit(); db.refresh(row); return {"invoice_id":row.id,"status":row.status,"due_at":row.due_at}
 @app.get("/v22/invoices")
@@ -4721,6 +4729,9 @@ def v22_invoices(account:Account=Depends(current_account),db:Session=Depends(db_
 def v22_pay_invoice(invoice_id:int,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     row=db.scalar(select(V22Invoice).where(V22Invoice.id==invoice_id).with_for_update())
     if not row or row.payer_id!=account.id: raise HTTPException(404,"Invoice not found")
+    issuer_account=db.get(Account,row.issuer_id)
+    if not issuer_account or issuer_account.server_id!=account.server_id:
+        raise HTTPException(404,"Invoice not found on this server")
     if row.status!="open": raise HTTPException(409,"Invoice already paid or closed")
     payer=_v22_profile(db,account.id); issuer=_v22_profile(db,row.issuer_id)
     tax=(row.amount*5)//100
