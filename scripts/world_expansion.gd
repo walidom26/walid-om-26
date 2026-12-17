@@ -1007,6 +1007,7 @@ func _setup_materials() -> void:
 	_materials["traffic_lens_green"] = _colored_material(Color("#1e633c"), 0.0, 0.3)
 	_materials["traffic_sign_white"] = _colored_material(Color("#e8e6dc"), 0.0, 0.65)
 	_materials["traffic_sign_blue"] = _colored_material(Color("#174a72"), 0.08, 0.52)
+	_materials["traffic_stop_reflector"] = _colored_material(Color("#f4e8bd"), 0.05, 0.28)
 	_materials["tactile_warning"] = _colored_material(Color("#d9b45e"), 0.04, 0.82)
 
 
