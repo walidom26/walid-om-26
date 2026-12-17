@@ -1933,12 +1933,12 @@ func _add_commercial_venue(venue_id: String, asset_path: String,
 func _create_commercial_parking(landmark: Node3D, venue_id: String) -> void:
 	var parking := Node3D.new()
 	parking.name = "CommercialParking_" + venue_id
-	parking.position = Vector3(0.0, 0.0, 27.0)
 	parking.add_to_group("wise_city_commercial_parking")
 	parking.set_meta("venue_id", venue_id)
 	parking.set_meta("parking_spaces", 6)
 	parking.set_meta("parking_mode", "unreserved_static")
-	landmark.add_child(parking)
+	add_child(parking)
+	parking.global_position = landmark.global_position + Vector3(0.0, 0.0, 27.0)
 
 	var asphalt := MeshInstance3D.new()
 	asphalt.name = "CommercialParkingAsphalt"
@@ -2016,13 +2016,13 @@ func _create_commercial_parking(landmark: Node3D, venue_id: String) -> void:
 func _create_commercial_entrance(landmark: Node3D, venue_id: String) -> void:
 	var portal := Node3D.new()
 	portal.name = "CommercialEntrance_" + venue_id
-	portal.position = Vector3(0.0, 0.0, 7.0)
 	portal.add_to_group("wise_city_commercial_entrances")
 	portal.set_meta("venue_id", venue_id)
 	portal.set_meta("interaction_kind", "enter_commercial_venue")
 	portal.set_meta("authority", "server_required")
 	portal.set_meta("interior_transition", "not_connected")
-	landmark.add_child(portal)
+	add_child(portal)
+	portal.global_position = landmark.global_position + Vector3(0.0, 0.0, 7.0)
 
 	var frame_material := _colored_material(Color("#b88b43"), 0.78, 0.28)
 	var glass_material := _colored_material(Color("#172d38"), 0.42, 0.18)
