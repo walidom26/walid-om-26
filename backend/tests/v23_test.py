@@ -1,10 +1,10 @@
-import os, tempfile
+import os, tempfile, time
 fd, dbpath = tempfile.mkstemp(suffix=".db"); os.close(fd)
 os.environ["DATABASE_URL"] = "sqlite:///" + dbpath
 os.environ["JWT_SECRET"] = "test-secret-v23-only"
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from app.main import app, SessionLocal, Account, Profile, FactionMembership, FactionMemberUnit, V23FactionAttendance
+from app.main import app, SessionLocal, Account, Profile, FactionMembership, FactionMemberUnit, V23FactionAttendance, live_world
 c = TestClient(app)
 
 def register(email, name):
@@ -111,6 +111,15 @@ intake=c.post("/v23/ems/intake",headers=h(ems),json={"target_account_id":tid,"sy
 assert intake.status_code==200,intake.text
 assert c.post("/v23/ems/treat",headers=h(ems),json={"target_account_id":tid,"details":"إسعاف أولي"}).status_code==403
 pass_course(ems,"ems_first_aid")
+# Model two authenticated players in the same live room with fresh server-owned poses.
+# HTTP position updates are deliberately not used as movement authority.
+room = "main:test-v23-ems"
+ems_socket, target_socket = object(), object()
+live_world.by_account[eid] = (room, ems_socket)
+live_world.by_account[tid] = (room, target_socket)
+pose_time = time.monotonic()
+live_world.last_pose[eid] = (0.0, 0.0, 0.0, pose_time, 1)
+live_world.last_pose[tid] = (1.0, 0.0, 0.0, pose_time, 1)
 treat=c.post("/v23/ems/treat",headers=h(ems),json={"target_account_id":tid,"details":"علاج أولي"})
 assert treat.status_code==200 and treat.json()["health"]>=30,treat.text
 assert c.post("/v23/ems/revive",headers=h(ems),json={"target_account_id":tid}).status_code==403
