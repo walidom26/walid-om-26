@@ -158,6 +158,8 @@ def test_player_reports_and_licenses_are_locked_and_server_scoped():
     assert 'PlayerLicense.status.in_(["pending","approved"])).with_for_update()' in request_license
     assert "Depends(serialized_write_db_dep)" in review_license
     assert "Account.server_id==actor.server_id).with_for_update()" in review_license
+    assert review_license.count("db.commit()") == 1
+    assert "db.add(AdminAudit(" in review_license
 
 
 def test_daily_rewards_inventory_consumption_and_survival_updates_lock_state():
