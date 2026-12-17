@@ -6,8 +6,8 @@ os.environ["DATABASE_URL"] = "sqlite:///" + dbpath
 os.environ["JWT_SECRET"] = "test-secret-army-operations-v95"
 
 from fastapi.testclient import TestClient
-from sqlalchemy import select, update
-from app.main import app, SessionLocal, Account, Profile, FactionMembership, FactionMemberUnit, V23FactionTraining, V23ArmyOperation
+from sqlalchemy import select, update, func
+from app.main import app, SessionLocal, Base, Account, Profile, FactionMembership, FactionMemberUnit, V23FactionTraining, V23ArmyOperation
 
 client = TestClient(app)
 
@@ -110,8 +110,26 @@ assert client.get("/v95/army/operations/pending", headers=headers(leader)).statu
 assert client.post(f"/v95/army/operations/{operation_id}/review", headers=headers(leader), json={"decision":"approve","note":"تمت المراجعة والتأكد من التقرير"}).status_code == 403
 pending = client.get("/v95/army/operations/pending", headers=headers(commander))
 assert pending.status_code == 200 and any(row["id"] == operation_id for row in pending.json())
+service_ledger = Base.metadata.tables["v41_faction_service_point_ledger"]
+with SessionLocal() as db:
+    leader_points_before = int(db.execute(select(func.coalesce(func.sum(service_ledger.c.points), 0)).where(
+        service_ledger.c.account_id == leader_id, service_ledger.c.faction_id == "army"
+    )).scalar_one())
+    member_points_before = int(db.execute(select(func.coalesce(func.sum(service_ledger.c.points), 0)).where(
+        service_ledger.c.account_id == member_id, service_ledger.c.faction_id == "army"
+    )).scalar_one())
 review = client.post(f"/v95/army/operations/{operation_id}/review", headers=headers(commander), json={"decision":"approve","note":"تم التحقق من التقرير وسجل مراحل العملية"})
 assert review.status_code == 200 and review.json()["status"] == "approved", review.text
+assert review.json()["points_per_member"] == 40
+with SessionLocal() as db:
+    leader_points_after = int(db.execute(select(func.coalesce(func.sum(service_ledger.c.points), 0)).where(
+        service_ledger.c.account_id == leader_id, service_ledger.c.faction_id == "army"
+    )).scalar_one())
+    member_points_after = int(db.execute(select(func.coalesce(func.sum(service_ledger.c.points), 0)).where(
+        service_ledger.c.account_id == member_id, service_ledger.c.faction_id == "army"
+    )).scalar_one())
+    assert leader_points_after == leader_points_before + 40
+    assert member_points_after == member_points_before + 40
 
 # A fresh operation can be cancelled by its own leader and leaves a durable terminal state.
 cancel_start = client.post("/v95/army/operations", headers=headers(leader), json={"mission_id":"base_security","briefing":"دورية ثانية لتجربة مسار الإلغاء"})
