@@ -52,6 +52,7 @@ var _costa_vista_scenes: Dictionary = {}
 var _city_asset_serial := 0
 var _airport_bridge_guardrail_segments := 0
 var _airport_bridge_guardrail_posts := 0
+var _sidewalk_segment_count := 0
 
 
 func build_world() -> void:
@@ -478,7 +479,8 @@ func get_world_summary() -> Dictionary:
 		"world_bounds_area_km2": 76.5,
 		"roads": _road_records.duplicate(true),
 		"regions": _region_records.duplicate(true),
-		"road_triangles": _road_faces.size() / 3
+		"road_triangles": _road_faces.size() / 3,
+		"sidewalk_segments": _sidewalk_segment_count
 	}
 
 
@@ -760,6 +762,20 @@ func _add_route(label: String, road_type: String, width: float, points: Array) -
 			var bb := b0 + Vector3(0.0, 0.08, 0.0)
 			_add_road_quad(_shoulder_tool, aa, bb, route_width * 0.5 + edge_width, Vector3.UP, null)
 			_add_road_quad(_road_tool, aa + Vector3(0.0, 0.035, 0.0), bb + Vector3(0.0, 0.035, 0.0), route_width * 0.5, Vector3.UP, null)
+			# Raised kerbs and continuous pedestrian sidewalks on urban arterial roads.
+			# Kept in shared SurfaceTools so the Android renderer draws only a few batches.
+			if road_type == "arterial":
+				var sidewalk_y := 0.13
+				var curb_offset := route_width * 0.5 + 0.18
+				var sidewalk_offset := route_width * 0.5 + 2.05
+				for side_sign in [-1.0, 1.0]:
+					var curb_a := aa + side * (curb_offset * side_sign) + Vector3(0.0, sidewalk_y, 0.0)
+					var curb_b := bb + side * (curb_offset * side_sign) + Vector3(0.0, sidewalk_y, 0.0)
+					_add_road_quad(_get_visual_tool(STONE), curb_a, curb_b, 0.16, Vector3.UP, null)
+					var walk_a := aa + side * (sidewalk_offset * side_sign) + Vector3(0.0, 0.045, 0.0)
+					var walk_b := bb + side * (sidewalk_offset * side_sign) + Vector3(0.0, 0.045, 0.0)
+					_add_road_quad(_get_visual_tool(CONCRETE), walk_a, walk_b, 1.65, Vector3.UP, null)
+				_sidewalk_segment_count += 1
 			var face_height_a := aa.y + 0.035
 			var face_height_b := bb.y + 0.035
 			var left_a := Vector3(a0.x, face_height_a, a0.z) + side * (route_width * 0.5)
