@@ -43,6 +43,7 @@ const ACTIONS := {
     "ems": [
         ["✦", "التفاعلات", "interactions", 0],
         ["✚", "العلاج", "medical_treat", 0],
+        ["✚", "الإنعاش", "medical_revive", 4],
         ["▰", "بيع الدواء", "medical_sell_medicine", 0],
         ["▥", "بيع الحبوب", "medical_sell_pills", 0],
         ["♟＋", "دعوة للفصيل الطبي", "invite_faction", 11]
