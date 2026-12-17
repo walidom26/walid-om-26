@@ -144,7 +144,8 @@ func _rebuild_actions() -> void:
         faction = "gang"
     elif not ACTIONS.has(faction):
         faction = "civilian"
-    var rank := int(_profile.get("rank")) if _profile != null else 1
+    ## Stored rank 11..14 maps to the public ranks 10..13.
+    var rank := int(_profile.get("rank")) if _profile != null else 0
     var heading := Label.new()
     heading.text = "الإجراءات السريعة"
     heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -154,6 +155,12 @@ func _rebuild_actions() -> void:
     for item in ACTIONS[faction]:
         var action_key := str(item[1])
         if action_key in ["invite_faction", "invite_gang"] and rank < 11:
+            continue
+        if action_key == "documents" and rank < 2:
+            continue
+        if action_key in ["cuff", "uncuff"] and rank < 2:
+            continue
+        if action_key in ["fines", "jail"] and rank < 3:
             continue
         var button := Button.new()
         button.text = str(item[0])
