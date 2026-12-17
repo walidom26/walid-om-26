@@ -71,6 +71,7 @@ def test_army_duty_fleet_armory_records_and_leadership_use_server_apis():
     assert "ApiClient.fetch_v27_faction_duty_status()" in duty
     assert "ApiClient.start_v27_faction_duty()" in duty
     assert "ApiClient.end_v27_faction_duty()" in duty
+    assert "_refresh_player_uniform()" in MAIN
     assert "ApiClient.fetch_v27_faction_fleet()" in vehicles
     assert "ApiClient.fetch_v23_armory()" in armory
     assert "ApiClient.change_v23_armory(" in armory
