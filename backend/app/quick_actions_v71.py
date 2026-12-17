@@ -139,12 +139,36 @@ def install(app, ns):
     @app.get("/rp/documents/pending")
     def rp_documents_pending(account=Depends(current_account), db=Depends(db_dep)):
         now = int(__import__("time").time())
-        rows = db.scalars(select(RPDocumentRequest).where(
+        pending_rows = db.scalars(select(RPDocumentRequest).where(
             RPDocumentRequest.target_id == account.id,
             RPDocumentRequest.status == "pending",
             RPDocumentRequest.expires_at > now).order_by(RPDocumentRequest.id.desc()).limit(20)).all()
-        return {"requests": [{"id": r.id, "requester_id": r.requester_id,
-                              "faction_id": r.faction_id, "expires_at": r.expires_at} for r in rows]}
+        accepted_rows = db.scalars(select(RPDocumentRequest).where(
+            RPDocumentRequest.requester_id == account.id,
+            RPDocumentRequest.status == "accepted",
+            RPDocumentRequest.responded_at >= now - 60).order_by(RPDocumentRequest.id.desc()).limit(20)).all()
+        accepted = []
+        for row in accepted_rows:
+            profile = db.scalar(select(Profile).where(Profile.account_id == row.target_id))
+            member = db.get(FactionMembership, row.target_id)
+            accepted.append({
+                "id": row.id,
+                "documents": {
+                    "identity": {"display_name": profile.display_name if profile else "لاعب",
+                                 "account_id": row.target_id, "level": profile.level if profile else 1},
+                    "faction_card": {"faction_id": member.faction_id, "rank": member.rank} if member else None,
+                    "driving_license": {"status": "غير متوفر في السجل الحالي"},
+                    "weapon_permit": {"status": "غير متوفر في السجل الحالي"}
+                }
+            })
+            row.status = "delivered"
+        if accepted_rows:
+            db.commit()
+        return {
+            "requests": [{"id": r.id, "requester_id": r.requester_id,
+                          "faction_id": r.faction_id, "expires_at": r.expires_at} for r in pending_rows],
+            "accepted": accepted
+        }
 
     @app.post("/rp/documents/{request_id}/respond")
     def rp_documents_respond(request_id: int, data: DecisionIn, account=Depends(current_account), db=Depends(write_db_dep)):
@@ -154,25 +178,15 @@ def install(app, ns):
             raise HTTPException(404, "طلب الوثائق غير موجود")
         if row.status != "pending" or row.expires_at <= now:
             raise HTTPException(409, "انتهت صلاحية طلب الوثائق")
-        row.status = "accepted" if data.accepted else "declined"
-        row.responded_at = now
-        result = {"success": True, "status": row.status}
         if data.accepted:
             requester_member = db.get(FactionMembership, row.requester_id)
             if not requester_member or requester_member.faction_id != row.faction_id or not requester_member.on_duty:
                 raise HTTPException(403, "انتهت صلاحية طلب الجهة؛ لم يعد صاحبه على رأس العمل")
-            profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
-            member = db.get(FactionMembership, account.id)
-            result["documents"] = {
-                "identity": {"display_name": profile.display_name if profile else "لاعب",
-                             "account_id": account.id, "level": profile.level if profile else 1},
-                "faction_card": {"faction_id": member.faction_id, "rank": member.rank} if member else None,
-                "driving_license": {"status": "غير متوفر في السجل الحالي"},
-                "weapon_permit": {"status": "غير متوفر في السجل الحالي"}
-            }
+        row.status = "accepted" if data.accepted else "declined"
+        row.responded_at = now
         _log(db, account, row.faction_id, "documents.respond", row.requester_id, row.status)
         db.commit()
-        return result
+        return {"success": True, "status": row.status}
 
     @app.post("/rp/faction-invites")
     def rp_faction_invite(data: InviteIn, account=Depends(current_account), db=Depends(write_db_dep)):
