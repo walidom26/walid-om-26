@@ -3963,6 +3963,7 @@ async def issue_traffic_fine(data: FineCreateIn, actor: Account = Depends(curren
     target = db.get(Account, data.target_account_id)
     if not target: raise HTTPException(404, "Player not found")
     if target.id == actor.id: raise HTTPException(400, "You cannot fine yourself")
+    _require_nearby_live_target(actor.id, target.id)
     fine = TrafficFine(account_id=target.id, issued_by=actor.id, reason=fine_reason, amount=data.amount)
     db.add(fine)
     db.flush()
