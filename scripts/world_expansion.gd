@@ -554,7 +554,7 @@ func _create_coastal_terrain() -> void:
 		dune_body.add_to_group("wise_city_coastal_terrain_collision")
 		add_child(dune_body)
 		_coastal_terrain_patch_count += 1
-		_coastal_terrain_triangle_count += dune_mesh.get_faces().size() / 3
+		_coastal_terrain_triangle_count += int(dune_mesh.get_faces().size() / 3)
 		_coastal_terrain_collision_count += 1
 
 
