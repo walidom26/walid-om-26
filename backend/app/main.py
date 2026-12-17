@@ -3449,7 +3449,7 @@ def use_inventory_item(data:UseItemIn,account:Account=Depends(current_account),d
 
 # V13 expansion: driving licenses, player reports, gang territory control and daily rewards.
 class LicenseRequestIn(BaseModel):
-    license_type: str = Field(pattern="^(car|motorcycle|truck|pilot|boat)$")
+    license_type: str = Field(pattern="^(car|motorcycle|truck|pilot|boat|weapon)$")
 class ReportIn(BaseModel):
     target_account_id: int = Field(gt=0)
     category: str = Field(pattern="^(cheating|harassment|bug|rule_break|other)$")
