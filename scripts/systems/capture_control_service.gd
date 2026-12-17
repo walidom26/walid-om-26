@@ -337,7 +337,8 @@ func _complete_capture(zone_id: String, team_key: String, state: Dictionary) -> 
 	state["owner_team"] = team_key
 	state["capture_accumulator"] = 0.0
 	state["capture_sequence"] = int(state.get("capture_sequence", 0)) + 1
-	var capture_event_id := "%s:%d:%d" % [zone_id, int(state["capture_sequence"]), int(Time.get_unix_time_from_system())]
+	var capture_nonce := Crypto.new().generate_random_bytes(16).hex_encode()
+	var capture_event_id := "%s:%d:%s" % [zone_id, int(state["capture_sequence"]), capture_nonce]
 	state["last_capture_event_id"] = capture_event_id
 	var reward: Dictionary = (state["reward"] as Dictionary).duplicate(true)
 	var owner_kind := "gang" if team_key.begins_with("gang:") else "government"
