@@ -47,6 +47,9 @@ def test_needs_update_uses_the_same_decay_rule_before_applying_adjustments():
     decay_line = body.index("_decayed_needs(row.hunger, row.thirst, row.last_update, now)")
     adjustment_line = body.index("row.hunger=max(0,min(100,row.hunger+data.hunger_delta))")
     assert decay_line < adjustment_line
+    assert "Depends(serialized_write_db_dep)" in body
+    assert "select(Account.id).where(Account.id == account.id).with_for_update()" in body
+    assert "select(PlayerNeeds).where(PlayerNeeds.account_id == account.id).with_for_update()" in body
 
 
 def test_consuming_food_or_drink_applies_elapsed_decay_before_restoration():
