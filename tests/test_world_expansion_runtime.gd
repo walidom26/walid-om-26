@@ -320,6 +320,11 @@ func _run() -> void:
             guard_cells_on_island = false
     _check(guard_cells_on_island,
         "كل زنزانات الحرس الجمهوري موجودة داخل حدود الجزيرة المخصصة")
+    var prison_access_road := expansion.get_node_or_null("GuardIslandPrisonAccessRoad") as MeshInstance3D
+    var civilian_driveway := expansion.get_node_or_null("GuardCivilianPrisonDriveway") as MeshInstance3D
+    var government_driveway := expansion.get_node_or_null("GuardGovernmentPrisonDriveway") as MeshInstance3D
+    _check(prison_access_road != null and civilian_driveway != null and government_driveway != null,
+        "طريق الجزيرة يتصل بمدخلي سجني الحرس الجمهوري")
     var civilian_prison_entry := game.get_node_or_null("GuardCivilianPrisonIslandEntry") as Area3D
     var government_prison_entry := game.get_node_or_null("GuardGovernmentPrisonIslandEntry") as Area3D
     _check(civilian_prison_entry != null and government_prison_entry != null,
