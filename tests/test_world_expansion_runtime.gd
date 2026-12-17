@@ -569,6 +569,28 @@ func _run() -> void:
         _check(bridge_surface_hits == 5,
             "اختبار تصادم سطح الجسر في خمسة مواقع (%d/5)" % bridge_surface_hits)
 
+    var commercial_parking := get_nodes_in_group("wise_city_commercial_parking")
+    var commercial_parking_ids := {}
+    var commercial_parking_geometry_valid := true
+    for lot in commercial_parking:
+        var venue_id := str(lot.get_meta("venue_id", ""))
+        commercial_parking_ids[venue_id] = true
+        if int(lot.get_meta("parking_spaces", 0)) != 6 \
+            or lot.get_node_or_null("CommercialParkingAsphalt") == null \
+            or lot.get_node_or_null("CommercialParkingCollision/ParkingSurfaceShape") == null \
+            or lot.get_node_or_null("ParkingBayEndLine") == null:
+            commercial_parking_geometry_valid = false
+        var divider_count := 0
+        for child in lot.get_children():
+            if str(child.name).begins_with("ParkingBayDivider_"):
+                divider_count += 1
+        if divider_count != 7:
+            commercial_parking_geometry_valid = false
+    _check(commercial_parking.size() == 20 and commercial_parking_ids.size() == 20,
+        "عشرون موقفاً تجارياً مستقلاً بمعرّفات منشآت فريدة (%d)" % commercial_parking.size())
+    _check(commercial_parking_geometry_valid,
+        "كل موقف يضم سطح إسفلت وتصادماً فعلياً وستة أماكن محددة بخطوط وعتبات جانبية")
+
     var commercial_entrances := get_nodes_in_group("wise_city_commercial_entrances")
     var commercial_entry_areas := get_nodes_in_group("wise_city_building_entry_areas")
     var entrance_ids := {}
