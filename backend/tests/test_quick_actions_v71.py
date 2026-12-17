@@ -83,5 +83,7 @@ def test_law_enforcement_rank_thresholds_match_quick_action_rules():
     assert 'minimum_public_rank=2' in MAIN
     assert 'type":"rp_fine_notice"' in MAIN
     assert 'type":"chat_message"' in MAIN
+    fine_route = MAIN[MAIN.index('@app.post("/police/fines")'):MAIN.index('@app.get("/police/fines")')]
+    assert '_require_nearby_live_target(actor.id, target.id)' in fine_route
     assert 'ApiClient.request_rp_documents(target_id, pending_document_type)' in GAME
     assert 'ApiClient.threaten_rp_player(target_id)' in GAME
