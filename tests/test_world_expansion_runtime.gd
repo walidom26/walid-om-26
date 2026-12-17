@@ -69,6 +69,14 @@ func _run() -> void:
         var zone_id := str(point.get_meta("capture_zone_id", ""))
         var point_id := str(point.get_meta("control_point_id", ""))
         onestate_point_ids[zone_id] = true
+        _check(point.is_in_group("public_capture_points")
+            and not point.is_in_group("gang_territory")
+            and not point.is_in_group("capture_territory")
+            and str(point.get_meta("capture_system", "")) == "public_faction_capture"
+            and str(point.get_meta("territory_system", "")) == "independent_from_gang_territories"
+            and bool(point.get_meta("fixed_world_location", false))
+            and bool(point.get_meta("open_to_all_eligible_factions", false)),
+            "نقطة %s عامة وثابتة ومستقلة تماماً عن مناطق نفوذ العصابات" % zone_id)
         var expected_radius := float(expected_capture_radii.get(zone_id, -1.0))
         var expected_intervals := {"mountain":2.0,"city":1.5,"port":1.0}
         var expected_cash := {"mountain":15000,"city":10000,"port":20000}
