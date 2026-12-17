@@ -117,3 +117,15 @@ def test_army_armory_tracks_member_leases_and_blocks_stock_inflation():
 def test_army_roster_displays_canonical_zero_based_public_ranks():
     assert "الرتبة العامة %d/13" in MAIN
     assert 'int(member.get("rank", 1)) - 1' in MAIN
+
+
+def test_army_leave_requests_and_command_reviews_use_server_workflow():
+    duty = MAIN.split("func _show_army_duty_window() -> void:", 1)[1].split("func _show_army_training_window()", 1)[0]
+    leadership = MAIN.split("func _show_army_leadership_window() -> void:", 1)[1].split("func _show_army_elevator()", 1)[0]
+    assert "ApiClient.request_faction_leave(" in duty
+    assert "ApiClient.fetch_faction_leave_status()" in duty
+    assert "ApiClient.fetch_pending_faction_leaves()" in leadership
+    assert "ApiClient.review_faction_leave(" in leadership
+    assert "func _show_faction_leave_pending(payload: Dictionary) -> void:" in MAIN
+    assert '"/factions/leave/request"' in API
+    assert '"/factions/leave/pending"' in API
