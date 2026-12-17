@@ -2179,23 +2179,23 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             GameCore.profile.faction_on_duty = true
             if str(payload.get("faction_id", "")) == "police":
                 GameCore.profile.police_on_duty = true
-                _refresh_player_uniform()
+            _refresh_player_uniform()
             _online_feedback("تم تسجيل بدء دوام الفصيل على الخادم.")
             ApiClient.fetch_v27_faction_duty_status()
         "v27_faction_duty_end":
             GameCore.profile.faction_on_duty = false
             if str(payload.get("faction_id", "")) == "police":
                 GameCore.profile.police_on_duty = false
-                _refresh_player_uniform()
             if bool(payload.get("vehicle_returned", false)):
                 _clear_faction_vehicle_after_server_return()
+            _refresh_player_uniform()
             _online_feedback("تم إنهاء الدوام وإرجاع العهدة والمركبة تلقائياً حسب سجلات الخادم.")
             ApiClient.fetch_v27_faction_duty_status()
         "v27_faction_duty_status":
             GameCore.profile.faction_on_duty = bool(payload.get("on_duty", false))
             if str(payload.get("faction_id", "")).to_lower() == "police":
                 GameCore.profile.police_on_duty = bool(payload.get("on_duty", false))
-                _refresh_player_uniform()
+            _refresh_player_uniform()
             _online_feedback("حالة الدوام: " + ("نشط" if bool(payload.get("on_duty", false)) else "منتهٍ") + " | مدة الحضور: " + str(int(payload.get("elapsed_seconds", 0))) + " ثانية.")
         "faction_leave_request":
             _online_feedback("تم إرسال طلب الإجازة إلى قيادة الفصيل.")
@@ -2205,6 +2205,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             if str(payload.get("faction_id", GameCore.profile.faction)).to_lower() == "police":
                 GameCore.profile.police_on_leave = bool(payload.get("on_leave", false))
             GameCore.profile.leave_ends_at = int(payload.get("ends_at", 0)) if bool(payload.get("on_leave", false)) else 0
+            _refresh_player_uniform()
             _online_feedback("حالة الإجازة: " + str(payload.get("status", "لا يوجد طلب")) + (" | إجازة سارية" if bool(payload.get("on_leave", false)) else ""))
         "faction_leave_pending": _show_faction_leave_pending(payload)
         "faction_leave_review":
