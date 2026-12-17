@@ -3815,6 +3815,83 @@ def police_update_wanted(data: WantedUpdateIn, actor: Account = Depends(current_
     db.commit()
     return {"success":True,"target_account_id":target.id,"wanted_level":profile.wanted}
 
+@app.get("/police/custody")
+def police_custody_roster(actor: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    member = _require_law_enforcement(actor, db)
+    now = int(time.time())
+    query = select(Punishment).where(
+        Punishment.action == "jail",
+        Punishment.active == True,
+        Punishment.expires_at > now,
+    )
+    if member.faction_id == "police":
+        query = query.where(Punishment.reason.like("facility=police_civilian;%"))
+    elif member.faction_id == "republican_guard":
+        query = query.where(or_(
+            Punishment.reason.like("facility=guard_civilian;%"),
+            Punishment.reason.like("facility=guard_government;%"),
+        ))
+    else:
+        raise HTTPException(403, "Only Police or Republican Guard can view their custody roster")
+    rows = db.scalars(query.order_by(Punishment.expires_at.asc()).limit(100)).all()
+    items = []
+    for row in rows:
+        facility = row.reason.split(";", 1)[0].split("=", 1)[1] if row.reason.startswith("facility=") else "police_civilian"
+        capacity = {
+            "police_civilian": POLICE_JAIL_CAPACITY,
+            "guard_civilian": GUARD_CIVILIAN_JAIL_CAPACITY,
+            "guard_government": GUARD_GOVERNMENT_JAIL_CAPACITY,
+        }.get(facility, POLICE_JAIL_CAPACITY)
+        fallback_slot = int(row.id) % max(1, capacity)
+        cell_slot = _custody_cell_slot(row.reason, fallback_slot)
+        parts = row.reason.split(";", 2)
+        reason_text = parts[2].strip() if len(parts) > 2 else (parts[1].strip() if len(parts) > 1 else "")
+        items.append({
+            "target_account_id": row.target_account_id,
+            "reason": reason_text,
+            "facility": facility,
+            "cell_number": cell_slot + 1,
+            "floor_number": cell_slot // 10 + 1,
+            "seconds_remaining": max(0, int(row.expires_at) - now),
+            "booked_by": row.actor_account_id,
+        })
+    return {"items": items, "count": len(items), "faction": member.faction_id}
+
+
+@app.post("/police/custody/{target_account_id}/release")
+async def release_custody(target_account_id: int, actor: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
+    member = _require_law_enforcement(actor, db)
+    target, profile = _target_profile(db, target_account_id)
+    now = int(time.time())
+    row = db.scalar(select(Punishment).where(
+        Punishment.target_account_id == target.id,
+        Punishment.action == "jail",
+        Punishment.active == True,
+        Punishment.expires_at > now,
+    ).order_by(Punishment.id.desc()).limit(1))
+    if not row:
+        raise HTTPException(409, "No active custody booking exists for this player")
+    facility = row.reason.split(";", 1)[0].split("=", 1)[1] if row.reason.startswith("facility=") else "police_civilian"
+    if member.faction_id == "police" and facility != "police_civilian":
+        raise HTTPException(403, "Police may only release prisoners from the Police detention complex")
+    if member.faction_id == "republican_guard" and not facility.startswith("guard_"):
+        raise HTTPException(403, "Republican Guard may only release prisoners from its own detention compounds")
+    row.active = False
+    row.reason = str(row.reason)[:240] + f";released_by={actor.id}"
+    profile.jail_until = 0
+    exit_position = {"x": 0.0, "y": -149.75, "z": 7.5, "heading": 0.0} if facility == "police_civilian" else {"x": 0.0, "y": -449.75, "z": 7.5, "heading": 0.0}
+    profile.last_x, profile.last_y, profile.last_z = exit_position["x"], exit_position["y"], exit_position["z"]
+    state = db.get(PlayerState, target.id)
+    if state is None:
+        db.add(PlayerState(account_id=target.id, x=exit_position["x"], y=exit_position["y"], z=exit_position["z"], heading=exit_position["heading"]))
+    else:
+        state.x, state.y, state.z, state.heading = exit_position["x"], exit_position["y"], exit_position["z"], exit_position["heading"]
+    db.add(FactionActionLog(account_id=actor.id, faction_id=member.faction_id, action_key="custody.release", target_account_id=target.id, details=f"facility={facility};reason=authorized_release"))
+    db.commit()
+    await live_world.notify_account(target.id, {"type":"admin_teleport","x":exit_position["x"],"y":exit_position["y"],"z":exit_position["z"]})
+    return {"success": True, "target_account_id": target.id, "facility": facility, "released_at": now, "position": [exit_position["x"], exit_position["y"], exit_position["z"]]}
+
+
 @app.post("/police/custody")
 async def police_custody(data: CustodyIn, actor: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
     member = _require_law_enforcement(actor, db)
@@ -3935,7 +4012,11 @@ def custody_status(account: Account = Depends(current_account), db: Session = De
     }.get(facility, POLICE_JAIL_CAPACITY)
     fallback_slot = int(row.id) % max(1, capacity) if row else 0
     cell_slot = _custody_cell_slot(row.reason, fallback_slot) if row else 0
-    return {"in_custody":True,"facility":facility,"cell_number":cell_slot + 1,"floor_number":cell_slot // 10 + 1,"jail_until":profile.jail_until,"remaining_seconds":profile.jail_until-now}
+    reason_text = ""
+    if row:
+        parts = row.reason.split(";", 2)
+        reason_text = parts[2].strip() if len(parts) > 2 else (parts[1].strip() if len(parts) > 1 else "")
+    return {"in_custody":True,"active":True,"facility":facility,"cell_number":cell_slot + 1,"floor_number":cell_slot // 10 + 1,"reason":reason_text,"jail_until":profile.jail_until,"remaining_seconds":profile.jail_until-now,"seconds_remaining":profile.jail_until-now}
 
 
 @app.post("/police/fines")
