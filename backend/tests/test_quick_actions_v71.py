@@ -38,6 +38,13 @@ def test_medical_sales_are_two_party_and_settle_inventory_and_cash():
     assert 'member = _official_member(account, db, "ems")' in BACKEND
 
 
+def test_guard_permanent_exclusion_and_medical_items_remain_authoritative():
+    assert 'db.get(GuardPermanentExclusion, account.id)' in BACKEND
+    assert 'medical_effects={"medkit":40,"bandage":15,"medicine":25,"pills":10}' in MAIN
+    assert 'if medical.is_down: raise HTTPException(409' in MAIN
+    assert 'medical.health=min(100,medical.health+medical_effects[data.item_id])' in MAIN
+
+
 def test_quick_actions_use_existing_server_fine_and_custody_contracts():
     assert 'ApiClient.issue_v23_police_fine(target_id' in GAME
     assert 'ApiClient.transfer_player_to_custody(target_id' in GAME
