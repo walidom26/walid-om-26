@@ -1029,6 +1029,28 @@ func fetch_nearby_players(radius_m: float = 12.0) -> Error:
     if radius_m < 1.0 or radius_m > 20.0: return ERR_INVALID_PARAMETER
     return _send("nearby_players", "/rp/nearby-players?radius=" + str(radius_m), HTTPClient.METHOD_GET, {}, true)
 
+func request_rp_documents(target_account_id: int) -> Error:
+    if target_account_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("rp_documents_request", "/rp/documents/request", HTTPClient.METHOD_POST, {"target_account_id":target_account_id}, true)
+
+func fetch_rp_pending_documents() -> Error:
+    return _send("rp_documents_pending", "/rp/documents/pending", HTTPClient.METHOD_GET, {}, true)
+
+func respond_rp_documents(request_id: int, accepted: bool) -> Error:
+    if request_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("rp_documents_respond", "/rp/documents/%d/respond" % request_id, HTTPClient.METHOD_POST, {"accepted":accepted}, true)
+
+func invite_rp_faction(target_account_id: int, faction_id: String) -> Error:
+    if target_account_id <= 0 or not faction_id in ["army", "police", "republican_guard", "ems"]: return ERR_INVALID_PARAMETER
+    return _send("rp_faction_invite", "/rp/faction-invites", HTTPClient.METHOD_POST, {"target_account_id":target_account_id,"faction_id":faction_id}, true)
+
+func fetch_rp_pending_faction_invites() -> Error:
+    return _send("rp_faction_invites_pending", "/rp/faction-invites/pending", HTTPClient.METHOD_GET, {}, true)
+
+func respond_rp_faction_invite(invite_id: int, accepted: bool) -> Error:
+    if invite_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("rp_faction_invite_respond", "/rp/faction-invites/%d/respond" % invite_id, HTTPClient.METHOD_POST, {"accepted":accepted}, true)
+
 func police_set_restraint(target_account_id: int, action: String, reason: String) -> Error:
     if target_account_id <= 0 or not action in ["cuff", "uncuff"] or reason.strip_edges().length() < 5: return ERR_INVALID_PARAMETER
     return _send("police_restraints", "/police/restraints", HTTPClient.METHOD_POST, {"target_account_id":target_account_id,"action":action,"reason":reason.strip_edges()}, true)
