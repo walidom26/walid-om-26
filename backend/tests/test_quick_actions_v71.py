@@ -18,6 +18,11 @@ def test_document_requests_are_consent_gated_and_limited_to_official_factions():
     assert 'RPDocumentRequest.requester_id == account.id' in BACKEND
     assert 'row.status = "delivered"' in BACKEND
     assert 'profile.email' not in BACKEND
+    assert 'class DocumentRequestIn(TargetIn)' in BACKEND
+    assert 'document_type: str = Field(pattern="^(identity|driving_license|weapon_permit)$")' in BACKEND
+    assert 'class RPDocumentSelection(Base)' in BACKEND
+    assert 'player_licenses WHERE account_id=:aid' in BACKEND
+    assert 'documents["weapon_permit"]' in BACKEND
 
 
 def test_direct_faction_invites_require_public_rank_ten_or_higher_and_acceptance():
@@ -26,7 +31,7 @@ def test_direct_faction_invites_require_public_rank_ten_or_higher_and_acceptance
     assert 'if senior and int(member.rank or 0) < 11:' in BACKEND
     assert 'row.status = "accepted" if data.accepted else "declined"' in BACKEND
     assert 'FactionMembership(account_id=account.id, faction_id=row.faction_id, rank=1, on_duty=False)' in BACKEND
-    assert 'rank < 11' in MENU
+    assert '"invite_faction", 11' in MENU
 
 
 def test_medical_sales_are_two_party_and_settle_inventory_and_cash():
@@ -54,3 +59,29 @@ def test_quick_actions_use_existing_server_fine_and_custody_contracts():
     assert 'data.duration_minutes not in {5, 10, 20}' in MAIN
     assert 'func create_rp_medical_sale' in CLIENT
     assert 'func request_rp_documents' in CLIENT
+
+
+def test_gang_actions_are_server_authoritative_and_rank_mapped():
+    assert '@app.get("/rp/gang-profile")' in BACKEND
+    assert '"member": 10, "officer": 11, "deputy": 12, "leader": 13' in BACKEND
+    assert '@app.post("/rp/gang-invites")' in BACKEND
+    assert '@app.post("/rp/gang-invites/{invite_id}/respond")' in BACKEND
+    assert '_nearby(account.id, target.id)' in BACKEND
+    assert '@app.post("/rp/gang-threat")' in BACKEND
+    assert '"duration_seconds": 4' in BACKEND
+    assert 'await live_world.notify_account(target.id' in BACKEND
+    assert 'func invite_rp_gang' in CLIENT
+    assert 'func respond_rp_gang_invite' in CLIENT
+    assert 'func threaten_rp_player' in CLIENT
+    assert 'pending_document_type' in GAME
+    assert 'func _show_gang_threat_overlay' in GAME
+    assert 'tween.tween_interval(3.6)' in GAME
+
+
+def test_law_enforcement_rank_thresholds_match_quick_action_rules():
+    assert 'minimum_public_rank=1' in MAIN
+    assert 'minimum_public_rank=2' in MAIN
+    assert 'type":"rp_fine_notice"' in MAIN
+    assert 'type":"chat_message"' in MAIN
+    assert 'ApiClient.request_rp_documents(target_id, pending_document_type)' in GAME
+    assert 'ApiClient.threaten_rp_player(target_id)' in GAME
