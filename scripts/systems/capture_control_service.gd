@@ -6,6 +6,8 @@ extends Node
 signal capture_progress_changed(zone_id: String, progress: float, team_key: String, contested: bool)
 signal capture_contested(zone_id: String, contested: bool, team_keys: Array)
 signal capture_completed(zone_id: String, team_key: String, reward: Dictionary)
+signal capture_reward_distribution_requested(zone_id: String, team_key: String, owner_kind: String, participant_account_ids: Array, capture_event_id: String, reward: Dictionary)
+signal capture_owner_presentation_changed(zone_id: String, owner_kind: String, public_label: String, faction_id: String, gang_id: String, gang_name: String, gang_tag: String, gang_color: String, gang_logo: String)
 signal global_announcement_requested(message: String, payload: Dictionary)
 signal reward_requested(team_key: String, zone_id: String, reward: Dictionary)
 signal perk_unlocked(team_key: String, perk_id: String, duration_seconds: int, value: float)
@@ -42,12 +44,23 @@ func register_zone(config: Dictionary) -> void:
 		"capture_accumulator": 0.0,
 		"decay_accumulator": 0.0,
 		"street_control": {},
+		"participants": {},
+		"team_metadata": {},
+		"capture_sequence": 0,
+		"last_capture_event_id": "",
 		"reward": reward
 	}
 
 
 func bind_zone_area(area: Area3D, zone_id: String) -> void:
+	# Public capture points are a separate system from gang-owned neighborhood territories.
 	if area == null or not _zones.has(zone_id):
+		return
+	if area.is_in_group("gang_territory") or area.is_in_group("capture_territory"):
+		push_warning("[CaptureControlService] Refusing to bind a gang territory as a public capture point: " + zone_id)
+		return
+	if not area.is_in_group("onestate_capture_points") and not area.is_in_group("public_capture_points"):
+		push_warning("[CaptureControlService] Area is not registered as a public capture point: " + zone_id)
 		return
 	var entered := Callable(self, "_on_zone_body_entered").bind(zone_id)
 	var exited := Callable(self, "_on_zone_body_exited").bind(zone_id)
@@ -64,7 +77,11 @@ func _on_zone_body_entered(body: Node3D, zone_id: String) -> void:
 	var faction_id := str(body.get_meta("faction_id", ""))
 	var gang_id := str(body.get_meta("gang_id", ""))
 	var authenticated := bool(body.get_meta("authenticated", false))
-	player_enter_zone(zone_id, player_id, faction_id, gang_id, authenticated)
+	var account_id := int(body.get_meta("account_id", 0))
+	player_enter_zone(
+		zone_id, player_id, faction_id, gang_id, authenticated, account_id,
+		str(body.get_meta("gang_name", "")), str(body.get_meta("gang_tag", "")),
+		str(body.get_meta("gang_color", "")), str(body.get_meta("gang_logo", "")))
 
 
 func _on_zone_body_exited(body: Node3D, zone_id: String) -> void:
@@ -75,7 +92,9 @@ func _on_zone_body_exited(body: Node3D, zone_id: String) -> void:
 
 
 func player_enter_zone(zone_id: String, player_id: int, faction_id: String,
-		gang_id: String = "", authenticated: bool = false) -> bool:
+		gang_id: String = "", authenticated: bool = false, account_id: int = 0,
+		gang_name: String = "", gang_tag: String = "", gang_color: String = "",
+		gang_logo: String = "") -> bool:
 	if not _is_authority() or not _zones.has(zone_id) or player_id <= 0 or not authenticated:
 		return false
 	var faction := faction_id.strip_edges().to_lower()
@@ -88,7 +107,25 @@ func player_enter_zone(zone_id: String, player_id: int, faction_id: String,
 		team_key = "gang:" + gang_id.strip_edges().to_lower()
 	else:
 		team_key = faction
-	_zones[zone_id]["players"][player_id] = team_key
+	var state: Dictionary = _zones[zone_id]
+	state["players"][player_id] = team_key
+	state["team_metadata"][team_key] = {
+		"faction_id": faction if faction != "gang" else "",
+		"gang_id": gang_id.strip_edges(),
+		"gang_name": gang_name.strip_edges(),
+		"gang_tag": gang_tag.strip_edges(),
+		"gang_color": gang_color.strip_edges(),
+		"gang_logo": gang_logo.strip_edges()
+	}
+	# A government payout is limited to accounts that actually entered this public capture.
+	# Gang payouts are resolved from the authoritative membership table by the backend.
+	if account_id > 0 and (str(state["progress_team"]) == team_key
+			or (str(state["progress_team"]).is_empty() and float(state["progress"]) <= 0.0)):
+		var participants: Dictionary = state["participants"]
+		if not participants.has(team_key):
+			participants[team_key] = {}
+		participants[team_key][account_id] = true
+		state["participants"] = participants
 	return true
 
 
@@ -116,6 +153,33 @@ func set_street_control(zone_id: String, team_key: String, street_id: String, co
 	return true
 
 
+func get_owner_presentation(zone_id: String) -> Dictionary:
+	if not _zones.has(zone_id):
+		return {}
+	var state: Dictionary = _zones[zone_id]
+	var owner_team := str(state["owner_team"])
+	if owner_team.is_empty():
+		return {"owner_kind": "neutral", "public_label": "منطقة مفتوحة"}
+	var metadata: Dictionary = state["team_metadata"].get(owner_team, {})
+	if owner_team.begins_with("gang:"):
+		var gang_id := str(metadata.get("gang_id", owner_team.trim_prefix("gang:")))
+		var gang_name := str(metadata.get("gang_name", ""))
+		return {
+			"owner_kind": "gang",
+			"public_label": gang_name if not gang_name.is_empty() else gang_id,
+			"gang_id": gang_id,
+			"gang_name": gang_name,
+			"gang_tag": str(metadata.get("gang_tag", "")),
+			"gang_color": str(metadata.get("gang_color", "")),
+			"gang_logo": str(metadata.get("gang_logo", ""))
+		}
+	return {
+		"owner_kind": "government",
+		"public_label": "تحت سيطرة الدولة",
+		"faction_id": owner_team
+	}
+
+
 func get_zone_state(zone_id: String) -> Dictionary:
 	if not _zones.has(zone_id):
 		return {}
@@ -125,7 +189,8 @@ func get_zone_state(zone_id: String) -> Dictionary:
 		"progress_team": str(state["progress_team"]),
 		"owner_team": str(state["owner_team"]),
 		"contested": bool(state["contested"]),
-		"present_players": (state["players"] as Dictionary).size()
+		"present_players": (state["players"] as Dictionary).size(),
+		"owner_presentation": get_owner_presentation(zone_id)
 	}
 
 
@@ -161,11 +226,22 @@ func _step_zone(zone_id: String, delta: float) -> void:
 		var active_team := str(present_teams.keys()[0])
 		if str(state["progress_team"]).is_empty():
 			state["progress_team"] = active_team
+			state["participants"] = {}
+			var initial_participants: Dictionary = state["participants"]
+			for player_id in players.keys():
+				if str(players[player_id]) == active_team:
+					var player_node_account := int(state["account_by_peer"].get(int(player_id), 0)) if state.has("account_by_peer") else 0
+					if player_node_account > 0:
+						if not initial_participants.has(active_team):
+							initial_participants[active_team] = {}
+						initial_participants[active_team][player_node_account] = true
+			state["participants"] = initial_participants
 		if str(state["progress_team"]) != active_team:
 			_apply_decay(zone_id, state, delta)
 			if float(state["progress"]) <= 0.0:
 				state["progress_team"] = active_team
 				state["capture_accumulator"] = 0.0
+				state["participants"] = {}
 			return
 		if str(state["owner_team"]) == active_team and float(state["progress"]) >= 100.0:
 			return
@@ -245,9 +321,32 @@ func _receive_capture_state(zone_id: String, progress: float, team_key: String,
 func _complete_capture(zone_id: String, team_key: String, state: Dictionary) -> void:
 	state["progress"] = 100.0
 	state["progress_team"] = team_key
+	if str(state.get("last_capture_event_id", "")) != "":
+		var prior_presentation := get_owner_presentation(zone_id)
+		if str(state["owner_team"]) == team_key and float(state["progress"]) >= 100.0:
+			return
 	state["owner_team"] = team_key
 	state["capture_accumulator"] = 0.0
+	state["capture_sequence"] = int(state.get("capture_sequence", 0)) + 1
+	var capture_event_id := "%s:%d:%d" % [zone_id, int(state["capture_sequence"]), int(Time.get_unix_time_from_system())]
+	state["last_capture_event_id"] = capture_event_id
 	var reward: Dictionary = (state["reward"] as Dictionary).duplicate(true)
+	var owner_kind := "gang" if team_key.begins_with("gang:") else "government"
+	var participant_ids: Array = []
+	var participants: Dictionary = state["participants"].get(team_key, {})
+	for account_id in participants.keys():
+		participant_ids.append(int(account_id))
+	participant_ids.sort()
+	if owner_kind == "government":
+		capture_reward_distribution_requested.emit(zone_id, team_key, owner_kind, participant_ids, capture_event_id, reward)
+	else:
+		capture_reward_distribution_requested.emit(zone_id, team_key, owner_kind, [], capture_event_id, reward)
+	var presentation := get_owner_presentation(zone_id)
+	capture_owner_presentation_changed.emit(
+		zone_id, owner_kind, str(presentation.get("public_label", "")),
+		str(presentation.get("faction_id", "")), str(presentation.get("gang_id", "")),
+		str(presentation.get("gang_name", "")), str(presentation.get("gang_tag", "")),
+		str(presentation.get("gang_color", "")), str(presentation.get("gang_logo", "")))
 	reward_requested.emit(team_key, zone_id, reward)
 	capture_completed.emit(zone_id, team_key, reward)
 	if multiplayer.multiplayer_peer != null and multiplayer.is_server():
