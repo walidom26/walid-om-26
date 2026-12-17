@@ -57,6 +57,8 @@ var _sidewalk_faces := PackedVector3Array()
 var _coastal_terrain_patch_count := 0
 var _coastal_terrain_triangle_count := 0
 var _coastal_terrain_collision_count := 0
+var _mountain_guardrail_segments := 0
+var _mountain_guardrail_posts := 0
 
 
 func build_world() -> void:
@@ -70,6 +72,7 @@ func build_world() -> void:
 	_marking_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_create_roads()
 	_create_premium_pedestrian_crossings()
+	_create_mountain_road_safety()
 	_flush_geometry(true)
 	_create_road_collision()
 	_create_sidewalk_collision()
@@ -88,6 +91,7 @@ func build_world() -> void:
 	_load_city_reserved_positions()
 	_create_complete_city()
 	_create_civic_faction_landmarks()
+	_create_mountain_military_complex()
 	_create_commercial_venues()
 	_create_costa_vista_foliage()
 	_create_polyhaven_world_detail()
@@ -97,6 +101,194 @@ func build_world() -> void:
 	print("[WISE METRO] world=single_continuous_city mainland=%s airport_island=%s bridge_m=990 port=west neighborhoods=%d buildings=%d roads=%d" % [
 		str(MAINLAND_SIZE), str(AIRPORT_ISLAND_SIZE),
 		CITY_NEIGHBORHOOD_COUNT * CITY_NEIGHBORHOOD_COUNT, _building_count, _road_records.size()])
+
+
+
+## WISE CITY mountain military complex: guarded approach, elevated observation posts and a marked training yard.
+func _create_mountain_road_safety() -> void:
+	var route_points: Array[Vector3] = [
+		Vector3(-3250,0,-1750), Vector3(-3200,0.8,-1950), Vector3(-3060,1.5,-2140),
+		Vector3(-3000,2.2,-2360), Vector3(-2910,2.8,-2550), Vector3(-2800,3.0,-2800)
+	]
+	for i in range(route_points.size() - 1):
+		var a := route_points[i]
+		var b := route_points[i + 1]
+		var delta := Vector3(b.x - a.x, 0.0, b.z - a.z)
+		var segment_length := delta.length()
+		if segment_length < 1.0:
+			continue
+		var direction := delta.normalized()
+		var side := Vector3(-direction.z, 0.0, direction.x)
+		var yaw := atan2(-direction.z, direction.x)
+		var midpoint := (a + b) * 0.5
+		for side_sign in [-1.0, 1.0]:
+			var rail_center := midpoint + side * (10.1 * side_sign) + Vector3(0.0, 1.05, 0.0)
+			_add_oriented_box(METAL, rail_center, Vector3(segment_length + 0.5, 0.18, 0.22), yaw)
+			_mountain_guardrail_segments += 1
+			var post_count := maxi(2, ceili(segment_length / 12.0))
+			for post_index in range(post_count + 1):
+				var t := float(post_index) / float(post_count)
+				var post_pos := a.lerp(b, t) + side * (10.1 * side_sign) + Vector3(0.0, 0.48, 0.0)
+				_add_oriented_box(METAL, post_pos, Vector3(0.18, 0.96, 0.18), yaw)
+				_mountain_guardrail_posts += 1
+	# Reflective route studs are batched into the road-marking surface.
+	for point_index in range(route_points.size() - 1):
+		var a := route_points[point_index]
+		var b := route_points[point_index + 1]
+		var length := Vector2(b.x - a.x, b.z - a.z).length()
+		var studs := maxi(1, ceili(length / 18.0))
+		for stud_index in range(studs):
+			var t := (float(stud_index) + 0.5) / float(studs)
+			var p := a.lerp(b, t) + Vector3(0.0, 0.16, 0.0)
+			_add_box(PAINT, p, Vector3(0.34, 0.045, 0.34))
+
+
+func _create_mountain_military_complex() -> void:
+	var tower_positions: Array[Vector3] = [
+		Vector3(-3190.0, 0.0, -2260.0),
+		Vector3(-2630.0, 0.0, -2500.0),
+		Vector3(-3140.0, 0.0, -2960.0),
+		Vector3(-2520.0, 0.0, -3060.0)
+	]
+	for i in range(tower_positions.size()):
+		_create_mountain_watchtower(i + 1, tower_positions[i])
+	# Three clearly separated target bays inside the army training compound.
+	var target_positions: Array[Vector3] = [
+		Vector3(-2940.0, 0.0, -2920.0),
+		Vector3(-2820.0, 0.0, -2920.0),
+		Vector3(-2700.0, 0.0, -2920.0)
+	]
+	for i in range(target_positions.size()):
+		_create_military_training_target(i + 1, target_positions[i])
+	var range_area := Area3D.new()
+	range_area.name = "MountainMilitaryTrainingRange"
+	range_area.position = Vector3(-2820.0, 0.0, -2920.0)
+	range_area.monitoring = false
+	range_area.monitorable = true
+	range_area.add_to_group("wise_city_military_training_range")
+	range_area.set_meta("range_id", "mountain_training_range_01")
+	range_area.set_meta("faction_access", "Army")
+	range_area.set_meta("training_bays", 3)
+	range_area.set_meta("combat_mode", "authorized_training_only")
+	var range_shape := CollisionShape3D.new()
+	var range_box := BoxShape3D.new()
+	range_box.size = Vector3(360.0, 16.0, 190.0)
+	range_shape.shape = range_box
+	range_area.add_child(range_shape)
+	add_child(range_area)
+
+
+func _create_mountain_watchtower(tower_index: int, center: Vector3) -> void:
+	var tower := Node3D.new()
+	tower.name = "MountainWatchtower_%02d" % tower_index
+	tower.position = center
+	tower.add_to_group("wise_city_mountain_watchtowers")
+	tower.set_meta("tower_index", tower_index)
+	tower.set_meta("faction_access", "Army")
+	add_child(tower)
+	var shaft := MeshInstance3D.new()
+	shaft.name = "ReinforcedConcreteShaft"
+	var shaft_mesh := CylinderMesh.new()
+	shaft_mesh.top_radius = 0.42
+	shaft_mesh.bottom_radius = 0.62
+	shaft_mesh.height = 8.0
+	shaft_mesh.radial_segments = 10
+	shaft.mesh = shaft_mesh
+	shaft.position.y = 4.0
+	shaft.material_override = _get_material(CONCRETE)
+	tower.add_child(shaft)
+	var platform := MeshInstance3D.new()
+	platform.name = "ArmoredObservationDeck"
+	var platform_mesh := CylinderMesh.new()
+	platform_mesh.top_radius = 2.4
+	platform_mesh.bottom_radius = 2.4
+	platform_mesh.height = 0.38
+	platform_mesh.radial_segments = 12
+	platform.mesh = platform_mesh
+	platform.position.y = 8.15
+	platform.material_override = _get_material(METAL)
+	tower.add_child(platform)
+	var roof := MeshInstance3D.new()
+	roof.name = "ObservationCanopy"
+	var roof_mesh := CylinderMesh.new()
+	roof_mesh.top_radius = 1.5
+	roof_mesh.bottom_radius = 2.0
+	roof_mesh.height = 0.5
+	roof_mesh.radial_segments = 10
+	roof.mesh = roof_mesh
+	roof.position.y = 9.4
+	roof.material_override = _get_material("military_olive")
+	tower.add_child(roof)
+	for post_angle in range(8):
+		var angle := TAU * float(post_angle) / 8.0
+		var post := MeshInstance3D.new()
+		post.name = "DeckSafetyPost_%02d" % post_angle
+		var post_mesh := CylinderMesh.new()
+		post_mesh.top_radius = 0.07
+		post_mesh.bottom_radius = 0.07
+		post_mesh.height = 1.1
+		post.mesh = post_mesh
+		post.position = Vector3(cos(angle) * 2.05, 8.8, sin(angle) * 2.05)
+		post.material_override = _get_material(METAL)
+		tower.add_child(post)
+	var beacon := OmniLight3D.new()
+	beacon.name = "NightIdentificationBeacon"
+	beacon.position.y = 10.1
+	beacon.light_color = Color("#d4af37")
+	beacon.light_energy = 0.7
+	beacon.omni_range = 18.0
+	beacon.shadow_enabled = false
+	beacon.visible = _night_lighting_enabled
+	tower.add_child(beacon)
+	var blocker := StaticBody3D.new()
+	blocker.name = "WatchtowerCollision"
+	blocker.collision_layer = 1
+	blocker.collision_mask = 1
+	var blocker_shape := CollisionShape3D.new()
+	var blocker_box := BoxShape3D.new()
+	blocker_box.size = Vector3(1.3, 8.0, 1.3)
+	blocker_shape.shape = blocker_box
+	blocker_shape.position.y = 4.0
+	blocker.add_child(blocker_shape)
+	tower.add_child(blocker)
+
+
+func _create_military_training_target(target_index: int, center: Vector3) -> void:
+	var target := Node3D.new()
+	target.name = "MilitaryTrainingTarget_%02d" % target_index
+	target.position = center
+	target.add_to_group("wise_city_military_training_targets")
+	target.set_meta("target_index", target_index)
+	target.set_meta("training_range_id", "mountain_training_range_01")
+	add_child(target)
+	for x_offset in [-0.9, 0.9]:
+		var support := MeshInstance3D.new()
+		support.name = "TargetSupport"
+		var support_mesh := BoxMesh.new()
+		support_mesh.size = Vector3(0.14, 2.8, 0.14)
+		support.mesh = support_mesh
+		support.position = Vector3(x_offset, 1.4, 0.0)
+		support.material_override = _get_material(METAL)
+		target.add_child(support)
+	var board := MeshInstance3D.new()
+	board.name = "ArmoredTargetBoard"
+	var board_mesh := BoxMesh.new()
+	board_mesh.size = Vector3(2.0, 1.35, 0.16)
+	board.mesh = board_mesh
+	board.position.y = 2.0
+	board.material_override = _get_material("military_olive")
+	target.add_child(board)
+	var collision := StaticBody3D.new()
+	collision.name = "TrainingTargetCollision"
+	collision.collision_layer = 1
+	collision.collision_mask = 1
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(2.0, 2.8, 0.22)
+	shape.shape = box
+	shape.position.y = 1.4
+	collision.add_child(shape)
+	target.add_child(collision)
 
 
 func _water_surface(label: String, center: Vector3, span: Vector2) -> void:
@@ -490,7 +682,11 @@ func get_world_summary() -> Dictionary:
 		"sidewalk_collision_triangles": _sidewalk_faces.size() / 3,
 		"coastal_terrain_patches": _coastal_terrain_patch_count,
 		"coastal_terrain_triangles": _coastal_terrain_triangle_count,
-		"coastal_terrain_collisions": _coastal_terrain_collision_count
+		"coastal_terrain_collisions": _coastal_terrain_collision_count,
+		"mountain_road_guardrail_segments": _mountain_guardrail_segments,
+		"mountain_road_guardrail_posts": _mountain_guardrail_posts,
+		"mountain_watchtowers": get_tree().get_nodes_in_group("wise_city_mountain_watchtowers").size(),
+		"mountain_training_targets": get_tree().get_nodes_in_group("wise_city_military_training_targets").size()
 	}
 
 
@@ -731,6 +927,10 @@ func _create_roads() -> void:
 		Vector3(2750,0,-3775), Vector3(2750,0,-3890), Vector3(2750,0,-4010)])
 	_add_route("وصلة موقف الحرس الجمهوري", "local", 12.0, [
 		Vector3(2750,0,-4010), Vector3(2790,0,-4025), Vector3(2825,0,-4040)])
+	# Mountain military access: a winding, graded route from the northwest arterial to the mountain base.
+	_add_route("طريق القاعدة العسكرية الجبلي", "highway", 18.0, [
+		Vector3(-3250,0,-1750), Vector3(-3200,0.8,-1950), Vector3(-3060,1.5,-2140),
+		Vector3(-3000,2.2,-2360), Vector3(-2910,2.8,-2550), Vector3(-2800,3.0,-2800)])
 	_add_route("جسر جزيرة الملاهي", "bridge", 22.0, [
 		Vector3(1750,0,3250), Vector3(1750,2,3340), Vector3(1750,3,3430),
 		Vector3(1750,2,3520), Vector3(1750,0,3525)])
