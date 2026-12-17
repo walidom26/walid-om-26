@@ -1409,9 +1409,10 @@ func _create_polyhaven_world_detail() -> void:
 	]
 	var loaded := 0
 	for placement in placements:
+		var asset_position: Vector3 = placement["position"]
 		var asset := _add_city_asset(
 			str(placement["asset"]),
-			placement["position"] as Vector3,
+			asset_position,
 			float(placement["yaw"]),
 			float(placement["scale"])
 		)
