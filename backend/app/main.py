@@ -3542,14 +3542,16 @@ def review_player_report(report_id:int,data:ReportReviewIn,actor:Account=Depends
     return {"success":True,"status":row.status}
 
 @app.get("/gangs/territories")
-def list_territories(db:Session=Depends(db_dep)):
+def list_territories(db:Session=Depends(serialized_write_db_dep)):
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:lock_key))"), {"lock_key": "wise_city_territory_catalog_seed"})
     defaults = [
         ("market_district","الحي التجاري"),("industrial_zone","المنطقة الصناعية"),
         ("old_town","المدينة القديمة"),("harbor","الميناء"),
         ("harbor_yard","استيلاء الميناء"),("desert_relay","استيلاء الجبل"),
         ("north_market","استيلاء المدينة")
     ]
-    rows=db.scalars(select(GangTerritory).order_by(GangTerritory.id)).all()
+    rows=db.scalars(select(GangTerritory).order_by(GangTerritory.id).with_for_update()).all()
     # Preserve prior ownership/influence while migrating stale territory labels in place.
     legacy_names = {"desert_relay": ("استيلاء الجبل", {"محطة الإرسال القديمة", "محطة الإرسال الصحراوية"}),
                     "north_market": ("استيلاء المدينة", {"الحي الشمالي", "السوق الشمالي"}),
@@ -3567,12 +3569,12 @@ def list_territories(db:Session=Depends(db_dep)):
         if missing:
             db.add_all(missing)
         db.commit()
-        rows=db.scalars(select(GangTerritory).order_by(GangTerritory.id)).all()
+        rows=db.scalars(select(GangTerritory).order_by(GangTerritory.id).with_for_update()).all()
     return [{"id":r.id,"key":r.territory_key,"name":r.display_name,"gang":r.controlling_gang,"influence":r.influence} for r in rows]
 
 @app.patch("/admin/gangs/territories/{territory_id}")
-def update_territory(territory_id:int,data:TerritoryUpdateIn,actor:Account=Depends(admin_account),db:Session=Depends(db_dep)):
-    row=db.get(GangTerritory,territory_id)
+def update_territory(territory_id:int,data:TerritoryUpdateIn,actor:Account=Depends(admin_account),db:Session=Depends(serialized_write_db_dep)):
+    row=db.scalar(select(GangTerritory).where(GangTerritory.id==territory_id).with_for_update())
     if not row: raise HTTPException(404,"Territory not found")
     row.controlling_gang=data.controlling_gang; row.influence=data.influence; row.updated_at=datetime.now(timezone.utc)
     db.add(AdminAudit(actor_account_id=actor.id,action="territory_update",reason=f"{row.territory_key}: {data.controlling_gang} / {data.influence}")); db.commit()
@@ -3585,7 +3587,8 @@ GANG_TERRITORY_CAPTURE_POINTS = {
 }
 
 @app.post("/gangs/territories/{territory_key}/capture")
-def capture_gang_territory(territory_key: str, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+def capture_gang_territory(territory_key: str, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
+    db.scalar(select(Account).where(Account.id == account.id).with_for_update())
     if territory_key not in GANG_TERRITORY_CAPTURE_POINTS:
         raise HTTPException(404, "Unknown territory")
     membership = db.execute(text(
@@ -4116,12 +4119,13 @@ def progression_achievements(account: Account = Depends(current_account), db: Se
     return [{"key":k,"name":v[2],"reward_cash":v[0],"reward_xp":v[1],"unlocked":k in unlocked,"unlocked_at":unlocked[k].unlocked_at.isoformat() if k in unlocked else None} for k,v in ACHIEVEMENT_CATALOG.items()]
 
 @app.post("/progression/achievements/{achievement_key}/claim")
-def progression_claim(achievement_key: str, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+def progression_claim(achievement_key: str, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
+    db.scalar(select(Account).where(Account.id == account.id).with_for_update())
     reward = ACHIEVEMENT_CATALOG.get(achievement_key)
     if not reward: raise HTTPException(404, "Achievement not found")
-    if db.scalar(select(Achievement).where(Achievement.account_id == account.id, Achievement.achievement_key == achievement_key)):
+    if db.scalar(select(Achievement).where(Achievement.account_id == account.id, Achievement.achievement_key == achievement_key).with_for_update()):
         raise HTTPException(409, "Achievement already claimed")
-    profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
+    profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
     if not profile: raise HTTPException(404, "Profile missing")
     eligible = {
         "first_job": db.scalar(select(JobRun).where(JobRun.account_id == account.id, JobRun.status == "completed")) is not None,
