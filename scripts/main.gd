@@ -1588,6 +1588,10 @@ func _show_rp_document_requests(payload: Dictionary) -> void:
         dialog.canceled.connect(func(): ApiClient.respond_rp_documents(request_id, false))
         add_child(dialog)
         dialog.popup_centered()
+    var accepted: Array = payload.get("accepted", [])
+    for item in accepted:
+        if item is Dictionary:
+            _show_rp_document_card(item.get("documents", {}))
 
 
 func _show_rp_document_card(documents: Dictionary) -> void:
