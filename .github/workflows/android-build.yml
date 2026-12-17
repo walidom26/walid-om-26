@@ -825,8 +825,7 @@ jobs:
           python tests/test_asset_readiness_audit.py
           python tests/test_android_export_profile.py
           python tests/test_vehicle_lifestyle_ui.py
-          python tests/test_property_management_ui.py
-          python tests/test_inventory_dashboard.py
+          python -m pytest -q tests/test_property_management_ui.py tests/test_inventory_dashboard.py
           python tests/test_fetch_mint_cc0_asset_batch.py
           python tests/test_kenney_audio_intake.py
           python -m py_compile tools/integrate_mint_cc0_asset_batch.py
