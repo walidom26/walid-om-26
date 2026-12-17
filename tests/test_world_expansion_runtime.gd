@@ -70,6 +70,10 @@ func _run() -> void:
         var point_id := str(point.get_meta("control_point_id", ""))
         onestate_point_ids[zone_id] = true
         var expected_radius := float(expected_capture_radii.get(zone_id, -1.0))
+        var expected_intervals := {"mountain":2.0,"city":1.5,"port":1.0}
+        var expected_cash := {"mountain":15000,"city":10000,"port":20000}
+        var expected_influence := {"mountain":5,"city":3,"port":7}
+        var reward_config: Dictionary = point.get_meta("reward_config", {})
         var shape := point.get_node_or_null("CaptureCylinder") as CollisionShape3D
         var cylinder := shape.shape as CylinderShape3D if shape != null else null
         var boundary := point.get_node_or_null("CaptureCircleBoundary_" + zone_id)
@@ -85,6 +89,24 @@ func _run() -> void:
             capture_zones_have_correct_geometry = false
         _check(is_equal_approx(float(point.get_meta("capture_diameter_m", 0.0)), expected_radius * 2.0),
             "قطر دائرة %s مضبوط بالمتر" % zone_id)
+        _check(is_equal_approx(float(point.get_meta("capture_interval_seconds", 0.0)), float(expected_intervals.get(zone_id, -1.0)))
+            and int(reward_config.get("cash", 0)) == int(expected_cash.get(zone_id, -1))
+            and int(reward_config.get("influence", 0)) == int(expected_influence.get(zone_id, -1)),
+            "سرعة الاستيلاء ومكافأة المال والنفوذ صحيحة لمنطقة %s" % zone_id)
+        if zone_id == "mountain":
+            _check(int(reward_config.get("buff_percent", 0)) == 10
+                and int(reward_config.get("buff_seconds", 0)) == 1200,
+                "مكافأة الجبل تتضمن زيادة قوة 10% لمدة 20 دقيقة")
+        elif zone_id == "city":
+            _check(int(reward_config.get("shop_discount_percent", 0)) == 10
+                and int(reward_config.get("shop_seconds", 0)) == 3600
+                and int(reward_config.get("mission_seconds", 0)) == 1800,
+                "مكافأة المدينة تتضمن خصم متجر ومهمات خاصة بالمدد المطلوبة")
+        elif zone_id == "port":
+            _check(int(reward_config.get("trade_seconds", 0)) == 3600
+                and int(reward_config.get("movement_percent", 0)) == 15
+                and int(reward_config.get("buff_seconds", 0)) == 1200,
+                "مكافأة الميناء تتضمن تجارة خاصة وسرعة حركة 15%")
     _check(onestate_points.size() == 3 and onestate_point_ids.size() == 3
         and onestate_point_ids.has("mountain") and onestate_point_ids.has("city") and onestate_point_ids.has("port"),
         "ثلاث ساحات استيلاء مستقلة: الجبل والمدينة والميناء")
