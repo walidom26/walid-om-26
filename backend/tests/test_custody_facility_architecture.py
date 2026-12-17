@@ -1,0 +1,58 @@
+"""Static contracts for the WISE CITY RP expanded detention compounds."""
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+BACKEND = (ROOT / "backend" / "app" / "main.py").read_text(encoding="utf-8")
+POLICE = (ROOT / "scripts" / "police_headquarters.gd").read_text(encoding="utf-8")
+GUARD = (ROOT / "scripts" / "republican_guard_facilities.gd").read_text(encoding="utf-8")
+MAIN = (ROOT / "scripts" / "main.gd").read_text(encoding="utf-8")
+ARCH = (ROOT / "scripts" / "systems" / "custody_facility_architecture.gd").read_text(encoding="utf-8")
+
+
+class CustodyFacilityArchitectureTests(unittest.TestCase):
+    def test_police_complex_has_twenty_collision_backed_cells(self):
+        self.assertIn('CUSTODY_ARCHITECTURE.build_police(root, offset)', POLICE)
+        self.assertIn('_cell_levels(root, offset, center, "PolicePrison", 2, 10, BLUE)', ARCH)
+        self.assertIn('POLICE_CUSTODY_POSITION = {"x": 42.0, "y": -149.75, "z": -45.0', BACKEND)
+        self.assertIn('def custody_position_for_account(account_id: int)', BACKEND)
+        self.assertIn('"police_civilian": POLICE_CUSTODY_POSITION', BACKEND)
+
+    def test_guard_has_two_separate_forty_cell_compounds(self):
+        self.assertIn('CUSTODY_ARCHITECTURE.build_guard(root, offset)', GUARD)
+        self.assertIn('_cell_levels(root, offset, civilian, "GuardCivilianPrison", 4, 10, GOLD)', ARCH)
+        self.assertIn('_cell_levels(root, offset, government, "GuardGovernmentPrison", 4, 10, Color(0.54, 0.28, 0.22))', ARCH)
+        self.assertIn('GUARD_CIVILIAN_CUSTODY_POSITION = {"x": -32.0, "y": -449.75, "z": -48.0', BACKEND)
+        self.assertIn('GUARD_GOVERNMENT_CUSTODY_POSITION = {"x": 32.0, "y": -449.75, "z": -48.0', BACKEND)
+        self.assertIn('"guard_civilian": GUARD_CIVILIAN_CUSTODY_POSITION', BACKEND)
+        self.assertIn('"guard_government": GUARD_GOVERNMENT_CUSTODY_POSITION', BACKEND)
+
+    def test_guard_custody_spawns_in_guard_interior_not_police_interior(self):
+        self.assertIn('offset_y = -450.0', MAIN)
+        self.assertIn('"y": -449.75', BACKEND)
+        self.assertNotIn('"y": -149.75, "z": -9.8', BACKEND)
+
+    def test_compounds_have_perimeter_security_yards_and_intake(self):
+        for required in [
+            "_compound_perimeter(", "_gatehouse(", "_exercise_yard(",
+            "_intake_and_services(", "_security_control(", "_WatchTowerCabin",
+            "_SearchBay_", "_MedicalBed_", "_VisitPartition_",
+        ]:
+            self.assertIn(required, ARCH)
+
+    def test_prison_intake_points_open_server_authoritative_rosters(self):
+        self.assertIn('"custody_roster"', POLICE)
+        self.assertIn('ApiClient.fetch_v23_police_custody_roster()', MAIN)
+        self.assertIn('"استقبال سجن المواطنين"', GUARD)
+        self.assertIn('"استقبال السجن الحكومي المشدد"', GUARD)
+        self.assertIn('permission_key = "guard_custody"; minimum_rank = 5', GUARD)
+
+    def test_all_cell_walls_and_bars_have_collision(self):
+        self.assertIn('cell_name + "_Rear"', ARCH)
+        self.assertIn('cell_name + "_Bar_%d" % bar_index', ARCH)
+        self.assertIn('STEEL, true, 0.78', ARCH)
+        self.assertIn('collision_shape.shape = shape', ARCH)
+
+
+if __name__ == "__main__":
+    unittest.main()
