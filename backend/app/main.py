@@ -1885,14 +1885,14 @@ def multiplayer_servers(user: UserAccount = Depends(current_user_account)):
     return public_directory(local_online=live_server_player_count(local_id), local_server_id=local_id)
 
 POLICE_CUSTODY_POSITION = {"x": 42.0, "y": -149.75, "z": -45.0, "heading": 0.0}
-GUARD_CIVILIAN_CUSTODY_POSITION = {"x": -32.0, "y": -449.75, "z": -48.0, "heading": 0.0}
-GUARD_GOVERNMENT_CUSTODY_POSITION = {"x": 32.0, "y": -449.75, "z": -48.0, "heading": 0.0}
+GUARD_CIVILIAN_CUSTODY_POSITION = {"x": 2718.0, "y": 0.25, "z": -3938.0, "heading": 0.0}
+GUARD_GOVERNMENT_CUSTODY_POSITION = {"x": 2782.0, "y": 0.25, "z": -3938.0, "heading": 0.0}
 
 def _custody_position_for_facility_slot(facility: str, cell_slot: int) -> dict:
     layouts = {
         "police_civilian": (42.0, -150.0, -45.0, 2),
-        "guard_civilian": (-32.0, -450.0, -48.0, 4),
-        "guard_government": (32.0, -450.0, -48.0, 4),
+        "guard_civilian": (2718.0, 0.0, -3938.0, 4),
+        "guard_government": (2782.0, 0.0, -3938.0, 4),
     }
     center_x, base_y, center_z, floor_count = layouts.get(facility, layouts["police_civilian"])
     capacity = floor_count * 10
@@ -3879,7 +3879,7 @@ async def release_custody(target_account_id: int, actor: Account = Depends(curre
     row.active = False
     row.reason = str(row.reason)[:240] + f";released_by={actor.id}"
     profile.jail_until = 0
-    exit_position = {"x": 0.0, "y": -149.75, "z": 7.5, "heading": 0.0} if facility == "police_civilian" else {"x": 0.0, "y": -449.75, "z": 7.5, "heading": 0.0}
+    exit_position = {"x": 0.0, "y": -149.75, "z": 7.5, "heading": 0.0} if facility == "police_civilian" else {"x": 2750.0, "y": 0.25, "z": -3895.0, "heading": 0.0}
     profile.last_x, profile.last_y, profile.last_z = exit_position["x"], exit_position["y"], exit_position["z"]
     state = db.get(PlayerState, target.id)
     if state is None:
