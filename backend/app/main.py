@@ -3957,13 +3957,20 @@ def custody_status(account: Account = Depends(current_account), db: Session = De
 
 @app.post("/police/fines")
 async def issue_traffic_fine(data: FineCreateIn, actor: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
-    member = _require_law_enforcement(actor, db, minimum_public_rank=2)
-    action_faction = str(member.faction_id)
-    fine_reason = ("الحرس الجمهوري | " if action_faction == "republican_guard" else "الشرطة | ") + data.reason.strip()
+    admin_override = actor.role in ("owner", "administrator", "senior_admin") and db.get(FactionMembership, actor.id) is None
+    if admin_override:
+        member = None
+        action_faction = "police"
+        fine_reason = data.reason.strip()
+    else:
+        member = _require_law_enforcement(actor, db, minimum_public_rank=2)
+        action_faction = str(member.faction_id)
+        fine_reason = ("الحرس الجمهوري | " if action_faction == "republican_guard" else "الشرطة | ") + data.reason.strip()
     target = db.get(Account, data.target_account_id)
     if not target: raise HTTPException(404, "Player not found")
     if target.id == actor.id: raise HTTPException(400, "You cannot fine yourself")
-    _require_nearby_live_target(actor.id, target.id)
+    if not admin_override:
+        _require_nearby_live_target(actor.id, target.id)
     fine = TrafficFine(account_id=target.id, issued_by=actor.id, reason=fine_reason, amount=data.amount)
     db.add(fine)
     db.flush()
