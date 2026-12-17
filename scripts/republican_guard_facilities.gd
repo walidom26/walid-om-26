@@ -20,6 +20,8 @@ static func build_headquarters(root: Node3D, offset: Vector3) -> Array[Dictionar
     _add_headquarters_facade(root, offset)
     _add_separate_custody_wings(root, offset)
     CUSTODY_ARCHITECTURE.build_guard(root, offset)
+    _marker(root, points, offset + Vector3(-32.0, 0.08, -19.0), "استقبال سجن المواطنين", "civilian_prison")
+    _marker(root, points, offset + Vector3(32.0, 0.08, -19.0), "استقبال السجن الحكومي المشدد", "government_prison")
     _label(root, offset + Vector3(-11,2.7,-11), "بوابة الحرس ونقاط التفتيش", 23, Color(0.88,0.92,0.82))
     for slot in range(5):
         var x := -12.0 + slot * 6.0
@@ -120,7 +122,7 @@ static func _marker(root:Node3D,points:Array[Dictionary],pos:Vector3,title:Strin
         "permits":
             permission_key = "guard_checkpoint"; minimum_rank = 4
         "civilian_prison", "government_prison":
-            permission_key = "guard_custody"; minimum_rank = 4
+            permission_key = "guard_custody"; minimum_rank = 5
         "command":
             permission_key = "guard_command"; minimum_rank = 10
     var payload := {"faction":"republican_guard","point_index":points.size()}
