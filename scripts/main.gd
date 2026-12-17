@@ -319,32 +319,22 @@ func _setup_interaction_zones() -> void:
     _build_gang_territory_zones()
 
 func _create_guard_prison_island_markers() -> void:
-    var civilian_index := -1
-    var government_index := -1
-    for i in range(guard_points.size()):
-        var point: Dictionary = guard_points[i]
-        var action := str(point.get("action", ""))
-        if action == "civilian_prison":
-            civilian_index = i
-        elif action == "government_prison":
-            government_index = i
-    if civilian_index < 0 or government_index < 0:
-        push_warning("[GuardPrison] Guard prison management points are missing.")
+    if get_node_or_null("GuardCivilianPrisonIslandEntry") != null:
         return
     var civilian_zone := _create_city_marker(
         "GuardCivilianPrisonIslandEntry",
         "سجن المواطنين | الحرس الجمهوري",
-        "civilian_prison",
+        "guard_civilian_prison",
         Vector3(2718.0, 0.08, -3909.0),
-        {"faction":"republican_guard", "point_index":civilian_index},
+        {},
         Color("#D7B36A"), "E", false, 4.5
     )
     var government_zone := _create_city_marker(
         "GuardGovernmentPrisonIslandEntry",
         "السجن الحكومي المشدد | الحرس الجمهوري",
-        "government_prison",
+        "guard_government_prison",
         Vector3(2782.0, 0.08, -3909.0),
-        {"faction":"republican_guard", "point_index":government_index},
+        {},
         Color("#B77B62"), "E", false, 4.5
     )
     for zone in [civilian_zone, government_zone]:
@@ -542,6 +532,12 @@ func _on_interaction_zone_activated(zone_id: StringName, action_key: StringName,
     if action_key == &"vehicle_showroom":
         if is_instance_valid(vehicle_dealership_dashboard):
             vehicle_dealership_dashboard.call("open_dealership", str(payload.get("dealership_id", "regular")))
+        return
+    if action_key == &"guard_civilian_prison":
+        _show_guard_custody_window("civilian")
+        return
+    if action_key == &"guard_government_prison":
+        _show_guard_custody_window("government")
         return
     if action_key == &"faction_garage":
         if ApiClient.access_token.is_empty():
