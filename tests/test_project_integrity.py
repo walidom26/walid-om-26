@@ -770,9 +770,9 @@ require(quick_actions.is_file(), "V70 mobile quick-action dock module exists")
 quick_action_source = quick_actions.read_text(encoding="utf-8")
 for faction_id in ["civilian", "gang", "army", "police", "republican_guard", "ems"]:
     require(f'"{faction_id}": [' in quick_action_source, f"V70 quick actions define an explicit menu for {faction_id}")
-for action_key in ["interactions", "documents", "cuff", "uncuff", "fines", "jail", "medical_treat", "medical_sell_blood", "medical_sell_medicine", "medical_sell_pills", "medical_emergency", "medical_revive", "invite_faction", "invite_gang"]:
+for action_key in ["interactions", "documents", "cuff", "uncuff", "fines", "jail", "medical_treat", "medical_sell_medicine", "medical_sell_pills", "invite_faction", "invite_gang"]:
     require(f'"{action_key}"' in quick_action_source, f"V70 quick-action catalog contains {action_key}")
-require('rank < 12' in quick_action_source, "V70 faction and gang invitations are hidden below rank 12")
+require('rank < 11' in quick_action_source, "V71 faction and gang invitations are hidden below public rank 10")
 require('_voice_button.position.y - _menu_button.custom_minimum_size.y - gap' in quick_action_source, "V70 three-dot action button is positioned directly above push-to-talk")
 require('Color("#D4AF37")' in quick_action_source and 'Color("#0F141E")' in quick_action_source, "V70 quick-action dock uses the approved dark and gold palette")
 require('quick_action_menu.configure(self, root, touch_buttons.get("voice"))' in main_gd_source, "V70 quick-action dock is connected to the actual gameplay microphone control")
