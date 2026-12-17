@@ -348,7 +348,7 @@ func _complete_capture(zone_id: String, team_key: String, state: Dictionary) -> 
 	participant_ids.sort()
 	if owner_kind == "government":
 		capture_reward_distribution_requested.emit(zone_id, team_key, owner_kind, participant_ids, capture_event_id, reward)
-	else:
+	elif owner_kind == "gang":
 		capture_reward_distribution_requested.emit(zone_id, team_key, owner_kind, [], capture_event_id, reward)
 	var presentation := get_owner_presentation(zone_id)
 	capture_owner_presentation_changed.emit(
