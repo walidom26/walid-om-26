@@ -9,6 +9,7 @@ GUARD = (ROOT / "scripts" / "republican_guard_facilities.gd").read_text(encoding
 MAIN = (ROOT / "scripts" / "main.gd").read_text(encoding="utf-8")
 API = (ROOT / "scripts" / "systems" / "api_client.gd").read_text(encoding="utf-8")
 WANTED = (ROOT / "scripts" / "systems" / "wanted_and_reputation_system.gd").read_text(encoding="utf-8")
+V23 = (ROOT / "backend" / "app" / "factions_v23.py").read_text(encoding="utf-8")
 ARCH = (ROOT / "scripts" / "systems" / "custody_facility_architecture.gd").read_text(encoding="utf-8")
 
 
@@ -65,6 +66,7 @@ class CustodyFacilityArchitectureTests(unittest.TestCase):
         self.assertIn('@app.post("/police/custody/{target_account_id}/release")', BACKEND)
         self.assertIn('member.faction_id == "police" and facility != "police_civilian"', BACKEND)
         self.assertIn('member.faction_id == "republican_guard" and not facility.startswith("guard_")', BACKEND)
+        self.assertIn("Legacy custody booking is disabled", V23)
         self.assertIn('"/police/custody/status"', API)
         self.assertIn('"/police/custody"', API)
         self.assertIn('"/police/custody/%d/release" % target_account_id', API)
