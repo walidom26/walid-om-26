@@ -84,6 +84,7 @@ func _build() -> void:
 
     _panel = PanelContainer.new()
     _panel.name = "QuickActionsGlassPanel"
+    _panel.layout_direction = Control.LAYOUT_DIRECTION_RTL
     _panel.visible = false
     _panel.custom_minimum_size = Vector2(270, 0)
     _panel.add_theme_stylebox_override("panel", _panel_style())
@@ -97,6 +98,7 @@ func _build() -> void:
     scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
     margin.add_child(scroll)
     _column = VBoxContainer.new()
+    _column.layout_direction = Control.LAYOUT_DIRECTION_RTL
     _column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     _column.add_theme_constant_override("separation", 8)
     scroll.add_child(_column)
@@ -175,6 +177,7 @@ func _rebuild_actions() -> void:
 
     var grid := GridContainer.new()
     grid.columns = 2
+    grid.layout_direction = Control.LAYOUT_DIRECTION_RTL
     grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     grid.add_theme_constant_override("h_separation", 8)
     grid.add_theme_constant_override("v_separation", 8)
@@ -186,6 +189,7 @@ func _rebuild_actions() -> void:
         var action_key := str(item[2])
         var button := Button.new()
         button.text = str(item[0]) + "\n" + str(item[1])
+        button.alignment = HORIZONTAL_ALIGNMENT_CENTER
         button.custom_minimum_size = Vector2(112, 68)
         button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
         button.add_theme_font_size_override("font_size", 14)
