@@ -177,6 +177,24 @@ func _run() -> void:
     _check(transit_routes.size() == 2 and transit_stop_assets_valid
         and int(summary.get("transit_routes", 0)) == 2,
         "محطتا خطين حضريين بلوحات مسارات عربية وأصول مأوى مرخصة ومثبتة على الأرصفة")
+    var public_realm_districts := get_nodes_in_group("wise_city_public_realm_districts")
+    var district_furniture := get_nodes_in_group("wise_city_district_furniture")
+    _check(public_realm_districts.size() == 5
+        and int(summary.get("public_realm_districts", 0)) == 5,
+        "خمسة فضاءات عامة موزعة بين الساحة المدنية والحي الطبي والشرطة والميناء والملاهي")
+    var district_furniture_valid := district_furniture.size() == 20
+        and int(summary.get("district_furniture", 0)) == 20
+    var furnished_districts := {}
+    for furniture in district_furniture:
+        var district_id := str(furniture.get_meta("district_id", ""))
+        furnished_districts[district_id] = true
+        if str(furniture.get_meta("asset_license", "")) != "CC0 1.0":
+            district_furniture_valid = false
+        if not str(furniture.get_meta("asset_source", "")).contains("/models/props/"):
+            district_furniture_valid = false
+    _check(district_furniture_valid and furnished_districts.size() == 5,
+        "20 قطعة أثاث حضري مرخصة موزعة على خمسة أحياء مع التحقق من مصدر كل أصل")
+
     var sidewalk_body := expansion.get_node_or_null("ConnectedPedestrianSidewalkNetwork") as StaticBody3D
     _check(sidewalk_body != null and int(summary.get("sidewalk_collision_triangles", 0)) >= 2000,
         "شبكة الأرصفة لها تصادم مشاة فعلي منفصل عن تصادم الطريق")
