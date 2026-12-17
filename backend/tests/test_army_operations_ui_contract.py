@@ -44,7 +44,9 @@ def test_army_operation_api_client_covers_full_lifecycle():
 
 def test_server_checks_duty_training_unit_and_independent_command_review():
     assert 'require_v23_capability(account, db, "army.mission", "army")' in V23
-    assert 'row["assigned_account_id"]!=account.id' not in V23 or "assigned_account_id" not in V23
+    assert "if require_duty and not member.on_duty:" in V23
+    assert "unit_id != operation.unit_id" in V23
+    assert "V23ArmyOperationMember.account_id == account.id" in V23
     assert 'if not operation or operation.status != "pending_review"' in V23
     assert "if operation.leader_account_id == account.id:" in V23
     assert "points_per_member = rewards.get(operation.mission_id, 0)" in V23
