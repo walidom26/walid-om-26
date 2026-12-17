@@ -19,6 +19,7 @@ def install(app, ns):
     faction_capabilities = ns["faction_capabilities"]
     current_account = ns["current_account"]
     db_dep = ns["db_dep"]
+    write_db_dep = ns["serialized_write_db_dep"]
     live_world = ns["live_world"]
 
     class RPDocumentRequest(Base):
@@ -107,7 +108,7 @@ def install(app, ns):
                                 target_account_id=target_id, details=details[:500]))
 
     @app.post("/rp/documents/request")
-    def rp_documents_request(data: TargetIn, account=Depends(current_account), db=Depends(db_dep)):
+    def rp_documents_request(data: TargetIn, account=Depends(current_account), db=Depends(write_db_dep)):
         member = _official_member(account, db)
         if member.faction_id not in {"army", "police", "republican_guard"}:
             raise HTTPException(403, "طلب الوثائق متاح للشرطة والجيش والحرس الجمهوري")
@@ -143,7 +144,7 @@ def install(app, ns):
                               "faction_id": r.faction_id, "expires_at": r.expires_at} for r in rows]}
 
     @app.post("/rp/documents/{request_id}/respond")
-    def rp_documents_respond(request_id: int, data: DecisionIn, account=Depends(current_account), db=Depends(db_dep)):
+    def rp_documents_respond(request_id: int, data: DecisionIn, account=Depends(current_account), db=Depends(write_db_dep)):
         row = db.get(RPDocumentRequest, request_id)
         now = int(__import__("time").time())
         if not row or row.target_id != account.id:
@@ -168,7 +169,7 @@ def install(app, ns):
         return result
 
     @app.post("/rp/faction-invites")
-    def rp_faction_invite(data: InviteIn, account=Depends(current_account), db=Depends(db_dep)):
+    def rp_faction_invite(data: InviteIn, account=Depends(current_account), db=Depends(write_db_dep)):
         member = _official_member(account, db, data.faction_id, senior=True)
         target = db.get(Account, data.target_account_id)
         if not target:
@@ -196,7 +197,7 @@ def install(app, ns):
     MEDICAL_ITEM_PRICES = {"medkit": 180, "bandage": 25, "medicine": 120, "pills": 90}
 
     @app.post("/rp/medical-sales")
-    def rp_medical_sale_create(data: MedicalSaleIn, account=Depends(current_account), db=Depends(db_dep)):
+    def rp_medical_sale_create(data: MedicalSaleIn, account=Depends(current_account), db=Depends(write_db_dep)):
         member = _official_member(account, db, "ems")
         if "ems.treat" not in faction_capabilities(member):
             raise HTTPException(403, "رتبتك لا تسمح ببيع المستلزمات الطبية")
@@ -232,7 +233,7 @@ def install(app, ns):
                            "expires_at": r.expires_at} for r in rows]}
 
     @app.post("/rp/medical-sales/{sale_id}/respond")
-    def rp_medical_sale_respond(sale_id: int, data: DecisionIn, account=Depends(current_account), db=Depends(db_dep)):
+    def rp_medical_sale_respond(sale_id: int, data: DecisionIn, account=Depends(current_account), db=Depends(write_db_dep)):
         row = db.scalar(select(V71MedicalSale).where(V71MedicalSale.id == sale_id).with_for_update())
         now = int(__import__("time").time())
         if not row or row.buyer_id != account.id:
@@ -289,7 +290,7 @@ def install(app, ns):
                              "faction_id": r.faction_id, "expires_at": r.expires_at} for r in rows]}
 
     @app.post("/rp/faction-invites/{invite_id}/respond")
-    def rp_faction_invite_respond(invite_id: int, data: DecisionIn, account=Depends(current_account), db=Depends(db_dep)):
+    def rp_faction_invite_respond(invite_id: int, data: DecisionIn, account=Depends(current_account), db=Depends(write_db_dep)):
         row = db.get(RPFactionInvite, invite_id)
         now = int(__import__("time").time())
         if not row or row.target_id != account.id:
