@@ -28,6 +28,7 @@ const RACING_DASHBOARD = preload("res://scripts/systems/racing_dashboard.gd")
 const VEHICLE_DEALERSHIP_DASHBOARD = preload("res://scripts/systems/vehicle_dealership_dashboard.gd")
 const PERSONAL_GARAGE_DASHBOARD = preload("res://scripts/systems/personal_garage_dashboard.gd")
 const PROPERTY_DASHBOARD = preload("res://scripts/systems/property_dashboard.gd")
+const PROPERTY_FURNITURE_EDITOR = preload("res://scripts/systems/property_furniture_editor.gd")
 const INVENTORY_DASHBOARD = preload("res://scripts/systems/inventory_dashboard.gd")
 const LAW_ENFORCEMENT_DASHBOARD = preload("res://scripts/systems/law_enforcement_dashboard.gd")
 const INTERACTION_ZONE_SCENE = preload("res://scenes/zones/InteractionZone.tscn")
@@ -166,6 +167,7 @@ var racing_dashboard: CanvasLayer
 var vehicle_dealership_dashboard: CanvasLayer
 var personal_garage_dashboard: CanvasLayer
 var property_dashboard: CanvasLayer
+var property_furniture_editor: CanvasLayer
 var inventory_dashboard: CanvasLayer
 var law_enforcement_dashboard: CanvasLayer
 var active_emote_state := ""
@@ -264,6 +266,11 @@ func _ready() -> void:
     property_dashboard.name = "PropertyDashboard"
     add_child(property_dashboard)
     property_dashboard.configure(self)
+    property_furniture_editor = PROPERTY_FURNITURE_EDITOR.new()
+    property_furniture_editor.name = "PropertyFurnitureEditor"
+    add_child(property_furniture_editor)
+    property_furniture_editor.configure(self)
+    property_dashboard.property_selected.connect(property_furniture_editor.select_property)
     inventory_dashboard = INVENTORY_DASHBOARD.new()
     inventory_dashboard.name = "InventoryDashboard"
     add_child(inventory_dashboard)
@@ -3360,6 +3367,8 @@ func _enter_interior(display_name: String, role: String, origin: Vector3) -> voi
         return
     if role == "Apartment":
         _build_apartment_interior(offset)
+        if is_instance_valid(property_furniture_editor):
+            property_furniture_editor.set_interior_root(interior_root, offset)
         player.global_position = offset + Vector3(0,0.25,3.5)
         _set_status("شقتك في واحة ريزيدنس — اضغط دخول/خروج للعودة إلى المبنى.")
         return
@@ -4775,6 +4784,8 @@ func _show_police_fleet(payload: Dictionary) -> void:
     window.popup_centered()
 
 func _exit_interior() -> void:
+    if is_instance_valid(property_furniture_editor):
+        property_furniture_editor.clear_interior()
     if is_instance_valid(interior_root):
         interior_root.queue_free()
     interior_root = null
