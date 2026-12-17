@@ -183,6 +183,10 @@ func _toggle() -> void:
     _panel.visible = not _panel.visible
     if _panel.visible:
         _layout_controls()
+        if not ApiClient.access_token.is_empty():
+            ApiClient.fetch_rp_pending_documents()
+            ApiClient.fetch_rp_pending_faction_invites()
+            ApiClient.fetch_rp_pending_medical_sales()
 
 func _button_style(hovered: bool) -> StyleBoxFlat:
     var style := StyleBoxFlat.new()
