@@ -1054,7 +1054,7 @@ func _build_hud() -> void:
     _button(root, "فرامل", Vector2(-154, -150), Vector2(132, 58), "brake")
     _button(root, "فرملة يد", Vector2(-154, -218), Vector2(132, 58), "handbrake")
     _button(root, "أضواء", Vector2(-154, -286), Vector2(132, 58), "lights")
-    _button(root, "🎙 اضغط للتحدث", Vector2(-174, -360), Vector2(154, 58), "voice")
+    _button(root, "🎙 اضغط للتحدث", Vector2(-174, -132), Vector2(154, 58), "voice")
     var quick_action_menu := QUICK_ACTION_MENU.new()
     quick_action_menu.name = "MobileQuickActionMenu"
     root.add_child(quick_action_menu)
