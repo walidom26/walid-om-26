@@ -24,8 +24,8 @@ static func build_police(root: Node3D, offset: Vector3) -> void:
 
 static func build_guard(root: Node3D, offset: Vector3) -> void:
     # Two independent 40-cell high-security prisons on the Guard's remote island site.
-    var civilian := Vector3(-32.0, 0.0, -44.0)
-    var government := Vector3(32.0, 0.0, -44.0)
+    var civilian := Vector3(-32.0, 0.0, -48.0)
+    var government := Vector3(32.0, 0.0, -48.0)
     _compound_perimeter(root, offset, civilian, 28.0, 31.0, "GuardCivilianPrison", GOLD)
     _block_shell(root, offset, civilian, "GuardCivilianPrison", 4, 43.0, 30.0, GOLD)
     _cell_levels(root, offset, civilian, "GuardCivilianPrison", 4, 10, GOLD)
@@ -98,11 +98,11 @@ static func _cell_levels(root: Node3D, offset: Vector3, center: Vector3, prefix:
                     if bar_index == 4:
                         continue
                     var bar_z := -1.62 + float(bar_index) * 0.405
-                    _box(root, cell_name + "_Bar_%d" % bar_index, offset + cell_center + Vector3(side * -9.8, 1.85, bar_z), Vector3(0.12, 3.35, 0.12), STEEL, true, 0.78)
+                    _box(root, cell_name + "_Bar_%d" % bar_index, offset + cell_center + Vector3(side * -3.2, 1.85, bar_z), Vector3(0.12, 3.35, 0.12), STEEL, true, 0.78)
                 _box(root, cell_name + "_GateLintel", offset + cell_center + Vector3(side * -9.8, 3.72, 0), Vector3(0.18, 0.22, 3.7), accent, false, 0.62)
-                _box(root, cell_name + "_Bed", offset + cell_center + Vector3(side * 14.4, 0.55, -0.75), Vector3(2.5, 0.45, 1.15), STEEL, false, 0.32)
-                _box(root, cell_name + "_Bench", offset + cell_center + Vector3(side * 14.2, 0.42, 0.95), Vector3(2.1, 0.36, 0.55), DARK, false, 0.42)
-                _box(root, cell_name + "_Sanitary", offset + cell_center + Vector3(side * 11.5, 0.32, 1.15), Vector3(0.7, 0.55, 0.75), Color(0.72, 0.76, 0.77), false, 0.08)
+                _box(root, cell_name + "_Bed", offset + cell_center + Vector3(side * 1.4, 0.55, -0.75), Vector3(2.5, 0.45, 1.15), STEEL, false, 0.32)
+                _box(root, cell_name + "_Bench", offset + cell_center + Vector3(side * 1.4, 0.42, 0.95), Vector3(2.1, 0.36, 0.55), DARK, false, 0.42)
+                _box(root, cell_name + "_Sanitary", offset + cell_center + Vector3(side * -1.5, 0.32, 1.15), Vector3(0.7, 0.55, 0.75), Color(0.72, 0.76, 0.77), false, 0.08)
                 _box(root, cell_name + "_Camera", offset + cell_center + Vector3(0, 3.35, -1.45), Vector3(0.42, 0.22, 0.28), DARK, false, 0.7)
 
 static func _intake_and_services(root: Node3D, offset: Vector3, center: Vector3, prefix: String, accent: Color, high_security: bool) -> void:
