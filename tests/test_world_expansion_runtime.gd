@@ -101,11 +101,23 @@ func _run() -> void:
     _check(get_nodes_in_group("wise_city_capture_mountain_terrain").size() == 1
         and get_nodes_in_group("wise_city_capture_supply_crates").size() == 1,
         "تضاريس الجبل وصندوق الذخيرة ذي إعادة الظهور مسجلان")
+    var ascent_routes := get_nodes_in_group("wise_city_capture_mountain_routes")
+    var route_names := {}
+    for route_step in ascent_routes:
+        route_names[str(route_step.get_meta("ascent_route", ""))] = true
+    _check(ascent_routes.size() == 30 and route_names.size() == 3,
+        "الجبل يضم ثلاثة مسارات صعود منفصلة بعشر درجات لكل مسار")
+    _check(get_nodes_in_group("wise_city_capture_watchtowers").size() == 1
+        and get_nodes_in_group("wise_city_capture_abandoned_tents").size() == 1
+        and get_nodes_in_group("wise_city_capture_sniper_spots").size() == 1,
+        "برج مراقبة خشبي وخيمة مهجورة ونقطة قنص مرتفعة")
     _check(get_nodes_in_group("wise_city_capture_climbable_buildings").size() == 3
         and get_nodes_in_group("wise_city_capture_wrecked_vehicles").size() == 8,
         "المدينة تضم ثلاثة مبانٍ قابلة للصعود وثماني مركبات محطمة")
     _check(get_nodes_in_group("wise_city_capture_cover").size() == 26,
         "المدينة تضم 26 نقطة تغطية موزعة بين السيارات والحواجز والعناصر الثانوية")
+    _check(get_nodes_in_group("wise_city_capture_city_barriers").size() == 6,
+        "المدينة تضم ستة حواجز طرق ذات تصادم فعلي")
     _check(get_nodes_in_group("wise_city_capture_port_containers").size() == 45
         and get_nodes_in_group("wise_city_capture_control_lanes").size() == 3
         and get_nodes_in_group("wise_city_capture_heavy_trucks").size() == 2,
