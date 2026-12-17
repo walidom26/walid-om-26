@@ -774,6 +774,8 @@ def install(app, ns):
             raise HTTPException(403, "رتبتك أو وحدتك لا تسمح بهذه العملية")
         if not db.scalar(select(V23FactionTraining.id).where(V23FactionTraining.account_id == account.id, V23FactionTraining.course_id == cfg["course"], V23FactionTraining.passed == True)):
             raise HTTPException(403, "يجب اجتياز الدورة المطلوبة قبل استلام العملية")
+        # Serialize concurrent starts for the same character on PostgreSQL.
+        db.scalar(select(Account.id).where(Account.id == account.id).with_for_update())
         active_member = db.scalar(select(V23ArmyOperationMember).join(V23ArmyOperation, V23ArmyOperation.id == V23ArmyOperationMember.operation_id).where(V23ArmyOperationMember.account_id == account.id, V23ArmyOperation.status.in_(["active", "pending_review"])).limit(1))
         if active_member:
             raise HTTPException(409, "لديك عملية عسكرية نشطة أو بانتظار المراجعة")
@@ -800,6 +802,8 @@ def install(app, ns):
             raise HTTPException(403, "يجب أن تجتاز الدورة المطلوبة قبل الانضمام إلى العملية")
         if db.scalar(select(V23ArmyOperationMember.id).where(V23ArmyOperationMember.operation_id == operation_id, V23ArmyOperationMember.account_id == account.id)):
             raise HTTPException(409, "أنت عضو بالفعل في هذه العملية")
+        # A character cannot join two concurrent operations from parallel requests.
+        db.scalar(select(Account.id).where(Account.id == account.id).with_for_update())
         active_member = db.scalar(select(V23ArmyOperationMember).join(V23ArmyOperation, V23ArmyOperation.id == V23ArmyOperationMember.operation_id).where(V23ArmyOperationMember.account_id == account.id, V23ArmyOperation.status.in_(["active", "pending_review"])).limit(1))
         if active_member:
             raise HTTPException(409, "أنت مشارك في عملية أخرى")
