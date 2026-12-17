@@ -1436,13 +1436,14 @@ func _show_nearby_quick_action_picker(payload: Dictionary) -> void:
         if target_id <= 0:
             continue
         var display_name := str(item.get("display_name", "لاعب"))
+        var target_faction := str(item.get("faction_id", "civilian"))
         var distance := float(item.get("distance_m", 0.0))
         var target_button := Button.new()
         target_button.text = "%s  •  %.1f م" % [display_name, distance]
         target_button.custom_minimum_size.y = 42
         target_button.pressed.connect(func():
             dialog.hide()
-            _execute_nearby_quick_action(action_key, target_id, display_name)
+            _execute_nearby_quick_action(action_key, target_id, display_name, target_faction)
             dialog.queue_free()
         )
         list.add_child(target_button)
@@ -1461,7 +1462,7 @@ func _show_nearby_quick_action_picker(payload: Dictionary) -> void:
     dialog.popup_centered()
 
 
-func _execute_nearby_quick_action(action_key: String, target_id: int, display_name: String) -> void:
+func _execute_nearby_quick_action(action_key: String, target_id: int, display_name: String, target_faction: String = "civilian") -> void:
     pending_quick_action = ""
     var request_error: Error = ERR_INVALID_PARAMETER
     match action_key:
@@ -1478,7 +1479,7 @@ func _execute_nearby_quick_action(action_key: String, target_id: int, display_na
             _show_quick_fine_dialog(target_id, display_name)
             return
         "jail":
-            _show_quick_jail_dialog(target_id, display_name)
+            _show_quick_jail_dialog(target_id, display_name, target_faction)
             return
         "medical_treat":
             request_error = ApiClient.treat_v23_ems_patient(target_id, "علاج ميداني")
@@ -1532,7 +1533,7 @@ func _show_quick_fine_dialog(target_id: int, display_name: String) -> void:
     dialog.popup_centered()
 
 
-func _show_quick_jail_dialog(target_id: int, display_name: String) -> void:
+func _show_quick_jail_dialog(target_id: int, display_name: String, target_faction: String = "civilian") -> void:
     var dialog := Window.new()
     dialog.title = "إيداع السجن — " + display_name
     dialog.size = Vector2i(350, 290)
@@ -1550,6 +1551,8 @@ func _show_quick_jail_dialog(target_id: int, display_name: String) -> void:
     facility.add_item("السجن المدني", 0)
     if faction_id == "republican_guard":
         facility.add_item("السجن الحكومي", 1)
+        var protected_target := target_faction in ["police", "army", "ems", "medical", "government", "republican_guard", "mechanic", "taxi", "media"]
+        facility.select(1 if protected_target else 0)
     column.add_child(facility)
     var reason := LineEdit.new()
     reason.placeholder_text = "سبب الإيداع"
@@ -1680,11 +1683,12 @@ func _show_emote_window() -> void:
     emoji_grid.add_theme_constant_override("v_separation", 5)
     column.add_child(emoji_grid)
     for emoji in ["😀", "😃", "😄", "😁", "😆", "😅", "🤣", "😂", "🙂", "🙃", "😉", "😊", "😍", "🥰", "😘", "😎", "🤩", "🥳", "😏", "😢", "😭", "😡", "🤬", "😱", "😴", "🤔", "🤫", "🤗", "😇", "🤝", "🙏", "👏", "🙌", "👍", "👎", "👊", "✊", "🤟", "🤘", "👌", "❤️", "🧡", "💛", "💚", "💙", "💜", "🖤", "💔", "💖", "🔥", "💯", "✨", "⭐", "🎉", "🎊", "🏆", "⚽", "🏎️", "🚗", "🚕", "🚓", "🚑", "🚒", "🚁", "✈️", "🚢", "🏍️", "🛠️", "💊", "💉", "🩺", "🏥", "🚨", "⚠️", "✅", "❌", "⛔", "🔒", "🔑", "📱", "💰", "💎", "🌹", "☀️", "🌙", "☕", "🍔", "🍕", "🎮", "🎵", "📸", "👮", "🫡"]:
+        var emoji_text := str(emoji)
         var emoji_button := Button.new()
-        emoji_button.text = emoji
+        emoji_button.text = emoji_text
         emoji_button.custom_minimum_size = Vector2(48, 42)
         emoji_button.pressed.connect(func():
-            var emoji_error: Error = ApiClient.send_world_chat("nearby", emoji)
+            var emoji_error: Error = ApiClient.send_world_chat("nearby", emoji_text)
             if emoji_error == OK:
                 _set_status("تم إرسال الإيموجي للاعبين القريبين.")
             else:
