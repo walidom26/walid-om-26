@@ -12,7 +12,36 @@ func _run() -> void:
     var packed := load("res://scenes/main.tscn") as PackedScene
     if packed == null:
         _fail("تعذر تحميل المشهد الرئيسي")
-        _finish()
+        var commercial_entrances := get_nodes_in_group("wise_city_commercial_entrances")
+    var commercial_entry_areas := get_nodes_in_group("wise_city_building_entry_areas")
+    var entrance_ids := {}
+    var entrances_have_visuals_and_volumes := true
+    for portal in commercial_entrances:
+        var venue_id := str(portal.get_meta("venue_id", ""))
+        entrance_ids[venue_id] = true
+        if portal.get_node_or_null("BrushedGoldDoorJamb") == null \
+            or portal.get_node_or_null("GoldPortalHeader") == null \
+            or portal.get_node_or_null("TintedGlassEntranceDoor") == null \
+            or portal.get_node_or_null("IlluminatedEntranceThreshold") == null \
+            or portal.get_node_or_null("CommercialEntryInteractionArea/PlayerAccessVolume") == null:
+            entrances_have_visuals_and_volumes = false
+    var entry_area_ids := {}
+    for entry_area in commercial_entry_areas:
+        entry_area_ids[str(entry_area.get_meta("venue_id", ""))] = true
+        _check(entry_area is Area3D and entry_area.monitoring,
+            "منطقة دخول تجارية قابلة للرصد لكل منشأة")
+    _check(commercial_entrances.size() >= 20 and entrance_ids.size() == commercial_entrances.size(),
+        "مداخل تجارية مستقلة بمعرّفات منشآت فريدة (%d)" % commercial_entrances.size())
+    _check(entrances_have_visuals_and_volumes and entry_area_ids.size() == commercial_entrances.size(),
+        "كل مدخل يضم قوائم ذهبية وزجاجاً وعتبة مضاءة وحجم تفاعل ثلاثي الأبعاد")
+    for portal in commercial_entrances:
+        var venue_id := str(portal.get_meta("venue_id", ""))
+        _check(entry_area_ids.has(venue_id)
+            and str(portal.get_meta("interior_transition", "")) == "not_connected"
+            and str(portal.get_meta("authority", "")) == "server_required",
+            "مدخل %s معلّم بوضوح كنقطة وصول تنتظر ربط انتقال داخلي موثوق" % venue_id)
+
+    _finish()
         return
 
     var game := packed.instantiate()
