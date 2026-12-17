@@ -501,7 +501,7 @@ require("extends Area3D" in zone_script and "body_entered.connect" in zone_scrip
 require("TorusMesh.new()" in zone_script and "emission_enabled = true" in zone_script and "Label3D.new()" in zone_script, "interaction markers use glowing 3D ring and floating icon")
 require('"#0088FF"' in zone_catalog and '"#2B303A"' in zone_catalog and '"#00C853"' in zone_catalog and '"#FF1744"' in zone_catalog and '"#FF6D00"' in zone_catalog and '"#FFD600"' in zone_catalog, "all six interaction category colors are catalogued")
 require('"police_custody"' in zone_catalog and '"guard_checkpoint"' in zone_catalog and '"weapon_shop"' in zone_catalog and '"appearance_clinic"' in zone_catalog and '"gang_turf"' in zone_catalog and '"player_trade"' in zone_catalog, "faction and city interaction templates are catalogued")
-require("func can_access_zone" in permission_manager and "FACTION_DATA.MAX_RANK" in player_data and "const MAX_RANK := 14" in faction_data, "rank checks support the fourteen-rank faction model")
+require("func can_access_zone" in permission_manager and "FACTION_DATA.MAX_RANK" in player_data and "const MAX_RANK := 13" in faction_data, "rank checks support the zero-based public rank range 0–13")
 require("debug_profile_enabled" in player_data and "set_debug_faction_rank" in permission_manager, "opt-in faction test profile supports faction and rank switching")
 require("parking_style" in zone_script and '"P"' in main_gd, "personal parking bay has visible white parking markings")
 require("can_spawn_personal_vehicle" in main_gd and "intersect_shape" in main_gd, "personal vehicle spawn checks parking proximity and physical clearance")
