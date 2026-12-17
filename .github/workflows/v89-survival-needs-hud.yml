@@ -27,7 +27,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Install pytest test runner
+        run: python -m pip install --disable-pip-version-check pytest
       - name: Validate V89 server-authoritative needs HUD
-        run: python tests/test_survival_needs_hud.py
+        run: python -m pytest -q tests/test_survival_needs_hud.py
       - name: Validate elapsed decay before food and drink consumption
-        run: python backend/tests/test_v89_needs_decay.py
+        run: python -m pytest -q backend/tests/test_v89_needs_decay.py
