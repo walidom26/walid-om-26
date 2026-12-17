@@ -49,6 +49,19 @@ class AndroidBuildWorkflowTests(unittest.TestCase):
         self.assertIn("Retry Android debug APK export after transient dependency throttling", self.workflow)
         self.assertEqual(self.workflow.count("uses: firebelley/godot-export@v6.0.0"), 2)
 
+    def test_makehuman_and_charactercreator_assets_are_dequantized_before_import(self):
+        step = self.workflow.split("Dequantize CharacterCreator and MakeHuman assets for Godot", 1)[1].split("Clear stale Godot import cache", 1)[0]
+        for directory in (
+            "assets/models/characters/charactercreator_cc0",
+            "assets/models/clothing/charactercreator_cc0",
+            "assets/models/characters/makehuman/body",
+            "assets/models/characters/makehuman/clothing",
+            "assets/models/characters/makehuman/hair",
+        ):
+            self.assertIn(directory, step)
+        self.assertIn("gltf-transform dequantize", step)
+        self.assertIn("KHR_mesh_quantization", step)
+
     def test_chunked_in_app_content_pipeline_is_checked_before_export(self):
         self.assertIn("python3 tests/test_content_delivery_pipeline.py", self.workflow)
         self.assertIn("Create resumable in-app content release chunks and manifest", self.workflow)
