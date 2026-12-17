@@ -97,3 +97,31 @@ def test_wallet_and_listing_mutations_keep_ledger_entries():
     assert "db.add(WalletTransaction" in bid
     assert "db.add(WalletTransaction" in buy
     assert "db.add(WalletTransaction" in cancel
+
+def test_auction_board_is_authenticated_server_scoped_and_hides_seller_ids():
+    source = source_for("auction_list")
+    assert "account:Account=Depends(current_account)" in source
+    assert "Account.server_id==account.server_id" in source
+    assert '"seller_name":' in source
+    assert '"seller_id":' not in source
+
+
+def test_auction_bid_and_buy_now_reject_other_server_participants():
+    for name in ("auction_bid", "auction_buy_now"):
+        source = source_for(name)
+        assert "seller_account=db.get(Account,row.seller_id)" in source
+        assert "seller_account.server_id!=account.server_id" in source
+        assert "highest_account.server_id!=account.server_id" in source
+
+
+def test_expired_auction_settlement_refunds_cross_server_escrow():
+    source = source_for("settle_expired_auctions")
+    assert "seller_account=db.get(Account,row.seller_id)" in source
+    assert "buyer_account=db.get(Account,row.highest_bidder_id)" in source
+    assert "seller_account.server_id!=buyer_account.server_id" in source
+    assert 'kind="auction_refund"' in source
+
+
+def test_auction_board_api_request_uses_character_authentication():
+    api = (ROOT / "scripts" / "systems" / "api_client.gd").read_text(encoding="utf-8")
+    assert 'return _send("auction_list", "/auction/listings", HTTPClient.METHOD_GET, {}, true)' in api
