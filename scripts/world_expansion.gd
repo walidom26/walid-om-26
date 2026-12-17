@@ -1993,6 +1993,8 @@ func _create_onestate_capture_points() -> void:
 		area.set_meta("capture_zone_id", zone_id)
 		area.set_meta("control_point_name", str(config["name"]))
 		area.set_meta("capture_mode", "server_authoritative_faction_control")
+		area.set_meta("combat_policy", "pvp_when_contested")
+		area.set_meta("combat_state_authority", "server_required")
 		area.set_meta("capture_radius_m", float(config["radius"]))
 		area.set_meta("capture_diameter_m", float(config["radius"]) * 2.0)
 		area.set_meta("combat_envelope_diameter_m", float(config["combat_diameter"]))
@@ -2120,6 +2122,8 @@ func _create_capture_mountain_environment(center: Vector3, mountain_height: floa
 	hill.name = "MountainCaptureHill"
 	hill.position = center
 	hill.add_to_group("wise_city_capture_mountain_terrain")
+	hill.set_meta("height_m", mountain_height)
+	hill.set_meta("base_diameter_m", 264.0)
 	var hill_mesh := MeshInstance3D.new()
 	hill_mesh.name = "RockyMountainDome"
 	var sphere := SphereMesh.new()
@@ -2395,7 +2399,7 @@ func _create_capture_port_environment(center: Vector3) -> void:
 		truck.add_to_group("wise_city_capture_heavy_trucks")
 	for i in range(12):
 		_add_capture_static_box(port, "PortWoodenCargoCrate_%02d" % (i + 1),
-			Vector3(-22.0 + float(i % 4) * 14.0, 1.0, 48.0 + float(i / 4) * 5.0),
+			Vector3(-22.0 + float(i % 4) * 14.0, 1.0, 48.0 + float(floori(float(i) / 4.0)) * 5.0),
 			Vector3(2.4, 2.0, 2.4), _colored_material(Color("#76583f"), 0.92, 0.0))
 	var lookout := _add_capture_static_box(port, "PortContainerTopLookout",
 		Vector3(0.0, 10.0, -8.0), Vector3(10.0, 0.5, 7.0), _get_material(METAL), true)
