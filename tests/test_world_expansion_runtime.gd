@@ -204,6 +204,17 @@ func _run() -> void:
     _check(crosswalk_stripes_valid,
         "كل تقاطع يضم 28 شريط عبور ومساحات انتقال حجرية عند زوايا التقاطعات")
 
+    var tactile_studs := expansion.get_node_or_null("CrosswalkTactileWarningStuds") as MultiMeshInstance3D
+    var safety_bollards := expansion.get_node_or_null("CrosswalkSafetyBollards") as MultiMeshInstance3D
+    _check(tactile_studs != null and tactile_studs.multimesh != null
+        and tactile_studs.multimesh.instance_count == 864
+        and int(summary.get("crosswalk_tactile_studs", 0)) == 864,
+        "864 نتوءاً ملموساً للتحذير الأرضي موزعة على بلاطات عبور المشاة")
+    _check(safety_bollards != null and safety_bollards.multimesh != null
+        and safety_bollards.multimesh.instance_count == 36
+        and int(summary.get("crosswalk_safety_bollards", 0)) == 36,
+        "36 حاجز حماية معدني عاكس عند زوايا المعابر بعيداً عن مسارات العبور")
+
     _check(expansion.get_node_or_null("OpenOcean") != null,
         "وجود البحر المفتوح حول اليابسة والجزر")
     _check(expansion.get_node_or_null("ContinuousMetroMainland") != null,
