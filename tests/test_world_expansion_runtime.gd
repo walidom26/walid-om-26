@@ -167,6 +167,10 @@ func _run() -> void:
         capture_service.call("set_street_control", "city", "gang:test_city", "city_street_01", true)
         capture_service.call("set_street_control", "city", "gang:test_city", "city_street_02", true)
         capture_service.call("set_street_control", "city", "gang:test_city", "city_street_03", true)
+        _check(not capture_service.call("set_street_control", "city", "gang:test_city", "port_lane_01", true),
+            "رفض احتساب ممر الميناء ضمن شوارع استيلاء المدينة")
+        _check(not capture_service.call("set_street_control", "city", "gang:test_city", "fake_street", true),
+            "رفض معرّفات الشوارع غير الموجودة في الخريطة")
         capture_service.call("player_enter_zone", "city", 9201, "gang", "test_city", true)
         capture_service.call("_process", 1.5)
         var city_state: Dictionary = capture_service.call("get_zone_state", "city")
