@@ -122,7 +122,7 @@ def install(app, ns):
                                 target_account_id=target_id, details=details[:500]))
 
     @app.post("/rp/documents/request")
-    def rp_documents_request(data: DocumentRequestIn, account=Depends(current_account), db=Depends(write_db_dep)):
+    async def rp_documents_request(data: DocumentRequestIn, account=Depends(current_account), db=Depends(write_db_dep)):
         member = _official_member(account, db)
         if member.faction_id not in {"army", "police", "republican_guard"}:
             raise HTTPException(403, "طلب الوثائق متاح للشرطة والجيش والحرس الجمهوري")
@@ -149,6 +149,7 @@ def install(app, ns):
         _log(db, account, member.faction_id, "documents.request", target.id, "document=" + data.document_type)
         db.commit()
         db.refresh(row)
+        await live_world.notify_account(target.id, {"type":"rp_document_request_notice","request_id":row.id,"faction_id":member.faction_id,"document_type":data.document_type})
         return {"success": True, "request_id": row.id, "status": row.status, "expires_at": row.expires_at}
 
     @app.get("/rp/documents/pending")
@@ -199,7 +200,7 @@ def install(app, ns):
         }
 
     @app.post("/rp/documents/{request_id}/respond")
-    def rp_documents_respond(request_id: int, data: DecisionIn, account=Depends(current_account), db=Depends(write_db_dep)):
+    async def rp_documents_respond(request_id: int, data: DecisionIn, account=Depends(current_account), db=Depends(write_db_dep)):
         row = db.get(RPDocumentRequest, request_id)
         now = int(__import__("time").time())
         if not row or row.target_id != account.id:
@@ -214,10 +215,12 @@ def install(app, ns):
         row.responded_at = now
         _log(db, account, row.faction_id, "documents.respond", row.requester_id, row.status)
         db.commit()
+        notice_type = "rp_document_accepted" if data.accepted else "rp_document_declined"
+        await live_world.notify_account(row.requester_id, {"type":notice_type,"request_id":row.id,"target_id":account.id})
         return {"success": True, "status": row.status}
 
     @app.post("/rp/faction-invites")
-    def rp_faction_invite(data: InviteIn, account=Depends(current_account), db=Depends(write_db_dep)):
+    async def rp_faction_invite(data: InviteIn, account=Depends(current_account), db=Depends(write_db_dep)):
         member = _official_member(account, db, data.faction_id, senior=True)
         target = db.get(Account, data.target_account_id)
         if not target:
@@ -240,12 +243,13 @@ def install(app, ns):
         _log(db, account, member.faction_id, "faction.invite", target.id, "دعوة مباشرة تنتظر قبول اللاعب")
         db.commit()
         db.refresh(row)
+        await live_world.notify_account(target.id, {"type":"rp_faction_invite_notice","invite_id":row.id,"faction_id":member.faction_id})
         return {"success": True, "invite_id": row.id, "status": row.status, "expires_at": row.expires_at}
 
     MEDICAL_ITEM_PRICES = {"medkit": 180, "bandage": 25, "medicine": 120, "pills": 90}
 
     @app.post("/rp/medical-sales")
-    def rp_medical_sale_create(data: MedicalSaleIn, account=Depends(current_account), db=Depends(write_db_dep)):
+    async def rp_medical_sale_create(data: MedicalSaleIn, account=Depends(current_account), db=Depends(write_db_dep)):
         member = _official_member(account, db, "ems")
         if "ems.treat" not in faction_capabilities(member):
             raise HTTPException(403, "رتبتك لا تسمح ببيع المستلزمات الطبية")
@@ -267,6 +271,7 @@ def install(app, ns):
              f"item={data.item_id};quantity={data.quantity};total={unit_price * data.quantity}")
         db.commit()
         db.refresh(row)
+        await live_world.notify_account(target.id, {"type":"rp_medical_sale_notice","sale_id":row.id,"seller_id":account.id,"item_id":row.item_id,"quantity":row.quantity,"total":unit_price * row.quantity})
         return {"success": True, "sale_id": row.id, "item_id": row.item_id,
                 "quantity": row.quantity, "total": unit_price * row.quantity, "status": row.status}
 
@@ -365,7 +370,7 @@ def install(app, ns):
 
 
     @app.post("/rp/gang-invites")
-    def rp_gang_invite(data: TargetIn, account=Depends(current_account), db=Depends(write_db_dep)):
+    async def rp_gang_invite(data: TargetIn, account=Depends(current_account), db=Depends(write_db_dep)):
         gang = db.execute(text(
             "SELECT g.id AS gang_id,g.name AS gang_name,m.rank AS rank "
             "FROM v24_gang_members m JOIN v24_gangs g ON g.id=m.gang_id "
@@ -402,7 +407,9 @@ def install(app, ns):
             "AND invitee_id=:tid AND status='pending' ORDER BY id DESC LIMIT 1"
         ), {"gid": gang["gang_id"], "iid": account.id, "tid": target.id}).mappings().first()
         db.commit()
-        return {"success": True, "invite_id": int(invite_row["id"]) if invite_row else 0, "status": "pending"}
+        invite_id = int(invite_row["id"]) if invite_row else 0
+        await live_world.notify_account(target.id, {"type":"rp_gang_invite_notice","invite_id":invite_id,"gang_name":str(gang["gang_name"])})
+        return {"success": True, "invite_id": invite_id, "status": "pending"}
 
     @app.get("/rp/gang-invites/pending")
     def rp_gang_invites_pending(account=Depends(current_account), db=Depends(db_dep)):
@@ -416,7 +423,7 @@ def install(app, ns):
         return {"invites": [dict(row) for row in rows]}
 
     @app.post("/rp/gang-invites/{invite_id}/respond")
-    def rp_gang_invite_respond(invite_id: int, data: DecisionIn, account=Depends(current_account), db=Depends(write_db_dep)):
+    async def rp_gang_invite_respond(invite_id: int, data: DecisionIn, account=Depends(current_account), db=Depends(write_db_dep)):
         now = int(__import__("time").time())
         invite = db.execute(text(
             "SELECT * FROM v24_gang_invites WHERE id=:iid AND invitee_id=:aid "
@@ -440,6 +447,7 @@ def install(app, ns):
         else:
             db.execute(text("UPDATE v24_gang_invites SET status='declined' WHERE id=:iid"), {"iid": invite_id})
         db.commit()
+        await live_world.notify_account(int(invite["inviter_id"]), {"type":"rp_gang_invite_response","invitee_id":account.id,"accepted":bool(data.accepted)})
         return {"success": True, "status": "accepted" if data.accepted else "declined"}
 
     @app.get("/rp/gang-profile")
