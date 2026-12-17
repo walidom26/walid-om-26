@@ -1025,6 +1025,10 @@ func revive_player(target_account_id: int) -> Error:
     if target_account_id <= 0: return ERR_INVALID_PARAMETER
     return _send("medical_revive", "/medical/revive", HTTPClient.METHOD_POST, {"target_account_id":target_account_id}, true)
 
+func fetch_nearby_players(radius_m: float = 12.0) -> Error:
+    if radius_m < 1.0 or radius_m > 20.0: return ERR_INVALID_PARAMETER
+    return _send("nearby_players", "/rp/nearby-players?radius=" + str(radius_m), HTTPClient.METHOD_GET, {}, true)
+
 func police_set_restraint(target_account_id: int, action: String, reason: String) -> Error:
     if target_account_id <= 0 or not action in ["cuff", "uncuff"] or reason.strip_edges().length() < 5: return ERR_INVALID_PARAMETER
     return _send("police_restraints", "/police/restraints", HTTPClient.METHOD_POST, {"target_account_id":target_account_id,"action":action,"reason":reason.strip_edges()}, true)
