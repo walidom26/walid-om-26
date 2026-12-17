@@ -361,6 +361,9 @@ func fetch_v23_police_custody_self() -> Error:
 func fetch_v23_police_custody_roster() -> Error:
     return _send("v23_police_custody_roster", "/police/custody", HTTPClient.METHOD_GET, {}, true)
 
+func fetch_guard_custody_roster() -> Error:
+    return _send("guard_custody_roster", "/police/custody", HTTPClient.METHOD_GET, {}, true)
+
 func book_v23_police_custody(target_account_id: int, reason: String, duration_seconds: int) -> Error:
     var clean := reason.strip_edges()
     if target_account_id <= 0 or clean.length() < 5 or clean.length() > 500 or duration_seconds < 60 or duration_seconds > 86400: return ERR_INVALID_PARAMETER
