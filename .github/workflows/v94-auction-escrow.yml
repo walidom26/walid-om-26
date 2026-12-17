@@ -25,5 +25,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Validate auction escrow, refunds and ownership transfer
-        run: python backend/tests/test_v94_auction_escrow.py
+      - name: Install pytest test runner
+        run: python -m pip install --disable-pip-version-check pytest
+      - name: Validate auction escrow, refunds, ownership transfer and server isolation
+        run: python -m pytest -q backend/tests/test_v94_auction_escrow.py
