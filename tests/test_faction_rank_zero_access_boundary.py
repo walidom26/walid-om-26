@@ -30,3 +30,9 @@ def test_permission_hint_does_not_raise_rank_zero_to_rank_one():
 
 def test_client_permission_manager_remains_hint_only():
     assert "Every gameplay action must still be validated by the API." in PERMISSION_MANAGER
+
+def test_guard_headquarters_zone_minimums_match_rank_authority():
+    guard_hq = (ROOT / "scripts/republican_guard_facilities.gd").read_text(encoding="utf-8")
+    assert "var minimum_rank := 0" in guard_hq
+    assert '"missions":\\n            permission_key = "guard_site"; minimum_rank = 3' in guard_hq
+    assert '"records":\\n            permission_key = "guard_site"; minimum_rank = 5' in guard_hq
