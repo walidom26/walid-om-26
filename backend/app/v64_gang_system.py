@@ -644,17 +644,30 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
         ), {"q": data.quantity, "t": now(), "g": gang_id, "i": data.item_key})
         if changed.rowcount != 1:
             raise HTTPException(409, "Insufficient gang stock")
-        row = db.execute(__import__("sqlalchemy").text(
-            "SELECT id FROM player_inventory WHERE account_id=:a AND item_id=:i LIMIT 1"
-        ), {"a": account.id, "i": data.item_key}).first()
-        if row:
+        if data.item_key in ("smg_ammo", "rifle_ammo"):
+            weapon_id = "smg" if data.item_key == "smg_ammo" else "rifle"
+            loadout = db.execute(__import__("sqlalchemy").text(
+                "SELECT reserve_ammo FROM v24_loadouts WHERE account_id=:a AND weapon_id=:w"
+            ), {"a": account.id, "w": weapon_id}).first()
+            if loadout is None:
+                raise HTTPException(409, "Equip the matching weapon before withdrawing its ammunition")
+            if int(loadout[0]) + data.quantity > 1000:
+                raise HTTPException(409, "Weapon reserve ammunition capacity would be exceeded")
             db.execute(__import__("sqlalchemy").text(
-                "UPDATE player_inventory SET quantity=quantity+:q WHERE id=:id"
-            ), {"q": data.quantity, "id": row[0]})
+                "UPDATE v24_loadouts SET reserve_ammo=reserve_ammo+:q,updated_at=:t WHERE account_id=:a AND weapon_id=:w"
+            ), {"q": data.quantity, "t": now(), "a": account.id, "w": weapon_id})
         else:
-            db.execute(__import__("sqlalchemy").text(
-                "INSERT INTO player_inventory(account_id,item_id,quantity) VALUES(:a,:i,:q)"
-            ), {"a": account.id, "i": data.item_key, "q": data.quantity})
+            row = db.execute(__import__("sqlalchemy").text(
+                "SELECT id FROM player_inventory WHERE account_id=:a AND item_id=:i LIMIT 1"
+            ), {"a": account.id, "i": data.item_key}).first()
+            if row:
+                db.execute(__import__("sqlalchemy").text(
+                    "UPDATE player_inventory SET quantity=quantity+:q WHERE id=:id"
+                ), {"q": data.quantity, "id": row[0]})
+            else:
+                db.execute(__import__("sqlalchemy").text(
+                    "INSERT INTO player_inventory(account_id,item_id,quantity) VALUES(:a,:i,:q)"
+                ), {"a": account.id, "i": data.item_key, "q": data.quantity})
         db.add(GangStockWithdrawal(reference=data.reference, gang_id=gang_id,
             account_id=account.id, item_key=data.item_key, quantity=data.quantity, created_at=now()))
         audit(db, gang_id, account.id, "stock.withdraw",
