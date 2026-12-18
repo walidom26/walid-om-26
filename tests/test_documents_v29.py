@@ -12,7 +12,7 @@ for method in ["fetch_v29_document_wallet", "present_v29_document", "request_v29
                "fetch_v29_document_requests", "fetch_v29_outgoing_document_requests",
                "decide_v29_document_request"]:
     assert f"func {method}(" in api, f"missing API bridge: {method}"
-assert "register_v29(app" in main
+assert "register_v29(app" in (ROOT / "backend/app/main.py").read_text(encoding="utf-8")
 assert "DOCUMENT_WALLET_DASHBOARD" in main
 assert "work_record" in ui and "property_ownership" in ui and "vehicle_specs" in ui
 assert "On-duty Police, Army or Republican Guard" in backend
