@@ -23,3 +23,26 @@ func court_records() -> Error:
     return ApiClient._send("v24_court_records", "/v24/court/records", HTTPClient.METHOD_GET, {}, true)
 func v24_audit() -> Error:
     return ApiClient._send("v24_audit", "/v24/audit", HTTPClient.METHOD_GET, {}, true)
+
+
+# V64 gang rooms and shared progression. Client supplies no gang or room identity.
+func gang_profile_v64() -> Error:
+    return ApiClient.v64_gang_me()
+func gang_enter_headquarters_v64() -> Error:
+    return ApiClient.v64_gang_enter()
+func gang_ranking_v64(limit := 50) -> Error:
+    return ApiClient.v64_gang_top(limit)
+func gang_boards_v64(limit := 20) -> Error:
+    return ApiClient.v64_gang_boards(limit)
+func gang_deposit_v64(amount: int, idempotency_reference: String) -> Error:
+    return ApiClient.v64_gang_deposit(amount, idempotency_reference)
+func gang_rank_change_v64(target_account_id: int, rank: String, reason: String) -> Error:
+    return ApiClient.v64_gang_change_rank(target_account_id, rank, reason)
+func gang_shop_v64() -> Error:
+    return ApiClient.v64_gang_shop()
+func gang_purchase_v64(item_key: String, idempotency_reference: String) -> Error:
+    return ApiClient.v64_gang_purchase(item_key, idempotency_reference)
+func gang_ledger_v64(limit := 50) -> Error:
+    return ApiClient.v64_gang_ledger(limit)
+func gang_activity_sites_v64() -> Error:
+    return ApiClient.v64_gang_activity_sites()
