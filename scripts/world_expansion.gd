@@ -1392,9 +1392,6 @@ func _create_gang_facility_access_layout(room: Node3D, hq_no: int, room_no: int,
 		_gang_room_create_facility_door(room, hq_no, room_no, str(item[0]), str(item[1]),
 			Vector3(float(item[2]) - door_width * 0.5, 0.15, partition_z),
 			door_width, 4.8, gold_material, Vector3(door_width * 0.5, 0.0, 1.55), 1.0)
-	_gang_room_create_facility_door(room, hq_no, room_no, "hq_entry", "door_hq_entry",
-		Vector3(-3.7, 0.15, 9.75), 7.4, 6.2, gold_material,
-		Vector3(3.7, 0.0, -1.55), -1.0)
 
 
 func _gang_room_create_facility_door(room: Node3D, hq_no: int, room_no: int,
