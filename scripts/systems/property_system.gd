@@ -131,7 +131,7 @@ static func can_enter(property: Dictionary, player_id: String) -> bool:
     return not bool(property.get("locked", true)) and bool(property.get("is_open", false))
 
 static func set_door(property: Dictionary, actor_id: String, open_door: bool) -> Dictionary:
-    if not _valid_property(property):
+    if not _valid_property(property) or not _is_owned(property):
         return {"ok": false, "reason": "property_not_found"}
     _ensure_schema(property)
     if actor_id != _owner_id(property) and actor_id != str(property.get("tenant_id", "")):
@@ -144,7 +144,7 @@ static func set_door(property: Dictionary, actor_id: String, open_door: bool) ->
     return {"ok": true, "is_open": open_door}
 
 static func grant_key(property: Dictionary, owner_id: String, target_id: String) -> Dictionary:
-    if not _valid_property(property) or owner_id != _owner_id(property):
+    if not _valid_property(property) or not _is_owned(property) or owner_id != _owner_id(property):
         return {"ok": false, "reason": "permission_denied"}
     if target_id.strip_edges().is_empty() or target_id == owner_id:
         return {"ok": false, "reason": "invalid_target"}
@@ -160,7 +160,7 @@ static func grant_key(property: Dictionary, owner_id: String, target_id: String)
     return {"ok": true}
 
 static func revoke_key(property: Dictionary, owner_id: String, target_id: String) -> Dictionary:
-    if not _valid_property(property) or owner_id != _owner_id(property):
+    if not _valid_property(property) or not _is_owned(property) or owner_id != _owner_id(property):
         return {"ok": false, "reason": "permission_denied"}
     _ensure_schema(property)
     if target_id == owner_id:
@@ -266,7 +266,7 @@ static func can_search(property: Dictionary, faction: String, now_unix: int = -1
     return bool(property.get("warrant_active", false)) and end_at > now
 
 static func add_furniture(property: Dictionary, actor_id: String, item_id: String, local_position: Vector3, rotation_y: float, catalog: Dictionary) -> Dictionary:
-    if not _valid_property(property) or not can_enter(property, actor_id):
+    if not _valid_property(property) or not _is_owned(property) or (actor_id != _owner_id(property) and actor_id != str(property.get("tenant_id", ""))) or not can_enter(property, actor_id):
         return {"ok": false, "reason": "permission_denied"}
     _ensure_schema(property)
     if not catalog.has(item_id):
@@ -296,7 +296,7 @@ static func remove_furniture(property: Dictionary, actor_id: String, uid: String
     return {"ok": false, "reason": "furniture_not_found"}
 
 static func can_sell(property: Dictionary, seller_id: String, buyer_id: String, price: int) -> Dictionary:
-    if not _valid_property(property) or seller_id != _owner_id(property):
+    if not _valid_property(property) or not _is_owned(property) or seller_id != _owner_id(property):
         return {"ok": false, "reason": "permission_denied"}
     _ensure_schema(property)
     expire_lease(property)
