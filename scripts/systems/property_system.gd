@@ -319,7 +319,12 @@ static func _has_furniture_overlap(furniture: Array, room_id: String, position: 
         if str(entry.get("room_id", "living_room")) != room_id or str(entry.get("uid", "")) == ignored_uid:
             continue
         var other: Variant = entry.get("position", Vector3.ZERO)
-        if other is Vector3 and Vector2(position.x, position.z).distance_to(Vector2(other.x, other.z)) < 0.85:
+        var other_position := Vector3.ZERO
+        if other is Vector3:
+            other_position = other
+        elif other is Array and other.size() >= 3:
+            other_position = Vector3(float(other[0]), float(other[1]), float(other[2]))
+        if Vector2(position.x, position.z).distance_to(Vector2(other_position.x, other_position.z)) < 0.85:
             return true
     return false
 
@@ -355,7 +360,7 @@ static func place_purchased_furniture(property: Dictionary, actor_id: String, it
     property["furniture_inventory"] = inventory
     var uid := "%s_%d" % [item_id, int(Time.get_ticks_usec())]
     var placed: Array = property["furniture"]
-    placed.append({"uid": uid, "item_id": item_id, "scene": str(item.get("scene", "")), "category": str(item.get("category", "")), "room_id": room_id, "position": position, "rotation_y": fposmod(rotation_y, TAU), "scale": scale_value, "placed_by": actor_id})
+    placed.append({"uid": uid, "item_id": item_id, "scene": str(item.get("scene", "")), "category": str(item.get("category", "")), "room_id": room_id, "position": [position.x, position.y, position.z], "rotation_y": fposmod(rotation_y, TAU), "scale": scale_value, "placed_by": actor_id})
     property["furniture"] = placed
     property["version"] = int(property.get("version", 0)) + 1
     return {"ok": true, "uid": uid}
@@ -375,7 +380,7 @@ static func move_furniture(property: Dictionary, actor_id: String, uid: String, 
         if _has_furniture_overlap(furniture, room_id, position, uid):
             return {"ok": false, "reason": "placement_overlap"}
         furniture[index]["room_id"] = room_id
-        furniture[index]["position"] = position
+        furniture[index]["position"] = [position.x, position.y, position.z]
         furniture[index]["rotation_y"] = fposmod(rotation_y, TAU)
         furniture[index]["scale"] = scale_value
         property["furniture"] = furniture
