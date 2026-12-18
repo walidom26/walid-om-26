@@ -844,14 +844,14 @@ func _send_user(operation: String, path: String, method: int, data: Dictionary) 
         return OK
     return _start_request(request_data)
 
-func _send(operation: String, path: String, method: int, data: Dictionary, authenticated: bool) -> Error:
+func _send(operation: String, path: String, method: int, data: Dictionary, authenticated: bool, extra_headers: PackedStringArray = PackedStringArray()) -> Error:
     if api_base_url.strip_edges().is_empty():
         return ERR_INVALID_PARAMETER
     if authenticated and access_token.is_empty():
         return ERR_UNAUTHORIZED
     var request_data := {
         "operation":operation, "path":path, "method":method,
-        "data":data.duplicate(true), "authenticated":authenticated
+        "data":data.duplicate(true), "authenticated":authenticated, "extra_headers":extra_headers
     }
     if _http == null:
         return ERR_UNAVAILABLE
@@ -877,6 +877,9 @@ func _start_request(request_data: Dictionary) -> Error:
             request_finished.emit(operation, false, {"detail":"يلزم تسجيل الدخول المناسب لإرسال هذا الطلب."})
             return ERR_UNAUTHORIZED
         headers.append("Authorization: Bearer " + request_token)
+    var extra_headers: PackedStringArray = request_data.get("extra_headers", PackedStringArray())
+    for header in extra_headers:
+        headers.append(str(header))
     var body := "" if method == HTTPClient.METHOD_GET else JSON.stringify(data)
     _pending_operation = operation
     request_started.emit(operation)
@@ -1687,3 +1690,34 @@ func v64_gang_training_finish(session_id: String) -> Error:
 
 func v64_gang_training_me() -> Error:
     return _send("v64_gang_training_me", "/v64/gangs/training/me", HTTPClient.METHOD_GET, {}, true)
+
+
+
+# V65 internal calls are restricted to an authoritative dedicated game server.
+# The shared token is read from the server process environment and is never embedded in the client.
+func v65_server_capture_complete(zone_id: String, owner_kind: String, owner_key: String, gang_id: int, participant_account_ids: Array, capture_event_id: String) -> Error:
+    if multiplayer.multiplayer_peer == null or not multiplayer.is_server():
+        return ERR_UNAUTHORIZED
+    var server_token := OS.get_environment("WISE_CITY_GAME_SERVER_TOKEN").strip_edges()
+    if server_token.length() < 32:
+        return ERR_UNAUTHORIZED
+    if not ["mountain", "city", "port"].has(zone_id) or not ["gang", "government"].has(owner_kind):
+        return ERR_INVALID_PARAMETER
+    var payload := {"event_id":capture_event_id,"zone_id":zone_id,"owner_kind":owner_kind,"owner_key":owner_key,"gang_id":gang_id if owner_kind == "gang" else null,"participant_account_ids":participant_account_ids}
+    return _send("v65_capture_reward", "/internal/v65/capture/complete", HTTPClient.METHOD_POST, payload, false, PackedStringArray(["X-Wise-Game-Server-Token: " + server_token]))
+
+func v65_server_rewards_tick() -> Error:
+    if multiplayer.multiplayer_peer == null or not multiplayer.is_server():
+        return ERR_UNAUTHORIZED
+    var server_token := OS.get_environment("WISE_CITY_GAME_SERVER_TOKEN").strip_edges()
+    if server_token.length() < 32:
+        return ERR_UNAUTHORIZED
+    return _send("v65_gang_rewards_tick", "/internal/v65/rewards/tick", HTTPClient.METHOD_POST, {}, false, PackedStringArray(["X-Wise-Game-Server-Token: " + server_token]))
+
+func v65_server_activity_complete(gang_id: int, actor_account_id: int, site_key: String, outcome: String, event_id: String) -> Error:
+    if multiplayer.multiplayer_peer == null or not multiplayer.is_server():
+        return ERR_UNAUTHORIZED
+    var server_token := OS.get_environment("WISE_CITY_GAME_SERVER_TOKEN").strip_edges()
+    if server_token.length() < 32 or gang_id <= 0 or actor_account_id <= 0 or event_id.length() < 12:
+        return ERR_INVALID_PARAMETER
+    return _send("v65_gang_activity_complete", "/internal/v65/gangs/activity/complete", HTTPClient.METHOD_POST, {"event_id":event_id,"gang_id":gang_id,"actor_account_id":actor_account_id,"site_key":site_key,"outcome":outcome}, false, PackedStringArray(["X-Wise-Game-Server-Token: " + server_token]))
