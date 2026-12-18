@@ -426,7 +426,10 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
             raise HTTPException(409, "Authoritative player position is unavailable")
         px, pz = float(pose[0]), float(pose[1])
         entrance = HQ_WORLD_POSITIONS.get(int(room.hq_id))
-        if entrance is None or (px - entrance[0]) ** 2 + (pz - entrance[1]) ** 2 > HQ_ENTRY_RADIUS_M ** 2:
+        near_main_entrance = entrance is not None and (
+            (px - entrance[0]) ** 2 + (pz - entrance[1]) ** 2 <= HQ_ENTRY_RADIUS_M ** 2
+        )
+        if not near_main_entrance:
             raise HTTPException(403, "Gang room entry requires proximity to your assigned headquarters entrance")
         # The player is still outside at this point. The client teleports only after this
         # authorization; private-room actions then verify the remote interior coordinates.
