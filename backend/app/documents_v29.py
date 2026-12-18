@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import time
+from datetime import datetime, timezone
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import text, or_
@@ -65,6 +66,15 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
         if not member or member.faction_id not in FACTIONS or not member.on_duty or member.rank < 1:
             raise HTTPException(403, "On-duty Police, Army or Republican Guard rank 1+ required")
         return member
+
+    def _has_fresh_world_position(state, now):
+        updated_at = getattr(state, "updated_at", None)
+        if not updated_at:
+            return False
+        if updated_at.tzinfo is None:
+            updated_at = updated_at.replace(tzinfo=timezone.utc)
+        age_seconds = (now - updated_at).total_seconds()
+        return -5.0 <= age_seconds <= 15.0
 
     def _vehicle_rows(db, account_id):
         owner_profile = _profile(db, account_id)
@@ -326,6 +336,10 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
         target_state = db.get(PlayerState, data.target_account_id)
         if not officer_state or not target_state:
             raise HTTPException(409, "Both players must have an active world position")
+        position_now = datetime.now(timezone.utc)
+        if (not _has_fresh_world_position(officer_state, position_now)
+                or not _has_fresh_world_position(target_state, position_now)):
+            raise HTTPException(409, "Both players must have a fresh world position (maximum age 15 seconds)")
         distance = ((officer_state.x - target_state.x) ** 2 +
                     (officer_state.y - target_state.y) ** 2 +
                     (officer_state.z - target_state.z) ** 2) ** 0.5
