@@ -4,7 +4,7 @@
 - Four independently configurable CCTV channels per assigned HQ: west gate, east gate, north perimeter, garage.
 - Authenticated live-view endpoint; each view is recorded in the gang security event log.
 - Server-authorized camera enable/disable, pan, tilt and field-of-view settings (captain/deputy/leader).
-- Server-owned gate/perimeter patrol route assignments and pause/resume state.
+- Server-owned gate/perimeter patrol route assignments and pause/resume state. Assignments are keyed by physical HQ, so all six private gang rooms in one building share the same two patrol agents and cannot issue conflicting visual routes.
 - Leader/deputy lockdown control enforced by the V73 HQ entry endpoint.
 - Intrusion alerts derived from server-accepted WebSocket positions near the HQ entrance, excluding active members of that HQ's gang and rate-limited to one alert per player/HQ every 30 seconds.
 - Gang-scoped event history and permission metadata.
