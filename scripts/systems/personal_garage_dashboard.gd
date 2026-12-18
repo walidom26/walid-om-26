@@ -232,6 +232,15 @@ func _selected_vehicle() -> Dictionary:
             return item
     return {}
 
+func _selected_is_shared_driver() -> bool:
+    return bool(_selected_vehicle().get("shared_driver", false))
+
+func _deny_owner_only_action() -> bool:
+    if _selected_is_shared_driver():
+        _status.text = "هذه مركبة عصابة مفوّضة: القيادة والإرجاع والقفل فقط. البيع والصيانة والتأمين والترقيات تبقى للمالك."
+        return true
+    return false
+
 func _render_vehicles() -> void:
     _vehicle_select.clear()
     for child in _list.get_children():
@@ -242,7 +251,8 @@ func _render_vehicles() -> void:
         if not item is Dictionary:
             continue
         var vehicle_id := int(item.get("id", 0))
-        var stored_text := "داخل المرآب" if bool(item.get("stored", true)) else "خارج المرآب"
+        var is_shared := bool(item.get("shared_driver", false))
+        var stored_text := "مركبة عصابة مفوّضة" if is_shared else ("داخل المرآب" if bool(item.get("stored", true)) else "خارج المرآب")
         var label := "%s | %s | #%d" % [str(item.get("display_name", item.get("model_id", "مركبة"))), stored_text, vehicle_id]
         _vehicle_select.add_item(label)
         if _selected_vehicle_id == 0:
@@ -256,6 +266,8 @@ func _render_vehicles() -> void:
         card.add_child(details)
         var name := Label.new()
         name.text = str(item.get("display_name", "مركبة")) + " — " + str(item.get("plate", "بدون لوحة"))
+        if is_shared:
+            name.text += " | بتفويض العصابة"
         details.add_child(name)
         var state := Label.new()
         state.text = "الحالة: %s | القفل: %s | الصحة: %d/1000 | الوقود: %.1f%%" % [
@@ -328,6 +340,7 @@ func _store_selected_vehicle() -> void:
     store_requested.emit(_selected_vehicle_id)
 
 func _create_sale_offer() -> void:
+    if _deny_owner_only_action(): return
     var vehicle := _selected_vehicle()
     if vehicle.is_empty():
         _status.text = "اختر السيارة التي تريد بيعها."
@@ -352,6 +365,7 @@ func _load_sale_offers() -> void:
         _end_request("تعذر تحميل عروض البيع.")
 
 func _create_vehicle_auction() -> void:
+    if _deny_owner_only_action(): return
     var vehicle := _selected_vehicle()
     if vehicle.is_empty():
         _status.text = "اختر سيارة مملوكة لك لعرضها في المزاد."
@@ -502,9 +516,11 @@ func _refuel_vehicle() -> void:
     _send_vehicle_action("vehicle_service", "جارٍ تعبئة الوقود...", func(): return ApiClient.service_vehicle(_selected_vehicle_id, "refuel"))
 
 func _renew_insurance() -> void:
+    if _deny_owner_only_action(): return
     _send_vehicle_action("vehicle_insurance", "جارٍ تجديد التأمين لمدة 7 أيام...", func(): return ApiClient.insure_owned_vehicle(_selected_vehicle_id, "renew"))
 
 func _claim_insurance() -> void:
+    if _deny_owner_only_action(): return
     _send_vehicle_action("vehicle_insurance", "جارٍ إرسال مطالبة التأمين...", func(): return ApiClient.insure_owned_vehicle(_selected_vehicle_id, "claim"))
 
 func _store_vehicle() -> void:
