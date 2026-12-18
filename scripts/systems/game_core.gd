@@ -106,7 +106,7 @@ func purchase_property(property_id: String, property_name: String, price: int, p
         return {"ok":false,"reason":"invalid_property_or_price"}
     if payment_method not in ["CASH", "BANK"]:
         return {"ok":false,"reason":"invalid_payment_method"}
-    var properties: Array = profile.get("properties", [])
+    var properties: Array = profile.get("properties", []).duplicate(true)
     var target: Dictionary = {}
     for property in properties:
         if str(property.get("id", "")) == property_id:
@@ -178,6 +178,51 @@ func revoke_property_key(property_id: String, target_player_id: String) -> Dicti
                 save_local()
             return result
     return {"ok":false,"reason":"property_not_found"}
+
+func get_property_finance(property_id: String) -> Dictionary:
+    for property in profile.get("properties", []):
+        if str(property.get("id", "")) == property_id:
+            return PROPERTY_SYSTEM.get_property_finance_summary(property)
+    return {}
+
+func pay_property_utility_bill(property_id: String, period_id: String) -> Dictionary:
+    var payer_id := str(profile.get("name", "Citizen")).strip_edges()
+    var accounts := {payer_id: {"cash": int(profile.get("cash", 0)), "bank": int(profile.get("bank", 0))}}
+    for property in profile.get("properties", []):
+        if str(property.get("id", "")) != property_id:
+            continue
+        var result: Dictionary = PROPERTY_SYSTEM.pay_utility_bill(property, payer_id, period_id, accounts)
+        if bool(result.get("ok", false)):
+            profile["cash"] = int(accounts[payer_id].get("cash", profile.cash))
+            profile["bank"] = int(accounts[payer_id].get("bank", profile.bank))
+            add_audit("property utility paid", property_id, period_id)
+            save_local()
+        return result
+    return {"ok": false, "reason": "property_not_found"}
+
+func list_property_for_sale(property_id: String, asking_price: int) -> Dictionary:
+    var owner_id := str(profile.get("name", "Citizen")).strip_edges()
+    for property in profile.get("properties", []):
+        if str(property.get("id", "")) != property_id:
+            continue
+        var result: Dictionary = PROPERTY_SYSTEM.set_sale_listing(property, owner_id, asking_price)
+        if bool(result.get("ok", false)):
+            add_audit("property listed for sale", property_id, str(asking_price))
+            save_local()
+        return result
+    return {"ok": false, "reason": "property_not_found"}
+
+func unlist_property(property_id: String) -> Dictionary:
+    var owner_id := str(profile.get("name", "Citizen")).strip_edges()
+    for property in profile.get("properties", []):
+        if str(property.get("id", "")) != property_id:
+            continue
+        var result: Dictionary = PROPERTY_SYSTEM.cancel_sale_listing(property, owner_id)
+        if bool(result.get("ok", false)):
+            add_audit("property sale listing cancelled", property_id, "")
+            save_local()
+        return result
+    return {"ok": false, "reason": "property_not_found"}
 
 func add_inventory_item(item_id: String, quantity: int = 1) -> bool:
     var inventory: Array = profile.get("inventory", [])
