@@ -5181,6 +5181,7 @@ register_v41(app, {"Account": Account, "Profile": Profile, "FactionMembership": 
 from app.faction_command_v42 import register_v42
 register_v42(app, {"Account": Account, "Profile": Profile, "FactionMembership": FactionMembership,
                    "FactionMemberUnit": FactionMemberUnit, "FactionActionLog": FactionActionLog,
+                   "FactionLeave": FactionLeave,
                    "current_account": current_account, "db_dep": db_dep, "engine": engine})
 
 
