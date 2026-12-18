@@ -188,17 +188,17 @@ def test_legacy_guest_key_cannot_bypass_active_gang_facility_gate():
 
 
 def test_recruit_cannot_manage_facility_door_or_audit():
-    _, leader, member, _, _, _, _, property_id = setup_facility()
+    _, leader, member_id, member_headers, _, _, _, property_id = setup_facility()
     request_and_approve(leader, property_id)
     with SessionLocal() as db:
         db.execute(text("UPDATE v73_gang_rank_assignments SET rank_key='recruit' WHERE account_id=:member"),
-            {"member": member})
+            {"member": member_id})
         db.commit()
-    door = client.post("/v84/gangs/facilities/door", headers=member, json={
+    door = client.post("/v84/gangs/facilities/door", headers=member_headers, json={
         "property_id": property_id, "door_key": "vault", "locked": False,
         "reason": "Attempted unauthorized door operation"
     })
-    logs = client.get(f"/v84/gangs/facilities/logs?property_id={property_id}", headers=member)
+    logs = client.get(f"/v84/gangs/facilities/logs?property_id={property_id}", headers=member_headers)
     assert door.status_code == 403
     assert logs.status_code == 403
 
