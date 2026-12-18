@@ -78,6 +78,7 @@ def test_capture_hud_uses_generic_government_owner_label_and_backend_reward_brid
     assert "service.call(\"register_zone\", config)" in world
     assert "service.call(\"bind_zone_area\", area, zone_id)" in world
     assert "v65_server_capture_complete" in capture_service
+    assert "not bool(membership.on_duty)" in backend
 
 
 def test_pvp_authorization_blocks_both_attacker_and_target_inside_gang_hq():
