@@ -579,8 +579,6 @@ func _on_interaction_zone_activated(zone_id: StringName, action_key: StringName,
                 gang_error = ApiClient.v64_gang_stock()
             "gang_room_ledger":
                 gang_error = ApiClient.v64_gang_ledger()
-            "gang_room_stock":
-                gang_error = ApiClient.v64_gang_stock()
             "gang_room_members":
                 gang_error = ApiClient.v64_gang_me()
             "gang_room_boards":
