@@ -25,6 +25,12 @@ var _diplomacy_target_id: LineEdit
 var _diplomacy_record_id: LineEdit
 var _treasury_request_id: LineEdit
 var _treasury_reason: LineEdit
+var _asset_item_key: LineEdit
+var _asset_quantity: LineEdit
+var _asset_source: LineEdit
+var _asset_destination: LineEdit
+var _asset_reason: LineEdit
+var _asset_vehicle_id: LineEdit
 
 
 func _ready() -> void:
@@ -47,6 +53,8 @@ func open_hq() -> void:
 	ApiClient.fetch_v77_gang_diplomacy()
 	ApiClient.fetch_v77_gang_season()
 	ApiClient.fetch_v79_treasury_requests()
+	ApiClient.fetch_v81_gang_assets()
+	ApiClient.fetch_v81_asset_movements()
 
 
 func close_hq() -> void:
@@ -150,6 +158,39 @@ func _build_ui() -> void:
 	_diplomacy_record_id.custom_minimum_size.x = 100
 	diplomacy_inputs.add_child(_diplomacy_record_id)
 	scroll_content.add_child(diplomacy_inputs)
+	var asset_row := HBoxContainer.new()
+	_asset_item_key = LineEdit.new()
+	_asset_item_key.placeholder_text = "مفتاح العنصر: ammo_bundle"
+	_asset_item_key.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	asset_row.add_child(_asset_item_key)
+	_asset_quantity = LineEdit.new()
+	_asset_quantity.placeholder_text = "الكمية"
+	_asset_quantity.text = "1"
+	_asset_quantity.custom_minimum_size.x = 58
+	asset_row.add_child(_asset_quantity)
+	scroll_content.add_child(asset_row)
+	var storage_row := HBoxContainer.new()
+	_asset_source = LineEdit.new()
+	_asset_source.placeholder_text = "من: vault"
+	_asset_source.text = "vault"
+	_asset_source.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	storage_row.add_child(_asset_source)
+	_asset_destination = LineEdit.new()
+	_asset_destination.placeholder_text = "إلى: armory"
+	_asset_destination.text = "armory"
+	_asset_destination.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	storage_row.add_child(_asset_destination)
+	scroll_content.add_child(storage_row)
+	var vehicle_row := HBoxContainer.new()
+	_asset_vehicle_id = LineEdit.new()
+	_asset_vehicle_id.placeholder_text = "رقم مركبتك المملوكة"
+	_asset_vehicle_id.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vehicle_row.add_child(_asset_vehicle_id)
+	vehicle_row.add_child(_button("سبب العملية", "asset_reason_hint"))
+	scroll_content.add_child(vehicle_row)
+	_asset_reason = LineEdit.new()
+	_asset_reason.placeholder_text = "سبب الحركة / الصرف / الصيانة (8 أحرف)"
+	scroll_content.add_child(_asset_reason)
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -207,7 +248,17 @@ func _build_ui() -> void:
 		["إعادة العضو إلى رتبة عضو", "member_demote"],
 		["إصدار إنذار للعضو", "member_warning"],
 		["إزالة عضو من العصابة", "member_remove"],
-		["سجل إدارة العضوية", "members_audit"]
+		["سجل إدارة العضوية", "members_audit"],
+		["تحديث ممتلكات العصابة V81", "assets_refresh"],
+		["شراء مخزون للخزنة", "asset_purchase"],
+		["نقل مخزون بين الأقسام", "asset_transfer"],
+		["صرف عهدة لعضو", "asset_issue"],
+		["إرجاع عهدتي للخزنة", "asset_return"],
+		["إضافة مركبتي للأسطول", "fleet_register"],
+		["إيقاف المركبة للصيانة", "fleet_maintenance"],
+		["إعادة المركبة للخدمة", "fleet_available"],
+		["سحب مركبتي من الأسطول", "fleet_withdraw"],
+		["سجل حركة الممتلكات", "assets_movements"]
 	]:
 		var b := _button(spec[0], spec[1])
 		grid.add_child(b)
@@ -284,6 +335,40 @@ func _on_action(action: String) -> void:
 				_status.text = "أدخل رقم الحساب وسبب الإزالة (8 أحرف على الأقل)."
 		"members_audit":
 			ApiClient.fetch_v80_gang_audit()
+		"assets_refresh":
+			ApiClient.fetch_v81_gang_assets()
+		"asset_purchase":
+			if _asset_quantity.text.is_valid_int() and int(_asset_quantity.text) > 0:
+				ApiClient.purchase_v73_gang_item(_asset_item_key.text, int(_asset_quantity.text))
+			else: _status.text = "أدخل كمية صحيحة."
+		"asset_transfer":
+			if _asset_quantity.text.is_valid_int() and int(_asset_quantity.text) > 0 and _asset_reason.text.strip_edges().length() >= 8:
+				ApiClient.transfer_v81_storage(_asset_item_key.text, int(_asset_quantity.text), _asset_source.text.strip_edges(), _asset_destination.text.strip_edges(), _asset_reason.text)
+			else: _status.text = "تحقق من الكمية وسبب النقل."
+		"asset_issue":
+			var custody_target := _read_positive_id(_member_account_id, "أدخل ID العضو المستلم.")
+			if custody_target > 0 and _asset_quantity.text.is_valid_int() and int(_asset_quantity.text) > 0 and _asset_reason.text.strip_edges().length() >= 8:
+				ApiClient.issue_v81_storage(_asset_item_key.text, int(_asset_quantity.text), custody_target, _asset_source.text.strip_edges(), _asset_reason.text)
+			else: _status.text = "أدخل العضو والكمية والسبب."
+		"asset_return":
+			if _asset_quantity.text.is_valid_int() and int(_asset_quantity.text) > 0 and _asset_reason.text.strip_edges().length() >= 8:
+				ApiClient.return_v81_storage(_asset_item_key.text, int(_asset_quantity.text), _asset_reason.text)
+			else: _status.text = "أدخل الكمية وسبب الإرجاع."
+		"fleet_register":
+			var register_vehicle := _read_positive_id(_asset_vehicle_id, "أدخل رقم المركبة.")
+			if register_vehicle > 0: ApiClient.register_v81_fleet_vehicle(register_vehicle, _asset_reason.text)
+		"fleet_maintenance", "fleet_available":
+			var fleet_vehicle := _read_positive_id(_asset_vehicle_id, "أدخل رقم المركبة.")
+			if fleet_vehicle > 0 and _asset_reason.text.strip_edges().length() >= 8:
+				ApiClient.set_v81_fleet_status(fleet_vehicle, "maintenance" if action == "fleet_maintenance" else "available", _asset_reason.text)
+		"fleet_withdraw":
+			var withdraw_vehicle := _read_positive_id(_asset_vehicle_id, "أدخل رقم المركبة.")
+			if withdraw_vehicle > 0 and _asset_reason.text.strip_edges().length() >= 8:
+				ApiClient.withdraw_v81_fleet_vehicle(withdraw_vehicle, _asset_reason.text)
+		"assets_movements":
+			ApiClient.fetch_v81_asset_movements()
+		"asset_reason_hint":
+			_status.text = "اكتب سبباً واضحاً في خانة سبب العملية قبل النقل أو الصرف أو تغيير حالة المركبة."
 		"store_outfit":
 			ApiClient.purchase_v73_gang_item("gang_outfit")
 		"store_ammo":
@@ -439,7 +524,7 @@ func _set_activity_waypoint(objective: Dictionary) -> void:
 func _on_api_result(operation: String, success: bool, payload: Dictionary) -> void:
 	if not _inside and _activity_id <= 0 and not _activity_pending:
 		return
-	if not success and (operation.begins_with("v73_gang_") or operation.begins_with("v76_gang_") or operation.begins_with("v77_gang_") or operation.begins_with("v79_treasury_") or operation.begins_with("v80_")):
+	if not success and (operation.begins_with("v73_gang_") or operation.begins_with("v76_gang_") or operation.begins_with("v77_gang_") or operation.begins_with("v79_treasury_") or operation.begins_with("v80_") or operation.begins_with("v81_")):
 		if operation == "v73_gang_activity_start":
 			_activity_pending = false
 			if not _inside:
@@ -542,6 +627,46 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 				str(events.size()), "\n".join(audit_lines)]
 		"v73_gang_store_purchase":
 			_status.text = "تم الشراء وإضافة العنصر إلى مخزون العصابة."
+		"v81_assets":
+			var stock: Array = payload.get("storage", []) if payload.get("storage", []) is Array else []
+			var fleet: Array = payload.get("fleet", []) if payload.get("fleet", []) is Array else []
+			var stock_lines: Array[String] = []
+			for item in stock.slice(0, 6):
+				stock_lines.append("%s ×%s — %s" % [str(item.get("item_key", "—")), str(item.get("quantity", 0)), str(item.get("location", "vault"))])
+			var fleet_lines: Array[String] = []
+			for vehicle in fleet.slice(0, 5):
+				fleet_lines.append("#%s %s | %s | المساهم #%s" % [str(vehicle.get("vehicle_id", "—")), str(vehicle.get("display_name", vehicle.get("model_id", "مركبة"))), str(vehicle.get("status", "—")), str(vehicle.get("contributor_id", "—"))])
+			var treasury: Dictionary = payload.get("treasury", {}) if payload.get("treasury", {}) is Dictionary else {}
+			_status.text = "ممتلكات العصابة V81 | الخزنة: %s نقداً / %s ألماس / %s نفوذ\nالمخزون: %d نوع/موقع | الأسطول: %d مركبة\n%s\n%s\nتنبيه: الملكية القانونية للمركبة تبقى للمساهم." % [
+				str(treasury.get("cash", 0)), str(treasury.get("diamonds", 0)), str(treasury.get("influence", 0)),
+				stock.size(), fleet.size(), "\n".join(stock_lines), "\n".join(fleet_lines)]
+		"v81_movements":
+			var events: Array = payload.get("events", []) if payload.get("events", []) is Array else []
+			var lines: Array[String] = []
+			for event in events.slice(0, 8):
+				lines.append("%s | %s ×%s | #%s" % [str(event.get("action", "—")), str(event.get("item_key", "—")), str(event.get("quantity", 0)), str(event.get("actor_id", "—"))])
+			_status.text = "سجل الممتلكات V81: %d حركة\n%s" % [events.size(), "\n".join(lines)]
+		"v81_store_purchase":
+			_status.text = "تم شراء %s ×%s وإيداعها في الخزنة المركزية." % [str(payload.get("item_key", "—")), str(payload.get("quantity", 0))]
+			ApiClient.fetch_v81_gang_assets()
+		"v81_storage_transfer":
+			_status.text = "تم نقل %s ×%s من %s إلى %s." % [str(payload.get("item_key", "—")), str(payload.get("quantity", 0)), str(payload.get("source", "")), str(payload.get("destination", ""))]
+			ApiClient.fetch_v81_gang_assets()
+		"v81_storage_issue":
+			_status.text = "تم تسجيل عهدة %s ×%s للعضو #%s." % [str(payload.get("item_key", "—")), str(payload.get("quantity_issued", 0)), str(payload.get("account_id", "—"))]
+			ApiClient.fetch_v81_gang_assets()
+		"v81_storage_return":
+			_status.text = "تم إرجاع %s ×%s إلى الخزنة." % [str(payload.get("item_key", "—")), str(payload.get("quantity_returned", 0))]
+			ApiClient.fetch_v81_gang_assets()
+		"v81_fleet_register":
+			_status.text = "تم تسجيل المركبة #%s في أسطول العصابة. تبقى الملكية القانونية لصاحبها." % str(payload.get("vehicle_id", "—"))
+			ApiClient.fetch_v81_gang_assets()
+		"v81_fleet_status":
+			_status.text = "تم تحديث حالة المركبة #%s إلى %s." % [str(payload.get("vehicle_id", "—")), str(payload.get("status", "—"))]
+			ApiClient.fetch_v81_gang_assets()
+		"v81_fleet_withdraw":
+			_status.text = "تم سحب المركبة #%s من قائمة أسطول العصابة." % str(payload.get("vehicle_id", "—"))
+			ApiClient.fetch_v81_gang_assets()
 		"v73_gang_rank_change":
 			_status.text = "تم تحديث رتبة العضو وفق صلاحيات القيادة."
 		"v73_gang_training_start":
