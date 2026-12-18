@@ -116,7 +116,26 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
     def deposit(data:TreasuryIn,account=Depends(current_account),db=Depends(db_dep)):
         g=require_gang(db,account.id); p=profile(db,account.id)
         if p.cash<data.amount: raise HTTPException(400,"Insufficient cash")
-        p.cash-=data.amount; db.execute(text("UPDATE v24_gangs SET treasury=treasury+:n WHERE id=:g"), {'n': data.amount, 'g': g["id"]}); db.execute(text("INSERT INTO v24_gang_ledger(gang_id,account_id,delta,reason,created_at) VALUES(:g,:a,:d,'deposit',:t)"), {'g': g["id"], 'a': account.id, 'd': data.amount, 't': now()}); db.add(WalletTransaction(account_id=account.id,amount=-data.amount,kind="gang_treasury",reason="V24 gang deposit")); audit(db,account.id,"gang.treasury.deposit",g["id"]); db.commit(); return {"treasury":g["treasury"]+data.amount}
+        p.cash-=data.amount
+        db.execute(text("UPDATE v24_gangs SET treasury=treasury+:n WHERE id=:g"), {'n': data.amount, 'g': g["id"]})
+        db.execute(text("INSERT INTO v24_gang_ledger(gang_id,account_id,delta,reason,created_at) VALUES(:g,:a,:d,'deposit',:t)"), {'g': g["id"], 'a': account.id, 'd': data.amount, 't': now()})
+        # Keep the legacy treasury mirror and V64 shared wallet in sync.
+        try:
+            from app.v64_gang_system import GangLedger, assign_room_and_wallet
+            assign_room_and_wallet(db, int(g["id"]))
+            db.execute(text("UPDATE v64_gang_wallets SET treasury=treasury+:n WHERE gang_id=:g"),
+                       {'n': data.amount, 'g': g["id"]})
+            db.add(GangLedger(gang_id=int(g["id"]), actor_account_id=account.id, currency="treasury",
+                amount=data.amount, reason="legacy_member_deposit",
+                reference="legacy-deposit:%s:%s:%s" % (g["id"], account.id, secrets.token_hex(12)),
+                created_at=now()))
+        except Exception:
+            db.rollback()
+            raise HTTPException(503, "Gang wallet synchronization failed")
+        db.add(WalletTransaction(account_id=account.id,amount=-data.amount,kind="gang_treasury",reason="V24 gang deposit"))
+        audit(db,account.id,"gang.treasury.deposit",g["id"])
+        db.commit()
+        return {"treasury":g["treasury"]+data.amount}
     @router.post("/gangs/missions")
     def gang_mission(data:MissionIn,account=Depends(current_account),db=Depends(db_dep)):
         g=require_gang(db,account.id); reward=100*data.risk+g["level"]*50; db.execute(text("INSERT INTO v24_gang_missions(gang_id,actor_id,mission_key,risk,reward,created_at) VALUES(:g,:a,:m,:r,:w,:t)"), {'g': g["id"], 'a': account.id, 'm': data.mission_key, 'r': data.risk, 'w': reward, 't': now()}); db.execute(text("UPDATE v24_gangs SET reputation=reputation+:r WHERE id=:g"), {'r': data.risk*10, 'g': g["id"]}); p=profile(db,account.id); p.cash+=reward; db.add(WalletTransaction(account_id=account.id,amount=reward,kind="gang_mission",reason=data.mission_key)); audit(db,account.id,"gang.mission",g["id"],data.mission_key); db.commit(); return {"reward":reward,"risk":data.risk}
