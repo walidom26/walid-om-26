@@ -87,8 +87,8 @@ func _is_valid_server_url(url: String) -> bool:
 
 func configure_server(url: String) -> bool:
     var clean := url.strip_edges().trim_suffix("/")
-    if not clean.begins_with("https://"):
-        return false
+    # Production endpoints require HTTPS; _is_valid_server_url permits HTTP
+    # only for localhost/127.0.0.1 so isolated runtime tests can use loopback.
     if not _is_valid_server_url(clean):
         return false
     if clean != api_base_url and _http != null and _http.get_http_client_status() != HTTPClient.STATUS_DISCONNECTED:
