@@ -11,8 +11,11 @@ func configure(property_data: Dictionary) -> void:
     rebuild()
 
 func rebuild() -> int:
-    for child in get_children():
-        child.queue_free()
+    # Room roots are permanent interior anchors. Only replace spawned furniture
+    # visuals; clearing every child here used to delete Room_* nodes on rebuild.
+    for visual in _visuals.values():
+        if is_instance_valid(visual):
+            visual.queue_free()
     _visuals.clear()
     var placed: Array = _property.get("furniture", [])
     var count := 0
