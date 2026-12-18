@@ -87,6 +87,10 @@ def register_v77_gang_diplomacy(app, engine, current_account, db_dep):
             closed_at=:n,closed_reason='term_elapsed'
             WHERE status='active' AND ends_at<=:n AND (left_gang_id=:g OR right_gang_id=:g)"""),
             {"n": now, "g": gang["gang_id"]})
+        db.execute(text("""UPDATE v77_gang_wars SET status='expired',active_pair_key=NULL,
+            closed_at=:n,closed_reason='request_expired'
+            WHERE status='pending' AND expires_at<=:n AND (left_gang_id=:g OR right_gang_id=:g)"""),
+            {"n": now, "g": gang["gang_id"]})
         alliances = [dict(x) for x in db.execute(text("""SELECT a.id,a.left_gang_id,a.right_gang_id,
             a.status,a.proposed_by,a.created_at,a.expires_at,a.accepted_at,
             l.name AS left_name,r.name AS right_name
@@ -124,6 +128,11 @@ def register_v77_gang_diplomacy(app, engine, current_account, db_dep):
         require_leadership(gang)
         target = target_gang(db, gang["gang_id"], data.target_gang_id)
         left, right, pair_key = pair_ids(gang["gang_id"], target["id"])
+        conflicting_war = one(db, """SELECT id FROM v77_gang_wars
+            WHERE left_gang_id=:l AND right_gang_id=:r AND status IN ('pending','active')""",
+            l=left, r=right)
+        if conflicting_war:
+            raise HTTPException(409, "Resolve the pending or active war before proposing an alliance")
         now = int(time.time())
         db.execute(text("""UPDATE v77_gang_alliances SET status='expired',active_pair_key=NULL,ended_at=:n
             WHERE status='pending' AND expires_at<=:n AND
@@ -202,15 +211,19 @@ def register_v77_gang_diplomacy(app, engine, current_account, db_dep):
         target = target_gang(db, gang["gang_id"], data.target_gang_id)
         left, right, pair_key = pair_ids(gang["gang_id"], target["id"])
         allied = one(db, """SELECT id FROM v77_gang_alliances
-            WHERE left_gang_id=:l AND right_gang_id=:r AND status='active'""", l=left, r=right)
+            WHERE left_gang_id=:l AND right_gang_id=:r AND status IN ('pending','active')""", l=left, r=right)
         if allied:
             raise HTTPException(409, "An active alliance must be ended before declaring war")
+        now = int(time.time())
+        db.execute(text("""UPDATE v77_gang_wars SET status='expired',active_pair_key=NULL,
+            closed_at=:n,closed_reason='request_expired'
+            WHERE left_gang_id=:l AND right_gang_id=:r AND status='pending' AND expires_at<=:n"""),
+            {"n": now, "l": left, "r": right})
         existing = one(db, """SELECT id,status FROM v77_gang_wars
             WHERE left_gang_id=:l AND right_gang_id=:r AND active_pair_key IS NOT NULL""",
             l=left, r=right)
         if existing:
             raise HTTPException(409, "A war request or active war already exists")
-        now = int(time.time())
         try:
             inserted = db.execute(text("""INSERT INTO v77_gang_wars
                 (left_gang_id,right_gang_id,active_pair_key,status,proposed_by,created_at,expires_at)
