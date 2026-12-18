@@ -26,10 +26,10 @@ HEADQUARTERS_LAYOUT = [
 ]
 RANKS = ("leader", "deputy", "commander", "coordinator", "fighter", "recruit")
 CAPABILITIES = {
-    "leader": {"members.manage", "members.invite", "treasury.manage", "shop.purchase", "wars.manage", "training.manage", "rooms.manage"},
-    "deputy": {"members.manage", "members.invite", "treasury.manage", "shop.purchase", "wars.manage", "training.manage"},
-    "commander": {"members.invite", "shop.purchase", "wars.manage", "training.manage"},
-    "coordinator": {"training.manage", "wars.participate"},
+    "leader": {"members.manage", "members.invite", "treasury.manage", "shop.purchase", "wars.manage", "training.manage", "training.participate", "rooms.manage"},
+    "deputy": {"members.manage", "members.invite", "treasury.manage", "shop.purchase", "wars.manage", "training.manage", "training.participate"},
+    "commander": {"members.invite", "shop.purchase", "wars.manage", "training.manage", "training.participate"},
+    "coordinator": {"training.manage", "training.participate", "wars.participate"},
     "fighter": {"wars.participate", "training.participate"},
     "recruit": {"training.participate"},
 }
