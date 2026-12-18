@@ -12,7 +12,7 @@ ROOMS_PER_HQ = 6
 RANKS = ("leader", "deputy", "captain", "coordinator", "warrior", "recruit")
 RANK_POWER = {name: index for index, name in enumerate(RANKS)}
 LEGACY_RANK = {"leader": "leader", "deputy": "deputy", "captain": "officer", "coordinator": "officer", "warrior": "member", "recruit": "member"}
-DISPLAY_RANK = {"leader": "leader", "deputy": "deputy", "officer": "captain", "member": "warrior"}
+DISPLAY_RANK = {"leader": "leader", "deputy": "deputy", "officer": "captain", "member": "recruit"}
 ACTIVITIES = {
     "industrial": {"name": "المنطقة الصناعية", "risk": "high", "seconds": 180, "influence": 180, "cash": 900, "diamonds": 3},
     "smuggling": {"name": "منطقة التهريب", "risk": "medium", "seconds": 120, "influence": 110, "cash": 600, "diamonds": 2},
@@ -55,6 +55,9 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
             diamonds INTEGER NOT NULL DEFAULT 0, influence INTEGER NOT NULL DEFAULT 0,
             room_level INTEGER NOT NULL DEFAULT 1, store_level INTEGER NOT NULL DEFAULT 1,
             vault_level INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL)""",
+        """CREATE TABLE IF NOT EXISTS v73_gang_rank_assignments (
+            account_id INTEGER PRIMARY KEY, gang_id INTEGER NOT NULL,
+            rank_key VARCHAR(24) NOT NULL, updated_at INTEGER NOT NULL)""",
         """CREATE TABLE IF NOT EXISTS v73_gang_ledger (
             id INTEGER PRIMARY KEY AUTOINCREMENT, gang_id INTEGER NOT NULL,
             account_id INTEGER NOT NULL, currency VARCHAR(16) NOT NULL,
@@ -93,7 +96,11 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
             WHERE m.account_id=:a AND m.active=1""", a=account_id)
         if not row:
             raise HTTPException(403, "Active gang membership required")
-        return row
+        result = dict(row)
+        assigned = one(db, "SELECT rank_key FROM v73_gang_rank_assignments WHERE account_id=:a AND gang_id=:g",
+                       a=account_id, g=result["gang_id"])
+        result["rank"] = assigned["rank_key"] if assigned else DISPLAY_RANK.get(result["rank"], result["rank"])
+        return result
 
     def ensure_economy(db, gang_id):
         db.execute(text("""INSERT INTO v73_gang_economy(gang_id,updated_at)
@@ -380,5 +387,9 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
             raise HTTPException(403, "Deputies cannot change leader or deputy ranks")
         db.execute(text("UPDATE v24_gang_members SET rank=:r WHERE account_id=:a AND gang_id=:g"),
                    {"r": LEGACY_RANK[data.rank], "a": data.account_id, "g": gang["gang_id"]})
+        db.execute(text("""INSERT INTO v73_gang_rank_assignments(account_id,gang_id,rank_key,updated_at)
+            VALUES(:a,:g,:r,:t) ON CONFLICT(account_id) DO UPDATE SET
+            gang_id=:g,rank_key=:r,updated_at=:t"""),
+            {"a": data.account_id, "g": gang["gang_id"], "r": data.rank, "t": int(time.time())})
         db.commit()
         return {"success": True, "account_id": data.account_id, "rank": data.rank}
