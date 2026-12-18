@@ -208,7 +208,7 @@ func _build_ui() -> void:
 	facility_row.add_child(_facility_key)
 	_facility_door_key = LineEdit.new()
 	_facility_door_key.placeholder_text = "معرّف الباب"
-	_facility_door_key.text = "door_vault_main"
+	_facility_door_key.text = "door_vault"
 	_facility_door_key.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	facility_row.add_child(_facility_door_key)
 	scroll_content.add_child(facility_row)
