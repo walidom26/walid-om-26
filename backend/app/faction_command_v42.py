@@ -38,7 +38,7 @@ def allowed_member_actions(actor_rank: int, target_rank: int) -> list[str]:
     if actor_rank >= 9:
         actions.append("reprimand")
     if actor_rank >= 10:
-        actions.append("expel")
+        actions.extend(["expel", "expel_permanent"])
     return actions
 
 
@@ -104,7 +104,7 @@ def register_v42(app, ns):
         actor, actor_rank = actor_context(account, db)
         if action in {"promote", "demote"} and actor_rank < 11:
             raise HTTPException(403, "الترقية والتخفيض متاحان للرتب 11 فما فوق")
-        if action == "expel" and actor_rank < 10:
+        if action in {"expel", "expel_permanent"} and actor_rank < 10:
             raise HTTPException(403, "الطرد متاح ابتداءً من الرتبة 10")
         if action == "reprimand" and actor_rank < 9:
             raise HTTPException(403, "التوبيخ متاح ابتداءً من الرتبة 9")
@@ -224,9 +224,13 @@ def register_v42(app, ns):
 
     @app.post("/v42/factions/members/expel-permanent")
     def v42_faction_expel_permanent(data: FactionCommandAction, account=Depends(current_account), db=Depends(db_dep)):
-        actor, target, target_account, actor_rank, target_rank = load_command_target(account, data.target_account_id, "expel", db)
+        reason = data.reason.strip()
+        sentence_endings = sum(reason.count(mark) for mark in (".", "!", "?", "؟", "。"))
+        if len(reason) > 180 or "\n" in reason or "\r" in reason or sentence_endings > 1:
+            raise HTTPException(422, "سبب الطرد النهائي يجب أن يكون ملخصاً في جملة واحدة لا تتجاوز 180 حرفاً")
+        actor, target, target_account, actor_rank, target_rank = load_command_target(account, data.target_account_id, "expel_permanent", db)
         remove_member(db, actor, target, target_account, account, actor_rank, target_rank,
-                      "faction.member.permanent_expel", data.reason)
+                      "faction.member.permanent_expel", reason)
         db.commit()
         return {"success": True, "expelled": True, "permanent": True,
                 "message": "تم الطرد النهائي ومنع العودة إلى هذا الفصيل"}
