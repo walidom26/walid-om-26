@@ -157,3 +157,13 @@ def test_government_capture_pays_only_current_members_in_verified_participant_se
     assert not is_valid_government_capture_participant(
         SimpleNamespace(faction_id="army", on_duty=True), "police")
     assert not is_valid_government_capture_participant(None, "police")
+
+
+
+def test_smuggling_activity_grants_raw_diamonds_for_sale_not_direct_diamond_currency():
+    assert ACTIVITY_SITE_REWARDS["smuggling_route"]["diamonds"] == 0
+    from pathlib import Path
+    source = (Path(__file__).resolve().parents[1] / "app/v65_gang_rewards.py").read_text(encoding="utf-8")
+    assert "quantity=quantity+3" not in source
+    assert "quantity=quantity+3" not in source
+    assert "VALUES(:a,'raw_diamond',3)" in source
