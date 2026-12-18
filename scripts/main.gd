@@ -508,6 +508,28 @@ func _on_interaction_zone_activated(zone_id: StringName, action_key: StringName,
         if is_instance_valid(vehicle_dealership_dashboard):
             vehicle_dealership_dashboard.call("open_dealership", str(payload.get("dealership_id", "regular")))
         return
+    if str(action_key).begins_with("gang_room_"):
+        if ApiClient.access_token.is_empty():
+            _set_status("خدمات غرفة العصابة تتطلب جلسة حساب موثقة.")
+            return
+        var gang_error: Error = OK
+        match str(action_key):
+            "gang_room_shop", "gang_room_armory", "gang_room_wardrobe":
+                gang_error = ApiClient.v64_gang_shop()
+            "gang_room_ledger":
+                gang_error = ApiClient.v64_gang_ledger()
+            "gang_room_members":
+                gang_error = ApiClient.v64_gang_me()
+            "gang_room_boards":
+                gang_error = ApiClient.v64_gang_boards()
+            "gang_room_training":
+                if active_gang_training_session_id.is_empty():
+                    gang_error = ApiClient.v64_gang_training_start()
+                else:
+                    gang_error = ApiClient.v64_gang_training_finish(active_gang_training_session_id)
+        if gang_error != OK:
+            _set_status("تعذر إرسال طلب غرفة العصابة: " + error_string(gang_error))
+        return
     if action_key == &"faction_garage":
         if ApiClient.access_token.is_empty():
             _set_status("مرآب الفصيل يتطلب تسجيل الدخول وعضوية مقبولة وعلى رأس العمل.")
@@ -2467,6 +2489,29 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             _apply_world_state(payload)
             _online_feedback("تم تغيير حالة العالم على الخادم والمشهد.")
         "v26_incident_create": _online_feedback("تم إنشاء حادثة خادمية وستظهر للاعبين المتصلين: " + str(payload))
+        "v64_gang_shop":
+            var gang_shop_items: Array = payload.get("items", [])
+            _set_status("متجر العصابة | العناصر: %d | الخزينة: %s$ | الألماس: %s | النفوذ: %s" % [gang_shop_items.size(), str(payload.get("balances", {}).get("treasury", 0)), str(payload.get("balances", {}).get("diamonds", 0)), str(payload.get("balances", {}).get("influence", 0))])
+        "v64_gang_ledger":
+            _set_status("سجل خزينة العصابة: " + str(payload))
+        "v64_gang_me":
+            _set_status("ملف العصابة: " + str(payload.get("gang", {})) + " | الرتبة: " + str(payload.get("rank", "")) + " | الصلاحيات: " + str(payload.get("capabilities", [])))
+        "v64_gang_boards":
+            var gang_boards: Dictionary = payload.get("boards", {})
+            _set_status("لوحات التوب السبعة: عصابات %d | أفراد %d | تهريب %d | تدريب %d | استيلاءات %d | مال %d | ألماس %d" % [
+                (gang_boards.get("gangs", []) as Array).size(),
+                (gang_boards.get("individuals", []) as Array).size(),
+                (gang_boards.get("smuggling", []) as Array).size(),
+                (gang_boards.get("training", []) as Array).size(),
+                (gang_boards.get("captures", []) as Array).size(),
+                (gang_boards.get("money", []) as Array).size(),
+                (gang_boards.get("diamonds", []) as Array).size()])
+        "v64_gang_training_start":
+            active_gang_training_session_id = str(payload.get("session_id", ""))
+            _set_status("بدأت جلسة التدريب الخادمية. أكمل 30 ثانية على الأقل ثم اضغط زر التدريب مرة أخرى.")
+        "v64_gang_training_finish":
+            active_gang_training_session_id = ""
+            _set_status("نتيجة التدريب الخادمي: " + str(payload))
         _: _online_feedback("نجح الطلب: " + operation)
 
 func _on_personal_garage_store_requested(vehicle_id: int) -> void:
