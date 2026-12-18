@@ -1903,6 +1903,41 @@ func release_v82_fleet_booking(booking_id: int, reason: String = "") -> Error:
         {"booking_id":booking_id,"reason":reason.strip_edges()}, true)
 
 
+
+# V84 gang facility access registry and door authorization.
+func fetch_v84_gang_facilities() -> Error:
+    return _send("v84_facilities", "/v84/gangs/facilities", HTTPClient.METHOD_GET, {}, true)
+
+func authorize_v84_gang_door(facility_key: String, door_key: String) -> Error:
+    if facility_key.strip_edges().is_empty() or door_key.strip_edges().is_empty():
+        return ERR_INVALID_PARAMETER
+    return _send("v84_door_authorize", "/v84/gangs/facilities/authorize-door", HTTPClient.METHOD_POST,
+        {"facility_key":facility_key.strip_edges(),"door_key":door_key.strip_edges()}, true)
+
+func set_v84_facility_policy(facility_key: String, policy: String, reason: String) -> Error:
+    if facility_key.strip_edges().is_empty() or not ["member","coordinator","captain","leadership"].has(policy) or reason.strip_edges().length() < 8:
+        return ERR_INVALID_PARAMETER
+    return _send("v84_facility_policy", "/v84/gangs/facilities/policy", HTTPClient.METHOD_POST,
+        {"facility_key":facility_key.strip_edges(),"access_policy":policy,"reason":reason.strip_edges()}, true)
+
+func grant_v84_facility_access(facility_key: String, account_id: int, duration_hours: int, reason: String) -> Error:
+    if facility_key.strip_edges().is_empty() or account_id <= 0 or duration_hours < 1 or duration_hours > 720 or reason.strip_edges().length() < 8:
+        return ERR_INVALID_PARAMETER
+    return _send("v84_facility_grant", "/v84/gangs/facilities/grant", HTTPClient.METHOD_POST,
+        {"facility_key":facility_key.strip_edges(),"account_id":account_id,
+        "duration_hours":duration_hours,"reason":reason.strip_edges()}, true)
+
+func revoke_v84_facility_access(grant_id: int, reason: String) -> Error:
+    if grant_id <= 0 or reason.strip_edges().length() < 8:
+        return ERR_INVALID_PARAMETER
+    return _send("v84_facility_revoke", "/v84/gangs/facilities/revoke", HTTPClient.METHOD_POST,
+        {"grant_id":grant_id,"reason":reason.strip_edges()}, true)
+
+func fetch_v84_facility_audit(limit: int = 50) -> Error:
+    if limit < 1 or limit > 100: return ERR_INVALID_PARAMETER
+    return _send("v84_facility_audit", "/v84/gangs/facilities/audit?limit=%d" % limit,
+        HTTPClient.METHOD_GET, {}, true)
+
 # V83 shared gang vehicle driving lease; owner-only financial/title routes remain unchanged.
 func revoke_v83_shared_driver(vehicle_id: int, reason: String) -> Error:
     if vehicle_id <= 0 or reason.strip_edges().length() < 8:
