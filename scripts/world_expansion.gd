@@ -1148,6 +1148,11 @@ func exit_gang_hq(body: Node3D) -> void:
 
 
 func _create_gang_hq_entry_trigger(hq: Node3D, venue_id: String, hq_position: Vector3) -> void:
+	_gang_room_asset(hq, "res://assets/models/generated/interiors/security_metal_detector.glb", "GangHQMetalDetector", Vector3(0.0,0.0,17.0), 0.9)
+	_gang_room_asset(hq, "res://assets/models/generated/interiors/security_turnstile.glb", "GangHQAccessTurnstile", Vector3(2.2,0.0,17.0), 0.85)
+	_gang_room_asset(hq, "res://assets/models/wise_city_patrol_officer_generated.glb", "GangHQSecurityNPC", Vector3(-3.0,0.0,15.5), 0.9)
+	for camera_offset in [Vector3(-11.0,5.2,-8.0), Vector3(11.0,5.2,-8.0), Vector3(-11.0,5.2,8.0), Vector3(11.0,5.2,8.0)]:
+		_gang_room_asset(hq, "res://assets/models/generated/urban/cctv_security_pole.glb", "GangHQCamera_%d_%d" % [int(camera_offset.x), int(camera_offset.z)], camera_offset, 0.32)
 	var entry := Area3D.new()
 	entry.name = "SingleGangEntrance_" + venue_id
 	entry.position = Vector3(0.0, 1.4, 20.0)
