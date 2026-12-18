@@ -524,9 +524,21 @@ func _build_gang_activity_sites() -> void:
                 npc_anchor.add_child(npc_visual)
             add_child(npc_anchor)
         if key == "smuggling_route":
+            # The NPC buyer and backend proximity check share the exact smuggling-site coordinates.
             var buyer_position: Vector3 = site["position"] + Vector3(5.0, 0.0, 0.0)
+            var buyer_anchor := Node3D.new()
+            buyer_anchor.name = "GangRawDiamondBuyerNPC"
+            buyer_anchor.position = buyer_position + Vector3(0.0, 0.0, -1.5)
+            buyer_anchor.add_to_group("gang_raw_diamond_buyers")
+            buyer_anchor.set_meta("npc_role", "civilian")
+            buyer_anchor.set_meta("vendor_profile", "raw_diamond_buyer")
+            buyer_anchor.set_meta("server_spawned", true)
+            var buyer_visual := RoleNpcAssetLibrary.instantiate_visual("civilian")
+            if is_instance_valid(buyer_visual):
+                buyer_anchor.add_child(buyer_visual)
+            add_child(buyer_anchor)
             var buyer_zone := INTERACTION_ZONE_CATALOG.make_custom_zone(
-                self, "GangRawDiamondBuyer", "تاجر الألماس الخام • بيع آمن للخزينة",
+                self, "GangRawDiamondBuyer", "تاجر الألماس الخام • بيع إلى خزينة العصابة",
                 "gang_diamond_sale", Color("#D4AF37"), "", 1, "",
                 buyer_position, {"site_key":"smuggling_route"}, "D")
             if is_instance_valid(buyer_zone):
