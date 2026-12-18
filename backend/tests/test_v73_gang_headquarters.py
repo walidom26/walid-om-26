@@ -79,3 +79,22 @@ def test_private_room_capacity_is_exactly_36():
     assert catalog.json()["headquarters_count"] == 6
     assert catalog.json()["rooms_per_headquarters"] == 6
     assert catalog.json()["total_private_rooms"] == 36
+
+def test_six_rank_labels_keep_legacy_officer_permissions_compatible():
+    leader_id, leader = create_gang("four")
+    member_id, member = register("v73-member-four@test.invalid", "Gang member")
+    invited = client.post("/v24/gangs/invites", headers=leader, json={"account_id": member_id})
+    assert invited.status_code == 200, invited.text
+    invite_id = client.get("/v24/gangs/invites", headers=member).json()[0]["id"]
+    accepted = client.post("/v24/gangs/invites/accept", headers=member, json={"invite_id": invite_id})
+    assert accepted.status_code == 200, accepted.text
+    changed = client.post("/v73/gangs/members/rank", headers=leader,
+                          json={"account_id": member_id, "rank": "coordinator"})
+    assert changed.status_code == 200, changed.text
+    state = client.get("/v73/gangs/hq", headers=member)
+    assert state.status_code == 200 and state.json()["rank"] == "coordinator"
+    # The legacy V24 permission layer still sees the mapped officer tier.
+    with SessionLocal() as db:
+        rank = db.execute(__import__("sqlalchemy").text(
+            "SELECT rank FROM v24_gang_members WHERE account_id=:a"), {"a": member_id}).scalar_one()
+        assert rank == "officer"
