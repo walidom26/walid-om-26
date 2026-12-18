@@ -509,6 +509,7 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
     def gang_member_invite(data: MemberInviteInput, account=Depends(current_account), db=Depends(db_dep)):
         m, _ = require_member(db, account.id, "members.invite")
         require_hq_location(db, account.id, int(m["gang_id"]))
+        require_hq_location(db, account.id, int(m["gang_id"]))
         if data.account_id == account.id:
             raise HTTPException(400, "Cannot invite yourself")
         target = db.execute(__import__("sqlalchemy").text(
@@ -535,6 +536,7 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
     @app.post("/v64/gangs/members/remove")
     def gang_member_remove(data: MemberRemoveInput, account=Depends(current_account), db=Depends(db_dep)):
         m, actor_rank = require_member(db, account.id, "members.manage")
+        require_hq_location(db, account.id, int(m["gang_id"]))
         require_hq_location(db, account.id, int(m["gang_id"]))
         if data.target_account_id == account.id:
             raise HTTPException(400, "Use the leave-gang flow to leave your own gang")
