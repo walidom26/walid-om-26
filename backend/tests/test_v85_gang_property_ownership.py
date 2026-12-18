@@ -10,7 +10,7 @@ os.environ["JWT_SECRET"] = "test-only-v85-gang-property-secret"
 
 from fastapi.testclient import TestClient
 from sqlalchemy import text
-from app.main import app, SessionLocal
+from app.main import app, SessionLocal, Profile
 import app.main as main_module
 
 main_module._AUTH_WINDOWS["/auth/register"] = (100, 3600)
@@ -208,3 +208,19 @@ def test_guest_access_can_read_group_property_doors_but_not_change_them():
         "door_key":"vault","locked":False
     })
     assert update.status_code==404
+
+def test_personal_purchase_and_gang_purchase_share_one_atomic_catalog_claim():
+    _,leader_id,leader,*_=setup()
+    with SessionLocal() as db:
+        profile=db.query(Profile).filter(Profile.account_id==leader_id).one()
+        profile.bank=500000
+        db.commit()
+    personal=client.post("/properties/buy",headers=leader,json={"item_id":"apartment_02"})
+    assert personal.status_code==200,personal.text
+    group=acquire(leader,"apartment_02")
+    assert group.status_code==409
+    with SessionLocal() as db:
+        claim=db.execute(text("""SELECT owner_type,property_id FROM v85_property_catalog_claims
+            WHERE property_key='apartment_02'""")).mappings().one()
+        assert claim["owner_type"]=="player"
+        assert claim["property_id"]==personal.json()["property_id"]
