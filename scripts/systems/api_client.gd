@@ -240,8 +240,12 @@ func confirm_v42_self_resignation(intent_id: int) -> Error:
     if intent_id <= 0: return ERR_INVALID_PARAMETER
     return _send("v42_self_resignation_confirm", "/v42/factions/self/resignation/confirm", HTTPClient.METHOD_POST, {"intent_id": intent_id}, true)
 
-func request_v42_faction_leave() -> Error:
-    return _send("v42_faction_leave_request", "/v42/factions/leave-requests", HTTPClient.METHOD_POST, {}, true)
+func start_v42_faction_leave() -> Error:
+    return _send("v42_faction_leave_start", "/v42/factions/leave-requests/start", HTTPClient.METHOD_POST, {}, true)
+
+func confirm_v42_faction_leave(intent_id: int) -> Error:
+    if intent_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v42_faction_leave_confirm", "/v42/factions/leave-requests/confirm", HTTPClient.METHOD_POST, {"intent_id": intent_id}, true)
 
 func fetch_v42_faction_leave_requests() -> Error:
     return _send("v42_faction_leave_requests", "/v42/factions/leave-requests", HTTPClient.METHOD_GET, {}, true)
