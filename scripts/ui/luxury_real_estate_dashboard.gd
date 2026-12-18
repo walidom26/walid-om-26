@@ -261,11 +261,13 @@ func _build_furniture_controls(parent: VBoxContainer, property_id: String, prope
     if inventory.is_empty():
         inventory_text += "فارغ"
     else:
-        var inventory_parts: Array[String] = []
+        var first_stock := true
         for stock in inventory:
             var entry: Dictionary = PROPERTY_SYSTEM.get_furniture_entry(str(stock.get("item_id", "")))
-            inventory_parts.append("%s × %d" % [str(entry.get("name", stock.get("item_id", ""))), int(stock.get("quantity", 0))])
-        inventory_text += "، ".join(inventory_parts)
+            if not first_stock:
+                inventory_text += "، "
+            inventory_text += "%s × %d" % [str(entry.get("name", stock.get("item_id", ""))), int(stock.get("quantity", 0))]
+            first_stock = false
     _label_to(parent, inventory_text)
 
     var purchase_row := HBoxContainer.new()
