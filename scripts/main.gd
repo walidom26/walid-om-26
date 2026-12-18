@@ -324,6 +324,9 @@ func _setup_gang_reward_scheduler() -> void:
     if OS.get_environment("WISE_CITY_GAME_SERVER_TOKEN").strip_edges().length() < 32:
         push_warning("[GangRewards] Dedicated-server token is not configured; reward scheduler remains disabled.")
         return
+    var capture_state_error: Error = ApiClient.v65_server_capture_state()
+    if capture_state_error != OK:
+        push_warning("[CaptureControlService] Persistent capture state sync could not be requested: " + error_string(capture_state_error))
     if is_instance_valid(gang_reward_tick_timer):
         return
     gang_reward_tick_timer = Timer.new()
@@ -2622,6 +2625,9 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             _apply_world_state(payload)
             _online_feedback("تم تغيير حالة العالم على الخادم والمشهد.")
         "v26_incident_create": _online_feedback("تم إنشاء حادثة خادمية وستظهر للاعبين المتصلين: " + str(payload))
+        "v65_server_capture_state":
+            CaptureControlService.apply_authoritative_state(payload.get("zones", []))
+            _set_status("تمت استعادة ملكية مناطق الاستيلاء العامة من قاعدة البيانات.")
         "v64_gang_activity_sites":
             var sites: Variant = payload.get("sites", {})
             _set_status("مواقع أنشطة العصابات المستقلة: " + str(sites))
