@@ -65,4 +65,4 @@ var _failures := 0
 func _expect(condition: bool, message: String) -> void:
     if not condition:
         _failures += 1
-        push_error("[PropertyFurnitureTest] " + message)
+        push_error("[PropertyFurnitureTest] FAIL: " + message)
