@@ -192,7 +192,9 @@ def _can_use_property(db: Session, property_row: OwnedProperty, account_id: int)
         membership = db.execute(text("""SELECT active FROM v24_gang_members
             WHERE gang_id=:gang AND account_id=:account"""),
             {"gang":property_row.owner_gang_id,"account":account_id}).mappings().first()
-        if membership and not bool(membership["active"]):
+        # A current gang member denied by the title's rank policy must not
+        # regain access through a stale/legacy guest grant.
+        if membership is not None:
             return False
         guest = db.execute(text("""SELECT id FROM property_access
             WHERE property_id=:property AND account_id=:account"""),
