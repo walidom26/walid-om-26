@@ -237,15 +237,39 @@ class CrateOpenInput(BaseModel):
 def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
     """Allocate one unique private room and initialize its shared wallet.
 
-    The ORM claim is protected by the database uniqueness constraints. PostgreSQL
-    locks the selected free slot; SQLite serializes the write and the savepoint
-    lets a concurrent uniqueness race retry without poisoning the outer session.
+    SQLite uses a single conditional UPDATE ... RETURNING claim. This avoids
+    stale ORM identity-map state across nested savepoints and remains atomic
+    when two requests attempt first-time allocation concurrently. PostgreSQL
+    retains row-level locking with SKIP LOCKED.
     """
     if gang_id <= 0:
         raise HTTPException(422, "Gang ID must be positive")
 
     room = db.scalar(select(GangRoom).where(GangRoom.gang_id == gang_id))
-    if room is None:
+    room_coordinates = (int(room.hq_id), int(room.room_no)) if room is not None else None
+
+    if room_coordinates is None and db.get_bind().dialect.name == "sqlite":
+        claimed = db.execute(text("""
+            UPDATE v64_gang_rooms
+            SET gang_id=:gang, assigned_at=:now
+            WHERE id=(
+                SELECT id FROM v64_gang_rooms
+                WHERE gang_id IS NULL
+                ORDER BY hq_id, room_no
+                LIMIT 1
+            ) AND gang_id IS NULL
+            RETURNING hq_id, room_no
+        """), {"gang": gang_id, "now": int(time.time())}).mappings().first()
+        if claimed is not None:
+            room_coordinates = (int(claimed["hq_id"]), int(claimed["room_no"]))
+        else:
+            room = db.scalar(select(GangRoom).where(GangRoom.gang_id == gang_id))
+            if room is not None:
+                room_coordinates = (int(room.hq_id), int(room.room_no))
+            else:
+                raise HTTPException(409, "All 36 gang rooms are occupied; no duplicate room can be assigned")
+
+    if room_coordinates is None:
         for _ in range(HQ_COUNT * ROOMS_PER_HQ):
             db.expire_all()
             candidate = db.scalar(
@@ -259,6 +283,7 @@ def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
                 db.expire_all()
                 room = db.scalar(select(GangRoom).where(GangRoom.gang_id == gang_id))
                 if room is not None:
+                    room_coordinates = (int(room.hq_id), int(room.room_no))
                     break
                 raise HTTPException(409, "All 36 gang rooms are occupied; no duplicate room can be assigned")
 
@@ -267,17 +292,17 @@ def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
                     candidate.gang_id = gang_id
                     candidate.assigned_at = int(time.time())
                     db.flush()
-                room = candidate
+                room_coordinates = (int(candidate.hq_id), int(candidate.room_no))
                 break
             except IntegrityError:
-                # Another request may have claimed this slot or this gang first.
                 db.expire_all()
                 room = db.scalar(select(GangRoom).where(GangRoom.gang_id == gang_id))
                 if room is not None:
+                    room_coordinates = (int(room.hq_id), int(room.room_no))
                     break
                 continue
 
-        if room is None:
+        if room_coordinates is None:
             raise HTTPException(409, "All 36 gang rooms are occupied; no duplicate room can be assigned")
 
     wallet = db.get(GangWallet, gang_id)
@@ -303,7 +328,7 @@ def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
             ))
 
     db.flush()
-    return int(room.hq_id), int(room.room_no)
+    return room_coordinates
 
 def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_dep, Profile, WalletTransaction) -> None:
     GangBase.metadata.create_all(engine)
