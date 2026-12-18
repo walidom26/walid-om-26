@@ -344,8 +344,8 @@ func rotate_property_furniture_preview(property_id: String, degrees: float = 15.
     var renderer: Variant = property_furniture_renderers.get(property_id)
     if not is_instance_valid(renderer) or not renderer.is_preview_active():
         return false
-    renderer.rotate_preview(degrees)
-    return true
+    var result: Dictionary = renderer.rotate_preview(degrees)
+    return bool(result.get("ok", false))
 
 func change_property_furniture_preview_room(property_id: String, room_id: String) -> Dictionary:
     var renderer: Variant = property_furniture_renderers.get(property_id)
