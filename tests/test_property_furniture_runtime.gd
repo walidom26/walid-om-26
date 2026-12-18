@@ -15,6 +15,9 @@ func _run() -> void:
     var tiny_room := {"id":"TINY-ROOM","owned":true,"owner_id":"owner","keys":["owner"],"locked":true,"room_dimensions":{"living_room":[2.0,2.0]}}
     var tiny_room_check := SYSTEM.validate_furniture_placement(tiny_room, "SOFA_TUFTED_LEATHER", "living_room", Vector3.ZERO, 0.0)
     _expect(str(tiny_room_check.get("reason", "")) == "outside_room_bounds", "room-specific dimensions must override defaults")
+    var infinite_room := {"id":"INFINITE-ROOM","owned":true,"owner_id":"owner","keys":["owner"],"locked":true,"room_dimensions":{"living_room":Vector2(INF, 2.0)}}
+    var infinite_room_check := SYSTEM.validate_furniture_placement(infinite_room, "SOFA_TUFTED_LEATHER", "living_room", Vector3(3.5,0,0), 0.0)
+    _expect(str(infinite_room_check.get("reason", "")) == "outside_room_bounds", "non-finite custom Vector2 dimensions must fall back to safe defaults")
     var laptop_edge_check := SYSTEM.validate_furniture_placement(property, "LAPTOP_CLASSIC", "office", Vector3(2.0,0,0), 0.0)
     _expect(bool(laptop_edge_check.get("ok", false)), "asset-specific laptop footprint should fit near the office wall")
     var catalog: Array[Dictionary] = SYSTEM.get_furniture_catalog()
