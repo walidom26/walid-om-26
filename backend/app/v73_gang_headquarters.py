@@ -116,15 +116,19 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
         slot = one(db, "SELECT hq_no,room_no FROM v73_gang_hq_slots WHERE gang_id=:g", g=gang_id)
         if slot:
             return dict(slot)
-        occupied = {(int(x["hq_no"]), int(x["room_no"])) for x in db.execute(
-            text("SELECT hq_no,room_no FROM v73_gang_hq_slots")).mappings().all()}
+        # Atomic insert avoids two simultaneous first-time entrants claiming the same slot.
         for hq in range(1, HQ_COUNT + 1):
             for room in range(1, ROOMS_PER_HQ + 1):
-                if (hq, room) not in occupied:
-                    db.execute(text("""INSERT INTO v73_gang_hq_slots(gang_id,hq_no,room_no,assigned_at)
-                        VALUES(:g,:h,:r,:t)"""), {"g": gang_id, "h": hq, "r": room, "t": int(time.time())})
+                inserted = db.execute(text("""INSERT INTO v73_gang_hq_slots(gang_id,hq_no,room_no,assigned_at)
+                    VALUES(:g,:h,:r,:t) ON CONFLICT DO NOTHING RETURNING hq_no,room_no"""),
+                    {"g": gang_id, "h": hq, "r": room, "t": int(time.time())}).mappings().first()
+                if inserted:
                     ensure_economy(db, gang_id)
-                    return {"hq_no": hq, "room_no": room}
+                    return dict(inserted)
+                # Another transaction may have assigned this gang while we were scanning.
+                slot = one(db, "SELECT hq_no,room_no FROM v73_gang_hq_slots WHERE gang_id=:g", g=gang_id)
+                if slot:
+                    return dict(slot)
         raise HTTPException(409, "All 36 private gang rooms are assigned")
 
     def payload(db, gang):
