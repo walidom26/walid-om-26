@@ -98,6 +98,26 @@ def test_wallet_and_listing_mutations_keep_ledger_entries():
     assert "db.add(WalletTransaction" in buy
     assert "db.add(WalletTransaction" in cancel
 
+def test_malformed_legacy_escrow_is_rejected_before_any_wallet_transfer():
+    helper_start = TEXT.index("def _auction_escrow_integrity_error(")
+    helper_end = TEXT.index('@app.post("/auction/listings")', helper_start)
+    helper = TEXT[helper_start:helper_end]
+    assert "highest_bid < 0" in helper
+    assert "highest_bidder_id is None and highest_bid != 0" in helper
+    assert "highest_bid < start_price" in helper
+    assert "buy_now_price < start_price" in helper
+
+    for name in ("auction_bid", "auction_buy_now", "cancel_auction"):
+        source = source_for(name)
+        assert "_auction_escrow_integrity_error(row)" in source
+        assert source.index("_auction_escrow_integrity_error(row)") < source.index("_lock_auction_profiles")
+
+    settlement = source_for("settle_expired_auctions")
+    assert "_auction_escrow_integrity_error(row)" in settlement
+    assert 'row.status="review_required"' in settlement
+    assert settlement.index("_auction_escrow_integrity_error(row)") < settlement.index("_lock_auction_profiles")
+
+
 def test_auction_board_is_authenticated_server_scoped_and_hides_seller_ids():
     source = source_for("auction_list")
     assert "account:Account=Depends(current_account)" in source
