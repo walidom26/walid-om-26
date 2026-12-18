@@ -55,6 +55,7 @@ ACTIVITY_SITES = {
     "resource_yard": {"difficulty": "easy", "npc_profile": "security_patrol", "influence_band": "low",
         "world_position": [1500.0, -2100.0], "npc_count": 4, "minimum_seconds": 60},
 }
+DIAMOND_BUYER_POSITION = ACTIVITY_SITES["smuggling_route"]["world_position"]
 
 
 class GangBase(DeclarativeBase):
@@ -784,7 +785,8 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
         ), {"a": account.id}).first()
         if position is None:
             raise HTTPException(409, "Current authoritative player position is unavailable")
-        distance_sq = (float(position[0]) + 3400.0) ** 2 + (float(position[1]) - 2400.0) ** 2
+        buyer_x, buyer_z = DIAMOND_BUYER_POSITION
+        distance_sq = (float(position[0]) - buyer_x) ** 2 + (float(position[1]) - buyer_z) ** 2
         if distance_sq > 15.0 ** 2:
             raise HTTPException(403, "Raw diamonds can only be sold to the smuggling-route buyer")
         raw = db.execute(__import__("sqlalchemy").text(
