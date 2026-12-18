@@ -366,7 +366,8 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
         if existing:
             return existing
         # Stable first-free allocation. Unique constraints arbitrate concurrent allocators.
-        free = db.scalar(select(GangRoom).where(GangRoom.gang_id.is_(None)).order_by(GangRoom.hq_id, GangRoom.room_no).limit(1))
+        free = db.scalar(select(GangRoom).where(GangRoom.gang_id.is_(None))
+                         .order_by(GangRoom.hq_id, GangRoom.room_no).with_for_update().limit(1))
         if free is None:
             raise HTTPException(409, "All 36 gang rooms are occupied; no duplicate room can be assigned")
         free.gang_id = gang_id
