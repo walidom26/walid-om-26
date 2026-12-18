@@ -1728,7 +1728,7 @@ func v65_server_activity_complete(gang_id: int, actor_account_id: int, site_key:
 func v64_gang_stock() -> Error:
     return _send("v64_gang_stock", "/v64/gangs/stock", HTTPClient.METHOD_GET, {}, true)
 
-func v64_gang_stock_withdraw(item_key: String, quantity: int = 1) -> Error:
-    if item_key.strip_edges().length() < 2 or quantity < 1 or quantity > 100:
+func v64_gang_stock_withdraw(item_key: String, quantity: int, reference: String) -> Error:
+    if item_key.strip_edges().length() < 2 or quantity < 1 or quantity > 100 or reference.strip_edges().length() < 12:
         return ERR_INVALID_PARAMETER
-    return _send("v64_gang_stock_withdraw", "/v64/gangs/stock/withdraw", HTTPClient.METHOD_POST, {"item_key":item_key,"quantity":quantity}, true)
+    return _send("v64_gang_stock_withdraw", "/v64/gangs/stock/withdraw", HTTPClient.METHOD_POST, {"item_key":item_key,"quantity":quantity,"reference":reference}, true)
