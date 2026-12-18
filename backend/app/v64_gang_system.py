@@ -185,10 +185,6 @@ class MemberInviteInput(BaseModel):
     account_id: int = Field(gt=0)
 
 
-class MemberInviteInput(BaseModel):
-    account_id: int = Field(gt=0)
-
-
 class LeadershipTransferInput(BaseModel):
     target_account_id: int = Field(gt=0)
     reason: str = Field(min_length=8, max_length=300)
@@ -202,11 +198,6 @@ class MemberRemoveInput(BaseModel):
 class LeaderTransferInput(BaseModel):
     target_account_id: int = Field(gt=0)
     reason: str = Field(min_length=8, max_length=300)
-
-
-class MemberRemoveInput(BaseModel):
-    target_account_id: int = Field(gt=0)
-    reason: str = Field(min_length=5, max_length=300)
 
 
 class DepositInput(BaseModel):
