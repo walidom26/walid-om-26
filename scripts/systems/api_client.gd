@@ -233,8 +233,13 @@ func manage_v42_faction_member(action: String, target_account_id: int, reason: S
 func fetch_v42_faction_audit(limit: int = 50) -> Error:
     return _send("v42_faction_audit", "/v42/factions/audit?limit=" + str(clampi(limit, 1, 100)), HTTPClient.METHOD_GET, {}, true)
 
-func start_v42_self_resignation() -> Error:
-    return _send("v42_self_resignation_start", "/v42/factions/self/resignation/start", HTTPClient.METHOD_POST, {}, true)
+func start_v42_self_resignation(reason: String = "") -> Error:
+    var clean_reason := reason.strip_edges()
+    if clean_reason.is_empty():
+        clean_reason = "استقالة ذاتية بطلب اللاعب"
+    if clean_reason.length() < 5 or clean_reason.length() > 300:
+        return ERR_INVALID_PARAMETER
+    return _send("v42_self_resignation_start", "/v42/factions/self/resignation/start", HTTPClient.METHOD_POST, {"reason":clean_reason}, true)
 
 func confirm_v42_self_resignation(intent_id: int) -> Error:
     if intent_id <= 0: return ERR_INVALID_PARAMETER
