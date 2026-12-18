@@ -53,6 +53,8 @@ on:
       - "backend/tests/test_v77_gang_diplomacy.py"
       - "backend/app/v78_gang_war_scoring.py"
       - "backend/tests/test_v78_gang_war_scoring.py"
+      - "backend/app/v79_gang_treasury.py"
+      - "backend/tests/test_v79_gang_treasury.py"
       - "scripts/systems/gang_hq_dashboard.gd"
       - "scripts/systems/api_client.gd"
       - "scripts/world_expansion.gd"
@@ -122,6 +124,8 @@ on:
       - "backend/tests/test_v77_gang_diplomacy.py"
       - "backend/app/v78_gang_war_scoring.py"
       - "backend/tests/test_v78_gang_war_scoring.py"
+      - "backend/app/v79_gang_treasury.py"
+      - "backend/tests/test_v79_gang_treasury.py"
       - "scripts/systems/gang_hq_dashboard.gd"
       - "scripts/systems/api_client.gd"
       - "scripts/world_expansion.gd"
@@ -202,5 +206,12 @@ jobs:
           APP_ENV: test
           JWT_SECRET: test-only-v78-gang-war-scoring-secret
         run: python -m pytest -q tests/test_v78_gang_war_scoring.py
+      - name: Run V79 gang treasury governance regression tests
+        working-directory: backend
+        env:
+          PYTHONPATH: .
+          APP_ENV: test
+          JWT_SECRET: test-only-v79-gang-treasury-secret
+        run: python -m pytest -q tests/test_v79_gang_treasury.py
       - name: Run complete isolated backend suite
         run: python -u backend/tests/run_suite.py
