@@ -5297,3 +5297,7 @@ register_v79_gang_treasury(app, engine, current_account, db_dep)
 # Keep this registration after V24/V73 so the canonical membership controls own the legacy invite/rank routes.
 from app.v80_gang_membership import register_v80_gang_membership
 register_v80_gang_membership(app, engine, current_account, db_dep)
+
+# V81: gang storage custody, location movements and contributed fleet registry.
+from app.v81_gang_assets import register_v81_gang_assets
+register_v81_gang_assets(app, engine, current_account, db_dep)
