@@ -13,9 +13,9 @@ V80 adds a server-authoritative lifecycle for gang invitations, membership, rank
 ## Authority
 - Leader can manage deputy, captain, coordinator, warrior and recruit records, but cannot modify or remove themselves.
 - Deputy can manage captain/coordinator/warrior/recruit only and cannot appoint another deputy.
-- Officer/member cannot administer membership.
+- Captain/coordinator/warrior/recruit cannot administer membership.
 - Rank changes update both V24 legacy rank and V73 effective rank assignment.
-- The API rejects self-rank changes and direct leader assignment.
+- The canonical rank ladder is leader, deputy, captain, coordinator, warrior and recruit. The API rejects self-rank changes and direct leader assignment; the older V73 rank route is disabled so all changes are audited through V80.
 
 ## Discipline
 - Leader/deputy may issue a reasoned warning to a lower-rank member.
