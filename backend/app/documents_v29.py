@@ -300,7 +300,7 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
         return {"success": True, "documents": _wallet(db, account.id)}
 
     @app.post("/v29/factions/resign")
-    def v29_faction_resign(data: ResignIn, account=Depends(current_account), db=Depends(db_dep)):
+    def v29_faction_resign(account=Depends(current_account), db=Depends(db_dep)):
         # Retain the old route for compatibility, but never allow it to bypass
         # V42's server-timed double confirmation, on-duty check and vehicle return gate.
         raise HTTPException(410, "Use the V42 double-confirmation resignation workflow")
