@@ -5,6 +5,8 @@ signal exit_requested
 var _panel: PanelContainer
 var _status: Label
 var _amount: LineEdit
+var _member_account_id: LineEdit
+var _rank_option: OptionButton
 var _training_id := 0
 var _activity_id := 0
 var _activity_pending := false
@@ -92,12 +94,29 @@ func _build_ui() -> void:
 	scroll.custom_minimum_size = Vector2(0.0, 142.0)
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	column.add_child(scroll)
+	var scroll_content := VBoxContainer.new()
+	scroll_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll_content.add_theme_constant_override("separation", 5)
+	scroll.add_child(scroll_content)
+	var rank_row := HBoxContainer.new()
+	_member_account_id = LineEdit.new()
+	_member_account_id.placeholder_text = "ID العضو"
+	_member_account_id.custom_minimum_size.x = 72
+	rank_row.add_child(_member_account_id)
+	_rank_option = OptionButton.new()
+	_rank_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for rank in [["زعيم","leader"],["نائب","deputy"],["قائد","captain"],["منسق","coordinator"],["محارب","warrior"],["مجند","recruit"]]:
+		_rank_option.add_item(rank[0])
+		_rank_option.set_item_metadata(_rank_option.item_count - 1, rank[1])
+	rank_row.add_child(_rank_option)
+	rank_row.add_child(_button("تغيير الرتبة", "rank_change"))
+	scroll_content.add_child(rank_row)
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid.add_theme_constant_override("h_separation", 6)
 	grid.add_theme_constant_override("v_separation", 4)
-	scroll.add_child(grid)
+	scroll_content.add_child(grid)
 	for spec in [
 		["المتجر: زي العصابة", "store_outfit"],
 		["شراء الذخيرة", "store_ammo"],
@@ -170,6 +189,12 @@ func _on_action(action: String) -> void:
 		"activity_complete":
 			if _activity_id > 0: ApiClient.complete_v73_gang_activity(_activity_id)
 			else: _status.text = "ابدأ نشاطاً أولاً."
+		"rank_change":
+			if not _member_account_id.text.strip_edges().is_valid_int() or int(_member_account_id.text) <= 0:
+				_status.text = "أدخل رقم حساب العضو بشكل صحيح."
+				return
+			var rank_key := str(_rank_option.get_item_metadata(_rank_option.selected))
+			ApiClient.change_v73_gang_rank(int(_member_account_id.text), rank_key)
 		"daily":
 			ApiClient.claim_v73_gang_daily_reward()
 		"leaderboards":
@@ -244,6 +269,8 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 				str(payload.get("personal_cash", "—")), str(payload.get("gang_cash", "—"))]
 		"v73_gang_store_purchase":
 			_status.text = "تم الشراء وإضافة العنصر إلى مخزون العصابة."
+		"v73_gang_rank_change":
+			_status.text = "تم تحديث رتبة العضو وفق صلاحيات القيادة."
 		"v73_gang_training_start":
 			_training_id = int(payload.get("training_id", payload.get("id", 0)))
 			_status.text = "بدأ التدريب. بعد إكمال التمرين اضغط اعتماد التدريب."
