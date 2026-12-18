@@ -1,0 +1,149 @@
+"""V80 gang membership lifecycle, rank authority, discipline and audit tests."""
+import os
+import tempfile
+from pathlib import Path
+
+_tmp = tempfile.TemporaryDirectory()
+os.environ["DATABASE_URL"] = "sqlite:///" + str(Path(_tmp.name) / "v80_membership.db")
+os.environ["JWT_SECRET"] = "test-only-v80-gang-membership-secret"
+
+from fastapi.testclient import TestClient
+from sqlalchemy import text
+from app.main import app, SessionLocal
+import app.main as main_module
+
+# Membership tests create several accounts in one isolated suite; auth throttling
+# has separate coverage and is raised here to avoid coupling tests to request count.
+main_module._AUTH_WINDOWS["/auth/register"] = (100, 3600)
+
+client = TestClient(app)
+_case = 0
+
+
+def register(email, display_name):
+    response = client.post("/auth/register", json={
+        "email": email, "password": "StrongPass!123", "display_name": display_name
+    })
+    assert response.status_code == 200, response.text
+    return int(response.json()["account_id"]), {
+        "Authorization": "Bearer " + response.json()["access_token"]
+    }
+
+
+def setup_gang():
+    global _case
+    _case += 1
+    suffix = str(_case)
+    leader_id, leader_headers = register(f"v80-leader-{suffix}@test.invalid", "V80 Leader")
+    created = client.post("/v24/gangs", headers=leader_headers, json={
+        "name": f"V80 Governance Gang {suffix}", "tag": f"V8{suffix}"
+    })
+    assert created.status_code == 200, created.text
+    gang_id = int(created.json()["gang_id"])
+    member_id, member_headers = register(f"v80-member-{suffix}@test.invalid", "V80 Member")
+    with SessionLocal() as db:
+        db.execute(text("""INSERT INTO v24_gang_members
+            (gang_id,account_id,rank,joined_at,active)
+            VALUES(:gang,:member,'member',0,1)"""),
+            {"gang": gang_id, "member": member_id})
+        db.commit()
+    return gang_id, leader_id, leader_headers, member_id, member_headers
+
+
+def test_invite_acceptance_and_duplicate_invitation_are_atomic():
+    _, _, leader_headers, _, _ = setup_gang()
+    target_id, target_headers = register("v80-invitee@test.invalid", "V80 Invitee")
+    first = client.post("/v80/gangs/invites", headers=leader_headers, json={"account_id": target_id})
+    assert first.status_code == 200, first.text
+    duplicate = client.post("/v80/gangs/invites", headers=leader_headers, json={"account_id": target_id})
+    assert duplicate.status_code == 409
+    inbox = client.get("/v80/gangs/invites", headers=target_headers)
+    assert inbox.status_code == 200 and len(inbox.json()["invites"]) == 1
+    accepted = client.post("/v80/gangs/invites/accept", headers=target_headers,
+        json={"invite_id": first.json()["invite_id"]})
+    assert accepted.status_code == 200, accepted.text
+    repeated = client.post("/v80/gangs/invites/accept", headers=target_headers,
+        json={"invite_id": first.json()["invite_id"]})
+    assert repeated.status_code == 409
+    members = client.get("/v80/gangs/members", headers=leader_headers)
+    assert members.status_code == 200 and members.json()["member_count"] == 3
+
+
+def test_rank_authority_and_member_removal_are_enforced():
+    _, _, leader_headers, member_id, member_headers = setup_gang()
+    promoted = client.post("/v80/gangs/members/rank", headers=leader_headers,
+        json={"account_id": member_id, "rank": "captain"})
+    assert promoted.status_code == 200 and promoted.json()["rank"] == "captain"
+    forbidden = client.post("/v80/gangs/members/rank", headers=member_headers,
+        json={"account_id": member_id, "rank": "recruit"})
+    assert forbidden.status_code == 403
+    removed = client.post("/v80/gangs/members/remove", headers=leader_headers,
+        json={"account_id": member_id, "reason": "مخالفة قواعد العصابة بشكل متكرر"})
+    assert removed.status_code == 200
+    assert client.get("/v80/gangs/members", headers=member_headers).status_code == 403
+
+
+def test_leader_self_rank_is_blocked_and_deputy_cannot_appoint_deputy():
+    gang_id, leader_id, leader_headers, member_id, member_headers = setup_gang()
+    self_change = client.post("/v80/gangs/members/rank", headers=leader_headers,
+        json={"account_id": leader_id, "rank": "recruit"})
+    assert self_change.status_code == 403
+    appointed = client.post("/v80/gangs/members/rank", headers=leader_headers,
+        json={"account_id": member_id, "rank": "deputy"})
+    assert appointed.status_code == 200 and appointed.json()["rank"] == "deputy"
+
+    second_id, second_headers = register("v80-second-member@test.invalid", "V80 Second")
+    with SessionLocal() as db:
+        db.execute(text("""INSERT INTO v24_gang_members
+            (gang_id,account_id,rank,joined_at,active)
+            VALUES(:gang,:member,'member',0,1)"""),
+            {"gang": gang_id, "member": second_id})
+        db.commit()
+    blocked = client.post("/v80/gangs/members/rank", headers=member_headers,
+        json={"account_id": second_id, "rank": "deputy"})
+    assert blocked.status_code == 403
+    allowed = client.post("/v80/gangs/members/rank", headers=member_headers,
+        json={"account_id": second_id, "rank": "captain"})
+    assert allowed.status_code == 200 and allowed.json()["rank"] == "captain"
+
+
+def test_three_active_warnings_remove_member_and_record_audit():
+    _, _, leader_headers, member_id, member_headers = setup_gang()
+    results = []
+    for reason in (
+        "ترك موقع الحراسة دون إذن",
+        "إفشاء معلومات داخلية للفريق",
+        "تكرار مخالفة تعليمات القيادة",
+    ):
+        response = client.post("/v80/gangs/members/warnings", headers=leader_headers,
+            json={"account_id": member_id, "reason": reason})
+        assert response.status_code == 200, response.text
+        results.append(response.json())
+    assert [item["active_warnings"] for item in results] == [1, 2, 3]
+    assert results[-1]["member_removed"] is True
+    assert client.get("/v80/gangs/members", headers=member_headers).status_code == 403
+    audit = client.get("/v80/gangs/audit", headers=leader_headers)
+    assert audit.status_code == 200
+    assert any(row["action"] == "member_removed_three_warnings" for row in audit.json()["events"])
+
+
+def test_legacy_rank_mutation_is_disabled():
+    _, _, leader_headers, member_id, _ = setup_gang()
+    response = client.post("/v73/gangs/members/rank", headers=leader_headers,
+        json={"account_id": member_id, "rank": "captain"})
+    assert response.status_code == 410
+
+
+def test_legacy_invite_mutations_are_disabled():
+    _, _, leader_headers, _, _ = setup_gang()
+    invite = client.post("/v24/gangs/invites", headers=leader_headers, json={"account_id": 999999})
+    accept = client.post("/v24/gangs/invites/accept", headers=leader_headers, json={"invite_id": 1})
+    assert invite.status_code == 410
+    assert accept.status_code == 410
+
+
+def test_leader_cannot_leave_without_transferring_leadership():
+    _, _, leader_headers, _, _ = setup_gang()
+    response = client.post("/v80/gangs/leave", headers=leader_headers,
+        json={"reason": "طلب مغادرة العصابة لأسباب شخصية"})
+    assert response.status_code == 409

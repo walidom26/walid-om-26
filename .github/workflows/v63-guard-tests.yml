@@ -55,6 +55,12 @@ on:
       - "backend/tests/test_v78_gang_war_scoring.py"
       - "backend/app/v79_gang_treasury.py"
       - "backend/tests/test_v79_gang_treasury.py"
+      - "backend/app/v80_gang_membership.py"
+      - "backend/tests/test_v80_gang_membership.py"
+      - "backend/tests/faction_radio_v67_test.py"
+      - "backend/tests/test_v55_gang_mentorship.py"
+      - "backend/app/v24_systems.py"
+      - "backend/tests/v24_test.py"
       - "scripts/systems/gang_hq_dashboard.gd"
       - "scripts/systems/api_client.gd"
       - "scripts/world_expansion.gd"
@@ -76,6 +82,12 @@ on:
   pull_request:
     paths:
       - "backend/app/main.py"
+      - "backend/app/v24_systems.py"
+      - "backend/app/v73_gang_headquarters.py"
+      - "backend/app/v80_gang_membership.py"
+      - "backend/tests/test_v73_gang_headquarters.py"
+      - "backend/tests/v24_test.py"
+      - "backend/tests/test_v80_gang_membership.py"
       - "scripts/main.gd"
       - "scripts/district_builder.gd"
       - "scripts/systems/api_client.gd"
@@ -213,5 +225,19 @@ jobs:
           APP_ENV: test
           JWT_SECRET: test-only-v79-gang-treasury-secret
         run: python -m pytest -q tests/test_v79_gang_treasury.py
+      - name: Run V80 gang membership governance regression tests
+        working-directory: backend
+        env:
+          PYTHONPATH: .
+          APP_ENV: test
+          JWT_SECRET: test-only-v80-gang-membership-secret
+        run: python -m pytest -q tests/test_v80_gang_membership.py
+      - name: Run V24 gang and justice integration test on V80 membership flow
+        working-directory: backend
+        env:
+          PYTHONPATH: .
+          APP_ENV: test
+          JWT_SECRET: test-only-v24-gang-integration-secret
+        run: python tests/v24_test.py
       - name: Run complete isolated backend suite
         run: python -u backend/tests/run_suite.py

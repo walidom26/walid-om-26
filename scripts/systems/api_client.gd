@@ -1587,12 +1587,38 @@ func reject_v79_treasury_request(request_id: int) -> Error:
     return _send("v79_treasury_reject", "/v79/gangs/treasury/reject", HTTPClient.METHOD_POST,
         {"request_id":request_id}, true)
 
+# V80: gang membership, rank permissions, warnings and immutable audit history.
+func fetch_v80_gang_members() -> Error:
+    return _send("v80_members", "/v80/gangs/members", HTTPClient.METHOD_GET, {}, true)
+
+func create_v80_gang_invite(account_id: int) -> Error:
+    if account_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v80_invite", "/v80/gangs/invites", HTTPClient.METHOD_POST, {"account_id":account_id}, true)
+
+func set_v80_gang_member_rank(account_id: int, rank: String) -> Error:
+    if account_id <= 0 or not rank in ["deputy", "captain", "coordinator", "warrior", "recruit"]: return ERR_INVALID_PARAMETER
+    return _send("v80_rank", "/v80/gangs/members/rank", HTTPClient.METHOD_POST,
+        {"account_id":account_id,"rank":rank}, true)
+
+func remove_v80_gang_member(account_id: int, reason: String) -> Error:
+    if account_id <= 0 or reason.strip_edges().length() < 8: return ERR_INVALID_PARAMETER
+    return _send("v80_remove", "/v80/gangs/members/remove", HTTPClient.METHOD_POST,
+        {"account_id":account_id,"reason":reason.strip_edges()}, true)
+
+func warn_v80_gang_member(account_id: int, reason: String) -> Error:
+    if account_id <= 0 or reason.strip_edges().length() < 8: return ERR_INVALID_PARAMETER
+    return _send("v80_warning", "/v80/gangs/members/warnings", HTTPClient.METHOD_POST,
+        {"account_id":account_id,"reason":reason.strip_edges()}, true)
+
+func fetch_v80_gang_audit(limit: int = 50) -> Error:
+    return _send("v80_audit", "/v80/gangs/audit?limit=" + str(clampi(limit, 1, 100)), HTTPClient.METHOD_GET, {}, true)
+
 func fetch_v73_gang_active_activity() -> Error:
     return _send("v73_gang_active_activity", "/v73/gangs/activities/active", HTTPClient.METHOD_GET, {}, true)
 
 func change_v73_gang_rank(account_id: int, rank: String) -> Error:
-    if account_id <= 0 or not rank in ["leader", "deputy", "captain", "coordinator", "warrior", "recruit"]: return ERR_INVALID_PARAMETER
-    return _send("v73_gang_rank_change", "/v73/gangs/members/rank", HTTPClient.METHOD_POST, {"account_id":account_id,"rank":rank}, true)
+    if account_id <= 0 or not rank in ["deputy", "captain", "coordinator", "warrior", "recruit"]: return ERR_INVALID_PARAMETER
+    return _send("v80_rank", "/v80/gangs/members/rank", HTTPClient.METHOD_POST, {"account_id":account_id,"rank":rank}, true)
 
 
 # V53 player-owned businesses and staff management.

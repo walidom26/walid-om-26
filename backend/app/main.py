@@ -5292,3 +5292,8 @@ register_v78_gang_war_scoring(app, engine, current_account, db_dep)
 # V79: auditable gang treasury requests with leadership approval.
 from app.v79_gang_treasury import register_v79_gang_treasury
 register_v79_gang_treasury(app, engine, current_account, db_dep)
+
+# V80: server-authoritative membership lifecycle, six-tier rank permissions and discipline.
+# Keep this registration after V24/V73 so the canonical membership controls own the legacy invite/rank routes.
+from app.v80_gang_membership import register_v80_gang_membership
+register_v80_gang_membership(app, engine, current_account, db_dep)
