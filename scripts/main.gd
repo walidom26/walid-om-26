@@ -2607,6 +2607,10 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             gang_room_dashboard.call("show_shop", payload)
             var gang_shop_items: Array = payload.get("items", [])
             _set_status("متجر العصابة | العناصر: %d | الخزينة: %s$ | الألماس: %s | النفوذ: %s" % [gang_shop_items.size(), str(payload.get("balances", {}).get("treasury", 0)), str(payload.get("balances", {}).get("diamonds", 0)), str(payload.get("balances", {}).get("influence", 0))])
+        "v64_gang_crate_open":
+            _ensure_gang_room_dashboard()
+            gang_room_dashboard.call("show_status", "صندوق الألماس", "حصلت على %d ألماس خام. انقله إلى تاجر مسار التهريب لتحويله إلى ألماس العصابة." % int(payload.get("quantity", 0)))
+            ApiClient.v64_gang_stock()
         "v64_gang_stock":
             _ensure_gang_room_dashboard()
             gang_room_dashboard.call("show_stock", payload)
