@@ -427,8 +427,15 @@ def register_v65_gang_rewards(app: FastAPI, engine, SessionLocal, Profile, Walle
         paid_periods = 0
         fired_surprises = 0
         with SessionLocal() as db:
-            ensure_surprises(db, day_key, day_start)
-            db.flush()
+            try:
+                ensure_surprises(db, day_key, day_start)
+                db.flush()
+            except IntegrityError:
+                # Multiple dedicated-server workers may create the same daily
+                # schedule concurrently. The unique key elects one winner.
+                db.rollback()
+                return {"success": True, "duplicate_schedule_race": True,
+                        "periodic_member_payments": 0, "daily_surprises_fired": 0}
             states = db.scalars(select(CaptureState).where(
                 CaptureState.owner_kind == "gang", CaptureState.gang_id.is_not(None)
             ).with_for_update()).all()
