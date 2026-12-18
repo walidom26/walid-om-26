@@ -151,10 +151,49 @@ class OwnedProperty(Base):
     __tablename__ = "owned_properties"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     owner_account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
+    owner_type: Mapped[str] = mapped_column(String(12), default="player", server_default="player", index=True)
+    owner_gang_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     property_key: Mapped[str] = mapped_column(String(48), index=True)
     display_name: Mapped[str] = mapped_column(String(100))
     storage_json: Mapped[str] = mapped_column(Text, default="[]")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+def _property_rank(db: Session, property_row: OwnedProperty, account_id: int) -> str:
+    if str(getattr(property_row, "owner_type", "player")) != "gang":
+        return "owner" if int(property_row.owner_account_id) == int(account_id) else ""
+    title = db.execute(text("""SELECT access_policy FROM v85_gang_property_titles
+        WHERE property_id=:property AND gang_id=:gang AND status='active'"""),
+        {"property":property_row.id,"gang":property_row.owner_gang_id}).mappings().first()
+    if not title:
+        return ""
+    member = db.execute(text("""SELECT rank FROM v24_gang_members
+        WHERE gang_id=:gang AND account_id=:account AND active=1"""),
+        {"gang":property_row.owner_gang_id,"account":account_id}).mappings().first()
+    if not member:
+        return ""
+    assigned = db.execute(text("""SELECT rank_key FROM v73_gang_rank_assignments
+        WHERE gang_id=:gang AND account_id=:account"""),
+        {"gang":property_row.owner_gang_id,"account":account_id}).mappings().first()
+    rank = str(assigned["rank_key"] if assigned else member["rank"])
+    if rank == "officer": rank = "captain"
+    if rank == "member": rank = "recruit"
+    levels = {"leader":4,"deputy":3,"captain":2,"coordinator":1,"warrior":0,"recruit":0}
+    policies = {"member":0,"coordinator":1,"captain":2,"leadership":3}
+    if levels.get(rank,-1) < policies.get(str(title["access_policy"]),99):
+        return ""
+    return rank
+
+
+def _can_use_property(db: Session, property_row: OwnedProperty, account_id: int) -> bool:
+    return bool(_property_rank(db, property_row, account_id))
+
+
+def _can_manage_property(db: Session, property_row: OwnedProperty, account_id: int) -> bool:
+    rank = _property_rank(db, property_row, account_id)
+    if str(getattr(property_row, "owner_type", "player")) != "gang":
+        return rank == "owner"
+    return rank in ("leader", "deputy")
 
 class SupportTicket(Base):
     __tablename__ = "support_tickets"
