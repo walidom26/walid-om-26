@@ -125,3 +125,7 @@ print("PASS: V29 wallet resignation cannot bypass V42's 20-second double confirm
 assert 'key = data.document_type' in backend
 assert '"document_type": key' in backend
 print("PASS: V29 presentation binds the requested document type before audit and response")
+
+assert 'document.get("property_ownership", document.get("ownership", {}))' in ui
+assert 'document.get("vehicle_specs", document.get("selected_vehicle", {}))' in ui
+print("PASS: document wallet renders the scoped ownership and vehicle response shapes")
