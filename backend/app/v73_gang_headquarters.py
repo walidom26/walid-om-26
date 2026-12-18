@@ -1,0 +1,321 @@
+"""V73 luxury gang headquarters: six HQs, six private rooms each, and server-owned gang progression."""
+from __future__ import annotations
+
+import time
+from fastapi import Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import text
+
+
+HQ_COUNT = 6
+ROOMS_PER_HQ = 6
+RANKS = ("recruit", "member", "warrior", "coordinator", "captain", "leader")
+RANK_POWER = {name: index for index, name in enumerate(RANKS)}
+ACTIVITIES = {
+    "industrial": {"name": "المنطقة الصناعية", "risk": "high", "seconds": 180, "influence": 180, "cash": 900, "diamonds": 3},
+    "smuggling": {"name": "منطقة التهريب", "risk": "medium", "seconds": 120, "influence": 110, "cash": 600, "diamonds": 2},
+    "resources": {"name": "منطقة الموارد", "risk": "low", "seconds": 60, "influence": 55, "cash": 300, "diamonds": 1},
+}
+STORE = {
+    "gang_outfit": {"name": "زي العصابة الرسمي", "cash": 1200, "diamonds": 0, "influence": 0, "category": "clothing"},
+    "ammo_bundle": {"name": "حزمة ذخيرة تدريبية", "cash": 500, "diamonds": 0, "influence": 0, "category": "ammo"},
+    "weapon_attachment": {"name": "إضافة سلاح", "cash": 0, "diamonds": 3, "influence": 0, "category": "weapon"},
+    "room_upgrade": {"name": "ترقية الغرفة", "cash": 0, "diamonds": 0, "influence": 500, "category": "upgrade"},
+    "vehicle_unlock": {"name": "فتح مركبة عصابة", "cash": 0, "diamonds": 8, "influence": 250, "category": "vehicle"},
+}
+
+
+class PurchaseIn(BaseModel):
+    item_key: str = Field(min_length=2, max_length=40)
+    quantity: int = Field(default=1, ge=1, le=10)
+
+
+class AmountIn(BaseModel):
+    amount: int = Field(gt=0, le=1_000_000)
+
+
+class ActivityIn(BaseModel):
+    activity_key: str = Field(min_length=3, max_length=24)
+
+
+class RankIn(BaseModel):
+    account_id: int = Field(gt=0)
+    rank: str = Field(min_length=3, max_length=24)
+
+
+def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTransaction):
+    statements = [
+        """CREATE TABLE IF NOT EXISTS v73_gang_hq_slots (
+            gang_id INTEGER PRIMARY KEY, hq_no INTEGER NOT NULL, room_no INTEGER NOT NULL,
+            assigned_at INTEGER NOT NULL, UNIQUE(hq_no, room_no))""",
+        """CREATE TABLE IF NOT EXISTS v73_gang_economy (
+            gang_id INTEGER PRIMARY KEY, cash INTEGER NOT NULL DEFAULT 0,
+            diamonds INTEGER NOT NULL DEFAULT 0, influence INTEGER NOT NULL DEFAULT 0,
+            room_level INTEGER NOT NULL DEFAULT 1, store_level INTEGER NOT NULL DEFAULT 1,
+            vault_level INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL)""",
+        """CREATE TABLE IF NOT EXISTS v73_gang_ledger (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, gang_id INTEGER NOT NULL,
+            account_id INTEGER NOT NULL, currency VARCHAR(16) NOT NULL,
+            delta INTEGER NOT NULL, reason VARCHAR(100) NOT NULL, created_at INTEGER NOT NULL)""",
+        """CREATE TABLE IF NOT EXISTS v73_gang_inventory (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, gang_id INTEGER NOT NULL,
+            item_key VARCHAR(40) NOT NULL, quantity INTEGER NOT NULL DEFAULT 0,
+            UNIQUE(gang_id, item_key))""",
+        """CREATE TABLE IF NOT EXISTS v73_gang_training (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, gang_id INTEGER NOT NULL,
+            account_id INTEGER NOT NULL, started_at INTEGER NOT NULL,
+            completed_at INTEGER, score INTEGER NOT NULL DEFAULT 0,
+            reward_claimed INTEGER NOT NULL DEFAULT 0)""",
+        """CREATE TABLE IF NOT EXISTS v73_gang_activities (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, gang_id INTEGER NOT NULL,
+            account_id INTEGER NOT NULL, activity_key VARCHAR(24) NOT NULL,
+            started_at INTEGER NOT NULL, completed_at INTEGER,
+            status VARCHAR(16) NOT NULL DEFAULT 'active',
+            influence_reward INTEGER NOT NULL DEFAULT 0,
+            cash_reward INTEGER NOT NULL DEFAULT 0,
+            diamond_reward INTEGER NOT NULL DEFAULT 0)""",
+        """CREATE TABLE IF NOT EXISTS v73_gang_daily_claims (
+            gang_id INTEGER PRIMARY KEY, claimed_at INTEGER NOT NULL,
+            cash INTEGER NOT NULL, diamonds INTEGER NOT NULL, influence INTEGER NOT NULL)""",
+    ]
+    with engine.begin() as conn:
+        for statement in statements:
+            conn.execute(text(statement))
+
+    def one(db, sql, **params):
+        return db.execute(text(sql), params).mappings().first()
+
+    def require_gang(db, account_id):
+        row = one(db, """SELECT g.id AS gang_id,g.name,g.tag,m.rank,m.account_id
+            FROM v24_gang_members m JOIN v24_gangs g ON g.id=m.gang_id
+            WHERE m.account_id=:a AND m.active=1""", a=account_id)
+        if not row:
+            raise HTTPException(403, "Active gang membership required")
+        return row
+
+    def ensure_economy(db, gang_id):
+        db.execute(text("""INSERT INTO v73_gang_economy(gang_id,updated_at)
+            VALUES(:g,:t) ON CONFLICT(gang_id) DO NOTHING"""), {"g": gang_id, "t": int(time.time())})
+
+    def ensure_slot(db, gang_id):
+        slot = one(db, "SELECT hq_no,room_no FROM v73_gang_hq_slots WHERE gang_id=:g", g=gang_id)
+        if slot:
+            return dict(slot)
+        occupied = {(int(x["hq_no"]), int(x["room_no"])) for x in db.execute(
+            text("SELECT hq_no,room_no FROM v73_gang_hq_slots")).mappings().all()}
+        for hq in range(1, HQ_COUNT + 1):
+            for room in range(1, ROOMS_PER_HQ + 1):
+                if (hq, room) not in occupied:
+                    db.execute(text("""INSERT INTO v73_gang_hq_slots(gang_id,hq_no,room_no,assigned_at)
+                        VALUES(:g,:h,:r,:t)"""), {"g": gang_id, "h": hq, "r": room, "t": int(time.time())})
+                    ensure_economy(db, gang_id)
+                    return {"hq_no": hq, "room_no": room}
+        raise HTTPException(409, "All 36 private gang rooms are assigned")
+
+    def payload(db, gang):
+        slot = ensure_slot(db, gang["gang_id"])
+        ensure_economy(db, gang["gang_id"])
+        economy = one(db, "SELECT * FROM v73_gang_economy WHERE gang_id=:g", g=gang["gang_id"])
+        return {
+            "gang_id": gang["gang_id"], "gang_name": gang["name"], "tag": gang["tag"],
+            "hq_no": slot["hq_no"], "room_no": slot["room_no"],
+            "entry": "single_door_auto_route", "interior_scene": f"gang_hq_{slot['hq_no']}_room_{slot['room_no']}",
+            "safe_zone": True, "combat_enabled": False,
+            "facilities": ["leader_office", "vault", "control_board", "gang_store",
+                           "armory", "wardrobe", "training_hall", "leaderboard", "rewards"],
+            "economy": dict(economy), "rank": gang["rank"],
+        }
+
+    @app.get("/v73/gangs/catalog")
+    def v73_catalog():
+        return {"version": "V73", "headquarters_count": HQ_COUNT, "rooms_per_headquarters": ROOMS_PER_HQ,
+                "total_private_rooms": HQ_COUNT * ROOMS_PER_HQ, "ranks": list(RANKS),
+                "activities": ACTIVITIES, "store": STORE,
+                "entry_policy": "one_main_entrance_routes_active_member_to_private_gang_room"}
+
+    @app.post("/v73/gangs/hq/enter")
+    def v73_enter_hq(account=Depends(current_account), db=Depends(db_dep)):
+        gang = require_gang(db, account.id)
+        result = payload(db, gang)
+        db.commit()
+        return {"success": True, "destination": result}
+
+    @app.get("/v73/gangs/hq")
+    def v73_hq_state(account=Depends(current_account), db=Depends(db_dep)):
+        gang = require_gang(db, account.id)
+        result = payload(db, gang)
+        result["members"] = [dict(x) for x in db.execute(text("""SELECT account_id,rank,joined_at
+            FROM v24_gang_members WHERE gang_id=:g AND active=1
+            ORDER BY CASE rank WHEN 'leader' THEN 0 WHEN 'deputy' THEN 1 WHEN 'officer' THEN 2 ELSE 3 END"""),
+            {"g": gang["gang_id"]}).mappings().all()]
+        db.commit()
+        return result
+
+    @app.post("/v73/gangs/vault/deposit")
+    def v73_vault_deposit(data: AmountIn, account=Depends(current_account), db=Depends(db_dep)):
+        gang = require_gang(db, account.id)
+        profile = db.scalar(__import__("sqlalchemy").select(Profile).where(Profile.account_id == account.id))
+        if not profile or profile.cash < data.amount:
+            raise HTTPException(409, "Insufficient personal cash")
+        ensure_economy(db, gang["gang_id"])
+        profile.cash -= data.amount
+        db.execute(text("UPDATE v73_gang_economy SET cash=cash+:n,updated_at=:t WHERE gang_id=:g"),
+                   {"n": data.amount, "t": int(time.time()), "g": gang["gang_id"]})
+        db.execute(text("""INSERT INTO v73_gang_ledger(gang_id,account_id,currency,delta,reason,created_at)
+            VALUES(:g,:a,'cash',:d,'vault_deposit',:t)"""),
+            {"g": gang["gang_id"], "a": account.id, "d": data.amount, "t": int(time.time())})
+        db.add(WalletTransaction(account_id=account.id, amount=-data.amount, kind="gang_vault_deposit", reason="V73 gang vault"))
+        db.commit()
+        return {"success": True, "personal_cash": profile.cash,
+                "gang_cash": one(db, "SELECT cash FROM v73_gang_economy WHERE gang_id=:g", g=gang["gang_id"])["cash"]}
+
+    @app.post("/v73/gangs/store/purchase")
+    def v73_store_purchase(data: PurchaseIn, account=Depends(current_account), db=Depends(db_dep)):
+        gang = require_gang(db, account.id)
+        item = STORE.get(data.item_key)
+        if not item:
+            raise HTTPException(404, "Gang store item not found")
+        ensure_economy(db, gang["gang_id"])
+        cost = {k: int(item[k]) * data.quantity for k in ("cash", "diamonds", "influence")}
+        economy = one(db, "SELECT * FROM v73_gang_economy WHERE gang_id=:g", g=gang["gang_id"])
+        if any(cost[k] > int(economy[k]) for k in cost):
+            raise HTTPException(409, "Gang treasury, diamonds or influence is insufficient")
+        db.execute(text("""UPDATE v73_gang_economy SET cash=cash-:c,diamonds=diamonds-:d,
+            influence=influence-:i,updated_at=:t WHERE gang_id=:g"""),
+            {"c": cost["cash"], "d": cost["diamonds"], "i": cost["influence"], "t": int(time.time()), "g": gang["gang_id"]})
+        db.execute(text("""INSERT INTO v73_gang_inventory(gang_id,item_key,quantity) VALUES(:g,:k,:q)
+            ON CONFLICT(gang_id,item_key) DO UPDATE SET quantity=quantity+:q"""),
+            {"g": gang["gang_id"], "k": data.item_key, "q": data.quantity})
+        for currency, amount in cost.items():
+            if amount:
+                db.execute(text("""INSERT INTO v73_gang_ledger(gang_id,account_id,currency,delta,reason,created_at)
+                    VALUES(:g,:a,:c,:d,:r,:t)"""),
+                    {"g": gang["gang_id"], "a": account.id, "c": currency, "d": -amount,
+                     "r": "store:" + data.item_key, "t": int(time.time())})
+        db.commit()
+        return {"success": True, "item_key": data.item_key, "quantity": data.quantity, "charged": cost,
+                "inventory": [dict(x) for x in db.execute(text("SELECT item_key,quantity FROM v73_gang_inventory WHERE gang_id=:g"),
+                {"g": gang["gang_id"]}).mappings().all()]}
+
+    @app.post("/v73/gangs/training/start")
+    def v73_training_start(account=Depends(current_account), db=Depends(db_dep)):
+        gang = require_gang(db, account.id)
+        active = one(db, "SELECT id FROM v73_gang_training WHERE account_id=:a AND completed_at IS NULL", a=account.id)
+        if active:
+            raise HTTPException(409, "Training session already active")
+        result = db.execute(text("""INSERT INTO v73_gang_training(gang_id,account_id,started_at)
+            VALUES(:g,:a,:t) RETURNING id"""), {"g": gang["gang_id"], "a": account.id, "t": int(time.time())}).first()
+        db.commit()
+        return {"success": True, "training_id": int(result[0]) if result else 0, "minimum_seconds": 30}
+
+    @app.post("/v73/gangs/training/{training_id}/complete")
+    def v73_training_complete(training_id: int, account=Depends(current_account), db=Depends(db_dep)):
+        gang = require_gang(db, account.id)
+        run = one(db, "SELECT * FROM v73_gang_training WHERE id=:i AND gang_id=:g AND account_id=:a",
+                  i=training_id, g=gang["gang_id"], a=account.id)
+        if not run:
+            raise HTTPException(404, "Training session not found")
+        if run["completed_at"] is not None:
+            raise HTTPException(409, "Training reward already processed")
+        now = int(time.time())
+        if now - int(run["started_at"]) < 30:
+            raise HTTPException(409, "Training minimum duration not reached")
+        score = min(100, max(10, (now - int(run["started_at"])) // 2))
+        db.execute(text("UPDATE v73_gang_training SET completed_at=:t,score=:s,reward_claimed=1 WHERE id=:i"),
+                   {"t": now, "s": score, "i": training_id})
+        ensure_economy(db, gang["gang_id"])
+        db.execute(text("UPDATE v73_gang_economy SET influence=influence+:s,updated_at=:t WHERE gang_id=:g"),
+                   {"s": score, "t": now, "g": gang["gang_id"]})
+        db.commit()
+        return {"success": True, "score": score, "influence_earned": score}
+
+    @app.post("/v73/gangs/activities/start")
+    def v73_activity_start(data: ActivityIn, account=Depends(current_account), db=Depends(db_dep)):
+        gang = require_gang(db, account.id)
+        activity = ACTIVITIES.get(data.activity_key)
+        if not activity:
+            raise HTTPException(404, "Gang activity not found")
+        active = one(db, "SELECT id FROM v73_gang_activities WHERE account_id=:a AND status='active'", a=account.id)
+        if active:
+            raise HTTPException(409, "Another gang activity is already active")
+        result = db.execute(text("""INSERT INTO v73_gang_activities(gang_id,account_id,activity_key,started_at)
+            VALUES(:g,:a,:k,:t) RETURNING id"""),
+            {"g": gang["gang_id"], "a": account.id, "k": data.activity_key, "t": int(time.time())}).first()
+        db.commit()
+        return {"success": True, "activity_id": int(result[0]) if result else 0,
+                "activity": activity, "minimum_seconds": activity["seconds"]}
+
+    @app.post("/v73/gangs/activities/{activity_id}/complete")
+    def v73_activity_complete(activity_id: int, account=Depends(current_account), db=Depends(db_dep)):
+        gang = require_gang(db, account.id)
+        run = one(db, "SELECT * FROM v73_gang_activities WHERE id=:i AND gang_id=:g AND account_id=:a AND status='active'",
+                  i=activity_id, g=gang["gang_id"], a=account.id)
+        if not run:
+            raise HTTPException(404, "Active gang activity not found")
+        reward = ACTIVITIES[run["activity_key"]]
+        now = int(time.time())
+        if now - int(run["started_at"]) < reward["seconds"]:
+            raise HTTPException(409, "Activity minimum duration not reached")
+        ensure_economy(db, gang["gang_id"])
+        db.execute(text("""UPDATE v73_gang_activities SET status='completed',completed_at=:t,
+            influence_reward=:i,cash_reward=:c,diamond_reward=:d WHERE id=:id"""),
+            {"t": now, "i": reward["influence"], "c": reward["cash"], "d": reward["diamonds"], "id": activity_id})
+        db.execute(text("""UPDATE v73_gang_economy SET influence=influence+:i,cash=cash+:c,
+            diamonds=diamonds+:d,updated_at=:t WHERE gang_id=:g"""),
+            {"i": reward["influence"], "c": reward["cash"], "d": reward["diamonds"], "t": now, "g": gang["gang_id"]})
+        db.commit()
+        return {"success": True, "activity_key": run["activity_key"],
+                "rewards": {"influence": reward["influence"], "cash": reward["cash"], "diamonds": reward["diamonds"]}}
+
+    @app.post("/v73/gangs/daily/claim")
+    def v73_daily_claim(account=Depends(current_account), db=Depends(db_dep)):
+        gang = require_gang(db, account.id)
+        now = int(time.time())
+        previous = one(db, "SELECT * FROM v73_gang_daily_claims WHERE gang_id=:g", g=gang["gang_id"])
+        if previous and now - int(previous["claimed_at"]) < 86400:
+            raise HTTPException(409, "Daily gang reward is available every 24 hours")
+        activity_count = one(db, """SELECT COUNT(*) AS n FROM v73_gang_activities
+            WHERE gang_id=:g AND status='completed' AND completed_at>:since""",
+            g=gang["gang_id"], since=now - 86400)["n"]
+        factor = min(1.5, 1.0 + int(activity_count) * 0.1)
+        cash, diamonds, influence = int(300 * factor), max(1, int(activity_count >= 3)), int(50 * factor)
+        db.execute(text("""INSERT INTO v73_gang_daily_claims(gang_id,claimed_at,cash,diamonds,influence)
+            VALUES(:g,:t,:c,:d,:i) ON CONFLICT(gang_id) DO UPDATE SET
+            claimed_at=:t,cash=:c,diamonds=:d,influence=:i"""),
+            {"g": gang["gang_id"], "t": now, "c": cash, "d": diamonds, "i": influence})
+        ensure_economy(db, gang["gang_id"])
+        db.execute(text("""UPDATE v73_gang_economy SET cash=cash+:c,diamonds=diamonds+:d,
+            influence=influence+:i,updated_at=:t WHERE gang_id=:g"""),
+            {"c": cash, "d": diamonds, "i": influence, "t": now, "g": gang["gang_id"]})
+        db.commit()
+        return {"success": True, "activity_count": int(activity_count),
+                "rewards": {"cash": cash, "diamonds": diamonds, "influence": influence}}
+
+    @app.get("/v73/gangs/leaderboards")
+    def v73_leaderboards(account=Depends(current_account), db=Depends(db_dep)):
+        require_gang(db, account.id)
+        rows = db.execute(text("""SELECT g.id,g.name,g.tag,e.cash,e.diamonds,e.influence,
+            (SELECT COUNT(*) FROM v24_gang_members m WHERE m.gang_id=g.id AND m.active=1) AS members
+            FROM v24_gangs g LEFT JOIN v73_gang_economy e ON e.gang_id=g.id""")).mappings().all()
+        data = [dict(x) for x in rows]
+        return {"gangs_by_influence": sorted(data, key=lambda x: x["influence"] or 0, reverse=True)[:50],
+                "gangs_by_cash": sorted(data, key=lambda x: x["cash"] or 0, reverse=True)[:50],
+                "gangs_by_diamonds": sorted(data, key=lambda x: x["diamonds"] or 0, reverse=True)[:50],
+                "gangs_by_members": sorted(data, key=lambda x: x["members"], reverse=True)[:50]}
+
+    @app.post("/v73/gangs/members/rank")
+    def v73_change_rank(data: RankIn, account=Depends(current_account), db=Depends(db_dep)):
+        gang = require_gang(db, account.id)
+        if gang["rank"] not in ("leader", "deputy"):
+            raise HTTPException(403, "Gang leader or deputy required")
+        target = one(db, "SELECT gang_id,rank FROM v24_gang_members WHERE account_id=:a AND active=1", a=data.account_id)
+        if not target or target["gang_id"] != gang["gang_id"]:
+            raise HTTPException(404, "Active gang member not found")
+        if data.rank not in RANK_POWER or data.rank == "leader":
+            raise HTTPException(400, "Invalid target rank")
+        if gang["rank"] == "deputy" and target["rank"] in ("leader", "deputy"):
+            raise HTTPException(403, "Deputies cannot change leader or deputy ranks")
+        db.execute(text("UPDATE v24_gang_members SET rank=:r WHERE account_id=:a AND gang_id=:g"),
+                   {"r": data.rank, "a": data.account_id, "g": gang["gang_id"]})
+        db.commit()
+        return {"success": True, "account_id": data.account_id, "rank": data.rank}
