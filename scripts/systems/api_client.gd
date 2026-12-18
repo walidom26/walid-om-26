@@ -1669,3 +1669,7 @@ func decide_v29_document_request(request_id: int, decision: String) -> Error:
     if request_id <= 0 or not ["approve", "reject"].has(decision):
         return ERR_INVALID_PARAMETER
     return _send("v29_document_decision", "/v29/documents/requests/%d/decision" % request_id, HTTPClient.METHOD_POST, {"decision":decision}, true)
+
+
+func resign_from_faction(reason: String) -> Error:
+    return _send("v29_faction_resign", "/v29/factions/resign", HTTPClient.METHOD_POST, {"reason": reason}, true)
