@@ -164,7 +164,7 @@ func _render() -> void:
             var status := "نشط" if bool(career.get("active", false)) else "منتهٍ"
             _add_label("%s — %s — أعلى رتبة: %s" % [
                 career.get("faction_name", career.get("faction_id", "فصيل")),
-                status, str(career.get("highest_rank", "—"))])
+                status, str(career.get("highest_rank_name", career.get("highest_rank", "—")))])
     _present_button("فتح الأرشيف المهني الكامل", "work_record")
     if bool(work.get("active", false)):
         var resign_reason := LineEdit.new()
@@ -270,15 +270,17 @@ func _render_document(document: Dictionary, kind: String) -> void:
             _heading(str(career.get("faction_name", career.get("faction_id", "الفصيل"))))
             _add_label("تاريخ الانضمام: %s\nالرتبة عند الانضمام: %s\nأعلى رتبة: %s\nالرتبة الحالية: %s\nالحالة: %s" % [
                 _format_document_date(career.get("join_at")),
-                str(career.get("initial_rank", "—")), str(career.get("highest_rank", "—")),
-                str(career.get("current_rank", "—")),
+                str(career.get("initial_rank_name", career.get("initial_rank", "—"))),
+                str(career.get("highest_rank_name", career.get("highest_rank", "—"))),
+                str(career.get("current_rank_name", career.get("current_rank", "—"))),
                 "نشط" if bool(career.get("active", false)) else "انتهت الخدمة"])
             _heading("تاريخ الترقيات والتخفيضات")
             if career.get("rank_history", []).is_empty():
                 _add_label("لا توجد تغييرات رتب مسجلة.")
             for entry in career.get("rank_history", []):
                 _add_label("%s ← %s | %s | %s" % [
-                    str(entry.get("old_rank", "—")), str(entry.get("new_rank", "—")),
+                    str(entry.get("old_rank_name", entry.get("old_rank", "—"))),
+                    str(entry.get("new_rank_name", entry.get("new_rank", "—"))),
                     _format_document_date(entry.get("date")), str(entry.get("reason", ""))])
             _heading("العقوبات")
             if career.get("penalties", []).is_empty():
