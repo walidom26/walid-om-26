@@ -263,6 +263,18 @@ func get_property_finance(property_id: String) -> Dictionary:
             return PROPERTY_SYSTEM.get_property_finance_summary(property)
     return {}
 
+func create_property_utility_bill(property_id: String, period_id: String, electricity: int, water: int, service_fee: int = 0) -> Dictionary:
+    var owner_id := _property_actor_id()
+    for property in profile.get("properties", []):
+        if str(property.get("id", "")) != property_id:
+            continue
+        var result: Dictionary = PROPERTY_SYSTEM.create_utility_bill(property, owner_id, period_id, electricity, water, service_fee)
+        if bool(result.get("ok", false)):
+            add_audit("property utility bill created", property_id, period_id)
+            save_local()
+        return result
+    return {"ok": false, "reason": "property_not_found"}
+
 func pay_property_utility_bill(property_id: String, period_id: String) -> Dictionary:
     var payer_id := _property_actor_id()
     var accounts := {payer_id: {"cash": int(profile.get("cash", 0)), "bank": int(profile.get("bank", 0))}}
