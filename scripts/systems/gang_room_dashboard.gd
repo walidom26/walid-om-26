@@ -266,7 +266,7 @@ func _change_rank(account_id: int, rank_picker: OptionButton, actor_rank_index: 
     if chosen_index < 1 or chosen_index >= ranks.size():
         status_label.text = "الرتبة المختارة خارج صلاحياتك."
         return
-    var chosen := ranks[chosen_index]
+    var chosen: String = str(ranks[chosen_index])
     var error := ApiClient.v64_gang_change_rank(account_id, chosen, "تغيير رتبة من لوحة المقر")
     status_label.text = "جارٍ التحقق من صلاحية تغيير الرتبة..." if error == OK else "تعذر إرسال الطلب: " + error_string(error)
 
