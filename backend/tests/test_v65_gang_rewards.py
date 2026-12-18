@@ -6,7 +6,7 @@ import pytest
 from app.v65_gang_rewards import (
     RewardBase, CaptureEvent, CaptureState, RewardClaim, DailySurprise,
     GangActivityEvent, GangDailyActivityClaim, PUBLIC_CAPTURE_REWARDS, ACTIVITY_SITE_REWARDS,
-    SURPRISE_TYPES, GOVERNMENT_FACTIONS,
+    SURPRISE_TYPES, GOVERNMENT_FACTIONS, calculate_public_surprise_reward,
 )
 
 
@@ -78,3 +78,29 @@ def test_daily_activity_reward_claim_is_unique_per_member_and_game_day():
             db.add(GangDailyActivityClaim(account_id=77, gang_id=14,
                                           day_key="2026-12-18", created_at=200))
             db.commit()
+
+
+
+@pytest.mark.parametrize(
+    ("zone", "kind", "expected"),
+    [
+        ("mountain", "double", {"cash": 30000, "gold": 0, "influence": 10}),
+        ("city", "double", {"cash": 20000, "gold": 0, "influence": 6}),
+        ("port", "double", {"cash": 40000, "gold": 0, "influence": 14}),
+        ("mountain", "special", {"cash": 15000, "gold": 5, "influence": 5}),
+        ("city", "special", {"cash": 10000, "gold": 5, "influence": 3}),
+        ("port", "special", {"cash": 20000, "gold": 5, "influence": 7}),
+        ("mountain", "gold", {"cash": 0, "gold": 20, "influence": 0}),
+        ("city", "gold", {"cash": 0, "gold": 20, "influence": 0}),
+        ("port", "gold", {"cash": 0, "gold": 20, "influence": 0}),
+    ],
+)
+def test_surprise_payout_amounts_follow_the_spec(zone, kind, expected):
+    assert calculate_public_surprise_reward(zone, kind) == expected
+
+
+def test_surprise_calculation_rejects_non_public_zone_and_unknown_type():
+    with pytest.raises(ValueError):
+        calculate_public_surprise_reward("industrial_complex", "double")
+    with pytest.raises(ValueError):
+        calculate_public_surprise_reward("mountain", "jackpot")
