@@ -1211,16 +1211,16 @@ func _create_gang_room_interior(anchor: Node3D, hq_no: int, room_no: int, center
 	_gang_room_box(room, "FrontRightWall", Vector3(9,4.5,10), Vector3(10,9,0.45), wall)
 	_gang_room_box(room, "Ceiling", Vector3(0,9.1,0), Vector3(28,0.35,20), dark)
 	_gang_room_box(room, "GoldRearTrim", Vector3(0,8.7,-9.68), Vector3(27,0.12,0.12), gold, false)
-	_gang_room_box(room, "LeaderDesk", Vector3(0,1.15,-6.0), Vector3(5.8,1.15,1.8), leather)
-	_gang_room_box(room, "LeaderDeskGoldTrim", Vector3(0,1.72,-5.05), Vector3(5.9,0.10,0.12), gold, false)
-	_gang_room_box(room, "LeaderChair", Vector3(0,1.0,-8.0), Vector3(1.2,2.0,1.1), leather)
-	_gang_room_box(room, "GangVault", Vector3(-10.5,1.2,-6.0), Vector3(2.2,2.4,1.6), gold)
-	_gang_room_box(room, "VaultDoor", Vector3(-10.5,1.2,-5.15), Vector3(1.45,1.55,0.16), dark)
-	_gang_room_box(room, "ControlConsole", Vector3(10.5,1.1,-6.0), Vector3(2.6,1.8,1.4), wall)
-	_gang_room_box(room, "ControlDisplay", Vector3(10.5,2.25,-5.25), Vector3(2.1,1.0,0.12), screen, false)
-	_gang_room_box(room, "StoreCounter", Vector3(-10.5,0.85,1.0), Vector3(3.2,1.7,1.5), leather)
-	_gang_room_box(room, "ArmoryRackA", Vector3(10.5,1.2,1.0), Vector3(3.0,2.4,0.5), gold)
-	_gang_room_box(room, "Wardrobe", Vector3(-10.5,1.4,6.5), Vector3(3.2,2.8,1.0), wall)
+	_gang_room_asset(room, "res://assets/models/generated/interiors/executive_office_desk.glb", "LeaderExecutiveDesk", Vector3(0,0,-6.0), 1.0)
+	_gang_room_asset(room, "res://assets/models/generated/interiors/ergonomic_office_chair.glb", "LeaderErgonomicChair", Vector3(0,0,-8.0), 0.9)
+	_gang_room_asset(room, "res://assets/models/generated/interiors/four_drawer_filing_cabinet.glb", "GangVaultCabinet", Vector3(-10.5,0,-6.0), 1.1)
+	_gang_room_asset(room, "res://assets/models/generated/interiors/desktop_monitor.glb", "ControlDisplayModel", Vector3(10.5,0,-6.0), 0.8)
+	_gang_room_asset(room, "res://assets/models/generated/interiors/reception_counter_glass.glb", "GangStoreCounter", Vector3(-10.5,0,1.0), 0.75)
+	_gang_room_asset(room, "res://assets/models/generated/interiors/police_equipment_locker.glb", "ArmoryLocker", Vector3(10.5,0,1.0), 0.9)
+	_gang_room_asset(room, "res://assets/models/generated/interiors/office_bookcase.glb", "GangWardrobeCabinet", Vector3(-10.5,0,6.5), 0.85)
+	_gang_room_box(room, "GangVaultAccessPanel", Vector3(-10.5,1.4,-5.0), Vector3(0.75,0.9,0.12), gold, false)
+	_gang_room_box(room, "ControlConsoleBase", Vector3(10.5,0.65,-6.0), Vector3(2.0,0.25,1.2), wall)
+	_gang_room_box(room, "ArmoryDisplayRail", Vector3(10.5,2.5,1.0), Vector3(3.0,0.12,0.18), gold, false)
 	_gang_room_box(room, "TrainingMat", Vector3(0,0.08,3.0), Vector3(8.0,0.12,5.0), leather, false)
 	var exit_area := Area3D.new()
 	exit_area.name = "GangRoomExit"
@@ -1257,6 +1257,23 @@ func _create_gang_room_interior(anchor: Node3D, hq_no: int, room_no: int, center
 	light.light_energy = 1.7
 	light.omni_range = 24.0
 	room.add_child(light)
+
+
+func _gang_room_asset(parent: Node3D, asset_path: String, node_name: String, local_position: Vector3, uniform_scale: float) -> void:
+	if not ResourceLoader.exists(asset_path):
+		push_warning("[GangHQ] Missing interior asset: " + asset_path)
+		return
+	var packed := load(asset_path) as PackedScene
+	if packed == null:
+		push_warning("[GangHQ] Invalid interior asset scene: " + asset_path)
+		return
+	var instance := packed.instantiate() as Node3D
+	if instance == null:
+		return
+	instance.name = node_name
+	instance.position = local_position
+	instance.scale = Vector3.ONE * uniform_scale
+	parent.add_child(instance)
 
 
 func _gang_room_material(color: Color, metallic: float, roughness: float, emission: float = 0.0) -> StandardMaterial3D:
