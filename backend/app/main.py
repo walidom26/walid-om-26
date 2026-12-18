@@ -3532,7 +3532,19 @@ def list_territories(db:Session=Depends(db_dep)):
             db.add_all(missing)
         db.commit()
         rows=db.scalars(select(GangTerritory).order_by(GangTerritory.id)).all()
-    return [{"id":r.id,"key":r.territory_key,"name":r.display_name,"gang":r.controlling_gang,"influence":r.influence} for r in rows]
+    return [
+        {
+            "id": r.id, "key": r.territory_key, "name": r.display_name,
+            "gang": r.controlling_gang, "influence": r.influence,
+            "point_type": "gang_influence",
+            "position": {
+                "x": GANG_TERRITORY_CAPTURE_POINTS[r.territory_key][0],
+                "z": GANG_TERRITORY_CAPTURE_POINTS[r.territory_key][1],
+                "radius_m": GANG_TERRITORY_CAPTURE_POINTS[r.territory_key][2],
+            } if r.territory_key in GANG_TERRITORY_CAPTURE_POINTS else None,
+        }
+        for r in rows
+    ]
 
 @app.patch("/admin/gangs/territories/{territory_id}")
 def update_territory(territory_id:int,data:TerritoryUpdateIn,actor:Account=Depends(admin_account),db:Session=Depends(db_dep)):
