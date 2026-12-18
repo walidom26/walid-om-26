@@ -144,7 +144,7 @@ func show_ledger(rows: Array) -> void:
     body.add_child(deposit_row)
     var deposit_amount := LineEdit.new()
     deposit_amount.placeholder_text = "مبلغ الإيداع بالدولار"
-    deposit_amount.input_type = LineEdit.INPUT_TYPE_NUMBER
+    deposit_amount.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
     deposit_amount.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     deposit_row.add_child(deposit_amount)
     var deposit_button := Button.new()
