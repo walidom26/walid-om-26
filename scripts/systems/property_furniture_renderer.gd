@@ -136,10 +136,15 @@ func adjust_preview_scale(delta: float = 0.1) -> Dictionary:
         return {"ok": false, "reason": "preview_not_active"}
     var next_scale := clampf(_preview_scale + delta, 0.5, 1.5)
     return set_preview_transform(_preview_room_id, _preview.position, _preview_rotation, next_scale)
-func rotate_preview(step_degrees: float = 15.0) -> void:
-    if is_instance_valid(_preview) and is_finite(step_degrees):
-        _preview_rotation = fposmod(_preview_rotation + deg_to_rad(step_degrees), TAU)
-        _preview.rotation.y = _preview_rotation
+func rotate_preview(step_degrees: float = 15.0) -> Dictionary:
+    if not is_instance_valid(_preview):
+        return {"ok": false, "reason": "preview_not_active"}
+    if not is_finite(step_degrees):
+        return {"ok": false, "reason": "invalid_rotation"}
+    var next_rotation := fposmod(_preview_rotation + deg_to_rad(step_degrees), TAU)
+    # Rotation changes the world-space footprint; validate it before moving the
+    # ghost so the preview never displays a transform that cannot be committed.
+    return set_preview_transform(_preview_room_id, _preview.position, next_rotation, _preview_scale)
 
 func confirm_preview() -> Dictionary:
     if not is_instance_valid(_preview):
