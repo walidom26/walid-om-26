@@ -112,6 +112,9 @@ func player_enter_zone(zone_id: String, player_id: int, faction_id: String,
 	else:
 		team_key = faction
 	var state: Dictionary = _zones[zone_id]
+	var previous_team := str(state["players"].get(player_id, ""))
+	if not previous_team.is_empty() and previous_team != team_key:
+		_remove_capture_participant(state, previous_team, account_id)
 	state["players"][player_id] = team_key
 	if account_id > 0:
 		state["account_by_peer"][player_id] = account_id
@@ -138,7 +141,32 @@ func player_enter_zone(zone_id: String, player_id: int, faction_id: String,
 func player_exit_zone(zone_id: String, player_id: int) -> void:
 	if not _is_authority() or not _zones.has(zone_id):
 		return
-	_zones[zone_id]["players"].erase(player_id)
+	var state: Dictionary = _zones[zone_id]
+	var team_key := str(state["players"].get(player_id, ""))
+	var account_id := int(state["account_by_peer"].get(player_id, 0))
+	state["players"].erase(player_id)
+	state["account_by_peer"].erase(player_id)
+	if not team_key.is_empty() and account_id > 0:
+		_remove_capture_participant(state, team_key, account_id)
+
+
+func _remove_capture_participant(state: Dictionary, team_key: String, account_id: int) -> void:
+	if account_id <= 0:
+		return
+	var seconds_by_team: Dictionary = state["participant_seconds"]
+	if seconds_by_team.has(team_key):
+		var seconds: Dictionary = seconds_by_team[team_key]
+		seconds.erase(account_id)
+		if seconds.is_empty():
+			seconds_by_team.erase(team_key)
+	state["participant_seconds"] = seconds_by_team
+	var participants_by_team: Dictionary = state["participants"]
+	if participants_by_team.has(team_key):
+		var participants: Dictionary = participants_by_team[team_key]
+		participants.erase(account_id)
+		if participants.is_empty():
+			participants_by_team.erase(team_key)
+	state["participants"] = participants_by_team
 
 
 func set_street_control(zone_id: String, team_key: String, street_id: String, controlled: bool) -> bool:
@@ -237,16 +265,6 @@ func _step_zone(zone_id: String, delta: float) -> void:
 		_publish_capture_state(zone_id, state)
 	if team_count == 1:
 		var active_team := str(present_teams.keys()[0])
-		var participant_seconds: Dictionary = state["participant_seconds"]
-		if not participant_seconds.has(active_team):
-			participant_seconds[active_team] = {}
-		for peer_id in players.keys():
-			if str(players[peer_id]) != active_team:
-				continue
-			var account_id := int(state["account_by_peer"].get(int(peer_id), 0))
-			if account_id > 0:
-				participant_seconds[active_team][account_id] = float(participant_seconds[active_team].get(account_id, 0.0)) + delta
-		state["participant_seconds"] = participant_seconds
 		if str(state["progress_team"]).is_empty():
 			state["progress_team"] = active_team
 			state["participants"] = {}
@@ -260,6 +278,16 @@ func _step_zone(zone_id: String, delta: float) -> void:
 			var participant_map: Dictionary = state["participants"]
 			participant_map[active_team] = active_participants
 			state["participants"] = participant_map
+		var participant_seconds: Dictionary = state["participant_seconds"]
+		if not participant_seconds.has(active_team):
+			participant_seconds[active_team] = {}
+		for peer_id in players.keys():
+			if str(players[peer_id]) != active_team:
+				continue
+			var account_id := int(state["account_by_peer"].get(int(peer_id), 0))
+			if account_id > 0:
+				participant_seconds[active_team][account_id] = float(participant_seconds[active_team].get(account_id, 0.0)) + delta
+		state["participant_seconds"] = participant_seconds
 		if str(state["progress_team"]) != active_team:
 			_apply_decay(zone_id, state, delta)
 			if float(state["progress"]) <= 0.0:
