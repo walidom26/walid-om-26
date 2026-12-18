@@ -319,7 +319,7 @@ func _setup_interaction_zones() -> void:
     _create_city_entry_markers()
     _create_city_parking_markers()
     _create_vehicle_market_markers()
-    _build_gang_territory_zones()
+    _build_gang_activity_sites()
 
 func _create_city_marker(zone_id: String, title: String, action: String, position: Vector3,
         payload: Dictionary = {}, marker_color: Color = Color("#F2C94C"), icon: String = "E",
@@ -482,21 +482,22 @@ func _create_vehicle_market_markers() -> void:
         if is_instance_valid(marker):
             marker.add_to_group("wise_city_market_showroom_markers")
 
-func _build_gang_territory_zones() -> void:
-    var territories := [
-        {"key":"harbor_yard","title":"استيلاء الميناء","position":Vector3(-4200.0, 0.04, 0.0)},
-        {"key":"desert_relay","title":"استيلاء الجبل","position":Vector3(0.0, 0.04, -3200.0)},
-        {"key":"north_market","title":"استيلاء المدينة","position":Vector3(0.0, 0.04, 0.0)}
+func _build_gang_activity_sites() -> void:
+    # These PvE activity locations are deliberately separate from the three fixed public capture circles.
+    var sites := [
+        {"key":"industrial_complex","title":"المجمع الصناعي • نشاط عصابات صعب","position":Vector3(-2600.0, 0.04, 900.0)},
+        {"key":"smuggling_route","title":"مسار التهريب • نشاط عالي الخطورة","position":Vector3(-5000.0, 0.04, 800.0)},
+        {"key":"resource_yard","title":"ساحة الموارد • نشاط الدوريات","position":Vector3(1100.0, 0.04, -1600.0)}
     ]
-    for territory in territories:
-        var key := str(territory["key"])
+    for site in sites:
+        var key := str(site["key"])
         var zone := INTERACTION_ZONE_CATALOG.make_custom_zone(
-            self, "GangTurf_" + key, str(territory["title"]), "gang_turf_capture",
-            Color("#FF6D00"), "gang", 3, "gang_turf",
-            territory["position"], {"faction":"gang","territory_key":key}, "!")
+            self, "GangActivity_" + key, str(site["title"]), "gang_activity_site",
+            Color("#D4AF37"), "", 1, "",
+            site["position"], {"site_key":key}, "G")
         if is_instance_valid(zone):
             zone.set("detection_radius", 4.0)
-            zone.set("zone_id", StringName("gang_turf_" + key))
+            zone.set("zone_id", StringName("gang_activity_" + key))
 
 func _on_interaction_zone_activated(zone_id: StringName, action_key: StringName, payload: Dictionary) -> void:
     if action_key == &"landmark_entry":
