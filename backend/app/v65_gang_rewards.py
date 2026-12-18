@@ -409,26 +409,32 @@ def register_v65_gang_rewards(app: FastAPI, engine, SessionLocal, Profile, Walle
                 "daily_surprises_fired": fired_surprises, "day": day_key}
 
     @app.get("/v65/gangs/boards")
-    def v65_gang_boards(limit: int = 20):
+    def v65_gang_boards(limit: int = 20, period: str = "all_time"):
         n = max(1, min(limit, 100))
+        if period not in ("daily", "weekly", "seasonal", "all_time"):
+            raise HTTPException(400, "Unsupported leaderboard period")
+        window_seconds = {"daily": 86400, "weekly": 7 * 86400, "seasonal": 90 * 86400, "all_time": 0}[period]
+        after = max(0, clock() - window_seconds) if window_seconds else 0
         with SessionLocal() as db:
             gangs = db.execute(text("""SELECT g.id,g.name,g.tag,w.influence
                 FROM v24_gangs g JOIN v64_gang_wallets w ON w.gang_id=g.id
                 ORDER BY w.influence DESC,g.id LIMIT :n"""), {"n": n}).mappings().all()
             individuals = db.execute(text("""SELECT account_id,SUM(points) value
-                FROM v64_gang_training GROUP BY account_id ORDER BY value DESC,account_id LIMIT :n"""),
-                {"n": n}).mappings().all()
+                FROM v64_gang_training WHERE created_at>=:after GROUP BY account_id ORDER BY value DESC,account_id LIMIT :n"""),
+                {"n": n, "after": after}).mappings().all()
             smuggling = db.execute(text("""SELECT gang_id,COUNT(*) runs,SUM(influence) influence
-                FROM v65_gang_activity_events WHERE site_key='smuggling_route' AND outcome='success'
-                GROUP BY gang_id ORDER BY runs DESC,influence DESC LIMIT :n"""), {"n": n}).mappings().all()
+                FROM v65_gang_activity_events WHERE site_key='smuggling_route' AND outcome='success' AND created_at>=:after
+                GROUP BY gang_id ORDER BY runs DESC,influence DESC LIMIT :n"""), {"n": n, "after": after}).mappings().all()
             captures = db.execute(text("""SELECT gang_id,COUNT(*) captures
-                FROM v65_capture_events WHERE owner_kind='gang' AND gang_id IS NOT NULL
-                GROUP BY gang_id ORDER BY captures DESC,gang_id LIMIT :n"""), {"n": n}).mappings().all()
+                FROM v65_capture_events WHERE owner_kind='gang' AND gang_id IS NOT NULL AND captured_at>=:after
+                GROUP BY gang_id ORDER BY captures DESC,gang_id LIMIT :n"""), {"n": n, "after": after}).mappings().all()
             money = db.execute(text("SELECT gang_id,treasury value FROM v64_gang_wallets ORDER BY treasury DESC LIMIT :n"), {"n": n}).mappings().all()
             diamonds = db.execute(text("SELECT gang_id,diamonds value FROM v64_gang_wallets ORDER BY diamonds DESC LIMIT :n"), {"n": n}).mappings().all()
-            training = individuals
+            training = db.execute(text("""SELECT gang_id,SUM(points) value
+                FROM v64_gang_training WHERE created_at>=:after
+                GROUP BY gang_id ORDER BY value DESC,gang_id LIMIT :n"""), {"n": n, "after": after}).mappings().all()
             return {"boards": {"gangs": [dict(x) for x in gangs],
                 "individuals": [dict(x) for x in individuals], "smuggling": [dict(x) for x in smuggling],
                 "training": [dict(x) for x in training], "captures": [dict(x) for x in captures],
                 "money": [dict(x) for x in money], "diamonds": [dict(x) for x in diamonds]},
-                "board_count": 7}
+                "board_count": 7, "period": period}
