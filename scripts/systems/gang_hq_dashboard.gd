@@ -159,7 +159,7 @@ func _build_ui() -> void:
 		["دورية البوابة: مسار الدخول", "patrol_gate_entrance"],
 		["دورية المحيط: المسار الخارجي", "patrol_perimeter_route"],
 		["دورية المحيط: المرآب", "patrol_perimeter_garage"],
- 		["إيقاف دورية المحيط", "patrol_perimeter_pause"],
+		["إيقاف دورية المحيط", "patrol_perimeter_pause"],
 		["ترتيب موسم العصابات", "season_refresh"],
 		["استلام جائزة الموسم", "season_claim"]
 	]:
