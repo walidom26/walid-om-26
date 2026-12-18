@@ -101,6 +101,32 @@ func show_shop(payload: Dictionary) -> void:
             buy.pressed.connect(_purchase_item.bind(key))
             row.add_child(buy)
 
+func show_stock(payload: Dictionary) -> void:
+    _clear("مخزن العصابة", "المواد مشتركة. السحب يُسجل على الخادم ويضيفها إلى مخزون اللاعب.")
+    var rows: Array = payload.get("stock", [])
+    if rows.is_empty():
+        _add_line("المخزن فارغ حالياً. اشترِ الإمدادات من متجر العصابة.")
+    for entry in rows:
+        if not entry is Dictionary:
+            continue
+        var item_key := str(entry.get("item_key", ""))
+        var quantity := int(entry.get("quantity", 0))
+        var row := HBoxContainer.new()
+        body.add_child(row)
+        var label := Label.new()
+        label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        label.text = "%s  •  الكمية: %d" % [item_key, quantity]
+        row.add_child(label)
+        var withdraw := Button.new()
+        withdraw.text = "سحب 1"
+        withdraw.disabled = quantity <= 0
+        withdraw.pressed.connect(_withdraw_stock.bind(item_key))
+        row.add_child(withdraw)
+
+func _withdraw_stock(item_key: String) -> void:
+    var error := ApiClient.v64_gang_stock_withdraw(item_key, 1)
+    status_label.text = "جارٍ سحب المادة من المخزن..." if error == OK else "تعذر إرسال السحب: " + error_string(error)
+
 func show_ledger(rows: Array) -> void:
     _clear("سجل خزينة العصابة", "كل حركة مسجلة بمعرف فريد.")
     for entry in rows:
