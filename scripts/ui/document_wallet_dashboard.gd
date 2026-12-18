@@ -12,6 +12,11 @@ var _incoming: Array = []
 var _outgoing: Array = []
 var _poll_elapsed := 0.0
 var _known_incoming_ids: Dictionary = {}
+var _resignation_initial_dialog: ConfirmationDialog
+var _resignation_final_dialog: ConfirmationDialog
+var _resignation_reason := ""
+var _resignation_intent_id := 0
+var _resignation_busy := false
 
 func _ready() -> void:
     layer = 38
@@ -72,6 +77,18 @@ func _build() -> void:
     _status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     _status.add_theme_color_override("font_color", Color("#E8D49B"))
     column.add_child(_status)
+    _resignation_initial_dialog = ConfirmationDialog.new()
+    _resignation_initial_dialog.title = "تأكيد بدء الاستقالة"
+    _resignation_initial_dialog.dialog_text = "هل تريد بدء مهلة الاستقالة؟ لن تُنهى العضوية قبل مرور 20 ثانية وتأكيدك النهائي."
+    _resignation_initial_dialog.confirmed.connect(_start_resignation)
+    _resignation_initial_dialog.canceled.connect(_cancel_resignation)
+    add_child(_resignation_initial_dialog)
+    _resignation_final_dialog = ConfirmationDialog.new()
+    _resignation_final_dialog.title = "التأكيد النهائي للاستقالة"
+    _resignation_final_dialog.dialog_text = "انتهت مهلة الانتظار. هل تؤكد إنهاء عضويتك وإعادتك إلى الحالة المدنية؟"
+    _resignation_final_dialog.confirmed.connect(_confirm_resignation)
+    _resignation_final_dialog.canceled.connect(_cancel_resignation)
+    add_child(_resignation_final_dialog)
     var scroll := ScrollContainer.new()
     scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
     column.add_child(scroll)
@@ -101,8 +118,11 @@ func refresh() -> void:
     ApiClient.fetch_v29_outgoing_document_requests()
 
 func _on_request_finished(operation: String, success: bool, payload: Dictionary) -> void:
-    if not operation.begins_with("v29_"): return
+    var resignation_operation := operation in ["v42_self_resignation_start", "v42_self_resignation_confirm"]
+    if not operation.begins_with("v29_") and not resignation_operation: return
     if not success:
+        if resignation_operation:
+            _resignation_busy = false
         _status.text = "تعذر تنفيذ الطلب: " + str(payload.get("detail", payload.get("message", "خطأ في الاتصال")))
         return
     match operation:
@@ -129,9 +149,50 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
         "v29_document_decision":
             _status.text = "تم تسجيل قرارك: " + str(payload.get("status", ""))
             refresh()
-        "v29_faction_resign":
-            _status.text = "تم تسجيل استقالتك وحفظها في الأرشيف المهني."
+        "v42_self_resignation_start":
+            _resignation_intent_id = int(payload.get("intent_id", 0))
+            if _resignation_intent_id > 0:
+                _run_resignation_countdown()
+            else:
+                _resignation_busy = false
+                _status.text = "لم يتم إنشاء طلب الاستقالة؛ حاول مجدداً."
+        "v42_self_resignation_confirm":
+            _resignation_busy = false
+            _resignation_intent_id = 0
+            _status.text = "تمت الاستقالة بعد التأكيد المزدوج وحُفظ السبب في الأرشيف المهني."
             refresh()
+
+func _start_resignation() -> void:
+    if _resignation_busy:
+        return
+    _resignation_busy = true
+    _status.text = "جارٍ بدء مهلة الاستقالة الآمنة..."
+    var err := ApiClient.start_v42_self_resignation(_resignation_reason)
+    if err != OK:
+        _resignation_busy = false
+        _status.text = "تعذر بدء الاستقالة: " + str(err)
+
+func _run_resignation_countdown() -> void:
+    for remaining in range(20, 0, -1):
+        _status.text = "مهلة تأكيد الاستقالة: %d ثانية..." % remaining
+        await get_tree().create_timer(1.0).timeout
+    _status.text = "انتهت مهلة الانتظار. راجع التأكيد النهائي."
+    _resignation_final_dialog.popup_centered()
+
+func _confirm_resignation() -> void:
+    if _resignation_intent_id <= 0:
+        _resignation_busy = false
+        _status.text = "انتهت جلسة التأكيد؛ ابدأ الاستقالة من جديد."
+        return
+    var err := ApiClient.confirm_v42_self_resignation(_resignation_intent_id)
+    if err != OK:
+        _resignation_busy = false
+        _status.text = "تعذر إرسال التأكيد النهائي: " + str(err)
+
+func _cancel_resignation() -> void:
+    _resignation_busy = false
+    _resignation_intent_id = 0
+    _status.text = "تم إلغاء التأكيد من الواجهة. الطلب المعلق سينتهي تلقائياً."
 
 func _render() -> void:
     if not is_instance_valid(_body): return
@@ -174,10 +235,14 @@ func _render() -> void:
         var resign_button := Button.new()
         resign_button.text = "تقديم استقالة وتسجيل نهاية الخدمة"
         resign_button.pressed.connect(func():
-            if resign_reason.text.strip_edges().length() < 5:
-                _status.text = "اكتب سبب الاستقالة بشكل واضح."
+            if _resignation_busy:
+                _status.text = "هناك عملية استقالة قيد التنفيذ."
+                return
+            _resignation_reason = resign_reason.text.strip_edges()
+            if _resignation_reason.length() < 5 or _resignation_reason.length() > 300:
+                _status.text = "اكتب سبب الاستقالة بين 5 و300 حرف."
             else:
-                ApiClient.resign_from_faction(resign_reason.text.strip_edges()))
+                _resignation_initial_dialog.popup_centered())
         _body.add_child(resign_button)
     var ownership: Dictionary = _wallet.get("ownership", {})
     _heading("بطاقة الممتلكات")
