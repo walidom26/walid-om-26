@@ -257,38 +257,47 @@ def register_v76_gang_security(app, engine, current_account, db_dep):
             last_presence_check[account_id] = now_mono
         now = int(time.time())
         with engine.begin() as conn:
-            slot = conn.execute(text("SELECT gang_id FROM v73_gang_hq_slots WHERE hq_no=:h"),
-                {"h": candidate_hq}).mappings().first()
-            if not slot:
+            slots = conn.execute(text("SELECT gang_id FROM v73_gang_hq_slots WHERE hq_no=:h"),
+                {"h": candidate_hq}).scalars().all()
+            if not slots:
                 return None
-            gang_id = int(slot["gang_id"])
-            own_membership = conn.execute(text("""SELECT 1 FROM v24_gang_members
-                WHERE account_id=:a AND gang_id=:g AND active=1"""),
-                {"a": account_id, "g": gang_id}).first()
-            if own_membership:
+            # Six private gang rooms share one physical HQ entrance. Any member
+            # assigned to this same building is authorized to pass its outer gate.
+            own_hq_membership = conn.execute(text("""SELECT 1 FROM v24_gang_members m
+                JOIN v73_gang_hq_slots s ON s.gang_id=m.gang_id
+                WHERE m.account_id=:a AND m.active=1 AND s.hq_no=:h LIMIT 1"""),
+                {"a": account_id, "h": candidate_hq}).first()
+            if own_hq_membership:
                 return None
-            inserted = conn.execute(text("""INSERT INTO v76_gang_security_alert_cooldowns
-                (gang_id,account_id,last_alert_at) VALUES(:g,:a,:t)
-                ON CONFLICT(gang_id,account_id) DO UPDATE SET last_alert_at=:t
-                WHERE v76_gang_security_alert_cooldowns.last_alert_at<=:cutoff
-                RETURNING gang_id"""),
-                {"g": gang_id, "a": account_id, "t": now,
-                 "cutoff": now - INTRUSION_COOLDOWN_SECONDS}).first()
-            if not inserted:
+            alerts = []
+            for gang_value in slots:
+                gang_id = int(gang_value)
+                inserted = conn.execute(text("""INSERT INTO v76_gang_security_alert_cooldowns
+                    (gang_id,account_id,last_alert_at) VALUES(:g,:a,:t)
+                    ON CONFLICT(gang_id,account_id) DO UPDATE SET last_alert_at=:t
+                    WHERE v76_gang_security_alert_cooldowns.last_alert_at<=:cutoff
+                    RETURNING gang_id"""),
+                    {"g": gang_id, "a": account_id, "t": now,
+                     "cutoff": now - INTRUSION_COOLDOWN_SECONDS}).first()
+                if not inserted:
+                    continue
+                result = conn.execute(text("""INSERT INTO v76_gang_security_events
+                    (gang_id,actor_account_id,event_type,subject_key,details,created_at)
+                    VALUES(:g,:a,'intrusion','main_entrance',:d,:t) RETURNING id"""),
+                    {"g": gang_id, "a": account_id,
+                     "d": f"server_position_x={float(x):.1f};server_position_z={float(z):.1f}",
+                     "t": now}).first()
+                members = conn.execute(text("""SELECT account_id FROM v24_gang_members
+                    WHERE gang_id=:g AND active=1"""), {"g": gang_id}).scalars().all()
+                alerts.append({"gang_id": gang_id,
+                    "event_id": int(result[0]) if result else 0,
+                    "member_account_ids": [int(member_id) for member_id in members]})
+            if not alerts:
                 return None
-            result = conn.execute(text("""INSERT INTO v76_gang_security_events
-                (gang_id,actor_account_id,event_type,subject_key,details,created_at)
-                VALUES(:g,:a,'intrusion','main_entrance',:d,:t) RETURNING id"""),
-                {"g": gang_id, "a": account_id,
-                 "d": f"server_position_x={float(x):.1f};server_position_z={float(z):.1f}",
-                 "t": now}).first()
-            members = conn.execute(text("""SELECT account_id FROM v24_gang_members
-                WHERE gang_id=:g AND active=1"""), {"g": gang_id}).scalars().all()
             actor = conn.execute(text("SELECT display_name FROM profiles WHERE account_id=:a"),
                 {"a": account_id}).scalar_one_or_none()
-            return {"gang_id": gang_id, "hq_no": candidate_hq,
-                "event_id": int(result[0]) if result else 0,
+            return {"hq_no": candidate_hq,
                 "actor_name": str(actor or f"Player {account_id}"),
-                "member_account_ids": [int(member_id) for member_id in members]}
+                "alerts": alerts}
 
     return record_presence
