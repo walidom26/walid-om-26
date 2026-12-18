@@ -129,8 +129,9 @@ def register_v77_gang_diplomacy(app, engine, current_account, db_dep):
         target = target_gang(db, gang["gang_id"], data.target_gang_id)
         left, right, pair_key = pair_ids(gang["gang_id"], target["id"])
         conflicting_war = one(db, """SELECT id FROM v77_gang_wars
-            WHERE left_gang_id=:l AND right_gang_id=:r AND status IN ('pending','active')""",
-            l=left, r=right)
+            WHERE left_gang_id=:l AND right_gang_id=:r
+              AND ((status='pending' AND expires_at>:now) OR (status='active' AND ends_at>:now))""",
+            l=left, r=right, now=int(time.time()))
         if conflicting_war:
             raise HTTPException(409, "Resolve the pending or active war before proposing an alliance")
         now = int(time.time())
@@ -219,7 +220,9 @@ def register_v77_gang_diplomacy(app, engine, current_account, db_dep):
         target = target_gang(db, gang["gang_id"], data.target_gang_id)
         left, right, pair_key = pair_ids(gang["gang_id"], target["id"])
         allied = one(db, """SELECT id FROM v77_gang_alliances
-            WHERE left_gang_id=:l AND right_gang_id=:r AND status IN ('pending','active')""", l=left, r=right)
+            WHERE left_gang_id=:l AND right_gang_id=:r
+              AND (status='active' OR (status='pending' AND expires_at>:now))""",
+            l=left, r=right, now=int(time.time()))
         if allied:
             raise HTTPException(409, "An active alliance must be ended before declaring war")
         now = int(time.time())
