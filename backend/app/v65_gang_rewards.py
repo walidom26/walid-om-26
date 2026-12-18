@@ -383,6 +383,16 @@ def register_v65_gang_rewards(app: FastAPI, engine, SessionLocal, Profile, Walle
                 wallet = GangWallet(gang_id=data.gang_id, treasury=0, diamonds=0, influence=0)
                 db.add(wallet)
                 db.flush()
+            mirrored = db.execute(text(
+                "UPDATE v24_gangs SET treasury=treasury+:n WHERE id=:g"
+            ), {"n": reward["cash"], "g": data.gang_id})
+            if mirrored.rowcount != 1:
+                raise HTTPException(409, "Gang treasury mirror could not be updated")
+            db.execute(text(
+                "INSERT INTO v24_gang_ledger(gang_id,account_id,delta,reason,created_at) "
+                "VALUES(:g,:a,:d,:r,:t)"
+            ), {"g": data.gang_id, "a": data.actor_account_id,
+                "d": reward["cash"], "r": "V65 gang activity:" + site_key, "t": clock()})
             wallet.treasury += reward["cash"]
             wallet.influence += reward["influence"]
             wallet.diamonds += reward["diamonds"]
