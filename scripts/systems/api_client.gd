@@ -1864,3 +1864,38 @@ func reclaim_v81_storage(item_key: String, quantity: int, account_id: int, reaso
         return ERR_INVALID_PARAMETER
     return _send("v81_storage_reclaim", "/v81/gangs/storage/reclaim", HTTPClient.METHOD_POST,
         {"item_key":item_key,"quantity":quantity,"account_id":account_id,"reason":reason.strip_edges()}, true)
+
+
+# V82 gang fleet access grants and dispatch reservations.
+func fetch_v82_fleet_access() -> Error:
+    return _send("v82_fleet_access", "/v82/gangs/fleet/access", HTTPClient.METHOD_GET, {}, true)
+
+func grant_v82_fleet_access(vehicle_id: int, account_id: int, note: String = "") -> Error:
+    if vehicle_id <= 0 or account_id <= 0:
+        return ERR_INVALID_PARAMETER
+    return _send("v82_fleet_access_grant", "/v82/gangs/fleet/access/grant", HTTPClient.METHOD_POST,
+        {"vehicle_id":vehicle_id,"account_id":account_id,"note":note.strip_edges()}, true)
+
+func revoke_v82_fleet_access(key_id: int, reason: String) -> Error:
+    if key_id <= 0 or reason.strip_edges().length() < 8:
+        return ERR_INVALID_PARAMETER
+    return _send("v82_fleet_access_revoke", "/v82/gangs/fleet/access/revoke", HTTPClient.METHOD_POST,
+        {"key_id":key_id,"reason":reason.strip_edges()}, true)
+
+func book_v82_fleet_vehicle(vehicle_id: int) -> Error:
+    if vehicle_id <= 0:
+        return ERR_INVALID_PARAMETER
+    return _send("v82_fleet_book", "/v82/gangs/fleet/book", HTTPClient.METHOD_POST,
+        {"vehicle_id":vehicle_id}, true)
+
+func confirm_v82_fleet_handover(booking_id: int, reason: String = "") -> Error:
+    if booking_id <= 0:
+        return ERR_INVALID_PARAMETER
+    return _send("v82_fleet_handover", "/v82/gangs/fleet/handover-confirm", HTTPClient.METHOD_POST,
+        {"booking_id":booking_id,"reason":reason.strip_edges()}, true)
+
+func release_v82_fleet_booking(booking_id: int, reason: String = "") -> Error:
+    if booking_id <= 0:
+        return ERR_INVALID_PARAMETER
+    return _send("v82_fleet_release", "/v82/gangs/fleet/release", HTTPClient.METHOD_POST,
+        {"booking_id":booking_id,"reason":reason.strip_edges()}, true)
