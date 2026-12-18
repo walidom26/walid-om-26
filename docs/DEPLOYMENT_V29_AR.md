@@ -2,7 +2,7 @@
 
 ## تشغيل الخادم الرئيسي
 
-انسخ `backend/.env.example` إلى ملف `.env` داخل بيئة التشغيل، ثم غيّر `DATABASE_URL` و`JWT_SECRET` وكلمة مرور PostgreSQL. لا تضع ملف `.env` داخل ZIP أو Git. شغّل PostgreSQL ثم:
+انسخ `backend/.env.example` إلى ملف `.env` داخل بيئة التشغيل، ثم غيّر `DATABASE_URL` و`JWT_SECRET` و`WISE_CITY_GAME_SERVER_TOKEN` وكلمات مرور الخدمات. يجب أن يكون رمز اللعبة والخادم مطابقاً في Backend وDedicated Server، ولا يوضع داخل APK. لا تضع ملف `.env` داخل ZIP أو Git. شغّل PostgreSQL ثم:
 
 ```bash
 cd backend
