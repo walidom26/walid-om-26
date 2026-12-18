@@ -1,6 +1,7 @@
 """V76 gang HQ security API, lockdown and intrusion audit integration tests."""
 import os
 import tempfile
+import time
 from pathlib import Path
 
 _tmp = tempfile.TemporaryDirectory()
@@ -122,7 +123,9 @@ def test_intrusion_alert_uses_server_accepted_position_and_is_rate_limited():
     assert alert is not None and alert["hq_no"] == hq_no
     assert leader_id in alert["member_account_ids"]
     assert alert["actor_name"] == "Security leader"
-    # Same account cannot flood the alarm log on every movement packet.
+    # Same account cannot flood the alarm log on every movement packet or after the process throttle expires.
+    assert gang_security_presence_check(stranger_id, target_x, target_z) is None
+    time.sleep(1.05)
     assert gang_security_presence_check(stranger_id, target_x, target_z) is None
 
     events = client.get("/v76/gangs/security/events", headers=leader_headers).json()["events"]
