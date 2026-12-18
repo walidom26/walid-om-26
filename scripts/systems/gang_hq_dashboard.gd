@@ -11,6 +11,7 @@ var _training_id := 0
 var _activity_id := 0
 var _activity_pending := false
 var _inside := false
+var _session_heartbeat_elapsed := 0.0
 var _activity_key := "resources"
 var _activity_objectives: Array = []
 var _current_objective_key := ""
@@ -41,6 +42,15 @@ func _ready() -> void:
 	visible = false
 	ApiClient.request_finished.connect(_on_api_result)
 
+func _process(delta: float) -> void:
+	if not _inside or ApiClient.active_gang_hq_session_token.length() < 32:
+		_session_heartbeat_elapsed = 0.0
+		return
+	_session_heartbeat_elapsed += delta
+	if _session_heartbeat_elapsed >= 45.0:
+		_session_heartbeat_elapsed = 0.0
+		ApiClient.heartbeat_v85_gang_hq()
+
 
 func open_hq() -> void:
 	_inside = true
@@ -62,7 +72,11 @@ func open_hq() -> void:
 
 
 func close_hq() -> void:
+	var was_inside := _inside
 	_inside = false
+	_session_heartbeat_elapsed = 0.0
+	if was_inside and ApiClient.active_gang_hq_session_token.length() >= 32:
+		ApiClient.exit_v85_gang_hq()
 	var world := get_tree().get_first_node_in_group("world_expansion")
 	if is_instance_valid(world) and world.has_method("close_gang_cctv"):
 		world.call("close_gang_cctv")
@@ -608,7 +622,16 @@ func _set_activity_waypoint(objective: Dictionary) -> void:
 func _on_api_result(operation: String, success: bool, payload: Dictionary) -> void:
 	if not _inside and _activity_id <= 0 and not _activity_pending:
 		return
-	if not success and (operation.begins_with("v73_gang_") or operation.begins_with("v76_gang_") or operation.begins_with("v77_gang_") or operation.begins_with("v79_treasury_") or operation.begins_with("v80_") or operation.begins_with("v81_") or operation.begins_with("v82_") or operation.begins_with("v83_") or operation.begins_with("v84_")):
+	if not success and operation == "v85_gang_hq_heartbeat":
+		_status.text = "انتهت صلاحية دخول المقر أو سُحبت العضوية؛ سيتم إخراجك بأمان."
+		var world := get_tree().get_first_node_in_group("world_expansion")
+		var local_player := get_tree().get_first_node_in_group("local_player")
+		if is_instance_valid(world) and is_instance_valid(local_player) and world.has_method("exit_gang_hq"):
+			world.call("exit_gang_hq", local_player)
+		else:
+			close_hq()
+		return
+	if not success and (operation.begins_with("v73_gang_") or operation.begins_with("v76_gang_") or operation.begins_with("v77_gang_") or operation.begins_with("v79_treasury_") or operation.begins_with("v80_") or operation.begins_with("v81_") or operation.begins_with("v82_") or operation.begins_with("v83_") or operation.begins_with("v84_") or operation.begins_with("v85_")):
 		if operation == "v73_gang_activity_start":
 			_activity_pending = false
 			if not _inside:
@@ -616,6 +639,16 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 		_status.text = "تعذر تنفيذ العملية: " + str(payload.get("detail", payload))
 		return
 	match operation:
+		"v85_gang_hq_audit":
+			var hq_events: Array = payload.get("events", []) if payload.get("events", []) is Array else []
+			var hq_lines: Array[String] = []
+			for event in hq_events.slice(0, 8):
+				hq_lines.append("#%s | %s | مقر %s / غرفة %s | %s" % [
+					str(event.get("account_id", "—")), str(event.get("action", "")),
+					str(event.get("hq_no", "—")), str(event.get("room_no", "—")),
+					str(event.get("reason", ""))])
+			_status.text = "السجل الأمني للمقر V85 | %d حدثاً\n%s" % [
+				hq_events.size(), "\n".join(hq_lines)]
 		"v84_facilities":
 			var facilities: Array = payload.get("facilities", []) if payload.get("facilities", []) is Array else []
 			var facility_lines: Array[String] = []
@@ -656,6 +689,8 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 				str(payload.get("gang_name", "—")), str(payload.get("hq_no", "—")),
 				str(payload.get("room_no", "—")), str(payload.get("rank", "—")),
 				str(members.size()), " | ".join(member_lines)]
+			if str(payload.get("rank", "")) in ["leader", "deputy", "captain"]:
+				ApiClient.fetch_v85_gang_hq_audit()
 		"v73_gang_active_activity":
 			if bool(payload.get("active", false)):
 				_activity_id = int(payload.get("activity_id", 0))
