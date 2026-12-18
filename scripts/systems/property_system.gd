@@ -341,7 +341,7 @@ static func _room_dimensions(property: Dictionary, room_id: String) -> Vector2:
     var configured: Variant = property.get("room_dimensions", {})
     if configured is Dictionary and configured.has(room_id):
         var value: Variant = configured[room_id]
-        if value is Vector2 and value.x > 0.5 and value.y > 0.5:
+        if value is Vector2 and value.x > 0.5 and value.y > 0.5 and is_finite(value.x) and is_finite(value.y):
             return value
         if value is Array and value.size() >= 2:
             var dimensions := Vector2(float(value[0]), float(value[1]))
