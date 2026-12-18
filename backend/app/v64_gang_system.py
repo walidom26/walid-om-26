@@ -400,7 +400,7 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
             "SELECT account_id,rank,joined_at FROM v24_gang_members WHERE gang_id=:g AND active=1 ORDER BY joined_at"),
             {"g": m["gang_id"]}).mappings().all()
         unlocks = db.scalars(select(GangUnlock.item_key).where(GangUnlock.gang_id == m["gang_id"])).all()
-        return {"gang": dict(m), "rank": rank, "capabilities": sorted(CAPABILITIES[rank]),
+        return {"account_id": account.id, "gang": dict(m), "rank": rank, "capabilities": sorted(CAPABILITIES[rank]),
                 "unlocks": list(unlocks),
                 "headquarters": room.hq_id, "room": room.room_no,
                 "wallet": {"treasury": wallet.treasury, "diamonds": wallet.diamonds, "influence": wallet.influence},
