@@ -177,6 +177,13 @@ jobs:
           APP_ENV: test
           JWT_SECRET: test-only-v76-gang-security-secret
         run: python -m pytest -q tests/test_v76_gang_security.py
+      - name: Run V77 weekly gang season regression tests
+        working-directory: backend
+        env:
+          PYTHONPATH: .
+          APP_ENV: test
+          JWT_SECRET: test-only-v77-gang-season-secret
+        run: python -m pytest -q tests/test_v77_gang_seasons.py
       - name: Run V77 gang diplomacy regression tests
         working-directory: backend
         env:
