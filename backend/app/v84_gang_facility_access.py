@@ -76,6 +76,17 @@ def authorize_facility_access(db, gang_id: int, account_id: int,
         {"gang":gang_id,"account":account_id}).mappings().first()
     rank = str(assigned["rank_key"] if assigned else member["rank"])
     rank = "captain" if rank == "officer" else "recruit" if rank == "member" else rank
+    slot = db.execute(text("SELECT hq_no,room_no FROM v73_gang_hq_slots WHERE gang_id=:gang"),
+        {"gang":gang_id}).mappings().first()
+    if not slot:
+        raise HTTPException(409, "Gang HQ private room is not initialized")
+    for key, label, policy in FACILITIES:
+        db.execute(text("""INSERT INTO v84_gang_facilities
+            (gang_id,hq_no,room_no,facility_key,display_name,access_policy,active,created_at,updated_at)
+            VALUES(:gang,:hq,:room,:key,:label,:policy,1,:now,:now)
+            ON CONFLICT(gang_id,facility_key) DO NOTHING"""),
+            {"gang":gang_id,"hq":slot["hq_no"],"room":slot["room_no"],
+             "key":key,"label":label,"policy":policy,"now":now})
     facility = db.execute(text("""SELECT * FROM v84_gang_facilities
         WHERE gang_id=:gang AND facility_key=:facility AND active=1"""),
         {"gang":gang_id,"facility":facility_key}).mappings().first()
