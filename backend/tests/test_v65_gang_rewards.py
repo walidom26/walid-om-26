@@ -104,3 +104,19 @@ def test_surprise_calculation_rejects_non_public_zone_and_unknown_type():
         calculate_public_surprise_reward("industrial_complex", "double")
     with pytest.raises(ValueError):
         calculate_public_surprise_reward("mountain", "jackpot")
+
+
+
+def test_surprise_rewards_match_the_three_public_capture_zones():
+    assert calculate_public_surprise_reward("mountain", "double") == {
+        "cash": 30000, "gold": 0, "influence": 10
+    }
+    assert calculate_public_surprise_reward("city", "special") == {
+        "cash": 10000, "gold": 5, "influence": 3
+    }
+    assert calculate_public_surprise_reward("port", "special") == {
+        "cash": 20000, "gold": 5, "influence": 7
+    }
+    assert calculate_public_surprise_reward("port", "gold") == {
+        "cash": 0, "gold": 20, "influence": 0
+    }
