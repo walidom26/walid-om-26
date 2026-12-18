@@ -172,22 +172,26 @@ func _render() -> void:
             button.text = "%s  •  %s" % [vehicle.get("name", "مركبة"), vehicle.get("plate", "—")]
             button.pressed.connect(func(): _present_vehicle(int(vehicle.get("id", 0))))
             _body.add_child(button)
-    _heading("طلب وثيقة من لاعب")
-    _target_select = OptionButton.new()
-    _body.add_child(_target_select)
-    _refresh_nearby_options()
-    _document_type = OptionButton.new()
-    for item in ["بطاقة التعريف", "رخصة السياقة", "مواصفات المركبة", "دفتر سجل العمل", "بطاقة الممتلكات"]:
-        _document_type.add_item(item)
-    _body.add_child(_document_type)
-    _vehicle_id = LineEdit.new()
-    _vehicle_id.placeholder_text = "رقم المركبة عند طلب مواصفاتها"
-    _vehicle_id.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
-    _body.add_child(_vehicle_id)
-    var request := Button.new()
-    request.text = "إرسال طلب الوثيقة"
-    request.pressed.connect(_send_request)
-    _body.add_child(request)
+    var permissions: Dictionary = _wallet.get("permissions", {})
+    if bool(permissions.get("can_request_documents", false)):
+        _heading("طلب وثيقة من لاعب قريب")
+        _target_select = OptionButton.new()
+        _body.add_child(_target_select)
+        _refresh_nearby_options()
+        _document_type = OptionButton.new()
+        for item in ["بطاقة التعريف", "رخصة السياقة", "مواصفات المركبة", "دفتر سجل العمل", "بطاقة الممتلكات"]:
+            _document_type.add_item(item)
+        _body.add_child(_document_type)
+        _vehicle_id = LineEdit.new()
+        _vehicle_id.placeholder_text = "رقم المركبة عند طلب مواصفاتها"
+        _vehicle_id.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
+        _body.add_child(_vehicle_id)
+        var request := Button.new()
+        request.text = "إرسال طلب الوثيقة"
+        request.pressed.connect(_send_request)
+        _body.add_child(request)
+    else:
+        _add_label("طلب وثائق اللاعبين متاح للشرطة والجيش والحرس الجمهوري أثناء الخدمة من الرتبة الأولى.")
     _heading("طلبات واردة")
     if _incoming.is_empty(): _add_label("لا توجد طلبات معلقة.")
     for item in _incoming:
@@ -208,6 +212,11 @@ func _render() -> void:
     _heading("سجل طلباتي")
     for item in _outgoing:
         _add_label("#%s — %s — %s" % [item.get("id", "?"), _document_ar(str(item.get("document_type", ""))), item.get("status", "")])
+        if str(item.get("status", "")) == "approved":
+            var view := Button.new()
+            view.text = "عرض الوثيقة المستلمة"
+            view.pressed.connect(func(): _render_document(item.get("document", {}), str(item.get("document_type", ""))))
+            _body.add_child(view)
 
 func _render_document(document: Dictionary, kind: String) -> void:
     _heading("نسخة العرض: " + _document_ar(kind))
