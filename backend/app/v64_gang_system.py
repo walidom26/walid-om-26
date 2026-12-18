@@ -677,9 +677,11 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
             raise HTTPException(409, "No raw diamonds are available to sell")
         sold = min(50, int(raw[1]))
         earned = sold * 2
-        db.execute(__import__("sqlalchemy").text(
-            "UPDATE player_inventory SET quantity=quantity-:q WHERE id=:id"
+        consumed = db.execute(__import__("sqlalchemy").text(
+            "UPDATE player_inventory SET quantity=quantity-:q WHERE id=:id AND quantity>=:q"
         ), {"q": sold, "id": raw[0]})
+        if consumed.rowcount != 1:
+            raise HTTPException(409, "Raw diamond inventory changed; refresh and retry")
         db.execute(__import__("sqlalchemy").text(
             "DELETE FROM player_inventory WHERE id=:id AND quantity<=0"
         ), {"id": raw[0]})
