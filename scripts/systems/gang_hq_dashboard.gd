@@ -254,6 +254,7 @@ func _build_ui() -> void:
 		["نقل مخزون بين الأقسام", "asset_transfer"],
 		["صرف عهدة لعضو", "asset_issue"],
 		["إرجاع عهدتي للخزنة", "asset_return"],
+		["استرجاع عهدة عضو", "asset_reclaim"],
 		["إضافة مركبتي للأسطول", "fleet_register"],
 		["إيقاف المركبة للصيانة", "fleet_maintenance"],
 		["إعادة المركبة للخدمة", "fleet_available"],
@@ -354,6 +355,11 @@ func _on_action(action: String) -> void:
 			if _asset_quantity.text.is_valid_int() and int(_asset_quantity.text) > 0 and _asset_reason.text.strip_edges().length() >= 8:
 				ApiClient.return_v81_storage(_asset_item_key.text, int(_asset_quantity.text), _asset_reason.text)
 			else: _status.text = "أدخل الكمية وسبب الإرجاع."
+		"asset_reclaim":
+			var reclaim_target := _read_positive_id(_member_account_id, "أدخل ID العضو صاحب العهدة.")
+			if reclaim_target > 0 and _asset_quantity.text.is_valid_int() and int(_asset_quantity.text) > 0 and _asset_reason.text.strip_edges().length() >= 8:
+				ApiClient.reclaim_v81_storage(_asset_item_key.text, int(_asset_quantity.text), reclaim_target, _asset_reason.text)
+			else: _status.text = "أدخل العضو والكمية وسبب الاسترجاع."
 		"fleet_register":
 			var register_vehicle := _read_positive_id(_asset_vehicle_id, "أدخل رقم المركبة.")
 			if register_vehicle > 0: ApiClient.register_v81_fleet_vehicle(register_vehicle, _asset_reason.text)
@@ -635,7 +641,7 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 				stock_lines.append("%s ×%s — %s" % [str(item.get("item_key", "—")), str(item.get("quantity", 0)), str(item.get("location", "vault"))])
 			var fleet_lines: Array[String] = []
 			for vehicle in fleet.slice(0, 5):
-				fleet_lines.append("#%s %s | %s | المساهم #%s" % [str(vehicle.get("vehicle_id", "—")), str(vehicle.get("display_name", vehicle.get("model_id", "مركبة"))), str(vehicle.get("status", "—")), str(vehicle.get("contributor_id", "—"))])
+				fleet_lines.append("#%s %s | %s | المساهم #%s" % [str(vehicle.get("vehicle_id", "—")), str(vehicle.get("display_name", vehicle.get("model_id", "مركبة"))), str(vehicle.get("display_status", vehicle.get("status", "—"))), str(vehicle.get("contributor_id", "—"))])
 			var treasury: Dictionary = payload.get("treasury", {}) if payload.get("treasury", {}) is Dictionary else {}
 			_status.text = "ممتلكات العصابة V81 | الخزنة: %s نقداً / %s ألماس / %s نفوذ\nالمخزون: %d نوع/موقع | الأسطول: %d مركبة\n%s\n%s\nتنبيه: الملكية القانونية للمركبة تبقى للمساهم." % [
 				str(treasury.get("cash", 0)), str(treasury.get("diamonds", 0)), str(treasury.get("influence", 0)),
@@ -657,6 +663,9 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 			ApiClient.fetch_v81_gang_assets()
 		"v81_storage_return":
 			_status.text = "تم إرجاع %s ×%s إلى الخزنة." % [str(payload.get("item_key", "—")), str(payload.get("quantity_returned", 0))]
+			ApiClient.fetch_v81_gang_assets()
+		"v81_storage_reclaim":
+			_status.text = "تم استرجاع %s ×%s من عهدة العضو #%s." % [str(payload.get("item_key", "—")), str(payload.get("quantity_reclaimed", 0)), str(payload.get("account_id", "—"))]
 			ApiClient.fetch_v81_gang_assets()
 		"v81_fleet_register":
 			_status.text = "تم تسجيل المركبة #%s في أسطول العصابة. تبقى الملكية القانونية لصاحبها." % str(payload.get("vehicle_id", "—"))
