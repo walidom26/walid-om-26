@@ -274,7 +274,14 @@ def register_v76_gang_security(app, engine, current_account, db_dep):
                     {"g": gang_id, "a": account_id,
                      "d": f"server_position_x={float(x):.1f};server_position_z={float(z):.1f}",
                      "t": now}).first()
-                return {"gang_id": gang_id, "hq_no": hq_no, "event_id": int(result[0]) if result else 0}
+                members = conn.execute(text("""SELECT account_id FROM v24_gang_members
+                    WHERE gang_id=:g AND active=1"""), {"g": gang_id}).scalars().all()
+                actor = conn.execute(text("SELECT display_name FROM profiles WHERE account_id=:a"),
+                    {"a": account_id}).scalar_one_or_none()
+                return {"gang_id": gang_id, "hq_no": hq_no,
+                    "event_id": int(result[0]) if result else 0,
+                    "actor_name": str(actor or f"Player {account_id}"),
+                    "member_account_ids": [int(member_id) for member_id in members]}
         return None
 
     return record_presence
