@@ -92,7 +92,7 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep):
 
     def expire_bookings(db, now):
         db.execute(text("""UPDATE v82_gang_fleet_bookings SET status='expired'
-            WHERE status='reserved' AND expires_at<=:now"""), {"now": now})
+            WHERE status IN ('reserved','handover_confirmed') AND expires_at<=:now"""), {"now": now})
 
     def log(db, gang_id, actor_id, action, vehicle_id, reason):
         db.execute(text("""INSERT INTO v81_asset_movements
@@ -210,6 +210,10 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep):
             raise HTTPException(403, "Only the vehicle owner can confirm this authorization handover")
         if booking["status"] != "reserved" or int(booking["expires_at"]) <= now:
             raise HTTPException(409, "Reservation is no longer active")
+        current_vehicle = fleet_vehicle(db, gang["gang_id"], int(booking["vehicle_id"]), lock=True)
+        ensure_dispatchable(current_vehicle, now)
+        if int(current_vehicle["owner_account_id"]) != int(booking["owner_id"]):
+            raise HTTPException(409, "Vehicle owner changed after reservation")
         if not active_member(db, gang["gang_id"], int(booking["driver_id"])):
             db.execute(text("""UPDATE v82_gang_fleet_bookings SET status='revoked',released_at=:now,
                 release_reason='driver membership inactive' WHERE id=:id"""), {"now":now,"id":data.booking_id})
