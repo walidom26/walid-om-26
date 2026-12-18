@@ -1,0 +1,92 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.v65_gang_rewards import (
+    RewardBase, CaptureEvent, RewardClaim, DailySurprise, GangDailyActivityClaim,
+    PUBLIC_CAPTURE_POINTS, PUBLIC_CAPTURE_REWARDS, ACTIVITY_SITE_REWARDS,
+    GOVERNMENT_FACTIONS, SURPRISE_TYPES,
+)
+
+
+def test_public_capture_geometry_matches_the_three_fixed_world_circles():
+    assert PUBLIC_CAPTURE_POINTS == {
+        "mountain": (-3500.0, -2700.0, 45.0),
+        "city": (0.0, 0.0, 37.5),
+        "port": (-4200.0, 0.0, 50.0),
+    }
+    assert set(PUBLIC_CAPTURE_POINTS) == {"mountain", "city", "port"}
+
+
+def test_public_capture_base_rewards_and_surprises_match_the_game_contract():
+    assert PUBLIC_CAPTURE_REWARDS == {
+        "mountain": {"cash": 15000, "influence": 5, "periodic_cash": 1500},
+        "city": {"cash": 10000, "influence": 3, "periodic_cash": 1000},
+        "port": {"cash": 20000, "influence": 7, "periodic_cash": 2000},
+    }
+    assert set(SURPRISE_TYPES) == {"double", "special", "gold"}
+    assert GOVERNMENT_FACTIONS == {"police", "army", "republican_guard", "ems"}
+
+
+def test_gang_pve_sites_are_separate_from_public_capture_zones():
+    assert set(ACTIVITY_SITE_REWARDS) == {
+        "industrial_complex", "smuggling_route", "resource_yard"
+    }
+    assert not (set(ACTIVITY_SITE_REWARDS) & set(PUBLIC_CAPTURE_POINTS))
+
+
+def test_reward_and_event_tables_enforce_idempotency_constraints():
+    engine = create_engine("sqlite:///:memory:")
+    RewardBase.metadata.create_all(engine)
+    with Session(engine) as db:
+        db.add(CaptureEvent(event_id="capture:mountain:1:nonce", zone_id="mountain",
+                            owner_kind="gang", owner_key="gang:1", gang_id=1, captured_at=100))
+        db.commit()
+        with pytest.raises(IntegrityError):
+            with db.begin_nested():
+                db.add(CaptureEvent(event_id="capture:mountain:1:nonce", zone_id="mountain",
+                                    owner_kind="gang", owner_key="gang:1", gang_id=1, captured_at=101))
+                db.flush()
+
+        db.add(RewardClaim(reference="periodic:mountain:100:10", zone_id="mountain",
+                           gang_id=1, account_id=10, currency="cash", amount=1500,
+                           reward_kind="periodic", created_at=100))
+        db.commit()
+        with pytest.raises(IntegrityError):
+            with db.begin_nested():
+                db.add(RewardClaim(reference="periodic:mountain:100:10", zone_id="mountain",
+                                   gang_id=1, account_id=10, currency="cash", amount=1500,
+                                   reward_kind="periodic", created_at=101))
+                db.flush()
+
+
+def test_surprises_and_daily_member_claims_have_unique_daily_keys():
+    engine = create_engine("sqlite:///:memory:")
+    RewardBase.metadata.create_all(engine)
+    with Session(engine) as db:
+        db.add(DailySurprise(zone_id="mountain", day_key="2026-12-18",
+                             surprise_type="double", due_at=100, fired_at=0, status="pending"))
+        db.add(GangDailyActivityClaim(account_id=7, gang_id=2, day_key="2026-12-18", created_at=100))
+        db.commit()
+        with pytest.raises(IntegrityError):
+            with db.begin_nested():
+                db.add(DailySurprise(zone_id="mountain", day_key="2026-12-18",
+                                     surprise_type="double", due_at=200, fired_at=0, status="pending"))
+                db.flush()
+        with pytest.raises(IntegrityError):
+            with db.begin_nested():
+                db.add(GangDailyActivityClaim(account_id=7, gang_id=2,
+                                              day_key="2026-12-18", created_at=200))
+                db.flush()
+
+
+def test_v65_reward_worker_is_registered_in_the_live_backend():
+    root = Path(__file__).resolve().parents[1]
+    economy = (root / "app" / "v57_economy_and_race_prizes.py").read_text(encoding="utf-8")
+    assert "from app.v65_gang_rewards import register_v65_gang_rewards" in economy
+    assert "register_v65_gang_rewards(app, engine, SessionLocal" in economy
