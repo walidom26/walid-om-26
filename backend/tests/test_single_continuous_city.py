@@ -74,7 +74,9 @@ def test_exactly_three_capture_territories_and_ten_gang_headquarters():
     hq_builder = world.split("func _create_ten_gang_headquarters() -> void:", 1)[1].split("func _add_commercial_venue", 1)[0]
     assert hq_builder.count('"id":"gang_hq_') == 10
     assert 'hq.add_to_group("gang_headquarters")' in hq_builder
-    assert 'func _build_gang_territory_zones()' in main
+    assert 'func _build_gang_activity_sites()' in main
+    assert '"industrial_complex"' in main and '"smuggling_route"' in main and '"resource_yard"' in main
+    assert '"gang_influence_site"' in world
 
 def test_three_capture_squares_match_city_mountain_and_port_authority():
     world = Path("scripts/world_expansion.gd").read_text(encoding="utf-8")
