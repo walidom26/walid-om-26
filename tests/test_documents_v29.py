@@ -52,3 +52,7 @@ assert "allowed_member_actions(actor_rank" in faction_roster
 assert '"/v42/factions/members/expel-permanent"' in api
 assert "v29_faction_resign" in ui
 print("PASS: faction resignation, ordinary expulsion, one-sentence permanent expulsion and career archive wiring")
+
+assert '"resign"' in faction_commands and '"resign":"تسجيل استقالة اللاعب"' in roster_ui
+assert '"resign": "/v42/factions/members/resign"' in api
+print("PASS: leadership can record resignation, ordinary expulsion, or permanent expulsion")
