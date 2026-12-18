@@ -101,3 +101,16 @@ def test_removed_member_cannot_use_old_key():
         db.execute(text("UPDATE v24_gang_members SET active=0 WHERE account_id=:id"),{"id":driver_id}); db.commit()
     blocked = client.post("/v82/gangs/fleet/book",headers=driver,json={"vehicle_id":vehicle_id})
     assert blocked.status_code == 403
+
+def test_owner_cannot_confirm_after_vehicle_leaves_storage():
+    _,owner,driver_id,driver,_,_,vehicle_id = setup_gang()
+    assert grant(owner,driver_id,vehicle_id).status_code == 200
+    booked = client.post("/v82/gangs/fleet/book",headers=driver,json={"vehicle_id":vehicle_id})
+    assert booked.status_code == 200, booked.text
+    with SessionLocal() as db:
+        db.execute(text("UPDATE owned_vehicles SET stored=0,lease_token='owner-driving-token',lease_until=:until WHERE id=:id"),
+            {"until":int(time.time())+120,"id":vehicle_id})
+        db.commit()
+    denied = client.post("/v82/gangs/fleet/handover-confirm",headers=owner,
+        json={"booking_id":booked.json()["booking_id"],"reason":"تأكيد الاستلام بعد خروج المركبة"})
+    assert denied.status_code == 409
