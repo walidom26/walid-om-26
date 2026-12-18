@@ -320,6 +320,8 @@ def register_v65_gang_rewards(app: FastAPI, engine, SessionLocal, Profile, Walle
                         f"capture:{data.event_id}:cash:{account_id}", "public_capture:" + zone_id,
                         zone_id, None, "capture"):
                         paid_count += 1
+                if paid_count <= 0:
+                    raise HTTPException(409, "No verified on-duty participants from the capturing faction")
                 state = db.get(CaptureState, zone_id)
                 if state is None:
                     state = CaptureState(zone_id=zone_id, owner_kind="neutral", owner_key="", gang_id=None, captured_at=0, last_periodic_at=0, capture_count=0)
