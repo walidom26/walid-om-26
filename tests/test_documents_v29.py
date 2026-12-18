@@ -33,7 +33,7 @@ assert 'faction.member.add' in backend and 'faction.member.resign' in backend
 assert 'faction.member.permanent_expel' in (ROOT / "backend/app/faction_command_v42.py").read_text(encoding="utf-8")
 assert 'expel-permanent' in (ROOT / "backend/app/faction_command_v42.py").read_text(encoding="utf-8")
 assert 'Permanent expulsion from this faction' in (ROOT / "backend/app/main.py").read_text(encoding="utf-8")
-assert 'resign_from_faction' in api and 'v29_faction_resign' in ui
+assert 'resign_from_faction' in api and 'start_v42_self_resignation(_resignation_reason)' in ui
 assert 'مدني / لا توجد عضوية نشطة' in ui and 'طرد نهائي دون حق العودة' in ui
 
 assert 'faction_catalog' in backend and 'current_rank_name' in backend
@@ -50,7 +50,7 @@ assert "sentence_endings > 1" in faction_commands and "لا تتجاوز 180 ح�
 assert "faction.member.permanent_expel" in faction_commands
 assert "allowed_member_actions(actor_rank" in faction_roster
 assert '"/v42/factions/members/expel-permanent"' in api
-assert "v29_faction_resign" in ui
+assert "start_v42_self_resignation(_resignation_reason)" in ui and "_resignation_final_dialog.popup_centered()" in ui
 print("PASS: faction resignation, ordinary expulsion, one-sentence permanent expulsion and career archive wiring")
 
 assert '"resign"' in faction_commands and '"resign":"تسجيل استقالة اللاعب"' in roster_ui
@@ -109,3 +109,14 @@ print("PASS: V29 document consent scope returns only the explicitly requested do
 assert 'elif data.vehicle_id is not None:' in backend
 assert 'vehicle_id is only valid for vehicle specifications' in backend
 print("PASS: V29 request validation rejects vehicle IDs on unrelated document types")
+
+
+# The document-wallet resignation button must use the same server-timed guarded flow as the faction roster.
+v42_source = (ROOT / "backend/app/faction_command_v42.py").read_text(encoding="utf-8")
+assert 'raise HTTPException(410, "Use the V42 double-confirmation resignation workflow")' in backend
+assert "start_v42_self_resignation(_resignation_reason)" in ui
+assert "confirm_v42_self_resignation(_resignation_intent_id)" in ui
+assert "member.on_duty" in v42_source and "has_active_faction_vehicle(account.id, db)" in v42_source
+assert "confirm_after=now + timedelta(seconds=20)" in v42_source
+assert 'reason=reason' in v42_source and 'intent["reason"]' in v42_source
+print("PASS: V29 wallet resignation cannot bypass V42's 20-second double confirmation or service/vehicle gates")
