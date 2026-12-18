@@ -57,7 +57,7 @@ func _run() -> void:
         print("[PropertyFurnitureTest] PASS")
         quit(0)
     else:
-        push_error("[PropertyFurnitureTest] %d assertion(s) failed" % failures)
+        push_error("[PropertyFurnitureTest] %d assertion(s) failed" % _failures)
         quit(1)
 
 var _failures := 0
