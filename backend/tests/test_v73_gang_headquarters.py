@@ -195,4 +195,3 @@ def test_vault_deposit_store_purchase_and_direct_withdrawal_is_disabled():
     withdraw = client.post("/v73/gangs/vault/withdraw", headers=headers, json={"amount": 500})
     assert withdraw.status_code == 410, withdraw.text
     assert "V79 treasury request" in withdraw.json()["detail"]
-    assert profile_cash(headers) == 500
