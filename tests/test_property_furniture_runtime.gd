@@ -10,6 +10,11 @@ func _initialize() -> void:
 func _run() -> void:
     var property := {"id":"FURNITURE-HOME","owned":true,"owner_id":"owner","keys":["owner"],"locked":true}
     var accounts := {"owner":{"cash":50000,"bank":50000}}
+    var out_of_bounds := SYSTEM.validate_furniture_placement(property, "SOFA_TUFTED_LEATHER", "living_room", Vector3(3.5,0,0), 0.0)
+    _expect(str(out_of_bounds.get("reason", "")) == "outside_room_bounds", "large furniture must stay inside the actual room footprint")
+    var tiny_room := {"id":"TINY-ROOM","owned":true,"owner_id":"owner","keys":["owner"],"locked":true,"room_dimensions":{"living_room":[2.0,2.0]}}
+    var tiny_room_check := SYSTEM.validate_furniture_placement(tiny_room, "SOFA_TUFTED_LEATHER", "living_room", Vector3.ZERO, 0.0)
+    _expect(str(tiny_room_check.get("reason", "")) == "outside_room_bounds", "room-specific dimensions must override defaults")
     var catalog: Array[Dictionary] = SYSTEM.get_furniture_catalog()
     _expect(catalog.size() >= 25, "catalog should contain at least 25 curated items")
     for item in catalog:
@@ -36,9 +41,9 @@ func _run() -> void:
     _expect(bool(repurchase.get("ok", false)), "owner should purchase a second furniture unit")
     var overlap_after_buy := SYSTEM.place_purchased_furniture(property, "owner", "SOFA_TUFTED_LEATHER", "living_room", Vector3(1.2,0,1.2), 0.0)
     _expect(str(overlap_after_buy.get("reason", "")) == "placement_overlap", "nearby furniture placements should be rejected")
-    var moved := SYSTEM.move_furniture(property, "owner", uid, "bedroom", Vector3(-2,0,3), PI / 2.0)
+    var moved := SYSTEM.move_furniture(property, "owner", uid, "bedroom", Vector3(-2,0,1.5), PI / 2.0)
     _expect(bool(moved.get("ok", false)), "furniture should move and rotate between rooms")
-    var placed_again := SYSTEM.place_purchased_furniture(property, "owner", "SOFA_TUFTED_LEATHER", "living_room", Vector3(3,0,3), 0.0)
+    var placed_again := SYSTEM.place_purchased_furniture(property, "owner", "SOFA_TUFTED_LEATHER", "living_room", Vector3(2.5,0,2.5), 0.0)
     _expect(bool(placed_again.get("ok", false)), "second unit should be placeable away from the first")
 
     var renderer := RENDERER.new()
@@ -66,14 +71,14 @@ func _run() -> void:
     var stock_before_preview := int(property.furniture_inventory[0].get("quantity", 0))
     var preview_started := renderer.begin_preview("SOFA_TUFTED_LEATHER", "living_room")
     _expect(bool(preview_started.get("ok", false)), "touch editor should start a furniture ghost preview")
-    var preview_transform := renderer.set_preview_transform("living_room", Vector3(7,0,7), PI / 4.0, 1.0)
+    var preview_transform := renderer.set_preview_transform("living_room", Vector3(1.2,0,1.5), PI / 4.0, 1.0)
     _expect(bool(preview_transform.get("ok", false)), "preview should accept a valid room-local transform")
     var room_change := renderer.change_preview_room("bedroom")
     _expect(bool(room_change.get("ok", false)), "preview should move to the selected room")
     var scale_change := renderer.adjust_preview_scale(0.1)
     _expect(bool(scale_change.get("ok", false)), "preview scale should be adjustable within safe limits")
     _expect(is_equal_approx(float(scale_change.get("scale", 0.0)), 1.1), "preview scale should change by the requested step")
-    var scale_limit := renderer.set_preview_transform("bedroom", Vector3(7,0,7), PI / 4.0, 1.6)
+    var scale_limit := renderer.set_preview_transform("bedroom", Vector3(1.2,0,1.5), PI / 4.0, 1.6)
     _expect(str(scale_limit.get("reason", "")) == "invalid_transform", "preview must reject scale beyond the configured maximum")
     _expect(int(property.furniture_inventory[0].get("quantity", 0)) == stock_before_preview, "preview must not consume inventory")
     var preview_commit := renderer.confirm_preview()
@@ -106,7 +111,7 @@ func _run() -> void:
     _expect(bool(landlord_move_tenant_piece.get("ok", false)), "landlord may manage room layout without changing tenant item ownership")
     var tenant_remove := SYSTEM.remove_placed_furniture(rental, "tenant", tenant_piece_uid)
     _expect(bool(tenant_remove.get("ok", false)), "tenant should recover their own furniture")
-    var owner_cannot_place_tenant_stock := SYSTEM.place_purchased_furniture(rental, "landlord", "SOFA_TUFTED_LEATHER", "bedroom", Vector3(0,0,-3), 0.0)
+    var owner_cannot_place_tenant_stock := SYSTEM.place_purchased_furniture(rental, "landlord", "SOFA_TUFTED_LEATHER", "bedroom", Vector3(0,0,-1.5), 0.0)
     _expect(str(owner_cannot_place_tenant_stock.get("reason", "")) == "furniture_not_owned", "tenant inventory must not be spendable by landlord")
 
     if _failures == 0:
