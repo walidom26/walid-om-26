@@ -219,7 +219,8 @@ func manage_v42_faction_member(action: String, target_account_id: int, reason: S
         "promote": "/v42/factions/members/promote",
         "demote": "/v42/factions/members/demote",
         "reprimand": "/v42/factions/members/reprimand",
-        "expel": "/v42/factions/members/expel"
+        "expel": "/v42/factions/members/expel",
+        "expel_permanent": "/v42/factions/members/expel-permanent"
     }
     if not routes.has(action) or target_account_id <= 0 or reason.strip_edges().length() < 5:
         return ERR_INVALID_PARAMETER
