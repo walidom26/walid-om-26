@@ -64,10 +64,12 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
         return member
 
     def _vehicle_rows(db, account_id):
+        owner_profile = _profile(db, account_id)
+        owner_name = owner_profile.display_name if owner_profile else "—"
         rows = db.query(OwnedVehicle).filter(OwnedVehicle.owner_account_id == account_id).order_by(OwnedVehicle.id.asc()).all()
         return [{
             "id": row.id, "vin": f"WC-{row.id:08d}", "model_id": row.model_id,
-            "name": row.display_name, "plate": row.plate, "color": row.color,
+            "name": row.display_name, "owner_name": owner_name, "plate": row.plate, "color": row.color,
             "inspection_status": "not_recorded", "insurance_status": "active" if int(row.insurance_until or 0) > int(time.time()) else "expired",
             "modifications": {
                 "engine": row.engine_level, "brakes": row.brakes_level,
