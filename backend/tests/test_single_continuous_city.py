@@ -84,12 +84,12 @@ def test_three_capture_squares_match_city_mountain_and_port_authority():
     backend = Path("backend/app/v65_gang_rewards.py").read_text(encoding="utf-8")
     legacy_gang_nodes = Path("backend/app/main.py").read_text(encoding="utf-8")
     # Public capture circles are fixed, separately named and never re-used as gang activity sites.
-    for source in (world, main):
-        assert "Vector3(-4200" in source, "port capture square must be on the port island"
-        assert "Vector3(0,0,-3200)" in source or "Vector3(0.0, 0.04, -3200.0)" in source, "mountain capture square must be north"
-        assert "Vector3(0,0,0)" in source or "Vector3(0.0, 0.04, 0.0)" in source, "city capture square must be in the city"
+    capture_builder = world.split("func _create_onestate_capture_points() -> void:", 1)[1].split("func _create_gang_influence_points", 1)[0]
+    assert '"center":Vector3(-3500.0, 0.0, -2700.0)' in capture_builder, "mountain capture center matches the built mountain circle"
+    assert '"center":Vector3(0.0, 0.0, 0.0)' in capture_builder, "city capture center matches the built city circle"
+    assert '"center":Vector3(-4200.0, 0.0, 0.0)' in capture_builder, "port capture center matches the port island circle"
     assert 'world_expansion.call("build_world")' in main
-    assert '"mountain": (0.0, -3200.0, 45.0)' in backend
+    assert '"mountain": (-3500.0, -2700.0, 45.0)' in backend
     assert '"city": (0.0, 0.0, 37.5)' in backend
     assert '"port": (-4200.0, 0.0, 50.0)' in backend
     assert '"industrial_complex"' in backend and '"smuggling_route"' in backend and '"resource_yard"' in backend
