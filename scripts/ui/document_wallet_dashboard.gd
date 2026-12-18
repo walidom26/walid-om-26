@@ -307,7 +307,7 @@ func _render() -> void:
 func _render_document(document: Dictionary, kind: String) -> void:
     _heading("نسخة العرض: " + _document_ar(kind))
     if kind == "property_ownership":
-        var own: Dictionary = document.get("ownership", {})
+        var own: Dictionary = document.get("property_ownership", document.get("ownership", {}))
         _add_label("المركبات: %d\nالعقارات: %d\nالمحال والشركات: %d\nالأراضي: %d" % [
             own.get("vehicle_count", 0), own.get("property_count", 0),
             own.get("business_count", 0), own.get("land_count", 0)])
@@ -363,7 +363,7 @@ func _render_document(document: Dictionary, kind: String) -> void:
                     str(exit_record.get("reason", "")), str(exit_record.get("decided_by", "غير مسجل")),
                     "نعم — ممنوع من العودة" if bool(exit_record.get("permanent", false)) else "لا"])
     elif kind == "vehicle_specs":
-        var vehicle: Dictionary = document.get("selected_vehicle", {})
+        var vehicle: Dictionary = document.get("vehicle_specs", document.get("selected_vehicle", {}))
         var mods: Dictionary = vehicle.get("modifications", {})
         _add_label("رقم المركبة (VIN): %s\nنوع المركبة: %s\nاسم المالك: %s\nرقم اللوحة: %s\nالفحص التقني: %s\nالتأمين: %s\nالمحرك: %s\nالفرامل: %s\nنظام التعليق: %s\nالإطارات: %s\nاللون: %s" % [
             vehicle.get("vin", "—"), vehicle.get("name", "—"), vehicle.get("owner_name", "—"),
