@@ -65,3 +65,16 @@ def test_member_removal_is_server_authorized_and_audited():
     assert 'require_member(db, account.id, "members.manage")' in source
     assert 'You cannot remove an equal- or higher-ranked member' in source
     assert 'audit(db, int(m["gang_id"]), account.id, "member.remove"' in source
+
+
+
+def test_invitation_and_leadership_transfer_routes_match_the_game_client_contract():
+    source = (Path(__file__).resolve().parents[1] / "app/v64_gang_system.py").read_text(encoding="utf-8")
+    client = (Path(__file__).resolve().parents[2] / "scripts/systems/api_client.gd").read_text(encoding="utf-8")
+    assert '@app.post("/v64/gangs/members/invite")' in source
+    assert 'require_member(db, account.id, "members.invite")' in source
+    assert '@app.post("/v64/gangs/leader/transfer")' in source
+    assert 'actor_rank != "leader"' in source
+    assert '"/v64/gangs/members/invite"' in client
+    assert '"/v64/gangs/leader/transfer"' in client
+    assert len([line for line in client.splitlines() if line.startswith("func v64_gang_remove_member(")]) == 1
