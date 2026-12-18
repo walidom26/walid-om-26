@@ -35,3 +35,6 @@ assert 'expel-permanent' in (ROOT / "backend/app/faction_command_v42.py").read_t
 assert 'Permanent expulsion from this faction' in (ROOT / "backend/app/main.py").read_text(encoding="utf-8")
 assert 'resign_from_faction' in api and 'v29_faction_resign' in ui
 assert 'مدني / لا توجد عضوية نشطة' in ui and 'طرد نهائي دون حق العودة' in ui
+
+assert 'faction_catalog' in backend and 'current_rank_name' in backend
+assert 'old_rank_name' in backend and 'highest_rank_name' in backend
