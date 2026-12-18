@@ -26,6 +26,7 @@ func open_hq() -> void:
 	visible = true
 	_status.text = "جارٍ تحميل بيانات العصابة..."
 	ApiClient.fetch_v73_gang_hq()
+	ApiClient.fetch_v73_gang_active_activity()
 	ApiClient.fetch_v73_gang_leaderboards()
 	ApiClient.fetch_v73_gang_individual_leaderboards()
 
@@ -221,6 +222,23 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 				str(payload.get("gang_name", "—")), str(payload.get("hq_no", "—")),
 				str(payload.get("room_no", "—")), str(payload.get("rank", "—")),
 				str((payload.get("members", []) as Array).size())]
+		"v73_gang_active_activity":
+			if bool(payload.get("active", false)):
+				_activity_id = int(payload.get("activity_id", 0))
+				_activity_pending = false
+				_activity_objectives = payload.get("objectives", []) if payload.get("objectives", []) is Array else []
+				var next_objective: Dictionary = payload.get("next_objective", {}) if payload.get("next_objective", {}) is Dictionary else {}
+				_current_objective_key = str(next_objective.get("key", ""))
+				_set_activity_waypoint(next_objective)
+				if not next_objective.is_empty():
+					_status.text = "استعدنا نشاطك السابق. الهدف الحالي: " + str(next_objective.get("title", ""))
+				else:
+					_status.text = "استعدنا النشاط؛ كل الأهداف مكتملة، يمكنك استلام المكافأة بعد المدة المطلوبة."
+			else:
+				_activity_id = 0
+				_activity_objectives.clear()
+				_current_objective_key = ""
+				_set_activity_waypoint({})
 		"v73_gang_vault_deposit", "v73_gang_vault_withdraw":
 			_status.text = "تم تحديث الخزنة. رصيدك: %s | رصيد العصابة: %s" % [
 				str(payload.get("personal_cash", "—")), str(payload.get("gang_cash", "—"))]
