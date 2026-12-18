@@ -335,7 +335,7 @@ jobs:
           # load and runtime checks below still run with LiveKit enabled.
           rm -rf .godot/imported .godot/exported
           rm -f .godot/extension_list.cfg
-          "$GODOT_BIN" --headless --recovery-mode --editor --path . --import 2>&1 | tee /tmp/godot-import.log
+          "$GODOT_BIN" --headless --recovery-mode --single-threaded-scene --editor --path . --import 2>&1 | tee /tmp/godot-import.log
           # Godot 4.7.2 can emit this recoverable FileAccessMemory
           # bounds diagnostic while importing two legacy assets. Keep all
           # other import errors fatal and require both imported outputs.
@@ -857,6 +857,8 @@ jobs:
           python tests/test_asset_readiness_audit.py
           python tests/test_android_export_profile.py
           python tests/test_vehicle_lifestyle_ui.py
+          python -m pytest -q tests/test_property_management_ui.py tests/test_inventory_dashboard.py
+          python -m pytest -q tests/test_property_furniture_editor.py
           python tests/test_fetch_mint_cc0_asset_batch.py
           python tests/test_kenney_audio_intake.py
           python -m py_compile tools/integrate_mint_cc0_asset_batch.py
