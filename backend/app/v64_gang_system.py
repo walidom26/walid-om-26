@@ -1,0 +1,342 @@
+"""V64 authoritative gang foundation: 36 private rooms, shared balances, rank capabilities and idempotent purchases.
+
+This module is additive. It deliberately keeps V24 reputation semantics untouched.
+"""
+from __future__ import annotations
+
+import time
+from fastapi import Depends, FastAPI, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import Integer, String, UniqueConstraint, select, func
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+HQ_COUNT = 6
+ROOMS_PER_HQ = 6
+RANKS = ("leader", "deputy", "commander", "coordinator", "fighter", "recruit")
+CAPABILITIES = {
+    "leader": {"members.manage", "members.invite", "treasury.manage", "shop.purchase", "wars.manage", "training.manage", "rooms.manage"},
+    "deputy": {"members.manage", "members.invite", "treasury.manage", "shop.purchase", "wars.manage", "training.manage"},
+    "commander": {"members.invite", "shop.purchase", "wars.manage", "training.manage"},
+    "coordinator": {"training.manage", "wars.participate"},
+    "fighter": {"wars.participate", "training.participate"},
+    "recruit": {"training.participate"},
+}
+SHOP = {
+    "room_security_upgrade": {"currency": "influence", "cost": 40, "category": "room"},
+    "room_training_upgrade": {"currency": "influence", "cost": 35, "category": "room"},
+    "diamond_crate_small": {"currency": "diamonds", "cost": 10, "category": "supply"},
+    "weapon_attachment_slot": {"currency": "diamonds", "cost": 25, "category": "weapon"},
+    "gang_uniform_pack": {"currency": "treasury", "cost": 15000, "category": "clothing"},
+    "vehicle_livery_pack": {"currency": "treasury", "cost": 30000, "category": "vehicle"},
+}
+ACTIVITY_SITES = {
+    "industrial_complex": {"difficulty": "hard", "npc_profile": "armed_guards", "influence_band": "high"},
+    "smuggling_route": {"difficulty": "dangerous", "npc_profile": "rival_npc_gangs", "influence_band": "medium"},
+    "resource_yard": {"difficulty": "easy", "npc_profile": "security_patrol", "influence_band": "low"},
+}
+
+
+class GangBase(DeclarativeBase):
+    pass
+
+
+class GangRoom(GangBase):
+    __tablename__ = "v64_gang_rooms"
+    __table_args__ = (UniqueConstraint("hq_id", "room_no", name="uq_v64_hq_room"), UniqueConstraint("gang_id", name="uq_v64_gang_room"))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    hq_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    room_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    gang_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    assigned_at: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class GangWallet(GangBase):
+    __tablename__ = "v64_gang_wallets"
+    gang_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    treasury: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    diamonds: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    influence: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+
+class GangLedger(GangBase):
+    __tablename__ = "v64_gang_ledger"
+    __table_args__ = (UniqueConstraint("reference", name="uq_v64_gang_ledger_reference"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    gang_id: Mapped[int] = mapped_column(Integer, index=True)
+    actor_account_id: Mapped[int] = mapped_column(Integer, default=0)
+    currency: Mapped[str] = mapped_column(String(12))
+    amount: Mapped[int] = mapped_column(Integer)
+    reason: Mapped[str] = mapped_column(String(120))
+    reference: Mapped[str] = mapped_column(String(160), unique=True)
+    created_at: Mapped[int] = mapped_column(Integer)
+
+
+class GangAudit(GangBase):
+    __tablename__ = "v64_gang_audit"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    gang_id: Mapped[int] = mapped_column(Integer, index=True)
+    actor_account_id: Mapped[int] = mapped_column(Integer, index=True)
+    action: Mapped[str] = mapped_column(String(64))
+    details: Mapped[str] = mapped_column(String(500), default="")
+    created_at: Mapped[int] = mapped_column(Integer)
+
+
+class GangUnlock(GangBase):
+    __tablename__ = "v64_gang_unlocks"
+    __table_args__ = (UniqueConstraint("gang_id", "item_key", name="uq_v64_gang_unlock"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    gang_id: Mapped[int] = mapped_column(Integer, index=True)
+    item_key: Mapped[str] = mapped_column(String(64))
+    purchased_by: Mapped[int] = mapped_column(Integer)
+    purchased_at: Mapped[int] = mapped_column(Integer)
+
+
+class GangTraining(GangBase):
+    __tablename__ = "v64_gang_training"
+    __table_args__ = (UniqueConstraint("account_id", "day_key", name="uq_v64_training_daily"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    gang_id: Mapped[int] = mapped_column(Integer, index=True)
+    account_id: Mapped[int] = mapped_column(Integer, index=True)
+    day_key: Mapped[str] = mapped_column(String(10), index=True)
+    seconds: Mapped[int] = mapped_column(Integer, default=0)
+    points: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[int] = mapped_column(Integer)
+
+
+class RankChange(BaseModel):
+    target_account_id: int = Field(gt=0)
+    rank: str
+    reason: str = Field(min_length=5, max_length=300)
+
+
+class DepositInput(BaseModel):
+    amount: int = Field(gt=0, le=1_000_000)
+
+
+class PurchaseInput(BaseModel):
+    item_key: str = Field(min_length=3, max_length=64)
+    reference: str = Field(min_length=12, max_length=160)
+
+
+class TrainingFinishInput(BaseModel):
+    session_id: str = Field(min_length=12, max_length=64)
+
+
+def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_dep, Profile, WalletTransaction) -> None:
+    GangBase.metadata.create_all(engine)
+    now = lambda: int(time.time())
+
+    def one(db, sql, **params):
+        return db.execute(__import__("sqlalchemy").text(sql), params).mappings().first()
+
+    def audit(db, gang_id: int, actor_id: int, action: str, details: str = ""):
+        db.add(GangAudit(gang_id=gang_id, actor_account_id=actor_id, action=action,
+                         details=details[:500], created_at=now()))
+
+    def membership(db, account_id: int):
+        return one(db, """SELECT g.id AS gang_id,g.name,g.tag,g.headquarters_key,m.rank,m.joined_at
+            FROM v24_gang_members m JOIN v24_gangs g ON g.id=m.gang_id
+            WHERE m.account_id=:a AND m.active=1""", a=account_id)
+
+    def require_member(db, account_id: int, capability: str | None = None):
+        m = membership(db, account_id)
+        if not m:
+            raise HTTPException(403, "Gang membership required")
+        rank = str(m["rank"])
+        # Normalize legacy ranks without changing the stored V24 reputation or member data.
+        rank = {"officer": "commander", "member": "fighter"}.get(rank, rank)
+        if rank not in RANKS:
+            rank = "recruit"
+        if capability and capability not in CAPABILITIES[rank]:
+            raise HTTPException(403, "Gang rank does not grant this capability")
+        return m, rank
+
+    def ensure_wallet(db, gang_id: int):
+        wallet = db.get(GangWallet, gang_id)
+        if wallet is None:
+            wallet = GangWallet(gang_id=gang_id, treasury=0, diamonds=0, influence=0)
+            db.add(wallet)
+            db.flush()
+        return wallet
+
+    def ensure_room(db, gang_id: int):
+        existing = db.scalar(select(GangRoom).where(GangRoom.gang_id == gang_id))
+        if existing:
+            return existing
+        # Stable first-free allocation. Unique constraints arbitrate concurrent allocators.
+        free = db.scalar(select(GangRoom).where(GangRoom.gang_id.is_(None)).order_by(GangRoom.hq_id, GangRoom.room_no).limit(1))
+        if free is None:
+            raise HTTPException(409, "All 36 gang rooms are occupied; no duplicate room can be assigned")
+        free.gang_id = gang_id
+        free.assigned_at = now()
+        db.flush()
+        return free
+
+    with SessionLocal() as seed:
+        for hq in range(1, HQ_COUNT + 1):
+            for room_no in range(1, ROOMS_PER_HQ + 1):
+                if seed.scalar(select(GangRoom.id).where(GangRoom.hq_id == hq, GangRoom.room_no == room_no)) is None:
+                    seed.add(GangRoom(hq_id=hq, room_no=room_no, gang_id=None, assigned_at=0))
+        seed.commit()
+        legacy_ids = seed.execute(__import__("sqlalchemy").text("SELECT id FROM v24_gangs ORDER BY id")).scalars().all()
+        for gid in legacy_ids:
+            try:
+                ensure_room(seed, int(gid))
+                ensure_wallet(seed, int(gid))
+            except HTTPException:
+                break
+        seed.commit()
+
+    @app.get("/v64/gangs/catalog")
+    def gang_catalog():
+        return {"ranks": list(RANKS), "capabilities": {k: sorted(v) for k, v in CAPABILITIES.items()},
+                "headquarters": HQ_COUNT, "rooms_per_headquarters": ROOMS_PER_HQ,
+                "activity_sites": ACTIVITY_SITES, "shop": SHOP}
+
+    @app.get("/v64/gangs/me")
+    def gang_me(account=Depends(current_account), db=Depends(db_dep)):
+        m, rank = require_member(db, account.id)
+        room = ensure_room(db, int(m["gang_id"]))
+        wallet = ensure_wallet(db, int(m["gang_id"]))
+        db.commit()
+        members = db.execute(__import__("sqlalchemy").text(
+            "SELECT account_id,rank,joined_at FROM v24_gang_members WHERE gang_id=:g AND active=1 ORDER BY joined_at"),
+            {"g": m["gang_id"]}).mappings().all()
+        return {"gang": dict(m), "rank": rank, "capabilities": sorted(CAPABILITIES[rank]),
+                "headquarters": room.hq_id, "room": room.room_no,
+                "wallet": {"treasury": wallet.treasury, "diamonds": wallet.diamonds, "influence": wallet.influence},
+                "members": [dict(x) for x in members]}
+
+    @app.post("/v64/gangs/entry")
+    def gang_entry(account=Depends(current_account), db=Depends(db_dep)):
+        m, rank = require_member(db, account.id)
+        room = ensure_room(db, int(m["gang_id"]))
+        audit(db, int(m["gang_id"]), account.id, "room.entry", f"hq={room.hq_id};room={room.room_no}")
+        db.commit()
+        # No client-supplied gang id, room number or teleport destination is accepted.
+        return {"allowed": True, "gang_id": int(m["gang_id"]), "headquarters": room.hq_id,
+                "room": room.room_no, "rank": rank, "safe_zone": True}
+
+    @app.get("/v64/gangs/top")
+    def gang_top(limit: int = 50, db=Depends(db_dep)):
+        rows = db.execute(__import__("sqlalchemy").text("""SELECT g.id,g.name,g.tag,w.influence,w.treasury,w.diamonds
+            FROM v24_gangs g JOIN v64_gang_wallets w ON w.gang_id=g.id
+            ORDER BY w.influence DESC,g.id ASC LIMIT :n"""), {"n": max(1, min(limit, 100))}).mappings().all()
+        return {"ranking": [dict(x, position=i + 1) for i, x in enumerate(rows)],
+                "ranking_currency": "gang_influence", "reputation_is_not_used": True}
+
+    @app.get("/v64/gangs/boards")
+    def gang_boards(limit: int = 20, db=Depends(db_dep)):
+        n = max(1, min(limit, 100))
+        gang_rows = db.execute(__import__("sqlalchemy").text("""SELECT g.id,g.name,g.tag,w.influence
+            FROM v24_gangs g JOIN v64_gang_wallets w ON w.gang_id=g.id
+            ORDER BY w.influence DESC,g.id LIMIT :n"""), {"n": n}).mappings().all()
+        individual = db.execute(__import__("sqlalchemy").text("""SELECT t.account_id,SUM(t.points) points
+            FROM v64_gang_training t GROUP BY t.account_id ORDER BY points DESC,t.account_id LIMIT :n"""), {"n": n}).mappings().all()
+        return {"boards": {
+            "gangs": [dict(x) for x in gang_rows],
+            "individuals": [dict(x) for x in individual],
+            "training": [dict(x) for x in individual],
+            "money": [dict(x) for x in db.execute(__import__("sqlalchemy").text("SELECT gang_id,treasury AS value FROM v64_gang_wallets ORDER BY treasury DESC LIMIT :n"), {"n": n}).mappings().all()],
+            "diamonds": [dict(x) for x in db.execute(__import__("sqlalchemy").text("SELECT gang_id,diamonds AS value FROM v64_gang_wallets ORDER BY diamonds DESC LIMIT :n"), {"n": n}).mappings().all()],
+            "smuggling": [], "captures": []},
+            "unavailable_sources": ["smuggling telemetry", "public capture event integration"]}
+
+    @app.post("/v64/gangs/treasury/deposit")
+    def gang_deposit(data: DepositInput, account=Depends(current_account), db=Depends(db_dep)):
+        m, _ = require_member(db, account.id)
+        profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
+        if profile is None:
+            raise HTTPException(404, "Player profile not found")
+        if int(profile.cash) < data.amount:
+            raise HTTPException(400, "Insufficient cash")
+        wallet = ensure_wallet(db, int(m["gang_id"]))
+        profile.cash -= data.amount
+        wallet.treasury += data.amount
+        reference = f"deposit:{m['gang_id']}:{account.id}:{secrets_token()}"
+        db.add(GangLedger(gang_id=int(m["gang_id"]), actor_account_id=account.id, currency="treasury",
+                          amount=data.amount, reason="member_deposit", reference=reference, created_at=now()))
+        db.add(WalletTransaction(account_id=account.id, amount=-data.amount, kind="gang_treasury", reason="V64 gang deposit"))
+        audit(db, int(m["gang_id"]), account.id, "treasury.deposit", str(data.amount))
+        db.commit()
+        return {"success": True, "treasury": wallet.treasury}
+
+    @app.post("/v64/gangs/members/rank")
+    def gang_rank_change(data: RankChange, account=Depends(current_account), db=Depends(db_dep)):
+        m, actor_rank = require_member(db, account.id, "members.manage")
+        if data.rank not in RANKS or data.target_account_id == account.id:
+            raise HTTPException(400, "Invalid rank change")
+        target = one(db, "SELECT rank FROM v24_gang_members WHERE gang_id=:g AND account_id=:a AND active=1",
+                     g=m["gang_id"], a=data.target_account_id)
+        if not target:
+            raise HTTPException(404, "Gang member not found")
+        old_rank = {"officer": "commander", "member": "fighter"}.get(str(target["rank"]), str(target["rank"]))
+        if RANKS.index(data.rank) <= RANKS.index(old_rank):
+            raise HTTPException(403, "Cannot promote a member to your own or higher authority")
+        if actor_rank != "leader" and data.rank == "leader":
+            raise HTTPException(403, "Only the gang leader may appoint a leader")
+        db.execute(__import__("sqlalchemy").text("UPDATE v24_gang_members SET rank=:r WHERE gang_id=:g AND account_id=:a"),
+                   {"r": data.rank, "g": m["gang_id"], "a": data.target_account_id})
+        audit(db, int(m["gang_id"]), account.id, "member.rank_change", f"{data.target_account_id}:{old_rank}->{data.rank};{data.reason}")
+        db.commit()
+        return {"success": True, "account_id": data.target_account_id, "rank": data.rank}
+
+    @app.get("/v64/gangs/shop")
+    def gang_shop(account=Depends(current_account), db=Depends(db_dep)):
+        m, rank = require_member(db, account.id)
+        wallet = ensure_wallet(db, int(m["gang_id"]))
+        unlocked = db.scalars(select(GangUnlock.item_key).where(GangUnlock.gang_id == m["gang_id"])).all()
+        db.commit()
+        return {"items": [{**{"item_key": k}, **v, "unlocked": k in unlocked} for k, v in SHOP.items()],
+                "balances": {"treasury": wallet.treasury, "diamonds": wallet.diamonds, "influence": wallet.influence},
+                "can_purchase": "shop.purchase" in CAPABILITIES[rank]}
+
+    @app.post("/v64/gangs/shop/purchase")
+    def gang_purchase(data: PurchaseInput, account=Depends(current_account), db=Depends(db_dep)):
+        m, _ = require_member(db, account.id, "shop.purchase")
+        item = SHOP.get(data.item_key)
+        if item is None:
+            raise HTTPException(404, "Unknown gang shop item")
+        if db.scalar(select(GangLedger.id).where(GangLedger.reference == data.reference)):
+            return {"success": True, "duplicate": True, "item_key": data.item_key}
+        wallet = ensure_wallet(db, int(m["gang_id"]))
+        prior = db.scalar(select(GangUnlock.id).where(GangUnlock.gang_id == m["gang_id"], GangUnlock.item_key == data.item_key))
+        if prior:
+            raise HTTPException(409, "Item already unlocked")
+        field = item["currency"]
+        balance_field = "treasury" if field == "treasury" else field
+        if getattr(wallet, balance_field) < item["cost"]:
+            raise HTTPException(400, "Insufficient gang balance")
+        setattr(wallet, balance_field, getattr(wallet, balance_field) - item["cost"])
+        db.add(GangUnlock(gang_id=int(m["gang_id"]), item_key=data.item_key, purchased_by=account.id, purchased_at=now()))
+        db.add(GangLedger(gang_id=int(m["gang_id"]), actor_account_id=account.id, currency=field,
+                          amount=-item["cost"], reason="shop_purchase:" + data.item_key,
+                          reference=data.reference, created_at=now()))
+        audit(db, int(m["gang_id"]), account.id, "shop.purchase", data.item_key)
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(409, "Duplicate purchase reference; transaction was not repeated")
+        return {"success": True, "item_key": data.item_key, "currency": field, "spent": item["cost"]}
+
+    @app.get("/v64/gangs/ledger")
+    def gang_ledger(account=Depends(current_account), db=Depends(db_dep), limit: int = 50):
+        m, _ = require_member(db, account.id)
+        rows = db.scalars(select(GangLedger).where(GangLedger.gang_id == m["gang_id"])
+                          .order_by(GangLedger.id.desc()).limit(max(1, min(limit, 100)))).all()
+        return [{"currency": x.currency, "amount": x.amount, "reason": x.reason, "reference": x.reference,
+                 "actor_account_id": x.actor_account_id, "created_at": x.created_at} for x in rows]
+
+    @app.get("/v64/gangs/activity-sites")
+    def gang_activity_sites(account=Depends(current_account), db=Depends(db_dep)):
+        require_member(db, account.id)
+        # These PvE sites are separate keys and never alias the three public capture areas.
+        return {"sites": ACTIVITY_SITES, "public_capture_keys": ["mountain", "city", "port"],
+                "independent_from_public_capture": True}
+
+
+def secrets_token() -> str:
+    import secrets
+    return secrets.token_hex(16)
