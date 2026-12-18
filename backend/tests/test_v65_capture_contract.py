@@ -138,3 +138,25 @@ def test_gang_shop_stock_crates_and_weapon_ammo_use_real_player_systems():
     assert "func v64_gang_open_diamond_crate(" in api
     assert "فتح صندوق" in dashboard
     assert "v64_gang_stock_withdraw(item_key, 1, reference)" in dashboard
+
+
+
+def test_gang_shop_stock_withdrawal_and_raw_diamond_sale_are_position_and_balance_checked():
+    backend = (ROOT / "backend/app/v64_gang_system.py").read_text(encoding="utf-8")
+    api = (ROOT / "scripts/systems/api_client.gd").read_text(encoding="utf-8")
+    main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
+    assert "require_hq_location(db, account.id, gang_id)" in backend
+    assert "UPDATE v64_gang_stock SET quantity=quantity-:q" in backend
+    assert "INSERT INTO player_inventory(account_id,item_id,quantity)" in backend
+    assert "v64_gang_stock_withdraw" in api
+    assert "v64_gang_stock" in main and "gang_room_stock" in main
+    assert "gang_diamond_sale" in main and "v64_gang_sell_raw_diamonds" in main
+    assert "Raw diamonds can only be sold to the smuggling-route buyer" in backend
+
+
+def test_rank_change_and_shop_purchase_have_idempotent_audit_backing():
+    backend = (ROOT / "backend/app/v64_gang_system.py").read_text(encoding="utf-8")
+    assert "GangStockWithdrawal" in backend
+    assert "Idempotency reference was already used for another purchase" in backend
+    assert "Leader ownership transfer requires a separate audited workflow" in backend
+    assert "audit(db" in backend
