@@ -16,6 +16,7 @@ const ROAD_MEDIAN_PATH := "res://assets/models/roads/median-barrier-glare-screen
 const CITY_MODEL_ROOT := "res://assets/models/"
 const USER_MATERIAL_FITTER := preload("res://scripts/user_material_fitter.gd")
 const VEHICLE_VISUAL_FACTORY = preload("res://scripts/vehicle_visual_factory.gd")
+const INTERACTION_ZONE_CATALOG = preload("res://scripts/systems/interaction_zone_catalog.gd")
 const CITY_NEIGHBORHOOD_SPACING := 1250.0
 const CITY_NEIGHBORHOOD_COUNT := 5
 const WORLD_SIZE := Vector2(9000.0, 8500.0)
@@ -2086,7 +2087,14 @@ func _create_gang_influence_points() -> void:
 		label.modulate = Color("#e2c27a")
 		marker.add_child(label)
 		add_child(marker)
-
+		var influence_zone := INTERACTION_ZONE_CATALOG.make_custom_zone(
+			self, "GangInfluenceInteraction_" + str(point["id"]),
+			"نفوذ العصابة • " + str(point["name"]), "gang_influence_site",
+			Color("#D4AF37"), "", 1, "", marker.global_position,
+			{"territory_key":str(point["id"])}, "G")
+		if is_instance_valid(influence_zone):
+			influence_zone.set("detection_radius", 4.0)
+			influence_zone.set("zone_id", StringName("gang_influence_" + str(point["id"])))
 
 
 func _create_capture_zone_boundary(area: Area3D, zone_id: String, radius: float, outer_radius: float) -> void:
