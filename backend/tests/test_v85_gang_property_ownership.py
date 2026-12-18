@@ -9,8 +9,8 @@ os.environ["DATABASE_URL"] = "sqlite:///" + str(Path(_tmp.name) / "v85_gang_prop
 os.environ["JWT_SECRET"] = "test-only-v85-gang-property-secret"
 
 from fastapi.testclient import TestClient
-from sqlalchemy import text
-from app.main import app, SessionLocal, Profile
+from sqlalchemy import inspect, text
+from app.main import app, SessionLocal, Profile, engine
 import app.main as main_module
 
 main_module._AUTH_WINDOWS["/auth/register"] = (100, 3600)
@@ -28,9 +28,18 @@ def register(email, name):
     }
 
 
-def setup(treasury=300000):
+def setup(treasury=300000, clean=True):
     global _case
     _case += 1
+    if clean:
+        with SessionLocal() as db:
+            tables=set(inspect(engine).get_table_names())
+            for table in ("property_access","property_furniture","v22_property_doors",
+                "v85_gang_property_events","v85_gang_property_titles",
+                "v85_property_catalog_claims","owned_properties"):
+                if table in tables:
+                    db.execute(text(f"DELETE FROM {table}"))
+            db.commit()
     leader_id, leader = register(f"v85-leader-{_case}@test.invalid","V85 Leader")
     created = client.post("/v24/gangs",headers=leader,json={
         "name":f"V85 Property Gang {_case}","tag":f"P{_case:03d}"
@@ -194,7 +203,7 @@ def test_property_title_audit_records_acquisition_and_policy_changes():
 
 def test_global_catalog_property_cannot_be_owned_by_two_gangs():
     _,_,leader,*_=setup()
-    _,_,other_leader,*_=setup()
+    _,_,other_leader,*_=setup(clean=False)
     assert acquire(leader,"apartment_02").status_code==200
     duplicate=acquire(other_leader,"apartment_02")
     assert duplicate.status_code==409
