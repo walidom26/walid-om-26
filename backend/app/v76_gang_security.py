@@ -1,0 +1,280 @@
+"""V76 gang HQ security: server-owned CCTV access, patrol assignments, lockdown and intrusion audit."""
+from __future__ import annotations
+
+import math
+import time
+from threading import Lock
+
+from fastapi import Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import text
+
+
+CAMERAS = ("gate_west", "gate_east", "perimeter_north", "garage")
+GUARDS = ("gate", "perimeter")
+PATROL_ROUTES = ("entrance", "perimeter", "garage", "stationary")
+HQ_ENTRANCES = {
+    1: (-3200.0, 1270.0),
+    2: (-2320.0, -1050.0),
+    3: (-1070.0, 200.0),
+    4: (180.0, 2700.0),
+    5: (2680.0, 2700.0),
+    6: (-2320.0, -2300.0),
+}
+INTRUSION_RADIUS_METERS = 8.5
+INTRUSION_COOLDOWN_SECONDS = 30
+
+
+class CameraControlIn(BaseModel):
+    enabled: bool | None = None
+    pan: float | None = Field(default=None, ge=-180.0, le=180.0)
+    tilt: float | None = Field(default=None, ge=-35.0, le=35.0)
+    fov: float | None = Field(default=None, ge=35.0, le=90.0)
+
+
+class PatrolControlIn(BaseModel):
+    route_key: str = Field(min_length=4, max_length=16)
+    status: str = Field(default="active", min_length=4, max_length=8)
+
+
+class LockdownIn(BaseModel):
+    enabled: bool
+
+
+def register_v76_gang_security(app, engine, current_account, db_dep):
+    id_column = "BIGSERIAL PRIMARY KEY" if engine.dialect.name == "postgresql" else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    statements = [
+        """CREATE TABLE IF NOT EXISTS v76_gang_security_state (
+            gang_id INTEGER PRIMARY KEY, lockdown INTEGER NOT NULL DEFAULT 0,
+            updated_by INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL)""",
+        f"""CREATE TABLE IF NOT EXISTS v76_gang_security_cameras (
+            id {id_column}, gang_id INTEGER NOT NULL, camera_key VARCHAR(32) NOT NULL,
+            enabled INTEGER NOT NULL DEFAULT 1, pan FLOAT NOT NULL DEFAULT 0,
+            tilt FLOAT NOT NULL DEFAULT 0, fov FLOAT NOT NULL DEFAULT 70,
+            updated_by INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL,
+            UNIQUE(gang_id,camera_key))""",
+        f"""CREATE TABLE IF NOT EXISTS v76_gang_security_guards (
+            id {id_column}, gang_id INTEGER NOT NULL, guard_key VARCHAR(24) NOT NULL,
+            route_key VARCHAR(16) NOT NULL DEFAULT 'perimeter',
+            status VARCHAR(12) NOT NULL DEFAULT 'active',
+            updated_by INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL,
+            UNIQUE(gang_id,guard_key))""",
+        f"""CREATE TABLE IF NOT EXISTS v76_gang_security_events (
+            id {id_column}, gang_id INTEGER NOT NULL, actor_account_id INTEGER NOT NULL,
+            event_type VARCHAR(32) NOT NULL, subject_key VARCHAR(40) NOT NULL,
+            details VARCHAR(240) NOT NULL DEFAULT '', created_at INTEGER NOT NULL)""",
+        """CREATE TABLE IF NOT EXISTS v76_gang_security_alert_cooldowns (
+            gang_id INTEGER NOT NULL, account_id INTEGER NOT NULL,
+            last_alert_at INTEGER NOT NULL, PRIMARY KEY(gang_id,account_id))""",
+    ]
+    with engine.begin() as conn:
+        for statement in statements:
+            conn.execute(text(statement))
+
+    def one(db, sql, **params):
+        return db.execute(text(sql), params).mappings().first()
+
+    def require_gang(db, account_id):
+        row = one(db, """SELECT g.id AS gang_id,g.name,g.tag,m.rank,m.account_id
+            FROM v24_gang_members m JOIN v24_gangs g ON g.id=m.gang_id
+            WHERE m.account_id=:a AND m.active=1""", a=account_id)
+        if not row:
+            raise HTTPException(403, "Active gang membership required")
+        rank = one(db, """SELECT rank_key FROM v73_gang_rank_assignments
+            WHERE account_id=:a AND gang_id=:g""", a=account_id, g=row["gang_id"])
+        legacy = {"officer": "captain", "member": "recruit"}
+        result = dict(row)
+        result["rank"] = rank["rank_key"] if rank else legacy.get(row["rank"], row["rank"])
+        return result
+
+    def require_control(gang):
+        if gang["rank"] not in ("leader", "deputy", "captain"):
+            raise HTTPException(403, "Gang captain or higher is required for security controls")
+
+    def require_command(gang):
+        if gang["rank"] not in ("leader", "deputy"):
+            raise HTTPException(403, "Gang leader or deputy is required for lockdown control")
+
+    def log_event(db, gang_id, actor_id, event_type, subject_key, details=""):
+        db.execute(text("""INSERT INTO v76_gang_security_events
+            (gang_id,actor_account_id,event_type,subject_key,details,created_at)
+            VALUES(:g,:a,:e,:s,:d,:t)"""),
+            {"g": gang_id, "a": actor_id, "e": event_type, "s": subject_key,
+             "d": str(details)[:240], "t": int(time.time())})
+
+    def ensure_security(db, gang_id):
+        now = int(time.time())
+        db.execute(text("""INSERT INTO v76_gang_security_state(gang_id,updated_at)
+            VALUES(:g,:t) ON CONFLICT(gang_id) DO NOTHING"""), {"g": gang_id, "t": now})
+        for camera_key in CAMERAS:
+            db.execute(text("""INSERT INTO v76_gang_security_cameras
+                (gang_id,camera_key,updated_at) VALUES(:g,:k,:t)
+                ON CONFLICT(gang_id,camera_key) DO NOTHING"""),
+                {"g": gang_id, "k": camera_key, "t": now})
+        defaults = {"gate": "entrance", "perimeter": "perimeter"}
+        for guard_key, route_key in defaults.items():
+            db.execute(text("""INSERT INTO v76_gang_security_guards
+                (gang_id,guard_key,route_key,updated_at) VALUES(:g,:k,:r,:t)
+                ON CONFLICT(gang_id,guard_key) DO NOTHING"""),
+                {"g": gang_id, "k": guard_key, "r": route_key, "t": now})
+
+    def overview(db, gang):
+        ensure_security(db, gang["gang_id"])
+        slot = one(db, "SELECT hq_no,room_no FROM v73_gang_hq_slots WHERE gang_id=:g", g=gang["gang_id"])
+        state = one(db, "SELECT lockdown,updated_by,updated_at FROM v76_gang_security_state WHERE gang_id=:g",
+                    g=gang["gang_id"])
+        cameras = [dict(x) for x in db.execute(text("""SELECT camera_key,enabled,pan,tilt,fov,updated_at
+            FROM v76_gang_security_cameras WHERE gang_id=:g ORDER BY id"""),
+            {"g": gang["gang_id"]}).mappings().all()]
+        guards = [dict(x) for x in db.execute(text("""SELECT guard_key,route_key,status,updated_at
+            FROM v76_gang_security_guards WHERE gang_id=:g ORDER BY id"""),
+            {"g": gang["gang_id"]}).mappings().all()]
+        events = [dict(x) for x in db.execute(text("""SELECT id,actor_account_id,event_type,
+            subject_key,details,created_at FROM v76_gang_security_events
+            WHERE gang_id=:g ORDER BY id DESC LIMIT 20"""),
+            {"g": gang["gang_id"]}).mappings().all()]
+        return {"version": "V76", "gang_id": gang["gang_id"],
+            "hq_no": int(slot["hq_no"]) if slot else 0,
+            "lockdown": bool(state["lockdown"]), "cameras": cameras, "guards": guards,
+            "recent_events": events,
+            "permissions": {"view_cameras": True,
+                "control_cameras": gang["rank"] in ("leader", "deputy", "captain"),
+                "assign_patrols": gang["rank"] in ("leader", "deputy", "captain"),
+                "lockdown": gang["rank"] in ("leader", "deputy")}}
+
+    @app.get("/v76/gangs/security")
+    def v76_security_overview(account=Depends(current_account), db=Depends(db_dep)):
+        gang = require_gang(db, account.id)
+        result = overview(db, gang)
+        db.commit()
+        return result
+
+    @app.post("/v76/gangs/security/cameras/{camera_key}/view")
+    def v76_camera_view(camera_key: str, account=Depends(current_account), db=Depends(db_dep)):
+        gang = require_gang(db, account.id)
+        if camera_key not in CAMERAS:
+            raise HTTPException(404, "Security camera not found")
+        ensure_security(db, gang["gang_id"])
+        camera = one(db, """SELECT * FROM v76_gang_security_cameras
+            WHERE gang_id=:g AND camera_key=:k""", g=gang["gang_id"], k=camera_key)
+        if not camera or not camera["enabled"]:
+            raise HTTPException(409, "This security camera is offline")
+        slot = one(db, "SELECT hq_no FROM v73_gang_hq_slots WHERE gang_id=:g", g=gang["gang_id"])
+        log_event(db, gang["gang_id"], account.id, "camera_view", camera_key, "live_view_opened")
+        db.commit()
+        return {"success": True, "camera_key": camera_key, "hq_no": int(slot["hq_no"]),
+                "pan": float(camera["pan"]), "tilt": float(camera["tilt"]), "fov": float(camera["fov"]),
+                "live": True, "recording": False}
+
+    @app.patch("/v76/gangs/security/cameras/{camera_key}")
+    def v76_camera_control(camera_key: str, data: CameraControlIn,
+                           account=Depends(current_account), db=Depends(db_dep)):
+        gang = require_gang(db, account.id)
+        require_control(gang)
+        if camera_key not in CAMERAS:
+            raise HTTPException(404, "Security camera not found")
+        if data.enabled is None and data.pan is None and data.tilt is None and data.fov is None:
+            raise HTTPException(400, "At least one camera setting is required")
+        ensure_security(db, gang["gang_id"])
+        camera = one(db, """SELECT * FROM v76_gang_security_cameras
+            WHERE gang_id=:g AND camera_key=:k""", g=gang["gang_id"], k=camera_key)
+        enabled = int(data.enabled) if data.enabled is not None else int(camera["enabled"])
+        pan = float(data.pan) if data.pan is not None else float(camera["pan"])
+        tilt = float(data.tilt) if data.tilt is not None else float(camera["tilt"])
+        fov = float(data.fov) if data.fov is not None else float(camera["fov"])
+        db.execute(text("""UPDATE v76_gang_security_cameras SET enabled=:e,pan=:p,tilt=:t,
+            fov=:f,updated_by=:a,updated_at=:n WHERE gang_id=:g AND camera_key=:k"""),
+            {"e": enabled, "p": pan, "t": tilt, "f": fov, "a": account.id,
+             "n": int(time.time()), "g": gang["gang_id"], "k": camera_key})
+        log_event(db, gang["gang_id"], account.id, "camera_config", camera_key,
+                  f"enabled={enabled};pan={pan:.1f};tilt={tilt:.1f};fov={fov:.1f}")
+        db.commit()
+        return {"success": True, "camera_key": camera_key, "enabled": bool(enabled),
+                "pan": pan, "tilt": tilt, "fov": fov}
+
+    @app.patch("/v76/gangs/security/guards/{guard_key}/patrol")
+    def v76_guard_patrol(guard_key: str, data: PatrolControlIn,
+                          account=Depends(current_account), db=Depends(db_dep)):
+        gang = require_gang(db, account.id)
+        require_control(gang)
+        if guard_key not in GUARDS:
+            raise HTTPException(404, "Guard post not found")
+        if data.route_key not in PATROL_ROUTES or data.status not in ("active", "paused"):
+            raise HTTPException(400, "Invalid patrol route or status")
+        ensure_security(db, gang["gang_id"])
+        db.execute(text("""UPDATE v76_gang_security_guards SET route_key=:r,status=:s,
+            updated_by=:a,updated_at=:t WHERE gang_id=:g AND guard_key=:k"""),
+            {"r": data.route_key, "s": data.status, "a": account.id, "t": int(time.time()),
+             "g": gang["gang_id"], "k": guard_key})
+        log_event(db, gang["gang_id"], account.id, "patrol_assignment", guard_key,
+                  f"route={data.route_key};status={data.status}")
+        db.commit()
+        return {"success": True, "guard_key": guard_key, "route_key": data.route_key,
+                "status": data.status}
+
+    @app.post("/v76/gangs/security/lockdown")
+    def v76_security_lockdown(data: LockdownIn, account=Depends(current_account), db=Depends(db_dep)):
+        gang = require_gang(db, account.id)
+        require_command(gang)
+        ensure_security(db, gang["gang_id"])
+        db.execute(text("""UPDATE v76_gang_security_state SET lockdown=:v,
+            updated_by=:a,updated_at=:t WHERE gang_id=:g"""),
+            {"v": int(data.enabled), "a": account.id, "t": int(time.time()), "g": gang["gang_id"]})
+        log_event(db, gang["gang_id"], account.id, "lockdown", "headquarters",
+                  "enabled" if data.enabled else "disabled")
+        db.commit()
+        return {"success": True, "lockdown": data.enabled}
+
+    @app.get("/v76/gangs/security/events")
+    def v76_security_events(limit: int = 50, account=Depends(current_account), db=Depends(db_dep)):
+        gang = require_gang(db, account.id)
+        safe_limit = max(1, min(100, int(limit)))
+        rows = db.execute(text("""SELECT id,actor_account_id,event_type,subject_key,details,created_at
+            FROM v76_gang_security_events WHERE gang_id=:g ORDER BY id DESC LIMIT :n"""),
+            {"g": gang["gang_id"], "n": safe_limit}).mappings().all()
+        return {"events": [dict(x) for x in rows]}
+
+    last_presence_check: dict[int, float] = {}
+    presence_lock = Lock()
+
+    def record_presence(account_id: int, x: float, z: float):
+        """Called only with server-accepted WebSocket positions; returns a newly logged intrusion or None."""
+        if not all(math.isfinite(float(v)) for v in (x, z)):
+            return None
+        now_mono = time.monotonic()
+        with presence_lock:
+            if now_mono - last_presence_check.get(account_id, 0.0) < 1.0:
+                return None
+            last_presence_check[account_id] = now_mono
+        now = int(time.time())
+        with engine.begin() as conn:
+            memberships = conn.execute(text("""SELECT gang_id FROM v24_gang_members
+                WHERE account_id=:a AND active=1"""), {"a": account_id}).scalars().all()
+            own_gangs = {int(g) for g in memberships}
+            slots = conn.execute(text("SELECT gang_id,hq_no FROM v73_gang_hq_slots")).mappings().all()
+            for slot in slots:
+                gang_id, hq_no = int(slot["gang_id"]), int(slot["hq_no"])
+                target = HQ_ENTRANCES.get(hq_no)
+                if target is None or gang_id in own_gangs:
+                    continue
+                if (float(x) - target[0]) ** 2 + (float(z) - target[1]) ** 2 > INTRUSION_RADIUS_METERS ** 2:
+                    continue
+                inserted = conn.execute(text("""INSERT INTO v76_gang_security_alert_cooldowns
+                    (gang_id,account_id,last_alert_at) VALUES(:g,:a,:t)
+                    ON CONFLICT(gang_id,account_id) DO UPDATE SET last_alert_at=:t
+                    WHERE v76_gang_security_alert_cooldowns.last_alert_at<=:cutoff
+                    RETURNING gang_id"""),
+                    {"g": gang_id, "a": account_id, "t": now,
+                     "cutoff": now - INTRUSION_COOLDOWN_SECONDS}).first()
+                if not inserted:
+                    return None
+                result = conn.execute(text("""INSERT INTO v76_gang_security_events
+                    (gang_id,actor_account_id,event_type,subject_key,details,created_at)
+                    VALUES(:g,:a,'intrusion','main_entrance',:d,:t) RETURNING id"""),
+                    {"g": gang_id, "a": account_id,
+                     "d": f"server_position_x={float(x):.1f};server_position_z={float(z):.1f}",
+                     "t": now}).first()
+                return {"gang_id": gang_id, "hq_no": hq_no, "event_id": int(result[0]) if result else 0}
+        return None
+
+    return record_presence
