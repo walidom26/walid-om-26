@@ -55,7 +55,7 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
     class GangCreate(BaseModel): name:str=Field(min_length=3,max_length=48); tag:str=Field(min_length=2,max_length=8); headquarters_key:str=Field(default="safehouse_1",max_length=48)
     class InviteIn(BaseModel): account_id:int=Field(gt=0)
     class AcceptIn(BaseModel): invite_id:int=Field(gt=0)
-    class TreasuryIn(BaseModel): amount:int=Field(gt=0,le=1000000)
+    class TreasuryIn(BaseModel): amount:int=Field(gt=0,le=1000000); reference:str=Field(min_length=12,max_length=160)
     class MissionIn(BaseModel): mission_key:str=Field(min_length=3,max_length=48); risk:int=Field(default=2,ge=1,le=5)
     class TerritoryIn(BaseModel): territory_key:str=Field(min_length=3,max_length=48); action:str=Field(pattern="^(attack|defend)$")
     class CrimeIn(BaseModel): activity_key:str=Field(min_length=3,max_length=48); risk:int=Field(default=2,ge=1,le=5)
@@ -121,7 +121,16 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
         audit(db,account.id,"gang.join",i["gang_id"]); db.commit(); return {"success":True,"gang_id":i["gang_id"],"rank":"recruit"}
     @router.post("/gangs/treasury/deposit")
     def deposit(data:TreasuryIn,account=Depends(current_account),db=Depends(db_dep)):
-        g=require_gang(db,account.id); p=profile(db,account.id)
+        g=require_gang(db,account.id)
+        from app.v64_gang_system import GangLedger
+        existing=db.scalar(select(GangLedger).where(GangLedger.reference==data.reference))
+        if existing:
+            if (existing.gang_id==int(g["id"]) and existing.actor_account_id==account.id
+                    and existing.currency=="treasury" and existing.amount==data.amount
+                    and existing.reason=="legacy_member_deposit"):
+                return {"success":True,"duplicate":True}
+            raise HTTPException(409,"Treasury reference was already used for another transaction")
+        p=profile(db,account.id)
         if p.cash<data.amount: raise HTTPException(400,"Insufficient cash")
         p.cash-=data.amount
         db.execute(text("UPDATE v24_gangs SET treasury=treasury+:n WHERE id=:g"), {'n': data.amount, 'g': g["id"]})
@@ -134,14 +143,18 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
                        {'n': data.amount, 'g': g["id"]})
             db.add(GangLedger(gang_id=int(g["id"]), actor_account_id=account.id, currency="treasury",
                 amount=data.amount, reason="legacy_member_deposit",
-                reference="legacy-deposit:%s:%s:%s" % (g["id"], account.id, secrets.token_hex(12)),
+                reference=data.reference,
                 created_at=now()))
         except Exception:
             db.rollback()
             raise HTTPException(503, "Gang wallet synchronization failed")
         db.add(WalletTransaction(account_id=account.id,amount=-data.amount,kind="gang_treasury",reason="V24 gang deposit"))
         audit(db,account.id,"gang.treasury.deposit",g["id"])
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(409, "Duplicate treasury deposit reference")
         return {"treasury":g["treasury"]+data.amount}
     @router.post("/gangs/missions")
     def gang_mission(data:MissionIn,account=Depends(current_account),db=Depends(db_dep)):
