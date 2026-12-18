@@ -10,7 +10,7 @@
 ## Request and presentation
 - Player may present their own document; server returns a verified snapshot with a 30-second display window and 2 m intended view radius.
 - Only on-duty Police, Army and Republican Guard members at rank 1+ can request another player's document.
-- Target player explicitly approves or rejects each request.
+- Target player explicitly approves or rejects each request. The UI lists nearby players within 2 m; the server independently checks the persisted player positions and rejects requests outside that range.
 - Requests are stored server-side and decisions are single-use.
 - Vehicle specification requests must identify a vehicle currently owned by the target.
 
@@ -18,7 +18,7 @@
 - Property ownership card is an inventory statement, not a valuation certificate: estimated total value and rental state remain unset until the economy/lease ledger supplies authoritative fields.
 - Technical inspection is reported as not recorded until a dedicated inspection ledger is connected; no false inspection history is fabricated.
 - Age, fine categories and historical faction promotion snapshots remain empty where the existing server has no authoritative source.
-- Two-metre presentation is a client display contract; true nearby-player rendering requires the multiplayer presentation event to be wired and device-tested.
+- Two-metre request authorization is checked against server-persisted positions. The actual animated hand-held document prop and remote-player presentation event still require multiplayer scene integration and device testing.
 - Existing V28 driver-license application and V28 vehicle registration workflows remain intact.
 
 ## Verification
