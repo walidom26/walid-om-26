@@ -403,7 +403,7 @@ func move_property_furniture(property_id: String, furniture_uid: String, room_id
     return {"ok": false, "reason": "property_not_found"}
 
 func remove_property_furniture(property_id: String, furniture_uid: String) -> Dictionary:
-    var actor_id := str(profile.get("name", "Citizen")).strip_edges()
+    var actor_id := _property_actor_id()
     for property in profile.get("properties", []):
         if str(property.get("id", "")) != property_id:
             continue
