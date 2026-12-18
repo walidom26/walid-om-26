@@ -127,7 +127,7 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
         }
 
     def _work_record(db, account_id):
-        """Permanent career archive across all factions and civilian/gang periods."""
+        """Permanent, episode-based career archive across all factions."""
         member = _member(db, account_id)
         logs = db.query(FactionActionLog).filter(or_(
             FactionActionLog.target_account_id == account_id,
@@ -136,19 +136,24 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
         names = {"police": "الشرطة الوطنية", "army": "الجيش",
                  "republican_guard": "الحرس الجمهوري", "ems": "الإسعاف والطب",
                  "private_security": "الأمن الخاص"}
-        careers = {}
+        careers = []
+        active_by_faction = {}
+
+        def new_career(fid, joined_at=None, initial_rank=None):
+            item = {"faction_id": fid, "faction_name": names.get(fid, fid),
+                    "join_at": joined_at, "initial_rank": initial_rank,
+                    "highest_rank": int(initial_rank or 0), "current_rank": initial_rank,
+                    "rank_history": [], "promotions": [], "penalties": [],
+                    "exit": None, "events": [], "active": False}
+            careers.append(item)
+            return item
+
         for log in logs:
             fid = str(log.faction_id or "")
             if not fid:
                 continue
             if log.account_id == account_id and log.target_account_id not in (None, account_id):
                 continue
-            career = careers.setdefault(fid, {
-                "faction_id": fid, "faction_name": names.get(fid, fid),
-                "join_at": None, "initial_rank": None, "highest_rank": 0,
-                "current_rank": None, "rank_history": [], "promotions": [],
-                "penalties": [], "exit": None, "events": [], "active": False
-            })
             action = str(log.action_key or "").lower()
             details = str(log.details or "")
             stamp = int(log.created_at.timestamp()) if hasattr(log.created_at, "timestamp") else int(log.created_at or 0)
@@ -162,13 +167,26 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
                     if "=" in part:
                         key, value = part.split("=", 1)
                         data[key.strip()] = value.strip()
+
             if action in ("faction.member.add", "faction.member.join", "faction.member.rejoin"):
-                career["join_at"] = stamp
-                career["initial_rank"] = int(data.get("to", data.get("rank", 0)) or 0)
-                career["current_rank"] = career["initial_rank"]
-                career["highest_rank"] = max(career["highest_rank"], career["initial_rank"])
+                initial = data.get("to", data.get("rank", 0))
+                try:
+                    initial = int(initial or 0)
+                except (TypeError, ValueError):
+                    initial = 0
+                career = new_career(fid, stamp, initial)
+                career["active"] = True
                 career["events"].append({"type": "join", "date": stamp, "reason": data.get("reason", "")})
-            elif any(token in action for token in ("promote", "demote", "appointment", "rank")):
+                active_by_faction[fid] = career
+                continue
+
+            career = active_by_faction.get(fid)
+            if career is None:
+                career = next((item for item in reversed(careers) if item["faction_id"] == fid), None)
+            if career is None:
+                career = new_career(fid)
+
+            if any(token in action for token in ("promote", "demote", "appointment", "rank")):
                 old_rank, new_rank = data.get("from", data.get("old_rank")), data.get("to", data.get("new_rank"))
                 try:
                     old_rank = int(old_rank) if old_rank is not None else None
@@ -181,7 +199,7 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
                 career["promotions"].append(entry)
                 if new_rank is not None:
                     career["current_rank"] = new_rank
-                    career["highest_rank"] = max(career["highest_rank"], new_rank)
+                    career["highest_rank"] = max(int(career["highest_rank"]), new_rank)
             elif any(token in action for token in ("reprimand", "discipline", "punish", "fine", "suspend")):
                 career["penalties"].append({"action": log.action_key, "details": details, "date": stamp})
             elif any(token in action for token in ("resign", "expel", "dismiss", "permanent_expel", "transfer", "leave")):
@@ -191,27 +209,30 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
                                   "reason": data.get("reason", details),
                                   "decided_by": data.get("actor_name", data.get("actor")),
                                   "permanent": permanent}
+                career["active"] = False
+                active_by_faction.pop(fid, None)
             career["events"].append({"type": log.action_key, "date": stamp, "details": details})
+
         if member:
             fid = str(member.faction_id)
-            career = careers.setdefault(fid, {
-                "faction_id": fid, "faction_name": names.get(fid, fid),
-                "join_at": None, "initial_rank": None, "highest_rank": 0,
-                "current_rank": None, "rank_history": [], "promotions": [],
-                "penalties": [], "exit": None, "events": [], "active": False
-            })
+            career = active_by_faction.get(fid)
+            if career is None:
+                career = new_career(fid)
+                career["events"].append({"type": "legacy_active_membership", "date": 0,
+                                         "details": "تاريخ الانضمام السابق غير متوفر في السجلات القديمة"})
+                active_by_faction[fid] = career
             current_rank = max(0, int(member.rank or 1) - 1)
             career["current_rank"] = current_rank
             career["highest_rank"] = max(int(career["highest_rank"]), current_rank)
             career["active"] = True
-        for career in careers.values():
-            career["highest_rank"] = max(int(career["highest_rank"]), int(career["current_rank"] or 0))
-        current = next((item for item in careers.values() if item.get("active")), None)
+
+        careers.sort(key=lambda item: item.get("join_at") or 0)
+        faction_ids = {item["faction_id"] for item in careers}
+        current = next((item for item in careers if item.get("active")), None)
         return {"current_faction": current["faction_id"] if current else None,
                 "current_rank": current["current_rank"] if current else None,
-                "careers": sorted(careers.values(), key=lambda item: item.get("join_at") or 0),
-                "total_factions": len(careers), "active": bool(current)}
-
+                "careers": careers, "total_factions": len(faction_ids),
+                "total_service_periods": len(careers), "active": bool(current)}
 
     def _wallet(db, account_id):
         profile = _profile(db, account_id)
