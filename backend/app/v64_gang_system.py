@@ -175,6 +175,13 @@ class GangTrainingSession(GangBase):
     status: Mapped[str] = mapped_column(String(16), default="active")
 
 
+class GangTrainingActive(GangBase):
+    __tablename__ = "v64_gang_training_active"
+    account_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    session_id: Mapped[str] = mapped_column(String(64), unique=True)
+    started_at: Mapped[int] = mapped_column(Integer)
+
+
 class RankChange(BaseModel):
     target_account_id: int = Field(gt=0)
     rank: str
@@ -895,17 +902,28 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
     def gang_training_start(account=Depends(current_account), db=Depends(db_dep)):
         m, _ = require_member(db, account.id, "training.participate")
         require_training_station(db, account.id, int(m["gang_id"]))
-        active = db.scalar(select(GangTrainingSession).where(
-            GangTrainingSession.account_id == account.id, GangTrainingSession.status == "active"
-        ).with_for_update())
+        active = db.get(GangTrainingActive, account.id)
         if active:
-            raise HTTPException(409, "A training session is already active")
+            old_session = db.get(GangTrainingSession, active.session_id)
+            if old_session and old_session.status == "active" and now() - old_session.started_at <= 3600:
+                raise HTTPException(409, "A training session is already active")
+            if old_session and old_session.status == "active":
+                old_session.status = "expired"
+                old_session.finished_at = now()
+            db.delete(active)
+            db.flush()
         session_id = secrets_token()
+        started_at = now()
+        db.add(GangTrainingActive(account_id=account.id, session_id=session_id, started_at=started_at))
         db.add(GangTrainingSession(session_id=session_id, gang_id=int(m["gang_id"]),
-                                   account_id=account.id, started_at=now(), status="active"))
+                                   account_id=account.id, started_at=started_at, status="active"))
         audit(db, int(m["gang_id"]), account.id, "training.start", session_id)
-        db.commit()
-        return {"success": True, "session_id": session_id, "started_at": now(),
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(409, "A training session is already active")
+        return {"success": True, "session_id": session_id, "started_at": started_at,
                 "minimum_seconds": 30, "daily_points_cap": 20}
 
     @app.post("/v64/gangs/training/finish")
@@ -926,6 +944,10 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
             raise HTTPException(409, "Complete at least 30 seconds of server-timed training")
         if elapsed > 3600:
             session.status = "expired"
+            session.finished_at = now()
+            active = db.get(GangTrainingActive, account.id)
+            if active and active.session_id == session.session_id:
+                db.delete(active)
             db.commit()
             raise HTTPException(409, "Training session expired")
         day_key = datetime.fromtimestamp(now(), timezone.utc).astimezone(GAME_TZ).date().isoformat()
@@ -947,6 +969,9 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
         daily.points += points
         session.status = "completed"
         session.finished_at = now()
+        active = db.get(GangTrainingActive, account.id)
+        if active and active.session_id == session.session_id:
+            db.delete(active)
         wallet = ensure_wallet(db, int(m["gang_id"]))
         if influence:
             wallet.influence += influence
