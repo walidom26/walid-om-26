@@ -145,11 +145,40 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
         return {"treasury":g["treasury"]+data.amount}
     @router.post("/gangs/missions")
     def gang_mission(data:MissionIn,account=Depends(current_account),db=Depends(db_dep)):
-        g=require_gang(db,account.id); reward=100*data.risk+g["level"]*50; db.execute(text("INSERT INTO v24_gang_missions(gang_id,actor_id,mission_key,risk,reward,created_at) VALUES(:g,:a,:m,:r,:w,:t)"), {'g': g["id"], 'a': account.id, 'm': data.mission_key, 'r': data.risk, 'w': reward, 't': now()}); db.execute(text("UPDATE v24_gangs SET reputation=reputation+:r WHERE id=:g"), {'r': data.risk*10, 'g': g["id"]}); p=profile(db,account.id); p.cash+=reward; db.add(WalletTransaction(account_id=account.id,amount=reward,kind="gang_mission",reason=data.mission_key)); audit(db,account.id,"gang.mission",g["id"],data.mission_key); db.commit(); return {"reward":reward,"risk":data.risk}
+        g=require_gang(db,account.id)
+        last=db.execute(text("SELECT created_at FROM v24_gang_missions WHERE actor_id=:a ORDER BY created_at DESC,id DESC LIMIT 1"), {'a':account.id}).first()
+        if last and now()-int(last[0])<300: raise HTTPException(429,"Gang mission cooldown: wait five minutes")
+        reward=100*data.risk+g["level"]*50
+        db.execute(text("INSERT INTO v24_gang_missions(gang_id,actor_id,mission_key,risk,reward,created_at) VALUES(:g,:a,:m,:r,:w,:t)"), {'g': g["id"], 'a': account.id, 'm': data.mission_key, 'r': data.risk, 'w': reward, 't': now()})
+        db.execute(text("UPDATE v24_gangs SET reputation=reputation+:r WHERE id=:g"), {'r': data.risk*10, 'g': g["id"]})
+        from app.v64_gang_system import GangLedger, assign_room_and_wallet
+        assign_room_and_wallet(db, int(g["id"]))
+        influence_gain=data.risk*2
+        db.execute(text("UPDATE v64_gang_wallets SET influence=influence+:n WHERE gang_id=:g"), {'n':influence_gain,'g':g["id"]})
+        db.add(GangLedger(gang_id=int(g["id"]),actor_account_id=account.id,currency="influence",
+            amount=influence_gain,reason="gang_mission",
+            reference="mission:%s:%s:%s:%s"%(g["id"],account.id,now(),__import__("secrets").token_hex(8)),created_at=now()))
+        p=profile(db,account.id); p.cash+=reward
+        db.add(WalletTransaction(account_id=account.id,amount=reward,kind="gang_mission",reason=data.mission_key))
+        audit(db,account.id,"gang.mission",g["id"],data.mission_key); db.commit()
+        return {"reward":reward,"risk":data.risk,"gang_influence_earned":influence_gain}
     @router.post("/gangs/territory")
     def territory(data:TerritoryIn,account=Depends(current_account),db=Depends(db_dep)):
-        g=require_gang(db,account.id,("leader","deputy","officer","commander")); result="secured" if data.action=="defend" else "contested"; reward=250 if data.action=="defend" else 400
-        db.execute(text("INSERT INTO v24_gang_wars(territory_key,attacker_gang_id,action,result,reward,created_at) VALUES(:k,:g,:a,:r,:w,:t)"), {'k': data.territory_key, 'g': g["id"], 'a': data.action, 'r': result, 'w': reward, 't': now()}); audit(db,account.id,"gang.territory."+data.action,g["id"],data.territory_key); db.commit(); return {"territory_key":data.territory_key,"result":result,"reward":reward}
+        g=require_gang(db,account.id,("leader","deputy","officer","commander"))
+        last=db.execute(text("SELECT created_at FROM v24_gang_wars WHERE attacker_gang_id=:g AND territory_key=:k ORDER BY created_at DESC,id DESC LIMIT 1"),
+                        {'g':g["id"],'k':data.territory_key}).first()
+        if last and now()-int(last[0])<300: raise HTTPException(429,"Gang territory action cooldown: wait five minutes")
+        result="secured" if data.action=="defend" else "contested"; reward=250 if data.action=="defend" else 400
+        db.execute(text("INSERT INTO v24_gang_wars(territory_key,attacker_gang_id,action,result,reward,created_at) VALUES(:k,:g,:a,:r,:w,:t)"), {'k': data.territory_key, 'g': g["id"], 'a': data.action, 'r': result, 'w': reward, 't': now()})
+        from app.v64_gang_system import GangLedger, assign_room_and_wallet
+        assign_room_and_wallet(db, int(g["id"]))
+        influence_gain=max(1,reward//100)
+        db.execute(text("UPDATE v64_gang_wallets SET influence=influence+:n WHERE gang_id=:g"), {'n':influence_gain,'g':g["id"]})
+        db.add(GangLedger(gang_id=int(g["id"]),actor_account_id=account.id,currency="influence",
+            amount=influence_gain,reason="gang_war",
+            reference="war:%s:%s:%s:%s"%(g["id"],data.territory_key,now(),__import__("secrets").token_hex(8)),created_at=now()))
+        audit(db,account.id,"gang.territory."+data.action,g["id"],data.territory_key); db.commit()
+        return {"territory_key":data.territory_key,"result":result,"reward":reward,"gang_influence_earned":influence_gain}
     @router.post("/crime/activities")
     def crime(data:CrimeIn,account=Depends(current_account),db=Depends(db_dep)):
         # Bounded RP risk model: outcome is deterministic enough for tests, never real-world guidance.
