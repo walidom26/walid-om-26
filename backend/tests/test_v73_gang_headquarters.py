@@ -21,7 +21,7 @@ def register(email, name):
 
 def create_gang(suffix):
     aid, headers = register(f"v73-{suffix}@test.invalid", "Gang leader")
-    r = client.post("/v24/gangs", headers=headers, json={"name": f"V73 Gang {suffix}", "tag": "G" + suffix.upper()})
+    r = client.post("/v24/gangs", headers=headers, json={"name": f"V73 Gang {suffix}", "tag": ("G" + suffix.upper())[:8]})
     assert r.status_code == 200, r.text
     return aid, headers
 
@@ -98,12 +98,12 @@ def test_store_spend_requires_funds_and_daily_reward_is_24_hour_limited():
 
 
 def test_private_room_capacity_is_exactly_36():
-    # Catalogue contract is the authoritative capacity guard for six-by-six allocation.
     catalog = client.get("/v73/gangs/catalog")
     assert catalog.status_code == 200
     assert catalog.json()["headquarters_count"] == 6
     assert catalog.json()["rooms_per_headquarters"] == 6
     assert catalog.json()["total_private_rooms"] == 36
+
 
 def test_six_rank_labels_keep_legacy_officer_permissions_compatible():
     leader_id, leader = create_gang("four")
@@ -119,11 +119,11 @@ def test_six_rank_labels_keep_legacy_officer_permissions_compatible():
     state = client.get("/v73/gangs/hq", headers=member)
     assert state.status_code == 200 and state.json()["rank"] == "coordinator"
     assert next(m for m in state.json()["members"] if m["account_id"] == member_id)["rank"] == "coordinator"
-    # The legacy V24 permission layer still sees the mapped officer tier.
     with SessionLocal() as db:
         rank = db.execute(__import__("sqlalchemy").text(
             "SELECT rank FROM v24_gang_members WHERE account_id=:a"), {"a": member_id}).scalar_one()
         assert rank == "officer"
+
 
 def test_thirty_seventh_gang_cannot_be_assigned_a_private_room():
     _, headers = create_gang("capacity")
@@ -135,6 +135,7 @@ def test_thirty_seventh_gang_cannot_be_assigned_a_private_room():
         db.commit()
     denied = client.post("/v73/gangs/hq/enter", headers=headers)
     assert denied.status_code == 409
+
 
 def test_vault_deposit_store_purchase_and_leader_withdrawal_settle_once():
     _, headers = create_gang("wallet")
