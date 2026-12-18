@@ -623,6 +623,10 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 	if not _inside and _activity_id <= 0 and not _activity_pending:
 		return
 	if not success and operation == "v85_gang_hq_heartbeat":
+		var http_status := int(payload.get("http_status", 0))
+		if http_status not in [401, 403, 404, 409, 410, 423]:
+			_status.text = "تعذر التحقق من جلسة المقر مؤقتاً؛ ستتم إعادة المحاولة تلقائياً."
+			return
 		_status.text = "انتهت صلاحية دخول المقر أو سُحبت العضوية؛ سيتم إخراجك بأمان."
 		var world := get_tree().get_first_node_in_group("world_expansion")
 		var local_player := get_tree().get_first_node_in_group("local_player")
