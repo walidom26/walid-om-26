@@ -1,0 +1,58 @@
+from fastapi import HTTPException
+from sqlalchemy import create_engine
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+import pytest
+
+from app.v64_gang_system import (
+    GangBase, GangRoom, GangWallet, RANKS, CAPABILITIES,
+    assign_room_and_wallet,
+)
+
+
+def make_engine():
+    engine = create_engine("sqlite:///:memory:")
+    GangBase.metadata.create_all(engine)
+    return engine
+
+
+def test_room_allocator_assigns_one_of_exactly_36_unique_rooms():
+    engine = make_engine()
+    with Session(engine) as db:
+        db.add_all([
+            GangRoom(hq_id=hq, room_no=room, gang_id=None, assigned_at=0)
+            for hq in range(1, 7) for room in range(1, 7)
+        ])
+        db.commit()
+        first = assign_room_and_wallet(db, 1001)
+        again = assign_room_and_wallet(db, 1001)
+        assert first == (1, 1)
+        assert again == first
+        assert db.get(GangWallet, 1001) is not None
+        for gang_id in range(1002, 1037):
+            assign_room_and_wallet(db, gang_id)
+        db.commit()
+        with pytest.raises(HTTPException) as error:
+            assign_room_and_wallet(db, 1037)
+        assert error.value.status_code == 409
+        assert db.query(GangRoom).filter(GangRoom.gang_id.is_not(None)).count() == 36
+
+
+def test_gang_rooms_reject_duplicate_headquarters_room_or_gang():
+    engine = make_engine()
+    with Session(engine) as db:
+        db.add_all([
+            GangRoom(hq_id=1, room_no=1, gang_id=10, assigned_at=1),
+            GangRoom(hq_id=1, room_no=1, gang_id=11, assigned_at=1),
+        ])
+        with pytest.raises(IntegrityError):
+            db.commit()
+
+
+def test_six_rank_capability_matrix_is_explicit_and_least_privilege():
+    assert RANKS == ("leader", "deputy", "commander", "coordinator", "fighter", "recruit")
+    assert "members.manage" in CAPABILITIES["leader"]
+    assert "members.manage" in CAPABILITIES["deputy"]
+    assert "members.manage" not in CAPABILITIES["commander"]
+    assert "shop.purchase" not in CAPABILITIES["fighter"]
+    assert "training.participate" in CAPABILITIES["recruit"]
