@@ -216,6 +216,7 @@ def register_v65_gang_rewards(app: FastAPI, engine, SessionLocal, Profile, Walle
         with SessionLocal() as db:
             if db.get(CaptureEvent, data.event_id):
                 return {"success": True, "duplicate": True}
+            paid_count = 0
             if data.owner_kind == "gang":
                 gang = db.execute(text("SELECT id FROM v24_gangs WHERE id=:g"), {"g": data.gang_id}).first()
                 if not gang:
@@ -225,9 +226,10 @@ def register_v65_gang_rewards(app: FastAPI, engine, SessionLocal, Profile, Walle
                     raise HTTPException(409, "Gang has no active members")
                 reward = PUBLIC_CAPTURE_REWARDS[zone_id]
                 for account_id in members:
-                    pay_cash(db, int(account_id), reward["cash"],
+                    if pay_cash(db, int(account_id), reward["cash"],
                         f"capture:{data.event_id}:cash:{account_id}", "public_capture:" + zone_id,
-                        zone_id, int(data.gang_id), "capture")
+                        zone_id, int(data.gang_id), "capture"):
+                        paid_count += 1
                 add_gang_influence(db, int(data.gang_id), reward["influence"],
                     "capture:" + data.event_id + ":influence", "public_capture:" + zone_id)
                 state = db.get(CaptureState, zone_id)
@@ -249,9 +251,10 @@ def register_v65_gang_rewards(app: FastAPI, engine, SessionLocal, Profile, Walle
                     membership = db.get(FactionMembership, account_id)
                     if membership is None or str(membership.faction_id).lower() != data.owner_key:
                         continue
-                    pay_cash(db, account_id, reward["cash"],
+                    if pay_cash(db, account_id, reward["cash"],
                         f"capture:{data.event_id}:cash:{account_id}", "public_capture:" + zone_id,
-                        zone_id, None, "capture")
+                        zone_id, None, "capture"):
+                        paid_count += 1
                 state = db.get(CaptureState, zone_id)
                 if state is None:
                     state = CaptureState(zone_id=zone_id)
@@ -272,7 +275,7 @@ def register_v65_gang_rewards(app: FastAPI, engine, SessionLocal, Profile, Walle
                 db.rollback()
                 return {"success": True, "duplicate": True}
             return {"success": True, "zone_id": zone_id, "owner_kind": data.owner_kind,
-                    "paid_members_or_participants": len(members) if data.owner_kind == "gang" else len(participant_ids),
+                    "paid_members_or_participants": paid_count,
                     "base_cash_per_recipient": reward["cash"],
                     "gang_influence_awarded": reward["influence"] if data.owner_kind == "gang" else 0}
 
@@ -395,7 +398,12 @@ def register_v65_gang_rewards(app: FastAPI, engine, SessionLocal, Profile, Walle
                 surprise.status = "fired"
                 surprise.fired_at = now
                 fired_surprises += 1
-            db.commit()
+            try:
+                db.commit()
+            except IntegrityError:
+                db.rollback()
+                return {"success": True, "duplicate_race": True,
+                        "periodic_member_payments": 0, "daily_surprises_fired": 0}
         return {"success": True, "periodic_member_payments": paid_periods,
                 "daily_surprises_fired": fired_surprises, "day": day_key}
 
