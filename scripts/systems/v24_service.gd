@@ -56,3 +56,14 @@ func gang_training_profile_v64() -> Error:
 
 func gang_activity_complete_server_v65(gang_id: int, actor_account_id: int, site_key: String, event_id: String) -> Error:
     return ApiClient.v65_server_activity_complete(gang_id, actor_account_id, site_key, "success", event_id)
+
+func gang_invite_v64(account_id: int) -> Error:
+    return ApiClient.v64_gang_invite(account_id)
+func gang_remove_member_v64(account_id: int, reason: String) -> Error:
+    return ApiClient.v64_gang_remove_member(account_id, reason)
+func gang_transfer_leadership_v64(account_id: int, reason: String) -> Error:
+    return ApiClient.v64_gang_transfer_leadership(account_id, reason)
+func gang_stock_v64() -> Error:
+    return ApiClient.v64_gang_stock()
+func gang_stock_withdraw_v64(item_key: String, quantity := 1) -> Error:
+    return ApiClient.v64_gang_stock_withdraw(item_key, quantity)
