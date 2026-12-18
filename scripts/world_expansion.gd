@@ -674,7 +674,8 @@ func _load_city_reserved_positions() -> void:
 		Vector3(-2800,0,2800), Vector3(-2800,0,-2800), Vector3(2750,0,-4075),
 		Vector3(0,0,-112), Vector3(112,0,0), Vector3(0,0,-1362),
 		Vector3(180,0,-1362), Vector3(0,0,1138), Vector3(-2500,0,-112),
-		Vector3(-1250,0,-112)
+		Vector3(-1250,0,-112),
+		Vector3(-2600,0,900), Vector3(-3400,0,2400), Vector3(1800,0,-1800)
 	]
 	_city_reserved_positions.append_array(fixed_sites)
 	# Reserve small neighborhood parks before placing the block buildings.
