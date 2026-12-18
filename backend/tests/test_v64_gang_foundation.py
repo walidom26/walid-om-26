@@ -169,3 +169,15 @@ def test_training_rewards_require_the_exact_assigned_room_station():
 def test_raw_diamond_buyer_is_at_the_smuggling_activity_site():
     assert DIAMOND_BUYER_POSITION == ACTIVITY_SITES["smuggling_route"]["world_position"]
     assert DIAMOND_BUYER_POSITION == [-5600.0, 1300.0]
+
+
+
+def test_only_one_active_training_session_per_account():
+    engine = make_db()
+    with Session(engine) as db:
+        db.add(GangTrainingActive(account_id=7, session_id="training-session-0001", started_at=1))
+        db.commit()
+        with pytest.raises(IntegrityError):
+            with db.begin_nested():
+                db.add(GangTrainingActive(account_id=7, session_id="training-session-0002", started_at=2))
+                db.flush()
