@@ -264,13 +264,13 @@ func _ready() -> void:
     personal_garage_dashboard.configure(self)
     personal_garage_dashboard.store_requested.connect(_on_personal_garage_store_requested)
     ApiClient.request_finished.connect(_on_api_request_finished)
-    _setup_gang_reward_scheduler()
     if not CaptureControlService.capture_progress_changed.is_connected(_on_public_capture_progress_changed):
         CaptureControlService.capture_progress_changed.connect(_on_public_capture_progress_changed)
     if not CaptureControlService.capture_owner_presentation_changed.is_connected(_on_public_capture_owner_changed):
         CaptureControlService.capture_owner_presentation_changed.connect(_on_public_capture_owner_changed)
     if not CaptureControlService.global_announcement_requested.is_connected(_on_public_capture_announcement):
         CaptureControlService.global_announcement_requested.connect(_on_public_capture_announcement)
+    _setup_gang_reward_scheduler()
     if not FactionRecruitmentSystem.outfit_changed.is_connected(_on_recruitment_outfit_changed):
         FactionRecruitmentSystem.outfit_changed.connect(_on_recruitment_outfit_changed)
     if not ContractSystem.contract_accepted.is_connected(_on_contract_accepted):
