@@ -201,3 +201,21 @@ def test_recruit_cannot_manage_facility_door_or_audit():
     logs = client.get(f"/v84/gangs/facilities/logs?property_id={property_id}", headers=member)
     assert door.status_code == 403
     assert logs.status_code == 403
+
+
+def test_property_title_change_suspends_facility_and_revokes_legacy_door_listing():
+    _, leader, _, _, outsider_id, outsider, _, property_id = setup_facility()
+    request_and_approve(leader, property_id)
+    with SessionLocal() as db:
+        prop = db.get(OwnedProperty, property_id)
+        prop.owner_account_id = outsider_id
+        db.commit()
+    denied = client.post("/v84/gangs/facilities/access", headers=leader, json={
+        "property_id": property_id, "door_key": "main_gate", "action": "enter"})
+    legacy = client.get(f"/v22/properties/{property_id}/doors", headers=leader)
+    assert denied.json()["allowed"] is False
+    assert legacy.status_code == 403
+    with SessionLocal() as db:
+        status = db.execute(text("SELECT status FROM v84_gang_facilities WHERE property_id=:property"),
+            {"property": property_id}).scalar_one()
+        assert status == "suspended"
