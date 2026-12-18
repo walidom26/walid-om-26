@@ -3181,8 +3181,14 @@ def service_vehicle(vehicle_id:int,data:VehicleServiceIn,account:Account=Depends
         if profile.cash<cost: raise HTTPException(400,"Insufficient cash for repair")
         profile.cash-=cost; row.health=1000
     else:
-        cost=int((100.0-row.fuel)*15)
-        if cost<=0: return {"success":True,"cost":0,"fuel":row.fuel,"cash":profile.cash}
+        # Normalize legacy/out-of-range fuel values and round every partial refill up.
+        current_fuel = min(100.0, max(0.0, float(row.fuel)))
+        row.fuel = current_fuel
+        cost = math.ceil((100.0 - current_fuel) * 15)
+        if cost <= 0:
+            if current_fuel != float(row.fuel):
+                db.commit()
+            return {"success":True,"cost":0,"fuel":row.fuel,"cash":profile.cash}
         if profile.cash<cost: raise HTTPException(400,"Insufficient cash for refuel")
         profile.cash-=cost; row.fuel=100.0
     db.add(WalletTransaction(account_id=account.id,amount=-cost,kind="vehicle_service",reason=data.action))
