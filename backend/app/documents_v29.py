@@ -5,10 +5,10 @@ import json
 import time
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import text
+from sqlalchemy import text, or_
 
 
-FACTIONS = {"police", "army", "republican_guard"}
+FACTIONS = {"police", "army", "republican_guard", "ems"}
 
 
 def register_v29(app, engine, current_account, db_dep, Profile, FactionMembership,
@@ -124,33 +124,91 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
         }
 
     def _work_record(db, account_id):
+        """Permanent career archive across all factions and civilian/gang periods."""
         member = _member(db, account_id)
-        if not member or member.faction_id in ("", "civilian", "gang"):
-            return None
-        logs = db.query(FactionActionLog).filter(
-            FactionActionLog.account_id == account_id,
-            FactionActionLog.faction_id == member.faction_id
-        ).order_by(FactionActionLog.created_at.asc()).limit(200).all()
-        leaves = db.query(FactionLeave).filter(
-            FactionLeave.account_id == account_id,
-            FactionLeave.faction_id == member.faction_id
-        ).order_by(FactionLeave.requested_at.desc()).first()
-        promotions = []
-        penalties = []
+        logs = db.query(FactionActionLog).filter(or_(
+            FactionActionLog.target_account_id == account_id,
+            FactionActionLog.account_id == account_id
+        )).order_by(FactionActionLog.created_at.asc(), FactionActionLog.id.asc()).limit(1000).all()
+        names = {"police": "الشرطة الوطنية", "army": "الجيش",
+                 "republican_guard": "الحرس الجمهوري", "ems": "الإسعاف والطب",
+                 "private_security": "الأمن الخاص"}
+        careers = {}
         for log in logs:
-            action = str(log.action_key).lower()
-            item = {"action": log.action_key, "details": log.details, "date": int(log.created_at.timestamp()) if hasattr(log.created_at, "timestamp") else int(log.created_at)}
-            if "rank" in action or "promot" in action or "demot" in action:
-                promotions.append(item)
-            if any(word in action for word in ("discipline", "punish", "reprimand", "fine", "suspend")):
-                penalties.append(item)
-        return {
-            "faction_id": member.faction_id, "rank": member.rank,
-            "rank_obtained_at": promotions[-1]["date"] if promotions else None,
-            "promotions": promotions, "penalties": penalties,
-            "departure": ({"status": leaves.status, "requested_at": leaves.requested_at,
-                           "reviewed_at": leaves.reviewed_at} if leaves else None)
-        }
+            fid = str(log.faction_id or "")
+            if not fid:
+                continue
+            if log.account_id == account_id and log.target_account_id not in (None, account_id):
+                continue
+            career = careers.setdefault(fid, {
+                "faction_id": fid, "faction_name": names.get(fid, fid),
+                "join_at": None, "initial_rank": None, "highest_rank": 0,
+                "current_rank": None, "rank_history": [], "promotions": [],
+                "penalties": [], "exit": None, "events": [], "active": False
+            })
+            action = str(log.action_key or "").lower()
+            details = str(log.details or "")
+            stamp = int(log.created_at.timestamp()) if hasattr(log.created_at, "timestamp") else int(log.created_at or 0)
+            data = {}
+            try:
+                parsed = json.loads(details)
+                if isinstance(parsed, dict):
+                    data = parsed
+            except (ValueError, TypeError):
+                for part in details.split(";"):
+                    if "=" in part:
+                        key, value = part.split("=", 1)
+                        data[key.strip()] = value.strip()
+            if action in ("faction.member.add", "faction.member.join", "faction.member.rejoin"):
+                career["join_at"] = stamp
+                career["initial_rank"] = int(data.get("to", data.get("rank", 0)) or 0)
+                career["current_rank"] = career["initial_rank"]
+                career["highest_rank"] = max(career["highest_rank"], career["initial_rank"])
+                career["events"].append({"type": "join", "date": stamp, "reason": data.get("reason", "")})
+            elif any(token in action for token in ("promote", "demote", "appointment", "rank")):
+                old_rank, new_rank = data.get("from", data.get("old_rank")), data.get("to", data.get("new_rank"))
+                try:
+                    old_rank = int(old_rank) if old_rank is not None else None
+                    new_rank = int(new_rank) if new_rank is not None else None
+                except (TypeError, ValueError):
+                    old_rank, new_rank = None, None
+                entry = {"old_rank": old_rank, "new_rank": new_rank, "date": stamp,
+                         "reason": data.get("reason", ""), "action": log.action_key}
+                career["rank_history"].append(entry)
+                career["promotions"].append(entry)
+                if new_rank is not None:
+                    career["current_rank"] = new_rank
+                    career["highest_rank"] = max(career["highest_rank"], new_rank)
+            elif any(token in action for token in ("reprimand", "discipline", "punish", "fine", "suspend")):
+                career["penalties"].append({"action": log.action_key, "details": details, "date": stamp})
+            elif any(token in action for token in ("resign", "expel", "dismiss", "permanent_expel", "transfer", "leave")):
+                permanent = "permanent" in action or str(data.get("permanent", "")).lower() in ("1", "true", "yes")
+                exit_type = "permanent_expel" if permanent else ("resignation" if "resign" in action else ("transfer" if "transfer" in action else "expulsion"))
+                career["exit"] = {"type": exit_type, "date": stamp,
+                                  "reason": data.get("reason", details),
+                                  "decided_by": data.get("actor_name", data.get("actor")),
+                                  "permanent": permanent}
+            career["events"].append({"type": log.action_key, "date": stamp, "details": details})
+        if member:
+            fid = str(member.faction_id)
+            career = careers.setdefault(fid, {
+                "faction_id": fid, "faction_name": names.get(fid, fid),
+                "join_at": None, "initial_rank": None, "highest_rank": 0,
+                "current_rank": None, "rank_history": [], "promotions": [],
+                "penalties": [], "exit": None, "events": [], "active": False
+            })
+            current_rank = max(0, int(member.rank or 1) - 1)
+            career["current_rank"] = current_rank
+            career["highest_rank"] = max(int(career["highest_rank"]), current_rank)
+            career["active"] = True
+        for career in careers.values():
+            career["highest_rank"] = max(int(career["highest_rank"]), int(career["current_rank"] or 0))
+        current = next((item for item in careers.values() if item.get("active")), None)
+        return {"current_faction": current["faction_id"] if current else None,
+                "current_rank": current["current_rank"] if current else None,
+                "careers": sorted(careers.values(), key=lambda item: item.get("join_at") or 0),
+                "total_factions": len(careers), "active": bool(current)}
+
 
     def _wallet(db, account_id):
         profile = _profile(db, account_id)
@@ -184,8 +242,6 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
     def v29_present_document(data: PresentIn, account=Depends(current_account), db=Depends(db_dep)):
         snapshot = _wallet(db, account.id)
         key = data.document_type
-        if key == "work_record" and snapshot["work_record"] is None:
-            raise HTTPException(403, "Work record is available only to faction members")
         if key == "vehicle_specs":
             if not data.vehicle_id:
                 raise HTTPException(422, "vehicle_id is required")
@@ -218,10 +274,6 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
                     (officer_state.z - target_state.z) ** 2) ** 0.5
         if distance > 2.0:
             raise HTTPException(403, "Target player must be within 2 metres")
-        if data.document_type == "work_record":
-            target_member = _member(db, data.target_account_id)
-            if not target_member or target_member.faction_id in ("", "civilian", "gang"):
-                raise HTTPException(403, "Target has no faction work record")
         if data.document_type == "vehicle_specs":
             if not data.vehicle_id or not db.query(OwnedVehicle).filter(
                 OwnedVehicle.id == data.vehicle_id,
