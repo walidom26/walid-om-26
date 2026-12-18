@@ -5,6 +5,7 @@ import time
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 
 
 HQ_COUNT = 6
@@ -86,6 +87,11 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
     with engine.begin() as conn:
         for statement in statements:
             conn.execute(text(statement))
+    with engine.begin() as conn:
+        conn.execute(text("""CREATE UNIQUE INDEX IF NOT EXISTS uq_v73_active_training
+            ON v73_gang_training(account_id) WHERE completed_at IS NULL"""))
+        conn.execute(text("""CREATE UNIQUE INDEX IF NOT EXISTS uq_v73_active_activity
+            ON v73_gang_activities(account_id) WHERE status='active'"""))
 
     def one(db, sql, **params):
         return db.execute(text(sql), params).mappings().first()
@@ -167,7 +173,10 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
         if not profile or profile.cash < data.amount:
             raise HTTPException(409, "Insufficient personal cash")
         ensure_economy(db, gang["gang_id"])
-        profile.cash -= data.amount
+        deducted = db.execute(text("UPDATE profiles SET cash=cash-:n WHERE account_id=:a AND cash>=:n"),
+                              {"n": data.amount, "a": account.id})
+        if deducted.rowcount != 1:
+            raise HTTPException(409, "Personal cash balance changed; refresh and retry")
         db.execute(text("UPDATE v73_gang_economy SET cash=cash+:n,updated_at=:t WHERE gang_id=:g"),
                    {"n": data.amount, "t": int(time.time()), "g": gang["gang_id"]})
         db.execute(text("""INSERT INTO v73_gang_ledger(gang_id,account_id,currency,delta,reason,created_at)
@@ -175,7 +184,8 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
             {"g": gang["gang_id"], "a": account.id, "d": data.amount, "t": int(time.time())})
         db.add(WalletTransaction(account_id=account.id, amount=-data.amount, kind="gang_vault_deposit", reason="V73 gang vault"))
         db.commit()
-        return {"success": True, "personal_cash": profile.cash,
+        return {"success": True,
+                "personal_cash": one(db, "SELECT cash FROM profiles WHERE account_id=:a", a=account.id)["cash"],
                 "gang_cash": one(db, "SELECT cash FROM v73_gang_economy WHERE gang_id=:g", g=gang["gang_id"])["cash"]}
 
     @app.post("/v73/gangs/vault/withdraw")
@@ -195,13 +205,15 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
             {"n": data.amount, "t": int(time.time()), "g": gang["gang_id"]})
         if changed.rowcount != 1:
             raise HTTPException(409, "Insufficient gang vault balance")
-        profile.cash += data.amount
+        db.execute(text("UPDATE profiles SET cash=cash+:n WHERE account_id=:a"),
+                   {"n": data.amount, "a": account.id})
         db.execute(text("""INSERT INTO v73_gang_ledger(gang_id,account_id,currency,delta,reason,created_at)
             VALUES(:g,:a,'cash',:d,'vault_withdraw',:t)"""),
             {"g": gang["gang_id"], "a": account.id, "d": -data.amount, "t": int(time.time())})
         db.add(WalletTransaction(account_id=account.id, amount=data.amount, kind="gang_vault_withdraw", reason="V73 gang vault"))
         db.commit()
-        return {"success": True, "personal_cash": profile.cash,
+        return {"success": True,
+                "personal_cash": one(db, "SELECT cash FROM profiles WHERE account_id=:a", a=account.id)["cash"],
                 "gang_cash": int(economy["cash"]) - data.amount}
 
     @app.post("/v73/gangs/store/purchase")
@@ -241,9 +253,13 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
         active = one(db, "SELECT id FROM v73_gang_training WHERE account_id=:a AND completed_at IS NULL", a=account.id)
         if active:
             raise HTTPException(409, "Training session already active")
-        result = db.execute(text("""INSERT INTO v73_gang_training(gang_id,account_id,started_at)
-            VALUES(:g,:a,:t) RETURNING id"""), {"g": gang["gang_id"], "a": account.id, "t": int(time.time())}).first()
-        db.commit()
+        try:
+            result = db.execute(text("""INSERT INTO v73_gang_training(gang_id,account_id,started_at)
+                VALUES(:g,:a,:t) RETURNING id"""), {"g": gang["gang_id"], "a": account.id, "t": int(time.time())}).first()
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(409, "Training session already active")
         return {"success": True, "training_id": int(result[0]) if result else 0, "minimum_seconds": 30}
 
     @app.post("/v73/gangs/training/{training_id}/complete")
@@ -279,10 +295,14 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
         active = one(db, "SELECT id FROM v73_gang_activities WHERE account_id=:a AND status='active'", a=account.id)
         if active:
             raise HTTPException(409, "Another gang activity is already active")
-        result = db.execute(text("""INSERT INTO v73_gang_activities(gang_id,account_id,activity_key,started_at)
-            VALUES(:g,:a,:k,:t) RETURNING id"""),
-            {"g": gang["gang_id"], "a": account.id, "k": data.activity_key, "t": int(time.time())}).first()
-        db.commit()
+        try:
+            result = db.execute(text("""INSERT INTO v73_gang_activities(gang_id,account_id,activity_key,started_at)
+                VALUES(:g,:a,:k,:t) RETURNING id"""),
+                {"g": gang["gang_id"], "a": account.id, "k": data.activity_key, "t": int(time.time())}).first()
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(409, "Another gang activity is already active")
         return {"success": True, "activity_id": int(result[0]) if result else 0,
                 "activity": activity, "minimum_seconds": activity["seconds"]}
 
