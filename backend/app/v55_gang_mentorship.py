@@ -95,7 +95,7 @@ def register_v55_mentorship(app, Base, engine, current_account, db_dep, Profile,
             raise HTTPException(403, "Gang leader or deputy required")
         if not mentor or not mentee or mentor["gang_id"] != leader["gang_id"] or mentee["gang_id"] != leader["gang_id"]:
             raise HTTPException(400, "Mentor and new member must belong to your gang")
-        if mentor["rank"] not in ("leader", "deputy", "officer") or mentee["rank"] != "member":
+        if mentor["rank"] not in ("leader", "deputy", "officer", "commander") or mentee["rank"] not in ("member", "recruit", "fighter"):
             raise HTTPException(400, "Mentor must be deputy/officer and trainee must be a member")
         if not db.get(__import__("app.main", fromlist=["Account"]).Account, data.mentor_account_id) or not db.get(__import__("app.main", fromlist=["Account"]).Account, data.mentee_account_id):
             raise HTTPException(404, "Gang member account not found")
