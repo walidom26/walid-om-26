@@ -352,6 +352,33 @@ func _build_furniture_controls(parent: VBoxContainer, property_id: String, prope
         _set_status("تم إلغاء المعاينة دون استهلاك قطعة من المخزون.")
     )
     touch_editor_row.add_child(cancel_preview_button)
+    var touch_editor_row_two := HBoxContainer.new()
+    parent.add_child(touch_editor_row_two)
+    var change_room_button := Button.new()
+    change_room_button.text = "نقل للغرفة المختارة"
+    change_room_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    change_room_button.pressed.connect(func():
+        var room_id := str(room_picker.get_item_metadata(room_picker.selected))
+        var result: Dictionary = GameCore.change_property_furniture_preview_room(property_id, room_id)
+        _set_status("تم نقل المعاينة إلى الغرفة المختارة." if bool(result.get("ok", false)) else "تعذر نقل المعاينة: " + _reason_ar(str(result.get("reason", "unknown"))))
+    )
+    touch_editor_row_two.add_child(change_room_button)
+    var scale_down_button := Button.new()
+    scale_down_button.text = "تصغير"
+    scale_down_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    scale_down_button.pressed.connect(func():
+        var result: Dictionary = GameCore.scale_property_furniture_preview(property_id, -0.1)
+        _set_status("تم تصغير المعاينة." if bool(result.get("ok", false)) else "تعذر تغيير الحجم: " + _reason_ar(str(result.get("reason", "unknown"))))
+    )
+    touch_editor_row_two.add_child(scale_down_button)
+    var scale_up_button := Button.new()
+    scale_up_button.text = "تكبير"
+    scale_up_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    scale_up_button.pressed.connect(func():
+        var result: Dictionary = GameCore.scale_property_furniture_preview(property_id, 0.1)
+        _set_status("تم تكبير المعاينة." if bool(result.get("ok", false)) else "تعذر تغيير الحجم: " + _reason_ar(str(result.get("reason", "unknown"))))
+    )
+    touch_editor_row_two.add_child(scale_up_button)
 
     var coordinates := HBoxContainer.new()
     parent.add_child(coordinates)
