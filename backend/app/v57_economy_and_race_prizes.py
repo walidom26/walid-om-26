@@ -144,3 +144,13 @@ def register_v57_economy(app: FastAPI, engine, SessionLocal, current_account,
                 raise HTTPException(409, "تعارض في صرف الجوائز؛ لم يتم اعتماد الدفعة")
             return {"success": True, "week": week_key, "winners": paid,
                     "notice": "تم اعتماد وصرف الجوائز بعد مراجعة إدارية للترتيب."}
+
+
+    # V64 authoritative gang layer is registered after the shared account and
+    # wallet dependencies are available. It owns its DB sessions via this adapter.
+    def gang_db_dep():
+        with SessionLocal() as db:
+            yield db
+
+    from app.v64_gang_system import register_v64_gangs
+    register_v64_gangs(app, engine, SessionLocal, current_account, gang_db_dep, Profile, WalletTransaction)
