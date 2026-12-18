@@ -235,6 +235,8 @@ def register_v84_gang_facility_access(app, engine, current_account, db_dep):
     def v84_grant(data: FacilityGrantIn, account=Depends(current_account), db=Depends(db_dep)):
         gang = actor_gang(db, account.id)
         require_leadership(gang)
+        if len(data.reason.strip()) < 8:
+            raise HTTPException(422, "Reason must contain at least 8 non-space characters")
         ensure_facilities(db, gang["gang_id"])
         facility_row(db, gang["gang_id"], data.facility_key)
         target_rank_value = target_rank(db, gang["gang_id"], data.account_id)
@@ -262,6 +264,8 @@ def register_v84_gang_facility_access(app, engine, current_account, db_dep):
     def v84_revoke(data: FacilityRevokeIn, account=Depends(current_account), db=Depends(db_dep)):
         gang = actor_gang(db, account.id)
         require_leadership(gang)
+        if len(data.reason.strip()) < 8:
+            raise HTTPException(422, "Reason must contain at least 8 non-space characters")
         row = one(db, """SELECT * FROM v84_gang_facility_grants
             WHERE id=:id AND gang_id=:gang AND status='active'""",
             id=data.grant_id, gang=gang["gang_id"])
