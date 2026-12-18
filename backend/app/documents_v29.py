@@ -1,0 +1,266 @@
+"""V29 server-authoritative luxury document wallet and ownership card."""
+from __future__ import annotations
+
+import json
+import time
+from fastapi import Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import text
+
+
+FACTIONS = {"police", "army", "republican_guard"}
+
+
+def register_v29(app, engine, current_account, db_dep, Profile, FactionMembership,
+                 FactionActionLog, FactionLeave, OwnedVehicle, OwnedProperty,
+                 BusinessOwnership, PlayerLicense):
+    serial = "SERIAL" if engine.dialect.name == "postgresql" else "INTEGER"
+    with engine.begin() as conn:
+        conn.execute(text(f"""CREATE TABLE IF NOT EXISTS v29_document_requests (
+            id {serial} PRIMARY KEY,
+            requester_id INTEGER NOT NULL REFERENCES accounts(id),
+            target_id INTEGER NOT NULL REFERENCES accounts(id),
+            document_type VARCHAR(32) NOT NULL,
+            vehicle_id INTEGER NULL,
+            status VARCHAR(16) NOT NULL DEFAULT 'pending',
+            created_at INTEGER NOT NULL,
+            decided_at INTEGER NOT NULL DEFAULT 0,
+            UNIQUE(requester_id, target_id, document_type, status)
+        )"""))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_v29_doc_target_status ON v29_document_requests(target_id,status,created_at)"))
+        conn.execute(text(f"""CREATE TABLE IF NOT EXISTS v29_document_audit (
+            id {serial} PRIMARY KEY,
+            actor_id INTEGER NOT NULL REFERENCES accounts(id),
+            target_id INTEGER NOT NULL REFERENCES accounts(id),
+            action VARCHAR(32) NOT NULL,
+            document_type VARCHAR(32) NOT NULL,
+            created_at INTEGER NOT NULL
+        )"""))
+
+    class RequestIn(BaseModel):
+        target_account_id: int = Field(gt=0)
+        document_type: str = Field(pattern="^(identity|driving_license|vehicle_specs|work_record|property_ownership)$")
+        vehicle_id: int | None = Field(default=None, gt=0)
+
+    class DecisionIn(BaseModel):
+        decision: str = Field(pattern="^(approve|reject)$")
+
+    class PresentIn(BaseModel):
+        document_type: str = Field(pattern="^(identity|driving_license|vehicle_specs|work_record|property_ownership)$")
+        vehicle_id: int | None = Field(default=None, gt=0)
+
+    def _profile(db, account_id):
+        profile = db.get(Profile, account_id)
+        if not profile:
+            raise HTTPException(404, "Character profile not found")
+        return profile
+
+    def _member(db, account_id):
+        return db.get(FactionMembership, account_id)
+
+    def _is_authorized_officer(db, account_id):
+        member = _member(db, account_id)
+        if not member or member.faction_id not in FACTIONS or not member.on_duty or member.rank < 1:
+            raise HTTPException(403, "On-duty Police, Army or Republican Guard rank 1+ required")
+        return member
+
+    def _vehicle_rows(db, account_id):
+        rows = db.query(OwnedVehicle).filter(OwnedVehicle.owner_account_id == account_id).order_by(OwnedVehicle.id.asc()).all()
+        return [{
+            "id": row.id, "vin": f"WC-{row.id:08d}", "model_id": row.model_id,
+            "name": row.display_name, "plate": row.plate, "color": row.color,
+            "inspection_status": "valid", "insurance_status": "active" if int(row.insurance_until or 0) > int(time.time()) else "expired",
+            "modifications": {
+                "engine": row.engine_level, "brakes": row.brakes_level,
+                "suspension": row.suspension_level, "performance": row.performance_level,
+                "wheels": row.wheel_style, "extras": json.loads(row.extras_json or "[]")
+            }, "stored": bool(row.stored), "health": row.health
+        } for row in rows]
+
+    def _property_rows(db, account_id):
+        rows = db.query(OwnedProperty).filter(OwnedProperty.owner_account_id == account_id).order_by(OwnedProperty.id.asc()).all()
+        result = []
+        for row in rows:
+            key = str(row.property_key or "").lower()
+            if any(word in key for word in ("villa", "palace", "mansion")):
+                kind = "فيلا / قصر"
+            elif any(word in key for word in ("apartment", "flat", "studio")):
+                kind = "شقة سكنية"
+            elif any(word in key for word in ("shop", "store", "market", "cafe")):
+                kind = "محل تجاري"
+            elif any(word in key for word in ("office", "company")):
+                kind = "مكتب / شركة"
+            elif any(word in key for word in ("warehouse", "workshop", "garage")):
+                kind = "مستودع / ورشة"
+            elif "land" in key or "plot" in key:
+                kind = "أرض"
+            else:
+                kind = "عقار"
+            result.append({"id": row.id, "property_key": row.property_key,
+                           "name": row.display_name, "type": kind,
+                           "furniture_count": len(json.loads(row.storage_json or "[]"))})
+        return result
+
+    def _ownership(db, account_id):
+        vehicles = _vehicle_rows(db, account_id)
+        properties = _property_rows(db, account_id)
+        businesses = db.query(BusinessOwnership).filter(BusinessOwnership.owner_id == account_id).order_by(BusinessOwnership.id.asc()).all()
+        return {
+            "vehicle_count": len(vehicles), "property_count": len(properties),
+            "business_count": len(businesses),
+            "land_count": sum(1 for item in properties if item["type"] == "أرض"),
+            "rented_count": 0, "impounded_vehicle_count": 0,
+            "vehicles": vehicles, "properties": properties,
+            "businesses": [{"id": b.id, "name": b.name, "business_key": b.business_key,
+                            "level": b.level, "balance": b.balance} for b in businesses],
+            "first_purchase_at": None, "last_transfer_at": None,
+            "estimated_total_value": None
+        }
+
+    def _work_record(db, account_id):
+        member = _member(db, account_id)
+        if not member or member.faction_id in ("", "civilian", "gang"):
+            return None
+        logs = db.query(FactionActionLog).filter(
+            FactionActionLog.account_id == account_id,
+            FactionActionLog.faction_id == member.faction_id
+        ).order_by(FactionActionLog.created_at.asc()).limit(200).all()
+        leaves = db.query(FactionLeave).filter(
+            FactionLeave.account_id == account_id,
+            FactionLeave.faction_id == member.faction_id
+        ).order_by(FactionLeave.requested_at.desc()).first()
+        promotions = []
+        penalties = []
+        for log in logs:
+            action = str(log.action_key).lower()
+            item = {"action": log.action_key, "details": log.details, "date": int(log.created_at)}
+            if "rank" in action or "promot" in action or "demot" in action:
+                promotions.append(item)
+            if any(word in action for word in ("discipline", "punish", "reprimand", "fine", "suspend")):
+                penalties.append(item)
+        return {
+            "faction_id": member.faction_id, "rank": member.rank,
+            "rank_obtained_at": int(logs[-1].created_at) if logs else None,
+            "promotions": promotions, "penalties": penalties,
+            "departure": ({"status": leaves.status, "requested_at": leaves.requested_at,
+                           "reviewed_at": leaves.reviewed_at} if leaves else None)
+        }
+
+    def _wallet(db, account_id):
+        profile = _profile(db, account_id)
+        member = _member(db, account_id)
+        licenses = db.query(PlayerLicense).filter(PlayerLicense.account_id == account_id).order_by(PlayerLicense.created_at.desc()).all()
+        return {
+            "identity": {"full_name": profile.display_name, "age": None,
+                         "identity_number": f"ID-{account_id:08d}", "player_id": account_id,
+                         "occupation_type": "faction" if member and member.faction_id not in ("", "civilian", "gang") else "civilian",
+                         "faction_id": member.faction_id if member else None,
+                         "gang_id": None, "violations": {"misdemeanors": 0, "violations": 0, "felonies": 0}},
+            "driving_license": [{"id": x.id, "type": x.license_type, "status": x.status,
+                                 "issued_at": int(x.created_at.timestamp()) if x.created_at else 0}
+                                for x in licenses],
+            "work_record": _work_record(db, account_id),
+            "ownership": _ownership(db, account_id)
+        }
+
+    @app.get("/v29/documents/me")
+    def v29_document_wallet(account=Depends(current_account), db=Depends(db_dep)):
+        return {"success": True, "documents": _wallet(db, account.id)}
+
+    @app.post("/v29/documents/present")
+    def v29_present_document(data: PresentIn, account=Depends(current_account), db=Depends(db_dep)):
+        snapshot = _wallet(db, account.id)
+        key = data.document_type
+        if key == "work_record" and snapshot["work_record"] is None:
+            raise HTTPException(403, "Work record is available only to faction members")
+        if key == "vehicle_specs":
+            if not data.vehicle_id:
+                raise HTTPException(422, "vehicle_id is required")
+            vehicle = db.query(OwnedVehicle).filter(
+                OwnedVehicle.id == data.vehicle_id,
+                OwnedVehicle.owner_account_id == account.id
+            ).first()
+            if not vehicle:
+                raise HTTPException(404, "Owned vehicle not found")
+            snapshot["selected_vehicle"] = next(v for v in snapshot["ownership"]["vehicles"] if v["id"] == vehicle.id)
+        db.execute(text("INSERT INTO v29_document_audit(actor_id,target_id,action,document_type,created_at) VALUES(:a,:t,'present',:d,:n)"),
+                   {"a": account.id, "t": account.id, "d": key, "n": int(time.time())})
+        db.commit()
+        return {"success": True, "document_type": key, "document": snapshot,
+                "presentation": {"valid_for_seconds": 30, "view_radius_m": 2.0, "server_verified": True}}
+
+    @app.post("/v29/documents/request")
+    def v29_request_document(data: RequestIn, account=Depends(current_account), db=Depends(db_dep)):
+        _is_authorized_officer(db, account.id)
+        if data.target_account_id == account.id:
+            raise HTTPException(400, "Cannot request your own document")
+        if not db.get(Profile, data.target_account_id):
+            raise HTTPException(404, "Target character not found")
+        if data.document_type == "work_record":
+            target_member = _member(db, data.target_account_id)
+            if not target_member or target_member.faction_id in ("", "civilian", "gang"):
+                raise HTTPException(403, "Target has no faction work record")
+        if data.document_type == "vehicle_specs":
+            if not data.vehicle_id or not db.query(OwnedVehicle).filter(
+                OwnedVehicle.id == data.vehicle_id,
+                OwnedVehicle.owner_account_id == data.target_account_id
+            ).first():
+                raise HTTPException(404, "Target vehicle not found")
+        now = int(time.time())
+        result = db.execute(text("""INSERT INTO v29_document_requests
+            (requester_id,target_id,document_type,vehicle_id,status,created_at)
+            VALUES(:r,:t,:d,:v,'pending',:n) RETURNING id"""),
+            {"r": account.id, "t": data.target_account_id, "d": data.document_type,
+             "v": data.vehicle_id, "n": now}).first()
+        db.commit()
+        return {"success": True, "request_id": int(result[0]), "status": "pending",
+                "document_type": data.document_type}
+
+    @app.get("/v29/documents/requests")
+    def v29_document_requests(account=Depends(current_account), db=Depends(db_dep)):
+        rows = db.execute(text("""SELECT id,requester_id,target_id,document_type,vehicle_id,status,created_at
+            FROM v29_document_requests WHERE target_id=:a AND status='pending'
+            ORDER BY created_at DESC LIMIT 30"""), {"a": account.id}).mappings().all()
+        return {"success": True, "requests": [dict(row) for row in rows]}
+
+    @app.get("/v29/documents/outgoing")
+    def v29_outgoing_requests(account=Depends(current_account), db=Depends(db_dep)):
+        rows = db.execute(text("""SELECT id,requester_id,target_id,document_type,vehicle_id,status,created_at,decided_at
+            FROM v29_document_requests WHERE requester_id=:a
+            ORDER BY created_at DESC LIMIT 30"""), {"a": account.id}).mappings().all()
+        result = []
+        for row in rows:
+            item = dict(row)
+            if row["status"] == "approved":
+                item["document"] = _wallet(db, account.id if row["target_id"] == account.id else row["target_id"])
+                if row["document_type"] == "vehicle_specs" and row["vehicle_id"]:
+                    vehicle = db.query(OwnedVehicle).filter(OwnedVehicle.id == row["vehicle_id"], OwnedVehicle.owner_account_id == row["target_id"]).first()
+                    if vehicle:
+                        item["document"]["selected_vehicle"] = next((v for v in item["document"]["ownership"]["vehicles"] if v["id"] == vehicle.id), None)
+            result.append(item)
+        return {"success": True, "requests": result}
+
+    @app.post("/v29/documents/requests/{request_id}/decision")
+    def v29_decide_document_request(request_id: int, data: DecisionIn, account=Depends(current_account), db=Depends(db_dep)):
+        row = db.execute(text("SELECT * FROM v29_document_requests WHERE id=:i"), {"i": request_id}).mappings().first()
+        if not row or row["target_id"] != account.id:
+            raise HTTPException(404, "Document request not found")
+        if row["status"] != "pending":
+            raise HTTPException(409, "Document request already decided")
+        status = "approved" if data.decision == "approve" else "rejected"
+        now = int(time.time())
+        db.execute(text("UPDATE v29_document_requests SET status=:s,decided_at=:n WHERE id=:i AND status='pending'"),
+                   {"s": status, "n": now, "i": request_id})
+        db.execute(text("INSERT INTO v29_document_audit(actor_id,target_id,action,document_type,created_at) VALUES(:a,:t,:o,:d,:n)"),
+                   {"a": account.id, "t": account.id, "o": status, "d": row["document_type"], "n": now})
+        db.commit()
+        result = {"success": True, "status": status, "request_id": request_id}
+        if status == "approved":
+            snapshot = _wallet(db, account.id)
+            if row["document_type"] == "vehicle_specs" and row["vehicle_id"]:
+                vehicle = db.query(OwnedVehicle).filter(OwnedVehicle.id == row["vehicle_id"], OwnedVehicle.owner_account_id == account.id).first()
+                if not vehicle:
+                    raise HTTPException(404, "Owned vehicle no longer belongs to target")
+                snapshot["selected_vehicle"] = next(v for v in snapshot["ownership"]["vehicles"] if v["id"] == vehicle.id)
+            result["document"] = snapshot
+        return result
