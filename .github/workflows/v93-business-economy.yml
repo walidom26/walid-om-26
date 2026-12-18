@@ -1,0 +1,32 @@
+name: V93 Business Economy Atomicity
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "backend/app/main.py"
+      - "backend/tests/test_v93_business_economy.py"
+      - ".github/workflows/v93-business-economy.yml"
+  push:
+    branches: [main]
+    paths:
+      - "backend/app/main.py"
+      - "backend/tests/test_v93_business_economy.py"
+      - ".github/workflows/v93-business-economy.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  business-economy-contract:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pytest test runner
+        run: python -m pip install --disable-pip-version-check pytest
+
+      - name: Validate business ownership and passive-income transactions
+        run: python -m pytest -q backend/tests/test_v93_business_economy.py
