@@ -10,7 +10,7 @@ import hmac
 import os
 import secrets
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
@@ -24,7 +24,7 @@ PUBLIC_CAPTURE_REWARDS = {
     "port": {"cash": 20000, "influence": 7, "periodic_cash": 2000},
 }
 GOVERNMENT_FACTIONS = {"police", "army", "republican_guard", "ems"}
-SURPRISE_TYPES = ("double", "special", "gold")
+SURPRISE_TYPES = ("double", "special", "gold")\nGAME_TZ = timezone(timedelta(hours=1))
 
 
 class RewardBase(DeclarativeBase):
