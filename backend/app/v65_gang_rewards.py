@@ -499,7 +499,7 @@ def register_v65_gang_rewards(app: FastAPI, engine, SessionLocal, Profile, Walle
                     f"daily-activity:{day_key}:{account_id}", "gang_daily_activity",
                     "daily", gang_id, "daily_activity"):
                     continue
-                from app.v64_gang_system import GangLedger, GangWallet
+                from app.v64_gang_system import GangLedger, GangStock, GangWallet
                 wallet = db.get(GangWallet, gang_id)
                 if wallet is None:
                     wallet = GangWallet(gang_id=gang_id, treasury=0, diamonds=0, influence=0)
@@ -513,9 +513,32 @@ def register_v65_gang_rewards(app: FastAPI, engine, SessionLocal, Profile, Walle
                 db.add(GangLedger(gang_id=gang_id, actor_account_id=account_id,
                     currency="influence", amount=1, reason="daily_activity",
                     reference=f"daily-activity:{day_key}:{account_id}:influence", created_at=now))
+                # Daily active members also replenish shared operational stock.
+                ammo = db.scalar(select(GangStock).where(
+                    GangStock.gang_id == gang_id, GangStock.item_key == "smg_ammo"
+                ).with_for_update())
+                if ammo is None:
+                    ammo = GangStock(gang_id=gang_id, item_key="smg_ammo", quantity=0, updated_at=now)
+                    db.add(ammo)
+                    db.flush()
+                ammo.quantity += 5
+                ammo.updated_at = now
+                next_member_count = per_gang_daily_count.get(gang_id, 0) + 1
+                if next_member_count % 5 == 0:
+                    attachment = db.scalar(select(GangStock).where(
+                        GangStock.gang_id == gang_id,
+                        GangStock.item_key == "weapon_attachment_slot_token"
+                    ).with_for_update())
+                    if attachment is None:
+                        attachment = GangStock(gang_id=gang_id,
+                            item_key="weapon_attachment_slot_token", quantity=0, updated_at=now)
+                        db.add(attachment)
+                        db.flush()
+                    attachment.quantity += 1
+                    attachment.updated_at = now
                 db.add(GangDailyActivityClaim(account_id=account_id, gang_id=gang_id,
                     day_key=day_key, created_at=now))
-                per_gang_daily_count[gang_id] = per_gang_daily_count.get(gang_id, 0) + 1
+                per_gang_daily_count[gang_id] = next_member_count
                 daily_paid += 1
             try:
                 db.commit()
