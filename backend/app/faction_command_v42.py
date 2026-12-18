@@ -95,6 +95,15 @@ def register_v42(app, ns):
     )
     FactionLeave = ns["FactionLeave"]
     Account.metadata.create_all(engine, tables=[faction_resignation_intents, faction_leave_intents])
+    vehicle_checkouts = Account.metadata.tables.get("v27_faction_vehicle_checkouts")
+
+    def has_active_faction_vehicle(account_id, db):
+        if vehicle_checkouts is None:
+            return False
+        return db.execute(select(vehicle_checkouts.c.id).where(
+            vehicle_checkouts.c.account_id == account_id,
+            vehicle_checkouts.c.returned_at.is_(None),
+        ).limit(1)).first() is not None
 
     def actor_context(account, db):
         actor = db.scalar(select(FactionMembership).where(
@@ -276,7 +285,9 @@ def register_v42(app, ns):
         if not member or member.faction_id not in CORE_FACTIONS:
             raise HTTPException(409, "لا توجد عضوية فصيل نشطة للاستقالة منها")
         if member.on_duty:
-            raise HTTPException(409, "أنه الدوام وأعد مركبة الفصيل أولاً قبل الاستقالة")
+            raise HTTPException(409, "أنه الدوام قبل الاستقالة")
+        if has_active_faction_vehicle(account.id, db):
+            raise HTTPException(409, "أعد مركبة الفصيل إلى المرآب قبل الاستقالة")
         now = datetime.now(timezone.utc)
         db.execute(faction_resignation_intents.update().where(
             faction_resignation_intents.c.account_id == account.id,
@@ -319,7 +330,9 @@ def register_v42(app, ns):
         if not member or member.faction_id != intent["faction_id"]:
             raise HTTPException(409, "تغيرت عضوية الفصيل؛ أُلغيت الاستقالة")
         if member.on_duty:
-            raise HTTPException(409, "أنه الدوام وأعد مركبة الفصيل أولاً قبل تأكيد الاستقالة")
+            raise HTTPException(409, "أنه الدوام قبل تأكيد الاستقالة")
+        if has_active_faction_vehicle(account.id, db):
+            raise HTTPException(409, "أعد مركبة الفصيل إلى المرآب قبل تأكيد الاستقالة")
         profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
         if FactionMemberUnit is not None:
             unit = db.get(FactionMemberUnit, account.id)
@@ -351,6 +364,8 @@ def register_v42(app, ns):
             raise HTTPException(403, "عضوية الفصيل مطلوبة لطلب الإجازة")
         if member.on_duty:
             raise HTTPException(409, "أنه الدوام قبل طلب الإجازة")
+        if has_active_faction_vehicle(account.id, db):
+            raise HTTPException(409, "أعد مركبة الفصيل إلى المرآب قبل طلب الإجازة")
         now = datetime.now(timezone.utc)
         now_epoch = int(now.timestamp())
         active_leave = db.scalar(select(FactionLeave).where(
@@ -411,6 +426,8 @@ def register_v42(app, ns):
             raise HTTPException(409, "تغيرت عضويتك؛ أُلغي طلب الإجازة")
         if member.on_duty:
             raise HTTPException(409, "أنه الدوام قبل تأكيد طلب الإجازة")
+        if has_active_faction_vehicle(account.id, db):
+            raise HTTPException(409, "أعد مركبة الفصيل إلى المرآب قبل تأكيد طلب الإجازة")
         now_epoch = int(now.timestamp())
         pending = db.scalar(select(FactionLeave).where(
             FactionLeave.account_id == account.id,
@@ -479,6 +496,8 @@ def register_v42(app, ns):
             raise HTTPException(409, "لم يعد مقدم الطلب عضواً في هذا الفصيل")
         if current_member.on_duty:
             raise HTTPException(409, "يجب على اللاعب إنهاء الدوام قبل اعتماد الإجازة")
+        if has_active_faction_vehicle(int(request.account_id), db):
+            raise HTTPException(409, "يجب إعادة مركبة الفصيل قبل اعتماد الإجازة")
         now = int(datetime.now(timezone.utc).timestamp())
         request.status = "approved" if decision == "approve" else "rejected"
         request.reviewed_by = account.id
