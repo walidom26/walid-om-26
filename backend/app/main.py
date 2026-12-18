@@ -5288,3 +5288,7 @@ register_v77_gang_diplomacy(app, engine, current_account, db_dep)
 # V78: score gang wars only from server-completed V73 field activities.
 from app.v78_gang_war_scoring import register_v78_gang_war_scoring
 register_v78_gang_war_scoring(app, engine, current_account, db_dep)
+
+# V79: auditable gang treasury requests with leadership approval.
+from app.v79_gang_treasury import register_v79_gang_treasury
+register_v79_gang_treasury(app, engine, current_account, db_dep)
