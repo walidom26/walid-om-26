@@ -355,14 +355,14 @@ func _open_member_action(action: String, target_id: int, display_name: String) -
     pending_target_account_id = target_id
     reason_input.text = ""
     target_account_input.visible = false
-    var labels := {"promote":"ترقية", "demote":"تخفيض", "reprimand":"توبيخ", "expel":"طرد"}
+    var labels := {"promote":"ترقية", "demote":"تخفيض", "reprimand":"توبيخ", "expel":"طرد عادي", "expel_permanent":"طرد نهائي"}
     action_dialog.title = str(labels.get(action, "إجراء"))
     if action == "expel_permanent":
         reason_input.placeholder_text = "ملخص سبب الطرد النهائي في جملة واحدة (5–180 حرفاً)"
-        action_dialog.dialog_text = "الطرد النهائي على: %s\\nاكتب ملخص السبب في جملة واحدة؛ سيُحفظ في دفتر سجل العمل ويُمنع اللاعب من العودة لهذا الفصيل." % display_name
+        action_dialog.dialog_text = "الطرد النهائي على: %s\nاكتب ملخص السبب في جملة واحدة؛ سيُحفظ في دفتر سجل العمل ويُمنع اللاعب من العودة لهذا الفصيل." % display_name
     else:
         reason_input.placeholder_text = "سبب واضح لا يقل عن 5 أحرف"
-        action_dialog.dialog_text = "الإجراء على: %s\\nاكتب السبب:" % display_name
+        action_dialog.dialog_text = "الإجراء على: %s\nاكتب السبب:" % display_name
     action_dialog.popup_centered()
 
 
@@ -397,7 +397,7 @@ func _submit_member_action() -> void:
         return
     if pending_action == "expel_permanent":
         var endings := reason.count(".") + reason.count("!") + reason.count("?") + reason.count("؟")
-        if reason.contains("\\n") or reason.contains("\\r") or reason.length() > 180 or endings > 1:
+        if reason.contains("\n") or reason.contains("\r") or reason.length() > 180 or endings > 1:
             status_label.text = "اكتب ملخص السبب في جملة واحدة فقط، بحد أقصى 180 حرفاً."
             return
     var err := ApiClient.manage_v42_faction_member(pending_action, pending_target_account_id, reason)
