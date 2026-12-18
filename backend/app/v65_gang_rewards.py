@@ -99,7 +99,7 @@ class GangActivityEvent(RewardBase):
 
 
 class CaptureInput(BaseModel):
-    event_id: str = Field(min_length=12, max_length=160)
+    event_id: str = Field(min_length=12, max_length=96)
     zone_id: str
     owner_kind: str
     owner_key: str
@@ -108,7 +108,7 @@ class CaptureInput(BaseModel):
 
 
 class ActivityInput(BaseModel):
-    event_id: str = Field(min_length=12, max_length=160)
+    event_id: str = Field(min_length=12, max_length=100)
     gang_id: int = Field(gt=0)
     actor_account_id: int = Field(gt=0)
     site_key: str
