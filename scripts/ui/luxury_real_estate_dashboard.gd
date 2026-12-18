@@ -201,6 +201,47 @@ func _build_owned() -> void:
         key_row.add_child(revoke)
         var finance: Dictionary = PROPERTY_SYSTEM.get_property_finance_summary(property)
         _label_to(col, "الإيجار: WC$ %s | فواتير غير مدفوعة: WC$ %s" % [_format_money(int(finance.get("rent_price", 0))), _format_money(int(finance.get("unpaid_utilities", 0)))])
+        if str(property.get("owner_id", "")) == GameCore.get_property_actor_id():
+            var bill_heading := Label.new()
+            bill_heading.text = "إدارة فواتير الخدمات"
+            bill_heading.add_theme_color_override("font_color", Color("#D4AF37"))
+            col.add_child(bill_heading)
+            var period_input := LineEdit.new()
+            var current_date := Time.get_datetime_dict_from_system()
+            period_input.text = "%04d-%02d" % [int(current_date.get("year", 2026)), int(current_date.get("month", 1))]
+            period_input.placeholder_text = "الفترة YYYY-MM"
+            col.add_child(period_input)
+            var bill_values := HBoxContainer.new()
+            col.add_child(bill_values)
+            var electricity_input := LineEdit.new()
+            electricity_input.placeholder_text = "الكهرباء"
+            electricity_input.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
+            electricity_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+            bill_values.add_child(electricity_input)
+            var water_input := LineEdit.new()
+            water_input.placeholder_text = "الماء"
+            water_input.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
+            water_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+            bill_values.add_child(water_input)
+            var service_input := LineEdit.new()
+            service_input.placeholder_text = "الخدمات"
+            service_input.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
+            service_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+            bill_values.add_child(service_input)
+            var create_bill := Button.new()
+            create_bill.text = "إصدار فاتورة الخدمات"
+            create_bill.pressed.connect(func():
+                var result: Dictionary = GameCore.create_property_utility_bill(
+                    str(property.get("id", "")),
+                    period_input.text.strip_edges(),
+                    int(electricity_input.text),
+                    int(water_input.text),
+                    int(service_input.text)
+                )
+                _set_status("تم إصدار الفاتورة: WC$ %s" % _format_money(int(result.get("total", 0))) if bool(result.get("ok", false)) else "تعذر إصدار الفاتورة: " + _reason_ar(str(result.get("reason", "unknown"))))
+                _refresh()
+            )
+            col.add_child(create_bill)
         var bills: Array = property.get("utility_bills", [])
         for bill in bills:
             if not bool(bill.get("paid", false)):
