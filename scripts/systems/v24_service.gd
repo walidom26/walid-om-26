@@ -53,3 +53,6 @@ func gang_training_finish_v64(session_id: String) -> Error:
     return ApiClient.v64_gang_training_finish(session_id)
 func gang_training_profile_v64() -> Error:
     return ApiClient.v64_gang_training_me()
+
+func gang_activity_complete_server_v65(gang_id: int, actor_account_id: int, site_key: String, event_id: String) -> Error:
+    return ApiClient.v65_server_activity_complete(gang_id, actor_account_id, site_key, "success", event_id)
