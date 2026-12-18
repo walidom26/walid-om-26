@@ -100,6 +100,16 @@ def test_unauthorized_approval_insufficient_funds_and_cancel():
         json={"request_id": request_id})
     assert again.status_code == 409
 
+    second = client.post("/v79/gangs/treasury/requests", headers=member_headers,
+        json={"amount": 10000, "reason": "تجهيز غرفة الاجتماعات"})
+    second_id = second.json()["request_id"]
+    rejected = client.post("/v79/gangs/treasury/reject", headers=leader_headers,
+        json={"request_id": second_id})
+    assert rejected.status_code == 200 and rejected.json()["status"] == "rejected"
+    rejected_approval = client.post("/v79/gangs/treasury/approve", headers=leader_headers,
+        json={"request_id": second_id})
+    assert rejected_approval.status_code == 409
+
     listing = client.get("/v79/gangs/treasury/requests", headers=leader_headers)
     assert listing.status_code == 200
     found = next(x for x in listing.json()["requests"] if x["id"] == request_id)
