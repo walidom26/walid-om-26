@@ -3149,6 +3149,12 @@ def grant_property_access(property_id:int,data:PropertyAccessIn,account:Account=
     row=db.scalar(select(PropertyAccess).where(PropertyAccess.property_id==property_id,PropertyAccess.account_id==data.account_id))
     if row: row.access_level=data.access_level
     else: db.add(PropertyAccess(property_id=property_id,account_id=data.account_id,access_level=data.access_level))
+    if prop.owner_type == "gang":
+        db.execute(text("""INSERT INTO v85_gang_property_events
+            (gang_id,property_id,actor_id,action,amount,details,created_at)
+            VALUES(:gang,:property,:actor,'guest_granted',0,:details,:now)"""),
+            {"gang":prop.owner_gang_id,"property":property_id,"actor":account.id,
+             "details":f"guest={data.account_id}; access={data.access_level}","now":int(time.time())})
     db.commit(); return {"success":True,"access_level":data.access_level}
 
 @app.get("/properties/{property_id}/access")
@@ -3163,7 +3169,15 @@ def revoke_property_access(property_id:int,guest_id:int,account:Account=Depends(
     prop=db.get(OwnedProperty,property_id)
     if not prop or not _can_manage_property(db,prop,account.id): raise HTTPException(404,"Owned property not found")
     row=db.scalar(select(PropertyAccess).where(PropertyAccess.property_id==property_id,PropertyAccess.account_id==guest_id))
-    if row: db.delete(row); db.commit()
+    if row:
+        db.delete(row)
+        if prop.owner_type == "gang":
+            db.execute(text("""INSERT INTO v85_gang_property_events
+                (gang_id,property_id,actor_id,action,amount,details,created_at)
+                VALUES(:gang,:property,:actor,'guest_revoked',0,:details,:now)"""),
+                {"gang":prop.owner_gang_id,"property":property_id,"actor":account.id,
+                 "details":f"guest={guest_id}","now":int(time.time())})
+        db.commit()
     return {"success":True}
 
 @app.post("/auction/listings/{listing_id}/cancel")
