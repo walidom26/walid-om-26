@@ -130,6 +130,7 @@ class ActivityInput(BaseModel):
     actor_account_id: int = Field(gt=0)
     site_key: str
     outcome: str
+    duration_seconds: int = Field(ge=0, le=3600)
 
 
 
@@ -352,10 +353,12 @@ def register_v65_gang_rewards(app: FastAPI, engine, SessionLocal, Profile, Walle
         require_game_server(x_wise_game_server_token)
         site_key = data.site_key.strip().lower()
         rewards = ACTIVITY_SITE_REWARDS
+        from app.v64_gang_system import ACTIVITY_SITES, GangLedger, GangWallet
         if site_key not in rewards or data.outcome != "success":
             raise HTTPException(400, "Unsupported activity outcome")
+        if data.duration_seconds < int(ACTIVITY_SITES[site_key]["minimum_seconds"]):
+            raise HTTPException(409, "The server-timed activity duration is below the site's minimum")
         with SessionLocal() as db:
-            from app.v64_gang_system import GangLedger, GangWallet
             if db.scalar(select(GangActivityEvent.id).where(GangActivityEvent.event_id == data.event_id)):
                 return {"success": True, "duplicate": True}
             member = db.execute(text(
