@@ -306,7 +306,9 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
         now = int(time.time())
         if now - int(run["started_at"]) < 30:
             raise HTTPException(409, "Training minimum duration not reached")
-        score = min(100, max(10, (now - int(run["started_at"])) // 2))
+        # Attendance only: elapsed time is not a weapon-hit or skill score.
+        # Engine-verified target events are a separate pending integration.
+        score = 10
         changed = db.execute(text("""UPDATE v73_gang_training SET completed_at=:t,score=:s,reward_claimed=1
             WHERE id=:i AND completed_at IS NULL AND reward_claimed=0"""),
             {"t": now, "s": score, "i": training_id})
@@ -316,7 +318,9 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
         db.execute(text("UPDATE v73_gang_economy SET influence=influence+:s,updated_at=:t WHERE gang_id=:g"),
                    {"s": score, "t": now, "g": gang["gang_id"]})
         db.commit()
-        return {"success": True, "score": score, "influence_earned": score}
+        return {"success": True, "score": score, "score_type": "attendance",
+                "score_basis": "fixed_session_completion_pending_engine_verified_hits",
+                "influence_earned": score}
 
     @app.post("/v73/gangs/activities/start")
     def v73_activity_start(data: ActivityIn, account=Depends(current_account), db=Depends(db_dep)):
@@ -474,12 +478,12 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
             FROM v73_gang_activities a JOIN profiles ac ON ac.account_id=a.account_id
             WHERE a.status='completed' GROUP BY a.account_id,ac.display_name""")).mappings().all()
         training = db.execute(text("""SELECT t.account_id,ac.display_name,
-            COUNT(*) AS sessions,COALESCE(SUM(t.score),0) AS training_score
+            COUNT(*) AS sessions,COALESCE(SUM(t.score),0) AS attendance_points
             FROM v73_gang_training t JOIN profiles ac ON ac.account_id=t.account_id
             WHERE t.completed_at IS NOT NULL GROUP BY t.account_id,ac.display_name""")).mappings().all()
         return {"top_activity": sorted([dict(x) for x in activity], key=lambda x:x["completed_activities"], reverse=True)[:50],
                 "top_diamonds": sorted([dict(x) for x in activity], key=lambda x:x["diamonds"], reverse=True)[:50],
-                "top_training": sorted([dict(x) for x in training], key=lambda x:x["training_score"], reverse=True)[:50]}
+                "top_training": sorted([dict(x) for x in training], key=lambda x:x["attendance_points"], reverse=True)[:50]}
 
     @app.get("/v73/gangs/activities/active")
     def v73_active_activity(account=Depends(current_account), db=Depends(db_dep)):
