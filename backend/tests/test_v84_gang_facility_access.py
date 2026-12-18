@@ -157,15 +157,15 @@ def test_leader_can_change_policy_and_rank_gate_is_applied_immediately():
 
 def test_every_door_decision_is_audited_and_audit_is_leadership_only():
     _, _, leader, _, member, _, _ = setup()
-    authorize(member, "vault", "vault_east_door")
-    authorize(member, "hq_entry", "front_door")
+    authorize(member, "vault", "door_vault")
+    authorize(member, "hq_entry", "door_hq_entry")
     member_audit = client.get("/v84/gangs/facilities/audit", headers=member)
     assert member_audit.status_code == 403
     audit = client.get("/v84/gangs/facilities/audit?limit=20", headers=leader)
     assert audit.status_code == 200, audit.text
     events = audit.json()["events"]
-    assert any(e["decision"] == "denied" and e["door_key"] == "vault_east_door" for e in events)
-    assert any(e["decision"] == "allowed" and e["door_key"] == "front_door" for e in events)
+    assert any(e["decision"] == "denied" and e["door_key"] == "door_vault" for e in events)
+    assert any(e["decision"] == "allowed" and e["door_key"] == "door_hq_entry" for e in events)
 
 
 def test_removed_member_loses_all_facility_access_even_with_active_grant():
@@ -199,3 +199,26 @@ def test_unknown_facility_and_nonmember_requests_fail_closed():
     outsider_id, outsider = register(f"v84-outsider2-{_case}@test.invalid", "V84 Outsider")
     denied = authorize(outsider, "hq_entry")
     assert denied.status_code == 403
+
+def test_facility_policy_cannot_be_reused_to_authorize_a_different_physical_door():
+    _, _, _, _, member, _, _ = setup()
+    denied = authorize(member, "briefing", "door_vault")
+    assert denied.status_code == 200, denied.text
+    assert denied.json()["allowed"] is False
+    assert denied.json()["decision"] == "door_facility_mismatch"
+
+
+def test_rejoining_member_does_not_reactivate_a_grant_from_the_previous_membership():
+    _, _, leader, member_id, member, _, _ = setup()
+    grant = client.post("/v84/gangs/facilities/grant", headers=leader, json={
+        "facility_key":"vault","account_id":member_id,"duration_hours":12,
+        "reason":"وصول مؤقت لمهمة محددة"
+    })
+    assert grant.status_code == 200, grant.text
+    with SessionLocal() as db:
+        db.execute(text("UPDATE v24_gang_members SET active=0 WHERE account_id=:id"), {"id":member_id})
+        db.commit()
+        db.execute(text("UPDATE v24_gang_members SET active=1,joined_at=:joined WHERE account_id=:id"),
+            {"id":member_id,"joined":int(time.time())+5})
+        db.commit()
+    assert authorize(member, "vault", "door_vault").json()["allowed"] is False
