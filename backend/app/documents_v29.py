@@ -307,7 +307,8 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
 
     @app.post("/v29/documents/present")
     def v29_present_document(data: PresentIn, account=Depends(current_account), db=Depends(db_dep)):
-        snapshot = _requested_document(db, account.id, data.document_type, data.vehicle_id)
+        key = data.document_type
+        snapshot = _requested_document(db, account.id, key, data.vehicle_id)
         db.execute(text("INSERT INTO v29_document_audit(actor_id,target_id,action,document_type,created_at) VALUES(:a,:t,'present',:d,:n)"),
                    {"a": account.id, "t": account.id, "d": key, "n": int(time.time())})
         db.commit()
