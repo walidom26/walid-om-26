@@ -45,8 +45,8 @@ func _build_ui() -> void:
 	_panel.name = "LuxuryGangPanel"
 	_panel.anchor_left = 1.0
 	_panel.anchor_right = 1.0
-	_panel.anchor_top = 0.08
-	_panel.anchor_bottom = 0.92
+	_panel.anchor_top = 0.02
+	_panel.anchor_bottom = 0.98
 	_panel.offset_left = -330.0
 	_panel.offset_right = -12.0
 	_panel.offset_top = 0.0
@@ -63,7 +63,7 @@ func _build_ui() -> void:
 	style.content_margin_bottom = 12
 	_panel.add_theme_stylebox_override("panel", style)
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 7)
+	column.add_theme_constant_override("separation", 4)
 	_panel.add_child(column)
 	var heading := Label.new()
 	heading.text = "WISE CITY  |  مقر العصابة"
@@ -87,11 +87,16 @@ func _build_ui() -> void:
 	var withdraw := _button("سحب", "withdraw")
 	amount_row.add_child(withdraw)
 	column.add_child(amount_row)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0.0, 142.0)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	column.add_child(scroll)
 	var grid := GridContainer.new()
 	grid.columns = 2
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid.add_theme_constant_override("h_separation", 6)
-	grid.add_theme_constant_override("v_separation", 6)
-	column.add_child(grid)
+	grid.add_theme_constant_override("v_separation", 4)
+	scroll.add_child(grid)
 	for spec in [
 		["المتجر: زي العصابة", "store_outfit"],
 		["شراء الذخيرة", "store_ammo"],
@@ -118,7 +123,7 @@ func _build_ui() -> void:
 func _button(caption: String, action: String) -> Button:
 	var button := Button.new()
 	button.text = caption
-	button.custom_minimum_size = Vector2(0, 38)
+	button.custom_minimum_size = Vector2(0, 34)
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.add_theme_color_override("font_color", Color("#f4ead6"))
 	var normal := StyleBoxFlat.new()
