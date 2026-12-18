@@ -43,7 +43,7 @@ func _run() -> void:
 
     var renderer := RENDERER.new()
     root.add_child(renderer)
-    renderer.call("configure", property)
+    renderer.call("configure", property, "owner")
     await process_frame
     _expect(int(renderer.call("get_visual_count")) == 2, "3D renderer should instantiate all placed furniture models")
     var removed := SYSTEM.remove_placed_furniture(property, "owner", uid)
@@ -61,6 +61,21 @@ func _run() -> void:
     await process_frame
     _expect(renderer.get_node_or_null("Room_living_room") == living_room, "renderer rebuild must preserve room anchors")
     _expect(renderer.get_visual_count() == 1, "renderer should still instantiate furniture after room rebuild")
+
+    # Ghost placement must not consume inventory until the user confirms.
+    var stock_before_preview := int(property.furniture_inventory[0].get("quantity", 0))
+    var preview_started := renderer.begin_preview("SOFA_TUFTED_LEATHER", "living_room")
+    _expect(bool(preview_started.get("ok", false)), "touch editor should start a furniture ghost preview")
+    var preview_transform := renderer.set_preview_transform("living_room", Vector3(7,0,7), PI / 4.0, 1.0)
+    _expect(bool(preview_transform.get("ok", false)), "preview should accept a valid room-local transform")
+    _expect(int(property.furniture_inventory[0].get("quantity", 0)) == stock_before_preview, "preview must not consume inventory")
+    var preview_commit := renderer.confirm_preview()
+    _expect(bool(preview_commit.get("ok", false)), "confirming preview should place the owned furniture")
+    _expect(int(property.furniture_inventory[0].get("quantity", 0)) == stock_before_preview - 1, "confirmed preview should consume exactly one inventory unit")
+    _expect(not renderer.is_preview_active(), "successful confirmation should close preview")
+    _expect(bool(renderer.begin_preview("SOFA_TUFTED_LEATHER", "living_room").get("ok", false)), "preview should be reusable after confirmation")
+    renderer.cancel_preview()
+    _expect(not renderer.is_preview_active(), "cancel should discard the ghost without placement")
 
     # Tenant furniture is a separate ownership stack from landlord furniture.
     var rental := {"id":"RENTAL-HOME","owned":true,"owner_id":"landlord","tenant_id":"tenant","keys":["landlord","tenant"],"locked":true}
