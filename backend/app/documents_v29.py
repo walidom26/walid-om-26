@@ -272,6 +272,29 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
             "ownership": _ownership(db, account_id)
         }
 
+    def _requested_document(db, account_id, document_type, vehicle_id=None):
+        if document_type == "vehicle_specs":
+            if not vehicle_id:
+                raise HTTPException(422, "vehicle_id is required for vehicle specifications")
+        elif vehicle_id is not None:
+            raise HTTPException(422, "vehicle_id is only valid for vehicle specifications")
+        wallet = _wallet(db, account_id)
+        if document_type == "identity":
+            return {"identity": wallet["identity"]}
+        if document_type == "driving_license":
+            return {"driving_license": wallet["driving_license"]}
+        if document_type == "work_record":
+            return {"work_record": wallet["work_record"]}
+        if document_type == "property_ownership":
+            return {"property_ownership": wallet["ownership"]}
+        if document_type == "vehicle_specs":
+            vehicle = next((item for item in wallet["ownership"]["vehicles"]
+                            if int(item["id"]) == int(vehicle_id)), None)
+            if not vehicle:
+                raise HTTPException(404, "Owned vehicle not found")
+            return {"vehicle_specs": vehicle}
+        raise HTTPException(422, "Unsupported document type")
+
     @app.get("/v29/documents/me")
     def v29_document_wallet(account=Depends(current_account), db=Depends(db_dep)):
         return {"success": True, "documents": _wallet(db, account.id)}
@@ -299,18 +322,7 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
 
     @app.post("/v29/documents/present")
     def v29_present_document(data: PresentIn, account=Depends(current_account), db=Depends(db_dep)):
-        snapshot = _wallet(db, account.id)
-        key = data.document_type
-        if key == "vehicle_specs":
-            if not data.vehicle_id:
-                raise HTTPException(422, "vehicle_id is required")
-            vehicle = db.query(OwnedVehicle).filter(
-                OwnedVehicle.id == data.vehicle_id,
-                OwnedVehicle.owner_account_id == account.id
-            ).first()
-            if not vehicle:
-                raise HTTPException(404, "Owned vehicle not found")
-            snapshot["selected_vehicle"] = next(v for v in snapshot["ownership"]["vehicles"] if v["id"] == vehicle.id)
+        snapshot = _requested_document(db, account.id, data.document_type, data.vehicle_id)
         db.execute(text("INSERT INTO v29_document_audit(actor_id,target_id,action,document_type,created_at) VALUES(:a,:t,'present',:d,:n)"),
                    {"a": account.id, "t": account.id, "d": key, "n": int(time.time())})
         db.commit()
@@ -370,11 +382,9 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
         for row in rows:
             item = dict(row)
             if row["status"] == "approved":
-                item["document"] = _wallet(db, account.id if row["target_id"] == account.id else row["target_id"])
-                if row["document_type"] == "vehicle_specs" and row["vehicle_id"]:
-                    vehicle = db.query(OwnedVehicle).filter(OwnedVehicle.id == row["vehicle_id"], OwnedVehicle.owner_account_id == row["target_id"]).first()
-                    if vehicle:
-                        item["document"]["selected_vehicle"] = next((v for v in item["document"]["ownership"]["vehicles"] if v["id"] == vehicle.id), None)
+                item["document"] = _requested_document(
+                    db, int(row["target_id"]), row["document_type"], row["vehicle_id"]
+                )
             result.append(item)
         return {"success": True, "requests": result}
 
@@ -393,14 +403,10 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
             raise HTTPException(409, "Document request was already decided")
         db.execute(text("INSERT INTO v29_document_audit(actor_id,target_id,action,document_type,created_at) VALUES(:a,:t,:o,:d,:n)"),
                    {"a": account.id, "t": account.id, "o": status, "d": row["document_type"], "n": now})
-        db.commit()
         result = {"success": True, "status": status, "request_id": request_id}
         if status == "approved":
-            snapshot = _wallet(db, account.id)
-            if row["document_type"] == "vehicle_specs" and row["vehicle_id"]:
-                vehicle = db.query(OwnedVehicle).filter(OwnedVehicle.id == row["vehicle_id"], OwnedVehicle.owner_account_id == account.id).first()
-                if not vehicle:
-                    raise HTTPException(404, "Owned vehicle no longer belongs to target")
-                snapshot["selected_vehicle"] = next(v for v in snapshot["ownership"]["vehicles"] if v["id"] == vehicle.id)
-            result["document"] = snapshot
+            result["document"] = _requested_document(
+                db, account.id, row["document_type"], row["vehicle_id"]
+            )
+        db.commit()
         return result
