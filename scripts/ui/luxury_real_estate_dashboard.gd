@@ -176,6 +176,66 @@ func _build_owned() -> void:
             _refresh()
         )
         col.add_child(lock)
+        var key_target := LineEdit.new()
+        key_target.placeholder_text = "معرّف اللاعب لمنحه المفتاح"
+        col.add_child(key_target)
+        var key_row := HBoxContainer.new()
+        col.add_child(key_row)
+        var grant := Button.new()
+        grant.text = "منح مفتاح"
+        grant.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        grant.pressed.connect(func():
+            var result: Dictionary = GameCore.grant_property_key(str(property.get("id", "")), key_target.text.strip_edges())
+            _set_status("تم منح المفتاح." if bool(result.get("ok", false)) else "تعذر منح المفتاح: " + _reason_ar(str(result.get("reason", "unknown"))))
+            _refresh()
+        )
+        key_row.add_child(grant)
+        var revoke := Button.new()
+        revoke.text = "سحب مفتاح"
+        revoke.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        revoke.pressed.connect(func():
+            var result: Dictionary = GameCore.revoke_property_key(str(property.get("id", "")), key_target.text.strip_edges())
+            _set_status("تم سحب المفتاح." if bool(result.get("ok", false)) else "تعذر سحب المفتاح: " + _reason_ar(str(result.get("reason", "unknown"))))
+            _refresh()
+        )
+        key_row.add_child(revoke)
+        var finance: Dictionary = PROPERTY_SYSTEM.get_property_finance_summary(property)
+        _label_to(col, "الإيجار: WC$ %s | فواتير غير مدفوعة: WC$ %s" % [_format_money(int(finance.get("rent_price", 0))), _format_money(int(finance.get("unpaid_utilities", 0)))])
+        var bills: Array = property.get("utility_bills", [])
+        for bill in bills:
+            if not bool(bill.get("paid", false)):
+                var bill_button := Button.new()
+                bill_button.text = "دفع فاتورة %s — WC$ %s" % [str(bill.get("period_id", "")), _format_money(int(bill.get("total", 0)))]
+                bill_button.pressed.connect(func():
+                    var result: Dictionary = GameCore.pay_property_utility_bill(str(property.get("id", "")), str(bill.get("period_id", "")))
+                    _set_status("تم دفع الفاتورة." if bool(result.get("ok", false)) else "تعذر الدفع: " + _reason_ar(str(result.get("reason", "unknown"))))
+                    _refresh()
+                )
+                col.add_child(bill_button)
+        var listing_price := LineEdit.new()
+        listing_price.placeholder_text = "سعر عرض العقار للبيع"
+        listing_price.input_type = LineEdit.INPUT_TYPE_NUMBER
+        col.add_child(listing_price)
+        var listing_row := HBoxContainer.new()
+        col.add_child(listing_row)
+        var list_button := Button.new()
+        list_button.text = "عرض للبيع"
+        list_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        list_button.pressed.connect(func():
+            var result: Dictionary = GameCore.list_property_for_sale(str(property.get("id", "")), int(listing_price.text))
+            _set_status("تم إدراج العقار للبيع." if bool(result.get("ok", false)) else "تعذر الإدراج: " + _reason_ar(str(result.get("reason", "unknown"))))
+            _refresh()
+        )
+        listing_row.add_child(list_button)
+        var unlist_button := Button.new()
+        unlist_button.text = "إلغاء العرض"
+        unlist_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        unlist_button.pressed.connect(func():
+            var result: Dictionary = GameCore.unlist_property(str(property.get("id", "")))
+            _set_status("تم إلغاء عرض البيع." if bool(result.get("ok", false)) else "تعذر الإلغاء: " + _reason_ar(str(result.get("reason", "unknown"))))
+            _refresh()
+        )
+        listing_row.add_child(unlist_button)
 
 func _card_style() -> StyleBoxFlat:
     var style := StyleBoxFlat.new()
@@ -214,4 +274,10 @@ func _reason_ar(reason: String) -> String:
         "price_mismatch": return "السعر لا يطابق سجل العقار."
         "invalid_payment_method": return "طريقة الدفع غير صالحة."
         "invalid_price": return "سعر العقار غير صالح."
+        "invalid_target": return "معرّف اللاعب غير صالح."
+        "key_limit": return "وصل العقار إلى الحد الأقصى للمفاتيح."
+        "property_in_use": return "العقار مشغول ولا يمكن عرضه للبيع."
+        "already_paid": return "الفاتورة مدفوعة مسبقاً."
+        "bill_not_found": return "الفاتورة غير موجودة."
+        "period_already_billed": return "تم إصدار فاتورة هذه الفترة مسبقاً."
         _: return reason
