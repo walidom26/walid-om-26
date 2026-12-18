@@ -101,6 +101,7 @@ func _migrate_property_identity() -> void:
         save_local()
 
 func _property_actor_id() -> String:
+    _migrate_property_identity()
     # Prefer immutable identity claims when the authenticated account flow supplies them.
     # Character name is retained only for legacy local saves without an account identifier.
     var account_id := str(profile.get("account_id", "")).strip_edges()
