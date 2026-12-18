@@ -652,6 +652,13 @@ func _run() -> void:
     _check(hq_parking.size() == 6 and parking_ids.size() == 6,
         "ستة مواقف سيارات مستقلة مرتبطة بالمقرات الرئيسية الست")
 
+    var gang_activity_npcs := get_nodes_in_group("gang_activity_npcs")
+    _check(gang_activity_npcs.size() == 18,
+        "توزيع 18 مظهراً مرخصاً لحراس مواقع أنشطة العصابات الثلاثة (%d/18)" % gang_activity_npcs.size())
+    var diamond_buyers := get_nodes_in_group("gang_raw_diamond_buyers")
+    _check(diamond_buyers.size() == 1,
+        "وجود تاجر ألماس خام واحد في موقع التهريب الخطير (%d/1)" % diamond_buyers.size())
+
     var civic_landmarks := get_nodes_in_group("wise_city_civic_landmarks")
     var civic_ids := {}
     for landmark in civic_landmarks:
