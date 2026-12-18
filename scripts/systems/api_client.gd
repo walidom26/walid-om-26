@@ -1476,6 +1476,10 @@ func complete_v73_gang_activity(activity_id: int) -> Error:
     if activity_id <= 0: return ERR_INVALID_PARAMETER
     return _send("v73_gang_activity_complete", "/v73/gangs/activities/" + str(activity_id) + "/complete", HTTPClient.METHOD_POST, {}, true)
 
+func complete_v73_gang_activity_objective(activity_id: int, objective_key: String) -> Error:
+    if activity_id <= 0 or objective_key.strip_edges().is_empty(): return ERR_INVALID_PARAMETER
+    return _send("v73_gang_activity_objective", "/v73/gangs/activities/" + str(activity_id) + "/objectives/" + objective_key.uri_encode() + "/complete", HTTPClient.METHOD_POST, {}, true)
+
 func claim_v73_gang_daily_reward() -> Error:
     return _send("v73_gang_daily_claim", "/v73/gangs/daily/claim", HTTPClient.METHOD_POST, {}, true)
 
