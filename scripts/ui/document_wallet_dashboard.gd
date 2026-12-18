@@ -293,9 +293,9 @@ func _render_document(document: Dictionary, kind: String) -> void:
             if exit_record == null:
                 _add_label("لا يوجد خروج مسجل.")
             else:
-                _add_label("النوع: %s\nالتاريخ: %s\nالسبب: %s\nطرد نهائي: %s" % [
+                _add_label("النوع: %s\nالتاريخ: %s\nالسبب: %s\nالمسؤول: %s\nطرد نهائي: %s" % [
                     _career_exit_ar(str(exit_record.get("type", ""))), _format_document_date(exit_record.get("date")),
-                    str(exit_record.get("reason", "")),
+                    str(exit_record.get("reason", "")), str(exit_record.get("decided_by", "غير مسجل")),
                     "نعم — ممنوع من العودة" if bool(exit_record.get("permanent", false)) else "لا"])
     elif kind == "vehicle_specs":
         var vehicle: Dictionary = document.get("selected_vehicle", {})
