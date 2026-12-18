@@ -236,3 +236,35 @@ def test_property_title_change_suspends_facility_and_revokes_legacy_door_listing
         status = db.execute(text("SELECT status FROM v84_property_gang_facilities WHERE property_id=:property"),
             {"property": property_id}).scalar_one()
         assert status == "suspended"
+
+
+def test_exit_action_cannot_bypass_entry_but_allows_a_previously_authorized_member_to_leave():
+    _, leader, member_id, member, _, outsider, _, property_id = setup_facility()
+    request_and_approve(leader, property_id)
+
+    outsider_exit = client.post("/v84/gangs/property-facilities/access", headers=outsider, json={
+        "property_id": property_id, "door_key": "main_gate", "action": "exit"
+    })
+    assert outsider_exit.status_code == 200
+    assert outsider_exit.json()["allowed"] is False
+
+    entered = client.post("/v84/gangs/property-facilities/access", headers=member, json={
+        "property_id": property_id, "door_key": "main_gate", "action": "enter"
+    })
+    assert entered.status_code == 200 and entered.json()["allowed"] is True
+
+    # A member removed after entering must still be able to leave safely.
+    with SessionLocal() as db:
+        db.execute(text("UPDATE v24_gang_members SET active=0 WHERE account_id=:member"),
+                   {"member": member_id})
+        db.commit()
+
+    exited = client.post("/v84/gangs/property-facilities/access", headers=member, json={
+        "property_id": property_id, "door_key": "main_gate", "action": "exit"
+    })
+    assert exited.status_code == 200 and exited.json()["allowed"] is True
+
+    repeated_exit = client.post("/v84/gangs/property-facilities/access", headers=member, json={
+        "property_id": property_id, "door_key": "main_gate", "action": "exit"
+    })
+    assert repeated_exit.status_code == 200 and repeated_exit.json()["allowed"] is False
