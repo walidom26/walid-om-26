@@ -414,20 +414,7 @@ def register_v65_gang_rewards(app: FastAPI, engine, SessionLocal, Profile, Walle
                 CaptureState.owner_kind == "gang", CaptureState.gang_id.is_not(None)
             ).with_for_update()).all()
             for state in states:
-                reward = PUBLIC_CAPTURE_REWARDS[state.zone_id]
-                due_count = min(48, max(0, (now - int(state.last_periodic_at)) // 1800))
-                for offset in range(1, due_count + 1):
-                    cycle_at = int(state.last_periodic_at) + offset * 1800
-                    cycle_key = int(cycle_at // 1800)
-                    members = active_gang_members(db, int(state.gang_id))
-                    for account_id in members:
-                        if pay_cash(db, int(account_id), reward["periodic_cash"],
-                            f"periodic:{state.zone_id}:{cycle_key}:{account_id}",
-                            "gang_control_periodic:" + state.zone_id, state.zone_id,
-                            int(state.gang_id), "periodic"):
-                            paid_periods += 1
-                if due_count:
-                    state.last_periodic_at += due_count * 1800
+                paid_periods += pay_periodic_due(db, state, now)
             due = db.scalars(select(DailySurprise).where(
                 DailySurprise.day_key == day_key, DailySurprise.status == "pending",
                 DailySurprise.due_at <= now
