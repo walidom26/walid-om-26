@@ -112,6 +112,23 @@ def test_lockdown_blocks_entry_and_revokes_existing_session():
     assert blocked.status_code == 423
 
 
+def test_expired_session_cannot_be_renewed_and_is_audited():
+    account_id, headers = create_gang("expired")
+    token = client.post("/v73/gangs/hq/enter", headers=headers).json()["session_token"]
+    with SessionLocal() as db:
+        db.execute(text("""UPDATE v85_gang_hq_sessions SET expires_at=1
+            WHERE account_id=:a AND status='active'"""), {"a": account_id})
+        db.commit()
+    heartbeat = client.post("/v85/gangs/hq/heartbeat", headers=headers, json={"session_token": token})
+    assert heartbeat.status_code == 409
+    with SessionLocal() as db:
+        status = db.execute(text("SELECT status FROM v85_gang_hq_sessions WHERE account_id=:a"),
+                            {"a": account_id}).scalar_one()
+        events = db.execute(text("SELECT action FROM v85_gang_hq_access_log WHERE account_id=:a"),
+                            {"a": account_id}).scalars().all()
+    assert status == "expired" and "session_expired" in events
+
+
 def test_audit_requires_captain_and_returns_recent_events():
     leader_id, leader_headers = create_gang("six")
     entered = client.post("/v73/gangs/hq/enter", headers=leader_headers)
