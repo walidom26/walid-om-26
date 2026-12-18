@@ -14,6 +14,15 @@ var _inside := false
 var _activity_key := "resources"
 var _activity_objectives: Array = []
 var _current_objective_key := ""
+var _gang_hq_no := 0
+var _security_lockdown := false
+var _selected_camera_key := "gate_west"
+var _selected_camera_pan := 0.0
+var _selected_camera_tilt := 0.0
+var _selected_camera_fov := 70.0
+var _selected_camera_enabled := true
+var _diplomacy_target_id: LineEdit
+var _diplomacy_record_id: LineEdit
 
 
 func _ready() -> void:
@@ -31,10 +40,17 @@ func open_hq() -> void:
 	ApiClient.fetch_v73_gang_active_activity()
 	ApiClient.fetch_v73_gang_leaderboards()
 	ApiClient.fetch_v73_gang_individual_leaderboards()
+	ApiClient.fetch_v76_gang_security()
+	ApiClient.fetch_v76_gang_security_events()
+	ApiClient.fetch_v77_gang_diplomacy()
+	ApiClient.fetch_v77_gang_season()
 
 
 func close_hq() -> void:
 	_inside = false
+	var world := get_tree().get_first_node_in_group("world_expansion")
+	if is_instance_valid(world) and world.has_method("close_gang_cctv"):
+		world.call("close_gang_cctv")
 	# Keep only the objective controls alive while a field activity is in progress.
 	visible = _activity_id > 0 or _activity_pending
 
@@ -111,6 +127,16 @@ func _build_ui() -> void:
 	rank_row.add_child(_rank_option)
 	rank_row.add_child(_button("تغيير الرتبة", "rank_change"))
 	scroll_content.add_child(rank_row)
+	var diplomacy_inputs := HBoxContainer.new()
+	_diplomacy_target_id = LineEdit.new()
+	_diplomacy_target_id.placeholder_text = "ID العصابة المستهدفة"
+	_diplomacy_target_id.custom_minimum_size.x = 110
+	diplomacy_inputs.add_child(_diplomacy_target_id)
+	_diplomacy_record_id = LineEdit.new()
+	_diplomacy_record_id.placeholder_text = "ID التحالف/الحرب"
+	_diplomacy_record_id.custom_minimum_size.x = 100
+	diplomacy_inputs.add_child(_diplomacy_record_id)
+	scroll_content.add_child(diplomacy_inputs)
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -121,14 +147,43 @@ func _build_ui() -> void:
 		["المتجر: زي العصابة", "store_outfit"],
 		["شراء الذخيرة", "store_ammo"],
 		["بدء التدريب", "training_start"],
-		["اعتماد التدريب", "training_complete"],
+		["اعتماد الحضور", "training_complete"],
 		["منطقة الموارد", "activity_resources"],
 		["منطقة التهريب", "activity_smuggling"],
 		["المنطقة الصناعية", "activity_industrial"],
 		["تأكيد الهدف الحالي", "activity_objective"],
 		["إنهاء النشاط واستلام المكافأة", "activity_complete"],
 		["المكافأة اليومية", "daily"],
-		["تحديث التوب", "leaderboards"]
+		["تحديث التوب", "leaderboards"],
+		["مراقبة البوابة الغربية", "camera_gate_west"],
+		["مراقبة البوابة الشرقية", "camera_gate_east"],
+		["مراقبة المحيط الشمالي", "camera_perimeter_north"],
+		["مراقبة المرآب", "camera_garage"],
+		["إيقاف عرض الكاميرا", "cctv_stop"],
+		["تحريك الكاميرا يساراً", "camera_pan_left"],
+		["تحريك الكاميرا يميناً", "camera_pan_right"],
+		["رفع زاوية الكاميرا", "camera_tilt_up"],
+		["خفض زاوية الكاميرا", "camera_tilt_down"],
+		["تقريب الصورة", "camera_zoom_in"],
+		["إبعاد الصورة", "camera_zoom_out"],
+		["إيقاف/تشغيل الكاميرا المختارة", "camera_toggle"],
+		["تحديث الأمن والسجلات", "security_refresh"],
+		["تفعيل/إلغاء الإغلاق الأمني", "security_lockdown"],
+		["دورية البوابة: مسار الدخول", "patrol_gate_entrance"],
+		["دورية المحيط: المسار الخارجي", "patrol_perimeter_route"],
+		["دورية المحيط: المرآب", "patrol_perimeter_garage"],
+		["إيقاف دورية المحيط", "patrol_perimeter_pause"],
+		["ترتيب موسم العصابات", "season_refresh"],
+		["استلام جائزة الموسم", "season_claim"],
+		["اقتراح تحالف", "alliance_propose"],
+		["قبول التحالف المحدد", "alliance_accept"],
+		["إنهاء التحالف المحدد", "alliance_end"],
+		["إعلان حرب رسمية", "war_propose"],
+		["قبول إعلان الحرب", "war_accept"],
+		["رفض إعلان الحرب", "war_reject"],
+		["تحديث الدبلوماسية", "diplomacy_refresh"],
+		["عرض نقاط الحرب المحددة", "war_score_refresh"],
+		["اعتماد النتيجة بعد انتهاء الحرب", "war_finalize"]
 	]:
 		var b := _button(spec[0], spec[1])
 		grid.add_child(b)
@@ -200,12 +255,99 @@ func _on_action(action: String) -> void:
 		"leaderboards":
 			ApiClient.fetch_v73_gang_leaderboards()
 			ApiClient.fetch_v73_gang_individual_leaderboards()
+		"camera_gate_west":
+			ApiClient.view_v76_gang_camera("gate_west")
+		"camera_gate_east":
+			ApiClient.view_v76_gang_camera("gate_east")
+		"camera_perimeter_north":
+			ApiClient.view_v76_gang_camera("perimeter_north")
+		"camera_garage":
+			ApiClient.view_v76_gang_camera("garage")
+		"camera_pan_left":
+			_configure_selected_camera(_selected_camera_pan - 12.0, _selected_camera_tilt, _selected_camera_fov, _selected_camera_enabled)
+		"camera_pan_right":
+			_configure_selected_camera(_selected_camera_pan + 12.0, _selected_camera_tilt, _selected_camera_fov, _selected_camera_enabled)
+		"camera_tilt_up":
+			_configure_selected_camera(_selected_camera_pan, _selected_camera_tilt + 5.0, _selected_camera_fov, _selected_camera_enabled)
+		"camera_tilt_down":
+			_configure_selected_camera(_selected_camera_pan, _selected_camera_tilt - 5.0, _selected_camera_fov, _selected_camera_enabled)
+		"camera_zoom_in":
+			_configure_selected_camera(_selected_camera_pan, _selected_camera_tilt, _selected_camera_fov - 5.0, _selected_camera_enabled)
+		"camera_zoom_out":
+			_configure_selected_camera(_selected_camera_pan, _selected_camera_tilt, _selected_camera_fov + 5.0, _selected_camera_enabled)
+		"camera_toggle":
+			_configure_selected_camera(_selected_camera_pan, _selected_camera_tilt, _selected_camera_fov, not _selected_camera_enabled)
+		"cctv_stop":
+			var world := get_tree().get_first_node_in_group("world_expansion")
+			if is_instance_valid(world) and world.has_method("close_gang_cctv"):
+				world.call("close_gang_cctv")
+			_status.text = "تمت العودة إلى كاميرا اللاعب."
+		"security_refresh":
+			ApiClient.fetch_v76_gang_security()
+			ApiClient.fetch_v76_gang_security_events()
+		"security_lockdown":
+			ApiClient.set_v76_gang_lockdown(not _security_lockdown)
+		"patrol_gate_entrance":
+			ApiClient.assign_v76_gang_patrol("gate", "entrance", "active")
+		"patrol_perimeter_route":
+			ApiClient.assign_v76_gang_patrol("perimeter", "perimeter", "active")
+		"patrol_perimeter_garage":
+			ApiClient.assign_v76_gang_patrol("perimeter", "garage", "active")
+		"patrol_perimeter_pause":
+			ApiClient.assign_v76_gang_patrol("perimeter", "stationary", "paused")
+		"season_refresh":
+			ApiClient.fetch_v77_gang_season()
+		"season_claim":
+			ApiClient.claim_v77_gang_season_prize()
+		"alliance_propose":
+			var alliance_target_id := _read_positive_id(_diplomacy_target_id, "أدخل رقم العصابة المستهدفة.")
+			if alliance_target_id > 0: ApiClient.propose_v77_gang_alliance(alliance_target_id)
+		"alliance_accept":
+			var alliance_accept_id := _read_positive_id(_diplomacy_record_id, "أدخل رقم طلب التحالف.")
+			if alliance_accept_id > 0: ApiClient.accept_v77_gang_alliance(alliance_accept_id)
+		"alliance_end":
+			var alliance_end_id := _read_positive_id(_diplomacy_record_id, "أدخل رقم التحالف.")
+			if alliance_end_id > 0: ApiClient.end_v77_gang_alliance(alliance_end_id)
+		"war_propose":
+			var war_target_id := _read_positive_id(_diplomacy_target_id, "أدخل رقم العصابة المستهدفة.")
+			if war_target_id > 0: ApiClient.propose_v77_gang_war(war_target_id)
+		"war_accept":
+			var war_accept_id := _read_positive_id(_diplomacy_record_id, "أدخل رقم إعلان الحرب.")
+			if war_accept_id > 0: ApiClient.accept_v77_gang_war(war_accept_id)
+		"war_reject":
+			var war_reject_id := _read_positive_id(_diplomacy_record_id, "أدخل رقم إعلان الحرب.")
+			if war_reject_id > 0: ApiClient.reject_v77_gang_war(war_reject_id)
+		"war_score_refresh":
+			var score_war_id := _read_positive_id(_diplomacy_record_id, "أدخل رقم الحرب لعرض نقاطها.")
+			if score_war_id > 0: ApiClient.fetch_v78_gang_war_score(score_war_id)
+		"war_finalize":
+			var finalize_war_id := _read_positive_id(_diplomacy_record_id, "أدخل رقم الحرب المنتهية.")
+			if finalize_war_id > 0: ApiClient.finalize_v78_gang_war(finalize_war_id)
+		"diplomacy_refresh":
+			ApiClient.fetch_v77_gang_diplomacy()
 		"refresh":
 			ApiClient.fetch_v73_gang_hq()
 			ApiClient.fetch_v73_gang_leaderboards()
 		"exit":
 			exit_requested.emit()
 	_status.text = "تم إرسال الطلب إلى الخادم..."
+
+
+func _configure_selected_camera(pan: float, tilt: float, fov: float, enabled: bool) -> void:
+	if _selected_camera_key.is_empty():
+		_status.text = "اختر كاميرا أولاً."
+		return
+	var next_pan := clampf(pan, -180.0, 180.0)
+	var next_tilt := clampf(tilt, -35.0, 35.0)
+	var next_fov := clampf(fov, 35.0, 90.0)
+	ApiClient.configure_v76_gang_camera(_selected_camera_key, enabled, next_pan, next_tilt, next_fov)
+
+
+func _read_positive_id(field: LineEdit, error_message: String) -> int:
+	if field == null or not field.text.strip_edges().is_valid_int() or int(field.text) <= 0:
+		_status.text = error_message
+		return 0
+	return int(field.text)
 
 
 func _read_amount() -> int:
@@ -234,7 +376,7 @@ func _set_activity_waypoint(objective: Dictionary) -> void:
 func _on_api_result(operation: String, success: bool, payload: Dictionary) -> void:
 	if not _inside and _activity_id <= 0 and not _activity_pending:
 		return
-	if not success and operation.begins_with("v73_gang_"):
+	if not success and (operation.begins_with("v73_gang_") or operation.begins_with("v76_gang_") or operation.begins_with("v77_gang_")):
 		if operation == "v73_gang_activity_start":
 			_activity_pending = false
 			if not _inside:
@@ -243,6 +385,7 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 		return
 	match operation:
 		"v73_gang_hq_state":
+			_gang_hq_no = int(payload.get("hq_no", 0))
 			var members: Array = payload.get("members", []) if payload.get("members", []) is Array else []
 			var member_lines: Array[String] = []
 			for member in members.slice(0, 5):
@@ -303,12 +446,125 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 				_current_objective_key = str(next_objective.get("key", ""))
 				_set_activity_waypoint(next_objective)
 				_status.text = "تم اعتماد الهدف. توجه إلى: " + str(next_objective.get("title", ""))
+		"v76_gang_security_state":
+			_security_lockdown = bool(payload.get("lockdown", false))
+			var world := get_tree().get_first_node_in_group("world_expansion")
+			var guards: Array = payload.get("guards", []) if payload.get("guards", []) is Array else []
+			if is_instance_valid(world) and world.has_method("apply_gang_security_state"):
+				world.call("apply_gang_security_state", int(payload.get("hq_no", _gang_hq_no)), guards)
+			var cameras: Array = payload.get("cameras", []) if payload.get("cameras", []) is Array else []
+			var camera_count := cameras.size()
+			_status.text = "أمن المقر %02d | كاميرات متصلة: %d/4 | الإغلاق: %s | نقاط الحراسة: %d" % [
+				int(payload.get("hq_no", _gang_hq_no)), camera_count,
+				"مفعّل" if _security_lockdown else "مفتوح", guards.size()]
+		"v76_gang_camera_view":
+			_selected_camera_key = str(payload.get("camera_key", ""))
+			_selected_camera_pan = float(payload.get("pan", 0.0))
+			_selected_camera_tilt = float(payload.get("tilt", 0.0))
+			_selected_camera_fov = float(payload.get("fov", 70.0))
+			_selected_camera_enabled = true
+			var world := get_tree().get_first_node_in_group("world_expansion")
+			var opened := false
+			if is_instance_valid(world) and world.has_method("open_gang_cctv"):
+				opened = bool(world.call("open_gang_cctv", int(payload.get("hq_no", _gang_hq_no)),
+					str(payload.get("camera_key", "")), float(payload.get("pan", 0.0)),
+					float(payload.get("tilt", 0.0)), float(payload.get("fov", 70.0))))
+			_status.text = "تم فتح البث المباشر." if opened else "تعذر العثور على كاميرا هذا المقر."
+		"v76_gang_lockdown":
+			_security_lockdown = bool(payload.get("lockdown", false))
+			_status.text = "تم %s الإغلاق الأمني للمقر." % ("تفعيل" if _security_lockdown else "إلغاء")
+			ApiClient.fetch_v76_gang_security()
+		"v76_gang_patrol_assignment":
+			_status.text = "تم تحديث مسار دورية %s." % str(payload.get("guard_key", ""))
+			ApiClient.fetch_v76_gang_security()
+		"v76_gang_camera_config":
+			_selected_camera_pan = float(payload.get("pan", _selected_camera_pan))
+			_selected_camera_tilt = float(payload.get("tilt", _selected_camera_tilt))
+			_selected_camera_fov = float(payload.get("fov", _selected_camera_fov))
+			_selected_camera_enabled = bool(payload.get("enabled", _selected_camera_enabled))
+			var world := get_tree().get_first_node_in_group("world_expansion")
+			if is_instance_valid(world):
+				if _selected_camera_enabled:
+					world.call("open_gang_cctv", _gang_hq_no, _selected_camera_key,
+						_selected_camera_pan, _selected_camera_tilt, _selected_camera_fov)
+				else:
+					world.call("close_gang_cctv")
+			_status.text = "تم تحديث إعدادات الكاميرا."
+			ApiClient.fetch_v76_gang_security()
+		"v76_gang_security_events":
+			var events: Array = payload.get("events", []) if payload.get("events", []) is Array else []
+			var event_lines: Array[String] = []
+			for event in events.slice(0, 3):
+				event_lines.append("%s | %s | #%s" % [
+					str(event.get("event_type", "event")), str(event.get("subject_key", "")),
+					str(event.get("actor_account_id", "—"))])
+			_status.text = "سجل الأمن: %d حدثاً مسجلاً.\n%s" % [events.size(), "\n".join(event_lines)]
+		"v77_gang_diplomacy":
+			var alliances: Array = payload.get("alliances", []) if payload.get("alliances", []) is Array else []
+			var wars: Array = payload.get("wars", []) if payload.get("wars", []) is Array else []
+			_status.text = "الدبلوماسية | التحالفات النشطة: %s/%s | سجل التحالفات: %d | الحروب/الطلبات: %d" % [
+				str(payload.get("active_alliance_count", 0)), str(payload.get("alliance_limit", 3)),
+				alliances.size(), wars.size()]
+		"v77_gang_alliance_propose":
+			_status.text = "تم إرسال طلب التحالف رقم #%s إلى العصابة المستهدفة." % str(payload.get("alliance_id", "—"))
+			ApiClient.fetch_v77_gang_diplomacy()
+		"v77_gang_alliance_accept", "v77_gang_alliance_end":
+			_status.text = "تم تحديث حالة التحالف: " + str(payload.get("status", "—"))
+			ApiClient.fetch_v77_gang_diplomacy()
+		"v77_gang_war_propose":
+			_status.text = "تم تسجيل إعلان الحرب رقم #%s. ينتظر موافقة قيادة العصابة الأخرى." % str(payload.get("war_id", "—"))
+			ApiClient.fetch_v77_gang_diplomacy()
+		"v77_gang_war_accept":
+			_status.text = "بدأت الحرب الرسمية لمدة 48 ساعة. النقاط القتالية لا تُحتسب قبل ربط أحداث موثقة من الخادم."
+			ApiClient.fetch_v77_gang_diplomacy()
+		"v77_gang_war_reject":
+			_status.text = "تم رفض إعلان الحرب وإغلاق الطلب."
+			ApiClient.fetch_v77_gang_diplomacy()
+		"v78_gang_war_score":
+			var left: Dictionary = payload.get("left", {}) if payload.get("left", {}) is Dictionary else {}
+			var right: Dictionary = payload.get("right", {}) if payload.get("right", {}) is Dictionary else {}
+			_status.text = "نتيجة الحرب #%s | %s: %s نقطة (%s نشاط موثق)\n%s: %s نقطة (%s نشاط موثق)\nالنقاط مصدرها أنشطة ميدانية مكتملة ومتحقق منها بالخادم فقط." % [
+				str(payload.get("war_id", "—")), str(left.get("gang_name", "الفريق الأول")),
+				str(left.get("points", 0)), str(left.get("verified_activities", 0)),
+				str(right.get("gang_name", "الفريق الثاني")), str(right.get("points", 0)),
+				str(right.get("verified_activities", 0))]
+		"v78_gang_war_finalize":
+			var final_result: Dictionary = payload.get("result", {}) if payload.get("result", {}) is Dictionary else {}
+			var final_state := "تعادل" if str(final_result.get("status", "")) == "draw" else "تم اعتماد الفائز"
+			_status.text = "تم إغلاق سجل الحرب #%s: %s. النقاط: %s مقابل %s." % [
+				str(final_result.get("war_id", "—")), final_state,
+				str(final_result.get("left_points", 0)), str(final_result.get("right_points", 0))]
+		"v77_gang_season_state":
+			var rank_value: Variant = payload.get("rank", null)
+			var rank_text := str(rank_value) if rank_value != null else "غير مصنف"
+			var previous_rank_value: Variant = payload.get("previous_rank", null)
+			var previous_rank_text := str(previous_rank_value) if previous_rank_value != null else "خارج المراكز الثلاثة"
+			var reward_state := "تم الاستلام" if bool(payload.get("claimed", false)) else ("مؤهل للجائزة" if bool(payload.get("claimable", false)) else "لا توجد جائزة مستحقة")
+			var season_board: Array = payload.get("leaderboard", []) if payload.get("leaderboard", []) is Array else []
+			var season_lines: Array[String] = []
+			for entry in season_board.slice(0, 3):
+				season_lines.append("%s. %s — %s نقطة" % [
+					str(entry.get("place", "—")), str(entry.get("gang_name", "عصابة")),
+					str(entry.get("points", 0))])
+			_status.text = "الموسم الحالي %s | ترتيبك: %s | النقاط: %s | الأنشطة: %s\nجائزة الموسم السابق %s: المركز %s | %s\n%s" % [
+				str(payload.get("season_key", "—")), rank_text, str(payload.get("points", 0)),
+				str(payload.get("completed_activities", 0)), str(payload.get("previous_season_key", "—")),
+				previous_rank_text, reward_state, "\n".join(season_lines)]
+		"v77_gang_season_claim":
+			var reward: Dictionary = payload.get("reward", {}) if payload.get("reward", {}) is Dictionary else {}
+			_status.text = "تم استلام جائزة المركز %s: %s نقداً، %s ألماس، %s نفوذ." % [
+				str(payload.get("place", "—")), str(reward.get("cash", 0)),
+				str(reward.get("diamonds", 0)), str(reward.get("influence", 0))]
+			ApiClient.fetch_v77_gang_season()
 		"v73_gang_activity_complete":
 			_activity_id = 0
 			_activity_objectives.clear()
 			_current_objective_key = ""
 			_set_activity_waypoint({})
-			_status.text = "تم اعتماد النشاط ومكافآته."
+			var war_score: Dictionary = payload.get("war_score", {}) if payload.get("war_score", {}) is Dictionary else {}
+			_status.text = "تم اعتماد النشاط ومكافآته." + (" | أضيفت %s نقطة للحرب #%s." % [
+				str(war_score.get("points_added", 0)), str(war_score.get("war_id", "—"))]
+				if not war_score.is_empty() else "")
 			if not _inside:
 				visible = false
 		"v73_gang_daily_claim":

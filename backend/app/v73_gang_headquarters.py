@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import time
+import math
 from datetime import datetime, timezone
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
+from app.v78_gang_war_scoring import record_verified_activity
 
 
 HQ_COUNT = 6
@@ -15,6 +17,10 @@ RANKS = ("leader", "deputy", "captain", "coordinator", "warrior", "recruit")
 RANK_POWER = {name: index for index, name in enumerate(RANKS)}
 LEGACY_RANK = {"leader": "leader", "deputy": "deputy", "captain": "officer", "coordinator": "officer", "warrior": "member", "recruit": "member"}
 DISPLAY_RANK = {"leader": "leader", "deputy": "deputy", "officer": "captain", "member": "recruit"}
+ACTIVITY_POSITION_MAX_AGE_SECONDS = 15
+ACTIVITY_FIRST_OBJECTIVE_MIN_SECONDS = 8
+ACTIVITY_MAX_TRAVEL_SPEED_MPS = 9.0
+ACTIVITY_OBJECTIVE_INTERACTION_SECONDS = 4
 ACTIVITIES = {
     "industrial": {"name": "المنطقة الصناعية", "risk": "high", "seconds": 180, "influence": 180, "cash": 900, "diamonds": 3},
     "smuggling": {"name": "منطقة التهريب", "risk": "medium", "seconds": 120, "influence": 110, "cash": 600, "diamonds": 2},
@@ -102,6 +108,10 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
         """CREATE TABLE IF NOT EXISTS v73_gang_daily_claims (
             gang_id INTEGER PRIMARY KEY, claimed_at INTEGER NOT NULL,
             cash INTEGER NOT NULL, diamonds INTEGER NOT NULL, influence INTEGER NOT NULL)""",
+        """CREATE TABLE IF NOT EXISTS v75_gang_objective_snapshots (
+            objective_id INTEGER PRIMARY KEY, activity_id INTEGER NOT NULL,
+            account_id INTEGER NOT NULL, x FLOAT NOT NULL, z FLOAT NOT NULL,
+            recorded_at INTEGER NOT NULL)""",
         f"""CREATE TABLE IF NOT EXISTS v73_gang_activity_objectives (
             id {id_column}, activity_id INTEGER NOT NULL,
             objective_key VARCHAR(40) NOT NULL, title VARCHAR(120) NOT NULL,
@@ -175,11 +185,21 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
         return {"version": "V73", "headquarters_count": HQ_COUNT, "rooms_per_headquarters": ROOMS_PER_HQ,
                 "total_private_rooms": HQ_COUNT * ROOMS_PER_HQ, "ranks": list(RANKS),
                 "activities": ACTIVITIES, "store": STORE,
+                "activity_integrity": {"position_max_age_seconds": ACTIVITY_POSITION_MAX_AGE_SECONDS,
+                    "first_objective_min_seconds": ACTIVITY_FIRST_OBJECTIVE_MIN_SECONDS,
+                    "max_travel_speed_mps": ACTIVITY_MAX_TRAVEL_SPEED_MPS,
+                    "interaction_seconds": ACTIVITY_OBJECTIVE_INTERACTION_SECONDS,
+                    "ordered_objectives": True},
                 "entry_policy": "one_main_entrance_routes_active_member_to_private_gang_room"}
 
     @app.post("/v73/gangs/hq/enter")
     def v73_enter_hq(account=Depends(current_account), db=Depends(db_dep)):
         gang = require_gang(db, account.id)
+        # V76 lockdown is authoritative: the client cannot bypass this entrance gate.
+        security = one(db, "SELECT lockdown FROM v76_gang_security_state WHERE gang_id=:g",
+                       g=gang["gang_id"])
+        if security and int(security["lockdown"]) == 1:
+            raise HTTPException(423, "Gang headquarters is under security lockdown")
         result = payload(db, gang)
         db.commit()
         return {"success": True, "destination": result}
@@ -306,7 +326,9 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
         now = int(time.time())
         if now - int(run["started_at"]) < 30:
             raise HTTPException(409, "Training minimum duration not reached")
-        score = min(100, max(10, (now - int(run["started_at"])) // 2))
+        # Attendance only: elapsed time is not a weapon-hit or skill score.
+        # Engine-verified target events are a separate pending integration.
+        score = 10
         changed = db.execute(text("""UPDATE v73_gang_training SET completed_at=:t,score=:s,reward_claimed=1
             WHERE id=:i AND completed_at IS NULL AND reward_claimed=0"""),
             {"t": now, "s": score, "i": training_id})
@@ -316,7 +338,9 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
         db.execute(text("UPDATE v73_gang_economy SET influence=influence+:s,updated_at=:t WHERE gang_id=:g"),
                    {"s": score, "t": now, "g": gang["gang_id"]})
         db.commit()
-        return {"success": True, "score": score, "influence_earned": score}
+        return {"success": True, "score": score, "score_type": "attendance",
+                "score_basis": "fixed_session_completion_pending_engine_verified_hits",
+                "influence_earned": score}
 
     @app.post("/v73/gangs/activities/start")
     def v73_activity_start(data: ActivityIn, account=Depends(current_account), db=Depends(db_dep)):
@@ -367,6 +391,7 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
             i=activity_id, o=objective["order_index"])
         if int(previous["n"]) > 0:
             raise HTTPException(409, "Complete the previous objective first")
+        now = int(time.time())
         state = one(db, "SELECT x,y,z,updated_at FROM player_states WHERE account_id=:a", a=account.id)
         if not state:
             raise HTTPException(409, "Live world position is required for activity objectives")
@@ -375,16 +400,50 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
             updated_at = datetime.fromisoformat(updated_at.replace("Z", "+00:00"))
         if updated_at.tzinfo is None:
             updated_at = updated_at.replace(tzinfo=timezone.utc)
-        if (datetime.now(timezone.utc) - updated_at).total_seconds() > 45:
-            raise HTTPException(409, "Your live world position is stale; reconnect and retry")
-        distance_sq = (float(state["x"]) - float(objective["target_x"])) ** 2 + (float(state["z"]) - float(objective["target_z"])) ** 2
-        if distance_sq > float(objective["radius"]) ** 2:
+        position_age = (datetime.now(timezone.utc) - updated_at).total_seconds()
+        if position_age < -5 or position_age > ACTIVITY_POSITION_MAX_AGE_SECONDS:
+            raise HTTPException(409, "Your live world position is stale or has an invalid timestamp; reconnect and retry")
+        player_x, player_y, player_z = float(state["x"]), float(state["y"]), float(state["z"])
+        if not all(math.isfinite(value) for value in (player_x, player_y, player_z)):
+            raise HTTPException(403, "Invalid world position cannot confirm an activity objective")
+        distance = math.hypot(player_x - float(objective["target_x"]), player_z - float(objective["target_z"]))
+        if distance > float(objective["radius"]):
             raise HTTPException(403, "Move to the objective marker before confirming it")
-        now = int(time.time())
+
+        # Use the server-observed position at the previous objective completion,
+        # not only the configured marker, as the origin of the next travel interval.
+        previous_objective = one(db, """SELECT o.completed_at,o.target_x,o.target_z,
+                s.x AS completed_x,s.z AS completed_z
+            FROM v73_gang_activity_objectives o
+            LEFT JOIN v75_gang_objective_snapshots s ON s.objective_id=o.id
+            WHERE o.activity_id=:i AND o.order_index<:o AND o.completed_at IS NOT NULL
+            ORDER BY o.order_index DESC LIMIT 1""", i=activity_id, o=objective["order_index"])
+        if previous_objective:
+            anchor_at = int(previous_objective["completed_at"])
+            origin_x = previous_objective["completed_x"]
+            origin_z = previous_objective["completed_z"]
+            if origin_x is None or origin_z is None:
+                origin_x, origin_z = previous_objective["target_x"], previous_objective["target_z"]
+            route_distance = math.hypot(player_x - float(origin_x), player_z - float(origin_z))
+            required_gap = max(ACTIVITY_OBJECTIVE_INTERACTION_SECONDS + 2,
+                int(math.ceil(route_distance / ACTIVITY_MAX_TRAVEL_SPEED_MPS)) + ACTIVITY_OBJECTIVE_INTERACTION_SECONDS)
+        else:
+            anchor_at = int(run["started_at"])
+            required_gap = ACTIVITY_FIRST_OBJECTIVE_MIN_SECONDS
+        elapsed_since_anchor = now - anchor_at
+        if elapsed_since_anchor < required_gap:
+            wait_seconds = required_gap - elapsed_since_anchor
+            raise HTTPException(409, f"Objective pacing limit: wait {wait_seconds} more seconds before confirming")
+
         changed = db.execute(text("""UPDATE v73_gang_activity_objectives SET completed_at=:t
             WHERE id=:id AND completed_at IS NULL"""), {"t": now, "id": objective["id"]})
         if changed.rowcount != 1:
             raise HTTPException(409, "Objective already processed")
+        db.execute(text("""INSERT INTO v75_gang_objective_snapshots
+            (objective_id,activity_id,account_id,x,z,recorded_at)
+            VALUES(:o,:i,:a,:x,:z,:t) ON CONFLICT(objective_id) DO NOTHING"""),
+            {"o": objective["id"], "i": activity_id, "a": account.id,
+             "x": player_x, "z": player_z, "t": now})
         remaining = one(db, """SELECT COUNT(*) AS n FROM v73_gang_activity_objectives
             WHERE activity_id=:i AND completed_at IS NULL""", i=activity_id)
         next_objective = one(db, """SELECT objective_key AS key,title,order_index,target_x,target_z,radius
@@ -392,6 +451,8 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
             ORDER BY order_index LIMIT 1""", i=activity_id)
         db.commit()
         return {"success": True, "completed_objective": objective_key,
+                "minimum_gap_seconds": required_gap,
+                "position_max_age_seconds": ACTIVITY_POSITION_MAX_AGE_SECONDS,
                 "remaining_objectives": int(remaining["n"]),
                 "next_objective": dict(next_objective) if next_objective else None}
 
@@ -422,9 +483,14 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
         db.execute(text("""UPDATE v73_gang_economy SET influence=influence+:i,cash=cash+:c,
             diamonds=diamonds+:d,updated_at=:t WHERE gang_id=:g"""),
             {"i": reward["influence"], "c": reward["cash"], "d": reward["diamonds"], "t": now, "g": gang["gang_id"]})
+        # V78: only this server-validated completed activity can award formal war points.
+        war_score = record_verified_activity(db, activity_id=activity_id,
+            gang_id=gang["gang_id"], account_id=account.id,
+            activity_key=run["activity_key"], completed_at=now)
         db.commit()
         return {"success": True, "activity_key": run["activity_key"],
-                "rewards": {"influence": reward["influence"], "cash": reward["cash"], "diamonds": reward["diamonds"]}}
+                "rewards": {"influence": reward["influence"], "cash": reward["cash"], "diamonds": reward["diamonds"]},
+                "war_score": war_score}
 
     @app.post("/v73/gangs/daily/claim")
     def v73_daily_claim(account=Depends(current_account), db=Depends(db_dep)):
@@ -474,12 +540,12 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
             FROM v73_gang_activities a JOIN profiles ac ON ac.account_id=a.account_id
             WHERE a.status='completed' GROUP BY a.account_id,ac.display_name""")).mappings().all()
         training = db.execute(text("""SELECT t.account_id,ac.display_name,
-            COUNT(*) AS sessions,COALESCE(SUM(t.score),0) AS training_score
+            COUNT(*) AS sessions,COALESCE(SUM(t.score),0) AS attendance_points
             FROM v73_gang_training t JOIN profiles ac ON ac.account_id=t.account_id
             WHERE t.completed_at IS NOT NULL GROUP BY t.account_id,ac.display_name""")).mappings().all()
         return {"top_activity": sorted([dict(x) for x in activity], key=lambda x:x["completed_activities"], reverse=True)[:50],
                 "top_diamonds": sorted([dict(x) for x in activity], key=lambda x:x["diamonds"], reverse=True)[:50],
-                "top_training": sorted([dict(x) for x in training], key=lambda x:x["training_score"], reverse=True)[:50]}
+                "top_training": sorted([dict(x) for x in training], key=lambda x:x["attendance_points"], reverse=True)[:50]}
 
     @app.get("/v73/gangs/activities/active")
     def v73_active_activity(account=Depends(current_account), db=Depends(db_dep)):
