@@ -1653,7 +1653,7 @@ func v64_gang_top(limit: int = 50) -> Error:
     return _send("v64_gang_top", "/v64/gangs/top?limit=" + str(clampi(limit, 1, 100)), HTTPClient.METHOD_GET, {}, true)
 
 func v64_gang_boards(limit: int = 20) -> Error:
-    return _send("v64_gang_boards", "/v64/gangs/boards?limit=" + str(clampi(limit, 1, 100)), HTTPClient.METHOD_GET, {}, true)
+    return _send("v64_gang_boards", "/v65/gangs/boards?limit=" + str(clampi(limit, 1, 100)), HTTPClient.METHOD_GET, {}, true)
 
 func v64_gang_deposit(amount: int, reference: String) -> Error:
     if amount <= 0 or amount > 1000000 or reference.strip_edges().length() < 12:
