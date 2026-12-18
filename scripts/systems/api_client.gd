@@ -1526,6 +1526,44 @@ func fetch_v77_gang_season() -> Error:
 func claim_v77_gang_season_prize() -> Error:
     return _send("v77_gang_season_claim", "/v77/gangs/season/claim", HTTPClient.METHOD_POST, {}, true)
 
+
+# V77: gang diplomacy and weekly season settlement.
+func fetch_v77_gang_diplomacy() -> Error:
+    return _send("v77_gang_diplomacy", "/v77/gangs/diplomacy", HTTPClient.METHOD_GET, {}, true)
+
+func propose_v77_gang_alliance(target_gang_id: int) -> Error:
+    if target_gang_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v77_gang_alliance_propose", "/v77/gangs/alliances/propose", HTTPClient.METHOD_POST, {"target_gang_id":target_gang_id}, true)
+
+func accept_v77_gang_alliance(alliance_id: int) -> Error:
+    if alliance_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v77_gang_alliance_accept", "/v77/gangs/alliances/" + str(alliance_id) + "/accept", HTTPClient.METHOD_POST, {}, true)
+
+func end_v77_gang_alliance(alliance_id: int) -> Error:
+    if alliance_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v77_gang_alliance_end", "/v77/gangs/alliances/" + str(alliance_id) + "/end", HTTPClient.METHOD_POST, {}, true)
+
+func propose_v77_gang_war(target_gang_id: int) -> Error:
+    if target_gang_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v77_gang_war_propose", "/v77/gangs/wars/propose", HTTPClient.METHOD_POST, {"target_gang_id":target_gang_id}, true)
+
+func accept_v77_gang_war(war_id: int) -> Error:
+    if war_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v77_gang_war_accept", "/v77/gangs/wars/" + str(war_id) + "/accept", HTTPClient.METHOD_POST, {}, true)
+
+func reject_v77_gang_war(war_id: int) -> Error:
+    if war_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v77_gang_war_reject", "/v77/gangs/wars/" + str(war_id) + "/reject", HTTPClient.METHOD_POST, {}, true)
+
+func fetch_v77_gang_season() -> Error:
+    return _send("v77_gang_season_current", "/v77/gangs/seasons/current", HTTPClient.METHOD_GET, {}, true)
+
+func fetch_v77_gang_season_history() -> Error:
+    return _send("v77_gang_season_history", "/v77/gangs/seasons/history", HTTPClient.METHOD_GET, {}, true)
+
+func claim_v77_gang_previous_season() -> Error:
+    return _send("v77_gang_season_claim", "/v77/gangs/seasons/previous/claim", HTTPClient.METHOD_POST, {}, true)
+
 func fetch_v73_gang_active_activity() -> Error:
     return _send("v73_gang_active_activity", "/v73/gangs/activities/active", HTTPClient.METHOD_GET, {}, true)
 
