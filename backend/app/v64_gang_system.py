@@ -43,9 +43,9 @@ SHOP = {
     "rifle_ammo_box": {"currency": "treasury", "cost": 6500, "category": "supply", "stock_item": "rifle_ammo", "stock_quantity": 120},
     "medical_kit_crate": {"currency": "treasury", "cost": 2500, "category": "supply", "stock_item": "medical_kit", "stock_quantity": 5},
     "armor_vest_crate": {"currency": "treasury", "cost": 8000, "category": "supply", "stock_item": "armor_vest", "stock_quantity": 2},
-    "weapon_attachment_slot": {"currency": "diamonds", "cost": 25, "category": "weapon"},
+    "weapon_attachment_slot": {"currency": "diamonds", "cost": 25, "category": "weapon", "stock_item": "weapon_attachment_slot_token", "stock_quantity": 1},
     "gang_uniform_pack": {"currency": "treasury", "cost": 15000, "category": "clothing", "stock_item": "gang_uniform_token", "stock_quantity": 6},
-    "vehicle_livery_pack": {"currency": "treasury", "cost": 30000, "category": "vehicle"},
+    "vehicle_livery_pack": {"currency": "treasury", "cost": 30000, "category": "vehicle", "stock_item": "vehicle_livery_token", "stock_quantity": 1},
 }
 ACTIVITY_SITES = {
     "industrial_complex": {"difficulty": "hard", "npc_profile": "armed_guards", "influence_band": "high",
