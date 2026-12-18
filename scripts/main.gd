@@ -1601,7 +1601,7 @@ func _show_quick_fine_dialog(target_id: int, display_name: String) -> void:
         if reason.text.strip_edges().length() < 3:
             _set_status("اكتب سبب المخالفة قبل التأكيد.")
             return
-        var category_name := ["جنحة", "انتهاك", "جناية"][category.get_selected_id()]
+        var category_name: String = ["جنحة", "انتهاك", "جناية"][category.get_selected_id()]
         var full_reason := "%s | رقم %s | %s" % [category_name, clean_code, reason.text.strip_edges()]
         var err: Error = ApiClient.issue_v23_police_fine(target_id, full_reason, int(amount.value))
         if err == OK:
