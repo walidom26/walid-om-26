@@ -273,11 +273,15 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
         if not row or int(row["quantity"]) < data.quantity:
             raise HTTPException(409, "You do not hold that quantity in gang custody")
         changed = db.execute(text("""UPDATE v81_storage_custody SET quantity=quantity-:qty,updated_at=:now
-            WHERE gang_id=:gang AND account_id=:actor AND item_key=:item AND quantity>=:qty"""),
+            WHERE gang_id=:gang AND account_id=:actor AND item_key=:item AND quantity>:qty"""),
             {"qty": data.quantity, "now": int(time.time()), "gang": gang["gang_id"],
              "actor": account.id, "item": data.item_key})
         if changed.rowcount != 1:
-            raise HTTPException(409, "Custody changed; refresh and retry")
+            deleted = db.execute(text("""DELETE FROM v81_storage_custody
+                WHERE gang_id=:gang AND account_id=:actor AND item_key=:item AND quantity=:qty"""),
+                {"qty": data.quantity, "gang": gang["gang_id"], "actor": account.id, "item": data.item_key})
+            if deleted.rowcount != 1:
+                raise HTTPException(409, "Custody changed; refresh and retry")
         change_stock(db, gang["gang_id"], data.item_key, "vault", data.quantity)
         sync_legacy_inventory(db, gang["gang_id"], data.item_key)
         log(db, gang["gang_id"], account.id, "returned_by_member", data.item_key,
@@ -297,11 +301,15 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
         if not row or int(row["quantity"]) < data.quantity:
             raise HTTPException(409, "Member custody does not contain the requested quantity")
         changed = db.execute(text("""UPDATE v81_storage_custody SET quantity=quantity-:qty,updated_at=:now
-            WHERE gang_id=:gang AND account_id=:target AND item_key=:item AND quantity>=:qty"""),
+            WHERE gang_id=:gang AND account_id=:target AND item_key=:item AND quantity>:qty"""),
             {"qty": data.quantity, "now": int(time.time()), "gang": gang["gang_id"],
              "target": data.account_id, "item": data.item_key})
         if changed.rowcount != 1:
-            raise HTTPException(409, "Custody changed; refresh and retry")
+            deleted = db.execute(text("""DELETE FROM v81_storage_custody
+                WHERE gang_id=:gang AND account_id=:target AND item_key=:item AND quantity=:qty"""),
+                {"qty": data.quantity, "gang": gang["gang_id"], "target": data.account_id, "item": data.item_key})
+            if deleted.rowcount != 1:
+                raise HTTPException(409, "Custody changed; refresh and retry")
         change_stock(db, gang["gang_id"], data.item_key, "vault", data.quantity)
         sync_legacy_inventory(db, gang["gang_id"], data.item_key)
         log(db, gang["gang_id"], account.id, "custody_reclaimed", data.item_key,
