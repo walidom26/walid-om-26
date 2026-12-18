@@ -92,6 +92,7 @@ func build_world() -> void:
 	_create_republican_guard_island()
 	_register_region_catalog()
 	_create_onestate_capture_points()
+	_create_gang_influence_points()
 	_load_city_reserved_positions()
 	_create_complete_city()
 	_create_civic_faction_landmarks()
@@ -2036,6 +2037,56 @@ func _create_onestate_capture_points() -> void:
 			service.call("register_zone", config)
 		if service != null and service.has_method("bind_zone_area"):
 			service.call("bind_zone_area", area, zone_id)
+
+
+## Separate gang influence nodes, distributed around gang districts.
+## They are not public capture circles and never move the mountain/city/port capture points.
+func _create_gang_influence_points() -> void:
+	var points: Array[Dictionary] = [
+		{"id":"market_district","name":"نفوذ السوق","position":Vector3(700.0, 0.0, 650.0)},
+		{"id":"industrial_zone","name":"نفوذ المنطقة الصناعية","position":Vector3(-2600.0, 0.0, 900.0)},
+		{"id":"old_town","name":"نفوذ المدينة القديمة","position":Vector3(-900.0, 0.0, 1500.0)},
+		{"id":"harbor","name":"نفوذ الواجهة البحرية","position":Vector3(-5000.0, 0.0, 800.0)},
+		{"id":"harbor_warehouse","name":"نفوذ المستودعات","position":Vector3(-4900.0, 0.0, -700.0)},
+		{"id":"hillside_outpost","name":"نفوذ المرتفعات","position":Vector3(-2500.0, 0.0, -1800.0)},
+		{"id":"north_residential","name":"نفوذ الأحياء الشمالية","position":Vector3(1100.0, 0.0, -1600.0)},
+		{"id":"south_plaza","name":"نفوذ الساحة الجنوبية","position":Vector3(1600.0, 0.0, 2800.0)}
+	]
+	for point in points:
+		var marker := Node3D.new()
+		marker.name = "GangInfluence_" + str(point["id"])
+		marker.position = point["position"]
+		marker.add_to_group("gang_influence_points")
+		marker.add_to_group("gang_territory")
+		marker.set_meta("territory_key", str(point["id"]))
+		marker.set_meta("territory_system", "gang_influence_only")
+		marker.set_meta("public_capture_point", false)
+		marker.set_meta("interaction_radius_m", 120.0)
+		var ring := MeshInstance3D.new()
+		ring.name = "GangInfluenceRing"
+		var torus := TorusMesh.new()
+		torus.inner_radius = 5.2
+		torus.outer_radius = 5.8
+		ring.mesh = torus
+		var material := StandardMaterial3D.new()
+		material.albedo_color = Color("#b88b42")
+		material.emission_enabled = true
+		material.emission = Color("#8c642d")
+		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		ring.material_override = material
+		ring.position.y = 0.12
+		marker.add_child(ring)
+		var label := Label3D.new()
+		label.name = "GangInfluenceLabel"
+		label.text = str(point["name"])
+		label.position.y = 2.4
+		label.font_size = 18
+		label.outline_size = 5
+		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		label.modulate = Color("#e2c27a")
+		marker.add_child(label)
+		add_child(marker)
+
 
 
 func _create_capture_zone_boundary(area: Area3D, zone_id: String, radius: float, outer_radius: float) -> void:
