@@ -125,6 +125,8 @@ func show_members(payload: Dictionary) -> void:
         var ranks := ["leader", "deputy", "commander", "coordinator", "fighter", "recruit"]
         for value in ranks:
             rank.add_item(value)
+        var current_rank_index := ranks.find(str(member.get("rank", "recruit")))
+        rank.select(maxi(0, current_rank_index))
         row.add_child(rank)
         var apply := Button.new()
         apply.text = "تحديث"
