@@ -108,3 +108,20 @@ def test_every_gang_rank_can_train_but_recruits_cannot_withdraw_stock():
     assert all("training.participate" in CAPABILITIES[rank] for rank in RANKS)
     assert "stock.withdraw" not in CAPABILITIES["recruit"]
     assert all("stock.withdraw" in CAPABILITIES[rank] for rank in RANKS[:-1])
+
+
+
+def test_stock_withdrawal_reference_is_unique_and_payload_requires_reference():
+    engine = make_db()
+    with Session(engine) as db:
+        db.add(GangStockWithdrawal(reference="gangstock:cycle:account:001",
+            gang_id=14, account_id=77, item_key="smg_ammo", quantity=30, created_at=100))
+        db.commit()
+        with pytest.raises(IntegrityError):
+            db.add(GangStockWithdrawal(reference="gangstock:cycle:account:001",
+                gang_id=14, account_id=77, item_key="smg_ammo", quantity=30, created_at=101))
+            db.commit()
+    with pytest.raises(Exception):
+        StockWithdrawInput(item_key="smg_ammo", quantity=1)
+    valid = StockWithdrawInput(item_key="smg_ammo", quantity=1, reference="gangstock:valid:account:002")
+    assert valid.reference.startswith("gangstock:")
