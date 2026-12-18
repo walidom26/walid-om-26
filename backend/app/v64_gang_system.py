@@ -986,6 +986,29 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
                 db.delete(active)
             db.commit()
             raise HTTPException(409, "Training session expired")
+
+        # Claim the session with a conditional database write. FOR UPDATE is
+        # ignored by SQLite, so it cannot by itself prevent two finish requests
+        # from awarding the same session concurrently.
+        claimed = db.execute(
+            update(GangTrainingSession)
+            .where(
+                GangTrainingSession.session_id == data.session_id,
+                GangTrainingSession.account_id == account.id,
+                GangTrainingSession.gang_id == int(m["gang_id"]),
+                GangTrainingSession.status == "active",
+            )
+            .values(status="processing")
+            .execution_options(synchronize_session=False)
+        )
+        if claimed.rowcount != 1:
+            db.expire_all()
+            latest = db.get(GangTrainingSession, data.session_id)
+            if latest is not None and latest.account_id == account.id and latest.gang_id == int(m["gang_id"]) and latest.status == "completed":
+                return {"success": True, "duplicate": True}
+            raise HTTPException(409, "Training session is already being completed or is no longer active")
+
+        db.expire(session)
         day_key = datetime.fromtimestamp(now(), timezone.utc).astimezone(GAME_TZ).date().isoformat()
         daily = db.scalar(select(GangTraining).where(
             GangTraining.account_id == account.id, GangTraining.day_key == day_key
