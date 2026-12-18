@@ -219,6 +219,7 @@ func manage_v42_faction_member(action: String, target_account_id: int, reason: S
         "promote": "/v42/factions/members/promote",
         "demote": "/v42/factions/members/demote",
         "reprimand": "/v42/factions/members/reprimand",
+        "resign": "/v42/factions/members/resign",
         "expel": "/v42/factions/members/expel",
         "expel_permanent": "/v42/factions/members/expel-permanent"
     }
