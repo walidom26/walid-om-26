@@ -478,6 +478,23 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
                 "top_diamonds": sorted([dict(x) for x in activity], key=lambda x:x["diamonds"], reverse=True)[:50],
                 "top_training": sorted([dict(x) for x in training], key=lambda x:x["training_score"], reverse=True)[:50]}
 
+    @app.get("/v73/gangs/activities/active")
+    def v73_active_activity(account=Depends(current_account), db=Depends(db_dep)):
+        gang = require_gang(db, account.id)
+        run = one(db, """SELECT id,activity_key,started_at FROM v73_gang_activities
+            WHERE gang_id=:g AND account_id=:a AND status='active' ORDER BY id DESC LIMIT 1""",
+            g=gang["gang_id"], a=account.id)
+        if not run:
+            return {"active": False}
+        objectives = [dict(x) for x in db.execute(text("""SELECT objective_key AS key,title,order_index,
+            target_x,target_z,radius,completed_at FROM v73_gang_activity_objectives
+            WHERE activity_id=:i ORDER BY order_index"""), {"i": run["id"]}).mappings().all()]
+        next_objective = next((x for x in objectives if x["completed_at"] is None), None)
+        return {"active": True, "activity_id": run["id"], "activity_key": run["activity_key"],
+                "started_at": run["started_at"], "objectives": objectives,
+                "next_objective": next_objective}
+
+
     @app.get("/v73/gangs/activities/history")
     def v73_activity_history(account=Depends(current_account), db=Depends(db_dep)):
         gang = require_gang(db, account.id)
