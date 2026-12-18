@@ -658,7 +658,7 @@ func fetch_gang_territories() -> Error:
 
 func capture_gang_territory(territory_key: String) -> Error:
     var safe_key := territory_key.strip_edges().to_lower()
-    if safe_key not in ["harbor_yard","desert_relay","north_market"]: return ERR_INVALID_PARAMETER
+    if safe_key not in ["market_district","industrial_zone","old_town","harbor","harbor_warehouse","hillside_outpost","north_residential","south_plaza"]: return ERR_INVALID_PARAMETER
     return _send("gang_territory_capture", "/gangs/territories/" + safe_key + "/capture", HTTPClient.METHOD_POST, {}, true)
 
 func claim_daily_reward() -> Error:
