@@ -52,6 +52,18 @@ func load_local() -> void:
                 if chat_item is Dictionary:
                     chat_history.append(chat_item.duplicate(true))
 
+func _property_actor_id() -> String:
+    # Prefer immutable identity claims when the authenticated account flow supplies them.
+    # Character name is retained only for legacy local saves without an account identifier.
+    var account_id := str(profile.get("account_id", "")).strip_edges()
+    if not account_id.is_empty():
+        return account_id
+    var character_id := str(profile.get("character_id", "")).strip_edges()
+    if not character_id.is_empty():
+        return character_id
+    var legacy_name := str(profile.get("name", "Citizen")).strip_edges()
+    return legacy_name if not legacy_name.is_empty() else "local_player"
+
 func save_local() -> bool:
     var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
     if file == null:
@@ -240,7 +252,7 @@ func attach_property_furniture_renderer(interior_root: Node3D, property_id: Stri
         var renderer := PROPERTY_FURNITURE_RENDERER.new() as Node3D
         renderer.name = "PropertyFurnitureRenderer"
         interior_root.add_child(renderer)
-        renderer.call("configure", property, str(profile.get("name", "Citizen")).strip_edges())
+        renderer.call("configure", property, _property_actor_id())
         renderer.property_changed.connect(save_local)
         property_furniture_renderers[property_id] = renderer
         return renderer
@@ -286,7 +298,7 @@ func _refresh_property_furniture_renderer(property_id: String) -> void:
         renderer.rebuild()
 
 func purchase_property_furniture(property_id: String, item_id: String, payment_method: String = "CASH") -> Dictionary:
-    var actor_id := str(profile.get("name", "Citizen")).strip_edges()
+    var actor_id := _property_actor_id()
     var accounts := {actor_id: {"cash": int(profile.get("cash", 0)), "bank": int(profile.get("bank", 0))}}
     for property in profile.get("properties", []):
         if str(property.get("id", "")) != property_id:
