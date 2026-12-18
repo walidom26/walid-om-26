@@ -1196,13 +1196,13 @@ func finish_gang_hq_entry() -> void:
 func _create_gang_room_interior(anchor: Node3D, hq_no: int, room_no: int, center: Vector3) -> void:
 	var room := Node3D.new()
 	room.name = "LuxuryGangInterior_%02d_%02d" % [hq_no, room_no]
-	room.position = center - anchor.get_parent().global_position
+	room.position = center
 	room.add_to_group("gang_private_room_interior")
 	room.set_meta("hq_no", hq_no)
 	room.set_meta("room_no", room_no)
 	room.set_meta("safe_zone", true)
 	room.set_meta("gang_id_server_authoritative", true)
-	anchor.add_child(room)
+	add_child(room)
 	var dark := _gang_room_material(Color("#111925"), 0.72, 0.28)
 	var wall := _gang_room_material(Color("#202b39"), 0.58, 0.34)
 	var gold := _gang_room_material(Color("#c7a15a"), 0.72, 0.25, 0.45)
