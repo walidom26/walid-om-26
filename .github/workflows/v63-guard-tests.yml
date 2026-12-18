@@ -64,6 +64,8 @@ on:
       - "backend/app/v24_systems.py"
       - "backend/tests/v24_test.py"
       - "scripts/systems/gang_hq_dashboard.gd"
+      - "scripts/systems/v24_service.gd"
+      - "backend/tests/test_v73_gang_headquarters.py"
       - "scripts/systems/api_client.gd"
       - "scripts/world_expansion.gd"
       - "scripts/systems/gang_guard_patrol.gd"
