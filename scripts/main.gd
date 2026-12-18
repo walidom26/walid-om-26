@@ -485,9 +485,9 @@ func _create_vehicle_market_markers() -> void:
 func _build_gang_activity_sites() -> void:
     # These PvE activity locations are deliberately separate from the three fixed public capture circles.
     var sites := [
-        {"key":"industrial_complex","title":"المجمع الصناعي • نشاط عصابات صعب","position":Vector3(-3150.0, 0.04, 1250.0)},
-        {"key":"smuggling_route","title":"مسار التهريب • نشاط عالي الخطورة","position":Vector3(-5600.0, 0.04, 1300.0)},
-        {"key":"resource_yard","title":"ساحة الموارد • نشاط الدوريات","position":Vector3(1500.0, 0.04, -2100.0)}
+        {"key":"industrial_complex","title":"المجمع الصناعي • نشاط عصابات صعب","position":Vector3(-3150.0, 0.04, 1250.0),"npc_profile":"armed_guards","roles":["army","swat"],"npc_count":6},
+        {"key":"smuggling_route","title":"مسار التهريب • نشاط عالي الخطورة","position":Vector3(-5600.0, 0.04, 1300.0),"npc_profile":"rival_npc_gangs","roles":["civilian","army"],"npc_count":8},
+        {"key":"resource_yard","title":"ساحة الموارد • نشاط الدوريات","position":Vector3(1500.0, 0.04, -2100.0),"npc_profile":"security_patrol","roles":["mechanic","police"],"npc_count":4}
     ]
     for site in sites:
         var key := str(site["key"])
@@ -498,6 +498,25 @@ func _build_gang_activity_sites() -> void:
         if is_instance_valid(zone):
             zone.set("detection_radius", 4.0)
             zone.set("zone_id", StringName("gang_activity_" + key))
+        # Licensed role NPC visuals are anchored to their own PvE site and tagged
+        # for the server-side activity controller; they are not public capture occupants.
+        for npc_index in range(int(site["npc_count"])):
+            var npc_anchor := Node3D.new()
+            npc_anchor.name = "GangActivityNPC_%s_%02d" % [key, npc_index + 1]
+            var angle := TAU * float(npc_index) / float(site["npc_count"])
+            npc_anchor.position = site["position"] + Vector3(cos(angle) * 22.0, 0.0, sin(angle) * 22.0)
+            npc_anchor.add_to_group("gang_activity_npcs")
+            npc_anchor.set_meta("activity_site_id", key)
+            npc_anchor.set_meta("npc_profile", str(site["npc_profile"]))
+            npc_anchor.set_meta("hostile_to_gangs", true)
+            npc_anchor.set_meta("server_spawned", true)
+            var role_ids: Array = site["roles"]
+            var role_id := str(role_ids[npc_index % role_ids.size()])
+            npc_anchor.set_meta("npc_role", role_id)
+            var npc_visual := RoleNpcAssetLibrary.instantiate_visual(role_id)
+            if is_instance_valid(npc_visual):
+                npc_anchor.add_child(npc_visual)
+            add_child(npc_anchor)
 
 func _on_interaction_zone_activated(zone_id: StringName, action_key: StringName, payload: Dictionary) -> void:
     if action_key == &"landmark_entry":
