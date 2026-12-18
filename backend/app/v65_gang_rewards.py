@@ -132,6 +132,19 @@ class ActivityInput(BaseModel):
     outcome: str
 
 
+
+
+def calculate_public_surprise_reward(zone_id: str, surprise_type: str) -> dict[str, int]:
+    """Return the exact per-member and shared-gang reward for a scheduled surprise."""
+    if zone_id not in PUBLIC_CAPTURE_REWARDS or surprise_type not in SURPRISE_TYPES:
+        raise ValueError("Unknown public capture surprise")
+    base = PUBLIC_CAPTURE_REWARDS[zone_id]
+    if surprise_type == "double":
+        return {"cash": base["cash"] * 2, "gold": 0, "influence": base["influence"] * 2}
+    if surprise_type == "special":
+        return {"cash": base["cash"], "gold": 5, "influence": base["influence"]}
+    return {"cash": 0, "gold": 20, "influence": 0}
+
 def register_v65_gang_rewards(app: FastAPI, engine, SessionLocal, Profile, WalletTransaction,
                               GoldWallet, EconomyLedger, FactionMembership) -> None:
     RewardBase.metadata.create_all(engine)
@@ -385,33 +398,21 @@ def register_v65_gang_rewards(app: FastAPI, engine, SessionLocal, Profile, Walle
                     continue
                 gang_id = int(state.gang_id)
                 members = active_gang_members(db, gang_id)
-                base = PUBLIC_CAPTURE_REWARDS[surprise.zone_id]
+                surprise_reward = calculate_public_surprise_reward(surprise.zone_id, surprise.surprise_type)
                 for account_id in members:
-                    if surprise.surprise_type == "double":
-                        pay_cash(db, account_id, base["cash"],
-                            f"surprise:{surprise.zone_id}:{day_key}:double:{account_id}",
-                            "gang_surprise_double:" + surprise.zone_id, surprise.zone_id,
-                            gang_id, "surprise_double")
-                    elif surprise.surprise_type == "special":
-                        pay_cash(db, account_id, base["cash"],
-                            f"surprise:{surprise.zone_id}:{day_key}:special_cash:{account_id}",
-                            "gang_surprise_special:" + surprise.zone_id, surprise.zone_id,
-                            gang_id, "surprise_special")
-                        pay_gold(db, account_id, 5,
-                            f"surprise:{surprise.zone_id}:{day_key}:special_gold:{account_id}",
-                            surprise.zone_id, gang_id, "surprise_special")
-                    else:
-                        pay_gold(db, account_id, 20,
-                            f"surprise:{surprise.zone_id}:{day_key}:gold:{account_id}",
-                            surprise.zone_id, gang_id, "surprise_gold")
-                if surprise.surprise_type == "double":
-                    add_gang_influence(db, gang_id, base["influence"],
-                        f"surprise:{surprise.zone_id}:{day_key}:double_influence",
-                        "daily_surprise_double:" + surprise.zone_id)
-                elif surprise.surprise_type == "special":
-                    add_gang_influence(db, gang_id, base["influence"],
-                        f"surprise:{surprise.zone_id}:{day_key}:special_influence",
-                        "daily_surprise_special:" + surprise.zone_id)
+                    if surprise_reward["cash"]:
+                        pay_cash(db, account_id, surprise_reward["cash"],
+                            f"surprise:{surprise.zone_id}:{day_key}:{surprise.surprise_type}:cash:{account_id}",
+                            "gang_surprise_" + surprise.surprise_type + ":" + surprise.zone_id,
+                            surprise.zone_id, gang_id, "surprise_" + surprise.surprise_type)
+                    if surprise_reward["gold"]:
+                        pay_gold(db, account_id, surprise_reward["gold"],
+                            f"surprise:{surprise.zone_id}:{day_key}:{surprise.surprise_type}:gold:{account_id}",
+                            surprise.zone_id, gang_id, "surprise_" + surprise.surprise_type)
+                if surprise_reward["influence"]:
+                    add_gang_influence(db, gang_id, surprise_reward["influence"],
+                        f"surprise:{surprise.zone_id}:{day_key}:{surprise.surprise_type}:influence",
+                        "daily_surprise_" + surprise.surprise_type + ":" + surprise.zone_id)
                 surprise.status = "fired"
                 surprise.fired_at = now
                 fired_surprises += 1
