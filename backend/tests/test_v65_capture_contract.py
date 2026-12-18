@@ -193,3 +193,16 @@ def test_gang_entry_exit_returns_to_server_assigned_headquarters():
                        "-1070.0, 0.0, 180.0", "180.0, 0.0, 2680.0",
                        "2680.0, 0.0, 2680.0", "-2320.0, 0.0, -2320.0"]:
         assert coordinate in main
+
+
+
+def test_gang_treasury_deposit_is_available_from_the_private_room_dashboard():
+    dashboard = (ROOT / "scripts/systems/gang_room_dashboard.gd").read_text(encoding="utf-8")
+    api = (ROOT / "scripts/systems/api_client.gd").read_text(encoding="utf-8")
+    main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
+    backend = (ROOT / "backend/app/v64_gang_system.py").read_text(encoding="utf-8")
+    assert "func _deposit_to_gang(" in dashboard
+    assert "ApiClient.v64_gang_deposit(amount, reference)" in dashboard
+    assert "func v64_gang_deposit(amount: int, reference: String)" in api
+    assert '"v64_gang_deposit":' in main
+    assert '"/v64/gangs/treasury/deposit"' in backend
