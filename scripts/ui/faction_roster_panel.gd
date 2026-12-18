@@ -98,10 +98,11 @@ func _build_ui() -> void:
     self_leave_status_button = Button.new()
     self_leave_status_button.text = "حالة الإجازة"
     self_leave_status_button.pressed.connect(_refresh_own_leave_status)
-    self_actions.add_child(self_leave_status_button)
     self_resign_button.visible = false
     self_leave_button.visible = false
     column.add_child(self_actions)
+    self_leave_status_button.visible = false
+    column.add_child(self_leave_status_button)
     points_progress = ProgressBar.new()
     points_progress.custom_minimum_size = Vector2(0, 14)
     points_progress.show_percentage = false
