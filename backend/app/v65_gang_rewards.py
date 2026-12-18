@@ -355,6 +355,156 @@ def register_v65_gang_rewards(app: FastAPI, engine, SessionLocal, Profile, Walle
                     "base_cash_per_recipient": reward["cash"],
                     "gang_influence_awarded": reward["influence"] if data.owner_kind == "gang" else 0}
 
+    @app.get("/internal/v65/capture/state")
+    def internal_capture_state(x_wise_game_server_token: str | None = Header(default=None)):
+        require_game_server(x_wise_game_server_token)
+        with SessionLocal() as db:
+            states = db.scalars(select(CaptureState).order_by(CaptureState.zone_id)).all()
+            zones = []
+            for state in states:
+                metadata = {}
+                if state.owner_kind == "government":
+                    metadata = {"faction_id": state.owner_key}
+                elif state.owner_kind == "gang" and state.gang_id is not None:
+                    gang = db.execute(text(
+                        "SELECT name,tag,color,logo FROM v24_gangs WHERE id=:g"),
+                        {"g": state.gang_id}).mappings().first()
+                    if gang:
+                        metadata = {"gang_id": int(state.gang_id), "gang_name": str(gang["name"]),
+                                    "gang_tag": str(gang["tag"] or ""),
+                                    "gang_color": str(gang["color"] or ""),
+                                    "gang_logo": str(gang["logo"] or "")}
+                zones.append({"zone_id": state.zone_id, "owner_kind": state.owner_kind,
+                              "owner_key": state.owner_key, "gang_id": state.gang_id,
+                              "last_periodic_at": int(state.last_periodic_at),
+                              "owner_metadata": metadata})
+            return {"success": True, "zones": zones}
+
+    @app.post("/internal/v65/rewards/tick")
+    def internal_rewards_tick(x_wise_game_server_token: str | None = Header(default=None)):
+        require_game_server(x_wise_game_server_token)
+        now = clock()
+        local_now = datetime.fromtimestamp(now, GAME_TZ)
+        day_key = local_now.strftime("%Y-%m-%d")
+        day_start = int(local_now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
+        paid_periods = 0
+        fired_surprises = 0
+        daily_activity_rewards = 0
+        with SessionLocal() as db:
+            ensure_surprises(db, day_key, day_start)
+            db.flush()
+            due = db.scalars(select(DailySurprise).where(
+                DailySurprise.day_key == day_key,
+                DailySurprise.status == "pending",
+                DailySurprise.due_at <= now
+            ).order_by(DailySurprise.due_at, DailySurprise.zone_id, DailySurprise.surprise_type)
+             .with_for_update()).all()
+            for surprise in due:
+                owner_event = db.scalar(select(CaptureEvent).where(
+                    CaptureEvent.zone_id == surprise.zone_id,
+                    CaptureEvent.captured_at <= surprise.due_at
+                ).order_by(CaptureEvent.captured_at.desc(), CaptureEvent.event_id.desc()).limit(1))
+                if owner_event is not None:
+                    if owner_event.owner_kind != "gang" or owner_event.gang_id is None:
+                        surprise.status = "skipped"
+                        surprise.fired_at = now
+                        continue
+                    gang_id = int(owner_event.gang_id)
+                else:
+                    legacy_state = db.get(CaptureState, surprise.zone_id)
+                    if (legacy_state is None or legacy_state.owner_kind != "gang"
+                            or legacy_state.gang_id is None or int(legacy_state.captured_at) > surprise.due_at):
+                        surprise.status = "skipped"
+                        surprise.fired_at = now
+                        continue
+                    gang_id = int(legacy_state.gang_id)
+                members = active_gang_members(db, gang_id)
+                if not members:
+                    surprise.status = "skipped"
+                    surprise.fired_at = now
+                    continue
+                reward = calculate_public_surprise_reward(surprise.zone_id, surprise.surprise_type)
+                for account_id in members:
+                    pay_cash(db, account_id, int(reward["cash"]),
+                        f"surprise:{surprise.zone_id}:{day_key}:{surprise.surprise_type}:cash:{account_id}",
+                        "public_capture_surprise:" + surprise.surprise_type,
+                        surprise.zone_id, gang_id, "surprise")
+                    pay_gold(db, account_id, int(reward["gold"]),
+                        f"surprise:{surprise.zone_id}:{day_key}:{surprise.surprise_type}:gold:{account_id}",
+                        surprise.zone_id, gang_id, "surprise")
+                add_gang_influence(db, gang_id, int(reward["influence"]),
+                    f"surprise:{surprise.zone_id}:{day_key}:{surprise.surprise_type}:influence",
+                    "public_capture_surprise:" + surprise.surprise_type)
+                surprise.status = "fired"
+                surprise.fired_at = now
+                fired_surprises += 1
+
+            states = db.scalars(select(CaptureState).where(
+                CaptureState.owner_kind == "gang", CaptureState.gang_id.is_not(None)
+            ).order_by(CaptureState.zone_id).with_for_update()).all()
+            for state in states:
+                paid_periods += pay_periodic_due(db, state, now)
+
+            # Daily activity award: 5 server-timed training points or one successful
+            # server-authenticated PvE event. The current membership at payout time wins.
+            qualifying = db.execute(text("""SELECT account_id FROM v64_gang_training
+                WHERE day_key=:d AND points>=5
+                UNION SELECT actor_account_id AS account_id FROM v65_gang_activity_events
+                WHERE created_at>=:start AND outcome='success'"""),
+                {"d": day_key, "start": day_start}).scalars().all()
+            per_gang_daily_count = {
+                int(row[0]): int(row[1]) for row in db.execute(text(
+                    "SELECT gang_id,COUNT(*) FROM v65_gang_daily_activity_claims WHERE day_key=:d GROUP BY gang_id"),
+                    {"d": day_key}).all()
+            }
+            from app.v64_gang_system import GangLedger, GangWallet
+            for account_id in sorted(set(int(value) for value in qualifying)):
+                membership = db.execute(text(
+                    "SELECT gang_id FROM v24_gang_members WHERE account_id=:a AND active=1"),
+                    {"a": account_id}).first()
+                if membership is None:
+                    continue
+                gang_id = int(membership[0])
+                if per_gang_daily_count.get(gang_id, 0) >= 20:
+                    continue
+                existing_claim = db.scalar(select(GangDailyActivityClaim.id).where(
+                    GangDailyActivityClaim.account_id == account_id,
+                    GangDailyActivityClaim.day_key == day_key))
+                if existing_claim:
+                    continue
+                if not pay_cash(db, account_id, 2500,
+                    f"daily-activity:{day_key}:{account_id}", "gang_daily_activity",
+                    "daily", gang_id, "daily_activity"):
+                    continue
+                wallet = db.scalar(select(GangWallet).where(
+                    GangWallet.gang_id == gang_id).with_for_update())
+                if wallet is None:
+                    wallet = GangWallet(gang_id=gang_id, treasury=0, diamonds=0, influence=0)
+                    db.add(wallet)
+                    db.flush()
+                wallet.diamonds += 1
+                wallet.influence += 1
+                db.add(GangLedger(gang_id=gang_id, actor_account_id=account_id,
+                    currency="diamonds", amount=1, reason="daily_activity",
+                    reference=f"daily-activity:{day_key}:{account_id}:diamond", created_at=now))
+                db.add(GangLedger(gang_id=gang_id, actor_account_id=account_id,
+                    currency="influence", amount=1, reason="daily_activity",
+                    reference=f"daily-activity:{day_key}:{account_id}:influence", created_at=now))
+                db.add(GangDailyActivityClaim(account_id=account_id, gang_id=gang_id,
+                    day_key=day_key, created_at=now))
+                per_gang_daily_count[gang_id] = per_gang_daily_count.get(gang_id, 0) + 1
+                daily_activity_rewards += 1
+            try:
+                db.commit()
+            except IntegrityError:
+                db.rollback()
+                return {"success": True, "duplicate_race": True,
+                        "periodic_member_payments": 0, "daily_surprises_fired": 0,
+                        "daily_activity_rewards": 0}
+        return {"success": True, "periodic_member_payments": paid_periods,
+                "daily_surprises_fired": fired_surprises,
+                "daily_activity_rewards": daily_activity_rewards, "day": day_key}
+
     @app.post("/internal/v65/gangs/activity/complete")
     def v65_activity_complete(data: ActivityInput,
                               x_wise_game_server_token: str | None = Header(default=None)):
