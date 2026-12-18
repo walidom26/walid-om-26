@@ -104,6 +104,24 @@ def register_v76_gang_security(app, engine, current_account, db_dep):
 
     def ensure_security(db, gang_id):
         now = int(time.time())
+        slot = one(db, "SELECT hq_no,room_no FROM v73_gang_hq_slots WHERE gang_id=:g", g=gang_id)
+        if not slot:
+            for hq_no in range(1, 7):
+                for room_no in range(1, 7):
+                    inserted = db.execute(text("""INSERT INTO v73_gang_hq_slots
+                        (gang_id,hq_no,room_no,assigned_at) VALUES(:g,:h,:r,:t)
+                        ON CONFLICT DO NOTHING RETURNING hq_no,room_no"""),
+                        {"g": gang_id, "h": hq_no, "r": room_no, "t": now}).mappings().first()
+                    if inserted:
+                        slot = inserted
+                        break
+                    slot = one(db, "SELECT hq_no,room_no FROM v73_gang_hq_slots WHERE gang_id=:g", g=gang_id)
+                    if slot:
+                        break
+                if slot:
+                    break
+        if not slot:
+            raise HTTPException(409, "All 36 private gang rooms are assigned")
         db.execute(text("""INSERT INTO v76_gang_security_state(gang_id,updated_at)
             VALUES(:g,:t) ON CONFLICT(gang_id) DO NOTHING"""), {"g": gang_id, "t": now})
         for camera_key in CAMERAS:
