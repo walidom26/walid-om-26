@@ -40,6 +40,7 @@ func open_hq() -> void:
 	ApiClient.fetch_v73_gang_individual_leaderboards()
 	ApiClient.fetch_v76_gang_security()
 	ApiClient.fetch_v76_gang_security_events()
+	ApiClient.fetch_v77_gang_season()
 
 
 func close_hq() -> void:
@@ -158,7 +159,9 @@ func _build_ui() -> void:
 		["دورية البوابة: مسار الدخول", "patrol_gate_entrance"],
 		["دورية المحيط: المسار الخارجي", "patrol_perimeter_route"],
 		["دورية المحيط: المرآب", "patrol_perimeter_garage"],
-		["إيقاف دورية المحيط", "patrol_perimeter_pause"]
+ 		["إيقاف دورية المحيط", "patrol_perimeter_pause"],
+		["ترتيب موسم العصابات", "season_refresh"],
+		["استلام جائزة الموسم", "season_claim"]
 	]:
 		var b := _button(spec[0], spec[1])
 		grid.add_child(b)
@@ -270,6 +273,10 @@ func _on_action(action: String) -> void:
 			ApiClient.assign_v76_gang_patrol("perimeter", "garage", "active")
 		"patrol_perimeter_pause":
 			ApiClient.assign_v76_gang_patrol("perimeter", "stationary", "paused")
+		"season_refresh":
+			ApiClient.fetch_v77_gang_season()
+		"season_claim":
+			ApiClient.claim_v77_gang_season_prize()
 		"refresh":
 			ApiClient.fetch_v73_gang_hq()
 			ApiClient.fetch_v73_gang_leaderboards()
@@ -314,7 +321,7 @@ func _set_activity_waypoint(objective: Dictionary) -> void:
 func _on_api_result(operation: String, success: bool, payload: Dictionary) -> void:
 	if not _inside and _activity_id <= 0 and not _activity_pending:
 		return
-	if not success and (operation.begins_with("v73_gang_") or operation.begins_with("v76_gang_")):
+	if not success and (operation.begins_with("v73_gang_") or operation.begins_with("v76_gang_") or operation.begins_with("v77_gang_")):
 		if operation == "v73_gang_activity_start":
 			_activity_pending = false
 			if not _inside:
@@ -437,6 +444,25 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 					str(event.get("event_type", "event")), str(event.get("subject_key", "")),
 					str(event.get("actor_account_id", "—"))])
 			_status.text = "سجل الأمن: %d حدثاً مسجلاً.\n%s" % [events.size(), "\n".join(event_lines)]
+		"v77_gang_season_state":
+			var rank_value: Variant = payload.get("rank", null)
+			var rank_text := str(rank_value) if rank_value != null else "غير مصنف"
+			var reward_state := "تم الاستلام" if bool(payload.get("claimed", false)) else ("مؤهل للجائزة" if bool(payload.get("claimable", false)) else "قيد المنافسة")
+			var season_board: Array = payload.get("leaderboard", []) if payload.get("leaderboard", []) is Array else []
+			var season_lines: Array[String] = []
+			for entry in season_board.slice(0, 3):
+				season_lines.append("%s. %s — %s نقطة" % [
+					str(entry.get("place", "—")), str(entry.get("gang_name", "عصابة")),
+					str(entry.get("points", 0))])
+			_status.text = "الموسم %s | ترتيبك: %s | النقاط: %s | الأنشطة: %s | %s\n%s" % [
+				str(payload.get("season_key", "—")), rank_text, str(payload.get("points", 0)),
+				str(payload.get("completed_activities", 0)), reward_state, "\n".join(season_lines)]
+		"v77_gang_season_claim":
+			var reward: Dictionary = payload.get("reward", {}) if payload.get("reward", {}) is Dictionary else {}
+			_status.text = "تم استلام جائزة المركز %s: %s نقداً، %s ألماس، %s نفوذ." % [
+				str(payload.get("place", "—")), str(reward.get("cash", 0)),
+				str(reward.get("diamonds", 0)), str(reward.get("influence", 0))]
+			ApiClient.fetch_v77_gang_season()
 		"v73_gang_activity_complete":
 			_activity_id = 0
 			_activity_objectives.clear()
