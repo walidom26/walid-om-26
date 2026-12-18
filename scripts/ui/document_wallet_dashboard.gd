@@ -10,6 +10,8 @@ var _document_type: OptionButton
 var _wallet: Dictionary = {}
 var _incoming: Array = []
 var _outgoing: Array = []
+var _poll_elapsed := 0.0
+var _known_incoming_ids: Dictionary = {}
 
 func _ready() -> void:
     layer = 38
@@ -83,6 +85,15 @@ func _on_open_pressed() -> void:
     if _panel.visible:
         refresh()
 
+func _process(delta: float) -> void:
+    if not is_instance_valid(_panel) or not _panel.visible:
+        return
+    _poll_elapsed += delta
+    if _poll_elapsed >= 5.0:
+        _poll_elapsed = 0.0
+        ApiClient.fetch_v29_document_requests()
+        ApiClient.fetch_v29_outgoing_document_requests()
+
 func refresh() -> void:
     if not is_instance_valid(_body): return
     ApiClient.fetch_v29_document_wallet()
@@ -100,6 +111,11 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             _render()
         "v29_document_requests":
             _incoming = payload.get("requests", [])
+            for request in _incoming:
+                var request_id := int(request.get("id", 0))
+                if request_id > 0 and not _known_incoming_ids.has(request_id):
+                    _known_incoming_ids[request_id] = true
+                    _status.text = "لديك طلب وثيقة جديد من اللاعب #%s" % str(request.get("requester_id", "?"))
             _render()
         "v29_document_outgoing":
             _outgoing = payload.get("requests", [])
