@@ -45,6 +45,13 @@ class ProductionPreflightTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 production_preflight.main([])
 
+    def test_missing_game_server_token_is_rejected(self) -> None:
+        env = self._environment()
+        env.pop("WISE_CITY_GAME_SERVER_TOKEN")
+        with patch.dict(os.environ, env, clear=True):
+            with self.assertRaises(SystemExit):
+                production_preflight.main([])
+
     def test_missing_pinned_public_key_is_rejected(self) -> None:
         env = self._environment()
         env["CONTENT_MANIFEST_PUBLIC_KEY_FILE"] = str(Path(self.temp.name) / "missing.pem")
