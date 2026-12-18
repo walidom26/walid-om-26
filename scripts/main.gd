@@ -2122,7 +2122,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                     int(door.get_meta("hq_no", 0)) == int(payload.get("hq_no", 0))
                     and int(door.get_meta("room_no", 0)) == int(payload.get("room_no", 0))
                     and str(door.get_meta("door_key", "")) == str(payload.get("door_key", ""))
-                )
+                ):
                     if door.has_method("open_authorized"):
                         door.call("open_authorized")
                         opened = true
