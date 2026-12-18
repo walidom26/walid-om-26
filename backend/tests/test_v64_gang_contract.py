@@ -134,3 +134,11 @@ def test_training_finish_claims_session_atomically_before_awarding_points():
     assert "claimed.rowcount != 1" in finish
     assert 'latest.status == "completed"' in finish
     assert 'session.status = "completed"' in finish
+
+def test_live_and_legacy_room_paths_share_the_atomic_allocator():
+    source = (Path(__file__).resolve().parents[1] / "app/v64_gang_system.py").read_text(encoding="utf-8")
+    ensure_room = source.split("    def ensure_room(db, gang_id: int):", 1)[1].split(
+        "    with SessionLocal() as seed:", 1
+    )[0]
+    assert "assign_room_and_wallet(db, gang_id)" in ensure_room
+    assert "Stable first-free allocation" not in ensure_room
