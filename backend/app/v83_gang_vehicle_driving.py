@@ -88,7 +88,7 @@ def authorize_vehicle_lease(db, row, account_id: int, lease_token: str, now: int
         lease["booking_status"] == "active_driving"
         and int(lease["booking_expires"]) > now
         and lease["key_status"] == "active"
-        and int(lease["key_owner"]) == int(account_id if False else lease["owner_id"])
+        and int(lease["key_owner"]) == int(lease["owner_id"])
         and int(lease["key_driver"]) == int(account_id)
         and lease["fleet_status"] == "available"
         and lease["withdrawn_at"] is None
@@ -107,16 +107,19 @@ def authorize_vehicle_lease(db, row, account_id: int, lease_token: str, now: int
 
 def refresh_shared_vehicle_lease(db, row, lease_token: str, now: int):
     token_hash = hashlib.sha256(lease_token.encode("utf-8")).hexdigest()
+    lease = _one(db, """SELECT booking_id,driver_id FROM v83_gang_driver_leases
+        WHERE vehicle_id=:vehicle AND lease_token_hash=:token AND status='active'""",
+        vehicle=row.id,token=token_hash)
+    if not lease:
+        raise HTTPException(409, "Delegated driving lease has been revoked")
     changed = db.execute(text("""UPDATE v83_gang_driver_leases SET expires_at=:expires
         WHERE vehicle_id=:vehicle AND lease_token_hash=:token AND status='active'"""),
         {"expires":now+90,"vehicle":row.id,"token":token_hash})
     if changed.rowcount != 1:
         raise HTTPException(409, "Delegated driving lease has been revoked")
     db.execute(text("""UPDATE v82_gang_fleet_bookings SET expires_at=:expires
-        WHERE vehicle_id=:vehicle AND status='active_driving' AND driver_id=:driver"""),
-        {"expires":now+90,"vehicle":row.id,"driver":_one(db,
-            "SELECT driver_id FROM v83_gang_driver_leases WHERE vehicle_id=:vehicle AND lease_token_hash=:token AND status='active'",
-            vehicle=row.id,token=token_hash)["driver_id"]})
+        WHERE id=:booking AND status='active_driving' AND driver_id=:driver"""),
+        {"expires":now+90,"booking":lease["booking_id"],"driver":lease["driver_id"]})
 
 
 def close_shared_vehicle_lease(db, row, booking_id: int, status: str, reason: str, now: int):
