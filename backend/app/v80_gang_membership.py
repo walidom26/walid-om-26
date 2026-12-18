@@ -39,6 +39,10 @@ class WarningClearIn(BaseModel):
     reason: str = Field(min_length=8, max_length=180)
 
 
+class LeaveIn(BaseModel):
+    reason: str = Field(min_length=8, max_length=180)
+
+
 def register_v80_gang_membership(app, engine, current_account, db_dep):
     id_column = "BIGSERIAL PRIMARY KEY" if engine.dialect.name == "postgresql" else "INTEGER PRIMARY KEY AUTOINCREMENT"
     with engine.begin() as conn:
@@ -59,6 +63,14 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
     def one(db, sql, **params):
         return db.execute(text(sql), params).mappings().first()
 
+    def normalize_rank(rank):
+        value = str(rank or "member")
+        if value in ("leader", "deputy"):
+            return value
+        if value in ("officer", "captain", "coordinator"):
+            return "officer"
+        return "member"
+
     def actor_gang(db, account_id):
         row = one(db, """SELECT g.id AS gang_id,g.name,g.tag,m.rank,m.account_id
             FROM v24_gang_members m JOIN v24_gangs g ON g.id=m.gang_id
@@ -68,11 +80,7 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
         assigned = one(db, """SELECT rank_key FROM v73_gang_rank_assignments
             WHERE account_id=:account AND gang_id=:gang""",
             account=account_id, gang=row["gang_id"])
-        rank = assigned["rank_key"] if assigned else {
-            "officer": "officer", "member": "member"
-        }.get(row["rank"], row["rank"])
-        if rank not in RANKS:
-            rank = "member"
+        rank = normalize_rank(assigned["rank_key"] if assigned else row["rank"])
         result = dict(row)
         result["rank"] = rank
         return result
@@ -86,10 +94,8 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
         assigned = one(db, """SELECT rank_key FROM v73_gang_rank_assignments
             WHERE account_id=:target AND gang_id=:gang""",
             target=account_id, gang=gang_id)
-        rank = assigned["rank_key"] if assigned else {
-            "officer": "officer", "member": "member"
-        }.get(row["rank"], row["rank"])
-        return {"account_id": int(row["account_id"]), "rank": rank if rank in RANKS else "member"}
+        rank = normalize_rank(assigned["rank_key"] if assigned else row["rank"])
+        return {"account_id": int(row["account_id"]), "rank": rank}
 
     def can_manage(actor, target_rank):
         if actor["rank"] == "leader":
@@ -113,18 +119,22 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
     @app.get("/v80/gangs/members")
     def v80_members(account=Depends(current_account), db=Depends(db_dep)):
         gang = actor_gang(db, account.id)
-        rows = db.execute(text("""SELECT m.account_id,m.rank,m.joined_at,
+        rows = db.execute(text("""SELECT m.account_id,m.rank,m.joined_at,p.display_name,
             COALESCE((SELECT rank_key FROM v73_gang_rank_assignments a
                 WHERE a.account_id=m.account_id AND a.gang_id=m.gang_id),m.rank) AS effective_rank,
             (SELECT COUNT(*) FROM v80_gang_member_warnings w
                 WHERE w.gang_id=m.gang_id AND w.target_id=m.account_id AND w.status='active') AS active_warnings
-            FROM v24_gang_members m WHERE m.gang_id=:gang AND m.active=1
+            FROM v24_gang_members m LEFT JOIN profiles p ON p.account_id=m.account_id
+            WHERE m.gang_id=:gang AND m.active=1
             ORDER BY CASE COALESCE((SELECT rank_key FROM v73_gang_rank_assignments a
                 WHERE a.account_id=m.account_id AND a.gang_id=m.gang_id),m.rank)
                 WHEN 'leader' THEN 0 WHEN 'deputy' THEN 1 WHEN 'officer' THEN 2 ELSE 3 END,
                 m.joined_at ASC,m.account_id ASC"""), {"gang": gang["gang_id"]}).mappings().all()
+        member_rows = [dict(row) for row in rows]
+        for item in member_rows:
+            item["effective_rank"] = normalize_rank(item["effective_rank"])
         return {"version": "V80", "gang_id": int(gang["gang_id"]),
-                "member_count": len(rows), "members": [dict(row) for row in rows],
+                "member_count": len(rows), "members": member_rows,
                 "rank_policy": {"leader": "full_control_except_self",
                     "deputy": "officer_and_member_only", "officer": "no_membership_admin",
                     "three_active_warnings": "automatic_removal"}}
@@ -191,6 +201,9 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
             {"gang": invite["gang_id"], "actor": account.id, "now": now})
         if membership.rowcount != 1:
             raise HTTPException(409, "Account membership changed; invitation cannot be accepted")
+        db.execute(text("""UPDATE v24_gang_invites SET status='cancelled'
+            WHERE invitee_id=:actor AND status='pending' AND id<>:id"""),
+            {"actor": account.id, "id": data.invite_id})
         log_action(db, int(invite["gang_id"]), account.id, account.id, "invite_accepted")
         db.commit()
         return {"success": True, "gang_id": int(invite["gang_id"]), "rank": "member"}
@@ -260,7 +273,7 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
         return {"success": True, "account_id": data.account_id, "status": "removed"}
 
     @app.post("/v80/gangs/leave")
-    def v80_leave_gang(data: MemberActionIn, account=Depends(current_account), db=Depends(db_dep)):
+    def v80_leave_gang(data: LeaveIn, account=Depends(current_account), db=Depends(db_dep)):
         actor = actor_gang(db, account.id)
         if actor["rank"] == "leader":
             raise HTTPException(409, "Gang leader must transfer leadership before leaving")
