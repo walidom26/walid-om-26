@@ -14,6 +14,8 @@ var _inside := false
 var _activity_key := "resources"
 var _activity_objectives: Array = []
 var _current_objective_key := ""
+var _gang_hq_no := 0
+var _security_lockdown := false
 
 
 func _ready() -> void:
@@ -31,10 +33,15 @@ func open_hq() -> void:
 	ApiClient.fetch_v73_gang_active_activity()
 	ApiClient.fetch_v73_gang_leaderboards()
 	ApiClient.fetch_v73_gang_individual_leaderboards()
+	ApiClient.fetch_v76_gang_security()
+	ApiClient.fetch_v76_gang_security_events()
 
 
 func close_hq() -> void:
 	_inside = false
+	var world := get_tree().get_first_node_in_group("world_expansion")
+	if is_instance_valid(world) and world.has_method("close_gang_cctv"):
+		world.call("close_gang_cctv")
 	# Keep only the objective controls alive while a field activity is in progress.
 	visible = _activity_id > 0 or _activity_pending
 
@@ -128,7 +135,18 @@ func _build_ui() -> void:
 		["تأكيد الهدف الحالي", "activity_objective"],
 		["إنهاء النشاط واستلام المكافأة", "activity_complete"],
 		["المكافأة اليومية", "daily"],
-		["تحديث التوب", "leaderboards"]
+		["تحديث التوب", "leaderboards"],
+		["مراقبة البوابة الغربية", "camera_gate_west"],
+		["مراقبة البوابة الشرقية", "camera_gate_east"],
+		["مراقبة المحيط الشمالي", "camera_perimeter_north"],
+		["مراقبة المرآب", "camera_garage"],
+		["إيقاف عرض الكاميرا", "cctv_stop"],
+		["تحديث الأمن والسجلات", "security_refresh"],
+		["تفعيل/إلغاء الإغلاق الأمني", "security_lockdown"],
+		["دورية البوابة: مسار الدخول", "patrol_gate_entrance"],
+		["دورية المحيط: المسار الخارجي", "patrol_perimeter_route"],
+		["دورية المحيط: المرآب", "patrol_perimeter_garage"],
+		["إيقاف دورية المحيط", "patrol_perimeter_pause"]
 	]:
 		var b := _button(spec[0], spec[1])
 		grid.add_child(b)
@@ -200,6 +218,32 @@ func _on_action(action: String) -> void:
 		"leaderboards":
 			ApiClient.fetch_v73_gang_leaderboards()
 			ApiClient.fetch_v73_gang_individual_leaderboards()
+		"camera_gate_west":
+			ApiClient.view_v76_gang_camera("gate_west")
+		"camera_gate_east":
+			ApiClient.view_v76_gang_camera("gate_east")
+		"camera_perimeter_north":
+			ApiClient.view_v76_gang_camera("perimeter_north")
+		"camera_garage":
+			ApiClient.view_v76_gang_camera("garage")
+		"cctv_stop":
+			var world := get_tree().get_first_node_in_group("world_expansion")
+			if is_instance_valid(world) and world.has_method("close_gang_cctv"):
+				world.call("close_gang_cctv")
+			_status.text = "تمت العودة إلى كاميرا اللاعب."
+		"security_refresh":
+			ApiClient.fetch_v76_gang_security()
+			ApiClient.fetch_v76_gang_security_events()
+		"security_lockdown":
+			ApiClient.set_v76_gang_lockdown(not _security_lockdown)
+		"patrol_gate_entrance":
+			ApiClient.assign_v76_gang_patrol("gate", "entrance", "active")
+		"patrol_perimeter_route":
+			ApiClient.assign_v76_gang_patrol("perimeter", "perimeter", "active")
+		"patrol_perimeter_garage":
+			ApiClient.assign_v76_gang_patrol("perimeter", "garage", "active")
+		"patrol_perimeter_pause":
+			ApiClient.assign_v76_gang_patrol("perimeter", "stationary", "paused")
 		"refresh":
 			ApiClient.fetch_v73_gang_hq()
 			ApiClient.fetch_v73_gang_leaderboards()
@@ -234,7 +278,7 @@ func _set_activity_waypoint(objective: Dictionary) -> void:
 func _on_api_result(operation: String, success: bool, payload: Dictionary) -> void:
 	if not _inside and _activity_id <= 0 and not _activity_pending:
 		return
-	if not success and operation.begins_with("v73_gang_"):
+	if not success and (operation.begins_with("v73_gang_") or operation.begins_with("v76_gang_")):
 		if operation == "v73_gang_activity_start":
 			_activity_pending = false
 			if not _inside:
@@ -243,6 +287,7 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 		return
 	match operation:
 		"v73_gang_hq_state":
+			_gang_hq_no = int(payload.get("hq_no", 0))
 			var members: Array = payload.get("members", []) if payload.get("members", []) is Array else []
 			var member_lines: Array[String] = []
 			for member in members.slice(0, 5):
@@ -303,6 +348,37 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 				_current_objective_key = str(next_objective.get("key", ""))
 				_set_activity_waypoint(next_objective)
 				_status.text = "تم اعتماد الهدف. توجه إلى: " + str(next_objective.get("title", ""))
+		"v76_gang_security_state":
+			_security_lockdown = bool(payload.get("lockdown", false))
+			var world := get_tree().get_first_node_in_group("world_expansion")
+			var guards: Array = payload.get("guards", []) if payload.get("guards", []) is Array else []
+			if is_instance_valid(world) and world.has_method("apply_gang_security_state"):
+				world.call("apply_gang_security_state", int(payload.get("hq_no", _gang_hq_no)), guards)
+			var camera_count := (payload.get("cameras", []) as Array).size()
+			_status.text = "أمن المقر %02d | كاميرات متصلة: %d/4 | الإغلاق: %s | نقاط الحراسة: %d" % [
+				int(payload.get("hq_no", _gang_hq_no)), camera_count,
+				"مفعّل" if _security_lockdown else "مفتوح", guards.size()]
+		"v76_gang_camera_view":
+			var world := get_tree().get_first_node_in_group("world_expansion")
+			var opened := false
+			if is_instance_valid(world) and world.has_method("open_gang_cctv"):
+				opened = bool(world.call("open_gang_cctv", int(payload.get("hq_no", _gang_hq_no)),
+					str(payload.get("camera_key", "")), float(payload.get("pan", 0.0)),
+					float(payload.get("tilt", 0.0)), float(payload.get("fov", 70.0))))
+			_status.text = "تم فتح البث المباشر." if opened else "تعذر العثور على كاميرا هذا المقر."
+		"v76_gang_lockdown":
+			_security_lockdown = bool(payload.get("lockdown", false))
+			_status.text = "تم %s الإغلاق الأمني للمقر." % ("تفعيل" if _security_lockdown else "إلغاء")
+			ApiClient.fetch_v76_gang_security()
+		"v76_gang_patrol_assignment":
+			_status.text = "تم تحديث مسار دورية %s." % str(payload.get("guard_key", ""))
+			ApiClient.fetch_v76_gang_security()
+		"v76_gang_camera_config":
+			_status.text = "تم تحديث إعدادات الكاميرا."
+			ApiClient.fetch_v76_gang_security()
+		"v76_gang_security_events":
+			var events: Array = payload.get("events", []) if payload.get("events", []) is Array else []
+			_status.text = "سجل الأمن: %d حدثاً مسجلاً." % events.size()
 		"v73_gang_activity_complete":
 			_activity_id = 0
 			_activity_objectives.clear()
