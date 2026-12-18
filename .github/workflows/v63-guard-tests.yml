@@ -43,6 +43,8 @@ on:
       - "backend/tests/test_faction_dismiss_v280.py"
       - "backend/tests/test_faction_leave_hierarchy_v72.py"
       - "backend/tests/test_guard_wanted_jurisdiction_v73.py"
+      - "backend/app/v73_gang_headquarters.py"
+      - "backend/tests/test_v73_gang_headquarters.py"
       - "backend/tests/faction_recruitment_v65_test.py"
       - "backend/app/faction_command_v40.py"
       - "scripts/main.gd"
@@ -96,6 +98,8 @@ on:
       - "backend/tests/test_faction_dismiss_v280.py"
       - "backend/tests/test_faction_leave_hierarchy_v72.py"
       - "backend/tests/test_guard_wanted_jurisdiction_v73.py"
+      - "backend/app/v73_gang_headquarters.py"
+      - "backend/tests/test_v73_gang_headquarters.py"
       - "backend/tests/faction_recruitment_v65_test.py"
       - "backend/app/faction_command_v40.py"
       - "scripts/main.gd"
@@ -135,5 +139,12 @@ jobs:
         run: python tests/test_guard_discipline_v63.py
       - name: Run V61/V63 guard static contracts
         run: python -m pytest -q backend/tests/test_faction_law_enforcement_v61.py tests/test_v88_api_server_session_isolation.py
+      - name: Run V73 gang headquarters regression tests
+        working-directory: backend
+        env:
+          PYTHONPATH: .
+          APP_ENV: test
+          JWT_SECRET: test-only-v73-gang-hq-secret
+        run: python -m pytest -q tests/test_v73_gang_headquarters.py
       - name: Run complete isolated backend suite
         run: python -u backend/tests/run_suite.py
