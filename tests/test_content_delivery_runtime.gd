@@ -102,6 +102,11 @@ func _run() -> void:
         "packages": []
     }
     var payload := JSON.stringify(unsigned_probe).to_utf8_buffer()
+    var parsed_payload: Variant = JSON.parse_string(payload.get_string_from_utf8())
+    if not parsed_payload is Dictionary or JSON.stringify(parsed_payload, "", true) != JSON.stringify(unsigned_probe, "", true):
+        push_error("[ContentDeliveryTest] FAIL: canonical signed payload does not match the unsigned manifest")
+        quit(1)
+        return
     var hash_context := HashingContext.new()
     if hash_context.start(HashingContext.HASH_SHA256) != OK:
         push_error("[ContentDeliveryTest] FAIL: could not initialize RSA test digest")
@@ -110,6 +115,11 @@ func _run() -> void:
     hash_context.update(payload)
     var digest := hash_context.finish()
     var signature := test_crypto.sign(HashingContext.HASH_SHA256, digest, signing_key)
+    var verification_key := CryptoKey.new()
+    if verification_key.load_from_string(public_key_pem, true) != OK or not test_crypto.verify(HashingContext.HASH_SHA256, digest, signature, verification_key):
+        push_error("[ContentDeliveryTest] FAIL: direct RSA sign/verify round-trip failed")
+        quit(1)
+        return
     var signed_probe: Dictionary = unsigned_probe.duplicate(true)
     signed_probe["signature"] = {
         "algorithm": "rsa-pkcs1v15-sha256",
