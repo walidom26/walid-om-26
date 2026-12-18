@@ -38,6 +38,19 @@ def register_v85_gang_property_ownership(app, engine, SessionLocal, OwnedPropert
             status VARCHAR(16) NOT NULL DEFAULT 'active',
             acquired_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
             UNIQUE(property_id))"""))
+        conn.execute(text("""CREATE TABLE IF NOT EXISTS v85_property_catalog_claims (
+            property_key VARCHAR(48) PRIMARY KEY, property_id INTEGER NOT NULL UNIQUE,
+            owner_type VARCHAR(12) NOT NULL, owner_gang_id INTEGER, claimed_at INTEGER NOT NULL)"""))
+        existing = conn.execute(text("""SELECT id,property_key,owner_type,owner_gang_id
+            FROM owned_properties ORDER BY id""")).mappings().all()
+        for row in existing:
+            conn.execute(text("""INSERT INTO v85_property_catalog_claims
+                (property_key,property_id,owner_type,owner_gang_id,claimed_at)
+                VALUES(:key,:property,:owner_type,:gang,:now)
+                ON CONFLICT(property_key) DO NOTHING"""),
+                {"key":row["property_key"],"property":row["id"],
+                 "owner_type":row["owner_type"] or "player","gang":row["owner_gang_id"],
+                 "now":int(time.time())})
         conn.execute(text(f"""CREATE TABLE IF NOT EXISTS v85_gang_property_events (
             id {id_column}, gang_id INTEGER NOT NULL, property_id INTEGER NOT NULL,
             actor_id INTEGER NOT NULL, action VARCHAR(24) NOT NULL,
@@ -112,6 +125,14 @@ def register_v85_gang_property_ownership(app, engine, SessionLocal, OwnedPropert
             owner_gang_id=gang["gang_id"],property_key=data.property_key,display_name=name)
         db.add(prop)
         db.flush()
+        claim = db.execute(text("""INSERT INTO v85_property_catalog_claims
+            (property_key,property_id,owner_type,owner_gang_id,claimed_at)
+            VALUES(:key,:property,'gang',:gang,:now)
+            ON CONFLICT(property_key) DO NOTHING"""),
+            {"key":data.property_key,"property":prop.id,"gang":gang["gang_id"],"now":now})
+        if claim.rowcount != 1:
+            db.rollback()
+            raise HTTPException(409,"Property was acquired by another owner")
         db.execute(text("""INSERT INTO v85_gang_property_titles
             (property_id,gang_id,acquired_by,purchase_price,access_policy,status,acquired_at,updated_at)
             VALUES(:property,:gang,:actor,:price,'member','active',:now,:now)"""),
