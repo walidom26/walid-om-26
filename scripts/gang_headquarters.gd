@@ -116,6 +116,7 @@ static func _add_room_interactions(root: Node3D, points: Array[Dictionary], room
     var actions := [
         {"title":"خزنة العصابة","action":"gang_room_ledger","pos":Vector3(4.8,0.1,-4.0)},
         {"title":"متجر العصابة","action":"gang_room_shop","pos":Vector3(-5.4,0.1,1.8)},
+        {"title":"مخزن العصابة","action":"gang_room_stock","pos":Vector3(5.2,0.1,1.0)},
         {"title":"التدريب","action":"gang_room_training","pos":Vector3(0,0.1,2.0)},
         {"title":"إدارة الأعضاء والرتب","action":"gang_room_members","pos":Vector3(-3.8,0.1,-3.8)},
         {"title":"لوحة العصابات TOP","action":"gang_room_boards","pos":Vector3(0,0.1,5.0)},
