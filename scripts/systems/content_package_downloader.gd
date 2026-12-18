@@ -148,7 +148,11 @@ func _verify_manifest_signature(manifest: Dictionary) -> bool:
     if str(signature_block.get("encoding", "")) != "base64":
         return false
     var public_key_pem := str(ProjectSettings.get_setting(MANIFEST_PUBLIC_KEY_SETTING, "")).strip_edges()
-    if not public_key_pem.begins_with("-----BEGIN PUBLIC KEY-----") or not public_key_pem.contains("-----END PUBLIC KEY-----"):
+    # Godot/OpenSSL can export public keys as SubjectPublicKeyInfo or PKCS#1.
+    # Accept both public-only PEM encodings, but never accept a private-key block.
+    var generic_public_pem := public_key_pem.begins_with("-----BEGIN PUBLIC KEY-----") and public_key_pem.contains("-----END PUBLIC KEY-----")
+    var rsa_public_pem := public_key_pem.begins_with("-----BEGIN RSA PUBLIC KEY-----") and public_key_pem.contains("-----END RSA PUBLIC KEY-----")
+    if (not generic_public_pem and not rsa_public_pem) or public_key_pem.contains("PRIVATE KEY"):
         return false
     var payload := Marshalls.base64_to_raw(str(signature_block.get("payload", "")))
     var signature := Marshalls.base64_to_raw(str(signature_block.get("value", "")))
