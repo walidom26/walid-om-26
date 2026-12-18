@@ -20,7 +20,9 @@ war=c.post('/v24/gangs/territory',headers=leader,json={'territory_key':'market_d
 assert war.json()['gang_influence_earned']==4
 gang_state=c.get('/v64/gangs/me',headers=member).json()
 assert gang_state['wallet']['influence']>=8
-assert c.post('/v24/gangs/treasury/deposit',headers=member,json={'amount':100,'reference':'v24deposit:member:once-0001'}).status_code==200
+deposit_ref='v24deposit:member:once-0001'
+deposit=c.post('/v24/gangs/treasury/deposit',headers=member,json={'amount':100,'reference':deposit_ref}); assert deposit.status_code==200,deposit.text
+duplicate=c.post('/v24/gangs/treasury/deposit',headers=member,json={'amount':100,'reference':deposit_ref}); assert duplicate.status_code==200 and duplicate.json().get('duplicate') is True
 crime=c.post('/v24/crime/activities',headers=member,json={'activity_key':'vehicle_heist_rp','risk':2}); assert crime.status_code==200 and crime.json()['reward']>0
 assert c.get('/v24/crime/wanted',headers=member).json()['wanted']>0
 assert c.post('/v24/crime/evidence',headers=member,json={'evidence_type':'report','description':'دليل RP مختوم'}).status_code==200
