@@ -30,6 +30,9 @@ def test_private_rooms_have_real_interior_and_entry_exit_runtime():
         "GangHQSecurityNPC",
         "gang_private_room_interior",
         "GangRoomExit",
+        "GangRoomSafeZone",
+        "gang_training_moving_target",
+        "TrainingTarget_02",
         "get_gang_room_spawn",
         "exit_gang_hq",
     ):
