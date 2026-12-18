@@ -2615,6 +2615,18 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             _ensure_gang_room_dashboard()
             gang_room_dashboard.call("show_status", "المتجر", "تم تسجيل الشراء. جارٍ تحديث الأرصدة والفتحات.")
             ApiClient.v64_gang_shop()
+        "v64_gang_invite":
+            _ensure_gang_room_dashboard()
+            gang_room_dashboard.call("show_status", "دعوة عضو", "تم إرسال الدعوة. جارٍ تحديث قائمة الأعضاء.")
+            ApiClient.v64_gang_me()
+        "v64_gang_remove_member":
+            _ensure_gang_room_dashboard()
+            gang_room_dashboard.call("show_status", "إزالة عضو", "تمت معالجة الإزالة على الخادم. جارٍ تحديث الأعضاء.")
+            ApiClient.v64_gang_me()
+        "v64_gang_leadership_transfer":
+            _ensure_gang_room_dashboard()
+            gang_room_dashboard.call("show_status", "نقل القيادة", "تم تنفيذ نقل القيادة وتسجيله في سجل التدقيق.")
+            ApiClient.v64_gang_me()
         "v64_gang_rank_change":
             _ensure_gang_room_dashboard()
             gang_room_dashboard.call("show_status", "إدارة الرتب", "تم اعتماد تغيير الرتبة على الخادم.")
