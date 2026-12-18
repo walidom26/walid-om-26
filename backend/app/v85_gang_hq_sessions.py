@@ -11,7 +11,7 @@ import time
 
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 
 
 SESSION_TTL_SECONDS = 600
@@ -53,14 +53,20 @@ def issue_v85_hq_session(db, gang: dict, destination: dict, account_id: int) -> 
     for row in old:
         audit_v85_hq_event(db, int(gang["gang_id"]), account_id, "session_replaced",
                            int(row["hq_no"]), int(row["room_no"]), "reentered")
+    membership = _one(db, """SELECT membership_generation FROM v24_gang_members
+        WHERE account_id=:actor AND gang_id=:gang AND active=1""",
+        actor=account_id, gang=int(gang["gang_id"]))
+    if not membership:
+        raise HTTPException(403, "Active gang membership required to issue an HQ session")
     raw_token = secrets.token_urlsafe(36)
     expires = now + SESSION_TTL_SECONDS
     db.execute(text("""INSERT INTO v85_gang_hq_sessions
-        (gang_id,account_id,hq_no,room_no,token_hash,status,issued_at,last_seen_at,expires_at)
-        VALUES(:gang,:actor,:hq,:room,:token,'active',:now,:now,:expires)"""),
+        (gang_id,account_id,hq_no,room_no,token_hash,membership_generation,status,issued_at,last_seen_at,expires_at)
+        VALUES(:gang,:actor,:hq,:room,:token,:generation,'active',:now,:now,:expires)"""),
         {"gang": int(gang["gang_id"]), "actor": account_id,
          "hq": int(destination["hq_no"]), "room": int(destination["room_no"]),
-         "token": _token_hash(raw_token), "now": now, "expires": expires})
+         "token": _token_hash(raw_token), "generation": int(membership["membership_generation"]),
+         "now": now, "expires": expires})
     audit_v85_hq_event(db, int(gang["gang_id"]), account_id, "entry_granted",
                        int(destination["hq_no"]), int(destination["room_no"]), "active_member_single_door")
     return {"session_token": raw_token, "session_expires_at": expires,
@@ -75,6 +81,7 @@ def register_v85_gang_hq_sessions(app, engine, current_account, db_dep):
             hq_no INTEGER NOT NULL CHECK(hq_no BETWEEN 1 AND 6),
             room_no INTEGER NOT NULL CHECK(room_no BETWEEN 1 AND 6),
             token_hash VARCHAR(64) NOT NULL UNIQUE,
+            membership_generation INTEGER NOT NULL DEFAULT 0,
             status VARCHAR(16) NOT NULL DEFAULT 'active',
             issued_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
             ended_at INTEGER, end_reason VARCHAR(180) NOT NULL DEFAULT '')"""))
@@ -83,6 +90,10 @@ def register_v85_gang_hq_sessions(app, engine, current_account, db_dep):
             action VARCHAR(24) NOT NULL, hq_no INTEGER NOT NULL DEFAULT 0,
             room_no INTEGER NOT NULL DEFAULT 0, reason VARCHAR(180) NOT NULL DEFAULT '',
             created_at INTEGER NOT NULL)"""))
+        session_columns = {column["name"] for column in inspect(conn).get_columns("v85_gang_hq_sessions")}
+        if "membership_generation" not in session_columns:
+            conn.execute(text("""ALTER TABLE v85_gang_hq_sessions
+                ADD COLUMN membership_generation INTEGER NOT NULL DEFAULT 0"""))
         conn.execute(text("""CREATE UNIQUE INDEX IF NOT EXISTS uq_v85_active_hq_session_account
             ON v85_gang_hq_sessions(account_id) WHERE status='active'"""))
         conn.execute(text("""CREATE INDEX IF NOT EXISTS ix_v85_hq_sessions_gang_status
@@ -91,7 +102,7 @@ def register_v85_gang_hq_sessions(app, engine, current_account, db_dep):
             ON v85_gang_hq_access_log(gang_id,created_at,id)"""))
 
     def membership(db, account_id: int):
-        row = _one(db, """SELECT g.id AS gang_id,m.rank,m.joined_at FROM v24_gang_members m
+        row = _one(db, """SELECT g.id AS gang_id,m.rank,m.joined_at,m.membership_generation FROM v24_gang_members m
             JOIN v24_gangs g ON g.id=m.gang_id
             WHERE m.account_id=:actor AND m.active=1 LIMIT 1""", actor=account_id)
         if not row:
@@ -104,7 +115,9 @@ def register_v85_gang_hq_sessions(app, engine, current_account, db_dep):
         rank = aliases.get(rank, rank)
         if rank not in RANK_POWER:
             rank = "recruit"
-        return {"gang_id": int(row["gang_id"]), "rank": rank, "joined_at": int(row["joined_at"])}
+        return {"gang_id": int(row["gang_id"]), "rank": rank,
+                "joined_at": int(row["joined_at"]),
+                "membership_generation": int(row["membership_generation"])}
 
     def active_session(db, account_id: int, token: str):
         return _one(db, """SELECT * FROM v85_gang_hq_sessions
@@ -149,7 +162,7 @@ def register_v85_gang_hq_sessions(app, engine, current_account, db_dep):
         member = membership(db, account.id)
         if (not member
                 or int(member["gang_id"]) != int(row["gang_id"])
-                or int(member["joined_at"]) > int(row["issued_at"])):
+                or int(member["membership_generation"]) != int(row["membership_generation"])):
             # A leave-and-rejoin cycle must not revive a token issued by the
             # previous membership. Require a fresh main-door entry instead.
             reason = "membership_rejoined" if member and int(member["gang_id"]) == int(row["gang_id"]) else "membership_revoked"
