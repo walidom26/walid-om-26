@@ -258,9 +258,16 @@ def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
                 .execution_options(synchronize_session=False)
             )
             if claimed.rowcount == 1:
-                room = db.scalar(select(GangRoom).where(GangRoom.gang_id == gang_id))
-                break
-            db.expire_all()
+                # The bulk UPDATE bypasses ORM synchronization. Flush and expire the
+                # identity map before reloading the exact row we just claimed.
+                db.flush()
+                db.expire_all()
+                room = db.get(GangRoom, candidate_id)
+                if room is not None and room.gang_id == gang_id:
+                    break
+                room = None
+            else:
+                db.expire_all()
         if room is None:
             # A concurrent allocator may have claimed the final available slot.
             room = db.scalar(select(GangRoom).where(GangRoom.gang_id == gang_id))
