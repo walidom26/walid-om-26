@@ -52,15 +52,18 @@ def register_v79_gang_treasury(app, engine, current_account, db_dep):
     def v79_create_treasury_request(data: TreasuryRequestIn,
             account=Depends(current_account), db=Depends(db_dep)):
         gang = member(db, account.id)
+        reason = data.reason.strip()
+        if len(reason) < 8:
+            raise HTTPException(422, "Withdrawal reason must contain at least 8 non-space characters")
         now = int(time.time())
         created = db.execute(text("""INSERT INTO v79_gang_treasury_requests
             (gang_id,requester_id,amount,reason,status,created_at)
             VALUES(:gang,:actor,:amount,:reason,'pending',:now) RETURNING id"""),
             {"gang": gang["gang_id"], "actor": account.id,
-             "amount": data.amount, "reason": data.reason.strip(), "now": now}).scalar_one()
+             "amount": data.amount, "reason": reason, "now": now}).scalar_one()
         db.commit()
         return {"success": True, "request_id": int(created), "status": "pending",
-                "amount": data.amount, "reason": data.reason.strip(),
+                "amount": data.amount, "reason": reason,
                 "approval_policy": "leader_or_deputy_other_than_requester"}
 
     @app.get("/v79/gangs/treasury/requests")
