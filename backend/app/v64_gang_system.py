@@ -589,75 +589,6 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
         m, _ = require_member(db, account.id, "members.invite")
         require_hq_location(db, account.id, int(m["gang_id"]))
         if data.account_id == account.id:
-            raise HTTPException(400, "Cannot invite yourself")
-        target = db.execute(__import__("sqlalchemy").text(
-            "SELECT id FROM accounts WHERE id=:a"
-        ), {"a": data.account_id}).first()
-        if target is None:
-            raise HTTPException(404, "Account not found")
-        if membership(db, data.account_id):
-            raise HTTPException(409, "Target already belongs to a gang")
-        pending = db.execute(__import__("sqlalchemy").text(
-            "SELECT id FROM v24_gang_invites WHERE gang_id=:g AND invitee_id=:a AND status='pending' AND expires_at>:t"
-        ), {"g": int(m["gang_id"]), "a": data.account_id, "t": now()}).first()
-        if pending:
-            return {"success": True, "duplicate": True, "invite_id": int(pending[0])}
-        result = db.execute(__import__("sqlalchemy").text(
-            "INSERT INTO v24_gang_invites(gang_id,inviter_id,invitee_id,expires_at,created_at) "
-            "VALUES(:g,:i,:e,:x,:t)"
-        ), {"g": int(m["gang_id"]), "i": account.id, "e": data.account_id,
-            "x": now() + 86400, "t": now()})
-        audit(db, int(m["gang_id"]), account.id, "member.invite", str(data.account_id))
-        db.commit()
-        return {"success": True, "expires_in": 86400}
-
-    @app.post("/v64/gangs/members/remove")
-    def gang_member_remove(data: MemberRemoveInput, account=Depends(current_account), db=Depends(db_dep)):
-        m, actor_rank = require_member(db, account.id, "members.manage")
-        require_hq_location(db, account.id, int(m["gang_id"]))
-        require_hq_location(db, account.id, int(m["gang_id"]))
-        if data.target_account_id == account.id:
-            raise HTTPException(400, "Use the leave-gang flow to leave your own gang")
-        target = one(db, "SELECT rank FROM v24_gang_members WHERE gang_id=:g AND account_id=:a AND active=1",
-                     g=m["gang_id"], a=data.target_account_id)
-        if not target:
-            raise HTTPException(404, "Gang member not found")
-        old_rank = {"officer": "commander", "member": "fighter"}.get(str(target["rank"]), str(target["rank"]))
-        if old_rank not in RANKS or RANKS.index(actor_rank) >= RANKS.index(old_rank):
-            raise HTTPException(403, "You cannot remove an equal- or higher-ranked member")
-        db.execute(__import__("sqlalchemy").text(
-            "UPDATE v24_gang_members SET active=0 WHERE gang_id=:g AND account_id=:a"
-        ), {"g": int(m["gang_id"]), "a": data.target_account_id})
-        audit(db, int(m["gang_id"]), account.id, "member.remove",
-              f"{data.target_account_id};rank={old_rank};reason={data.reason}")
-        db.commit()
-        return {"success": True, "removed_account_id": data.target_account_id}
-
-    @app.post("/v64/gangs/leader/transfer")
-    def gang_leader_transfer(data: LeaderTransferInput, account=Depends(current_account), db=Depends(db_dep)):
-        m, actor_rank = require_member(db, account.id, "members.manage")
-        if actor_rank != "leader" or data.target_account_id == account.id:
-            raise HTTPException(403, "Only the current leader may transfer leadership to another member")
-        target = one(db, "SELECT rank FROM v24_gang_members WHERE gang_id=:g AND account_id=:a AND active=1",
-                     g=m["gang_id"], a=data.target_account_id)
-        if not target:
-            raise HTTPException(404, "Target must be an active member of this gang")
-        db.execute(__import__("sqlalchemy").text(
-            "UPDATE v24_gang_members SET rank='deputy' WHERE gang_id=:g AND account_id=:a"
-        ), {"g": int(m["gang_id"]), "a": account.id})
-        db.execute(__import__("sqlalchemy").text(
-            "UPDATE v24_gang_members SET rank='leader' WHERE gang_id=:g AND account_id=:a"
-        ), {"g": int(m["gang_id"]), "a": data.target_account_id})
-        audit(db, int(m["gang_id"]), account.id, "leadership.transfer",
-              f"to={data.target_account_id};reason={data.reason}")
-        db.commit()
-        return {"success": True, "new_leader_account_id": data.target_account_id,
-                "former_leader_rank": "deputy"}
-
-    @app.post("/v64/gangs/members/invite")
-    def gang_member_invite(data: MemberInviteInput, account=Depends(current_account), db=Depends(db_dep)):
-        m, _ = require_member(db, account.id, "members.invite")
-        if data.account_id == account.id:
             raise HTTPException(400, "You are already a member of this gang")
         target = one(db, "SELECT id FROM accounts WHERE id=:a", a=data.account_id)
         if target is None:
@@ -679,7 +610,7 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
 
     @app.post("/v64/gangs/leader/transfer")
     def gang_leadership_transfer(data: LeadershipTransferInput, account=Depends(current_account), db=Depends(db_dep)):
-        m, actor_rank = require_member(db, account.id)
+        m, actor_rank = require_member(db, account.id, "members.manage")
         require_hq_location(db, account.id, int(m["gang_id"]))
         if actor_rank != "leader" or data.target_account_id == account.id:
             raise HTTPException(403, "Only the current gang leader can transfer leadership to another member")
@@ -729,6 +660,7 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
     @app.post("/v64/gangs/members/remove")
     def gang_member_remove(data: MemberRemoveInput, account=Depends(current_account), db=Depends(db_dep)):
         m, actor_rank = require_member(db, account.id, "members.manage")
+        require_hq_location(db, account.id, int(m["gang_id"]))
         if data.target_account_id == account.id:
             raise HTTPException(400, "You cannot remove yourself through this action")
         target = one(db, "SELECT rank FROM v24_gang_members WHERE gang_id=:g AND account_id=:a AND active=1",
