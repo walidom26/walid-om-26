@@ -56,3 +56,29 @@ print("PASS: faction resignation, ordinary expulsion, one-sentence permanent exp
 assert '"resign"' in faction_commands and '"resign":"تسجيل استقالة اللاعب"' in roster_ui
 assert '"resign": "/v42/factions/members/resign"' in api
 print("PASS: leadership can record resignation, ordinary expulsion, or permanent expulsion")
+
+
+# Self-service resignation and leadership-approved vacation lifecycle.
+faction_v42 = (ROOT / "backend/app/faction_command_v42.py").read_text(encoding="utf-8")
+faction_ui = (ROOT / "scripts/ui/faction_roster_panel.gd").read_text(encoding="utf-8")
+api_client = (ROOT / "scripts/systems/api_client.gd").read_text(encoding="utf-8")
+main_source = (ROOT / "backend/app/main.py").read_text(encoding="utf-8")
+for route in ["/v42/factions/self/resignation/start", "/v42/factions/self/resignation/confirm",
+              "/v42/factions/leave-requests", "/v42/factions/leave-requests/{request_id}/decision",
+              "/v42/factions/leave/me"]:
+    assert route in faction_v42, f"missing faction leave route {route}"
+assert "confirm_after=now + timedelta(seconds=20)" in faction_v42
+assert "now < confirm_after" in faction_v42
+assert "member.on_duty" in faction_v42 and "FactionLeave = ns[\"FactionLeave\"]" in faction_v42
+assert "FactionLeave\": FactionLeave" in main_source
+for duration in ["43200", "86400", "259200"]:
+    assert duration in faction_v42
+assert "actor_rank < 11" in faction_v42
+assert "_run_resignation_countdown" in faction_ui and "range(20, 0, -1)" in faction_ui
+assert "_begin_leave_request_wait" in faction_ui and "_submit_leave_request" in faction_ui
+assert "طلبات إجازات الأعضاء" in faction_ui and "قبول وتحديد المدة" in faction_ui
+for method in ["start_v42_self_resignation", "confirm_v42_self_resignation",
+               "request_v42_faction_leave", "fetch_v42_faction_leave_requests",
+               "decide_v42_faction_leave_request"]:
+    assert f"func {method}(" in api_client
+print("PASS: self-resignation double confirmation, 20-second delay, leader/deputy vacation approvals and 12h/24h/3d durations")
