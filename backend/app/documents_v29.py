@@ -24,8 +24,7 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
             vehicle_id INTEGER NULL,
             status VARCHAR(16) NOT NULL DEFAULT 'pending',
             created_at INTEGER NOT NULL,
-            decided_at INTEGER NOT NULL DEFAULT 0,
-            UNIQUE(requester_id, target_id, document_type, status)
+            decided_at INTEGER NOT NULL DEFAULT 0
         )"""))
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_v29_doc_target_status ON v29_document_requests(target_id,status,created_at)"))
         conn.execute(text(f"""CREATE TABLE IF NOT EXISTS v29_document_audit (
@@ -69,7 +68,7 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
         return [{
             "id": row.id, "vin": f"WC-{row.id:08d}", "model_id": row.model_id,
             "name": row.display_name, "plate": row.plate, "color": row.color,
-            "inspection_status": "valid", "insurance_status": "active" if int(row.insurance_until or 0) > int(time.time()) else "expired",
+            "inspection_status": "not_recorded", "insurance_status": "active" if int(row.insurance_until or 0) > int(time.time()) else "expired",
             "modifications": {
                 "engine": row.engine_level, "brakes": row.brakes_level,
                 "suspension": row.suspension_level, "performance": row.performance_level,
@@ -133,14 +132,14 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
         penalties = []
         for log in logs:
             action = str(log.action_key).lower()
-            item = {"action": log.action_key, "details": log.details, "date": int(log.created_at)}
+            item = {"action": log.action_key, "details": log.details, "date": int(log.created_at.timestamp()) if hasattr(log.created_at, "timestamp") else int(log.created_at)}
             if "rank" in action or "promot" in action or "demot" in action:
                 promotions.append(item)
             if any(word in action for word in ("discipline", "punish", "reprimand", "fine", "suspend")):
                 penalties.append(item)
         return {
             "faction_id": member.faction_id, "rank": member.rank,
-            "rank_obtained_at": int(logs[-1].created_at) if logs else None,
+            "rank_obtained_at": (int(logs[-1].created_at.timestamp()) if hasattr(logs[-1].created_at, "timestamp") else int(logs[-1].created_at)) if logs else None,
             "promotions": promotions, "penalties": penalties,
             "departure": ({"status": leaves.status, "requested_at": leaves.requested_at,
                            "reviewed_at": leaves.reviewed_at} if leaves else None)
@@ -150,15 +149,21 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
         profile = _profile(db, account_id)
         member = _member(db, account_id)
         licenses = db.query(PlayerLicense).filter(PlayerLicense.account_id == account_id).order_by(PlayerLicense.created_at.desc()).all()
+        license_records = [{"id": x.id, "type": x.license_type, "status": x.status,
+                            "issued_at": int(x.created_at.timestamp()) if x.created_at else 0,
+                            "expires_at": 0} for x in licenses]
+        v28_rows = db.execute(text("SELECT id,license_type,status,applied_at,expires_at FROM v28_license_applications WHERE account_id=:a ORDER BY id DESC"),
+                              {"a": account_id}).mappings().all()
+        license_records.extend([{"id": row["id"], "type": row["license_type"], "status": row["status"],
+                                 "issued_at": row["applied_at"], "expires_at": row["expires_at"]}
+                                for row in v28_rows])
         return {
             "identity": {"full_name": profile.display_name, "age": None,
                          "identity_number": f"ID-{account_id:08d}", "player_id": account_id,
                          "occupation_type": "faction" if member and member.faction_id not in ("", "civilian", "gang") else "civilian",
                          "faction_id": member.faction_id if member else None,
                          "gang_id": None, "violations": {"misdemeanors": 0, "violations": 0, "felonies": 0}},
-            "driving_license": [{"id": x.id, "type": x.license_type, "status": x.status,
-                                 "issued_at": int(x.created_at.timestamp()) if x.created_at else 0}
-                                for x in licenses],
+            "driving_license": license_records,
             "work_record": _work_record(db, account_id),
             "ownership": _ownership(db, account_id)
         }
@@ -206,6 +211,11 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
                 OwnedVehicle.owner_account_id == data.target_account_id
             ).first():
                 raise HTTPException(404, "Target vehicle not found")
+        pending = db.execute(text("""SELECT id FROM v29_document_requests
+            WHERE requester_id=:r AND target_id=:t AND document_type=:d AND status='pending' LIMIT 1"""),
+            {"r": account.id, "t": data.target_account_id, "d": data.document_type}).first()
+        if pending:
+            raise HTTPException(409, "A matching document request is already pending")
         now = int(time.time())
         result = db.execute(text("""INSERT INTO v29_document_requests
             (requester_id,target_id,document_type,vehicle_id,status,created_at)
