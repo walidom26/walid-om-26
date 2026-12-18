@@ -174,3 +174,30 @@ def test_inactive_facility_denies_entry():
     response = client.post("/v84/gangs/facilities/access", headers=member, json={
         "property_id": property_id, "door_key": "main_gate", "action": "enter"})
     assert response.json()["allowed"] is False
+
+
+def test_legacy_guest_key_cannot_bypass_active_gang_facility_gate():
+    _, leader, _, _, outsider_id, outsider, _, property_id = setup_facility()
+    request_and_approve(leader, property_id)
+    with SessionLocal() as db:
+        from app.main import PropertyAccess
+        db.add(PropertyAccess(property_id=property_id, account_id=outsider_id, access_level="resident"))
+        db.commit()
+    response = client.get(f"/v22/properties/{property_id}/doors", headers=outsider)
+    assert response.status_code == 403
+
+
+def test_recruit_cannot_manage_facility_door_or_audit():
+    _, leader, member, _, _, _, _, property_id = setup_facility()
+    request_and_approve(leader, property_id)
+    with SessionLocal() as db:
+        db.execute(text("UPDATE v73_gang_rank_assignments SET rank_key='recruit' WHERE account_id=:member"),
+            {"member": member})
+        db.commit()
+    door = client.post("/v84/gangs/facilities/door", headers=member, json={
+        "property_id": property_id, "door_key": "vault", "locked": False,
+        "reason": "Attempted unauthorized door operation"
+    })
+    logs = client.get(f"/v84/gangs/facilities/logs?property_id={property_id}", headers=member)
+    assert door.status_code == 403
+    assert logs.status_code == 403
