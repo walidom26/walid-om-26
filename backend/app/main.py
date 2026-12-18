@@ -2527,8 +2527,20 @@ def buy_property(data: PurchaseIn, account: Account = Depends(current_account), 
     profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
     if profile.bank < price: raise HTTPException(400, "Insufficient bank balance")
     profile.bank -= price
-    prop = OwnedProperty(owner_account_id=account.id, property_key=data.item_id, display_name=name)
-    db.add(prop); db.add(WalletTransaction(account_id=account.id, amount=-price, kind="property_purchase", reason=data.item_id)); db.commit(); db.refresh(prop)
+    prop = OwnedProperty(owner_account_id=account.id, owner_type="player",
+        owner_gang_id=None, property_key=data.item_id, display_name=name)
+    db.add(prop)
+    db.flush()
+    claim = db.execute(text("""INSERT INTO v85_property_catalog_claims
+        (property_key,property_id,owner_type,owner_gang_id,claimed_at)
+        VALUES(:key,:property,'player',NULL,:now)
+        ON CONFLICT(property_key) DO NOTHING"""),
+        {"key":data.item_id,"property":prop.id,"now":int(time.time())})
+    if claim.rowcount != 1:
+        db.rollback()
+        raise HTTPException(409,"Property was acquired by another owner")
+    db.add(WalletTransaction(account_id=account.id, amount=-price, kind="property_purchase", reason=data.item_id))
+    db.commit(); db.refresh(prop)
     return {"success":True,"property_id":prop.id,"bank":profile.bank}
 
 @app.get("/shop/catalog")
