@@ -462,7 +462,7 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
     @app.get("/v64/gangs/training/me")
     def gang_training_me(account=Depends(current_account), db=Depends(db_dep)):
         m, _ = require_member(db, account.id)
-        day_key = time.strftime("%Y-%m-%d", time.gmtime(now()))
+        day_key = datetime.fromtimestamp(now(), timezone.utc).astimezone(GAME_TZ).date().isoformat()
         daily = db.scalar(select(GangTraining).where(
             GangTraining.account_id == account.id, GangTraining.day_key == day_key
         ))
