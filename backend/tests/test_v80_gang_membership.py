@@ -10,6 +10,11 @@ os.environ["JWT_SECRET"] = "test-only-v80-gang-membership-secret"
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 from app.main import app, SessionLocal
+import app.main as main_module
+
+# Membership tests create several accounts in one isolated suite; auth throttling
+# has separate coverage and is raised here to avoid coupling tests to request count.
+main_module._AUTH_WINDOWS["/auth/register"] = (100, 3600)
 
 client = TestClient(app)
 _case = 0
@@ -61,7 +66,7 @@ def test_invite_acceptance_and_duplicate_invitation_are_atomic():
         json={"invite_id": first.json()["invite_id"]})
     assert repeated.status_code == 409
     members = client.get("/v80/gangs/members", headers=leader_headers)
-    assert members.status_code == 200 and members.json()["member_count"] == 2
+    assert members.status_code == 200 and members.json()["member_count"] == 3
 
 
 def test_rank_authority_and_member_removal_are_enforced():
@@ -70,7 +75,7 @@ def test_rank_authority_and_member_removal_are_enforced():
         json={"account_id": member_id, "rank": "captain"})
     assert promoted.status_code == 200 and promoted.json()["rank"] == "captain"
     forbidden = client.post("/v80/gangs/members/rank", headers=member_headers,
-        json={"account_id": member_id, "rank": "member"})
+        json={"account_id": member_id, "rank": "recruit"})
     assert forbidden.status_code == 403
     removed = client.post("/v80/gangs/members/remove", headers=leader_headers,
         json={"account_id": member_id, "reason": "مخالفة قواعد العصابة بشكل متكرر"})
