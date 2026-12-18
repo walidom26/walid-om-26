@@ -146,31 +146,6 @@ func show_ledger(rows: Array) -> void:
                 str(entry.get("currency", "")), str(entry.get("amount", 0)),
                 str(entry.get("reason", "")), str(entry.get("created_at", ""))])
 
-func show_stock(payload: Dictionary) -> void:
-    _clear("مخزن العصابة", "اسحب الإمدادات إلى حقيبتك. يتحقق الخادم من الرتبة والوجود داخل المقر والكمية المتاحة.")
-    for item in payload.get("stock", []):
-        if not item is Dictionary:
-            continue
-        var row := HBoxContainer.new()
-        body.add_child(row)
-        var item_key := str(item.get("item_key", ""))
-        var quantity := int(item.get("quantity", 0))
-        var label := Label.new()
-        label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-        label.text = "%s  •  المتوفر: %d" % [item_key, quantity]
-        row.add_child(label)
-        var withdraw := Button.new()
-        withdraw.text = "سحب 1"
-        withdraw.disabled = quantity <= 0
-        withdraw.pressed.connect(_withdraw_stock.bind(item_key))
-        row.add_child(withdraw)
-
-func _withdraw_stock(item_key: String) -> void:
-    var reference := "gangstock:%d:%d:%d" % [
-        int(Time.get_unix_time_from_system()), Time.get_ticks_usec(), randi()]
-    var error := ApiClient.v64_gang_stock_withdraw(item_key, 1, reference)
-    status_label.text = "جارٍ سحب الإمداد..." if error == OK else "تعذر إرسال طلب السحب: " + error_string(error)
-
 func show_members(payload: Dictionary) -> void:
     var capabilities: Array = payload.get("capabilities", [])
     var rank_name := str(payload.get("rank", "recruit"))
@@ -279,10 +254,6 @@ func _load_board_period(period: String) -> void:
     var error := ApiClient.v64_gang_boards(20, period)
     if error != OK:
         status_label.text = "تعذر تحميل الترتيب: " + error_string(error)
-
-func _remove_member(account_id: int) -> void:
-    var error := ApiClient.v64_gang_remove_member(account_id, "إزالة عضو من لوحة إدارة المقر")
-    status_label.text = "جارٍ التحقق من صلاحية إزالة العضو..." if error == OK else "تعذر إرسال الطلب: " + error_string(error)
 
 func show_activity_sites(payload: Dictionary) -> void:
     _clear("مواقع أنشطة العصابات", "هذه مواقع PvE مستقلة عن استيلاءات الجبل والمدينة والميناء.")
