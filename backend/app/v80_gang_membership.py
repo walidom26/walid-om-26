@@ -204,10 +204,17 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
     def v80_accept_invite(data: InviteDecisionIn, account=Depends(current_account), db=Depends(db_dep)):
         if one(db, "SELECT 1 FROM v24_gang_members WHERE account_id=:actor AND active=1", actor=account.id):
             raise HTTPException(409, "Already in a gang")
+        previous_membership = one(db, """SELECT joined_at FROM v24_gang_members
+            WHERE account_id=:actor""", actor=account.id)
+        # joined_at is a membership-generation marker. Keep it strictly
+        # increasing even when a player leaves and rejoins within one second,
+        # so old temporary grants and sessions cannot attach to the new tenure.
         now = int(time.time())
+        if previous_membership:
+            now = max(now, int(previous_membership["joined_at"]) + 1)
         invite = one(db, """SELECT * FROM v24_gang_invites
             WHERE id=:id AND invitee_id=:actor AND status='pending' AND expires_at>:now""",
-            id=data.invite_id, actor=account.id, now=now)
+            id=data.invite_id, actor=account.id, now=int(time.time()))
         if not invite:
             raise HTTPException(404, "Pending invitation not found")
         claimed = db.execute(text("""UPDATE v24_gang_invites SET status='accepted'
