@@ -120,7 +120,7 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep):
         db.commit()
         return {"version":"V82","keys":[dict(x) for x in keys],"bookings":[dict(x) for x in bookings],
             "vehicle_operation_enabled":False,
-            "notice":"Access grant and dispatch reservation only; vehicle spawn, driving, lock and ignition still require the owner's existing vehicle lease."}
+            "notice":"Owner-issued access and booking records. Shared driving becomes available only after V83 confirms handover and issues a server-side vehicle lease."}
 
     @app.post("/v82/gangs/fleet/access/grant")
     def v82_grant(data: GrantIn, account=Depends(current_account), db=Depends(db_dep)):
@@ -161,11 +161,21 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep):
         if int(key["owner_id"]) != int(account.id):
             raise HTTPException(403, "Only the vehicle owner can revoke this access grant")
         now = int(time.time())
+        active_driver = one(db, """SELECT vehicle_id FROM v83_gang_driver_leases
+            WHERE key_id=:key AND status='active' LIMIT 1""", key=data.key_id)
         db.execute(text("""UPDATE v82_gang_vehicle_keys SET status='revoked',revoked_at=:now
             WHERE id=:key AND status='active'"""), {"now":now,"key":data.key_id})
-        db.execute(text("""UPDATE v82_gang_fleet_bookings SET status='revoked',released_at=:now,
-            release_reason=:reason WHERE key_id=:key AND status IN ('reserved','handover_confirmed')"""),
+        db.execute(text("""UPDATE v83_gang_driver_leases SET status='revoked',ended_at=:now,end_reason=:reason
+            WHERE key_id=:key AND status='active'"""),
             {"now":now,"reason":data.reason.strip(),"key":data.key_id})
+        db.execute(text("""UPDATE v82_gang_fleet_bookings SET status='revoked',released_at=:now,
+            release_reason=:reason WHERE key_id=:key
+            AND status IN ('reserved','handover_confirmed','active_driving')"""),
+            {"now":now,"reason":data.reason.strip(),"key":data.key_id})
+        if active_driver:
+            db.execute(text("""UPDATE owned_vehicles SET stored=1,locked=1,lease_token=NULL,
+                lease_until=0,last_state_at=0 WHERE id=:vehicle"""),
+                {"vehicle":active_driver["vehicle_id"]})
         log(db, gang["gang_id"], account.id, "fleet_access_revoked", int(key["vehicle_id"]), data.reason)
         db.commit()
         return {"success":True,"key_id":data.key_id,"status":"revoked"}
@@ -229,23 +239,33 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep):
         db.commit()
         return {"success":True,"booking_id":data.booking_id,"status":"handover_confirmed",
             "vehicle_operation_enabled":False,
-            "notice":"Owner authorization confirmed; actual vehicle spawn and driving remain owner-only."}
+            "notice":"Owner authorization confirmed. The assigned active gang member can now request a server-validated V83 driving lease."}
 
     @app.post("/v82/gangs/fleet/release")
     def v82_release(data: BookingActionIn, account=Depends(current_account), db=Depends(db_dep)):
         gang = gang_for(db, account.id)
         booking = one(db, """SELECT * FROM v82_gang_fleet_bookings
-            WHERE id=:booking AND gang_id=:gang AND status IN ('reserved','handover_confirmed')""",
+            WHERE id=:booking AND gang_id=:gang
+            AND status IN ('reserved','handover_confirmed','active_driving')""",
             booking=data.booking_id,gang=gang["gang_id"])
         if not booking:
             raise HTTPException(404, "Active dispatch reservation not found")
         if int(account.id) not in (int(booking["owner_id"]),int(booking["driver_id"])):
             raise HTTPException(403, "Only the owner or assigned driver can release this reservation")
         now = int(time.time())
+        active_driver = one(db, """SELECT vehicle_id FROM v83_gang_driver_leases
+            WHERE booking_id=:booking AND status='active' LIMIT 1""", booking=data.booking_id)
+        db.execute(text("""UPDATE v83_gang_driver_leases SET status='released',ended_at=:now,end_reason=:reason
+            WHERE booking_id=:booking AND status='active'"""),
+            {"now":now,"reason":data.reason.strip() or "released","booking":data.booking_id})
         db.execute(text("""UPDATE v82_gang_fleet_bookings SET status='released',
             released_at=:now,release_reason=:reason WHERE id=:id
-            AND status IN ('reserved','handover_confirmed')"""),
+            AND status IN ('reserved','handover_confirmed','active_driving')"""),
             {"now":now,"reason":data.reason.strip() or "released","id":data.booking_id})
+        if active_driver:
+            db.execute(text("""UPDATE owned_vehicles SET stored=1,locked=1,lease_token=NULL,
+                lease_until=0,last_state_at=0 WHERE id=:vehicle"""),
+                {"vehicle":active_driver["vehicle_id"]})
         log(db, gang["gang_id"], account.id, "fleet_dispatch_released", int(booking["vehicle_id"]),
             data.reason or "إنهاء تصريح الحجز")
         db.commit()
