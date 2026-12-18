@@ -88,3 +88,5 @@ assert "member.on_duty" in faction_v42 and "active_leave" in faction_v42
 assert "fetch_v42_faction_leave_status" in api_client
 assert "self_leave_status_button" in faction_ui and "v42_faction_leave_me" in faction_ui
 assert "faction_leave_intents" in faction_v42 and "v42_faction_leave_confirm" in faction_ui
+assert "v27_faction_vehicle_checkouts" in faction_v42 and "returned_at.is_(None)" in faction_v42
+assert "أعد مركبة الفصيل إلى المرآب" in faction_v42
