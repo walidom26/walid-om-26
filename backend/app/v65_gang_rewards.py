@@ -205,7 +205,7 @@ def register_v65_gang_rewards(app: FastAPI, engine, SessionLocal, Profile, Walle
                  gang_id: int | None, reward_kind: str) -> bool:
         if amount <= 0 or db.scalar(select(RewardClaim.id).where(RewardClaim.reference == reference)):
             return False
-        wallet = db.get(GoldWallet, account_id)
+        wallet = db.scalar(select(GoldWallet).where(GoldWallet.account_id == account_id).with_for_update())
         if wallet is None:
             wallet = GoldWallet(account_id=account_id, gold=0)
             db.add(wallet)
@@ -225,7 +225,7 @@ def register_v65_gang_rewards(app: FastAPI, engine, SessionLocal, Profile, Walle
         existing = db.scalar(select(GangLedger.id).where(GangLedger.reference == reference))
         if existing:
             return False
-        wallet = db.get(GangWallet, gang_id)
+        wallet = db.scalar(select(GangWallet).where(GangWallet.gang_id == gang_id).with_for_update())
         if wallet is None:
             wallet = GangWallet(gang_id=gang_id, treasury=0, diamonds=0, influence=0)
             db.add(wallet)
@@ -381,7 +381,7 @@ def register_v65_gang_rewards(app: FastAPI, engine, SessionLocal, Profile, Walle
                     db.execute(text(
                         "INSERT INTO player_inventory(account_id,item_id,quantity) VALUES(:a,'raw_diamond',3)"
                     ), {"a": data.actor_account_id})
-            wallet = db.get(GangWallet, data.gang_id)
+            wallet = db.scalar(select(GangWallet).where(GangWallet.gang_id == data.gang_id).with_for_update())
             if wallet is None:
                 wallet = GangWallet(gang_id=data.gang_id, treasury=0, diamonds=0, influence=0)
                 db.add(wallet)
@@ -510,7 +510,7 @@ def register_v65_gang_rewards(app: FastAPI, engine, SessionLocal, Profile, Walle
                     "daily", gang_id, "daily_activity"):
                     continue
                 from app.v64_gang_system import GangLedger, GangStock, GangWallet
-                wallet = db.get(GangWallet, gang_id)
+                wallet = db.scalar(select(GangWallet).where(GangWallet.gang_id == gang_id).with_for_update())
                 if wallet is None:
                     wallet = GangWallet(gang_id=gang_id, treasury=0, diamonds=0, influence=0)
                     db.add(wallet)
