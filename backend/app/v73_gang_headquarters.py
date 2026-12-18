@@ -171,6 +171,29 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
         return {"success": True, "personal_cash": profile.cash,
                 "gang_cash": one(db, "SELECT cash FROM v73_gang_economy WHERE gang_id=:g", g=gang["gang_id"])["cash"]}
 
+    @app.post("/v73/gangs/vault/withdraw")
+    def v73_vault_withdraw(data: AmountIn, account=Depends(current_account), db=Depends(db_dep)):
+        gang = require_gang(db, account.id)
+        if gang["rank"] not in ("leader", "deputy"):
+            raise HTTPException(403, "Gang leader or deputy required")
+        ensure_economy(db, gang["gang_id"])
+        economy = one(db, "SELECT cash FROM v73_gang_economy WHERE gang_id=:g", g=gang["gang_id"])
+        if int(economy["cash"]) < data.amount:
+            raise HTTPException(409, "Insufficient gang vault balance")
+        profile = db.scalar(__import__("sqlalchemy").select(Profile).where(Profile.account_id == account.id))
+        if not profile:
+            raise HTTPException(404, "Player profile missing")
+        db.execute(text("UPDATE v73_gang_economy SET cash=cash-:n,updated_at=:t WHERE gang_id=:g"),
+                   {"n": data.amount, "t": int(time.time()), "g": gang["gang_id"]})
+        profile.cash += data.amount
+        db.execute(text("""INSERT INTO v73_gang_ledger(gang_id,account_id,currency,delta,reason,created_at)
+            VALUES(:g,:a,'cash',:d,'vault_withdraw',:t)"""),
+            {"g": gang["gang_id"], "a": account.id, "d": -data.amount, "t": int(time.time())})
+        db.add(WalletTransaction(account_id=account.id, amount=data.amount, kind="gang_vault_withdraw", reason="V73 gang vault"))
+        db.commit()
+        return {"success": True, "personal_cash": profile.cash,
+                "gang_cash": int(economy["cash"]) - data.amount}
+
     @app.post("/v73/gangs/store/purchase")
     def v73_store_purchase(data: PurchaseIn, account=Depends(current_account), db=Depends(db_dep)):
         gang = require_gang(db, account.id)
@@ -304,6 +327,30 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
                 "gangs_by_cash": sorted(data, key=lambda x: x["cash"] or 0, reverse=True)[:50],
                 "gangs_by_diamonds": sorted(data, key=lambda x: x["diamonds"] or 0, reverse=True)[:50],
                 "gangs_by_members": sorted(data, key=lambda x: x["members"], reverse=True)[:50]}
+
+    @app.get("/v73/gangs/leaderboards/individuals")
+    def v73_individual_leaderboards(account=Depends(current_account), db=Depends(db_dep)):
+        require_gang(db, account.id)
+        activity = db.execute(text("""SELECT a.account_id,ac.display_name,
+            COUNT(*) AS completed_activities,COALESCE(SUM(a.influence_reward),0) AS influence,
+            COALESCE(SUM(a.diamond_reward),0) AS diamonds
+            FROM v73_gang_activities a JOIN accounts ac ON ac.id=a.account_id
+            WHERE a.status='completed' GROUP BY a.account_id,ac.display_name""")).mappings().all()
+        training = db.execute(text("""SELECT t.account_id,ac.display_name,
+            COUNT(*) AS sessions,COALESCE(SUM(t.score),0) AS training_score
+            FROM v73_gang_training t JOIN accounts ac ON ac.id=t.account_id
+            WHERE t.completed_at IS NOT NULL GROUP BY t.account_id,ac.display_name""")).mappings().all()
+        return {"top_activity": sorted([dict(x) for x in activity], key=lambda x:x["completed_activities"], reverse=True)[:50],
+                "top_diamonds": sorted([dict(x) for x in activity], key=lambda x:x["diamonds"], reverse=True)[:50],
+                "top_training": sorted([dict(x) for x in training], key=lambda x:x["training_score"], reverse=True)[:50]}
+
+    @app.get("/v73/gangs/activities/history")
+    def v73_activity_history(account=Depends(current_account), db=Depends(db_dep)):
+        gang = require_gang(db, account.id)
+        rows = db.execute(text("""SELECT account_id,activity_key,started_at,completed_at,status,
+            influence_reward,cash_reward,diamond_reward FROM v73_gang_activities
+            WHERE gang_id=:g ORDER BY id DESC LIMIT 100"""), {"g": gang["gang_id"]}).mappings().all()
+        return {"activities": [dict(x) for x in rows]}
 
     @app.post("/v73/gangs/members/rank")
     def v73_change_rank(data: RankIn, account=Depends(current_account), db=Depends(db_dep)):
