@@ -54,3 +54,14 @@ def test_backend_blocks_combat_inside_six_private_gang_hq_interiors():
     assert "Combat is disabled inside private gang headquarters" in backend
     assert "for hq_index in range(6)" in backend
     assert "safe_profile[\"last_y\"]" in backend
+
+
+
+def test_world_catalog_contains_exactly_six_gang_headquarters():
+    import json
+    catalog = json.loads((ROOT / "data/city_venues_catalog.json").read_text(encoding="utf-8"))
+    headquarters = [v for v in catalog["venues"] if v.get("category") == "gang_headquarters"]
+    assert [v["id"] for v in headquarters] == [
+        "gang_hq_01", "gang_hq_02", "gang_hq_03",
+        "gang_hq_04", "gang_hq_05", "gang_hq_06",
+    ]
