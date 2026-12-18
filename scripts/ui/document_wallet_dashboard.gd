@@ -205,17 +205,42 @@ func _render_document(document: Dictionary, kind: String) -> void:
         for item in own.get("properties", []): _add_label("%s — %s" % [item.get("name", "عقار"), item.get("type", "عقار")])
         for item in own.get("businesses", []): _add_label("نشاط تجاري: " + str(item.get("name", "")))
     elif kind == "identity":
-        _add_label("بطاقة التعريف — " + str(document.get("identity", {}).get("full_name", "")))
+        var identity: Dictionary = document.get("identity", {})
+        _add_label("الاسم الكامل: %s\nالعمر: %s\nرقم الهوية: %s\nرقم اللاعب: %s\nالصفة: %s\nالمخالفات: %s" % [
+            identity.get("full_name", "—"), str(identity.get("age", "غير مسجل")),
+            identity.get("identity_number", "—"), str(identity.get("player_id", "—")),
+            identity.get("occupation_type", "مدني"), str(identity.get("violations", {}))])
     elif kind == "work_record":
         var work: Variant = document.get("work_record")
         if work is Dictionary:
-            _add_label("الفصيل: %s\nالرتبة الحالية: %s\nسجل الترقيات: %s\nسجل العقوبات: %s" % [
+            _add_label("الفصيل: %s\nالرتبة الحالية: %s\nتاريخ الحصول على الرتبة: %s" % [
                 work.get("faction_id", ""), str(work.get("rank", "")),
-                str(work.get("promotions", [])), str(work.get("penalties", []))])
+                _format_document_date(work.get("rank_obtained_at"))])
+            _heading("سجل الترقيات")
+            for entry in work.get("promotions", []):
+                _add_label("%s — %s — %s" % [entry.get("action", ""), entry.get("details", ""), _format_document_date(entry.get("date"))])
+            _heading("سجل العقوبات")
+            if work.get("penalties", []).is_empty():
+                _add_label("لا توجد عقوبات مسجلة.")
+            for entry in work.get("penalties", []):
+                _add_label("%s — %s — %s" % [entry.get("action", ""), entry.get("details", ""), _format_document_date(entry.get("date"))])
+            if work.get("departure") != null:
+                _add_label("المغادرة / الاستقالة: " + str(work.get("departure", {})))
     elif kind == "vehicle_specs":
-        _add_label(str(document.get("selected_vehicle", {})))
+        var vehicle: Dictionary = document.get("selected_vehicle", {})
+        var mods: Dictionary = vehicle.get("modifications", {})
+        _add_label("رقم المركبة (VIN): %s\nنوع المركبة: %s\nاسم المالك: %s\nرقم اللوحة: %s\nالفحص التقني: %s\nالتأمين: %s\nالمحرك: %s\nالفرامل: %s\nنظام التعليق: %s\nالإطارات: %s\nاللون: %s" % [
+            vehicle.get("vin", "—"), vehicle.get("name", "—"), vehicle.get("owner_name", "—"),
+            vehicle.get("plate", "—"), vehicle.get("inspection_status", "not_recorded"),
+            vehicle.get("insurance_status", "—"), str(mods.get("engine", 0)),
+            str(mods.get("brakes", 0)), str(mods.get("suspension", 0)),
+            str(mods.get("wheels", "standard")), vehicle.get("color", "—")])
     elif kind == "driving_license":
-        _add_label(str(document.get("driving_license", [])))
+        for license_record in document.get("driving_license", []):
+            _add_label("النوع: %s\nالحالة: %s\nتاريخ الإصدار: %s\nتاريخ الانتهاء: %s" % [
+                license_record.get("type", "—"), license_record.get("status", "—"),
+                _format_document_date(license_record.get("issued_at")),
+                _format_document_date(license_record.get("expires_at"))])
 
 func _send_request() -> void:
     var target := int(_target_select.get_item_metadata(_target_select.selected)) if is_instance_valid(_target_select) and _target_select.item_count > 0 else 0
@@ -304,3 +329,10 @@ func _refresh_nearby_options() -> void:
         _target_select.set_item_metadata(index, int(account_id))
         if int(account_id) == previous:
             _target_select.select(index)
+
+
+func _format_document_date(value: Variant) -> String:
+    var stamp := int(value) if value != null else 0
+    if stamp <= 0:
+        return "غير مسجل"
+    return Time.get_datetime_string_from_unix_time(stamp, true)
