@@ -101,8 +101,10 @@ def test_lockdown_blocks_entry_and_revokes_existing_session():
     with SessionLocal() as db:
         gang_id = db.execute(text("SELECT gang_id FROM v24_gang_members WHERE account_id=:a"),
                              {"a": account_id}).scalar_one()
-        db.execute(text("UPDATE v76_gang_security_state SET lockdown=1 WHERE gang_id=:g"),
-                   {"g": gang_id})
+        db.execute(text("""INSERT INTO v76_gang_security_state
+            (gang_id,lockdown,updated_by,updated_at) VALUES(:g,1,:a,100)
+            ON CONFLICT(gang_id) DO UPDATE SET lockdown=1,updated_by=:a,updated_at=100"""),
+            {"g": gang_id, "a": account_id})
         db.commit()
     heartbeat = client.post("/v85/gangs/hq/heartbeat", headers=headers, json={"session_token": token})
     assert heartbeat.status_code == 423
