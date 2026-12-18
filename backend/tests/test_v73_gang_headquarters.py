@@ -109,6 +109,10 @@ def test_training_and_activity_rewards_are_server_timed_and_single_claim():
         verified = client.post(f"/v73/gangs/activities/{aid}/objectives/{objective['key']}/complete", headers=headers)
         assert verified.status_code == 200, verified.text
         assert verified.json()["position_max_age_seconds"] == 15
+    with SessionLocal() as db:
+        snapshots = db.execute(__import__("sqlalchemy").text("""SELECT COUNT(*) FROM v75_gang_objective_snapshots
+            WHERE activity_id=:a AND account_id=:u"""), {"a": aid, "u": account_id}).scalar_one()
+        assert snapshots == 3
     complete = client.post(f"/v73/gangs/activities/{aid}/complete", headers=headers)
     assert complete.status_code == 200 and complete.json()["rewards"]["diamonds"] == 1
     duplicate = client.post(f"/v73/gangs/activities/{aid}/complete", headers=headers)
