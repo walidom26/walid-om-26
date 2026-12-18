@@ -2,7 +2,7 @@ name: V63 Republican Guard backend checks
 
 on:
   push:
-    branches: [main, master, ai-development, integration/radio-voice-mainline-v2]
+    branches: [main, master, ai-development, integration/radio-voice-mainline-v2, "feat/**", "feature/**", "fix/**"]
     paths:
       - "backend/app/main.py"
       - "scripts/main.gd"
