@@ -255,24 +255,29 @@ def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
     room_coordinates = (int(room.hq_id), int(room.room_no)) if room is not None else None
 
     if room_coordinates is None and db.get_bind().dialect.name == "sqlite":
-        claimed = db.execute(text("""
-            UPDATE v64_gang_rooms
-            SET gang_id=:gang, assigned_at=:now
-            WHERE id=(
-                SELECT id FROM v64_gang_rooms
-                WHERE gang_id IS NULL
-                ORDER BY hq_id, room_no
-                LIMIT 1
-            ) AND gang_id IS NULL
-            RETURNING hq_id, room_no
-        """), {"gang": gang_id, "now": int(time.time())}).mappings().first()
-        # A textual UPDATE bypasses SQLAlchemy's identity map.  Invalidate
-        # loaded GangRoom instances immediately so a later ORM flush/commit
-        # cannot restore an old unassigned value.
-        db.expire_all()
-        if claimed is not None:
-            room_coordinates = (int(claimed["hq_id"]), int(claimed["room_no"]))
-        else:
+        # Claim by primary key with a conditional UPDATE.  Selecting the
+        # candidate separately avoids SQLite's scalar-subquery UPDATE edge
+        # cases and the predicate prevents two allocators claiming one room.
+        for _ in range(HQ_COUNT * ROOMS_PER_HQ):
+            candidate_id = db.scalar(
+                select(GangRoom.id)
+                .where(GangRoom.gang_id.is_(None))
+                .order_by(GangRoom.hq_id, GangRoom.room_no)
+                .limit(1)
+            )
+            if candidate_id is None:
+                break
+            claimed = db.execute(
+                update(GangRoom)
+                .where(GangRoom.id == candidate_id, GangRoom.gang_id.is_(None))
+                .values(gang_id=gang_id, assigned_at=int(time.time()))
+                .returning(GangRoom.hq_id, GangRoom.room_no)
+            ).mappings().first()
+            db.expire_all()
+            if claimed is not None:
+                room_coordinates = (int(claimed["hq_id"]), int(claimed["room_no"]))
+                break
+        if room_coordinates is None:
             room = db.scalar(select(GangRoom).where(GangRoom.gang_id == gang_id))
             if room is not None:
                 room_coordinates = (int(room.hq_id), int(room.room_no))
@@ -458,18 +463,12 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
         return wallet
 
     def ensure_room(db, gang_id: int):
-        existing = db.scalar(select(GangRoom).where(GangRoom.gang_id == gang_id))
-        if existing:
-            return existing
-        # Stable first-free allocation. Unique constraints arbitrate concurrent allocators.
-        free = db.scalar(select(GangRoom).where(GangRoom.gang_id.is_(None))
-                         .order_by(GangRoom.hq_id, GangRoom.room_no).with_for_update().limit(1))
-        if free is None:
-            raise HTTPException(409, "All 36 gang rooms are occupied; no duplicate room can be assigned")
-        free.gang_id = gang_id
-        free.assigned_at = now()
-        db.flush()
-        return free
+        # Keep legacy bootstrap and live API allocation on the same atomic path.
+        assign_room_and_wallet(db, gang_id)
+        room = db.scalar(select(GangRoom).where(GangRoom.gang_id == gang_id))
+        if room is None:
+            raise HTTPException(409, "Gang room allocation did not persist")
+        return room
 
     with SessionLocal() as seed:
         for hq in range(1, HQ_COUNT + 1):
