@@ -338,7 +338,18 @@ def register_v42(app, ns):
         ).with_for_update())
         if not member or member.faction_id not in CORE_FACTIONS:
             raise HTTPException(403, "عضوية الفصيل مطلوبة لطلب الإجازة")
+        if member.on_duty:
+            raise HTTPException(409, "أنه الدوام قبل طلب الإجازة")
         now = int(datetime.now(timezone.utc).timestamp())
+        active_leave = db.scalar(select(FactionLeave).where(
+            FactionLeave.account_id == account.id,
+            FactionLeave.faction_id == member.faction_id,
+            FactionLeave.status == "approved",
+            FactionLeave.starts_at <= now,
+            FactionLeave.ends_at > now,
+        ).order_by(FactionLeave.id.desc()))
+        if active_leave:
+            raise HTTPException(409, "لديك إجازة معتمدة وفعالة بالفعل")
         pending = db.scalar(select(FactionLeave).where(
             FactionLeave.account_id == account.id,
             FactionLeave.faction_id == member.faction_id,
