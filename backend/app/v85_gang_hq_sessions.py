@@ -104,7 +104,7 @@ def register_v85_gang_hq_sessions(app, engine, current_account, db_dep):
         rank = aliases.get(rank, rank)
         if rank not in RANK_POWER:
             rank = "recruit"
-        return {"gang_id": int(row["gang_id"]), "rank": rank}
+        return {"gang_id": int(row["gang_id"]), "rank": rank, "joined_at": int(row["joined_at"])}
 
     def active_session(db, account_id: int, token: str):
         return _one(db, """SELECT * FROM v85_gang_hq_sessions
