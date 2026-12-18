@@ -15,6 +15,7 @@ const ROOF := "roof"
 const ROAD_MEDIAN_PATH := "res://assets/models/roads/median-barrier-glare-screen.glb"
 const CITY_MODEL_ROOT := "res://assets/models/"
 const USER_MATERIAL_FITTER := preload("res://scripts/user_material_fitter.gd")
+const GANG_GUARD_PATROL := preload("res://scripts/systems/gang_guard_patrol.gd")
 const CITY_NEIGHBORHOOD_SPACING := 1250.0
 const CITY_NEIGHBORHOOD_COUNT := 5
 const WORLD_SIZE := Vector2(9000.0, 8500.0)
@@ -56,6 +57,8 @@ var _gang_hq_entry_pending := false
 var _gang_hq_room_spawns: Dictionary = {}
 var _gang_hq_exit_spawns: Dictionary = {}
 var _gang_target_tween: Tween
+var _cctv_previous_camera: Camera3D
+var _cctv_active_camera: Camera3D
 
 
 func build_world() -> void:
@@ -1180,6 +1183,7 @@ func _create_gang_hq_entry_trigger(hq: Node3D, venue_id: String, hq_position: Ve
 	_gang_room_asset(hq, "res://assets/models/wise_city_patrol_officer_generated.glb", "GangHQSecurityNPC", Vector3(-3.0,0.0,15.5), 0.9)
 	for camera_offset in [Vector3(-11.0,5.2,-8.0), Vector3(11.0,5.2,-8.0), Vector3(-11.0,5.2,8.0), Vector3(11.0,5.2,8.0)]:
 		_gang_room_asset(hq, "res://assets/models/generated/urban/cctv_security_pole.glb", "GangHQCamera_%d_%d" % [int(camera_offset.x), int(camera_offset.z)], camera_offset, 0.32)
+	_create_gang_security_nodes(hq, venue_id)
 	var entry := Area3D.new()
 	entry.name = "SingleGangEntrance_" + venue_id
 	entry.position = Vector3(0.0, 1.4, 20.0)
@@ -1202,6 +1206,82 @@ func _create_gang_hq_entry_trigger(hq: Node3D, venue_id: String, hq_position: Ve
 	sign.outline_size = 5
 	sign.modulate = Color("#e6c27a")
 	hq.add_child(sign)
+
+
+func _create_gang_security_nodes(hq: Node3D, venue_id: String) -> void:
+	var hq_no := int(venue_id.trim_prefix("gang_hq_"))
+	var camera_specs: Array[Dictionary] = [
+		{"key":"gate_west", "position":Vector3(-10.0,5.0,18.0), "target":Vector3(0.0,2.0,20.0)},
+		{"key":"gate_east", "position":Vector3(10.0,5.0,18.0), "target":Vector3(0.0,2.0,20.0)},
+		{"key":"perimeter_north", "position":Vector3(0.0,6.0,-10.0), "target":Vector3(0.0,1.5,12.0)},
+		{"key":"garage", "position":Vector3(42.0,5.0,34.0), "target":Vector3(20.0,1.5,32.0)}
+	]
+	for spec in camera_specs:
+		var surveillance := Camera3D.new()
+		surveillance.name = "GangCCTV_%s" % str(spec["key"])
+		surveillance.position = spec["position"]
+		surveillance.fov = 70.0
+		surveillance.near = 0.12
+		surveillance.far = 220.0
+		surveillance.current = false
+		hq.add_child(surveillance)
+		surveillance.look_at(hq.to_global(spec["target"]), Vector3.UP)
+		surveillance.set_meta("base_rotation", surveillance.rotation)
+		surveillance.set_meta("camera_key", str(spec["key"]))
+		surveillance.set_meta("hq_no", hq_no)
+		surveillance.add_to_group("gang_cctv_camera")
+	var patrol_specs: Array[Dictionary] = [
+		{"key":"gate", "route":"entrance"},
+		{"key":"perimeter", "route":"perimeter"}
+	]
+	for spec in patrol_specs:
+		var guard := Node3D.new()
+		guard.name = "GangGuard_%02d_%s" % [hq_no, str(spec["key"])]
+		guard.set_script(GANG_GUARD_PATROL)
+		hq.add_child(guard)
+		guard.call("configure", hq_no, str(spec["key"]), str(spec["route"]), "active")
+
+
+func open_gang_cctv(hq_no: int, camera_key: String, pan: float = 0.0, tilt: float = 0.0, fov: float = 70.0) -> bool:
+	for surveillance in get_tree().get_nodes_in_group("gang_cctv_camera"):
+		if not is_instance_valid(surveillance):
+			continue
+		if int(surveillance.get_meta("hq_no", 0)) != hq_no or str(surveillance.get_meta("camera_key", "")) != camera_key:
+			continue
+		if _cctv_previous_camera == null or not is_instance_valid(_cctv_previous_camera):
+			var local_player := get_tree().get_first_node_in_group("local_player")
+			if is_instance_valid(local_player):
+				_cctv_previous_camera = local_player.find_child("FollowCamera", true, false) as Camera3D
+		var base_rotation: Vector3 = surveillance.get_meta("base_rotation", surveillance.rotation)
+		surveillance.rotation = base_rotation
+		surveillance.rotate_object_local(Vector3.UP, deg_to_rad(clampf(pan, -180.0, 180.0)))
+		surveillance.rotate_object_local(Vector3.RIGHT, deg_to_rad(clampf(tilt, -35.0, 35.0)))
+		surveillance.fov = clampf(fov, 35.0, 90.0)
+		surveillance.make_current()
+		_cctv_active_camera = surveillance
+		return true
+	return false
+
+
+func close_gang_cctv() -> void:
+	if is_instance_valid(_cctv_previous_camera):
+		_cctv_previous_camera.make_current()
+	elif is_instance_valid(_cctv_active_camera):
+		_cctv_active_camera.clear_current()
+	_cctv_active_camera = null
+	_cctv_previous_camera = null
+
+
+func apply_gang_security_state(hq_no: int, guards: Array) -> void:
+	for guard in get_tree().get_nodes_in_group("gang_security_guard"):
+		if not is_instance_valid(guard) or int(guard.get("hq_no")) != hq_no:
+			continue
+		var guard_key := str(guard.get("guard_key"))
+		for assignment in guards:
+			if assignment is Dictionary and str(assignment.get("guard_key", "")) == guard_key:
+				guard.call("configure", hq_no, guard_key,
+					str(assignment.get("route_key", "perimeter")),
+					str(assignment.get("status", "active")))
 
 
 func _on_gang_hq_entry_body_entered(body: Node3D, venue_id: String) -> void:
