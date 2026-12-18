@@ -16,6 +16,7 @@ V83 extends the existing owned-vehicle lease rather than creating a parallel cli
 - Existing movement/speed/fuel/damage validation remains in force. Distance progression is credited to the actual driver account.
 - Driver leases renew for 90 seconds on accepted state/damage updates. A dropped client loses authority when the lease expires.
 - Owner can revoke immediately; driver can return/store the vehicle. Revocation, return or loss of membership closes the delegated lease and clears the vehicle token.
+- `/vehicles/mine` now includes only vehicles with an active owner-confirmed dispatch for that driver, allowing the existing garage screen to show and spawn the shared fleet vehicle. The garage UI labels delegated vehicles and blocks owner-only finance/title actions.
 - Sale/title transfer and maintenance changes fail closed on the next delegated operation.
 
 ## Scope boundaries
