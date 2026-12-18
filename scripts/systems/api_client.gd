@@ -87,9 +87,11 @@ func _is_valid_server_url(url: String) -> bool:
 
 func configure_server(url: String) -> bool:
     var clean := url.strip_edges().trim_suffix("/")
-    if not clean.begins_with("https://"):
-        return false
+    # _is_valid_server_url permits plain HTTP only for loopback hosts (localhost/127.0.0.1).
+    # This keeps local CI/runtime integration tests usable without weakening production transport.
     if not _is_valid_server_url(clean):
+        return false
+    if clean.begins_with("http://") and not OS.is_debug_build():
         return false
     if clean != api_base_url and _http != null and _http.get_http_client_status() != HTTPClient.STATUS_DISCONNECTED:
         # Do not let an in-flight response from the old host populate the new host's session.
