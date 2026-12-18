@@ -85,7 +85,7 @@ func _run() -> void:
         return
 
 
-    # Generate an ephemeral key pair and verify valid, tampered and unsigned manifests.
+    # Generate an ephemeral key pair, export its public-only PEM, and verify valid, tampered and unsigned manifests.
     var original_public_key: Variant = ProjectSettings.get_setting("wise_city/content_manifest_public_key_pem", "")
     var test_crypto := Crypto.new()
     var signing_key: CryptoKey = test_crypto.generate_rsa(3072)
@@ -94,6 +94,15 @@ func _run() -> void:
         quit(1)
         return
     var public_key_pem := signing_key.save_to_string(true)
+    var supported_public_pem := (
+        (public_key_pem.begins_with("-----BEGIN PUBLIC KEY-----") and public_key_pem.contains("-----END PUBLIC KEY-----"))
+        or
+        (public_key_pem.begins_with("-----BEGIN RSA PUBLIC KEY-----") and public_key_pem.contains("-----END RSA PUBLIC KEY-----"))
+    )
+    if not supported_public_pem or public_key_pem.contains("PRIVATE KEY"):
+        push_error("[ContentDeliveryTest] FAIL: generated key is not a supported public-only PEM")
+        quit(1)
+        return
     ProjectSettings.set_setting("wise_city/content_manifest_public_key_pem", public_key_pem)
 
     var unsigned_probe := {
@@ -110,6 +119,15 @@ func _run() -> void:
     hash_context.update(payload)
     var digest := hash_context.finish()
     var signature := test_crypto.sign(HashingContext.HASH_SHA256, digest, signing_key)
+    var verification_key := CryptoKey.new()
+    if verification_key.load_from_string(public_key_pem, true) != OK:
+        push_error("[ContentDeliveryTest] FAIL: public-only PEM could not be reloaded")
+        quit(1)
+        return
+    if not test_crypto.verify(HashingContext.HASH_SHA256, digest, signature, verification_key):
+        push_error("[ContentDeliveryTest] FAIL: direct RSA sign/verify round-trip failed")
+        quit(1)
+        return
     var signed_probe: Dictionary = unsigned_probe.duplicate(true)
     signed_probe["signature"] = {
         "algorithm": "rsa-pkcs1v15-sha256",
