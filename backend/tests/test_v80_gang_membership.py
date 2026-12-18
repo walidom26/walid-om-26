@@ -147,3 +147,44 @@ def test_leader_cannot_leave_without_transferring_leadership():
     response = client.post("/v80/gangs/leave", headers=leader_headers,
         json={"reason": "طلب مغادرة العصابة لأسباب شخصية"})
     assert response.status_code == 409
+
+
+def test_cross_server_account_cannot_be_invited_to_gang():
+    _, _, leader_headers, _, _ = setup_gang()
+    target_id, _ = register("v80-cross-server@test.invalid", "V80 Other Server")
+    with SessionLocal() as db:
+        db.execute(text("UPDATE accounts SET server_id='secondary' WHERE id=:id"), {"id": target_id})
+        db.commit()
+    response = client.post("/v80/gangs/invites", headers=leader_headers,
+        json={"account_id": target_id})
+    assert response.status_code == 404
+    with SessionLocal() as db:
+        count = db.execute(text("SELECT COUNT(*) FROM v24_gang_invites WHERE invitee_id=:id"),
+            {"id": target_id}).scalar_one()
+    assert count == 0
+
+
+def test_legacy_cross_server_pending_invite_cannot_be_listed_or_accepted():
+    gang_id, leader_id, leader_headers, _, _ = setup_gang()
+    target_id, target_headers = register("v80-legacy-cross-server@test.invalid", "V80 Other Server")
+    now = 1_900_000_000
+    with SessionLocal() as db:
+        db.execute(text("UPDATE accounts SET server_id='secondary' WHERE id=:id"), {"id": target_id})
+        db.execute(text("""INSERT INTO v24_gang_invites
+            (gang_id,inviter_id,invitee_id,status,expires_at,created_at)
+            VALUES(:gang,:leader,:target,'pending',:expires,:now)"""),
+            {"gang": gang_id, "leader": leader_id, "target": target_id,
+             "expires": now + 86400, "now": now})
+        db.commit()
+    inbox = client.get("/v80/gangs/invites", headers=target_headers)
+    assert inbox.status_code == 200 and inbox.json()["invites"] == []
+    with SessionLocal() as db:
+        invite_id = db.execute(text("SELECT id FROM v24_gang_invites WHERE invitee_id=:id"),
+            {"id": target_id}).scalar_one()
+    accepted = client.post("/v80/gangs/invites/accept", headers=target_headers,
+        json={"invite_id": invite_id})
+    assert accepted.status_code == 404
+    with SessionLocal() as db:
+        membership = db.execute(text("SELECT 1 FROM v24_gang_members WHERE account_id=:id AND active=1"),
+            {"id": target_id}).first()
+    assert membership is None
