@@ -214,6 +214,8 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
                 status_label.text = "تم طرد العضو تلقائياً بعد التوبيخ الثالث."
             elif bool(payload.get("permanent", false)):
                 status_label.text = "تم الطرد النهائي وتسجيل ملخص السبب في دفتر سجل العمل؛ العودة إلى هذا الفصيل ممنوعة."
+            elif bool(payload.get("resigned", false)):
+                status_label.text = "تم تسجيل استقالة اللاعب وإنهاء خدمته وحفظ السبب في دفتر سجل العمل."
             elif expelled:
                 status_label.text = "تم طرد العضو من الفصيل وتسجيل السبب في دفتر سجل العمل."
             else:
@@ -339,7 +341,7 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
         var target_id := int(member.get("target_account_id", 0))
         if target_id > 0:
             var actions := HBoxContainer.new()
-            var action_labels := {"promote":"ترقية", "demote":"تخفيض", "reprimand":"توبيخ", "expel":"طرد عادي", "expel_permanent":"طرد نهائي"}
+            var action_labels := {"promote":"ترقية", "demote":"تخفيض", "reprimand":"توبيخ", "resign":"تسجيل استقالة", "expel":"طرد عادي", "expel_permanent":"طرد نهائي"}
             var allowed: Array = member.get("allowed_actions", []) if member.get("allowed_actions", []) is Array else []
             for action_key in allowed:
                 var action_button := Button.new()
@@ -355,7 +357,7 @@ func _open_member_action(action: String, target_id: int, display_name: String) -
     pending_target_account_id = target_id
     reason_input.text = ""
     target_account_input.visible = false
-    var labels := {"promote":"ترقية", "demote":"تخفيض", "reprimand":"توبيخ", "expel":"طرد عادي", "expel_permanent":"طرد نهائي"}
+    var labels := {"promote":"ترقية", "demote":"تخفيض", "reprimand":"توبيخ", "resign":"تسجيل استقالة اللاعب", "expel":"طرد عادي", "expel_permanent":"طرد نهائي"}
     action_dialog.title = str(labels.get(action, "إجراء"))
     if action == "expel_permanent":
         reason_input.placeholder_text = "ملخص سبب الطرد النهائي في جملة واحدة (5–180 حرفاً)"
