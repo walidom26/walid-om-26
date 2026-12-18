@@ -5280,3 +5280,7 @@ gang_security_presence_check = register_v76_gang_security(app, engine, current_a
 # V77: weekly gang seasons and single-claim server-side prize distribution.
 from app.v77_gang_seasons import register_v77_gang_seasons
 register_v77_gang_seasons(app, engine, current_account, db_dep)
+
+# V77: bilateral gang diplomacy and timed war declarations.
+from app.v77_gang_diplomacy import register_v77_gang_diplomacy
+register_v77_gang_diplomacy(app, engine, current_account, db_dep)
