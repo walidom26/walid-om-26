@@ -15,6 +15,14 @@ from sqlalchemy import text
 
 POLICIES = ("member", "coordinator", "captain", "leadership")
 POLICY_LEVEL = {name: index for index, name in enumerate(POLICIES)}
+DOOR_FACILITY_MAP = {
+    "door_hq_entry": "hq_entry",
+    "door_briefing": "briefing",
+    "door_garage": "garage",
+    "door_armory": "armory",
+    "door_vault": "vault",
+    "door_command_room": "command_room",
+}
 FACILITIES = (
     ("hq_entry", "ممر ومداخل المقر", "member"),
     ("briefing", "قاعة الاجتماعات", "member"),
@@ -75,6 +83,12 @@ def register_v84_gang_facility_access(app, engine, current_account, db_dep):
             reason VARCHAR(180) NOT NULL, created_at INTEGER NOT NULL)"""))
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_v84_facilities_gang ON v84_gang_facilities(gang_id,active,facility_key)"))
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_v84_grants_account ON v84_gang_facility_grants(gang_id,account_id,status,expires_at)"))
+        conn.execute(text("""UPDATE v84_gang_facility_grants SET status='replaced'
+            WHERE status='active' AND id NOT IN (
+                SELECT MAX(id) FROM v84_gang_facility_grants
+                WHERE status='active' GROUP BY gang_id,facility_key,account_id)"""))
+        conn.execute(text("""CREATE UNIQUE INDEX IF NOT EXISTS uq_v84_active_grant
+            ON v84_gang_facility_grants(gang_id,facility_key,account_id) WHERE status='active'"""))
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_v84_door_audit ON v84_gang_door_events(gang_id,created_at,id)"))
 
     def one(db, sql, **params):
@@ -137,10 +151,12 @@ def register_v84_gang_facility_access(app, engine, current_account, db_dep):
         return row
 
     def has_grant(db, gang_id, facility_key, account_id, now):
-        grant = one(db, """SELECT id,expires_at FROM v84_gang_facility_grants
-            WHERE gang_id=:gang AND facility_key=:facility AND account_id=:account
-            AND status='active' AND expires_at>:now
-            ORDER BY expires_at DESC,id DESC LIMIT 1""",
+        grant = one(db, """SELECT g.id,g.expires_at FROM v84_gang_facility_grants g
+            JOIN v24_gang_members m ON m.gang_id=g.gang_id AND m.account_id=g.account_id
+                AND m.active=1 AND g.created_at>=m.joined_at
+            WHERE g.gang_id=:gang AND g.facility_key=:facility AND g.account_id=:account
+            AND g.status='active' AND g.expires_at>:now
+            ORDER BY g.expires_at DESC,g.id DESC LIMIT 1""",
             gang=gang_id, facility=facility_key, account=account_id, now=now)
         return grant
 
@@ -179,10 +195,14 @@ def register_v84_gang_facility_access(app, engine, current_account, db_dep):
         ensure_facilities(db, gang["gang_id"])
         facility = facility_row(db, gang["gang_id"], data.facility_key)
         now = int(time.time())
+        expected_facility = DOOR_FACILITY_MAP.get(data.door_key)
         grant = has_grant(db, gang["gang_id"], data.facility_key, account.id, now)
         policy_ok = RANK_LEVEL.get(gang["rank"], -1) >= POLICY_LEVEL[facility["access_policy"]]
-        allowed = bool(policy_ok or grant)
-        reason = "rank_policy" if policy_ok else "temporary_member_grant" if grant else "rank_below_required"
+        door_matches = expected_facility == data.facility_key
+        allowed = bool(door_matches and (policy_ok or grant))
+        reason = ("door_facility_mismatch" if not door_matches else
+                  "rank_policy" if policy_ok else
+                  "temporary_member_grant" if grant else "rank_below_required")
         log_event(db, gang["gang_id"], data.facility_key, data.door_key,
                   account.id, gang["rank"], "allowed" if allowed else "denied", reason, now)
         db.commit()
