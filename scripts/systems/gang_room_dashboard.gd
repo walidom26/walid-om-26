@@ -138,7 +138,17 @@ func show_ledger(rows: Array) -> void:
                 str(entry.get("reason", "")), str(entry.get("created_at", ""))])
 
 func show_members(payload: Dictionary) -> void:
-    _clear("أعضاء العصابة والرتب", "تُرفض الترقيات غير المسموحة من الخادم.")
+    _clear("أعضاء العصابة والرتب", "الدعوات والترقيات والإزالة ونقل القيادة تخضع لصلاحيات الخادم.")
+    var invite_row := HBoxContainer.new()
+    body.add_child(invite_row)
+    var invite_account := LineEdit.new()
+    invite_account.placeholder_text = "رقم حساب اللاعب"
+    invite_account.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    invite_row.add_child(invite_account)
+    var invite_button := Button.new()
+    invite_button.text = "إرسال دعوة"
+    invite_button.pressed.connect(_invite_member.bind(invite_account))
+    invite_row.add_child(invite_button)
     for member in payload.get("members", []):
         if not member is Dictionary:
             continue
@@ -160,10 +170,32 @@ func show_members(payload: Dictionary) -> void:
         apply.text = "تحديث"
         apply.pressed.connect(_change_rank.bind(account_id, rank))
         row.add_child(apply)
+        var remove_button := Button.new()
+        remove_button.text = "إزالة"
+        remove_button.pressed.connect(_remove_member.bind(account_id))
+        row.add_child(remove_button)
+        var transfer_button := Button.new()
+        transfer_button.text = "نقل القيادة"
+        transfer_button.pressed.connect(_transfer_leadership.bind(account_id))
+        row.add_child(transfer_button)
         var remove := Button.new()
         remove.text = "إزالة"
         remove.pressed.connect(_remove_member.bind(account_id))
         row.add_child(remove)
+
+
+func _invite_member(account_input: LineEdit) -> void:
+    var account_id := account_input.text.strip_edges().to_int()
+    var error := ApiClient.v64_gang_invite(account_id)
+    status_label.text = "جارٍ إرسال الدعوة..." if error == OK else "تعذر إرسال الدعوة: " + error_string(error)
+
+func _remove_member(account_id: int) -> void:
+    var error := ApiClient.v64_gang_remove_member(account_id, "إزالة من لوحة إدارة مقر العصابة")
+    status_label.text = "جارٍ التحقق من صلاحية الإزالة..." if error == OK else "تعذر إرسال الإزالة: " + error_string(error)
+
+func _transfer_leadership(account_id: int) -> void:
+    var error := ApiClient.v64_gang_transfer_leadership(account_id, "نقل القيادة بطلب الزعيم الحالي")
+    status_label.text = "جارٍ تنفيذ نقل القيادة..." if error == OK else "تعذر نقل القيادة: " + error_string(error)
 
 func show_boards(payload: Dictionary) -> void:
     _clear("لوحات التوب السبعة", "الفترة الحالية: " + str(payload.get("period", "all_time")) + " • ترتيب العصابات حسب النفوذ الجماعي.")
