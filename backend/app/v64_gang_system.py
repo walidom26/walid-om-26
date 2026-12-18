@@ -28,19 +28,23 @@ HEADQUARTERS_LAYOUT = [
 ]
 RANKS = ("leader", "deputy", "commander", "coordinator", "fighter", "recruit")
 CAPABILITIES = {
-    "leader": {"members.manage", "members.invite", "treasury.manage", "shop.purchase", "wars.manage", "training.manage", "training.participate", "rooms.manage"},
-    "deputy": {"members.manage", "members.invite", "treasury.manage", "shop.purchase", "wars.manage", "training.manage", "training.participate"},
-    "commander": {"members.invite", "shop.purchase", "wars.manage", "training.manage", "training.participate"},
-    "coordinator": {"training.manage", "training.participate", "wars.participate"},
-    "fighter": {"wars.participate", "training.participate"},
+    "leader": {"members.manage", "members.invite", "treasury.manage", "shop.purchase", "wars.manage", "training.manage", "training.participate", "rooms.manage", "stock.withdraw"},
+    "deputy": {"members.manage", "members.invite", "treasury.manage", "shop.purchase", "wars.manage", "training.manage", "training.participate", "stock.withdraw"},
+    "commander": {"members.invite", "shop.purchase", "wars.manage", "training.manage", "training.participate", "stock.withdraw"},
+    "coordinator": {"training.manage", "training.participate", "wars.participate", "stock.withdraw"},
+    "fighter": {"wars.participate", "training.participate", "stock.withdraw"},
     "recruit": {"training.participate"},
 }
 SHOP = {
     "room_security_upgrade": {"currency": "influence", "cost": 40, "category": "room"},
     "room_training_upgrade": {"currency": "influence", "cost": 35, "category": "room"},
-    "diamond_crate_small": {"currency": "diamonds", "cost": 10, "category": "supply"},
+    "diamond_crate_small": {"currency": "diamonds", "cost": 10, "category": "supply", "stock_item": "diamond_crate", "stock_quantity": 1},
+    "smg_ammo_box": {"currency": "treasury", "cost": 4000, "category": "supply", "stock_item": "smg_ammo", "stock_quantity": 120},
+    "rifle_ammo_box": {"currency": "treasury", "cost": 6500, "category": "supply", "stock_item": "rifle_ammo", "stock_quantity": 120},
+    "medical_kit_crate": {"currency": "treasury", "cost": 2500, "category": "supply", "stock_item": "medical_kit", "stock_quantity": 5},
+    "armor_vest_crate": {"currency": "treasury", "cost": 8000, "category": "supply", "stock_item": "armor_vest", "stock_quantity": 2},
     "weapon_attachment_slot": {"currency": "diamonds", "cost": 25, "category": "weapon"},
-    "gang_uniform_pack": {"currency": "treasury", "cost": 15000, "category": "clothing"},
+    "gang_uniform_pack": {"currency": "treasury", "cost": 15000, "category": "clothing", "stock_item": "gang_uniform_token", "stock_quantity": 6},
     "vehicle_livery_pack": {"currency": "treasury", "cost": 30000, "category": "vehicle"},
 }
 ACTIVITY_SITES = {
@@ -105,6 +109,16 @@ class GangUnlock(GangBase):
     purchased_at: Mapped[int] = mapped_column(Integer)
 
 
+class GangStock(GangBase):
+    __tablename__ = "v64_gang_stock"
+    __table_args__ = (UniqueConstraint("gang_id", "item_key", name="uq_v64_gang_stock_item"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    gang_id: Mapped[int] = mapped_column(Integer, index=True)
+    item_key: Mapped[str] = mapped_column(String(64))
+    quantity: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[int] = mapped_column(Integer, default=0)
+
+
 class GangTraining(GangBase):
     __tablename__ = "v64_gang_training"
     __table_args__ = (UniqueConstraint("account_id", "day_key", name="uq_v64_training_daily"),)
@@ -145,6 +159,11 @@ class PurchaseInput(BaseModel):
 
 class TrainingFinishInput(BaseModel):
     session_id: str = Field(min_length=12, max_length=64)
+
+
+class StockWithdrawInput(BaseModel):
+    item_key: str = Field(min_length=2, max_length=64)
+    quantity: int = Field(gt=0, le=100)
 
 
 def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
@@ -363,15 +382,27 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
                 return {"success": True, "duplicate": True, "item_key": data.item_key}
             raise HTTPException(409, "Idempotency reference was already used for another purchase")
         wallet = ensure_wallet(db, int(m["gang_id"]))
+        is_stock_item = "stock_item" in item
         prior = db.scalar(select(GangUnlock.id).where(GangUnlock.gang_id == m["gang_id"], GangUnlock.item_key == data.item_key))
-        if prior:
+        if prior and not is_stock_item:
             raise HTTPException(409, "Item already unlocked")
         field = item["currency"]
         balance_field = "treasury" if field == "treasury" else field
         if getattr(wallet, balance_field) < item["cost"]:
             raise HTTPException(400, "Insufficient gang balance")
         setattr(wallet, balance_field, getattr(wallet, balance_field) - item["cost"])
-        db.add(GangUnlock(gang_id=int(m["gang_id"]), item_key=data.item_key, purchased_by=account.id, purchased_at=now()))
+        if is_stock_item:
+            stock_key = str(item["stock_item"])
+            stock = db.scalar(select(GangStock).where(
+                GangStock.gang_id == int(m["gang_id"]), GangStock.item_key == stock_key
+            ).with_for_update())
+            if stock is None:
+                stock = GangStock(gang_id=int(m["gang_id"]), item_key=stock_key, quantity=0, updated_at=now())
+                db.add(stock)
+            stock.quantity += int(item.get("stock_quantity", 1))
+            stock.updated_at = now()
+        else:
+            db.add(GangUnlock(gang_id=int(m["gang_id"]), item_key=data.item_key, purchased_by=account.id, purchased_at=now()))
         db.add(GangLedger(gang_id=int(m["gang_id"]), actor_account_id=account.id, currency=field,
                           amount=-item["cost"], reason="shop_purchase:" + data.item_key,
                           reference=data.reference, created_at=now()))
@@ -382,6 +413,41 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
             db.rollback()
             raise HTTPException(409, "Duplicate purchase reference; transaction was not repeated")
         return {"success": True, "item_key": data.item_key, "currency": field, "spent": item["cost"]}
+
+    @app.get("/v64/gangs/stock")
+    def gang_stock(account=Depends(current_account), db=Depends(db_dep)):
+        m, _ = require_member(db, account.id)
+        rows = db.scalars(select(GangStock).where(GangStock.gang_id == int(m["gang_id"]))
+                          .order_by(GangStock.item_key)).all()
+        return {"stock": [{"item_key": row.item_key, "quantity": row.quantity,
+                           "updated_at": row.updated_at} for row in rows]}
+
+    @app.post("/v64/gangs/stock/withdraw")
+    def gang_stock_withdraw(data: StockWithdrawInput, account=Depends(current_account), db=Depends(db_dep)):
+        m, _ = require_member(db, account.id, "stock.withdraw")
+        stock = db.scalar(select(GangStock).where(
+            GangStock.gang_id == int(m["gang_id"]), GangStock.item_key == data.item_key
+        ).with_for_update())
+        if stock is None or stock.quantity < data.quantity:
+            raise HTTPException(409, "Insufficient gang stock")
+        # The player inventory is the same authoritative inventory used by the rest of the game.
+        row = db.execute(__import__("sqlalchemy").text(
+            "SELECT id,quantity FROM player_inventory WHERE account_id=:a AND item_id=:i LIMIT 1"
+        ), {"a": account.id, "i": data.item_key}).first()
+        if row:
+            db.execute(__import__("sqlalchemy").text(
+                "UPDATE player_inventory SET quantity=quantity+:q WHERE id=:id"
+            ), {"q": data.quantity, "id": row[0]})
+        else:
+            db.execute(__import__("sqlalchemy").text(
+                "INSERT INTO player_inventory(account_id,item_id,quantity) VALUES(:a,:i,:q)"
+            ), {"a": account.id, "i": data.item_key, "q": data.quantity})
+        stock.quantity -= data.quantity
+        stock.updated_at = now()
+        audit(db, int(m["gang_id"]), account.id, "stock.withdraw", f"{data.item_key}:{data.quantity}")
+        db.commit()
+        return {"success": True, "item_key": data.item_key, "quantity": data.quantity,
+                "remaining_stock": stock.quantity}
 
     @app.get("/v64/gangs/ledger")
     def gang_ledger(account=Depends(current_account), db=Depends(db_dep), limit: int = 50):
