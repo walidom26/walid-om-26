@@ -20,7 +20,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 # Fixed public capture circles: (world_x, world_z, radius_m). These are not gang activity nodes.
 PUBLIC_CAPTURE_POINTS = {
-    "mountain": (0.0, -3200.0, 45.0),
+    "mountain": (-3500.0, -2700.0, 45.0),
     "city": (0.0, 0.0, 37.5),
     "port": (-4200.0, 0.0, 50.0),
 }
