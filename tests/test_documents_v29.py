@@ -1,0 +1,20 @@
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[1]
+backend = (ROOT / "backend/app/documents_v29.py").read_text(encoding="utf-8")
+api = (ROOT / "scripts/systems/api_client.gd").read_text(encoding="utf-8")
+main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
+ui = (ROOT / "scripts/ui/document_wallet_dashboard.gd").read_text(encoding="utf-8")
+for route in ["/v29/documents/me", "/v29/documents/present", "/v29/documents/request",
+              "/v29/documents/requests", "/v29/documents/outgoing",
+              "/v29/documents/requests/{request_id}/decision"]:
+    assert route in backend, f"missing route: {route}"
+for method in ["fetch_v29_document_wallet", "present_v29_document", "request_v29_document",
+               "fetch_v29_document_requests", "fetch_v29_outgoing_document_requests",
+               "decide_v29_document_request"]:
+    assert f"func {method}(" in api, f"missing API bridge: {method}"
+assert "register_v29(app" in main
+assert "DOCUMENT_WALLET_DASHBOARD" in main
+assert "work_record" in ui and "property_ownership" in ui and "vehicle_specs" in ui
+assert "On-duty Police, Army or Republican Guard" in backend
+assert "view_radius_m" in backend and "valid_for_seconds" in backend
+print("PASS: V29 document wallet routes, UI wiring, officer authorization and presentation contract")
