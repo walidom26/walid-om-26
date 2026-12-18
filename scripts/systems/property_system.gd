@@ -6,6 +6,8 @@ class_name WisePropertySystem
 const MAX_PRICE := 2000000000
 const MAX_KEYS := 20
 const MAX_FURNITURE := 100
+const PROPERTY_FURNITURE_CATALOG = preload("res://scripts/systems/property_furniture_catalog.gd")
+const FURNITURE_ROOM_IDS := ["living_room", "bedroom", "kitchen", "dining_room", "office", "bathroom", "balcony"]
 const MAX_LEASE_MINUTES := 43200
 const MAX_RENT := 100000000
 const ALLOWED_WARRANT_FACTIONS := ["Police", "Republican Guard", "POLICE", "REPUBLICAN_GUARD"]
@@ -43,6 +45,8 @@ static func _ensure_schema(property: Dictionary) -> void:
         property["keys"] = []
     if not property.has("furniture") or not property.get("furniture", []) is Array:
         property["furniture"] = []
+    if not property.has("furniture_inventory") or not property.get("furniture_inventory", []) is Array:
+        property["furniture_inventory"] = []
     if not property.has("sales_history") or not property.get("sales_history", []) is Array:
         property["sales_history"] = []
     if not property.has("lease_history") or not property.get("lease_history", []) is Array:
@@ -264,6 +268,146 @@ static func can_search(property: Dictionary, faction: String, now_unix: int = -1
     var end_at := int(property.get("warrant_end_unix", 0))
     var now := now_unix if now_unix >= 0 else int(Time.get_unix_time_from_system())
     return bool(property.get("warrant_active", false)) and end_at > now
+
+
+static func get_furniture_catalog() -> Array[Dictionary]:
+    return PROPERTY_FURNITURE_CATALOG.get_catalog()
+
+static func purchase_furniture(property: Dictionary, actor_id: String, item_id: String, accounts: Dictionary, method: String = "CASH") -> Dictionary:
+    if not _valid_property(property) or not _is_owned(property):
+        return {"ok": false, "reason": "property_not_found"}
+    _ensure_schema(property)
+    expire_lease(property)
+    if actor_id != _owner_id(property) and actor_id != str(property.get("tenant_id", "")):
+        return {"ok": false, "reason": "permission_denied"}
+    if not can_enter(property, actor_id):
+        return {"ok": false, "reason": "door_locked"}
+    var item: Dictionary = PROPERTY_FURNITURE_CATALOG.get_entry(item_id)
+    if item.is_empty():
+        return {"ok": false, "reason": "unknown_furniture"}
+    if method not in ["CASH", "BANK"] or not accounts.has(actor_id) or not accounts[actor_id] is Dictionary:
+        return {"ok": false, "reason": "invalid_account_or_method"}
+    var account: Dictionary = accounts[actor_id]
+    var field := "cash" if method == "CASH" else "bank"
+    var price := int(item.get("price", 0))
+    var balance := int(account.get(field, 0))
+    if price <= 0 or balance < price:
+        return {"ok": false, "reason": "insufficient_funds"}
+    account[field] = balance - price
+    accounts[actor_id] = account
+    var inventory: Array = property["furniture_inventory"]
+    var found := false
+    for index in range(inventory.size()):
+        if str(inventory[index].get("item_id", "")) == item_id:
+            inventory[index]["quantity"] = int(inventory[index].get("quantity", 0)) + 1
+            found = true
+            break
+    if not found:
+        inventory.append({"item_id": item_id, "quantity": 1})
+    property["furniture_inventory"] = inventory
+    property["version"] = int(property.get("version", 0)) + 1
+    return {"ok": true, "item_id": item_id, "price": price, "balance": balance - price, "method": method}
+
+static func _valid_furniture_transform(room_id: String, position: Vector3, rotation_y: float, scale_value: float) -> bool:
+    return room_id in FURNITURE_ROOM_IDS and is_finite(position.x) and is_finite(position.y) and is_finite(position.z) and is_finite(rotation_y) and is_finite(scale_value) and absf(position.x) <= 10.0 and absf(position.z) <= 10.0 and position.y >= 0.0 and position.y <= 4.0 and scale_value >= 0.5 and scale_value <= 1.5
+
+static func _has_furniture_overlap(furniture: Array, room_id: String, position: Vector3, ignored_uid: String = "") -> bool:
+    for entry in furniture:
+        if str(entry.get("room_id", "living_room")) != room_id or str(entry.get("uid", "")) == ignored_uid:
+            continue
+        var other: Variant = entry.get("position", Vector3.ZERO)
+        if other is Vector3 and Vector2(position.x, position.z).distance_to(Vector2(other.x, other.z)) < 0.85:
+            return true
+    return false
+
+static func place_purchased_furniture(property: Dictionary, actor_id: String, item_id: String, room_id: String, position: Vector3, rotation_y: float, scale_value: float = 1.0) -> Dictionary:
+    if not _valid_property(property) or not _is_owned(property):
+        return {"ok": false, "reason": "property_not_found"}
+    _ensure_schema(property)
+    expire_lease(property)
+    if actor_id != _owner_id(property) and actor_id != str(property.get("tenant_id", "")):
+        return {"ok": false, "reason": "permission_denied"}
+    if not can_enter(property, actor_id):
+        return {"ok": false, "reason": "door_locked"}
+    var item: Dictionary = PROPERTY_FURNITURE_CATALOG.get_entry(item_id)
+    if item.is_empty():
+        return {"ok": false, "reason": "unknown_furniture"}
+    if not _valid_furniture_transform(room_id, position, rotation_y, scale_value):
+        return {"ok": false, "reason": "invalid_transform"}
+    if property["furniture"].size() >= MAX_FURNITURE:
+        return {"ok": false, "reason": "furniture_limit"}
+    if _has_furniture_overlap(property["furniture"], room_id, position):
+        return {"ok": false, "reason": "placement_overlap"}
+    var inventory: Array = property["furniture_inventory"]
+    var inventory_index := -1
+    for index in range(inventory.size()):
+        if str(inventory[index].get("item_id", "")) == item_id and int(inventory[index].get("quantity", 0)) > 0:
+            inventory_index = index
+            break
+    if inventory_index < 0:
+        return {"ok": false, "reason": "furniture_not_owned"}
+    inventory[inventory_index]["quantity"] = int(inventory[inventory_index].get("quantity", 0)) - 1
+    if int(inventory[inventory_index]["quantity"]) <= 0:
+        inventory.remove_at(inventory_index)
+    property["furniture_inventory"] = inventory
+    var uid := "%s_%d" % [item_id, int(Time.get_ticks_usec())]
+    var placed: Array = property["furniture"]
+    placed.append({"uid": uid, "item_id": item_id, "scene": str(item.get("scene", "")), "category": str(item.get("category", "")), "room_id": room_id, "position": position, "rotation_y": fposmod(rotation_y, TAU), "scale": scale_value, "placed_by": actor_id})
+    property["furniture"] = placed
+    property["version"] = int(property.get("version", 0)) + 1
+    return {"ok": true, "uid": uid}
+
+static func move_furniture(property: Dictionary, actor_id: String, uid: String, room_id: String, position: Vector3, rotation_y: float, scale_value: float = 1.0) -> Dictionary:
+    if not _valid_property(property) or not _is_owned(property):
+        return {"ok": false, "reason": "property_not_found"}
+    _ensure_schema(property)
+    if actor_id != _owner_id(property) and actor_id != str(property.get("tenant_id", "")):
+        return {"ok": false, "reason": "permission_denied"}
+    if not can_enter(property, actor_id) or not _valid_furniture_transform(room_id, position, rotation_y, scale_value):
+        return {"ok": false, "reason": "invalid_transform"}
+    var furniture: Array = property["furniture"]
+    for index in range(furniture.size()):
+        if str(furniture[index].get("uid", "")) != uid:
+            continue
+        if _has_furniture_overlap(furniture, room_id, position, uid):
+            return {"ok": false, "reason": "placement_overlap"}
+        furniture[index]["room_id"] = room_id
+        furniture[index]["position"] = position
+        furniture[index]["rotation_y"] = fposmod(rotation_y, TAU)
+        furniture[index]["scale"] = scale_value
+        property["furniture"] = furniture
+        property["version"] = int(property.get("version", 0)) + 1
+        return {"ok": true}
+    return {"ok": false, "reason": "furniture_not_found"}
+
+static func remove_placed_furniture(property: Dictionary, actor_id: String, uid: String) -> Dictionary:
+    if not _valid_property(property) or not _is_owned(property):
+        return {"ok": false, "reason": "property_not_found"}
+    _ensure_schema(property)
+    if actor_id != _owner_id(property) and actor_id != str(property.get("tenant_id", "")):
+        return {"ok": false, "reason": "permission_denied"}
+    if not can_enter(property, actor_id):
+        return {"ok": false, "reason": "permission_denied"}
+    var furniture: Array = property["furniture"]
+    for index in range(furniture.size() - 1, -1, -1):
+        if str(furniture[index].get("uid", "")) != uid:
+            continue
+        var item_id := str(furniture[index].get("item_id", ""))
+        var inventory: Array = property["furniture_inventory"]
+        var returned := false
+        for inventory_index in range(inventory.size()):
+            if str(inventory[inventory_index].get("item_id", "")) == item_id:
+                inventory[inventory_index]["quantity"] = int(inventory[inventory_index].get("quantity", 0)) + 1
+                returned = true
+                break
+        if not returned:
+            inventory.append({"item_id": item_id, "quantity": 1})
+        furniture.remove_at(index)
+        property["furniture"] = furniture
+        property["furniture_inventory"] = inventory
+        property["version"] = int(property.get("version", 0)) + 1
+        return {"ok": true, "returned_item_id": item_id}
+    return {"ok": false, "reason": "furniture_not_found"}
 
 static func add_furniture(property: Dictionary, actor_id: String, item_id: String, local_position: Vector3, rotation_y: float, catalog: Dictionary) -> Dictionary:
     if not _valid_property(property) or not _is_owned(property) or (actor_id != _owner_id(property) and actor_id != str(property.get("tenant_id", ""))) or not can_enter(property, actor_id):
