@@ -17,4 +17,6 @@ assert "DOCUMENT_WALLET_DASHBOARD" in main
 assert "work_record" in ui and "property_ownership" in ui and "vehicle_specs" in ui
 assert "On-duty Police, Army or Republican Guard" in backend
 assert "view_radius_m" in backend and "valid_for_seconds" in backend
+assert "PlayerState" in backend and "distance > 2.0" in backend
+assert "_refresh_nearby_options" in ui and "distance <= 2.0" in ui
 print("PASS: V29 document wallet routes, UI wiring, officer authorization and presentation contract")
