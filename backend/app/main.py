@@ -2443,6 +2443,13 @@ def faction_apply(data: FactionApplyIn, account: Account = Depends(current_accou
     if data.faction_id == "republican_guard":
         if db.get(GuardPermanentExclusion, account.id):
             raise HTTPException(403, "Republican Guard permanent dismissal: re-entry is prohibited")
+    permanent_record = db.scalar(select(FactionActionLog).where(
+        FactionActionLog.target_account_id == account.id,
+        FactionActionLog.faction_id == data.faction_id,
+        FactionActionLog.action_key == "faction.member.permanent_expel"
+    ))
+    if permanent_record:
+        raise HTTPException(403, "Permanent expulsion from this faction: re-entry is prohibited")
     if db.get(FactionMembership, account.id): raise HTTPException(409, "You are already a member of a faction")
     existing = db.scalar(select(FactionApplication).where(FactionApplication.account_id == account.id, FactionApplication.status == "pending"))
     if existing: raise HTTPException(409, "You already have a pending application")
@@ -2464,6 +2471,13 @@ def review_faction_application(application_id: int, data: FactionReviewIn, actor
         if row.faction_id == "republican_guard":
             if db.get(GuardPermanentExclusion, row.account_id):
                 raise HTTPException(403, "Republican Guard permanent dismissal: re-entry is prohibited")
+        permanent_record = db.scalar(select(FactionActionLog).where(
+            FactionActionLog.target_account_id == row.account_id,
+            FactionActionLog.faction_id == row.faction_id,
+            FactionActionLog.action_key == "faction.member.permanent_expel"
+        ))
+        if permanent_record:
+            raise HTTPException(403, "Permanent expulsion from this faction: re-entry is prohibited")
         if db.get(FactionMembership, row.account_id): raise HTTPException(409, "Applicant already belongs to a faction")
         profile = db.scalar(select(Profile).where(Profile.account_id == row.account_id))
         if profile:
@@ -2471,6 +2485,9 @@ def review_faction_application(application_id: int, data: FactionReviewIn, actor
             membership = db.get(FactionMembership, row.account_id)
             if membership is None: db.add(FactionMembership(account_id=row.account_id, faction_id=row.faction_id, rank=1))
             else: membership.faction_id, membership.rank = row.faction_id, 1
+            db.add(FactionActionLog(account_id=row.account_id, faction_id=row.faction_id,
+                action_key="faction.member.add", target_account_id=row.account_id,
+                details="from=none;to=0;reason=approved faction application"))
     db.add(AdminAudit(actor_account_id=actor.id, target_account_id=row.account_id, action="faction_"+data.status, reason="Faction application #"+str(row.id)))
     db.commit()
     return {"success":True,"status":row.status}
