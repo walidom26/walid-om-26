@@ -261,6 +261,12 @@ func _ready() -> void:
     personal_garage_dashboard.configure(self)
     personal_garage_dashboard.store_requested.connect(_on_personal_garage_store_requested)
     ApiClient.request_finished.connect(_on_api_request_finished)
+    if not CaptureControlService.capture_progress_changed.is_connected(_on_public_capture_progress_changed):
+        CaptureControlService.capture_progress_changed.connect(_on_public_capture_progress_changed)
+    if not CaptureControlService.capture_owner_presentation_changed.is_connected(_on_public_capture_owner_changed):
+        CaptureControlService.capture_owner_presentation_changed.connect(_on_public_capture_owner_changed)
+    if not CaptureControlService.global_announcement_requested.is_connected(_on_public_capture_announcement):
+        CaptureControlService.global_announcement_requested.connect(_on_public_capture_announcement)
     if not FactionRecruitmentSystem.outfit_changed.is_connected(_on_recruitment_outfit_changed):
         FactionRecruitmentSystem.outfit_changed.connect(_on_recruitment_outfit_changed)
     if not ContractSystem.contract_accepted.is_connected(_on_contract_accepted):
@@ -2039,6 +2045,51 @@ func _refresh_player_uniform() -> void:
         visual.call("use_supplied_role_model", uniform_data)
     if visual.has_method("apply_official_uniform"):
         visual.call("apply_official_uniform", uniform_data)
+
+func _capture_zone_label(zone_id: String) -> Label3D:
+    for node in get_tree().get_nodes_in_group("wise_city_capture_zone_labels"):
+        if node is Label3D and str(node.get_meta("capture_zone_id", "")) == zone_id:
+            return node
+    return null
+
+
+func _on_public_capture_progress_changed(zone_id: String, progress: float, team_key: String, contested: bool) -> void:
+    var label := _capture_zone_label(zone_id)
+    if label == null:
+        return
+    var presentation: Dictionary = CaptureControlService.get_owner_presentation(zone_id)
+    var public_owner := str(presentation.get("public_label", ""))
+    if public_owner.is_empty():
+        if team_key in ["police", "army", "republican_guard", "ems"]:
+            public_owner = "قوات الدولة"
+        elif team_key.begins_with("gang:"):
+            public_owner = str(presentation.get("gang_name", "عصابة"))
+        else:
+            public_owner = "منطقة محايدة"
+    var state_label := " • متنازع عليها" if contested else ""
+    label.text = str(label.get_meta("base_label", zone_id)) + "\n" + public_owner + " • " + str(roundi(progress)) + "%" + state_label
+
+
+func _on_public_capture_owner_changed(zone_id: String, owner_kind: String, public_label: String,
+        faction_id: String, gang_id: String, gang_name: String, gang_tag: String,
+        gang_color: String, gang_logo: String) -> void:
+    var label := _capture_zone_label(zone_id)
+    if label == null:
+        return
+    # Government ownership is deliberately rendered as one generic public label.
+    label.text = str(label.get_meta("base_label", zone_id)) + "\n" + public_label
+    label.set_meta("owner_kind", owner_kind)
+    label.set_meta("internal_faction_id", faction_id)
+    label.set_meta("internal_gang_id", gang_id)
+    label.set_meta("gang_name", gang_name)
+    label.set_meta("gang_tag", gang_tag)
+    label.set_meta("gang_color", gang_color)
+    label.set_meta("gang_logo", gang_logo)
+
+
+func _on_public_capture_announcement(message: String, _payload: Dictionary) -> void:
+    _set_status(message)
+
 
 func _on_api_request_finished(operation: String, success: bool, payload: Dictionary) -> void:
     if is_instance_valid(ems_hospital): ems_hospital.call("handle_api_result", operation, success, payload)
