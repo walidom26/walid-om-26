@@ -375,7 +375,7 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
             updated_at = datetime.fromisoformat(updated_at.replace("Z", "+00:00"))
         if updated_at.tzinfo is None:
             updated_at = updated_at.replace(tzinfo=timezone.utc)
-        if (datetime.now(timezone.utc) - updated_at).total_seconds() > 20:
+        if (datetime.now(timezone.utc) - updated_at).total_seconds() > 45:
             raise HTTPException(409, "Your live world position is stale; reconnect and retry")
         distance_sq = (float(state["x"]) - float(objective["target_x"])) ** 2 + (float(state["z"]) - float(objective["target_z"])) ** 2
         if distance_sq > float(objective["radius"]) ** 2:
