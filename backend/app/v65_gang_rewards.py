@@ -283,7 +283,7 @@ def register_v65_gang_rewards(app: FastAPI, engine, SessionLocal, Profile, Walle
                     raise HTTPException(409, "Government capture requires verified participants")
                 for account_id in participant_ids:
                     membership = db.get(FactionMembership, account_id)
-                    if membership is None or str(membership.faction_id).lower() != data.owner_key:
+                    if membership is None or str(membership.faction_id).lower() != data.owner_key or not bool(membership.on_duty):
                         continue
                     if pay_cash(db, account_id, reward["cash"],
                         f"capture:{data.event_id}:cash:{account_id}", "public_capture:" + zone_id,
