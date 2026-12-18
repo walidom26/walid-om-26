@@ -147,6 +147,7 @@ jobs:
           python3 tests/test_android_export_profile.py
           python3 tests/test_godot_livekit_extension_config.py
           python3 tests/test_content_delivery_pipeline.py
+          python3 tests/test_documents_v29.py
 
       - name: Export Android debug APK
         uses: firebelley/godot-export@v6.0.0
