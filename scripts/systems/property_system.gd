@@ -9,6 +9,25 @@ const MAX_FURNITURE := 100
 const MAX_LEASE_MINUTES := 43200
 const MAX_RENT := 100000000
 const ALLOWED_WARRANT_FACTIONS := ["Police", "Republican Guard", "POLICE", "REPUBLICAN_GUARD"]
+const PROPERTY_CATALOG := {
+    "APT_DOWNTOWN_01": {"id":"APT_DOWNTOWN_01","name":"شقة رويال — وسط المدينة","area":"وسط المدينة","kind":"شقة فاخرة","price":850000,"size":"145 م²","rooms":"3 غرف"},
+    "APT_BUSINESS_02": {"id":"APT_BUSINESS_02","name":"شقة بريميوم — الحي التجاري","area":"الحي التجاري","kind":"شقة تنفيذية","price":1120000,"size":"180 م²","rooms":"4 غرف"},
+    "VILLA_ROYAL_01": {"id":"VILLA_ROYAL_01","name":"فيلا رويال — الحي الراقي","area":"الحي الراقي","kind":"فيلا مستقلة","price":2500000,"size":"420 م²","rooms":"6 غرف"},
+    "SHOP_COMMERCIAL_01": {"id":"SHOP_COMMERCIAL_01","name":"محل تجاري — الشارع الرئيسي","area":"المنطقة التجارية","kind":"محل تجاري","price":1200000,"size":"95 م²","rooms":"واجهة + مخزن"},
+    "OFFICE_EXEC_01": {"id":"OFFICE_EXEC_01","name":"مكتب تنفيذي — أبراج الأعمال","area":"حي الأعمال","kind":"مكتب فاخر","price":950000,"size":"120 م²","rooms":"3 مكاتب"}
+}
+
+static func get_catalog() -> Array[Dictionary]:
+    var result: Array[Dictionary] = []
+    for item in PROPERTY_CATALOG.values():
+        result.append(item.duplicate(true))
+    return result
+
+static func get_catalog_entry(property_id: String) -> Dictionary:
+    if not PROPERTY_CATALOG.has(property_id):
+        return {}
+    return PROPERTY_CATALOG[property_id].duplicate(true)
+
 
 static func _valid_property(property: Dictionary) -> bool:
     return not property.is_empty() and not str(property.get("id", "")).strip_edges().is_empty()
