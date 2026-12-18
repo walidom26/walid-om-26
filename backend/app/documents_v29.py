@@ -259,8 +259,10 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
             raise HTTPException(409, "Document request already decided")
         status = "approved" if data.decision == "approve" else "rejected"
         now = int(time.time())
-        db.execute(text("UPDATE v29_document_requests SET status=:s,decided_at=:n WHERE id=:i AND status='pending'"),
-                   {"s": status, "n": now, "i": request_id})
+        changed = db.execute(text("UPDATE v29_document_requests SET status=:s,decided_at=:n WHERE id=:i AND status='pending'"),
+                             {"s": status, "n": now, "i": request_id})
+        if changed.rowcount != 1:
+            raise HTTPException(409, "Document request was already decided")
         db.execute(text("INSERT INTO v29_document_audit(actor_id,target_id,action,document_type,created_at) VALUES(:a,:t,:o,:d,:n)"),
                    {"a": account.id, "t": account.id, "o": status, "d": row["document_type"], "n": now})
         db.commit()
