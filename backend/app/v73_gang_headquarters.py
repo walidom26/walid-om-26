@@ -22,14 +22,14 @@ ACTIVITIES = {
 }
 ACTIVITY_OBJECTIVES = {
     "industrial": [
-        {"key":"secure_perimeter","title":"تأمين محيط المنطقة الصناعية","x":-3200.0,"z":1250.0,"radius":18.0},
-        {"key":"disable_signal","title":"تعطيل جهاز الإشارة","x":-3480.0,"z":1450.0,"radius":18.0},
-        {"key":"secure_crates","title":"تأمين شحنة المستودع","x":-3700.0,"z":1120.0,"radius":18.0},
+        {"key":"secure_perimeter","title":"تأمين محيط المصنع","x":-4250.0,"z":-420.0,"radius":18.0},
+        {"key":"disable_signal","title":"تعطيل جهاز الإشارة","x":-4250.0,"z":-150.0,"radius":18.0},
+        {"key":"secure_crates","title":"تأمين شحنة المستودع","x":-4250.0,"z":150.0,"radius":18.0},
     ],
     "smuggling": [
-        {"key":"meet_contact","title":"مقابلة جهة الاتصال في الميناء","x":-4200.0,"z":-450.0,"radius":18.0},
-        {"key":"collect_package","title":"استلام الطرد من الرصيف","x":-4380.0,"z":0.0,"radius":18.0},
-        {"key":"deliver_package","title":"تسليم الطرد إلى المستودع","x":-4000.0,"z":450.0,"radius":18.0},
+        {"key":"meet_contact","title":"مقابلة جهة الاتصال عند الشاحنات","x":-4380.0,"z":-280.0,"radius":18.0},
+        {"key":"collect_package","title":"استلام الطرد من الرصيف","x":-4380.0,"z":280.0,"radius":18.0},
+        {"key":"deliver_package","title":"تسليم الطرد إلى مرآب الميناء","x":-4050.0,"z":600.0,"radius":18.0},
     ],
     "resources": [
         {"key":"search_site","title":"تفتيش موقع الموارد","x":1800.0,"z":3000.0,"radius":18.0},
