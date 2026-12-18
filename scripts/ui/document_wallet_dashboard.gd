@@ -23,7 +23,7 @@ func _build() -> void:
     open.position = Vector2(16, 245)
     open.custom_minimum_size = Vector2(116, 48)
     open.add_theme_color_override("font_color", Color("#F0D58A"))
-    open.pressed.connect(func(): _panel.visible = not _panel.visible; if _panel.visible: refresh())
+    open.pressed.connect(_on_open_pressed)
     add_child(open)
     _panel = PanelContainer.new()
     _panel.name = "LuxuryDocumentWallet"
@@ -73,6 +73,11 @@ func _build() -> void:
     _body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     _body.add_theme_constant_override("separation", 8)
     scroll.add_child(_body)
+
+func _on_open_pressed() -> void:
+    _panel.visible = not _panel.visible
+    if _panel.visible:
+        refresh()
 
 func refresh() -> void:
     if not is_instance_valid(_body): return
@@ -150,7 +155,7 @@ func _render() -> void:
     _heading("طلب وثيقة من لاعب")
     _target_id = LineEdit.new()
     _target_id.placeholder_text = "رقم اللاعب القريب"
-    _target_id.input_type = LineEdit.INPUT_TYPE_NUMBER
+    _target_id.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
     _body.add_child(_target_id)
     _document_type = OptionButton.new()
     for item in ["بطاقة التعريف", "رخصة السياقة", "مواصفات المركبة", "دفتر سجل العمل", "بطاقة الممتلكات"]:
@@ -158,7 +163,7 @@ func _render() -> void:
     _body.add_child(_document_type)
     _vehicle_id = LineEdit.new()
     _vehicle_id.placeholder_text = "رقم المركبة عند طلب مواصفاتها"
-    _vehicle_id.input_type = LineEdit.INPUT_TYPE_NUMBER
+    _vehicle_id.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
     _body.add_child(_vehicle_id)
     var request := Button.new()
     request.text = "إرسال طلب الوثيقة"
