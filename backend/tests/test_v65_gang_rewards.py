@@ -6,7 +6,7 @@ import pytest
 from app.v65_gang_rewards import (
     RewardBase, CaptureEvent, CaptureState, RewardClaim, DailySurprise,
     GangActivityEvent, GangDailyActivityClaim, PUBLIC_CAPTURE_REWARDS, ACTIVITY_SITE_REWARDS,
-    SURPRISE_TYPES, GOVERNMENT_FACTIONS, calculate_public_surprise_reward,
+    SURPRISE_TYPES, GOVERNMENT_FACTIONS, calculate_public_surprise_reward, calculate_public_surprise_reward,
 )
 
 
@@ -116,6 +116,19 @@ def test_surprise_rewards_match_the_three_public_capture_zones():
     }
     assert calculate_public_surprise_reward("port", "special") == {
         "cash": 20000, "gold": 5, "influence": 7
+    }
+    assert calculate_public_surprise_reward("port", "gold") == {
+        "cash": 0, "gold": 20, "influence": 0
+    }
+
+
+
+def test_three_daily_surprise_reward_types_match_the_requested_rules():
+    assert calculate_public_surprise_reward("mountain", "double") == {
+        "cash": 30000, "gold": 0, "influence": 10
+    }
+    assert calculate_public_surprise_reward("city", "special") == {
+        "cash": 10000, "gold": 5, "influence": 3
     }
     assert calculate_public_surprise_reward("port", "gold") == {
         "cash": 0, "gold": 20, "influence": 0
