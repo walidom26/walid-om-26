@@ -351,7 +351,7 @@ static func _room_dimensions(property: Dictionary, room_id: String) -> Vector2:
 static func _furniture_half_extents(item_id: String, scale_value: float, rotation_y: float) -> Vector2:
     var item: Dictionary = PROPERTY_FURNITURE_CATALOG.get_entry(item_id)
     var category := str(item.get("category", ""))
-    var size: Vector2 = FURNITURE_FOOTPRINTS.get(category, Vector2(1.0, 1.0))
+    var size: Vector2 = item.get("footprint", FURNITURE_FOOTPRINTS.get(category, Vector2(1.0, 1.0)))
     var half := size * (0.5 * scale_value)
     var c := absf(cos(rotation_y))
     var sn := absf(sin(rotation_y))
