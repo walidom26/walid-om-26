@@ -25,6 +25,7 @@ const FURNITURE_FOOTPRINTS := {
     "storage": Vector2(1.2, 0.65),
     "lighting": Vector2(0.55, 0.55),
     "decoration": Vector2(0.7, 0.7),
+    "electronics": Vector2(1.5, 0.45),
     "beds": Vector2(2.2, 2.1)
 }
 const MAX_LEASE_MINUTES := 43200
