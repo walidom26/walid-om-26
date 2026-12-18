@@ -591,6 +591,11 @@ func get_personal_parking_spawn_position() -> Vector3:
         return player.global_position + Vector3(3.0, 0.0, 0.0)
     return parking_position + Vector3(0.0, 0.55, 4.0)
 
+func get_active_vehicle_lease_token_for(vehicle_id: int) -> String:
+    if vehicle_id == active_server_vehicle_id:
+        return active_vehicle_lease_token
+    return ""
+
 func can_spawn_personal_vehicle() -> bool:
     if not is_instance_valid(player):
         _set_status("موقف المركبات غير جاهز حالياً.")

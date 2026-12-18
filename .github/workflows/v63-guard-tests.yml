@@ -62,6 +62,12 @@ on:
       - "backend/tests/test_v55_gang_mentorship.py"
       - "backend/app/v81_gang_assets.py"
       - "backend/tests/test_v81_gang_assets.py"
+      - "backend/app/v82_gang_fleet_access.py"
+      - "backend/tests/test_v82_gang_fleet_access.py"
+      - "backend/app/v83_gang_vehicle_driving.py"
+      - "backend/tests/test_v83_gang_vehicle_driving.py"
+      - "backend/app/v82_gang_fleet_access.py"
+      - "backend/tests/test_v82_gang_fleet_access.py"
       - "backend/app/v24_systems.py"
       - "backend/tests/v24_test.py"
       - "scripts/systems/gang_hq_dashboard.gd"
@@ -88,6 +94,10 @@ on:
     paths:
       - "backend/app/v81_gang_assets.py"
       - "backend/tests/test_v81_gang_assets.py"
+      - "backend/app/v82_gang_fleet_access.py"
+      - "backend/tests/test_v82_gang_fleet_access.py"
+      - "backend/app/v83_gang_vehicle_driving.py"
+      - "backend/tests/test_v83_gang_vehicle_driving.py"
       - "backend/app/v73_gang_headquarters.py"
       - "scripts/systems/api_client.gd"
       - "scripts/systems/gang_hq_dashboard.gd"
@@ -257,5 +267,19 @@ jobs:
           APP_ENV: test
           JWT_SECRET: test-only-v81-gang-assets-secret
         run: python -m pytest -q tests/test_v81_gang_assets.py
+      - name: Run V82 gang fleet access authorization regression tests
+        working-directory: backend
+        env:
+          PYTHONPATH: .
+          APP_ENV: test
+          JWT_SECRET: test-only-v82-gang-fleet-access-secret
+        run: python -m pytest -q tests/test_v82_gang_fleet_access.py
+      - name: Run V83 shared gang vehicle driving lease regression tests
+        working-directory: backend
+        env:
+          PYTHONPATH: .
+          APP_ENV: test
+          JWT_SECRET: test-only-v83-shared-driving-secret
+        run: python -m pytest -q tests/test_v83_gang_vehicle_driving.py
       - name: Run complete isolated backend suite
         run: python -u backend/tests/run_suite.py
