@@ -526,6 +526,36 @@ static func can_sell(property: Dictionary, seller_id: String, buyer_id: String, 
         return {"ok": false, "reason": "occupants_inside"}
     return {"ok": true}
 
+static func _transfer_property_furniture_owner(property: Dictionary, seller_id: String, buyer_id: String) -> void:
+    var placed: Array = property.get("furniture", [])
+    for index in range(placed.size()):
+        var piece: Dictionary = placed[index]
+        var previous_owner := str(piece.get("purchased_by", piece.get("placed_by", seller_id)))
+        if previous_owner == seller_id:
+            piece["purchased_by"] = buyer_id
+            placed[index] = piece
+    property["furniture"] = placed
+
+    var inventory: Array = property.get("furniture_inventory", [])
+    var transferred: Array = []
+    for entry_value in inventory:
+        if not entry_value is Dictionary:
+            continue
+        var entry: Dictionary = entry_value.duplicate(true)
+        var entry_owner := str(entry.get("owner_id", seller_id))
+        if entry_owner == seller_id:
+            entry["owner_id"] = buyer_id
+        var item_id := str(entry.get("item_id", ""))
+        var merged := false
+        for target_index in range(transferred.size()):
+            if str(transferred[target_index].get("owner_id", "")) == str(entry.get("owner_id", "")) and str(transferred[target_index].get("item_id", "")) == item_id:
+                transferred[target_index]["quantity"] = int(transferred[target_index].get("quantity", 0)) + maxi(0, int(entry.get("quantity", 0)))
+                merged = true
+                break
+        if not merged:
+            transferred.append(entry)
+    property["furniture_inventory"] = transferred
+
 static func transfer_sale(property: Dictionary, seller_id: String, buyer_id: String, price: int, accounts: Dictionary, method: String = "CASH") -> Dictionary:
     var check := can_sell(property, seller_id, buyer_id, price)
     if not bool(check.get("ok", false)):
@@ -548,11 +578,15 @@ static func transfer_sale(property: Dictionary, seller_id: String, buyer_id: Str
     seller[field] = seller_balance + price
     accounts[buyer_id] = buyer
     accounts[seller_id] = seller
+    _transfer_property_furniture_owner(property, seller_id, buyer_id)
     property["owner_id"] = buyer_id
     property["keys"] = [buyer_id]
     property["owned"] = true
+    property["tenant_id"] = ""
+    property["lease_end_unix"] = 0
     property["locked"] = true
     property["is_open"] = false
+    property["sale_listing"] = {"active": false, "asking_price": 0, "listed_at": 0}
     property["version"] = int(property.version) + 1
     var history: Array = property["sales_history"]
     history.append({"seller_id": seller_id, "buyer_id": buyer_id, "price": price, "method": method, "at": int(Time.get_unix_time_from_system())})
