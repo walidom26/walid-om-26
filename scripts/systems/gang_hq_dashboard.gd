@@ -31,6 +31,7 @@ var _asset_source: LineEdit
 var _asset_destination: LineEdit
 var _asset_reason: LineEdit
 var _asset_vehicle_id: LineEdit
+var _fleet_access_record_id: LineEdit
 
 
 func _ready() -> void:
@@ -55,6 +56,7 @@ func open_hq() -> void:
 	ApiClient.fetch_v79_treasury_requests()
 	ApiClient.fetch_v81_gang_assets()
 	ApiClient.fetch_v81_asset_movements()
+	ApiClient.fetch_v82_fleet_access()
 
 
 func close_hq() -> void:
@@ -191,6 +193,9 @@ func _build_ui() -> void:
 	_asset_reason = LineEdit.new()
 	_asset_reason.placeholder_text = "سبب الحركة / الصرف / الصيانة (8 أحرف)"
 	scroll_content.add_child(_asset_reason)
+	_fleet_access_record_id = LineEdit.new()
+	_fleet_access_record_id.placeholder_text = "رقم التصريح / الحجز V82"
+	scroll_content.add_child(_fleet_access_record_id)
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -259,7 +264,13 @@ func _build_ui() -> void:
 		["إيقاف المركبة للصيانة", "fleet_maintenance"],
 		["إعادة المركبة للخدمة", "fleet_available"],
 		["سحب مركبتي من الأسطول", "fleet_withdraw"],
-		["سجل حركة الممتلكات", "assets_movements"]
+		["سجل حركة الممتلكات", "assets_movements"],
+		["تحديث تصاريح الأسطول V82", "fleet_access_refresh"],
+		["منح تصريح وصول لعضو", "fleet_access_grant"],
+		["حجز تصريح مركبة", "fleet_book"],
+		["تأكيد تفويض الاستلام", "fleet_handover"],
+		["إلغاء تصريح الوصول", "fleet_access_revoke"],
+		["إنهاء حجز المركبة", "fleet_release"]
 	]:
 		var b := _button(spec[0], spec[1])
 		grid.add_child(b)
@@ -373,6 +384,26 @@ func _on_action(action: String) -> void:
 				ApiClient.withdraw_v81_fleet_vehicle(withdraw_vehicle, _asset_reason.text)
 		"assets_movements":
 			ApiClient.fetch_v81_asset_movements()
+		"fleet_access_refresh":
+			ApiClient.fetch_v82_fleet_access()
+		"fleet_access_grant":
+			var grant_vehicle := _read_positive_id(_asset_vehicle_id, "أدخل رقم المركبة.")
+			var grant_member := _read_positive_id(_member_account_id, "أدخل ID العضو المستفيد.")
+			if grant_vehicle > 0 and grant_member > 0:
+				ApiClient.grant_v82_fleet_access(grant_vehicle, grant_member, _asset_reason.text)
+		"fleet_book":
+			var book_vehicle := _read_positive_id(_asset_vehicle_id, "أدخل رقم المركبة.")
+			if book_vehicle > 0: ApiClient.book_v82_fleet_vehicle(book_vehicle)
+		"fleet_handover":
+			var handover_id := _read_positive_id(_fleet_access_record_id, "أدخل رقم الحجز.")
+			if handover_id > 0: ApiClient.confirm_v82_fleet_handover(handover_id, _asset_reason.text)
+		"fleet_access_revoke":
+			var key_id := _read_positive_id(_fleet_access_record_id, "أدخل رقم التصريح.")
+			if key_id > 0 and _asset_reason.text.strip_edges().length() >= 8:
+				ApiClient.revoke_v82_fleet_access(key_id, _asset_reason.text)
+		"fleet_release":
+			var release_id := _read_positive_id(_fleet_access_record_id, "أدخل رقم الحجز.")
+			if release_id > 0: ApiClient.release_v82_fleet_booking(release_id, _asset_reason.text)
 		"asset_reason_hint":
 			_status.text = "اكتب سبباً واضحاً في خانة سبب العملية قبل النقل أو الصرف أو تغيير حالة المركبة."
 		"store_outfit":
@@ -530,7 +561,7 @@ func _set_activity_waypoint(objective: Dictionary) -> void:
 func _on_api_result(operation: String, success: bool, payload: Dictionary) -> void:
 	if not _inside and _activity_id <= 0 and not _activity_pending:
 		return
-	if not success and (operation.begins_with("v73_gang_") or operation.begins_with("v76_gang_") or operation.begins_with("v77_gang_") or operation.begins_with("v79_treasury_") or operation.begins_with("v80_") or operation.begins_with("v81_")):
+	if not success and (operation.begins_with("v73_gang_") or operation.begins_with("v76_gang_") or operation.begins_with("v77_gang_") or operation.begins_with("v79_treasury_") or operation.begins_with("v80_") or operation.begins_with("v81_") or operation.begins_with("v82_")):
 		if operation == "v73_gang_activity_start":
 			_activity_pending = false
 			if not _inside:
@@ -680,6 +711,32 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 		"v81_fleet_withdraw":
 			_status.text = "تم سحب المركبة #%s من قائمة أسطول العصابة." % str(payload.get("vehicle_id", "—"))
 			ApiClient.fetch_v81_gang_assets()
+		"v82_fleet_access":
+			var keys: Array = payload.get("keys", []) if payload.get("keys", []) is Array else []
+			var bookings: Array = payload.get("bookings", []) if payload.get("bookings", []) is Array else []
+			var lines: Array[String] = []
+			for item in keys.slice(0, 5):
+				lines.append("تصريح #%s | مركبة #%s | عضو #%s" % [str(item.get("id", "—")), str(item.get("vehicle_id", "—")), str(item.get("grantee_id", "—"))])
+			for item in bookings.slice(0, 5):
+				lines.append("حجز #%s | مركبة #%s | %s" % [str(item.get("id", "—")), str(item.get("vehicle_id", "—")), str(item.get("status", "—"))])
+			_status.text = "تصاريح أسطول العصابة V82 | التصاريح: %d | الحجوزات: %d\n%s\nتنبيه: التصريح والحجز لا يفتحان المركبة ولا يمنحان القيادة بعد؛ نظام تشغيل المركبة ما زال بملكية الحساب." % [keys.size(), bookings.size(), "\n".join(lines)]
+		"v82_fleet_access_grant":
+			_fleet_access_record_id.text = str(payload.get("key_id", ""))
+			_status.text = "تم تسجيل تصريح وصول #%s للعضو #%s. لم يتم تفعيل تشغيل المركبة." % [str(payload.get("key_id", "—")), str(payload.get("grantee_id", "—"))]
+			ApiClient.fetch_v82_fleet_access()
+		"v82_fleet_access_revoke":
+			_status.text = "تم إلغاء تصريح الوصول #%s وإبطال حجوزاته النشطة." % str(payload.get("key_id", "—"))
+			ApiClient.fetch_v82_fleet_access()
+		"v82_fleet_book":
+			_fleet_access_record_id.text = str(payload.get("booking_id", ""))
+			_status.text = "تم حجز التصريح #%s لمدة 15 دقيقة. هذا ليس إذناً بتشغيل المركبة بعد." % str(payload.get("booking_id", "—"))
+			ApiClient.fetch_v82_fleet_access()
+		"v82_fleet_handover":
+			_status.text = "أكد المالك تفويض الاستلام للحجز #%s؛ القيادة الفعلية لم تُفعّل بعد." % str(payload.get("booking_id", "—"))
+			ApiClient.fetch_v82_fleet_access()
+		"v82_fleet_release":
+			_status.text = "تم إنهاء حجز المركبة #%s." % str(payload.get("booking_id", "—"))
+			ApiClient.fetch_v82_fleet_access()
 		"v73_gang_rank_change":
 			_status.text = "تم تحديث رتبة العضو وفق صلاحيات القيادة."
 		"v73_gang_training_start":
