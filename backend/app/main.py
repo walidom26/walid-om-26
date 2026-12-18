@@ -5434,3 +5434,8 @@ register_v83_gang_vehicle_driving(app, engine, current_account, db_dep)
 # V84: rank-aware gang facility permissions and server-audited door authorization.
 from app.v84_gang_facility_access import register_v84_gang_facility_access
 register_v84_gang_facility_access(app, engine, current_account, db_dep)
+
+# V85: legal gang title records for properties purchased from the shared V73 treasury.
+from app.v85_gang_property_ownership import register_v85_gang_property_ownership
+register_v85_gang_property_ownership(app, engine, SessionLocal, OwnedProperty,
+    current_account, db_dep, PROPERTY_CATALOG)
