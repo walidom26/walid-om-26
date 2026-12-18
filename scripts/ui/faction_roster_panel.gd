@@ -548,6 +548,10 @@ func _begin_leave_request_wait() -> void:
         status_label.text = "قبل إرسال طلب الإجازة، انتظر %d ثانية..." % remaining
         await get_tree().create_timer(1.0).timeout
     status_label.text = "انتهى الانتظار. أكد إرسال طلب الإجازة إلى القائد ونوابه."
+    if self_initial_dialog.confirmed.is_connected(_start_self_resignation):
+        self_initial_dialog.confirmed.disconnect(_start_self_resignation)
+    if not self_initial_dialog.confirmed.is_connected(_submit_leave_request):
+        self_initial_dialog.confirmed.connect(_submit_leave_request)
     self_initial_dialog.title = "تأكيد طلب الإجازة"
     self_initial_dialog.dialog_text = "هل تؤكد إرسال طلب الإجازة؟ لن تبدأ الإجازة إلا بعد موافقة القائد أو أحد نوابه وتحديد المدة."
     self_initial_dialog.confirmed.disconnect(_start_self_resignation)
