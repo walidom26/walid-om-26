@@ -1,0 +1,167 @@
+extends CanvasLayer
+## In-world gang room management panel. All sensitive actions remain backend-authoritative.
+
+var panel: PanelContainer
+var title_label: Label
+var body: VBoxContainer
+var status_label: Label
+var scroll: ScrollContainer
+
+func _ready() -> void:
+    layer = 55
+    _build_ui()
+    visible = false
+
+func _build_ui() -> void:
+    var backdrop := ColorRect.new()
+    backdrop.color = Color(0.015, 0.025, 0.04, 0.72)
+    backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    add_child(backdrop)
+    panel = PanelContainer.new()
+    panel.anchor_left = 0.5
+    panel.anchor_right = 0.5
+    panel.anchor_top = 0.5
+    panel.anchor_bottom = 0.5
+    panel.offset_left = -330
+    panel.offset_right = 330
+    panel.offset_top = -270
+    panel.offset_bottom = 270
+    var style := StyleBoxFlat.new()
+    style.bg_color = Color("#0F141E")
+    style.border_color = Color("#D4AF37")
+    style.set_border_width_all(2)
+    style.set_corner_radius_all(14)
+    style.content_margin_left = 18
+    style.content_margin_right = 18
+    style.content_margin_top = 14
+    style.content_margin_bottom = 14
+    panel.add_theme_stylebox_override("panel", style)
+    add_child(panel)
+    var column := VBoxContainer.new()
+    column.add_theme_constant_override("separation", 10)
+    panel.add_child(column)
+    var header := HBoxContainer.new()
+    column.add_child(header)
+    title_label = Label.new()
+    title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    title_label.add_theme_color_override("font_color", Color("#E8D39A"))
+    title_label.add_theme_font_size_override("font_size", 22)
+    header.add_child(title_label)
+    var close := Button.new()
+    close.text = "إغلاق"
+    close.pressed.connect(func(): visible = false)
+    header.add_child(close)
+    status_label = Label.new()
+    status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    status_label.add_theme_color_override("font_color", Color("#B8C3D1"))
+    column.add_child(status_label)
+    scroll = ScrollContainer.new()
+    scroll.custom_minimum_size = Vector2(0, 410)
+    scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    column.add_child(scroll)
+    body = VBoxContainer.new()
+    body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    body.add_theme_constant_override("separation", 8)
+    scroll.add_child(body)
+
+func _clear(title: String, status := "") -> void:
+    visible = true
+    title_label.text = title
+    status_label.text = status
+    for child in body.get_children():
+        child.queue_free()
+
+func show_shop(payload: Dictionary) -> void:
+    _clear("متجر العصابة", "الدفع من رصيد العصابة فقط. يتحقق الخادم من الرتبة والرصيد.")
+    var balances: Dictionary = payload.get("balances", {})
+    _add_line("الخزينة: %s$   •   الألماس: %s   •   النفوذ: %s" % [
+        str(balances.get("treasury", 0)), str(balances.get("diamonds", 0)), str(balances.get("influence", 0))])
+    var can_purchase := bool(payload.get("can_purchase", false))
+    for item in payload.get("items", []):
+        if not item is Dictionary:
+            continue
+        var key := str(item.get("item_key", ""))
+        var currency := str(item.get("currency", ""))
+        var cost := int(item.get("cost", 0))
+        var row := HBoxContainer.new()
+        body.add_child(row)
+        var label := Label.new()
+        label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        label.text = "%s  •  %d %s" % [key, cost, currency]
+        row.add_child(label)
+        if bool(item.get("unlocked", false)):
+            var done := Label.new()
+            done.text = "مفتوح"
+            done.add_theme_color_override("font_color", Color("#71D6A2"))
+            row.add_child(done)
+        else:
+            var buy := Button.new()
+            buy.text = "شراء"
+            buy.disabled = not can_purchase
+            buy.pressed.connect(_purchase_item.bind(key))
+            row.add_child(buy)
+
+func show_ledger(rows: Array) -> void:
+    _clear("سجل خزينة العصابة", "كل حركة مسجلة بمعرف فريد.")
+    for entry in rows:
+        if entry is Dictionary:
+            _add_line("%s  |  %s  |  %s  |  %s" % [
+                str(entry.get("currency", "")), str(entry.get("amount", 0)),
+                str(entry.get("reason", "")), str(entry.get("created_at", ""))])
+
+func show_members(payload: Dictionary) -> void:
+    _clear("أعضاء العصابة والرتب", "تُرفض الترقيات غير المسموحة من الخادم.")
+    for member in payload.get("members", []):
+        if not member is Dictionary:
+            continue
+        var row := HBoxContainer.new()
+        body.add_child(row)
+        var account_id := int(member.get("account_id", 0))
+        var label := Label.new()
+        label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        label.text = "الحساب #%d  •  %s" % [account_id, str(member.get("rank", ""))]
+        row.add_child(label)
+        var rank := OptionButton.new()
+        var ranks := ["leader", "deputy", "commander", "coordinator", "fighter", "recruit"]
+        for value in ranks:
+            rank.add_item(value)
+        row.add_child(rank)
+        var apply := Button.new()
+        apply.text = "تحديث"
+        apply.pressed.connect(_change_rank.bind(account_id, rank))
+        row.add_child(apply)
+
+func show_boards(payload: Dictionary) -> void:
+    _clear("لوحات التوب السبعة", "ترتيب العصابات الأساسي حسب النفوذ الجماعي.")
+    var boards: Dictionary = payload.get("boards", {})
+    var titles := {
+        "gangs":"العصابات", "individuals":"الأفراد", "smuggling":"التهريب",
+        "training":"التدريب", "captures":"الاستيلاءات", "money":"المال", "diamonds":"الألماس"
+    }
+    for key in titles:
+        _add_line("— " + str(titles[key]) + " —")
+        var rows: Array = boards.get(key, [])
+        for index in range(mini(rows.size(), 10)):
+            _add_line("%d. %s" % [index + 1, str(rows[index])])
+
+func show_status(title: String, message: String) -> void:
+    _clear(title, message)
+
+func _purchase_item(item_key: String) -> void:
+    var reference := "gangshop:%d:%d:%d" % [
+        int(Time.get_unix_time_from_system()), Time.get_ticks_usec(), randi()]
+    var error := ApiClient.v64_gang_purchase(item_key, reference)
+    status_label.text = "جارٍ إرسال عملية الشراء..." if error == OK else "تعذر إرسال الطلب: " + error_string(error)
+
+func _change_rank(account_id: int, rank_picker: OptionButton) -> void:
+    var ranks := ["leader", "deputy", "commander", "coordinator", "fighter", "recruit"]
+    var chosen := ranks[rank_picker.selected]
+    var error := ApiClient.v64_gang_change_rank(account_id, chosen, "تغيير رتبة من لوحة المقر")
+    status_label.text = "جارٍ التحقق من صلاحية تغيير الرتبة..." if error == OK else "تعذر إرسال الطلب: " + error_string(error)
+
+func _add_line(value: String) -> void:
+    var label := Label.new()
+    label.text = value
+    label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    label.add_theme_color_override("font_color", Color("#D5DCE5"))
+    body.add_child(label)
