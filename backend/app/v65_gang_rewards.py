@@ -232,6 +232,27 @@ def register_v65_gang_rewards(app: FastAPI, engine, SessionLocal, Profile, Walle
             "SELECT account_id FROM v24_gang_members WHERE gang_id=:g AND active=1 ORDER BY account_id"),
             {"g": gang_id}).scalars().all())
 
+    def pay_periodic_due(db, state, current_time: int) -> int:
+        if state is None or state.owner_kind != "gang" or state.gang_id is None:
+            return 0
+        reward = PUBLIC_CAPTURE_REWARDS.get(state.zone_id)
+        if reward is None:
+            return 0
+        due_count = min(48, max(0, (current_time - int(state.last_periodic_at)) // 1800))
+        paid = 0
+        for offset in range(1, due_count + 1):
+            cycle_at = int(state.last_periodic_at) + offset * 1800
+            cycle_key = int(cycle_at // 1800)
+            for account_id in active_gang_members(db, int(state.gang_id)):
+                if pay_cash(db, int(account_id), reward["periodic_cash"],
+                    f"periodic:{state.zone_id}:{cycle_key}:{account_id}",
+                    "gang_control_periodic:" + state.zone_id, state.zone_id,
+                    int(state.gang_id), "periodic"):
+                    paid += 1
+        if due_count:
+            state.last_periodic_at += due_count * 1800
+        return paid
+
     @app.post("/internal/v65/capture/complete")
     def v65_capture_complete(data: CaptureInput,
                              x_wise_game_server_token: str | None = Header(default=None)):
