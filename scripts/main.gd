@@ -582,6 +582,8 @@ func _on_interaction_zone_activated(zone_id: StringName, action_key: StringName,
                 gang_error = ApiClient.v64_gang_stock()
             "gang_room_ledger":
                 gang_error = ApiClient.v64_gang_ledger()
+            "gang_room_stock":
+                gang_error = ApiClient.v64_gang_stock()
             "gang_room_members":
                 gang_error = ApiClient.v64_gang_me()
             "gang_room_boards":
@@ -2608,6 +2610,14 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             _ensure_gang_room_dashboard()
             gang_room_dashboard.call("show_ledger", payload)
             _set_status("تم تحميل سجل خزينة العصابة.")
+        "v64_gang_stock":
+            _ensure_gang_room_dashboard()
+            gang_room_dashboard.call("show_stock", payload)
+            _set_status("تم تحميل مخزن العصابة.")
+        "v64_gang_stock_withdraw":
+            _ensure_gang_room_dashboard()
+            gang_room_dashboard.call("show_status", "مخزن العصابة", "تم سحب الإمداد إلى حقيبتك. جارٍ تحديث المخزون.")
+            ApiClient.v64_gang_stock()
         "v64_gang_me":
             _ensure_gang_room_dashboard()
             gang_room_dashboard.call("show_members", payload)
