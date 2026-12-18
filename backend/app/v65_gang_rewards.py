@@ -7,9 +7,11 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import logging
 import os
 import secrets
 import time
+import threading
 from datetime import datetime, timedelta, timezone
 
 from fastapi import Depends, FastAPI, Header, HTTPException
@@ -41,6 +43,12 @@ GAME_TZ = timezone(timedelta(hours=1))
 
 class RewardBase(DeclarativeBase):
     pass
+
+
+class RewardWorkerLease(RewardBase):
+    __tablename__ = "v65_reward_worker_lease"
+    worker_key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    lease_until: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class CaptureEvent(RewardBase):
@@ -420,9 +428,30 @@ def register_v65_gang_rewards(app: FastAPI, engine, SessionLocal, Profile, Walle
             return {"success": True, "gang_wallet": {"cash": wallet.treasury,
                 "influence": wallet.influence, "diamonds": wallet.diamonds}, "reward": reward}
 
-    @app.post("/internal/v65/rewards/tick")
-    def v65_rewards_tick(x_wise_game_server_token: str | None = Header(default=None)):
-        require_game_server(x_wise_game_server_token)
+    # A database lease elects one reward worker across all API processes.
+    with SessionLocal() as lease_db:
+        if lease_db.get(RewardWorkerLease, "gang-rewards") is None:
+            lease_db.add(RewardWorkerLease(worker_key="gang-rewards", lease_until=0))
+            try:
+                lease_db.commit()
+            except IntegrityError:
+                lease_db.rollback()
+
+    def acquire_reward_worker_lease() -> bool:
+        current = clock()
+        with SessionLocal() as lease_db:
+            changed = lease_db.execute(text(
+                "UPDATE v65_reward_worker_lease SET lease_until=:until "
+                "WHERE worker_key='gang-rewards' AND lease_until<=:now"
+            ), {"until": current + 55, "now": current})
+            lease_db.commit()
+            return changed.rowcount == 1
+
+    def run_rewards_tick():
+        if not acquire_reward_worker_lease():
+            return {"success": True, "worker_lease_busy": True,
+                    "periodic_member_payments": 0, "daily_surprises_fired": 0,
+                    "daily_activity_rewards": 0}
         now = clock()
         local_now = datetime.fromtimestamp(now, timezone.utc).astimezone(GAME_TZ)
         day_key = local_now.strftime("%Y-%m-%d")
@@ -560,6 +589,39 @@ def register_v65_gang_rewards(app: FastAPI, engine, SessionLocal, Profile, Walle
         return {"success": True, "periodic_member_payments": paid_periods,
                 "daily_surprises_fired": fired_surprises, "daily_activity_rewards": daily_paid,
                 "day": day_key}
+
+    def v65_rewards_tick(x_wise_game_server_token: str | None = Header(default=None)):
+        require_game_server(x_wise_game_server_token)
+        return run_rewards_tick()
+
+    worker_stop = threading.Event()
+    worker_thread: threading.Thread | None = None
+
+    def reward_worker_loop() -> None:
+        while not worker_stop.is_set():
+            try:
+                run_rewards_tick()
+            except Exception:
+                logging.getLogger("wise_city.gang_rewards").exception("Gang reward worker tick failed")
+            if worker_stop.wait(60.0):
+                break
+
+    def start_reward_worker() -> None:
+        nonlocal worker_thread
+        if worker_thread is not None and worker_thread.is_alive():
+            return
+        worker_stop.clear()
+        worker_thread = threading.Thread(
+            target=reward_worker_loop, name="wise-city-gang-reward-worker", daemon=True)
+        worker_thread.start()
+
+    def stop_reward_worker() -> None:
+        worker_stop.set()
+        if worker_thread is not None and worker_thread.is_alive():
+            worker_thread.join(timeout=3.0)
+
+    app.add_event_handler("startup", start_reward_worker)
+    app.add_event_handler("shutdown", stop_reward_worker)
 
     @app.get("/v65/gangs/boards")
     def v65_gang_boards(limit: int = 20, period: str = "all_time"):
