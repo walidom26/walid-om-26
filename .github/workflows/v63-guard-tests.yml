@@ -94,6 +94,10 @@ on:
     paths:
       - "backend/app/v81_gang_assets.py"
       - "backend/tests/test_v81_gang_assets.py"
+      - "backend/app/v82_gang_fleet_access.py"
+      - "backend/tests/test_v82_gang_fleet_access.py"
+      - "backend/app/v83_gang_vehicle_driving.py"
+      - "backend/tests/test_v83_gang_vehicle_driving.py"
       - "backend/app/v73_gang_headquarters.py"
       - "scripts/systems/api_client.gd"
       - "scripts/systems/gang_hq_dashboard.gd"
