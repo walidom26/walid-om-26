@@ -182,7 +182,6 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
     def fire(data:DamageIn,account=Depends(current_account),db=Depends(db_dep)):
         # Private gang headquarters are safe zones. Check both the attacker and target
         # against the persisted server position before consuming ammunition or recording damage.
-        profile_model = __import__('app.main', fromlist=['Profile']).Profile
         for safe_account_id in (account.id, data.target_id):
             safe_profile = db.execute(text(
                 "SELECT last_x,last_y,last_z FROM profiles WHERE account_id=:a"),
