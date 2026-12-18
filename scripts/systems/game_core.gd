@@ -224,6 +224,58 @@ func unlist_property(property_id: String) -> Dictionary:
         return result
     return {"ok": false, "reason": "property_not_found"}
 
+
+func purchase_property_furniture(property_id: String, item_id: String, payment_method: String = "CASH") -> Dictionary:
+    var actor_id := str(profile.get("name", "Citizen")).strip_edges()
+    var accounts := {actor_id: {"cash": int(profile.get("cash", 0)), "bank": int(profile.get("bank", 0))}}
+    for property in profile.get("properties", []):
+        if str(property.get("id", "")) != property_id:
+            continue
+        var result: Dictionary = PROPERTY_SYSTEM.purchase_furniture(property, actor_id, item_id, accounts, payment_method)
+        if bool(result.get("ok", false)):
+            profile["cash"] = int(accounts[actor_id].get("cash", profile.cash))
+            profile["bank"] = int(accounts[actor_id].get("bank", profile.bank))
+            add_audit("property furniture purchased", property_id, item_id)
+            save_local()
+        return result
+    return {"ok": false, "reason": "property_not_found"}
+
+func place_property_furniture(property_id: String, item_id: String, room_id: String, local_position: Vector3, rotation_y: float, scale_value: float = 1.0) -> Dictionary:
+    var actor_id := str(profile.get("name", "Citizen")).strip_edges()
+    for property in profile.get("properties", []):
+        if str(property.get("id", "")) != property_id:
+            continue
+        var result: Dictionary = PROPERTY_SYSTEM.place_purchased_furniture(property, actor_id, item_id, room_id, local_position, rotation_y, scale_value)
+        if bool(result.get("ok", false)):
+            add_audit("property furniture placed", property_id, item_id + " / " + room_id)
+            save_local()
+        return result
+    return {"ok": false, "reason": "property_not_found"}
+
+func move_property_furniture(property_id: String, furniture_uid: String, room_id: String, local_position: Vector3, rotation_y: float, scale_value: float = 1.0) -> Dictionary:
+    var actor_id := str(profile.get("name", "Citizen")).strip_edges()
+    for property in profile.get("properties", []):
+        if str(property.get("id", "")) != property_id:
+            continue
+        var result: Dictionary = PROPERTY_SYSTEM.move_furniture(property, actor_id, furniture_uid, room_id, local_position, rotation_y, scale_value)
+        if bool(result.get("ok", false)):
+            add_audit("property furniture moved", property_id, furniture_uid)
+            save_local()
+        return result
+    return {"ok": false, "reason": "property_not_found"}
+
+func remove_property_furniture(property_id: String, furniture_uid: String) -> Dictionary:
+    var actor_id := str(profile.get("name", "Citizen")).strip_edges()
+    for property in profile.get("properties", []):
+        if str(property.get("id", "")) != property_id:
+            continue
+        var result: Dictionary = PROPERTY_SYSTEM.remove_placed_furniture(property, actor_id, furniture_uid)
+        if bool(result.get("ok", false)):
+            add_audit("property furniture removed", property_id, furniture_uid)
+            save_local()
+        return result
+    return {"ok": false, "reason": "property_not_found"}
+
 func add_inventory_item(item_id: String, quantity: int = 1) -> bool:
     var inventory: Array = profile.get("inventory", [])
     var added := INVENTORY_SYSTEM.add_item(inventory, item_id, quantity)
