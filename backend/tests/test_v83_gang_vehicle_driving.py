@@ -157,3 +157,29 @@ def test_driver_lease_token_is_hashed_and_never_persisted_in_plain_text():
             {"vehicle":vehicle_id}).mappings().first()
         assert lease and lease["lease_token_hash"] != token
         assert len(lease["lease_token_hash"])==64
+
+def test_confirmed_and_active_dispatch_vehicle_appears_in_driver_garage_list():
+    _,_,_,driver,vehicle_id,_=setup()
+    listed=client.get("/vehicles/mine",headers=driver)
+    assert listed.status_code==200,listed.text
+    item=next((x for x in listed.json() if int(x["id"])==vehicle_id),None)
+    assert item is not None and item["shared_driver"] is True
+    assert item["dispatch_status"]=="handover_confirmed"
+    spawned=client.post(f"/vehicles/{vehicle_id}/spawn",headers=driver,json={})
+    assert spawned.status_code==200,spawned.text
+    listed=client.get("/vehicles/mine",headers=driver)
+    item=next((x for x in listed.json() if int(x["id"])==vehicle_id),None)
+    assert item is not None and item["dispatch_status"]=="active_driving"
+
+def test_owner_can_release_active_booking_and_end_driver_lease():
+    _,owner,_,driver,vehicle_id,booking_id=setup()
+    spawned=client.post(f"/vehicles/{vehicle_id}/spawn",headers=driver,json={})
+    assert spawned.status_code==200,spawned.text
+    released=client.post("/v82/gangs/fleet/release",headers=owner,
+        json={"booking_id":booking_id,"reason":"المالك أنهى تفويض قيادة العصابة"})
+    assert released.status_code==200,released.text
+    with SessionLocal() as db:
+        row=db.get(OwnedVehicle,vehicle_id)
+        assert row.stored is True and row.lease_token is None
+    assert client.post(f"/vehicles/{vehicle_id}/state",headers=driver,
+        json={"lease_token":spawned.json()["lease_token"],"x":4.0,"y":0.55,"z":1.0,"speed":0}).status_code==409
