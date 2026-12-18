@@ -44,9 +44,12 @@ def setup_gang():
             (gang_id,account_id,rank,joined_at,active)
             VALUES(:gang,:member,'member',:now,1)"""),
             {"gang": gang_id, "member": member_id, "now": int(time.time())})
-        db.execute(text("""UPDATE v73_gang_economy
-            SET cash=100000,diamonds=1000,influence=1000 WHERE gang_id=:gang"""),
-            {"gang": gang_id})
+        db.execute(text("""INSERT INTO v73_gang_economy
+            (gang_id,cash,diamonds,influence,updated_at)
+            VALUES(:gang,100000,1000,1000,:now)
+            ON CONFLICT(gang_id) DO UPDATE SET cash=100000,diamonds=1000,
+                influence=1000,updated_at=:now"""),
+            {"gang": gang_id, "now": int(time.time())})
         db.commit()
     return gang_id, leader_id, leader, member_id, member
 
