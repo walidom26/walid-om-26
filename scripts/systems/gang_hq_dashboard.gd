@@ -390,7 +390,8 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 			var guards: Array = payload.get("guards", []) if payload.get("guards", []) is Array else []
 			if is_instance_valid(world) and world.has_method("apply_gang_security_state"):
 				world.call("apply_gang_security_state", int(payload.get("hq_no", _gang_hq_no)), guards)
-			var camera_count := (payload.get("cameras", []) as Array).size()
+			var cameras: Array = payload.get("cameras", []) if payload.get("cameras", []) is Array else []
+			var camera_count := cameras.size()
 			_status.text = "أمن المقر %02d | كاميرات متصلة: %d/4 | الإغلاق: %s | نقاط الحراسة: %d" % [
 				int(payload.get("hq_no", _gang_hq_no)), camera_count,
 				"مفعّل" if _security_lockdown else "مفتوح", guards.size()]
