@@ -54,7 +54,8 @@ def setup():
     return gang_id, leader_id, leader, member_id, member, deputy_id, deputy
 
 
-def authorize(headers, facility="hq_entry", door="door_main"):
+def authorize(headers, facility="hq_entry", door=None):
+    door = door or "door_" + facility
     return client.post("/v84/gangs/facilities/authorize-door", headers=headers,
         json={"facility_key":facility,"door_key":door})
 
