@@ -112,3 +112,48 @@ def test_non_owner_without_confirmed_booking_cannot_spawn_contributed_vehicle():
             {"vehicle":vehicle_id});db.commit()
     denied=client.post(f"/vehicles/{vehicle_id}/spawn",headers=driver,json={})
     assert denied.status_code==404
+
+def test_delegated_driver_can_lock_with_lease_but_cannot_use_owner_only_controls():
+    _,owner,_,driver,vehicle_id,_=setup()
+    spawned=client.post(f"/vehicles/{vehicle_id}/spawn",headers=driver,json={})
+    assert spawned.status_code==200,spawned.text
+    token=spawned.json()["lease_token"]
+    locked=client.patch(f"/vehicles/{vehicle_id}/lock",headers=driver,
+        json={"locked":True,"lease_token":token})
+    assert locked.status_code==200,locked.text
+    denied=client.patch(f"/vehicles/{vehicle_id}/lock",headers=driver,json={"locked":False})
+    assert denied.status_code==403
+    # Delegated authorization is not title or finance permission.
+    assert client.post(f"/vehicles/{vehicle_id}/service",headers=driver,json={"action":"repair"}).status_code in (403,404)
+
+def test_v82_owner_key_revocation_ends_live_shared_driving_lease():
+    _,owner,driver_id,driver,vehicle_id,_=setup()
+    spawned=client.post(f"/vehicles/{vehicle_id}/spawn",headers=driver,json={})
+    assert spawned.status_code==200,spawned.text
+    with SessionLocal() as db:
+        key=db.execute(text("""SELECT id FROM v82_gang_vehicle_keys
+            WHERE vehicle_id=:vehicle AND grantee_id=:driver AND status='active'"""),
+            {"vehicle":vehicle_id,"driver":driver_id}).mappings().first()
+    assert key
+    revoked=client.post("/v82/gangs/fleet/access/revoke",headers=owner,
+        json={"key_id":key["id"],"reason":"إلغاء مفتاح القيادة من المالك"})
+    assert revoked.status_code==200,revoked.text
+    with SessionLocal() as db:
+        row=db.get(OwnedVehicle,vehicle_id)
+        assert row.stored is True and row.lease_token is None
+        lease=db.execute(text("""SELECT status FROM v83_gang_driver_leases
+            WHERE vehicle_id=:vehicle ORDER BY id DESC LIMIT 1"""),{"vehicle":vehicle_id}).mappings().first()
+        assert lease["status"]=="revoked"
+    assert client.post(f"/vehicles/{vehicle_id}/state",headers=driver,
+        json={"lease_token":spawned.json()["lease_token"],"x":4.0,"y":0.55,"z":1.0,"speed":0}).status_code==409
+
+def test_driver_lease_token_is_hashed_and_never_persisted_in_plain_text():
+    _,_,_,driver,vehicle_id,_=setup()
+    spawned=client.post(f"/vehicles/{vehicle_id}/spawn",headers=driver,json={})
+    assert spawned.status_code==200,spawned.text
+    token=spawned.json()["lease_token"]
+    with SessionLocal() as db:
+        lease=db.execute(text("SELECT lease_token_hash FROM v83_gang_driver_leases WHERE vehicle_id=:vehicle"),
+            {"vehicle":vehicle_id}).mappings().first()
+        assert lease and lease["lease_token_hash"] != token
+        assert len(lease["lease_token_hash"])==64
