@@ -45,6 +45,12 @@ on:
       - "backend/tests/test_guard_wanted_jurisdiction_v73.py"
       - "backend/app/v73_gang_headquarters.py"
       - "backend/tests/test_v73_gang_headquarters.py"
+      - "backend/app/v76_gang_security.py"
+      - "backend/tests/test_v76_gang_security.py"
+      - "scripts/world_expansion.gd"
+      - "scripts/systems/gang_guard_patrol.gd"
+      - "scripts/systems/gang_hq_dashboard.gd"
+      - "tests/test_world_expansion_runtime.gd"
       - "backend/tests/faction_recruitment_v65_test.py"
       - "backend/app/faction_command_v40.py"
       - "scripts/main.gd"
@@ -100,6 +106,12 @@ on:
       - "backend/tests/test_guard_wanted_jurisdiction_v73.py"
       - "backend/app/v73_gang_headquarters.py"
       - "backend/tests/test_v73_gang_headquarters.py"
+      - "backend/app/v76_gang_security.py"
+      - "backend/tests/test_v76_gang_security.py"
+      - "scripts/world_expansion.gd"
+      - "scripts/systems/gang_guard_patrol.gd"
+      - "scripts/systems/gang_hq_dashboard.gd"
+      - "tests/test_world_expansion_runtime.gd"
       - "backend/tests/faction_recruitment_v65_test.py"
       - "backend/app/faction_command_v40.py"
       - "scripts/main.gd"
@@ -146,5 +158,12 @@ jobs:
           APP_ENV: test
           JWT_SECRET: test-only-v73-gang-hq-secret
         run: python -m pytest -q tests/test_v73_gang_headquarters.py
+      - name: Run V76 gang security regression tests
+        working-directory: backend
+        env:
+          PYTHONPATH: .
+          APP_ENV: test
+          JWT_SECRET: test-only-v76-gang-security-secret
+        run: python -m pytest -q tests/test_v76_gang_security.py
       - name: Run complete isolated backend suite
         run: python -u backend/tests/run_suite.py
