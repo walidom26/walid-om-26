@@ -134,6 +134,8 @@ def test_private_room_capacity_is_exactly_36():
     integrity = catalog.json()["activity_integrity"]
     assert integrity["position_max_age_seconds"] == 15
     assert integrity["first_objective_min_seconds"] == 8
+    assert integrity["max_travel_speed_mps"] == 9.0
+    assert integrity["interaction_seconds"] == 4
     assert integrity["ordered_objectives"] is True
 
 
