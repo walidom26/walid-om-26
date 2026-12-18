@@ -79,14 +79,16 @@ def test_exactly_three_capture_territories_and_ten_gang_headquarters():
 def test_three_capture_squares_match_city_mountain_and_port_authority():
     world = Path("scripts/world_expansion.gd").read_text(encoding="utf-8")
     main = Path("scripts/main.gd").read_text(encoding="utf-8")
-    backend = Path("backend/app/main.py").read_text(encoding="utf-8")
-    # The world builder, client interaction markers and backend authority
-    # must agree on all three capture centers.
+    backend = Path("backend/app/v65_gang_rewards.py").read_text(encoding="utf-8")
+    legacy_gang_nodes = Path("backend/app/main.py").read_text(encoding="utf-8")
+    # Public capture circles are fixed, separately named and never re-used as gang activity sites.
     for source in (world, main):
         assert "Vector3(-4200" in source, "port capture square must be on the port island"
         assert "Vector3(0,0,-3200)" in source or "Vector3(0.0, 0.04, -3200.0)" in source, "mountain capture square must be north"
         assert "Vector3(0,0,0)" in source or "Vector3(0.0, 0.04, 0.0)" in source, "city capture square must be in the city"
     assert 'world_expansion.call("build_world")' in main
-    assert '"harbor_yard": (-4200.0, 0.0, 120.0)' in backend
-    assert '"desert_relay": (0.0, -3200.0, 120.0)' in backend
-    assert '"north_market": (0.0, 0.0, 120.0)' in backend
+    assert '"mountain": (0.0, -3200.0, 45.0)' in backend
+    assert '"city": (0.0, 0.0, 37.5)' in backend
+    assert '"port": (-4200.0, 0.0, 50.0)' in backend
+    assert '"industrial_complex"' in backend and '"smuggling_route"' in backend and '"resource_yard"' in backend
+    assert '"harbor_yard":' not in legacy_gang_nodes and '"desert_relay":' not in legacy_gang_nodes
