@@ -16,9 +16,16 @@ func _run() -> void:
     var tiny_room_check := SYSTEM.validate_furniture_placement(tiny_room, "SOFA_TUFTED_LEATHER", "living_room", Vector3.ZERO, 0.0)
     _expect(str(tiny_room_check.get("reason", "")) == "outside_room_bounds", "room-specific dimensions must override defaults")
     var catalog: Array[Dictionary] = SYSTEM.get_furniture_catalog()
-    _expect(catalog.size() >= 50, "catalog should contain at least 50 curated furniture, electronics and decor items")
+    _expect(catalog.size() >= 64, "catalog should contain at least 64 verified furniture, electronics and decor items")
+    var seen_item_ids := {}
     for item in catalog:
-        _expect(str(item.get("room", "")) in SYSTEM.FURNITURE_ROOM_IDS, "catalog item should target a supported room: " + str(item.get("id", "")))
+        var item_id := str(item.get("id", ""))
+        _expect(not item_id.is_empty() and not seen_item_ids.has(item_id), "catalog item IDs must be non-empty and unique: " + item_id)
+        seen_item_ids[item_id] = true
+        _expect(str(item.get("room", "")) in SYSTEM.FURNITURE_ROOM_IDS, "catalog item should target a supported room: " + item_id)
+        var category := str(item.get("category", ""))
+        _expect(SYSTEM.FURNITURE_FOOTPRINTS.has(category), "catalog category needs a placement footprint: " + category)
+        _expect(int(item.get("price", 0)) > 0, "catalog price must be positive: " + item_id)
         var path := str(item.get("scene", ""))
         _expect(not path.is_empty() and ResourceLoader.exists(path), "catalog model path should exist: " + path)
         var packed := load(path) as PackedScene
