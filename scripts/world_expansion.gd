@@ -1326,6 +1326,46 @@ func _gang_room_box(parent: Node3D, label: String, local_position: Vector3, dime
 		parent.add_child(body)
 
 
+func set_gang_activity_waypoint(objective: Dictionary) -> void:
+	clear_gang_activity_waypoint()
+	if objective.is_empty():
+		return
+	var marker := Node3D.new()
+	marker.name = "GangActivityWaypoint"
+	marker.add_to_group("gang_activity_waypoint")
+	marker.position = Vector3(float(objective.get("target_x", 0.0)), 0.0, float(objective.get("target_z", 0.0)))
+	var beacon := MeshInstance3D.new()
+	var cylinder := CylinderMesh.new()
+	cylinder.top_radius = 0.45
+	cylinder.bottom_radius = 0.45
+	cylinder.height = 6.0
+	beacon.mesh = cylinder
+	beacon.position.y = 3.0
+	var material := StandardMaterial3D.new()
+	material.albedo_color = Color("#d4af37")
+	material.emission_enabled = true
+	material.emission = Color("#d4af37")
+	material.emission_energy_multiplier = 1.8
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	beacon.material_override = material
+	marker.add_child(beacon)
+	var label := Label3D.new()
+	label.text = str(objective.get("title", "هدف العصابة"))
+	label.position.y = 7.0
+	label.font_size = 24
+	label.outline_size = 6
+	label.modulate = Color("#f4dfb0")
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	marker.add_child(label)
+	add_child(marker)
+
+
+func clear_gang_activity_waypoint() -> void:
+	for marker in get_tree().get_nodes_in_group("gang_activity_waypoint"):
+		if is_instance_valid(marker):
+			marker.queue_free()
+
+
 func _create_gang_hq_parking(venue_id: String, center: Vector3) -> void:
 	var parking := Node3D.new()
 	parking.name = "GangHQParking_" + venue_id
