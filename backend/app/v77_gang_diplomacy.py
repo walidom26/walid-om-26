@@ -138,6 +138,10 @@ def register_v77_gang_diplomacy(app, engine, current_account, db_dep):
             WHERE status='pending' AND expires_at<=:n AND
             ((left_gang_id=:l AND right_gang_id=:r) OR (left_gang_id=:r AND right_gang_id=:l))"""),
             {"n": now, "l": left, "r": right})
+        db.execute(text("""UPDATE v77_gang_wars SET status='expired',active_pair_key=NULL,
+            closed_at=:n,closed_reason='request_expired'
+            WHERE status='pending' AND expires_at<=:n AND left_gang_id=:l AND right_gang_id=:r"""),
+            {"n": now, "l": left, "r": right})
         active_count = one(db, """SELECT COUNT(*) AS n FROM v77_gang_alliances
             WHERE status IN ('pending','active') AND (left_gang_id=:g OR right_gang_id=:g)""",
             g=gang["gang_id"])["n"]
@@ -217,6 +221,9 @@ def register_v77_gang_diplomacy(app, engine, current_account, db_dep):
         now = int(time.time())
         db.execute(text("""UPDATE v77_gang_wars SET status='expired',active_pair_key=NULL,
             closed_at=:n,closed_reason='request_expired'
+            WHERE left_gang_id=:l AND right_gang_id=:r AND status='pending' AND expires_at<=:n"""),
+            {"n": now, "l": left, "r": right})
+        db.execute(text("""UPDATE v77_gang_alliances SET status='expired',active_pair_key=NULL,ended_at=:n
             WHERE left_gang_id=:l AND right_gang_id=:r AND status='pending' AND expires_at<=:n"""),
             {"n": now, "l": left, "r": right})
         existing = one(db, """SELECT id,status FROM v77_gang_wars
