@@ -709,6 +709,9 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
                 ), {"a": account.id, "i": data.item_key, "q": data.quantity})
         db.add(GangStockWithdrawal(reference=data.reference, gang_id=gang_id,
             account_id=account.id, item_key=data.item_key, quantity=data.quantity, created_at=now()))
+        db.add(GangLedger(gang_id=gang_id, actor_account_id=account.id,
+            currency="stock", amount=-data.quantity, reason="stock_withdraw:" + data.item_key,
+            reference="stock-withdraw:" + data.reference, created_at=now()))
         audit(db, gang_id, account.id, "stock.withdraw",
               f"{data.item_key}:{data.quantity};ref={data.reference}")
         try:
