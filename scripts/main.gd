@@ -3478,6 +3478,17 @@ func _add_interview_room_marker(local_position: Vector3, marker_color: Color) ->
     label.modulate = marker_color.lightened(0.45)
     marker.add_child(label)
 
+func _gang_hq_world_position(hq_id: int) -> Vector3:
+    match hq_id:
+        1: return Vector3(-3200.0, 0.0, 1250.0)
+        2: return Vector3(-2320.0, 0.0, -1070.0)
+        3: return Vector3(-1070.0, 0.0, 180.0)
+        4: return Vector3(180.0, 0.0, 2680.0)
+        5: return Vector3(2680.0, 0.0, 2680.0)
+        6: return Vector3(-2320.0, 0.0, -2320.0)
+        _: return Vector3.ZERO
+
+
 func _interior_offset_for_role(role: String) -> Vector3:
     var offset_y := -3000.0
     if role.begins_with("Gang HQ Room "):
