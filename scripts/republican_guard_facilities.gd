@@ -66,7 +66,7 @@ static func _add_separate_custody_wings(root: Node3D, offset: Vector3) -> void:
             var bar_x := center_x - 5.8 + float(bar_index) * 0.72
             var is_gate_gap := bar_index in [3,12]
             if not is_gate_gap:
-                _box(root, wing_name + "CustodyFrontBar", offset + Vector3(bar_x,1.65,-7.0), Vector3(0.11,3.0,0.11), GOLD, true)
+                _box(root, wing_name + "CustodyFrontBar_%02d" % bar_index, offset + Vector3(bar_x,1.65,-7.0), Vector3(0.11,3.0,0.11), GOLD, true)
         _box(root, wing_name + "CustodyCellBench", offset + Vector3(center_x - 3.0,0.65,-12.8), Vector3(3.8,0.7,0.9), Color(0.22,0.25,0.25), false)
         _box(root, wing_name + "CustodyCellBench", offset + Vector3(center_x + 3.0,0.65,-12.8), Vector3(3.8,0.7,0.9), Color(0.22,0.25,0.25), false)
         _label(root, offset + Vector3(center_x,2.7,-13.2), "حجز مدني" if wing == 0 else "حجز حكومي", 18, Color(0.96,0.88,0.67))
@@ -109,12 +109,16 @@ static func build_palace(root: Node3D, offset: Vector3) -> Array[Dictionary]:
 static func _marker(root:Node3D,points:Array[Dictionary],pos:Vector3,title:String,action:String)->void:
     var faction_id := "" if action == "exit" else "republican_guard"
     var permission_key := "guard_site"
-    var minimum_rank := 1
+    var minimum_rank := 0
     match action:
         "access", "palace_permit":
             permission_key = "guard_checkpoint"; minimum_rank = 2
         "vehicles":
             permission_key = "guard_vehicle"; minimum_rank = 3
+        "missions":
+            permission_key = "guard_site"; minimum_rank = 3
+        "records":
+            permission_key = "guard_site"; minimum_rank = 5
         "permits":
             permission_key = "guard_checkpoint"; minimum_rank = 4
         "civilian_prison", "government_prison":

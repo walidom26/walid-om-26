@@ -26,12 +26,12 @@ func can_access_zone(required_faction: String, minimum_rank: int = 1, permission
     if profile == null or str(profile.get("faction_id")) != required_faction:
         return false
     var required := maxi(minimum_rank, FACTION_DATA_SCRIPT.minimum_rank(permission_key))
-    return int(profile.get("rank")) >= clampi(required, 1, FACTION_DATA_SCRIPT.MAX_RANK)
+    return int(profile.get("rank")) >= clampi(required, 0, FACTION_DATA_SCRIPT.MAX_RANK)
 
 func explain_denial(required_faction: String, minimum_rank: int, permission_key: String = "") -> String:
     var faction_label := FACTION_DATA_SCRIPT.faction_name(required_faction)
     var needed := maxi(minimum_rank, FACTION_DATA_SCRIPT.minimum_rank(permission_key))
-    var current: int = int(profile.get("rank")) if profile != null else 1
+    var current: int = int(profile.get("rank")) if profile != null else 0
     if profile == null or str(profile.get("faction_id")) != required_faction:
         return "هذه المنطقة مخصصة لفصيل %s فقط." % faction_label
     return "رتبتك الحالية %d؛ يلزمك رتبة %d على الأقل في %s." % [current, needed, faction_label]
