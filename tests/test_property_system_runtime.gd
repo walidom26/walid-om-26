@@ -80,6 +80,8 @@ func _run() -> void:
     var bill := SYSTEM.create_utility_bill(bill_property, "owner", "2026-12", 450, 180, 70)
     _expect(bool(bill.get("ok", false)), "owner should create monthly utility bill")
     _expect(int(bill.get("total", 0)) == 700, "utility bill total should add all charges")
+    var invalid_bill := SYSTEM.create_utility_bill(bill_property, "owner", "2026-13", -5, 100, 0)
+    _expect(str(invalid_bill.get("reason", "")) == "invalid_bill", "negative utility charges must be rejected")
     var duplicate_bill := SYSTEM.create_utility_bill(bill_property, "owner", "2026-12", 450, 180, 70)
     _expect(not bool(duplicate_bill.get("ok", false)), "duplicate utility period must be rejected")
     var utility_accounts := {"resident":{"cash":100,"bank":1000}}
