@@ -19,6 +19,7 @@ const POLICE_HEADQUARTERS = preload("res://scripts/police_headquarters.gd")
 const ARMY_HEADQUARTERS = preload("res://scripts/army_headquarters.gd")
 const GUARD_FACILITIES = preload("res://scripts/republican_guard_facilities.gd")
 const GANG_HEADQUARTERS = preload("res://scripts/gang_headquarters.gd")
+const GANG_ROOM_DASHBOARD = preload("res://scripts/systems/gang_room_dashboard.gd")
 const EMS_HOSPITAL = preload("res://scripts/systems/ems_hospital.gd")
 const USER_MATERIAL_FITTER = preload("res://scripts/user_material_fitter.gd")
 const MECHANIC_TAXI_SERVICES = preload("res://scripts/systems/mechanic_taxi.gd")
@@ -2490,13 +2491,21 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             _online_feedback("تم تغيير حالة العالم على الخادم والمشهد.")
         "v26_incident_create": _online_feedback("تم إنشاء حادثة خادمية وستظهر للاعبين المتصلين: " + str(payload))
         "v64_gang_shop":
+            _ensure_gang_room_dashboard()
+            gang_room_dashboard.call("show_shop", payload)
             var gang_shop_items: Array = payload.get("items", [])
             _set_status("متجر العصابة | العناصر: %d | الخزينة: %s$ | الألماس: %s | النفوذ: %s" % [gang_shop_items.size(), str(payload.get("balances", {}).get("treasury", 0)), str(payload.get("balances", {}).get("diamonds", 0)), str(payload.get("balances", {}).get("influence", 0))])
         "v64_gang_ledger":
-            _set_status("سجل خزينة العصابة: " + str(payload))
+            _ensure_gang_room_dashboard()
+            gang_room_dashboard.call("show_ledger", payload)
+            _set_status("تم تحميل سجل خزينة العصابة.")
         "v64_gang_me":
-            _set_status("ملف العصابة: " + str(payload.get("gang", {})) + " | الرتبة: " + str(payload.get("rank", "")) + " | الصلاحيات: " + str(payload.get("capabilities", [])))
+            _ensure_gang_room_dashboard()
+            gang_room_dashboard.call("show_members", payload)
+            _set_status("تم تحميل أعضاء العصابة وصلاحيات رتبتك.")
         "v64_gang_boards":
+            _ensure_gang_room_dashboard()
+            gang_room_dashboard.call("show_boards", payload)
             var gang_boards: Dictionary = payload.get("boards", {})
             _set_status("لوحات التوب السبعة: عصابات %d | أفراد %d | تهريب %d | تدريب %d | استيلاءات %d | مال %d | ألماس %d" % [
                 (gang_boards.get("gangs", []) as Array).size(),
@@ -2508,10 +2517,20 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                 (gang_boards.get("diamonds", []) as Array).size()])
         "v64_gang_training_start":
             active_gang_training_session_id = str(payload.get("session_id", ""))
-            _set_status("بدأت جلسة التدريب الخادمية. أكمل 30 ثانية على الأقل ثم اضغط زر التدريب مرة أخرى.")
+            _ensure_gang_room_dashboard()
+            gang_room_dashboard.call("show_status", "التدريب", "بدأت جلسة التدريب الخادمية. أكمل 30 ثانية على الأقل ثم اضغط زر التدريب مرة أخرى.")
         "v64_gang_training_finish":
             active_gang_training_session_id = ""
-            _set_status("نتيجة التدريب الخادمي: " + str(payload))
+            _ensure_gang_room_dashboard()
+            gang_room_dashboard.call("show_status", "نتيجة التدريب", str(payload))
+        "v64_gang_purchase":
+            _ensure_gang_room_dashboard()
+            gang_room_dashboard.call("show_status", "المتجر", "تم تسجيل الشراء. جارٍ تحديث الأرصدة والفتحات.")
+            ApiClient.v64_gang_shop()
+        "v64_gang_rank_change":
+            _ensure_gang_room_dashboard()
+            gang_room_dashboard.call("show_status", "إدارة الرتب", "تم اعتماد تغيير الرتبة على الخادم.")
+            ApiClient.v64_gang_me()
         _: _online_feedback("نجح الطلب: " + operation)
 
 func _on_personal_garage_store_requested(vehicle_id: int) -> void:
@@ -3161,6 +3180,14 @@ func _try_enter_landmark() -> bool:
         _set_status("اقترب من باب أحد المباني المهمة ثم اضغط دخول/خروج.")
         return false
     return _request_enter_landmark(str(nearest.name), str(nearest.role), nearest.pos)
+
+
+
+func _ensure_gang_room_dashboard() -> void:
+    if is_instance_valid(gang_room_dashboard):
+        return
+    gang_room_dashboard = GANG_ROOM_DASHBOARD.new()
+    add_child(gang_room_dashboard)
 
 func _request_enter_landmark(display_name: String, role: String, target_position: Vector3) -> bool:
     if in_vehicle:
