@@ -83,19 +83,8 @@ def register_v42(app, ns):
         Column("expires_at", DateTime(timezone=True), nullable=False),
         Column("status", String(16), nullable=False, default="pending"),
     )
-    faction_leave_requests = Table(
-        "faction_leave_requests", Account.metadata,
-        Column("id", Integer, primary_key=True),
-        Column("account_id", ForeignKey("accounts.id"), nullable=False, index=True),
-        Column("faction_id", String(32), nullable=False, index=True),
-        Column("requested_at", DateTime(timezone=True), nullable=False),
-        Column("status", String(16), nullable=False, default="pending"),
-        Column("reviewed_by", ForeignKey("accounts.id"), nullable=True),
-        Column("duration_seconds", Integer, nullable=True),
-        Column("starts_at", DateTime(timezone=True), nullable=True),
-        Column("ends_at", DateTime(timezone=True), nullable=True),
-    )
-    Account.metadata.create_all(engine, tables=[faction_resignation_intents, faction_leave_requests])
+    FactionLeave = ns["FactionLeave"]
+    Account.metadata.create_all(engine, tables=[faction_resignation_intents])
 
     def actor_context(account, db):
         actor = db.scalar(select(FactionMembership).where(
@@ -337,6 +326,7 @@ def register_v42(app, ns):
         return {"success": True, "resigned": True, "faction_id": intent["faction_id"],
                 "message": "تمت الاستقالة وإعادتك إلى الحالة المدنية وحفظها في سجل العمل"}
 
+
     @app.post("/v42/factions/leave-requests")
     def v42_faction_leave_request(account=Depends(current_account), db=Depends(db_dep)):
         member = db.scalar(select(FactionMembership).where(
@@ -344,21 +334,24 @@ def register_v42(app, ns):
         ).with_for_update())
         if not member or member.faction_id not in CORE_FACTIONS:
             raise HTTPException(403, "عضوية الفصيل مطلوبة لطلب الإجازة")
-        pending = db.execute(select(faction_leave_requests.c.id).where(
-            faction_leave_requests.c.account_id == account.id,
-            faction_leave_requests.c.faction_id == member.faction_id,
-            faction_leave_requests.c.status == "pending",
-        )).first()
+        now = int(datetime.now(timezone.utc).timestamp())
+        pending = db.scalar(select(FactionLeave).where(
+            FactionLeave.account_id == account.id,
+            FactionLeave.faction_id == member.faction_id,
+            FactionLeave.status == "pending",
+        ).order_by(FactionLeave.id.desc()))
         if pending:
             raise HTTPException(409, "لديك طلب إجازة بانتظار قرار القيادة")
-        now = datetime.now(timezone.utc)
-        result = db.execute(faction_leave_requests.insert().values(
-            account_id=account.id, faction_id=member.faction_id,
-            requested_at=now, status="pending",
-        ))
-        request_id = int(result.inserted_primary_key[0])
+        request = FactionLeave(
+            account_id=account.id, faction_id=member.faction_id, reason="طلب إجازة ذاتي",
+            duration_hours=0, status="pending", requested_at=now,
+            reviewed_by=None, reviewed_at=0, starts_at=0, ends_at=0,
+            appearance_snapshot="{}",
+        )
+        db.add(request)
         db.commit()
-        return {"success": True, "request_id": request_id, "status": "pending",
+        db.refresh(request)
+        return {"success": True, "request_id": request.id, "status": "pending",
                 "message": "تم إرسال طلب الإجازة إلى القائد ونوابه"}
 
     @app.get("/v42/factions/leave-requests")
@@ -366,19 +359,16 @@ def register_v42(app, ns):
         actor, actor_rank = actor_context(account, db)
         if actor_rank < 11:
             raise HTTPException(403, "طلبات الإجازة متاحة للقائد ونوابه فقط")
-        rows = db.execute(select(
-            faction_leave_requests, Profile.display_name
-        ).join(Profile, Profile.account_id == faction_leave_requests.c.account_id).join(
-            Account, Account.id == faction_leave_requests.c.account_id
-        ).where(
-            faction_leave_requests.c.faction_id == actor.faction_id,
+        rows = db.execute(select(FactionLeave, Profile.display_name).join(
+            Profile, Profile.account_id == FactionLeave.account_id
+        ).join(Account, Account.id == FactionLeave.account_id).where(
+            FactionLeave.faction_id == actor.faction_id,
             Account.server_id == account.server_id,
-            faction_leave_requests.c.status == "pending",
-        ).order_by(faction_leave_requests.c.requested_at.asc())).all()
+            FactionLeave.status == "pending",
+        ).order_by(FactionLeave.requested_at.asc())).all()
         return {"faction_id": actor.faction_id, "requests": [{
-            "id": int(row.id), "account_id": int(row.account_id),
-            "character_name": row.display_name,
-            "requested_at": row.requested_at.isoformat() if row.requested_at else None,
+            "id": int(row.FactionLeave.id), "account_id": int(row.FactionLeave.account_id),
+            "character_name": row.display_name, "requested_at": int(row.FactionLeave.requested_at or 0),
         } for row in rows]}
 
     @app.post("/v42/factions/leave-requests/{request_id}/decision")
@@ -393,33 +383,31 @@ def register_v42(app, ns):
             raise HTTPException(422, "قرار الإجازة غير صالح")
         if decision == "approve" and duration not in {43200, 86400, 259200}:
             raise HTTPException(422, "مدة الإجازة يجب أن تكون 12 ساعة أو 24 ساعة أو 3 أيام")
-        request = db.execute(select(faction_leave_requests).join(
-            Account, Account.id == faction_leave_requests.c.account_id
+        request = db.scalar(select(FactionLeave).join(
+            Account, Account.id == FactionLeave.account_id
         ).where(
-            faction_leave_requests.c.id == request_id,
-            faction_leave_requests.c.faction_id == actor.faction_id,
+            FactionLeave.id == request_id,
+            FactionLeave.faction_id == actor.faction_id,
             Account.server_id == account.server_id,
-            faction_leave_requests.c.status == "pending",
-        ).with_for_update()).mappings().first()
+            FactionLeave.status == "pending",
+        ).with_for_update())
         if not request:
             raise HTTPException(404, "طلب الإجازة غير موجود أو تمت معالجته")
-        current_member = db.get(FactionMembership, int(request["account_id"]))
+        current_member = db.get(FactionMembership, int(request.account_id))
         if not current_member or current_member.faction_id != actor.faction_id:
             raise HTTPException(409, "لم يعد مقدم الطلب عضواً في هذا الفصيل")
-        now = datetime.now(timezone.utc)
-        values = {"status": "approved" if decision == "approve" else "rejected",
-                  "reviewed_by": account.id}
-        if decision == "approve":
-            values.update({"duration_seconds": duration, "starts_at": now,
-                           "ends_at": now + timedelta(seconds=duration)})
-        db.execute(faction_leave_requests.update().where(
-            faction_leave_requests.c.id == request_id
-        ).values(**values))
-        actor_name, target_name = member_names(account.id, int(request["account_id"]), db)
+        now = int(datetime.now(timezone.utc).timestamp())
+        request.status = "approved" if decision == "approve" else "rejected"
+        request.reviewed_by = account.id
+        request.reviewed_at = now
+        request.duration_hours = duration // 3600 if decision == "approve" else 0
+        request.starts_at = now if decision == "approve" else 0
+        request.ends_at = now + duration if decision == "approve" else 0
+        actor_name, target_name = member_names(account.id, int(request.account_id), db)
         db.add(FactionActionLog(
             account_id=account.id, faction_id=actor.faction_id,
             action_key="faction.leave.approved" if decision == "approve" else "faction.leave.rejected",
-            target_account_id=int(request["account_id"]),
+            target_account_id=int(request.account_id),
             details=f"actor_name={actor_name};target_name={target_name};decision={decision};duration_seconds={duration if decision == 'approve' else 0}",
         ))
         db.commit()
@@ -431,16 +419,15 @@ def register_v42(app, ns):
         member = db.get(FactionMembership, account.id)
         if not member:
             return {"status": "none"}
-        row = db.execute(select(faction_leave_requests).where(
-            faction_leave_requests.c.account_id == account.id,
-            faction_leave_requests.c.faction_id == member.faction_id,
-        ).order_by(faction_leave_requests.c.id.desc()).limit(1)).mappings().first()
+        row = db.scalar(select(FactionLeave).where(
+            FactionLeave.account_id == account.id,
+            FactionLeave.faction_id == member.faction_id,
+        ).order_by(FactionLeave.id.desc()))
         if not row:
             return {"status": "none"}
-        return {"status": row["status"], "requested_at": row["requested_at"].isoformat() if row["requested_at"] else None,
-                "starts_at": row["starts_at"].isoformat() if row["starts_at"] else None,
-                "ends_at": row["ends_at"].isoformat() if row["ends_at"] else None,
-                "duration_seconds": row["duration_seconds"]}
+        return {"status": row.status, "requested_at": int(row.requested_at or 0),
+                "starts_at": int(row.starts_at or 0), "ends_at": int(row.ends_at or 0),
+                "duration_hours": int(row.duration_hours or 0)}
 
     @app.get("/v42/factions/audit")
     def v42_faction_audit(limit: int = Query(default=50, ge=1, le=100),
