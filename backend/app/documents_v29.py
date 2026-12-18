@@ -172,6 +172,7 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
                          "gang_id": None, "violations": {"misdemeanors": 0, "violations": 0, "felonies": 0}},
             "driving_license": license_records,
             "work_record": _work_record(db, account_id),
+            "permissions": {"can_request_documents": bool(member and member.faction_id in FACTIONS and member.on_duty and member.rank >= 1)},
             "ownership": _ownership(db, account_id)
         }
 
