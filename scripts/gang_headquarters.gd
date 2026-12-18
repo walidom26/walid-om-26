@@ -153,6 +153,11 @@ static func _add_guard_npc_placeholder(root: Node3D, position: Vector3) -> void:
     post.add_to_group("gang_hq_security_npc_anchors")
     post.set_meta("npc_role", "gang_hq_security")
     post.set_meta("spawn_profile", "professional_security")
+    var guard_visual := RoleNpcAssetLibrary.instantiate_visual("police")
+    if is_instance_valid(guard_visual):
+        guard_visual.position = Vector3(0, 0, 0)
+        guard_visual.scale = Vector3.ONE * 0.92
+        post.add_child(guard_visual)
     root.add_child(post)
     _label(root, position + Vector3(0, 2.2, 0), "حراسة المقر", 14, Color("#D8C18A"))
 
