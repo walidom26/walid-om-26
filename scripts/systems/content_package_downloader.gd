@@ -159,7 +159,9 @@ func _verify_manifest_signature(manifest: Dictionary) -> bool:
         return false
     var unsigned_manifest := manifest.duplicate(true)
     unsigned_manifest.erase("signature")
-    if signed_value != unsigned_manifest:
+    # Compare canonical JSON rather than Dictionary insertion order; the signed
+    # payload may be produced by a separate release tool.
+    if JSON.stringify(signed_value, "", true) != JSON.stringify(unsigned_manifest, "", true):
         return false
     var public_key := CryptoKey.new()
     if public_key.load_from_string(public_key_pem, true) != OK:
