@@ -113,11 +113,23 @@ func purchase_property(property_id: String, property_name: String, price: int, p
             target = property
             break
     if target.is_empty():
-        target = {"id":property_id,"name":property_name,"owned":false,"price":price,"public_access":false}
+        # New purchases must match the canonical property catalogue. The UI
+        # cannot create arbitrary properties or submit a forged price.
+        var catalogue_entry: Dictionary = PROPERTY_SYSTEM.get_catalog_entry(property_id)
+        if catalogue_entry.is_empty():
+            return {"ok":false,"reason":"property_not_in_catalogue"}
+        if int(catalogue_entry.get("price", 0)) != price or str(catalogue_entry.get("name", "")) != property_name:
+            return {"ok":false,"reason":"price_mismatch"}
+        target = catalogue_entry.duplicate(true)
+        target["owned"] = false
+        target["public_access"] = false
         properties.append(target)
     else:
-        # Keep the catalog price authoritative; never let the UI overwrite it.
-        if int(target.get("price", 0)) != price:
+        # Existing save records must still match the canonical price.
+        var catalogue_entry: Dictionary = PROPERTY_SYSTEM.get_catalog_entry(property_id)
+        if catalogue_entry.is_empty():
+            return {"ok":false,"reason":"property_not_in_catalogue"}
+        if int(target.get("price", 0)) != price or price != int(catalogue_entry.get("price", 0)):
             return {"ok":false,"reason":"price_mismatch"}
         if bool(target.get("owned", false)):
             return {"ok":false,"reason":"owned"}
