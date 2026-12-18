@@ -200,6 +200,9 @@ class StockWithdrawInput(BaseModel):
     quantity: int = Field(gt=0, le=100)
     reference: str = Field(min_length=12, max_length=160)
 
+class DiamondSaleInput(BaseModel):
+    reference: str = Field(min_length=12, max_length=160)
+
 
 def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
     """Assign the first available private room and initialize the gang wallet in the caller transaction."""
@@ -589,6 +592,52 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
         ), {"g": gang_id, "i": data.item_key}).scalar_one()
         return {"success": True, "item_key": data.item_key, "quantity": data.quantity,
                 "remaining_stock": int(remaining)}
+
+    @app.post("/v64/gangs/diamonds/sell")
+    def gang_sell_raw_diamonds(data: DiamondSaleInput, account=Depends(current_account), db=Depends(db_dep)):
+        m, _ = require_member(db, account.id)
+        gang_id = int(m["gang_id"])
+        existing = db.scalar(select(GangLedger).where(GangLedger.reference == data.reference))
+        if existing:
+            if (existing.gang_id == gang_id and existing.actor_account_id == account.id
+                    and existing.currency == "diamonds" and existing.reason == "raw_diamond_sale"):
+                return {"success": True, "duplicate": True, "raw_diamonds_sold": abs(existing.amount) // 2,
+                        "diamonds_earned": abs(existing.amount)}
+            raise HTTPException(409, "Idempotency reference was already used for another transaction")
+        # The dangerous smuggling NPC is fixed at the server-owned site coordinates.
+        position = db.execute(__import__("sqlalchemy").text(
+            "SELECT x,z FROM player_states WHERE account_id=:a"
+        ), {"a": account.id}).first()
+        if position is None:
+            raise HTTPException(409, "Current authoritative player position is unavailable")
+        distance_sq = (float(position[0]) + 5600.0) ** 2 + (float(position[1]) - 1300.0) ** 2
+        if distance_sq > 15.0 ** 2:
+            raise HTTPException(403, "Raw diamonds can only be sold to the smuggling-route buyer")
+        raw = db.execute(__import__("sqlalchemy").text(
+            "SELECT id,quantity FROM player_inventory WHERE account_id=:a AND item_id='raw_diamond' LIMIT 1"
+        ), {"a": account.id}).first()
+        if raw is None or int(raw[1]) <= 0:
+            raise HTTPException(409, "No raw diamonds are available to sell")
+        sold = min(50, int(raw[1]))
+        earned = sold * 2
+        db.execute(__import__("sqlalchemy").text(
+            "UPDATE player_inventory SET quantity=quantity-:q WHERE id=:id"
+        ), {"q": sold, "id": raw[0]})
+        db.execute(__import__("sqlalchemy").text(
+            "DELETE FROM player_inventory WHERE id=:id AND quantity<=0"
+        ), {"id": raw[0]})
+        wallet = ensure_wallet(db, gang_id)
+        wallet.diamonds += earned
+        db.add(GangLedger(gang_id=gang_id, actor_account_id=account.id, currency="diamonds",
+            amount=earned, reason="raw_diamond_sale", reference=data.reference, created_at=now()))
+        audit(db, gang_id, account.id, "diamonds.raw_sale", f"raw={sold};diamonds={earned}")
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(409, "Duplicate diamond sale reference; sale was not repeated")
+        return {"success": True, "raw_diamonds_sold": sold, "diamonds_earned": earned,
+                "gang_diamonds": wallet.diamonds}
 
     @app.get("/v64/gangs/ledger")
     def gang_ledger(account=Depends(current_account), db=Depends(db_dep), limit: int = 50):
