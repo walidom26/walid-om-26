@@ -223,3 +223,14 @@ def test_rejoining_member_does_not_reactivate_a_grant_from_the_previous_membersh
             {"id":member_id,"joined":int(time.time())+5})
         db.commit()
     assert authorize(member, "vault", "door_vault").json()["allowed"] is False
+
+def test_governance_rejects_whitespace_only_reasons():
+    _, _, leader, member_id, _, _, _ = setup()
+    policy = client.post("/v84/gangs/facilities/policy", headers=leader, json={
+        "facility_key":"vault","access_policy":"leadership","reason":"        "
+    })
+    assert policy.status_code == 422
+    grant = client.post("/v84/gangs/facilities/grant", headers=leader, json={
+        "facility_key":"vault","account_id":member_id,"duration_hours":12,"reason":"        "
+    })
+    assert grant.status_code == 422
