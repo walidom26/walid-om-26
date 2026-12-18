@@ -1858,3 +1858,9 @@ func withdraw_v81_fleet_vehicle(vehicle_id: int, reason: String) -> Error:
     if vehicle_id <= 0 or reason.strip_edges().length() < 8: return ERR_INVALID_PARAMETER
     return _send("v81_fleet_withdraw", "/v81/gangs/fleet/withdraw", HTTPClient.METHOD_POST,
         {"vehicle_id":vehicle_id,"reason":reason.strip_edges()}, true)
+
+func reclaim_v81_storage(item_key: String, quantity: int, account_id: int, reason: String) -> Error:
+    if item_key.strip_edges().is_empty() or quantity < 1 or quantity > 100 or account_id <= 0 or reason.strip_edges().length() < 8:
+        return ERR_INVALID_PARAMETER
+    return _send("v81_storage_reclaim", "/v81/gangs/storage/reclaim", HTTPClient.METHOD_POST,
+        {"item_key":item_key,"quantity":quantity,"account_id":account_id,"reason":reason.strip_edges()}, true)
