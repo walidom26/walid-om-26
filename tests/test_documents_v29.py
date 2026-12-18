@@ -90,3 +90,18 @@ assert "self_leave_status_button" in faction_ui and "v42_faction_leave_me" in fa
 assert "faction_leave_intents" in faction_v42 and "v42_faction_leave_confirm" in faction_ui
 assert "v27_faction_vehicle_checkouts" in faction_v42 and "returned_at.is_(None)" in faction_v42
 assert "أعد مركبة الفصيل إلى المرآب" in faction_v42
+
+
+# Consent scope: an approval/presentation may disclose only the requested document.
+assert "def _requested_document(" in backend
+assert 'return {"identity": wallet["identity"]}' in backend
+assert 'return {"driving_license": wallet["driving_license"]}' in backend
+assert 'return {"work_record": wallet["work_record"]}' in backend
+assert 'return {"property_ownership": wallet["ownership"]}' in backend
+assert 'return {"vehicle_specs": vehicle}' in backend
+assert 'snapshot = _requested_document(db, account.id, data.document_type, data.vehicle_id)' in backend
+assert 'item["document"] = _requested_document(' in backend
+assert 'result["document"] = _requested_document(' in backend
+assert 'item["document"] = _wallet(' not in backend
+assert 'result["document"] = snapshot' not in backend
+print("PASS: V29 document consent scope returns only the explicitly requested document")
