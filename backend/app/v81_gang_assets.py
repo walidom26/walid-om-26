@@ -47,6 +47,13 @@ class ReturnIn(BaseModel):
     reason: str = Field(min_length=8, max_length=180)
 
 
+class ReclaimIn(BaseModel):
+    account_id: int = Field(gt=0)
+    item_key: str = Field(min_length=2, max_length=40)
+    quantity: int = Field(ge=1, le=100)
+    reason: str = Field(min_length=8, max_length=180)
+
+
 class FleetRegisterIn(BaseModel):
     vehicle_id: int = Field(gt=0)
     note: str = Field(default="", max_length=180)
@@ -134,6 +141,14 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
              "item": item_key, "qty": quantity, "source": source, "destination": destination,
              "reason": reason.strip()[:180], "now": int(time.time())})
 
+    def sync_legacy_inventory(db, gang_id, item_key):
+        total = one(db, """SELECT COALESCE(SUM(quantity),0) AS quantity
+            FROM v81_storage_balances WHERE gang_id=:gang AND item_key=:item""",
+            gang=gang_id, item=item_key)["quantity"]
+        db.execute(text("""INSERT INTO v73_gang_inventory(gang_id,item_key,quantity)
+            VALUES(:gang,:item,:qty) ON CONFLICT(gang_id,item_key) DO UPDATE SET quantity=:qty"""),
+            {"gang": gang_id, "item": item_key, "qty": int(total)})
+
     def change_stock(db, gang_id, item_key, location, delta):
         if delta < 0:
             changed = db.execute(text("""UPDATE v81_storage_balances SET quantity=quantity+:delta,updated_at=:now
@@ -158,7 +173,8 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
             WHERE gang_id=:gang AND quantity>0 ORDER BY item_key,location"""),
             {"gang": gang["gang_id"]}).mappings().all()
         fleet = db.execute(text("""SELECT f.vehicle_id,f.contributor_id,f.status,f.note,
-            v.model_id,v.display_name,v.plate,v.health,v.fuel,v.stored
+            v.model_id,v.display_name,v.plate,v.health,v.fuel,v.stored,
+            CASE WHEN v.stored=1 THEN f.status ELSE 'in_use_by_owner' END AS display_status
             FROM v81_gang_fleet f JOIN owned_vehicles v ON v.id=f.vehicle_id
             WHERE f.gang_id=:gang AND f.withdrawn_at IS NULL
             ORDER BY f.status,f.vehicle_id"""), {"gang": gang["gang_id"]}).mappings().all()
@@ -192,9 +208,7 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
         if changed.rowcount != 1:
             raise HTTPException(409, "Gang treasury balance is insufficient")
         change_stock(db, gang["gang_id"], data.item_key, "vault", data.quantity)
-        db.execute(text("""INSERT INTO v73_gang_inventory(gang_id,item_key,quantity)
-            VALUES(:gang,:item,:qty) ON CONFLICT(gang_id,item_key) DO UPDATE SET quantity=quantity+:qty"""),
-            {"gang": gang["gang_id"], "item": data.item_key, "qty": data.quantity})
+        sync_legacy_inventory(db, gang["gang_id"], data.item_key)
         for currency, amount in cost.items():
             if amount:
                 db.execute(text("""INSERT INTO v73_gang_ledger
@@ -261,10 +275,37 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
         if changed.rowcount != 1:
             raise HTTPException(409, "Custody changed; refresh and retry")
         change_stock(db, gang["gang_id"], data.item_key, "vault", data.quantity)
+        sync_legacy_inventory(db, gang["gang_id"], data.item_key)
         log(db, gang["gang_id"], account.id, "returned_by_member", data.item_key,
             data.quantity, data.reason, target_id=account.id, source="member_custody", destination="vault")
         db.commit()
         return {"success": True, "item_key": data.item_key, "quantity_returned": data.quantity}
+
+    @app.post("/v81/gangs/storage/reclaim")
+    def v81_reclaim(data: ReclaimIn, account=Depends(current_account), db=Depends(db_dep)):
+        gang = gang_for(db, account.id)
+        require_rank(gang, ("leader", "deputy"))
+        if data.item_key not in STORE:
+            raise HTTPException(404, "Unknown gang asset type")
+        row = one(db, """SELECT quantity FROM v81_storage_custody
+            WHERE gang_id=:gang AND account_id=:target AND item_key=:item""",
+            gang=gang["gang_id"], target=data.account_id, item=data.item_key)
+        if not row or int(row["quantity"]) < data.quantity:
+            raise HTTPException(409, "Member custody does not contain the requested quantity")
+        changed = db.execute(text("""UPDATE v81_storage_custody SET quantity=quantity-:qty,updated_at=:now
+            WHERE gang_id=:gang AND account_id=:target AND item_key=:item AND quantity>=:qty"""),
+            {"qty": data.quantity, "now": int(time.time()), "gang": gang["gang_id"],
+             "target": data.account_id, "item": data.item_key})
+        if changed.rowcount != 1:
+            raise HTTPException(409, "Custody changed; refresh and retry")
+        change_stock(db, gang["gang_id"], data.item_key, "vault", data.quantity)
+        sync_legacy_inventory(db, gang["gang_id"], data.item_key)
+        log(db, gang["gang_id"], account.id, "custody_reclaimed", data.item_key,
+            data.quantity, data.reason, target_id=data.account_id,
+            source="member_custody", destination="vault")
+        db.commit()
+        return {"success": True, "account_id": data.account_id,
+            "item_key": data.item_key, "quantity_reclaimed": data.quantity}
 
     @app.get("/v81/gangs/assets/movements")
     def v81_movements(limit: int = 50, account=Depends(current_account), db=Depends(db_dep)):
