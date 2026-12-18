@@ -26,6 +26,10 @@ static func spawn_position(offset: Vector3, room_no: int) -> Vector3:
 
 static func build(root: Node3D, offset: Vector3, hq_id: int, assigned_room: int) -> Array[Dictionary]:
     var points: Array[Dictionary] = []
+    root.add_to_group("wise_city_gang_hq_safe_zones")
+    root.set_meta("safe_zone", true)
+    root.set_meta("hq_id", hq_id)
+    root.set_meta("assigned_room", assigned_room)
     _part(root, "GangHQMainFloor", offset + Vector3(0, -0.16, 0), Vector3(52, 0.32, 62), FLOOR, true, 0.32)
     _part(root, "GangHQRearWall", offset + Vector3(0, 2.2, -30.5), Vector3(52, 4.4, 0.5), WALL, true, 0.12)
     _part(root, "GangHQLeftWall", offset + Vector3(-25.5, 2.2, 0), Vector3(0.5, 4.4, 61), WALL, true, 0.12)
@@ -58,7 +62,7 @@ static func build(root: Node3D, offset: Vector3, hq_id: int, assigned_room: int)
         room_root.set_meta("access_policy", "server_assigned_gang_only")
         room_root.set_meta("is_assigned_room", room_no == assigned_room)
         root.add_child(room_root)
-        _build_room_shell(room_root, room_no)
+        _build_room_shell(room_root, room_no, room_no == assigned_room)
         _build_room_features(room_root, room_no)
         if room_no == assigned_room:
             _label(room_root, Vector3(0, 3.15, -5.6), "غرفتك الخاصة • غرفة %02d" % room_no, 21, GOLD)
@@ -77,7 +81,7 @@ static func build(root: Node3D, offset: Vector3, hq_id: int, assigned_room: int)
     return points
 
 
-static func _build_room_shell(root: Node3D, room_no: int) -> void:
+static func _build_room_shell(root: Node3D, room_no: int, assigned: bool) -> void:
     _part(root, "RoomFloor", Vector3(0, 0.02, 0), Vector3(13.5, 0.12, 12.5), Color("#252D38"), true, 0.22)
     _part(root, "RoomBackWall", Vector3(0, 2.0, -6.1), Vector3(13.5, 4.0, 0.22), WALL, true, 0.08)
     _part(root, "RoomSideWallL", Vector3(-6.65, 2.0, 0), Vector3(0.22, 4.0, 12.5), WALL, true, 0.08)
@@ -85,7 +89,7 @@ static func _build_room_shell(root: Node3D, room_no: int) -> void:
     _part(root, "RoomFrontWallL", Vector3(-4.7, 2.0, 6.1), Vector3(3.8, 4.0, 0.22), WALL, true, 0.08)
     _part(root, "RoomFrontWallR", Vector3(4.7, 2.0, 6.1), Vector3(3.8, 4.0, 0.22), WALL, true, 0.08)
     _part(root, "RoomDoorLintel", Vector3(0, 3.65, 6.1), Vector3(5.6, 0.55, 0.25), GOLD, false, 0.65)
-    _part(root, "RoomElectronicDoor", Vector3(0, 1.25, 6.05), Vector3(2.2, 2.5, 0.12), GLASS, false, 0.45)
+    _part(root, "RoomElectronicDoor", Vector3(0, 1.25, 6.05), Vector3(2.2, 2.5, 0.12), GLASS, not assigned, 0.45)
     _part(root, "RoomCeiling", Vector3(0, 4.05, 0), Vector3(13.5, 0.18, 12.5), DARK, false, 0.4)
 
 
