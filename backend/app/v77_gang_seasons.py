@@ -58,6 +58,18 @@ def register_v77_gang_seasons(app, engine, current_account, db_dep):
             "timezone": "game_time_UTC+01:00",
         }
 
+    def previous_window(active):
+        previous_start = int(active["starts_at"]) - 7 * 24 * 60 * 60
+        previous_end = int(active["starts_at"])
+        local_start = datetime.fromtimestamp(previous_start, GAME_TIMEZONE)
+        iso = local_start.isocalendar()
+        return {
+            "season_key": f"{iso.year}-W{iso.week:02d}",
+            "starts_at": previous_start,
+            "ends_at": previous_end,
+            "timezone": "game_time_UTC+01:00",
+        }
+
     def leaderboard(db, season):
         rows = db.execute(text("""SELECT a.gang_id,g.name AS gang_name,g.tag AS gang_tag,
             COUNT(*) AS completed_activities,
@@ -84,10 +96,15 @@ def register_v77_gang_seasons(app, engine, current_account, db_dep):
         season = window()
         board = leaderboard(db, season)
         own = next((item for item in board if int(item["gang_id"]) == int(gang["gang_id"])), None)
+        previous = previous_window(season)
+        previous_board = leaderboard(db, previous)
+        previous_own = next((item for item in previous_board
+            if int(item["gang_id"]) == int(gang["gang_id"])), None)
         claim = one(db, """SELECT place,cash_reward,diamond_reward,influence_reward,claimed_at
             FROM v77_gang_season_claims WHERE season_key=:s AND gang_id=:g""",
-            s=season["season_key"], g=gang["gang_id"])
+            s=previous["season_key"], g=gang["gang_id"])
         place = int(own["place"]) if own else None
+        previous_place = int(previous_own["place"]) if previous_own else None
         return {
             **season,
             "gang_id": int(gang["gang_id"]),
@@ -95,9 +112,14 @@ def register_v77_gang_seasons(app, engine, current_account, db_dep):
             "points": int(own["points"]) if own else 0,
             "completed_activities": int(own["completed_activities"]) if own else 0,
             "leaderboard": board[:50],
+            "previous_season_key": previous["season_key"],
+            "previous_rank": previous_place,
+            "previous_points": int(previous_own["points"]) if previous_own else 0,
+            "previous_completed_activities": int(previous_own["completed_activities"]) if previous_own else 0,
+            "previous_leaderboard": previous_board[:50],
             "reward_schedule": {str(k): v for k, v in REWARDS.items()},
             "claimed": claim is not None,
-            "claimable": place in REWARDS and claim is None,
+            "claimable": previous_place in REWARDS and claim is None,
             "claim": dict(claim) if claim else None,
         }
 
@@ -111,11 +133,12 @@ def register_v77_gang_seasons(app, engine, current_account, db_dep):
     def v77_gang_season_claim(account=Depends(current_account), db=Depends(db_dep)):
         gang = require_gang(db, account.id)
         require_command(gang)
-        season = window()
+        active_season = window()
+        season = previous_window(active_season)
         board = leaderboard(db, season)
         own = next((item for item in board if int(item["gang_id"]) == int(gang["gang_id"])), None)
         if not own or int(own["place"]) not in REWARDS:
-            raise HTTPException(409, "Gang is not in a prize-winning place this week")
+            raise HTTPException(409, "Gang did not finish in a prize-winning place last week")
         place = int(own["place"])
         reward = REWARDS[place]
         now = int(time.time())
