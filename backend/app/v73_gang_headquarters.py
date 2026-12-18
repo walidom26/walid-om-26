@@ -551,21 +551,5 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
 
     @app.post("/v73/gangs/members/rank")
     def v73_change_rank(data: RankIn, account=Depends(current_account), db=Depends(db_dep)):
-        gang = require_gang(db, account.id)
-        if gang["rank"] not in ("leader", "deputy"):
-            raise HTTPException(403, "Gang leader or deputy required")
-        target = one(db, "SELECT gang_id,rank FROM v24_gang_members WHERE account_id=:a AND active=1", a=data.account_id)
-        if not target or target["gang_id"] != gang["gang_id"]:
-            raise HTTPException(404, "Active gang member not found")
-        if data.rank not in RANK_POWER or data.rank == "leader":
-            raise HTTPException(400, "Invalid target rank")
-        if gang["rank"] == "deputy" and target["rank"] in ("leader", "deputy"):
-            raise HTTPException(403, "Deputies cannot change leader or deputy ranks")
-        db.execute(text("UPDATE v24_gang_members SET rank=:r WHERE account_id=:a AND gang_id=:g"),
-                   {"r": LEGACY_RANK[data.rank], "a": data.account_id, "g": gang["gang_id"]})
-        db.execute(text("""INSERT INTO v73_gang_rank_assignments(account_id,gang_id,rank_key,updated_at)
-            VALUES(:a,:g,:r,:t) ON CONFLICT(account_id) DO UPDATE SET
-            gang_id=:g,rank_key=:r,updated_at=:t"""),
-            {"a": data.account_id, "g": gang["gang_id"], "r": data.rank, "t": int(time.time())})
-        db.commit()
-        return {"success": True, "account_id": data.account_id, "rank": data.rank}
+        # V80 is the single audited rank-governance path.
+        raise HTTPException(410, "Use the V80 gang membership rank endpoint")
