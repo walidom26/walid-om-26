@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.v64_gang_system import (
     GangBase, GangRoom, GangWallet, GangLedger, GangStock, GangStockWithdrawal,
     GangCrateEvent, StockWithdrawInput, SHOP, RANKS, CAPABILITIES, ACTIVITY_SITES,
-    HEADQUARTERS_LAYOUT, ROOM_FEATURES, assign_room_and_wallet, calculate_training_award,
+    HEADQUARTERS_LAYOUT, ROOM_FEATURES, assign_room_and_wallet, calculate_training_award, DIAMOND_BUYER_POSITION,
 )
 
 
