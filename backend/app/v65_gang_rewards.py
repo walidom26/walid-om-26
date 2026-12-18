@@ -29,7 +29,8 @@ ACTIVITY_SITE_REWARDS = {
     "smuggling_route": {"cash": 7000, "influence": 5, "diamonds": 5},
     "resource_yard": {"cash": 2500, "influence": 2, "diamonds": 1},
 }
-SURPRISE_TYPES = ("double", "special", "gold")\nGAME_TZ = timezone(timedelta(hours=1))
+SURPRISE_TYPES = ("double", "special", "gold")
+GAME_TZ = timezone(timedelta(hours=1))
 
 
 class RewardBase(DeclarativeBase):
