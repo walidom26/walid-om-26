@@ -214,7 +214,7 @@ def register_v84_gang_facility_access(app, engine, current_account, db_dep):
     def has_grant(db, gang_id, facility_key, account_id, now):
         grant = one(db, """SELECT g.id,g.expires_at FROM v84_gang_facility_grants g
             JOIN v24_gang_members m ON m.gang_id=g.gang_id AND m.account_id=g.account_id
-                AND m.active=1 AND g.created_at>=m.joined_at
+                AND m.active=1 AND g.membership_generation=m.membership_generation
             WHERE g.gang_id=:gang AND g.facility_key=:facility AND g.account_id=:account
             AND g.status='active' AND g.expires_at>:now
             ORDER BY g.expires_at DESC,g.id DESC LIMIT 1""",
