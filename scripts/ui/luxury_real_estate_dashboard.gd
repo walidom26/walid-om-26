@@ -214,7 +214,7 @@ func _build_owned() -> void:
                 col.add_child(bill_button)
         var listing_price := LineEdit.new()
         listing_price.placeholder_text = "سعر عرض العقار للبيع"
-        listing_price.input_type = LineEdit.INPUT_TYPE_NUMBER
+        listing_price.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
         col.add_child(listing_price)
         var listing_row := HBoxContainer.new()
         col.add_child(listing_row)
