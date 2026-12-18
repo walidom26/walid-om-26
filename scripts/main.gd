@@ -602,18 +602,6 @@ func _on_interaction_zone_activated(zone_id: StringName, action_key: StringName,
         "hospital":
             nearest_hospital_point = point_index
             _interact_hospital()
-        "gang":
-            if action_key == &"gang_turf_capture":
-                var territory_key := str(payload.get("territory_key", ""))
-                if territory_key.is_empty():
-                    _set_status("علامة السيطرة لا تحتوي على معرّف منطقة صالح.")
-                elif ApiClient.access_token.is_empty():
-                    _set_status("تسجيل الدخول مطلوب لبدء السيطرة على المنطقة.")
-                else:
-                    var capture_error: Error = ApiClient.capture_gang_territory(territory_key)
-                    _set_status("أُرسل طلب السيطرة على %s؛ الخادم يتحقق من موقعك وعضويتك ورتبتك." % territory_key if capture_error == OK else "رفض إرسال طلب السيطرة: " + error_string(capture_error))
-            else:
-                _set_status("هذه العلامة مخصصة لخدمات العصابات.")
         "commerce":
             match action_key:
                 &"bar_stage": _show_emote_window()
@@ -1402,7 +1390,6 @@ func _build_rp_menu(root: Control) -> void:
     _menu_item(column, "مزاد السيارات", "auction")
     _menu_item(column, "الأعمال والاستثمارات", "businesses")
     _menu_item(column, "سوق المركبات المستعملة", "used_vehicle_market")
-    _menu_item(column, "استيلاء العصابة على المنطقة القريبة", "gang_capture")
     _menu_item(column, "إعدادات الحساسية", "settings")
     _menu_item(column, "بدء مهمة توصيل", "delivery")
     _menu_item(column, "إيداع 500 نقدًا", "deposit")
