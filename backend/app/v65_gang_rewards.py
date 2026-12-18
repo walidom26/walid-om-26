@@ -331,6 +331,20 @@ def register_v65_gang_rewards(app: FastAPI, engine, SessionLocal, Profile, Walle
             if not member:
                 raise HTTPException(403, "Activity actor is not an active member of this gang")
             reward = rewards[site_key]
+            # Smuggling yields raw diamonds in the actor's real inventory; they must be
+            # carried to the dangerous buyer and sold for the gang's shared diamond balance.
+            if site_key == "smuggling_route":
+                raw_row = db.execute(text(
+                    "SELECT id FROM player_inventory WHERE account_id=:a AND item_id='raw_diamond' LIMIT 1"
+                ), {"a": data.actor_account_id}).first()
+                if raw_row:
+                    db.execute(text(
+                        "UPDATE player_inventory SET quantity=quantity+3 WHERE id=:id"
+                    ), {"id": raw_row[0]})
+                else:
+                    db.execute(text(
+                        "INSERT INTO player_inventory(account_id,item_id,quantity) VALUES(:a,'raw_diamond',3)"
+                    ), {"a": data.actor_account_id})
             wallet = db.get(GangWallet, data.gang_id)
             if wallet is None:
                 wallet = GangWallet(gang_id=data.gang_id, treasury=0, diamonds=0, influence=0)
