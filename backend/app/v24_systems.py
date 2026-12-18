@@ -111,7 +111,7 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
         if gang_for(db,account.id): raise HTTPException(409,"Already in a gang")
         i=one(db,"SELECT * FROM v24_gang_invites WHERE id=:i AND invitee_id=:a AND status='pending' AND expires_at>:t",i=data.invite_id,a=account.id,t=now())
         if not i: raise HTTPException(404,"Invite not found")
-        db.execute(text("UPDATE v24_gang_invites SET status='accepted' WHERE id=:i"), {'i': data.invite_id}); db.execute(text("INSERT INTO v24_gang_members(gang_id,account_id,joined_at) VALUES(:g,:a,:t)"), {'g': i["gang_id"], 'a': account.id, 't': now()}); audit(db,account.id,"gang.join",i["gang_id"]); db.commit(); return {"success":True,"gang_id":i["gang_id"]}
+        db.execute(text("UPDATE v24_gang_invites SET status='accepted' WHERE id=:i"), {'i': data.invite_id}); db.execute(text("INSERT INTO v24_gang_members(gang_id,account_id,rank,joined_at) VALUES(:g,:a,'recruit',:t)"), {'g': i["gang_id"], 'a': account.id, 't': now()}); audit(db,account.id,"gang.join",i["gang_id"]); db.commit(); return {"success":True,"gang_id":i["gang_id"],"rank":"recruit"}
     @router.post("/gangs/treasury/deposit")
     def deposit(data:TreasuryIn,account=Depends(current_account),db=Depends(db_dep)):
         g=require_gang(db,account.id); p=profile(db,account.id)
