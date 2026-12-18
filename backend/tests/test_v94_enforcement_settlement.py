@@ -63,5 +63,5 @@ def test_reimpound_reopens_released_unique_vehicle_record_without_duplicate_inse
     assert "VehicleImpound.vehicle_id == vehicle.id).with_for_update()" in source
     assert "if existing and not existing.released:" in source
     assert "row.released = False" in source
-    existing_branch = source.split("if existing:", 1)[1].split("else:", 1)[0]\n    assert "db.add(row)" not in existing_branch
+    existing_branch = source.split("if existing:\\n", 1)[1].split("\\n    else:", 1)[0]\n    assert "db.add(row)" not in existing_branch
     assert "row.created_at = datetime.now(timezone.utc)" in source
