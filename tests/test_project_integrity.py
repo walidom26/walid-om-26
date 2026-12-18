@@ -223,9 +223,10 @@ require('AMUSEMENT_ISLAND_CENTER := Vector3(1750.0, 0.0, 3850.0)' in world_expan
 require('"airport_water_gap_m"' in world_expansion_source and '"port_water_gap_m"' in world_expansion_source and '"amusement_water_gap_m"' in world_expansion_source, "airport, port and amusement island water gaps are measured")
 require('func _create_ten_gang_headquarters()' in world_expansion_source and world_expansion_source.count('"id":"gang_hq_') == 10, "ten distinct gang headquarters are registered")
 require(world_expansion_source.count('"gang", Vector3(') == 3, "exactly three capture territories are registered")
-require('Vector3(-4200,0,0)' in world_expansion_source and 'Vector3(0,0,-3200)' in world_expansion_source and 'Vector3(0,0,0)' in world_expansion_source, "capture squares are distributed across the port, northern mountain and city")
+capture_builder_source = world_expansion_source.split("func _create_onestate_capture_points() -> void:", 1)[1].split("func _create_gang_influence_points", 1)[0]
+require('"center":Vector3(-3500.0, 0.0, -2700.0)' in capture_builder_source and '"center":Vector3(0.0, 0.0, 0.0)' in capture_builder_source and '"center":Vector3(-4200.0, 0.0, 0.0)' in capture_builder_source, "public capture centers are fixed at mountain, city and port")
 public_capture_rewards_source = (ROOT / "backend/app/v65_gang_rewards.py").read_text(encoding="utf-8")
-require('"mountain": (0.0, -3200.0, 45.0)' in public_capture_rewards_source and '"city": (0.0, 0.0, 37.5)' in public_capture_rewards_source and '"port": (-4200.0, 0.0, 50.0)' in public_capture_rewards_source, "backend public capture circles use the exact world centers and radii")
+require('"mountain": (-3500.0, -2700.0, 45.0)' in public_capture_rewards_source and '"city": (0.0, 0.0, 37.5)' in public_capture_rewards_source and '"port": (-4200.0, 0.0, 50.0)' in public_capture_rewards_source, "backend public capture circles use the exact world centers and radii")
 require('"industrial_complex"' in public_capture_rewards_source and '"smuggling_route"' in public_capture_rewards_source and '"resource_yard"' in public_capture_rewards_source, "gang activity sites are distinct from public capture circles")
 print("Continuous metropolitan world static checks passed; Godot runtime and Android device validation remain external.")
 
