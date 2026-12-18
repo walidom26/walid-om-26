@@ -3923,14 +3923,32 @@ def pay_fine(fine_id: int, account: Account = Depends(current_account), db: Sess
     return {"success": True, "cash": profile.cash}
 
 @app.post("/admin/vehicles/impound")
-def impound_vehicle(data: ImpoundIn, actor: Account = Depends(admin_account), db: Session = Depends(db_dep)):
-    vehicle = db.get(OwnedVehicle, data.vehicle_id)
-    if not vehicle: raise HTTPException(404, "Vehicle not found")
-    existing = db.scalar(select(VehicleImpound).where(VehicleImpound.vehicle_id == vehicle.id, VehicleImpound.released == False))
-    if existing: raise HTTPException(409, "Vehicle already impounded")
-    vehicle.stored = True; vehicle.locked = True; vehicle.lease_token = None; vehicle.lease_until = 0; vehicle.last_state_at = 0
-    row = VehicleImpound(vehicle_id=vehicle.id, owner_account_id=vehicle.owner_account_id, reason=data.reason, fee=data.fee)
-    db.add(row); db.add(AdminAudit(actor_account_id=actor.id, target_account_id=vehicle.owner_account_id, action="vehicle_impound", reason=data.reason)); db.commit()
+def impound_vehicle(data: ImpoundIn, actor: Account = Depends(admin_account), db: Session = Depends(serialized_write_db_dep)):
+    vehicle = db.scalar(select(OwnedVehicle).where(OwnedVehicle.id == data.vehicle_id).with_for_update())
+    if not vehicle:
+        raise HTTPException(404, "Vehicle not found")
+    existing = db.scalar(select(VehicleImpound).where(VehicleImpound.vehicle_id == vehicle.id).with_for_update())
+    if existing and not existing.released:
+        raise HTTPException(409, "Vehicle already impounded")
+    vehicle.stored = True
+    vehicle.locked = True
+    vehicle.lease_token = None
+    vehicle.lease_until = 0
+    vehicle.last_state_at = 0
+    if existing:
+        # vehicle_id is unique in the current schema: reopen the released record
+        # instead of inserting a duplicate row when the same vehicle is impounded again.
+        row = existing
+        row.owner_account_id = vehicle.owner_account_id
+        row.reason = data.reason
+        row.fee = data.fee
+        row.released = False
+        row.created_at = datetime.now(timezone.utc)
+    else:
+        row = VehicleImpound(vehicle_id=vehicle.id, owner_account_id=vehicle.owner_account_id, reason=data.reason, fee=data.fee)
+        db.add(row)
+    db.add(AdminAudit(actor_account_id=actor.id, target_account_id=vehicle.owner_account_id, action="vehicle_impound", reason=data.reason))
+    db.commit()
     return {"success": True, "impound_id": row.id, "fee": row.fee}
 
 @app.get("/vehicles/impounded")
