@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import time
+import math
 from datetime import datetime, timezone
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -15,6 +16,10 @@ RANKS = ("leader", "deputy", "captain", "coordinator", "warrior", "recruit")
 RANK_POWER = {name: index for index, name in enumerate(RANKS)}
 LEGACY_RANK = {"leader": "leader", "deputy": "deputy", "captain": "officer", "coordinator": "officer", "warrior": "member", "recruit": "member"}
 DISPLAY_RANK = {"leader": "leader", "deputy": "deputy", "officer": "captain", "member": "recruit"}
+ACTIVITY_POSITION_MAX_AGE_SECONDS = 15
+ACTIVITY_FIRST_OBJECTIVE_MIN_SECONDS = 8
+ACTIVITY_MAX_TRAVEL_SPEED_MPS = 45.0
+ACTIVITY_OBJECTIVE_INTERACTION_SECONDS = 4
 ACTIVITIES = {
     "industrial": {"name": "المنطقة الصناعية", "risk": "high", "seconds": 180, "influence": 180, "cash": 900, "diamonds": 3},
     "smuggling": {"name": "منطقة التهريب", "risk": "medium", "seconds": 120, "influence": 110, "cash": 600, "diamonds": 2},
@@ -175,6 +180,11 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
         return {"version": "V73", "headquarters_count": HQ_COUNT, "rooms_per_headquarters": ROOMS_PER_HQ,
                 "total_private_rooms": HQ_COUNT * ROOMS_PER_HQ, "ranks": list(RANKS),
                 "activities": ACTIVITIES, "store": STORE,
+                "activity_integrity": {"position_max_age_seconds": ACTIVITY_POSITION_MAX_AGE_SECONDS,
+                    "first_objective_min_seconds": ACTIVITY_FIRST_OBJECTIVE_MIN_SECONDS,
+                    "max_travel_speed_mps": ACTIVITY_MAX_TRAVEL_SPEED_MPS,
+                    "interaction_seconds": ACTIVITY_OBJECTIVE_INTERACTION_SECONDS,
+                    "ordered_objectives": True},
                 "entry_policy": "one_main_entrance_routes_active_member_to_private_gang_room"}
 
     @app.post("/v73/gangs/hq/enter")
@@ -371,6 +381,25 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
             i=activity_id, o=objective["order_index"])
         if int(previous["n"]) > 0:
             raise HTTPException(409, "Complete the previous objective first")
+        now = int(time.time())
+        previous_objective = one(db, """SELECT completed_at,target_x,target_z FROM v73_gang_activity_objectives
+            WHERE activity_id=:i AND order_index<:o AND completed_at IS NOT NULL
+            ORDER BY order_index DESC LIMIT 1""", i=activity_id, o=objective["order_index"])
+        if previous_objective:
+            anchor_at = int(previous_objective["completed_at"])
+            route_distance = math.hypot(
+                float(objective["target_x"]) - float(previous_objective["target_x"]),
+                float(objective["target_z"]) - float(previous_objective["target_z"]))
+            required_gap = max(ACTIVITY_OBJECTIVE_INTERACTION_SECONDS + 2,
+                int(math.ceil(route_distance / ACTIVITY_MAX_TRAVEL_SPEED_MPS)) + ACTIVITY_OBJECTIVE_INTERACTION_SECONDS)
+        else:
+            anchor_at = int(run["started_at"])
+            required_gap = ACTIVITY_FIRST_OBJECTIVE_MIN_SECONDS
+        elapsed_since_anchor = now - anchor_at
+        if elapsed_since_anchor < required_gap:
+            wait_seconds = required_gap - elapsed_since_anchor
+            raise HTTPException(409, f"Objective pacing limit: wait {wait_seconds} more seconds before confirming")
+
         state = one(db, "SELECT x,y,z,updated_at FROM player_states WHERE account_id=:a", a=account.id)
         if not state:
             raise HTTPException(409, "Live world position is required for activity objectives")
@@ -379,12 +408,15 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
             updated_at = datetime.fromisoformat(updated_at.replace("Z", "+00:00"))
         if updated_at.tzinfo is None:
             updated_at = updated_at.replace(tzinfo=timezone.utc)
-        if (datetime.now(timezone.utc) - updated_at).total_seconds() > 45:
-            raise HTTPException(409, "Your live world position is stale; reconnect and retry")
-        distance_sq = (float(state["x"]) - float(objective["target_x"])) ** 2 + (float(state["z"]) - float(objective["target_z"])) ** 2
-        if distance_sq > float(objective["radius"]) ** 2:
+        position_age = (datetime.now(timezone.utc) - updated_at).total_seconds()
+        if position_age < -5 or position_age > ACTIVITY_POSITION_MAX_AGE_SECONDS:
+            raise HTTPException(409, "Your live world position is stale or has an invalid timestamp; reconnect and retry")
+        player_x, player_y, player_z = float(state["x"]), float(state["y"]), float(state["z"])
+        if not all(math.isfinite(value) for value in (player_x, player_y, player_z)):
+            raise HTTPException(403, "Invalid world position cannot confirm an activity objective")
+        distance = math.hypot(player_x - float(objective["target_x"]), player_z - float(objective["target_z"]))
+        if distance > float(objective["radius"]):
             raise HTTPException(403, "Move to the objective marker before confirming it")
-        now = int(time.time())
         changed = db.execute(text("""UPDATE v73_gang_activity_objectives SET completed_at=:t
             WHERE id=:id AND completed_at IS NULL"""), {"t": now, "id": objective["id"]})
         if changed.rowcount != 1:
@@ -396,6 +428,8 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
             ORDER BY order_index LIMIT 1""", i=activity_id)
         db.commit()
         return {"success": True, "completed_objective": objective_key,
+                "minimum_gap_seconds": required_gap,
+                "position_max_age_seconds": ACTIVITY_POSITION_MAX_AGE_SECONDS,
                 "remaining_objectives": int(remaining["n"]),
                 "next_objective": dict(next_objective) if next_objective else None}
 
