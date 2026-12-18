@@ -245,6 +245,12 @@ def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
     if gang_id <= 0:
         raise HTTPException(422, "Gang ID must be positive")
 
+    # Flush pending room/wallet changes before the atomic SQL claim.  The
+    # allocator is also called from sessions that may already have loaded
+    # GangRoom rows; expire those ORM snapshots so a later flush cannot write
+    # stale NULL ownership back over a successful SQLite UPDATE ... RETURNING.
+    db.flush()
+    db.expire_all()
     room = db.scalar(select(GangRoom).where(GangRoom.gang_id == gang_id))
     room_coordinates = (int(room.hq_id), int(room.room_no)) if room is not None else None
 
@@ -260,6 +266,10 @@ def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
             ) AND gang_id IS NULL
             RETURNING hq_id, room_no
         """), {"gang": gang_id, "now": int(time.time())}).mappings().first()
+        # A textual UPDATE bypasses SQLAlchemy's identity map.  Invalidate
+        # loaded GangRoom instances immediately so a later ORM flush/commit
+        # cannot restore an old unassigned value.
+        db.expire_all()
         if claimed is not None:
             room_coordinates = (int(claimed["hq_id"]), int(claimed["room_no"]))
         else:
