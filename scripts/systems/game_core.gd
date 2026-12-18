@@ -101,27 +101,71 @@ func set_job(job_name: String) -> void:
     add_audit("job changed", str(profile.name), job_name)
     save_local()
 
-func purchase_property(property_id: String, property_name: String, price: int) -> Dictionary:
+func purchase_property(property_id: String, property_name: String, price: int, payment_method: String = "CASH") -> Dictionary:
+    if property_id.strip_edges().is_empty() or price <= 0 or price > 2000000000:
+        return {"ok":false,"reason":"invalid_property_or_price"}
+    if payment_method not in ["CASH", "BANK"]:
+        return {"ok":false,"reason":"invalid_payment_method"}
     var properties: Array = profile.get("properties", [])
+    var target: Dictionary = {}
     for property in properties:
         if str(property.get("id", "")) == property_id:
-            if bool(property.get("owned", false)):
-                return {"ok":false,"reason":"owned","property":property}
-            var existing_result: Dictionary = PROPERTY_SYSTEM.purchase(property, str(profile.get("name", "Citizen")), int(profile.get("cash", 0)))
-            if bool(existing_result.get("ok", false)):
-                profile.cash = int(existing_result.get("cash_after", profile.cash))
-                add_audit("property purchased", property_id, property_name)
-                save_local()
-            return existing_result
-    var new_property := {"id":property_id,"name":property_name,"owned":false,"price":price,"public_access":false}
-    properties.append(new_property)
-    profile.properties = properties
-    var purchase_result: Dictionary = PROPERTY_SYSTEM.purchase(new_property, str(profile.get("name", "Citizen")), int(profile.get("cash", 0)))
-    if bool(purchase_result.get("ok", false)):
-        profile.cash = int(purchase_result.get("cash_after", profile.cash))
-        add_audit("property purchased", property_id, property_name)
+            target = property
+            break
+    if target.is_empty():
+        target = {"id":property_id,"name":property_name,"owned":false,"price":price,"public_access":false}
+        properties.append(target)
+    else:
+        # Keep the catalog price authoritative; never let the UI overwrite it.
+        if int(target.get("price", 0)) != price:
+            return {"ok":false,"reason":"price_mismatch"}
+        if bool(target.get("owned", false)):
+            return {"ok":false,"reason":"owned"}
+    var buyer_id := str(profile.get("name", "Citizen")).strip_edges()
+    var result: Dictionary
+    if payment_method == "CASH":
+        result = PROPERTY_SYSTEM.purchase(target, buyer_id, int(profile.get("cash", 0)))
+        if bool(result.get("ok", false)):
+            profile["cash"] = int(result.get("cash_after", profile.cash))
+    else:
+        var accounts := {buyer_id:{"cash":int(profile.get("cash", 0)),"bank":int(profile.get("bank", 0))}}
+        result = PROPERTY_SYSTEM.purchase_with_accounts(target, buyer_id, accounts, "BANK")
+        if bool(result.get("ok", false)):
+            profile["bank"] = int(accounts[buyer_id].get("bank", profile.bank))
+    if bool(result.get("ok", false)):
+        profile["properties"] = properties
+        add_audit("property purchased", property_id, property_name + " / " + payment_method)
     save_local()
-    return purchase_result
+    return result
+
+func property_can_enter(property_id: String) -> bool:
+    var player_id := str(profile.get("name", "Citizen"))
+    for property in profile.get("properties", []):
+        if str(property.get("id", "")) == property_id:
+            return PROPERTY_SYSTEM.can_enter(property, player_id)
+    return false
+
+func grant_property_key(property_id: String, target_player_id: String) -> Dictionary:
+    var owner_id := str(profile.get("name", "Citizen"))
+    for property in profile.get("properties", []):
+        if str(property.get("id", "")) == property_id:
+            var result: Dictionary = PROPERTY_SYSTEM.grant_key(property, owner_id, target_player_id)
+            if bool(result.get("ok", false)):
+                add_audit("property key granted", property_id, target_player_id)
+                save_local()
+            return result
+    return {"ok":false,"reason":"property_not_found"}
+
+func revoke_property_key(property_id: String, target_player_id: String) -> Dictionary:
+    var owner_id := str(profile.get("name", "Citizen"))
+    for property in profile.get("properties", []):
+        if str(property.get("id", "")) == property_id:
+            var result: Dictionary = PROPERTY_SYSTEM.revoke_key(property, owner_id, target_player_id)
+            if bool(result.get("ok", false)):
+                add_audit("property key revoked", property_id, target_player_id)
+                save_local()
+            return result
+    return {"ok":false,"reason":"property_not_found"}
 
 func add_inventory_item(item_id: String, quantity: int = 1) -> bool:
     var inventory: Array = profile.get("inventory", [])
