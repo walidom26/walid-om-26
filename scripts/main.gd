@@ -137,6 +137,8 @@ var admin_dashboard: CanvasLayer
 var v26_social_dashboard: CanvasLayer
 var business_dashboard: CanvasLayer
 var gang_room_dashboard: CanvasLayer
+var gang_reward_tick_timer: Timer
+var gang_reward_tick_pending := false
 var activity_board_panel: PanelContainer
 var activity_board_status_label: Label
 var activity_board_list: VBoxContainer
@@ -261,6 +263,7 @@ func _ready() -> void:
     personal_garage_dashboard.configure(self)
     personal_garage_dashboard.store_requested.connect(_on_personal_garage_store_requested)
     ApiClient.request_finished.connect(_on_api_request_finished)
+    _setup_gang_reward_scheduler()
     if not CaptureControlService.capture_progress_changed.is_connected(_on_public_capture_progress_changed):
         CaptureControlService.capture_progress_changed.connect(_on_public_capture_progress_changed)
     if not CaptureControlService.capture_owner_presentation_changed.is_connected(_on_public_capture_owner_changed):
@@ -313,6 +316,35 @@ func _ready() -> void:
     if capture_mode:
         _apply_capture_hide()
     _set_status("جاهز — أكمل إعداد الحساب للمتابعة إلى المدينة")
+
+func _setup_gang_reward_scheduler() -> void:
+    # The internal reward clock runs only on the dedicated authoritative server.
+    if multiplayer.multiplayer_peer == null or not multiplayer.is_server():
+        return
+    if OS.get_environment("WISE_CITY_GAME_SERVER_TOKEN").strip_edges().length() < 32:
+        push_warning("[GangRewards] Dedicated-server token is not configured; reward scheduler remains disabled.")
+        return
+    if is_instance_valid(gang_reward_tick_timer):
+        return
+    gang_reward_tick_timer = Timer.new()
+    gang_reward_tick_timer.name = "GangRewardScheduler"
+    gang_reward_tick_timer.wait_time = 60.0
+    gang_reward_tick_timer.one_shot = false
+    gang_reward_tick_timer.timeout.connect(_request_gang_reward_tick)
+    add_child(gang_reward_tick_timer)
+    gang_reward_tick_timer.start()
+    _request_gang_reward_tick()
+
+
+func _request_gang_reward_tick() -> void:
+    if gang_reward_tick_pending or multiplayer.multiplayer_peer == null or not multiplayer.is_server():
+        return
+    gang_reward_tick_pending = true
+    var error := ApiClient.v65_server_rewards_tick()
+    if error != OK:
+        gang_reward_tick_pending = false
+        push_warning("[GangRewards] Reward tick request failed: " + error_string(error))
+
 
 func _setup_interaction_zones() -> void:
     if not InteractionZones.zone_activated.is_connected(_on_interaction_zone_activated):
@@ -2109,6 +2141,13 @@ func _on_public_capture_announcement(message: String, _payload: Dictionary) -> v
 
 
 func _on_api_request_finished(operation: String, success: bool, payload: Dictionary) -> void:
+    if operation == "v65_gang_rewards_tick":
+        gang_reward_tick_pending = false
+        if success:
+            print("[GangRewards] Server reward tick completed: ", payload)
+        else:
+            push_warning("[GangRewards] Server reward tick was rejected: " + str(payload.get("detail", payload)))
+        return
     if is_instance_valid(ems_hospital): ems_hospital.call("handle_api_result", operation, success, payload)
     if not success:
         if operation == "v51_activity_board":
