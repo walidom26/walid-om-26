@@ -4846,7 +4846,7 @@ def v22_accept_rent(property_id:int,rental_id:int,data:V22AcceptRentIn,account:A
 def v22_set_door(property_id:int,data:V22DoorIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     prop=db.get(OwnedProperty,property_id)
     if not prop: raise HTTPException(404,"Property not found")
-    facility=db.execute(text("SELECT gang_id,status,owner_id FROM v84_gang_facilities WHERE property_id=:property"),
+    facility=db.execute(text("SELECT gang_id,status,owner_id FROM v84_property_gang_facilities WHERE property_id=:property"),
         {"property":property_id}).mappings().first()
     if facility and facility["status"]=="active":
         if int(prop.owner_account_id)!=int(facility["owner_id"]):
@@ -4874,7 +4874,7 @@ def v22_set_door(property_id:int,data:V22DoorIn,account:Account=Depends(current_
 def v22_list_doors(property_id:int,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     prop=db.get(OwnedProperty,property_id)
     if not prop: raise HTTPException(404,"Property not found")
-    facility=db.execute(text("SELECT gang_id,status,owner_id FROM v84_gang_facilities WHERE property_id=:property"),
+    facility=db.execute(text("SELECT gang_id,status,owner_id FROM v84_property_gang_facilities WHERE property_id=:property"),
         {"property":property_id}).mappings().first()
     if facility and facility["status"]=="active":
         permitted=int(prop.owner_account_id)==int(facility["owner_id"]) and db.execute(text("""SELECT 1 FROM v24_gang_members actor
@@ -5423,5 +5423,5 @@ from app.v83_gang_vehicle_driving import register_v83_gang_vehicle_driving
 register_v83_gang_vehicle_driving(app, engine, current_account, db_dep)
 
 # V84: consent-based gang facility designation, rank-controlled doors and access audit.
-from app.v84_gang_facilities import register_v84_gang_facilities
-register_v84_gang_facilities(app, engine, current_account, db_dep)
+from app.v84_property_gang_facilities import register_v84_property_gang_facilities
+register_v84_property_gang_facilities(app, engine, current_account, db_dep)
