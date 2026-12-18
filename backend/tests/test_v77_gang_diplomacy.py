@@ -127,3 +127,22 @@ def test_diplomacy_endpoints_require_active_gang_membership():
     assert client.get("/v77/gangs/diplomacy", headers=headers).status_code == 403
     assert client.post("/v77/gangs/alliances/propose", headers=headers,
         json={"target_gang_id": 1}).status_code == 403
+
+def test_each_gang_can_participate_in_only_one_pending_or_active_war():
+    gang_a, _, headers_a = create_gang("exclusive-a")
+    gang_b, _, headers_b = create_gang("exclusive-b")
+    gang_c, _, _ = create_gang("exclusive-c")
+    proposal = client.post("/v77/gangs/wars/propose", headers=headers_a,
+        json={"target_gang_id": gang_b})
+    assert proposal.status_code == 200, proposal.text
+    accepted = client.post(f"/v77/gangs/wars/{proposal.json()['war_id']}/accept",
+        headers=headers_b)
+    assert accepted.status_code == 200, accepted.text
+
+    source_busy = client.post("/v77/gangs/wars/propose", headers=headers_a,
+        json={"target_gang_id": gang_c})
+    target_busy = client.post("/v77/gangs/wars/propose", headers=headers_b,
+        json={"target_gang_id": gang_c})
+    assert source_busy.status_code == 409
+    assert target_busy.status_code == 409
+
