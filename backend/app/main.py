@@ -5301,3 +5301,7 @@ register_v80_gang_membership(app, engine, current_account, db_dep)
 # V81: gang storage custody, location movements and contributed fleet registry.
 from app.v81_gang_assets import register_v81_gang_assets
 register_v81_gang_assets(app, engine, current_account, db_dep)
+
+# V82: owner-consented gang fleet access grants and exclusive dispatch reservations.
+from app.v82_gang_fleet_access import register_v82_gang_fleet_access
+register_v82_gang_fleet_access(app, engine, current_account, db_dep)
