@@ -13,7 +13,7 @@ const MAX_RETRIES := 3
 const DATA_ROOT := "user://game_data/"
 const MANIFEST_URL_SETTING := "wise_city/content_manifest_url"
 const MANIFEST_PUBLIC_KEY_SETTING := "wise_city/content_manifest_public_key_pem"
-const DEFAULT_MANIFEST_URL := "https://github.com/walidom26/wise-city-2027/releases/latest/download/wise-city-content-manifest.json"
+const DEFAULT_MANIFEST_URL := "https://github.com/walidom26/walid-om-26/releases/latest/download/wise-city-content-manifest.json"
 const MANIFEST_CACHE_PATH := "user://game_data/wise-city-content-manifest.json"
 
 var manifest_url := ""
@@ -148,7 +148,11 @@ func _verify_manifest_signature(manifest: Dictionary) -> bool:
     if str(signature_block.get("encoding", "")) != "base64":
         return false
     var public_key_pem := str(ProjectSettings.get_setting(MANIFEST_PUBLIC_KEY_SETTING, "")).strip_edges()
-    if not public_key_pem.begins_with("-----BEGIN PUBLIC KEY-----") or not public_key_pem.contains("-----END PUBLIC KEY-----"):
+    # Godot/OpenSSL may serialize an RSA public key as SubjectPublicKeyInfo
+    # (PUBLIC KEY) or PKCS#1 (RSA PUBLIC KEY). Both are public-only PEM formats.
+    var generic_public_pem := public_key_pem.begins_with("-----BEGIN PUBLIC KEY-----") and public_key_pem.contains("-----END PUBLIC KEY-----")
+    var rsa_public_pem := public_key_pem.begins_with("-----BEGIN RSA PUBLIC KEY-----") and public_key_pem.contains("-----END RSA PUBLIC KEY-----")
+    if (not generic_public_pem and not rsa_public_pem) or public_key_pem.contains("PRIVATE KEY"):
         return false
     var payload := Marshalls.base64_to_raw(str(signature_block.get("payload", "")))
     var signature := Marshalls.base64_to_raw(str(signature_block.get("value", "")))
@@ -159,7 +163,9 @@ func _verify_manifest_signature(manifest: Dictionary) -> bool:
         return false
     var unsigned_manifest := manifest.duplicate(true)
     unsigned_manifest.erase("signature")
-    if signed_value != unsigned_manifest:
+    # Compare canonical JSON, not Dictionary insertion order. Signed manifests are
+    # serialized by external tooling, so equivalent key order must remain valid.
+    if JSON.stringify(signed_value, "", true) != JSON.stringify(unsigned_manifest, "", true):
         return false
     var public_key := CryptoKey.new()
     if public_key.load_from_string(public_key_pem, true) != OK:
@@ -169,7 +175,8 @@ func _verify_manifest_signature(manifest: Dictionary) -> bool:
         return false
     hash_context.update(payload)
     var digest := hash_context.finish()
-    return Crypto.new().verify(HashingContext.HASH_SHA256, digest, signature, public_key)
+    var verifier := Crypto.new()
+    return verifier.verify(HashingContext.HASH_SHA256, digest, signature, public_key)
 
 func cancel_download() -> void:
     _cancel_requested = true

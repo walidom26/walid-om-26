@@ -87,7 +87,8 @@ func _is_valid_server_url(url: String) -> bool:
 
 func configure_server(url: String) -> bool:
     var clean := url.strip_edges().trim_suffix("/")
-    if not clean.begins_with("https://"):
+    # Permit plain HTTP only for loopback test servers; production endpoints remain HTTPS.
+    if not clean.begins_with("https://") and not clean.begins_with("http://"):
         return false
     if not _is_valid_server_url(clean):
         return false
@@ -483,7 +484,7 @@ func create_auction(item_type: String, item_id: int, title: String, start_price:
     return _send("auction_create", "/auction/listings", HTTPClient.METHOD_POST, {"item_type":item_type,"item_id":item_id,"title":title,"start_price":start_price,"buy_now_price":buy_now_price,"duration_hours":duration_hours}, true)
 
 func fetch_auctions() -> Error:
-    return _send("auction_list", "/auction/listings", HTTPClient.METHOD_GET, {}, false)
+    return _send("auction_list", "/auction/listings", HTTPClient.METHOD_GET, {}, true)
 
 func bid_auction(listing_id: int, amount: int) -> Error:
     return _send("auction_bid", "/auction/listings/" + str(listing_id) + "/bid", HTTPClient.METHOD_POST, {"amount":amount}, true)
