@@ -21,6 +21,8 @@ var _selected_camera_pan := 0.0
 var _selected_camera_tilt := 0.0
 var _selected_camera_fov := 70.0
 var _selected_camera_enabled := true
+var _diplomacy_target_id: LineEdit
+var _diplomacy_record_id: LineEdit
 
 
 func _ready() -> void:
@@ -40,6 +42,8 @@ func open_hq() -> void:
 	ApiClient.fetch_v73_gang_individual_leaderboards()
 	ApiClient.fetch_v76_gang_security()
 	ApiClient.fetch_v76_gang_security_events()
+	ApiClient.fetch_v77_gang_diplomacy()
+	ApiClient.fetch_v77_gang_season()
 
 
 func close_hq() -> void:
@@ -123,6 +127,16 @@ func _build_ui() -> void:
 	rank_row.add_child(_rank_option)
 	rank_row.add_child(_button("تغيير الرتبة", "rank_change"))
 	scroll_content.add_child(rank_row)
+	var diplomacy_inputs := HBoxContainer.new()
+	_diplomacy_target_id = LineEdit.new()
+	_diplomacy_target_id.placeholder_text = "ID العصابة المستهدفة"
+	_diplomacy_target_id.custom_minimum_size.x = 110
+	diplomacy_inputs.add_child(_diplomacy_target_id)
+	_diplomacy_record_id = LineEdit.new()
+	_diplomacy_record_id.placeholder_text = "ID التحالف/الحرب"
+	_diplomacy_record_id.custom_minimum_size.x = 100
+	diplomacy_inputs.add_child(_diplomacy_record_id)
+	scroll_content.add_child(diplomacy_inputs)
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -158,7 +172,17 @@ func _build_ui() -> void:
 		["دورية البوابة: مسار الدخول", "patrol_gate_entrance"],
 		["دورية المحيط: المسار الخارجي", "patrol_perimeter_route"],
 		["دورية المحيط: المرآب", "patrol_perimeter_garage"],
-		["إيقاف دورية المحيط", "patrol_perimeter_pause"]
+		["إيقاف دورية المحيط", "patrol_perimeter_pause"],
+		["اقتراح تحالف", "alliance_propose"],
+		["قبول التحالف المحدد", "alliance_accept"],
+		["إنهاء التحالف المحدد", "alliance_end"],
+		["إعلان حرب رسمية", "war_propose"],
+		["قبول إعلان الحرب", "war_accept"],
+		["رفض إعلان الحرب", "war_reject"],
+		["تحديث الدبلوماسية", "diplomacy_refresh"],
+		["ترتيب الموسم الحالي", "season_current"],
+		["سجل المواسم السابقة", "season_history"],
+		["استلام جائزة الموسم السابق", "season_claim"]
 	]:
 		var b := _button(spec[0], spec[1])
 		grid.add_child(b)
@@ -270,6 +294,32 @@ func _on_action(action: String) -> void:
 			ApiClient.assign_v76_gang_patrol("perimeter", "garage", "active")
 		"patrol_perimeter_pause":
 			ApiClient.assign_v76_gang_patrol("perimeter", "stationary", "paused")
+		"alliance_propose":
+			var target_id := _read_positive_id(_diplomacy_target_id, "أدخل رقم العصابة المستهدفة.")
+			if target_id > 0: ApiClient.propose_v77_gang_alliance(target_id)
+		"alliance_accept":
+			var pact_id := _read_positive_id(_diplomacy_record_id, "أدخل رقم طلب التحالف.")
+			if pact_id > 0: ApiClient.accept_v77_gang_alliance(pact_id)
+		"alliance_end":
+			var pact_id := _read_positive_id(_diplomacy_record_id, "أدخل رقم التحالف.")
+			if pact_id > 0: ApiClient.end_v77_gang_alliance(pact_id)
+		"war_propose":
+			var target_id := _read_positive_id(_diplomacy_target_id, "أدخل رقم العصابة المستهدفة.")
+			if target_id > 0: ApiClient.propose_v77_gang_war(target_id)
+		"war_accept":
+			var war_id := _read_positive_id(_diplomacy_record_id, "أدخل رقم إعلان الحرب.")
+			if war_id > 0: ApiClient.accept_v77_gang_war(war_id)
+		"war_reject":
+			var war_id := _read_positive_id(_diplomacy_record_id, "أدخل رقم إعلان الحرب.")
+			if war_id > 0: ApiClient.reject_v77_gang_war(war_id)
+		"diplomacy_refresh":
+			ApiClient.fetch_v77_gang_diplomacy()
+		"season_current":
+			ApiClient.fetch_v77_gang_season()
+		"season_history":
+			ApiClient.fetch_v77_gang_season_history()
+		"season_claim":
+			ApiClient.claim_v77_gang_previous_season()
 		"refresh":
 			ApiClient.fetch_v73_gang_hq()
 			ApiClient.fetch_v73_gang_leaderboards()
@@ -286,6 +336,13 @@ func _configure_selected_camera(pan: float, tilt: float, fov: float, enabled: bo
 	var next_tilt := clampf(tilt, -35.0, 35.0)
 	var next_fov := clampf(fov, 35.0, 90.0)
 	ApiClient.configure_v76_gang_camera(_selected_camera_key, enabled, next_pan, next_tilt, next_fov)
+
+
+func _read_positive_id(field: LineEdit, error_message: String) -> int:
+	if field == null or not field.text.strip_edges().is_valid_int() or int(field.text) <= 0:
+		_status.text = error_message
+		return 0
+	return int(field.text)
 
 
 func _read_amount() -> int:
@@ -314,7 +371,7 @@ func _set_activity_waypoint(objective: Dictionary) -> void:
 func _on_api_result(operation: String, success: bool, payload: Dictionary) -> void:
 	if not _inside and _activity_id <= 0 and not _activity_pending:
 		return
-	if not success and (operation.begins_with("v73_gang_") or operation.begins_with("v76_gang_")):
+	if not success and (operation.begins_with("v73_gang_") or operation.begins_with("v76_gang_") or operation.begins_with("v77_gang_")):
 		if operation == "v73_gang_activity_start":
 			_activity_pending = false
 			if not _inside:
@@ -437,6 +494,41 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 					str(event.get("event_type", "event")), str(event.get("subject_key", "")),
 					str(event.get("actor_account_id", "—"))])
 			_status.text = "سجل الأمن: %d حدثاً مسجلاً.\n%s" % [events.size(), "\n".join(event_lines)]
+		"v77_gang_diplomacy":
+			var alliances: Array = payload.get("alliances", []) if payload.get("alliances", []) is Array else []
+			var wars: Array = payload.get("wars", []) if payload.get("wars", []) is Array else []
+			_status.text = "الدبلوماسية V77 | التحالفات النشطة: %s/%s | سجل التحالفات: %d | الحروب/الطلبات: %d" % [
+				str(payload.get("active_alliance_count", 0)), str(payload.get("alliance_limit", 3)),
+				alliances.size(), wars.size()]
+		"v77_gang_alliance_propose":
+			_status.text = "تم إرسال طلب التحالف رقم #%s إلى العصابة المستهدفة." % str(payload.get("alliance_id", "—"))
+			ApiClient.fetch_v77_gang_diplomacy()
+		"v77_gang_alliance_accept", "v77_gang_alliance_end":
+			_status.text = "تم تحديث حالة التحالف: " + str(payload.get("status", "—"))
+			ApiClient.fetch_v77_gang_diplomacy()
+		"v77_gang_war_propose":
+			_status.text = "تم تسجيل إعلان الحرب رقم #%s. ينتظر موافقة قيادة العصابة الأخرى." % str(payload.get("war_id", "—"))
+			ApiClient.fetch_v77_gang_diplomacy()
+		"v77_gang_war_accept":
+			_status.text = "بدأت الحرب الرسمية. المدة: 48 ساعة. احتساب النقاط متوقف حتى ربط أحداث القتال الموثقة."
+			ApiClient.fetch_v77_gang_diplomacy()
+		"v77_gang_war_reject":
+			_status.text = "تم رفض إعلان الحرب وإغلاق الطلب."
+			ApiClient.fetch_v77_gang_diplomacy()
+		"v77_gang_season_current":
+			var standings: Array = payload.get("standings", []) if payload.get("standings", []) is Array else []
+			var first: Dictionary = standings[0] if not standings.is_empty() else {}
+			_status.text = "الموسم %s | الترتيب الحالي: %d عصابة | المتصدر: %s | النقاط: %s" % [
+				str(payload.get("season_key", "—")), standings.size(),
+				str(first.get("name", "—")), str(first.get("score", 0))]
+		"v77_gang_season_history":
+			var seasons: Array = payload.get("seasons", []) if payload.get("seasons", []) is Array else []
+			_status.text = "تم تحميل سجل %d موسماً أسبوعياً سابقاً." % seasons.size()
+		"v77_gang_season_claim":
+			var rewards: Dictionary = payload.get("rewards", {}) if payload.get("rewards", {}) is Dictionary else {}
+			_status.text = "تم صرف جائزة %s | المركز %s | المال %s | الألماس %s | النفوذ %s" % [
+				str(payload.get("season_key", "—")), str(payload.get("rank", "—")),
+				str(rewards.get("cash", 0)), str(rewards.get("diamonds", 0)), str(rewards.get("influence", 0))]
 		"v73_gang_activity_complete":
 			_activity_id = 0
 			_activity_objectives.clear()
