@@ -263,7 +263,7 @@ func _build_furniture_controls(parent: VBoxContainer, property_id: String, prope
     else:
         var inventory_parts: Array[String] = []
         for stock in inventory:
-            var entry: Dictionary = PROPERTY_SYSTEM.PROPERTY_FURNITURE_CATALOG.get_entry(str(stock.get("item_id", "")))
+            var entry: Dictionary = PROPERTY_SYSTEM.get_furniture_entry(str(stock.get("item_id", "")))
             inventory_parts.append("%s × %d" % [str(entry.get("name", stock.get("item_id", ""))), int(stock.get("quantity", 0))])
         inventory_text += "، ".join(inventory_parts)
     _label_to(parent, inventory_text)
@@ -348,7 +348,7 @@ func _build_furniture_controls(parent: VBoxContainer, property_id: String, prope
     var placed: Array = property.get("furniture", [])
     for piece in placed:
         var placed_index := placed_picker.item_count
-        var model: Dictionary = PROPERTY_SYSTEM.PROPERTY_FURNITURE_CATALOG.get_entry(str(piece.get("item_id", "")))
+        var model: Dictionary = PROPERTY_SYSTEM.get_furniture_entry(str(piece.get("item_id", "")))
         placed_picker.add_item(str(model.get("name", piece.get("item_id", "قطعة"))) + " — " + str(piece.get("room_id", "living_room")))
         placed_picker.set_item_metadata(placed_index, str(piece.get("uid", "")))
     parent.add_child(placed_picker)
