@@ -20,7 +20,7 @@ static func _is_owned(property: Dictionary) -> bool:
     return bool(property.get("owned", not _owner_id(property).is_empty())) and not _owner_id(property).is_empty()
 
 static func _ensure_schema(property: Dictionary) -> void:
-    if not property.has("keys") or not property.keys is Array:
+    if not property.has("keys") or not property.get("keys", []) is Array:
         property["keys"] = []
     if not property.has("furniture") or not property.furniture is Array:
         property["furniture"] = []
@@ -130,7 +130,7 @@ static func grant_key(property: Dictionary, owner_id: String, target_id: String)
     if target_id.strip_edges().is_empty() or target_id == owner_id:
         return {"ok": false, "reason": "invalid_target"}
     _ensure_schema(property)
-    var keys: Array = property.keys
+    var keys: Array = property["keys"]
     if target_id in keys:
         return {"ok": true, "unchanged": true}
     if keys.size() >= MAX_KEYS:
@@ -179,7 +179,7 @@ static func create_lease(property: Dictionary, owner_id: String, tenant_id: Stri
     property["locked"] = true
     property["is_open"] = false
     property["version"] = int(property.version) + 1
-    var history: Array = property.lease_history
+    var history: Array = property["lease_history"]
     history.append({"tenant_id": tenant_id, "rent": rent, "method": method, "ends_at": end_at})
     property["lease_history"] = history
     return {"ok": true, "lease_end_unix": end_at, "remaining": balance - rent}
@@ -245,14 +245,14 @@ static func add_furniture(property: Dictionary, actor_id: String, item_id: Strin
     _ensure_schema(property)
     if not catalog.has(item_id):
         return {"ok": false, "reason": "unknown_furniture"}
-    if property.furniture.size() >= MAX_FURNITURE:
+    if property["furniture"].size() >= MAX_FURNITURE:
         return {"ok": false, "reason": "furniture_limit"}
     if not is_finite(local_position.x) or not is_finite(local_position.y) or not is_finite(local_position.z) or not is_finite(rotation_y):
         return {"ok": false, "reason": "invalid_transform"}
     if absf(local_position.x) > 50.0 or absf(local_position.z) > 50.0 or local_position.y < -2.0 or local_position.y > 15.0:
         return {"ok": false, "reason": "outside_property_bounds"}
     var uid := "%s_%d" % [item_id, int(Time.get_ticks_usec())]
-    var furniture: Array = property.furniture
+    var furniture: Array = property["furniture"]
     furniture.append({"uid": uid, "item_id": item_id, "position": local_position, "rotation_y": fposmod(rotation_y, TAU), "placed_by": actor_id})
     property["furniture"] = furniture
     property["version"] = int(property.version) + 1
@@ -262,9 +262,9 @@ static func remove_furniture(property: Dictionary, actor_id: String, uid: String
     if not _valid_property(property) or not can_enter(property, actor_id):
         return {"ok": false, "reason": "permission_denied"}
     _ensure_schema(property)
-    for index in range(property.furniture.size() - 1, -1, -1):
-        if str(property.furniture[index].get("uid", "")) == uid:
-            property.furniture.remove_at(index)
+    for index in range(property["furniture"].size() - 1, -1, -1):
+        if str(property["furniture"][index].get("uid", "")) == uid:
+            property["furniture"].remove_at(index)
             property["version"] = int(property.version) + 1
             return {"ok": true}
     return {"ok": false, "reason": "furniture_not_found"}
@@ -306,7 +306,7 @@ static func transfer_sale(property: Dictionary, seller_id: String, buyer_id: Str
     property["locked"] = true
     property["is_open"] = false
     property["version"] = int(property.version) + 1
-    var history: Array = property.sales_history
+    var history: Array = property["sales_history"]
     history.append({"seller_id": seller_id, "buyer_id": buyer_id, "price": price, "method": method, "at": int(Time.get_unix_time_from_system())})
     property["sales_history"] = history
     return {"ok": true, "price": price, "buyer_balance": buyer_balance - price, "seller_balance": seller_balance + price}
