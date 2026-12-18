@@ -78,6 +78,30 @@ def test_rank_authority_and_member_removal_are_enforced():
     assert client.get("/v80/gangs/members", headers=member_headers).status_code == 403
 
 
+def test_leader_self_rank_is_blocked_and_deputy_cannot_appoint_deputy():
+    gang_id, leader_id, leader_headers, member_id, member_headers = setup_gang()
+    self_change = client.post("/v80/gangs/members/rank", headers=leader_headers,
+        json={"account_id": leader_id, "rank": "recruit"})
+    assert self_change.status_code == 403
+    appointed = client.post("/v80/gangs/members/rank", headers=leader_headers,
+        json={"account_id": member_id, "rank": "deputy"})
+    assert appointed.status_code == 200 and appointed.json()["rank"] == "deputy"
+
+    second_id, second_headers = register("v80-second-member@test.invalid", "V80 Second")
+    with SessionLocal() as db:
+        db.execute(text("""INSERT INTO v24_gang_members
+            (gang_id,account_id,rank,joined_at,active)
+            VALUES(:gang,:member,'member',0,1)"""),
+            {"gang": gang_id, "member": second_id})
+        db.commit()
+    blocked = client.post("/v80/gangs/members/rank", headers=member_headers,
+        json={"account_id": second_id, "rank": "deputy"})
+    assert blocked.status_code == 403
+    allowed = client.post("/v80/gangs/members/rank", headers=member_headers,
+        json={"account_id": second_id, "rank": "captain"})
+    assert allowed.status_code == 200 and allowed.json()["rank"] == "captain"
+
+
 def test_three_active_warnings_remove_member_and_record_audit():
     _, _, leader_headers, member_id, member_headers = setup_gang()
     results = []
