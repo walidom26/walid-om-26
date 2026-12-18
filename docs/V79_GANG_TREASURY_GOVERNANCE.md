@@ -26,9 +26,10 @@ Replace unilateral gang-vault payouts with an auditable request-and-approval flo
 - GET /v79/gangs/treasury/requests
 - POST /v79/gangs/treasury/approve
 - POST /v79/gangs/treasury/cancel
+- POST /v79/gangs/treasury/reject
 
 ## Client
-The gang HQ dashboard replaces the direct withdraw action with a request form, shows the request ID, and provides refresh, approve and cancel controls. Server permissions remain authoritative; hiding a control in the UI is not treated as security.
+The gang HQ dashboard replaces the direct withdraw action with a request form, shows the request ID, and provides refresh, approve, reject and cancel controls. The request list exposes recent IDs, amounts, reasons and statuses. Server permissions remain authoritative; hiding a control in the UI is not treated as security.
 
 ## Validation
 The isolated regression suite covers one-time payment, self-approval denial, repeat approval denial, insufficient funds, cancellation, listing, and request validation. The prior V73 vault test is updated to verify the legacy direct withdrawal route is disabled. GitHub Actions and Godot/Android runtime checks must pass before merge or release.
