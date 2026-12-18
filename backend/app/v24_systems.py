@@ -102,7 +102,7 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
         return {"gang":dict(g),"members":[dict(x) for x in members],"ledger":[dict(x) for x in many(db,"SELECT delta,reason,created_at FROM v24_gang_ledger WHERE gang_id=:g ORDER BY id DESC LIMIT 50",g=g["id"])]}
     @router.post("/gangs/invites")
     def invite(data:InviteIn,account=Depends(current_account),db=Depends(db_dep)):
-        g=require_gang(db,account.id,("leader","deputy","officer","commander")); target=db.get(Account,data.account_id)
+        g=require_gang(db,account.id,("leader","deputy","officer","commander","coordinator","fighter","member")); target=db.get(Account,data.account_id)
         if not target or gang_for(db,data.account_id): raise HTTPException(400,"Target unavailable")
         db.execute(text("INSERT INTO v24_gang_invites(gang_id,inviter_id,invitee_id,expires_at,created_at) VALUES(:g,:i,:e,:x,:t)"), {'g': g["id"], 'i': account.id, 'e': data.account_id, 'x': now()+86400, 't': now()}); audit(db,account.id,"gang.invite",data.account_id); db.commit(); return {"success":True}
     @router.get("/gangs/invites")
