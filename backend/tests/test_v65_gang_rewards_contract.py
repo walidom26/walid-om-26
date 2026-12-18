@@ -90,6 +90,10 @@ def test_v65_reward_worker_is_registered_in_the_live_backend():
     economy = (root / "app" / "v57_economy_and_race_prizes.py").read_text(encoding="utf-8")
     assert "from app.v65_gang_rewards import register_v65_gang_rewards" in economy
     assert "register_v65_gang_rewards(app, engine, SessionLocal" in economy
+    assert "class RewardWorkerLease" in rewards
+    assert "UPDATE v65_reward_worker_lease SET lease_until=:until" in rewards
+    assert 'app.add_event_handler("startup", start_reward_worker)' in rewards
+    assert 'app.add_event_handler("shutdown", stop_reward_worker)' in rewards
 
 
 
