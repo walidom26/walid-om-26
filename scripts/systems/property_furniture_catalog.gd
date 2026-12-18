@@ -50,7 +50,14 @@ const ITEMS := {
     "LAMP_WALL_INDUSTRIAL": {"id":"LAMP_WALL_INDUSTRIAL","name":"مصباح جداري صناعي","category":"lighting","scene":"res://assets/models/external/polyhaven/industrial_wall_lamp/industrial_wall_lamp_2k.gltf","price":4400,"room":"office","scale":1.0},
     "LAMP_HANGING": {"id":"LAMP_HANGING","name":"مصباح معلق أنيق","category":"lighting","scene":"res://assets/models/external/polyhaven/hanging_industrial_lamp/hanging_industrial_lamp_2k.gltf","price":6300,"room":"kitchen","scale":1.0},
     "PLANT_NETTLE": {"id":"PLANT_NETTLE","name":"نبتة داخلية خضراء","category":"decoration","scene":"res://assets/models/external/polyhaven/nettle_plant/nettle_plant_2k.gltf","price":2600,"room":"living_room","scale":1.0},
-    "PLANT_PERIWINKLE": {"id":"PLANT_PERIWINKLE","name":"نبتة زينة مزهرة","category":"decoration","scene":"res://assets/models/external/polyhaven/periwinkle_plant/periwinkle_plant_2k.gltf","price":3100,"room":"balcony","scale":1.0}
+    "PLANT_PERIWINKLE": {"id":"PLANT_PERIWINKLE","name":"نبتة زينة مزهرة","category":"decoration","scene":"res://assets/models/external/polyhaven/periwinkle_plant/periwinkle_plant_2k.gltf","price":3100,"room":"balcony","scale":1.0},
+    "TV_POLYHAVEN_02": {"id":"TV_POLYHAVEN_02","name":"شاشة تلفاز كبيرة","category":"electronics","scene":"res://assets/models/external/polyhaven/television_02/television_02_2k.gltf","price":22500,"room":"living_room","scale":1.0},
+    "TV_CONSOLE_LUXURY": {"id":"TV_CONSOLE_LUXURY","name":"وحدة تلفاز خشبية فاخرة","category":"storage","scene":"res://assets/models/user_pack/hotel_interior/وحدة تلفزيون/tv-console.glb","price":16500,"room":"living_room","scale":1.0},
+    "BOOKCASE_OFFICE": {"id":"BOOKCASE_OFFICE","name":"مكتبة مكتب تنفيذية","category":"storage","scene":"res://assets/models/generated/interiors/office_bookcase.glb","price":14200,"room":"office","scale":1.0},
+    "MONITOR_DESKTOP": {"id":"MONITOR_DESKTOP","name":"شاشة حاسوب مكتبية","category":"electronics","scene":"res://assets/models/generated/interiors/desktop_monitor.glb","price":9200,"room":"office","scale":1.0},
+    "CLOCK_WALL_INTERIOR": {"id":"CLOCK_WALL_INTERIOR","name":"ساعة حائط أنيقة","category":"decoration","scene":"res://assets/models/generated/interiors/interior_wall_clock.glb","price":3800,"room":"living_room","scale":1.0},
+    "PICTURE_FRAME_FANCY_01": {"id":"PICTURE_FRAME_FANCY_01","name":"لوحة جدارية بإطار فاخر","category":"decoration","scene":"res://assets/models/external/polyhaven/fancy_picture_frame_01/fancy_picture_frame_01_2k.gltf","price":4200,"room":"living_room","scale":1.0},
+    "PICTURE_FRAME_FANCY_02": {"id":"PICTURE_FRAME_FANCY_02","name":"لوحة فنية بإطار مزخرف","category":"decoration","scene":"res://assets/models/external/polyhaven/fancy_picture_frame_02/fancy_picture_frame_02_2k.gltf","price":4600,"room":"office","scale":1.0}
 }
 
 static func get_catalog() -> Array[Dictionary]:
