@@ -109,3 +109,15 @@ def test_gang_entry_requires_authoritative_proximity_to_a_real_hq():
     assert "SELECT x,z FROM player_states WHERE account_id=:a" in source
     assert "near_main_entrance" in source
     assert "Gang room entry requires proximity" in source
+
+
+def test_wallet_initialization_is_safe_under_concurrent_first_access():
+    source = (Path(__file__).resolve().parents[1] / "app/v64_gang_system.py").read_text(encoding="utf-8")
+    wallet = source.split("    def ensure_wallet(db, gang_id: int):", 1)[1].split(
+        "    def sync_legacy_treasury_once", 1
+    )[0]
+    assert "with db.begin_nested():" in wallet
+    assert "except IntegrityError:" in wallet
+    assert "db.expire_all()" in wallet
+    assert 'wallet = db.get(GangWallet, gang_id)' in wallet
+    assert 'reference=f"legacy-opening:{gang_id}"' in wallet
