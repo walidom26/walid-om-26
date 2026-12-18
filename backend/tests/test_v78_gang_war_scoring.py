@@ -25,8 +25,8 @@ def register(email, name):
     }
 
 
-def create_gang(suffix):
-    account_id, headers = register(f"v78-war-{suffix}@test.invalid", f"War Leader {suffix}")
+def create_gang(suffix, prefix):
+    account_id, headers = register(f"v78-war-{prefix}-{suffix}@test.invalid", f"War Leader {prefix} {suffix}")
     response = client.post("/v24/gangs", headers=headers, json={
         "name": f"V78 War {suffix}", "tag": ("W" + suffix.upper().replace("-", ""))[:8]
     })
@@ -38,9 +38,9 @@ def create_gang(suffix):
     return int(gang_id), account_id, headers
 
 
-def start_war():
-    left_id, left_account, left_headers = create_gang("left")
-    right_id, right_account, right_headers = create_gang("right")
+def start_war(prefix):
+    left_id, left_account, left_headers = create_gang("left", prefix)
+    right_id, right_account, right_headers = create_gang("right", prefix)
     proposal = client.post("/v77/gangs/wars/propose", headers=left_headers,
         json={"target_gang_id": right_id})
     assert proposal.status_code == 200, proposal.text
@@ -51,7 +51,7 @@ def start_war():
 
 
 def test_only_server_verified_completed_activity_creates_one_score_event():
-    war_id, left, right = start_war()
+    war_id, left, right = start_war("score")
     left_id, left_account, _ = left
     with SessionLocal() as db:
         result = record_verified_activity(db, activity_id=88001, gang_id=left_id,
@@ -78,7 +78,7 @@ def accepted_now(db, war_id):
 
 
 def test_war_finalization_requires_expiry_and_is_idempotent():
-    war_id, left, right = start_war()
+    war_id, left, right = start_war("finalize")
     left_id, left_account, left_headers = left
     with SessionLocal() as db:
         record_verified_activity(db, activity_id=88002, gang_id=left_id,
@@ -98,10 +98,10 @@ def test_war_finalization_requires_expiry_and_is_idempotent():
 
 
 def test_finalization_rejects_early_and_nonmember_cannot_read_score():
-    war_id, left, right = start_war()
+    war_id, left, right = start_war("early")
     early = client.post(f"/v78/gangs/wars/{war_id}/finalize", headers=left[2])
     assert early.status_code == 409
 
-    _, outsider_headers = register("v78-war-outsider@test.invalid", "Outsider")
+    _, outsider_headers = register("v78-war-early-outsider@test.invalid", "Outsider")
     hidden = client.get(f"/v78/gangs/wars/{war_id}/score", headers=outsider_headers)
     assert hidden.status_code == 403
