@@ -1,0 +1,25 @@
+# V83 — Shared gang vehicle driving leases
+
+## What is now integrated
+V83 extends the existing owned-vehicle lease rather than creating a parallel client-only driving API. An owner-issued V82 access key and owner-confirmed handover are prerequisites. The delegated member then calls the same production routes as the legal owner:
+- POST /vehicles/{vehicle_id}/spawn
+- POST /vehicles/{vehicle_id}/state
+- POST /vehicles/{vehicle_id}/damage
+- POST /vehicles/{vehicle_id}/store
+- PATCH /vehicles/{vehicle_id}/lock (with the current lease token for a delegated driver)
+
+## Server-side authorization
+- Legal title remains with the contributor; owner_account_id is never rewritten.
+- Spawn requires an active V82 handover-confirmed booking, active owner key, active gang membership, available V81 fleet status, stored vehicle, no active owner lease, no impound and no auction.
+- The existing random vehicle lease token is returned to the delegated driver. Only its SHA-256 hash is stored in the V83 authorization table.
+- Every state, collision, store and lock operation revalidates the exact token, driver, active lease, booking, owner, key, fleet availability and gang membership.
+- Existing movement/speed/fuel/damage validation remains in force. Distance progression is credited to the actual driver account.
+- Driver leases renew for 90 seconds on accepted state/damage updates. A dropped client loses authority when the lease expires.
+- Owner can revoke immediately; driver can return/store the vehicle. Revocation, return or loss of membership closes the delegated lease and clears the vehicle token.
+- Sale/title transfer and maintenance changes fail closed on the next delegated operation.
+
+## Scope boundaries
+Vehicle customization, sale, insurance, servicing, impound release and ownership management remain owner-only. V83 does not grant access to those financial/title operations. It does not make a driver the vehicle owner.
+
+## Regression tests
+The V83 suite exercises the real spawn/state/damage/store endpoints, owner revoke, membership removal, competing owner spawn, legal-title preservation and rejection without an owner-confirmed handover.
