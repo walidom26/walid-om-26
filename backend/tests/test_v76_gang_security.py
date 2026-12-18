@@ -118,13 +118,16 @@ def test_lockdown_blocks_authoritative_hq_entry_until_leader_releases_it():
 
 def test_intrusion_alert_uses_server_accepted_position_and_is_rate_limited():
     leader_id, leader_headers, hq_no = create_gang("delta")
+    shared_member_id, _, shared_hq_no = create_gang("delta2")
+    assert shared_hq_no == hq_no
     stranger_id, stranger_headers = register("v76-intruder@test.invalid", "Intruder")
     target_gang_id = client.get("/v76/gangs/security", headers=leader_headers).json()["gang_id"]
     from app.v76_gang_security import HQ_ENTRANCES
     target_x, target_z = HQ_ENTRANCES[hq_no]
 
-    # A gang member is not an intruder at their own HQ entrance.
+    # Members of any private gang room assigned to this same physical HQ share the outer entrance.
     assert gang_security_presence_check(leader_id, target_x, 0.8, target_z) is None
+    assert gang_security_presence_check(shared_member_id, target_x, 0.8, target_z) is None
 
     alert = gang_security_presence_check(stranger_id, target_x, 0.8, target_z)
     assert alert is not None and alert["hq_no"] == hq_no
