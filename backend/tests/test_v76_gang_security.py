@@ -80,7 +80,9 @@ def test_security_overview_camera_view_controls_and_audit_are_server_owned():
 
 
 def test_patrol_assignments_validate_routes_and_are_persisted():
-    _, headers, _ = create_gang("bravo")
+    _, headers, hq_no = create_gang("bravo")
+    _, shared_hq_headers, shared_hq_no = create_gang("bravo2")
+    assert shared_hq_no == hq_no
     assigned = client.patch("/v76/gangs/security/guards/gate/patrol", headers=headers,
         json={"route_key": "entrance", "status": "paused"})
     assert assigned.status_code == 200, assigned.text
@@ -93,6 +95,9 @@ def test_patrol_assignments_validate_routes_and_are_persisted():
     overview = client.get("/v76/gangs/security", headers=headers).json()
     guard = next(item for item in overview["guards"] if item["guard_key"] == "gate")
     assert guard["route_key"] == "entrance" and guard["status"] == "paused"
+    shared_overview = client.get("/v76/gangs/security", headers=shared_hq_headers).json()
+    shared_guard = next(item for item in shared_overview["guards"] if item["guard_key"] == "gate")
+    assert shared_guard["route_key"] == "entrance" and shared_guard["status"] == "paused"
     assert any(item["event_type"] == "patrol_assignment" for item in overview["recent_events"])
 
 
