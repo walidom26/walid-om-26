@@ -119,7 +119,7 @@ assert "start_v42_self_resignation(_resignation_reason)" in ui
 assert "confirm_v42_self_resignation(_resignation_intent_id)" in ui
 assert "member.on_duty" in v42_source and "has_active_faction_vehicle(account.id, db)" in v42_source
 assert "confirm_after=now + timedelta(seconds=20)" in v42_source
-assert 'reason=reason' in v42_source and 'intent["reason"]' in v42_source
+assert 'reason=reason' in v42_source and "intent['reason']" in v42_source
 print("PASS: V29 wallet resignation cannot bypass V42's 20-second double confirmation or service/vehicle gates")
 
 assert 'key = data.document_type' in backend
