@@ -70,6 +70,7 @@ def authorize_vehicle_lease(db, row, account_id: int, lease_token: str, now: int
         return "owner"
     token_hash = hashlib.sha256(lease_token.encode("utf-8")).hexdigest()
     lease = _one(db, """SELECT l.*,b.status AS booking_status,b.expires_at AS booking_expires,
+        b.driver_id AS booking_driver,b.owner_id AS booking_owner,b.key_id AS booking_key,
         k.status AS key_status,k.owner_id AS key_owner,k.grantee_id AS key_driver,
         f.status AS fleet_status,f.withdrawn_at,m.active AS member_active,
         v.owner_account_id AS current_owner
@@ -86,6 +87,9 @@ def authorize_vehicle_lease(db, row, account_id: int, lease_token: str, now: int
         return None
     valid = (
         lease["booking_status"] == "active_driving"
+        and int(lease["booking_driver"]) == int(account_id)
+        and int(lease["booking_owner"]) == int(row.owner_account_id)
+        and int(lease["booking_key"]) == int(lease["key_id"])
         and int(lease["booking_expires"]) > now
         and lease["key_status"] == "active"
         and int(lease["key_owner"]) == int(lease["owner_id"])
