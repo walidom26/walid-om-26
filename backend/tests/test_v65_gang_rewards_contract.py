@@ -94,11 +94,12 @@ def test_v65_reward_worker_is_registered_in_the_live_backend():
 
 
 def test_raw_diamond_smuggling_loot_and_dangerous_buyer_are_end_to_end_wired():
-    root = Path(__file__).resolve().parents[2]
-    backend = (root / "app" / "v64_gang_system.py").read_text(encoding="utf-8")
-    rewards = (root / "app" / "v65_gang_rewards.py").read_text(encoding="utf-8")
-    client = (root.parent / "scripts" / "systems" / "api_client.gd").read_text(encoding="utf-8")
-    main = (root.parent / "scripts" / "main.gd").read_text(encoding="utf-8")
+    project_root = Path(__file__).resolve().parents[2]
+    backend_root = project_root / "backend"
+    backend = (backend_root / "app" / "v64_gang_system.py").read_text(encoding="utf-8")
+    rewards = (backend_root / "app" / "v65_gang_rewards.py").read_text(encoding="utf-8")
+    client = (project_root / "scripts" / "systems" / "api_client.gd").read_text(encoding="utf-8")
+    main = (project_root / "scripts" / "main.gd").read_text(encoding="utf-8")
     assert "item_id='raw_diamond'" in rewards
     assert "player_states WHERE account_id=:a" in backend
     assert "item_id='raw_diamond'" in backend
