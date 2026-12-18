@@ -552,13 +552,13 @@ require("if not PermissionManager.debug_override_active:" in qa_panel and "Permi
 print("WISE CITY opt-in faction QA integrity checks passed.")
 
 
-# Gang turf capture has real orange world markers and calls the authoritative capture endpoint.
-require("func _build_gang_territory_zones()" in main_gd, "gang territory markers are created in the world")
-for territory in ["harbor_yard", "desert_relay", "north_market"]:
-    require(f'"key":"{territory}"' in main_gd, f"gang territory marker exists: {territory}")
-require('"gang_turf_capture"' in main_gd and "ApiClient.capture_gang_territory(territory_key)" in main_gd, "gang zone activation invokes server territory capture")
-require('Color("#FF6D00"), "gang", 3, "gang_turf"' in main_gd, "gang territory zones use orange rank-gated faction access")
-print("WISE CITY gang territory interaction integrity checks passed.")
+# Gang PvE activity sites are separate from the three fixed public capture circles.
+require("func _build_gang_activity_sites()" in main_gd, "independent gang activity sites are created in the world")
+for site in ["industrial_complex", "smuggling_route", "resource_yard"]:
+    require(f'"key":"{site}"' in main_gd, f"independent gang activity site exists: {site}")
+require('"gang_activity_site"' in main_gd and "ApiClient.v64_gang_activity_sites()" in main_gd, "gang activity markers open the authoritative activity catalog")
+require('"harbor_yard"' not in main_gd and '"desert_relay"' not in main_gd and '"north_market"' not in main_gd, "public capture circles are not duplicated as gang territories")
+print("WISE CITY gang activity and public capture separation checks passed.")
 
 
 # Commercial P2P trade marker opens the existing dual-confirmation garage workflow; theatre gets a yellow stage zone.
