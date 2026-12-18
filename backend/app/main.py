@@ -2171,7 +2171,7 @@ async def world_socket(websocket: WebSocket, room: str):
                 if now-current.get("gang_security_check_at",0.0)>=1.0:
                     current["gang_security_check_at"]=now
                     alert=await asyncio.to_thread(gang_security_presence_check,account_id,
-                        float(state["x"]),float(state["z"]))
+                        float(state["x"]),float(state["y"]),float(state["z"]))
                     if alert:
                         await live_world.send(websocket,{"type":"gang_security_notice",
                             "code":"restricted_entrance_logged","hq_no":alert["hq_no"]})
