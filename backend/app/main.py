@@ -2637,6 +2637,32 @@ def _lock_auction_profiles(db: Session, account_ids: list[int]) -> dict[int, Pro
     return {row.account_id: row for row in rows}
 
 
+def _auction_escrow_integrity_error(row: AuctionListing) -> Optional[str]:
+    """Fail closed on malformed legacy auction rows before moving escrow money."""
+    try:
+        start_price = int(row.start_price)
+        highest_bid = int(row.highest_bid)
+        buy_now_price = int(row.buy_now_price)
+    except (TypeError, ValueError, OverflowError):
+        return "Auction price data is invalid; administrator review required"
+    if start_price <= 0 or start_price > 10_000_000:
+        return "Auction start price is invalid; administrator review required"
+    if highest_bid < 0 or highest_bid > 10_000_000:
+        return "Auction escrow amount is invalid; administrator review required"
+    if buy_now_price < 0 or buy_now_price > 10_000_000:
+        return "Auction buy-now amount is invalid; administrator review required"
+    if row.highest_bidder_id is None and highest_bid != 0:
+        return "Auction escrow has no bidder; administrator review required"
+    if row.highest_bidder_id is not None:
+        if int(row.highest_bidder_id) == int(row.seller_id):
+            return "Auction seller cannot own the escrow bid; administrator review required"
+        if highest_bid < start_price:
+            return "Auction escrow is below its starting price; administrator review required"
+    if buy_now_price and buy_now_price < start_price:
+        return "Auction buy-now price is below its starting price; administrator review required"
+    return None
+
+
 @app.post("/auction/listings")
 def auction_create(data:AuctionCreateIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     if data.item_type=="vehicle":
@@ -2669,6 +2695,9 @@ def auction_bid(listing_id:int,data:AuctionBidIn,account:Account=Depends(current
     now=int(time.time())
     if not row or row.status!="open" or row.ends_at<=now:
         raise HTTPException(404,"Auction is closed")
+    integrity_error = _auction_escrow_integrity_error(row)
+    if integrity_error:
+        raise HTTPException(409, integrity_error)
     if row.seller_id==account.id:
         raise HTTPException(400,"Cannot bid on own listing")
     seller_account=db.get(Account,row.seller_id)
@@ -2711,7 +2740,12 @@ def auction_bid(listing_id:int,data:AuctionBidIn,account:Account=Depends(current
 def auction_buy_now(listing_id:int,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     row=db.scalar(select(AuctionListing).where(AuctionListing.id==listing_id).with_for_update())
     now=int(time.time())
-    if not row or row.status!="open" or row.ends_at<=now or row.buy_now_price<=0:
+    if not row or row.status!="open" or row.ends_at<=now:
+        raise HTTPException(404,"Buy-now unavailable")
+    integrity_error = _auction_escrow_integrity_error(row)
+    if integrity_error:
+        raise HTTPException(409, integrity_error)
+    if row.buy_now_price <= 0:
         raise HTTPException(404,"Buy-now unavailable")
     if row.seller_id==account.id:
         raise HTTPException(400,"Cannot buy own listing")
@@ -2833,6 +2867,11 @@ def settle_expired_auctions(actor:Account=Depends(admin_account),db:Session=Depe
     for listing_id in listing_ids:
         row=db.scalar(select(AuctionListing).where(AuctionListing.id==listing_id).with_for_update())
         if not row or row.status!="open" or row.ends_at>now:
+            continue
+        integrity_error = _auction_escrow_integrity_error(row)
+        if integrity_error:
+            row.status="review_required"
+            settled.append({"listing_id":row.id,"status":"review_required","reason":integrity_error})
             continue
         vehicle=None
         property_row=None
@@ -3171,6 +3210,9 @@ def cancel_auction(listing_id:int,account:Account=Depends(current_account),db:Se
     row=db.scalar(select(AuctionListing).where(AuctionListing.id==listing_id).with_for_update())
     if not row or row.seller_id!=account.id or row.status!="open":
         raise HTTPException(404,"Your open auction was not found")
+    integrity_error = _auction_escrow_integrity_error(row)
+    if integrity_error:
+        raise HTTPException(409, integrity_error)
     vehicle=None
     if row.item_type=="vehicle":
         vehicle=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==int(row.item_ref)).with_for_update())
