@@ -339,6 +339,7 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
     def gang_entry(account=Depends(current_account), db=Depends(db_dep)):
         m, rank = require_member(db, account.id)
         room = ensure_room(db, int(m["gang_id"]))
+        require_hq_location(db, account.id, int(m["gang_id"]))
         audit(db, int(m["gang_id"]), account.id, "room.entry", f"hq={room.hq_id};room={room.room_no}")
         db.commit()
         # No client-supplied gang id, room number or teleport destination is accepted.
