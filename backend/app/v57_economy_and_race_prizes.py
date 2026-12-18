@@ -52,7 +52,7 @@ class RaceAwardInput(BaseModel):
 
 
 def register_v57_economy(app: FastAPI, engine, SessionLocal, current_account,
-                         admin_account, Profile, WalletTransaction) -> None:
+                         admin_account, Profile, WalletTransaction, FactionMembership) -> None:
     EconomyBase.metadata.create_all(engine)
 
     @app.get("/v57/wallet")
