@@ -2657,8 +2657,9 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             gang_room_dashboard.call("show_status", "نتيجة التدريب", str(payload))
         "v64_gang_purchase":
             _ensure_gang_room_dashboard()
-            gang_room_dashboard.call("show_status", "المتجر", "تم تسجيل الشراء. جارٍ تحديث الأرصدة والفتحات.")
+            gang_room_dashboard.call("show_status", "المتجر", "تم تسجيل الشراء. جارٍ تحديث الأرصدة والفتحات والمخزون.")
             ApiClient.v64_gang_shop()
+            ApiClient.v64_gang_stock()
         "v64_gang_invite":
             _ensure_gang_room_dashboard()
             gang_room_dashboard.call("show_status", "دعوة عضو", "تم إرسال الدعوة. جارٍ تحديث قائمة الأعضاء.")
