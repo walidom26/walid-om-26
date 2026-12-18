@@ -170,7 +170,7 @@ func _build_owned() -> void:
         lock.text = "تحديث حالة القفل"
         lock.pressed.connect(func():
             var current := bool(property.get("locked", true))
-            var result: Dictionary = PROPERTY_SYSTEM.set_door(property, str(GameCore.profile.get("name","Citizen")), current)
+            var result: Dictionary = PROPERTY_SYSTEM.set_door(property, GameCore.get_property_actor_id(), current)
             _set_status("تم تحديث حالة الباب." if bool(result.get("ok",false)) else "تعذر تغيير حالة الباب: " + _reason_ar(str(result.get("reason","unknown"))))
             GameCore.save_local()
             _refresh()
