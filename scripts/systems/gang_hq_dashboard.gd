@@ -1,0 +1,218 @@
+extends CanvasLayer
+## Luxury mobile dashboard for the private V73 gang headquarters.
+signal exit_requested
+
+var _panel: PanelContainer
+var _status: Label
+var _amount: LineEdit
+var _training_id := 0
+var _activity_id := 0
+var _inside := false
+var _activity_key := "resources"
+
+
+func _ready() -> void:
+	layer = 35
+	_build_ui()
+	visible = false
+	ApiClient.request_finished.connect(_on_api_result)
+
+
+func open_hq() -> void:
+	_inside = true
+	visible = true
+	_status.text = "جارٍ تحميل بيانات العصابة..."
+	ApiClient.fetch_v73_gang_hq()
+	ApiClient.fetch_v73_gang_leaderboards()
+	ApiClient.fetch_v73_gang_individual_leaderboards()
+
+
+func close_hq() -> void:
+	_inside = false
+	visible = false
+
+
+func _build_ui() -> void:
+	var root := Control.new()
+	root.name = "GangHQRoot"
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(root)
+	_panel = PanelContainer.new()
+	_panel.name = "LuxuryGangPanel"
+	_panel.anchor_left = 1.0
+	_panel.anchor_right = 1.0
+	_panel.anchor_top = 0.08
+	_panel.anchor_bottom = 0.92
+	_panel.offset_left = -330.0
+	_panel.offset_right = -12.0
+	_panel.offset_top = 0.0
+	_panel.offset_bottom = 0.0
+	root.add_child(_panel)
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color("#0f141e")
+	style.border_color = Color("#c7a15a")
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(16)
+	style.content_margin_left = 14
+	style.content_margin_right = 14
+	style.content_margin_top = 12
+	style.content_margin_bottom = 12
+	_panel.add_theme_stylebox_override("panel", style)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 7)
+	_panel.add_child(column)
+	var heading := Label.new()
+	heading.text = "WISE CITY  |  مقر العصابة"
+	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	heading.add_theme_color_override("font_color", Color("#e6c27a"))
+	heading.add_theme_font_size_override("font_size", 17)
+	column.add_child(heading)
+	_status = Label.new()
+	_status.text = "بانتظار بيانات الخادم"
+	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_status.add_theme_color_override("font_color", Color("#e6eaf0"))
+	column.add_child(_status)
+	var amount_row := HBoxContainer.new()
+	_amount = LineEdit.new()
+	_amount.placeholder_text = "المبلغ"
+	_amount.text = "500"
+	_amount.custom_minimum_size.x = 100
+	amount_row.add_child(_amount)
+	var deposit := _button("إيداع", "deposit")
+	amount_row.add_child(deposit)
+	var withdraw := _button("سحب", "withdraw")
+	amount_row.add_child(withdraw)
+	column.add_child(amount_row)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 6)
+	grid.add_theme_constant_override("v_separation", 6)
+	column.add_child(grid)
+	for spec in [
+		["المتجر: زي العصابة", "store_outfit"],
+		["شراء الذخيرة", "store_ammo"],
+		["بدء التدريب", "training_start"],
+		["اعتماد التدريب", "training_complete"],
+		["منطقة الموارد", "activity_resources"],
+		["منطقة التهريب", "activity_smuggling"],
+		["المنطقة الصناعية", "activity_industrial"],
+		["إنهاء النشاط", "activity_complete"],
+		["المكافأة اليومية", "daily"],
+		["تحديث التوب", "leaderboards"]
+	]:
+		var b := _button(spec[0], spec[1])
+		grid.add_child(b)
+	var bottom := HBoxContainer.new()
+	column.add_child(bottom)
+	var refresh := _button("تحديث", "refresh")
+	bottom.add_child(refresh)
+	var leave := _button("مغادرة المقر", "exit")
+	bottom.add_child(leave)
+
+
+func _button(caption: String, action: String) -> Button:
+	var button := Button.new()
+	button.text = caption
+	button.custom_minimum_size = Vector2(0, 38)
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.add_theme_color_override("font_color", Color("#f4ead6"))
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = Color("#263344")
+	normal.border_color = Color("#8f7545")
+	normal.set_border_width_all(1)
+	normal.set_corner_radius_all(8)
+	button.add_theme_stylebox_override("normal", normal)
+	button.pressed.connect(_on_action.bind(action))
+	return button
+
+
+func _on_action(action: String) -> void:
+	if not _inside:
+		return
+	match action:
+		"deposit":
+			var amount := _read_amount()
+			if amount > 0: ApiClient.deposit_v73_gang_vault(amount)
+		"withdraw":
+			var amount := _read_amount()
+			if amount > 0: ApiClient.withdraw_v73_gang_vault(amount)
+		"store_outfit":
+			ApiClient.purchase_v73_gang_item("gang_outfit")
+		"store_ammo":
+			ApiClient.purchase_v73_gang_item("ammo_bundle")
+		"training_start":
+			ApiClient.start_v73_gang_training()
+		"training_complete":
+			if _training_id > 0: ApiClient.complete_v73_gang_training(_training_id)
+			else: _status.text = "ابدأ جلسة التدريب أولاً."
+		"activity_resources":
+			_start_activity("resources")
+		"activity_smuggling":
+			_start_activity("smuggling")
+		"activity_industrial":
+			_start_activity("industrial")
+		"activity_complete":
+			if _activity_id > 0: ApiClient.complete_v73_gang_activity(_activity_id)
+			else: _status.text = "ابدأ نشاطاً أولاً."
+		"daily":
+			ApiClient.claim_v73_gang_daily_reward()
+		"leaderboards":
+			ApiClient.fetch_v73_gang_leaderboards()
+			ApiClient.fetch_v73_gang_individual_leaderboards()
+		"refresh":
+			ApiClient.fetch_v73_gang_hq()
+			ApiClient.fetch_v73_gang_leaderboards()
+		"exit":
+			exit_requested.emit()
+	_status.text = "تم إرسال الطلب إلى الخادم..."
+
+
+func _read_amount() -> int:
+	if not _amount.text.is_valid_int():
+		_status.text = "أدخل مبلغاً صحيحاً."
+		return 0
+	var amount := int(_amount.text)
+	if amount <= 0 or amount > 1000000:
+		_status.text = "المبلغ يجب أن يكون بين 1 و1,000,000."
+		return 0
+	return amount
+
+
+func _start_activity(key: String) -> void:
+	_activity_key = key
+	ApiClient.start_v73_gang_activity(key)
+
+
+func _on_api_result(operation: String, success: bool, payload: Dictionary) -> void:
+	if not _inside:
+		return
+	if not success and operation.begins_with("v73_gang_"):
+		_status.text = "تعذر تنفيذ العملية: " + str(payload.get("detail", payload))
+		return
+	match operation:
+		"v73_gang_hq_state":
+			_status.text = "العصابة: %s | المقر %s | الغرفة %s\nالرتبة: %s | الأعضاء: %s" % [
+				str(payload.get("gang_name", "—")), str(payload.get("hq_no", "—")),
+				str(payload.get("room_no", "—")), str(payload.get("rank", "—")),
+				str((payload.get("members", []) as Array).size())]
+		"v73_gang_vault_deposit", "v73_gang_vault_withdraw":
+			_status.text = "تم تحديث الخزنة. رصيدك: %s | رصيد العصابة: %s" % [
+				str(payload.get("personal_cash", "—")), str(payload.get("gang_cash", "—"))]
+		"v73_gang_store_purchase":
+			_status.text = "تم الشراء وإضافة العنصر إلى مخزون العصابة."
+		"v73_gang_training_start":
+			_training_id = int(payload.get("training_id", payload.get("id", 0)))
+			_status.text = "بدأ التدريب. بعد إكمال التمرين اضغط اعتماد التدريب."
+		"v73_gang_training_complete":
+			_training_id = 0
+			_status.text = "اكتملت جلسة التدريب وتم اعتماد مكافأتها."
+		"v73_gang_activity_start":
+			_activity_id = int(payload.get("activity_id", payload.get("id", 0)))
+			_status.text = "بدأ النشاط. أكمل أهدافه الميدانية ثم اعتمد النتيجة."
+		"v73_gang_activity_complete":
+			_activity_id = 0
+			_status.text = "تم اعتماد النشاط ومكافآته."
+		"v73_gang_daily_claim":
+			_status.text = "تم استلام المكافأة اليومية."
+		"v73_gang_leaderboards", "v73_gang_individual_leaderboards":
+			_status.text = "تم تحديث لوحات الترتيب من بيانات الخادم."
