@@ -1,6 +1,7 @@
 """V80 gang membership lifecycle, rank authority, discipline and audit tests."""
 import os
 import tempfile
+import time
 from pathlib import Path
 
 _tmp = tempfile.TemporaryDirectory()
@@ -147,3 +148,30 @@ def test_leader_cannot_leave_without_transferring_leadership():
     response = client.post("/v80/gangs/leave", headers=leader_headers,
         json={"reason": "طلب مغادرة العصابة لأسباب شخصية"})
     assert response.status_code == 409
+
+
+def test_rejoin_in_same_second_advances_membership_generation():
+    gang_id, _, leader_headers, member_id, member_headers = setup_gang()
+    old_joined_at = int(time.time())
+    with SessionLocal() as db:
+        db.execute(text("""UPDATE v24_gang_members SET joined_at=:joined
+            WHERE gang_id=:gang AND account_id=:member"""),
+            {"joined": old_joined_at, "gang": gang_id, "member": member_id})
+        db.commit()
+
+    removed = client.post("/v80/gangs/members/remove", headers=leader_headers,
+        json={"account_id": member_id, "reason": "اختبار إبطال جلسة العضوية القديمة"})
+    assert removed.status_code == 200, removed.text
+
+    invite = client.post("/v80/gangs/invites", headers=leader_headers,
+        json={"account_id": member_id})
+    assert invite.status_code == 200, invite.text
+    accepted = client.post("/v80/gangs/invites/accept", headers=member_headers,
+        json={"invite_id": invite.json()["invite_id"]})
+    assert accepted.status_code == 200, accepted.text
+
+    with SessionLocal() as db:
+        new_joined_at = int(db.execute(text("""SELECT joined_at FROM v24_gang_members
+            WHERE gang_id=:gang AND account_id=:member AND active=1"""),
+            {"gang": gang_id, "member": member_id}).scalar_one())
+    assert new_joined_at > old_joined_at
