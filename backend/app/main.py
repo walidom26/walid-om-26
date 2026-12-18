@@ -5136,6 +5136,12 @@ def rp_emergency_history(incident_id: int, account: Account = Depends(current_ac
 from app.v28_civic import register_v28
 register_v28(app, engine, current_account, db_dep, Profile, WalletTransaction, FactionMembership, OwnedVehicle)
 
+# V29 server-authoritative identity, vehicle, faction work and property documents.
+from app.documents_v29 import register_v29
+register_v29(app, engine, current_account, db_dep, Profile, FactionMembership,
+             FactionActionLog, FactionLeave, OwnedVehicle, OwnedProperty,
+             BusinessOwnership, PlayerLicense)
+
 # V39: playable mechanic workshop and taxi dispatch, billing and trip records.
 from app.v39_services import register_v39
 register_v39(app, engine, current_account, db_dep, Profile, WalletTransaction, FactionMembership, OwnedVehicle)
