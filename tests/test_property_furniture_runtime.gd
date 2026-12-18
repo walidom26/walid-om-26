@@ -43,9 +43,9 @@ func _run() -> void:
 
     var renderer := RENDERER.new()
     root.add_child(renderer)
-    renderer.configure(property)
+    renderer.call("configure", property)
     await process_frame
-    _expect(renderer.get_visual_count() == 2, "3D renderer should instantiate all placed furniture models")
+    _expect(int(renderer.call("get_visual_count")) == 2, "3D renderer should instantiate all placed furniture models")
     var removed := SYSTEM.remove_placed_furniture(property, "owner", uid)
     _expect(bool(removed.get("ok", false)), "removing a placed item should succeed")
     _expect(not property.furniture_inventory.is_empty(), "removed furniture should return to inventory")
