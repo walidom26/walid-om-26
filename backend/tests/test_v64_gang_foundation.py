@@ -168,7 +168,7 @@ def test_training_rewards_require_the_exact_assigned_room_station():
 
 def test_raw_diamond_buyer_is_at_the_smuggling_activity_site():
     assert DIAMOND_BUYER_POSITION == ACTIVITY_SITES["smuggling_route"]["world_position"]
-    assert DIAMOND_BUYER_POSITION == [-5600.0, 1300.0]
+    assert DIAMOND_BUYER_POSITION == [-3400.0, 2400.0]
 
 
 
