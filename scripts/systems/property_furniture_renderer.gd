@@ -127,6 +127,16 @@ func set_preview_transform(room_id: String, local_position: Vector3, rotation_y:
     _preview.scale = Vector3.ONE * scale_value
     return {"ok": true, "position": local_position, "rotation_y": rotation_y, "scale": scale_value}
 
+func change_preview_room(room_id: String) -> Dictionary:
+    if not is_instance_valid(_preview):
+        return {"ok": false, "reason": "preview_not_active"}
+    return set_preview_transform(room_id, _preview.position, _preview_rotation, _preview_scale)
+
+func adjust_preview_scale(delta: float = 0.1) -> Dictionary:
+    if not is_instance_valid(_preview) or not is_finite(delta):
+        return {"ok": false, "reason": "preview_not_active"}
+    var next_scale := clampf(_preview_scale + delta, 0.5, 1.5)
+    return set_preview_transform(_preview_room_id, _preview.position, _preview_rotation, next_scale)
 func rotate_preview(step_degrees: float = 15.0) -> void:
     if is_instance_valid(_preview) and is_finite(step_degrees):
         _preview_rotation = fposmod(_preview_rotation + deg_to_rad(step_degrees), TAU)
@@ -172,6 +182,7 @@ func _apply_preview_material(node: Node) -> void:
         ghost.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
         ghost.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
         (node as MeshInstance3D).material_override = ghost
+        (node as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     for child in node.get_children():
         _apply_preview_material(child)
 
