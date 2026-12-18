@@ -2515,7 +2515,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             _online_feedback("تم تغيير حالة العالم على الخادم والمشهد.")
         "v26_incident_create": _online_feedback("تم إنشاء حادثة خادمية وستظهر للاعبين المتصلين: " + str(payload))
         "v64_gang_activity_sites":
-            var sites: Array = payload.get("sites", [])
+            var sites: Variant = payload.get("sites", {})
             _set_status("مواقع أنشطة العصابات المستقلة: " + str(sites))
         "v64_gang_shop":
             _ensure_gang_room_dashboard()
