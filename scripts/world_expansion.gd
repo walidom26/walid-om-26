@@ -2185,7 +2185,7 @@ func _create_gang_activity_sites() -> void:
 			buyer.set_meta("server_sale_radius_m", 15.0)
 			add_child(buyer)
 			var buyer_zone := INTERACTION_ZONE_CATALOG.make_custom_zone(self,
-				"GangRawDiamondBuyer", "تاجر الألماس الخام", "gang_diamond_buyer",
+				"GangRawDiamondBuyer", "تاجر الألماس الخام", "gang_diamond_sale",
 				Color("#D4AF37"), "", 1, "", buyer.global_position,
 				{"site_key":"smuggling_route"}, "D")
 			if is_instance_valid(buyer_zone):
