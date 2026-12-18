@@ -291,7 +291,7 @@ func _commit_placement() -> void:
     else:
         result = GameCore.move_property_furniture(_property_id, _selected_uid(), room_id, local_position, _rotation_y)
     if bool(result.get("ok", false)):
-        var rebuilt: Node3D = GameCore.attach_property_furniture_renderer(_renderer.get_parent() as Node3D, _property_id)
+        var rebuilt: Node3D = _root.call("refresh_property_furniture_scene", _property_id) as Node3D
         _renderer = rebuilt
         _set_status("تم حفظ موضع الأثاث وإعادة بناء المشهد.")
         _refresh_choices()
