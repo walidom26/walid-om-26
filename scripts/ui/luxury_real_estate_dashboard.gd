@@ -2,12 +2,14 @@ extends CanvasLayer
 ## Mobile-first real-estate dashboard. Purchases route through GameCore's
 ## validated property service; the catalogue is display data, not ownership state.
 
+const PROPERTY_SYSTEM = preload("res://scripts/systems/property_system.gd")
+
 const OFFERS := [
-    {"id":"APT_DOWNTOWN_01","name":"شقة رويال — وسط المدينة","area":"وسط المدينة","kind":"شقة فاخرة","price":850000,"size":"145 م²","rooms":"3 غرف","model":"res://assets/models/buildings/apartment_blocks/apartment-block-01.glb"},
-    {"id":"APT_BUSINESS_02","name":"شقة بريميوم — الحي التجاري","area":"الحي التجاري","kind":"شقة تنفيذية","price":1120000,"size":"180 م²","rooms":"4 غرف","model":"res://assets/models/buildings/apartment_blocks/apartment-block-02.glb"},
-    {"id":"VILLA_ROYAL_01","name":"فيلا رويال — الحي الراقي","area":"الحي الراقي","kind":"فيلا مستقلة","price":2500000,"size":"420 م²","rooms":"6 غرف","model":"res://assets/models/buildings/generated_modern_apartment/modern_apartment_building_retextured.glb"},
-    {"id":"SHOP_COMMERCIAL_01","name":"محل تجاري — الشارع الرئيسي","area":"المنطقة التجارية","kind":"محل تجاري","price":1200000,"size":"95 م²","rooms":"واجهة + مخزن","model":"res://assets/models/user_pack/costa_vista_cc0/models/props/cafe_table.glb"},
-    {"id":"OFFICE_EXEC_01","name":"مكتب تنفيذي — أبراج الأعمال","area":"حي الأعمال","kind":"مكتب فاخر","price":950000,"size":"120 م²","rooms":"3 مكاتب","model":"res://assets/models/generated/interiors/ergonomic_office_chair.glb"}
+    {"id":"APT_DOWNTOWN_01","name":"شقة رويال — وسط المدينة","area":"وسط المدينة","kind":"شقة فاخرة","price":850000,"size":"145 م²","rooms":"3 غرف"},
+    {"id":"APT_BUSINESS_02","name":"شقة بريميوم — الحي التجاري","area":"الحي التجاري","kind":"شقة تنفيذية","price":1120000,"size":"180 م²","rooms":"4 غرف"},
+    {"id":"VILLA_ROYAL_01","name":"فيلا رويال — الحي الراقي","area":"الحي الراقي","kind":"فيلا مستقلة","price":2500000,"size":"420 م²","rooms":"6 غرف"},
+    {"id":"SHOP_COMMERCIAL_01","name":"محل تجاري — الشارع الرئيسي","area":"المنطقة التجارية","kind":"محل تجاري","price":1200000,"size":"95 م²","rooms":"واجهة + مخزن"},
+    {"id":"OFFICE_EXEC_01","name":"مكتب تنفيذي — أبراج الأعمال","area":"حي الأعمال","kind":"مكتب فاخر","price":950000,"size":"120 م²","rooms":"3 مكاتب"}
 ]
 
 var _root: Node
@@ -123,12 +125,12 @@ func _build_market() -> void:
         box.add_theme_constant_override("separation", 5)
         card.add_child(box)
         var name := Label.new()
-        name.text = str(offer.name)
+        name.text = str(offer.get("name", ""))
         name.add_theme_font_size_override("font_size", 16)
         name.add_theme_color_override("font_color", Color("#F0D58A"))
         box.add_child(name)
         var details := Label.new()
-        details.text = "%s  •  %s  •  %s\nالسعر: WC$ %s" % [str(offer.kind),str(offer.area),str(offer.size),_format_money(int(offer.price))]
+        details.text = "%s  •  %s  •  %s\nالسعر: WC$ %s" % [str(offer.kind),str(offer.area),str(offer.size),_format_money(int(offer.get("price", 0)))]
         details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
         box.add_child(details)
         var actions := HBoxContainer.new()
@@ -141,10 +143,10 @@ func _purchase_button(parent: HBoxContainer, offer: Dictionary, method: String, 
     button.text = label
     button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     button.pressed.connect(func():
-        if not is_instance_valid(_root) or not _root.has_method("get"):
+        if not is_instance_valid(_root):
             _set_status("خدمة اللعبة غير متاحة.")
             return
-        var result: Dictionary = GameCore.purchase_property(str(offer.id), str(offer.name), int(offer.price), method)
+        var result: Dictionary = GameCore.purchase_property(str(offer.get("id", "")), str(offer.get("name", "")), int(offer.get("price", 0)), method)
         if bool(result.get("ok", false)):
             _set_status("تم تسجيل الملكية محلياً. احتفظ بنسخة الحفظ؛ اعتماد الملكية الجماعية يتطلب الخادم.")
             _refresh()
@@ -174,7 +176,7 @@ func _build_owned() -> void:
         lock.text = "تحديث حالة القفل"
         lock.pressed.connect(func():
             var current := bool(property.get("locked", true))
-            var result: Dictionary = WisePropertySystem.set_door(property, str(GameCore.profile.get("name","Citizen")), current)
+            var result: Dictionary = PROPERTY_SYSTEM.set_door(property, str(GameCore.profile.get("name","Citizen")), current)
             _set_status("تم تحديث حالة الباب." if bool(result.get("ok",false)) else "تعذر تغيير حالة الباب: " + _reason_ar(str(result.get("reason","unknown"))))
             GameCore.save_local()
             _refresh()
