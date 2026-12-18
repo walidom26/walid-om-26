@@ -59,7 +59,7 @@ func register_zone(config: Dictionary) -> void:
 		var pending_state: Dictionary = _pending_owner_states[zone_id]
 		_pending_owner_states.erase(zone_id)
 		_apply_owner_state(zone_id, str(pending_state.get("team_key", "")),
-			pending_state.get("owner_metadata", {}), false)
+			pending_state.get("owner_metadata", {}), _is_authority())
 
 
 func bind_zone_area(area: Area3D, zone_id: String) -> void:
