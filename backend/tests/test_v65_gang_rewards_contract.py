@@ -88,6 +88,7 @@ def test_surprises_and_daily_member_claims_have_unique_daily_keys():
 def test_v65_reward_worker_is_registered_in_the_live_backend():
     root = Path(__file__).resolve().parents[1]
     economy = (root / "app" / "v57_economy_and_race_prizes.py").read_text(encoding="utf-8")
+    rewards = (root / "app" / "v65_gang_rewards.py").read_text(encoding="utf-8")
     assert "from app.v65_gang_rewards import register_v65_gang_rewards" in economy
     assert "register_v65_gang_rewards(app, engine, SessionLocal" in economy
     assert "class RewardWorkerLease" in rewards
