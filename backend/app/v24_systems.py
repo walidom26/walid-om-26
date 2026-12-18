@@ -184,13 +184,15 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
         # against the persisted server position before consuming ammunition or recording damage.
         profile_model = __import__('app.main', fromlist=['Profile']).Profile
         for safe_account_id in (account.id, data.target_id):
-            safe_profile = db.scalar(select(profile_model).where(profile_model.account_id == safe_account_id))
+            safe_profile = db.execute(text(
+                "SELECT last_x,last_y,last_z FROM profiles WHERE account_id=:a"),
+                {"a": safe_account_id}).mappings().first()
             if safe_profile is not None:
                 for hq_index in range(6):
                     safe_y = -3150.0 - float(hq_index) * 110.0
-                    if (abs(float(safe_profile.last_y) - safe_y) <= 12.0
-                            and abs(float(safe_profile.last_x)) <= 29.0
-                            and abs(float(safe_profile.last_z)) <= 34.0):
+                    if (abs(float(safe_profile["last_y"]) - safe_y) <= 12.0
+                            and abs(float(safe_profile["last_x"])) <= 29.0
+                            and abs(float(safe_profile["last_z"])) <= 34.0):
                         raise HTTPException(403, "Combat is disabled inside private gang headquarters")
         l=one(db,"SELECT * FROM v24_loadouts WHERE account_id=:a",a=account.id)
         if not l or l["weapon_id"]!=data.weapon_id or l["ammo"]<1: raise HTTPException(409,"No authorized ammo or loadout")
