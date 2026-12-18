@@ -1566,7 +1566,7 @@ func finalize_v78_gang_war(war_id: int) -> Error:
 func fetch_v79_treasury_requests() -> Error:
     return _send("v79_treasury_list", "/v79/gangs/treasury/requests", HTTPClient.METHOD_GET, {}, true)
 
-func request_v79_treasury_withdrawal(amount: int, reason: String) -> Error:
+func create_v79_treasury_request(amount: int, reason: String) -> Error:
     if amount <= 0 or amount > 1000000 or reason.strip_edges().length() < 8 or reason.strip_edges().length() > 180:
         return ERR_INVALID_PARAMETER
     return _send("v79_treasury_request", "/v79/gangs/treasury/requests", HTTPClient.METHOD_POST,
