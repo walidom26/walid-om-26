@@ -1723,3 +1723,12 @@ func v65_server_activity_complete(gang_id: int, actor_account_id: int, site_key:
     if server_token.length() < 32 or gang_id <= 0 or actor_account_id <= 0 or event_id.length() < 12:
         return ERR_INVALID_PARAMETER
     return _send("v65_gang_activity_complete", "/internal/v65/gangs/activity/complete", HTTPClient.METHOD_POST, {"event_id":event_id,"gang_id":gang_id,"actor_account_id":actor_account_id,"site_key":site_key,"outcome":outcome}, false, PackedStringArray(["X-Wise-Game-Server-Token: " + server_token]))
+
+
+func v64_gang_stock() -> Error:
+    return _send("v64_gang_stock", "/v64/gangs/stock", HTTPClient.METHOD_GET, {}, true)
+
+func v64_gang_stock_withdraw(item_key: String, quantity: int = 1) -> Error:
+    if item_key.strip_edges().length() < 2 or quantity < 1 or quantity > 100:
+        return ERR_INVALID_PARAMETER
+    return _send("v64_gang_stock_withdraw", "/v64/gangs/stock/withdraw", HTTPClient.METHOD_POST, {"item_key":item_key,"quantity":quantity}, true)
