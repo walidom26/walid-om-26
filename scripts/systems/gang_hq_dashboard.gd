@@ -121,7 +121,7 @@ func _build_ui() -> void:
 		["المتجر: زي العصابة", "store_outfit"],
 		["شراء الذخيرة", "store_ammo"],
 		["بدء التدريب", "training_start"],
-		["اعتماد التدريب", "training_complete"],
+		["اعتماد الحضور", "training_complete"],
 		["منطقة الموارد", "activity_resources"],
 		["منطقة التهريب", "activity_smuggling"],
 		["المنطقة الصناعية", "activity_industrial"],
