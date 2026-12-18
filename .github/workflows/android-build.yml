@@ -137,6 +137,8 @@ jobs:
           test -f android/build/gradlew
           test -s android/.build_version
           grep -qx "$template_version" android/.build_version
+          test -f android/build/gradle/wrapper/gradle-wrapper.properties
+          grep -q 'downloads.gradle.org/distributions/' android/build/gradle/wrapper/gradle-wrapper.properties
 
       - name: Install pinned Godot LiveKit Android GDExtension
         run: python tools/fetch_godot_livekit.py
