@@ -9,6 +9,8 @@ var _training_id := 0
 var _activity_id := 0
 var _inside := false
 var _activity_key := "resources"
+var _activity_objectives: Array = []
+var _current_objective_key := ""
 
 
 func _ready() -> void:
@@ -96,7 +98,8 @@ func _build_ui() -> void:
 		["منطقة الموارد", "activity_resources"],
 		["منطقة التهريب", "activity_smuggling"],
 		["المنطقة الصناعية", "activity_industrial"],
-		["إنهاء النشاط", "activity_complete"],
+		["تأكيد الهدف الحالي", "activity_objective"],
+		["إنهاء النشاط واستلام المكافأة", "activity_complete"],
 		["المكافأة اليومية", "daily"],
 		["تحديث التوب", "leaderboards"]
 	]:
@@ -151,6 +154,11 @@ func _on_action(action: String) -> void:
 			_start_activity("smuggling")
 		"activity_industrial":
 			_start_activity("industrial")
+		"activity_objective":
+			if _activity_id > 0 and not _current_objective_key.is_empty():
+				ApiClient.complete_v73_gang_activity_objective(_activity_id, _current_objective_key)
+			else:
+				_status.text = "لا يوجد هدف ميداني نشط."
 		"activity_complete":
 			if _activity_id > 0: ApiClient.complete_v73_gang_activity(_activity_id)
 			else: _status.text = "ابدأ نشاطاً أولاً."
@@ -183,6 +191,12 @@ func _start_activity(key: String) -> void:
 	ApiClient.start_v73_gang_activity(key)
 
 
+func _set_activity_waypoint(objective: Dictionary) -> void:
+	var world := get_tree().get_first_node_in_group("world_expansion")
+	if is_instance_valid(world) and world.has_method("set_gang_activity_waypoint"):
+		world.call("set_gang_activity_waypoint", objective)
+
+
 func _on_api_result(operation: String, success: bool, payload: Dictionary) -> void:
 	if not _inside:
 		return
@@ -208,9 +222,30 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 			_status.text = "اكتملت جلسة التدريب وتم اعتماد مكافأتها."
 		"v73_gang_activity_start":
 			_activity_id = int(payload.get("activity_id", payload.get("id", 0)))
-			_status.text = "بدأ النشاط. أكمل أهدافه الميدانية ثم اعتمد النتيجة."
+			_activity_objectives = payload.get("objectives", []) if payload.get("objectives", []) is Array else []
+			_current_objective_key = ""
+			if not _activity_objectives.is_empty():
+				var first_objective: Dictionary = _activity_objectives[0]
+				_current_objective_key = str(first_objective.get("key", ""))
+				_set_activity_waypoint(first_objective)
+				_status.text = "بدأ النشاط. توجه إلى الهدف الأول: " + str(first_objective.get("title", ""))
+			else:
+				_status.text = "بدأ النشاط، لكن لم تصل أهدافه من الخادم."
+		"v73_gang_activity_objective":
+			var next_objective: Dictionary = payload.get("next_objective", {}) if payload.get("next_objective", {}) is Dictionary else {}
+			if next_objective.is_empty():
+				_current_objective_key = ""
+				_set_activity_waypoint({})
+				_status.text = "اكتملت جميع الأهداف الميدانية. انتظر المدة المطلوبة ثم استلم المكافأة."
+			else:
+				_current_objective_key = str(next_objective.get("key", ""))
+				_set_activity_waypoint(next_objective)
+				_status.text = "تم اعتماد الهدف. توجه إلى: " + str(next_objective.get("title", ""))
 		"v73_gang_activity_complete":
 			_activity_id = 0
+			_activity_objectives.clear()
+			_current_objective_key = ""
+			_set_activity_waypoint({})
 			_status.text = "تم اعتماد النشاط ومكافآته."
 		"v73_gang_daily_claim":
 			_status.text = "تم استلام المكافأة اليومية."
