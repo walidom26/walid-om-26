@@ -95,6 +95,7 @@ def test_gang_membership_management_and_stock_are_wired_to_the_client():
     backend = (ROOT / "backend/app/v64_gang_system.py").read_text(encoding="utf-8")
     api = (ROOT / "scripts/systems/api_client.gd").read_text(encoding="utf-8")
     dashboard = (ROOT / "scripts/systems/gang_room_dashboard.gd").read_text(encoding="utf-8")
+    main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
     assert '"/v64/gangs/members/invite"' in backend
     assert '"/v64/gangs/members/remove"' in backend
     assert '"/v64/gangs/leader/transfer"' in backend
