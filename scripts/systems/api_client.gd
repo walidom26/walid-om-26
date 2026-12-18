@@ -1899,3 +1899,16 @@ func release_v82_fleet_booking(booking_id: int, reason: String = "") -> Error:
         return ERR_INVALID_PARAMETER
     return _send("v82_fleet_release", "/v82/gangs/fleet/release", HTTPClient.METHOD_POST,
         {"booking_id":booking_id,"reason":reason.strip_edges()}, true)
+
+
+# V83 shared gang vehicle driving lease; owner-only financial/title routes remain unchanged.
+func revoke_v83_shared_driver(vehicle_id: int, reason: String) -> Error:
+    if vehicle_id <= 0 or reason.strip_edges().length() < 8:
+        return ERR_INVALID_PARAMETER
+    return _send("v83_driver_revoke", "/v83/gangs/fleet/driver/revoke", HTTPClient.METHOD_POST,
+        {"vehicle_id":vehicle_id,"reason":reason.strip_edges()}, true)
+
+func fetch_v83_active_driver(vehicle_id: int) -> Error:
+    if vehicle_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v83_driver_active", "/v83/gangs/fleet/driver/active?vehicle_id=%d" % vehicle_id,
+        HTTPClient.METHOD_GET, {}, true)
