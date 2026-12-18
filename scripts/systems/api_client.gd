@@ -1554,6 +1554,15 @@ func reject_v77_gang_war(war_id: int) -> Error:
     if war_id <= 0: return ERR_INVALID_PARAMETER
     return _send("v77_gang_war_reject", "/v77/gangs/wars/" + str(war_id) + "/reject", HTTPClient.METHOD_POST, {}, true)
 
+# V78: war score is read-only to clients; only the server's verified activity pipeline writes points.
+func fetch_v78_gang_war_score(war_id: int) -> Error:
+    if war_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v78_gang_war_score", "/v78/gangs/wars/" + str(war_id) + "/score", HTTPClient.METHOD_GET, {}, true)
+
+func finalize_v78_gang_war(war_id: int) -> Error:
+    if war_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v78_gang_war_finalize", "/v78/gangs/wars/" + str(war_id) + "/finalize", HTTPClient.METHOD_POST, {}, true)
+
 func fetch_v73_gang_active_activity() -> Error:
     return _send("v73_gang_active_activity", "/v73/gangs/activities/active", HTTPClient.METHOD_GET, {}, true)
 

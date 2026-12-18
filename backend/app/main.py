@@ -5284,3 +5284,7 @@ register_v77_gang_seasons(app, engine, current_account, db_dep)
 # V77: bilateral gang diplomacy and timed war declarations.
 from app.v77_gang_diplomacy import register_v77_gang_diplomacy
 register_v77_gang_diplomacy(app, engine, current_account, db_dep)
+
+# V78: score formal gang wars only from server-completed V73 field activities.
+from app.v78_gang_war_scoring import register_v78_gang_war_scoring
+register_v78_gang_war_scoring(app, engine, current_account, db_dep)

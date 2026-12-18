@@ -181,7 +181,9 @@ func _build_ui() -> void:
 		["إعلان حرب رسمية", "war_propose"],
 		["قبول إعلان الحرب", "war_accept"],
 		["رفض إعلان الحرب", "war_reject"],
-		["تحديث الدبلوماسية", "diplomacy_refresh"]
+		["تحديث الدبلوماسية", "diplomacy_refresh"],
+		["عرض نقاط الحرب المحددة", "war_score_refresh"],
+		["اعتماد النتيجة بعد انتهاء الحرب", "war_finalize"]
 	]:
 		var b := _button(spec[0], spec[1])
 		grid.add_child(b)
@@ -315,6 +317,12 @@ func _on_action(action: String) -> void:
 		"war_reject":
 			var war_reject_id := _read_positive_id(_diplomacy_record_id, "أدخل رقم إعلان الحرب.")
 			if war_reject_id > 0: ApiClient.reject_v77_gang_war(war_reject_id)
+		"war_score_refresh":
+			var score_war_id := _read_positive_id(_diplomacy_record_id, "أدخل رقم الحرب لعرض نقاطها.")
+			if score_war_id > 0: ApiClient.fetch_v78_gang_war_score(score_war_id)
+		"war_finalize":
+			var finalize_war_id := _read_positive_id(_diplomacy_record_id, "أدخل رقم الحرب المنتهية.")
+			if finalize_war_id > 0: ApiClient.finalize_v78_gang_war(finalize_war_id)
 		"diplomacy_refresh":
 			ApiClient.fetch_v77_gang_diplomacy()
 		"refresh":
@@ -512,6 +520,20 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 		"v77_gang_war_reject":
 			_status.text = "تم رفض إعلان الحرب وإغلاق الطلب."
 			ApiClient.fetch_v77_gang_diplomacy()
+		"v78_gang_war_score":
+			var left: Dictionary = payload.get("left", {}) if payload.get("left", {}) is Dictionary else {}
+			var right: Dictionary = payload.get("right", {}) if payload.get("right", {}) is Dictionary else {}
+			_status.text = "نتيجة الحرب #%s | %s: %s نقطة (%s نشاط موثق)\n%s: %s نقطة (%s نشاط موثق)\nالنقاط مصدرها أنشطة ميدانية مكتملة ومتحقق منها بالخادم فقط." % [
+				str(payload.get("war_id", "—")), str(left.get("gang_name", "الفريق الأول")),
+				str(left.get("points", 0)), str(left.get("verified_activities", 0)),
+				str(right.get("gang_name", "الفريق الثاني")), str(right.get("points", 0)),
+				str(right.get("verified_activities", 0))]
+		"v78_gang_war_finalize":
+			var final_result: Dictionary = payload.get("result", {}) if payload.get("result", {}) is Dictionary else {}
+			var final_state := "تعادل" if str(final_result.get("status", "")) == "draw" else "تم اعتماد الفائز"
+			_status.text = "تم إغلاق سجل الحرب #%s: %s. النقاط: %s مقابل %s." % [
+				str(final_result.get("war_id", "—")), final_state,
+				str(final_result.get("left_points", 0)), str(final_result.get("right_points", 0))]
 		"v77_gang_season_state":
 			var rank_value: Variant = payload.get("rank", null)
 			var rank_text := str(rank_value) if rank_value != null else "غير مصنف"
@@ -539,7 +561,10 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 			_activity_objectives.clear()
 			_current_objective_key = ""
 			_set_activity_waypoint({})
-			_status.text = "تم اعتماد النشاط ومكافآته."
+			var war_score: Dictionary = payload.get("war_score", {}) if payload.get("war_score", {}) is Dictionary else {}
+			_status.text = "تم اعتماد النشاط ومكافآته." + (" | أضيفت %s نقطة للحرب #%s." % [
+				str(war_score.get("points_added", 0)), str(war_score.get("war_id", "—"))]
+				if not war_score.is_empty() else "")
 			if not _inside:
 				visible = false
 		"v73_gang_daily_claim":
