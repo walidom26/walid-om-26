@@ -5245,7 +5245,7 @@ register_v56_weekly_race(app)
 
 # V57: separate USD/Gold balances and admin-reviewed weekly city sprint prizes.
 from app.v57_economy_and_race_prizes import register_v57_economy
-register_v57_economy(app, engine, SessionLocal, current_account, admin_account, Profile, WalletTransaction)
+register_v57_economy(app, engine, SessionLocal, current_account, admin_account, Profile, WalletTransaction), FactionMembership
 
 
 # Ported V51/V52 and V54-V57 server-authoritative systems from the legacy foundation PR.
