@@ -30,6 +30,7 @@ const FURNITURE_FOOTPRINTS := {
 }
 const MAX_LEASE_MINUTES := 43200
 const MAX_RENT := 100000000
+const MAX_UTILITY_BILLS := 120
 const ALLOWED_WARRANT_FACTIONS := ["Police", "Republican Guard", "POLICE", "REPUBLICAN_GUARD"]
 const PROPERTY_CATALOG := {
     "APT_DOWNTOWN_01": {"id":"APT_DOWNTOWN_01","name":"شقة رويال — وسط المدينة","area":"وسط المدينة","kind":"شقة فاخرة","price":850000,"size":"145 م²","rooms":"3 غرف"},
@@ -600,26 +601,42 @@ static func transfer_sale(property: Dictionary, seller_id: String, buyer_id: Str
     return {"ok": true, "price": price, "buyer_balance": buyer_balance - price, "seller_balance": seller_balance + price}
 
 
+static func _valid_utility_period(period_id: String) -> bool:
+    var value := period_id.strip_edges()
+    if value.length() != 7 or value.substr(4, 1) != "-":
+        return false
+    var year_text := value.substr(0, 4)
+    var month_text := value.substr(5, 2)
+    if year_text.length() != 4 or month_text.length() != 2 or not year_text.is_valid_int() or not month_text.is_valid_int():
+        return false
+    var year := int(year_text)
+    var month := int(month_text)
+    return year >= 2000 and year <= 9999 and month >= 1 and month <= 12
+
 static func create_utility_bill(property: Dictionary, actor_id: String, period_id: String, electricity: int, water: int, service_fee: int = 0) -> Dictionary:
     if not _valid_property(property) or not _is_owned(property):
         return {"ok": false, "reason": "property_not_found"}
     _ensure_schema(property)
-    if actor_id != _owner_id(property) or period_id.strip_edges().is_empty():
+    if actor_id != _owner_id(property):
         return {"ok": false, "reason": "permission_denied"}
+    if not _valid_utility_period(period_id):
+        return {"ok": false, "reason": "invalid_bill_period"}
+    var normalized_period := period_id.strip_edges()
     if electricity < 0 or water < 0 or service_fee < 0 or electricity + water + service_fee <= 0:
         return {"ok": false, "reason": "invalid_bill"}
-    if electricity + water + service_fee > MAX_RENT:
+    var total := electricity + water + service_fee
+    if total > MAX_RENT:
         return {"ok": false, "reason": "bill_limit"}
     var bills: Array = property.get("utility_bills", [])
+    if bills.size() >= MAX_UTILITY_BILLS:
+        return {"ok": false, "reason": "bill_limit"}
     for bill in bills:
-        if str(bill.get("period_id", "")) == period_id:
+        if str(bill.get("period_id", "")) == normalized_period:
             return {"ok": false, "reason": "period_already_billed"}
-    bills.append({"period_id": period_id, "electricity": electricity, "water": water, "service_fee": service_fee, "total": electricity + water + service_fee, "paid": false, "created_at": int(Time.get_unix_time_from_system())})
-    while bills.size() > 24:
-        bills.pop_front()
+    bills.append({"period_id": normalized_period, "electricity": electricity, "water": water, "service_fee": service_fee, "total": total, "paid": false, "created_at": int(Time.get_unix_time_from_system())})
     property["utility_bills"] = bills
     property["version"] = int(property.get("version", 0)) + 1
-    return {"ok": true, "total": electricity + water + service_fee}
+    return {"ok": true, "total": total}
 
 static func pay_utility_bill(property: Dictionary, payer_id: String, period_id: String, accounts: Dictionary) -> Dictionary:
     if not _valid_property(property) or not _is_owned(property):
@@ -641,19 +658,28 @@ static func pay_utility_bill(property: Dictionary, payer_id: String, period_id: 
         var account: Dictionary = accounts[payer_id]
         var cash := int(account.get("cash", 0))
         var bank := int(account.get("bank", 0))
-        var field := "cash" if cash >= total else "bank"
-        var balance := cash if field == "cash" else bank
-        if total <= 0 or balance < total:
+        if total <= 0:
+            return {"ok": false, "reason": "invalid_bill"}
+        if cash < 0 or bank < 0:
+            return {"ok": false, "reason": "invalid_account_balance"}
+        if cash + bank < total:
             return {"ok": false, "reason": "insufficient_funds"}
-        account[field] = balance - total
+        # Consume cash first, then only the remaining amount from the bank.
+        # The bill flag and both balances are committed together after validation.
+        var cash_used := mini(cash, total)
+        var bank_used := total - cash_used
+        account["cash"] = cash - cash_used
+        account["bank"] = bank - bank_used
         accounts[payer_id] = account
         bill["paid"] = true
         bill["paid_by"] = payer_id
         bill["paid_at"] = int(Time.get_unix_time_from_system())
+        bill["payment_breakdown"] = {"cash": cash_used, "bank": bank_used}
         bills[index] = bill
         property["utility_bills"] = bills
         property["version"] = int(property.get("version", 0)) + 1
-        return {"ok": true, "amount": total, "payment_method": field.to_upper()}
+        var method := "CASH" if bank_used == 0 else ("BANK" if cash_used == 0 else "CASH_AND_BANK")
+        return {"ok": true, "amount": total, "cash_used": cash_used, "bank_used": bank_used, "payment_method": method}
     return {"ok": false, "reason": "bill_not_found"}
 
 static func set_sale_listing(property: Dictionary, owner_id: String, asking_price: int) -> Dictionary:
