@@ -99,6 +99,13 @@ on:
       - ".github/workflows/v63-guard-tests.yml"
   pull_request:
     paths:
+      - "backend/app/v85_gang_hq_sessions.py"
+      - "backend/tests/test_v85_gang_hq_sessions.py"
+      - "docs/V85_GANG_HQ_SESSIONS.md"
+      - "backend/app/v73_gang_headquarters.py"
+      - "backend/app/main.py"
+      - "scripts/systems/api_client.gd"
+      - "scripts/systems/gang_hq_dashboard.gd"
       - "backend/app/v81_gang_assets.py"
       - "backend/tests/test_v81_gang_assets.py"
       - "backend/app/v82_gang_fleet_access.py"
