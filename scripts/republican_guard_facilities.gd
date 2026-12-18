@@ -67,8 +67,8 @@ static func _add_separate_custody_wings(root: Node3D, offset: Vector3) -> void:
             var is_gate_gap := bar_index in [3,12]
             if not is_gate_gap:
                 _box(root, wing_name + "CustodyFrontBar_%02d" % bar_index, offset + Vector3(bar_x,1.65,-7.0), Vector3(0.11,3.0,0.11), GOLD, true)
-        _box(root, wing_name + "CustodyCellBench", offset + Vector3(center_x - 3.0,0.65,-12.8), Vector3(3.8,0.7,0.9), Color(0.22,0.25,0.25), false)
-        _box(root, wing_name + "CustodyCellBench", offset + Vector3(center_x + 3.0,0.65,-12.8), Vector3(3.8,0.7,0.9), Color(0.22,0.25,0.25), false)
+        _box(root, wing_name + "CustodyCellBench_01", offset + Vector3(center_x - 3.0,0.65,-12.8), Vector3(3.8,0.7,0.9), Color(0.22,0.25,0.25), false)
+        _box(root, wing_name + "CustodyCellBench_02", offset + Vector3(center_x + 3.0,0.65,-12.8), Vector3(3.8,0.7,0.9), Color(0.22,0.25,0.25), false)
         _label(root, offset + Vector3(center_x,2.7,-13.2), "حجز مدني" if wing == 0 else "حجز حكومي", 18, Color(0.96,0.88,0.67))
 
 
@@ -84,7 +84,9 @@ static func _add_headquarters_facade(root: Node3D, offset: Vector3) -> void:
         for x in [-12,-6,0,6,12]:
             _box(root,"GuardWindow_%d"%floor,offset+Vector3(x,y+2.0,14.58),Vector3(3.4,2.45,0.06),glass,false)
     _box(root,"GuardEntranceCanopy",offset+Vector3(0,4.15,16.0),Vector3(13,0.35,2.5),trim,false)
-    for x in [-5.7,5.7]: _box(root,"GuardEntranceColumn",offset+Vector3(x,2.0,15.6),Vector3(0.5,4.0,0.55),gold,false)
+    for column_index in range(2):
+        var x := -5.7 if column_index == 0 else 5.7
+        _box(root,"GuardEntranceColumn_%d" % column_index,offset+Vector3(x,2.0,15.6),Vector3(0.5,4.0,0.55),gold,false)
     _box(root,"GuardRoofCoping",offset+Vector3(0,10.25,0),Vector3(36.5,0.55,30.5),trim,false)
     _box(root,"GuardSignBacking",offset+Vector3(0,8.65,14.98),Vector3(14,1.0,0.22),GUARD,false)
     _label(root,offset+Vector3(0,8.5,14.82),"القيادة العامة للحرس الجمهوري",27,Color(0.98,0.84,0.48))
