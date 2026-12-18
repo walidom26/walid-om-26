@@ -212,7 +212,9 @@ func _process(delta: float) -> void:
 		if now_msec >= _next_rewards_tick_msec:
 			_next_rewards_tick_msec = now_msec + 60000
 			if is_instance_valid(ApiClient):
-				ApiClient.v65_server_rewards_tick()
+				var tick_error: Error = ApiClient.v65_server_rewards_tick()
+				if tick_error != OK:
+					push_warning("[CaptureControlService] Reward scheduler tick could not be sent: " + error_string(tick_error))
 
 
 func _step_zone(zone_id: String, delta: float) -> void:
@@ -382,7 +384,9 @@ func _complete_capture(zone_id: String, team_key: String, state: Dictionary) -> 
 	# The trusted dedicated server forwards the completion event; the backend revalidates it.
 	if multiplayer.multiplayer_peer != null and multiplayer.is_server() and is_instance_valid(ApiClient):
 		var gang_id := int(state["team_metadata"].get(team_key, {}).get("gang_id", team_key.trim_prefix("gang:"))) if owner_kind == "gang" else 0
-		ApiClient.v65_server_capture_complete(zone_id, owner_kind, team_key, gang_id, participant_ids, capture_event_id)
+		var reward_error: Error = ApiClient.v65_server_capture_complete(zone_id, owner_kind, team_key, gang_id, participant_ids, capture_event_id)
+		if reward_error != OK:
+			push_warning("[CaptureControlService] Capture reward event could not be sent: " + error_string(reward_error))
 	var presentation := get_owner_presentation(zone_id)
 	capture_owner_presentation_changed.emit(
 		zone_id, owner_kind, str(presentation.get("public_label", "")),
