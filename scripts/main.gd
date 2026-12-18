@@ -313,9 +313,36 @@ func _setup_interaction_zones() -> void:
     personal_parking_zone = parking
     active_parking_spawn_position = parking.global_position
     _create_city_entry_markers()
+    _create_guard_prison_island_markers()
     _create_city_parking_markers()
     _create_vehicle_market_markers()
     _build_gang_territory_zones()
+
+func _create_guard_prison_island_markers() -> void:
+    if get_node_or_null("GuardCivilianPrisonIslandEntry") != null:
+        return
+    var civilian_zone := _create_city_marker(
+        "GuardCivilianPrisonIslandEntry",
+        "سجن المواطنين | الحرس الجمهوري",
+        "guard_civilian_prison",
+        Vector3(2718.0, 0.08, -3909.0),
+        {},
+        Color("#D7B36A"), "E", false, 4.5
+    )
+    var government_zone := _create_city_marker(
+        "GuardGovernmentPrisonIslandEntry",
+        "السجن الحكومي المشدد | الحرس الجمهوري",
+        "guard_government_prison",
+        Vector3(2782.0, 0.08, -3909.0),
+        {},
+        Color("#B77B62"), "E", false, 4.5
+    )
+    for zone in [civilian_zone, government_zone]:
+        if is_instance_valid(zone):
+            zone.set("required_faction", "republican_guard")
+            zone.set("minimum_rank", 5)
+            zone.set("permission_key", "guard_custody")
+
 
 func _create_city_marker(zone_id: String, title: String, action: String, position: Vector3,
         payload: Dictionary = {}, marker_color: Color = Color("#F2C94C"), icon: String = "E",
@@ -505,6 +532,12 @@ func _on_interaction_zone_activated(zone_id: StringName, action_key: StringName,
     if action_key == &"vehicle_showroom":
         if is_instance_valid(vehicle_dealership_dashboard):
             vehicle_dealership_dashboard.call("open_dealership", str(payload.get("dealership_id", "regular")))
+        return
+    if action_key == &"guard_civilian_prison":
+        _show_guard_custody_window("civilian")
+        return
+    if action_key == &"guard_government_prison":
+        _show_guard_custody_window("government")
         return
     if action_key == &"faction_garage":
         if ApiClient.access_token.is_empty():
@@ -2218,6 +2251,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         "v23_training_submit": _online_feedback("نتيجة التدريب: %d/%d — %s" % [int(payload.get("score", 0)), int(payload.get("total", 0)), "اجتياز مسجل على الخادم" if bool(payload.get("passed", false)) else "لم تجتز الاختبار؛ يمكنك المحاولة مرة أخرى"])
         "v23_police_custody_self": _show_police_custody_panel(payload, false)
         "v23_police_custody_roster": _show_police_custody_panel(payload, true)
+        "guard_custody_roster": _show_guard_custody_roster(payload)
         "v23_police_custody_book":
             _online_feedback("سُجل التوقيف خادمياً لمدة %d ثانية. يسري الحبس عند الحركة المتصلة/إعادة الاتصال." % int(payload.get("duration_seconds", 0)))
             ApiClient.fetch_v23_police_custody_roster()
@@ -2225,8 +2259,11 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             _online_feedback("تم تسجيل التسليم الذاتي بناءً على أمر أو حكم قائم.")
             ApiClient.fetch_v23_police_custody_self()
         "v23_police_custody_release":
-            _online_feedback("تم الإفراج بتصريح شرطي خادمي.")
-            ApiClient.fetch_v23_police_custody_roster()
+            _online_feedback("تم الإفراج بتصريح خادمي من المنشأة المختصة.")
+            if str(payload.get("facility", "")).begins_with("guard_"):
+                ApiClient.fetch_guard_custody_roster()
+            else:
+                ApiClient.fetch_v23_police_custody_roster()
         "v23_police_warrant":
             _online_feedback("تم تحديث أمر البحث وسجل المطلوبين خادمياً.")
             ApiClient.fetch_v23_police_warrants()
@@ -2239,7 +2276,16 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         "police_wanted_update": _online_feedback("تم تحديث مستوى المطلوبية في سجل الخادم.")
         "police_restraints": _online_feedback("تم تحديث حالة الأصفاد من الخادم.")
         "police_custody":
-            _online_feedback("تم نقل اللاعب إلى منشأة التوقيف المحددة.")
+            var facility_name := {
+                "police_civilian":"سجن الشرطة",
+                "guard_civilian":"سجن المواطنين للحرس الجمهوري",
+                "guard_government":"السجن الحكومي للحرس الجمهوري",
+            }.get(str(payload.get("facility", "")), "منشأة التوقيف")
+            _online_feedback("تم الإيداع في %s | الزنزانة %02d | الطابق %d." % [
+                facility_name,
+                int(payload.get("cell_number", 0)),
+                int(payload.get("floor_number", 0)),
+            ])
             ApiClient.fetch_police_wanted()
         "shop_buy": _online_feedback("تم الشراء وإضافة الغرض إلى المخزون.")
         "vehicle_buy": _online_feedback("تم شراء المركبة وتسجيل ملكيتها.")
@@ -4393,6 +4439,12 @@ func _interact_police_hq() -> void:
             else:
                 var custody_error: Error = ApiClient.fetch_v23_police_custody_self()
                 if custody_error != OK: _set_status("تعذر تحميل حالة التوقيف: " + str(custody_error))
+        "custody_roster":
+            police_custody_roster_view = true
+            if ApiClient.access_token.is_empty(): _set_status("سجل المحتجزين يتطلب تسجيل الدخول وصلاحية الشرطة.")
+            else:
+                var roster_error: Error = ApiClient.fetch_v23_police_custody_roster()
+                if roster_error != OK: _set_status("تعذر تحميل سجل المحتجزين: " + str(roster_error))
         "warrants":
             if ApiClient.access_token.is_empty(): _set_status("نظام المطلوبين يتطلب تسجيل الدخول.")
             else:
@@ -5187,25 +5239,33 @@ func _show_police_custody_panel(payload: Dictionary, show_roster: bool) -> void:
     var window: Window = ui["window"]
     var column: VBoxContainer = ui["column"]
     if not show_roster:
-        var active := bool(payload.get("active", false))
+        var active := bool(payload.get("active", payload.get("in_custody", false)))
         var status := Label.new()
-        status.text = "حالة التوقيف: %s" % ("نشط — المتبقي %d ثانية" % int(payload.get("seconds_remaining", 0)) if active else "لا يوجد توقيف نشط")
+        status.text = "حالة التوقيف: %s" % ("نشط — المتبقي %d ثانية" % int(payload.get("seconds_remaining", payload.get("remaining_seconds", 0))) if active else "لا يوجد توقيف نشط")
         status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
         column.add_child(status)
         if active:
+            var facility_names := {
+                "police_civilian":"سجن الشرطة",
+                "guard_civilian":"سجن المواطنين للحرس الجمهوري",
+                "guard_government":"السجن الحكومي للحرس الجمهوري",
+            }
+            var cell_info := Label.new()
+            cell_info.text = "%s | الزنزانة %02d | الطابق %d" % [
+                str(facility_names.get(str(payload.get("facility", "")), "منشأة التوقيف")),
+                int(payload.get("cell_number", 0)),
+                int(payload.get("floor_number", 0)),
+            ]
+            cell_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+            column.add_child(cell_info)
             var reason := Label.new()
             reason.text = "السبب: " + str(payload.get("reason", ""))
             reason.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
             column.add_child(reason)
-        var surrender := Button.new()
-        surrender.text = "تسليم ذاتي (يتطلب أمراً أو حكماً قائماً)"
-        surrender.custom_minimum_size.y = 48
-        surrender.pressed.connect(func():
-            window.queue_free()
-            var err: Error = ApiClient.surrender_v23_police_custody()
-            if err != OK: _set_status("تعذر إرسال طلب التسليم الذاتي: " + str(err))
-        )
-        column.add_child(surrender)
+        var surrender_note := Label.new()
+        surrender_note.text = "التسليم الذاتي للأحكام القضائية يُدار من سجل المحكمة؛ لا يمكن تجاوز الحجز النشط من هذه النافذة."
+        surrender_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+        column.add_child(surrender_note)
         var manage := Button.new()
         manage.text = "فتح سجل التوقيف وإجراءات الضبط (للمصرح لهم)"
         manage.custom_minimum_size.y = 48
@@ -5224,7 +5284,14 @@ func _show_police_custody_panel(payload: Dictionary, show_roster: bool) -> void:
         for booking in roster:
             if not booking is Dictionary: continue
             var line := Label.new()
-            line.text = "الحساب #%d | متبقٍ %d ثانية | %s" % [int(booking.get("target_account_id", 0)), int(booking.get("seconds_remaining", 0)), str(booking.get("reason", ""))]
+            line.text = "الحساب #%d | %s | زنزانة %02d / طابق %d | متبقٍ %d ثانية | %s" % [
+                int(booking.get("target_account_id", 0)),
+                str(booking.get("facility", "منشأة التوقيف")),
+                int(booking.get("cell_number", 0)),
+                int(booking.get("floor_number", 0)),
+                int(booking.get("seconds_remaining", 0)),
+                str(booking.get("reason", "")),
+            ]
             line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
             column.add_child(line)
             var release := Button.new()
@@ -5262,22 +5329,24 @@ func _show_police_custody_panel(payload: Dictionary, show_roster: bool) -> void:
             if restraint_error != OK: _set_status("تعذر فك الأصفاد: " + str(restraint_error))
         )
         column.add_child(uncuff_button)
-        var duration_input := SpinBox.new()
-        duration_input.min_value = 60
-        duration_input.max_value = 86400
-        duration_input.step = 60
-        duration_input.value = 300
-        duration_input.prefix = "المدة بالثواني: "
+        var duration_input := OptionButton.new()
+        duration_input.add_item("5 دقائق", 5)
+        duration_input.add_item("10 دقائق", 10)
+        duration_input.add_item("20 دقيقة", 20)
         column.add_child(duration_input)
+        var custody_policy := Label.new()
+        custody_policy.text = "مدد سجن الشرطة المعتمدة: 5 أو 10 أو 20 دقيقة. يجب تقييد اللاعب أولاً؛ الخادم يرفض أي مدة أخرى."
+        custody_policy.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+        column.add_child(custody_policy)
         var book := Button.new()
         book.text = "إرسال طلب التوقيف للخادم"
         book.custom_minimum_size.y = 48
         book.pressed.connect(func():
             var account_id := int(account_input.text)
             var reason_text := reason_input.text.strip_edges()
-            var duration := int(duration_input.value)
+            var duration := duration_input.get_selected_id()
             window.queue_free()
-            var err: Error = ApiClient.book_v23_police_custody(account_id, reason_text, duration)
+            var err: Error = ApiClient.transfer_player_to_custody(account_id, "civilian", reason_text, duration)
             if err != OK: _set_status("بيانات التوقيف غير صالحة أو تعذر إرسالها: " + str(err))
         )
         column.add_child(book)
@@ -5824,6 +5893,36 @@ func _show_guard_wanted(payload: Dictionary) -> void:
     ui.window.popup_centered()
 
 
+func _show_guard_custody_roster(payload: Dictionary) -> void:
+    var ui := _guard_window("سجل محتجزي الحرس الجمهوري", Vector2i(640, 600))
+    var column: VBoxContainer = ui.column
+    var items: Array = payload.get("items", [])
+    if items.is_empty():
+        _guard_label(column, "لا يوجد محتجزون حالياً في منشأتي الحرس.")
+    for booking in items:
+        if not booking is Dictionary:
+            continue
+        var account_id := int(booking.get("target_account_id", 0))
+        _guard_label(column, "الحساب #%d | %s | الزنزانة %02d | الطابق %d | المتبقي %d ثانية | %s" % [
+            account_id,
+            str(booking.get("facility", "منشأة الحرس")),
+            int(booking.get("cell_number", 0)),
+            int(booking.get("floor_number", 0)),
+            int(booking.get("seconds_remaining", 0)),
+            str(booking.get("reason", "")),
+        ])
+        var release_id := account_id
+        var release := Button.new()
+        release.text = "الإفراج المصرح عن الحساب #%d" % release_id
+        release.custom_minimum_size.y = 44
+        release.pressed.connect(func():
+            var error_code: Error = ApiClient.release_v23_police_custody(release_id)
+            _guard_request_status("الإفراج من سجن الحرس", error_code)
+        )
+        column.add_child(release)
+    ui.window.popup_centered()
+
+
 func _show_guard_custody_window(prison_type: String) -> void:
     var title := "سجن المواطنين | الحرس الجمهوري" if prison_type == "civilian" else "السجن الحكومي | الحرس الجمهوري"
     var ui := _guard_window(title, Vector2i(620, 570))
@@ -5880,6 +5979,18 @@ func _show_guard_custody_window(prison_type: String) -> void:
         var error_code: Error = ApiClient.transfer_player_to_custody(int(target.text), prison_type, reason.text, duration.get_selected_id())
         _guard_request_status("نقل إلى السجن", error_code))
     column.add_child(arrest)
+    var release := Button.new()
+    release.text = "الإفراج المصرح عن اللاعب"
+    release.pressed.connect(func():
+        var error_code: Error = ApiClient.release_v23_police_custody(int(target.text))
+        _guard_request_status("الإفراج من منشأة الحرس", error_code))
+    column.add_child(release)
+    var custody_roster := Button.new()
+    custody_roster.text = "عرض سجل المحتجزين في منشأتي الحرس"
+    custody_roster.pressed.connect(func():
+        ui.window.queue_free()
+        _guard_request_status("سجل محتجزي الحرس", ApiClient.fetch_guard_custody_roster()))
+    column.add_child(custody_roster)
     var roster := Button.new()
     roster.text = "عرض قائمة المطلوبين"
     roster.pressed.connect(func():

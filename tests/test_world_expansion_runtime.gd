@@ -308,6 +308,33 @@ func _run() -> void:
             guard_hq_island_positioned = landmark.global_position.distance_to(Vector3(2750,0,-4075)) < 1.0
     _check(guard_hq_island_positioned,
         "مقر الحرس الجمهوري موضوع فعلياً داخل جزيرته وليس بجانب القاعدة العسكرية")
+    var guard_prison_cells := get_nodes_in_group("guard_detention_cells")
+    var guard_civilian_cells := get_nodes_in_group("guard_civilian_prison_cells")
+    var guard_government_cells := get_nodes_in_group("guard_government_prison_cells")
+    _check(guard_civilian_cells.size() == 40 and guard_government_cells.size() == 40
+        and guard_prison_cells.size() == 80,
+        "سجنا الحرس منفصلان فعلياً ويحتوي كل واحد على 40 زنزانة")
+    var guard_cells_on_island := true
+    for cell in guard_prison_cells:
+        if cell.global_position.distance_to(Vector3(2750.0, 0.0, -4000.0)) > 300.0:
+            guard_cells_on_island = false
+    _check(guard_cells_on_island,
+        "كل زنزانات الحرس الجمهوري موجودة داخل حدود الجزيرة المخصصة")
+    var prison_access_road := expansion.get_node_or_null("GuardIslandPrisonAccessRoad") as MeshInstance3D
+    var civilian_driveway := expansion.get_node_or_null("GuardCivilianPrisonDriveway") as MeshInstance3D
+    var government_driveway := expansion.get_node_or_null("GuardGovernmentPrisonDriveway") as MeshInstance3D
+    _check(prison_access_road != null and civilian_driveway != null and government_driveway != null,
+        "طريق الجزيرة يتصل بمدخلي سجني الحرس الجمهوري")
+    var civilian_prison_entry := game.get_node_or_null("GuardCivilianPrisonIslandEntry") as Area3D
+    var government_prison_entry := game.get_node_or_null("GuardGovernmentPrisonIslandEntry") as Area3D
+    _check(civilian_prison_entry != null and government_prison_entry != null,
+        "بوابتا سجن المواطنين والسجن الحكومي ظاهرتان على جزيرة الحرس")
+    if civilian_prison_entry != null and government_prison_entry != null:
+        _check(str(civilian_prison_entry.get("required_faction")) == "republican_guard"
+            and int(civilian_prison_entry.get("minimum_rank")) == 5
+            and str(government_prison_entry.get("required_faction")) == "republican_guard"
+            and int(government_prison_entry.get("minimum_rank")) == 5,
+            "دخول سجني الحرس محصور بالرتبة المخولة من الخادم")
     var retail := get_nodes_in_group("wise_city_commercial_venues")
     var weapon_count := 0
     var pharmacy_count := 0

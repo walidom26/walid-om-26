@@ -24,7 +24,7 @@ func _run() -> void:
             "civilian and government custody entrances are physically separated")
         _check(is_equal_approx(civilian_pos.z, government_pos.z),
             "both custody entrances are aligned along the secure corridor")
-        _check(absf(civilian_pos.x - (-12.84)) <= 0.5 and absf(government_pos.x - 5.56) <= 0.5,
+        _check(absf(civilian_pos.x - (-9.2)) <= 0.5 and absf(government_pos.x - 9.2) <= 0.5,
             "each interaction marker lines up with its own open barred doorway")
 
     var civilian_parts := _count_named_colliders(root, "CivilianCustody")

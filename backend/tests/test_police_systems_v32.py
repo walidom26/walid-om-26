@@ -65,7 +65,7 @@ assert catalog_after_duty.json()["points"] == 10
 # A task completion with the wrong account cannot collect another member's points.
 assert client.post("/v27/factions/tasks/complete", headers=citizen_headers, json={"task_id": patrol["id"], "report": "غير مخول"}).status_code in (403, 404)
 
-# Warrant, surrender, custody booking and authorized release are persisted and role checked.
+# Warrant remains in the legacy investigation ledger; all detention now uses one cell-aware service.
 with SessionLocal() as db:
     member = db.get(FactionMembership, police_id)
     member.on_duty = True
@@ -74,27 +74,33 @@ with SessionLocal() as db:
 warrant = client.post("/v23/police/warrants", headers=police_headers, json={"target_account_id": citizen_id, "reason": "بلاغ جنائي موثق", "severity": 3, "action": "issue"})
 assert warrant.status_code == 200 and warrant.json()["active"] is True, warrant.text
 assert client.get("/v23/police/warrants", headers=police_headers).status_code == 200
-surrender = client.post("/v23/police/custody/surrender", headers=citizen_headers)
-assert surrender.status_code == 200 and surrender.json()["active"] is True, surrender.text
-assert client.get("/v23/police/custody/me", headers=citizen_headers).json()["active"] is True
-roster = client.get("/v23/police/custody", headers=police_headers)
-assert roster.status_code == 200 and any(row["target_account_id"] == citizen_id for row in roster.json())
-release = client.post(f"/v23/police/custody/{citizen_id}/release", headers=police_headers)
-assert release.status_code == 200, release.text
-assert client.get("/v23/police/custody/me", headers=citizen_headers).json()["active"] is False
+assert client.post("/v23/police/custody/surrender", headers=citizen_headers).status_code == 410
+assert client.post("/v23/police/custody", headers=police_headers, json={"target_account_id": citizen_id, "reason": "مسار قديم", "duration_seconds": 300}).status_code == 410
 
-booking = client.post("/v23/police/custody", headers=police_headers, json={"target_account_id": citizen_id, "reason": "إجراء ضبط موثق", "duration_seconds": 300})
-assert booking.status_code == 200 and booking.json()["duration_seconds"] == 300, booking.text
-assert client.post("/v23/police/custody", headers=police_headers, json={"target_account_id": citizen_id, "reason": "محاولة توقيف مكرر", "duration_seconds": 300}).status_code == 409
-assert client.post(f"/v23/police/custody/{citizen_id}/release", headers=citizen_headers).status_code == 403
+booking_payload = {"target_account_id": citizen_id, "prison_type": "civilian", "reason": "إجراء ضبط موثق", "duration_minutes": 5}
+assert client.post("/police/custody", headers=police_headers, json=booking_payload).status_code == 409
+cuff = client.post("/police/restraints", headers=police_headers, json={"target_account_id": citizen_id, "action": "cuff", "reason": "تقييد قبل الإيداع"})
+assert cuff.status_code == 200 and cuff.json()["restrained"] is True, cuff.text
+booking = client.post("/police/custody", headers=police_headers, json=booking_payload)
+assert booking.status_code == 200 and booking.json()["cell_number"] == 1, booking.text
+assert client.post("/police/custody", headers=police_headers, json=booking_payload).status_code == 409
+status = client.get("/police/custody/status", headers=citizen_headers)
+assert status.status_code == 200 and status.json()["in_custody"] is True, status.text
+assert status.json()["cell_number"] == 1 and status.json()["floor_number"] == 1, status.json()
+roster = client.get("/police/custody", headers=police_headers)
+assert roster.status_code == 200 and any(row["target_account_id"] == citizen_id for row in roster.json()["items"]), roster.text
 with client.websocket_connect("/ws/world/main", headers=citizen_headers) as socket:
     welcome = socket.receive_json()
     assert welcome["type"] == "welcome"
     cell = welcome["resume"]["position"]
-    assert cell == {"x": 10.5, "y": -145.15, "z": -10.4, "heading": 0.0}, cell
+    assert cell == {"x": 29.0, "y": -149.75, "z": -53.0, "heading": 0.0}, cell
     socket.send_json({"type": "input", "seq": 1, "x": 1.0, "z": 0.0, "run": False})
     blocked = socket.receive_json()
     assert blocked["type"] == "input_rejected" and blocked["reason"] == "in_custody", blocked
+release = client.post(f"/police/custody/{citizen_id}/release", headers=police_headers)
+assert release.status_code == 200 and release.json()["success"] is True, release.text
+assert client.get("/police/custody/status", headers=citizen_headers).json()["in_custody"] is False
+assert client.post(f"/police/custody/{citizen_id}/release", headers=police_headers).status_code == 409
 
 # Investigation records are restricted to the investigation unit, then store case/evidence server-side.
 case = client.post("/court/cases", headers=police_headers, json={"defendant_id": citizen_id, "charge": "مخالفة موثقة", "details": "تفاصيل تحقيق موثقة في السجل."})

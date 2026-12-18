@@ -2,6 +2,7 @@ extends RefCounted
 
 const INTERIOR_FURNITURE = preload("res://scripts/systems/faction_interior_furniture.gd")
 const INTERACTION_ZONE_CATALOG = preload("res://scripts/systems/interaction_zone_catalog.gd")
+const CUSTODY_ARCHITECTURE = preload("res://scripts/systems/custody_facility_architecture.gd")
 
 const FLOOR_HEIGHT := 4.25
 const BLUE := Color(0.12, 0.62, 1.0)
@@ -37,6 +38,8 @@ static func build(root: Node3D, offset: Vector3) -> Array[Dictionary]:
 		_add_lights(root, offset, floor_index)
 
 	_add_exterior_facade(root, offset)
+	CUSTODY_ARCHITECTURE.build_police(root, offset)
+	_add_marker(root, points, offset + Vector3(10.0, 0.08, -7.0), "مكتب إدارة السجن وسجل المحتجزين", "custody_roster", "police_custody")
 
 	# Ground floor: service garage, equipment, medical return, training and range.
 	_add_label(root, offset + Vector3(-9.5, 2.7, -10.0), "مرآب أسطول الشرطة", 27, Color(0.80, 0.89, 0.95))
@@ -184,7 +187,7 @@ static func _add_marker(root: Node3D, points: Array[Dictionary], pos: Vector3, t
 			faction_id = "police"; permission_key = "police_vehicle"; minimum_rank = 2
 		"armory", "weapon_shop":
 			faction_id = "police"; permission_key = "police_armory"; minimum_rank = 3
-		"custody":
+		"custody", "custody_roster":
 			faction_id = "police"; permission_key = "police_custody"; minimum_rank = 4
 		"investigations":
 			faction_id = "police"; permission_key = "police_investigations"; minimum_rank = 5

@@ -356,10 +356,13 @@ func manage_v23_police_warrant(target_account_id: int, reason: String, severity:
     return _send("v23_police_warrant", "/v23/police/warrants", HTTPClient.METHOD_POST, {"target_account_id":target_account_id,"reason":clean,"severity":severity,"action":action}, true)
 
 func fetch_v23_police_custody_self() -> Error:
-    return _send("v23_police_custody_self", "/v23/police/custody/me", HTTPClient.METHOD_GET, {}, true)
+    return _send("v23_police_custody_self", "/police/custody/status", HTTPClient.METHOD_GET, {}, true)
 
 func fetch_v23_police_custody_roster() -> Error:
-    return _send("v23_police_custody_roster", "/v23/police/custody", HTTPClient.METHOD_GET, {}, true)
+    return _send("v23_police_custody_roster", "/police/custody", HTTPClient.METHOD_GET, {}, true)
+
+func fetch_guard_custody_roster() -> Error:
+    return _send("guard_custody_roster", "/police/custody", HTTPClient.METHOD_GET, {}, true)
 
 func book_v23_police_custody(target_account_id: int, reason: String, duration_seconds: int) -> Error:
     var clean := reason.strip_edges()
@@ -371,7 +374,7 @@ func surrender_v23_police_custody() -> Error:
 
 func release_v23_police_custody(target_account_id: int) -> Error:
     if target_account_id <= 0: return ERR_INVALID_PARAMETER
-    return _send("v23_police_custody_release", "/v23/police/custody/%d/release" % target_account_id, HTTPClient.METHOD_POST, {}, true)
+    return _send("v23_police_custody_release", "/police/custody/%d/release" % target_account_id, HTTPClient.METHOD_POST, {}, true)
 
 func perform_v23_police_action(action: String, target_account_id: int = 0, details: String = "") -> Error:
     var payload := {"action":action,"details":details}
