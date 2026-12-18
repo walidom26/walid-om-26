@@ -37,6 +37,8 @@ func rebuild() -> int:
         var position_value: Variant = item.get("position", Vector3.ZERO)
         if position_value is Vector3:
             visual.position = position_value
+        elif position_value is Array and position_value.size() >= 3:
+            visual.position = Vector3(float(position_value[0]), float(position_value[1]), float(position_value[2]))
         visual.rotation.y = float(item.get("rotation_y", 0.0))
         visual.scale = Vector3.ONE * clampf(float(item.get("scale", entry.get("scale", 1.0))), 0.5, 1.5)
         visual.set_meta("property_furniture_uid", str(item.get("uid", "")))
