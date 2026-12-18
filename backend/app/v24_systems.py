@@ -89,17 +89,14 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
         return {"gang":dict(g),"members":[dict(x) for x in members],"ledger":[dict(x) for x in many(db,"SELECT delta,reason,created_at FROM v24_gang_ledger WHERE gang_id=:g ORDER BY id DESC LIMIT 50",g=g["id"])]}
     @router.post("/gangs/invites")
     def invite(data:InviteIn,account=Depends(current_account),db=Depends(db_dep)):
-        g=require_gang(db,account.id,("leader","deputy")); target=db.get(Account,data.account_id)
-        if not target or gang_for(db,data.account_id): raise HTTPException(400,"Target unavailable")
-        db.execute(text("INSERT INTO v24_gang_invites(gang_id,inviter_id,invitee_id,expires_at,created_at) VALUES(:g,:i,:e,:x,:t)"), {'g': g["id"], 'i': account.id, 'e': data.account_id, 'x': now()+86400, 't': now()}); audit(db,account.id,"gang.invite",data.account_id); db.commit(); return {"success":True}
+        # V80 replaces this legacy route with duplicate-safe, audited invitation handling.
+        raise HTTPException(410, "Use the V80 gang invitation endpoint")
     @router.get("/gangs/invites")
     def invites(account=Depends(current_account),db=Depends(db_dep)): return [dict(x) for x in many(db,"SELECT * FROM v24_gang_invites WHERE invitee_id=:a AND status='pending' AND expires_at>:t",a=account.id,t=now())]
     @router.post("/gangs/invites/accept")
     def accept(data:AcceptIn,account=Depends(current_account),db=Depends(db_dep)):
-        if gang_for(db,account.id): raise HTTPException(409,"Already in a gang")
-        i=one(db,"SELECT * FROM v24_gang_invites WHERE id=:i AND invitee_id=:a AND status='pending' AND expires_at>:t",i=data.invite_id,a=account.id,t=now())
-        if not i: raise HTTPException(404,"Invite not found")
-        db.execute(text("UPDATE v24_gang_invites SET status='accepted' WHERE id=:i"), {'i': data.invite_id}); db.execute(text("INSERT INTO v24_gang_members(gang_id,account_id,joined_at) VALUES(:g,:a,:t)"), {'g': i["gang_id"], 'a': account.id, 't': now()}); audit(db,account.id,"gang.join",i["gang_id"]); db.commit(); return {"success":True,"gang_id":i["gang_id"]}
+        # V80 uses conditional invitation claims and membership activation.
+        raise HTTPException(410, "Use the V80 gang invitation endpoint")
     @router.post("/gangs/treasury/deposit")
     def deposit(data:TreasuryIn,account=Depends(current_account),db=Depends(db_dep)):
         g=require_gang(db,account.id); p=profile(db,account.id)
