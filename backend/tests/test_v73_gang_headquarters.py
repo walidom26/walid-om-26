@@ -44,7 +44,7 @@ def test_training_and_activity_rewards_are_server_timed_and_single_claim():
     too_early = client.post(f"/v73/gangs/training/{tid}/complete", headers=headers)
     assert too_early.status_code == 409
     with SessionLocal() as db:
-        db.execute(__import__("sqlalchemy").text("UPDATE v73_gang_training SET started_at=started_at-40 WHERE id=:i"), {"i": tid})
+        db.execute(__import__("sqlalchemy").text("UPDATE v73_gang_training SET started_at=started_at-600 WHERE id=:i"), {"i": tid})
         db.commit()
     done = client.post(f"/v73/gangs/training/{tid}/complete", headers=headers)
     assert done.status_code == 200 and done.json()["influence_earned"] == 10
