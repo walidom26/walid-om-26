@@ -22,6 +22,8 @@ def test_fine_payment_serializes_and_locks_fine_and_wallet():
 
 def test_fine_payment_debit_and_paid_flag_share_one_ledger_commit():
     source = source_for("pay_fine")
+    assert "if fine.amount <= 0:" in source
+    assert "Fine amount is invalid; request administrator review" in source
     assert "profile.cash -= fine.amount" in source
     assert "fine.paid = True" in source
     assert 'kind="traffic_fine"' in source
@@ -44,6 +46,8 @@ def test_impound_release_never_charges_if_vehicle_record_is_missing():
 
 def test_impound_release_invalidates_any_stale_vehicle_lease():
     source = source_for("release_impounded_vehicle")
+    assert "if row.fee < 0:" in source
+    assert "Impound fee is invalid; request administrator review" in source
     assert "vehicle.stored = True" in source
     assert "vehicle.locked = True" in source
     assert "vehicle.lease_token = None" in source
