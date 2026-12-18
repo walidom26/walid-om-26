@@ -215,6 +215,8 @@ def register_v84_gang_facility_access(app, engine, current_account, db_dep):
     def v84_set_policy(data: FacilityPolicyIn, account=Depends(current_account), db=Depends(db_dep)):
         gang = actor_gang(db, account.id)
         require_leadership(gang)
+        if len(data.reason.strip()) < 8:
+            raise HTTPException(422, "Reason must contain at least 8 non-space characters")
         ensure_facilities(db, gang["gang_id"])
         facility = facility_row(db, gang["gang_id"], data.facility_key)
         if gang["rank"] == "deputy" and POLICY_LEVEL[data.access_policy] < POLICY_LEVEL[facility["access_policy"]]:
