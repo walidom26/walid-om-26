@@ -554,8 +554,6 @@ func _begin_leave_request_wait() -> void:
         self_initial_dialog.confirmed.connect(_submit_leave_request)
     self_initial_dialog.title = "تأكيد طلب الإجازة"
     self_initial_dialog.dialog_text = "هل تؤكد إرسال طلب الإجازة؟ لن تبدأ الإجازة إلا بعد موافقة القائد أو أحد نوابه وتحديد المدة."
-    self_initial_dialog.confirmed.disconnect(_start_self_resignation)
-    self_initial_dialog.confirmed.connect(_submit_leave_request)
     self_initial_dialog.popup_centered()
 
 
