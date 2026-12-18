@@ -233,6 +233,27 @@ func manage_v42_faction_member(action: String, target_account_id: int, reason: S
 func fetch_v42_faction_audit(limit: int = 50) -> Error:
     return _send("v42_faction_audit", "/v42/factions/audit?limit=" + str(clampi(limit, 1, 100)), HTTPClient.METHOD_GET, {}, true)
 
+func start_v42_self_resignation() -> Error:
+    return _send("v42_self_resignation_start", "/v42/factions/self/resignation/start", HTTPClient.METHOD_POST, {}, true)
+
+func confirm_v42_self_resignation(intent_id: int) -> Error:
+    if intent_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v42_self_resignation_confirm", "/v42/factions/self/resignation/confirm", HTTPClient.METHOD_POST, {"intent_id": intent_id}, true)
+
+func request_v42_faction_leave() -> Error:
+    return _send("v42_faction_leave_request", "/v42/factions/leave-requests", HTTPClient.METHOD_POST, {}, true)
+
+func fetch_v42_faction_leave_requests() -> Error:
+    return _send("v42_faction_leave_requests", "/v42/factions/leave-requests", HTTPClient.METHOD_GET, {}, true)
+
+func decide_v42_faction_leave_request(request_id: int, decision: String, duration_seconds: int = 0) -> Error:
+    if request_id <= 0 or not decision in ["approve", "reject"]:
+        return ERR_INVALID_PARAMETER
+    if decision == "approve" and not duration_seconds in [43200, 86400, 259200]:
+        return ERR_INVALID_PARAMETER
+    return _send("v42_faction_leave_decision", "/v42/factions/leave-requests/" + str(request_id) + "/decision",
+        HTTPClient.METHOD_POST, {"decision": decision, "duration_seconds": duration_seconds}, true)
+
 
 func fetch_v23_faction_catalog() -> Error:
     return _send("v23_faction_catalog", "/v23/factions/catalog", HTTPClient.METHOD_GET, {}, false)
