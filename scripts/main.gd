@@ -35,6 +35,7 @@ const GAMEPLAY_SYSTEMS_PANEL = preload("res://scripts/ui/gameplay_systems_panel.
 const FACTION_RECRUITMENT_PANEL = preload("res://scripts/ui/faction_recruitment_panel.gd")
 const FACTION_ROSTER_PANEL = preload("res://scripts/ui/faction_roster_panel.gd")
 const RADIO_DASHBOARD_V67 = preload("res://scripts/systems/radio_dashboard_v67.gd")
+const GANG_HQ_DASHBOARD = preload("res://scripts/systems/gang_hq_dashboard.gd")
 
 var player: CharacterBody3D
 var vehicle: CharacterBody3D
@@ -185,6 +186,7 @@ var active_parking_spawn_position := Vector3.ZERO
 var faction_test_panel: CanvasLayer
 var faction_roster_panel: CanvasLayer
 var radio_dashboard_v67: CanvasLayer
+var gang_hq_dashboard: CanvasLayer
 
 func _ready() -> void:
     world_audio = WORLD_AUDIO_SCRIPT.new()
@@ -256,6 +258,11 @@ func _ready() -> void:
     add_child(personal_garage_dashboard)
     personal_garage_dashboard.configure(self)
     personal_garage_dashboard.store_requested.connect(_on_personal_garage_store_requested)
+    gang_hq_dashboard = GANG_HQ_DASHBOARD.new()
+    gang_hq_dashboard.name = "GangHQDashboard"
+    add_child(gang_hq_dashboard)
+    gang_hq_dashboard.add_to_group("gang_hq_dashboard")
+    gang_hq_dashboard.exit_requested.connect(_on_gang_hq_exit_requested)
     ApiClient.request_finished.connect(_on_api_request_finished)
     if not FactionRecruitmentSystem.outfit_changed.is_connected(_on_recruitment_outfit_changed):
         FactionRecruitmentSystem.outfit_changed.connect(_on_recruitment_outfit_changed)
@@ -1991,6 +1998,11 @@ func _refresh_player_uniform() -> void:
     if visual.has_method("apply_official_uniform"):
         visual.call("apply_official_uniform", uniform_data)
 
+func _on_gang_hq_exit_requested() -> void:
+    if is_instance_valid(world_expansion) and is_instance_valid(player):
+        world_expansion.call("exit_gang_hq", player)
+
+
 func _on_api_request_finished(operation: String, success: bool, payload: Dictionary) -> void:
     if is_instance_valid(ems_hospital): ems_hospital.call("handle_api_result", operation, success, payload)
     if not success:
@@ -2042,6 +2054,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             if is_instance_valid(world_expansion): world_expansion.call("finish_gang_hq_entry")
             ApiClient.fetch_v73_gang_hq()
             _set_status("مرحباً بك في مقر عصابتك — المقر %d | الغرفة %d" % [hq_no, room_no])
+            gang_hq_dashboard.call("open_hq")
         "v51_activity_board":
             _render_activity_board(payload)
         "challenge_catalog":
