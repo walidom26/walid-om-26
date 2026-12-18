@@ -188,9 +188,12 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
     def v73_hq_state(account=Depends(current_account), db=Depends(db_dep)):
         gang = require_gang(db, account.id)
         result = payload(db, gang)
-        result["members"] = [dict(x) for x in db.execute(text("""SELECT account_id,rank,joined_at
-            FROM v24_gang_members WHERE gang_id=:g AND active=1
-            ORDER BY CASE rank WHEN 'leader' THEN 0 WHEN 'deputy' THEN 1 WHEN 'officer' THEN 2 ELSE 3 END"""),
+        result["members"] = [dict(x) for x in db.execute(text("""SELECT m.account_id,
+            COALESCE(r.rank_key, CASE m.rank WHEN 'officer' THEN 'captain' WHEN 'member' THEN 'recruit' ELSE m.rank END) AS rank,
+            m.joined_at FROM v24_gang_members m
+            LEFT JOIN v73_gang_rank_assignments r ON r.account_id=m.account_id AND r.gang_id=m.gang_id
+            WHERE m.gang_id=:g AND m.active=1
+            ORDER BY CASE m.rank WHEN 'leader' THEN 0 WHEN 'deputy' THEN 1 WHEN 'officer' THEN 2 ELSE 3 END"""),
             {"g": gang["gang_id"]}).mappings().all()]
         db.commit()
         return result
