@@ -135,3 +135,15 @@ def test_daily_gang_activity_rewards_replenish_shared_ammo_and_attachment_stock(
     assert 'item_key == "weapon_attachment_slot_token"' in rewards
     assert "attachment.quantity += 1" in rewards
     assert "per_gang_daily_count.get(gang_id, 0) >= 20" in rewards
+
+
+
+def test_production_requires_dedicated_game_server_secret():
+    root = Path(__file__).resolve().parents[2]
+    main = (root / "backend/app/main.py").read_text(encoding="utf-8")
+    compose = (root / "backend/docker-compose.yml").read_text(encoding="utf-8")
+    preflight = (root / "tools/production_preflight.py").read_text(encoding="utf-8")
+    assert "WISE_CITY_GAME_SERVER_TOKEN" in main
+    assert "len(_configured_game_server_token) < 32" in main
+    assert "WISE_CITY_GAME_SERVER_TOKEN" in compose
+    assert 'os.getenv("WISE_CITY_GAME_SERVER_TOKEN", "")' in preflight
