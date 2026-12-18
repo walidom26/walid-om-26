@@ -43,8 +43,12 @@ func rebuild() -> int:
         visual.scale = Vector3.ONE * clampf(float(item.get("scale", entry.get("scale", 1.0))), 0.5, 1.5)
         visual.set_meta("property_furniture_uid", str(item.get("uid", "")))
         visual.set_meta("property_furniture_item_id", item_id)
-        visual.set_meta("property_room_id", str(item.get("room_id", "living_room")))
-        add_child(visual)
+        var room_id := str(item.get("room_id", "living_room"))
+        visual.set_meta("property_room_id", room_id)
+        var room_root := get_node_or_null("Room_" + room_id) as Node3D
+        if room_root == null:
+            room_root = self
+        room_root.add_child(visual)
         _visuals[str(item.get("uid", ""))] = visual
         count += 1
     return count
