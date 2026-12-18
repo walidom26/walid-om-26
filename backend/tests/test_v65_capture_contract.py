@@ -123,3 +123,18 @@ def test_three_pve_activity_sites_are_physically_separate_from_public_capture_zo
     assert 'root.set_meta("gang_influence_point", false)' in world
     assert '"gang_diamond_buyer"' in world
     assert "3400.0" in backend and "2400.0" in backend
+
+
+
+def test_gang_shop_stock_crates_and_weapon_ammo_use_real_player_systems():
+    backend = (ROOT / "backend/app/v64_gang_system.py").read_text(encoding="utf-8")
+    api = (ROOT / "scripts/systems/api_client.gd").read_text(encoding="utf-8")
+    dashboard = (ROOT / "scripts/systems/gang_room_dashboard.gd").read_text(encoding="utf-8")
+    assert '"/v64/gangs/crates/diamond/open"' in backend
+    assert '"/v64/gangs/diamonds/sell"' in backend
+    assert "UPDATE v24_loadouts SET reserve_ammo=reserve_ammo+" in backend
+    assert "player_inventory" in backend
+    assert "GangCrateEvent" in backend
+    assert "func v64_gang_open_diamond_crate(" in api
+    assert "فتح صندوق" in dashboard
+    assert "v64_gang_stock_withdraw(item_key, 1, reference)" in dashboard
