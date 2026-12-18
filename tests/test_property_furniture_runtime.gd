@@ -16,8 +16,9 @@ func _run() -> void:
     var tiny_room_check := SYSTEM.validate_furniture_placement(tiny_room, "SOFA_TUFTED_LEATHER", "living_room", Vector3.ZERO, 0.0)
     _expect(str(tiny_room_check.get("reason", "")) == "outside_room_bounds", "room-specific dimensions must override defaults")
     var catalog: Array[Dictionary] = SYSTEM.get_furniture_catalog()
-    _expect(catalog.size() >= 25, "catalog should contain at least 25 curated items")
+    _expect(catalog.size() >= 45, "catalog should contain at least 45 curated furniture and decor items")
     for item in catalog:
+        _expect(str(item.get("room", "")) in SYSTEM.FURNITURE_ROOM_IDS, "catalog item should target a supported room: " + str(item.get("id", "")))
         var path := str(item.get("scene", ""))
         _expect(not path.is_empty() and ResourceLoader.exists(path), "catalog model path should exist: " + path)
         var packed := load(path) as PackedScene
