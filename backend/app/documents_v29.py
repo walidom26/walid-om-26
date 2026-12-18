@@ -301,24 +301,9 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
 
     @app.post("/v29/factions/resign")
     def v29_faction_resign(data: ResignIn, account=Depends(current_account), db=Depends(db_dep)):
-        member = _member(db, account.id)
-        if not member:
-            raise HTTPException(409, "لا توجد عضوية فصيل نشطة")
-        faction_id = member.faction_id
-        now = int(time.time())
-        reason = data.reason.strip()
-        db.add(FactionActionLog(account_id=account.id, faction_id=faction_id,
-            action_key="faction.member.resign", target_account_id=account.id,
-            details=f"reason={reason};exit_type=resignation"))
-        unit = db.get(FactionMemberUnit, account.id)
-        if unit:
-            db.delete(unit)
-        profile = _profile(db, account.id)
-        profile.faction = "Civilian"
-        db.delete(member)
-        db.commit()
-        return {"success": True, "faction_id": faction_id, "exit_type": "resignation",
-                "exited_at": now, "reason": reason}
+        # Retain the old route for compatibility, but never allow it to bypass
+        # V42's server-timed double confirmation, on-duty check and vehicle return gate.
+        raise HTTPException(410, "Use the V42 double-confirmation resignation workflow")
 
     @app.post("/v29/documents/present")
     def v29_present_document(data: PresentIn, account=Depends(current_account), db=Depends(db_dep)):
