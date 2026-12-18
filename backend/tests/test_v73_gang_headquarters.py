@@ -2,7 +2,7 @@
 import os
 import tempfile
 from pathlib import Path
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 
 _tmp = tempfile.TemporaryDirectory()
 os.environ["DATABASE_URL"] = "sqlite:///" + str(Path(_tmp.name) / "v73_gangs.db")
@@ -74,15 +74,41 @@ def test_training_and_activity_rewards_are_server_timed_and_single_claim():
     wrong_location = client.post(
         f"/v73/gangs/activities/{aid}/objectives/{first_objective['key']}/complete", headers=headers)
     assert wrong_location.status_code == 403
-    for objective in start.json()["objectives"]:
+
+    # A stale position snapshot must never be accepted as proof of presence.
+    with SessionLocal() as db:
+        db.execute(__import__("sqlalchemy").text("""UPDATE player_states SET x=:x,z=:z,updated_at=:t
+            WHERE account_id=:a"""), {"a": account_id, "x": first_objective["target_x"],
+            "z": first_objective["target_z"], "t": datetime.now(timezone.utc) - timedelta(seconds=60)})
+        db.commit()
+    stale_position = client.post(
+        f"/v73/gangs/activities/{aid}/objectives/{first_objective['key']}/complete", headers=headers)
+    assert stale_position.status_code == 409
+
+    for index, objective in enumerate(start.json()["objectives"]):
         with SessionLocal() as db:
             db.execute(__import__("sqlalchemy").text("""INSERT INTO player_states
                 (account_id,x,y,z,heading,updated_at) VALUES(:a,:x,0.15,:z,0,:t)
                 ON CONFLICT(account_id) DO UPDATE SET x=:x,y=0.15,z=:z,updated_at=:t"""),
                 {"a": account_id, "x": objective["target_x"], "z": objective["target_z"], "t": datetime.now(timezone.utc)})
-            db.commit()
+            if index > 0:
+                # First try immediately after the prior objective: the server must rate-limit it.
+                db.commit()
+            else:
+                db.commit()
+        if index == 1:
+            blocked_fast = client.post(
+                f"/v73/gangs/activities/{aid}/objectives/{objective['key']}/complete", headers=headers)
+            assert blocked_fast.status_code == 409
+        if index > 0:
+            with SessionLocal() as db:
+                db.execute(__import__("sqlalchemy").text("""UPDATE v73_gang_activity_objectives
+                    SET completed_at=:t WHERE activity_id=:a AND order_index=:o"""),
+                    {"a": aid, "o": index, "t": int(__import__("time").time()) - 60})
+                db.commit()
         verified = client.post(f"/v73/gangs/activities/{aid}/objectives/{objective['key']}/complete", headers=headers)
         assert verified.status_code == 200, verified.text
+        assert verified.json()["position_max_age_seconds"] == 15
     complete = client.post(f"/v73/gangs/activities/{aid}/complete", headers=headers)
     assert complete.status_code == 200 and complete.json()["rewards"]["diamonds"] == 1
     duplicate = client.post(f"/v73/gangs/activities/{aid}/complete", headers=headers)
@@ -105,6 +131,10 @@ def test_private_room_capacity_is_exactly_36():
     assert catalog.json()["headquarters_count"] == 6
     assert catalog.json()["rooms_per_headquarters"] == 6
     assert catalog.json()["total_private_rooms"] == 36
+    integrity = catalog.json()["activity_integrity"]
+    assert integrity["position_max_age_seconds"] == 15
+    assert integrity["first_objective_min_seconds"] == 8
+    assert integrity["ordered_objectives"] is True
 
 
 def test_six_rank_labels_keep_legacy_officer_permissions_compatible():
