@@ -129,6 +129,9 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
         "v29_document_decision":
             _status.text = "تم تسجيل قرارك: " + str(payload.get("status", ""))
             refresh()
+        "v29_faction_resign":
+            _status.text = "تم تسجيل استقالتك وحفظها في الأرشيف المهني."
+            refresh()
 
 func _render() -> void:
     if not is_instance_valid(_body): return
@@ -163,6 +166,18 @@ func _render() -> void:
                 career.get("faction_name", career.get("faction_id", "فصيل")),
                 status, str(career.get("highest_rank", "—"))])
     _present_button("فتح الأرشيف المهني الكامل", "work_record")
+    if bool(work.get("active", false)):
+        var resign_reason := LineEdit.new()
+        resign_reason.placeholder_text = "سبب الاستقالة (5 أحرف على الأقل)"
+        _body.add_child(resign_reason)
+        var resign_button := Button.new()
+        resign_button.text = "تقديم استقالة وتسجيل نهاية الخدمة"
+        resign_button.pressed.connect(func():
+            if resign_reason.text.strip_edges().length() < 5:
+                _status.text = "اكتب سبب الاستقالة بشكل واضح."
+            else:
+                ApiClient.resign_from_faction(resign_reason.text.strip_edges()))
+        _body.add_child(resign_button)
     var ownership: Dictionary = _wallet.get("ownership", {})
     _heading("بطاقة الممتلكات")
     _add_label("المركبات: %d  |  العقارات: %d\nالمحال والشركات: %d  |  الأراضي: %d" % [
