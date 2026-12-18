@@ -105,3 +105,7 @@ assert 'result["document"] = _requested_document(' in backend
 assert 'item["document"] = _wallet(' not in backend
 assert 'result["document"] = snapshot' not in backend
 print("PASS: V29 document consent scope returns only the explicitly requested document")
+
+assert 'elif data.vehicle_id is not None:' in backend
+assert 'vehicle_id is only valid for vehicle specifications' in backend
+print("PASS: V29 request validation rejects vehicle IDs on unrelated document types")
