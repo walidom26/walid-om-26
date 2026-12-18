@@ -484,9 +484,24 @@ def register_v65_gang_rewards(app: FastAPI, engine, SessionLocal, Profile, Walle
         window_seconds = {"daily": 86400, "weekly": 7 * 86400, "seasonal": 90 * 86400, "all_time": 0}[period]
         after = max(0, clock() - window_seconds) if window_seconds else 0
         with SessionLocal() as db:
-            gangs = db.execute(text("""SELECT g.id,g.name,g.tag,w.influence
-                FROM v24_gangs g JOIN v64_gang_wallets w ON w.gang_id=g.id
-                ORDER BY w.influence DESC,g.id LIMIT :n"""), {"n": n}).mappings().all()
+            if period == "all_time":
+                gangs = db.execute(text("""SELECT g.id,g.name,g.tag,w.influence value
+                    FROM v24_gangs g JOIN v64_gang_wallets w ON w.gang_id=g.id
+                    ORDER BY w.influence DESC,g.id LIMIT :n"""), {"n": n}).mappings().all()
+                money = db.execute(text("SELECT gang_id,treasury value FROM v64_gang_wallets ORDER BY treasury DESC LIMIT :n"), {"n": n}).mappings().all()
+                diamonds = db.execute(text("SELECT gang_id,diamonds value FROM v64_gang_wallets ORDER BY diamonds DESC LIMIT :n"), {"n": n}).mappings().all()
+            else:
+                gangs = db.execute(text("""SELECT g.id,g.name,g.tag,COALESCE(SUM(l.amount),0) value
+                    FROM v24_gangs g LEFT JOIN v64_gang_ledger l
+                    ON l.gang_id=g.id AND l.currency='influence' AND l.created_at>=:after
+                    GROUP BY g.id,g.name,g.tag ORDER BY value DESC,g.id LIMIT :n"""),
+                    {"n": n, "after": after}).mappings().all()
+                money = db.execute(text("""SELECT gang_id,SUM(amount) value FROM v64_gang_ledger
+                    WHERE currency='treasury' AND created_at>=:after GROUP BY gang_id
+                    ORDER BY value DESC,gang_id LIMIT :n"""), {"n": n, "after": after}).mappings().all()
+                diamonds = db.execute(text("""SELECT gang_id,SUM(amount) value FROM v64_gang_ledger
+                    WHERE currency='diamonds' AND created_at>=:after GROUP BY gang_id
+                    ORDER BY value DESC,gang_id LIMIT :n"""), {"n": n, "after": after}).mappings().all()
             individuals = db.execute(text("""SELECT account_id,SUM(points) value
                 FROM v64_gang_training WHERE created_at>=:after GROUP BY account_id ORDER BY value DESC,account_id LIMIT :n"""),
                 {"n": n, "after": after}).mappings().all()
@@ -496,8 +511,6 @@ def register_v65_gang_rewards(app: FastAPI, engine, SessionLocal, Profile, Walle
             captures = db.execute(text("""SELECT gang_id,COUNT(*) captures
                 FROM v65_capture_events WHERE owner_kind='gang' AND gang_id IS NOT NULL AND captured_at>=:after
                 GROUP BY gang_id ORDER BY captures DESC,gang_id LIMIT :n"""), {"n": n, "after": after}).mappings().all()
-            money = db.execute(text("SELECT gang_id,treasury value FROM v64_gang_wallets ORDER BY treasury DESC LIMIT :n"), {"n": n}).mappings().all()
-            diamonds = db.execute(text("SELECT gang_id,diamonds value FROM v64_gang_wallets ORDER BY diamonds DESC LIMIT :n"), {"n": n}).mappings().all()
             training = db.execute(text("""SELECT gang_id,SUM(points) value
                 FROM v64_gang_training WHERE created_at>=:after
                 GROUP BY gang_id ORDER BY value DESC,gang_id LIMIT :n"""), {"n": n, "after": after}).mappings().all()
