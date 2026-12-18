@@ -101,17 +101,27 @@ def register_v77_gang_diplomacy(app, engine, current_account, db_dep):
         return key, int(start.timestamp()), int(end.timestamp())
 
     def season_rows(db, start_at, end_at):
-        rows = db.execute(text("""SELECT g.id AS gang_id,g.name,g.tag,
-            COUNT(DISTINCT a.id) AS activities,
-            COALESCE(SUM(a.influence_reward),0) AS activity_influence,
-            COALESCE(SUM(a.diamond_reward),0) AS activity_diamonds,
-            COUNT(DISTINCT t.id) AS training_sessions
+        rows = db.execute(text("""WITH activity_totals AS (
+                SELECT gang_id,COUNT(*) AS activities,
+                    COALESCE(SUM(influence_reward),0) AS activity_influence,
+                    COALESCE(SUM(diamond_reward),0) AS activity_diamonds
+                FROM v73_gang_activities
+                WHERE status='completed' AND completed_at>=:s AND completed_at<:e
+                GROUP BY gang_id
+            ), training_totals AS (
+                SELECT gang_id,COUNT(*) AS training_sessions
+                FROM v73_gang_training
+                WHERE completed_at>=:s AND completed_at<:e
+                GROUP BY gang_id
+            )
+            SELECT g.id AS gang_id,g.name,g.tag,
+                COALESCE(a.activities,0) AS activities,
+                COALESCE(a.activity_influence,0) AS activity_influence,
+                COALESCE(a.activity_diamonds,0) AS activity_diamonds,
+                COALESCE(t.training_sessions,0) AS training_sessions
             FROM v24_gangs g
-            LEFT JOIN v73_gang_activities a ON a.gang_id=g.id
-                AND a.status='completed' AND a.completed_at>=:s AND a.completed_at<:e
-            LEFT JOIN v73_gang_training t ON t.gang_id=g.id
-                AND t.completed_at>=:s AND t.completed_at<:e
-            GROUP BY g.id,g.name,g.tag"""), {"s": start_at, "e": end_at}).mappings().all()
+            LEFT JOIN activity_totals a ON a.gang_id=g.id
+            LEFT JOIN training_totals t ON t.gang_id=g.id"""), {"s": start_at, "e": end_at}).mappings().all()
         result = []
         for row in rows:
             activities = int(row["activities"] or 0)
@@ -180,8 +190,11 @@ def register_v77_gang_diplomacy(app, engine, current_account, db_dep):
         active_count = one(db, """SELECT COUNT(*) AS n FROM v77_gang_alliances
             WHERE status IN ('pending','active') AND (left_gang_id=:g OR right_gang_id=:g)""",
             g=gang["gang_id"])["n"]
-        if int(active_count) >= ALLIANCE_LIMIT:
-            raise HTTPException(409, "Gang has reached its three-alliance limit")
+        target_active_count = one(db, """SELECT COUNT(*) AS n FROM v77_gang_alliances
+            WHERE status IN ('pending','active') AND (left_gang_id=:g OR right_gang_id=:g)""",
+            g=target["id"])["n"]
+        if int(active_count) >= ALLIANCE_LIMIT or int(target_active_count) >= ALLIANCE_LIMIT:
+            raise HTTPException(409, "Either gang has reached its three-alliance limit")
         existing = one(db, """SELECT id,status FROM v77_gang_alliances
             WHERE left_gang_id=:l AND right_gang_id=:r AND status IN ('pending','active')""",
             l=left, r=right)
