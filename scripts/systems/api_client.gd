@@ -1675,3 +1675,15 @@ func v64_gang_ledger(limit: int = 50) -> Error:
 
 func v64_gang_activity_sites() -> Error:
     return _send("v64_gang_activity_sites", "/v64/gangs/activity-sites", HTTPClient.METHOD_GET, {}, true)
+
+
+func v64_gang_training_start() -> Error:
+    return _send("v64_gang_training_start", "/v64/gangs/training/start", HTTPClient.METHOD_POST, {}, true)
+
+func v64_gang_training_finish(session_id: String) -> Error:
+    if session_id.strip_edges().length() < 12:
+        return ERR_INVALID_PARAMETER
+    return _send("v64_gang_training_finish", "/v64/gangs/training/finish", HTTPClient.METHOD_POST, {"session_id":session_id}, true)
+
+func v64_gang_training_me() -> Error:
+    return _send("v64_gang_training_me", "/v64/gangs/training/me", HTTPClient.METHOD_GET, {}, true)
