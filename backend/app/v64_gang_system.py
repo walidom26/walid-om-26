@@ -418,6 +418,7 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
     @app.post("/v64/gangs/entry")
     def gang_entry(account=Depends(current_account), db=Depends(db_dep)):
         m, rank = require_member(db, account.id)
+        room = ensure_room(db, int(m["gang_id"]))
         pose = db.execute(__import__("sqlalchemy").text(
             "SELECT x,z FROM player_states WHERE account_id=:a"), {"a": account.id}).first()
         if pose is None:
@@ -426,14 +427,11 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
         if pose is None:
             raise HTTPException(409, "Authoritative player position is unavailable")
         px, pz = float(pose[0]), float(pose[1])
-        near_main_entrance = any(
-            (px - hx) ** 2 + (pz - hz) ** 2 <= HQ_ENTRY_RADIUS_M ** 2
-            for hx, hz in HQ_WORLD_POSITIONS.values()
-        )
-        if not near_main_entrance:
-            raise HTTPException(403, "Gang room entry requires proximity to a registered main headquarters entrance")
-        room = ensure_room(db, int(m["gang_id"]))
-        require_hq_location(db, account.id, int(m["gang_id"]))
+        entrance = HQ_WORLD_POSITIONS.get(int(room.hq_id))
+        if entrance is None or (px - entrance[0]) ** 2 + (pz - entrance[1]) ** 2 > HQ_ENTRY_RADIUS_M ** 2:
+            raise HTTPException(403, "Gang room entry requires proximity to your assigned headquarters entrance")
+        # The player is still outside at this point. The client teleports only after this
+        # authorization; private-room actions then verify the remote interior coordinates.
         audit(db, int(m["gang_id"]), account.id, "room.entry", f"hq={room.hq_id};room={room.room_no}")
         db.commit()
         # No client-supplied gang id, room number or teleport destination is accepted.
