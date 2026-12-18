@@ -84,6 +84,16 @@ class DailySurprise(RewardBase):
     status: Mapped[str] = mapped_column(String(16), default="pending")
 
 
+class GangDailyActivityClaim(RewardBase):
+    __tablename__ = "v65_gang_daily_activity_claims"
+    __table_args__ = (UniqueConstraint("account_id", "day_key", name="uq_v65_daily_activity_member"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[int] = mapped_column(Integer, index=True)
+    gang_id: Mapped[int] = mapped_column(Integer, index=True)
+    day_key: Mapped[str] = mapped_column(String(10), index=True)
+    created_at: Mapped[int] = mapped_column(Integer)
+
+
 class GangActivityEvent(RewardBase):
     __tablename__ = "v65_gang_activity_events"
     __table_args__ = (UniqueConstraint("event_id", name="uq_v65_activity_event"),)
@@ -405,8 +415,61 @@ def register_v65_gang_rewards(app: FastAPI, engine, SessionLocal, Profile, Walle
                 db.rollback()
                 return {"success": True, "duplicate_race": True,
                         "periodic_member_payments": 0, "daily_surprises_fired": 0}
+            # One daily activity reward per account, based only on server-timed training
+            # or successful server-authenticated PvE activity. Offline cash is credited to Profile.
+            qualifying = db.execute(text("""SELECT account_id FROM v64_gang_training
+                WHERE day_key=:d AND points>=5
+                UNION SELECT actor_account_id AS account_id FROM v65_gang_activity_events
+                WHERE created_at>=:start AND outcome='success'"""),
+                {"d": day_key, "start": day_start}).scalars().all()
+            daily_paid = 0
+            per_gang_daily_count: dict[int, int] = {}
+            for account_id in sorted(set(int(x) for x in qualifying)):
+                membership = db.execute(text(
+                    "SELECT gang_id FROM v24_gang_members WHERE account_id=:a AND active=1"),
+                    {"a": account_id}).first()
+                if membership is None:
+                    continue
+                gang_id = int(membership[0])
+                if per_gang_daily_count.get(gang_id, 0) >= 20:
+                    continue
+                claim = db.scalar(select(GangDailyActivityClaim.id).where(
+                    GangDailyActivityClaim.account_id == account_id,
+                    GangDailyActivityClaim.day_key == day_key))
+                if claim:
+                    continue
+                if not pay_cash(db, account_id, 2500,
+                    f"daily-activity:{day_key}:{account_id}", "gang_daily_activity",
+                    "daily", gang_id, "daily_activity"):
+                    continue
+                from app.v64_gang_system import GangLedger, GangWallet
+                wallet = db.get(GangWallet, gang_id)
+                if wallet is None:
+                    wallet = GangWallet(gang_id=gang_id, treasury=0, diamonds=0, influence=0)
+                    db.add(wallet)
+                    db.flush()
+                wallet.diamonds += 1
+                wallet.influence += 1
+                db.add(GangLedger(gang_id=gang_id, actor_account_id=account_id,
+                    currency="diamonds", amount=1, reason="daily_activity",
+                    reference=f"daily-activity:{day_key}:{account_id}:diamond", created_at=now))
+                db.add(GangLedger(gang_id=gang_id, actor_account_id=account_id,
+                    currency="influence", amount=1, reason="daily_activity",
+                    reference=f"daily-activity:{day_key}:{account_id}:influence", created_at=now))
+                db.add(GangDailyActivityClaim(account_id=account_id, gang_id=gang_id,
+                    day_key=day_key, created_at=now))
+                per_gang_daily_count[gang_id] = per_gang_daily_count.get(gang_id, 0) + 1
+                daily_paid += 1
+            try:
+                db.commit()
+            except IntegrityError:
+                db.rollback()
+                return {"success": True, "duplicate_race": True,
+                        "periodic_member_payments": 0, "daily_surprises_fired": 0,
+                        "daily_activity_rewards": 0}
         return {"success": True, "periodic_member_payments": paid_periods,
-                "daily_surprises_fired": fired_surprises, "day": day_key}
+                "daily_surprises_fired": fired_surprises, "daily_activity_rewards": daily_paid,
+                "day": day_key}
 
     @app.get("/v65/gangs/boards")
     def v65_gang_boards(limit: int = 20, period: str = "all_time"):
