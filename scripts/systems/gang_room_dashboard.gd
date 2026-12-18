@@ -139,12 +139,31 @@ func _withdraw_stock(item_key: String) -> void:
     status_label.text = "جارٍ سحب المادة من المخزن..." if error == OK else "تعذر إرسال السحب: " + error_string(error)
 
 func show_ledger(rows: Array) -> void:
-    _clear("سجل خزينة العصابة", "كل حركة مسجلة بمعرف فريد.")
+    _clear("خزينة العصابة وسجل العمليات", "الإيداع من رصيدك الشخصي إلى الخزينة المشتركة. كل حركة لها مرجع فريد.")
+    var deposit_row := HBoxContainer.new()
+    body.add_child(deposit_row)
+    var deposit_amount := LineEdit.new()
+    deposit_amount.placeholder_text = "مبلغ الإيداع بالدولار"
+    deposit_amount.input_type = LineEdit.INPUT_TYPE_NUMBER
+    deposit_amount.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    deposit_row.add_child(deposit_amount)
+    var deposit_button := Button.new()
+    deposit_button.text = "إيداع"
+    deposit_button.pressed.connect(_deposit_to_gang.bind(deposit_amount))
+    deposit_row.add_child(deposit_button)
     for entry in rows:
         if entry is Dictionary:
             _add_line("%s  |  %s  |  %s  |  %s" % [
                 str(entry.get("currency", "")), str(entry.get("amount", 0)),
                 str(entry.get("reason", "")), str(entry.get("created_at", ""))])
+
+
+func _deposit_to_gang(amount_input: LineEdit) -> void:
+    var amount := amount_input.text.strip_edges().to_int()
+    var reference := "gangdeposit:%d:%d:%d" % [
+        int(Time.get_unix_time_from_system()), Time.get_ticks_usec(), randi()]
+    var error := ApiClient.v64_gang_deposit(amount, reference)
+    status_label.text = "جارٍ إيداع المبلغ في خزينة العصابة..." if error == OK else "تعذر إرسال الإيداع: " + error_string(error)
 
 func show_members(payload: Dictionary) -> void:
     var capabilities: Array = payload.get("capabilities", [])
