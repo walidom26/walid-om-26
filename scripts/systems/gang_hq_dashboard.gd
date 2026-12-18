@@ -7,6 +7,7 @@ var _status: Label
 var _amount: LineEdit
 var _training_id := 0
 var _activity_id := 0
+var _activity_pending := false
 var _inside := false
 var _activity_key := "resources"
 var _activity_objectives: Array = []
@@ -32,7 +33,7 @@ func open_hq() -> void:
 func close_hq() -> void:
 	_inside = false
 	# Keep only the objective controls alive while a field activity is in progress.
-	visible = _activity_id > 0
+	visible = _activity_id > 0 or _activity_pending
 
 
 func _build_ui() -> void:
@@ -189,6 +190,7 @@ func _read_amount() -> int:
 
 func _start_activity(key: String) -> void:
 	_activity_key = key
+	_activity_pending = true
 	ApiClient.start_v73_gang_activity(key)
 
 
@@ -199,7 +201,7 @@ func _set_activity_waypoint(objective: Dictionary) -> void:
 
 
 func _on_api_result(operation: String, success: bool, payload: Dictionary) -> void:
-	if not _inside and _activity_id <= 0:
+	if not _inside and _activity_id <= 0 and not _activity_pending:
 		return
 	if not success and operation.begins_with("v73_gang_"):
 		_status.text = "تعذر تنفيذ العملية: " + str(payload.get("detail", payload))
@@ -222,6 +224,7 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 			_training_id = 0
 			_status.text = "اكتملت جلسة التدريب وتم اعتماد مكافأتها."
 		"v73_gang_activity_start":
+			_activity_pending = false
 			_activity_id = int(payload.get("activity_id", payload.get("id", 0)))
 			_activity_objectives = payload.get("objectives", []) if payload.get("objectives", []) is Array else []
 			_current_objective_key = ""
