@@ -531,8 +531,17 @@ func _toggle_lock() -> void:
     if vehicle.is_empty():
         _status.text = "اختر مركبة أولاً."
         return
+    var lease_token := ""
+    if bool(vehicle.get("shared_driver", false)):
+        if not is_instance_valid(_main_node) or not _main_node.has_method("get_active_vehicle_lease_token_for"):
+            _status.text = "أخرج المركبة المفوّضة أولاً حتى تحصل على عقد القيادة."
+            return
+        lease_token = str(_main_node.call("get_active_vehicle_lease_token_for", _selected_vehicle_id))
+        if lease_token.length() < 32:
+            _status.text = "القفل متاح فقط للسائق الذي يملك عقد القيادة النشط."
+            return
     var next_locked := not bool(vehicle.get("locked", true))
-    _send_vehicle_action("vehicle_lock", "جارٍ تغيير حالة القفل...", func(): return ApiClient.set_owned_vehicle_lock(_selected_vehicle_id, next_locked))
+    _send_vehicle_action("vehicle_lock", "جارٍ تغيير حالة القفل...", func(): return ApiClient.set_owned_vehicle_lock(_selected_vehicle_id, next_locked, lease_token))
 
 func _upgrade_vehicle() -> void:
     var vehicle := _selected_vehicle()
