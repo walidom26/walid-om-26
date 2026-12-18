@@ -431,7 +431,12 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 			ApiClient.fetch_v76_gang_security()
 		"v76_gang_security_events":
 			var events: Array = payload.get("events", []) if payload.get("events", []) is Array else []
-			_status.text = "سجل الأمن: %d حدثاً مسجلاً." % events.size()
+			var event_lines: Array[String] = []
+			for event in events.slice(0, 3):
+				event_lines.append("%s | %s | #%s" % [
+					str(event.get("event_type", "event")), str(event.get("subject_key", "")),
+					str(event.get("actor_account_id", "—"))])
+			_status.text = "سجل الأمن: %d حدثاً مسجلاً.\n%s" % [events.size(), "\n".join(event_lines)]
 		"v73_gang_activity_complete":
 			_activity_id = 0
 			_activity_objectives.clear()
