@@ -2590,7 +2590,8 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                     var hq_id := int(payload.get("headquarters", 0))
                     var room_no := int(payload.get("room", 0))
                     if hq_id >= 1 and hq_id <= 6 and room_no >= 1 and room_no <= 6:
-                        _enter_interior(str(target.get("name", "مقر العصابة")), "Gang HQ Room %d-%d" % [hq_id, room_no], target_position)
+                        var assigned_hq_origin := _gang_hq_world_position(hq_id)
+                        _enter_interior("مقر العصابة %02d" % hq_id, "Gang HQ Room %d-%d" % [hq_id, room_no], assigned_hq_origin)
                         _set_status("تم التحقق من عضويتك. تم توجيهك إلى المقر %d والغرفة %d." % [hq_id, room_no])
                     else:
                         _set_status("أعاد الخادم موقع غرفة غير صالح؛ لم يتم نقلك.")
