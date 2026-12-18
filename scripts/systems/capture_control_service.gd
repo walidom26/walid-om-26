@@ -21,6 +21,7 @@ const CAPTURE_FACTIONS := ["gang", "police", "army", "republican_guard", "ems"]
 var _zones: Dictionary = {}
 var _supply_crates: Dictionary = {}
 var _active_perks: Dictionary = {}
+var _next_rewards_tick_msec := 0
 
 
 func _is_authority() -> bool:
@@ -203,6 +204,13 @@ func _process(delta: float) -> void:
 	for zone_id in _zones.keys():
 		_step_zone(str(zone_id), maxf(delta, 0.0))
 	_step_supply_crates(maxf(delta, 0.0))
+	# Durable backend worker tick: idempotent and server-only.
+	if multiplayer.multiplayer_peer != null and multiplayer.is_server():
+		var now_msec := Time.get_ticks_msec()
+		if now_msec >= _next_rewards_tick_msec:
+			_next_rewards_tick_msec = now_msec + 60000
+			if is_instance_valid(ApiClient):
+				ApiClient.v65_server_rewards_tick()
 
 
 func _step_zone(zone_id: String, delta: float) -> void:
@@ -355,6 +363,10 @@ func _complete_capture(zone_id: String, team_key: String, state: Dictionary) -> 
 		capture_reward_distribution_requested.emit(zone_id, team_key, owner_kind, participant_ids, capture_event_id, reward)
 	elif owner_kind == "gang":
 		capture_reward_distribution_requested.emit(zone_id, team_key, owner_kind, [], capture_event_id, reward)
+	# The trusted dedicated server forwards the completion event; the backend revalidates it.
+	if multiplayer.multiplayer_peer != null and multiplayer.is_server() and is_instance_valid(ApiClient):
+		var gang_id := int(state["team_metadata"].get(team_key, {}).get("gang_id", team_key.trim_prefix("gang:"))) if owner_kind == "gang" else 0
+		ApiClient.v65_server_capture_complete(zone_id, owner_kind, team_key, gang_id, participant_ids, capture_event_id)
 	var presentation := get_owner_presentation(zone_id)
 	capture_owner_presentation_changed.emit(
 		zone_id, owner_kind, str(presentation.get("public_label", "")),
