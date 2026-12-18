@@ -485,6 +485,7 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
         if int(profile.cash) < data.amount:
             raise HTTPException(400, "Insufficient cash")
         wallet = ensure_wallet(db, int(m["gang_id"]))
+        wallet = db.scalar(select(GangWallet).where(GangWallet.gang_id == int(m["gang_id"])).with_for_update())
         profile.cash -= data.amount
         wallet.treasury += data.amount
         db.execute(__import__("sqlalchemy").text(
@@ -692,6 +693,7 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
             raise HTTPException(409, "Idempotency reference was already used for another purchase")
         require_hq_location(db, account.id, int(m["gang_id"]))
         wallet = ensure_wallet(db, int(m["gang_id"]))
+        wallet = db.scalar(select(GangWallet).where(GangWallet.gang_id == int(m["gang_id"])).with_for_update())
         is_stock_item = "stock_item" in item
         prior = db.scalar(select(GangUnlock.id).where(GangUnlock.gang_id == m["gang_id"], GangUnlock.item_key == data.item_key))
         if prior and not is_stock_item:
@@ -886,6 +888,7 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
             "DELETE FROM player_inventory WHERE id=:id AND quantity<=0"
         ), {"id": raw[0]})
         wallet = ensure_wallet(db, gang_id)
+        wallet = db.scalar(select(GangWallet).where(GangWallet.gang_id == gang_id).with_for_update())
         wallet.diamonds += earned
         db.add(GangLedger(gang_id=gang_id, actor_account_id=account.id, currency="diamonds",
             amount=earned, reason="raw_diamond_sale", reference=data.reference, created_at=now()))
@@ -981,6 +984,7 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
         if active and active.session_id == session.session_id:
             db.delete(active)
         wallet = ensure_wallet(db, int(m["gang_id"]))
+        wallet = db.scalar(select(GangWallet).where(GangWallet.gang_id == int(m["gang_id"])).with_for_update())
         if influence:
             wallet.influence += influence
             reference = "training:" + session.session_id
