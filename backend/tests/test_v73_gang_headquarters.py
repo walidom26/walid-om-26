@@ -2,6 +2,7 @@
 import os
 import tempfile
 from pathlib import Path
+from datetime import datetime, timezone
 
 _tmp = tempfile.TemporaryDirectory()
 os.environ["DATABASE_URL"] = "sqlite:///" + str(Path(_tmp.name) / "v73_gangs.db")
@@ -56,6 +57,17 @@ def test_training_and_activity_rewards_are_server_timed_and_single_claim():
     with SessionLocal() as db:
         db.execute(__import__("sqlalchemy").text("UPDATE v73_gang_activities SET started_at=started_at-70 WHERE id=:i"), {"i": aid})
         db.commit()
+    blocked_without_objectives = client.post(f"/v73/gangs/activities/{aid}/complete", headers=headers)
+    assert blocked_without_objectives.status_code == 409
+    for objective in start.json()["objectives"]:
+        with SessionLocal() as db:
+            db.execute(__import__("sqlalchemy").text("""INSERT INTO player_states
+                (account_id,x,y,z,heading,updated_at) VALUES(:a,:x,0.15,:z,0,:t)
+                ON CONFLICT(account_id) DO UPDATE SET x=:x,y=0.15,z=:z,updated_at=:t"""),
+                {"a": 2, "x": objective["target_x"], "z": objective["target_z"], "t": datetime.now(timezone.utc)})
+            db.commit()
+        verified = client.post(f"/v73/gangs/activities/{aid}/objectives/{objective['key']}/complete", headers=headers)
+        assert verified.status_code == 200, verified.text
     complete = client.post(f"/v73/gangs/activities/{aid}/complete", headers=headers)
     assert complete.status_code == 200 and complete.json()["rewards"]["diamonds"] == 1
     duplicate = client.post(f"/v73/gangs/activities/{aid}/complete", headers=headers)
