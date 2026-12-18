@@ -8,6 +8,24 @@ const MAX_KEYS := 20
 const MAX_FURNITURE := 100
 const PROPERTY_FURNITURE_CATALOG = preload("res://scripts/systems/property_furniture_catalog.gd")
 const FURNITURE_ROOM_IDS := ["living_room", "bedroom", "kitchen", "dining_room", "office", "bathroom", "balcony"]
+const DEFAULT_ROOM_DIMENSIONS := {
+    "living_room": Vector2(8.0, 7.0),
+    "bedroom": Vector2(6.0, 6.0),
+    "kitchen": Vector2(5.0, 4.5),
+    "dining_room": Vector2(5.5, 4.5),
+    "office": Vector2(4.5, 4.0),
+    "bathroom": Vector2(3.2, 3.0),
+    "balcony": Vector2(4.5, 3.0)
+}
+const FURNITURE_FOOTPRINTS := {
+    "sofas": Vector2(2.4, 1.1),
+    "chairs": Vector2(0.9, 0.9),
+    "tables": Vector2(1.3, 0.9),
+    "desks": Vector2(1.6, 0.8),
+    "storage": Vector2(1.2, 0.65),
+    "lighting": Vector2(0.55, 0.55),
+    "beds": Vector2(2.2, 2.1)
+}
 const MAX_LEASE_MINUTES := 43200
 const MAX_RENT := 100000000
 const ALLOWED_WARRANT_FACTIONS := ["Police", "Republican Guard", "POLICE", "REPUBLICAN_GUARD"]
@@ -316,19 +334,55 @@ static func purchase_furniture(property: Dictionary, actor_id: String, item_id: 
 static func _valid_furniture_transform(room_id: String, position: Vector3, rotation_y: float, scale_value: float) -> bool:
     return room_id in FURNITURE_ROOM_IDS and is_finite(position.x) and is_finite(position.y) and is_finite(position.z) and is_finite(rotation_y) and is_finite(scale_value) and absf(position.x) <= 10.0 and absf(position.z) <= 10.0 and position.y >= 0.0 and position.y <= 4.0 and scale_value >= 0.5 and scale_value <= 1.5
 
-static func _has_furniture_overlap(furniture: Array, room_id: String, position: Vector3, ignored_uid: String = "") -> bool:
+static func _room_dimensions(property: Dictionary, room_id: String) -> Vector2:
+    var configured: Variant = property.get("room_dimensions", {})
+    if configured is Dictionary and configured.has(room_id):
+        var value: Variant = configured[room_id]
+        if value is Vector2 and value.x > 0.5 and value.y > 0.5:
+            return value
+        if value is Array and value.size() >= 2:
+            var dimensions := Vector2(float(value[0]), float(value[1]))
+            if dimensions.x > 0.5 and dimensions.y > 0.5 and is_finite(dimensions.x) and is_finite(dimensions.y):
+                return dimensions
+    return DEFAULT_ROOM_DIMENSIONS.get(room_id, Vector2.ZERO)
+
+static func _furniture_half_extents(item_id: String, scale_value: float, rotation_y: float) -> Vector2:
+    var item: Dictionary = PROPERTY_FURNITURE_CATALOG.get_entry(item_id)
+    var category := str(item.get("category", ""))
+    var size: Vector2 = FURNITURE_FOOTPRINTS.get(category, Vector2(1.0, 1.0))
+    var half := size * (0.5 * scale_value)
+    var c := absf(cos(rotation_y))
+    var sn := absf(sin(rotation_y))
+    return Vector2(half.x * c + half.y * sn, half.x * sn + half.y * c)
+
+static func _has_furniture_overlap(furniture: Array, room_id: String, position: Vector3, ignored_uid: String = "", item_id: String = "", scale_value: float = 1.0, rotation_y: float = 0.0) -> bool:
+    var new_half := _furniture_half_extents(item_id, scale_value, rotation_y) if not item_id.is_empty() else Vector2(0.425, 0.425)
     for entry in furniture:
         if str(entry.get("room_id", "living_room")) != room_id or str(entry.get("uid", "")) == ignored_uid:
             continue
-        var other: Variant = entry.get("position", Vector3.ZERO)
+        var other_value: Variant = entry.get("position", Vector3.ZERO)
         var other_position := Vector3.ZERO
-        if other is Vector3:
-            other_position = other
-        elif other is Array and other.size() >= 3:
-            other_position = Vector3(float(other[0]), float(other[1]), float(other[2]))
-        if Vector2(position.x, position.z).distance_to(Vector2(other_position.x, other_position.z)) < 0.85:
+        if other_value is Vector3:
+            other_position = other_value
+        elif other_value is Array and other_value.size() >= 3:
+            other_position = Vector3(float(other_value[0]), float(other_value[1]), float(other_value[2]))
+        var other_half := _furniture_half_extents(str(entry.get("item_id", "")), clampf(float(entry.get("scale", 1.0)), 0.5, 1.5), float(entry.get("rotation_y", 0.0)))
+        if absf(position.x - other_position.x) < new_half.x + other_half.x and absf(position.z - other_position.z) < new_half.y + other_half.y:
             return true
     return false
+
+static func validate_furniture_placement(property: Dictionary, item_id: String, room_id: String, position: Vector3, rotation_y: float, scale_value: float = 1.0, ignored_uid: String = "") -> Dictionary:
+    if not _valid_furniture_transform(room_id, position, rotation_y, scale_value):
+        return {"ok": false, "reason": "invalid_transform"}
+    var dimensions := _room_dimensions(property, room_id)
+    if dimensions == Vector2.ZERO:
+        return {"ok": false, "reason": "invalid_room_dimensions"}
+    var half := _furniture_half_extents(item_id, scale_value, rotation_y)
+    if absf(position.x) + half.x > dimensions.x * 0.5 or absf(position.z) + half.y > dimensions.y * 0.5:
+        return {"ok": false, "reason": "outside_room_bounds"}
+    if _has_furniture_overlap(property.get("furniture", []), room_id, position, ignored_uid, item_id, scale_value, rotation_y):
+        return {"ok": false, "reason": "placement_overlap"}
+    return {"ok": true, "half_extents": half, "room_dimensions": dimensions}
 
 static func place_purchased_furniture(property: Dictionary, actor_id: String, item_id: String, room_id: String, position: Vector3, rotation_y: float, scale_value: float = 1.0) -> Dictionary:
     if not _valid_property(property) or not _is_owned(property):
@@ -342,12 +396,11 @@ static func place_purchased_furniture(property: Dictionary, actor_id: String, it
     var item: Dictionary = PROPERTY_FURNITURE_CATALOG.get_entry(item_id)
     if item.is_empty():
         return {"ok": false, "reason": "unknown_furniture"}
-    if not _valid_furniture_transform(room_id, position, rotation_y, scale_value):
-        return {"ok": false, "reason": "invalid_transform"}
+    var placement_check := validate_furniture_placement(property, item_id, room_id, position, rotation_y, scale_value)
+    if not bool(placement_check.get("ok", false)):
+        return placement_check
     if property["furniture"].size() >= MAX_FURNITURE:
         return {"ok": false, "reason": "furniture_limit"}
-    if _has_furniture_overlap(property["furniture"], room_id, position):
-        return {"ok": false, "reason": "placement_overlap"}
     var inventory: Array = property["furniture_inventory"]
     var inventory_index := -1
     for index in range(inventory.size()):
@@ -375,8 +428,8 @@ static func move_furniture(property: Dictionary, actor_id: String, uid: String, 
     _ensure_schema(property)
     if actor_id != _owner_id(property) and actor_id != str(property.get("tenant_id", "")):
         return {"ok": false, "reason": "permission_denied"}
-    if not can_enter(property, actor_id) or not _valid_furniture_transform(room_id, position, rotation_y, scale_value):
-        return {"ok": false, "reason": "invalid_transform"}
+    if not can_enter(property, actor_id):
+        return {"ok": false, "reason": "permission_denied"}
     var furniture: Array = property["furniture"]
     for index in range(furniture.size()):
         if str(furniture[index].get("uid", "")) != uid:
@@ -384,8 +437,9 @@ static func move_furniture(property: Dictionary, actor_id: String, uid: String, 
         var furniture_owner := str(furniture[index].get("purchased_by", furniture[index].get("placed_by", _owner_id(property))))
         if actor_id != _owner_id(property) and actor_id != furniture_owner:
             return {"ok": false, "reason": "furniture_owner_mismatch"}
-        if _has_furniture_overlap(furniture, room_id, position, uid):
-            return {"ok": false, "reason": "placement_overlap"}
+        var placement_check := validate_furniture_placement(property, str(furniture[index].get("item_id", "")), room_id, position, rotation_y, scale_value, uid)
+        if not bool(placement_check.get("ok", false)):
+            return placement_check
         furniture[index]["room_id"] = room_id
         furniture[index]["position"] = [position.x, position.y, position.z]
         furniture[index]["rotation_y"] = fposmod(rotation_y, TAU)
