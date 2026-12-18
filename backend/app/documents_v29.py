@@ -13,7 +13,7 @@ FACTIONS = {"police", "army", "republican_guard"}
 
 def register_v29(app, engine, current_account, db_dep, Profile, FactionMembership,
                  FactionActionLog, FactionLeave, OwnedVehicle, OwnedProperty,
-                 BusinessOwnership, PlayerLicense, PlayerState, FactionMemberUnit):
+                 BusinessOwnership, PlayerLicense, PlayerState, FactionMemberUnit, faction_catalog=None):
     serial = "SERIAL" if engine.dialect.name == "postgresql" else "INTEGER"
     with engine.begin() as conn:
         conn.execute(text(f"""CREATE TABLE IF NOT EXISTS v29_document_requests (
@@ -191,10 +191,16 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
                 try:
                     old_rank = int(old_rank) if old_rank is not None else None
                     new_rank = int(new_rank) if new_rank is not None else None
+                    if action == "command.appointment":
+                        old_rank = max(0, old_rank - 1) if old_rank is not None else None
+                        new_rank = max(0, new_rank - 1) if new_rank is not None else None
                 except (TypeError, ValueError):
                     old_rank, new_rank = None, None
                 entry = {"old_rank": old_rank, "new_rank": new_rank, "date": stamp,
                          "reason": data.get("reason", ""), "action": log.action_key}
+                ranks = faction_catalog.get(fid, {}).get("ranks", []) if isinstance(faction_catalog, dict) else []
+                entry["old_rank_name"] = ranks[old_rank] if old_rank is not None and 0 <= old_rank < len(ranks) else None
+                entry["new_rank_name"] = ranks[new_rank] if new_rank is not None and 0 <= new_rank < len(ranks) else None
                 career["rank_history"].append(entry)
                 career["promotions"].append(entry)
                 if new_rank is not None:
@@ -224,6 +230,9 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
             current_rank = max(0, int(member.rank or 1) - 1)
             career["current_rank"] = current_rank
             career["highest_rank"] = max(int(career["highest_rank"]), current_rank)
+            ranks = faction_catalog.get(fid, {}).get("ranks", []) if isinstance(faction_catalog, dict) else []
+            career["current_rank_name"] = ranks[current_rank] if 0 <= current_rank < len(ranks) else None
+            career["highest_rank_name"] = ranks[career["highest_rank"]] if 0 <= career["highest_rank"] < len(ranks) else None
             career["active"] = True
 
         careers.sort(key=lambda item: item.get("join_at") or 0)
