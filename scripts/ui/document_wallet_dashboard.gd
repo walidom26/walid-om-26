@@ -200,6 +200,8 @@ func _render_document(document: Dictionary, kind: String) -> void:
         _add_label("المركبات: %d\nالعقارات: %d\nالمحال والشركات: %d\nالأراضي: %d" % [
             own.get("vehicle_count", 0), own.get("property_count", 0),
             own.get("business_count", 0), own.get("land_count", 0)])
+        var categories: Dictionary = own.get("property_type_counts", {})
+        for category in categories.keys(): _add_label("%s: %d" % [str(category), int(categories[category])])
         for item in own.get("properties", []): _add_label("%s — %s" % [item.get("name", "عقار"), item.get("type", "عقار")])
         for item in own.get("businesses", []): _add_label("نشاط تجاري: " + str(item.get("name", "")))
     elif kind == "identity":
