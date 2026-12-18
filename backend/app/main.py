@@ -1530,7 +1530,38 @@ def reply_ticket(ticket_id: int, data: TicketReplyIn, account: Account = Depends
 @app.get("/vehicles/mine")
 def my_vehicles(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
     rows = db.scalars(select(OwnedVehicle).where(OwnedVehicle.owner_account_id == account.id)).all()
-    return [vehicle_payload(v) for v in rows]
+    result = [vehicle_payload(v) for v in rows]
+    owned_ids = {int(v.id) for v in rows}
+    now = int(time.time())
+    delegated = db.execute(text("""SELECT DISTINCT v.id AS vehicle_id,b.id AS booking_id,
+        b.status AS dispatch_status,b.owner_id
+        FROM v82_gang_fleet_bookings b
+        JOIN v82_gang_vehicle_keys k ON k.id=b.key_id AND k.status='active'
+        JOIN v24_gang_members m ON m.gang_id=b.gang_id AND m.account_id=b.driver_id AND m.active=1
+        JOIN v81_gang_fleet f ON f.gang_id=b.gang_id AND f.vehicle_id=b.vehicle_id
+            AND f.status='available' AND f.withdrawn_at IS NULL
+        JOIN owned_vehicles v ON v.id=b.vehicle_id AND v.owner_account_id=b.owner_id
+        WHERE b.driver_id=:actor AND b.expires_at>:now
+            AND (b.status='handover_confirmed' OR
+                (b.status='active_driving' AND EXISTS (
+                    SELECT 1 FROM v83_gang_driver_leases l
+                    WHERE l.booking_id=b.id AND l.status='active' AND l.expires_at>:now)))
+        ORDER BY b.id DESC LIMIT 50"""),
+        {"actor":account.id,"now":now}).mappings().all()
+    for entry in delegated:
+        vehicle_id = int(entry["vehicle_id"])
+        if vehicle_id in owned_ids:
+            continue
+        vehicle = db.get(OwnedVehicle, vehicle_id)
+        if not vehicle:
+            continue
+        item = vehicle_payload(vehicle)
+        item["shared_driver"] = True
+        item["legal_owner_account_id"] = int(entry["owner_id"])
+        item["dispatch_booking_id"] = int(entry["booking_id"])
+        item["dispatch_status"] = str(entry["dispatch_status"])
+        result.append(item)
+    return result
 
 @app.get("/properties/mine")
 def my_properties(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
