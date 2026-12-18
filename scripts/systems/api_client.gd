@@ -1750,11 +1750,6 @@ func v64_gang_invite(account_id: int) -> Error:
         return ERR_INVALID_PARAMETER
     return _send("v64_gang_invite", "/v64/gangs/members/invite", HTTPClient.METHOD_POST, {"account_id":account_id}, true)
 
-func v64_gang_remove_member(account_id: int, reason: String) -> Error:
-    if account_id <= 0 or reason.strip_edges().length() < 5:
-        return ERR_INVALID_PARAMETER
-    return _send("v64_gang_remove_member", "/v64/gangs/members/remove", HTTPClient.METHOD_POST, {"target_account_id":account_id,"reason":reason.strip_edges()}, true)
-
 func v64_gang_transfer_leadership(account_id: int, reason: String) -> Error:
     if account_id <= 0 or reason.strip_edges().length() < 8:
         return ERR_INVALID_PARAMETER
