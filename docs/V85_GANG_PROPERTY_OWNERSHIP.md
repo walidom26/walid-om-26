@@ -10,7 +10,7 @@ The `v85_gang_property_titles` table is the authoritative group title record. It
 - The key must exist in the existing `PROPERTY_CATALOG`; V85 does not invent a parallel catalog or price.
 - The full price is deducted from the existing V73 gang economy cash balance with a conditional atomic update.
 - Insufficient balance fails without creating a property or title.
-- A property already owned by a player or another gang cannot be acquired again.
+- A shared catalog-claim table is backfilled from existing owned-property rows and atomically claims each catalog key, preventing concurrent personal-vs-gang or gang-vs-gang duplicate purchases. A property already owned by a player or another gang cannot be acquired again.
 - An acquisition event is appended to the V85 title ledger.
 
 Endpoint: `POST /v85/gangs/properties/acquire` with `property_key`.
@@ -20,7 +20,7 @@ Endpoint: `POST /v85/gangs/properties/acquire` with `property_key`.
 - Supported policies: `member`, `coordinator`, `captain`, `leadership`.
 - Leader/deputy manage furniture, guest access and door configuration. Deputies may tighten the property access policy; only the leader may loosen it.
 - Explicit `PropertyAccess` guest entries can grant a non-member use access; they cannot grant management privileges.
-- Removing a member or revoking guest access takes effect on the next property request.
+- Removing a member or revoking guest access takes effect on the next property request; an inactive former member cannot retain access through a stale guest record.
 - Guest access grants/revocations and policy changes are included in the title audit.
 
 ## Existing property API safety
