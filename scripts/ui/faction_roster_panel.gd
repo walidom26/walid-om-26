@@ -275,6 +275,12 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
     if operation == "v42_self_resignation_confirm":
         _self_flow_busy = false
         if success:
+            GameCore.profile.faction = "Civilian"
+            GameCore.profile.faction_id = "civilian"
+            GameCore.profile.rank = 0
+            GameCore.profile.faction_rank = 0
+            GameCore.profile.faction_on_duty = false
+            GameCore.save_local()
             status_label.text = "تمت استقالتك بنجاح، وأصبحت مدنياً. سُجلت الاستقالة مباشرة في دفتر سجل عملك."
             self_resign_button.visible = false
             self_leave_button.visible = false
