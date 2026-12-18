@@ -101,7 +101,7 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
         return {"gang":dict(g),"members":[dict(x) for x in members],"ledger":[dict(x) for x in many(db,"SELECT delta,reason,created_at FROM v24_gang_ledger WHERE gang_id=:g ORDER BY id DESC LIMIT 50",g=g["id"])]}
     @router.post("/gangs/invites")
     def invite(data:InviteIn,account=Depends(current_account),db=Depends(db_dep)):
-        g=require_gang(db,account.id,("leader","deputy")); target=db.get(Account,data.account_id)
+        g=require_gang(db,account.id,("leader","deputy","officer","commander")); target=db.get(Account,data.account_id)
         if not target or gang_for(db,data.account_id): raise HTTPException(400,"Target unavailable")
         db.execute(text("INSERT INTO v24_gang_invites(gang_id,inviter_id,invitee_id,expires_at,created_at) VALUES(:g,:i,:e,:x,:t)"), {'g': g["id"], 'i': account.id, 'e': data.account_id, 'x': now()+86400, 't': now()}); audit(db,account.id,"gang.invite",data.account_id); db.commit(); return {"success":True}
     @router.get("/gangs/invites")
@@ -122,7 +122,7 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
         g=require_gang(db,account.id); reward=100*data.risk+g["level"]*50; db.execute(text("INSERT INTO v24_gang_missions(gang_id,actor_id,mission_key,risk,reward,created_at) VALUES(:g,:a,:m,:r,:w,:t)"), {'g': g["id"], 'a': account.id, 'm': data.mission_key, 'r': data.risk, 'w': reward, 't': now()}); db.execute(text("UPDATE v24_gangs SET reputation=reputation+:r WHERE id=:g"), {'r': data.risk*10, 'g': g["id"]}); p=profile(db,account.id); p.cash+=reward; db.add(WalletTransaction(account_id=account.id,amount=reward,kind="gang_mission",reason=data.mission_key)); audit(db,account.id,"gang.mission",g["id"],data.mission_key); db.commit(); return {"reward":reward,"risk":data.risk}
     @router.post("/gangs/territory")
     def territory(data:TerritoryIn,account=Depends(current_account),db=Depends(db_dep)):
-        g=require_gang(db,account.id,("leader","deputy","officer")); result="secured" if data.action=="defend" else "contested"; reward=250 if data.action=="defend" else 400
+        g=require_gang(db,account.id,("leader","deputy","officer","commander")); result="secured" if data.action=="defend" else "contested"; reward=250 if data.action=="defend" else 400
         db.execute(text("INSERT INTO v24_gang_wars(territory_key,attacker_gang_id,action,result,reward,created_at) VALUES(:k,:g,:a,:r,:w,:t)"), {'k': data.territory_key, 'g': g["id"], 'a': data.action, 'r': result, 'w': reward, 't': now()}); audit(db,account.id,"gang.territory."+data.action,g["id"],data.territory_key); db.commit(); return {"territory_key":data.territory_key,"result":result,"reward":reward}
     @router.post("/crime/activities")
     def crime(data:CrimeIn,account=Depends(current_account),db=Depends(db_dep)):
