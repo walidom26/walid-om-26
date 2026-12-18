@@ -91,7 +91,7 @@ def register_v85_gang_hq_sessions(app, engine, current_account, db_dep):
             ON v85_gang_hq_access_log(gang_id,created_at,id)"""))
 
     def membership(db, account_id: int):
-        row = _one(db, """SELECT g.id AS gang_id,m.rank FROM v24_gang_members m
+        row = _one(db, """SELECT g.id AS gang_id,m.rank,m.joined_at FROM v24_gang_members m
             JOIN v24_gangs g ON g.id=m.gang_id
             WHERE m.account_id=:actor AND m.active=1 LIMIT 1""", actor=account_id)
         if not row:
@@ -147,10 +147,15 @@ def register_v85_gang_hq_sessions(app, engine, current_account, db_dep):
             db.commit()
             raise HTTPException(409, "HQ session expired; re-enter through the main door")
         member = membership(db, account.id)
-        if not member or int(member["gang_id"]) != int(row["gang_id"]):
-            expire_session(db, row, "membership_revoked")
+        if (not member
+                or int(member["gang_id"]) != int(row["gang_id"])
+                or int(member["joined_at"]) > int(row["issued_at"])):
+            # A leave-and-rejoin cycle must not revive a token issued by the
+            # previous membership. Require a fresh main-door entry instead.
+            reason = "membership_rejoined" if member and int(member["gang_id"]) == int(row["gang_id"]) else "membership_revoked"
+            expire_session(db, row, reason)
             db.commit()
-            raise HTTPException(403, "Active membership in this gang is required")
+            raise HTTPException(403, "A current gang membership and a fresh HQ entry are required")
         security = _one(db, "SELECT lockdown FROM v76_gang_security_state WHERE gang_id=:gang",
                         gang=int(row["gang_id"]))
         if security and int(security["lockdown"]) == 1:
