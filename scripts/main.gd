@@ -1994,6 +1994,10 @@ func _refresh_player_uniform() -> void:
 func _on_api_request_finished(operation: String, success: bool, payload: Dictionary) -> void:
     if is_instance_valid(ems_hospital): ems_hospital.call("handle_api_result", operation, success, payload)
     if not success:
+        if operation == "v73_gang_hq_enter":
+            if is_instance_valid(world_expansion): world_expansion.call("finish_gang_hq_entry")
+            _set_status("لا يمكنك دخول مقر العصابة: " + str(payload.get("detail", "تحقق من عضويتك واتصالك")))
+            return
         if operation == "v51_activity_board":
             _set_activity_board_status("تعذر تحميل لوحة الأنشطة: " + str(payload.get("detail", payload)))
         if operation == "faction_membership":
@@ -2022,6 +2026,22 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         _online_feedback("فشل " + operation + ": " + str(payload.get("detail", payload)))
         return
     match operation:
+        "v73_gang_hq_enter":
+            var destination: Dictionary = payload.get("destination", {}) if payload.get("destination", {}) is Dictionary else {}
+            var hq_no := int(destination.get("hq_no", 0))
+            var room_no := int(destination.get("room_no", 0))
+            var room_spawn := Vector3.ZERO
+            if is_instance_valid(world_expansion) and world_expansion.has_method("get_gang_room_spawn"):
+                room_spawn = world_expansion.call("get_gang_room_spawn", hq_no, room_no)
+            if hq_no < 1 or hq_no > 6 or room_no < 1 or room_no > 6 or room_spawn == Vector3.ZERO:
+                if is_instance_valid(world_expansion): world_expansion.call("finish_gang_hq_entry")
+                _set_status("تعذر تحديد غرفتك الخاصة. لم يتم نقلك إلى موقع غير صالح.")
+                return
+            player.global_position = room_spawn
+            player.velocity = Vector3.ZERO
+            if is_instance_valid(world_expansion): world_expansion.call("finish_gang_hq_entry")
+            ApiClient.fetch_v73_gang_hq()
+            _set_status("مرحباً بك في مقر عصابتك — المقر %d | الغرفة %d" % [hq_no, room_no])
         "v51_activity_board":
             _render_activity_board(payload)
         "challenge_catalog":
