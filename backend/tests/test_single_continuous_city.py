@@ -95,4 +95,9 @@ def test_three_capture_squares_match_city_mountain_and_port_authority():
     assert '"city": (0.0, 0.0, 37.5)' in backend
     assert '"port": (-4200.0, 0.0, 50.0)' in backend
     assert '"industrial_complex"' in backend and '"smuggling_route"' in backend and '"resource_yard"' in backend
-    assert '"harbor_yard":' not in legacy_gang_nodes and '"desert_relay":' not in legacy_gang_nodes
+    # Legacy labels remain only for one-time migration of old saves, never as active zones.
+    migration = legacy_gang_nodes.split("legacy_keys = {", 1)[1].split("}", 1)[0]
+    active_source = legacy_gang_nodes.split("legacy_keys = {", 1)[0]
+    assert '"harbor_yard":' in migration and '"desert_relay":' in migration
+    assert '"harbor_yard":' not in active_source
+    assert '"desert_relay":' not in active_source
