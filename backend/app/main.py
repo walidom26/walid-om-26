@@ -3182,11 +3182,12 @@ def service_vehicle(vehicle_id:int,data:VehicleServiceIn,account:Account=Depends
         profile.cash-=cost; row.health=1000
     else:
         # Normalize legacy/out-of-range fuel values and round every partial refill up.
-        current_fuel = min(100.0, max(0.0, float(row.fuel)))
+        raw_fuel = float(row.fuel)
+        current_fuel = min(100.0, max(0.0, raw_fuel))
         row.fuel = current_fuel
         cost = math.ceil((100.0 - current_fuel) * 15)
         if cost <= 0:
-            if current_fuel != float(row.fuel):
+            if current_fuel != raw_fuel:
                 db.commit()
             return {"success":True,"cost":0,"fuel":row.fuel,"cash":profile.cash}
         if profile.cash<cost: raise HTTPException(400,"Insufficient cash for refuel")
