@@ -52,7 +52,8 @@ def setup(treasury=300000):
             {"deputy":deputy_id,"gang":gang_id,"now":now})
         db.execute(text("""INSERT INTO v73_gang_economy
             (gang_id,cash,diamonds,influence,updated_at)
-            VALUES(:gang,:cash,0,0,:now)"""),
+            VALUES(:gang,:cash,0,0,:now)
+            ON CONFLICT(gang_id) DO UPDATE SET cash=:cash,updated_at=:now"""),
             {"gang":gang_id,"cash":treasury,"now":now})
         db.commit()
     return gang_id,leader_id,leader,member_id,member,deputy_id,deputy,outsider_id,outsider
