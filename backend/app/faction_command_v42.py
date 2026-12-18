@@ -1,7 +1,7 @@
 """V42 server-authoritative faction command, audit and three-reprimand dismissal."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -283,8 +283,8 @@ def register_v42(app, ns):
         ).values(status="cancelled"))
         result = db.execute(faction_resignation_intents.insert().values(
             account_id=account.id, faction_id=member.faction_id,
-            created_at=now, confirm_after=now + __import__("datetime").timedelta(seconds=20),
-            expires_at=now + __import__("datetime").timedelta(minutes=3), status="pending",
+            created_at=now, confirm_after=now + timedelta(seconds=20),
+            expires_at=now + timedelta(minutes=3), status="pending",
         ))
         intent_id = int(result.inserted_primary_key[0])
         db.commit()
@@ -400,7 +400,7 @@ def register_v42(app, ns):
                   "reviewed_by": account.id}
         if decision == "approve":
             values.update({"duration_seconds": duration, "starts_at": now,
-                           "ends_at": now + __import__("datetime").timedelta(seconds=duration)})
+                           "ends_at": now + timedelta(seconds=duration)})
         db.execute(faction_leave_requests.update().where(
             faction_leave_requests.c.id == request_id
         ).values(**values))
