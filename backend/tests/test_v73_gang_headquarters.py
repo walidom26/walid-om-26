@@ -109,3 +109,17 @@ def test_thirty_seventh_gang_cannot_be_assigned_a_private_room():
         db.commit()
     denied = client.post("/v73/gangs/hq/enter", headers=headers)
     assert denied.status_code == 409
+
+def test_vault_deposit_store_purchase_and_leader_withdrawal_settle_once():
+    _, headers = create_gang("wallet")
+    deposit = client.post("/v73/gangs/vault/deposit", headers=headers, json={"amount": 2000})
+    assert deposit.status_code == 200, deposit.text
+    assert deposit.json()["personal_cash"] == 500
+    purchase = client.post("/v73/gangs/store/purchase", headers=headers,
+                           json={"item_key": "gang_outfit", "quantity": 1})
+    assert purchase.status_code == 200, purchase.text
+    assert purchase.json()["charged"]["cash"] == 1200
+    withdraw = client.post("/v73/gangs/vault/withdraw", headers=headers, json={"amount": 500})
+    assert withdraw.status_code == 200, withdraw.text
+    assert withdraw.json()["personal_cash"] == 1000
+    assert withdraw.json()["gang_cash"] == 300
