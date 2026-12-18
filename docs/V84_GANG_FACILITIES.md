@@ -25,13 +25,13 @@ A legally owning gang member may nominate their property as a gang facility. The
 Every V84 access decision (allowed or denied), door lock/unlock operation and retirement action is appended to `v84_facility_access_log`. Leadership with captain rank or higher can inspect the latest 100 events for a facility.
 
 ## API
-- `GET /v84/gangs/facilities`
-- `POST /v84/gangs/facilities/register`
-- `POST /v84/gangs/facilities/approve`
-- `POST /v84/gangs/facilities/retire`
-- `POST /v84/gangs/facilities/access`
-- `POST /v84/gangs/facilities/door`
-- `GET /v84/gangs/facilities/logs?property_id={id}`
+- `GET /v84/gangs/property-facilities`
+- `POST /v84/gangs/property-facilities/register`
+- `POST /v84/gangs/property-facilities/approve`
+- `POST /v84/gangs/property-facilities/retire`
+- `POST /v84/gangs/property-facilities/access`
+- `POST /v84/gangs/property-facilities/door`
+- `GET /v84/gangs/property-facilities/logs?property_id={id}`
 
 ## Godot integration
 The gang HQ dashboard includes controls for facility list/registration/approval/retirement, door access checks, door lock/unlock and audit retrieval. The API client calls the V84 server routes; the server remains authoritative for membership and rank.
