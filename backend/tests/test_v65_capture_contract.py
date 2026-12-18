@@ -219,3 +219,17 @@ def test_capture_ownership_survives_server_restart_and_replicates_to_late_joiner
     assert 'CaptureControlService.apply_authoritative_state(payload.get("zones", []))' in main
     assert "func _on_capture_peer_connected(peer_id: int)" in capture
     assert "_receive_capture_owner_state" in capture
+
+
+
+def test_legacy_and_v64_gang_treasury_balances_share_one_atomic_ledger():
+    v64 = (ROOT / "backend/app/v64_gang_system.py").read_text(encoding="utf-8")
+    v65 = (ROOT / "backend/app/v65_gang_rewards.py").read_text(encoding="utf-8")
+    v24 = (ROOT / "backend/app/v24_systems.py").read_text(encoding="utf-8")
+    assert "legacy_treasury_reconciliation" in v64
+    assert "legacy-opening:" in v64
+    assert "UPDATE v24_gangs SET treasury=treasury+:n" in v64
+    assert "UPDATE v24_gangs SET treasury=treasury-:n" in v64
+    assert "V64 gang shop:" in v64
+    assert "V65 gang activity:" in v65
+    assert "UPDATE v64_gang_wallets SET treasury=treasury+:n" in v24
