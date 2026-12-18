@@ -135,6 +135,6 @@ assert 'selected_type == "vehicle_specs" and is_instance_valid(_vehicle_id)' in 
 print("PASS: UI omits vehicle IDs for non-vehicle document requests")
 
 assert "def _has_fresh_world_position(" in backend
-assert "age_seconds <= 15.0" in backend and "age_seconds >= -5.0" in backend
+assert "return -5.0 <= age_seconds <= 15.0" in backend
 assert "Both players must have a fresh world position" in backend
 print("PASS: V29 nearby document requests require fresh server position timestamps")
