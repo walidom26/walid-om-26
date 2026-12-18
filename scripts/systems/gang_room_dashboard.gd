@@ -149,6 +149,7 @@ func show_ledger(rows: Array) -> void:
 func show_members(payload: Dictionary) -> void:
     var capabilities: Array = payload.get("capabilities", [])
     var rank_name := str(payload.get("rank", "recruit"))
+    var current_account_id := int(payload.get("account_id", 0))
     _clear("أعضاء العصابة والرتب", "رتبتك: %s • كل إجراء حساس يتحقق منه الخادم." % rank_name)
     if "members.invite" in capabilities:
         var invite_row := HBoxContainer.new()
@@ -169,9 +170,11 @@ func show_members(payload: Dictionary) -> void:
         var account_id := int(member.get("account_id", 0))
         var label := Label.new()
         label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-        label.text = "الحساب #%d  •  %s" % [account_id, str(member.get("rank", ""))]
+        var member_rank := str(member.get("rank", "recruit"))
+        member_rank = {"officer":"commander", "member":"fighter"}.get(member_rank, member_rank)
+        label.text = "الحساب #%d  •  %s" % [account_id, member_rank]
         row.add_child(label)
-        if "members.manage" in capabilities:
+        if "members.manage" in capabilities and account_id != current_account_id:
             var rank := OptionButton.new()
             var ranks := ["leader", "deputy", "commander", "coordinator", "fighter", "recruit"]
             for value in ranks:
@@ -187,7 +190,7 @@ func show_members(payload: Dictionary) -> void:
             remove_button.text = "إزالة"
             remove_button.pressed.connect(_remove_member.bind(account_id))
             row.add_child(remove_button)
-        if rank_name == "leader" and str(member.get("rank", "")) != "leader":
+        if rank_name == "leader" and account_id != current_account_id and member_rank != "leader":
             var transfer_button := Button.new()
             transfer_button.text = "نقل القيادة"
             transfer_button.pressed.connect(_transfer_leadership.bind(account_id))
