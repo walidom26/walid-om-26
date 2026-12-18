@@ -1453,8 +1453,9 @@ func _gang_room_create_facility_door(room: Node3D, hq_no: int, room_no: int,
 	handle.position = Vector3(width - 0.42, height * 0.48, 0.19)
 	handle.material_override = gold_material
 	hinge.add_child(handle)
-	var body := StaticBody3D.new()
+	var body := AnimatableBody3D.new()
 	body.name = "DoorLeafCollision"
+	body.sync_to_physics = true
 	var collider := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	shape.size = Vector3(width, height, 0.22)
