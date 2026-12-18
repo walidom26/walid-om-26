@@ -65,3 +65,23 @@ def test_world_catalog_contains_exactly_six_gang_headquarters():
         "gang_hq_01", "gang_hq_02", "gang_hq_03",
         "gang_hq_04", "gang_hq_05", "gang_hq_06",
     ]
+
+
+
+def test_capture_hud_uses_generic_government_owner_label_and_backend_reward_bridge():
+    main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
+    world = (ROOT / "scripts/world_expansion.gd").read_text(encoding="utf-8")
+    capture_service = (ROOT / "scripts/systems/capture_control_service.gd").read_text(encoding="utf-8")
+    assert "capture_owner_presentation_changed.connect(_on_public_capture_owner_changed)" in main
+    assert "public_label" in main and "internal_faction_id" in main
+    assert "wise_city_capture_zone_labels" in world
+    assert "service.call(\"register_zone\", config)" in world
+    assert "service.call(\"bind_zone_area\", area, zone_id)" in world
+    assert "v65_server_capture_complete" in capture_service
+
+
+def test_pvp_authorization_blocks_both_attacker_and_target_inside_gang_hq():
+    backend_main = (ROOT / "backend/app/main.py").read_text(encoding="utf-8")
+    assert "attacker_safe = in_gang_hq_safe_zone(account.id)" in backend_main
+    assert "target_safe = in_gang_hq_safe_zone(data.target_account_id)" in backend_main
+    assert 'reason = "gang_hq_safe_zone"' in backend_main
