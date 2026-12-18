@@ -19,3 +19,31 @@ def test_world_builder_creates_six_room_anchors_per_hq():
     assert "for room_no in range(1, 7)" in source
     assert 'hq.set_meta("private_room_count", 6)' in source
     assert "_create_ten_gang_headquarters()" not in source
+
+def test_private_rooms_have_real_interior_and_entry_exit_runtime():
+    source = (ROOT / "scripts/world_expansion.gd").read_text(encoding="utf-8")
+    for required in (
+        "_create_gang_hq_entry_trigger",
+        "_create_gang_room_interior",
+        "_gang_room_asset",
+        "GangHQMetalDetector",
+        "GangHQSecurityNPC",
+        "gang_private_room_interior",
+        "GangRoomExit",
+        "get_gang_room_spawn",
+        "exit_gang_hq",
+    ):
+        assert required in source
+
+
+def test_mobile_dashboard_and_main_scene_are_connected_to_server_authorized_entry():
+    dashboard = (ROOT / "scripts/systems/gang_hq_dashboard.gd").read_text(encoding="utf-8")
+    main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
+    api = (ROOT / "scripts/systems/api_client.gd").read_text(encoding="utf-8")
+    assert "func open_hq()" in dashboard
+    assert "deposit_v73_gang_vault" in dashboard
+    assert "start_v73_gang_training" in dashboard
+    assert "claim_v73_gang_daily_reward" in dashboard
+    assert '"/v73/gangs/hq/enter"' in api
+    assert '"v73_gang_hq_enter"' in main
+    assert 'GANG_HQ_DASHBOARD' in main
