@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.v64_gang_system import (
-    GangBase, GangRoom, GangWallet, GangLedger, GangStock, RANKS, CAPABILITIES,
+    GangBase, GangRoom, GangWallet, GangLedger, GangStock, GangCrateEvent, RANKS, CAPABILITIES,
     ACTIVITY_SITES, HEADQUARTERS_LAYOUT, ROOM_FEATURES, assign_room_and_wallet, calculate_training_award,
 )
 
@@ -134,3 +134,17 @@ def test_all_non_room_gang_shop_items_are_delivered_to_shared_stock():
                 "gang_uniform_pack", "vehicle_livery_pack"):
         assert SHOP[key].get("stock_item")
         assert int(SHOP[key].get("stock_quantity", 0)) > 0
+
+
+
+def test_diamond_crate_events_are_idempotent():
+    engine = make_db()
+    with Session(engine) as db:
+        db.add(GangCrateEvent(reference="crate:gang14:member7:one",
+            gang_id=14, account_id=7, reward_item="raw_diamond", quantity=4, created_at=1))
+        db.commit()
+        with pytest.raises(IntegrityError):
+            with db.begin_nested():
+                db.add(GangCrateEvent(reference="crate:gang14:member7:one",
+                    gang_id=14, account_id=7, reward_item="raw_diamond", quantity=4, created_at=2))
+                db.flush()
