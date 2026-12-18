@@ -38,6 +38,7 @@ var _last_progression_distance_km := -1
 var active_v22_job_run_id := 0
 var active_v22_job_stage := 0
 var active_v27_faction_lease_token := ""
+var active_gang_hq_session_token := ""
 
 func has_authenticated_session() -> bool:
     return not access_token.strip_edges().is_empty()
@@ -947,6 +948,10 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
         active_v27_faction_lease_token = str(payload.get("lease_token", ""))
     if success and _pending_operation == "v27_faction_vehicle_return":
         active_v27_faction_lease_token = ""
+    if success and _pending_operation == "v73_gang_hq_enter":
+        active_gang_hq_session_token = str(payload.get("session_token", ""))
+    if success and _pending_operation == "v85_gang_hq_exit":
+        active_gang_hq_session_token = ""
     if success and _pending_operation == "multiplayer_servers":
         var servers: Array = payload.get("servers", []) if payload.get("servers", []) is Array else []
         multiplayer_servers_received.emit(servers)
@@ -1447,6 +1452,19 @@ func fetch_v73_gang_catalog() -> Error:
 
 func enter_v73_gang_hq() -> Error:
     return _send("v73_gang_hq_enter", "/v73/gangs/hq/enter", HTTPClient.METHOD_POST, {}, true)
+
+func heartbeat_v85_gang_hq() -> Error:
+    if active_gang_hq_session_token.length() < 32: return ERR_UNAUTHORIZED
+    return _send("v85_gang_hq_heartbeat", "/v85/gangs/hq/heartbeat", HTTPClient.METHOD_POST,
+        {"session_token":active_gang_hq_session_token}, true)
+
+func exit_v85_gang_hq() -> Error:
+    if active_gang_hq_session_token.length() < 32: return ERR_UNAUTHORIZED
+    return _send("v85_gang_hq_exit", "/v85/gangs/hq/exit", HTTPClient.METHOD_POST,
+        {"session_token":active_gang_hq_session_token}, true)
+
+func fetch_v85_gang_hq_audit() -> Error:
+    return _send("v85_gang_hq_audit", "/v85/gangs/hq/audit", HTTPClient.METHOD_GET, {}, true)
 
 func fetch_v73_gang_hq() -> Error:
     return _send("v73_gang_hq_state", "/v73/gangs/hq", HTTPClient.METHOD_GET, {}, true)
