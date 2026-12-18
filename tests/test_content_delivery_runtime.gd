@@ -94,7 +94,7 @@ func _run() -> void:
         quit(1)
         return
     # Export only the public key: the downloader deliberately rejects private-key PEMs.
-    var public_key_pem := signing_key.save_to_string(false)
+    var public_key_pem := signing_key.save_to_string(true)
     ProjectSettings.set_setting("wise_city/content_manifest_public_key_pem", public_key_pem)
 
     var unsigned_probe := {
