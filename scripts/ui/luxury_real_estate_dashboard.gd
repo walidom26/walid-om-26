@@ -379,7 +379,7 @@ func _build_furniture_controls(parent: VBoxContainer, property_id: String, prope
     rotate_preview_button.text = "تدوير 15°"
     rotate_preview_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     rotate_preview_button.pressed.connect(func():
-        _set_status("تم تدوير المعاينة." if GameCore.rotate_property_furniture_preview(property_id, 15.0) else "ابدأ المعاينة أولاً.")
+        _set_status("تم تدوير المعاينة." if GameCore.rotate_property_furniture_preview(property_id, 15.0) else "تعذر تدوير المعاينة: لا توجد مساحة كافية أو أن المعاينة غير نشطة.")
     )
     touch_editor_row.add_child(rotate_preview_button)
     var confirm_preview_button := Button.new()
