@@ -169,6 +169,7 @@ func purchase_property(property_id: String, property_name: String, price: int, p
         return {"ok":false,"reason":"invalid_property_or_price"}
     if payment_method not in ["CASH", "BANK"]:
         return {"ok":false,"reason":"invalid_payment_method"}
+    var buyer_id := _property_actor_id()
     var properties: Array = profile.get("properties", []).duplicate(true)
     var target: Dictionary = {}
     for property in properties:
@@ -196,7 +197,6 @@ func purchase_property(property_id: String, property_name: String, price: int, p
             return {"ok":false,"reason":"price_mismatch"}
         if bool(target.get("owned", false)):
             return {"ok":false,"reason":"owned"}
-    var buyer_id := _property_actor_id()
     var result: Dictionary
     if payment_method == "CASH":
         result = PROPERTY_SYSTEM.purchase(target, buyer_id, int(profile.get("cash", 0)))
