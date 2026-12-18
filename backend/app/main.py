@@ -4845,7 +4845,27 @@ def v22_accept_rent(property_id:int,rental_id:int,data:V22AcceptRentIn,account:A
 @app.post("/v22/properties/{property_id}/doors")
 def v22_set_door(property_id:int,data:V22DoorIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     prop=db.get(OwnedProperty,property_id)
-    if not prop or prop.owner_account_id!=account.id: raise HTTPException(404,"Property not owned")
+    if not prop: raise HTTPException(404,"Property not found")
+    facility=db.execute(text("SELECT gang_id,status,owner_id FROM v84_property_gang_facilities WHERE property_id=:property"),
+        {"property":property_id}).mappings().first()
+    if facility and facility["status"]=="active":
+        if int(prop.owner_account_id)!=int(facility["owner_id"]):
+            raise HTTPException(409,"Gang facility title owner changed; designation is suspended")
+        membership=db.execute(text("""SELECT m.rank,COALESCE(a.rank_key,m.rank) AS effective_rank
+            FROM v24_gang_members m
+            JOIN v24_gang_members facility_owner ON facility_owner.gang_id=m.gang_id
+                AND facility_owner.account_id=:owner AND facility_owner.active=1
+            LEFT JOIN v73_gang_rank_assignments a
+            ON a.gang_id=m.gang_id AND a.account_id=m.account_id
+            WHERE m.gang_id=:gang AND m.account_id=:actor AND m.active=1"""),
+            {"gang":facility["gang_id"],"owner":facility["owner_id"],"actor":account.id}).mappings().first()
+        rank=str(membership["effective_rank"]) if membership else ""
+        if rank=="officer": rank="captain"
+        if rank=="member": rank="recruit"
+        if rank not in ("leader","deputy","captain"):
+            raise HTTPException(403,"Gang facility door management requires captain rank or higher")
+    elif prop.owner_account_id!=account.id:
+        raise HTTPException(404,"Property not owned")
     door=db.scalar(select(V22PropertyDoor).where(V22PropertyDoor.property_id==property_id,V22PropertyDoor.door_key==data.door_key))
     if not door: door=V22PropertyDoor(property_id=property_id,door_key=data.door_key,locked=data.locked); db.add(door)
     else: door.locked=data.locked
@@ -4853,7 +4873,17 @@ def v22_set_door(property_id:int,data:V22DoorIn,account:Account=Depends(current_
 @app.get("/v22/properties/{property_id}/doors")
 def v22_list_doors(property_id:int,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     prop=db.get(OwnedProperty,property_id)
-    permitted=prop and (prop.owner_account_id==account.id or db.scalar(select(PropertyAccess).where(PropertyAccess.property_id==property_id,PropertyAccess.account_id==account.id)))
+    if not prop: raise HTTPException(404,"Property not found")
+    facility=db.execute(text("SELECT gang_id,status,owner_id FROM v84_property_gang_facilities WHERE property_id=:property"),
+        {"property":property_id}).mappings().first()
+    if facility and facility["status"]=="active":
+        permitted=int(prop.owner_account_id)==int(facility["owner_id"]) and db.execute(text("""SELECT 1 FROM v24_gang_members actor
+            JOIN v24_gang_members owner ON owner.gang_id=actor.gang_id
+            WHERE actor.gang_id=:gang AND actor.account_id=:actor AND actor.active=1
+            AND owner.account_id=:owner AND owner.active=1 LIMIT 1"""),
+            {"gang":facility["gang_id"],"actor":account.id,"owner":facility["owner_id"]}).first()
+    else:
+        permitted=prop.owner_account_id==account.id or db.scalar(select(PropertyAccess).where(PropertyAccess.property_id==property_id,PropertyAccess.account_id==account.id))
     if not permitted: raise HTTPException(403,"Property access denied")
     rows=db.scalars(select(V22PropertyDoor).where(V22PropertyDoor.property_id==property_id)).all()
     return [{"door_key":r.door_key,"locked":r.locked} for r in rows]
@@ -5391,3 +5421,7 @@ register_v82_gang_fleet_access(app, engine, current_account, db_dep)
 # V83: bind owner-confirmed gang dispatch reservations to the real vehicle lease routes.
 from app.v83_gang_vehicle_driving import register_v83_gang_vehicle_driving
 register_v83_gang_vehicle_driving(app, engine, current_account, db_dep)
+
+# V84: consent-based gang facility designation, rank-controlled doors and access audit.
+from app.v84_gang_facilities import register_v84_property_gang_facilities
+register_v84_property_gang_facilities(app, engine, current_account, db_dep)
