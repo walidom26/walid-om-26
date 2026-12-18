@@ -558,8 +558,10 @@ func _on_interaction_zone_activated(zone_id: StringName, action_key: StringName,
             return
         var gang_error: Error = OK
         match str(action_key):
-            "gang_room_shop", "gang_room_armory", "gang_room_wardrobe":
+            "gang_room_shop", "gang_room_wardrobe":
                 gang_error = ApiClient.v64_gang_shop()
+            "gang_room_armory":
+                gang_error = ApiClient.v64_gang_stock()
             "gang_room_ledger":
                 gang_error = ApiClient.v64_gang_ledger()
             "gang_room_members":
@@ -2573,6 +2575,14 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             gang_room_dashboard.call("show_shop", payload)
             var gang_shop_items: Array = payload.get("items", [])
             _set_status("متجر العصابة | العناصر: %d | الخزينة: %s$ | الألماس: %s | النفوذ: %s" % [gang_shop_items.size(), str(payload.get("balances", {}).get("treasury", 0)), str(payload.get("balances", {}).get("diamonds", 0)), str(payload.get("balances", {}).get("influence", 0))])
+        "v64_gang_stock":
+            _ensure_gang_room_dashboard()
+            gang_room_dashboard.call("show_stock", payload)
+            _set_status("مخزن العصابة: تم تحميل الكميات المشتركة.")
+        "v64_gang_stock_withdraw":
+            _ensure_gang_room_dashboard()
+            gang_room_dashboard.call("show_status", "مخزن العصابة", "تم سحب المادة إلى مخزون اللاعب. جارٍ تحديث المخزن.")
+            ApiClient.v64_gang_stock()
         "v64_gang_ledger":
             _ensure_gang_room_dashboard()
             gang_room_dashboard.call("show_ledger", payload)
