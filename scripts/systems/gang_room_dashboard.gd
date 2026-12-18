@@ -118,10 +118,19 @@ func show_stock(payload: Dictionary) -> void:
         label.text = "%s  •  الكمية: %d" % [item_key, quantity]
         row.add_child(label)
         var withdraw := Button.new()
-        withdraw.text = "سحب 1"
+        withdraw.text = "فتح صندوق" if item_key == "diamond_crate" else "سحب 1"
         withdraw.disabled = quantity <= 0
-        withdraw.pressed.connect(_withdraw_stock.bind(item_key))
+        if item_key == "diamond_crate":
+            withdraw.pressed.connect(_open_diamond_crate)
+        else:
+            withdraw.pressed.connect(_withdraw_stock.bind(item_key))
         row.add_child(withdraw)
+
+
+func _open_diamond_crate() -> void:
+    var reference := "gangcrate:%d:%d:%d" % [int(Time.get_unix_time_from_system()), Time.get_ticks_usec(), randi()]
+    var error := ApiClient.v64_gang_open_diamond_crate(reference)
+    status_label.text = "جارٍ فتح الصندوق وتسجيل الغنيمة..." if error == OK else "تعذر فتح الصندوق: " + error_string(error)
 
 func _withdraw_stock(item_key: String) -> void:
     var reference := "gangstock:%d:%d:%d" % [
