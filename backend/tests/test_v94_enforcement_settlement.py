@@ -54,3 +54,14 @@ def test_impound_release_invalidates_any_stale_vehicle_lease():
 def test_both_payments_record_one_wallet_transaction():
     assert source_for("pay_fine").count("db.add(WalletTransaction") == 1
     assert source_for("release_impounded_vehicle").count("db.add(WalletTransaction") == 1
+
+
+def test_reimpound_reopens_released_unique_vehicle_record_without_duplicate_insert():
+    source = source_for("impound_vehicle")
+    assert "Depends(serialized_write_db_dep)" in source
+    assert "OwnedVehicle.id == data.vehicle_id).with_for_update()" in source
+    assert "VehicleImpound.vehicle_id == vehicle.id).with_for_update()" in source
+    assert "if existing and not existing.released:" in source
+    assert "row.released = False" in source
+    assert "db.add(row)" not in source[source.index("if existing:"):source.index("db.add(AdminAudit")]
+    assert "row.created_at = datetime.now(timezone.utc)" in source
