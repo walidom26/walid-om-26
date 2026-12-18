@@ -38,7 +38,7 @@ def allowed_member_actions(actor_rank: int, target_rank: int) -> list[str]:
     if actor_rank >= 9:
         actions.append("reprimand")
     if actor_rank >= 10:
-        actions.extend(["expel", "expel_permanent"])
+        actions.extend(["resign", "expel", "expel_permanent"])
     return actions
 
 
@@ -104,8 +104,8 @@ def register_v42(app, ns):
         actor, actor_rank = actor_context(account, db)
         if action in {"promote", "demote"} and actor_rank < 11:
             raise HTTPException(403, "الترقية والتخفيض متاحان للرتب 11 فما فوق")
-        if action in {"expel", "expel_permanent"} and actor_rank < 10:
-            raise HTTPException(403, "الطرد متاح ابتداءً من الرتبة 10")
+        if action in {"resign", "expel", "expel_permanent"} and actor_rank < 10:
+            raise HTTPException(403, "إنهاء الخدمة الإداري متاح ابتداءً من الرتبة 10")
         if action == "reprimand" and actor_rank < 9:
             raise HTTPException(403, "التوبيخ متاح ابتداءً من الرتبة 9")
         if target_account_id == account.id:
@@ -221,6 +221,15 @@ def register_v42(app, ns):
                       "faction.member.expel", data.reason)
         db.commit()
         return {"success": True, "expelled": True}
+
+    @app.post("/v42/factions/members/resign")
+    def v42_faction_record_resignation(data: FactionCommandAction, account=Depends(current_account), db=Depends(db_dep)):
+        actor, target, target_account, actor_rank, target_rank = load_command_target(account, data.target_account_id, "resign", db)
+        remove_member(db, actor, target, target_account, account, actor_rank, target_rank,
+                      "faction.member.resign", data.reason)
+        db.commit()
+        return {"success": True, "resigned": True, "exit_type": "resignation",
+                "message": "تم تسجيل استقالة اللاعب وإنهاء خدمته وحفظ السبب في دفتر سجل العمل"}
 
     @app.post("/v42/factions/members/expel-permanent")
     def v42_faction_expel_permanent(data: FactionCommandAction, account=Depends(current_account), db=Depends(db_dep)):
