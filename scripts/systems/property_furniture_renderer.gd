@@ -27,7 +27,7 @@ func rebuild() -> int:
     # visuals; clearing every child here used to delete Room_* nodes on rebuild.
     for visual in _visuals.values():
         if is_instance_valid(visual):
-            var old_parent := visual.get_parent()
+            var old_parent: Node = visual.get_parent()
             if old_parent != null:
                 old_parent.remove_child(visual)
             visual.queue_free()
