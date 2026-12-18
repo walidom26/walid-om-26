@@ -112,6 +112,9 @@ func _migrate_property_identity() -> void:
     if changed:
         save_local()
 
+func get_property_actor_id() -> String:
+    return _property_actor_id()
+
 func _property_actor_id() -> String:
     _migrate_property_identity()
     # Prefer immutable identity claims when the authenticated account flow supplies them.
