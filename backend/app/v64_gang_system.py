@@ -279,9 +279,13 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
             raise HTTPException(404, "Player profile not found")
         if int(profile.cash) < data.amount:
             raise HTTPException(400, "Insufficient cash")
-        existing = db.scalar(select(GangLedger.id).where(GangLedger.reference == data.reference))
+        existing = db.scalar(select(GangLedger).where(GangLedger.reference == data.reference))
         if existing:
-            return {"success": True, "duplicate": True}
+            if (existing.gang_id == int(m["gang_id"]) and existing.actor_account_id == account.id
+                    and existing.currency == "treasury" and existing.amount == data.amount
+                    and existing.reason == "member_deposit"):
+                return {"success": True, "duplicate": True}
+            raise HTTPException(409, "Idempotency reference was already used for another transaction")
         wallet = ensure_wallet(db, int(m["gang_id"]))
         profile.cash -= data.amount
         wallet.treasury += data.amount
@@ -289,7 +293,11 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
                           amount=data.amount, reason="member_deposit", reference=data.reference, created_at=now()))
         db.add(WalletTransaction(account_id=account.id, amount=-data.amount, kind="gang_treasury", reason="V64 gang deposit"))
         audit(db, int(m["gang_id"]), account.id, "treasury.deposit", str(data.amount))
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(409, "Duplicate deposit reference; transaction was not repeated")
         return {"success": True, "treasury": wallet.treasury}
 
     @app.post("/v64/gangs/members/rank")
@@ -330,8 +338,12 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
         item = SHOP.get(data.item_key)
         if item is None:
             raise HTTPException(404, "Unknown gang shop item")
-        if db.scalar(select(GangLedger.id).where(GangLedger.reference == data.reference)):
-            return {"success": True, "duplicate": True, "item_key": data.item_key}
+        existing = db.scalar(select(GangLedger).where(GangLedger.reference == data.reference))
+        if existing:
+            if (existing.gang_id == int(m["gang_id"]) and existing.actor_account_id == account.id
+                    and existing.reason == "shop_purchase:" + data.item_key):
+                return {"success": True, "duplicate": True, "item_key": data.item_key}
+            raise HTTPException(409, "Idempotency reference was already used for another purchase")
         wallet = ensure_wallet(db, int(m["gang_id"]))
         prior = db.scalar(select(GangUnlock.id).where(GangUnlock.gang_id == m["gang_id"], GangUnlock.item_key == data.item_key))
         if prior:
