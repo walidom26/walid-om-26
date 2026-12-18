@@ -4974,6 +4974,10 @@ func _on_world_player_left(account_id: int) -> void:
 func _on_world_protocol_notice(kind: String, payload: Dictionary) -> void:
     if kind == "gang_security_notice":
         _set_status("تنبيه أمني: تم تسجيل وجودك قرب مدخل مقر العصابة رقم %s." % str(payload.get("hq_no", "—")))
+    elif kind == "gang_security_alert":
+        _set_status("إنذار المقر %s: محاولة دخول من %s (#%s)." % [
+            str(payload.get("hq_no", "—")), str(payload.get("actor_name", "لاعب")),
+            str(payload.get("actor_account_id", "—"))])
     elif kind == "restraint_update":
         is_handcuffed = bool(payload.get("restrained", false))
         active_emote_state = "cuffed" if is_handcuffed else ""
