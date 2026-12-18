@@ -148,6 +148,13 @@ def register_v42(app, ns):
             raise HTTPException(404, "الحساب غير موجود في هذا الخادم")
         if db.get(FactionMembership, target_account.id):
             raise HTTPException(409, "اللاعب عضو بالفعل في فصيل")
+        permanent_record = db.query(FactionActionLog).filter(
+            FactionActionLog.target_account_id == target_account.id,
+            FactionActionLog.faction_id == actor.faction_id,
+            FactionActionLog.action_key == "faction.member.permanent_expel"
+        ).first()
+        if permanent_record:
+            raise HTTPException(403, "هذا اللاعب مطرود نهائياً ولا يمكن إعادته إلى هذا الفصيل")
         profile = db.scalar(select(Profile).where(Profile.account_id == target_account.id).with_for_update())
         if not profile:
             raise HTTPException(404, "شخصية اللاعب غير موجودة")
@@ -214,6 +221,15 @@ def register_v42(app, ns):
                       "faction.member.expel", data.reason)
         db.commit()
         return {"success": True, "expelled": True}
+
+    @app.post("/v42/factions/members/expel-permanent")
+    def v42_faction_expel_permanent(data: FactionCommandAction, account=Depends(current_account), db=Depends(db_dep)):
+        actor, target, target_account, actor_rank, target_rank = load_command_target(account, data.target_account_id, "expel", db)
+        remove_member(db, actor, target, target_account, account, actor_rank, target_rank,
+                      "faction.member.permanent_expel", data.reason)
+        db.commit()
+        return {"success": True, "expelled": True, "permanent": True,
+                "message": "تم الطرد النهائي ومنع العودة إلى هذا الفصيل"}
 
     @app.get("/v42/factions/audit")
     def v42_faction_audit(limit: int = Query(default=50, ge=1, le=100),
