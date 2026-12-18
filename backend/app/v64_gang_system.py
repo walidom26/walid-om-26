@@ -8,7 +8,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import Integer, String, UniqueConstraint, select, func, inspect
+from sqlalchemy import Integer, String, UniqueConstraint, select, func, inspect, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -235,15 +235,38 @@ class CrateOpenInput(BaseModel):
 
 
 def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
-    """Assign the first available private room and initialize the gang wallet in the caller transaction."""
+    """Atomically allocate one of the 36 private rooms and initialize its wallet.
+
+    The conditional UPDATE is the concurrency boundary: two concurrent requests
+    may observe the same candidate, but only one can claim it while gang_id is NULL.
+    """
     room = db.scalar(select(GangRoom).where(GangRoom.gang_id == gang_id))
     if room is None:
-        room = db.scalar(select(GangRoom).where(GangRoom.gang_id.is_(None))
-                         .order_by(GangRoom.hq_id, GangRoom.room_no).with_for_update().limit(1))
+        for _ in range(HQ_COUNT * ROOMS_PER_HQ):
+            candidate_id = db.scalar(
+                select(GangRoom.id)
+                .where(GangRoom.gang_id.is_(None))
+                .order_by(GangRoom.hq_id, GangRoom.room_no)
+                .limit(1)
+            )
+            if candidate_id is None:
+                raise HTTPException(409, "All 36 gang rooms are occupied; no duplicate room can be assigned")
+            claimed = db.execute(
+                update(GangRoom)
+                .where(GangRoom.id == candidate_id, GangRoom.gang_id.is_(None))
+                .values(gang_id=gang_id, assigned_at=int(time.time()))
+                .execution_options(synchronize_session=False)
+            )
+            if claimed.rowcount == 1:
+                room = db.scalar(select(GangRoom).where(GangRoom.gang_id == gang_id))
+                break
+            db.expire_all()
         if room is None:
-            raise HTTPException(409, "All 36 gang rooms are occupied")
-        room.gang_id = gang_id
-        room.assigned_at = int(time.time())
+            # A concurrent allocator may have claimed the final available slot.
+            room = db.scalar(select(GangRoom).where(GangRoom.gang_id == gang_id))
+            if room is None:
+                raise HTTPException(409, "All 36 gang rooms are occupied; no duplicate room can be assigned")
+
     wallet = db.get(GangWallet, gang_id)
     if wallet is None:
         legacy = None
@@ -260,7 +283,6 @@ def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
                 reference=f"legacy-opening:{gang_id}", created_at=int(time.time())))
     db.flush()
     return int(room.hq_id), int(room.room_no)
-
 
 def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_dep, Profile, WalletTransaction) -> None:
     GangBase.metadata.create_all(engine)
