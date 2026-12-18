@@ -104,7 +104,8 @@ def test_gang_membership_management_and_stock_are_wired_to_the_client():
     assert "func v64_gang_remove_member(" in api
     assert "func v64_gang_transfer_leadership(" in api
     assert "func v64_gang_stock_withdraw(" in api
-    assert "show_stock(payload)" in dashboard
+    assert "func show_stock(payload: Dictionary)" in dashboard
+    assert 'gang_room_dashboard.call("show_stock", payload)' in main
 
 
 
