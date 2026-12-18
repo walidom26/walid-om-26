@@ -99,7 +99,7 @@ func _run() -> void:
     var rotation_after_valid := float(rotation_change.get("rotation_y", -1.0))
     var invalid_rotation := renderer.rotate_preview(INF)
     _expect(str(invalid_rotation.get("reason", "")) == "invalid_rotation", "non-finite rotation increments must be rejected")
-    _expect(is_equal_approx(float(renderer.get("_preview_rotation"), -1.0), rotation_after_valid), "rejected rotation must leave the last valid preview transform unchanged")
+    _expect(is_equal_approx(renderer._preview_rotation, rotation_after_valid), "rejected rotation must leave the last valid preview transform unchanged")
     var scale_limit := renderer.set_preview_transform("bedroom", Vector3(-1.5,0,-1.5), PI / 4.0, 1.6)
     _expect(str(scale_limit.get("reason", "")) == "invalid_transform", "preview must reject scale beyond the configured maximum")
     _expect(int(property.furniture_inventory[0].get("quantity", 0)) == stock_before_preview, "preview must not consume inventory")
