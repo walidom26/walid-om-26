@@ -241,6 +241,15 @@ def register_v76_gang_security(app, engine, current_account, db_dep):
         """Called only with server-accepted WebSocket positions; returns a newly logged intrusion or None."""
         if not all(math.isfinite(float(v)) for v in (x, z)):
             return None
+        candidate_hq = None
+        for hq_no, target in HQ_ENTRANCES.items():
+            distance_sq = (float(x) - target[0]) ** 2 + (float(z) - target[1]) ** 2
+            if distance_sq <= INTRUSION_RADIUS_METERS ** 2:
+                candidate_hq = hq_no
+                break
+        # Most world movement never comes near an HQ entrance; avoid touching the DB for it.
+        if candidate_hq is None:
+            return None
         now_mono = time.monotonic()
         with presence_lock:
             if now_mono - last_presence_check.get(account_id, 0.0) < 1.0:
@@ -248,40 +257,38 @@ def register_v76_gang_security(app, engine, current_account, db_dep):
             last_presence_check[account_id] = now_mono
         now = int(time.time())
         with engine.begin() as conn:
-            memberships = conn.execute(text("""SELECT gang_id FROM v24_gang_members
-                WHERE account_id=:a AND active=1"""), {"a": account_id}).scalars().all()
-            own_gangs = {int(g) for g in memberships}
-            slots = conn.execute(text("SELECT gang_id,hq_no FROM v73_gang_hq_slots")).mappings().all()
-            for slot in slots:
-                gang_id, hq_no = int(slot["gang_id"]), int(slot["hq_no"])
-                target = HQ_ENTRANCES.get(hq_no)
-                if target is None or gang_id in own_gangs:
-                    continue
-                if (float(x) - target[0]) ** 2 + (float(z) - target[1]) ** 2 > INTRUSION_RADIUS_METERS ** 2:
-                    continue
-                inserted = conn.execute(text("""INSERT INTO v76_gang_security_alert_cooldowns
-                    (gang_id,account_id,last_alert_at) VALUES(:g,:a,:t)
-                    ON CONFLICT(gang_id,account_id) DO UPDATE SET last_alert_at=:t
-                    WHERE v76_gang_security_alert_cooldowns.last_alert_at<=:cutoff
-                    RETURNING gang_id"""),
-                    {"g": gang_id, "a": account_id, "t": now,
-                     "cutoff": now - INTRUSION_COOLDOWN_SECONDS}).first()
-                if not inserted:
-                    return None
-                result = conn.execute(text("""INSERT INTO v76_gang_security_events
-                    (gang_id,actor_account_id,event_type,subject_key,details,created_at)
-                    VALUES(:g,:a,'intrusion','main_entrance',:d,:t) RETURNING id"""),
-                    {"g": gang_id, "a": account_id,
-                     "d": f"server_position_x={float(x):.1f};server_position_z={float(z):.1f}",
-                     "t": now}).first()
-                members = conn.execute(text("""SELECT account_id FROM v24_gang_members
-                    WHERE gang_id=:g AND active=1"""), {"g": gang_id}).scalars().all()
-                actor = conn.execute(text("SELECT display_name FROM profiles WHERE account_id=:a"),
-                    {"a": account_id}).scalar_one_or_none()
-                return {"gang_id": gang_id, "hq_no": hq_no,
-                    "event_id": int(result[0]) if result else 0,
-                    "actor_name": str(actor or f"Player {account_id}"),
-                    "member_account_ids": [int(member_id) for member_id in members]}
-        return None
+            slot = conn.execute(text("SELECT gang_id FROM v73_gang_hq_slots WHERE hq_no=:h"),
+                {"h": candidate_hq}).mappings().first()
+            if not slot:
+                return None
+            gang_id = int(slot["gang_id"])
+            own_membership = conn.execute(text("""SELECT 1 FROM v24_gang_members
+                WHERE account_id=:a AND gang_id=:g AND active=1"""),
+                {"a": account_id, "g": gang_id}).first()
+            if own_membership:
+                return None
+            inserted = conn.execute(text("""INSERT INTO v76_gang_security_alert_cooldowns
+                (gang_id,account_id,last_alert_at) VALUES(:g,:a,:t)
+                ON CONFLICT(gang_id,account_id) DO UPDATE SET last_alert_at=:t
+                WHERE v76_gang_security_alert_cooldowns.last_alert_at<=:cutoff
+                RETURNING gang_id"""),
+                {"g": gang_id, "a": account_id, "t": now,
+                 "cutoff": now - INTRUSION_COOLDOWN_SECONDS}).first()
+            if not inserted:
+                return None
+            result = conn.execute(text("""INSERT INTO v76_gang_security_events
+                (gang_id,actor_account_id,event_type,subject_key,details,created_at)
+                VALUES(:g,:a,'intrusion','main_entrance',:d,:t) RETURNING id"""),
+                {"g": gang_id, "a": account_id,
+                 "d": f"server_position_x={float(x):.1f};server_position_z={float(z):.1f}",
+                 "t": now}).first()
+            members = conn.execute(text("""SELECT account_id FROM v24_gang_members
+                WHERE gang_id=:g AND active=1"""), {"g": gang_id}).scalars().all()
+            actor = conn.execute(text("SELECT display_name FROM profiles WHERE account_id=:a"),
+                {"a": account_id}).scalar_one_or_none()
+            return {"gang_id": gang_id, "hq_no": candidate_hq,
+                "event_id": int(result[0]) if result else 0,
+                "actor_name": str(actor or f"Player {account_id}"),
+                "member_account_ids": [int(member_id) for member_id in members]}
 
     return record_presence
