@@ -121,3 +121,13 @@ def test_backend_game_and_world_share_one_coordinate_for_each_pve_site():
         assert f"Vector3({x}, 0.04, {z})" in main
     assert '"gang_diamond_sale"' in world
     assert 'if action_key == &"gang_diamond_sale":' in main
+
+
+
+def test_daily_gang_activity_rewards_replenish_shared_ammo_and_attachment_stock():
+    root = Path(__file__).resolve().parents[2]
+    rewards = (root / "backend" / "app" / "v65_gang_rewards.py").read_text(encoding="utf-8")
+    assert "ammo.quantity += 5" in rewards
+    assert 'item_key == "weapon_attachment_slot_token"' in rewards
+    assert "attachment.quantity += 1" in rewards
+    assert "per_gang_daily_count.get(gang_id, 0) >= 20" in rewards
