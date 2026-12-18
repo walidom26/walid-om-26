@@ -34,10 +34,10 @@ class FacilityDoorIn(BaseModel):
     reason: str = Field(min_length=8, max_length=180)
 
 
-def register_v84_gang_facilities(app, engine, current_account, db_dep):
+def register_v84_property_gang_facilities(app, engine, current_account, db_dep):
     id_column = "BIGSERIAL PRIMARY KEY" if engine.dialect.name == "postgresql" else "INTEGER PRIMARY KEY AUTOINCREMENT"
     with engine.begin() as conn:
-        conn.execute(text(f"""CREATE TABLE IF NOT EXISTS v84_gang_facilities (
+        conn.execute(text(f"""CREATE TABLE IF NOT EXISTS v84_property_gang_facilities (
             id {id_column}, gang_id INTEGER NOT NULL, property_id INTEGER NOT NULL UNIQUE,
             owner_id INTEGER NOT NULL, status VARCHAR(16) NOT NULL DEFAULT 'pending',
             requested_at INTEGER NOT NULL, approved_by INTEGER, approved_at INTEGER,
@@ -48,7 +48,7 @@ def register_v84_gang_facilities(app, engine, current_account, db_dep):
             action VARCHAR(16) NOT NULL, door_key VARCHAR(48) NOT NULL,
             allowed INTEGER NOT NULL, reason VARCHAR(180) NOT NULL DEFAULT '',
             created_at INTEGER NOT NULL)"""))
-        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_v84_facility_gang_status ON v84_gang_facilities(gang_id,status,property_id)"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_v84_facility_gang_status ON v84_property_gang_facilities(gang_id,status,property_id)"))
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_v84_facility_log_property_time ON v84_facility_access_log(property_id,created_at,id)"))
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_v84_facility_log_actor_time ON v84_facility_access_log(account_id,created_at,id)"))
 
@@ -81,7 +81,7 @@ def register_v84_gang_facilities(app, engine, current_account, db_dep):
 
     def facility(db, property_id, lock=False):
         suffix = " FOR UPDATE" if lock and db.get_bind().dialect.name == "postgresql" else ""
-        return one(db, "SELECT * FROM v84_gang_facilities WHERE property_id=:property" + suffix,
+        return one(db, "SELECT * FROM v84_property_gang_facilities WHERE property_id=:property" + suffix,
                    property=property_id)
 
     def log(db, row, account_id, action, door_key, allowed, reason=""):
@@ -99,12 +99,12 @@ def register_v84_gang_facilities(app, engine, current_account, db_dep):
         return bool(prop and int(prop["owner_account_id"]) == int(row["owner_id"])
                     and member(db, row["gang_id"], row["owner_id"], lock=True))
 
-    @app.get("/v84/gangs/facilities")
+    @app.get("/v84/gangs/property-facilities")
     def v84_list_facilities(account=Depends(current_account), db=Depends(db_dep)):
         gang_id = gang_context(db, account.id)
         rows = db.execute(text("""SELECT f.id,f.property_id,f.owner_id,f.status,f.requested_at,
             f.approved_by,f.approved_at,p.property_key,p.display_name
-            FROM v84_gang_facilities f JOIN owned_properties p ON p.id=f.property_id
+            FROM v84_property_gang_facilities f JOIN owned_properties p ON p.id=f.property_id
             WHERE f.gang_id=:gang ORDER BY f.status,f.property_id"""),
             {"gang": gang_id}).mappings().all()
         result = []
@@ -113,14 +113,14 @@ def register_v84_gang_facilities(app, engine, current_account, db_dep):
             if item["status"] == "active":
                 current = facility(db, item["property_id"])
                 if current and not owner_still_valid(db, current):
-                    db.execute(text("""UPDATE v84_gang_facilities SET status='suspended'
+                    db.execute(text("""UPDATE v84_property_gang_facilities SET status='suspended'
                         WHERE id=:id AND status='active'"""), {"id": item["id"]})
                     item["status"] = "suspended"
             result.append(item)
         db.commit()
         return {"version": "V84", "gang_id": gang_id, "facilities": result}
 
-    @app.post("/v84/gangs/facilities/register")
+    @app.post("/v84/gangs/property-facilities/register")
     def v84_register_facility(data: FacilityRegisterIn, account=Depends(current_account), db=Depends(db_dep)):
         gang_id = gang_context(db, account.id)
         prop = one(db, "SELECT id,owner_account_id FROM owned_properties WHERE id=:id",
@@ -130,14 +130,14 @@ def register_v84_gang_facilities(app, engine, current_account, db_dep):
         existing = facility(db, data.property_id, lock=True)
         if existing:
             if existing["status"] == "retired":
-                db.execute(text("""UPDATE v84_gang_facilities SET gang_id=:gang,owner_id=:owner,
+                db.execute(text("""UPDATE v84_property_gang_facilities SET gang_id=:gang,owner_id=:owner,
                     status='pending',requested_at=:now,approved_by=NULL,approved_at=NULL,
                     retired_by=NULL,retired_at=NULL,retire_reason='' WHERE id=:id"""),
                     {"gang": gang_id, "owner": account.id, "now": int(time.time()), "id": existing["id"]})
                 db.commit()
                 return {"success": True, "facility_id": int(existing["id"]), "status": "pending"}
             raise HTTPException(409, "Property already has a gang facility record")
-        created = db.execute(text("""INSERT INTO v84_gang_facilities
+        created = db.execute(text("""INSERT INTO v84_property_gang_facilities
             (gang_id,property_id,owner_id,status,requested_at)
             VALUES(:gang,:property,:owner,'pending',:now) RETURNING id"""),
             {"gang": gang_id, "property": data.property_id, "owner": account.id,
@@ -146,7 +146,7 @@ def register_v84_gang_facilities(app, engine, current_account, db_dep):
         return {"success": True, "facility_id": int(created), "status": "pending",
                 "notice": "Property title remains with its legal owner; gang designation awaits leadership approval."}
 
-    @app.post("/v84/gangs/facilities/approve")
+    @app.post("/v84/gangs/property-facilities/approve")
     def v84_approve_facility(data: FacilityActionIn, account=Depends(current_account), db=Depends(db_dep)):
         gang_id = gang_context(db, account.id)
         actor_rank = member(db, gang_id, account.id, lock=True)
@@ -156,17 +156,17 @@ def register_v84_gang_facilities(app, engine, current_account, db_dep):
         if not row or int(row["gang_id"]) != gang_id or row["status"] != "pending":
             raise HTTPException(404, "Pending facility request not found")
         if not owner_still_valid(db, row):
-            db.execute(text("UPDATE v84_gang_facilities SET status='suspended' WHERE id=:id"),
+            db.execute(text("UPDATE v84_property_gang_facilities SET status='suspended' WHERE id=:id"),
                        {"id": row["id"]})
             db.commit()
             raise HTTPException(409, "Property owner must remain an active member of this gang")
-        db.execute(text("""UPDATE v84_gang_facilities SET status='active',approved_by=:actor,
+        db.execute(text("""UPDATE v84_property_gang_facilities SET status='active',approved_by=:actor,
             approved_at=:now WHERE id=:id AND status='pending'"""),
             {"actor": account.id, "now": int(time.time()), "id": row["id"]})
         db.commit()
         return {"success": True, "property_id": data.property_id, "status": "active"}
 
-    @app.post("/v84/gangs/facilities/retire")
+    @app.post("/v84/gangs/property-facilities/retire")
     def v84_retire_facility(data: FacilityActionIn, account=Depends(current_account), db=Depends(db_dep)):
         gang_id = gang_context(db, account.id)
         row = facility(db, data.property_id, lock=True)
@@ -175,14 +175,14 @@ def register_v84_gang_facilities(app, engine, current_account, db_dep):
         actor_rank = member(db, gang_id, account.id, lock=True)
         if int(row["owner_id"]) != int(account.id) and actor_rank not in ("leader", "deputy"):
             raise HTTPException(403, "Facility owner or gang leadership required")
-        db.execute(text("""UPDATE v84_gang_facilities SET status='retired',retired_by=:actor,
+        db.execute(text("""UPDATE v84_property_gang_facilities SET status='retired',retired_by=:actor,
             retired_at=:now,retire_reason=:reason WHERE id=:id"""),
             {"actor": account.id, "now": int(time.time()), "reason": data.reason.strip(), "id": row["id"]})
         log(db, row, account.id, "retire", "", True, data.reason)
         db.commit()
         return {"success": True, "property_id": data.property_id, "status": "retired"}
 
-    @app.post("/v84/gangs/facilities/access")
+    @app.post("/v84/gangs/property-facilities/access")
     def v84_facility_access(data: FacilityAccessIn, account=Depends(current_account), db=Depends(db_dep)):
         row = facility(db, data.property_id, lock=True)
         if not row:
@@ -195,7 +195,7 @@ def register_v84_gang_facilities(app, engine, current_account, db_dep):
             allowed = False
             reason = "Facility is not active"
         elif not owner_still_valid(db, row):
-            db.execute(text("""UPDATE v84_gang_facilities SET status='suspended'
+            db.execute(text("""UPDATE v84_property_gang_facilities SET status='suspended'
                 WHERE id=:id AND status='active'"""), {"id": row["id"]})
             allowed = False
             reason = "Facility owner is no longer an active gang member or legal owner"
@@ -219,7 +219,7 @@ def register_v84_gang_facilities(app, engine, current_account, db_dep):
         return {"allowed": bool(allowed), "property_id": data.property_id,
                 "door_key": data.door_key, "reason": reason, "logged": True}
 
-    @app.post("/v84/gangs/facilities/door")
+    @app.post("/v84/gangs/property-facilities/door")
     def v84_facility_door(data: FacilityDoorIn, account=Depends(current_account), db=Depends(db_dep)):
         gang_id = gang_context(db, account.id)
         row = facility(db, data.property_id, lock=True)
@@ -229,7 +229,7 @@ def register_v84_gang_facilities(app, engine, current_account, db_dep):
         if rank not in ("leader", "deputy", "captain"):
             raise HTTPException(403, "Facility door management requires captain rank or higher")
         if not owner_still_valid(db, row):
-            db.execute(text("UPDATE v84_gang_facilities SET status='suspended' WHERE id=:id"),
+            db.execute(text("UPDATE v84_property_gang_facilities SET status='suspended' WHERE id=:id"),
                        {"id": row["id"]})
             db.commit()
             raise HTTPException(409, "Facility owner is no longer an active gang member")
@@ -243,7 +243,7 @@ def register_v84_gang_facilities(app, engine, current_account, db_dep):
         return {"success": True, "property_id": data.property_id,
                 "door_key": data.door_key, "locked": data.locked}
 
-    @app.get("/v84/gangs/facilities/logs")
+    @app.get("/v84/gangs/property-facilities/logs")
     def v84_facility_logs(property_id: int = Query(gt=0), account=Depends(current_account), db=Depends(db_dep)):
         gang_id = gang_context(db, account.id)
         rank = member(db, gang_id, account.id)
