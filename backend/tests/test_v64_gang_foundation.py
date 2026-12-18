@@ -1,0 +1,67 @@
+from __future__ import annotations
+
+import pytest
+from fastapi import HTTPException
+from sqlalchemy import create_engine, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.v64_gang_system import (
+    GangBase, GangRoom, GangWallet, GangLedger, RANKS, CAPABILITIES,
+    ACTIVITY_SITES, assign_room_and_wallet,
+)
+
+
+def make_db():
+    engine = create_engine("sqlite:///:memory:")
+    GangBase.metadata.create_all(engine)
+    with Session(engine) as db:
+        db.add_all(GangRoom(hq_id=hq, room_no=room, gang_id=None, assigned_at=0)
+                   for hq in range(1, 7) for room in range(1, 7))
+        db.commit()
+    return engine
+
+
+def test_exactly_36_unique_gang_rooms_and_overflow_rejected():
+    engine = make_db()
+    with Session(engine) as db:
+        assignments = [assign_room_and_wallet(db, gang_id) for gang_id in range(1, 37)]
+        db.commit()
+        assert len(set(assignments)) == 36
+        assert db.scalar(select(GangRoom.id).where(GangRoom.gang_id == 1)) is not None
+        with pytest.raises(HTTPException) as error:
+            assign_room_and_wallet(db, 37)
+        assert error.value.status_code == 409
+
+
+def test_room_assignment_is_idempotent_for_existing_gang():
+    engine = make_db()
+    with Session(engine) as db:
+        first = assign_room_and_wallet(db, 14)
+        second = assign_room_and_wallet(db, 14)
+        db.commit()
+        assert first == second
+        assert db.scalar(select(GangWallet).where(GangWallet.gang_id == 14)) is not None
+        assert db.scalar(select(GangRoom.id).where(GangRoom.gang_id == 14)) is not None
+
+
+def test_gang_ledger_rejects_duplicate_idempotency_reference():
+    engine = make_db()
+    with Session(engine) as db:
+        db.add(GangLedger(gang_id=1, actor_account_id=9, currency="influence",
+                          amount=5, reason="test", reference="capture:mountain:cycle-1", created_at=1))
+        db.commit()
+        with pytest.raises(IntegrityError):
+            with db.begin_nested():
+                db.add(GangLedger(gang_id=1, actor_account_id=9, currency="influence",
+                                  amount=5, reason="duplicate", reference="capture:mountain:cycle-1", created_at=2))
+                db.flush()
+
+
+def test_six_rank_capabilities_and_separate_activity_sites():
+    assert len(RANKS) == 6
+    assert RANKS[0] == "leader" and RANKS[-1] == "recruit"
+    assert "treasury.manage" in CAPABILITIES["leader"]
+    assert "treasury.manage" not in CAPABILITIES["recruit"]
+    assert set(ACTIVITY_SITES) == {"industrial_complex", "smuggling_route", "resource_yard"}
+    assert not (set(ACTIVITY_SITES) & {"mountain", "city", "port"})
