@@ -32,6 +32,9 @@ var _asset_destination: LineEdit
 var _asset_reason: LineEdit
 var _asset_vehicle_id: LineEdit
 var _fleet_access_record_id: LineEdit
+var _facility_key: LineEdit
+var _facility_door_key: LineEdit
+var _facility_policy: OptionButton
 
 
 func _ready() -> void:
@@ -57,6 +60,7 @@ func open_hq() -> void:
 	ApiClient.fetch_v81_gang_assets()
 	ApiClient.fetch_v81_asset_movements()
 	ApiClient.fetch_v82_fleet_access()
+	ApiClient.fetch_v84_gang_facilities()
 
 
 func close_hq() -> void:
@@ -196,6 +200,25 @@ func _build_ui() -> void:
 	_fleet_access_record_id = LineEdit.new()
 	_fleet_access_record_id.placeholder_text = "رقم التصريح / الحجز V82"
 	scroll_content.add_child(_fleet_access_record_id)
+	var facility_row := HBoxContainer.new()
+	_facility_key = LineEdit.new()
+	_facility_key.placeholder_text = "مرفق: vault / armory / garage"
+	_facility_key.text = "vault"
+	_facility_key.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	facility_row.add_child(_facility_key)
+	_facility_door_key = LineEdit.new()
+	_facility_door_key.placeholder_text = "معرّف الباب"
+	_facility_door_key.text = "door_vault"
+	_facility_door_key.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	facility_row.add_child(_facility_door_key)
+	scroll_content.add_child(facility_row)
+	_facility_policy = OptionButton.new()
+	_facility_policy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for policy in [["كل الأعضاء","member"],["منسق فما فوق","coordinator"],["قائد فما فوق","captain"],["القيادة فقط","leadership"]]:
+		_facility_policy.add_item(policy[0])
+		_facility_policy.set_item_metadata(_facility_policy.item_count - 1, policy[1])
+	_facility_policy.select(2)
+	scroll_content.add_child(_facility_policy)
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -271,7 +294,13 @@ func _build_ui() -> void:
 		["تأكيد تفويض الاستلام", "fleet_handover"],
 		["إلغاء تصريح الوصول", "fleet_access_revoke"],
 		["إنهاء حجز المركبة", "fleet_release"],
-		["إلغاء قيادة العضو فوراً", "fleet_driver_revoke"]
+		["إلغاء قيادة العضو فوراً", "fleet_driver_revoke"],
+		["تحديث مرافق المقر V84", "facility_refresh"],
+		["التحقق من صلاحية الباب", "facility_authorize"],
+		["تطبيق سياسة صلاحيات المرفق", "facility_policy"],
+		["منح عضو تصريح دخول مؤقت", "facility_grant"],
+		["إلغاء تصريح دخول المرفق", "facility_revoke"],
+		["سجل دخول وخروج المقر", "facility_audit"]
 	]:
 		var b := _button(spec[0], spec[1])
 		grid.add_child(b)
@@ -411,6 +440,30 @@ func _on_action(action: String) -> void:
 				ApiClient.revoke_v83_shared_driver(revoke_vehicle, _asset_reason.text)
 			else:
 				_status.text = "أدخل رقم المركبة وسبباً لا يقل عن 8 أحرف."
+		"facility_refresh":
+			ApiClient.fetch_v84_gang_facilities()
+		"facility_authorize":
+			ApiClient.authorize_v84_gang_door(_facility_key.text, _facility_door_key.text)
+		"facility_policy":
+			var policy_key := str(_facility_policy.get_item_metadata(_facility_policy.selected))
+			if _asset_reason.text.strip_edges().length() >= 8:
+				ApiClient.set_v84_facility_policy(_facility_key.text, policy_key, _asset_reason.text)
+			else:
+				_status.text = "أدخل سبب تغيير السياسة (8 أحرف على الأقل)."
+		"facility_grant":
+			var facility_member := _read_positive_id(_member_account_id, "أدخل رقم حساب العضو.")
+			if facility_member > 0 and _asset_reason.text.strip_edges().length() >= 8:
+				ApiClient.grant_v84_facility_access(_facility_key.text, facility_member, 24, _asset_reason.text)
+			else:
+				_status.text = "أدخل حساب العضو وسبباً صحيحاً."
+		"facility_revoke":
+			var facility_grant := _read_positive_id(_fleet_access_record_id, "أدخل رقم تصريح المرفق.")
+			if facility_grant > 0 and _asset_reason.text.strip_edges().length() >= 8:
+				ApiClient.revoke_v84_facility_access(facility_grant, _asset_reason.text)
+			else:
+				_status.text = "أدخل رقم التصريح وسبب الإلغاء."
+		"facility_audit":
+			ApiClient.fetch_v84_facility_audit()
 		"asset_reason_hint":
 			_status.text = "اكتب سبباً واضحاً في خانة سبب العملية قبل النقل أو الصرف أو تغيير حالة المركبة."
 		"store_outfit":
@@ -568,7 +621,7 @@ func _set_activity_waypoint(objective: Dictionary) -> void:
 func _on_api_result(operation: String, success: bool, payload: Dictionary) -> void:
 	if not _inside and _activity_id <= 0 and not _activity_pending:
 		return
-	if not success and (operation.begins_with("v73_gang_") or operation.begins_with("v76_gang_") or operation.begins_with("v77_gang_") or operation.begins_with("v79_treasury_") or operation.begins_with("v80_") or operation.begins_with("v81_") or operation.begins_with("v82_") or operation.begins_with("v83_")):
+	if not success and (operation.begins_with("v73_gang_") or operation.begins_with("v76_gang_") or operation.begins_with("v77_gang_") or operation.begins_with("v79_treasury_") or operation.begins_with("v80_") or operation.begins_with("v81_") or operation.begins_with("v82_") or operation.begins_with("v83_") or operation.begins_with("v84_")):
 		if operation == "v73_gang_activity_start":
 			_activity_pending = false
 			if not _inside:
@@ -723,6 +776,30 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 			ApiClient.fetch_v82_fleet_access()
 		"v83_driver_active":
 			_status.text = "السائق الحالي للمركبة #%s: الحساب #%s | انتهاء التصريح: %s" % [str(payload.get("vehicle_id", "—")), str(payload.get("driver_id", "—")), str(payload.get("expires_at", "—"))]
+		"v84_facilities":
+			var facilities: Array = payload.get("facilities", []) if payload.get("facilities", []) is Array else []
+			var facility_lines: Array[String] = []
+			for facility in facilities:
+				facility_lines.append("%s — %s | %s" % [str(facility.get("display_name", "—")), str(facility.get("access_policy", "—")), "مسموح" if bool(facility.get("allowed", false)) else "مقيد"])
+			_status.text = "مرافق العصابة V84 | المقر %s / الغرفة %s\n%s" % [str(payload.get("hq_no", "—")), str(payload.get("room_no", "—")), "\n".join(facility_lines)]
+		"v84_door_authorize":
+			_status.text = "الباب %s: %s | %s" % [str(payload.get("door_key", "—")), "مسموح" if bool(payload.get("allowed", false)) else "مرفوض", str(payload.get("decision", "—"))]
+		"v84_facility_policy":
+			_status.text = "تم تحديث سياسة %s إلى %s." % [str(payload.get("facility_key", "—")), str(payload.get("access_policy", "—"))]
+			ApiClient.fetch_v84_gang_facilities()
+		"v84_facility_grant":
+			_fleet_access_record_id.text = str(payload.get("grant_id", ""))
+			_status.text = "تم منح تصريح دخول مؤقت #%s للعضو #%s." % [str(payload.get("grant_id", "—")), str(payload.get("account_id", "—"))]
+			ApiClient.fetch_v84_gang_facilities()
+		"v84_facility_revoke":
+			_status.text = "تم إلغاء تصريح المرفق #%s." % str(payload.get("grant_id", "—"))
+			ApiClient.fetch_v84_gang_facilities()
+		"v84_facility_audit":
+			var events: Array = payload.get("events", []) if payload.get("events", []) is Array else []
+			var audit_lines: Array[String] = []
+			for event in events.slice(0, 8):
+				audit_lines.append("%s | %s | #%s | %s" % [str(event.get("facility_key", "—")), str(event.get("decision", "—")), str(event.get("actor_id", "—")), str(event.get("reason", "—"))])
+			_status.text = "سجل أمن المقر V84 (%d حدث)\n%s" % [events.size(), "\n".join(audit_lines)]
 		"v82_fleet_access":
 			var keys: Array = payload.get("keys", []) if payload.get("keys", []) is Array else []
 			var bookings: Array = payload.get("bookings", []) if payload.get("bookings", []) is Array else []
