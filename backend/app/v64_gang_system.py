@@ -13,6 +13,17 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 HQ_COUNT = 6
 ROOMS_PER_HQ = 6
+ROOM_FEATURES = [
+    "leader_office", "secure_treasury", "operations_board", "gang_shop",
+    "weapon_storage", "wardrobe", "training_room", "leaderboards", "trophy_gallery",
+]
+HEADQUARTERS_LAYOUT = [
+    {"hq_id": hq, "name": f"Gang Headquarters {hq:02d}",
+     "entrance": "single_public_main_entrance",
+     "rooms": [{"room_no": room, "access": "assigned_gang_members_only",
+                "features": ROOM_FEATURES} for room in range(1, ROOMS_PER_HQ + 1)]}
+    for hq in range(1, HQ_COUNT + 1)
+]
 RANKS = ("leader", "deputy", "commander", "coordinator", "fighter", "recruit")
 CAPABILITIES = {
     "leader": {"members.manage", "members.invite", "treasury.manage", "shop.purchase", "wars.manage", "training.manage", "rooms.manage"},
@@ -220,6 +231,8 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
     def gang_catalog():
         return {"ranks": list(RANKS), "capabilities": {k: sorted(v) for k, v in CAPABILITIES.items()},
                 "headquarters": HQ_COUNT, "rooms_per_headquarters": ROOMS_PER_HQ,
+                "headquarters_layout": HEADQUARTERS_LAYOUT,
+                "room_features": ROOM_FEATURES,
                 "activity_sites": ACTIVITY_SITES, "shop": SHOP}
 
     @app.get("/v64/gangs/me")
@@ -244,7 +257,8 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
         db.commit()
         # No client-supplied gang id, room number or teleport destination is accepted.
         return {"allowed": True, "gang_id": int(m["gang_id"]), "headquarters": room.hq_id,
-                "room": room.room_no, "rank": rank, "safe_zone": True}
+                "room": room.room_no, "rank": rank, "safe_zone": True,
+                "room_features": ROOM_FEATURES, "entry_point": "main_entrance_only"}
 
     @app.get("/v64/gangs/top")
     def gang_top(limit: int = 50, db=Depends(db_dep)):
