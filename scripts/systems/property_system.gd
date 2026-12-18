@@ -546,6 +546,10 @@ static func _transfer_property_furniture_owner(property: Dictionary, seller_id: 
         if entry_owner == seller_id:
             entry["owner_id"] = buyer_id
         var item_id := str(entry.get("item_id", ""))
+        var quantity := maxi(0, int(entry.get("quantity", 0)))
+        if item_id.is_empty() or quantity <= 0:
+            continue
+        entry["quantity"] = quantity
         var merged := false
         for target_index in range(transferred.size()):
             if str(transferred[target_index].get("owner_id", "")) == str(entry.get("owner_id", "")) and str(transferred[target_index].get("item_id", "")) == item_id:
