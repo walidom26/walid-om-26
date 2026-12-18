@@ -69,6 +69,7 @@ def test_world_catalog_contains_exactly_six_gang_headquarters():
 
 
 def test_capture_hud_uses_generic_government_owner_label_and_backend_reward_bridge():
+    backend = (ROOT / "backend/app/v65_gang_rewards.py").read_text(encoding="utf-8")
     main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
     world = (ROOT / "scripts/world_expansion.gd").read_text(encoding="utf-8")
     capture_service = (ROOT / "scripts/systems/capture_control_service.gd").read_text(encoding="utf-8")
