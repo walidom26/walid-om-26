@@ -6,7 +6,8 @@ import pytest
 from app.v65_gang_rewards import (
     RewardBase, CaptureEvent, CaptureState, RewardClaim, DailySurprise,
     GangActivityEvent, GangDailyActivityClaim, PUBLIC_CAPTURE_REWARDS, ACTIVITY_SITE_REWARDS,
-    SURPRISE_TYPES, GOVERNMENT_FACTIONS, calculate_public_surprise_reward, calculate_public_surprise_reward,
+    SURPRISE_TYPES, GOVERNMENT_FACTIONS, calculate_public_surprise_reward,
+    is_valid_government_capture_participant,
 )
 
 
