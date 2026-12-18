@@ -45,6 +45,8 @@ def register_v85_gang_property_ownership(app, engine, SessionLocal, OwnedPropert
             created_at INTEGER NOT NULL)"""))
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_v85_gang_property_titles ON v85_gang_property_titles(gang_id,status,property_id)"))
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_v85_gang_property_events ON v85_gang_property_events(gang_id,property_id,id)"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_owned_properties_owner_type ON owned_properties(owner_type)"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_owned_properties_owner_gang ON owned_properties(owner_gang_id)"))
 
     def one(db, sql, **params):
         return db.execute(text(sql), params).mappings().first()
