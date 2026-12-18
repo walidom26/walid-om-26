@@ -557,9 +557,48 @@ func _build_faction_uniform(uniform: Dictionary) -> void:
             if head_type == "beret": cover.rotation.z = -0.18
             if head_type == "helmet":
                 cover.scale = Vector3(1.12, 1.45, 1.12)
+    # Rank is visible on both shoulders: chevrons for junior ranks, bars for
+    # senior NCOs and metallic stars for commissioned command ranks.
+    var rank_style := str(uniform.get("rank_mark_style", "chevron"))
+    var rank_count := clampi(int(uniform.get("rank_mark_count", 0)), 0, 5)
+    var rank_color: Color = uniform.get("rank_color", accent)
+    for bone_name in ["L_Upperarm", "R_Upperarm"]:
+        var shoulder := _official_attachment(bone_name, "OfficialRankBoard_" + bone_name)
+        if shoulder:
+            _uniform_box(shoulder, "RankBoardBacking", Vector3(0.105, 0.025, 0.145), Vector3(0, 0.075, -0.025), gear.lightened(0.10), 0.18, 0.48)
+            _build_official_rank_marks(shoulder, rank_style, rank_count, rank_color)
+    if chest:
+        var rank_label := Label3D.new()
+        rank_label.name = "FactionRankTitle"
+        rank_label.text = str(uniform.get("rank_title", ""))
+        rank_label.font_size = 18
+        rank_label.pixel_size = 0.0015
+        rank_label.position = Vector3(0, -0.205, -0.083)
+        rank_label.modulate = accent
+        chest.add_child(rank_label)
+        official_uniform_nodes.append(rank_label)
     for bone_name in ["L_Hand", "R_Hand"]:
         var hand := _official_attachment(bone_name, "OfficialUniformGlove_" + bone_name)
         if hand: _uniform_box(hand, "ServiceGlove", Vector3(0.07, 0.075, 0.05), Vector3(0, -0.018, -0.014), gear, 0.0, 0.96)
+
+func _build_official_rank_marks(parent: Node3D, style: String, count: int, color: Color) -> void:
+    for index in range(count):
+        match style:
+            "star":
+                var star := MeshInstance3D.new()
+                star.name = "RankStar_%d" % index
+                star.mesh = _uniform_star_mesh(0.018)
+                star.position = Vector3(0, 0.092 - float(index) * 0.032, -0.055)
+                star.material_override = _external_material(color, 0.26, 0.78)
+                parent.add_child(star)
+            "bar":
+                var bar := _uniform_box(parent, "RankBar_%d" % index, Vector3(0.012, 0.036, 0.009), Vector3(0, 0.092 - float(index) * 0.032, -0.055), color, 0.72, 0.30)
+                bar.rotation.z = PI * 0.5
+            _:
+                var left := _uniform_box(parent, "RankChevronL_%d" % index, Vector3(0.052, 0.010, 0.009), Vector3(-0.017, 0.092 - float(index) * 0.027, -0.055), color, 0.62, 0.36)
+                var right := _uniform_box(parent, "RankChevronR_%d" % index, Vector3(0.052, 0.010, 0.009), Vector3(0.017, 0.092 - float(index) * 0.027, -0.055), color, 0.62, 0.36)
+                left.rotation.z = -0.55
+                right.rotation.z = 0.55
 
 func clear_police_uniform() -> void:
     _clear_police_uniform()
