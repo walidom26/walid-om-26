@@ -149,15 +149,20 @@ func _render() -> void:
         for lic in licenses:
             _add_label("النوع: %s  |  الحالة: %s" % [lic.get("type", "—"), lic.get("status", "—")])
     _present_button("عرض رخصة السياقة", "driving_license")
-    _heading("دفتر سجل العمل")
-    var work: Variant = _wallet.get("work_record")
-    if work == null:
-        _add_label("غير متاح — هذه الوثيقة مخصصة لأعضاء الفصائل فقط.")
+    _heading("دفتر سجل العمل — الأرشيف المهني")
+    var work: Dictionary = _wallet.get("work_record", {})
+    var careers: Array = work.get("careers", [])
+    _add_label("عدد الفصائل التي خدم فيها: %d\nالحالة الحالية: %s" % [
+        int(work.get("total_factions", 0)), "على رأس الخدمة" if bool(work.get("active", false)) else "مدني / لا توجد عضوية نشطة"])
+    if careers.is_empty():
+        _add_label("لا توجد خدمة فصائل مسجلة حتى الآن.")
     else:
-        _add_label("الفصيل: %s  |  الرتبة: %s\nالترقيات المسجلة: %d  |  العقوبات: %d" % [
-            work.get("faction_id", "—"), str(work.get("rank", "—")),
-            (work.get("promotions", []) as Array).size(), (work.get("penalties", []) as Array).size()])
-        _present_button("عرض دفتر سجل العمل", "work_record")
+        for career in careers:
+            var status := "نشط" if bool(career.get("active", false)) else "منتهٍ"
+            _add_label("%s — %s — أعلى رتبة: %s" % [
+                career.get("faction_name", career.get("faction_id", "فصيل")),
+                status, str(career.get("highest_rank", "—"))])
+    _present_button("فتح الأرشيف المهني الكامل", "work_record")
     var ownership: Dictionary = _wallet.get("ownership", {})
     _heading("بطاقة الممتلكات")
     _add_label("المركبات: %d  |  العقارات: %d\nالمحال والشركات: %d  |  الأراضي: %d" % [
@@ -239,21 +244,41 @@ func _render_document(document: Dictionary, kind: String) -> void:
             _display_unknown(violations.get("misdemeanors")), _display_unknown(violations.get("violations")),
             _display_unknown(violations.get("felonies"))])
     elif kind == "work_record":
-        var work: Variant = document.get("work_record")
-        if work is Dictionary:
-            _add_label("الفصيل: %s\nالرتبة الحالية: %s\nتاريخ الحصول على الرتبة: %s" % [
-                work.get("faction_id", ""), str(work.get("rank", "")),
-                _format_document_date(work.get("rank_obtained_at"))])
-            _heading("سجل الترقيات")
-            for entry in work.get("promotions", []):
-                _add_label("%s — %s — %s" % [entry.get("action", ""), entry.get("details", ""), _format_document_date(entry.get("date"))])
-            _heading("سجل العقوبات")
-            if work.get("penalties", []).is_empty():
+        var work: Dictionary = document.get("work_record", {})
+        _add_label("إجمالي الفصائل: %d\nالحالة الحالية: %s" % [
+            int(work.get("total_factions", 0)),
+            "على رأس الخدمة" if bool(work.get("active", false)) else "لا توجد عضوية نشطة"])
+        var careers: Array = work.get("careers", [])
+        if careers.is_empty():
+            _add_label("لا توجد تجارب خدمة مسجلة.")
+        for career in careers:
+            _heading(str(career.get("faction_name", career.get("faction_id", "الفصيل"))))
+            _add_label("تاريخ الانضمام: %s\nالرتبة عند الانضمام: %s\nأعلى رتبة: %s\nالرتبة الحالية: %s\nالحالة: %s" % [
+                _format_document_date(career.get("join_at")),
+                str(career.get("initial_rank", "—")), str(career.get("highest_rank", "—")),
+                str(career.get("current_rank", "—")),
+                "نشط" if bool(career.get("active", false)) else "انتهت الخدمة"])
+            _heading("تاريخ الترقيات والتخفيضات")
+            if career.get("rank_history", []).is_empty():
+                _add_label("لا توجد تغييرات رتب مسجلة.")
+            for entry in career.get("rank_history", []):
+                _add_label("%s ← %s | %s | %s" % [
+                    str(entry.get("old_rank", "—")), str(entry.get("new_rank", "—")),
+                    _format_document_date(entry.get("date")), str(entry.get("reason", ""))])
+            _heading("العقوبات")
+            if career.get("penalties", []).is_empty():
                 _add_label("لا توجد عقوبات مسجلة.")
-            for entry in work.get("penalties", []):
-                _add_label("%s — %s — %s" % [entry.get("action", ""), entry.get("details", ""), _format_document_date(entry.get("date"))])
-            if work.get("departure") != null:
-                _add_label("المغادرة / الاستقالة: " + str(work.get("departure", {})))
+            for penalty in career.get("penalties", []):
+                _add_label("%s | %s" % [str(penalty.get("action", "")), str(penalty.get("details", ""))])
+            _heading("نهاية الخدمة")
+            var exit_record: Variant = career.get("exit")
+            if exit_record == null:
+                _add_label("لا يوجد خروج مسجل.")
+            else:
+                _add_label("النوع: %s\nالتاريخ: %s\nالسبب: %s\nطرد نهائي: %s" % [
+                    str(exit_record.get("type", "")), _format_document_date(exit_record.get("date")),
+                    str(exit_record.get("reason", "")),
+                    "نعم — ممنوع من العودة" if bool(exit_record.get("permanent", false)) else "لا"])
     elif kind == "vehicle_specs":
         var vehicle: Dictionary = document.get("selected_vehicle", {})
         var mods: Dictionary = vehicle.get("modifications", {})
