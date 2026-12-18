@@ -83,8 +83,18 @@ def register_v42(app, ns):
         Column("expires_at", DateTime(timezone=True), nullable=False),
         Column("status", String(16), nullable=False, default="pending"),
     )
+    faction_leave_intents = Table(
+        "faction_leave_intents", Account.metadata,
+        Column("id", Integer, primary_key=True),
+        Column("account_id", ForeignKey("accounts.id"), nullable=False, index=True),
+        Column("faction_id", String(32), nullable=False, index=True),
+        Column("created_at", DateTime(timezone=True), nullable=False),
+        Column("confirm_after", DateTime(timezone=True), nullable=False),
+        Column("expires_at", DateTime(timezone=True), nullable=False),
+        Column("status", String(16), nullable=False, default="pending"),
+    )
     FactionLeave = ns["FactionLeave"]
-    Account.metadata.create_all(engine, tables=[faction_resignation_intents])
+    Account.metadata.create_all(engine, tables=[faction_resignation_intents, faction_leave_intents])
 
     def actor_context(account, db):
         actor = db.scalar(select(FactionMembership).where(
@@ -331,8 +341,9 @@ def register_v42(app, ns):
                 "message": "تمت الاستقالة وإعادتك إلى الحالة المدنية وحفظها في سجل العمل"}
 
 
-    @app.post("/v42/factions/leave-requests")
-    def v42_faction_leave_request(account=Depends(current_account), db=Depends(db_dep)):
+
+    @app.post("/v42/factions/leave-requests/start")
+    def v42_faction_leave_start(account=Depends(current_account), db=Depends(db_dep)):
         member = db.scalar(select(FactionMembership).where(
             FactionMembership.account_id == account.id
         ).with_for_update())
@@ -340,13 +351,14 @@ def register_v42(app, ns):
             raise HTTPException(403, "عضوية الفصيل مطلوبة لطلب الإجازة")
         if member.on_duty:
             raise HTTPException(409, "أنه الدوام قبل طلب الإجازة")
-        now = int(datetime.now(timezone.utc).timestamp())
+        now = datetime.now(timezone.utc)
+        now_epoch = int(now.timestamp())
         active_leave = db.scalar(select(FactionLeave).where(
             FactionLeave.account_id == account.id,
             FactionLeave.faction_id == member.faction_id,
             FactionLeave.status == "approved",
-            FactionLeave.starts_at <= now,
-            FactionLeave.ends_at > now,
+            FactionLeave.starts_at <= now_epoch,
+            FactionLeave.ends_at > now_epoch,
         ).order_by(FactionLeave.id.desc()))
         if active_leave:
             raise HTTPException(409, "لديك إجازة معتمدة وفعالة بالفعل")
@@ -357,13 +369,66 @@ def register_v42(app, ns):
         ).order_by(FactionLeave.id.desc()))
         if pending:
             raise HTTPException(409, "لديك طلب إجازة بانتظار قرار القيادة")
+        db.execute(faction_leave_intents.update().where(
+            faction_leave_intents.c.account_id == account.id,
+            faction_leave_intents.c.status == "pending",
+        ).values(status="cancelled"))
+        result = db.execute(faction_leave_intents.insert().values(
+            account_id=account.id, faction_id=member.faction_id,
+            created_at=now, confirm_after=now + timedelta(seconds=20),
+            expires_at=now + timedelta(minutes=3), status="pending",
+        ))
+        intent_id = int(result.inserted_primary_key[0])
+        db.commit()
+        return {"success": True, "intent_id": intent_id, "wait_seconds": 20,
+                "message": "بدأت مهلة طلب الإجازة؛ أكّد بعد 20 ثانية"}
+
+    @app.post("/v42/factions/leave-requests/confirm")
+    def v42_faction_leave_confirm(data: dict, account=Depends(current_account), db=Depends(db_dep)):
+        intent_id = int(data.get("intent_id", 0) or 0)
+        intent = db.execute(select(faction_leave_intents).where(
+            faction_leave_intents.c.id == intent_id,
+            faction_leave_intents.c.account_id == account.id,
+            faction_leave_intents.c.status == "pending",
+        ).with_for_update()).mappings().first()
+        now = datetime.now(timezone.utc)
+        if not intent:
+            raise HTTPException(409, "انتهت مهلة طلب الإجازة؛ ابدأ من جديد")
+        expires_at = intent["expires_at"]
+        confirm_after = intent["confirm_after"]
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        if confirm_after.tzinfo is None:
+            confirm_after = confirm_after.replace(tzinfo=timezone.utc)
+        if expires_at < now:
+            raise HTTPException(409, "انتهت مهلة طلب الإجازة؛ ابدأ من جديد")
+        if now < confirm_after:
+            raise HTTPException(429, "يجب انتظار 20 ثانية قبل تأكيد طلب الإجازة")
+        member = db.scalar(select(FactionMembership).where(
+            FactionMembership.account_id == account.id
+        ).with_for_update())
+        if not member or member.faction_id != intent["faction_id"]:
+            raise HTTPException(409, "تغيرت عضويتك؛ أُلغي طلب الإجازة")
+        if member.on_duty:
+            raise HTTPException(409, "أنه الدوام قبل تأكيد طلب الإجازة")
+        now_epoch = int(now.timestamp())
+        pending = db.scalar(select(FactionLeave).where(
+            FactionLeave.account_id == account.id,
+            FactionLeave.faction_id == member.faction_id,
+            FactionLeave.status == "pending",
+        ).order_by(FactionLeave.id.desc()))
+        if pending:
+            raise HTTPException(409, "لديك طلب إجازة بانتظار قرار القيادة")
         request = FactionLeave(
             account_id=account.id, faction_id=member.faction_id, reason="طلب إجازة ذاتي",
-            duration_hours=0, status="pending", requested_at=now,
+            duration_hours=0, status="pending", requested_at=now_epoch,
             reviewed_by=None, reviewed_at=0, starts_at=0, ends_at=0,
             appearance_snapshot="{}",
         )
         db.add(request)
+        db.execute(faction_leave_intents.update().where(
+            faction_leave_intents.c.id == intent_id
+        ).values(status="confirmed"))
         db.commit()
         db.refresh(request)
         return {"success": True, "request_id": request.id, "status": "pending",
