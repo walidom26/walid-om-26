@@ -251,28 +251,45 @@ def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
 
     if room is None:
         for _ in range(HQ_COUNT * ROOMS_PER_HQ):
-            room = db.execute(
+            # Select a candidate separately, then claim it with a conditional UPDATE.
+            # The gang_id IS NULL predicate is the concurrency guard: if another
+            # request wins the same slot, this UPDATE returns no row and we retry.
+            candidate_id = db.execute(
+                text("""
+                    SELECT id FROM v64_gang_rooms
+                    WHERE gang_id IS NULL
+                    ORDER BY hq_id, room_no
+                    LIMIT 1
+                """)
+            ).scalar_one_or_none()
+
+            if candidate_id is None:
+                room = db.execute(
+                    text("SELECT hq_id, room_no FROM v64_gang_rooms WHERE gang_id=:g"),
+                    {"g": gang_id},
+                ).mappings().first()
+                if room is not None:
+                    break
+                raise HTTPException(409, "All 36 gang rooms are occupied; no duplicate room can be assigned")
+
+            claimed = db.execute(
                 text("""
                     UPDATE v64_gang_rooms
                     SET gang_id=:g, assigned_at=:t
-                    WHERE id=(
-                        SELECT id FROM v64_gang_rooms
-                        WHERE gang_id IS NULL
-                        ORDER BY hq_id, room_no
-                        LIMIT 1
-                    )
-                    AND gang_id IS NULL
+                    WHERE id=:room_id AND gang_id IS NULL
                     RETURNING hq_id, room_no
                 """),
-                {"g": gang_id, "t": int(time.time())},
+                {"g": gang_id, "t": int(time.time()), "room_id": int(candidate_id)},
             ).mappings().first()
-            if room is not None:
+
+            if claimed is not None:
+                room = claimed
                 # Raw SQL bypasses ORM synchronization; expire loaded room rows so
                 # later authorization checks cannot observe a stale unassigned slot.
                 db.expire_all()
                 break
 
-            # A concurrent request for this same gang may have won the claim.
+            # A competing request may have assigned this gang or claimed the slot.
             room = db.execute(
                 text("SELECT hq_id, room_no FROM v64_gang_rooms WHERE gang_id=:g"),
                 {"g": gang_id},
