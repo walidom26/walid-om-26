@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, Table, func, select
+from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, Table, func, inspect, select
 
 
 CORE_FACTIONS = {"police", "army", "republican_guard", "ems"}
@@ -82,6 +82,7 @@ def register_v42(app, ns):
         Column("confirm_after", DateTime(timezone=True), nullable=False),
         Column("expires_at", DateTime(timezone=True), nullable=False),
         Column("status", String(16), nullable=False, default="pending"),
+        Column("reason", String(300), nullable=False, default="استقالة ذاتية بطلب اللاعب"),
     )
     faction_leave_intents = Table(
         "faction_leave_intents", Account.metadata,
@@ -95,6 +96,11 @@ def register_v42(app, ns):
     )
     FactionLeave = ns["FactionLeave"]
     Account.metadata.create_all(engine, tables=[faction_resignation_intents, faction_leave_intents])
+    with engine.begin() as conn:
+        resignation_columns = {column["name"] for column in inspect(conn).get_columns("faction_resignation_intents")}
+        if "reason" not in resignation_columns:
+            conn.execute(text("""ALTER TABLE faction_resignation_intents
+                ADD COLUMN reason VARCHAR(300) NOT NULL DEFAULT 'استقالة ذاتية بطلب اللاعب'"""))
     vehicle_checkouts = Account.metadata.tables.get("v27_faction_vehicle_checkouts")
 
     def has_active_faction_vehicle(account_id, db):
@@ -278,7 +284,10 @@ def register_v42(app, ns):
 
 
     @app.post("/v42/factions/self/resignation/start")
-    def v42_self_resignation_start(account=Depends(current_account), db=Depends(db_dep)):
+    def v42_self_resignation_start(data: dict | None = None, account=Depends(current_account), db=Depends(db_dep)):
+        reason = str((data or {}).get("reason", "استقالة ذاتية بطلب اللاعب")).strip()
+        if len(reason) < 5 or len(reason) > 300:
+            raise HTTPException(422, "سبب الاستقالة يجب أن يكون بين 5 و300 حرف")
         member = db.scalar(select(FactionMembership).where(
             FactionMembership.account_id == account.id
         ).with_for_update())
@@ -296,7 +305,7 @@ def register_v42(app, ns):
         result = db.execute(faction_resignation_intents.insert().values(
             account_id=account.id, faction_id=member.faction_id,
             created_at=now, confirm_after=now + timedelta(seconds=20),
-            expires_at=now + timedelta(minutes=3), status="pending",
+            expires_at=now + timedelta(minutes=3), status="pending", reason=reason,
         ))
         intent_id = int(result.inserted_primary_key[0])
         db.commit()
@@ -344,7 +353,7 @@ def register_v42(app, ns):
         db.add(FactionActionLog(
             account_id=account.id, faction_id=intent["faction_id"],
             action_key="faction.member.resign", target_account_id=account.id,
-            details="actor_name=اللاعب نفسه;reason=استقالة ذاتية بعد التأكيد المزدوج",
+            details=f"actor_name=اللاعب نفسه;reason={str(intent['reason'])[:300]}",
         ))
         db.execute(faction_resignation_intents.update().where(
             faction_resignation_intents.c.id == intent_id
