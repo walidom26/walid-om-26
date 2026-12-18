@@ -34,7 +34,7 @@ The rank is resolved from active V24 membership plus the V73 rank assignment, so
 ## Security properties
 - Every request resolves the caller's active gang membership from the database.
 - A removed member cannot use a prior grant.
-- Grants are scoped to one gang, one facility and one member; expiry is checked on every door request.
+- Grants are scoped to one gang, one facility and one member; expiry and current membership join time are checked on every door request, so a leave/rejoin cannot revive an old grant. A partial unique index allows only one active grant per member/facility.\n- Door identifiers are bound to their facility (`door_vault` can only authorize `vault`); a low-security facility request cannot be replayed against a protected door.
 - Cross-gang grants are rejected.
 - Unknown or inactive facilities fail closed.
 - Policy changes and grant/revoke events are included in the same audit stream as door attempts.
