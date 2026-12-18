@@ -157,7 +157,7 @@ func _render() -> void:
     var careers: Array = work.get("careers", [])
     _add_label("عدد الفصائل التي خدم فيها: %d\nعدد فترات الخدمة: %d\nالحالة الحالية: %s" % [
         int(work.get("total_factions", 0)), int(work.get("total_service_periods", careers.size())),
-        "على رأس الخدمة" if bool(work.get("active", false)) else "لا توجد عضوية فصيل نشطة"])
+        "على رأس الخدمة" if bool(work.get("active", false)) else "مدني / لا توجد عضوية نشطة"])
     if careers.is_empty():
         _add_label("لا توجد خدمة فصائل مسجلة حتى الآن.")
     else:
@@ -263,7 +263,7 @@ func _render_document(document: Dictionary, kind: String) -> void:
         var work: Dictionary = document.get("work_record", {})
         _add_label("إجمالي الفصائل: %d\nالحالة الحالية: %s" % [
             int(work.get("total_factions", 0)),
-            "على رأس الخدمة" if bool(work.get("active", false)) else "لا توجد عضوية نشطة"])
+            "على رأس الخدمة" if bool(work.get("active", false)) else "مدني / لا توجد عضوية نشطة"])
         var careers: Array = work.get("careers", [])
         if careers.is_empty():
             _add_label("لا توجد تجارب خدمة مسجلة.")
