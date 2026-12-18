@@ -361,7 +361,7 @@ func purchase_property_furniture(property_id: String, item_id: String, payment_m
     return {"ok": false, "reason": "property_not_found"}
 
 func place_property_furniture(property_id: String, item_id: String, room_id: String, local_position: Vector3, rotation_y: float, scale_value: float = 1.0) -> Dictionary:
-    var actor_id := str(profile.get("name", "Citizen")).strip_edges()
+    var actor_id := _property_actor_id()
     for property in profile.get("properties", []):
         if str(property.get("id", "")) != property_id:
             continue
