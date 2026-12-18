@@ -300,9 +300,17 @@ def register_v42(app, ns):
             faction_resignation_intents.c.status == "pending",
         ).with_for_update()).mappings().first()
         now = datetime.now(timezone.utc)
-        if not intent or intent["expires_at"] < now:
+        if not intent:
             raise HTTPException(409, "انتهت مهلة الاستقالة؛ ابدأ العملية من جديد")
-        if now < intent["confirm_after"]:
+        expires_at = intent["expires_at"]
+        confirm_after = intent["confirm_after"]
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        if confirm_after.tzinfo is None:
+            confirm_after = confirm_after.replace(tzinfo=timezone.utc)
+        if expires_at < now:
+            raise HTTPException(409, "انتهت مهلة الاستقالة؛ ابدأ العملية من جديد")
+        if now < confirm_after:
             raise HTTPException(429, "يجب انتظار 20 ثانية قبل التأكيد النهائي")
         member = db.scalar(select(FactionMembership).where(
             FactionMembership.account_id == account.id
@@ -395,6 +403,9 @@ def register_v42(app, ns):
         ).with_for_update()).mappings().first()
         if not request:
             raise HTTPException(404, "طلب الإجازة غير موجود أو تمت معالجته")
+        current_member = db.get(FactionMembership, int(request["account_id"]))
+        if not current_member or current_member.faction_id != actor.faction_id:
+            raise HTTPException(409, "لم يعد مقدم الطلب عضواً في هذا الفصيل")
         now = datetime.now(timezone.utc)
         values = {"status": "approved" if decision == "approve" else "rejected",
                   "reviewed_by": account.id}
