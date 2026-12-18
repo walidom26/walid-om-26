@@ -2121,6 +2121,13 @@ async def world_socket(websocket: WebSocket, room: str):
                 await live_world.send(websocket, ack)
                 await live_world.broadcast_pose(room_name, account_id, ack)
                 now=time.monotonic()
+                if now-current.get("gang_security_check_at",0.0)>=1.0:
+                    current["gang_security_check_at"]=now
+                    alert=await asyncio.to_thread(gang_security_presence_check,account_id,
+                        float(current["state"]["x"]),float(current["state"]["z"]))
+                    if alert:
+                        await live_world.send(websocket,{"type":"gang_security_notice",
+                            "code":"restricted_entrance_logged","hq_no":alert["hq_no"]})
                 if now-live_world.last_persist_at.get(account_id,0.0)>=5.0:
                     live_world._queue_persist(account_id, current["state"], current.get("session_epoch")); live_world.last_persist_at[account_id]=now
                 continue
@@ -2154,6 +2161,13 @@ async def world_socket(websocket: WebSocket, room: str):
                 ack={"type":"player_position","account_id":account_id,"seq":seq,"x":state["x"],"y":state["y"],"z":state["z"],"heading":state["heading"],"server_time_ms":int(time.time()*1000)}
                 ack["avatar"] = current.get("avatar", {})
                 await live_world.broadcast_pose(safe_room,account_id,ack)
+                if now-current.get("gang_security_check_at",0.0)>=1.0:
+                    current["gang_security_check_at"]=now
+                    alert=await asyncio.to_thread(gang_security_presence_check,account_id,
+                        float(state["x"]),float(state["z"]))
+                    if alert:
+                        await live_world.send(websocket,{"type":"gang_security_notice",
+                            "code":"restricted_entrance_logged","hq_no":alert["hq_no"]})
                 if now-live_world.last_persist_at.get(account_id,0.0)>=5.0:
                     live_world._queue_persist(account_id,state,current.get("session_epoch")); live_world.last_persist_at[account_id]=now
                 continue
@@ -5244,3 +5258,7 @@ register_v57_fleet(app, Base, engine, current_account, db_dep, FactionMembership
 # V73: six luxury gang headquarters, 36 private rooms and server-authoritative gang progression.
 from app.v73_gang_headquarters import register_v73_gang_hq
 register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTransaction)
+
+# V76: server-owned gang CCTV, patrol assignments, lockdown and intrusion audit.
+from app.v76_gang_security import register_v76_gang_security
+gang_security_presence_check = register_v76_gang_security(app, engine, current_account, db_dep)
