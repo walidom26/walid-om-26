@@ -206,3 +206,16 @@ def test_gang_treasury_deposit_is_available_from_the_private_room_dashboard():
     assert "func v64_gang_deposit(amount: int, reference: String)" in api
     assert '"v64_gang_deposit":' in main
     assert '"/v64/gangs/treasury/deposit"' in backend
+
+
+
+def test_capture_ownership_survives_server_restart_and_replicates_to_late_joiners():
+    backend = (ROOT / "backend/app/v65_gang_rewards.py").read_text(encoding="utf-8")
+    api = (ROOT / "scripts/systems/api_client.gd").read_text(encoding="utf-8")
+    capture = (ROOT / "scripts/systems/capture_control_service.gd").read_text(encoding="utf-8")
+    main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
+    assert '"/internal/v65/capture/state"' in backend
+    assert "func v65_server_capture_state()" in api
+    assert 'CaptureControlService.apply_authoritative_state(payload.get("zones", []))' in main
+    assert "func _on_capture_peer_connected(peer_id: int)" in capture
+    assert "_receive_capture_owner_state" in capture
