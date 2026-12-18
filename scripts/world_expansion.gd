@@ -132,13 +132,13 @@ func _create_mountain_road_safety() -> void:
 		var yaw := atan2(-direction.z, direction.x)
 		var midpoint := (a + b) * 0.5
 		for side_sign in [-1.0, 1.0]:
-			var rail_center := midpoint + side * (10.1 * side_sign) + Vector3(0.0, 1.05, 0.0)
+			var rail_center: Vector3 = midpoint + side * (10.1 * side_sign) + Vector3(0.0, 1.05, 0.0)
 			_add_oriented_box(METAL, rail_center, Vector3(segment_length + 0.5, 0.18, 0.22), yaw)
 			_mountain_guardrail_segments += 1
 			var post_count := maxi(2, ceili(segment_length / 12.0))
 			for post_index in range(post_count + 1):
 				var t := float(post_index) / float(post_count)
-				var post_pos := a.lerp(b, t) + side * (10.1 * side_sign) + Vector3(0.0, 0.48, 0.0)
+				var post_pos: Vector3 = a.lerp(b, t) + side * (10.1 * side_sign) + Vector3(0.0, 0.48, 0.0)
 				_add_oriented_box(METAL, post_pos, Vector3(0.18, 0.96, 0.18), yaw)
 				_mountain_guardrail_posts += 1
 	# Reflective route studs are batched into the road-marking surface.
@@ -230,7 +230,7 @@ func _create_mountain_watchtower(tower_index: int, center: Vector3) -> void:
 	roof.material_override = _colored_material(Color("#4d5941"), 0.9, 0.1)
 	tower.add_child(roof)
 	for post_angle in range(8):
-		var angle := TAU * float(post_angle) / 8.0
+		var angle: float = TAU * float(post_angle) / 8.0
 		var post := MeshInstance3D.new()
 		post.name = "DeckSafetyPost_%02d" % post_angle
 		var post_mesh := CylinderMesh.new()
@@ -393,7 +393,7 @@ func _create_traffic_stop_lines() -> void:
 				_add_road_quad(stop_line_tool, a, b, 0.19, Vector3.UP, null)
 				for stud_index in range(8):
 					var along := -8.75 + float(stud_index) * 2.5
-					var stud_position := junction.position + center
+					var stud_position: Vector3 = junction.position + center
 					if bool(approach["along_x"]):
 						stud_position.x += along
 					else:
@@ -520,17 +520,17 @@ func _create_premium_pedestrian_crossings() -> void:
 			# Contrasting curb-transition pads with tactile warning studs.
 			for pad_offset in [Vector3(-14.5, 0.13, -10.5), Vector3(14.5, 0.13, -10.5),
 				Vector3(-14.5, 0.13, 10.5), Vector3(14.5, 0.13, 10.5)]:
-				var pad_center := Vector3(junction_x, 0.0, junction_z) + pad_offset
+				var pad_center: Vector3 = Vector3(junction_x, 0.0, junction_z) + pad_offset
 				_add_box(STONE, pad_center, Vector3(2.0, 0.08, 1.8))
 				for stud_row in range(4):
 					for stud_col in range(6):
-						var stud_position := pad_center + Vector3(-0.70 + float(stud_col) * 0.28,
+						var stud_position: Vector3 = pad_center + Vector3(-0.70 + float(stud_col) * 0.28,
 							0.20, -0.51 + float(stud_row) * 0.34)
 						_crosswalk_tactile_stud_transforms.append(Transform3D(
 							Basis.IDENTITY.scaled(Vector3(0.12, 0.05, 0.12)), stud_position))
 				# One short steel bollard protects each curb corner; its amber band is a separate batch.
 				var corner_direction := Vector3(signf(pad_offset.x), 0.0, signf(pad_offset.z))
-				var bollard_position := pad_center + corner_direction * 1.35 + Vector3(0.0, 0.39, 0.0)
+				var bollard_position: Vector3 = pad_center + corner_direction * 1.35 + Vector3(0.0, 0.39, 0.0)
 				_crosswalk_bollard_transforms.append(Transform3D(
 					Basis.IDENTITY.scaled(Vector3(0.22, 0.78, 0.22)), bollard_position))
 				_crosswalk_bollard_reflector_transforms.append(Transform3D(
@@ -1310,16 +1310,16 @@ func _add_route(label: String, road_type: String, width: float, points: Array) -
 				var curb_offset := route_width * 0.5 + 0.18
 				var sidewalk_offset := route_width * 0.5 + 2.05
 				for side_sign in [-1.0, 1.0]:
-					var curb_a := aa + side * (curb_offset * side_sign) + Vector3(0.0, sidewalk_y, 0.0)
-					var curb_b := bb + side * (curb_offset * side_sign) + Vector3(0.0, sidewalk_y, 0.0)
+					var curb_a: Vector3 = aa + side * (curb_offset * side_sign) + Vector3(0.0, sidewalk_y, 0.0)
+					var curb_b: Vector3 = bb + side * (curb_offset * side_sign) + Vector3(0.0, sidewalk_y, 0.0)
 					_add_road_quad(_get_visual_tool(STONE), curb_a, curb_b, 0.16, Vector3.UP, null)
-					var walk_a := aa + side * (sidewalk_offset * side_sign) + Vector3(0.0, 0.045, 0.0)
-					var walk_b := bb + side * (sidewalk_offset * side_sign) + Vector3(0.0, 0.045, 0.0)
+					var walk_a: Vector3 = aa + side * (sidewalk_offset * side_sign) + Vector3(0.0, 0.045, 0.0)
+					var walk_b: Vector3 = bb + side * (sidewalk_offset * side_sign) + Vector3(0.0, 0.045, 0.0)
 					_add_road_quad(_get_visual_tool(CONCRETE), walk_a, walk_b, 1.65, Vector3.UP, null)
-					var walk_left_a := walk_a + side * 1.65
-					var walk_right_a := walk_a - side * 1.65
-					var walk_left_b := walk_b + side * 1.65
-					var walk_right_b := walk_b - side * 1.65
+					var walk_left_a: Vector3 = walk_a + side * 1.65
+					var walk_right_a: Vector3 = walk_a - side * 1.65
+					var walk_left_b: Vector3 = walk_b + side * 1.65
+					var walk_right_b: Vector3 = walk_b - side * 1.65
 					_sidewalk_faces.append(walk_left_a)
 					_sidewalk_faces.append(walk_left_b)
 					_sidewalk_faces.append(walk_right_b)
