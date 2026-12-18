@@ -186,7 +186,14 @@ def _property_rank(db: Session, property_row: OwnedProperty, account_id: int) ->
 
 
 def _can_use_property(db: Session, property_row: OwnedProperty, account_id: int) -> bool:
-    return bool(_property_rank(db, property_row, account_id))
+    if _property_rank(db, property_row, account_id):
+        return True
+    if str(getattr(property_row, "owner_type", "player")) == "gang":
+        guest = db.execute(text("""SELECT id FROM property_access
+            WHERE property_id=:property AND account_id=:account"""),
+            {"property":property_row.id,"account":account_id}).first()
+        return guest is not None
+    return False
 
 
 def _can_manage_property(db: Session, property_row: OwnedProperty, account_id: int) -> bool:
