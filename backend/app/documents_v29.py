@@ -104,10 +104,15 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
         vehicles = _vehicle_rows(db, account_id)
         properties = _property_rows(db, account_id)
         businesses = db.query(BusinessOwnership).filter(BusinessOwnership.owner_id == account_id).order_by(BusinessOwnership.id.asc()).all()
+        property_type_counts = {}
+        for item in properties:
+            property_type_counts[item["type"]] = property_type_counts.get(item["type"], 0) + 1
         return {
             "vehicle_count": len(vehicles), "property_count": len(properties),
             "business_count": len(businesses),
             "land_count": sum(1 for item in properties if item["type"] == "أرض"),
+            "stored_vehicle_count": sum(1 for item in vehicles if item["stored"]),
+            "property_type_counts": property_type_counts,
             "rented_count": 0, "impounded_vehicle_count": 0,
             "vehicles": vehicles, "properties": properties,
             "businesses": [{"id": b.id, "name": b.name, "business_key": b.business_key,
@@ -139,7 +144,7 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
                 penalties.append(item)
         return {
             "faction_id": member.faction_id, "rank": member.rank,
-            "rank_obtained_at": (int(logs[-1].created_at.timestamp()) if hasattr(logs[-1].created_at, "timestamp") else int(logs[-1].created_at)) if logs else None,
+            "rank_obtained_at": promotions[-1]["date"] if promotions else None,
             "promotions": promotions, "penalties": penalties,
             "departure": ({"status": leaves.status, "requested_at": leaves.requested_at,
                            "reviewed_at": leaves.reviewed_at} if leaves else None)
