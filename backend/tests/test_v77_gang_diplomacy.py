@@ -8,13 +8,16 @@ os.environ["DATABASE_URL"] = "sqlite:///" + str(Path(_tmp.name) / "v77_gang_dipl
 os.environ["JWT_SECRET"] = "test-only-v77-gang-diplomacy-secret"
 
 from fastapi.testclient import TestClient
-from app.main import app, SessionLocal
+from app.main import app, SessionLocal, _AUTH_HITS, _AUTH_LOCK
 from sqlalchemy import text
 
 client = TestClient(app)
 
 
 def register(email, name):
+    # Keep this multi-account fixture independent from the production per-IP throttle.
+    with _AUTH_LOCK:
+        _AUTH_HITS.clear()
     response = client.post("/auth/register", json={
         "email": email, "password": "StrongPass!123", "display_name": name
     })
