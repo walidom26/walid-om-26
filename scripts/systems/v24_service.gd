@@ -65,5 +65,7 @@ func gang_transfer_leadership_v64(account_id: int, reason: String) -> Error:
     return ApiClient.v64_gang_transfer_leadership(account_id, reason)
 func gang_stock_v64() -> Error:
     return ApiClient.v64_gang_stock()
-func gang_stock_withdraw_v64(item_key: String, quantity := 1) -> Error:
-    return ApiClient.v64_gang_stock_withdraw(item_key, quantity)
+func gang_stock_withdraw_v64(item_key: String, quantity: int, reference: String) -> Error:
+    return ApiClient.v64_gang_stock_withdraw(item_key, quantity, reference)
+func gang_sell_raw_diamonds_v64(reference: String) -> Error:
+    return ApiClient.v64_gang_sell_raw_diamonds(reference)
