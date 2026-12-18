@@ -3913,6 +3913,9 @@ def pay_fine(fine_id: int, account: Account = Depends(current_account), db: Sess
         raise HTTPException(404, "Fine not found")
     if fine.paid:
         raise HTTPException(409, "Fine already paid")
+    # Reject malformed legacy rows instead of turning a payment into a wallet credit.
+    if fine.amount <= 0:
+        raise HTTPException(409, "Fine amount is invalid; request administrator review")
     profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
     if not profile or profile.cash < fine.amount:
         raise HTTPException(400, "Insufficient cash")
@@ -3965,6 +3968,9 @@ def release_impounded_vehicle(impound_id: int, account: Account = Depends(curren
     )
     if not row or row.released:
         raise HTTPException(404, "Impound record not found")
+    # Legacy/corrupt negative fees must never credit the player's wallet on release.
+    if row.fee < 0:
+        raise HTTPException(409, "Impound fee is invalid; request administrator review")
     profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
     if not profile or profile.cash < row.fee:
         raise HTTPException(400, "Insufficient cash")
