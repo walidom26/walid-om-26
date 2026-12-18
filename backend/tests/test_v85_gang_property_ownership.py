@@ -175,7 +175,7 @@ def test_group_owned_property_cannot_be_personally_rented_sold_or_auctioned():
     _,_,leader,_,_,_,_,outsider_id,_=setup()
     property_id=acquire(leader).json()["property_id"]
     rent=client.post(f"/v22/properties/{property_id}/rent",headers=leader,json={
-        "tenant_id":outsider_id,"weekly_rent":1000
+        "idempotency_key":"v85-rent-gang-property-001","tenant_id":outsider_id,"weekly_rent":1000
     })
     assert rent.status_code==404
     sale=client.post(f"/v22/properties/{property_id}/sell",headers=leader,json={
