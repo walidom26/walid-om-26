@@ -1124,6 +1124,14 @@ func get_gang_room_spawn(hq_no: int, room_no: int) -> Vector3:
 	return _gang_hq_room_spawns.get("%d:%d" % [hq_no, room_no], Vector3.ZERO)
 
 
+func activate_gang_room(hq_no: int, room_no: int) -> void:
+	for room in get_tree().get_nodes_in_group("gang_private_room_interior"):
+		if not is_instance_valid(room):
+			continue
+		var active := int(room.get_meta("hq_no", 0)) == hq_no and int(room.get_meta("room_no", 0)) == room_no
+		room.visible = active
+
+
 func _on_gang_room_exit_body_entered(body: Node3D, hq_no: int) -> void:
 	if body.is_in_group("local_player"):
 		body.global_position = _gang_hq_exit_spawns.get(str(hq_no), Vector3.ZERO)
@@ -1138,7 +1146,9 @@ func exit_gang_hq(body: Node3D) -> void:
 		if not is_instance_valid(room):
 			continue
 		if body.global_position.distance_to(room.global_position) <= 40.0:
+			room.visible = false
 			var hq_no := int(room.get_meta("hq_no", 0))
+			room.visible = false
 			body.global_position = _gang_hq_exit_spawns.get(str(hq_no), Vector3.ZERO)
 			body.velocity = Vector3.ZERO
 			var dashboard := get_tree().get_first_node_in_group("gang_hq_dashboard")
@@ -1198,6 +1208,7 @@ func _create_gang_room_interior(anchor: Node3D, hq_no: int, room_no: int, center
 	room.name = "LuxuryGangInterior_%02d_%02d" % [hq_no, room_no]
 	room.position = center
 	room.add_to_group("gang_private_room_interior")
+	room.visible = false
 	room.set_meta("hq_no", hq_no)
 	room.set_meta("room_no", room_no)
 	room.set_meta("safe_zone", true)
