@@ -5423,5 +5423,5 @@ from app.v83_gang_vehicle_driving import register_v83_gang_vehicle_driving
 register_v83_gang_vehicle_driving(app, engine, current_account, db_dep)
 
 # V84: consent-based gang facility designation, rank-controlled doors and access audit.
-from app.v84_property_gang_facilities import register_v84_property_gang_facilities
+from app.v84_gang_facilities import register_v84_property_gang_facilities
 register_v84_property_gang_facilities(app, engine, current_account, db_dep)
