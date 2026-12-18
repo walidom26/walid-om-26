@@ -383,7 +383,7 @@ func _create_city_entry_markers() -> void:
         var venue_id := str(record.get("id", ""))
         var role := str(record.get("role", ""))
         var title := str(record.get("name_ar", venue_id))
-        if venue_id.is_empty() or role.is_empty():
+        if venue_id.is_empty() or role.is_empty() or role.begins_with("Gang Safehouse "):
             continue
         var entry := Vector3(float(coordinates[0]), float(coordinates[1]), float(coordinates[2]))
         var color := Color("#F2C94C")
