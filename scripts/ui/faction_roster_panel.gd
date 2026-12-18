@@ -10,6 +10,18 @@ var sort_filter: OptionButton
 var roster_column: VBoxContainer
 var summary_label: Label
 var progression_label: Label
+var self_resign_button: Button
+var self_leave_button: Button
+var self_initial_dialog: ConfirmationDialog
+var self_final_dialog: ConfirmationDialog
+var leave_requests_button: Button
+var leave_requests_column: VBoxContainer
+var leave_review_dialog: ConfirmationDialog
+var leave_duration_option: OptionButton
+var leave_review_request_id := 0
+var leave_review_decision := "approve"
+var resignation_intent_id := 0
+var _self_flow_busy := false
 var points_progress: ProgressBar
 var rank_ladder_column: VBoxContainer
 var service_points_history_column: VBoxContainer
@@ -72,6 +84,18 @@ func _build_ui() -> void:
     progression_label = Label.new()
     progression_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     column.add_child(progression_label)
+    var self_actions := HBoxContainer.new()
+    self_resign_button = Button.new()
+    self_resign_button.text = "استقالة"
+    self_resign_button.pressed.connect(_open_self_resignation_confirmation)
+    self_actions.add_child(self_resign_button)
+    self_leave_button = Button.new()
+    self_leave_button.text = "طلب إجازة"
+    self_leave_button.pressed.connect(_begin_leave_request_wait)
+    self_actions.add_child(self_leave_button)
+    self_resign_button.visible = false
+    self_leave_button.visible = false
+    column.add_child(self_actions)
     points_progress = ProgressBar.new()
     points_progress.custom_minimum_size = Vector2(0, 14)
     points_progress.show_percentage = false
@@ -124,6 +148,14 @@ func _build_ui() -> void:
     audit_button.visible = false
     audit_button.pressed.connect(_show_audit)
     column.add_child(audit_button)
+    leave_requests_button = Button.new()
+    leave_requests_button.text = "طلبات إجازات الأعضاء"
+    leave_requests_button.visible = false
+    leave_requests_button.pressed.connect(_show_leave_requests)
+    column.add_child(leave_requests_button)
+    leave_requests_column = VBoxContainer.new()
+    leave_requests_column.visible = false
+    column.add_child(leave_requests_column)
     audit_column = VBoxContainer.new()
     audit_column.visible = false
     column.add_child(audit_column)
@@ -146,6 +178,26 @@ func _build_ui() -> void:
     action_dialog.add_child(target_account_input)
     action_dialog.confirmed.connect(_submit_member_action)
     add_child(action_dialog)
+
+    self_initial_dialog = ConfirmationDialog.new()
+    self_initial_dialog.title = "تأكيد طلب الاستقالة"
+    self_initial_dialog.dialog_text = "هل أنت متأكد أنك تريد الاستقالة؟ ستبدأ مهلة انتظار 20 ثانية، وبعدها سيظهر تأكيد أخير قبل إنهاء عضويتك وإعادتك إلى الحالة المدنية."
+    self_initial_dialog.confirmed.connect(_start_self_resignation)
+    add_child(self_initial_dialog)
+    self_final_dialog = ConfirmationDialog.new()
+    self_final_dialog.title = "التأكيد النهائي للاستقالة"
+    self_final_dialog.dialog_text = "انتهت مهلة الانتظار. هل تؤكد الآن الاستقالة نهائياً؟ سيتم تسجيلها فوراً في دفتر سجل عملك."
+    self_final_dialog.confirmed.connect(_confirm_self_resignation)
+    add_child(self_final_dialog)
+    leave_review_dialog = ConfirmationDialog.new()
+    leave_review_dialog.title = "قرار طلب الإجازة"
+    leave_review_dialog.confirmed.connect(_submit_leave_decision)
+    leave_duration_option = OptionButton.new()
+    leave_duration_option.add_item("12 ساعة", 43200)
+    leave_duration_option.add_item("24 ساعة", 86400)
+    leave_duration_option.add_item("3 أيام", 259200)
+    leave_review_dialog.add_child(leave_duration_option)
+    add_child(leave_review_dialog)
 
     roster_column = VBoxContainer.new()
     roster_column.add_theme_constant_override("separation", 5)
@@ -205,6 +257,42 @@ func _change_page(delta: int) -> void:
     _refresh()
 
 func _on_api_result(operation: String, success: bool, payload: Dictionary) -> void:
+    if operation == "v42_self_resignation_start":
+        if success:
+            resignation_intent_id = int(payload.get("intent_id", 0))
+            _run_resignation_countdown()
+        else:
+            _self_flow_busy = false
+            status_label.text = "تعذر بدء الاستقالة: " + str(payload.get("detail", "تعذر التنفيذ"))
+        return
+    if operation == "v42_self_resignation_confirm":
+        _self_flow_busy = false
+        if success:
+            status_label.text = "تمت استقالتك بنجاح، وأصبحت مدنياً. سُجلت الاستقالة مباشرة في دفتر سجل عملك."
+            self_resign_button.visible = false
+            self_leave_button.visible = false
+            leave_requests_button.visible = false
+            panel.visible = false
+        else:
+            status_label.text = "لم تكتمل الاستقالة: " + str(payload.get("detail", "تعذر التنفيذ"))
+        return
+    if operation == "v42_faction_leave_request":
+        _self_flow_busy = false
+        if success:
+            status_label.text = "تم إرسال طلب الإجازة إلى القائد ونوابه. انتظر قرارهم؛ لم تبدأ الإجازة بعد."
+        else:
+            status_label.text = "تعذر إرسال طلب الإجازة: " + str(payload.get("detail", "تعذر التنفيذ"))
+        return
+    if operation == "v42_faction_leave_requests":
+        _render_leave_requests(success, payload)
+        return
+    if operation == "v42_faction_leave_decision":
+        if success:
+            status_label.text = "تم حفظ قرار الإجازة وتسجيله في سجل الفصيل."
+            _show_leave_requests()
+        else:
+            status_label.text = "تعذر حفظ قرار الإجازة: " + str(payload.get("detail", "تعذر التنفيذ"))
+        return
     if operation.begins_with("v42_faction_member_"):
         _busy = false
         if success:
@@ -310,6 +398,12 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
     ]
     add_member_button.visible = bool(payload.get("can_add_members", false))
     audit_button.visible = bool(payload.get("can_read_audit", false))
+    var actor_rank := int(payload.get("actor_rank", -1))
+    self_resign_button.visible = actor_rank >= 0
+    self_leave_button.visible = actor_rank >= 0
+    leave_requests_button.visible = actor_rank >= 11
+    if actor_rank >= 11:
+        _show_leave_requests()
     page_label.text = "صفحة %d من %d" % [_page, max(1, _pages)]
     status_label.text = "تم تحميل %d عضواً في هذه الصفحة." % (payload.get("members", []).size())
     for child in roster_column.get_children():
@@ -405,3 +499,138 @@ func _submit_member_action() -> void:
     var err := ApiClient.manage_v42_faction_member(pending_action, pending_target_account_id, reason)
     if err != OK:
         status_label.text = "تعذر إرسال الإجراء: " + str(err)
+
+
+
+func _open_self_resignation_confirmation() -> void:
+    if _self_flow_busy:
+        return
+    self_initial_dialog.popup_centered()
+
+
+func _start_self_resignation() -> void:
+    if _self_flow_busy:
+        return
+    _self_flow_busy = true
+    status_label.text = "جارٍ تسجيل بداية مهلة الاستقالة..."
+    var err := ApiClient.start_v42_self_resignation()
+    if err != OK:
+        _self_flow_busy = false
+        status_label.text = "تعذر بدء الاستقالة: " + str(err)
+
+
+func _run_resignation_countdown() -> void:
+    for remaining in range(20, 0, -1):
+        status_label.text = "مهلة تأكيد الاستقالة: %d ثانية. يمكنك إلغاء العملية بإغلاق اللوحة." % remaining
+        await get_tree().create_timer(1.0).timeout
+    status_label.text = "انتهت مهلة الانتظار. راجع التأكيد النهائي للاستقالة."
+    self_final_dialog.popup_centered()
+
+
+func _confirm_self_resignation() -> void:
+    if resignation_intent_id <= 0:
+        _self_flow_busy = false
+        status_label.text = "انتهت جلسة تأكيد الاستقالة؛ ابدأ من جديد."
+        return
+    var err := ApiClient.confirm_v42_self_resignation(resignation_intent_id)
+    if err != OK:
+        _self_flow_busy = false
+        status_label.text = "تعذر إرسال التأكيد النهائي: " + str(err)
+
+
+func _begin_leave_request_wait() -> void:
+    if _self_flow_busy:
+        return
+    _self_flow_busy = true
+    for remaining in range(20, 0, -1):
+        status_label.text = "قبل إرسال طلب الإجازة، انتظر %d ثانية..." % remaining
+        await get_tree().create_timer(1.0).timeout
+    status_label.text = "انتهى الانتظار. أكد إرسال طلب الإجازة إلى القائد ونوابه."
+    self_initial_dialog.title = "تأكيد طلب الإجازة"
+    self_initial_dialog.dialog_text = "هل تؤكد إرسال طلب الإجازة؟ لن تبدأ الإجازة إلا بعد موافقة القائد أو أحد نوابه وتحديد المدة."
+    self_initial_dialog.confirmed.disconnect(_start_self_resignation)
+    self_initial_dialog.confirmed.connect(_submit_leave_request)
+    self_initial_dialog.popup_centered()
+
+
+func _submit_leave_request() -> void:
+    self_initial_dialog.confirmed.disconnect(_submit_leave_request)
+    self_initial_dialog.confirmed.connect(_start_self_resignation)
+    self_initial_dialog.title = "تأكيد طلب الاستقالة"
+    self_initial_dialog.dialog_text = "هل أنت متأكد أنك تريد الاستقالة؟ ستبدأ مهلة انتظار 20 ثانية، وبعدها سيظهر تأكيد أخير قبل إنهاء عضويتك وإعادتك إلى الحالة المدنية."
+    var err := ApiClient.request_v42_faction_leave()
+    if err != OK:
+        _self_flow_busy = false
+        status_label.text = "تعذر إرسال طلب الإجازة: " + str(err)
+    else:
+        status_label.text = "جارٍ إرسال طلب الإجازة..."
+
+
+func _show_leave_requests() -> void:
+    leave_requests_column.visible = true
+    for child in leave_requests_column.get_children():
+        child.queue_free()
+    var loading := Label.new()
+    loading.text = "جارٍ تحميل طلبات الإجازة..."
+    leave_requests_column.add_child(loading)
+    var err := ApiClient.fetch_v42_faction_leave_requests()
+    if err != OK:
+        loading.text = "تعذر إرسال طلبات الإجازة: " + str(err)
+
+
+func _render_leave_requests(success: bool, payload: Dictionary) -> void:
+    for child in leave_requests_column.get_children():
+        child.queue_free()
+    leave_requests_column.visible = true
+    if not success:
+        var error_line := Label.new()
+        error_line.text = "تعذر تحميل طلبات الإجازة: " + str(payload.get("detail", ""))
+        leave_requests_column.add_child(error_line)
+        return
+    var requests: Array = payload.get("requests", []) if payload.get("requests", []) is Array else []
+    if requests.is_empty():
+        var empty := Label.new()
+        empty.text = "لا توجد طلبات إجازة معلقة."
+        leave_requests_column.add_child(empty)
+        return
+    for item in requests:
+        var card := PanelContainer.new()
+        var row := VBoxContainer.new()
+        card.add_child(row)
+        var who := Label.new()
+        who.text = "%s • طلب إجازة" % str(item.get("character_name", "لاعب"))
+        row.add_child(who)
+        var actions := HBoxContainer.new()
+        var approve := Button.new()
+        approve.text = "قبول وتحديد المدة"
+        approve.pressed.connect(_open_leave_review.bind(int(item.get("id", 0)), "approve", str(item.get("character_name", ""))))
+        actions.add_child(approve)
+        var reject := Button.new()
+        reject.text = "رفض"
+        reject.pressed.connect(_open_leave_review.bind(int(item.get("id", 0)), "reject", str(item.get("character_name", ""))))
+        actions.add_child(reject)
+        row.add_child(actions)
+        leave_requests_column.add_child(card)
+
+
+func _open_leave_review(request_id: int, decision: String, display_name: String) -> void:
+    leave_review_request_id = request_id
+    leave_review_decision = decision
+    leave_review_dialog.title = "قرار إجازة • " + display_name
+    if decision == "approve":
+        leave_duration_option.visible = true
+        leave_review_dialog.dialog_text = "اختر مدة الإجازة قبل الموافقة:"
+    else:
+        leave_duration_option.visible = false
+        leave_review_dialog.dialog_text = "هل تؤكد رفض طلب الإجازة؟"
+    leave_review_dialog.popup_centered()
+
+
+func _submit_leave_decision() -> void:
+    if leave_review_request_id <= 0:
+        return
+    var duration := int(leave_duration_option.get_item_id(leave_duration_option.selected)) if leave_review_decision == "approve" else 0
+    var err := ApiClient.decide_v42_faction_leave_request(leave_review_request_id, leave_review_decision, duration)
+    if err != OK:
+        status_label.text = "تعذر إرسال قرار الإجازة: " + str(err)
+
