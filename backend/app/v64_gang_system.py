@@ -122,6 +122,18 @@ class GangStock(GangBase):
     updated_at: Mapped[int] = mapped_column(Integer, default=0)
 
 
+class GangStockWithdrawal(GangBase):
+    __tablename__ = "v64_gang_stock_withdrawals"
+    __table_args__ = (UniqueConstraint("reference", name="uq_v64_stock_withdraw_reference"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    reference: Mapped[str] = mapped_column(String(160), unique=True)
+    gang_id: Mapped[int] = mapped_column(Integer, index=True)
+    account_id: Mapped[int] = mapped_column(Integer, index=True)
+    item_key: Mapped[str] = mapped_column(String(64))
+    quantity: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[int] = mapped_column(Integer)
+
+
 class GangTraining(GangBase):
     __tablename__ = "v64_gang_training"
     __table_args__ = (UniqueConstraint("account_id", "day_key", name="uq_v64_training_daily"),)
@@ -167,6 +179,7 @@ class TrainingFinishInput(BaseModel):
 class StockWithdrawInput(BaseModel):
     item_key: str = Field(min_length=2, max_length=64)
     quantity: int = Field(gt=0, le=100)
+    reference: str = Field(min_length=12, max_length=160)
 
 
 def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
@@ -428,14 +441,25 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
     @app.post("/v64/gangs/stock/withdraw")
     def gang_stock_withdraw(data: StockWithdrawInput, account=Depends(current_account), db=Depends(db_dep)):
         m, _ = require_member(db, account.id, "stock.withdraw")
-        stock = db.scalar(select(GangStock).where(
-            GangStock.gang_id == int(m["gang_id"]), GangStock.item_key == data.item_key
-        ).with_for_update())
-        if stock is None or stock.quantity < data.quantity:
+        gang_id = int(m["gang_id"])
+        existing = db.scalar(select(GangStockWithdrawal).where(
+            GangStockWithdrawal.reference == data.reference))
+        if existing:
+            if (existing.gang_id == gang_id and existing.account_id == account.id
+                    and existing.item_key == data.item_key and existing.quantity == data.quantity):
+                return {"success": True, "duplicate": True, "item_key": data.item_key,
+                        "quantity": data.quantity}
+            raise HTTPException(409, "Idempotency reference was already used for another withdrawal")
+        # A conditional SQL update prevents two different concurrent requests from
+        # withdrawing the same final stock units, including on SQLite deployments.
+        changed = db.execute(__import__("sqlalchemy").text(
+            """UPDATE v64_gang_stock SET quantity=quantity-:q,updated_at=:t
+               WHERE gang_id=:g AND item_key=:i AND quantity>=:q"""
+        ), {"q": data.quantity, "t": now(), "g": gang_id, "i": data.item_key})
+        if changed.rowcount != 1:
             raise HTTPException(409, "Insufficient gang stock")
-        # The player inventory is the same authoritative inventory used by the rest of the game.
         row = db.execute(__import__("sqlalchemy").text(
-            "SELECT id,quantity FROM player_inventory WHERE account_id=:a AND item_id=:i LIMIT 1"
+            "SELECT id FROM player_inventory WHERE account_id=:a AND item_id=:i LIMIT 1"
         ), {"a": account.id, "i": data.item_key}).first()
         if row:
             db.execute(__import__("sqlalchemy").text(
@@ -445,12 +469,20 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
             db.execute(__import__("sqlalchemy").text(
                 "INSERT INTO player_inventory(account_id,item_id,quantity) VALUES(:a,:i,:q)"
             ), {"a": account.id, "i": data.item_key, "q": data.quantity})
-        stock.quantity -= data.quantity
-        stock.updated_at = now()
-        audit(db, int(m["gang_id"]), account.id, "stock.withdraw", f"{data.item_key}:{data.quantity}")
-        db.commit()
+        db.add(GangStockWithdrawal(reference=data.reference, gang_id=gang_id,
+            account_id=account.id, item_key=data.item_key, quantity=data.quantity, created_at=now()))
+        audit(db, gang_id, account.id, "stock.withdraw",
+              f"{data.item_key}:{data.quantity};ref={data.reference}")
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(409, "Duplicate withdrawal reference; stock was not withdrawn twice")
+        remaining = db.execute(__import__("sqlalchemy").text(
+            "SELECT quantity FROM v64_gang_stock WHERE gang_id=:g AND item_key=:i"
+        ), {"g": gang_id, "i": data.item_key}).scalar_one()
         return {"success": True, "item_key": data.item_key, "quantity": data.quantity,
-                "remaining_stock": stock.quantity}
+                "remaining_stock": int(remaining)}
 
     @app.get("/v64/gangs/ledger")
     def gang_ledger(account=Depends(current_account), db=Depends(db_dep), limit: int = 50):
