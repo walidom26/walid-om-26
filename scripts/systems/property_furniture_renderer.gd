@@ -110,10 +110,9 @@ func begin_preview(item_id: String, room_id: String = "living_room") -> Dictiona
 func set_preview_transform(room_id: String, local_position: Vector3, rotation_y: float, scale_value: float = 1.0) -> Dictionary:
     if not is_instance_valid(_preview):
         return {"ok": false, "reason": "preview_not_active"}
-    if not PROPERTY_SYSTEM._valid_furniture_transform(room_id, local_position, rotation_y, scale_value):
-        return {"ok": false, "reason": "invalid_transform"}
-    if PROPERTY_SYSTEM._has_furniture_overlap(_property.get("furniture", []), room_id, local_position):
-        return {"ok": false, "reason": "placement_overlap"}
+    var placement_check: Dictionary = PROPERTY_SYSTEM.validate_furniture_placement(_property, _preview_item_id, room_id, local_position, rotation_y, scale_value)
+    if not bool(placement_check.get("ok", false)):
+        return placement_check
     if room_id != _preview_room_id:
         var old_parent := _preview.get_parent()
         if old_parent != null:
