@@ -136,6 +136,7 @@ var player_experience_ui: CanvasLayer
 var admin_dashboard: CanvasLayer
 var v26_social_dashboard: CanvasLayer
 var business_dashboard: CanvasLayer
+var gang_room_dashboard: CanvasLayer
 var activity_board_panel: PanelContainer
 var activity_board_status_label: Label
 var activity_board_list: VBoxContainer
