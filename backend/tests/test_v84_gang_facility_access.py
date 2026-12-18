@@ -245,3 +245,21 @@ def test_v73_hq_teleport_endpoint_enforces_v84_entry_policy():
     assert denied.status_code == 403
     allowed = client.post("/v73/gangs/hq/enter", headers=leader, json={})
     assert allowed.status_code == 200, allowed.text
+
+def test_physical_godot_doors_are_wired_to_v84_authorization_before_opening():
+    root = Path(__file__).resolve().parents[2]
+    world_source = (root / "scripts" / "world_expansion.gd").read_text(encoding="utf-8")
+    main_source = (root / "scripts" / "main.gd").read_text(encoding="utf-8")
+    door_source = (root / "scripts" / "systems" / "gang_facility_door.gd").read_text(encoding="utf-8")
+    v73_source = (root / "backend" / "app" / "v73_gang_headquarters.py").read_text(encoding="utf-8")
+    for door_key in ("door_briefing", "door_garage", "door_armory", "door_vault", "door_command_room"):
+        assert door_key in world_source
+    assert "AnimatableBody3D.new()" in world_source
+    assert "body.sync_to_physics = true" in world_source
+    assert "_create_gang_facility_door_markers()" in main_source
+    assert "ApiClient.authorize_v84_gang_door(facility_key, door_key)" in main_source
+    assert "if not bool(payload.get(\"allowed\", false)):" in main_source
+    assert 'door.call("open_authorized")' in main_source
+    assert "func open_authorized()" in door_source
+    assert "tween_interval(auto_close_seconds)" in door_source
+    assert "authorize_facility_access(db, gang[\"gang_id\"], account.id" in v73_source
