@@ -134,6 +134,18 @@ class GangStockWithdrawal(GangBase):
     created_at: Mapped[int] = mapped_column(Integer)
 
 
+class GangCrateEvent(GangBase):
+    __tablename__ = "v64_gang_crate_events"
+    __table_args__ = (UniqueConstraint("reference", name="uq_v64_gang_crate_reference"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    reference: Mapped[str] = mapped_column(String(160), unique=True)
+    gang_id: Mapped[int] = mapped_column(Integer, index=True)
+    account_id: Mapped[int] = mapped_column(Integer, index=True)
+    reward_item: Mapped[str] = mapped_column(String(40))
+    quantity: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[int] = mapped_column(Integer)
+
+
 class GangTraining(GangBase):
     __tablename__ = "v64_gang_training"
     __table_args__ = (UniqueConstraint("account_id", "day_key", name="uq_v64_training_daily"),)
@@ -210,6 +222,10 @@ class StockWithdrawInput(BaseModel):
     reference: str = Field(min_length=12, max_length=160)
 
 class DiamondSaleInput(BaseModel):
+    reference: str = Field(min_length=12, max_length=160)
+
+
+class CrateOpenInput(BaseModel):
     reference: str = Field(min_length=12, max_length=160)
 
 
@@ -682,6 +698,48 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
         ), {"g": gang_id, "i": data.item_key}).scalar_one()
         return {"success": True, "item_key": data.item_key, "quantity": data.quantity,
                 "remaining_stock": int(remaining)}
+
+    @app.post("/v64/gangs/crates/diamond/open")
+    def gang_open_diamond_crate(data: CrateOpenInput, account=Depends(current_account), db=Depends(db_dep)):
+        m, _ = require_member(db, account.id)
+        gang_id = int(m["gang_id"])
+        require_hq_location(db, account.id, gang_id)
+        existing = db.scalar(select(GangCrateEvent).where(GangCrateEvent.reference == data.reference))
+        if existing:
+            if existing.gang_id == gang_id and existing.account_id == account.id:
+                return {"success": True, "duplicate": True,
+                        "reward_item": existing.reward_item, "quantity": existing.quantity}
+            raise HTTPException(409, "Crate reference was already used by another transaction")
+        changed = db.execute(__import__("sqlalchemy").text(
+            "UPDATE v64_gang_stock SET quantity=quantity-1,updated_at=:t "
+            "WHERE gang_id=:g AND item_key='diamond_crate' AND quantity>=1"
+        ), {"t": now(), "g": gang_id})
+        if changed.rowcount != 1:
+            raise HTTPException(409, "No diamond crate is available in the gang stock")
+        # Secret server-side loot roll: 60% four, 30% six, 10% ten raw diamonds.
+        roll = secrets.randbelow(100)
+        amount = 4 if roll < 60 else (6 if roll < 90 else 10)
+        raw = db.execute(__import__("sqlalchemy").text(
+            "SELECT id FROM player_inventory WHERE account_id=:a AND item_id='raw_diamond' LIMIT 1"
+        ), {"a": account.id}).first()
+        if raw:
+            db.execute(__import__("sqlalchemy").text(
+                "UPDATE player_inventory SET quantity=quantity+:q WHERE id=:id"
+            ), {"q": amount, "id": raw[0]})
+        else:
+            db.execute(__import__("sqlalchemy").text(
+                "INSERT INTO player_inventory(account_id,item_id,quantity) VALUES(:a,'raw_diamond',:q)"
+            ), {"a": account.id, "q": amount})
+        db.add(GangCrateEvent(reference=data.reference, gang_id=gang_id, account_id=account.id,
+                              reward_item="raw_diamond", quantity=amount, created_at=now()))
+        audit(db, gang_id, account.id, "diamond_crate.open", f"raw_diamond:{amount}")
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(409, "Duplicate crate opening; reward was not granted twice")
+        return {"success": True, "reward_item": "raw_diamond", "quantity": amount,
+                "sale_location": "smuggling_route_buyer"}
 
     @app.post("/v64/gangs/diamonds/sell")
     def gang_sell_raw_diamonds(data: DiamondSaleInput, account=Depends(current_account), db=Depends(db_dep)):
