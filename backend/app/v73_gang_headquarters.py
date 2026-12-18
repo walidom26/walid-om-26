@@ -107,6 +107,10 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
         """CREATE TABLE IF NOT EXISTS v73_gang_daily_claims (
             gang_id INTEGER PRIMARY KEY, claimed_at INTEGER NOT NULL,
             cash INTEGER NOT NULL, diamonds INTEGER NOT NULL, influence INTEGER NOT NULL)""",
+        """CREATE TABLE IF NOT EXISTS v75_gang_objective_snapshots (
+            objective_id INTEGER PRIMARY KEY, activity_id INTEGER NOT NULL,
+            account_id INTEGER NOT NULL, x FLOAT NOT NULL, z FLOAT NOT NULL,
+            recorded_at INTEGER NOT NULL)""",
         f"""CREATE TABLE IF NOT EXISTS v73_gang_activity_objectives (
             id {id_column}, activity_id INTEGER NOT NULL,
             objective_key VARCHAR(40) NOT NULL, title VARCHAR(120) NOT NULL,
@@ -382,24 +386,6 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
         if int(previous["n"]) > 0:
             raise HTTPException(409, "Complete the previous objective first")
         now = int(time.time())
-        previous_objective = one(db, """SELECT completed_at,target_x,target_z FROM v73_gang_activity_objectives
-            WHERE activity_id=:i AND order_index<:o AND completed_at IS NOT NULL
-            ORDER BY order_index DESC LIMIT 1""", i=activity_id, o=objective["order_index"])
-        if previous_objective:
-            anchor_at = int(previous_objective["completed_at"])
-            route_distance = math.hypot(
-                float(objective["target_x"]) - float(previous_objective["target_x"]),
-                float(objective["target_z"]) - float(previous_objective["target_z"]))
-            required_gap = max(ACTIVITY_OBJECTIVE_INTERACTION_SECONDS + 2,
-                int(math.ceil(route_distance / ACTIVITY_MAX_TRAVEL_SPEED_MPS)) + ACTIVITY_OBJECTIVE_INTERACTION_SECONDS)
-        else:
-            anchor_at = int(run["started_at"])
-            required_gap = ACTIVITY_FIRST_OBJECTIVE_MIN_SECONDS
-        elapsed_since_anchor = now - anchor_at
-        if elapsed_since_anchor < required_gap:
-            wait_seconds = required_gap - elapsed_since_anchor
-            raise HTTPException(409, f"Objective pacing limit: wait {wait_seconds} more seconds before confirming")
-
         state = one(db, "SELECT x,y,z,updated_at FROM player_states WHERE account_id=:a", a=account.id)
         if not state:
             raise HTTPException(409, "Live world position is required for activity objectives")
@@ -417,10 +403,41 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
         distance = math.hypot(player_x - float(objective["target_x"]), player_z - float(objective["target_z"]))
         if distance > float(objective["radius"]):
             raise HTTPException(403, "Move to the objective marker before confirming it")
+
+        # Use the server-observed position at the previous objective completion,
+        # not only the configured marker, as the origin of the next travel interval.
+        previous_objective = one(db, """SELECT o.completed_at,o.target_x,o.target_z,
+                s.x AS completed_x,s.z AS completed_z
+            FROM v73_gang_activity_objectives o
+            LEFT JOIN v75_gang_objective_snapshots s ON s.objective_id=o.id
+            WHERE o.activity_id=:i AND o.order_index<:o AND o.completed_at IS NOT NULL
+            ORDER BY o.order_index DESC LIMIT 1""", i=activity_id, o=objective["order_index"])
+        if previous_objective:
+            anchor_at = int(previous_objective["completed_at"])
+            origin_x = previous_objective["completed_x"]
+            origin_z = previous_objective["completed_z"]
+            if origin_x is None or origin_z is None:
+                origin_x, origin_z = previous_objective["target_x"], previous_objective["target_z"]
+            route_distance = math.hypot(player_x - float(origin_x), player_z - float(origin_z))
+            required_gap = max(ACTIVITY_OBJECTIVE_INTERACTION_SECONDS + 2,
+                int(math.ceil(route_distance / ACTIVITY_MAX_TRAVEL_SPEED_MPS)) + ACTIVITY_OBJECTIVE_INTERACTION_SECONDS)
+        else:
+            anchor_at = int(run["started_at"])
+            required_gap = ACTIVITY_FIRST_OBJECTIVE_MIN_SECONDS
+        elapsed_since_anchor = now - anchor_at
+        if elapsed_since_anchor < required_gap:
+            wait_seconds = required_gap - elapsed_since_anchor
+            raise HTTPException(409, f"Objective pacing limit: wait {wait_seconds} more seconds before confirming")
+
         changed = db.execute(text("""UPDATE v73_gang_activity_objectives SET completed_at=:t
             WHERE id=:id AND completed_at IS NULL"""), {"t": now, "id": objective["id"]})
         if changed.rowcount != 1:
             raise HTTPException(409, "Objective already processed")
+        db.execute(text("""INSERT INTO v75_gang_objective_snapshots
+            (objective_id,activity_id,account_id,x,z,recorded_at)
+            VALUES(:o,:i,:a,:x,:z,:t) ON CONFLICT(objective_id) DO NOTHING"""),
+            {"o": objective["id"], "i": activity_id, "a": account.id,
+             "x": player_x, "z": player_z, "t": now})
         remaining = one(db, """SELECT COUNT(*) AS n FROM v73_gang_activity_objectives
             WHERE activity_id=:i AND completed_at IS NULL""", i=activity_id)
         next_objective = one(db, """SELECT objective_key AS key,title,order_index,target_x,target_z,radius
