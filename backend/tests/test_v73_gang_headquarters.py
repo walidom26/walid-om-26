@@ -1,0 +1,81 @@
+"""V73 gang HQ allocation, private routing, activities, store and daily reward tests."""
+import os
+import tempfile
+from pathlib import Path
+
+_tmp = tempfile.TemporaryDirectory()
+os.environ["DATABASE_URL"] = "sqlite:///" + str(Path(_tmp.name) / "v73_gangs.db")
+os.environ["JWT_SECRET"] = "test-only-v73-gang-hq-secret"
+
+from fastapi.testclient import TestClient
+from app.main import app, SessionLocal
+client = TestClient(app)
+
+
+def register(email, name):
+    r = client.post("/auth/register", json={"email": email, "password": "StrongPass!123", "display_name": name})
+    assert r.status_code == 200, r.text
+    return r.json()["account_id"], {"Authorization": "Bearer " + r.json()["access_token"]}
+
+
+def create_gang(suffix):
+    aid, headers = register(f"v73-{suffix}@test.invalid", "Gang leader")
+    r = client.post("/v24/gangs", headers=headers, json={"name": f"V73 Gang {suffix}", "tag": "G" + suffix.upper()})
+    assert r.status_code == 200, r.text
+    return aid, headers
+
+
+def test_hq_single_door_routes_member_to_private_room_and_room_is_stable():
+    _, headers = create_gang("one")
+    first = client.post("/v73/gangs/hq/enter", headers=headers)
+    assert first.status_code == 200, first.text
+    dest = first.json()["destination"]
+    assert 1 <= dest["hq_no"] <= 6 and 1 <= dest["room_no"] <= 6
+    assert dest["entry"] == "single_door_auto_route" and dest["combat_enabled"] is False
+    second = client.post("/v73/gangs/hq/enter", headers=headers)
+    assert second.json()["destination"]["interior_scene"] == dest["interior_scene"]
+
+
+def test_training_and_activity_rewards_are_server_timed_and_single_claim():
+    _, headers = create_gang("two")
+    started = client.post("/v73/gangs/training/start", headers=headers)
+    tid = started.json()["training_id"]
+    too_early = client.post(f"/v73/gangs/training/{tid}/complete", headers=headers)
+    assert too_early.status_code == 409
+    with SessionLocal() as db:
+        db.execute(__import__("sqlalchemy").text("UPDATE v73_gang_training SET started_at=started_at-40 WHERE id=:i"), {"i": tid})
+        db.commit()
+    done = client.post(f"/v73/gangs/training/{tid}/complete", headers=headers)
+    assert done.status_code == 200 and done.json()["influence_earned"] > 0
+    again = client.post(f"/v73/gangs/training/{tid}/complete", headers=headers)
+    assert again.status_code == 409
+    start = client.post("/v73/gangs/activities/start", headers=headers, json={"activity_key":"resources"})
+    aid = start.json()["activity_id"]
+    early = client.post(f"/v73/gangs/activities/{aid}/complete", headers=headers)
+    assert early.status_code == 409
+    with SessionLocal() as db:
+        db.execute(__import__("sqlalchemy").text("UPDATE v73_gang_activities SET started_at=started_at-70 WHERE id=:i"), {"i": aid})
+        db.commit()
+    complete = client.post(f"/v73/gangs/activities/{aid}/complete", headers=headers)
+    assert complete.status_code == 200 and complete.json()["rewards"]["diamonds"] == 1
+    duplicate = client.post(f"/v73/gangs/activities/{aid}/complete", headers=headers)
+    assert duplicate.status_code == 404
+
+
+def test_store_spend_requires_funds_and_daily_reward_is_24_hour_limited():
+    _, headers = create_gang("three")
+    denied = client.post("/v73/gangs/store/purchase", headers=headers, json={"item_key":"gang_outfit"})
+    assert denied.status_code == 409
+    first = client.post("/v73/gangs/daily/claim", headers=headers)
+    assert first.status_code == 200
+    second = client.post("/v73/gangs/daily/claim", headers=headers)
+    assert second.status_code == 409
+
+
+def test_private_room_capacity_is_exactly_36():
+    # Catalogue contract is the authoritative capacity guard for six-by-six allocation.
+    catalog = client.get("/v73/gangs/catalog")
+    assert catalog.status_code == 200
+    assert catalog.json()["headquarters_count"] == 6
+    assert catalog.json()["rooms_per_headquarters"] == 6
+    assert catalog.json()["total_private_rooms"] == 36
