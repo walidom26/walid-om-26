@@ -758,7 +758,7 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
         ), {"a": account.id}).first()
         if position is None:
             raise HTTPException(409, "Current authoritative player position is unavailable")
-        distance_sq = (float(position[0]) + 5600.0) ** 2 + (float(position[1]) - 1300.0) ** 2
+        distance_sq = (float(position[0]) + 3400.0) ** 2 + (float(position[1]) - 2400.0) ** 2
         if distance_sq > 15.0 ** 2:
             raise HTTPException(403, "Raw diamonds can only be sold to the smuggling-route buyer")
         raw = db.execute(__import__("sqlalchemy").text(
