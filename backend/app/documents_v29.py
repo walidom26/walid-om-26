@@ -346,11 +346,15 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
         if distance > 2.0:
             raise HTTPException(403, "Target player must be within 2 metres")
         if data.document_type == "vehicle_specs":
-            if not data.vehicle_id or not db.query(OwnedVehicle).filter(
+            if not data.vehicle_id:
+                raise HTTPException(422, "vehicle_id is required for vehicle specifications")
+            if not db.query(OwnedVehicle).filter(
                 OwnedVehicle.id == data.vehicle_id,
                 OwnedVehicle.owner_account_id == data.target_account_id
             ).first():
                 raise HTTPException(404, "Target vehicle not found")
+        elif data.vehicle_id is not None:
+            raise HTTPException(422, "vehicle_id is only valid for vehicle specifications")
         pending = db.execute(text("""SELECT id FROM v29_document_requests
             WHERE requester_id=:r AND target_id=:t AND document_type=:d AND status='pending' LIMIT 1"""),
             {"r": account.id, "t": data.target_account_id, "d": data.document_type}).first()
