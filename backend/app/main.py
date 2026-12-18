@@ -5292,3 +5292,7 @@ register_v78_gang_war_scoring(app, engine, current_account, db_dep)
 # V79: auditable withdrawal requests; leaders/deputies approve payments to the requester.
 from app.v79_gang_treasury import register_v79_gang_treasury
 register_v79_gang_treasury(app, engine, current_account, db_dep)
+
+# V80: server-authoritative membership lifecycle, rank permissions and discipline.
+from app.v80_gang_membership import register_v80_gang_membership
+register_v80_gang_membership(app, engine, current_account, db_dep)
