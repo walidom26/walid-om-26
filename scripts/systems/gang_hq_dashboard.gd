@@ -204,6 +204,10 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 	if not _inside and _activity_id <= 0 and not _activity_pending:
 		return
 	if not success and operation.begins_with("v73_gang_"):
+		if operation == "v73_gang_activity_start":
+			_activity_pending = false
+			if not _inside:
+				visible = false
 		_status.text = "تعذر تنفيذ العملية: " + str(payload.get("detail", payload))
 		return
 	match operation:
