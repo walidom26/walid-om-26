@@ -1731,6 +1731,11 @@ func v65_server_activity_complete(gang_id: int, actor_account_id: int, site_key:
     return _send("v65_gang_activity_complete", "/internal/v65/gangs/activity/complete", HTTPClient.METHOD_POST, {"event_id":event_id,"gang_id":gang_id,"actor_account_id":actor_account_id,"site_key":site_key,"outcome":outcome}, false, PackedStringArray(["X-Wise-Game-Server-Token: " + server_token]))
 
 
+func v64_gang_sell_raw_diamonds(reference: String) -> Error:
+    if reference.strip_edges().length() < 12:
+        return ERR_INVALID_PARAMETER
+    return _send("v64_gang_diamond_sale", "/v64/gangs/diamonds/sell", HTTPClient.METHOD_POST, {"reference":reference}, true)
+
 func v64_gang_stock() -> Error:
     return _send("v64_gang_stock", "/v64/gangs/stock", HTTPClient.METHOD_GET, {}, true)
 
