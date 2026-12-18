@@ -330,9 +330,9 @@ def register_v65_gang_rewards(app: FastAPI, engine, SessionLocal, Profile, Walle
     def v65_rewards_tick(x_wise_game_server_token: str | None = Header(default=None)):
         require_game_server(x_wise_game_server_token)
         now = clock()
-        day_key = datetime.fromtimestamp(now, timezone.utc).strftime("%Y-%m-%d")
-        day_start = int(datetime.fromtimestamp(now, timezone.utc).replace(
-            hour=0, minute=0, second=0, microsecond=0).timestamp())
+        local_now = datetime.fromtimestamp(now, timezone.utc).astimezone(GAME_TZ)
+        day_key = local_now.strftime("%Y-%m-%d")
+        day_start = int(local_now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
         paid_periods = 0
         fired_surprises = 0
         with SessionLocal() as db:
