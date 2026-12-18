@@ -4944,7 +4944,7 @@ def v22_list_doors(property_id:int,account:Account=Depends(current_account),db:S
     permitted=prop and (_can_use_property(db,prop,account.id) or (
         prop.owner_type != "gang" and db.scalar(select(PropertyAccess).where(
             PropertyAccess.property_id==property_id,PropertyAccess.account_id==account.id))))
-    if not permitted: raise HTTPException(403,"Property access denied")
+    if not permitted: raise HTTPException(404,"Property not available")
     rows=db.scalars(select(V22PropertyDoor).where(V22PropertyDoor.property_id==property_id)).all()
     return [{"door_key":r.door_key,"locked":r.locked} for r in rows]
 # Re-run create_all after V22 classes declared; create_all is additive and preserves V21 tables/data.
