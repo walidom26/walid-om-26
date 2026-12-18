@@ -1439,6 +1439,57 @@ func claim_v52_daily_mission(mission_key: String) -> Error:
     return _send("v52_daily_mission_claim", "/v52/daily-missions/" + mission_key + "/claim", HTTPClient.METHOD_POST, {}, true)
 
 
+# V73: luxury gang HQ routing, treasury, store, training and gang-only activities.
+func fetch_v73_gang_catalog() -> Error:
+    return _send("v73_gang_catalog", "/v73/gangs/catalog", HTTPClient.METHOD_GET, {}, false)
+
+func enter_v73_gang_hq() -> Error:
+    return _send("v73_gang_hq_enter", "/v73/gangs/hq/enter", HTTPClient.METHOD_POST, {}, true)
+
+func fetch_v73_gang_hq() -> Error:
+    return _send("v73_gang_hq_state", "/v73/gangs/hq", HTTPClient.METHOD_GET, {}, true)
+
+func deposit_v73_gang_vault(amount: int) -> Error:
+    if amount <= 0: return ERR_INVALID_PARAMETER
+    return _send("v73_gang_vault_deposit", "/v73/gangs/vault/deposit", HTTPClient.METHOD_POST, {"amount":amount}, true)
+
+func withdraw_v73_gang_vault(amount: int) -> Error:
+    if amount <= 0: return ERR_INVALID_PARAMETER
+    return _send("v73_gang_vault_withdraw", "/v73/gangs/vault/withdraw", HTTPClient.METHOD_POST, {"amount":amount}, true)
+
+func purchase_v73_gang_item(item_key: String, quantity: int = 1) -> Error:
+    if item_key.strip_edges().is_empty() or quantity < 1 or quantity > 10: return ERR_INVALID_PARAMETER
+    return _send("v73_gang_store_purchase", "/v73/gangs/store/purchase", HTTPClient.METHOD_POST, {"item_key":item_key.strip_edges(),"quantity":quantity}, true)
+
+func start_v73_gang_training() -> Error:
+    return _send("v73_gang_training_start", "/v73/gangs/training/start", HTTPClient.METHOD_POST, {}, true)
+
+func complete_v73_gang_training(training_id: int) -> Error:
+    if training_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v73_gang_training_complete", "/v73/gangs/training/" + str(training_id) + "/complete", HTTPClient.METHOD_POST, {}, true)
+
+func start_v73_gang_activity(activity_key: String) -> Error:
+    if not activity_key in ["industrial", "smuggling", "resources"]: return ERR_INVALID_PARAMETER
+    return _send("v73_gang_activity_start", "/v73/gangs/activities/start", HTTPClient.METHOD_POST, {"activity_key":activity_key}, true)
+
+func complete_v73_gang_activity(activity_id: int) -> Error:
+    if activity_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v73_gang_activity_complete", "/v73/gangs/activities/" + str(activity_id) + "/complete", HTTPClient.METHOD_POST, {}, true)
+
+func claim_v73_gang_daily_reward() -> Error:
+    return _send("v73_gang_daily_claim", "/v73/gangs/daily/claim", HTTPClient.METHOD_POST, {}, true)
+
+func fetch_v73_gang_leaderboards() -> Error:
+    return _send("v73_gang_leaderboards", "/v73/gangs/leaderboards", HTTPClient.METHOD_GET, {}, true)
+
+func fetch_v73_gang_individual_leaderboards() -> Error:
+    return _send("v73_gang_individual_leaderboards", "/v73/gangs/leaderboards/individuals", HTTPClient.METHOD_GET, {}, true)
+
+func change_v73_gang_rank(account_id: int, rank: String) -> Error:
+    if account_id <= 0 or not rank in ["leader", "deputy", "captain", "coordinator", "warrior", "recruit"]: return ERR_INVALID_PARAMETER
+    return _send("v73_gang_rank_change", "/v73/gangs/members/rank", HTTPClient.METHOD_POST, {"account_id":account_id,"rank":rank}, true)
+
+
 # V53 player-owned businesses and staff management.
 
 
