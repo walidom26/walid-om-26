@@ -118,6 +118,7 @@ def test_six_rank_labels_keep_legacy_officer_permissions_compatible():
     assert changed.status_code == 200, changed.text
     state = client.get("/v73/gangs/hq", headers=member)
     assert state.status_code == 200 and state.json()["rank"] == "coordinator"
+    assert next(m for m in state.json()["members"] if m["account_id"] == member_id)["rank"] == "coordinator"
     # The legacy V24 permission layer still sees the mapped officer tier.
     with SessionLocal() as db:
         rank = db.execute(__import__("sqlalchemy").text(
