@@ -31,12 +31,10 @@ def create_gang(suffix):
         "name": f"V77 Gang {suffix}", "tag": ("D" + suffix.upper())[:8]
     })
     assert response.status_code == 200, response.text
-    gang_id = response.json().get("gang_id", response.json().get("id"))
-    if not gang_id:
-        with SessionLocal() as db:
-            gang_id = db.execute(text(
-                "SELECT gang_id FROM v24_gang_members WHERE account_id=:a"
-            ), {"a": account_id}).scalar_one()
+    with SessionLocal() as db:
+        gang_id = db.execute(text(
+            "SELECT gang_id FROM v24_gang_members WHERE account_id=:a AND active=1"
+        ), {"a": account_id}).scalar_one()
     return int(gang_id), account_id, headers
 
 
