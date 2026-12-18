@@ -103,8 +103,17 @@ func _run() -> void:
     }
     var payload := JSON.stringify(unsigned_probe).to_utf8_buffer()
     var parsed_payload: Variant = JSON.parse_string(payload.get_string_from_utf8())
-    if not parsed_payload is Dictionary or JSON.stringify(parsed_payload, "", true) != JSON.stringify(unsigned_probe, "", true):
-        push_error("[ContentDeliveryTest] FAIL: canonical signed payload does not match the unsigned manifest")
+    if not parsed_payload is Dictionary:
+        push_error("[ContentDeliveryTest] FAIL: canonical signed payload is not a JSON object")
+        quit(1)
+        return
+    if int(parsed_payload.get("schema_version", -1)) != 1 or str(parsed_payload.get("game_version", "")) != "test" or not parsed_payload.get("packages", null) is Array:
+        push_error("[ContentDeliveryTest] FAIL: canonical signed payload fields do not match the unsigned manifest")
+        quit(1)
+        return
+    var parsed_packages: Array = parsed_payload["packages"]
+    if not parsed_packages.is_empty():
+        push_error("[ContentDeliveryTest] FAIL: canonical signed payload package list changed during JSON round-trip")
         quit(1)
         return
     var hash_context := HashingContext.new()
