@@ -16,7 +16,7 @@
 
 ## Integration limits
 - Property ownership card is an inventory statement, not a valuation certificate: estimated total value and rental state remain unset until the economy/lease ledger supplies authoritative fields.
-- Technical inspection is shown as a neutral valid placeholder until a dedicated inspection ledger is connected; no false inspection history is fabricated.
+- Technical inspection is reported as not recorded until a dedicated inspection ledger is connected; no false inspection history is fabricated.
 - Age, fine categories and historical faction promotion snapshots remain empty where the existing server has no authoritative source.
 - Two-metre presentation is a client display contract; true nearby-player rendering requires the multiplayer presentation event to be wired and device-tested.
 - Existing V28 driver-license application and V28 vehicle registration workflows remain intact.
