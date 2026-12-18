@@ -10,6 +10,7 @@ import time
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 
 
 RANKS = ("leader", "deputy", "captain", "coordinator", "warrior", "recruit")
@@ -58,6 +59,15 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
             severity VARCHAR(12) NOT NULL DEFAULT 'normal',
             status VARCHAR(12) NOT NULL DEFAULT 'active',
             created_at INTEGER NOT NULL, resolved_at INTEGER)"""))
+        now = int(time.time())
+        conn.execute(text("""UPDATE v24_gang_invites SET status='expired'
+            WHERE status='pending' AND expires_at<=:now"""), {"now": now})
+        conn.execute(text("""UPDATE v24_gang_invites SET status='cancelled'
+            WHERE status='pending' AND id NOT IN (
+                SELECT MAX(id) FROM v24_gang_invites
+                WHERE status='pending' GROUP BY gang_id,invitee_id)"""))
+        conn.execute(text("""CREATE UNIQUE INDEX IF NOT EXISTS uq_v80_pending_gang_invite
+            ON v24_gang_invites(gang_id,invitee_id) WHERE status='pending'"""))
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_v80_gang_actions ON v80_gang_member_actions(gang_id,created_at,id)"))
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_v80_gang_warnings ON v80_gang_member_warnings(gang_id,target_id,status,id)"))
 
@@ -91,8 +101,9 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
         return result
 
     def target_member(db, gang_id, account_id):
+        lock_suffix = " FOR UPDATE" if db.get_bind().dialect.name == "postgresql" else ""
         row = one(db, """SELECT account_id,rank FROM v24_gang_members
-            WHERE gang_id=:gang AND account_id=:target AND active=1""",
+            WHERE gang_id=:gang AND account_id=:target AND active=1""" + lock_suffix,
             gang=gang_id, target=account_id)
         if not row:
             raise HTTPException(404, "Active gang member not found")
@@ -157,17 +168,24 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
                      target=data.account_id)
         if active:
             raise HTTPException(409, "Target already belongs to a gang")
+        now = int(time.time())
+        db.execute(text("""UPDATE v24_gang_invites SET status='expired'
+            WHERE gang_id=:gang AND invitee_id=:target AND status='pending' AND expires_at<=:now"""),
+            {"gang": gang["gang_id"], "target": data.account_id, "now": now})
         pending = one(db, """SELECT id FROM v24_gang_invites
-            WHERE gang_id=:gang AND invitee_id=:target AND status='pending' AND expires_at>:now
-            ORDER BY id DESC LIMIT 1""", gang=gang["gang_id"], target=data.account_id, now=int(time.time()))
+            WHERE gang_id=:gang AND invitee_id=:target AND status='pending'
+            ORDER BY id DESC LIMIT 1""", gang=gang["gang_id"], target=data.account_id)
         if pending:
             raise HTTPException(409, "A pending invitation already exists")
-        now = int(time.time())
-        created = db.execute(text("""INSERT INTO v24_gang_invites
-            (gang_id,inviter_id,invitee_id,status,expires_at,created_at)
-            VALUES(:gang,:actor,:target,'pending',:expires,:now) RETURNING id"""),
-            {"gang": gang["gang_id"], "actor": account.id, "target": data.account_id,
-             "expires": now + 86400, "now": now}).scalar_one()
+        try:
+            created = db.execute(text("""INSERT INTO v24_gang_invites
+                (gang_id,inviter_id,invitee_id,status,expires_at,created_at)
+                VALUES(:gang,:actor,:target,'pending',:expires,:now) RETURNING id"""),
+                {"gang": gang["gang_id"], "actor": account.id, "target": data.account_id,
+                 "expires": now + 86400, "now": now}).scalar_one()
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(409, "A pending invitation already exists")
         log_action(db, gang["gang_id"], account.id, data.account_id, "invite_sent")
         db.commit()
         return {"success": True, "invite_id": int(created), "expires_at": now + 86400}
