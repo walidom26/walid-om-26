@@ -271,6 +271,9 @@ def register_v65_gang_rewards(app: FastAPI, engine, SessionLocal, Profile, Walle
         with SessionLocal() as db:
             if db.get(CaptureEvent, data.event_id):
                 return {"success": True, "duplicate": True}
+            # Settle any 30-minute cycles earned by the previous owner before replacing ownership.
+            previous_state = db.get(CaptureState, zone_id)
+            pay_periodic_due(db, previous_state, clock())
             paid_count = 0
             if data.owner_kind == "gang":
                 gang = db.execute(text("SELECT id FROM v24_gangs WHERE id=:g"), {"g": data.gang_id}).first()
