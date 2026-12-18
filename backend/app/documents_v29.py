@@ -132,7 +132,7 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
         logs = db.query(FactionActionLog).filter(or_(
             FactionActionLog.target_account_id == account_id,
             FactionActionLog.account_id == account_id
-        )).order_by(FactionActionLog.created_at.asc(), FactionActionLog.id.asc()).limit(1000).all()
+        )).order_by(FactionActionLog.created_at.asc(), FactionActionLog.id.asc()).all()
         names = {"police": "الشرطة الوطنية", "army": "الجيش",
                  "republican_guard": "الحرس الجمهوري", "ems": "الإسعاف والطب",
                  "private_security": "الأمن الخاص"}
