@@ -658,7 +658,7 @@ func fetch_gang_territories() -> Error:
 
 func capture_gang_territory(territory_key: String) -> Error:
     var safe_key := territory_key.strip_edges().to_lower()
-    if safe_key not in ["harbor_yard","desert_relay","north_market"]: return ERR_INVALID_PARAMETER
+    if safe_key not in ["market_district","industrial_zone","old_town","harbor","harbor_warehouse","hillside_outpost","north_residential","south_plaza"]: return ERR_INVALID_PARAMETER
     return _send("gang_territory_capture", "/gangs/territories/" + safe_key + "/capture", HTTPClient.METHOD_POST, {}, true)
 
 func claim_daily_reward() -> Error:
@@ -844,14 +844,14 @@ func _send_user(operation: String, path: String, method: int, data: Dictionary) 
         return OK
     return _start_request(request_data)
 
-func _send(operation: String, path: String, method: int, data: Dictionary, authenticated: bool) -> Error:
+func _send(operation: String, path: String, method: int, data: Dictionary, authenticated: bool, extra_headers: PackedStringArray = PackedStringArray()) -> Error:
     if api_base_url.strip_edges().is_empty():
         return ERR_INVALID_PARAMETER
     if authenticated and access_token.is_empty():
         return ERR_UNAUTHORIZED
     var request_data := {
         "operation":operation, "path":path, "method":method,
-        "data":data.duplicate(true), "authenticated":authenticated
+        "data":data.duplicate(true), "authenticated":authenticated, "extra_headers":extra_headers
     }
     if _http == null:
         return ERR_UNAVAILABLE
@@ -877,6 +877,9 @@ func _start_request(request_data: Dictionary) -> Error:
             request_finished.emit(operation, false, {"detail":"يلزم تسجيل الدخول المناسب لإرسال هذا الطلب."})
             return ERR_UNAUTHORIZED
         headers.append("Authorization: Bearer " + request_token)
+    var extra_headers: PackedStringArray = request_data.get("extra_headers", PackedStringArray())
+    for header in extra_headers:
+        headers.append(str(header))
     var body := "" if method == HTTPClient.METHOD_GET else JSON.stringify(data)
     _pending_operation = operation
     request_started.emit(operation)
@@ -1633,3 +1636,134 @@ func fetch_v53_public_businesses() -> Error:
 
 func fetch_v53_business_locations() -> Error:
     return _send("v53_business_locations", "/v53/businesses/locations", HTTPClient.METHOD_GET, {}, true)
+
+
+
+# V64 gang headquarters, shared wallets, rank capabilities and room entry.
+func v64_gang_catalog() -> Error:
+    return _send("v64_gang_catalog", "/v64/gangs/catalog", HTTPClient.METHOD_GET, {}, true)
+
+func v64_gang_me() -> Error:
+    return _send("v64_gang_me", "/v64/gangs/me", HTTPClient.METHOD_GET, {}, true)
+
+func v64_gang_enter() -> Error:
+    return _send("v64_gang_entry", "/v64/gangs/entry", HTTPClient.METHOD_POST, {}, true)
+
+func v64_gang_top(limit: int = 50) -> Error:
+    return _send("v64_gang_top", "/v64/gangs/top?limit=" + str(clampi(limit, 1, 100)), HTTPClient.METHOD_GET, {}, true)
+
+func v64_gang_boards(limit: int = 20, period: String = "all_time") -> Error:
+    if not ["daily", "weekly", "seasonal", "all_time"].has(period):
+        return ERR_INVALID_PARAMETER
+    return _send("v64_gang_boards", "/v65/gangs/boards?limit=" + str(clampi(limit, 1, 100)) + "&period=" + period, HTTPClient.METHOD_GET, {}, true)
+
+func v64_gang_deposit(amount: int, reference: String) -> Error:
+    if amount <= 0 or amount > 1000000 or reference.strip_edges().length() < 12:
+        return ERR_INVALID_PARAMETER
+    return _send("v64_gang_deposit", "/v64/gangs/treasury/deposit", HTTPClient.METHOD_POST, {"amount":amount,"reference":reference}, true)
+
+func v64_gang_remove_member(target_account_id: int, reason: String) -> Error:
+    if target_account_id <= 0 or reason.strip_edges().length() < 5:
+        return ERR_INVALID_PARAMETER
+    return _send("v64_gang_member_remove", "/v64/gangs/members/remove", HTTPClient.METHOD_POST,
+        {"target_account_id":target_account_id,"reason":reason.strip_edges()}, true)
+
+func v64_gang_change_rank(target_account_id: int, rank: String, reason: String) -> Error:
+    if target_account_id <= 0 or not ["leader", "deputy", "commander", "coordinator", "fighter", "recruit"].has(rank) or reason.strip_edges().length() < 5:
+        return ERR_INVALID_PARAMETER
+    return _send("v64_gang_rank_change", "/v64/gangs/members/rank", HTTPClient.METHOD_POST, {"target_account_id":target_account_id,"rank":rank,"reason":reason.strip_edges()}, true)
+
+func v64_gang_shop() -> Error:
+    return _send("v64_gang_shop", "/v64/gangs/shop", HTTPClient.METHOD_GET, {}, true)
+
+func v64_gang_purchase(item_key: String, reference: String) -> Error:
+    if item_key.strip_edges().length() < 3 or reference.strip_edges().length() < 12:
+        return ERR_INVALID_PARAMETER
+    return _send("v64_gang_purchase", "/v64/gangs/shop/purchase", HTTPClient.METHOD_POST, {"item_key":item_key,"reference":reference}, true)
+
+func v64_gang_ledger(limit: int = 50) -> Error:
+    return _send("v64_gang_ledger", "/v64/gangs/ledger?limit=" + str(clampi(limit, 1, 100)), HTTPClient.METHOD_GET, {}, true)
+
+func v64_gang_activity_sites() -> Error:
+    return _send("v64_gang_activity_sites", "/v64/gangs/activity-sites", HTTPClient.METHOD_GET, {}, true)
+
+
+func v64_gang_training_start() -> Error:
+    return _send("v64_gang_training_start", "/v64/gangs/training/start", HTTPClient.METHOD_POST, {}, true)
+
+func v64_gang_training_finish(session_id: String) -> Error:
+    if session_id.strip_edges().length() < 12:
+        return ERR_INVALID_PARAMETER
+    return _send("v64_gang_training_finish", "/v64/gangs/training/finish", HTTPClient.METHOD_POST, {"session_id":session_id}, true)
+
+func v64_gang_training_me() -> Error:
+    return _send("v64_gang_training_me", "/v64/gangs/training/me", HTTPClient.METHOD_GET, {}, true)
+
+
+
+# V65 internal calls are restricted to an authoritative dedicated game server.
+# The shared token is read from the server process environment and is never embedded in the client.
+func v65_server_capture_complete(zone_id: String, owner_kind: String, owner_key: String, gang_id: int, participant_account_ids: Array, capture_event_id: String) -> Error:
+    if multiplayer.multiplayer_peer == null or not multiplayer.is_server():
+        return ERR_UNAUTHORIZED
+    var server_token := OS.get_environment("WISE_CITY_GAME_SERVER_TOKEN").strip_edges()
+    if server_token.length() < 32:
+        return ERR_UNAUTHORIZED
+    if not ["mountain", "city", "port"].has(zone_id) or not ["gang", "government"].has(owner_kind):
+        return ERR_INVALID_PARAMETER
+    var payload := {"event_id":capture_event_id,"zone_id":zone_id,"owner_kind":owner_kind,"owner_key":owner_key,"gang_id":gang_id if owner_kind == "gang" else null,"participant_account_ids":participant_account_ids}
+    return _send("v65_capture_reward", "/internal/v65/capture/complete", HTTPClient.METHOD_POST, payload, false, PackedStringArray(["X-Wise-Game-Server-Token: " + server_token]))
+
+func v65_server_capture_state() -> Error:
+    if multiplayer.multiplayer_peer == null or not multiplayer.is_server():
+        return ERR_UNAUTHORIZED
+    var server_token := OS.get_environment("WISE_CITY_GAME_SERVER_TOKEN").strip_edges()
+    if server_token.length() < 32:
+        return ERR_UNAUTHORIZED
+    return _send("v65_server_capture_state", "/internal/v65/capture/state", HTTPClient.METHOD_GET, {}, false, PackedStringArray(["X-Wise-Game-Server-Token: " + server_token]))
+
+func v65_server_rewards_tick() -> Error:
+    if multiplayer.multiplayer_peer == null or not multiplayer.is_server():
+        return ERR_UNAUTHORIZED
+    var server_token := OS.get_environment("WISE_CITY_GAME_SERVER_TOKEN").strip_edges()
+    if server_token.length() < 32:
+        return ERR_UNAUTHORIZED
+    return _send("v65_gang_rewards_tick", "/internal/v65/rewards/tick", HTTPClient.METHOD_POST, {}, false, PackedStringArray(["X-Wise-Game-Server-Token: " + server_token]))
+
+func v65_server_activity_complete(gang_id: int, actor_account_id: int, site_key: String, outcome: String, event_id: String, duration_seconds: int) -> Error:
+    if multiplayer.multiplayer_peer == null or not multiplayer.is_server():
+        return ERR_UNAUTHORIZED
+    var server_token := OS.get_environment("WISE_CITY_GAME_SERVER_TOKEN").strip_edges()
+    if server_token.length() < 32 or gang_id <= 0 or actor_account_id <= 0 or event_id.length() < 12 or duration_seconds < 0 or duration_seconds > 3600:
+        return ERR_INVALID_PARAMETER
+    return _send("v65_gang_activity_complete", "/internal/v65/gangs/activity/complete", HTTPClient.METHOD_POST, {"event_id":event_id,"gang_id":gang_id,"actor_account_id":actor_account_id,"site_key":site_key,"outcome":outcome,"duration_seconds":duration_seconds}, false, PackedStringArray(["X-Wise-Game-Server-Token: " + server_token]))
+
+
+func v64_gang_sell_raw_diamonds(reference: String) -> Error:
+    if reference.strip_edges().length() < 12:
+        return ERR_INVALID_PARAMETER
+    return _send("v64_gang_diamond_sale", "/v64/gangs/diamonds/sell", HTTPClient.METHOD_POST, {"reference":reference}, true)
+
+func v64_gang_stock() -> Error:
+    return _send("v64_gang_stock", "/v64/gangs/stock", HTTPClient.METHOD_GET, {}, true)
+
+func v64_gang_stock_withdraw(item_key: String, quantity: int, reference: String) -> Error:
+    if item_key.strip_edges().length() < 2 or quantity < 1 or quantity > 100 or reference.strip_edges().length() < 12:
+        return ERR_INVALID_PARAMETER
+    return _send("v64_gang_stock_withdraw", "/v64/gangs/stock/withdraw", HTTPClient.METHOD_POST, {"item_key":item_key,"quantity":quantity,"reference":reference}, true)
+
+
+func v64_gang_invite(account_id: int) -> Error:
+    if account_id <= 0:
+        return ERR_INVALID_PARAMETER
+    return _send("v64_gang_invite", "/v64/gangs/members/invite", HTTPClient.METHOD_POST, {"account_id":account_id}, true)
+
+func v64_gang_transfer_leadership(account_id: int, reason: String) -> Error:
+    if account_id <= 0 or reason.strip_edges().length() < 8:
+        return ERR_INVALID_PARAMETER
+    return _send("v64_gang_leadership_transfer", "/v64/gangs/leader/transfer", HTTPClient.METHOD_POST, {"target_account_id":account_id,"reason":reason.strip_edges()}, true)
+
+func v64_gang_open_diamond_crate(reference: String) -> Error:
+    if reference.strip_edges().length() < 12:
+        return ERR_INVALID_PARAMETER
+    return _send("v64_gang_crate_open", "/v64/gangs/crates/diamond/open", HTTPClient.METHOD_POST, {"reference":reference}, true)

@@ -45,10 +45,6 @@ class CityVenueTests(unittest.TestCase):
             "gang_hq_04": "Vector3(180,0,2680)",
             "gang_hq_05": "Vector3(2680,0,2680)",
             "gang_hq_06": "Vector3(-2320,0,-2320)",
-            "gang_hq_07": "Vector3(180,0,-2320)",
-            "gang_hq_08": "Vector3(2680,0,180)",
-            "gang_hq_09": "Vector3(1430,0,1430)",
-            "gang_hq_10": "Vector3(-2320,0,1430)",
             "sports_dealership": "Vector3(412,0,342)",
         }
         venues = {v["id"]: v for v in self.catalog["venues"]}
@@ -103,10 +99,10 @@ class CityVenueTests(unittest.TestCase):
     def test_social_and_business_venues_are_catalogued(self):
         venues = {v["id"]: v for v in self.catalog["venues"]}
         for venue_id in ["restaurant_row", "night_lounge", "city_theatre", "investment_exchange",
-                         "vehicle_auction", "city_car_market"] + [f"gang_hq_{i:02d}" for i in range(1, 11)]:
+                         "vehicle_auction", "city_car_market"] + [f"gang_hq_{i:02d}" for i in range(1, 7)]:
             self.assertIn(venue_id, venues)
-        self.assertEqual(sum(1 for v in venues.values() if v["category"] == "gang_headquarters"), 10)
-        self.assertTrue(all(venues[f"gang_hq_{i:02d}"]["role"].startswith("Gang HQ ") for i in range(1, 11)))
+        self.assertEqual(sum(1 for v in venues.values() if v["category"] == "gang_headquarters"), 6)
+        self.assertTrue(all(venues[f"gang_hq_{i:02d}"]["role"].startswith("Gang HQ ") for i in range(1, 7)))
         self.assertEqual(venues["investment_exchange"]["role"], "Trading Center")
 
 
@@ -135,7 +131,7 @@ class CityVenueTests(unittest.TestCase):
         self.assertEqual(bar["district"], "جزيرة الملاهي")
         self.assertEqual(bar["building_position"], [1900, 0, 3885])
         self.assertEqual(bar["entry_position"], [1900, 0, 3870])
-        for i in range(1, 11):
+        for i in range(1, 7):
             hq = venues[f"gang_hq_{i:02d}"]
             self.assertEqual(hq["category"], "gang_headquarters")
             self.assertIn("موقف سيارات خارجي خاص بثلاثة أماكن", hq["features"])
@@ -191,10 +187,13 @@ class CityVenueTests(unittest.TestCase):
         self.assertIn("live_world.by_account.get(account.id)", self.backend)
         self.assertIn("math.hypot", self.backend)
         self.assertIn("rank < 3", self.backend)
-        for territory_key in ["harbor_yard", "desert_relay", "north_market"]:
+        for territory_key in [
+            "market_district", "industrial_zone", "old_town", "harbor",
+            "harbor_warehouse", "hillside_outpost", "north_residential", "south_plaza",
+        ]:
             self.assertIn(territory_key, self.backend)
             self.assertIn(territory_key, (ROOT / "scripts/systems/api_client.gd").read_text(encoding="utf-8"))
-            self.assertIn(territory_key, self.main)
+            self.assertIn(territory_key, self.world)
 
 
 if __name__ == "__main__":

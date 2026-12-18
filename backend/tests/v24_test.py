@@ -14,9 +14,15 @@ assert c.get('/v24/catalog').status_code==200
 r=c.post('/v24/gangs',headers=leader,json={'name':'Night Watch','tag':'NW','headquarters_key':'safehouse_1'}); assert r.status_code==200,r.text
 inv=c.post('/v24/gangs/invites',headers=leader,json={'account_id':b['account_id']}); assert inv.status_code==200
 invite=c.get('/v24/gangs/invites',headers=member).json()[0]; assert c.post('/v24/gangs/invites/accept',headers=member,json={'invite_id':invite['id']}).status_code==200
-assert c.post('/v24/gangs/missions',headers=member,json={'mission_key':'controlled_delivery','risk':2}).status_code==200
-assert c.post('/v24/gangs/territory',headers=leader,json={'territory_key':'market_district','action':'attack'}).status_code==200
-assert c.post('/v24/gangs/treasury/deposit',headers=member,json={'amount':100}).status_code==200
+mission=c.post('/v24/gangs/missions',headers=member,json={'mission_key':'controlled_delivery','risk':2}); assert mission.status_code==200,mission.text
+assert mission.json()['gang_influence_earned']==4
+war=c.post('/v24/gangs/territory',headers=leader,json={'territory_key':'market_district','action':'attack'}); assert war.status_code==200,war.text
+assert war.json()['gang_influence_earned']==4
+gang_state=c.get('/v64/gangs/me',headers=member).json()
+assert gang_state['wallet']['influence']>=8
+deposit_ref='v24deposit:member:once-0001'
+deposit=c.post('/v24/gangs/treasury/deposit',headers=member,json={'amount':100,'reference':deposit_ref}); assert deposit.status_code==200,deposit.text
+duplicate=c.post('/v24/gangs/treasury/deposit',headers=member,json={'amount':100,'reference':deposit_ref}); assert duplicate.status_code==200 and duplicate.json().get('duplicate') is True
 crime=c.post('/v24/crime/activities',headers=member,json={'activity_key':'vehicle_heist_rp','risk':2}); assert crime.status_code==200 and crime.json()['reward']>0
 assert c.get('/v24/crime/wanted',headers=member).json()['wanted']>0
 assert c.post('/v24/crime/evidence',headers=member,json={'evidence_type':'report','description':'دليل RP مختوم'}).status_code==200

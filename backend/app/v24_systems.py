@@ -6,7 +6,8 @@ import time, secrets
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import text
+from sqlalchemy import text, select
+from sqlalchemy.exc import IntegrityError
 
 
 def install(engine):
@@ -55,7 +56,7 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
     class GangCreate(BaseModel): name:str=Field(min_length=3,max_length=48); tag:str=Field(min_length=2,max_length=8); headquarters_key:str=Field(default="safehouse_1",max_length=48)
     class InviteIn(BaseModel): account_id:int=Field(gt=0)
     class AcceptIn(BaseModel): invite_id:int=Field(gt=0)
-    class TreasuryIn(BaseModel): amount:int=Field(gt=0,le=1000000)
+    class TreasuryIn(BaseModel): amount:int=Field(gt=0,le=1000000); reference:str=Field(min_length=12,max_length=160)
     class MissionIn(BaseModel): mission_key:str=Field(min_length=3,max_length=48); risk:int=Field(default=2,ge=1,le=5)
     class TerritoryIn(BaseModel): territory_key:str=Field(min_length=3,max_length=48); action:str=Field(pattern="^(attack|defend)$")
     class CrimeIn(BaseModel): activity_key:str=Field(min_length=3,max_length=48); risk:int=Field(default=2,ge=1,le=5)
@@ -81,15 +82,27 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
             r=db.execute(text("INSERT INTO v24_gangs(name,tag,owner_account_id,headquarters_key,created_at) VALUES(:n,:t,:a,:h,:x) RETURNING id"), {"n":data.name.strip(),"t":data.tag.upper(),"a":account.id,"h":data.headquarters_key,"x":now()}).first()
             gid=r[0] if r else one(db,"SELECT id FROM v24_gangs WHERE owner_account_id=:a ORDER BY id DESC",a=account.id)["id"]
         except Exception: raise HTTPException(409,"Gang name or tag already exists")
-        db.execute(text("INSERT INTO v24_gang_members(gang_id,account_id,rank,joined_at) VALUES(:g,:a,'leader',:t)"), {'g': gid, 'a': account.id, 't': now()}); audit(db,account.id,"gang.create",gid,data.name); db.commit()
-        return {"gang_id":gid,"name":data.name,"rank":"leader"}
+        db.execute(text("INSERT INTO v24_gang_members(gang_id,account_id,rank,joined_at) VALUES(:g,:a,'leader',:t)"), {'g': gid, 'a': account.id, 't': now()})
+        # V64 room allocation is part of the same transaction as gang creation.
+        # The allocator derives the room from database availability, never from client input.
+        try:
+            from app.v64_gang_system import assign_room_and_wallet
+            hq_id, room_no = assign_room_and_wallet(db, int(gid))
+        except HTTPException:
+            db.rollback()
+            raise
+        except Exception:
+            db.rollback()
+            raise HTTPException(503, "Gang headquarters allocation failed")
+        audit(db,account.id,"gang.create",gid,data.name); db.commit()
+        return {"gang_id":gid,"name":data.name,"rank":"leader","headquarters":hq_id,"room":room_no}
     @router.get("/gangs/me")
     def my_gang(account=Depends(current_account),db=Depends(db_dep)):
         g=require_gang(db,account.id); members=many(db,"SELECT account_id,rank,joined_at FROM v24_gang_members WHERE gang_id=:g AND active=1 ORDER BY CASE rank WHEN 'leader' THEN 0 WHEN 'deputy' THEN 1 ELSE 2 END",g=g["id"])
         return {"gang":dict(g),"members":[dict(x) for x in members],"ledger":[dict(x) for x in many(db,"SELECT delta,reason,created_at FROM v24_gang_ledger WHERE gang_id=:g ORDER BY id DESC LIMIT 50",g=g["id"])]}
     @router.post("/gangs/invites")
     def invite(data:InviteIn,account=Depends(current_account),db=Depends(db_dep)):
-        g=require_gang(db,account.id,("leader","deputy")); target=db.get(Account,data.account_id)
+        g=require_gang(db,account.id,("leader","deputy","officer","commander","coordinator","fighter","member")); target=db.get(Account,data.account_id)
         if not target or gang_for(db,data.account_id): raise HTTPException(400,"Target unavailable")
         db.execute(text("INSERT INTO v24_gang_invites(gang_id,inviter_id,invitee_id,expires_at,created_at) VALUES(:g,:i,:e,:x,:t)"), {'g': g["id"], 'i': account.id, 'e': data.account_id, 'x': now()+86400, 't': now()}); audit(db,account.id,"gang.invite",data.account_id); db.commit(); return {"success":True}
     @router.get("/gangs/invites")
@@ -99,19 +112,87 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
         if gang_for(db,account.id): raise HTTPException(409,"Already in a gang")
         i=one(db,"SELECT * FROM v24_gang_invites WHERE id=:i AND invitee_id=:a AND status='pending' AND expires_at>:t",i=data.invite_id,a=account.id,t=now())
         if not i: raise HTTPException(404,"Invite not found")
-        db.execute(text("UPDATE v24_gang_invites SET status='accepted' WHERE id=:i"), {'i': data.invite_id}); db.execute(text("INSERT INTO v24_gang_members(gang_id,account_id,joined_at) VALUES(:g,:a,:t)"), {'g': i["gang_id"], 'a': account.id, 't': now()}); audit(db,account.id,"gang.join",i["gang_id"]); db.commit(); return {"success":True,"gang_id":i["gang_id"]}
+        db.execute(text("UPDATE v24_gang_invites SET status='accepted' WHERE id=:i"), {'i': data.invite_id}); existing_member = db.execute(text("SELECT account_id FROM v24_gang_members WHERE account_id=:a"), {'a': account.id}).first()
+        if existing_member:
+            db.execute(text("UPDATE v24_gang_members SET gang_id=:g,rank='recruit',joined_at=:t,active=1 WHERE account_id=:a"),
+                       {'g': i["gang_id"], 'a': account.id, 't': now()})
+        else:
+            db.execute(text("INSERT INTO v24_gang_members(gang_id,account_id,rank,joined_at,active) VALUES(:g,:a,'recruit',:t,1)"),
+                       {'g': i["gang_id"], 'a': account.id, 't': now()})
+        audit(db,account.id,"gang.join",i["gang_id"]); db.commit(); return {"success":True,"gang_id":i["gang_id"],"rank":"recruit"}
     @router.post("/gangs/treasury/deposit")
     def deposit(data:TreasuryIn,account=Depends(current_account),db=Depends(db_dep)):
-        g=require_gang(db,account.id); p=profile(db,account.id)
+        g=require_gang(db,account.id)
+        from app.v64_gang_system import GangLedger
+        existing=db.scalar(select(GangLedger).where(GangLedger.reference==data.reference))
+        if existing:
+            if (existing.gang_id==int(g["id"]) and existing.actor_account_id==account.id
+                    and existing.currency=="treasury" and existing.amount==data.amount
+                    and existing.reason=="legacy_member_deposit"):
+                return {"success":True,"duplicate":True}
+            raise HTTPException(409,"Treasury reference was already used for another transaction")
+        p=profile(db,account.id)
         if p.cash<data.amount: raise HTTPException(400,"Insufficient cash")
-        p.cash-=data.amount; db.execute(text("UPDATE v24_gangs SET treasury=treasury+:n WHERE id=:g"), {'n': data.amount, 'g': g["id"]}); db.execute(text("INSERT INTO v24_gang_ledger(gang_id,account_id,delta,reason,created_at) VALUES(:g,:a,:d,'deposit',:t)"), {'g': g["id"], 'a': account.id, 'd': data.amount, 't': now()}); db.add(WalletTransaction(account_id=account.id,amount=-data.amount,kind="gang_treasury",reason="V24 gang deposit")); audit(db,account.id,"gang.treasury.deposit",g["id"]); db.commit(); return {"treasury":g["treasury"]+data.amount}
+        p.cash-=data.amount
+        db.execute(text("UPDATE v24_gangs SET treasury=treasury+:n WHERE id=:g"), {'n': data.amount, 'g': g["id"]})
+        db.execute(text("INSERT INTO v24_gang_ledger(gang_id,account_id,delta,reason,created_at) VALUES(:g,:a,:d,'deposit',:t)"), {'g': g["id"], 'a': account.id, 'd': data.amount, 't': now()})
+        # Keep the legacy treasury mirror and V64 shared wallet in sync.
+        try:
+            from app.v64_gang_system import GangLedger, assign_room_and_wallet
+            assign_room_and_wallet(db, int(g["id"]))
+            db.execute(text("UPDATE v64_gang_wallets SET treasury=treasury+:n WHERE gang_id=:g"),
+                       {'n': data.amount, 'g': g["id"]})
+            db.add(GangLedger(gang_id=int(g["id"]), actor_account_id=account.id, currency="treasury",
+                amount=data.amount, reason="legacy_member_deposit",
+                reference=data.reference,
+                created_at=now()))
+        except Exception:
+            db.rollback()
+            raise HTTPException(503, "Gang wallet synchronization failed")
+        db.add(WalletTransaction(account_id=account.id,amount=-data.amount,kind="gang_treasury",reason="V24 gang deposit"))
+        audit(db,account.id,"gang.treasury.deposit",g["id"])
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(409, "Duplicate treasury deposit reference")
+        return {"treasury":g["treasury"]+data.amount}
     @router.post("/gangs/missions")
     def gang_mission(data:MissionIn,account=Depends(current_account),db=Depends(db_dep)):
-        g=require_gang(db,account.id); reward=100*data.risk+g["level"]*50; db.execute(text("INSERT INTO v24_gang_missions(gang_id,actor_id,mission_key,risk,reward,created_at) VALUES(:g,:a,:m,:r,:w,:t)"), {'g': g["id"], 'a': account.id, 'm': data.mission_key, 'r': data.risk, 'w': reward, 't': now()}); db.execute(text("UPDATE v24_gangs SET reputation=reputation+:r WHERE id=:g"), {'r': data.risk*10, 'g': g["id"]}); p=profile(db,account.id); p.cash+=reward; db.add(WalletTransaction(account_id=account.id,amount=reward,kind="gang_mission",reason=data.mission_key)); audit(db,account.id,"gang.mission",g["id"],data.mission_key); db.commit(); return {"reward":reward,"risk":data.risk}
+        g=require_gang(db,account.id)
+        last=db.execute(text("SELECT created_at FROM v24_gang_missions WHERE actor_id=:a ORDER BY created_at DESC,id DESC LIMIT 1"), {'a':account.id}).first()
+        if last and now()-int(last[0])<300: raise HTTPException(429,"Gang mission cooldown: wait five minutes")
+        reward=100*data.risk+g["level"]*50
+        db.execute(text("INSERT INTO v24_gang_missions(gang_id,actor_id,mission_key,risk,reward,created_at) VALUES(:g,:a,:m,:r,:w,:t)"), {'g': g["id"], 'a': account.id, 'm': data.mission_key, 'r': data.risk, 'w': reward, 't': now()})
+        db.execute(text("UPDATE v24_gangs SET reputation=reputation+:r WHERE id=:g"), {'r': data.risk*10, 'g': g["id"]})
+        from app.v64_gang_system import GangLedger, assign_room_and_wallet
+        assign_room_and_wallet(db, int(g["id"]))
+        influence_gain=data.risk*2
+        db.execute(text("UPDATE v64_gang_wallets SET influence=influence+:n WHERE gang_id=:g"), {'n':influence_gain,'g':g["id"]})
+        db.add(GangLedger(gang_id=int(g["id"]),actor_account_id=account.id,currency="influence",
+            amount=influence_gain,reason="gang_mission",
+            reference="mission:%s:%s:%s:%s"%(g["id"],account.id,now(),__import__("secrets").token_hex(8)),created_at=now()))
+        p=profile(db,account.id); p.cash+=reward
+        db.add(WalletTransaction(account_id=account.id,amount=reward,kind="gang_mission",reason=data.mission_key))
+        audit(db,account.id,"gang.mission",g["id"],data.mission_key); db.commit()
+        return {"reward":reward,"risk":data.risk,"gang_influence_earned":influence_gain}
     @router.post("/gangs/territory")
     def territory(data:TerritoryIn,account=Depends(current_account),db=Depends(db_dep)):
-        g=require_gang(db,account.id,("leader","deputy","officer")); result="secured" if data.action=="defend" else "contested"; reward=250 if data.action=="defend" else 400
-        db.execute(text("INSERT INTO v24_gang_wars(territory_key,attacker_gang_id,action,result,reward,created_at) VALUES(:k,:g,:a,:r,:w,:t)"), {'k': data.territory_key, 'g': g["id"], 'a': data.action, 'r': result, 'w': reward, 't': now()}); audit(db,account.id,"gang.territory."+data.action,g["id"],data.territory_key); db.commit(); return {"territory_key":data.territory_key,"result":result,"reward":reward}
+        g=require_gang(db,account.id,("leader","deputy","officer","commander"))
+        last=db.execute(text("SELECT created_at FROM v24_gang_wars WHERE attacker_gang_id=:g AND territory_key=:k ORDER BY created_at DESC,id DESC LIMIT 1"),
+                        {'g':g["id"],'k':data.territory_key}).first()
+        if last and now()-int(last[0])<300: raise HTTPException(429,"Gang territory action cooldown: wait five minutes")
+        result="secured" if data.action=="defend" else "contested"; reward=250 if data.action=="defend" else 400
+        db.execute(text("INSERT INTO v24_gang_wars(territory_key,attacker_gang_id,action,result,reward,created_at) VALUES(:k,:g,:a,:r,:w,:t)"), {'k': data.territory_key, 'g': g["id"], 'a': data.action, 'r': result, 'w': reward, 't': now()})
+        from app.v64_gang_system import GangLedger, assign_room_and_wallet
+        assign_room_and_wallet(db, int(g["id"]))
+        influence_gain=max(1,reward//100)
+        db.execute(text("UPDATE v64_gang_wallets SET influence=influence+:n WHERE gang_id=:g"), {'n':influence_gain,'g':g["id"]})
+        db.add(GangLedger(gang_id=int(g["id"]),actor_account_id=account.id,currency="influence",
+            amount=influence_gain,reason="gang_war",
+            reference="war:%s:%s:%s:%s"%(g["id"],data.territory_key,now(),__import__("secrets").token_hex(8)),created_at=now()))
+        audit(db,account.id,"gang.territory."+data.action,g["id"],data.territory_key); db.commit()
+        return {"territory_key":data.territory_key,"result":result,"reward":reward,"gang_influence_earned":influence_gain}
     @router.post("/crime/activities")
     def crime(data:CrimeIn,account=Depends(current_account),db=Depends(db_dep)):
         # Bounded RP risk model: outcome is deterministic enough for tests, never real-world guidance.
@@ -149,6 +230,19 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
         db.add(__import__('app.main',fromlist=['ZoneSecurityLog']).ZoneSecurityLog(actor_account_id=account.id,target_account_id=data.target_id,action="v24_"+data.action,decision="logged",reason="server combat intent")); db.commit(); return {"authorized":True,"action":data.action,"anti_cheat":"server_logged"}
     @router.post("/combat/fire")
     def fire(data:DamageIn,account=Depends(current_account),db=Depends(db_dep)):
+        # Private gang headquarters are safe zones. Check both the attacker and target
+        # against the persisted server position before consuming ammunition or recording damage.
+        for safe_account_id in (account.id, data.target_id):
+            safe_profile = db.execute(text(
+                "SELECT last_x,last_y,last_z FROM profiles WHERE account_id=:a"),
+                {"a": safe_account_id}).mappings().first()
+            if safe_profile is not None:
+                for hq_index in range(6):
+                    safe_y = -3150.0 - float(hq_index) * 110.0
+                    if (abs(float(safe_profile["last_y"]) - safe_y) <= 12.0
+                            and abs(float(safe_profile["last_x"])) <= 29.0
+                            and abs(float(safe_profile["last_z"])) <= 34.0):
+                        raise HTTPException(403, "Combat is disabled inside private gang headquarters")
         l=one(db,"SELECT * FROM v24_loadouts WHERE account_id=:a",a=account.id)
         if not l or l["weapon_id"]!=data.weapon_id or l["ammo"]<1: raise HTTPException(409,"No authorized ammo or loadout")
         lmax=30 if data.weapon_id=="smg" else 12; amount=min(data.amount,50); db.execute(text("UPDATE v24_loadouts SET ammo=ammo-1,updated_at=:t WHERE account_id=:a"), {'t': now(), 'a': account.id}); db.execute(text("INSERT INTO v24_combat_events(actor_id,target_id,action,amount,reason,created_at) VALUES(:a,:t,'damage',:n,'server_clamped',:x)"), {'a': account.id, 't': data.target_id, 'n': amount, 'x': now()}); audit(db,account.id,"combat.fire",data.target_id,data.weapon_id); db.commit(); return {"damage":amount,"ammo":l["ammo"]-1,"target_id":data.target_id,"clamped":amount!=data.amount}

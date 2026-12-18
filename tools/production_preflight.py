@@ -30,6 +30,9 @@ def main(argv: list[str] | None = None) -> int:
     jwt = os.getenv("JWT_SECRET", "")
     if len(jwt) < 32 or "CHANGE" in jwt.upper() or "REPLACE" in jwt.upper():
         fail("JWT_SECRET must be unique and at least 32 characters")
+    game_token = os.getenv("WISE_CITY_GAME_SERVER_TOKEN", "")
+    if len(game_token) < 32 or "CHANGE" in game_token.upper() or "REPLACE" in game_token.upper():
+        fail("WISE_CITY_GAME_SERVER_TOKEN must be unique and at least 32 characters")
     for name in ("POSTGRES_PASSWORD", "REDIS_PASSWORD", "MINIO_ROOT_PASSWORD"):
         value = os.getenv(name, "")
         if len(value) < 32 or not re.fullmatch(r"[A-Za-z0-9_-]+", value):
@@ -46,7 +49,7 @@ def main(argv: list[str] | None = None) -> int:
     public_key = os.getenv("CONTENT_MANIFEST_PUBLIC_KEY_FILE", "")
     if not public_key or not os.path.isfile(public_key):
         fail("CONTENT_MANIFEST_PUBLIC_KEY_FILE must point to the pinned RSA public key PEM")
-    print("PASS: production environment, PostgreSQL, shared Redis, secrets, domain, HTTPS and pinned signing key.")
+    print("PASS: production environment, PostgreSQL, shared Redis, JWT/game-server secrets, domain, HTTPS and pinned signing key.")
     if not args.check_live:
         print("NOTE: static checks do not prove public services are reachable.")
         return 0

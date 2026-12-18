@@ -37,6 +37,7 @@ services:
       APP_ENV: production
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-wiseadmin}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-wisecity}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET to a random secret of at least 32 characters}
+      WISE_CITY_GAME_SERVER_TOKEN: ${WISE_CITY_GAME_SERVER_TOKEN:?Set WISE_CITY_GAME_SERVER_TOKEN to a random secret of at least 32 characters}
       TOKEN_TTL_SECONDS: ${TOKEN_TTL_SECONDS:-86400}
       REDIS_URL: redis://redis:6379/0
       GAME_SERVER_ID: ${GAME_SERVER_ID:-main}

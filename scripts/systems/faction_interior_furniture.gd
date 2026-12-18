@@ -24,6 +24,13 @@ const LAYOUTS := {
 		{"model":"deck-chair","category":"chairs","position":Vector3(10.0,4.2,-3.2),"yaw":PI},
 		{"model":"chaise-longue","category":"sofas","position":Vector3(-9.0,8.4,-8.0),"yaw":PI},
 		{"model":"modular-sofa","category":"sofas","position":Vector3(9.0,8.4,-8.0),"yaw":PI}
+	],
+	"gang": [
+		{"model":"director-chair","category":"chairs","position":Vector3(-4.2,0.0,-2.5),"yaw":PI},
+		{"model":"gaming-chair","category":"chairs","position":Vector3(4.2,0.0,-2.5),"yaw":PI},
+		{"model":"folding-chair","category":"chairs","position":Vector3(0.0,0.0,2.8),"yaw":PI},
+		{"model":"two-seat-sofa","category":"sofas","position":Vector3(-3.8,0.0,4.2),"yaw":PI},
+		{"model":"recliner-sofa","category":"sofas","position":Vector3(3.8,0.0,4.2),"yaw":PI}
 	]
 }
 

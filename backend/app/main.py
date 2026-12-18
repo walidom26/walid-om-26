@@ -19,6 +19,9 @@ if APP_ENV == "production" and not DATABASE_URL.lower().startswith(("postgresql:
 _configured_jwt_secret = os.getenv("JWT_SECRET", "").strip()
 if APP_ENV == "production" and len(_configured_jwt_secret) < 32:
     raise RuntimeError("Production requires JWT_SECRET with at least 32 characters")
+_configured_game_server_token = os.getenv("WISE_CITY_GAME_SERVER_TOKEN", "").strip()
+if APP_ENV == "production" and len(_configured_game_server_token) < 32:
+    raise RuntimeError("Production requires WISE_CITY_GAME_SERVER_TOKEN with at least 32 characters")
 JWT_SECRET = _configured_jwt_secret or secrets.token_urlsafe(48)  # development-only fallback; production is fail-closed
 TOKEN_TTL = int(os.getenv("TOKEN_TTL_SECONDS", "86400"))
 if DATABASE_URL.startswith("sqlite"):
@@ -3501,21 +3504,28 @@ def review_player_report(report_id:int,data:ReportReviewIn,actor:Account=Depends
 @app.get("/gangs/territories")
 def list_territories(db:Session=Depends(db_dep)):
     defaults = [
-        ("market_district","الحي التجاري"),("industrial_zone","المنطقة الصناعية"),
-        ("old_town","المدينة القديمة"),("harbor","الميناء"),
-        ("harbor_yard","استيلاء الميناء"),("desert_relay","استيلاء الجبل"),
-        ("north_market","استيلاء المدينة")
+        ("market_district","نقطة نفوذ السوق"),
+        ("industrial_zone","نقطة نفوذ المنطقة الصناعية"),
+        ("old_town","نقطة نفوذ المدينة القديمة"),
+        ("harbor","نقطة نفوذ الواجهة البحرية"),
+        ("harbor_warehouse","نقطة نفوذ المستودعات"),
+        ("hillside_outpost","نقطة نفوذ المرتفعات"),
+        ("north_residential","نقطة نفوذ الأحياء الشمالية"),
+        ("south_plaza","نقطة نفوذ الساحة الجنوبية")
     ]
     rows=db.scalars(select(GangTerritory).order_by(GangTerritory.id)).all()
-    # Preserve prior ownership/influence while migrating stale territory labels in place.
-    legacy_names = {"desert_relay": ("استيلاء الجبل", {"محطة الإرسال القديمة", "محطة الإرسال الصحراوية"}),
-                    "north_market": ("استيلاء المدينة", {"الحي الشمالي", "السوق الشمالي"}),
-                    "harbor_yard": ("استيلاء الميناء", {"ساحة الحاويات"})}
+    # Legacy rows that previously reused the public mountain/city/port capture names
+    # are migrated in place to separate gang influence nodes, preserving ownership and score.
+    legacy_keys = {
+        "harbor_yard": ("harbor_warehouse", "نقطة نفوذ المستودعات"),
+        "desert_relay": ("hillside_outpost", "نقطة نفوذ المرتفعات"),
+        "north_market": ("north_residential", "نقطة نفوذ الأحياء الشمالية"),
+    }
     renamed = False
     for row in rows:
-        migration = legacy_names.get(row.territory_key)
-        if migration and row.display_name in migration[1]:
-            row.display_name = migration[0]
+        migration = legacy_keys.get(row.territory_key)
+        if migration:
+            row.territory_key, row.display_name = migration
             db.add(row)
             renamed = True
     existing={row.territory_key for row in rows}
@@ -3525,7 +3535,19 @@ def list_territories(db:Session=Depends(db_dep)):
             db.add_all(missing)
         db.commit()
         rows=db.scalars(select(GangTerritory).order_by(GangTerritory.id)).all()
-    return [{"id":r.id,"key":r.territory_key,"name":r.display_name,"gang":r.controlling_gang,"influence":r.influence} for r in rows]
+    return [
+        {
+            "id": r.id, "key": r.territory_key, "name": r.display_name,
+            "gang": r.controlling_gang, "influence": r.influence,
+            "point_type": "gang_influence",
+            "position": {
+                "x": GANG_TERRITORY_CAPTURE_POINTS[r.territory_key][0],
+                "z": GANG_TERRITORY_CAPTURE_POINTS[r.territory_key][1],
+                "radius_m": GANG_TERRITORY_CAPTURE_POINTS[r.territory_key][2],
+            } if r.territory_key in GANG_TERRITORY_CAPTURE_POINTS else None,
+        }
+        for r in rows
+    ]
 
 @app.patch("/admin/gangs/territories/{territory_id}")
 def update_territory(territory_id:int,data:TerritoryUpdateIn,actor:Account=Depends(admin_account),db:Session=Depends(db_dep)):
@@ -3535,10 +3557,17 @@ def update_territory(territory_id:int,data:TerritoryUpdateIn,actor:Account=Depen
     db.add(AdminAudit(actor_account_id=actor.id,action="territory_update",reason=f"{row.territory_key}: {data.controlling_gang} / {data.influence}")); db.commit()
     return {"success":True,"key":row.territory_key,"gang":row.controlling_gang,"influence":row.influence}
 
+# Dedicated gang influence nodes. These never overlap the three fixed public capture circles.
+# Coordinates are (world_x, world_z, radius_m), with a 120 m interaction radius.
 GANG_TERRITORY_CAPTURE_POINTS = {
-    "harbor_yard": (-4200.0, 0.0, 120.0),
-    "desert_relay": (0.0, -3200.0, 120.0),
-    "north_market": (0.0, 0.0, 120.0),
+    "market_district": (700.0, 650.0, 120.0),
+    "industrial_zone": (-2600.0, 900.0, 120.0),
+    "old_town": (-900.0, 1500.0, 120.0),
+    "harbor": (-5000.0, 800.0, 120.0),
+    "harbor_warehouse": (-4900.0, -700.0, 120.0),
+    "hillside_outpost": (-2500.0, -1800.0, 120.0),
+    "north_residential": (1100.0, -1600.0, 120.0),
+    "south_plaza": (1600.0, 2800.0, 120.0),
 }
 
 @app.post("/gangs/territories/{territory_key}/capture")
@@ -4202,8 +4231,25 @@ def authorize_pvp(data: CombatAuthorizeIn, account: Account = Depends(current_ac
     target_state = db.get(PlayerState, data.target_account_id)
     attacker_zone = _zone_for_position(db, attacker_state)
     target_zone = _zone_for_position(db, target_state)
-    allowed = bool(attacker_zone and target_zone and attacker_zone.id == target_zone.id and attacker_zone.zone_type == "red")
-    reason = "both_players_inside_same_active_red_zone" if allowed else "pvp_requires_both_players_inside_same_red_zone"
+    def in_gang_hq_safe_zone(account_id: int) -> bool:
+        profile = db.scalar(select(Profile).where(Profile.account_id == account_id))
+        if profile is None:
+            return False
+        for hq_index in range(6):
+            safe_y = -3150.0 - float(hq_index) * 110.0
+            if (abs(float(profile.last_y) - safe_y) <= 12.0
+                    and abs(float(profile.last_x)) <= 29.0
+                    and abs(float(profile.last_z)) <= 34.0):
+                return True
+        return False
+    attacker_safe = in_gang_hq_safe_zone(account.id)
+    target_safe = in_gang_hq_safe_zone(data.target_account_id)
+    allowed = bool(not attacker_safe and not target_safe and attacker_zone and target_zone
+                   and attacker_zone.id == target_zone.id and attacker_zone.zone_type == "red")
+    if attacker_safe or target_safe:
+        reason = "gang_hq_safe_zone"
+    else:
+        reason = "both_players_inside_same_active_red_zone" if allowed else "pvp_requires_both_players_inside_same_red_zone"
     db.add(ZoneSecurityLog(actor_account_id=account.id,target_account_id=data.target_account_id,
                            zone_id=attacker_zone.id if attacker_zone else None,action=data.action,
                            decision="allowed" if allowed else "blocked",reason=reason))
@@ -5219,7 +5265,7 @@ register_v56_weekly_race(app)
 
 # V57: separate USD/Gold balances and admin-reviewed weekly city sprint prizes.
 from app.v57_economy_and_race_prizes import register_v57_economy
-register_v57_economy(app, engine, SessionLocal, current_account, admin_account, Profile, WalletTransaction)
+register_v57_economy(app, engine, SessionLocal, current_account, admin_account, Profile, WalletTransaction, FactionMembership)
 
 
 # Ported V51/V52 and V54-V57 server-authoritative systems from the legacy foundation PR.

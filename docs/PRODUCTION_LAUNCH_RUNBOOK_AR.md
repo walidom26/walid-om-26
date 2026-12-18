@@ -57,7 +57,7 @@ chmod 600 content-signing-private.pem
 
 ## أسرار وملفات لا ترفع إلى Git
 
-.env.production، كلمات مرور الخدمات، JWT_SECRET، مفتاح توقيع المحتوى الخاص، مفاتيح خدمات الصوت، ورموز CDN. لا تضع المفتاح الخاص في APK أو سجل CI.
+.env.production، كلمات مرور الخدمات، JWT_SECRET، WISE_CITY_GAME_SERVER_TOKEN، مفتاح توقيع المحتوى الخاص، مفاتيح خدمات الصوت، ورموز CDN. لا تضع المفتاح الخاص في APK أو سجل CI.
 
 ## تعريف النجاح
 

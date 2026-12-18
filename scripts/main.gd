@@ -18,6 +18,8 @@ const PBR_TEXTURE_ROOT := "res://assets/textures/pbr/"
 const POLICE_HEADQUARTERS = preload("res://scripts/police_headquarters.gd")
 const ARMY_HEADQUARTERS = preload("res://scripts/army_headquarters.gd")
 const GUARD_FACILITIES = preload("res://scripts/republican_guard_facilities.gd")
+const GANG_HEADQUARTERS = preload("res://scripts/gang_headquarters.gd")
+const GANG_ROOM_DASHBOARD = preload("res://scripts/systems/gang_room_dashboard.gd")
 const EMS_HOSPITAL = preload("res://scripts/systems/ems_hospital.gd")
 const USER_MATERIAL_FITTER = preload("res://scripts/user_material_fitter.gd")
 const MECHANIC_TAXI_SERVICES = preload("res://scripts/systems/mechanic_taxi.gd")
@@ -82,6 +84,7 @@ var active_interior_role := ""
 ## Online building entry waits for the authoritative room-access response.
 var pending_landmark: Dictionary = {}
 var pending_landmark_access := false
+var active_gang_training_session_id := ""
 var delivery_active := false
 var delivery_target := Vector3(62, 0, -28)
 var delivery_started_at := 0.0
@@ -134,6 +137,10 @@ var player_experience_ui: CanvasLayer
 var admin_dashboard: CanvasLayer
 var v26_social_dashboard: CanvasLayer
 var business_dashboard: CanvasLayer
+var gang_room_dashboard: CanvasLayer
+var gang_reward_tick_timer: Timer
+var gang_reward_tick_pending := false
+var gang_reward_scheduler_setup_attempted := false
 var activity_board_panel: PanelContainer
 var activity_board_status_label: Label
 var activity_board_list: VBoxContainer
@@ -259,6 +266,13 @@ func _ready() -> void:
     personal_garage_dashboard.configure(self)
     personal_garage_dashboard.store_requested.connect(_on_personal_garage_store_requested)
     ApiClient.request_finished.connect(_on_api_request_finished)
+    if not CaptureControlService.capture_progress_changed.is_connected(_on_public_capture_progress_changed):
+        CaptureControlService.capture_progress_changed.connect(_on_public_capture_progress_changed)
+    if not CaptureControlService.capture_owner_presentation_changed.is_connected(_on_public_capture_owner_changed):
+        CaptureControlService.capture_owner_presentation_changed.connect(_on_public_capture_owner_changed)
+    if not CaptureControlService.global_announcement_requested.is_connected(_on_public_capture_announcement):
+        CaptureControlService.global_announcement_requested.connect(_on_public_capture_announcement)
+    _setup_gang_reward_scheduler()
     if not FactionRecruitmentSystem.outfit_changed.is_connected(_on_recruitment_outfit_changed):
         FactionRecruitmentSystem.outfit_changed.connect(_on_recruitment_outfit_changed)
     if not ContractSystem.contract_accepted.is_connected(_on_contract_accepted):
@@ -310,6 +324,41 @@ func _ready() -> void:
         _apply_capture_hide()
     _set_status("جاهز — أكمل إعداد الحساب للمتابعة إلى المدينة")
 
+func _setup_gang_reward_scheduler() -> void:
+    # The internal reward clock runs only on the dedicated authoritative server.
+    if multiplayer.multiplayer_peer == null or not multiplayer.is_server():
+        return
+    if gang_reward_scheduler_setup_attempted:
+        return
+    gang_reward_scheduler_setup_attempted = true
+    if OS.get_environment("WISE_CITY_GAME_SERVER_TOKEN").strip_edges().length() < 32:
+        push_warning("[GangRewards] Dedicated-server token is not configured; reward scheduler remains disabled.")
+        return
+    var capture_state_error: Error = ApiClient.v65_server_capture_state()
+    if capture_state_error != OK:
+        push_warning("[CaptureControlService] Persistent capture state sync could not be requested: " + error_string(capture_state_error))
+    if is_instance_valid(gang_reward_tick_timer):
+        return
+    gang_reward_tick_timer = Timer.new()
+    gang_reward_tick_timer.name = "GangRewardScheduler"
+    gang_reward_tick_timer.wait_time = 60.0
+    gang_reward_tick_timer.one_shot = false
+    gang_reward_tick_timer.timeout.connect(_request_gang_reward_tick)
+    add_child(gang_reward_tick_timer)
+    gang_reward_tick_timer.start()
+    _request_gang_reward_tick()
+
+
+func _request_gang_reward_tick() -> void:
+    if gang_reward_tick_pending or multiplayer.multiplayer_peer == null or not multiplayer.is_server():
+        return
+    gang_reward_tick_pending = true
+    var error := ApiClient.v65_server_rewards_tick()
+    if error != OK:
+        gang_reward_tick_pending = false
+        push_warning("[GangRewards] Reward tick request failed: " + error_string(error))
+
+
 func _setup_interaction_zones() -> void:
     if not InteractionZones.zone_activated.is_connected(_on_interaction_zone_activated):
         InteractionZones.zone_activated.connect(_on_interaction_zone_activated)
@@ -321,7 +370,7 @@ func _setup_interaction_zones() -> void:
     _create_city_entry_markers()
     _create_city_parking_markers()
     _create_vehicle_market_markers()
-    _build_gang_territory_zones()
+    _build_gang_activity_sites()
 
 func _create_city_marker(zone_id: String, title: String, action: String, position: Vector3,
         payload: Dictionary = {}, marker_color: Color = Color("#F2C94C"), icon: String = "E",
@@ -379,7 +428,7 @@ func _create_city_entry_markers() -> void:
         var venue_id := str(record.get("id", ""))
         var role := str(record.get("role", ""))
         var title := str(record.get("name_ar", venue_id))
-        if venue_id.is_empty() or role.is_empty():
+        if venue_id.is_empty() or role.is_empty() or role.begins_with("Gang Safehouse "):
             continue
         var entry := Vector3(float(coordinates[0]), float(coordinates[1]), float(coordinates[2]))
         var color := Color("#F2C94C")
@@ -484,22 +533,48 @@ func _create_vehicle_market_markers() -> void:
         if is_instance_valid(marker):
             marker.add_to_group("wise_city_market_showroom_markers")
 
-func _build_gang_territory_zones() -> void:
-    var territories := [
-        {"key":"harbor_yard","title":"استيلاء الميناء","position":Vector3(-4200.0, 0.04, 0.0)},
-        {"key":"desert_relay","title":"استيلاء الجبل","position":Vector3(0.0, 0.04, -3200.0)},
-        {"key":"north_market","title":"استيلاء المدينة","position":Vector3(0.0, 0.04, 0.0)}
+func _build_gang_activity_sites() -> void:
+    # These PvE activity locations are deliberately separate from the three fixed public capture circles.
+    var sites := [
+        {"key":"industrial_complex","title":"المجمع الصناعي • نشاط عصابات صعب","position":Vector3(-2600.0, 0.04, 900.0),"npc_profile":"armed_guards","roles":["army","swat"],"npc_count":6},
+        {"key":"smuggling_route","title":"مسار التهريب • نشاط عالي الخطورة","position":Vector3(-3400.0, 0.04, 2400.0),"npc_profile":"rival_npc_gangs","roles":["civilian","army"],"npc_count":8},
+        {"key":"resource_yard","title":"ساحة الموارد • نشاط الدوريات","position":Vector3(1800.0, 0.04, -1800.0),"npc_profile":"security_patrol","roles":["mechanic","police"],"npc_count":4}
     ]
-    for territory in territories:
-        var key := str(territory["key"])
-        var zone := INTERACTION_ZONE_CATALOG.make_custom_zone(
-            self, "GangTurf_" + key, str(territory["title"]), "gang_turf_capture",
-            Color("#FF6D00"), "gang", 3, "gang_turf",
-            territory["position"], {"faction":"gang","territory_key":key}, "!")
-        if is_instance_valid(zone):
-            zone.set("detection_radius", 4.0)
-            zone.set("zone_id", StringName("gang_turf_" + key))
-
+    for site in sites:
+        var key := str(site["key"])
+        # Licensed role NPC visuals are anchored to their own PvE site and tagged
+        # for the server-side activity controller; they are not public capture occupants.
+        for npc_index in range(int(site["npc_count"])):
+            var npc_anchor := Node3D.new()
+            npc_anchor.name = "GangActivityNPC_%s_%02d" % [key, npc_index + 1]
+            var angle := TAU * float(npc_index) / float(site["npc_count"])
+            npc_anchor.position = site["position"] + Vector3(cos(angle) * 22.0, 0.0, sin(angle) * 22.0)
+            npc_anchor.add_to_group("gang_activity_npcs")
+            npc_anchor.set_meta("activity_site_id", key)
+            npc_anchor.set_meta("npc_profile", str(site["npc_profile"]))
+            npc_anchor.set_meta("hostile_to_gangs", true)
+            npc_anchor.set_meta("server_spawned", true)
+            var role_ids: Array = site["roles"]
+            var role_id := str(role_ids[npc_index % role_ids.size()])
+            npc_anchor.set_meta("npc_role", role_id)
+            var npc_visual := RoleNpcAssetLibrary.instantiate_visual(role_id)
+            if is_instance_valid(npc_visual):
+                npc_anchor.add_child(npc_visual)
+            add_child(npc_anchor)
+        if key == "smuggling_route":
+            # The NPC buyer and backend proximity check share the exact smuggling-site coordinates.
+            var buyer_position: Vector3 = site["position"] + Vector3(5.0, 0.0, 0.0)
+            var buyer_anchor := Node3D.new()
+            buyer_anchor.name = "GangRawDiamondBuyerNPC"
+            buyer_anchor.position = buyer_position + Vector3(0.0, 0.0, -1.5)
+            buyer_anchor.add_to_group("gang_raw_diamond_buyers")
+            buyer_anchor.set_meta("npc_role", "civilian")
+            buyer_anchor.set_meta("vendor_profile", "raw_diamond_buyer")
+            buyer_anchor.set_meta("server_spawned", true)
+            var buyer_visual := RoleNpcAssetLibrary.instantiate_visual("civilian")
+            if is_instance_valid(buyer_visual):
+                buyer_anchor.add_child(buyer_visual)
+            add_child(buyer_anchor)
 func _on_interaction_zone_activated(zone_id: StringName, action_key: StringName, payload: Dictionary) -> void:
     if action_key == &"landmark_entry":
         var target_position: Vector3 = payload.get("position", Vector3.ZERO)
@@ -511,6 +586,55 @@ func _on_interaction_zone_activated(zone_id: StringName, action_key: StringName,
     if action_key == &"vehicle_showroom":
         if is_instance_valid(vehicle_dealership_dashboard):
             vehicle_dealership_dashboard.call("open_dealership", str(payload.get("dealership_id", "regular")))
+        return
+    if action_key == &"gang_influence_site":
+        if ApiClient.access_token.is_empty():
+            _set_status("تسجيل الدخول وعضوية العصابة مطلوبان لطلب نفوذ الموقع.")
+        else:
+            var territory_key := str(payload.get("territory_key", ""))
+            var influence_error: Error = ApiClient.capture_gang_territory(territory_key)
+            _set_status("أُرسل طلب نفوذ موقع العصابة؛ يتحقق الخادم من المسافة والرتبة والعضوية." if influence_error == OK else "تعذر إرسال طلب النفوذ: " + error_string(influence_error))
+        return
+    if action_key == &"gang_activity_site":
+        if ApiClient.access_token.is_empty():
+            _set_status("أنشطة العصابات تتطلب تسجيل الدخول وعضوية عصابة.")
+        else:
+            var activity_error: Error = ApiClient.v64_gang_activity_sites()
+            if activity_error != OK:
+                _set_status("تعذر تحميل أنشطة العصابات: " + error_string(activity_error))
+        return
+    if action_key == &"gang_diamond_sale":
+        if ApiClient.access_token.is_empty():
+            _set_status("بيع الألماس الخام يتطلب تسجيل الدخول وعضوية عصابة.")
+        else:
+            var sale_reference := "rawdiamond:%d:%d:%d" % [
+                int(Time.get_unix_time_from_system()), Time.get_ticks_usec(), randi()]
+            var sale_error: Error = ApiClient.v64_gang_sell_raw_diamonds(sale_reference)
+            _set_status("جارٍ التحقق من موقع تاجر الألماس وبيع الخام..." if sale_error == OK else "تعذر إرسال البيع: " + error_string(sale_error))
+        return
+    if str(action_key).begins_with("gang_room_"):
+        if ApiClient.access_token.is_empty():
+            _set_status("خدمات غرفة العصابة تتطلب جلسة حساب موثقة.")
+            return
+        var gang_error: Error = OK
+        match str(action_key):
+            "gang_room_shop", "gang_room_wardrobe":
+                gang_error = ApiClient.v64_gang_shop()
+            "gang_room_armory", "gang_room_stock":
+                gang_error = ApiClient.v64_gang_stock()
+            "gang_room_ledger":
+                gang_error = ApiClient.v64_gang_ledger()
+            "gang_room_members":
+                gang_error = ApiClient.v64_gang_me()
+            "gang_room_boards":
+                gang_error = ApiClient.v64_gang_boards()
+            "gang_room_training":
+                if active_gang_training_session_id.is_empty():
+                    gang_error = ApiClient.v64_gang_training_start()
+                else:
+                    gang_error = ApiClient.v64_gang_training_finish(active_gang_training_session_id)
+        if gang_error != OK:
+            _set_status("تعذر إرسال طلب غرفة العصابة: " + error_string(gang_error))
         return
     if action_key == &"faction_garage":
         if ApiClient.access_token.is_empty():
@@ -546,18 +670,6 @@ func _on_interaction_zone_activated(zone_id: StringName, action_key: StringName,
         "hospital":
             nearest_hospital_point = point_index
             _interact_hospital()
-        "gang":
-            if action_key == &"gang_turf_capture":
-                var territory_key := str(payload.get("territory_key", ""))
-                if territory_key.is_empty():
-                    _set_status("علامة السيطرة لا تحتوي على معرّف منطقة صالح.")
-                elif ApiClient.access_token.is_empty():
-                    _set_status("تسجيل الدخول مطلوب لبدء السيطرة على المنطقة.")
-                else:
-                    var capture_error: Error = ApiClient.capture_gang_territory(territory_key)
-                    _set_status("أُرسل طلب السيطرة على %s؛ الخادم يتحقق من موقعك وعضويتك ورتبتك." % territory_key if capture_error == OK else "رفض إرسال طلب السيطرة: " + error_string(capture_error))
-            else:
-                _set_status("هذه العلامة مخصصة لخدمات العصابات.")
         "commerce":
             match action_key:
                 &"bar_stage": _show_emote_window()
@@ -1346,7 +1458,6 @@ func _build_rp_menu(root: Control) -> void:
     _menu_item(column, "مزاد السيارات", "auction")
     _menu_item(column, "الأعمال والاستثمارات", "businesses")
     _menu_item(column, "سوق المركبات المستعملة", "used_vehicle_market")
-    _menu_item(column, "استيلاء العصابة على المنطقة القريبة", "gang_capture")
     _menu_item(column, "إعدادات الحساسية", "settings")
     _menu_item(column, "بدء مهمة توصيل", "delivery")
     _menu_item(column, "إيداع 500 نقدًا", "deposit")
@@ -1997,7 +2108,59 @@ func _refresh_player_uniform() -> void:
     if visual.has_method("apply_official_uniform"):
         visual.call("apply_official_uniform", uniform_data)
 
+func _capture_zone_label(zone_id: String) -> Label3D:
+    for node in get_tree().get_nodes_in_group("wise_city_capture_zone_labels"):
+        if node is Label3D and str(node.get_meta("capture_zone_id", "")) == zone_id:
+            return node
+    return null
+
+
+func _on_public_capture_progress_changed(zone_id: String, progress: float, team_key: String, contested: bool) -> void:
+    var label := _capture_zone_label(zone_id)
+    if label == null:
+        return
+    var presentation: Dictionary = CaptureControlService.get_owner_presentation(zone_id)
+    var public_owner := str(presentation.get("public_label", ""))
+    if public_owner.is_empty():
+        if team_key in ["police", "army", "republican_guard", "ems"]:
+            public_owner = "قوات الدولة"
+        elif team_key.begins_with("gang:"):
+            public_owner = str(presentation.get("gang_name", "عصابة"))
+        else:
+            public_owner = "منطقة محايدة"
+    var state_label := " • متنازع عليها" if contested else ""
+    label.text = str(label.get_meta("base_label", zone_id)) + "\n" + public_owner + " • " + str(roundi(progress)) + "%" + state_label
+
+
+func _on_public_capture_owner_changed(zone_id: String, owner_kind: String, public_label: String,
+        faction_id: String, gang_id: String, gang_name: String, gang_tag: String,
+        gang_color: String, gang_logo: String) -> void:
+    var label := _capture_zone_label(zone_id)
+    if label == null:
+        return
+    # Government ownership is deliberately rendered as one generic public label.
+    label.text = str(label.get_meta("base_label", zone_id)) + "\n" + public_label
+    label.set_meta("owner_kind", owner_kind)
+    label.set_meta("internal_faction_id", faction_id)
+    label.set_meta("internal_gang_id", gang_id)
+    label.set_meta("gang_name", gang_name)
+    label.set_meta("gang_tag", gang_tag)
+    label.set_meta("gang_color", gang_color)
+    label.set_meta("gang_logo", gang_logo)
+
+
+func _on_public_capture_announcement(message: String, _payload: Dictionary) -> void:
+    _set_status(message)
+
+
 func _on_api_request_finished(operation: String, success: bool, payload: Dictionary) -> void:
+    if operation == "v65_gang_rewards_tick":
+        gang_reward_tick_pending = false
+        if success:
+            print("[GangRewards] Server reward tick completed: ", payload)
+        else:
+            push_warning("[GangRewards] Server reward tick was rejected: " + str(payload.get("detail", payload)))
+        return
     if is_instance_valid(ems_hospital): ems_hospital.call("handle_api_result", operation, success, payload)
     if not success:
         if operation == "v51_activity_board":
@@ -2014,6 +2177,11 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         if operation == "challenge_start":
             ApiClient.active_challenge_run_id = 0
             _set_challenge_status("تعذر بدء السباق: " + str(payload.get("detail", "تحقق من التسجيل")))
+            return
+        if operation == "v64_gang_entry":
+            pending_landmark.clear()
+            pending_landmark_access = false
+            _set_status("رفض الخادم دخول مقر العصابة: " + str(payload.get("detail", "لا توجد عضوية عصابة أو لا توجد غرفة متاحة.")))
             return
         if operation == "v27_faction_room_access":
             if not pending_hq_action.is_empty():
@@ -2425,6 +2593,26 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         "update_ticket": _online_feedback("تم تحديث حالة التذكرة.")
         "v26_world_state": _apply_world_state(payload)
         "v26_incidents": _online_feedback("الحوادث النشطة في العالم: " + str(payload))
+        "v64_gang_entry":
+            pending_landmark_access = false
+            if bool(payload.get("allowed", false)) and not pending_landmark.is_empty():
+                var target: Dictionary = pending_landmark.duplicate(true)
+                pending_landmark.clear()
+                var target_position: Vector3 = target.get("pos", Vector3.ZERO)
+                if player.global_position.distance_to(target_position) <= 15.0:
+                    var hq_id := int(payload.get("headquarters", 0))
+                    var room_no := int(payload.get("room", 0))
+                    if hq_id >= 1 and hq_id <= 6 and room_no >= 1 and room_no <= 6:
+                        var assigned_hq_origin := _gang_hq_world_position(hq_id)
+                        _enter_interior("مقر العصابة %02d" % hq_id, "Gang HQ Room %d-%d" % [hq_id, room_no], assigned_hq_origin)
+                        _set_status("تم التحقق من عضويتك. تم توجيهك إلى المقر %d والغرفة %d." % [hq_id, room_no])
+                    else:
+                        _set_status("أعاد الخادم موقع غرفة غير صالح؛ لم يتم نقلك.")
+                else:
+                    _set_status("انتهت صلاحية طلب الدخول لأنك ابتعدت عن المدخل.")
+            else:
+                pending_landmark.clear()
+                _set_status("لا توجد غرفة عصابة مخصصة لحسابك.")
         "v27_faction_room_access":
             if not pending_hq_action.is_empty():
                 _handle_hq_room_access(payload)
@@ -2447,6 +2635,98 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             _apply_world_state(payload)
             _online_feedback("تم تغيير حالة العالم على الخادم والمشهد.")
         "v26_incident_create": _online_feedback("تم إنشاء حادثة خادمية وستظهر للاعبين المتصلين: " + str(payload))
+        "v65_server_capture_state":
+            CaptureControlService.apply_authoritative_state(payload.get("zones", []))
+            _set_status("تمت استعادة ملكية مناطق الاستيلاء العامة من قاعدة البيانات.")
+        "v64_gang_activity_sites":
+            var sites: Variant = payload.get("sites", {})
+            _set_status("مواقع أنشطة العصابات المستقلة: " + str(sites))
+        "v64_gang_diamond_sale":
+            _set_status("تم بيع %d ألماس خام وإضافة %d ألماس إلى خزينة العصابة." % [
+                int(payload.get("raw_diamonds_sold", 0)), int(payload.get("diamonds_earned", 0))])
+        "v64_gang_shop":
+            _ensure_gang_room_dashboard()
+            gang_room_dashboard.call("show_shop", payload)
+            var gang_shop_items: Array = payload.get("items", [])
+            _set_status("متجر العصابة | العناصر: %d | الخزينة: %s$ | الألماس: %s | النفوذ: %s" % [gang_shop_items.size(), str(payload.get("balances", {}).get("treasury", 0)), str(payload.get("balances", {}).get("diamonds", 0)), str(payload.get("balances", {}).get("influence", 0))])
+        "v64_gang_crate_open":
+            _ensure_gang_room_dashboard()
+            gang_room_dashboard.call("show_status", "صندوق الألماس", "حصلت على %d ألماس خام. انقله إلى تاجر مسار التهريب لتحويله إلى ألماس العصابة." % int(payload.get("quantity", 0)))
+            ApiClient.v64_gang_stock()
+        "v64_gang_stock":
+            _ensure_gang_room_dashboard()
+            gang_room_dashboard.call("show_stock", payload)
+            _set_status("مخزن العصابة: تم تحميل الكميات المشتركة.")
+        "v64_gang_stock_withdraw":
+            _ensure_gang_room_dashboard()
+            gang_room_dashboard.call("show_status", "مخزن العصابة", "تم سحب المادة إلى مخزون اللاعب. جارٍ تحديث المخزن.")
+            ApiClient.v64_gang_stock()
+        "v64_gang_deposit":
+            _ensure_gang_room_dashboard()
+            gang_room_dashboard.call("show_status", "خزينة العصابة", "تم تسجيل الإيداع وتحديث الخزينة والسجل.")
+            ApiClient.v64_gang_ledger()
+            ApiClient.v64_gang_shop()
+        "v64_gang_ledger":
+            _ensure_gang_room_dashboard()
+            gang_room_dashboard.call("show_ledger", payload)
+            _set_status("تم تحميل سجل خزينة العصابة.")
+        "v64_gang_stock":
+            _ensure_gang_room_dashboard()
+            gang_room_dashboard.call("show_stock", payload)
+            _set_status("تم تحميل مخزن العصابة.")
+        "v64_gang_stock_withdraw":
+            _ensure_gang_room_dashboard()
+            gang_room_dashboard.call("show_status", "مخزن العصابة", "تم سحب الإمداد إلى حقيبتك. جارٍ تحديث المخزون.")
+            ApiClient.v64_gang_stock()
+        "v64_gang_me":
+            _ensure_gang_room_dashboard()
+            gang_room_dashboard.call("show_members", payload)
+            _set_status("تم تحميل أعضاء العصابة وصلاحيات رتبتك.")
+        "v64_gang_boards":
+            _ensure_gang_room_dashboard()
+            gang_room_dashboard.call("show_boards", payload)
+            var gang_boards: Dictionary = payload.get("boards", {})
+            _set_status("لوحات التوب السبعة: عصابات %d | أفراد %d | تهريب %d | تدريب %d | استيلاءات %d | مال %d | ألماس %d" % [
+                (gang_boards.get("gangs", []) as Array).size(),
+                (gang_boards.get("individuals", []) as Array).size(),
+                (gang_boards.get("smuggling", []) as Array).size(),
+                (gang_boards.get("training", []) as Array).size(),
+                (gang_boards.get("captures", []) as Array).size(),
+                (gang_boards.get("money", []) as Array).size(),
+                (gang_boards.get("diamonds", []) as Array).size()])
+        "v64_gang_training_start":
+            active_gang_training_session_id = str(payload.get("session_id", ""))
+            _ensure_gang_room_dashboard()
+            gang_room_dashboard.call("show_status", "التدريب", "بدأت جلسة التدريب الخادمية. أكمل 30 ثانية على الأقل ثم اضغط زر التدريب مرة أخرى.")
+        "v64_gang_training_finish":
+            active_gang_training_session_id = ""
+            _ensure_gang_room_dashboard()
+            gang_room_dashboard.call("show_status", "نتيجة التدريب", str(payload))
+        "v64_gang_purchase":
+            _ensure_gang_room_dashboard()
+            gang_room_dashboard.call("show_status", "المتجر", "تم تسجيل الشراء. جارٍ تحديث الأرصدة والفتحات والمخزون.")
+            ApiClient.v64_gang_shop()
+            ApiClient.v64_gang_stock()
+        "v64_gang_invite":
+            _ensure_gang_room_dashboard()
+            gang_room_dashboard.call("show_status", "دعوة عضو", "تم إرسال الدعوة. جارٍ تحديث قائمة الأعضاء.")
+            ApiClient.v64_gang_me()
+        "v64_gang_remove_member":
+            _ensure_gang_room_dashboard()
+            gang_room_dashboard.call("show_status", "إزالة عضو", "تمت معالجة الإزالة على الخادم. جارٍ تحديث الأعضاء.")
+            ApiClient.v64_gang_me()
+        "v64_gang_leadership_transfer":
+            _ensure_gang_room_dashboard()
+            gang_room_dashboard.call("show_status", "نقل القيادة", "تم تنفيذ نقل القيادة وتسجيله في سجل التدقيق.")
+            ApiClient.v64_gang_me()
+        "v64_gang_rank_change":
+            _ensure_gang_room_dashboard()
+            gang_room_dashboard.call("show_status", "إدارة الرتب", "تم اعتماد تغيير الرتبة على الخادم.")
+            ApiClient.v64_gang_me()
+        "v64_gang_member_remove":
+            _ensure_gang_room_dashboard()
+            gang_room_dashboard.call("show_status", "إدارة الأعضاء", "تمت إزالة العضو من العصابة على الخادم.")
+            ApiClient.v64_gang_me()
         _: _online_feedback("نجح الطلب: " + operation)
 
 func _on_personal_garage_store_requested(vehicle_id: int) -> void:
@@ -2686,16 +2966,6 @@ func _handle_menu(action: String) -> void:
         "used_vehicle_market":
             var market_error: Error = ApiClient.fetch_auctions()
             _set_status("جارٍ تحميل عروض المركبات المستعملة..." if market_error == OK else "تعذر تحميل السوق: " + str(market_error))
-        "gang_capture":
-            if ApiClient.access_token.is_empty():
-                _set_status("سجّل الدخول وادخل جلسة اللعب الجماعي قبل محاولة الاستيلاء.")
-            else:
-                var territory_key := _nearest_gang_territory_key()
-                if territory_key.is_empty():
-                    _set_status("أنت خارج مناطق الاستيلاء. انتقل إلى ساحة الحاويات أو محطة الإرسال القديمة أو الحي الشمالي.")
-                else:
-                    var capture_error: Error = ApiClient.capture_gang_territory(territory_key)
-                    _set_status("تم إرسال طلب الاستيلاء على " + territory_key + "؛ الخادم سيتحقق من موقعك وعضويتك ورتبتك." if capture_error == OK else "تعذر إرسال طلب الاستيلاء: " + str(capture_error))
         "settings": _show_touch_settings()
         "audit": _set_status("عدد أحداث السجل المحلي: " + str(GameCore.audit_log.size()) + ".")
         "close":
@@ -3097,6 +3367,14 @@ func _try_enter_landmark() -> bool:
         return false
     return _request_enter_landmark(str(nearest.name), str(nearest.role), nearest.pos)
 
+
+
+func _ensure_gang_room_dashboard() -> void:
+    if is_instance_valid(gang_room_dashboard):
+        return
+    gang_room_dashboard = GANG_ROOM_DASHBOARD.new()
+    add_child(gang_room_dashboard)
+
 func _request_enter_landmark(display_name: String, role: String, target_position: Vector3) -> bool:
     if in_vehicle:
         _set_status("أوقف المركبة في الموقف القريب ثم ادخل المبنى سيراً على الأقدام.")
@@ -3112,6 +3390,23 @@ func _request_enter_landmark(display_name: String, role: String, target_position
         _set_status("اكتملت مهمة التوصيل! مكافأة " + str(reward) + " نقدًا. الرصيد " + str(GameCore.profile.cash))
     var access := _landmark_access(role)
     var target := {"name":display_name,"role":role,"pos":target_position}
+    if role.begins_with("Gang HQ "):
+        if ApiClient.access_token.is_empty():
+            _set_status("دخول مقر العصابة يتطلب تسجيل الدخول.")
+            return false
+        if pending_landmark_access:
+            _set_status("جارٍ التحقق من طلب الدخول السابق...")
+            return true
+        pending_landmark = target.duplicate(true)
+        pending_landmark_access = true
+        var gang_entry_error: Error = ApiClient.v64_gang_enter()
+        if gang_entry_error != OK:
+            pending_landmark.clear()
+            pending_landmark_access = false
+            _set_status("تعذر إرسال طلب دخول مقر العصابة: " + str(gang_entry_error))
+        else:
+            _set_status("يتحقق الخادم من عضوية العصابة ويحدد الغرفة الخاصة تلقائياً...")
+        return true
     if not access.is_empty() and not ApiClient.access_token.is_empty():
         if pending_landmark_access:
             _set_status("جارٍ التحقق من طلب الدخول السابق...")
@@ -3131,22 +3426,6 @@ func _request_enter_landmark(display_name: String, role: String, target_position
 
 
 
-func _nearest_gang_territory_key() -> String:
-    if not is_instance_valid(player):
-        return ""
-    var territories := [
-        {"key":"harbor_yard","position":Vector3(-4200,0,0),"radius":120.0},
-        {"key":"desert_relay","position":Vector3(0,0,-3200),"radius":120.0},
-        {"key":"north_market","position":Vector3(0,0,0),"radius":120.0}
-    ]
-    var best_key := ""
-    var best_distance := 999999.0
-    for territory in territories:
-        var distance := player.global_position.distance_to(territory.position)
-        if distance <= float(territory.radius) and distance < best_distance:
-            best_distance = distance
-            best_key = str(territory.key)
-    return best_key
 
 func _load_city_venue_landmarks() -> Array[Dictionary]:
     var result: Array[Dictionary] = []
@@ -3220,8 +3499,24 @@ func _add_interview_room_marker(local_position: Vector3, marker_color: Color) ->
     label.modulate = marker_color.lightened(0.45)
     marker.add_child(label)
 
+func _gang_hq_world_position(hq_id: int) -> Vector3:
+    match hq_id:
+        1: return Vector3(-3200.0, 0.0, 1250.0)
+        2: return Vector3(-2320.0, 0.0, -1070.0)
+        3: return Vector3(-1070.0, 0.0, 180.0)
+        4: return Vector3(180.0, 0.0, 2680.0)
+        5: return Vector3(2680.0, 0.0, 2680.0)
+        6: return Vector3(-2320.0, 0.0, -2320.0)
+        _: return Vector3.ZERO
+
+
 func _interior_offset_for_role(role: String) -> Vector3:
     var offset_y := -3000.0
+    if role.begins_with("Gang HQ Room "):
+        var room_parts := role.trim_prefix("Gang HQ Room ").split("-")
+        var hq_id := int(room_parts[0]) if room_parts.size() > 0 else 1
+        offset_y = -3150.0 - float(clampi(hq_id, 1, 6) - 1) * 110.0
+        return Vector3(0.0, offset_y, 0.0)
     match role:
         "Police": offset_y = -150.0
         "Mountain Military": offset_y = -300.0
@@ -3301,6 +3596,16 @@ func _enter_interior(display_name: String, role: String, origin: Vector3) -> voi
             {"faction_role":role}, Color("#54D6A0"), "F", false, 4.2, interior_root)
         if is_instance_valid(faction_garage_marker):
             faction_garage_marker.add_to_group("wise_city_faction_garage_markers")
+    if role.begins_with("Gang HQ Room "):
+        var room_key := role.trim_prefix("Gang HQ Room ")
+        var room_parts := room_key.split("-")
+        var hq_id := int(room_parts[0]) if room_parts.size() > 0 else 1
+        var room_no := int(room_parts[1]) if room_parts.size() > 1 else 1
+        GANG_HEADQUARTERS.build(interior_root, offset, hq_id, room_no)
+        player.global_position = GANG_HEADQUARTERS.spawn_position(offset, room_no)
+        active_interior_name = "مقر العصابة %02d • الغرفة الخاصة %02d" % [hq_id, room_no]
+        _set_status("دخلت غرفتك الخاصة بعد تحقق الخادم. جميع صلاحيات الخزنة والمتجر والرتب يعاد التحقق منها عند كل طلب.")
+        return
     if role == "Police":
         police_hq_offset = offset
         police_hq_floor = 0
@@ -4782,6 +5087,8 @@ func _exit_interior() -> void:
     active_interior_role = ""
 
 func _process(delta: float) -> void:
+    if multiplayer.multiplayer_peer != null and multiplayer.is_server() and not gang_reward_scheduler_setup_attempted:
+        _setup_gang_reward_scheduler()
     if is_instance_valid(world_map_overlay) and is_instance_valid(player):
         var map_target: Node3D = vehicle if in_vehicle and is_instance_valid(vehicle) else player
         world_map_overlay.call("set_player_state", map_target.global_position, map_target.rotation.y)

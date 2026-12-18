@@ -63,7 +63,7 @@ def test_airport_port_and_amusement_islands_have_open_water_gaps_and_bridges():
     assert '"AmusementIsland"' in world
 
 
-def test_exactly_three_capture_territories_and_ten_gang_headquarters():
+def test_exactly_three_capture_territories_and_six_main_gang_headquarters():
     world = Path("scripts/world_expansion.gd").read_text(encoding="utf-8")
     main = Path("scripts/main.gd").read_text(encoding="utf-8")
     region_builder = world.split("func _register_region_catalog() -> void:", 1)[1].split("func _ensure_region_area", 1)[0]
@@ -71,22 +71,33 @@ def test_exactly_three_capture_territories_and_ten_gang_headquarters():
     assert '"harbor_yard"' in region_builder
     assert '"desert_relay"' in region_builder
     assert '"north_market"' in region_builder
-    hq_builder = world.split("func _create_ten_gang_headquarters() -> void:", 1)[1].split("func _add_commercial_venue", 1)[0]
+    hq_builder = world.split("func _create_six_gang_headquarters_and_four_safehouses() -> void:", 1)[1].split("func _create_gang_hq_parking", 1)[0]
     assert hq_builder.count('"id":"gang_hq_') == 10
+    assert "if venue_number <= 6:" in hq_builder
     assert 'hq.add_to_group("gang_headquarters")' in hq_builder
-    assert 'func _build_gang_territory_zones()' in main
+    assert 'hq.add_to_group("gang_safehouses")' in hq_builder
+    assert 'func _build_gang_activity_sites()' in main
+    assert '"industrial_complex"' in main and '"smuggling_route"' in main and '"resource_yard"' in main
+    assert '"gang_influence_site"' in world
 
 def test_three_capture_squares_match_city_mountain_and_port_authority():
     world = Path("scripts/world_expansion.gd").read_text(encoding="utf-8")
     main = Path("scripts/main.gd").read_text(encoding="utf-8")
-    backend = Path("backend/app/main.py").read_text(encoding="utf-8")
-    # The world builder, client interaction markers and backend authority
-    # must agree on all three capture centers.
-    for source in (world, main):
-        assert "Vector3(-4200" in source, "port capture square must be on the port island"
-        assert "Vector3(0,0,-3200)" in source or "Vector3(0.0, 0.04, -3200.0)" in source, "mountain capture square must be north"
-        assert "Vector3(0,0,0)" in source or "Vector3(0.0, 0.04, 0.0)" in source, "city capture square must be in the city"
+    legacy_gang_nodes = Path("backend/app/main.py").read_text(encoding="utf-8")
+    backend = Path("backend/app/v65_gang_rewards.py").read_text(encoding="utf-8")
+    # Public capture circles are fixed, separately named and never re-used as gang activity sites.
+    capture_builder = world.split("func _create_onestate_capture_points() -> void:", 1)[1].split("func _create_gang_influence_points", 1)[0]
+    assert '"center":Vector3(-3500.0, 0.0, -2700.0)' in capture_builder, "mountain capture center matches the built mountain circle"
+    assert '"center":Vector3(0.0, 0.0, 0.0)' in capture_builder, "city capture center matches the built city circle"
+    assert '"center":Vector3(-4200.0, 0.0, 0.0)' in capture_builder, "port capture center matches the port island circle"
     assert 'world_expansion.call("build_world")' in main
-    assert '"harbor_yard": (-4200.0, 0.0, 120.0)' in backend
-    assert '"desert_relay": (0.0, -3200.0, 120.0)' in backend
-    assert '"north_market": (0.0, 0.0, 120.0)' in backend
+    assert '"mountain": (-3500.0, -2700.0, 45.0)' in backend
+    assert '"city": (0.0, 0.0, 37.5)' in backend
+    assert '"port": (-4200.0, 0.0, 50.0)' in backend
+    assert '"industrial_complex"' in backend and '"smuggling_route"' in backend and '"resource_yard"' in backend
+    # Legacy labels remain only for one-time migration of old saves, never as active zones.
+    migration = legacy_gang_nodes.split("legacy_keys = {", 1)[1].split("}", 1)[0]
+    active_source = legacy_gang_nodes.split("legacy_keys = {", 1)[0]
+    assert '"harbor_yard":' in migration and '"desert_relay":' in migration
+    assert '"harbor_yard":' not in active_source
+    assert '"desert_relay":' not in active_source

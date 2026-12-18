@@ -24,6 +24,7 @@ class ProductionPreflightTests(unittest.TestCase):
             "DATABASE_URL": "postgresql+psycopg://wiseadmin:pw@db/wisecity",
             "REDIS_URL": "redis://:pw@redis:6379/0",
             "JWT_SECRET": "j" * 64,
+            "WISE_CITY_GAME_SERVER_TOKEN": "w" * 64,
             "POSTGRES_PASSWORD": "a" * 64,
             "REDIS_PASSWORD": "b" * 64,
             "MINIO_ROOT_PASSWORD": "c" * 64,
@@ -40,6 +41,13 @@ class ProductionPreflightTests(unittest.TestCase):
     def test_placeholder_jwt_is_rejected(self) -> None:
         env = self._environment()
         env["JWT_SECRET"] = "CHANGE_THIS_" + "x" * 40
+        with patch.dict(os.environ, env, clear=True):
+            with self.assertRaises(SystemExit):
+                production_preflight.main([])
+
+    def test_missing_game_server_token_is_rejected(self) -> None:
+        env = self._environment()
+        env.pop("WISE_CITY_GAME_SERVER_TOKEN")
         with patch.dict(os.environ, env, clear=True):
             with self.assertRaises(SystemExit):
                 production_preflight.main([])

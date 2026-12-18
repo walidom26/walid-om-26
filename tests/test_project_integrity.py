@@ -221,10 +221,13 @@ require((ROOT / "tests/test_world_expansion_runtime.gd").is_file(), "continuous 
 require("SECTOR_CENTERS" not in world_expansion_source and "_unload_sector" not in world_expansion_source, "retired sector unload architecture is absent")
 require('AMUSEMENT_ISLAND_CENTER := Vector3(1750.0, 0.0, 3850.0)' in world_expansion_source and 'func _create_amusement_island()' in world_expansion_source, "separate amusement island and dedicated access bridge are built")
 require('"airport_water_gap_m"' in world_expansion_source and '"port_water_gap_m"' in world_expansion_source and '"amusement_water_gap_m"' in world_expansion_source, "airport, port and amusement island water gaps are measured")
-require('func _create_ten_gang_headquarters()' in world_expansion_source and world_expansion_source.count('"id":"gang_hq_') == 10, "ten distinct gang headquarters are registered")
+require('func _create_six_gang_headquarters_and_four_safehouses()' in world_expansion_source and world_expansion_source.count('"id":"gang_hq_') == 10 and '"gang_safehouses"' in world_expansion_source, "six room-allocation headquarters and four auxiliary safehouses are registered")
 require(world_expansion_source.count('"gang", Vector3(') == 3, "exactly three capture territories are registered")
-require('Vector3(-4200,0,0)' in world_expansion_source and 'Vector3(0,0,-3200)' in world_expansion_source and 'Vector3(0,0,0)' in world_expansion_source, "capture squares are distributed across the port, northern mountain and city")
-require('"harbor_yard": (-4200.0, 0.0, 120.0)' in (ROOT / "backend/app/main.py").read_text(encoding="utf-8") and '"desert_relay": (0.0, -3200.0, 120.0)' in (ROOT / "backend/app/main.py").read_text(encoding="utf-8"), "backend capture validation uses the matching world coordinates")
+capture_builder_source = world_expansion_source.split("func _create_onestate_capture_points() -> void:", 1)[1].split("func _create_gang_influence_points", 1)[0]
+require('"center":Vector3(-3500.0, 0.0, -2700.0)' in capture_builder_source and '"center":Vector3(0.0, 0.0, 0.0)' in capture_builder_source and '"center":Vector3(-4200.0, 0.0, 0.0)' in capture_builder_source, "public capture centers are fixed at mountain, city and port")
+public_capture_rewards_source = (ROOT / "backend/app/v65_gang_rewards.py").read_text(encoding="utf-8")
+require('"mountain": (-3500.0, -2700.0, 45.0)' in public_capture_rewards_source and '"city": (0.0, 0.0, 37.5)' in public_capture_rewards_source and '"port": (-4200.0, 0.0, 50.0)' in public_capture_rewards_source, "backend public capture circles use the exact world centers and radii")
+require('"industrial_complex"' in public_capture_rewards_source and '"smuggling_route"' in public_capture_rewards_source and '"resource_yard"' in public_capture_rewards_source, "gang activity sites are distinct from public capture circles")
 print("Continuous metropolitan world static checks passed; Godot runtime and Android device validation remain external.")
 
 # Current continuous-world GLB audit: validate the actual assets referenced by its builder.
@@ -550,13 +553,13 @@ require("if not PermissionManager.debug_override_active:" in qa_panel and "Permi
 print("WISE CITY opt-in faction QA integrity checks passed.")
 
 
-# Gang turf capture has real orange world markers and calls the authoritative capture endpoint.
-require("func _build_gang_territory_zones()" in main_gd, "gang territory markers are created in the world")
-for territory in ["harbor_yard", "desert_relay", "north_market"]:
-    require(f'"key":"{territory}"' in main_gd, f"gang territory marker exists: {territory}")
-require('"gang_turf_capture"' in main_gd and "ApiClient.capture_gang_territory(territory_key)" in main_gd, "gang zone activation invokes server territory capture")
-require('Color("#FF6D00"), "gang", 3, "gang_turf"' in main_gd, "gang territory zones use orange rank-gated faction access")
-print("WISE CITY gang territory interaction integrity checks passed.")
+# Gang PvE activity sites are separate from the three fixed public capture circles.
+require("func _build_gang_activity_sites()" in main_gd, "independent gang activity sites are created in the world")
+for site in ["industrial_complex", "smuggling_route", "resource_yard"]:
+    require(f'"key":"{site}"' in main_gd, f"independent gang activity site exists: {site}")
+require('"gang_activity_site"' in main_gd and "ApiClient.v64_gang_activity_sites()" in main_gd, "gang activity markers open the authoritative activity catalog")
+require('"harbor_yard"' not in main_gd and '"desert_relay"' not in main_gd and '"north_market"' not in main_gd, "public capture circles are not duplicated as gang territories")
+print("WISE CITY gang activity and public capture separation checks passed.")
 
 
 # Commercial P2P trade marker opens the existing dual-confirmation garage workflow; theatre gets a yellow stage zone.

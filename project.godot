@@ -21,6 +21,7 @@ config/features=PackedStringArray("4.7")
 ContentPackages="*res://scripts/systems/content_package_downloader.gd"
 PermissionManager="*res://scripts/systems/permission_manager.gd"
 InteractionZones="*res://scripts/systems/interaction_zone_registry.gd"
+CaptureControlService="*res://scripts/systems/capture_control_service.gd"
 GameClock="*res://scripts/systems/game_clock.gd"
 
 GameCore="*res://scripts/systems/game_core.gd"
