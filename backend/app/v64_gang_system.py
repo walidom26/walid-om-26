@@ -48,9 +48,12 @@ SHOP = {
     "vehicle_livery_pack": {"currency": "treasury", "cost": 30000, "category": "vehicle"},
 }
 ACTIVITY_SITES = {
-    "industrial_complex": {"difficulty": "hard", "npc_profile": "armed_guards", "influence_band": "high"},
-    "smuggling_route": {"difficulty": "dangerous", "npc_profile": "rival_npc_gangs", "influence_band": "medium"},
-    "resource_yard": {"difficulty": "easy", "npc_profile": "security_patrol", "influence_band": "low"},
+    "industrial_complex": {"difficulty": "hard", "npc_profile": "armed_guards", "influence_band": "high",
+        "world_position": [-3150.0, 1250.0], "npc_count": 6, "minimum_seconds": 90},
+    "smuggling_route": {"difficulty": "dangerous", "npc_profile": "rival_npc_gangs", "influence_band": "medium",
+        "world_position": [-5600.0, 1300.0], "npc_count": 8, "minimum_seconds": 120},
+    "resource_yard": {"difficulty": "easy", "npc_profile": "security_patrol", "influence_band": "low",
+        "world_position": [1500.0, -2100.0], "npc_count": 4, "minimum_seconds": 60},
 }
 
 
