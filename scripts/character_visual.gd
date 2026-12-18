@@ -1013,12 +1013,13 @@ func _set_bone_rotation(bone_name: String, angle: float) -> void:
         skeleton.set_bone_pose_rotation(int(bone_ids[bone_name]), Quaternion(Vector3.RIGHT, angle))
 
 func _index_external_bones() -> void:
-    external_bones["left_leg"] = _find_external_bone(["L_Thigh", "LeftUpLeg", "LeftUpperLeg", "thigh_l"])
-    external_bones["right_leg"] = _find_external_bone(["R_Thigh", "RightUpLeg", "RightUpperLeg", "thigh_r"])
-    external_bones["left_calf"] = _find_external_bone(["L_Calf", "LeftLeg", "LeftLowerLeg", "calf_l"])
-    external_bones["right_calf"] = _find_external_bone(["R_Calf", "RightLeg", "RightLowerLeg", "calf_r"])
-    external_bones["left_arm"] = _find_external_bone(["L_Upperarm", "LeftArm", "LeftUpperArm", "upperarm_l"])
-    external_bones["right_arm"] = _find_external_bone(["R_Upperarm", "RightArm", "RightUpperArm", "upperarm_r"])
+    # Accept common Mixamo, Blender, Rigify and game-rig naming conventions.
+    external_bones["left_leg"] = _find_external_bone(["L_Thigh", "LeftUpLeg", "LeftUpperLeg", "thigh_l", "Thigh_L", "UpperLeg_L", "LeftLeg", "Left_Up_Leg", "Bip01_L_Thigh", "Bip001_L_Thigh", "thigh.L", "upper_leg.L", "leg_l"])
+    external_bones["right_leg"] = _find_external_bone(["R_Thigh", "RightUpLeg", "RightUpperLeg", "thigh_r", "Thigh_R", "UpperLeg_R", "RightLeg", "Right_Up_Leg", "Bip01_R_Thigh", "Bip001_R_Thigh", "thigh.R", "upper_leg.R", "leg_r"])
+    external_bones["left_calf"] = _find_external_bone(["L_Calf", "LeftLeg", "LeftLowerLeg", "calf_l", "Calf_L", "LowerLeg_L", "Shin_L", "shin.L", "lower_leg.L"])
+    external_bones["right_calf"] = _find_external_bone(["R_Calf", "RightLeg", "RightLowerLeg", "calf_r", "Calf_R", "LowerLeg_R", "Shin_R", "shin.R", "lower_leg.R"])
+    external_bones["left_arm"] = _find_external_bone(["L_Upperarm", "LeftArm", "LeftUpperArm", "upperarm_l", "UpperArm_L", "Arm_L", "upper_arm.L", "Bip01_L_UpperArm", "Bip001_L_UpperArm"])
+    external_bones["right_arm"] = _find_external_bone(["R_Upperarm", "RightArm", "RightUpperArm", "upperarm_r", "UpperArm_R", "Arm_R", "upper_arm.R", "Bip01_R_UpperArm", "Bip001_R_UpperArm"])
     external_bones["left_forearm"] = _find_external_bone(["L_Forearm", "LeftForeArm", "LeftLowerArm", "forearm_l"])
     external_bones["right_forearm"] = _find_external_bone(["R_Forearm", "RightForeArm", "RightLowerArm", "forearm_r"])
     external_bones["spine"] = _find_external_bone(["Spine2", "Spine1", "Spine", "spine_02"])
@@ -1039,12 +1040,24 @@ func _find_external_bone(candidates: Array[String]) -> int:
         var exact := external_skeleton.find_bone(candidate)
         if exact >= 0:
             return exact
+    var normalized_candidates: Array[String] = []
+    for candidate in candidates:
+        normalized_candidates.append(_normalize_external_bone_name(candidate))
     for bone_index in range(external_skeleton.get_bone_count()):
         var actual := external_skeleton.get_bone_name(bone_index).to_lower()
-        for candidate in candidates:
-            if actual == candidate.to_lower() or actual.ends_with(candidate.to_lower()):
+        var normalized_actual := _normalize_external_bone_name(actual)
+        for candidate_index in range(candidates.size()):
+            var candidate := candidates[candidate_index].to_lower()
+            if actual == candidate or actual.ends_with(candidate):
+                return bone_index
+            var normalized_candidate := normalized_candidates[candidate_index]
+            if normalized_actual == normalized_candidate or normalized_actual.ends_with(normalized_candidate):
                 return bone_index
     return -1
+
+
+func _normalize_external_bone_name(value: String) -> String:
+    return value.to_lower().replace("mixamorig:", "").replace(":", "").replace("_", "").replace("-", "").replace(".", "").replace(" ", "")
 
 func _resolve_external_bone_name(requested: String) -> String:
     if not external_skeleton:

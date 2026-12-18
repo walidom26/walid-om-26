@@ -110,6 +110,23 @@ func _run() -> void:
     hash_context.update(payload)
     var digest := hash_context.finish()
     var signature := test_crypto.sign(HashingContext.HASH_SHA256, digest, signing_key)
+    if signature.is_empty():
+        push_error("[ContentDeliveryTest] FAIL: RSA signing returned an empty signature")
+        quit(1)
+        return
+    if not public_key_pem.begins_with("-----BEGIN PUBLIC KEY-----"):
+        push_error("[ContentDeliveryTest] FAIL: generated public PEM has an unexpected header: " + public_key_pem.left(48))
+        quit(1)
+        return
+    var diagnostic_public_key := CryptoKey.new()
+    if diagnostic_public_key.load_from_string(public_key_pem, true) != OK:
+        push_error("[ContentDeliveryTest] FAIL: generated public PEM could not be imported")
+        quit(1)
+        return
+    if not test_crypto.verify(HashingContext.HASH_SHA256, digest, signature, diagnostic_public_key):
+        push_error("[ContentDeliveryTest] FAIL: direct RSA sign/verify round-trip failed")
+        quit(1)
+        return
     var signed_probe: Dictionary = unsigned_probe.duplicate(true)
     signed_probe["signature"] = {
         "algorithm": "rsa-pkcs1v15-sha256",

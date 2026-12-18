@@ -87,7 +87,7 @@ func _is_valid_server_url(url: String) -> bool:
 
 func configure_server(url: String) -> bool:
     var clean := url.strip_edges().trim_suffix("/")
-    if not clean.begins_with("https://"):
+    if not clean.begins_with("https://") and not clean.begins_with("http://"):
         return false
     if not _is_valid_server_url(clean):
         return false
@@ -633,6 +633,33 @@ func confirm_vehicle_sale_offer(offer_id: int) -> Error:
 func cancel_vehicle_sale_offer(offer_id: int) -> Error:
     if offer_id <= 0: return ERR_INVALID_PARAMETER
     return _send("vehicle_sale_cancel", "/vehicles/sale-offers/%d/cancel" % offer_id, HTTPClient.METHOD_POST, {}, true)
+
+func create_used_vehicle_listing(vehicle_id: int, price: int, duration_hours: int = 72) -> Error:
+    if vehicle_id <= 0 or price <= 1 or price > 10000000 or duration_hours < 1 or duration_hours > 168:
+        return ERR_INVALID_PARAMETER
+    return _send("used_market_create", "/vehicles/market-listings", HTTPClient.METHOD_POST, {"vehicle_id":vehicle_id,"price":price,"duration_hours":duration_hours}, true)
+
+func fetch_used_vehicle_market(model_id: String = "", min_price: int = 0, max_price: int = 0, limit: int = 50, offset: int = 0) -> Error:
+    if min_price < 0 or max_price < 0 or (max_price > 0 and min_price > max_price):
+        return ERR_INVALID_PARAMETER
+    var query := "?limit=" + str(clampi(limit, 1, 100)) + "&offset=" + str(clampi(offset, 0, 10000))
+    if not model_id.strip_edges().is_empty():
+        query += "&model_id=" + model_id.uri_encode()
+    if min_price > 0:
+        query += "&min_price=" + str(min_price)
+    if max_price > 0:
+        query += "&max_price=" + str(max_price)
+    return _send("used_market_list", "/vehicles/market-listings" + query, HTTPClient.METHOD_GET, {}, true)
+
+func buy_used_vehicle_listing(listing_id: int) -> Error:
+    if listing_id <= 0:
+        return ERR_INVALID_PARAMETER
+    return _send("used_market_buy", "/vehicles/market-listings/%d/buy" % listing_id, HTTPClient.METHOD_POST, {}, true)
+
+func cancel_used_vehicle_listing(listing_id: int) -> Error:
+    if listing_id <= 0:
+        return ERR_INVALID_PARAMETER
+    return _send("used_market_cancel", "/vehicles/market-listings/%d/cancel" % listing_id, HTTPClient.METHOD_POST, {}, true)
 func fetch_faction_vehicle_garage() -> Error:
     return _send("faction_vehicle_garage", "/factions/garage", HTTPClient.METHOD_GET, {}, true)
 func dispatch_faction_vehicle(model_id: String) -> Error:

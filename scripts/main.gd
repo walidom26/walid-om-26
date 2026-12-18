@@ -3235,6 +3235,7 @@ func _interior_offset_for_role(role: String) -> Vector3:
         "Motorcycle Dealership": offset_y = -1500.0
         "Sports Dealership": offset_y = -1650.0
         "Legendary Dealership": offset_y = -1800.0
+        "Commercial Dealership": offset_y = -3150.0
         "Theatre": offset_y = -1950.0
         "Mosque": offset_y = -2100.0
         "Government": offset_y = -2250.0
@@ -3362,7 +3363,7 @@ func _enter_interior(display_name: String, role: String, origin: Vector3) -> voi
         player.global_position = offset + Vector3(0,0.25,7.0)
         _set_status("سوق المركبات المستعملة — العروض والمزايدات ونقل الملكية تتم عبر الخادم.")
         return
-    if role in ["Standard Dealership", "Luxury Dealership", "Motorcycle Dealership", "Sports Dealership", "Legendary Dealership"]:
+    if role in ["Standard Dealership", "Luxury Dealership", "Motorcycle Dealership", "Sports Dealership", "Legendary Dealership", "Commercial Dealership"]:
         _build_dealership_interior(offset, role)
         player.global_position = offset + Vector3(0,0.25,11.0)
         _set_status("دخلت المعرض: " + display_name + " — اختر مركبة للمعاينة أو الشراء من البنك.")
@@ -3962,6 +3963,8 @@ func _showroom_models_for_role(role: String) -> Array[String]:
             return ["sport_coupe","grand_tourer","drag_coupe","track_day_coupe","rear_engine_sports_coupe"]
         "Legendary Dealership":
             return ["hypercar","spectral_gt_rs"]
+        "Commercial Dealership":
+            return ["delivery_van","city_bus","cargo_truck"]
     return []
 
 
@@ -4317,6 +4320,7 @@ func _interior_subtitle(role: String) -> String:
         "Police": return "الاستقبال • البلاغات • مكاتب الضباط"
         "Mosque": return "قاعة الصلاة"
         "Hospital": return "الاستقبال • العلاج"
+        "Commercial Dealership": return "فانات التوصيل • الحافلات • شاحنات البضائع"
         "Theatre": return "المسرح • المقاعد"
         "Auction Hall": return "منصة عرض المركبات"
         "Car Market": return "معرض المركبات"
