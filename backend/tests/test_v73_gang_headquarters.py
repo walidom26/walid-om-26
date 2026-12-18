@@ -129,6 +129,8 @@ def test_thirty_seventh_gang_cannot_be_assigned_a_private_room():
     _, headers = create_gang("capacity")
     with SessionLocal() as db:
         now = 1_800_000_000
+        # Previous tests may have allocated rooms; isolate the 36-capacity fixture.
+        db.execute(__import__("sqlalchemy").text("DELETE FROM v73_gang_hq_slots"))
         db.execute(__import__("sqlalchemy").text(
             "INSERT INTO v73_gang_hq_slots(gang_id,hq_no,room_no,assigned_at) VALUES(:g,:h,:r,:t)"
         ), [{"g": 90000 + i, "h": (i // 6) + 1, "r": (i % 6) + 1, "t": now} for i in range(36)])
