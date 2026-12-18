@@ -112,6 +112,7 @@ class RankChange(BaseModel):
 
 class DepositInput(BaseModel):
     amount: int = Field(gt=0, le=1_000_000)
+    reference: str = Field(min_length=12, max_length=160)
 
 
 class PurchaseInput(BaseModel):
@@ -251,12 +252,14 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
             raise HTTPException(404, "Player profile not found")
         if int(profile.cash) < data.amount:
             raise HTTPException(400, "Insufficient cash")
+        existing = db.scalar(select(GangLedger.id).where(GangLedger.reference == data.reference))
+        if existing:
+            return {"success": True, "duplicate": True}
         wallet = ensure_wallet(db, int(m["gang_id"]))
         profile.cash -= data.amount
         wallet.treasury += data.amount
-        reference = f"deposit:{m['gang_id']}:{account.id}:{secrets_token()}"
         db.add(GangLedger(gang_id=int(m["gang_id"]), actor_account_id=account.id, currency="treasury",
-                          amount=data.amount, reason="member_deposit", reference=reference, created_at=now()))
+                          amount=data.amount, reason="member_deposit", reference=data.reference, created_at=now()))
         db.add(WalletTransaction(account_id=account.id, amount=-data.amount, kind="gang_treasury", reason="V64 gang deposit"))
         audit(db, int(m["gang_id"]), account.id, "treasury.deposit", str(data.amount))
         db.commit()
@@ -272,10 +275,12 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
         if not target:
             raise HTTPException(404, "Gang member not found")
         old_rank = {"officer": "commander", "member": "fighter"}.get(str(target["rank"]), str(target["rank"]))
-        if RANKS.index(data.rank) <= RANKS.index(old_rank):
-            raise HTTPException(403, "Cannot promote a member to your own or higher authority")
-        if actor_rank != "leader" and data.rank == "leader":
-            raise HTTPException(403, "Only the gang leader may appoint a leader")
+        if RANKS.index(actor_rank) >= RANKS.index(old_rank):
+            raise HTTPException(403, "You cannot change an equal- or higher-ranked member")
+        if RANKS.index(data.rank) <= RANKS.index(actor_rank):
+            raise HTTPException(403, "You cannot grant your own or higher authority")
+        if data.rank == "leader":
+            raise HTTPException(403, "Leader ownership transfer requires a separate audited workflow")
         db.execute(__import__("sqlalchemy").text("UPDATE v24_gang_members SET rank=:r WHERE gang_id=:g AND account_id=:a"),
                    {"r": data.rank, "g": m["gang_id"], "a": data.target_account_id})
         audit(db, int(m["gang_id"]), account.id, "member.rank_change", f"{data.target_account_id}:{old_rank}->{data.rank};{data.reason}")
