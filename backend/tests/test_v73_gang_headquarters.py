@@ -167,9 +167,17 @@ def test_thirty_seventh_gang_cannot_be_assigned_a_private_room():
     _, headers = create_gang("capacity")
     with SessionLocal() as db:
         now = 1_800_000_000
+        occupied_rows = db.execute(__import__("sqlalchemy").text(
+            "SELECT hq_no,room_no FROM v73_gang_hq_slots"
+        )).all()
+        occupied = {(int(row[0]), int(row[1])) for row in occupied_rows}
+        available = [(hq, room) for hq in range(1, 7) for room in range(1, 7)
+                     if (hq, room) not in occupied]
+        assert len(available) >= 36 - len(occupied)
         db.execute(__import__("sqlalchemy").text(
             "INSERT INTO v73_gang_hq_slots(gang_id,hq_no,room_no,assigned_at) VALUES(:g,:h,:r,:t)"
-        ), [{"g": 90000 + i, "h": (i // 6) + 1, "r": (i % 6) + 1, "t": now} for i in range(36)])
+        ), [{"g": 90000 + i, "h": slot[0], "r": slot[1], "t": now}
+            for i, slot in enumerate(available[:36 - len(occupied)])])
         db.commit()
     denied = client.post("/v73/gangs/hq/enter", headers=headers)
     assert denied.status_code == 409
