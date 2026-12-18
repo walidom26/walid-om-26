@@ -1714,6 +1714,14 @@ func v65_server_capture_complete(zone_id: String, owner_kind: String, owner_key:
     var payload := {"event_id":capture_event_id,"zone_id":zone_id,"owner_kind":owner_kind,"owner_key":owner_key,"gang_id":gang_id if owner_kind == "gang" else null,"participant_account_ids":participant_account_ids}
     return _send("v65_capture_reward", "/internal/v65/capture/complete", HTTPClient.METHOD_POST, payload, false, PackedStringArray(["X-Wise-Game-Server-Token: " + server_token]))
 
+func v65_server_capture_state() -> Error:
+    if multiplayer.multiplayer_peer == null or not multiplayer.is_server():
+        return ERR_UNAUTHORIZED
+    var server_token := OS.get_environment("WISE_CITY_GAME_SERVER_TOKEN").strip_edges()
+    if server_token.length() < 32:
+        return ERR_UNAUTHORIZED
+    return _send("v65_server_capture_state", "/internal/v65/capture/state", HTTPClient.METHOD_GET, {}, false, PackedStringArray(["X-Wise-Game-Server-Token: " + server_token]))
+
 func v65_server_rewards_tick() -> Error:
     if multiplayer.multiplayer_peer == null or not multiplayer.is_server():
         return ERR_UNAUTHORIZED
