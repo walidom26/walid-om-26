@@ -161,3 +161,13 @@ def test_rank_change_and_shop_purchase_have_idempotent_audit_backing():
     assert "Idempotency reference was already used for another purchase" in backend
     assert "Leader ownership transfer requires a separate audited workflow" in backend
     assert "audit(db" in backend
+
+
+
+def test_gang_reward_tick_is_scheduled_only_by_authenticated_dedicated_server():
+    main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
+    assert "func _setup_gang_reward_scheduler()" in main
+    assert "gang_reward_tick_timer.wait_time = 60.0" in main
+    assert 'OS.get_environment("WISE_CITY_GAME_SERVER_TOKEN")' in main
+    assert "ApiClient.v65_server_rewards_tick()" in main
+    assert "gang_reward_tick_pending" in main
