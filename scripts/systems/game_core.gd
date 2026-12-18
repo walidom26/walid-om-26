@@ -259,6 +259,17 @@ func rotate_property_furniture_preview(property_id: String, degrees: float = 15.
     renderer.rotate_preview(degrees)
     return true
 
+func change_property_furniture_preview_room(property_id: String, room_id: String) -> Dictionary:
+    var renderer: Variant = property_furniture_renderers.get(property_id)
+    if not is_instance_valid(renderer):
+        return {"ok": false, "reason": "editor_not_ready"}
+    return renderer.change_preview_room(room_id)
+
+func scale_property_furniture_preview(property_id: String, delta: float = 0.1) -> Dictionary:
+    var renderer: Variant = property_furniture_renderers.get(property_id)
+    if not is_instance_valid(renderer):
+        return {"ok": false, "reason": "editor_not_ready"}
+    return renderer.adjust_preview_scale(delta)
 func confirm_property_furniture_preview(property_id: String) -> Dictionary:
     var renderer: Variant = property_furniture_renderers.get(property_id)
     if not is_instance_valid(renderer):
@@ -269,6 +280,11 @@ func cancel_property_furniture_preview(property_id: String) -> void:
     var renderer: Variant = property_furniture_renderers.get(property_id)
     if is_instance_valid(renderer):
         renderer.cancel_preview()
+func _refresh_property_furniture_renderer(property_id: String) -> void:
+    var renderer: Variant = property_furniture_renderers.get(property_id)
+    if is_instance_valid(renderer):
+        renderer.rebuild()
+
 func purchase_property_furniture(property_id: String, item_id: String, payment_method: String = "CASH") -> Dictionary:
     var actor_id := str(profile.get("name", "Citizen")).strip_edges()
     var accounts := {actor_id: {"cash": int(profile.get("cash", 0)), "bank": int(profile.get("bank", 0))}}
@@ -293,6 +309,7 @@ func place_property_furniture(property_id: String, item_id: String, room_id: Str
         if bool(result.get("ok", false)):
             add_audit("property furniture placed", property_id, item_id + " / " + room_id)
             save_local()
+            _refresh_property_furniture_renderer(property_id)
         return result
     return {"ok": false, "reason": "property_not_found"}
 
@@ -305,6 +322,7 @@ func move_property_furniture(property_id: String, furniture_uid: String, room_id
         if bool(result.get("ok", false)):
             add_audit("property furniture moved", property_id, furniture_uid)
             save_local()
+            _refresh_property_furniture_renderer(property_id)
         return result
     return {"ok": false, "reason": "property_not_found"}
 
@@ -317,6 +335,7 @@ func remove_property_furniture(property_id: String, furniture_uid: String) -> Di
         if bool(result.get("ok", false)):
             add_audit("property furniture removed", property_id, furniture_uid)
             save_local()
+            _refresh_property_furniture_renderer(property_id)
         return result
     return {"ok": false, "reason": "property_not_found"}
 
