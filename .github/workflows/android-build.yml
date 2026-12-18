@@ -543,6 +543,22 @@ jobs:
             exit 1
           fi
 
+      - name: Verify property ownership and finance rules
+        run: |
+          set -o pipefail
+          GODOT_BIN="$(find "$HOME/.local/share/godot/godot_executable" -maxdepth 1 -type f -name 'Godot*linux.x86_64' -print -quit)"
+          if [ -z "$GODOT_BIN" ]; then
+            echo "Godot executable was not found after export setup."
+            exit 1
+          fi
+          chmod +x "$GODOT_BIN"
+          "$GODOT_BIN" --headless --path . --script tests/test_property_system_runtime.gd 2>&1 | tee /tmp/godot-property-system.log
+          if grep -E '^(ERROR:|SCRIPT ERROR:|Parse Error:|\[PropertySystemTest\])' /tmp/godot-property-system.log; then
+            echo "Property domain runtime test failed."
+            exit 1
+          fi
+          grep -q "\[PropertySystemTest\] PASS" /tmp/godot-property-system.log
+
       - name: Verify purchasable property furniture and 3D rendering
         run: |
           set -o pipefail
