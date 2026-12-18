@@ -19,6 +19,9 @@ if APP_ENV == "production" and not DATABASE_URL.lower().startswith(("postgresql:
 _configured_jwt_secret = os.getenv("JWT_SECRET", "").strip()
 if APP_ENV == "production" and len(_configured_jwt_secret) < 32:
     raise RuntimeError("Production requires JWT_SECRET with at least 32 characters")
+_configured_game_server_token = os.getenv("WISE_CITY_GAME_SERVER_TOKEN", "").strip()
+if APP_ENV == "production" and len(_configured_game_server_token) < 32:
+    raise RuntimeError("Production requires WISE_CITY_GAME_SERVER_TOKEN with at least 32 characters")
 JWT_SECRET = _configured_jwt_secret or secrets.token_urlsafe(48)  # development-only fallback; production is fail-closed
 TOKEN_TTL = int(os.getenv("TOKEN_TTL_SECONDS", "86400"))
 if DATABASE_URL.startswith("sqlite"):
