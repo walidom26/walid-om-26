@@ -505,6 +505,8 @@ func _reason_ar(reason: String) -> String:
         "unknown_furniture": return "قطعة الأثاث غير موجودة في الكتالوج."
         "invalid_transform": return "الموقع أو الدوران أو الحجم خارج الحدود المسموحة."
         "placement_overlap": return "المكان قريب جداً من قطعة أخرى؛ اختر موضعاً مختلفاً."
+        "outside_room_bounds": return "حجم القطعة أو موقعها يتجاوز حدود الغرفة؛ حرّكها إلى الداخل أو اختر غرفة أوسع."
+        "invalid_room_dimensions": return "أبعاد الغرفة غير صالحة؛ راجع إعدادات مساحة العقار."
         "furniture_limit": return "وصل العقار إلى الحد الأقصى لعدد قطع الأثاث."
         "editor_not_ready": return "افتح داخل العقار أولاً حتى يتم تشغيل محرر الأثاث."
         "editor_actor_missing": return "تعذر تحديد مالك جلسة محرر الأثاث."
