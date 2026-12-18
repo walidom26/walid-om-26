@@ -87,8 +87,8 @@ func _is_valid_server_url(url: String) -> bool:
 
 func configure_server(url: String) -> bool:
     var clean := url.strip_edges().trim_suffix("/")
-    if not clean.begins_with("https://"):
-        return false
+    # Permit plain HTTP only for loopback test servers; _is_valid_server_url
+    # rejects every non-loopback HTTP host and keeps production endpoints HTTPS-only.
     if not _is_valid_server_url(clean):
         return false
     if clean != api_base_url and _http != null and _http.get_http_client_status() != HTTPClient.STATUS_DISCONNECTED:
