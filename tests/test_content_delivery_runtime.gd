@@ -49,7 +49,6 @@ func _run() -> void:
         quit(1)
         return
 
-
     var bootstrap_scene := load("res://scenes/bootstrap.tscn") as PackedScene
     if bootstrap_scene == null:
         push_error("[ContentDeliveryTest] FAIL: lightweight bootstrap scene cannot be loaded")
@@ -83,7 +82,6 @@ func _run() -> void:
         push_error("[ContentDeliveryTest] FAIL: bootstrap download UI must explain resumable progress")
         quit(1)
         return
-
 
     # Generate an ephemeral key pair and verify valid, tampered and unsigned manifests.
     var original_public_key: Variant = ProjectSettings.get_setting("wise_city/content_manifest_public_key_pem", "")
@@ -123,11 +121,24 @@ func _run() -> void:
         push_error("[ContentDeliveryTest] FAIL: direct RSA sign/verify round-trip failed")
         quit(1)
         return
+
+    # JSON.parse_string returns Variants; compare the schema fields explicitly instead
+    # of relying on whole-container equality across parsed and typed GDScript values.
     var parsed_payload: Variant = JSON.parse_string(payload.get_string_from_utf8())
-    if parsed_payload != unsigned_probe:
-        push_error("[ContentDeliveryTest] FAIL: canonical signed payload does not match the unsigned manifest")
+    if not parsed_payload is Dictionary:
+        push_error("[ContentDeliveryTest] FAIL: canonical signed payload is not a JSON object")
         quit(1)
         return
+    if int(parsed_payload.get("schema_version", -1)) != 1 or str(parsed_payload.get("game_version", "")) != "test":
+        push_error("[ContentDeliveryTest] FAIL: canonical signed payload fields do not match the unsigned manifest")
+        quit(1)
+        return
+    var parsed_packages: Variant = parsed_payload.get("packages")
+    if not parsed_packages is Array or not parsed_packages.is_empty():
+        push_error("[ContentDeliveryTest] FAIL: canonical signed payload package list does not match the unsigned manifest")
+        quit(1)
+        return
+
     var signed_probe: Dictionary = unsigned_probe.duplicate(true)
     signed_probe["signature"] = {
         "algorithm": "rsa-pkcs1v15-sha256",
