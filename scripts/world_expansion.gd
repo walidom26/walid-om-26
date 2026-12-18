@@ -1274,6 +1274,7 @@ func _create_gang_room_interior(anchor: Node3D, hq_no: int, room_no: int, center
 	_gang_room_box(room, "FrontLeftWall", Vector3(-9,4.5,10), Vector3(10,9,0.45), wall)
 	_gang_room_box(room, "FrontRightWall", Vector3(9,4.5,10), Vector3(10,9,0.45), wall)
 	_gang_room_box(room, "Ceiling", Vector3(0,9.1,0), Vector3(28,0.35,20), dark)
+	_create_gang_facility_access_layout(room, hq_no, room_no, wall, gold)
 	_gang_room_box(room, "GoldRearTrim", Vector3(0,8.7,-9.68), Vector3(27,0.12,0.12), gold, false)
 	_gang_room_asset(room, "res://assets/models/generated/interiors/executive_office_desk.glb", "LeaderExecutiveDesk", Vector3(0,0,-6.0), 1.0)
 	_gang_room_asset(room, "res://assets/models/generated/interiors/ergonomic_office_chair.glb", "LeaderErgonomicChair", Vector3(0,0,-8.0), 0.9)
@@ -1352,6 +1353,120 @@ func _create_gang_room_interior(anchor: Node3D, hq_no: int, room_no: int, center
 	light.light_energy = 1.7
 	light.omni_range = 24.0
 	room.add_child(light)
+
+
+
+func _create_gang_facility_access_layout(room: Node3D, hq_no: int, room_no: int,
+		wall_material: Material, gold_material: Material) -> void:
+	# Five secured bays behind a full-height partition; the sixth door is the HQ entrance.
+	var bay_centers: Array[float] = [-11.0, -5.5, 0.0, 5.5, 11.0]
+	var door_width := 2.35
+	var partition_z := -2.0
+	var wall_y := 4.5
+	var wall_height := 9.0
+	var cursor := -13.75
+	for center in bay_centers:
+		var opening_left := center - door_width * 0.5
+		if opening_left > cursor:
+			var width := opening_left - cursor
+			_gang_room_box(room, "FacilityPartition_%02d_%02d_%02d" % [hq_no, room_no, int(center + 20.0)],
+				Vector3((cursor + opening_left) * 0.5, wall_y, partition_z),
+				Vector3(width, wall_height, 0.38), wall_material)
+		cursor = center + door_width * 0.5
+	if cursor < 13.75:
+		_gang_room_box(room, "FacilityPartitionEnd_%02d_%02d" % [hq_no, room_no],
+			Vector3((cursor + 13.75) * 0.5, wall_y, partition_z),
+			Vector3(13.75 - cursor, wall_height, 0.38), wall_material)
+	for divider_index in range(4):
+		var divider_x := -8.25 + float(divider_index) * 5.5
+		_gang_room_box(room, "FacilityBayDivider_%02d_%02d_%02d" % [hq_no, room_no, divider_index],
+			Vector3(divider_x, wall_y, -6.0), Vector3(0.32, wall_height, 7.6), wall_material)
+	var facilities := [
+		["briefing", "door_briefing", -11.0],
+		["garage", "door_garage", -5.5],
+		["armory", "door_armory", 0.0],
+		["vault", "door_vault", 5.5],
+		["command_room", "door_command_room", 11.0]
+	]
+	for item in facilities:
+		_gang_room_create_facility_door(room, hq_no, room_no, str(item[0]), str(item[1]),
+			Vector3(float(item[2]) - door_width * 0.5, 0.15, partition_z),
+			door_width, 4.8, gold_material, Vector3(door_width * 0.5, 0.0, 1.55), 1.0)
+	_gang_room_create_facility_door(room, hq_no, room_no, "hq_entry", "door_hq_entry",
+		Vector3(-3.7, 0.15, 9.75), 7.4, 6.2, gold_material,
+		Vector3(3.7, 0.0, -1.55), -1.0)
+
+
+func _gang_room_create_facility_door(room: Node3D, hq_no: int, room_no: int,
+		facility_key: String, door_key: String, hinge_position: Vector3,
+		width: float, height: float, gold_material: Material,
+		marker_offset: Vector3, open_direction: float) -> Node3D:
+	var hinge := Node3D.new()
+	hinge.name = "FacilityDoor_%02d_%02d_%s" % [hq_no, room_no, door_key]
+	hinge.position = hinge_position
+	hinge.add_to_group("gang_facility_door")
+	hinge.set_meta("facility_key", facility_key)
+	hinge.set_meta("door_key", door_key)
+	hinge.set_meta("hq_no", hq_no)
+	hinge.set_meta("room_no", room_no)
+	hinge.set_meta("door_width", width)
+	hinge.set_meta("marker_offset", marker_offset)
+	var door_script := load("res://scripts/systems/gang_facility_door.gd") as Script
+	if door_script != null:
+		hinge.set_script(door_script)
+	if hinge.has_method("set"):
+		hinge.set("open_direction", open_direction)
+	var panel_center := Vector3(width * 0.5, height * 0.5, 0.0)
+	var metal := StandardMaterial3D.new()
+	metal.albedo_color = Color("#263445")
+	metal.metallic = 0.78
+	metal.roughness = 0.24
+	metal.clearcoat_enabled = true
+	metal.clearcoat = 0.65
+	metal.emission_enabled = true
+	metal.emission = Color("#8e7549")
+	metal.emission_energy_multiplier = 0.16
+	var panel := MeshInstance3D.new()
+	panel.name = "ArmoredDoorLeaf"
+	var panel_mesh := BoxMesh.new()
+	panel_mesh.size = Vector3(width, height, 0.22)
+	panel.mesh = panel_mesh
+	panel.position = panel_center
+	panel.material_override = metal
+	panel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	hinge.add_child(panel)
+	for trim_spec in [
+		[Vector3(0.05, height * 0.5, 0.14), Vector3(0.08, height, 0.08)],
+		[Vector3(width - 0.05, height * 0.5, 0.14), Vector3(0.08, height, 0.08)],
+		[Vector3(width * 0.5, height - 0.05, 0.14), Vector3(width, 0.08, 0.08)]
+	]:
+		var trim := MeshInstance3D.new()
+		var trim_mesh := BoxMesh.new()
+		trim_mesh.size = trim_spec[1]
+		trim.mesh = trim_mesh
+		trim.position = trim_spec[0]
+		trim.material_override = gold_material
+	hinge.add_child(trim)
+	var handle := MeshInstance3D.new()
+	handle.name = "GoldDoorHandle"
+	var handle_mesh := SphereMesh.new()
+	handle_mesh.radius = 0.11
+	handle_mesh.height = 0.22
+	handle.mesh = handle_mesh
+	handle.position = Vector3(width - 0.42, height * 0.48, 0.19)
+	handle.material_override = gold_material
+	hinge.add_child(handle)
+	var body := StaticBody3D.new()
+	body.name = "DoorLeafCollision"
+	var collider := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(width, height, 0.22)
+	collider.shape = shape
+	collider.position = panel_center
+	body.add_child(collider)
+	hinge.add_child(body)
+	room.add_child(hinge)
+	return hinge
 
 
 func _gang_room_asset(parent: Node3D, asset_path: String, node_name: String, local_position: Vector3, uniform_scale: float) -> void:
