@@ -1083,10 +1083,10 @@ func _create_ten_gang_headquarters() -> void:
 		{"id":"gang_hq_04","asset":"external/cc0_buildings/downtown_storefront_row.glb","position":Vector3(180,0,2680),"role":"primary"},
 		{"id":"gang_hq_05","asset":"external/cc0_buildings/modern_office_skyscraper.glb","position":Vector3(2680,0,2680),"role":"primary"},
 		{"id":"gang_hq_06","asset":"external/cc0_buildings/apartment_tower_block.glb","position":Vector3(-2320,0,-2320),"role":"primary"},
-		{"id":"gang_hq_07","asset":"external/cc0_buildings/art_deco_skyscraper.glb","position":Vector3(3900,0,-1600),"role":"satellite"},
-		{"id":"gang_hq_08","asset":"external/cc0_buildings/glass_skyscraper_tower.glb","position":Vector3(3900,0,800),"role":"satellite"},
-		{"id":"gang_hq_09","asset":"external/cc0_buildings/hotel_building.glb","position":Vector3(-3900,0,2800),"role":"satellite"},
-		{"id":"gang_hq_10","asset":"external/cc0_buildings/mid_rise_office_building.glb","position":Vector3(1200,0,-3900),"role":"satellite"}
+		{"id":"gang_hq_07","asset":"external/cc0_buildings/art_deco_skyscraper.glb","position":Vector3(180,0,-2320),"role":"satellite"},
+		{"id":"gang_hq_08","asset":"external/cc0_buildings/glass_skyscraper_tower.glb","position":Vector3(2680,0,180),"role":"satellite"},
+		{"id":"gang_hq_09","asset":"external/cc0_buildings/hotel_building.glb","position":Vector3(1430,0,1430),"role":"satellite"},
+		{"id":"gang_hq_10","asset":"external/cc0_buildings/mid_rise_office_building.glb","position":Vector3(-2320,0,1430),"role":"satellite"}
 	]
 	for venue in gang_hqs:
 		var venue_id := str(venue["id"])
