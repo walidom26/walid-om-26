@@ -4849,11 +4849,16 @@ def v22_set_door(property_id:int,data:V22DoorIn,account:Account=Depends(current_
     facility=db.execute(text("SELECT gang_id,status FROM v84_gang_facilities WHERE property_id=:property"),
         {"property":property_id}).mappings().first()
     if facility and facility["status"]=="active":
+        if int(prop.owner_account_id)!=int(facility["owner_id"]):
+            raise HTTPException(409,"Gang facility title owner changed; designation is suspended")
         membership=db.execute(text("""SELECT m.rank,COALESCE(a.rank_key,m.rank) AS effective_rank
-            FROM v24_gang_members m LEFT JOIN v73_gang_rank_assignments a
+            FROM v24_gang_members m
+            JOIN v24_gang_members facility_owner ON facility_owner.gang_id=m.gang_id
+                AND facility_owner.account_id=:owner AND facility_owner.active=1
+            LEFT JOIN v73_gang_rank_assignments a
             ON a.gang_id=m.gang_id AND a.account_id=m.account_id
             WHERE m.gang_id=:gang AND m.account_id=:actor AND m.active=1"""),
-            {"gang":facility["gang_id"],"actor":account.id}).mappings().first()
+            {"gang":facility["gang_id"],"owner":facility["owner_id"],"actor":account.id}).mappings().first()
         rank=str(membership["effective_rank"]) if membership else ""
         if rank=="officer": rank="captain"
         if rank=="member": rank="recruit"
@@ -4872,7 +4877,7 @@ def v22_list_doors(property_id:int,account:Account=Depends(current_account),db:S
     facility=db.execute(text("SELECT gang_id,status,owner_id FROM v84_gang_facilities WHERE property_id=:property"),
         {"property":property_id}).mappings().first()
     if facility and facility["status"]=="active":
-        permitted=db.execute(text("""SELECT 1 FROM v24_gang_members actor
+        permitted=int(prop.owner_account_id)==int(facility["owner_id"]) and db.execute(text("""SELECT 1 FROM v24_gang_members actor
             JOIN v24_gang_members owner ON owner.gang_id=actor.gang_id
             WHERE actor.gang_id=:gang AND actor.account_id=:actor AND actor.active=1
             AND owner.account_id=:owner AND owner.active=1 LIMIT 1"""),
