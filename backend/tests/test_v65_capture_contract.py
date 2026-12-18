@@ -121,7 +121,7 @@ def test_three_pve_activity_sites_are_physically_separate_from_public_capture_zo
     assert '"industrial_complex"' in world and '"smuggling_route"' in world and '"resource_yard"' in world
     assert 'root.set_meta("public_capture_point", false)' in world
     assert 'root.set_meta("gang_influence_point", false)' in world
-    assert '"gang_diamond_buyer"' in world
+    assert '"gang_diamond_sale"' in world
     assert "3400.0" in backend and "2400.0" in backend
 
 
