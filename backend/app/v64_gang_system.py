@@ -673,7 +673,6 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
     @app.post("/v64/gangs/shop/purchase")
     def gang_purchase(data: PurchaseInput, account=Depends(current_account), db=Depends(db_dep)):
         m, _ = require_member(db, account.id, "shop.purchase")
-        require_hq_location(db, account.id, int(m["gang_id"]))
         item = SHOP.get(data.item_key)
         if item is None:
             raise HTTPException(404, "Unknown gang shop item")
@@ -740,7 +739,6 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
     def gang_stock_withdraw(data: StockWithdrawInput, account=Depends(current_account), db=Depends(db_dep)):
         m, _ = require_member(db, account.id, "stock.withdraw")
         gang_id = int(m["gang_id"])
-        require_hq_location(db, account.id, gang_id)
         existing = db.scalar(select(GangStockWithdrawal).where(
             GangStockWithdrawal.reference == data.reference))
         if existing:
@@ -749,6 +747,7 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
                 return {"success": True, "duplicate": True, "item_key": data.item_key,
                         "quantity": data.quantity}
             raise HTTPException(409, "Idempotency reference was already used for another withdrawal")
+        require_hq_location(db, account.id, gang_id)
         # A conditional SQL update prevents two different concurrent requests from
         # withdrawing the same final stock units, including on SQLite deployments.
         changed = db.execute(__import__("sqlalchemy").text(
@@ -803,13 +802,13 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
     def gang_open_diamond_crate(data: CrateOpenInput, account=Depends(current_account), db=Depends(db_dep)):
         m, _ = require_member(db, account.id)
         gang_id = int(m["gang_id"])
-        require_hq_location(db, account.id, gang_id)
         existing = db.scalar(select(GangCrateEvent).where(GangCrateEvent.reference == data.reference))
         if existing:
             if existing.gang_id == gang_id and existing.account_id == account.id:
                 return {"success": True, "duplicate": True,
                         "reward_item": existing.reward_item, "quantity": existing.quantity}
             raise HTTPException(409, "Crate reference was already used by another transaction")
+        require_hq_location(db, account.id, gang_id)
         changed = db.execute(__import__("sqlalchemy").text(
             "UPDATE v64_gang_stock SET quantity=quantity-1,updated_at=:t "
             "WHERE gang_id=:g AND item_key='diamond_crate' AND quantity>=1"
@@ -918,7 +917,6 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
     @app.post("/v64/gangs/training/finish")
     def gang_training_finish(data: TrainingFinishInput, account=Depends(current_account), db=Depends(db_dep)):
         m, _ = require_member(db, account.id, "training.participate")
-        require_training_station(db, account.id, int(m["gang_id"]))
         session = db.scalar(select(GangTrainingSession).where(
             GangTrainingSession.session_id == data.session_id,
             GangTrainingSession.account_id == account.id,
@@ -928,6 +926,7 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
             raise HTTPException(404, "Training session not found")
         if session.status == "completed":
             return {"success": True, "duplicate": True}
+        require_training_station(db, account.id, int(m["gang_id"]))
         elapsed = max(0, now() - session.started_at)
         if elapsed < 30:
             raise HTTPException(409, "Complete at least 30 seconds of server-timed training")
