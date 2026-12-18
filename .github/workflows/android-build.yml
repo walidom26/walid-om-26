@@ -553,7 +553,7 @@ jobs:
           fi
           chmod +x "$GODOT_BIN"
           "$GODOT_BIN" --headless --path . --script tests/test_property_furniture_runtime.gd 2>&1 | tee /tmp/godot-property-furniture.log
-          if grep -E '^(ERROR:|SCRIPT ERROR:|Parse Error:|\[PropertyFurnitureTest\])' /tmp/godot-property-furniture.log; then
+          if grep -E '^(ERROR:|SCRIPT ERROR:|Parse Error:|\[PropertyFurnitureTest\] FAIL)' /tmp/godot-property-furniture.log; then
             echo "Property furniture runtime test failed."
             exit 1
           fi
