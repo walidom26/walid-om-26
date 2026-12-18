@@ -171,7 +171,8 @@ def test_rejoin_in_same_second_advances_membership_generation():
     assert accepted.status_code == 200, accepted.text
 
     with SessionLocal() as db:
-        new_joined_at = int(db.execute(text("""SELECT joined_at FROM v24_gang_members
+        membership = db.execute(text("""SELECT joined_at,membership_generation FROM v24_gang_members
             WHERE gang_id=:gang AND account_id=:member AND active=1"""),
-            {"gang": gang_id, "member": member_id}).scalar_one())
-    assert new_joined_at > old_joined_at
+            {"gang": gang_id, "member": member_id}).mappings().one()
+    assert int(membership["joined_at"]) > old_joined_at
+    assert int(membership["membership_generation"]) == 1
