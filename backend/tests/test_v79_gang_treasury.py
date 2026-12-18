@@ -40,6 +40,7 @@ def setup_gang():
             (gang_id,cash,diamonds,influence,room_level,store_level,vault_level,updated_at)
             VALUES(:g,250000,0,0,1,1,1,0)
             ON CONFLICT(gang_id) DO UPDATE SET cash=250000"""), {"g": gang_id})
+        db.execute(text("UPDATE profiles SET cash=0 WHERE account_id=:a"), {"a": member_id})
         db.commit()
     return gang_id, leader_id, leader_headers, member_id, member_headers
 
