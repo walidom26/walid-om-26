@@ -22,6 +22,7 @@ var leave_duration_option: OptionButton
 var leave_review_request_id := 0
 var leave_review_decision := "approve"
 var resignation_intent_id := 0
+var leave_intent_id := 0
 var _self_flow_busy := false
 var points_progress: ProgressBar
 var rank_ladder_column: VBoxContainer
@@ -307,12 +308,20 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
         else:
             status_label.text = "تعذر جلب حالة الإجازة: " + str(payload.get("detail", ""))
         return
-    if operation == "v42_faction_leave_request":
+    if operation == "v42_faction_leave_start":
+        if success:
+            leave_intent_id = int(payload.get("intent_id", 0))
+            _run_leave_request_countdown()
+        else:
+            _self_flow_busy = false
+            status_label.text = "تعذر بدء طلب الإجازة: " + str(payload.get("detail", "تعذر التنفيذ"))
+        return
+    if operation == "v42_faction_leave_confirm":
         _self_flow_busy = false
         if success:
             status_label.text = "تم إرسال طلب الإجازة إلى القائد ونوابه. انتظر قرارهم؛ لم تبدأ الإجازة بعد."
         else:
-            status_label.text = "تعذر إرسال طلب الإجازة: " + str(payload.get("detail", "تعذر التنفيذ"))
+            status_label.text = "تعذر تأكيد طلب الإجازة: " + str(payload.get("detail", "تعذر التنفيذ"))
         return
     if operation == "v42_faction_leave_requests":
         _render_leave_requests(success, payload)
@@ -575,8 +584,16 @@ func _begin_leave_request_wait() -> void:
     if _self_flow_busy:
         return
     _self_flow_busy = true
+    status_label.text = "جارٍ بدء مهلة طلب الإجازة الآمنة..."
+    var err := ApiClient.start_v42_faction_leave()
+    if err != OK:
+        _self_flow_busy = false
+        status_label.text = "تعذر بدء طلب الإجازة: " + str(err)
+
+
+func _run_leave_request_countdown() -> void:
     for remaining in range(20, 0, -1):
-        status_label.text = "قبل إرسال طلب الإجازة، انتظر %d ثانية..." % remaining
+        status_label.text = "قبل تأكيد طلب الإجازة، انتظر %d ثانية..." % remaining
         await get_tree().create_timer(1.0).timeout
     status_label.text = "انتهى الانتظار. أكد إرسال طلب الإجازة إلى القائد ونوابه."
     if self_initial_dialog.confirmed.is_connected(_start_self_resignation):
@@ -593,12 +610,16 @@ func _submit_leave_request() -> void:
     self_initial_dialog.confirmed.connect(_start_self_resignation)
     self_initial_dialog.title = "تأكيد طلب الاستقالة"
     self_initial_dialog.dialog_text = "هل أنت متأكد أنك تريد الاستقالة؟ ستبدأ مهلة انتظار 20 ثانية، وبعدها سيظهر تأكيد أخير قبل إنهاء عضويتك وإعادتك إلى الحالة المدنية."
-    var err := ApiClient.request_v42_faction_leave()
+    if leave_intent_id <= 0:
+        _self_flow_busy = false
+        status_label.text = "انتهت مهلة طلب الإجازة؛ ابدأ من جديد."
+        return
+    var err := ApiClient.confirm_v42_faction_leave(leave_intent_id)
     if err != OK:
         _self_flow_busy = false
-        status_label.text = "تعذر إرسال طلب الإجازة: " + str(err)
+        status_label.text = "تعذر إرسال تأكيد طلب الإجازة: " + str(err)
     else:
-        status_label.text = "جارٍ إرسال طلب الإجازة..."
+        status_label.text = "جارٍ تأكيد طلب الإجازة..."
 
 
 func _show_leave_requests() -> void:
