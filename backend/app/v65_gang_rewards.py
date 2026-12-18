@@ -18,6 +18,12 @@ from sqlalchemy import Integer, String, UniqueConstraint, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
+# Fixed public capture circles: (world_x, world_z, radius_m). These are not gang activity nodes.
+PUBLIC_CAPTURE_POINTS = {
+    "mountain": (0.0, -3200.0, 45.0),
+    "city": (0.0, 0.0, 37.5),
+    "port": (-4200.0, 0.0, 50.0),
+}
 PUBLIC_CAPTURE_REWARDS = {
     "mountain": {"cash": 15000, "influence": 5, "periodic_cash": 1500},
     "city": {"cash": 10000, "influence": 3, "periodic_cash": 1000},
@@ -214,7 +220,7 @@ def register_v65_gang_rewards(app: FastAPI, engine, SessionLocal, Profile, Walle
                              x_wise_game_server_token: str | None = Header(default=None)):
         require_game_server(x_wise_game_server_token)
         zone_id = data.zone_id.strip().lower()
-        if zone_id not in PUBLIC_CAPTURE_REWARDS:
+        if zone_id not in PUBLIC_CAPTURE_POINTS or zone_id not in PUBLIC_CAPTURE_REWARDS:
             raise HTTPException(400, "Unknown public capture zone")
         if data.owner_kind not in ("gang", "government"):
             raise HTTPException(400, "Invalid capture owner kind")
