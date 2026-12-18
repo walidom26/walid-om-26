@@ -1732,3 +1732,19 @@ func v64_gang_stock_withdraw(item_key: String, quantity: int, reference: String)
     if item_key.strip_edges().length() < 2 or quantity < 1 or quantity > 100 or reference.strip_edges().length() < 12:
         return ERR_INVALID_PARAMETER
     return _send("v64_gang_stock_withdraw", "/v64/gangs/stock/withdraw", HTTPClient.METHOD_POST, {"item_key":item_key,"quantity":quantity,"reference":reference}, true)
+
+
+func v64_gang_invite(account_id: int) -> Error:
+    if account_id <= 0:
+        return ERR_INVALID_PARAMETER
+    return _send("v64_gang_invite", "/v64/gangs/members/invite", HTTPClient.METHOD_POST, {"account_id":account_id}, true)
+
+func v64_gang_remove_member(account_id: int, reason: String) -> Error:
+    if account_id <= 0 or reason.strip_edges().length() < 5:
+        return ERR_INVALID_PARAMETER
+    return _send("v64_gang_remove_member", "/v64/gangs/members/remove", HTTPClient.METHOD_POST, {"target_account_id":account_id,"reason":reason.strip_edges()}, true)
+
+func v64_gang_transfer_leadership(account_id: int, reason: String) -> Error:
+    if account_id <= 0 or reason.strip_edges().length() < 8:
+        return ERR_INVALID_PARAMETER
+    return _send("v64_gang_leadership_transfer", "/v64/gangs/leader/transfer", HTTPClient.METHOD_POST, {"target_account_id":account_id,"reason":reason.strip_edges()}, true)
