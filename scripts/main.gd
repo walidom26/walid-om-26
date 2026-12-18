@@ -523,6 +523,15 @@ func _build_gang_activity_sites() -> void:
             if is_instance_valid(npc_visual):
                 npc_anchor.add_child(npc_visual)
             add_child(npc_anchor)
+        if key == "smuggling_route":
+            var buyer_position: Vector3 = site["position"] + Vector3(5.0, 0.0, 0.0)
+            var buyer_zone := INTERACTION_ZONE_CATALOG.make_custom_zone(
+                self, "GangRawDiamondBuyer", "تاجر الألماس الخام • بيع آمن للخزينة",
+                "gang_diamond_sale", Color("#D4AF37"), "gang", 1, "",
+                buyer_position, {"site_key":"smuggling_route"}, "D")
+            if is_instance_valid(buyer_zone):
+                buyer_zone.set("detection_radius", 3.5)
+                buyer_zone.set("zone_id", StringName("gang_raw_diamond_buyer"))
 
 func _on_interaction_zone_activated(zone_id: StringName, action_key: StringName, payload: Dictionary) -> void:
     if action_key == &"landmark_entry":
@@ -551,6 +560,15 @@ func _on_interaction_zone_activated(zone_id: StringName, action_key: StringName,
             var activity_error: Error = ApiClient.v64_gang_activity_sites()
             if activity_error != OK:
                 _set_status("تعذر تحميل أنشطة العصابات: " + error_string(activity_error))
+        return
+    if action_key == &"gang_diamond_sale":
+        if ApiClient.access_token.is_empty():
+            _set_status("بيع الألماس الخام يتطلب تسجيل الدخول وعضوية عصابة.")
+        else:
+            var sale_reference := "rawdiamond:%d:%d:%d" % [
+                int(Time.get_unix_time_from_system()), Time.get_ticks_usec(), randi()]
+            var sale_error: Error = ApiClient.v64_gang_sell_raw_diamonds(sale_reference)
+            _set_status("جارٍ التحقق من موقع تاجر الألماس وبيع الخام..." if sale_error == OK else "تعذر إرسال البيع: " + error_string(sale_error))
         return
     if str(action_key).begins_with("gang_room_"):
         if ApiClient.access_token.is_empty():
@@ -2570,6 +2588,9 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         "v64_gang_activity_sites":
             var sites: Variant = payload.get("sites", {})
             _set_status("مواقع أنشطة العصابات المستقلة: " + str(sites))
+        "v64_gang_diamond_sale":
+            _set_status("تم بيع %d ألماس خام وإضافة %d ألماس إلى خزينة العصابة." % [
+                int(payload.get("raw_diamonds_sold", 0)), int(payload.get("diamonds_earned", 0))])
         "v64_gang_shop":
             _ensure_gang_room_dashboard()
             gang_room_dashboard.call("show_shop", payload)
