@@ -250,6 +250,7 @@ func _step_zone(zone_id: String, delta: float) -> void:
 		if str(state["progress_team"]).is_empty():
 			state["progress_team"] = active_team
 			state["participants"] = {}
+			state["participant_seconds"] = {}
 			var active_participants: Dictionary = {}
 			for peer_id in players.keys():
 				if str(players[peer_id]) == active_team:
@@ -271,6 +272,7 @@ func _step_zone(zone_id: String, delta: float) -> void:
 						if account_id > 0:
 							takeover_participants[account_id] = true
 				state["participants"] = {active_team: takeover_participants}
+				state["participant_seconds"] = {}
 			return
 		if str(state["owner_team"]) == active_team and float(state["progress"]) >= 100.0:
 			return
@@ -297,6 +299,7 @@ func _step_zone(zone_id: String, delta: float) -> void:
 		state["progress_team"] = ""
 		state["capture_accumulator"] = 0.0
 		state["participants"] = {}
+		state["participant_seconds"] = {}
 
 
 func _capture_rate_multiplier(state: Dictionary, team_key: String, config: Dictionary) -> float:
