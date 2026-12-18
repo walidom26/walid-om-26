@@ -673,6 +673,18 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
         if getattr(wallet, balance_field) < item["cost"]:
             raise HTTPException(400, "Insufficient gang balance")
         setattr(wallet, balance_field, getattr(wallet, balance_field) - item["cost"])
+        if field == "treasury":
+            mirrored = db.execute(__import__("sqlalchemy").text(
+                "UPDATE v24_gangs SET treasury=treasury-:n WHERE id=:g AND treasury>=:n"
+            ), {"n": item["cost"], "g": int(m["gang_id"])})
+            if mirrored.rowcount != 1:
+                db.rollback()
+                raise HTTPException(409, "Legacy treasury mirror is out of sync; purchase cancelled")
+            db.execute(__import__("sqlalchemy").text(
+                "INSERT INTO v24_gang_ledger(gang_id,account_id,delta,reason,created_at) "
+                "VALUES(:g,:a,:d,:r,:t)"
+            ), {"g": int(m["gang_id"]), "a": account.id, "d": -item["cost"],
+                "r": "V64 gang shop:" + data.item_key, "t": now()})
         if is_stock_item:
             stock_key = str(item["stock_item"])
             stock = db.scalar(select(GangStock).where(
