@@ -12,6 +12,7 @@ var summary_label: Label
 var progression_label: Label
 var self_resign_button: Button
 var self_leave_button: Button
+var self_leave_status_button: Button
 var self_initial_dialog: ConfirmationDialog
 var self_final_dialog: ConfirmationDialog
 var leave_requests_button: Button
@@ -93,6 +94,10 @@ func _build_ui() -> void:
     self_leave_button.text = "طلب إجازة"
     self_leave_button.pressed.connect(_begin_leave_request_wait)
     self_actions.add_child(self_leave_button)
+    self_leave_status_button = Button.new()
+    self_leave_status_button.text = "حالة الإجازة"
+    self_leave_status_button.pressed.connect(_refresh_own_leave_status)
+    self_actions.add_child(self_leave_status_button)
     self_resign_button.visible = false
     self_leave_button.visible = false
     column.add_child(self_actions)
@@ -278,6 +283,24 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
         else:
             status_label.text = "لم تكتمل الاستقالة: " + str(payload.get("detail", "تعذر التنفيذ"))
         return
+    if operation == "v42_faction_leave_me":
+        if success:
+            var leave_status := str(payload.get("status", "none"))
+            if leave_status == "pending":
+                status_label.text = "طلب إجازتك قيد انتظار موافقة القائد أو أحد نوابه."
+            elif leave_status == "approved":
+                var ends_at := int(payload.get("ends_at", 0))
+                if ends_at > int(Time.get_unix_time_from_system()):
+                    status_label.text = "إجازتك معتمدة لمدة %d ساعة، وتنتهي عند الموعد المسجل." % int(payload.get("duration_hours", 0))
+                else:
+                    status_label.text = "انتهت إجازتك المعتمدة؛ يمكنك العودة إلى الدوام."
+            elif leave_status == "rejected":
+                status_label.text = "تم رفض طلب الإجازة. يمكنك تقديم طلب جديد لاحقاً."
+            else:
+                status_label.text = "لا يوجد طلب إجازة مسجل حالياً."
+        else:
+            status_label.text = "تعذر جلب حالة الإجازة: " + str(payload.get("detail", ""))
+        return
     if operation == "v42_faction_leave_request":
         _self_flow_busy = false
         if success:
@@ -403,6 +426,8 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
     var actor_rank := int(payload.get("actor_rank", -1))
     self_resign_button.visible = actor_rank >= 0
     self_leave_button.visible = actor_rank >= 0
+    self_leave_status_button.visible = actor_rank >= 0
+    _refresh_own_leave_status()
     leave_requests_button.visible = actor_rank >= 11
     if actor_rank >= 11:
         _show_leave_requests()
@@ -649,3 +674,9 @@ func _cancel_self_action_flow() -> void:
     self_initial_dialog.title = "تأكيد طلب الاستقالة"
     self_initial_dialog.dialog_text = "هل أنت متأكد أنك تريد الاستقالة؟ ستبدأ مهلة انتظار 20 ثانية، وبعدها سيظهر تأكيد أخير قبل إنهاء عضويتك وإعادتك إلى الحالة المدنية."
     status_label.text = "تم إلغاء العملية؛ لم تتغير عضويتك في الفصيل."
+
+
+func _refresh_own_leave_status() -> void:
+    var err := ApiClient.fetch_v42_faction_leave_status()
+    if err != OK:
+        status_label.text = "تعذر إرسال طلب تحديث حالة الإجازة: " + str(err)
