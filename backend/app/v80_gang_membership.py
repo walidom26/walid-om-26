@@ -209,17 +209,18 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
         # joined_at is a membership-generation marker. Keep it strictly
         # increasing even when a player leaves and rejoins within one second,
         # so old temporary grants and sessions cannot attach to the new tenure.
-        now = int(time.time())
+        request_now = int(time.time())
+        membership_joined_at = request_now
         if previous_membership:
-            now = max(now, int(previous_membership["joined_at"]) + 1)
+            membership_joined_at = max(request_now, int(previous_membership["joined_at"]) + 1)
         invite = one(db, """SELECT * FROM v24_gang_invites
             WHERE id=:id AND invitee_id=:actor AND status='pending' AND expires_at>:now""",
-            id=data.invite_id, actor=account.id, now=int(time.time()))
+            id=data.invite_id, actor=account.id, now=request_now)
         if not invite:
             raise HTTPException(404, "Pending invitation not found")
         claimed = db.execute(text("""UPDATE v24_gang_invites SET status='accepted'
             WHERE id=:id AND invitee_id=:actor AND status='pending' AND expires_at>:now"""),
-            {"id": data.invite_id, "actor": account.id, "now": now})
+            {"id": data.invite_id, "actor": account.id, "now": request_now})
         if claimed.rowcount != 1:
             raise HTTPException(409, "Invitation was already processed")
         membership = db.execute(text("""INSERT INTO v24_gang_members
@@ -228,7 +229,7 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
             ON CONFLICT(account_id) DO UPDATE SET gang_id=excluded.gang_id,
                 rank='member',joined_at=excluded.joined_at,active=1
             WHERE v24_gang_members.active=0"""),
-            {"gang": invite["gang_id"], "actor": account.id, "now": now})
+            {"gang": invite["gang_id"], "actor": account.id, "now": membership_joined_at})
         if membership.rowcount != 1:
             raise HTTPException(409, "Account membership changed; invitation cannot be accepted")
         db.execute(text("""UPDATE v24_gang_invites SET status='cancelled'
