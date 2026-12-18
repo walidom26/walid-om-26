@@ -682,6 +682,7 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
                     and existing.reason == "shop_purchase:" + data.item_key):
                 return {"success": True, "duplicate": True, "item_key": data.item_key}
             raise HTTPException(409, "Idempotency reference was already used for another purchase")
+        require_hq_location(db, account.id, int(m["gang_id"]))
         wallet = ensure_wallet(db, int(m["gang_id"]))
         is_stock_item = "stock_item" in item
         prior = db.scalar(select(GangUnlock.id).where(GangUnlock.gang_id == m["gang_id"], GangUnlock.item_key == data.item_key))
