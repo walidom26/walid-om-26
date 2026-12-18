@@ -225,20 +225,25 @@ def register_v77_gang_diplomacy(app, engine, current_account, db_dep):
         now = int(time.time())
         db.execute(text("""UPDATE v77_gang_wars SET status='expired',active_pair_key=NULL,
             closed_at=:n,closed_reason='request_expired'
-            WHERE left_gang_id=:l AND right_gang_id=:r AND status='pending' AND expires_at<=:n"""),
-            {"n": now, "l": left, "r": right})
+            WHERE status='pending' AND expires_at<=:n
+              AND (left_gang_id IN (:source,:target) OR right_gang_id IN (:source,:target))"""),
+            {"n": now, "source": gang["gang_id"], "target": target["id"]})
         db.execute(text("""UPDATE v77_gang_alliances SET status='expired',active_pair_key=NULL,ended_at=:n
-            WHERE left_gang_id=:l AND right_gang_id=:r AND status='pending' AND expires_at<=:n"""),
-            {"n": now, "l": left, "r": right})
+            WHERE status='pending' AND expires_at<=:n
+              AND (left_gang_id IN (:source,:target) OR right_gang_id IN (:source,:target))"""),
+            {"n": now, "source": gang["gang_id"], "target": target["id"]})
         db.execute(text("""UPDATE v77_gang_wars SET status='completed',active_pair_key=NULL,
             closed_at=:n,closed_reason='term_elapsed'
-            WHERE status='active' AND ends_at<=:n AND left_gang_id=:l AND right_gang_id=:r"""),
-            {"n": now, "l": left, "r": right})
+            WHERE status='active' AND ends_at<=:n
+              AND (left_gang_id IN (:source,:target) OR right_gang_id IN (:source,:target))"""),
+            {"n": now, "source": gang["gang_id"], "target": target["id"]})
         existing = one(db, """SELECT id,status FROM v77_gang_wars
-            WHERE left_gang_id=:l AND right_gang_id=:r AND active_pair_key IS NOT NULL""",
-            l=left, r=right)
+            WHERE active_pair_key IS NOT NULL
+              AND (left_gang_id IN (:source,:target) OR right_gang_id IN (:source,:target))
+            ORDER BY id DESC LIMIT 1""",
+            source=gang["gang_id"], target=target["id"])
         if existing:
-            raise HTTPException(409, "A war request or active war already exists")
+            raise HTTPException(409, "Each gang may participate in only one pending or active war at a time")
         try:
             inserted = db.execute(text("""INSERT INTO v77_gang_wars
                 (left_gang_id,right_gang_id,active_pair_key,status,proposed_by,created_at,expires_at)
