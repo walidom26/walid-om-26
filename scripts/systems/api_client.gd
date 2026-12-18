@@ -1583,6 +1583,11 @@ func cancel_v79_treasury_request(request_id: int) -> Error:
     return _send("v79_treasury_cancel", "/v79/gangs/treasury/cancel", HTTPClient.METHOD_POST,
         {"request_id":request_id}, true)
 
+func reject_v79_treasury_request(request_id: int) -> Error:
+    if request_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v79_treasury_reject", "/v79/gangs/treasury/reject", HTTPClient.METHOD_POST,
+        {"request_id":request_id}, true)
+
 func fetch_v73_gang_active_activity() -> Error:
     return _send("v73_gang_active_activity", "/v73/gangs/activities/active", HTTPClient.METHOD_GET, {}, true)
 
