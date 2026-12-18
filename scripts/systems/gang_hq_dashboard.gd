@@ -635,17 +635,21 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 			_status.text = "تم الشراء وإضافة العنصر إلى مخزون العصابة."
 		"v81_assets":
 			var stock: Array = payload.get("storage", []) if payload.get("storage", []) is Array else []
+			var custody: Array = payload.get("custody", []) if payload.get("custody", []) is Array else []
 			var fleet: Array = payload.get("fleet", []) if payload.get("fleet", []) is Array else []
 			var stock_lines: Array[String] = []
 			for item in stock.slice(0, 6):
 				stock_lines.append("%s ×%s — %s" % [str(item.get("item_key", "—")), str(item.get("quantity", 0)), str(item.get("location", "vault"))])
+			var custody_lines: Array[String] = []
+			for item in custody.slice(0, 5):
+				custody_lines.append("#%s | %s ×%s" % [str(item.get("account_id", "—")), str(item.get("item_key", "—")), str(item.get("quantity", 0))])
 			var fleet_lines: Array[String] = []
 			for vehicle in fleet.slice(0, 5):
 				fleet_lines.append("#%s %s | %s | المساهم #%s" % [str(vehicle.get("vehicle_id", "—")), str(vehicle.get("display_name", vehicle.get("model_id", "مركبة"))), str(vehicle.get("display_status", vehicle.get("status", "—"))), str(vehicle.get("contributor_id", "—"))])
 			var treasury: Dictionary = payload.get("treasury", {}) if payload.get("treasury", {}) is Dictionary else {}
-			_status.text = "ممتلكات العصابة V81 | الخزنة: %s نقداً / %s ألماس / %s نفوذ\nالمخزون: %d نوع/موقع | الأسطول: %d مركبة\n%s\n%s\nتنبيه: الملكية القانونية للمركبة تبقى للمساهم." % [
+			_status.text = "ممتلكات العصابة V81 | الخزنة: %s نقداً / %s ألماس / %s نفوذ\nالمخزون: %d نوع/موقع | العهد: %d | الأسطول: %d مركبة\n%s\nالعهد المسجلة:\n%s\n%s\nتنبيه: الملكية القانونية للمركبة تبقى للمساهم." % [
 				str(treasury.get("cash", 0)), str(treasury.get("diamonds", 0)), str(treasury.get("influence", 0)),
-				stock.size(), fleet.size(), "\n".join(stock_lines), "\n".join(fleet_lines)]
+				stock.size(), custody.size(), fleet.size(), "\n".join(stock_lines), "\n".join(custody_lines), "\n".join(fleet_lines)]
 		"v81_movements":
 			var events: Array = payload.get("events", []) if payload.get("events", []) is Array else []
 			var lines: Array[String] = []
