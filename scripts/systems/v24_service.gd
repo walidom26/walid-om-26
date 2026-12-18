@@ -46,3 +46,10 @@ func gang_ledger_v64(limit := 50) -> Error:
     return ApiClient.v64_gang_ledger(limit)
 func gang_activity_sites_v64() -> Error:
     return ApiClient.v64_gang_activity_sites()
+
+func gang_training_start_v64() -> Error:
+    return ApiClient.v64_gang_training_start()
+func gang_training_finish_v64(session_id: String) -> Error:
+    return ApiClient.v64_gang_training_finish(session_id)
+func gang_training_profile_v64() -> Error:
+    return ApiClient.v64_gang_training_me()
