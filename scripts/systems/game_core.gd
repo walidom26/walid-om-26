@@ -12,6 +12,7 @@ var settings := {"look_sensitivity":1.0,"weapon_sensitivity":1.0,"taser_sensitiv
 var auction := {"active":false,"vehicle_id":"","seller":"","current_bid":0,"highest_bidder":"","ends_at":0,"bids":[]}
 var dispatch_calls: Array[Dictionary] = []
 var chat_history: Array[Dictionary] = []
+var property_furniture_renderers: Dictionary = {}
 
 func _ready() -> void:
     load_local()
@@ -241,9 +242,33 @@ func attach_property_furniture_renderer(interior_root: Node3D, property_id: Stri
         interior_root.add_child(renderer)
         renderer.call("configure", property, str(profile.get("name", "Citizen")).strip_edges())
         renderer.property_changed.connect(save_local)
+        property_furniture_renderers[property_id] = renderer
         return renderer
     return null
 
+func begin_property_furniture_preview(property_id: String, item_id: String, room_id: String) -> Dictionary:
+    var renderer: Variant = property_furniture_renderers.get(property_id)
+    if not is_instance_valid(renderer):
+        return {"ok": false, "reason": "editor_not_ready"}
+    return renderer.begin_preview(item_id, room_id)
+
+func rotate_property_furniture_preview(property_id: String, degrees: float = 15.0) -> bool:
+    var renderer: Variant = property_furniture_renderers.get(property_id)
+    if not is_instance_valid(renderer) or not renderer.is_preview_active():
+        return false
+    renderer.rotate_preview(degrees)
+    return true
+
+func confirm_property_furniture_preview(property_id: String) -> Dictionary:
+    var renderer: Variant = property_furniture_renderers.get(property_id)
+    if not is_instance_valid(renderer):
+        return {"ok": false, "reason": "editor_not_ready"}
+    return renderer.confirm_preview()
+
+func cancel_property_furniture_preview(property_id: String) -> void:
+    var renderer: Variant = property_furniture_renderers.get(property_id)
+    if is_instance_valid(renderer):
+        renderer.cancel_preview()
 func purchase_property_furniture(property_id: String, item_id: String, payment_method: String = "CASH") -> Dictionary:
     var actor_id := str(profile.get("name", "Citizen")).strip_edges()
     var accounts := {actor_id: {"cash": int(profile.get("cash", 0)), "bank": int(profile.get("bank", 0))}}
