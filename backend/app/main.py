@@ -5281,6 +5281,6 @@ gang_security_presence_check = register_v76_gang_security(app, engine, current_a
 from app.v77_gang_seasons import register_v77_gang_seasons
 register_v77_gang_seasons(app, engine, current_account, db_dep)
  
-# V77: bilateral gang diplomacy, timed war declarations and idempotent weekly season settlement.
+# V77: bilateral gang diplomacy and timed war declarations (weekly seasons remain in v77_gang_seasons).
 from app.v77_gang_diplomacy import register_v77_gang_diplomacy
 register_v77_gang_diplomacy(app, engine, current_account, db_dep)
