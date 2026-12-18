@@ -185,8 +185,11 @@ def register_v84_gang_facilities(app, engine, current_account, db_dep):
         if not row:
             raise HTTPException(404, "Gang facility not found")
         reason = ""
-        allowed = row["status"] == "active"
-        if not allowed:
+        if data.action == "exit":
+            allowed = True
+            reason = "Safe exit"
+        elif row["status"] != "active":
+            allowed = False
             reason = "Facility is not active"
         elif not owner_still_valid(db, row):
             db.execute(text("""UPDATE v84_gang_facilities SET status='suspended'
@@ -195,10 +198,7 @@ def register_v84_gang_facilities(app, engine, current_account, db_dep):
             reason = "Facility owner is no longer an active gang member or legal owner"
         else:
             rank = member(db, row["gang_id"], account.id)
-            if data.action == "exit":
-                allowed = True
-                reason = "Safe exit"
-            elif rank is None:
+            if rank is None:
                 allowed = False
                 reason = "Active gang membership required"
             else:
