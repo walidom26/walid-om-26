@@ -183,11 +183,13 @@ func _build_ui() -> void:
     self_initial_dialog.title = "تأكيد طلب الاستقالة"
     self_initial_dialog.dialog_text = "هل أنت متأكد أنك تريد الاستقالة؟ ستبدأ مهلة انتظار 20 ثانية، وبعدها سيظهر تأكيد أخير قبل إنهاء عضويتك وإعادتك إلى الحالة المدنية."
     self_initial_dialog.confirmed.connect(_start_self_resignation)
+    self_initial_dialog.canceled.connect(_cancel_self_action_flow)
     add_child(self_initial_dialog)
     self_final_dialog = ConfirmationDialog.new()
     self_final_dialog.title = "التأكيد النهائي للاستقالة"
     self_final_dialog.dialog_text = "انتهت مهلة الانتظار. هل تؤكد الآن الاستقالة نهائياً؟ سيتم تسجيلها فوراً في دفتر سجل عملك."
     self_final_dialog.confirmed.connect(_confirm_self_resignation)
+    self_final_dialog.canceled.connect(_cancel_self_action_flow)
     add_child(self_final_dialog)
     leave_review_dialog = ConfirmationDialog.new()
     leave_review_dialog.title = "قرار طلب الإجازة"
@@ -634,3 +636,14 @@ func _submit_leave_decision() -> void:
     if err != OK:
         status_label.text = "تعذر إرسال قرار الإجازة: " + str(err)
 
+
+
+func _cancel_self_action_flow() -> void:
+    _self_flow_busy = false
+    if self_initial_dialog.confirmed.is_connected(_submit_leave_request):
+        self_initial_dialog.confirmed.disconnect(_submit_leave_request)
+    if not self_initial_dialog.confirmed.is_connected(_start_self_resignation):
+        self_initial_dialog.confirmed.connect(_start_self_resignation)
+    self_initial_dialog.title = "تأكيد طلب الاستقالة"
+    self_initial_dialog.dialog_text = "هل أنت متأكد أنك تريد الاستقالة؟ ستبدأ مهلة انتظار 20 ثانية، وبعدها سيظهر تأكيد أخير قبل إنهاء عضويتك وإعادتك إلى الحالة المدنية."
+    status_label.text = "تم إلغاء العملية؛ لم تتغير عضويتك في الفصيل."
