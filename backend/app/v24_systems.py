@@ -81,8 +81,20 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
             r=db.execute(text("INSERT INTO v24_gangs(name,tag,owner_account_id,headquarters_key,created_at) VALUES(:n,:t,:a,:h,:x) RETURNING id"), {"n":data.name.strip(),"t":data.tag.upper(),"a":account.id,"h":data.headquarters_key,"x":now()}).first()
             gid=r[0] if r else one(db,"SELECT id FROM v24_gangs WHERE owner_account_id=:a ORDER BY id DESC",a=account.id)["id"]
         except Exception: raise HTTPException(409,"Gang name or tag already exists")
-        db.execute(text("INSERT INTO v24_gang_members(gang_id,account_id,rank,joined_at) VALUES(:g,:a,'leader',:t)"), {'g': gid, 'a': account.id, 't': now()}); audit(db,account.id,"gang.create",gid,data.name); db.commit()
-        return {"gang_id":gid,"name":data.name,"rank":"leader"}
+        db.execute(text("INSERT INTO v24_gang_members(gang_id,account_id,rank,joined_at) VALUES(:g,:a,'leader',:t)"), {'g': gid, 'a': account.id, 't': now()})
+        # V64 room allocation is part of the same transaction as gang creation.
+        # The allocator derives the room from database availability, never from client input.
+        try:
+            from app.v64_gang_system import assign_room_and_wallet
+            hq_id, room_no = assign_room_and_wallet(db, int(gid))
+        except HTTPException:
+            db.rollback()
+            raise
+        except Exception:
+            db.rollback()
+            raise HTTPException(503, "Gang headquarters allocation failed")
+        audit(db,account.id,"gang.create",gid,data.name); db.commit()
+        return {"gang_id":gid,"name":data.name,"rank":"leader","headquarters":hq_id,"room":room_no}
     @router.get("/gangs/me")
     def my_gang(account=Depends(current_account),db=Depends(db_dep)):
         g=require_gang(db,account.id); members=many(db,"SELECT account_id,rank,joined_at FROM v24_gang_members WHERE gang_id=:g AND active=1 ORDER BY CASE rank WHEN 'leader' THEN 0 WHEN 'deputy' THEN 1 ELSE 2 END",g=g["id"])
