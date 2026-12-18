@@ -124,7 +124,9 @@ func show_stock(payload: Dictionary) -> void:
         row.add_child(withdraw)
 
 func _withdraw_stock(item_key: String) -> void:
-    var error := ApiClient.v64_gang_stock_withdraw(item_key, 1)
+    var reference := "gangstock:%d:%d:%d" % [
+        int(Time.get_unix_time_from_system()), Time.get_ticks_usec(), randi()]
+    var error := ApiClient.v64_gang_stock_withdraw(item_key, 1, reference)
     status_label.text = "جارٍ سحب المادة من المخزن..." if error == OK else "تعذر إرسال السحب: " + error_string(error)
 
 func show_ledger(rows: Array) -> void:
