@@ -54,6 +54,7 @@ var _airport_bridge_guardrail_segments := 0
 var _airport_bridge_guardrail_posts := 0
 var _gang_hq_entry_pending := false
 var _gang_hq_room_spawns: Dictionary = {}
+var _gang_hq_exit_spawns: Dictionary = {}
 
 
 func build_world() -> void:
@@ -1112,6 +1113,7 @@ func _create_gang_room_routing_anchors(hq: Node3D, venue_id: String) -> void:
 		anchor.set_meta("access_policy", "gang_id_server_authoritative")
 		var hq_no := int(venue_id.trim_prefix("gang_hq_"))
 		var room_position := Vector3(12000.0 + float(hq_no - 1) * 320.0, 0.0, 12000.0 + float(room_no - 1) * 48.0)
+		_gang_hq_exit_spawns[str(hq_no)] = hq.global_position + Vector3(0.0, 1.2, 30.0)
 		anchor.set_meta("destination_position", room_position + Vector3(0.0, 1.2, 0.0))
 		_gang_hq_room_spawns["%d:%d" % [hq_no, room_no]] = room_position + Vector3(0.0, 1.2, 0.0)
 		_create_gang_room_interior(anchor, hq_no, room_no, room_position)
@@ -1120,6 +1122,12 @@ func _create_gang_room_routing_anchors(hq: Node3D, venue_id: String) -> void:
 
 func get_gang_room_spawn(hq_no: int, room_no: int) -> Vector3:
 	return _gang_hq_room_spawns.get("%d:%d" % [hq_no, room_no], Vector3.ZERO)
+
+
+func _on_gang_room_exit_body_entered(body: Node3D, hq_no: int) -> void:
+	if body.is_in_group("local_player"):
+		body.global_position = _gang_hq_exit_spawns.get(str(hq_no), Vector3.ZERO)
+		body.velocity = Vector3.ZERO
 
 
 func _create_gang_hq_entry_trigger(hq: Node3D, venue_id: String, hq_position: Vector3) -> void:
@@ -1197,6 +1205,24 @@ func _create_gang_room_interior(anchor: Node3D, hq_no: int, room_no: int, center
 	_gang_room_box(room, "ArmoryRackA", Vector3(10.5,1.2,1.0), Vector3(3.0,2.4,0.5), gold)
 	_gang_room_box(room, "Wardrobe", Vector3(-10.5,1.4,6.5), Vector3(3.2,2.8,1.0), wall)
 	_gang_room_box(room, "TrainingMat", Vector3(0,0.08,3.0), Vector3(8.0,0.12,5.0), leather, false)
+	var exit_area := Area3D.new()
+	exit_area.name = "GangRoomExit"
+	exit_area.position = Vector3(0.0, 1.2, 8.6)
+	exit_area.collision_layer = 0
+	exit_area.collision_mask = 1
+	var exit_shape := CollisionShape3D.new()
+	var exit_box := BoxShape3D.new()
+	exit_box.size = Vector3(4.0, 2.5, 1.5)
+	exit_shape.shape = exit_box
+	exit_area.add_child(exit_shape)
+	exit_area.body_entered.connect(_on_gang_room_exit_body_entered.bind(hq_no))
+	room.add_child(exit_area)
+	var exit_label := Label3D.new()
+	exit_label.text = "خروج"
+	exit_label.position = Vector3(0.0, 2.8, 9.2)
+	exit_label.font_size = 22
+	exit_label.modulate = Color("#e6c27a")
+	room.add_child(exit_label)
 	_gang_room_box(room, "LeaderboardScreen", Vector3(0,3.6,-9.55), Vector3(6.0,2.5,0.16), screen, false)
 	_gang_room_box(room, "RewardPedestal", Vector3(7.0,0.65,6.8), Vector3(1.8,1.3,1.8), gold)
 	var emblem := Label3D.new()
