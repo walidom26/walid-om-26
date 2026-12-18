@@ -16,6 +16,7 @@ signal supply_crate_state_changed(crate_id: String, available: bool)
 const DECAY_INTERVAL_SECONDS := 3.0
 const DECAY_PERCENT := 1.0
 const CAPTURE_RATE_PERCENT := 1.0
+const MIN_CAPTURE_PARTICIPATION_SECONDS := 5.0
 const CAPTURE_FACTIONS := ["gang", "police", "army", "republican_guard", "ems"]
 
 var _zones: Dictionary = {}
@@ -46,6 +47,7 @@ func register_zone(config: Dictionary) -> void:
 		"decay_accumulator": 0.0,
 		"street_control": {},
 		"participants": {},
+		"participant_seconds": {},
 		"account_by_peer": {},
 		"team_metadata": {},
 		"capture_sequence": 0,
@@ -121,15 +123,15 @@ func player_enter_zone(zone_id: String, player_id: int, faction_id: String,
 		"gang_color": gang_color.strip_edges(),
 		"gang_logo": gang_logo.strip_edges()
 	}
-	# A government payout is limited to accounts that actually entered this public capture.
-	# Gang payouts are resolved from the authoritative membership table by the backend.
-	if account_id > 0 and (str(state["progress_team"]) == team_key
-			or (str(state["progress_team"]).is_empty() and float(state["progress"]) <= 0.0)):
-		var participants: Dictionary = state["participants"]
-		if not participants.has(team_key):
-			participants[team_key] = {}
-		participants[team_key][account_id] = true
-		state["participants"] = participants
+	# Participation time is accumulated only while the authenticated player is inside the active zone.
+	# A brief touch of the capture ring does not qualify for a government payout.
+	if account_id > 0:
+		var participant_seconds: Dictionary = state["participant_seconds"]
+		if not participant_seconds.has(team_key):
+			participant_seconds[team_key] = {}
+		if not participant_seconds[team_key].has(account_id):
+			participant_seconds[team_key][account_id] = 0.0
+		state["participant_seconds"] = participant_seconds
 	return true
 
 
@@ -235,6 +237,16 @@ func _step_zone(zone_id: String, delta: float) -> void:
 		_publish_capture_state(zone_id, state)
 	if team_count == 1:
 		var active_team := str(present_teams.keys()[0])
+		var participant_seconds: Dictionary = state["participant_seconds"]
+		if not participant_seconds.has(active_team):
+			participant_seconds[active_team] = {}
+		for peer_id in players.keys():
+			if str(players[peer_id]) != active_team:
+				continue
+			var account_id := int(state["account_by_peer"].get(int(peer_id), 0))
+			if account_id > 0:
+				participant_seconds[active_team][account_id] = float(participant_seconds[active_team].get(account_id, 0.0)) + delta
+		state["participant_seconds"] = participant_seconds
 		if str(state["progress_team"]).is_empty():
 			state["progress_team"] = active_team
 			state["participants"] = {}
@@ -355,9 +367,10 @@ func _complete_capture(zone_id: String, team_key: String, state: Dictionary) -> 
 	var reward: Dictionary = (state["reward"] as Dictionary).duplicate(true)
 	var owner_kind := "gang" if team_key.begins_with("gang:") else "government"
 	var participant_ids: Array = []
-	var participants: Dictionary = state["participants"].get(team_key, {})
-	for account_id in participants.keys():
-		participant_ids.append(int(account_id))
+	var participant_seconds: Dictionary = state["participant_seconds"].get(team_key, {})
+	for account_id in participant_seconds.keys():
+		if float(participant_seconds[account_id]) >= MIN_CAPTURE_PARTICIPATION_SECONDS:
+			participant_ids.append(int(account_id))
 	participant_ids.sort()
 	if owner_kind == "government":
 		capture_reward_distribution_requested.emit(zone_id, team_key, owner_kind, participant_ids, capture_event_id, reward)
