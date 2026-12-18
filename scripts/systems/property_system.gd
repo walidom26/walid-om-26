@@ -182,15 +182,22 @@ static func create_lease(property: Dictionary, owner_id: String, tenant_id: Stri
         return {"ok": false, "reason": "invalid_tenant"}
     if rent <= 0 or rent > MAX_RENT or duration_minutes < 1 or duration_minutes > MAX_LEASE_MINUTES:
         return {"ok": false, "reason": "invalid_lease_terms"}
-    if method not in ["CASH", "BANK"] or not accounts.has(tenant_id):
+    if method not in ["CASH", "BANK"]:
+        return {"ok": false, "reason": "invalid_payment_method"}
+    if not accounts.has(tenant_id) or not accounts.has(owner_id):
         return {"ok": false, "reason": "account_not_found"}
+    if not accounts[tenant_id] is Dictionary or not accounts[owner_id] is Dictionary:
+        return {"ok": false, "reason": "invalid_account"}
     var tenant: Dictionary = accounts[tenant_id]
+    var owner: Dictionary = accounts[owner_id]
     var field := "cash" if method == "CASH" else "bank"
     var balance := int(tenant.get(field, 0))
     if balance < rent:
         return {"ok": false, "reason": "insufficient_funds"}
     tenant[field] = balance - rent
+    owner[field] = int(owner.get(field, 0)) + rent
     accounts[tenant_id] = tenant
+    accounts[owner_id] = owner
     var end_at := int(Time.get_unix_time_from_system()) + duration_minutes * 60
     property["tenant_id"] = tenant_id
     property["lease_end_unix"] = end_at
@@ -305,8 +312,12 @@ static func transfer_sale(property: Dictionary, seller_id: String, buyer_id: Str
     var check := can_sell(property, seller_id, buyer_id, price)
     if not bool(check.get("ok", false)):
         return check
-    if method not in ["CASH", "BANK"] or not accounts.has(seller_id) or not accounts.has(buyer_id):
+    if method not in ["CASH", "BANK"]:
+        return {"ok": false, "reason": "invalid_payment_method"}
+    if not accounts.has(seller_id) or not accounts.has(buyer_id):
         return {"ok": false, "reason": "account_not_found"}
+    if not accounts[seller_id] is Dictionary or not accounts[buyer_id] is Dictionary:
+        return {"ok": false, "reason": "invalid_account"}
     var seller: Dictionary = accounts[seller_id]
     var buyer: Dictionary = accounts[buyer_id]
     var field := "cash" if method == "CASH" else "bank"
@@ -329,3 +340,96 @@ static func transfer_sale(property: Dictionary, seller_id: String, buyer_id: Str
     history.append({"seller_id": seller_id, "buyer_id": buyer_id, "price": price, "method": method, "at": int(Time.get_unix_time_from_system())})
     property["sales_history"] = history
     return {"ok": true, "price": price, "buyer_balance": buyer_balance - price, "seller_balance": seller_balance + price}
+
+
+static func create_utility_bill(property: Dictionary, actor_id: String, period_id: String, electricity: int, water: int, service_fee: int = 0) -> Dictionary:
+    if not _valid_property(property):
+        return {"ok": false, "reason": "property_not_found"}
+    _ensure_schema(property)
+    if actor_id != _owner_id(property) or period_id.strip_edges().is_empty():
+        return {"ok": false, "reason": "permission_denied"}
+    if electricity < 0 or water < 0 or service_fee < 0 or electricity + water + service_fee <= 0:
+        return {"ok": false, "reason": "invalid_bill"}
+    if electricity + water + service_fee > MAX_RENT:
+        return {"ok": false, "reason": "bill_limit"}
+    var bills: Array = property.get("utility_bills", [])
+    for bill in bills:
+        if str(bill.get("period_id", "")) == period_id:
+            return {"ok": false, "reason": "period_already_billed"}
+    bills.append({"period_id": period_id, "electricity": electricity, "water": water, "service_fee": service_fee, "total": electricity + water + service_fee, "paid": false, "created_at": int(Time.get_unix_time_from_system())})
+    while bills.size() > 24:
+        bills.pop_front()
+    property["utility_bills"] = bills
+    property["version"] = int(property.get("version", 0)) + 1
+    return {"ok": true, "total": electricity + water + service_fee}
+
+static func pay_utility_bill(property: Dictionary, payer_id: String, period_id: String, accounts: Dictionary) -> Dictionary:
+    if not _valid_property(property):
+        return {"ok": false, "reason": "property_not_found"}
+    _ensure_schema(property)
+    expire_lease(property)
+    if payer_id != _owner_id(property) and payer_id != str(property.get("tenant_id", "")):
+        return {"ok": false, "reason": "permission_denied"}
+    if not accounts.has(payer_id) or not accounts[payer_id] is Dictionary:
+        return {"ok": false, "reason": "account_not_found"}
+    var bills: Array = property.get("utility_bills", [])
+    for index in range(bills.size()):
+        var bill: Dictionary = bills[index]
+        if str(bill.get("period_id", "")) != period_id:
+            continue
+        if bool(bill.get("paid", false)):
+            return {"ok": false, "reason": "already_paid"}
+        var total := int(bill.get("total", 0))
+        var account: Dictionary = accounts[payer_id]
+        var cash := int(account.get("cash", 0))
+        var bank := int(account.get("bank", 0))
+        var field := "cash" if cash >= total else "bank"
+        var balance := cash if field == "cash" else bank
+        if total <= 0 or balance < total:
+            return {"ok": false, "reason": "insufficient_funds"}
+        account[field] = balance - total
+        accounts[payer_id] = account
+        bill["paid"] = true
+        bill["paid_by"] = payer_id
+        bill["paid_at"] = int(Time.get_unix_time_from_system())
+        bills[index] = bill
+        property["utility_bills"] = bills
+        property["version"] = int(property.get("version", 0)) + 1
+        return {"ok": true, "amount": total, "payment_method": field.to_upper()}
+    return {"ok": false, "reason": "bill_not_found"}
+
+static func set_sale_listing(property: Dictionary, owner_id: String, asking_price: int) -> Dictionary:
+    if not _valid_property(property) or owner_id != _owner_id(property):
+        return {"ok": false, "reason": "permission_denied"}
+    _ensure_schema(property)
+    expire_lease(property)
+    if asking_price <= 0 or asking_price > MAX_PRICE:
+        return {"ok": false, "reason": "invalid_price"}
+    if not str(property.get("tenant_id", "")).is_empty() or not property.get("occupants", []).is_empty():
+        return {"ok": false, "reason": "property_in_use"}
+    property["sale_listing"] = {"active": true, "asking_price": asking_price, "listed_at": int(Time.get_unix_time_from_system())}
+    property["version"] = int(property.get("version", 0)) + 1
+    return {"ok": true, "asking_price": asking_price}
+
+static func cancel_sale_listing(property: Dictionary, owner_id: String) -> Dictionary:
+    if not _valid_property(property) or owner_id != _owner_id(property):
+        return {"ok": false, "reason": "permission_denied"}
+    property["sale_listing"] = {"active": false, "asking_price": 0, "listed_at": 0}
+    property["version"] = int(property.get("version", 0)) + 1
+    return {"ok": true}
+
+static func get_property_finance_summary(property: Dictionary) -> Dictionary:
+    if not _valid_property(property):
+        return {}
+    _ensure_schema(property)
+    var bills: Array = property.get("utility_bills", [])
+    var unpaid := 0
+    var paid := 0
+    for bill in bills:
+        var amount := int(bill.get("total", 0))
+        if bool(bill.get("paid", false)):
+            paid += amount
+        else:
+            unpaid += amount
+    var listing: Dictionary = property.get("sale_listing", {})
+    return {"owner_id": _owner_id(property), "tenant_id": str(property.get("tenant_id", "")), "rent_price": int(property.get("rent_price", 0)), "lease_end_unix": int(property.get("lease_end_unix", 0)), "unpaid_utilities": unpaid, "paid_utilities": paid, "active_sale_listing": bool(listing.get("active", false)), "asking_price": int(listing.get("asking_price", 0))}
