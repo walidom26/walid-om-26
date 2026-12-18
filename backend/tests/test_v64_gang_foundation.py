@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.v64_gang_system import (
-    GangBase, GangRoom, GangWallet, GangLedger, RANKS, CAPABILITIES,
+    GangBase, GangRoom, GangWallet, GangLedger, GangStock, RANKS, CAPABILITIES,
     ACTIVITY_SITES, HEADQUARTERS_LAYOUT, ROOM_FEATURES, assign_room_and_wallet, calculate_training_award,
 )
 
@@ -87,3 +87,24 @@ def test_six_headquarters_each_have_six_private_rooms_and_all_required_features(
         "leader_office", "secure_treasury", "operations_board", "gang_shop",
         "weapon_storage", "wardrobe", "training_room", "leaderboards", "trophy_gallery",
     }.issubset(set(ROOM_FEATURES))
+
+
+
+def test_gang_stock_is_shared_and_has_unique_item_row_per_gang():
+    engine = make_db()
+    with Session(engine) as db:
+        db.add(GangStock(gang_id=14, item_key="smg_ammo", quantity=120, updated_at=1))
+        db.commit()
+        row = db.scalar(select(GangStock).where(
+            GangStock.gang_id == 14, GangStock.item_key == "smg_ammo"))
+        assert row.quantity == 120
+        with pytest.raises(IntegrityError):
+            with db.begin_nested():
+                db.add(GangStock(gang_id=14, item_key="smg_ammo", quantity=1, updated_at=2))
+                db.flush()
+
+
+def test_every_gang_rank_can_train_but_recruits_cannot_withdraw_stock():
+    assert all("training.participate" in CAPABILITIES[rank] for rank in RANKS)
+    assert "stock.withdraw" not in CAPABILITIES["recruit"]
+    assert all("stock.withdraw" in CAPABILITIES[rank] for rank in RANKS[:-1])
