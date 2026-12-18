@@ -1633,3 +1633,39 @@ func fetch_v53_public_businesses() -> Error:
 
 func fetch_v53_business_locations() -> Error:
     return _send("v53_business_locations", "/v53/businesses/locations", HTTPClient.METHOD_GET, {}, true)
+
+
+# V29 luxury identity, vehicle, faction career and property ownership documents.
+func fetch_v29_document_wallet() -> Error:
+    return _send("v29_document_wallet", "/v29/documents/me", HTTPClient.METHOD_GET, {}, true)
+
+func present_v29_document(document_type: String, vehicle_id: int = 0) -> Error:
+    if not ["identity", "driving_license", "vehicle_specs", "work_record", "property_ownership"].has(document_type):
+        return ERR_INVALID_PARAMETER
+    if document_type == "vehicle_specs" and vehicle_id <= 0:
+        return ERR_INVALID_PARAMETER
+    var body := {"document_type":document_type}
+    if vehicle_id > 0:
+        body["vehicle_id"] = vehicle_id
+    return _send("v29_document_present", "/v29/documents/present", HTTPClient.METHOD_POST, body, true)
+
+func request_v29_document(target_account_id: int, document_type: String, vehicle_id: int = 0) -> Error:
+    if target_account_id <= 0 or not ["identity", "driving_license", "vehicle_specs", "work_record", "property_ownership"].has(document_type):
+        return ERR_INVALID_PARAMETER
+    if document_type == "vehicle_specs" and vehicle_id <= 0:
+        return ERR_INVALID_PARAMETER
+    var body := {"target_account_id":target_account_id,"document_type":document_type}
+    if vehicle_id > 0:
+        body["vehicle_id"] = vehicle_id
+    return _send("v29_document_request", "/v29/documents/request", HTTPClient.METHOD_POST, body, true)
+
+func fetch_v29_document_requests() -> Error:
+    return _send("v29_document_requests", "/v29/documents/requests", HTTPClient.METHOD_GET, {}, true)
+
+func fetch_v29_outgoing_document_requests() -> Error:
+    return _send("v29_document_outgoing", "/v29/documents/outgoing", HTTPClient.METHOD_GET, {}, true)
+
+func decide_v29_document_request(request_id: int, decision: String) -> Error:
+    if request_id <= 0 or not ["approve", "reject"].has(decision):
+        return ERR_INVALID_PARAMETER
+    return _send("v29_document_decision", "/v29/documents/requests/%d/decision" % request_id, HTTPClient.METHOD_POST, {"decision":decision}, true)
