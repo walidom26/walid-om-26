@@ -219,8 +219,9 @@ def test_rejoining_member_does_not_reactivate_a_grant_from_the_previous_membersh
     with SessionLocal() as db:
         db.execute(text("UPDATE v24_gang_members SET active=0 WHERE account_id=:id"), {"id":member_id})
         db.commit()
-        db.execute(text("UPDATE v24_gang_members SET active=1,joined_at=:joined WHERE account_id=:id"),
-            {"id":member_id,"joined":int(time.time())+5})
+        db.execute(text("""UPDATE v24_gang_members SET active=1,joined_at=:joined,
+            membership_generation=membership_generation+1 WHERE account_id=:id"""),
+            {"id":member_id,"joined":int(time.time())})
         db.commit()
     assert authorize(member, "vault", "door_vault").json()["allowed"] is False
 
