@@ -198,8 +198,10 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
         item = STORE.get(data.item_key)
         if not item:
             raise HTTPException(404, "Unknown gang store item")
-        if not one(db, "SELECT gang_id FROM v73_gang_economy WHERE gang_id=:gang", gang=gang["gang_id"]):
-            raise HTTPException(409, "Gang economy is not initialized")
+        db.execute(text("""INSERT INTO v73_gang_economy
+            (gang_id,cash,diamonds,influence,updated_at)
+            VALUES(:gang,0,0,0,:now) ON CONFLICT(gang_id) DO NOTHING"""),
+            {"gang": gang["gang_id"], "now": int(time.time())})
         cost = {key: int(item[key]) * data.quantity for key in ("cash","diamonds","influence")}
         changed = db.execute(text("""UPDATE v73_gang_economy SET cash=cash-:cash,
             diamonds=diamonds-:diamonds,influence=influence-:influence,updated_at=:now
