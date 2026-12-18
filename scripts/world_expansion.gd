@@ -52,6 +52,8 @@ var _costa_vista_scenes: Dictionary = {}
 var _city_asset_serial := 0
 var _airport_bridge_guardrail_segments := 0
 var _airport_bridge_guardrail_posts := 0
+var _gang_hq_entry_pending := false
+var _gang_hq_room_spawns: Dictionary = {}
 
 
 func build_world() -> void:
@@ -1095,6 +1097,7 @@ func _create_six_gang_headquarters() -> void:
 		hq.set_meta("single_public_entrance", true)
 		hq.set_meta("gang_hq_safe_zone", true)
 		_create_gang_room_routing_anchors(hq, venue_id)
+		_create_gang_hq_entry_trigger(hq, venue_id, hq_position)
 		_create_gang_hq_parking(venue_id, hq_position + Vector3(42.0, 0.0, 34.0))
 
 
@@ -1107,7 +1110,144 @@ func _create_gang_room_routing_anchors(hq: Node3D, venue_id: String) -> void:
 		anchor.set_meta("venue_id", venue_id)
 		anchor.set_meta("room_no", room_no)
 		anchor.set_meta("access_policy", "gang_id_server_authoritative")
+		var hq_no := int(venue_id.trim_prefix("gang_hq_"))
+		var room_position := Vector3(12000.0 + float(hq_no - 1) * 320.0, 0.0, 12000.0 + float(room_no - 1) * 48.0)
+		anchor.set_meta("destination_position", room_position + Vector3(0.0, 1.2, 0.0))
+		_gang_hq_room_spawns["%d:%d" % [hq_no, room_no]] = room_position + Vector3(0.0, 1.2, 0.0)
+		_create_gang_room_interior(anchor, hq_no, room_no, room_position)
 		hq.add_child(anchor)
+
+
+func get_gang_room_spawn(hq_no: int, room_no: int) -> Vector3:
+	return _gang_hq_room_spawns.get("%d:%d" % [hq_no, room_no], Vector3.ZERO)
+
+
+func _create_gang_hq_entry_trigger(hq: Node3D, venue_id: String, hq_position: Vector3) -> void:
+	var entry := Area3D.new()
+	entry.name = "SingleGangEntrance_" + venue_id
+	entry.position = Vector3(0.0, 1.4, 20.0)
+	entry.monitoring = true
+	entry.monitorable = true
+	entry.collision_layer = 0
+	entry.collision_mask = 1
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(5.5, 3.0, 5.0)
+	shape.shape = box
+	entry.add_child(shape)
+	entry.body_entered.connect(_on_gang_hq_entry_body_entered.bind(venue_id))
+	hq.add_child(entry)
+	var sign := Label3D.new()
+	sign.name = "GangHQEntrySign"
+	sign.text = "مقر العصابات | دخول الأعضاء"
+	sign.position = Vector3(0.0, 4.2, 20.0)
+	sign.font_size = 22
+	sign.outline_size = 5
+	sign.modulate = Color("#e6c27a")
+	hq.add_child(sign)
+
+
+func _on_gang_hq_entry_body_entered(body: Node3D, venue_id: String) -> void:
+	if not body.is_in_group("local_player") or _gang_hq_entry_pending:
+		return
+	if not ApiClient.has_authenticated_session():
+		return
+	_gang_hq_entry_pending = true
+	var request_error: Error = ApiClient.enter_v73_gang_hq()
+	if request_error != OK:
+		_gang_hq_entry_pending = false
+		push_warning("[GangHQ] Entry request could not be started: " + str(request_error))
+
+
+func finish_gang_hq_entry() -> void:
+	_gang_hq_entry_pending = false
+
+
+func _create_gang_room_interior(anchor: Node3D, hq_no: int, room_no: int, center: Vector3) -> void:
+	var room := Node3D.new()
+	room.name = "LuxuryGangInterior_%02d_%02d" % [hq_no, room_no]
+	room.position = center
+	room.add_to_group("gang_private_room_interior")
+	room.set_meta("hq_no", hq_no)
+	room.set_meta("room_no", room_no)
+	room.set_meta("safe_zone", true)
+	room.set_meta("gang_id_server_authoritative", true)
+	anchor.add_child(room)
+	var dark := _gang_room_material(Color("#111925"), 0.72, 0.28)
+	var wall := _gang_room_material(Color("#202b39"), 0.58, 0.34)
+	var gold := _gang_room_material(Color("#c7a15a"), 0.72, 0.25, 0.45)
+	var leather := _gang_room_material(Color("#3b3027"), 0.22, 0.5)
+	var screen := _gang_room_material(Color("#123d46"), 0.18, 0.22, 0.25)
+	_gang_room_box(room, "MarbleFloor", Vector3(0,-0.18,0), Vector3(28,0.36,20), dark)
+	_gang_room_box(room, "RearWall", Vector3(0,4.5,-10), Vector3(28,9,0.45), wall)
+	_gang_room_box(room, "LeftWall", Vector3(-14,4.5,0), Vector3(0.45,9,20), wall)
+	_gang_room_box(room, "RightWall", Vector3(14,4.5,0), Vector3(0.45,9,20), wall)
+	_gang_room_box(room, "FrontLeftWall", Vector3(-9,4.5,10), Vector3(10,9,0.45), wall)
+	_gang_room_box(room, "FrontRightWall", Vector3(9,4.5,10), Vector3(10,9,0.45), wall)
+	_gang_room_box(room, "Ceiling", Vector3(0,9.1,0), Vector3(28,0.35,20), dark)
+	_gang_room_box(room, "GoldRearTrim", Vector3(0,8.7,-9.68), Vector3(27,0.12,0.12), gold, false)
+	_gang_room_box(room, "LeaderDesk", Vector3(0,1.15,-6.0), Vector3(5.8,1.15,1.8), leather)
+	_gang_room_box(room, "LeaderDeskGoldTrim", Vector3(0,1.72,-5.05), Vector3(5.9,0.10,0.12), gold, false)
+	_gang_room_box(room, "LeaderChair", Vector3(0,1.0,-8.0), Vector3(1.2,2.0,1.1), leather)
+	_gang_room_box(room, "GangVault", Vector3(-10.5,1.2,-6.0), Vector3(2.2,2.4,1.6), gold)
+	_gang_room_box(room, "VaultDoor", Vector3(-10.5,1.2,-5.15), Vector3(1.45,1.55,0.16), dark)
+	_gang_room_box(room, "ControlConsole", Vector3(10.5,1.1,-6.0), Vector3(2.6,1.8,1.4), wall)
+	_gang_room_box(room, "ControlDisplay", Vector3(10.5,2.25,-5.25), Vector3(2.1,1.0,0.12), screen, false)
+	_gang_room_box(room, "StoreCounter", Vector3(-10.5,0.85,1.0), Vector3(3.2,1.7,1.5), leather)
+	_gang_room_box(room, "ArmoryRackA", Vector3(10.5,1.2,1.0), Vector3(3.0,2.4,0.5), gold)
+	_gang_room_box(room, "Wardrobe", Vector3(-10.5,1.4,6.5), Vector3(3.2,2.8,1.0), wall)
+	_gang_room_box(room, "TrainingMat", Vector3(0,0.08,3.0), Vector3(8.0,0.12,5.0), leather, false)
+	_gang_room_box(room, "LeaderboardScreen", Vector3(0,3.6,-9.55), Vector3(6.0,2.5,0.16), screen, false)
+	_gang_room_box(room, "RewardPedestal", Vector3(7.0,0.65,6.8), Vector3(1.8,1.3,1.8), gold)
+	var emblem := Label3D.new()
+	emblem.name = "GangRoomEmblem"
+	emblem.text = "WISE CITY  |  GANG %02d" % [hq_no * 10 + room_no]
+	emblem.position = Vector3(0,6.5,-9.55)
+	emblem.font_size = 28
+	emblem.outline_size = 6
+	emblem.modulate = Color("#e6c27a")
+	room.add_child(emblem)
+	var light := OmniLight3D.new()
+	light.name = "LuxuryCeilingLight"
+	light.position = Vector3(0,7.6,0)
+	light.light_color = Color("#f4d49a")
+	light.light_energy = 1.7
+	light.omni_range = 24.0
+	room.add_child(light)
+
+
+func _gang_room_material(color: Color, metallic: float, roughness: float, emission: float = 0.0) -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.albedo_color = color
+	material.metallic = metallic
+	material.roughness = roughness
+	if emission > 0.0:
+		material.emission_enabled = true
+		material.emission = color
+		material.emission_energy_multiplier = emission
+	return material
+
+
+func _gang_room_box(parent: Node3D, label: String, local_position: Vector3, dimensions: Vector3, material: Material, collision: bool = true) -> void:
+	var visual := MeshInstance3D.new()
+	visual.name = label
+	var mesh := BoxMesh.new()
+	mesh.size = dimensions
+	visual.mesh = mesh
+	visual.position = local_position
+	visual.material_override = material
+	visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	parent.add_child(visual)
+	if collision:
+		var body := StaticBody3D.new()
+		body.name = label + "Collision"
+		var collider := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = dimensions
+		collider.shape = box
+		body.add_child(collider)
+		body.position = local_position
+		parent.add_child(body)
 
 
 func _create_gang_hq_parking(venue_id: String, center: Vector3) -> void:
