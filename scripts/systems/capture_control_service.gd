@@ -20,6 +20,7 @@ const MIN_CAPTURE_PARTICIPATION_SECONDS := 5.0
 const CAPTURE_FACTIONS := ["gang", "police", "army", "republican_guard", "ems"]
 
 var _zones: Dictionary = {}
+var _pending_owner_states: Dictionary = {}
 var _supply_crates: Dictionary = {}
 var _active_perks: Dictionary = {}
 var _next_rewards_tick_msec := 0
@@ -54,6 +55,11 @@ func register_zone(config: Dictionary) -> void:
 		"last_capture_event_id": "",
 		"reward": reward
 	}
+	if _pending_owner_states.has(zone_id):
+		var pending_state: Dictionary = _pending_owner_states[zone_id]
+		_pending_owner_states.erase(zone_id)
+		_apply_owner_state(zone_id, str(pending_state.get("team_key", "")),
+			pending_state.get("owner_metadata", {}), false)
 
 
 func bind_zone_area(area: Area3D, zone_id: String) -> void:
@@ -157,6 +163,50 @@ func set_street_control(zone_id: String, team_key: String, street_id: String, co
 		controls[team_key].erase(street_id)
 	_zones[zone_id]["street_control"] = controls
 	return true
+
+
+func apply_authoritative_state(zones: Array) -> void:
+	if not _is_authority():
+		return
+	for entry in zones:
+		if not entry is Dictionary:
+			continue
+		var zone_id := str(entry.get("zone_id", "")).strip_edges().to_lower()
+		var team_key := str(entry.get("owner_key", "")).strip_edges()
+		if zone_id.is_empty() or team_key.is_empty():
+			continue
+		_apply_owner_state(zone_id, team_key, entry.get("owner_metadata", {}), true)
+
+
+func _apply_owner_state(zone_id: String, team_key: String, owner_metadata: Dictionary, replicate: bool) -> void:
+	if not _zones.has(zone_id):
+		_pending_owner_states[zone_id] = {"team_key":team_key,"owner_metadata":owner_metadata.duplicate(true)}
+		return
+	var state: Dictionary = _zones[zone_id]
+	state["progress"] = 100.0
+	state["progress_team"] = team_key
+	state["owner_team"] = team_key
+	state["contested"] = false
+	state["participants"] = {}
+	state["participant_seconds"] = {}
+	state["team_metadata"][team_key] = owner_metadata.duplicate(true)
+	_zones[zone_id] = state
+	capture_progress_changed.emit(zone_id, 100.0, team_key, false)
+	var presentation := get_owner_presentation(zone_id)
+	capture_owner_presentation_changed.emit(
+		zone_id, str(presentation.get("owner_kind", "")), str(presentation.get("public_label", "")),
+		str(presentation.get("faction_id", "")), str(presentation.get("gang_id", "")),
+		str(presentation.get("gang_name", "")), str(presentation.get("gang_tag", "")),
+		str(presentation.get("gang_color", "")), str(presentation.get("gang_logo", "")))
+	if replicate and _is_authority():
+		rpc("_receive_capture_owner_state", zone_id, team_key, owner_metadata.duplicate(true))
+
+
+@rpc("authority", "call_remote", "reliable")
+func _receive_capture_owner_state(zone_id: String, team_key: String, owner_metadata: Dictionary) -> void:
+	if _is_authority():
+		return
+	_apply_owner_state(zone_id, team_key, owner_metadata, false)
 
 
 func get_owner_presentation(zone_id: String) -> Dictionary:
