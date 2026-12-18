@@ -11,6 +11,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker,
 from sqlalchemy.exc import IntegrityError
 from .server_directory import public_directory
 from .cluster_registry import ClusterRegistry
+from .v83_gang_vehicle_driving import (authorize_vehicle_lease, find_handover_booking, activate_shared_vehicle_lease, refresh_shared_vehicle_lease, close_shared_vehicle_lease)
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./wise_city_dev.db").strip()
 APP_ENV = os.getenv("APP_ENV", "development").strip().lower()
@@ -785,7 +786,9 @@ class VehicleDamageIn(BaseModel):
     lease_token: str = Field(min_length=32, max_length=64)
     damage: int = Field(gt=0, le=100)
     impact_speed: float = Field(ge=0, le=100)
-class VehicleLockIn(BaseModel): locked: bool
+class VehicleLockIn(BaseModel):
+    locked: bool
+    lease_token: Optional[str] = Field(default=None, min_length=32, max_length=64)
 class VehicleCustomizeIn(BaseModel):
     color: Optional[str] = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
     wheel_style: Optional[str] = Field(default=None, pattern=r"^(standard|sport|offroad|luxury|steel)$")
@@ -3218,13 +3221,27 @@ def service_vehicle(vehicle_id:int,data:VehicleServiceIn,account:Account=Depends
 @app.post("/vehicles/{vehicle_id}/spawn")
 def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
-    if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
+    if not row: raise HTTPException(404,"Owned vehicle not found")
+    now=int(time.time())
+    is_owner = int(row.owner_account_id) == int(account.id)
+    booking = None
+    if not is_owner:
+        booking = find_handover_booking(db, vehicle_id, account.id, row.owner_account_id, now)
+        if not booking:
+            raise HTTPException(404,"Vehicle owner-confirmed gang dispatch authorization not found")
+        if not row.stored:
+            raise HTTPException(409,"Vehicle is already outside its garage")
     active_auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(row.id),AuctionListing.status=="open"))
     if active_auction: raise HTTPException(409,"Cancel or settle the active vehicle auction before driving")
     impound=db.scalar(select(VehicleImpound).where(VehicleImpound.vehicle_id==row.id,VehicleImpound.released==False))
     if impound: raise HTTPException(403,"Vehicle is impounded")
-    now=int(time.time())
-    if not row.stored and row.lease_until>now: raise HTTPException(409,"Vehicle already has an active driving lease")
+    if is_owner and not row.stored and row.lease_until>now:
+        raise HTTPException(409,"Vehicle already has an active driving lease")
+    if is_owner:
+        db.execute(text("""UPDATE v83_gang_driver_leases SET status='expired',ended_at=:now,
+            end_reason='lease expired before owner dispatch'
+            WHERE vehicle_id=:vehicle AND status='active' AND expires_at<=:now"""),
+            {"vehicle":vehicle_id,"now":now})
     saved_position=db.get(PlayerState,account.id)
     requested_coordinates = (data.x, data.y, data.z) if data is not None else (None, None, None)
     if any(value is not None for value in requested_coordinates):
@@ -3237,15 +3254,20 @@ def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,accoun
     elif saved_position:
         row.world_x=saved_position.x+3.0; row.world_y=saved_position.y; row.world_z=saved_position.z; row.world_heading=saved_position.heading
     row.stored=False; row.locked=False; row.lease_token=secrets.token_hex(24); row.lease_until=now+90; row.last_state_at=now
+    if booking:
+        activate_shared_vehicle_lease(db, booking, row, account.id, row.lease_token, now)
     db.commit()
-    return {"success":True,"vehicle":vehicle_payload(row),"lease_token":row.lease_token,"lease_expires_at":row.lease_until,"model":VEHICLE_CATALOG.get(row.model_id,{})}
+    return {"success":True,"vehicle":vehicle_payload(row),"lease_token":row.lease_token,
+        "lease_expires_at":row.lease_until,"model":VEHICLE_CATALOG.get(row.model_id,{}),
+        "shared_driver":not is_owner,"legal_owner_account_id":row.owner_account_id}
 
 @app.post("/vehicles/{vehicle_id}/state")
 def save_owned_vehicle_state(vehicle_id:int,data:VehicleStateIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     now=int(time.time())
-    if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
-    if row.stored or not row.lease_token or not hmac.compare_digest(row.lease_token,data.lease_token) or row.lease_until<=now: raise HTTPException(409,"Driving lease is invalid or expired")
+    if not row: raise HTTPException(404,"Owned vehicle not found")
+    vehicle_actor = authorize_vehicle_lease(db,row,account.id,data.lease_token,now)
+    if not vehicle_actor: raise HTTPException(409,"Driving lease is invalid, expired or not authorized for this account")
     catalog=VEHICLE_CATALOG.get(row.model_id)
     if not catalog: raise HTTPException(400,"Unknown vehicle model")
     max_speed=float(catalog["max_speed"])*(1.0+0.06*row.engine_level+0.05*row.performance_level)
@@ -3260,6 +3282,8 @@ def save_owned_vehicle_state(vehicle_id:int,data:VehicleStateIn,account:Account=
     row.world_x,row.world_y,row.world_z=data.x,data.y,data.z; row.world_heading=data.heading
     row.odometer+=distance; row.fuel=max(0.0,row.fuel-fuel_used)
     row.last_state_at=now; row.last_reported_speed=data.speed; row.lease_until=now+90
+    if vehicle_actor == "driver":
+        refresh_shared_vehicle_lease(db,row,data.lease_token,now)
     _v64_progression["record_vehicle_distance"](db, account.id, distance)
     db.commit()
     return {"success":True,"vehicle_id":row.id,"position":{"x":row.world_x,"y":row.world_y,"z":row.world_z,"heading":row.world_heading},"fuel":round(row.fuel,2),"odometer":round(row.odometer,2),"lease_expires_at":row.lease_until}
@@ -3268,27 +3292,41 @@ def save_owned_vehicle_state(vehicle_id:int,data:VehicleStateIn,account:Account=
 def report_vehicle_collision(vehicle_id:int,data:VehicleDamageIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     now=int(time.time())
-    if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
-    if row.stored or not row.lease_token or not hmac.compare_digest(row.lease_token,data.lease_token) or row.lease_until<=now: raise HTTPException(409,"Driving lease is invalid or expired")
+    if not row: raise HTTPException(404,"Owned vehicle not found")
+    vehicle_actor = authorize_vehicle_lease(db,row,account.id,data.lease_token,now)
+    if not vehicle_actor: raise HTTPException(409,"Driving lease is invalid, expired or not authorized for this account")
     catalog=VEHICLE_CATALOG.get(row.model_id)
     if not catalog or data.impact_speed<8.0 or data.impact_speed>min(80.0,float(catalog["max_speed"])*1.1): raise HTTPException(400,"Impact speed exceeds the vehicle model limit")
     maximum=int(max(1.0,min(100.0,(data.impact_speed-7.0)*1.8)))
     if data.damage>maximum+2: raise HTTPException(400,"Reported collision damage exceeds the server limit")
     row.health=max(0,row.health-data.damage*10); row.last_state_at=now; row.lease_until=now+90
+    if vehicle_actor == "driver":
+        refresh_shared_vehicle_lease(db,row,data.lease_token,now)
     db.commit(); return {"success":True,"health":row.health,"damage":data.damage,"lease_expires_at":row.lease_until}
 
 @app.post("/vehicles/{vehicle_id}/store")
 def store_owned_vehicle(vehicle_id:int,data:LeaseTokenIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
-    if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
-    if row.stored or not row.lease_token or not hmac.compare_digest(row.lease_token,data.lease_token): raise HTTPException(409,"No matching active vehicle lease")
-    row.stored=True; row.locked=True; row.lease_token=None; row.lease_until=0; row.last_state_at=0
-    db.commit(); return {"success":True,"stored":True,"vehicle":vehicle_payload(row)}
+    if not row: raise HTTPException(404,"Owned vehicle not found")
+    vehicle_actor = authorize_vehicle_lease(db,row,account.id,data.lease_token,int(time.time()))
+    if not vehicle_actor: raise HTTPException(409,"No matching active vehicle lease for this account")
+    if vehicle_actor == "driver":
+        lease = db.execute(text("""SELECT booking_id FROM v83_gang_driver_leases
+            WHERE vehicle_id=:vehicle AND driver_id=:driver AND status='active'"""),
+            {"vehicle":vehicle_id,"driver":account.id}).mappings().first()
+        if not lease: raise HTTPException(409,"Delegated vehicle lease is no longer active")
+        close_shared_vehicle_lease(db,row,int(lease["booking_id"]),"released","driver returned vehicle to garage",int(time.time()))
+    else:
+        row.stored=True; row.locked=True; row.lease_token=None; row.lease_until=0; row.last_state_at=0
+    db.commit(); return {"success":True,"stored":True,"vehicle":vehicle_payload(row),"shared_driver":vehicle_actor=="driver"}
 
 @app.patch("/vehicles/{vehicle_id}/lock")
 def set_owned_vehicle_lock(vehicle_id:int,data:VehicleLockIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
-    row=db.get(OwnedVehicle,vehicle_id)
-    if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
+    row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
+    if not row: raise HTTPException(404,"Owned vehicle not found")
+    if int(row.owner_account_id) != int(account.id):
+        if not data.lease_token or not authorize_vehicle_lease(db,row,account.id,data.lease_token,int(time.time())):
+            raise HTTPException(403,"Only the legal owner or current delegated driver can change the vehicle lock")
     row.locked=data.locked; db.commit(); return {"success":True,"locked":row.locked}
 
 @app.patch("/vehicles/{vehicle_id}/customize")
@@ -5305,3 +5343,7 @@ register_v81_gang_assets(app, engine, current_account, db_dep)
 # V82: owner-consented gang fleet access grants and exclusive dispatch reservations.
 from app.v82_gang_fleet_access import register_v82_gang_fleet_access
 register_v82_gang_fleet_access(app, engine, current_account, db_dep)
+
+# V83: bind owner-confirmed gang dispatch reservations to the real vehicle lease routes.
+from app.v83_gang_vehicle_driving import register_v83_gang_vehicle_driving
+register_v83_gang_vehicle_driving(app, engine, current_account, db_dep)
