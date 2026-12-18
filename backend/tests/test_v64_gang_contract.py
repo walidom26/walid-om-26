@@ -82,6 +82,26 @@ def test_invitation_and_leadership_transfer_routes_match_the_game_client_contrac
 
 
 
+def test_member_management_routes_are_unique_and_require_headquarters_proximity():
+    source = (Path(__file__).resolve().parents[1] / "app/v64_gang_system.py").read_text(encoding="utf-8")
+    for route in (
+        '@app.post("/v64/gangs/members/invite")',
+        '@app.post("/v64/gangs/members/remove")',
+        '@app.post("/v64/gangs/leader/transfer")',
+    ):
+        assert source.count(route) == 1
+    invite = source.split('@app.post("/v64/gangs/members/invite")', 1)[1].split(
+        '@app.post("/v64/gangs/leader/transfer")', 1)[0]
+    transfer = source.split('@app.post("/v64/gangs/leader/transfer")', 1)[1].split(
+        '@app.post("/v64/gangs/members/rank")', 1)[0]
+    remove = source.split('@app.post("/v64/gangs/members/remove")', 1)[1].split(
+        '@app.get("/v64/gangs/shop")', 1)[0]
+    assert 'require_hq_location(db, account.id, int(m["gang_id"]))' in invite
+    assert 'require_hq_location(db, account.id, int(m["gang_id"]))' in transfer
+    assert 'require_hq_location(db, account.id, int(m["gang_id"]))' in remove
+    assert 'UPDATE v24_gangs SET owner_account_id=:a WHERE id=:g' in transfer
+
+
 def test_gang_entry_requires_authoritative_proximity_to_a_real_hq():
     source = (Path(__file__).resolve().parents[1] / "app/v64_gang_system.py").read_text(encoding="utf-8")
     assert "HQ_WORLD_POSITIONS" in source
