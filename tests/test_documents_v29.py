@@ -82,3 +82,8 @@ for method in ["start_v42_self_resignation", "confirm_v42_self_resignation",
                "decide_v42_faction_leave_request"]:
     assert f"func {method}(" in api_client
 print("PASS: self-resignation double confirmation, 20-second delay, leader/deputy vacation approvals and 12h/24h/3d durations")
+
+assert "faction_leaves" not in faction_v42
+assert "member.on_duty" in faction_v42 and "active_leave" in faction_v42
+assert "fetch_v42_faction_leave_status" in api_client
+assert "self_leave_status_button" in faction_ui and "v42_faction_leave_me" in faction_ui
