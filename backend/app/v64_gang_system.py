@@ -124,6 +124,23 @@ class TrainingFinishInput(BaseModel):
     session_id: str = Field(min_length=12, max_length=64)
 
 
+def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
+    """Assign the first available private room and initialize the gang wallet in the caller transaction."""
+    room = db.scalar(select(GangRoom).where(GangRoom.gang_id == gang_id))
+    if room is None:
+        room = db.scalar(select(GangRoom).where(GangRoom.gang_id.is_(None))
+                         .order_by(GangRoom.hq_id, GangRoom.room_no).with_for_update().limit(1))
+        if room is None:
+            raise HTTPException(409, "All 36 gang rooms are occupied")
+        room.gang_id = gang_id
+        room.assigned_at = int(time.time())
+    wallet = db.get(GangWallet, gang_id)
+    if wallet is None:
+        db.add(GangWallet(gang_id=gang_id, treasury=0, diamonds=0, influence=0))
+    db.flush()
+    return int(room.hq_id), int(room.room_no)
+
+
 def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_dep, Profile, WalletTransaction) -> None:
     GangBase.metadata.create_all(engine)
     now = lambda: int(time.time())
