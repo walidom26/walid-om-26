@@ -1132,6 +1132,16 @@ func activate_gang_room(hq_no: int, room_no: int) -> void:
 		room.visible = active
 
 
+func _on_gang_safe_zone_body_entered(body: Node3D) -> void:
+	if body.is_in_group("local_player"):
+		body.set_meta("gang_safe_zone", true)
+
+
+func _on_gang_safe_zone_body_exited(body: Node3D) -> void:
+	if body.is_in_group("local_player"):
+		body.set_meta("gang_safe_zone", false)
+
+
 func _on_gang_room_exit_body_entered(body: Node3D, hq_no: int) -> void:
 	if body.is_in_group("local_player"):
 		body.global_position = _gang_hq_exit_spawns.get(str(hq_no), Vector3.ZERO)
@@ -1214,6 +1224,19 @@ func _create_gang_room_interior(anchor: Node3D, hq_no: int, room_no: int, center
 	room.set_meta("safe_zone", true)
 	room.set_meta("gang_id_server_authoritative", true)
 	add_child(room)
+	var safe_area := Area3D.new()
+	safe_area.name = "GangRoomSafeZone"
+	safe_area.position = Vector3(0.0, 4.0, 0.0)
+	safe_area.collision_layer = 0
+	safe_area.collision_mask = 1
+	var safe_shape := CollisionShape3D.new()
+	var safe_box := BoxShape3D.new()
+	safe_box.size = Vector3(27.0, 8.0, 19.0)
+	safe_shape.shape = safe_box
+	safe_area.add_child(safe_shape)
+	safe_area.body_entered.connect(_on_gang_safe_zone_body_entered)
+	safe_area.body_exited.connect(_on_gang_safe_zone_body_exited)
+	room.add_child(safe_area)
 	var dark := _gang_room_material(Color("#111925"), 0.72, 0.28)
 	var wall := _gang_room_material(Color("#202b39"), 0.58, 0.34)
 	var gold := _gang_room_material(Color("#c7a15a"), 0.72, 0.25, 0.45)
@@ -1238,6 +1261,43 @@ func _create_gang_room_interior(anchor: Node3D, hq_no: int, room_no: int, center
 	_gang_room_box(room, "ControlConsoleBase", Vector3(10.5,0.65,-6.0), Vector3(2.0,0.25,1.2), wall)
 	_gang_room_box(room, "ArmoryDisplayRail", Vector3(10.5,2.5,1.0), Vector3(3.0,0.12,0.18), gold, false)
 	_gang_room_box(room, "TrainingMat", Vector3(0,0.08,3.0), Vector3(8.0,0.12,5.0), leather, false)
+	var target_materials: Array[Material] = [
+		_gang_room_material(Color("#d9d9d2"), 0.1, 0.4),
+		_gang_room_material(Color("#b84b42"), 0.15, 0.35),
+		_gang_room_material(Color("#252a32"), 0.35, 0.3)
+	]
+	for target_index in range(3):
+		var target_root := Node3D.new()
+		target_root.name = "TrainingTarget_%02d" % (target_index + 1)
+		target_root.position = Vector3(float(target_index - 1) * 4.0, 2.7, -8.6)
+		if target_index == 1:
+			target_root.add_to_group("gang_training_moving_target")
+		room.add_child(target_root)
+		var target_board := MeshInstance3D.new()
+		var target_disc := CylinderMesh.new()
+		target_disc.top_radius = 0.9
+		target_disc.bottom_radius = 0.9
+		target_disc.height = 0.14
+		target_board.mesh = target_disc
+		target_board.rotation.x = PI * 0.5
+		target_board.material_override = target_materials[0]
+		target_root.add_child(target_board)
+		var bullseye := MeshInstance3D.new()
+		var center_disc := CylinderMesh.new()
+		center_disc.top_radius = 0.28
+		center_disc.bottom_radius = 0.28
+		center_disc.height = 0.16
+		bullseye.mesh = center_disc
+		bullseye.rotation.x = PI * 0.5
+		bullseye.position.z = -0.025
+		bullseye.material_override = target_materials[1]
+		target_root.add_child(bullseye)
+	if room.visible:
+		var moving_target := room.get_node_or_null("TrainingTarget_02")
+		if is_instance_valid(moving_target):
+			var tween := create_tween().set_loops()
+			tween.tween_property(moving_target, "position:x", 4.0, 2.0).from(-4.0)
+			tween.tween_property(moving_target, "position:x", -4.0, 2.0)
 	var exit_area := Area3D.new()
 	exit_area.name = "GangRoomExit"
 	exit_area.position = Vector3(0.0, 1.2, 8.6)
