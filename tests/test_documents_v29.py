@@ -120,3 +120,7 @@ assert "member.on_duty" in v42_source and "has_active_faction_vehicle(account.id
 assert "confirm_after=now + timedelta(seconds=20)" in v42_source
 assert 'reason=reason' in v42_source and 'intent["reason"]' in v42_source
 print("PASS: V29 wallet resignation cannot bypass V42's 20-second double confirmation or service/vehicle gates")
+
+assert 'key = data.document_type' in backend
+assert '"document_type": key' in backend
+print("PASS: V29 presentation binds the requested document type before audit and response")
