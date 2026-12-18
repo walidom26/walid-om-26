@@ -1489,6 +1489,36 @@ func fetch_v73_gang_leaderboards() -> Error:
 func fetch_v73_gang_individual_leaderboards() -> Error:
     return _send("v73_gang_individual_leaderboards", "/v73/gangs/leaderboards/individuals", HTTPClient.METHOD_GET, {}, true)
 
+# V76: server-authorized gang CCTV, patrol assignment and HQ lockdown.
+func fetch_v76_gang_security() -> Error:
+    return _send("v76_gang_security_state", "/v76/gangs/security", HTTPClient.METHOD_GET, {}, true)
+
+func view_v76_gang_camera(camera_key: String) -> Error:
+    if not camera_key in ["gate_west", "gate_east", "perimeter_north", "garage"]:
+        return ERR_INVALID_PARAMETER
+    return _send("v76_gang_camera_view", "/v76/gangs/security/cameras/" + camera_key + "/view", HTTPClient.METHOD_POST, {}, true)
+
+func configure_v76_gang_camera(camera_key: String, enabled: bool, pan: float, tilt: float, fov: float) -> Error:
+    if not camera_key in ["gate_west", "gate_east", "perimeter_north", "garage"]:
+        return ERR_INVALID_PARAMETER
+    if pan < -180.0 or pan > 180.0 or tilt < -35.0 or tilt > 35.0 or fov < 35.0 or fov > 90.0:
+        return ERR_INVALID_PARAMETER
+    return _send("v76_gang_camera_config", "/v76/gangs/security/cameras/" + camera_key,
+        HTTPClient.METHOD_PATCH, {"enabled":enabled,"pan":pan,"tilt":tilt,"fov":fov}, true)
+
+func assign_v76_gang_patrol(guard_key: String, route_key: String, status: String = "active") -> Error:
+    if not guard_key in ["gate", "perimeter"] or not route_key in ["entrance", "perimeter", "garage", "stationary"] or not status in ["active", "paused"]:
+        return ERR_INVALID_PARAMETER
+    return _send("v76_gang_patrol_assignment", "/v76/gangs/security/guards/" + guard_key + "/patrol",
+        HTTPClient.METHOD_PATCH, {"route_key":route_key,"status":status}, true)
+
+func set_v76_gang_lockdown(enabled: bool) -> Error:
+    return _send("v76_gang_lockdown", "/v76/gangs/security/lockdown",
+        HTTPClient.METHOD_POST, {"enabled":enabled}, true)
+
+func fetch_v76_gang_security_events() -> Error:
+    return _send("v76_gang_security_events", "/v76/gangs/security/events?limit=50", HTTPClient.METHOD_GET, {}, true)
+
 func fetch_v73_gang_active_activity() -> Error:
     return _send("v73_gang_active_activity", "/v73/gangs/activities/active", HTTPClient.METHOD_GET, {}, true)
 
