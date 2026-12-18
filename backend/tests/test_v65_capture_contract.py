@@ -172,3 +172,13 @@ def test_gang_reward_tick_is_scheduled_only_by_authenticated_dedicated_server():
     assert 'OS.get_environment("WISE_CITY_GAME_SERVER_TOKEN")' in main
     assert "ApiClient.v65_server_rewards_tick()" in main
     assert "gang_reward_tick_pending" in main
+
+
+
+def test_gang_pve_rewards_require_server_timed_site_duration():
+    backend = (ROOT / "backend/app/v65_gang_rewards.py").read_text(encoding="utf-8")
+    api = (ROOT / "scripts/systems/api_client.gd").read_text(encoding="utf-8")
+    assert "duration_seconds: int = Field(ge=0, le=3600)" in backend
+    assert 'ACTIVITY_SITES[site_key]["minimum_seconds"]' in backend
+    assert "duration_seconds: int) -> Error" in api
+    assert '"duration_seconds":duration_seconds' in api
