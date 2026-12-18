@@ -17,7 +17,8 @@ from app.v73_gang_headquarters import STORE
 
 
 LOCATIONS = ("vault", "armory", "garage", "field_depot")
-MANAGEMENT_RANKS = ("leader", "deputy", "captain")
+LEADERSHIP_RANKS = ("leader", "deputy")
+FLEET_MANAGEMENT_RANKS = ("leader", "deputy", "captain")
 
 
 class PurchaseIn(BaseModel):
@@ -193,7 +194,7 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
     @app.post("/v81/gangs/store/purchase")
     def v81_purchase(data: PurchaseIn, account=Depends(current_account), db=Depends(db_dep)):
         gang = gang_for(db, account.id)
-        require_rank(gang, MANAGEMENT_RANKS)
+        require_rank(gang, LEADERSHIP_RANKS)
         item = STORE.get(data.item_key)
         if not item:
             raise HTTPException(404, "Unknown gang store item")
@@ -226,7 +227,7 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
     @app.post("/v81/gangs/storage/transfer")
     def v81_transfer(data: TransferIn, account=Depends(current_account), db=Depends(db_dep)):
         gang = gang_for(db, account.id)
-        require_rank(gang, MANAGEMENT_RANKS)
+        require_rank(gang, LEADERSHIP_RANKS)
         if data.source == data.destination:
             raise HTTPException(400, "Source and destination must differ")
         if data.item_key not in STORE:
@@ -242,7 +243,7 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
     @app.post("/v81/gangs/storage/issue")
     def v81_issue(data: IssueIn, account=Depends(current_account), db=Depends(db_dep)):
         gang = gang_for(db, account.id)
-        require_rank(gang, MANAGEMENT_RANKS)
+        require_rank(gang, LEADERSHIP_RANKS)
         target = active_target(db, gang["gang_id"], data.account_id)
         if data.item_key not in STORE:
             raise HTTPException(404, "Unknown gang asset type")
@@ -349,7 +350,7 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
     @app.post("/v81/gangs/fleet/status")
     def v81_fleet_status(data: FleetStatusIn, account=Depends(current_account), db=Depends(db_dep)):
         gang = gang_for(db, account.id)
-        require_rank(gang, MANAGEMENT_RANKS)
+        require_rank(gang, FLEET_MANAGEMENT_RANKS)
         row = one(db, """SELECT f.*,v.stored,v.lease_token,v.lease_until FROM v81_gang_fleet f
             JOIN owned_vehicles v ON v.id=f.vehicle_id
             WHERE f.gang_id=:gang AND f.vehicle_id=:vehicle AND f.withdrawn_at IS NULL""",
