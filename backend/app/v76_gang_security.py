@@ -13,15 +13,17 @@ from sqlalchemy import text
 CAMERAS = ("gate_west", "gate_east", "perimeter_north", "garage")
 GUARDS = ("gate", "perimeter")
 PATROL_ROUTES = ("entrance", "perimeter", "garage", "stationary")
+# HQ entry Area3D is a child of a uniformly 0.56-scaled building; its local z=20
+# therefore places the real entrance center 11.2 world metres from the HQ origin.
 HQ_ENTRANCES = {
-    1: (-3200.0, 1270.0),
-    2: (-2320.0, -1050.0),
-    3: (-1070.0, 200.0),
-    4: (180.0, 2700.0),
-    5: (2680.0, 2700.0),
-    6: (-2320.0, -2300.0),
+    1: (-3200.0, 1261.2),
+    2: (-2320.0, -1058.8),
+    3: (-1070.0, 191.2),
+    4: (180.0, 2691.2),
+    5: (2680.0, 2691.2),
+    6: (-2320.0, -2308.8),
 }
-INTRUSION_RADIUS_METERS = 8.5
+INTRUSION_RADIUS_METERS = 5.5
 INTRUSION_COOLDOWN_SECONDS = 30
 
 
