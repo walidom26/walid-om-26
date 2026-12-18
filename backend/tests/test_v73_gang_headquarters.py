@@ -38,7 +38,7 @@ def test_hq_single_door_routes_member_to_private_room_and_room_is_stable():
 
 
 def test_training_and_activity_rewards_are_server_timed_and_single_claim():
-    _, headers = create_gang("two")
+    account_id, headers = create_gang("two")
     started = client.post("/v73/gangs/training/start", headers=headers)
     tid = started.json()["training_id"]
     too_early = client.post(f"/v73/gangs/training/{tid}/complete", headers=headers)
@@ -64,7 +64,7 @@ def test_training_and_activity_rewards_are_server_timed_and_single_claim():
             db.execute(__import__("sqlalchemy").text("""INSERT INTO player_states
                 (account_id,x,y,z,heading,updated_at) VALUES(:a,:x,0.15,:z,0,:t)
                 ON CONFLICT(account_id) DO UPDATE SET x=:x,y=0.15,z=:z,updated_at=:t"""),
-                {"a": 2, "x": objective["target_x"], "z": objective["target_z"], "t": datetime.now(timezone.utc)})
+                {"a": account_id, "x": objective["target_x"], "z": objective["target_z"], "t": datetime.now(timezone.utc)})
             db.commit()
         verified = client.post(f"/v73/gangs/activities/{aid}/objectives/{objective['key']}/complete", headers=headers)
         assert verified.status_code == 200, verified.text
