@@ -231,10 +231,13 @@ func _render_document(document: Dictionary, kind: String) -> void:
         for item in own.get("businesses", []): _add_label("نشاط تجاري: " + str(item.get("name", "")))
     elif kind == "identity":
         var identity: Dictionary = document.get("identity", {})
-        _add_label("الاسم الكامل: %s\nالعمر: %s\nرقم الهوية: %s\nرقم اللاعب: %s\nالصفة: %s\nالمخالفات: %s" % [
+        var violations: Dictionary = identity.get("violations", {})
+        _add_label("الاسم الكامل: %s\nالعمر: %s\nرقم الهوية: %s\nرقم اللاعب: %s\nالصفة: %s\nالجنح: %s | الانتهاكات: %s | الجنايات: %s" % [
             identity.get("full_name", "—"), str(identity.get("age", "غير مسجل")),
             identity.get("identity_number", "—"), str(identity.get("player_id", "—")),
-            identity.get("occupation_type", "مدني"), str(identity.get("violations", {}))])
+            identity.get("occupation_type", "مدني"),
+            _display_unknown(violations.get("misdemeanors")), _display_unknown(violations.get("violations")),
+            _display_unknown(violations.get("felonies"))])
     elif kind == "work_record":
         var work: Variant = document.get("work_record")
         if work is Dictionary:
@@ -361,3 +364,7 @@ func _format_document_date(value: Variant) -> String:
     if stamp <= 0:
         return "غير مسجل"
     return Time.get_datetime_string_from_unix_time(stamp, true)
+
+
+func _display_unknown(value: Variant) -> String:
+    return "غير متاح" if value == null else str(value)
