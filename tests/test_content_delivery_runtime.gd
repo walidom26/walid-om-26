@@ -124,7 +124,7 @@ func _run() -> void:
         quit(1)
         return
     var parsed_payload: Variant = JSON.parse_string(payload.get_string_from_utf8())
-    if parsed_payload != unsigned_probe:
+    if not parsed_payload is Dictionary or JSON.stringify(parsed_payload, "", true) != JSON.stringify(unsigned_probe, "", true):
         push_error("[ContentDeliveryTest] FAIL: canonical signed payload does not match the unsigned manifest")
         quit(1)
         return
