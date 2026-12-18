@@ -1,15 +1,312 @@
 extends RefCounted
 class_name WisePropertySystem
 
+# Deterministic property-domain rules. In multiplayer, call only from the trusted
+# authority and persist the resulting account + property changes atomically.
+const MAX_PRICE := 2000000000
+const MAX_KEYS := 20
+const MAX_FURNITURE := 100
+const MAX_LEASE_MINUTES := 43200
+const MAX_RENT := 100000000
+const ALLOWED_WARRANT_FACTIONS := ["Police", "Republican Guard", "POLICE", "REPUBLICAN_GUARD"]
+
+static func _valid_property(property: Dictionary) -> bool:
+    return not property.is_empty() and not str(property.get("id", "")).strip_edges().is_empty()
+
+static func _owner_id(property: Dictionary) -> String:
+    return str(property.get("owner_id", ""))
+
+static func _is_owned(property: Dictionary) -> bool:
+    return bool(property.get("owned", not _owner_id(property).is_empty())) and not _owner_id(property).is_empty()
+
+static func _ensure_schema(property: Dictionary) -> void:
+    if not property.has("keys") or not property.keys is Array:
+        property["keys"] = []
+    if not property.has("furniture") or not property.furniture is Array:
+        property["furniture"] = []
+    if not property.has("sales_history") or not property.sales_history is Array:
+        property["sales_history"] = []
+    if not property.has("lease_history") or not property.lease_history is Array:
+        property["lease_history"] = []
+    if not property.has("tenant_id"):
+        property["tenant_id"] = ""
+    if not property.has("lease_end_unix"):
+        property["lease_end_unix"] = 0
+    if not property.has("locked"):
+        property["locked"] = true
+    if not property.has("warrant_active"):
+        property["warrant_active"] = false
+    if not property.has("version"):
+        property["version"] = 1
+
 static func purchase(property: Dictionary, buyer_id: String, cash: int) -> Dictionary:
-    if buyer_id.is_empty() or bool(property.get("owned", false)): return {"ok":false,"reason":"unavailable"}
+    # Backward-compatible cash-only entry point used by GameCore V48.
+    if not _valid_property(property) or buyer_id.strip_edges().is_empty():
+        return {"ok": false, "reason": "invalid_property_or_buyer"}
+    _ensure_schema(property)
+    if _is_owned(property):
+        return {"ok": false, "reason": "unavailable"}
     var price := int(property.get("price", 0))
-    if price <= 0 or cash < price: return {"ok":false,"reason":"insufficient_funds"}
+    if price <= 0 or price > MAX_PRICE:
+        return {"ok": false, "reason": "invalid_price"}
+    if cash < price:
+        return {"ok": false, "reason": "insufficient_funds"}
+    _complete_purchase(property, buyer_id, "CASH", price)
+    return {"ok": true, "price": price, "cash_after": cash - price, "owner_id": buyer_id}
+
+static func purchase_with_accounts(property: Dictionary, buyer_id: String, accounts: Dictionary, method: String = "CASH") -> Dictionary:
+    if not _valid_property(property) or buyer_id.strip_edges().is_empty():
+        return {"ok": false, "reason": "invalid_property_or_buyer"}
+    _ensure_schema(property)
+    if _is_owned(property):
+        return {"ok": false, "reason": "unavailable"}
+    if method not in ["CASH", "BANK"]:
+        return {"ok": false, "reason": "invalid_payment_method"}
+    if not accounts.has(buyer_id) or not accounts[buyer_id] is Dictionary:
+        return {"ok": false, "reason": "account_not_found"}
+    var price := int(property.get("price", 0))
+    if price <= 0 or price > MAX_PRICE:
+        return {"ok": false, "reason": "invalid_price"}
+    var account: Dictionary = accounts[buyer_id]
+    var field := "cash" if method == "CASH" else "bank"
+    var balance := int(account.get(field, 0))
+    if balance < price:
+        return {"ok": false, "reason": "insufficient_funds"}
+    # Validate all conditions before mutating either object.
+    account[field] = balance - price
+    accounts[buyer_id] = account
+    _complete_purchase(property, buyer_id, method, price)
+    return {"ok": true, "price": price, "remaining": balance - price, "payment_method": method}
+
+static func _complete_purchase(property: Dictionary, buyer_id: String, method: String, price: int) -> void:
     property["owned"] = true
     property["owner_id"] = buyer_id
     property["keys"] = [buyer_id]
-    return {"ok":true,"price":price,"cash_after":cash-price}
+    property["tenant_id"] = ""
+    property["lease_end_unix"] = 0
+    property["locked"] = true
+    property["is_open"] = false
+    property["version"] = int(property.get("version", 0)) + 1
+    var contract := {
+        "property_id": str(property.get("id", "")),
+        "buyer_id": buyer_id,
+        "price": price,
+        "payment_method": method,
+        "created_at": int(Time.get_unix_time_from_system())
+    }
+    var history: Array = property.get("sales_history", [])
+    history.append(contract)
+    property["sales_history"] = history
 
 static func can_enter(property: Dictionary, player_id: String) -> bool:
-    if not bool(property.get("owned", false)): return bool(property.get("public_access", false))
-    return player_id in property.get("keys", [])
+    if not _valid_property(property):
+        return false
+    _ensure_schema(property)
+    if not _is_owned(property):
+        return bool(property.get("public_access", false))
+    expire_lease(property)
+    if player_id == _owner_id(property) or player_id == str(property.get("tenant_id", "")):
+        return true
+    if player_id in property.get("keys", []):
+        return true
+    return not bool(property.get("locked", true)) and bool(property.get("is_open", false))
+
+static func set_door(property: Dictionary, actor_id: String, open_door: bool) -> Dictionary:
+    if not _valid_property(property):
+        return {"ok": false, "reason": "property_not_found"}
+    _ensure_schema(property)
+    if actor_id != _owner_id(property) and actor_id != str(property.get("tenant_id", "")):
+        return {"ok": false, "reason": "permission_denied"}
+    if not open_door and not property.get("occupants", []).is_empty():
+        return {"ok": false, "reason": "occupants_inside"}
+    property["is_open"] = open_door
+    property["locked"] = not open_door
+    property["version"] = int(property.version) + 1
+    return {"ok": true, "is_open": open_door}
+
+static func grant_key(property: Dictionary, owner_id: String, target_id: String) -> Dictionary:
+    if not _valid_property(property) or owner_id != _owner_id(property):
+        return {"ok": false, "reason": "permission_denied"}
+    if target_id.strip_edges().is_empty() or target_id == owner_id:
+        return {"ok": false, "reason": "invalid_target"}
+    _ensure_schema(property)
+    var keys: Array = property.keys
+    if target_id in keys:
+        return {"ok": true, "unchanged": true}
+    if keys.size() >= MAX_KEYS:
+        return {"ok": false, "reason": "key_limit"}
+    keys.append(target_id)
+    property["keys"] = keys
+    property["version"] = int(property.version) + 1
+    return {"ok": true}
+
+static func revoke_key(property: Dictionary, owner_id: String, target_id: String) -> Dictionary:
+    if not _valid_property(property) or owner_id != _owner_id(property):
+        return {"ok": false, "reason": "permission_denied"}
+    _ensure_schema(property)
+    if target_id == owner_id:
+        return {"ok": false, "reason": "cannot_revoke_owner"}
+    var keys: Array = property.keys
+    keys.erase(target_id)
+    property["keys"] = keys
+    property["version"] = int(property.version) + 1
+    return {"ok": true}
+
+static func create_lease(property: Dictionary, owner_id: String, tenant_id: String, rent: int, duration_minutes: int, accounts: Dictionary, method: String = "CASH") -> Dictionary:
+    if not _valid_property(property) or owner_id != _owner_id(property):
+        return {"ok": false, "reason": "permission_denied"}
+    _ensure_schema(property)
+    expire_lease(property)
+    if not str(property.get("tenant_id", "")).is_empty():
+        return {"ok": false, "reason": "already_rented"}
+    if tenant_id.strip_edges().is_empty() or tenant_id == owner_id:
+        return {"ok": false, "reason": "invalid_tenant"}
+    if rent <= 0 or rent > MAX_RENT or duration_minutes < 1 or duration_minutes > MAX_LEASE_MINUTES:
+        return {"ok": false, "reason": "invalid_lease_terms"}
+    if method not in ["CASH", "BANK"] or not accounts.has(tenant_id):
+        return {"ok": false, "reason": "account_not_found"}
+    var tenant: Dictionary = accounts[tenant_id]
+    var field := "cash" if method == "CASH" else "bank"
+    var balance := int(tenant.get(field, 0))
+    if balance < rent:
+        return {"ok": false, "reason": "insufficient_funds"}
+    tenant[field] = balance - rent
+    accounts[tenant_id] = tenant
+    var end_at := int(Time.get_unix_time_from_system()) + duration_minutes * 60
+    property["tenant_id"] = tenant_id
+    property["lease_end_unix"] = end_at
+    property["rent_price"] = rent
+    property["locked"] = true
+    property["is_open"] = false
+    property["version"] = int(property.version) + 1
+    var history: Array = property.lease_history
+    history.append({"tenant_id": tenant_id, "rent": rent, "method": method, "ends_at": end_at})
+    property["lease_history"] = history
+    return {"ok": true, "lease_end_unix": end_at, "remaining": balance - rent}
+
+static func expire_lease(property: Dictionary, now_unix: int = -1) -> bool:
+    if not _valid_property(property):
+        return false
+    _ensure_schema(property)
+    var end_at := int(property.get("lease_end_unix", 0))
+    if end_at <= 0:
+        return false
+    var now := now_unix if now_unix >= 0 else int(Time.get_unix_time_from_system())
+    if now < end_at:
+        return false
+    property["tenant_id"] = ""
+    property["lease_end_unix"] = 0
+    property["rent_price"] = 0
+    property["locked"] = true
+    property["is_open"] = false
+    property["version"] = int(property.version) + 1
+    return true
+
+static func cancel_lease(property: Dictionary, owner_id: String) -> Dictionary:
+    if not _valid_property(property) or owner_id != _owner_id(property):
+        return {"ok": false, "reason": "permission_denied"}
+    _ensure_schema(property)
+    if str(property.tenant_id).is_empty():
+        return {"ok": false, "reason": "no_active_lease"}
+    property["tenant_id"] = ""
+    property["lease_end_unix"] = 0
+    property["rent_price"] = 0
+    property["locked"] = true
+    property["is_open"] = false
+    property["version"] = int(property.version) + 1
+    return {"ok": true}
+
+static func issue_warrant(property: Dictionary, issuer_id: String, faction: String, rank: int, reason: String, duration_minutes: int) -> Dictionary:
+    if not _valid_property(property):
+        return {"ok": false, "reason": "property_not_found"}
+    if faction not in ALLOWED_WARRANT_FACTIONS or rank < 9 or rank > 13:
+        return {"ok": false, "reason": "insufficient_authority"}
+    if reason.strip_edges().length() < 10 or duration_minutes < 1 or duration_minutes > 120:
+        return {"ok": false, "reason": "invalid_warrant"}
+    _ensure_schema(property)
+    property["warrant_active"] = true
+    property["warrant_issuer"] = issuer_id
+    property["warrant_reason"] = reason.strip_edges()
+    property["warrant_end_unix"] = int(Time.get_unix_time_from_system()) + duration_minutes * 60
+    property["version"] = int(property.version) + 1
+    return {"ok": true, "expires_at": int(property.warrant_end_unix)}
+
+static func can_search(property: Dictionary, faction: String, now_unix: int = -1) -> bool:
+    if not _valid_property(property) or faction not in ALLOWED_WARRANT_FACTIONS:
+        return false
+    _ensure_schema(property)
+    var end_at := int(property.get("warrant_end_unix", 0))
+    var now := now_unix if now_unix >= 0 else int(Time.get_unix_time_from_system())
+    return bool(property.get("warrant_active", false)) and end_at > now
+
+static func add_furniture(property: Dictionary, actor_id: String, item_id: String, local_position: Vector3, rotation_y: float, catalog: Dictionary) -> Dictionary:
+    if not _valid_property(property) or not can_enter(property, actor_id):
+        return {"ok": false, "reason": "permission_denied"}
+    _ensure_schema(property)
+    if not catalog.has(item_id):
+        return {"ok": false, "reason": "unknown_furniture"}
+    if property.furniture.size() >= MAX_FURNITURE:
+        return {"ok": false, "reason": "furniture_limit"}
+    if not is_finite(local_position.x) or not is_finite(local_position.y) or not is_finite(local_position.z) or not is_finite(rotation_y):
+        return {"ok": false, "reason": "invalid_transform"}
+    if absf(local_position.x) > 50.0 or absf(local_position.z) > 50.0 or local_position.y < -2.0 or local_position.y > 15.0:
+        return {"ok": false, "reason": "outside_property_bounds"}
+    var uid := "%s_%d" % [item_id, int(Time.get_ticks_usec())]
+    var furniture: Array = property.furniture
+    furniture.append({"uid": uid, "item_id": item_id, "position": local_position, "rotation_y": fposmod(rotation_y, TAU), "placed_by": actor_id})
+    property["furniture"] = furniture
+    property["version"] = int(property.version) + 1
+    return {"ok": true, "uid": uid}
+
+static func remove_furniture(property: Dictionary, actor_id: String, uid: String) -> Dictionary:
+    if not _valid_property(property) or not can_enter(property, actor_id):
+        return {"ok": false, "reason": "permission_denied"}
+    _ensure_schema(property)
+    for index in range(property.furniture.size() - 1, -1, -1):
+        if str(property.furniture[index].get("uid", "")) == uid:
+            property.furniture.remove_at(index)
+            property["version"] = int(property.version) + 1
+            return {"ok": true}
+    return {"ok": false, "reason": "furniture_not_found"}
+
+static func can_sell(property: Dictionary, seller_id: String, buyer_id: String, price: int) -> Dictionary:
+    if not _valid_property(property) or seller_id != _owner_id(property):
+        return {"ok": false, "reason": "permission_denied"}
+    _ensure_schema(property)
+    expire_lease(property)
+    if buyer_id.strip_edges().is_empty() or buyer_id == seller_id or price <= 0 or price > MAX_PRICE:
+        return {"ok": false, "reason": "invalid_sale"}
+    if not str(property.tenant_id).is_empty():
+        return {"ok": false, "reason": "active_lease"}
+    if not property.get("occupants", []).is_empty():
+        return {"ok": false, "reason": "occupants_inside"}
+    return {"ok": true}
+
+static func transfer_sale(property: Dictionary, seller_id: String, buyer_id: String, price: int, accounts: Dictionary, method: String = "CASH") -> Dictionary:
+    var check := can_sell(property, seller_id, buyer_id, price)
+    if not bool(check.get("ok", false)):
+        return check
+    if method not in ["CASH", "BANK"] or not accounts.has(seller_id) or not accounts.has(buyer_id):
+        return {"ok": false, "reason": "account_not_found"}
+    var seller: Dictionary = accounts[seller_id]
+    var buyer: Dictionary = accounts[buyer_id]
+    var field := "cash" if method == "CASH" else "bank"
+    var buyer_balance := int(buyer.get(field, 0))
+    if buyer_balance < price:
+        return {"ok": false, "reason": "insufficient_funds"}
+    var seller_balance := int(seller.get(field, 0))
+    # Both balances and property are mutated only after all validation passes.
+    buyer[field] = buyer_balance - price
+    seller[field] = seller_balance + price
+    accounts[buyer_id] = buyer
+    accounts[seller_id] = seller
+    property["owner_id"] = buyer_id
+    property["keys"] = [buyer_id]
+    property["owned"] = true
+    property["locked"] = true
+    property["is_open"] = false
+    property["version"] = int(property.version) + 1
+    var history: Array = property.sales_history
+    history.append({"seller_id": seller_id, "buyer_id": buyer_id, "price": price, "method": method, "at": int(Time.get_unix_time_from_system())})
+    property["sales_history"] = history
+    return {"ok": true, "price": price, "buyer_balance": buyer_balance - price, "seller_balance": seller_balance + price}
