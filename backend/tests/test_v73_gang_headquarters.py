@@ -183,7 +183,7 @@ def test_thirty_seventh_gang_cannot_be_assigned_a_private_room():
     assert denied.status_code == 409
 
 
-def test_vault_deposit_store_purchase_and_leader_withdrawal_settle_once():
+def test_vault_deposit_store_purchase_and_direct_withdrawal_is_disabled():
     _, headers = create_gang("wallet")
     deposit = client.post("/v73/gangs/vault/deposit", headers=headers, json={"amount": 2000})
     assert deposit.status_code == 200, deposit.text
@@ -193,6 +193,6 @@ def test_vault_deposit_store_purchase_and_leader_withdrawal_settle_once():
     assert purchase.status_code == 200, purchase.text
     assert purchase.json()["charged"]["cash"] == 1200
     withdraw = client.post("/v73/gangs/vault/withdraw", headers=headers, json={"amount": 500})
-    assert withdraw.status_code == 200, withdraw.text
-    assert withdraw.json()["personal_cash"] == 1000
-    assert withdraw.json()["gang_cash"] == 300
+    assert withdraw.status_code == 410, withdraw.text
+    assert "V79 treasury request" in withdraw.json()["detail"]
+    assert profile_cash(headers) == 500
