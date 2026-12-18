@@ -134,7 +134,14 @@ func show_members(payload: Dictionary) -> void:
         row.add_child(apply)
 
 func show_boards(payload: Dictionary) -> void:
-    _clear("لوحات التوب السبعة", "ترتيب العصابات الأساسي حسب النفوذ الجماعي.")
+    _clear("لوحات التوب السبعة", "الفترة الحالية: " + str(payload.get("period", "all_time")) + " • ترتيب العصابات حسب النفوذ الجماعي.")
+    var period_row := HBoxContainer.new()
+    body.add_child(period_row)
+    for item in [{"label":"يومي","key":"daily"},{"label":"أسبوعي","key":"weekly"},{"label":"موسمي","key":"seasonal"},{"label":"كلي","key":"all_time"}]:
+        var period_button := Button.new()
+        period_button.text = str(item.label)
+        period_button.pressed.connect(_load_board_period.bind(str(item.key)))
+        period_row.add_child(period_button)
     var boards: Dictionary = payload.get("boards", {})
     var titles := {
         "gangs":"العصابات", "individuals":"الأفراد", "smuggling":"التهريب",
@@ -167,3 +174,9 @@ func _add_line(value: String) -> void:
     label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     label.add_theme_color_override("font_color", Color("#D5DCE5"))
     body.add_child(label)
+
+func _load_board_period(period: String) -> void:
+    status_label.text = "جارٍ تحميل ترتيب الفترة " + period
+    var error := ApiClient.v64_gang_boards(20, period)
+    if error != OK:
+        status_label.text = "تعذر تحميل الترتيب: " + error_string(error)
