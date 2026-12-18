@@ -183,8 +183,11 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
         profile = db.scalar(__import__("sqlalchemy").select(Profile).where(Profile.account_id == account.id))
         if not profile:
             raise HTTPException(404, "Player profile missing")
-        db.execute(text("UPDATE v73_gang_economy SET cash=cash-:n,updated_at=:t WHERE gang_id=:g"),
-                   {"n": data.amount, "t": int(time.time()), "g": gang["gang_id"]})
+        changed = db.execute(text("""UPDATE v73_gang_economy SET cash=cash-:n,updated_at=:t
+            WHERE gang_id=:g AND cash>=:n"""),
+            {"n": data.amount, "t": int(time.time()), "g": gang["gang_id"]})
+        if changed.rowcount != 1:
+            raise HTTPException(409, "Insufficient gang vault balance")
         profile.cash += data.amount
         db.execute(text("""INSERT INTO v73_gang_ledger(gang_id,account_id,currency,delta,reason,created_at)
             VALUES(:g,:a,'cash',:d,'vault_withdraw',:t)"""),
@@ -205,9 +208,12 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
         economy = one(db, "SELECT * FROM v73_gang_economy WHERE gang_id=:g", g=gang["gang_id"])
         if any(cost[k] > int(economy[k]) for k in cost):
             raise HTTPException(409, "Gang treasury, diamonds or influence is insufficient")
-        db.execute(text("""UPDATE v73_gang_economy SET cash=cash-:c,diamonds=diamonds-:d,
-            influence=influence-:i,updated_at=:t WHERE gang_id=:g"""),
+        changed = db.execute(text("""UPDATE v73_gang_economy SET cash=cash-:c,diamonds=diamonds-:d,
+            influence=influence-:i,updated_at=:t WHERE gang_id=:g
+            AND cash>=:c AND diamonds>=:d AND influence>=:i"""),
             {"c": cost["cash"], "d": cost["diamonds"], "i": cost["influence"], "t": int(time.time()), "g": gang["gang_id"]})
+        if changed.rowcount != 1:
+            raise HTTPException(409, "Gang balance changed; refresh and retry")
         db.execute(text("""INSERT INTO v73_gang_inventory(gang_id,item_key,quantity) VALUES(:g,:k,:q)
             ON CONFLICT(gang_id,item_key) DO UPDATE SET quantity=quantity+:q"""),
             {"g": gang["gang_id"], "k": data.item_key, "q": data.quantity})
@@ -246,8 +252,11 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
         if now - int(run["started_at"]) < 30:
             raise HTTPException(409, "Training minimum duration not reached")
         score = min(100, max(10, (now - int(run["started_at"])) // 2))
-        db.execute(text("UPDATE v73_gang_training SET completed_at=:t,score=:s,reward_claimed=1 WHERE id=:i"),
-                   {"t": now, "s": score, "i": training_id})
+        changed = db.execute(text("""UPDATE v73_gang_training SET completed_at=:t,score=:s,reward_claimed=1
+            WHERE id=:i AND completed_at IS NULL AND reward_claimed=0"""),
+            {"t": now, "s": score, "i": training_id})
+        if changed.rowcount != 1:
+            raise HTTPException(409, "Training reward already processed")
         ensure_economy(db, gang["gang_id"])
         db.execute(text("UPDATE v73_gang_economy SET influence=influence+:s,updated_at=:t WHERE gang_id=:g"),
                    {"s": score, "t": now, "g": gang["gang_id"]})
@@ -282,9 +291,11 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
         if now - int(run["started_at"]) < reward["seconds"]:
             raise HTTPException(409, "Activity minimum duration not reached")
         ensure_economy(db, gang["gang_id"])
-        db.execute(text("""UPDATE v73_gang_activities SET status='completed',completed_at=:t,
-            influence_reward=:i,cash_reward=:c,diamond_reward=:d WHERE id=:id"""),
+        changed = db.execute(text("""UPDATE v73_gang_activities SET status='completed',completed_at=:t,
+            influence_reward=:i,cash_reward=:c,diamond_reward=:d WHERE id=:id AND status='active'"""),
             {"t": now, "i": reward["influence"], "c": reward["cash"], "d": reward["diamonds"], "id": activity_id})
+        if changed.rowcount != 1:
+            raise HTTPException(409, "Activity reward already processed")
         db.execute(text("""UPDATE v73_gang_economy SET influence=influence+:i,cash=cash+:c,
             diamonds=diamonds+:d,updated_at=:t WHERE gang_id=:g"""),
             {"i": reward["influence"], "c": reward["cash"], "d": reward["diamonds"], "t": now, "g": gang["gang_id"]})
@@ -304,10 +315,13 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
             g=gang["gang_id"], since=now - 86400)["n"]
         factor = min(1.5, 1.0 + int(activity_count) * 0.1)
         cash, diamonds, influence = int(300 * factor), max(1, int(activity_count >= 3)), int(50 * factor)
-        db.execute(text("""INSERT INTO v73_gang_daily_claims(gang_id,claimed_at,cash,diamonds,influence)
+        reservation = db.execute(text("""INSERT INTO v73_gang_daily_claims(gang_id,claimed_at,cash,diamonds,influence)
             VALUES(:g,:t,:c,:d,:i) ON CONFLICT(gang_id) DO UPDATE SET
-            claimed_at=:t,cash=:c,diamonds=:d,influence=:i"""),
-            {"g": gang["gang_id"], "t": now, "c": cash, "d": diamonds, "i": influence})
+            claimed_at=:t,cash=:c,diamonds=:d,influence=:i
+            WHERE v73_gang_daily_claims.claimed_at<=:cutoff RETURNING gang_id"""),
+            {"g": gang["gang_id"], "t": now, "c": cash, "d": diamonds, "i": influence, "cutoff": now - 86400}).first()
+        if not reservation:
+            raise HTTPException(409, "Daily gang reward is available every 24 hours")
         ensure_economy(db, gang["gang_id"])
         db.execute(text("""UPDATE v73_gang_economy SET cash=cash+:c,diamonds=diamonds+:d,
             influence=influence+:i,updated_at=:t WHERE gang_id=:g"""),
@@ -334,11 +348,11 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
         activity = db.execute(text("""SELECT a.account_id,ac.display_name,
             COUNT(*) AS completed_activities,COALESCE(SUM(a.influence_reward),0) AS influence,
             COALESCE(SUM(a.diamond_reward),0) AS diamonds
-            FROM v73_gang_activities a JOIN accounts ac ON ac.id=a.account_id
+            FROM v73_gang_activities a JOIN profiles ac ON ac.account_id=a.account_id
             WHERE a.status='completed' GROUP BY a.account_id,ac.display_name""")).mappings().all()
         training = db.execute(text("""SELECT t.account_id,ac.display_name,
             COUNT(*) AS sessions,COALESCE(SUM(t.score),0) AS training_score
-            FROM v73_gang_training t JOIN accounts ac ON ac.id=t.account_id
+            FROM v73_gang_training t JOIN profiles ac ON ac.account_id=t.account_id
             WHERE t.completed_at IS NOT NULL GROUP BY t.account_id,ac.display_name""")).mappings().all()
         return {"top_activity": sorted([dict(x) for x in activity], key=lambda x:x["completed_activities"], reverse=True)[:50],
                 "top_diamonds": sorted([dict(x) for x in activity], key=lambda x:x["diamonds"], reverse=True)[:50],
