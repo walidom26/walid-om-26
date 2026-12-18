@@ -87,7 +87,8 @@ def test_patrol_assignments_validate_routes_and_are_persisted():
         json={"route_key": "entrance", "status": "paused"})
     assert assigned.status_code == 200, assigned.text
     assert assigned.json() == {
-        "success": True, "guard_key": "gate", "route_key": "entrance", "status": "paused"
+        "success": True, "hq_no": hq_no, "guard_key": "gate",
+        "route_key": "entrance", "status": "paused"
     }
     invalid_route = client.patch("/v76/gangs/security/guards/perimeter/patrol", headers=headers,
         json={"route_key": "teleport", "status": "active"})
