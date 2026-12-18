@@ -139,6 +139,7 @@ var business_dashboard: CanvasLayer
 var gang_room_dashboard: CanvasLayer
 var gang_reward_tick_timer: Timer
 var gang_reward_tick_pending := false
+var gang_reward_scheduler_setup_attempted := false
 var activity_board_panel: PanelContainer
 var activity_board_status_label: Label
 var activity_board_list: VBoxContainer
@@ -321,6 +322,9 @@ func _setup_gang_reward_scheduler() -> void:
     # The internal reward clock runs only on the dedicated authoritative server.
     if multiplayer.multiplayer_peer == null or not multiplayer.is_server():
         return
+    if gang_reward_scheduler_setup_attempted:
+        return
+    gang_reward_scheduler_setup_attempted = true
     if OS.get_environment("WISE_CITY_GAME_SERVER_TOKEN").strip_edges().length() < 32:
         push_warning("[GangRewards] Dedicated-server token is not configured; reward scheduler remains disabled.")
         return
@@ -5077,6 +5081,8 @@ func _exit_interior() -> void:
     active_interior_role = ""
 
 func _process(delta: float) -> void:
+    if multiplayer.multiplayer_peer != null and multiplayer.is_server() and not gang_reward_scheduler_setup_attempted:
+        _setup_gang_reward_scheduler()
     if is_instance_valid(world_map_overlay) and is_instance_valid(player):
         var map_target: Node3D = vehicle if in_vehicle and is_instance_valid(vehicle) else player
         world_map_overlay.call("set_player_state", map_target.global_position, map_target.rotation.y)
