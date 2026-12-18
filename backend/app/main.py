@@ -5276,3 +5276,7 @@ register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTransa
 # V76: server-owned gang CCTV, patrol assignments, lockdown and intrusion audit.
 from app.v76_gang_security import register_v76_gang_security
 gang_security_presence_check = register_v76_gang_security(app, engine, current_account, db_dep)
+ 
+# V77: bilateral gang diplomacy, timed war declarations and idempotent weekly season settlement.
+from app.v77_gang_diplomacy import register_v77_gang_diplomacy
+register_v77_gang_diplomacy(app, engine, current_account, db_dep)
