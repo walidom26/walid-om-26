@@ -265,6 +265,8 @@ def register_v42(app, ns):
         ).with_for_update())
         if not member or member.faction_id not in CORE_FACTIONS:
             raise HTTPException(409, "لا توجد عضوية فصيل نشطة للاستقالة منها")
+        if member.on_duty:
+            raise HTTPException(409, "أنه الدوام وأعد مركبة الفصيل أولاً قبل الاستقالة")
         now = datetime.now(timezone.utc)
         db.execute(faction_resignation_intents.update().where(
             faction_resignation_intents.c.account_id == account.id,
@@ -306,6 +308,8 @@ def register_v42(app, ns):
         ).with_for_update())
         if not member or member.faction_id != intent["faction_id"]:
             raise HTTPException(409, "تغيرت عضوية الفصيل؛ أُلغيت الاستقالة")
+        if member.on_duty:
+            raise HTTPException(409, "أنه الدوام وأعد مركبة الفصيل أولاً قبل تأكيد الاستقالة")
         profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
         if FactionMemberUnit is not None:
             unit = db.get(FactionMemberUnit, account.id)
