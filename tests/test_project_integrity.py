@@ -224,7 +224,9 @@ require('"airport_water_gap_m"' in world_expansion_source and '"port_water_gap_m
 require('func _create_ten_gang_headquarters()' in world_expansion_source and world_expansion_source.count('"id":"gang_hq_') == 10, "ten distinct gang headquarters are registered")
 require(world_expansion_source.count('"gang", Vector3(') == 3, "exactly three capture territories are registered")
 require('Vector3(-4200,0,0)' in world_expansion_source and 'Vector3(0,0,-3200)' in world_expansion_source and 'Vector3(0,0,0)' in world_expansion_source, "capture squares are distributed across the port, northern mountain and city")
-require('"harbor_yard": (-4200.0, 0.0, 120.0)' in (ROOT / "backend/app/main.py").read_text(encoding="utf-8") and '"desert_relay": (0.0, -3200.0, 120.0)' in (ROOT / "backend/app/main.py").read_text(encoding="utf-8"), "backend capture validation uses the matching world coordinates")
+public_capture_rewards_source = (ROOT / "backend/app/v65_gang_rewards.py").read_text(encoding="utf-8")
+require('"mountain": (0.0, -3200.0, 45.0)' in public_capture_rewards_source and '"city": (0.0, 0.0, 37.5)' in public_capture_rewards_source and '"port": (-4200.0, 0.0, 50.0)' in public_capture_rewards_source, "backend public capture circles use the exact world centers and radii")
+require('"industrial_complex"' in public_capture_rewards_source and '"smuggling_route"' in public_capture_rewards_source and '"resource_yard"' in public_capture_rewards_source, "gang activity sites are distinct from public capture circles")
 print("Continuous metropolitan world static checks passed; Godot runtime and Android device validation remain external.")
 
 # Current continuous-world GLB audit: validate the actual assets referenced by its builder.
