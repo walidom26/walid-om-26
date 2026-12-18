@@ -11,8 +11,8 @@ V80 adds a server-authoritative lifecycle for gang invitations, membership, rank
 - A leader cannot leave without a separate leadership-transfer flow. Other active members can leave through the audited leave endpoint.
 
 ## Authority
-- Leader can manage deputy, officer and member records, but cannot modify or remove themselves.
-- Deputy can manage officer/member only and cannot appoint another deputy.
+- Leader can manage deputy, captain, coordinator, warrior and recruit records, but cannot modify or remove themselves.
+- Deputy can manage captain/coordinator/warrior/recruit only and cannot appoint another deputy.
 - Officer/member cannot administer membership.
 - Rank changes update both V24 legacy rank and V73 effective rank assignment.
 - The API rejects self-rank changes and direct leader assignment.
