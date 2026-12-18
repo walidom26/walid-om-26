@@ -5140,7 +5140,7 @@ register_v28(app, engine, current_account, db_dep, Profile, WalletTransaction, F
 from app.documents_v29 import register_v29
 register_v29(app, engine, current_account, db_dep, Profile, FactionMembership,
              FactionActionLog, FactionLeave, OwnedVehicle, OwnedProperty,
-             BusinessOwnership, PlayerLicense)
+             BusinessOwnership, PlayerLicense, PlayerState)
 
 # V39: playable mechanic workshop and taxi dispatch, billing and trip records.
 from app.v39_services import register_v39
