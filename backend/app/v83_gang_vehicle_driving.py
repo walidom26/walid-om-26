@@ -61,12 +61,6 @@ def activate_shared_vehicle_lease(db, booking, row, driver_id: int, lease_token:
         {"expires":now+90,"booking":booking["booking_id"]})
 
 
-def has_delegated_vehicle_history(db, row, account_id: int) -> bool:
-    return _one(db, """SELECT id FROM v83_gang_driver_leases
-        WHERE vehicle_id=:vehicle AND driver_id=:driver LIMIT 1""",
-        vehicle=row.id,driver=account_id) is not None
-
-
 def authorize_vehicle_lease(db, row, account_id: int, lease_token: str, now: int):
     if row is None or row.stored or not row.lease_token or row.lease_until <= now:
         return None
