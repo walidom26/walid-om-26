@@ -146,12 +146,12 @@ def test_private_room_capacity_is_exactly_36():
 def test_six_rank_labels_keep_legacy_officer_permissions_compatible():
     leader_id, leader = create_gang("four")
     member_id, member = register("v73-member-four@test.invalid", "Gang member")
-    invited = client.post("/v24/gangs/invites", headers=leader, json={"account_id": member_id})
+    invited = client.post("/v80/gangs/invites", headers=leader, json={"account_id": member_id})
     assert invited.status_code == 200, invited.text
-    invite_id = client.get("/v24/gangs/invites", headers=member).json()[0]["id"]
-    accepted = client.post("/v24/gangs/invites/accept", headers=member, json={"invite_id": invite_id})
+    invite_id = client.get("/v80/gangs/invites", headers=member).json()["invites"][0]["id"]
+    accepted = client.post("/v80/gangs/invites/accept", headers=member, json={"invite_id": invite_id})
     assert accepted.status_code == 200, accepted.text
-    changed = client.post("/v73/gangs/members/rank", headers=leader,
+    changed = client.post("/v80/gangs/members/rank", headers=leader,
                           json={"account_id": member_id, "rank": "coordinator"})
     assert changed.status_code == 200, changed.text
     state = client.get("/v73/gangs/hq", headers=member)
