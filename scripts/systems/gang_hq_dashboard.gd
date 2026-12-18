@@ -35,6 +35,8 @@ var _fleet_access_record_id: LineEdit
 var _facility_key: LineEdit
 var _facility_door_key: LineEdit
 var _facility_policy: OptionButton
+var _gang_property_key: LineEdit
+var _gang_property_id: LineEdit
 
 
 func _ready() -> void:
@@ -61,6 +63,7 @@ func open_hq() -> void:
 	ApiClient.fetch_v81_asset_movements()
 	ApiClient.fetch_v82_fleet_access()
 	ApiClient.fetch_v84_gang_facilities()
+	ApiClient.fetch_v85_gang_properties()
 
 
 func close_hq() -> void:
@@ -219,6 +222,17 @@ func _build_ui() -> void:
 		_facility_policy.set_item_metadata(_facility_policy.item_count - 1, policy[1])
 	_facility_policy.select(2)
 	scroll_content.add_child(_facility_policy)
+	var property_row := HBoxContainer.new()
+	_gang_property_key = LineEdit.new()
+	_gang_property_key.placeholder_text = "مفتاح العقار من الكتالوج"
+	_gang_property_key.text = "villa_01"
+	_gang_property_key.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	property_row.add_child(_gang_property_key)
+	_gang_property_id = LineEdit.new()
+	_gang_property_id.placeholder_text = "رقم العقار المملوك للعصابة"
+	_gang_property_id.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	property_row.add_child(_gang_property_id)
+	scroll_content.add_child(property_row)
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -300,7 +314,11 @@ func _build_ui() -> void:
 		["تطبيق سياسة صلاحيات المرفق", "facility_policy"],
 		["منح عضو تصريح دخول مؤقت", "facility_grant"],
 		["إلغاء تصريح دخول المرفق", "facility_revoke"],
-		["سجل دخول وخروج المقر", "facility_audit"]
+		["سجل دخول وخروج المقر", "facility_audit"],
+		["تحديث أملاك العصابة V85", "property_refresh"],
+		["شراء عقار من خزينة العصابة", "property_acquire"],
+		["تعديل سياسة دخول العقار", "property_policy"],
+		["سجل ملكية العقار", "property_audit"]
 	]:
 		var b := _button(spec[0], spec[1])
 		grid.add_child(b)
@@ -464,6 +482,26 @@ func _on_action(action: String) -> void:
 				_status.text = "أدخل رقم التصريح وسبب الإلغاء."
 		"facility_audit":
 			ApiClient.fetch_v84_facility_audit()
+		"property_refresh":
+			ApiClient.fetch_v85_gang_properties()
+		"property_acquire":
+			if _gang_property_key.text.strip_edges().length() >= 2:
+				ApiClient.acquire_v85_gang_property(_gang_property_key.text)
+			else:
+				_status.text = "أدخل مفتاح عقار صحيحاً من الكتالوج."
+		"property_policy":
+			var property_id := _read_positive_id(_gang_property_id, "أدخل رقم العقار.")
+			var property_policy_key := str(_facility_policy.get_item_metadata(_facility_policy.selected))
+			if property_id > 0 and _asset_reason.text.strip_edges().length() >= 8:
+				ApiClient.set_v85_gang_property_policy(property_id, property_policy_key, _asset_reason.text)
+			else:
+				_status.text = "أدخل رقم العقار وسبباً واضحاً لتعديل الصلاحيات."
+		"property_audit":
+			var property_audit_id := _read_positive_id(_gang_property_id, "أدخل رقم العقار.")
+			if property_audit_id > 0:
+				ApiClient.fetch_v85_gang_property_audit(property_audit_id)
+			else:
+				_status.text = "أدخل رقم العقار لعرض سجل الملكية."
 		"asset_reason_hint":
 			_status.text = "اكتب سبباً واضحاً في خانة سبب العملية قبل النقل أو الصرف أو تغيير حالة المركبة."
 		"store_outfit":
@@ -621,7 +659,7 @@ func _set_activity_waypoint(objective: Dictionary) -> void:
 func _on_api_result(operation: String, success: bool, payload: Dictionary) -> void:
 	if not _inside and _activity_id <= 0 and not _activity_pending:
 		return
-	if not success and (operation.begins_with("v73_gang_") or operation.begins_with("v76_gang_") or operation.begins_with("v77_gang_") or operation.begins_with("v79_treasury_") or operation.begins_with("v80_") or operation.begins_with("v81_") or operation.begins_with("v82_") or operation.begins_with("v83_") or operation.begins_with("v84_")):
+	if not success and (operation.begins_with("v73_gang_") or operation.begins_with("v76_gang_") or operation.begins_with("v77_gang_") or operation.begins_with("v79_treasury_") or operation.begins_with("v80_") or operation.begins_with("v81_") or operation.begins_with("v82_") or operation.begins_with("v83_") or operation.begins_with("v84_") or operation.begins_with("v85_")):
 		if operation == "v73_gang_activity_start":
 			_activity_pending = false
 			if not _inside:
@@ -800,6 +838,25 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 			for event in events.slice(0, 8):
 				audit_lines.append("%s | %s | #%s | %s" % [str(event.get("facility_key", "—")), str(event.get("decision", "—")), str(event.get("actor_id", "—")), str(event.get("reason", "—"))])
 			_status.text = "سجل أمن المقر V84 (%d حدث)\n%s" % [events.size(), "\n".join(audit_lines)]
+		"v85_property_acquire":
+			_gang_property_id.text = str(payload.get("property_id", ""))
+			_status.text = "تم تسجيل العقار #%s باسم العصابة وخصم %s من الخزينة." % [str(payload.get("property_id", "—")), str(payload.get("purchase_price", "—"))]
+			ApiClient.fetch_v85_gang_properties()
+		"v85_properties":
+			var properties: Array = payload.get("properties", []) if payload.get("properties", []) is Array else []
+			var property_lines: Array[String] = []
+			for property_item in properties:
+				property_lines.append("#%s %s | %s | %s" % [str(property_item.get("property_id", "—")), str(property_item.get("display_name", "—")), str(property_item.get("access_policy", "—")), "دخول مسموح" if bool(property_item.get("can_enter", false)) else "مقيد"])
+			_status.text = "أملاك العصابة V85 (%d)\n%s" % [properties.size(), "\n".join(property_lines)]
+		"v85_property_policy":
+			_status.text = "تم تحديث صلاحيات العقار #%s إلى %s." % [str(payload.get("property_id", "—")), str(payload.get("access_policy", "—"))]
+			ApiClient.fetch_v85_gang_properties()
+		"v85_property_audit":
+			var property_events: Array = payload.get("events", []) if payload.get("events", []) is Array else []
+			var property_audit_lines: Array[String] = []
+			for event in property_events.slice(0, 8):
+				property_audit_lines.append("%s | %s | %s" % [str(event.get("action", "—")), str(event.get("amount", 0)), str(event.get("details", "—"))])
+			_status.text = "سجل ملكية العقار (%d حدث)\n%s" % [property_events.size(), "\n".join(property_audit_lines)]
 		"v82_fleet_access":
 			var keys: Array = payload.get("keys", []) if payload.get("keys", []) is Array else []
 			var bookings: Array = payload.get("bookings", []) if payload.get("bookings", []) is Array else []

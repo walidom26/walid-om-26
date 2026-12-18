@@ -151,10 +151,63 @@ class OwnedProperty(Base):
     __tablename__ = "owned_properties"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     owner_account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
+    owner_type: Mapped[str] = mapped_column(String(12), default="player", server_default="player", index=True)
+    owner_gang_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     property_key: Mapped[str] = mapped_column(String(48), index=True)
     display_name: Mapped[str] = mapped_column(String(100))
     storage_json: Mapped[str] = mapped_column(Text, default="[]")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+def _property_rank(db: Session, property_row: OwnedProperty, account_id: int) -> str:
+    if str(getattr(property_row, "owner_type", "player")) != "gang":
+        return "owner" if int(property_row.owner_account_id) == int(account_id) else ""
+    title = db.execute(text("""SELECT access_policy FROM v85_gang_property_titles
+        WHERE property_id=:property AND gang_id=:gang AND status='active'"""),
+        {"property":property_row.id,"gang":property_row.owner_gang_id}).mappings().first()
+    if not title:
+        return ""
+    member = db.execute(text("""SELECT rank FROM v24_gang_members
+        WHERE gang_id=:gang AND account_id=:account AND active=1"""),
+        {"gang":property_row.owner_gang_id,"account":account_id}).mappings().first()
+    if not member:
+        return ""
+    assigned = db.execute(text("""SELECT rank_key FROM v73_gang_rank_assignments
+        WHERE gang_id=:gang AND account_id=:account"""),
+        {"gang":property_row.owner_gang_id,"account":account_id}).mappings().first()
+    rank = str(assigned["rank_key"] if assigned else member["rank"])
+    if rank == "officer": rank = "captain"
+    if rank == "member": rank = "recruit"
+    levels = {"leader":4,"deputy":3,"captain":2,"coordinator":1,"warrior":0,"recruit":0}
+    policies = {"member":0,"coordinator":1,"captain":2,"leadership":3}
+    if levels.get(rank,-1) < policies.get(str(title["access_policy"]),99):
+        return ""
+    return rank
+
+
+def _can_use_property(db: Session, property_row: OwnedProperty, account_id: int) -> bool:
+    if _property_rank(db, property_row, account_id):
+        return True
+    if str(getattr(property_row, "owner_type", "player")) == "gang":
+        membership = db.execute(text("""SELECT active FROM v24_gang_members
+            WHERE gang_id=:gang AND account_id=:account"""),
+            {"gang":property_row.owner_gang_id,"account":account_id}).mappings().first()
+        # A current gang member denied by the title's rank policy must not
+        # regain access through a stale/legacy guest grant.
+        if membership is not None:
+            return False
+        guest = db.execute(text("""SELECT id FROM property_access
+            WHERE property_id=:property AND account_id=:account"""),
+            {"property":property_row.id,"account":account_id}).first()
+        return guest is not None
+    return False
+
+
+def _can_manage_property(db: Session, property_row: OwnedProperty, account_id: int) -> bool:
+    rank = _property_rank(db, property_row, account_id)
+    if str(getattr(property_row, "owner_type", "player")) != "gang":
+        return rank == "owner"
+    return rank in ("leader", "deputy")
 
 class SupportTicket(Base):
     __tablename__ = "support_tickets"
@@ -1565,8 +1618,15 @@ def my_vehicles(account: Account = Depends(current_account), db: Session = Depen
 
 @app.get("/properties/mine")
 def my_properties(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    rows = db.scalars(select(OwnedProperty).where(OwnedProperty.owner_account_id == account.id)).all()
-    return [{"id":v.id,"property_key":v.property_key,"display_name":v.display_name,"storage":json.loads(v.storage_json)} for v in rows]
+    personal = db.scalars(select(OwnedProperty).where(
+        OwnedProperty.owner_type == "player", OwnedProperty.owner_account_id == account.id)).all()
+    gang_ids = db.execute(text("SELECT gang_id FROM v24_gang_members WHERE account_id=:account AND active=1"),
+        {"account":account.id}).scalars().all()
+    gang_rows = db.scalars(select(OwnedProperty).where(
+        OwnedProperty.owner_type == "gang", OwnedProperty.owner_gang_id.in_(gang_ids))).all() if gang_ids else []
+    rows = personal + [row for row in gang_rows if _can_use_property(db,row,account.id)]
+    return [{"id":v.id,"property_key":v.property_key,"display_name":v.display_name,
+        "storage":json.loads(v.storage_json),"owner_type":v.owner_type,"owner_gang_id":v.owner_gang_id} for v in rows]
 
 @app.get("/moderation/status")
 def moderation_status(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
@@ -2474,8 +2534,20 @@ def buy_property(data: PurchaseIn, account: Account = Depends(current_account), 
     profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
     if profile.bank < price: raise HTTPException(400, "Insufficient bank balance")
     profile.bank -= price
-    prop = OwnedProperty(owner_account_id=account.id, property_key=data.item_id, display_name=name)
-    db.add(prop); db.add(WalletTransaction(account_id=account.id, amount=-price, kind="property_purchase", reason=data.item_id)); db.commit(); db.refresh(prop)
+    prop = OwnedProperty(owner_account_id=account.id, owner_type="player",
+        owner_gang_id=None, property_key=data.item_id, display_name=name)
+    db.add(prop)
+    db.flush()
+    claim = db.execute(text("""INSERT INTO v85_property_catalog_claims
+        (property_key,property_id,owner_type,owner_gang_id,claimed_at)
+        VALUES(:key,:property,'player',NULL,:now)
+        ON CONFLICT(property_key) DO NOTHING"""),
+        {"key":data.item_id,"property":prop.id,"now":int(time.time())})
+    if claim.rowcount != 1:
+        db.rollback()
+        raise HTTPException(409,"Property was acquired by another owner")
+    db.add(WalletTransaction(account_id=account.id, amount=-price, kind="property_purchase", reason=data.item_id))
+    db.commit(); db.refresh(prop)
     return {"success":True,"property_id":prop.id,"bank":profile.bank}
 
 @app.get("/shop/catalog")
@@ -2697,7 +2769,7 @@ def auction_create(data:AuctionCreateIn,account:Account=Depends(current_account)
         item.stored=False; item.locked=True; item.lease_token=None; item.lease_until=0
     else:
         item=db.get(OwnedProperty,data.item_id)
-        if not item or item.owner_account_id!=account.id: raise HTTPException(404,"Owned property not found")
+        if not item or item.owner_type == "gang" or item.owner_account_id!=account.id: raise HTTPException(404,"Owned personal property not found")
         ref=str(item.id)
     row=AuctionListing(seller_id=account.id,item_type=data.item_type,item_ref=ref,title=data.title.strip(),start_price=data.start_price,buy_now_price=data.buy_now_price,ends_at=int(time.time())+data.duration_hours*3600)
     db.add(row); db.commit(); db.refresh(row); return {"success":True,"listing_id":row.id,"ends_at":row.ends_at}
@@ -2749,7 +2821,10 @@ def auction_buy_now(listing_id:int,account:Account=Depends(current_account),db:S
     if row.item_type=="vehicle":
         auction_vehicle.owner_account_id=account.id; auction_vehicle.stored=True; auction_vehicle.locked=True; auction_vehicle.lease_token=None; auction_vehicle.lease_until=0
     else:
-        obj=db.get(OwnedProperty,int(row.item_ref)); obj.owner_account_id=account.id
+        obj=db.get(OwnedProperty,int(row.item_ref))
+        if not obj or obj.owner_type == "gang" or obj.owner_account_id != row.seller_id:
+            raise HTTPException(409,"Gang-owned property cannot be transferred through a personal auction")
+        obj.owner_account_id=account.id; obj.owner_type="player"; obj.owner_gang_id=None
     row.status="sold"; db.add(WalletTransaction(account_id=account.id,amount=-row.buy_now_price,kind="auction_purchase",reason=f"Auction #{row.id}")); db.add(WalletTransaction(account_id=row.seller_id,amount=row.buy_now_price,kind="auction_sale",reason=f"Auction #{row.id}")); db.commit()
     return {"success":True,"status":"sold","price":row.buy_now_price}
 
@@ -2793,7 +2868,7 @@ def get_needs(account:Account=Depends(current_account),db:Session=Depends(db_dep
 @app.post("/properties/{property_id}/furniture")
 def place_furniture(property_id:int,data:FurnitureIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     prop=db.get(OwnedProperty,property_id)
-    if not prop or prop.owner_account_id!=account.id: raise HTTPException(404,"Owned property not found")
+    if not prop or not _can_manage_property(db,prop,account.id): raise HTTPException(404,"Owned property not found")
     allowed={"sofa","bed","table","chair","wardrobe","tv","lamp","plant","safe"}
     if data.item_id not in allowed: raise HTTPException(400,"Furniture item unavailable")
     count=db.scalar(select(PropertyFurniture).where(PropertyFurniture.property_id==property_id))
@@ -2805,7 +2880,7 @@ def place_furniture(property_id:int,data:FurnitureIn,account:Account=Depends(cur
 @app.get("/properties/{property_id}/furniture")
 def list_furniture(property_id:int,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     prop=db.get(OwnedProperty,property_id)
-    if not prop or prop.owner_account_id!=account.id: raise HTTPException(404,"Owned property not found")
+    if not prop or not _can_use_property(db,prop,account.id): raise HTTPException(404,"Owned property not found")
     rows=db.scalars(select(PropertyFurniture).where(PropertyFurniture.property_id==property_id)).all()
     return [{"id":r.id,"item_id":r.item_id,"x":r.x,"y":r.y,"z":r.z,"rotation":r.rotation} for r in rows]
 
@@ -2828,8 +2903,9 @@ def settle_expired_auctions(actor:Account=Depends(admin_account),db:Session=Depe
                         db.add(WalletTransaction(account_id=row.highest_bidder_id,amount=row.highest_bid,kind="auction_refund",reason=f"Invalid vehicle auction #{row.id}"))
                 else:
                     obj=db.get(OwnedProperty,int(row.item_ref))
-                    if obj and obj.owner_account_id==row.seller_id:
-                        obj.owner_account_id=row.highest_bidder_id; seller.bank+=row.highest_bid; row.status="sold"
+                    if obj and obj.owner_type != "gang" and obj.owner_account_id==row.seller_id:
+                        obj.owner_account_id=row.highest_bidder_id; obj.owner_type="player"; obj.owner_gang_id=None
+                        seller.bank+=row.highest_bid; row.status="sold"
                         db.add(WalletTransaction(account_id=row.seller_id,amount=row.highest_bid,kind="auction_sale",reason=f"Auction #{row.id}"))
                     else:
                         buyer.bank+=row.highest_bid; row.status="cancelled"
@@ -3087,26 +3163,40 @@ def set_faction_rank(data:FactionRankIn,actor:Account=Depends(admin_account),db:
 @app.post("/properties/{property_id}/access")
 def grant_property_access(property_id:int,data:PropertyAccessIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     prop=db.get(OwnedProperty,property_id)
-    if not prop or prop.owner_account_id!=account.id: raise HTTPException(404,"Owned property not found")
+    if not prop or not _can_manage_property(db,prop,account.id): raise HTTPException(404,"Owned property not found")
     if data.account_id==account.id or not db.get(Account,data.account_id): raise HTTPException(400,"Invalid guest account")
     row=db.scalar(select(PropertyAccess).where(PropertyAccess.property_id==property_id,PropertyAccess.account_id==data.account_id))
     if row: row.access_level=data.access_level
     else: db.add(PropertyAccess(property_id=property_id,account_id=data.account_id,access_level=data.access_level))
+    if prop.owner_type == "gang":
+        db.execute(text("""INSERT INTO v85_gang_property_events
+            (gang_id,property_id,actor_id,action,amount,details,created_at)
+            VALUES(:gang,:property,:actor,'guest_granted',0,:details,:now)"""),
+            {"gang":prop.owner_gang_id,"property":property_id,"actor":account.id,
+             "details":f"guest={data.account_id}; access={data.access_level}","now":int(time.time())})
     db.commit(); return {"success":True,"access_level":data.access_level}
 
 @app.get("/properties/{property_id}/access")
 def list_property_access(property_id:int,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     prop=db.get(OwnedProperty,property_id)
-    if not prop or prop.owner_account_id!=account.id: raise HTTPException(404,"Owned property not found")
+    if not prop or not _can_manage_property(db,prop,account.id): raise HTTPException(404,"Owned property not found")
     rows=db.scalars(select(PropertyAccess).where(PropertyAccess.property_id==property_id)).all()
     return [{"account_id":r.account_id,"access_level":r.access_level} for r in rows]
 
 @app.delete("/properties/{property_id}/access/{guest_id}")
 def revoke_property_access(property_id:int,guest_id:int,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     prop=db.get(OwnedProperty,property_id)
-    if not prop or prop.owner_account_id!=account.id: raise HTTPException(404,"Owned property not found")
+    if not prop or not _can_manage_property(db,prop,account.id): raise HTTPException(404,"Owned property not found")
     row=db.scalar(select(PropertyAccess).where(PropertyAccess.property_id==property_id,PropertyAccess.account_id==guest_id))
-    if row: db.delete(row); db.commit()
+    if row:
+        db.delete(row)
+        if prop.owner_type == "gang":
+            db.execute(text("""INSERT INTO v85_gang_property_events
+                (gang_id,property_id,actor_id,action,amount,details,created_at)
+                VALUES(:gang,:property,:actor,'guest_revoked',0,:details,:now)"""),
+                {"gang":prop.owner_gang_id,"property":property_id,"actor":account.id,
+                 "details":f"guest={guest_id}","now":int(time.time())})
+        db.commit()
     return {"success":True}
 
 @app.post("/auction/listings/{listing_id}/cancel")
@@ -4192,7 +4282,7 @@ def progression_claim(achievement_key: str, account: Account = Depends(current_a
     eligible = {
         "first_job": db.scalar(select(JobRun).where(JobRun.account_id == account.id, JobRun.status == "completed")) is not None,
         "social_butterfly": db.scalar(select(Friendship).where(((Friendship.requester_id == account.id) | (Friendship.addressee_id == account.id)), Friendship.status == "accepted")) is not None,
-        "first_property": db.scalar(select(OwnedProperty).where(OwnedProperty.owner_account_id == account.id)) is not None,
+        "first_property": db.scalar(select(OwnedProperty).where(OwnedProperty.owner_type == "player", OwnedProperty.owner_account_id == account.id)) is not None,
         "first_vehicle": db.scalar(select(OwnedVehicle).where(OwnedVehicle.owner_account_id == account.id)) is not None,
         "law_abiding": profile.wanted == 0,
         "veteran_10": profile.level >= 10,
@@ -4717,14 +4807,14 @@ def v22_abandon_job(run_id:int,account:Account=Depends(current_account),db:Sessi
 @app.post("/v22/properties/{property_id}/rent")
 def v22_offer_rent(property_id:int,data:V22RentIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     prop=db.get(OwnedProperty,property_id)
-    if not prop or prop.owner_account_id!=account.id: raise HTTPException(404,"Property not owned")
+    if not prop or prop.owner_type == "gang" or prop.owner_account_id!=account.id: raise HTTPException(404,"Personal property not owned")
     if data.tenant_id==account.id or not db.get(Account,data.tenant_id): raise HTTPException(400,"Invalid tenant")
     rental=V22Rental(property_id=property_id,landlord_id=account.id,tenant_id=data.tenant_id,weekly_rent=data.weekly_rent,expires_at=int(time.time())+86400,status="pending")
     db.add(rental); db.commit(); db.refresh(rental); return {"rental_id":rental.id,"status":"pending","expires_at":rental.expires_at}
 @app.post("/v22/properties/{property_id}/keys")
 def v22_property_key(property_id:int,data:PropertyAccessIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     prop=db.get(OwnedProperty,property_id)
-    if not prop or prop.owner_account_id!=account.id: raise HTTPException(404,"Property not owned")
+    if not prop or not _can_manage_property(db,prop,account.id): raise HTTPException(404,"Property not managed by this account")
     if not db.get(Account,data.account_id): raise HTTPException(404,"Player not found")
     row=db.scalar(select(PropertyAccess).where(PropertyAccess.property_id==property_id,PropertyAccess.account_id==data.account_id))
     if row: row.access_level=data.access_level
@@ -4734,7 +4824,7 @@ def v22_property_key(property_id:int,data:PropertyAccessIn,account:Account=Depen
 def v22_sell_property(property_id:int,data:V22TradeIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     prop=db.scalar(select(OwnedProperty).where(OwnedProperty.id==property_id).with_for_update())
     buyer=_v22_profile(db,data.recipient_account_id); seller=_v22_profile(db,account.id)
-    if not prop or prop.owner_account_id!=account.id: raise HTTPException(404,"Property not owned")
+    if not prop or prop.owner_type == "gang" or prop.owner_account_id!=account.id: raise HTTPException(404,"Personal property not owned")
     if not buyer or data.recipient_account_id==account.id: raise HTTPException(404,"Buyer invalid")
     if data.amount>10000000: raise HTTPException(400,"Sale price exceeds cap")
     _v22_money(db,buyer,"bank",-data.amount,"property_sale",f"property:{property_id}",account.id)
@@ -4845,7 +4935,7 @@ def v22_accept_rent(property_id:int,rental_id:int,data:V22AcceptRentIn,account:A
 @app.post("/v22/properties/{property_id}/doors")
 def v22_set_door(property_id:int,data:V22DoorIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     prop=db.get(OwnedProperty,property_id)
-    if not prop or prop.owner_account_id!=account.id: raise HTTPException(404,"Property not owned")
+    if not prop or not _can_manage_property(db,prop,account.id): raise HTTPException(404,"Property not managed by this account")
     door=db.scalar(select(V22PropertyDoor).where(V22PropertyDoor.property_id==property_id,V22PropertyDoor.door_key==data.door_key))
     if not door: door=V22PropertyDoor(property_id=property_id,door_key=data.door_key,locked=data.locked); db.add(door)
     else: door.locked=data.locked
@@ -4853,8 +4943,10 @@ def v22_set_door(property_id:int,data:V22DoorIn,account:Account=Depends(current_
 @app.get("/v22/properties/{property_id}/doors")
 def v22_list_doors(property_id:int,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     prop=db.get(OwnedProperty,property_id)
-    permitted=prop and (prop.owner_account_id==account.id or db.scalar(select(PropertyAccess).where(PropertyAccess.property_id==property_id,PropertyAccess.account_id==account.id)))
-    if not permitted: raise HTTPException(403,"Property access denied")
+    permitted=prop and (_can_use_property(db,prop,account.id) or (
+        prop.owner_type != "gang" and db.scalar(select(PropertyAccess).where(
+            PropertyAccess.property_id==property_id,PropertyAccess.account_id==account.id))))
+    if not permitted: raise HTTPException(404,"Property not available")
     rows=db.scalars(select(V22PropertyDoor).where(V22PropertyDoor.property_id==property_id)).all()
     return [{"door_key":r.door_key,"locked":r.locked} for r in rows]
 # Re-run create_all after V22 classes declared; create_all is additive and preserves V21 tables/data.
@@ -5395,3 +5487,8 @@ register_v83_gang_vehicle_driving(app, engine, current_account, db_dep)
 # V84: rank-aware gang facility permissions and server-audited door authorization.
 from app.v84_gang_facility_access import register_v84_gang_facility_access
 register_v84_gang_facility_access(app, engine, current_account, db_dep)
+
+# V85: legal gang title records for properties purchased from the shared V73 treasury.
+from app.v85_gang_property_ownership import register_v85_gang_property_ownership
+register_v85_gang_property_ownership(app, engine, SessionLocal, OwnedProperty,
+    current_account, db_dep, PROPERTY_CATALOG)
