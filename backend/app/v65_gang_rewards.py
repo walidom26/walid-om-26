@@ -129,7 +129,7 @@ class CaptureInput(BaseModel):
     owner_kind: str
     owner_key: str
     gang_id: int | None = Field(default=None, gt=0)
-    participant_account_ids: list[int] = Field(default_factory=list, max_length=100)
+    participant_account_ids: list[int] = Field(default_factory=list, max_length=1000)
 
 
 class ActivityInput(BaseModel):
