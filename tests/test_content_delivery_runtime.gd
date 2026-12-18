@@ -128,6 +128,11 @@ func _run() -> void:
         push_error("[ContentDeliveryTest] FAIL: direct RSA sign/verify round-trip failed")
         quit(1)
         return
+    var independent_verifier := Crypto.new()
+    if not independent_verifier.verify(HashingContext.HASH_SHA256, digest, signature, verification_key):
+        push_error("[ContentDeliveryTest] FAIL: independent Crypto instance rejected a valid RSA signature")
+        quit(1)
+        return
     var signed_probe: Dictionary = unsigned_probe.duplicate(true)
     signed_probe["signature"] = {
         "algorithm": "rsa-pkcs1v15-sha256",
