@@ -1662,6 +1662,12 @@ func v64_gang_deposit(amount: int, reference: String) -> Error:
         return ERR_INVALID_PARAMETER
     return _send("v64_gang_deposit", "/v64/gangs/treasury/deposit", HTTPClient.METHOD_POST, {"amount":amount,"reference":reference}, true)
 
+func v64_gang_remove_member(target_account_id: int, reason: String) -> Error:
+    if target_account_id <= 0 or reason.strip_edges().length() < 5:
+        return ERR_INVALID_PARAMETER
+    return _send("v64_gang_member_remove", "/v64/gangs/members/remove", HTTPClient.METHOD_POST,
+        {"target_account_id":target_account_id,"reason":reason.strip_edges()}, true)
+
 func v64_gang_change_rank(target_account_id: int, rank: String, reason: String) -> Error:
     if target_account_id <= 0 or not ["leader", "deputy", "commander", "coordinator", "fighter", "recruit"].has(rank) or reason.strip_edges().length() < 5:
         return ERR_INVALID_PARAMETER
