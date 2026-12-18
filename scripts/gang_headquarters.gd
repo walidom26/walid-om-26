@@ -73,7 +73,6 @@ static func build(root: Node3D, offset: Vector3, hq_id: int, assigned_room: int)
         var center := room_position(room_no)
         var side := -1.0 if room_no <= 3 else 1.0
         _label(root, offset + Vector3(side * 7.8, 2.7, center.z), "ROOM %02d" % room_no, 15, GOLD)
-    _marker(root, points, offset + Vector3(0, 0.08, 27.0), "الخروج إلى المدينة", "landmark_exit", {"return_to_city":true})
     _marker(root, points, offset + Vector3(0, 0.08, -26.0), "لوحة ترتيب العصابات", "gang_room_boards", {"hq_id":hq_id})
     return points
 
@@ -106,6 +105,7 @@ static func _build_room_features(root: Node3D, room_no: int) -> void:
         _part(root, "TrophyPedestal_%d" % trophy_index, Vector3(-2.0 + float(trophy_index) * 2.0, 0.5, -1.5), Vector3(0.7, 0.9, 0.7), GOLD, false, 0.8)
         _part(root, "TrophyCup_%d" % trophy_index, Vector3(-2.0 + float(trophy_index) * 2.0, 1.2, -1.5), Vector3(0.35, 0.45, 0.35), Color("#D7C08A"), false, 0.8)
     _label(root, Vector3(0, 3.65, 0), "WISE • GANG %02d" % room_no, 18, GOLD)
+    FURNITURE.decorate_faction(root, "gang", Vector3.ZERO)
 
 
 static func _add_room_interactions(root: Node3D, points: Array[Dictionary], room_root: Node3D, room_no: int) -> void:
@@ -192,3 +192,9 @@ static func _label(root: Node3D, position: Vector3, text_value: String, size: in
     label.outline_size = 4
     label.modulate = color
     root.add_child(label)
+
+static func _marker(root: Node3D, points: Array[Dictionary], position: Vector3, title: String, action: String, payload: Dictionary) -> void:
+    var zone := INTERACTION_ZONE_CATALOG.make_custom_zone(root, "GangHQ_" + action + "_" + str(points.size()), title, action, GOLD, "", 1, "", position, payload, "G")
+    if is_instance_valid(zone):
+        zone.set("detection_radius", 4.0)
+        points.append({"action":action,"position":position})
