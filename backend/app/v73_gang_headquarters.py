@@ -403,10 +403,12 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
         now = int(time.time())
         if now - int(run["started_at"]) < reward["seconds"]:
             raise HTTPException(409, "Activity minimum duration not reached")
-        remaining = one(db, """SELECT COUNT(*) AS n FROM v73_gang_activity_objectives
-            WHERE activity_id=:i AND completed_at IS NULL""", i=activity_id)
-        if int(remaining["n"]) > 0:
-            raise HTTPException(409, "Complete all three field objectives before claiming activity rewards")
+        objective_counts = one(db, """SELECT COUNT(*) AS total,
+            SUM(CASE WHEN completed_at IS NULL THEN 1 ELSE 0 END) AS remaining
+            FROM v73_gang_activity_objectives WHERE activity_id=:i""", i=activity_id)
+        expected_objectives = len(ACTIVITY_OBJECTIVES[run["activity_key"]])
+        if int(objective_counts["total"] or 0) != expected_objectives or int(objective_counts["remaining"] or 0) > 0:
+            raise HTTPException(409, "Complete all field objectives before claiming activity rewards")
         ensure_economy(db, gang["gang_id"])
         changed = db.execute(text("""UPDATE v73_gang_activities SET status='completed',completed_at=:t,
             influence_reward=:i,cash_reward=:c,diamond_reward=:d WHERE id=:id AND status='active'"""),
