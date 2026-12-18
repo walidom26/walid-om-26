@@ -251,23 +251,19 @@ def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
             )
             if candidate_id is None:
                 raise HTTPException(409, "All 36 gang rooms are occupied; no duplicate room can be assigned")
+            # RETURNING gives us the exact slot claimed by this conditional UPDATE.
+            # Do not infer success from rowcount or reload through the ORM identity map:
+            # those paths can return a stale candidate and duplicate the same room.
             claimed = db.execute(
                 update(GangRoom)
                 .where(GangRoom.id == candidate_id, GangRoom.gang_id.is_(None))
                 .values(gang_id=gang_id, assigned_at=int(time.time()))
+                .returning(GangRoom.hq_id, GangRoom.room_no)
                 .execution_options(synchronize_session=False)
-            )
-            if claimed.rowcount == 1:
-                # The bulk UPDATE bypasses ORM synchronization. Flush and expire the
-                # identity map before reloading the exact row we just claimed.
-                db.flush()
-                db.expire_all()
-                room = db.get(GangRoom, candidate_id)
-                if room is not None and room.gang_id == gang_id:
-                    break
-                room = None
-            else:
-                db.expire_all()
+            ).first()
+            if claimed is not None:
+                room = (int(claimed[0]), int(claimed[1]))
+                break
         if room is None:
             # A concurrent allocator may have claimed the final available slot.
             room = db.scalar(select(GangRoom).where(GangRoom.gang_id == gang_id))
@@ -289,7 +285,11 @@ def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
                 amount=opening, reason="legacy_opening_balance",
                 reference=f"legacy-opening:{gang_id}", created_at=int(time.time())))
     db.flush()
-    return int(room.hq_id), int(room.room_no)
+    if isinstance(room, tuple):
+        hq_id, room_no = room
+    else:
+        hq_id, room_no = int(room.hq_id), int(room.room_no)
+    return hq_id, room_no
 
 def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_dep, Profile, WalletTransaction) -> None:
     GangBase.metadata.create_all(engine)
