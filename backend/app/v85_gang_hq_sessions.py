@@ -40,6 +40,8 @@ def audit_v85_hq_event(db, gang_id: int | None, account_id: int, action: str,
 
 
 def issue_v85_hq_session(db, gang: dict, destination: dict, account_id: int) -> dict:
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SELECT id FROM accounts WHERE id=:actor FOR UPDATE"), {"actor": account_id})
     now = int(time.time())
     # Re-entry replaces any previous lease for this account; no account can hold
     # two active HQ sessions at once, even if two devices race the entrance.
