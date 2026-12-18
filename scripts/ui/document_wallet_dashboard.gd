@@ -1,0 +1,248 @@
+extends CanvasLayer
+## Arabic, mobile-first document wallet. Server responses remain the source of truth.
+var _panel: PanelContainer
+var _body: VBoxContainer
+var _status: Label
+var _target_id: LineEdit
+var _vehicle_id: LineEdit
+var _document_type: OptionButton
+var _wallet: Dictionary = {}
+var _incoming: Array = []
+var _outgoing: Array = []
+
+func _ready() -> void:
+    layer = 38
+    ApiClient.request_finished.connect(_on_request_finished)
+    _build()
+    refresh()
+
+func _build() -> void:
+    var open := Button.new()
+    open.name = "DocumentWalletOpenButton"
+    open.text = "الوثائق"
+    open.position = Vector2(16, 245)
+    open.custom_minimum_size = Vector2(116, 48)
+    open.add_theme_color_override("font_color", Color("#F0D58A"))
+    open.pressed.connect(func(): _panel.visible = not _panel.visible; if _panel.visible: refresh())
+    add_child(open)
+    _panel = PanelContainer.new()
+    _panel.name = "LuxuryDocumentWallet"
+    _panel.position = Vector2(12, 300)
+    _panel.size = Vector2(440, 540)
+    _panel.visible = false
+    var style := StyleBoxFlat.new()
+    style.bg_color = Color("#0F141E")
+    style.border_color = Color("#D4AF37")
+    style.set_border_width_all(2)
+    style.set_corner_radius_all(16)
+    _panel.add_theme_stylebox_override("panel", style)
+    add_child(_panel)
+    var margin := MarginContainer.new()
+    margin.add_theme_constant_override("margin_left", 12)
+    margin.add_theme_constant_override("margin_right", 12)
+    margin.add_theme_constant_override("margin_top", 12)
+    margin.add_theme_constant_override("margin_bottom", 12)
+    _panel.add_child(margin)
+    var column := VBoxContainer.new()
+    column.add_theme_constant_override("separation", 8)
+    margin.add_child(column)
+    var header := HBoxContainer.new()
+    column.add_child(header)
+    var title := Label.new()
+    title.text = "WISE CITY RP  |  مركز الوثائق"
+    title.add_theme_color_override("font_color", Color("#D4AF37"))
+    title.add_theme_font_size_override("font_size", 18)
+    title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    header.add_child(title)
+    var close := Button.new()
+    close.text = "×"
+    close.pressed.connect(func(): _panel.hide())
+    header.add_child(close)
+    var refresh_button := Button.new()
+    refresh_button.text = "تحديث السجل"
+    refresh_button.pressed.connect(refresh)
+    column.add_child(refresh_button)
+    _status = Label.new()
+    _status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    _status.add_theme_color_override("font_color", Color("#E8D49B"))
+    column.add_child(_status)
+    var scroll := ScrollContainer.new()
+    scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    column.add_child(scroll)
+    _body = VBoxContainer.new()
+    _body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    _body.add_theme_constant_override("separation", 8)
+    scroll.add_child(_body)
+
+func refresh() -> void:
+    if not is_instance_valid(_body): return
+    ApiClient.fetch_v29_document_wallet()
+    ApiClient.fetch_v29_document_requests()
+    ApiClient.fetch_v29_outgoing_document_requests()
+
+func _on_request_finished(operation: String, success: bool, payload: Dictionary) -> void:
+    if not operation.begins_with("v29_"): return
+    if not success:
+        _status.text = "تعذر تنفيذ الطلب: " + str(payload.get("detail", payload.get("message", "خطأ في الاتصال")))
+        return
+    match operation:
+        "v29_document_wallet":
+            _wallet = payload.get("documents", {})
+            _render()
+        "v29_document_requests":
+            _incoming = payload.get("requests", [])
+            _render()
+        "v29_document_outgoing":
+            _outgoing = payload.get("requests", [])
+            _render()
+        "v29_document_present":
+            _status.text = "تم إصدار نسخة عرض موثقة. صلاحيتها 30 ثانية ونطاق العرض متران."
+            _render_document(payload.get("document", {}), str(payload.get("document_type", "")))
+        "v29_document_request":
+            _status.text = "تم إرسال طلب الوثيقة إلى اللاعب."
+            refresh()
+        "v29_document_decision":
+            _status.text = "تم تسجيل قرارك: " + str(payload.get("status", ""))
+            refresh()
+
+func _render() -> void:
+    if not is_instance_valid(_body): return
+    for child in _body.get_children(): child.queue_free()
+    if _wallet.is_empty():
+        _add_label("جاري تحميل الملف المدني والممتلكات...")
+        return
+    var identity: Dictionary = _wallet.get("identity", {})
+    _heading("بطاقة التعريف الشخصية")
+    _add_label("الاسم: %s\nرقم الهوية: %s\nرقم اللاعب: %s\nالصفة: %s" % [
+        identity.get("full_name", "—"), identity.get("identity_number", "—"),
+        identity.get("player_id", "—"), identity.get("occupation_type", "civilian")])
+    _present_button("عرض بطاقة التعريف", "identity")
+    _heading("رخصة السياقة")
+    var licenses: Array = _wallet.get("driving_license", [])
+    if licenses.is_empty(): _add_label("لا توجد رخصة مسجلة.")
+    else:
+        for lic in licenses:
+            _add_label("النوع: %s  |  الحالة: %s" % [lic.get("type", "—"), lic.get("status", "—")])
+    _present_button("عرض رخصة السياقة", "driving_license")
+    _heading("دفتر سجل العمل")
+    var work: Variant = _wallet.get("work_record")
+    if work == null:
+        _add_label("غير متاح — هذه الوثيقة مخصصة لأعضاء الفصائل فقط.")
+    else:
+        _add_label("الفصيل: %s  |  الرتبة: %s\nالترقيات المسجلة: %d  |  العقوبات: %d" % [
+            work.get("faction_id", "—"), str(work.get("rank", "—")),
+            (work.get("promotions", []) as Array).size(), (work.get("penalties", []) as Array).size()])
+        _present_button("عرض دفتر سجل العمل", "work_record")
+    var ownership: Dictionary = _wallet.get("ownership", {})
+    _heading("بطاقة الممتلكات")
+    _add_label("المركبات: %d  |  العقارات: %d\nالمحال والشركات: %d  |  الأراضي: %d" % [
+        ownership.get("vehicle_count", 0), ownership.get("property_count", 0),
+        ownership.get("business_count", 0), ownership.get("land_count", 0)])
+    _present_button("عرض بطاقة الممتلكات", "property_ownership")
+    var vehicles: Array = ownership.get("vehicles", [])
+    if not vehicles.is_empty():
+        _heading("مواصفات المركبات")
+        for vehicle in vehicles:
+            var button := Button.new()
+            button.text = "%s  •  %s" % [vehicle.get("name", "مركبة"), vehicle.get("plate", "—")]
+            button.pressed.connect(func(): _present_vehicle(int(vehicle.get("id", 0))))
+            _body.add_child(button)
+    _heading("طلب وثيقة من لاعب")
+    _target_id = LineEdit.new()
+    _target_id.placeholder_text = "رقم اللاعب القريب"
+    _target_id.input_type = LineEdit.INPUT_TYPE_NUMBER
+    _body.add_child(_target_id)
+    _document_type = OptionButton.new()
+    for item in ["بطاقة التعريف", "رخصة السياقة", "مواصفات المركبة", "دفتر سجل العمل", "بطاقة الممتلكات"]:
+        _document_type.add_item(item)
+    _body.add_child(_document_type)
+    _vehicle_id = LineEdit.new()
+    _vehicle_id.placeholder_text = "رقم المركبة عند طلب مواصفاتها"
+    _vehicle_id.input_type = LineEdit.INPUT_TYPE_NUMBER
+    _body.add_child(_vehicle_id)
+    var request := Button.new()
+    request.text = "إرسال طلب الوثيقة"
+    request.pressed.connect(_send_request)
+    _body.add_child(request)
+    _heading("طلبات واردة")
+    if _incoming.is_empty(): _add_label("لا توجد طلبات معلقة.")
+    for item in _incoming:
+        var row := HBoxContainer.new()
+        _body.add_child(row)
+        var label := Label.new()
+        label.text = "طلب من اللاعب #%s — %s" % [item.get("requester_id", "?"), _document_ar(str(item.get("document_type", "")))]
+        label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        row.add_child(label)
+        var approve := Button.new()
+        approve.text = "موافقة"
+        approve.pressed.connect(func(): _decide(int(item.get("id", 0)), "approve"))
+        row.add_child(approve)
+        var reject := Button.new()
+        reject.text = "رفض"
+        reject.pressed.connect(func(): _decide(int(item.get("id", 0)), "reject"))
+        row.add_child(reject)
+    _heading("سجل طلباتي")
+    for item in _outgoing:
+        _add_label("#%s — %s — %s" % [item.get("id", "?"), _document_ar(str(item.get("document_type", ""))), item.get("status", "")])
+
+func _render_document(document: Dictionary, kind: String) -> void:
+    _heading("نسخة العرض: " + _document_ar(kind))
+    if kind == "property_ownership":
+        var own: Dictionary = document.get("ownership", {})
+        _add_label("المركبات: %d\nالعقارات: %d\nالمحال والشركات: %d\nالأراضي: %d" % [
+            own.get("vehicle_count", 0), own.get("property_count", 0),
+            own.get("business_count", 0), own.get("land_count", 0)])
+        for item in own.get("properties", []): _add_label("%s — %s" % [item.get("name", "عقار"), item.get("type", "عقار")])
+        for item in own.get("businesses", []): _add_label("نشاط تجاري: " + str(item.get("name", "")))
+    elif kind == "identity":
+        _add_label("بطاقة التعريف — " + str(document.get("identity", {}).get("full_name", "")))
+    elif kind == "work_record":
+        var work: Variant = document.get("work_record")
+        if work is Dictionary:
+            _add_label("الفصيل: %s\nالرتبة الحالية: %s\nسجل الترقيات: %s\nسجل العقوبات: %s" % [
+                work.get("faction_id", ""), str(work.get("rank", "")),
+                str(work.get("promotions", [])), str(work.get("penalties", []))])
+    elif kind == "vehicle_specs":
+        _add_label(str(document.get("selected_vehicle", {})))
+    elif kind == "driving_license":
+        _add_label(str(document.get("driving_license", [])))
+
+func _send_request() -> void:
+    var target := int(_target_id.text) if is_instance_valid(_target_id) else 0
+    if target <= 0:
+        _status.text = "أدخل رقم اللاعب المستهدف."
+        return
+    var types := ["identity", "driving_license", "vehicle_specs", "work_record", "property_ownership"]
+    var vehicle_id := int(_vehicle_id.text) if is_instance_valid(_vehicle_id) else 0
+    ApiClient.request_v29_document(target, types[_document_type.selected], vehicle_id)
+
+func _present_button(label: String, kind: String) -> void:
+    var button := Button.new()
+    button.text = label
+    button.pressed.connect(func(): ApiClient.present_v29_document(kind))
+    _body.add_child(button)
+
+func _present_vehicle(vehicle_id: int) -> void:
+    ApiClient.present_v29_document("vehicle_specs", vehicle_id)
+
+func _decide(request_id: int, decision: String) -> void:
+    ApiClient.decide_v29_document_request(request_id, decision)
+
+func _heading(value: String) -> void:
+    var label := Label.new()
+    label.text = value
+    label.add_theme_color_override("font_color", Color("#D4AF37"))
+    label.add_theme_font_size_override("font_size", 16)
+    _body.add_child(label)
+
+func _add_label(value: String) -> void:
+    var label := Label.new()
+    label.text = value
+    label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    label.add_theme_color_override("font_color", Color("#E6EAF0"))
+    _body.add_child(label)
+
+func _document_ar(kind: String) -> String:
+    return {"identity":"بطاقة التعريف", "driving_license":"رخصة السياقة",
+        "vehicle_specs":"مواصفات المركبة", "work_record":"دفتر سجل العمل",
+        "property_ownership":"بطاقة الممتلكات"}.get(kind, kind)
