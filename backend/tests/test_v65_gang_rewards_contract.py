@@ -107,3 +107,17 @@ def test_raw_diamond_smuggling_loot_and_dangerous_buyer_are_end_to_end_wired():
     assert "func v64_gang_sell_raw_diamonds" in client
     assert '"gang_diamond_sale"' in main
     assert '"v64_gang_diamond_sale"' in main
+
+
+
+def test_backend_game_and_world_share_one_coordinate_for_each_pve_site():
+    project_root = Path(__file__).resolve().parents[2]
+    backend = (project_root / "backend" / "app" / "v64_gang_system.py").read_text(encoding="utf-8")
+    world = (project_root / "scripts" / "world_expansion.gd").read_text(encoding="utf-8")
+    main = (project_root / "scripts" / "main.gd").read_text(encoding="utf-8")
+    for x, z in [("-2600.0", "900.0"), ("-3400.0", "2400.0"), ("1800.0", "-1800.0")]:
+        assert f'"world_position": [{x}, {z}]' in backend
+        assert f"Vector3({x},0.0,{z})" in world
+        assert f"Vector3({x}, 0.04, {z})" in main
+    assert '"gang_diamond_sale"' in world
+    assert 'if action_key == &"gang_diamond_sale":' in main
