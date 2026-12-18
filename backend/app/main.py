@@ -3501,21 +3501,28 @@ def review_player_report(report_id:int,data:ReportReviewIn,actor:Account=Depends
 @app.get("/gangs/territories")
 def list_territories(db:Session=Depends(db_dep)):
     defaults = [
-        ("market_district","الحي التجاري"),("industrial_zone","المنطقة الصناعية"),
-        ("old_town","المدينة القديمة"),("harbor","الميناء"),
-        ("harbor_yard","استيلاء الميناء"),("desert_relay","استيلاء الجبل"),
-        ("north_market","استيلاء المدينة")
+        ("market_district","نقطة نفوذ السوق"),
+        ("industrial_zone","نقطة نفوذ المنطقة الصناعية"),
+        ("old_town","نقطة نفوذ المدينة القديمة"),
+        ("harbor","نقطة نفوذ الواجهة البحرية"),
+        ("harbor_warehouse","نقطة نفوذ المستودعات"),
+        ("hillside_outpost","نقطة نفوذ المرتفعات"),
+        ("north_residential","نقطة نفوذ الأحياء الشمالية"),
+        ("south_plaza","نقطة نفوذ الساحة الجنوبية")
     ]
     rows=db.scalars(select(GangTerritory).order_by(GangTerritory.id)).all()
-    # Preserve prior ownership/influence while migrating stale territory labels in place.
-    legacy_names = {"desert_relay": ("استيلاء الجبل", {"محطة الإرسال القديمة", "محطة الإرسال الصحراوية"}),
-                    "north_market": ("استيلاء المدينة", {"الحي الشمالي", "السوق الشمالي"}),
-                    "harbor_yard": ("استيلاء الميناء", {"ساحة الحاويات"})}
+    # Legacy rows that previously reused the public mountain/city/port capture names
+    # are migrated in place to separate gang influence nodes, preserving ownership and score.
+    legacy_keys = {
+        "harbor_yard": ("harbor_warehouse", "نقطة نفوذ المستودعات"),
+        "desert_relay": ("hillside_outpost", "نقطة نفوذ المرتفعات"),
+        "north_market": ("north_residential", "نقطة نفوذ الأحياء الشمالية"),
+    }
     renamed = False
     for row in rows:
-        migration = legacy_names.get(row.territory_key)
-        if migration and row.display_name in migration[1]:
-            row.display_name = migration[0]
+        migration = legacy_keys.get(row.territory_key)
+        if migration:
+            row.territory_key, row.display_name = migration
             db.add(row)
             renamed = True
     existing={row.territory_key for row in rows}
@@ -3535,10 +3542,17 @@ def update_territory(territory_id:int,data:TerritoryUpdateIn,actor:Account=Depen
     db.add(AdminAudit(actor_account_id=actor.id,action="territory_update",reason=f"{row.territory_key}: {data.controlling_gang} / {data.influence}")); db.commit()
     return {"success":True,"key":row.territory_key,"gang":row.controlling_gang,"influence":row.influence}
 
+# Dedicated gang influence nodes. These never overlap the three fixed public capture circles.
+# Coordinates are (world_x, world_z, radius_m), with a 120 m interaction radius.
 GANG_TERRITORY_CAPTURE_POINTS = {
-    "harbor_yard": (-4200.0, 0.0, 120.0),
-    "desert_relay": (0.0, -3200.0, 120.0),
-    "north_market": (0.0, 0.0, 120.0),
+    "market_district": (700.0, 650.0, 120.0),
+    "industrial_zone": (-2600.0, 900.0, 120.0),
+    "old_town": (-900.0, 1500.0, 120.0),
+    "harbor": (-5000.0, 800.0, 120.0),
+    "harbor_warehouse": (-4900.0, -700.0, 120.0),
+    "hillside_outpost": (-2500.0, -1800.0, 120.0),
+    "north_residential": (1100.0, -1600.0, 120.0),
+    "south_plaza": (1600.0, 2800.0, 120.0),
 }
 
 @app.post("/gangs/territories/{territory_key}/capture")
