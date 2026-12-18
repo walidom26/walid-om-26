@@ -242,31 +242,9 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
 
     @app.post("/v73/gangs/vault/withdraw")
     def v73_vault_withdraw(data: AmountIn, account=Depends(current_account), db=Depends(db_dep)):
-        gang = require_gang(db, account.id)
-        if gang["rank"] not in ("leader", "deputy"):
-            raise HTTPException(403, "Gang leader or deputy required")
-        ensure_economy(db, gang["gang_id"])
-        economy = one(db, "SELECT cash FROM v73_gang_economy WHERE gang_id=:g", g=gang["gang_id"])
-        if int(economy["cash"]) < data.amount:
-            raise HTTPException(409, "Insufficient gang vault balance")
-        profile = db.scalar(__import__("sqlalchemy").select(Profile).where(Profile.account_id == account.id))
-        if not profile:
-            raise HTTPException(404, "Player profile missing")
-        changed = db.execute(text("""UPDATE v73_gang_economy SET cash=cash-:n,updated_at=:t
-            WHERE gang_id=:g AND cash>=:n"""),
-            {"n": data.amount, "t": int(time.time()), "g": gang["gang_id"]})
-        if changed.rowcount != 1:
-            raise HTTPException(409, "Insufficient gang vault balance")
-        db.execute(text("UPDATE profiles SET cash=cash+:n WHERE account_id=:a"),
-                   {"n": data.amount, "a": account.id})
-        db.execute(text("""INSERT INTO v73_gang_ledger(gang_id,account_id,currency,delta,reason,created_at)
-            VALUES(:g,:a,'cash',:d,'vault_withdraw',:t)"""),
-            {"g": gang["gang_id"], "a": account.id, "d": -data.amount, "t": int(time.time())})
-        db.add(WalletTransaction(account_id=account.id, amount=data.amount, kind="gang_vault_withdraw", reason="V73 gang vault"))
-        db.commit()
-        return {"success": True,
-                "personal_cash": one(db, "SELECT cash FROM profiles WHERE account_id=:a", a=account.id)["cash"],
-                "gang_cash": int(economy["cash"]) - data.amount}
+        # V79 governance: legacy direct withdrawals are intentionally disabled.
+        # All player payouts must originate from an approved, auditable request.
+        raise HTTPException(410, "Direct gang vault withdrawals are disabled; submit a V79 treasury request")
 
     @app.post("/v73/gangs/store/purchase")
     def v73_store_purchase(data: PurchaseIn, account=Depends(current_account), db=Depends(db_dep)):

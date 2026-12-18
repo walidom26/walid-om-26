@@ -1563,6 +1563,31 @@ func finalize_v78_gang_war(war_id: int) -> Error:
     if war_id <= 0: return ERR_INVALID_PARAMETER
     return _send("v78_gang_war_finalize", "/v78/gangs/wars/" + str(war_id) + "/finalize", HTTPClient.METHOD_POST, {}, true)
 
+# V79: request-based gang treasury withdrawals with server-side approval.
+func create_v79_treasury_request(amount: int, reason: String) -> Error:
+    if amount <= 0 or amount > 1000000 or reason.strip_edges().length() < 8:
+        return ERR_INVALID_PARAMETER
+    return _send("v79_treasury_create", "/v79/gangs/treasury/requests", HTTPClient.METHOD_POST,
+        {"amount":amount,"reason":reason.strip_edges()}, true)
+
+func fetch_v79_treasury_requests() -> Error:
+    return _send("v79_treasury_list", "/v79/gangs/treasury/requests", HTTPClient.METHOD_GET, {}, true)
+
+func approve_v79_treasury_request(request_id: int) -> Error:
+    if request_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v79_treasury_approve", "/v79/gangs/treasury/approve", HTTPClient.METHOD_POST,
+        {"request_id":request_id}, true)
+
+func cancel_v79_treasury_request(request_id: int) -> Error:
+    if request_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v79_treasury_cancel", "/v79/gangs/treasury/cancel", HTTPClient.METHOD_POST,
+        {"request_id":request_id}, true)
+
+func reject_v79_treasury_request(request_id: int) -> Error:
+    if request_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v79_treasury_reject", "/v79/gangs/treasury/reject", HTTPClient.METHOD_POST,
+        {"request_id":request_id}, true)
+
 func fetch_v73_gang_active_activity() -> Error:
     return _send("v73_gang_active_activity", "/v73/gangs/activities/active", HTTPClient.METHOD_GET, {}, true)
 

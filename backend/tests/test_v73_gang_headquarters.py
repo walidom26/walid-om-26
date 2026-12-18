@@ -193,6 +193,4 @@ def test_vault_deposit_store_purchase_and_leader_withdrawal_settle_once():
     assert purchase.status_code == 200, purchase.text
     assert purchase.json()["charged"]["cash"] == 1200
     withdraw = client.post("/v73/gangs/vault/withdraw", headers=headers, json={"amount": 500})
-    assert withdraw.status_code == 200, withdraw.text
-    assert withdraw.json()["personal_cash"] == 1000
-    assert withdraw.json()["gang_cash"] == 300
+    assert withdraw.status_code == 410, withdraw.text

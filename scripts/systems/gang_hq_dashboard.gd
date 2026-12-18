@@ -23,6 +23,8 @@ var _selected_camera_fov := 70.0
 var _selected_camera_enabled := true
 var _diplomacy_target_id: LineEdit
 var _diplomacy_record_id: LineEdit
+var _treasury_request_id: LineEdit
+var _treasury_reason: LineEdit
 
 
 func _ready() -> void:
@@ -44,6 +46,7 @@ func open_hq() -> void:
 	ApiClient.fetch_v76_gang_security_events()
 	ApiClient.fetch_v77_gang_diplomacy()
 	ApiClient.fetch_v77_gang_season()
+	ApiClient.fetch_v79_treasury_requests()
 
 
 func close_hq() -> void:
@@ -103,9 +106,19 @@ func _build_ui() -> void:
 	amount_row.add_child(_amount)
 	var deposit := _button("إيداع", "deposit")
 	amount_row.add_child(deposit)
-	var withdraw := _button("سحب", "withdraw")
+	var withdraw := _button("طلب سحب", "withdraw")
 	amount_row.add_child(withdraw)
 	column.add_child(amount_row)
+	var treasury_row := HBoxContainer.new()
+	_treasury_reason = LineEdit.new()
+	_treasury_reason.placeholder_text = "سبب طلب السحب (8 أحرف على الأقل)"
+	_treasury_reason.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	treasury_row.add_child(_treasury_reason)
+	_treasury_request_id = LineEdit.new()
+	_treasury_request_id.placeholder_text = "رقم الطلب"
+	_treasury_request_id.custom_minimum_size.x = 70
+	treasury_row.add_child(_treasury_request_id)
+	column.add_child(treasury_row)
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size = Vector2(0.0, 142.0)
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -183,7 +196,11 @@ func _build_ui() -> void:
 		["رفض إعلان الحرب", "war_reject"],
 		["تحديث الدبلوماسية", "diplomacy_refresh"],
 		["عرض نقاط الحرب المحددة", "war_score_refresh"],
-		["اعتماد النتيجة بعد انتهاء الحرب", "war_finalize"]
+		["اعتماد النتيجة بعد انتهاء الحرب", "war_finalize"],
+		["تحديث طلبات الخزنة", "treasury_refresh"],
+		["اعتماد طلب السحب", "treasury_approve"],
+		["إلغاء طلب السحب", "treasury_cancel"],
+		["رفض طلب السحب", "treasury_reject"]
 	]:
 		var b := _button(spec[0], spec[1])
 		grid.add_child(b)
@@ -220,7 +237,21 @@ func _on_action(action: String) -> void:
 			if amount > 0: ApiClient.deposit_v73_gang_vault(amount)
 		"withdraw":
 			var amount := _read_amount()
-			if amount > 0: ApiClient.withdraw_v73_gang_vault(amount)
+			if amount > 0 and _treasury_reason.text.strip_edges().length() >= 8:
+				ApiClient.create_v79_treasury_request(amount, _treasury_reason.text)
+			else:
+				_status.text = "أدخل مبلغاً صحيحاً وسبباً لا يقل عن 8 أحرف."
+		"treasury_refresh":
+			ApiClient.fetch_v79_treasury_requests()
+		"treasury_approve":
+			var request_id := _read_positive_id(_treasury_request_id, "أدخل رقم طلب السحب.")
+			if request_id > 0: ApiClient.approve_v79_treasury_request(request_id)
+		"treasury_cancel":
+			var cancel_id := _read_positive_id(_treasury_request_id, "أدخل رقم طلب السحب.")
+			if cancel_id > 0: ApiClient.cancel_v79_treasury_request(cancel_id)
+		"treasury_reject":
+			var reject_id := _read_positive_id(_treasury_request_id, "أدخل رقم طلب السحب.")
+			if reject_id > 0: ApiClient.reject_v79_treasury_request(reject_id)
 		"store_outfit":
 			ApiClient.purchase_v73_gang_item("gang_outfit")
 		"store_ammo":
@@ -376,7 +407,7 @@ func _set_activity_waypoint(objective: Dictionary) -> void:
 func _on_api_result(operation: String, success: bool, payload: Dictionary) -> void:
 	if not _inside and _activity_id <= 0 and not _activity_pending:
 		return
-	if not success and (operation.begins_with("v73_gang_") or operation.begins_with("v76_gang_") or operation.begins_with("v77_gang_")):
+	if not success and (operation.begins_with("v73_gang_") or operation.begins_with("v76_gang_") or operation.begins_with("v77_gang_") or operation.begins_with("v79_treasury_")):
 		if operation == "v73_gang_activity_start":
 			_activity_pending = false
 			if not _inside:
@@ -411,9 +442,39 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 				_activity_objectives.clear()
 				_current_objective_key = ""
 				_set_activity_waypoint({})
-		"v73_gang_vault_deposit", "v73_gang_vault_withdraw":
-			_status.text = "تم تحديث الخزنة. رصيدك: %s | رصيد العصابة: %s" % [
+		"v73_gang_vault_deposit":
+			_status.text = "تم إيداع المبلغ. رصيدك: %s | رصيد العصابة: %s" % [
 				str(payload.get("personal_cash", "—")), str(payload.get("gang_cash", "—"))]
+		"v79_treasury_create":
+			_treasury_request_id.text = str(payload.get("request_id", ""))
+			_status.text = "تم إرسال طلب السحب #%s بمبلغ %s. ينتظر موافقة الزعيم أو النائب." % [
+				str(payload.get("request_id", "—")), str(payload.get("amount", "—"))]
+			ApiClient.fetch_v79_treasury_requests()
+		"v79_treasury_list":
+			var requests: Array = payload.get("requests", []) if payload.get("requests", []) is Array else []
+			var pending := 0
+			var request_lines: Array[String] = []
+			for request in requests:
+				var state := str(request.get("status", ""))
+				if state == "pending": pending += 1
+				if request_lines.size() < 5:
+					request_lines.append("#%s | %s | %s | %s" % [
+						str(request.get("id", "—")), str(request.get("amount", 0)),
+						state, str(request.get("reason", ""))])
+			_status.text = "خزنة العصابة: %s | الطلبات المعلقة: %d | السجلات: %d\n%s" % [
+				str(payload.get("treasury_cash", 0)), pending, requests.size(),
+				"\n".join(request_lines)]
+		"v79_treasury_approve":
+			_status.text = "تم اعتماد الطلب #%s وصرف %s إلى صاحبه. رصيد الخزنة: %s" % [
+				str(payload.get("request_id", "—")), str(payload.get("amount", "—")),
+				str(payload.get("treasury_cash", "—"))]
+			ApiClient.fetch_v79_treasury_requests()
+		"v79_treasury_cancel":
+			_status.text = "تم إلغاء طلب السحب #%s." % str(payload.get("request_id", "—"))
+			ApiClient.fetch_v79_treasury_requests()
+		"v79_treasury_reject":
+			_status.text = "تم رفض طلب السحب #%s وتسجيل القرار في سجل العصابة." % str(payload.get("request_id", "—"))
+			ApiClient.fetch_v79_treasury_requests()
 		"v73_gang_store_purchase":
 			_status.text = "تم الشراء وإضافة العنصر إلى مخزون العصابة."
 		"v73_gang_rank_change":
