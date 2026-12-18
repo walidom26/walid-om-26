@@ -10,7 +10,7 @@ from __future__ import annotations
 import time
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 
 
 POLICIES = ("member", "coordinator", "captain", "leadership")
@@ -95,7 +95,7 @@ def authorize_facility_access(db, gang_id: int, account_id: int,
     expected = DOOR_FACILITY_MAP.get(door_key)
     grant = db.execute(text("""SELECT g.id FROM v84_gang_facility_grants g
         JOIN v24_gang_members m ON m.gang_id=g.gang_id AND m.account_id=g.account_id
-            AND m.active=1 AND g.created_at>=m.joined_at
+            AND m.active=1 AND g.membership_generation=m.membership_generation
         WHERE g.gang_id=:gang AND g.facility_key=:facility AND g.account_id=:account
             AND g.status='active' AND g.expires_at>:now
         ORDER BY g.expires_at DESC,g.id DESC LIMIT 1"""),
@@ -129,8 +129,8 @@ def register_v84_gang_facility_access(app, engine, current_account, db_dep):
             updated_at INTEGER NOT NULL, UNIQUE(gang_id,facility_key))"""))
         conn.execute(text(f"""CREATE TABLE IF NOT EXISTS v84_gang_facility_grants (
             id {id_column}, gang_id INTEGER NOT NULL, facility_key VARCHAR(40) NOT NULL,
-            account_id INTEGER NOT NULL, granted_by INTEGER NOT NULL,
-            reason VARCHAR(180) NOT NULL, expires_at INTEGER NOT NULL,
+            account_id INTEGER NOT NULL, membership_generation INTEGER NOT NULL DEFAULT 0,
+            granted_by INTEGER NOT NULL, reason VARCHAR(180) NOT NULL, expires_at INTEGER NOT NULL,
             status VARCHAR(16) NOT NULL DEFAULT 'active', created_at INTEGER NOT NULL,
             revoked_at INTEGER, revoke_reason VARCHAR(180) NOT NULL DEFAULT '')"""))
         conn.execute(text(f"""CREATE TABLE IF NOT EXISTS v84_gang_door_events (
@@ -138,6 +138,10 @@ def register_v84_gang_facility_access(app, engine, current_account, db_dep):
             door_key VARCHAR(64) NOT NULL, actor_id INTEGER NOT NULL,
             actor_rank VARCHAR(24) NOT NULL, decision VARCHAR(12) NOT NULL,
             reason VARCHAR(180) NOT NULL, created_at INTEGER NOT NULL)"""))
+        grant_columns = {column["name"] for column in inspect(conn).get_columns("v84_gang_facility_grants")}
+        if "membership_generation" not in grant_columns:
+            conn.execute(text("""ALTER TABLE v84_gang_facility_grants
+                ADD COLUMN membership_generation INTEGER NOT NULL DEFAULT 0"""))
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_v84_facilities_gang ON v84_gang_facilities(gang_id,active,facility_key)"))
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_v84_grants_account ON v84_gang_facility_grants(gang_id,account_id,status,expires_at)"))
         conn.execute(text("""UPDATE v84_gang_facility_grants SET status='replaced'
@@ -286,6 +290,11 @@ def register_v84_gang_facility_access(app, engine, current_account, db_dep):
         ensure_facilities(db, gang["gang_id"])
         facility_row(db, gang["gang_id"], data.facility_key)
         target_rank_value = target_rank(db, gang["gang_id"], data.account_id)
+        target_membership = one(db, """SELECT membership_generation FROM v24_gang_members
+            WHERE gang_id=:gang AND account_id=:target AND active=1""",
+            gang=gang["gang_id"], target=data.account_id)
+        if not target_membership:
+            raise HTTPException(404, "Active gang member not found")
         if gang["rank"] == "deputy" and target_rank_value in ("leader", "deputy"):
             raise HTTPException(403, "Deputy cannot grant facility access to gang leadership")
         now = int(time.time())
@@ -295,10 +304,11 @@ def register_v84_gang_facility_access(app, engine, current_account, db_dep):
             WHERE gang_id=:gang AND facility_key=:facility AND account_id=:target AND status='active'"""),
             {"now":now,"gang":gang["gang_id"],"facility":data.facility_key,"target":data.account_id})
         inserted = db.execute(text("""INSERT INTO v84_gang_facility_grants
-            (gang_id,facility_key,account_id,granted_by,reason,expires_at,status,created_at)
-            VALUES(:gang,:facility,:target,:actor,:reason,:expires,'active',:now)
+            (gang_id,facility_key,account_id,membership_generation,granted_by,reason,expires_at,status,created_at)
+            VALUES(:gang,:facility,:target,:generation,:actor,:reason,:expires,'active',:now)
             RETURNING id"""),
             {"gang":gang["gang_id"],"facility":data.facility_key,"target":data.account_id,
+             "generation":int(target_membership["membership_generation"]),
              "actor":account.id,"reason":data.reason.strip(),"expires":expires,"now":now}).scalar_one()
         log_event(db, gang["gang_id"], data.facility_key, "access_grant", account.id,
                   gang["rank"], "granted", f"target={data.account_id}; {data.reason.strip()}", now)
