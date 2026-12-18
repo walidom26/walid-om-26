@@ -447,16 +447,19 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 		"v77_gang_season_state":
 			var rank_value: Variant = payload.get("rank", null)
 			var rank_text := str(rank_value) if rank_value != null else "غير مصنف"
-			var reward_state := "تم الاستلام" if bool(payload.get("claimed", false)) else ("مؤهل للجائزة" if bool(payload.get("claimable", false)) else "قيد المنافسة")
+			var previous_rank_value: Variant = payload.get("previous_rank", null)
+			var previous_rank_text := str(previous_rank_value) if previous_rank_value != null else "خارج المراكز الثلاثة"
+			var reward_state := "تم الاستلام" if bool(payload.get("claimed", false)) else ("مؤهل للجائزة" if bool(payload.get("claimable", false)) else "لا توجد جائزة مستحقة")
 			var season_board: Array = payload.get("leaderboard", []) if payload.get("leaderboard", []) is Array else []
 			var season_lines: Array[String] = []
 			for entry in season_board.slice(0, 3):
 				season_lines.append("%s. %s — %s نقطة" % [
 					str(entry.get("place", "—")), str(entry.get("gang_name", "عصابة")),
 					str(entry.get("points", 0))])
-			_status.text = "الموسم %s | ترتيبك: %s | النقاط: %s | الأنشطة: %s | %s\n%s" % [
+			_status.text = "الموسم الحالي %s | ترتيبك: %s | النقاط: %s | الأنشطة: %s\nجائزة الموسم السابق %s: المركز %s | %s\n%s" % [
 				str(payload.get("season_key", "—")), rank_text, str(payload.get("points", 0)),
-				str(payload.get("completed_activities", 0)), reward_state, "\n".join(season_lines)]
+				str(payload.get("completed_activities", 0)), str(payload.get("previous_season_key", "—")),
+				previous_rank_text, reward_state, "\n".join(season_lines)]
 		"v77_gang_season_claim":
 			var reward: Dictionary = payload.get("reward", {}) if payload.get("reward", {}) is Dictionary else {}
 			_status.text = "تم استلام جائزة المركز %s: %s نقداً، %s ألماس، %s نفوذ." % [
