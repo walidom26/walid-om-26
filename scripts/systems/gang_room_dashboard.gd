@@ -274,3 +274,16 @@ func _load_board_period(period: String) -> void:
 func _remove_member(account_id: int) -> void:
     var error := ApiClient.v64_gang_remove_member(account_id, "إزالة عضو من لوحة إدارة المقر")
     status_label.text = "جارٍ التحقق من صلاحية إزالة العضو..." if error == OK else "تعذر إرسال الطلب: " + error_string(error)
+
+func show_activity_sites(payload: Dictionary) -> void:
+    _clear("مواقع أنشطة العصابات", "هذه مواقع PvE مستقلة عن استيلاءات الجبل والمدينة والميناء.")
+    var sites: Dictionary = payload.get("sites", {})
+    var names := {
+        "industrial_complex":"المجمع الصناعي • صعب • حراس مسلحون • نفوذ مرتفع",
+        "smuggling_route":"مسار التهريب • خطير • عصابات NPC منافسة • نفوذ متوسط",
+        "resource_yard":"ساحة الموارد • سهل • دوريات حراسة • نفوذ منخفض"
+    }
+    for key in ["industrial_complex", "smuggling_route", "resource_yard"]:
+        if sites.has(key):
+            _add_line(str(names.get(key, key)))
+    _add_line("مفاتيح الاستيلاء العامة ثابتة: mountain / city / port")
