@@ -2128,6 +2128,11 @@ async def world_socket(websocket: WebSocket, room: str):
                     if alert:
                         await live_world.send(websocket,{"type":"gang_security_notice",
                             "code":"restricted_entrance_logged","hq_no":alert["hq_no"]})
+                        for member_id in alert.get("member_account_ids", []):
+                            await live_world.notify_account(int(member_id), {
+                                "type":"gang_security_alert", "hq_no":alert["hq_no"],
+                                "event_id":alert["event_id"], "actor_account_id":account_id,
+                                "actor_name":alert["actor_name"], "subject":"main_entrance"})
                 if now-live_world.last_persist_at.get(account_id,0.0)>=5.0:
                     live_world._queue_persist(account_id, current["state"], current.get("session_epoch")); live_world.last_persist_at[account_id]=now
                 continue
@@ -2168,6 +2173,11 @@ async def world_socket(websocket: WebSocket, room: str):
                     if alert:
                         await live_world.send(websocket,{"type":"gang_security_notice",
                             "code":"restricted_entrance_logged","hq_no":alert["hq_no"]})
+                        for member_id in alert.get("member_account_ids", []):
+                            await live_world.notify_account(int(member_id), {
+                                "type":"gang_security_alert", "hq_no":alert["hq_no"],
+                                "event_id":alert["event_id"], "actor_account_id":account_id,
+                                "actor_name":alert["actor_name"], "subject":"main_entrance"})
                 if now-live_world.last_persist_at.get(account_id,0.0)>=5.0:
                     live_world._queue_persist(account_id,state,current.get("session_epoch")); live_world.last_persist_at[account_id]=now
                 continue
