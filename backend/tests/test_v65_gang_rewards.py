@@ -18,6 +18,7 @@ def test_v65_reward_schema_creates_all_durable_tables():
     assert {
         "v65_capture_events", "v65_capture_state", "v65_reward_claims",
         "v65_daily_surprises", "v65_gang_activity_events", "v65_gang_daily_activity_claims",
+        "v65_reward_worker_lease",
     }.issubset(names)
 
 
