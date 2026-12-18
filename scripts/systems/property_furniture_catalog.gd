@@ -31,7 +31,26 @@ const ITEMS := {
     "LAMP_DESK": {"id":"LAMP_DESK","name":"مصباح مكتب","category":"lighting","scene":"res://assets/models/external/polyhaven/desk_lamp_arm_01/desk_lamp_arm_01_2k.gltf","price":3200,"room":"office","scale":1.0},
     "LAMP_CEILING": {"id":"LAMP_CEILING","name":"مصباح سقفي حديث","category":"lighting","scene":"res://assets/models/external/polyhaven/modern_ceiling_lamp_01/modern_ceiling_lamp_01_2k.gltf","price":5600,"room":"living_room","scale":1.0},
     "BED_KING": {"id":"BED_KING","name":"سرير كينج فندقي","category":"beds","scene":"res://assets/models/user_pack/hotel_interior/hotel-king-bed.glb","price":32000,"room":"bedroom","scale":1.0},
-    "BED_HOSPITAL": {"id":"BED_HOSPITAL","name":"سرير طبي","category":"beds","scene":"res://assets/models/generated/interiors/hospital_patient_bed.glb","price":28500,"room":"bedroom","scale":1.0}
+    "BED_HOSPITAL": {"id":"BED_HOSPITAL","name":"سرير طبي","category":"beds","scene":"res://assets/models/generated/interiors/hospital_patient_bed.glb","price":28500,"room":"bedroom","scale":1.0},
+    "SOFA_POLYHAVEN_01": {"id":"SOFA_POLYHAVEN_01","name":"أريكة كلاسيكية فاخرة","category":"sofas","scene":"res://assets/models/external/polyhaven/Sofa_01/Sofa_01_2k.gltf","price":20500,"room":"living_room","scale":1.0},
+    "SOFA_POLYHAVEN_02": {"id":"SOFA_POLYHAVEN_02","name":"أريكة عصرية مزدوجة","category":"sofas","scene":"res://assets/models/external/polyhaven/sofa_02/sofa_02_2k.gltf","price":21500,"room":"living_room","scale":1.0},
+    "SOFA_CHINESE": {"id":"SOFA_CHINESE","name":"أريكة شرقية فاخرة","category":"sofas","scene":"res://assets/models/external/polyhaven/chinese_sofa/chinese_sofa_2k.gltf","price":24500,"room":"living_room","scale":1.0},
+    "SOFA_PAINTED_WOODEN": {"id":"SOFA_PAINTED_WOODEN","name":"أريكة خشبية مطلية","category":"sofas","scene":"res://assets/models/external/polyhaven/painted_wooden_sofa/painted_wooden_sofa_2k.gltf","price":19800,"room":"living_room","scale":1.0},
+    "ARMCHAIR_POLYHAVEN": {"id":"ARMCHAIR_POLYHAVEN","name":"كرسي بذراعين فاخر","category":"chairs","scene":"res://assets/models/external/polyhaven/ArmChair_01/ArmChair_01_2k.gltf","price":10800,"room":"living_room","scale":1.0},
+    "CHAIR_BAR_ROUND": {"id":"CHAIR_BAR_ROUND","name":"كرسي بار دائري","category":"chairs","scene":"res://assets/models/external/polyhaven/bar_chair_round_01/bar_chair_round_01_2k.gltf","price":4900,"room":"kitchen","scale":1.0},
+    "TABLE_WOODEN_03": {"id":"TABLE_WOODEN_03","name":"طاولة طعام خشبية عريضة","category":"tables","scene":"res://assets/models/external/polyhaven/WoodenTable_03/WoodenTable_03_2k.gltf","price":13800,"room":"dining_room","scale":1.0},
+    "TABLE_INDUSTRIAL": {"id":"TABLE_INDUSTRIAL","name":"طاولة قهوة صناعية","category":"tables","scene":"res://assets/models/external/polyhaven/industrial_coffee_table/industrial_coffee_table_2k.gltf","price":8400,"room":"living_room","scale":1.0},
+    "TABLE_SIDE_TALL": {"id":"TABLE_SIDE_TALL","name":"طاولة جانبية طويلة","category":"tables","scene":"res://assets/models/external/polyhaven/side_table_tall_01/side_table_tall_01_2k.gltf","price":5200,"room":"bedroom","scale":1.0},
+    "CABINET_GOTHIC": {"id":"CABINET_GOTHIC","name":"خزانة كلاسيكية منحوتة","category":"storage","scene":"res://assets/models/external/polyhaven/GothicCabinet_01/GothicCabinet_01_2k.gltf","price":18500,"room":"bedroom","scale":1.0},
+    "CABINET_CHINESE": {"id":"CABINET_CHINESE","name":"خزانة شرقية مزخرفة","category":"storage","scene":"res://assets/models/external/polyhaven/chinese_cabinet/chinese_cabinet_2k.gltf","price":17200,"room":"living_room","scale":1.0},
+    "CABINET_PAINTED": {"id":"CABINET_PAINTED","name":"خزانة خشبية مطلية","category":"storage","scene":"res://assets/models/external/polyhaven/painted_wooden_cabinet/painted_wooden_cabinet_2k.gltf","price":14300,"room":"bedroom","scale":1.0},
+    "LAMP_CHANDELIER_01": {"id":"LAMP_CHANDELIER_01","name":"ثريا فاخرة كلاسيكية","category":"lighting","scene":"res://assets/models/external/polyhaven/Chandelier_01/Chandelier_01_2k.gltf","price":12800,"room":"living_room","scale":1.0},
+    "LAMP_CHANDELIER_02": {"id":"LAMP_CHANDELIER_02","name":"ثريا كريستالية حديثة","category":"lighting","scene":"res://assets/models/external/polyhaven/Chandelier_02/Chandelier_02_2k.gltf","price":15600,"room":"dining_room","scale":1.0},
+    "LAMP_CHANDELIER_03": {"id":"LAMP_CHANDELIER_03","name":"ثريا سقفية ملكية","category":"lighting","scene":"res://assets/models/external/polyhaven/Chandelier_03/Chandelier_03_2k.gltf","price":18900,"room":"living_room","scale":1.0},
+    "LAMP_WALL_INDUSTRIAL": {"id":"LAMP_WALL_INDUSTRIAL","name":"مصباح جداري صناعي","category":"lighting","scene":"res://assets/models/external/polyhaven/industrial_wall_lamp/industrial_wall_lamp_2k.gltf","price":4400,"room":"office","scale":1.0},
+    "LAMP_HANGING": {"id":"LAMP_HANGING","name":"مصباح معلق أنيق","category":"lighting","scene":"res://assets/models/external/polyhaven/hanging_industrial_lamp/hanging_industrial_lamp_2k.gltf","price":6300,"room":"kitchen","scale":1.0},
+    "PLANT_NETTLE": {"id":"PLANT_NETTLE","name":"نبتة داخلية خضراء","category":"decoration","scene":"res://assets/models/external/polyhaven/nettle_plant/nettle_plant_2k.gltf","price":2600,"room":"living_room","scale":1.0},
+    "PLANT_PERIWINKLE": {"id":"PLANT_PERIWINKLE","name":"نبتة زينة مزهرة","category":"decoration","scene":"res://assets/models/external/polyhaven/periwinkle_plant/periwinkle_plant_2k.gltf","price":3100,"room":"balcony","scale":1.0}
 }
 
 static func get_catalog() -> Array[Dictionary]:
