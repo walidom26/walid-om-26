@@ -615,13 +615,16 @@ func _run() -> void:
     _check(correct_capture_sizes == 3,
         "مناطق السيطرة الثلاث مربعات فعلية بقياس 240 × 240 م (%d/3)" % correct_capture_sizes)
     var gang_headquarters := get_nodes_in_group("gang_headquarters")
-    _check(gang_headquarters.size() == 10,
-        "إنشاء عشرة مقرات عصابات مستقلة (%d/10)" % gang_headquarters.size())
+    _check(gang_headquarters.size() == 6,
+        "إنشاء ستة مقرات عصابات رئيسية (%d/6)" % gang_headquarters.size())
+    var gang_safehouses := get_nodes_in_group("gang_safehouses")
+    _check(gang_safehouses.size() == 4,
+        "أربع منشآت إضافية مصنفة كمخابئ لا كمقرات رئيسية (%d/4)" % gang_safehouses.size())
     var gang_hq_assets := {}
     for hq in gang_headquarters:
         gang_hq_assets[str(hq.get_meta("city_asset_source", ""))] = true
-    _check(gang_hq_assets.size() == 10,
-        "مقرات العصابات العشرة تستخدم عشرة نماذج مبانٍ مختلفة (%d/10)" % gang_hq_assets.size())
+    _check(gang_hq_assets.size() == 6,
+        "المقرات الرئيسية الست تستخدم ستة نماذج مبانٍ مختلفة (%d/6)" % gang_hq_assets.size())
     var gang_hq_ids := {}
     var gang_hq_positions: Array[Vector3] = []
     for hq in gang_headquarters:
@@ -632,8 +635,13 @@ func _run() -> void:
         for j in range(i + 1, gang_hq_positions.size()):
             if gang_hq_positions[i].distance_to(gang_hq_positions[j]) < 50.0:
                 gang_hq_plots_separated = false
-    _check(gang_hq_ids.size() == 10 and gang_hq_plots_separated,
-        "معرّفات مقرات العصابات العشرة فريدة وقطعها غير متداخلة")
+    _check(gang_hq_ids.size() == 6 and gang_hq_plots_separated,
+        "معرّفات المقرات الرئيسية الست فريدة وقطعها غير متداخلة")
+    for hq in gang_headquarters:
+        _check(int(hq.get_meta("room_capacity", 0)) == 6
+            and int(hq.get_meta("headquarters_id", 0)) >= 1
+            and int(hq.get_meta("headquarters_id", 0)) <= 6,
+            "كل مقر رئيسي يعلن ست غرف خاصة ويطابق رقم المقر المخصص")
 
     var hq_parking := get_nodes_in_group("gang_headquarters_parking")
     var parking_ids := {}
@@ -641,8 +649,8 @@ func _run() -> void:
         parking_ids[str(parking.get_meta("venue_id", ""))] = true
         _check(int(parking.get_meta("parking_spaces", 0)) == 3,
             "كل مقر عصابة يملك موقفاً خارجياً بثلاثة أماكن")
-    _check(hq_parking.size() == 10 and parking_ids.size() == 10,
-        "عشرة مواقف سيارات مستقلة مرتبطة بمقرات العصابات العشرة")
+    _check(hq_parking.size() == 6 and parking_ids.size() == 6,
+        "ستة مواقف سيارات مستقلة مرتبطة بالمقرات الرئيسية الست")
 
     var civic_landmarks := get_nodes_in_group("wise_city_civic_landmarks")
     var civic_ids := {}
