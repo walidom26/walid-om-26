@@ -1,9 +1,9 @@
 from sqlalchemy import create_engine, inspect
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session\nimport pytest
 
 from app.v65_gang_rewards import (
     RewardBase, CaptureEvent, CaptureState, RewardClaim, DailySurprise,
-    GangActivityEvent, PUBLIC_CAPTURE_REWARDS, ACTIVITY_SITE_REWARDS,
+    GangActivityEvent, GangDailyActivityClaim, PUBLIC_CAPTURE_REWARDS, ACTIVITY_SITE_REWARDS,
     SURPRISE_TYPES, GOVERNMENT_FACTIONS,
 )
 
@@ -14,7 +14,7 @@ def test_v65_reward_schema_creates_all_durable_tables():
     names = set(inspect(engine).get_table_names())
     assert {
         "v65_capture_events", "v65_capture_state", "v65_reward_claims",
-        "v65_daily_surprises", "v65_gang_activity_events",
+        "v65_daily_surprises", "v65_gang_activity_events", "v65_gang_daily_activity_claims",
     }.issubset(names)
 
 
@@ -62,3 +62,17 @@ def test_government_capture_allowlist_excludes_gang_activity_sites():
     assert GOVERNMENT_FACTIONS == {"police", "army", "republican_guard", "ems"}
     assert "mountain" not in GOVERNMENT_FACTIONS
     assert "industrial_complex" not in PUBLIC_CAPTURE_REWARDS
+
+
+
+def test_daily_activity_reward_claim_is_unique_per_member_and_game_day():
+    engine = create_engine("sqlite:///:memory:")
+    RewardBase.metadata.create_all(engine)
+    with Session(engine) as db:
+        db.add(GangDailyActivityClaim(account_id=77, gang_id=14,
+                                      day_key="2026-12-18", created_at=100))
+        db.commit()
+        with pytest.raises(Exception):
+            db.add(GangDailyActivityClaim(account_id=77, gang_id=14,
+                                          day_key="2026-12-18", created_at=200))
+            db.commit()
