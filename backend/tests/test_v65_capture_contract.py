@@ -45,7 +45,7 @@ def test_six_private_rooms_are_server_assigned_and_wired_to_actual_interior():
     assert "wise_city_gang_hq_safe_zones" in interior
     assert "RoomElectronicDoor" in interior
     assert "gang_room_shop" in interior and "gang_room_training" in interior
-    assert "show_shop(payload)" in main and "show_members(payload)" in main
+    assert 'gang_room_dashboard.call("show_shop", payload)' in main and 'gang_room_dashboard.call("show_members", payload)' in main
     assert "v64_gang_purchase" in dashboard and "v64_gang_change_rank" in dashboard
 
 
