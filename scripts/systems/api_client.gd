@@ -1489,6 +1489,9 @@ func fetch_v73_gang_leaderboards() -> Error:
 func fetch_v73_gang_individual_leaderboards() -> Error:
     return _send("v73_gang_individual_leaderboards", "/v73/gangs/leaderboards/individuals", HTTPClient.METHOD_GET, {}, true)
 
+func fetch_v73_gang_active_activity() -> Error:
+    return _send("v73_gang_active_activity", "/v73/gangs/activities/active", HTTPClient.METHOD_GET, {}, true)
+
 func change_v73_gang_rank(account_id: int, rank: String) -> Error:
     if account_id <= 0 or not rank in ["leader", "deputy", "captain", "coordinator", "warrior", "recruit"]: return ERR_INVALID_PARAMETER
     return _send("v73_gang_rank_change", "/v73/gangs/members/rank", HTTPClient.METHOD_POST, {"account_id":account_id,"rank":rank}, true)
