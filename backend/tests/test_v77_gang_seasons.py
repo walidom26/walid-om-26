@@ -35,8 +35,9 @@ def create_gang(suffix):
     return account_id, headers, int(state.json()["gang_id"])
 
 
-def add_completed_activity(gang_id, account_id, count, influence, cash=500):
+def add_completed_activity(gang_id, account_id, count, influence, cash=500, completed_at=None):
     now = int(time.time())
+    completion_base = int(completed_at) if completed_at is not None else now
     with SessionLocal() as db:
         for index in range(count):
             db.execute(text("""INSERT INTO v73_gang_activities
@@ -44,7 +45,7 @@ def add_completed_activity(gang_id, account_id, count, influence, cash=500):
                  influence_reward,cash_reward,diamond_reward)
                 VALUES(:g,:a,'resources',:s,:c,'completed',:i,:cash,1)"""),
                 {"g": gang_id, "a": account_id, "s": now - 180,
-                 "c": now - index, "i": influence, "cash": cash})
+                 "c": completion_base - index, "i": influence, "cash": cash})
         db.commit()
 
 
@@ -71,7 +72,7 @@ def test_weekly_season_uses_game_timezone_and_ranks_completed_activities():
         first_gang, second_gang, third_gang, fourth_gang
     ]
     assert [row["place"] for row in data["leaderboard"]] == [1, 2, 3, 4]
-    assert data["claimable"] is True and data["claimed"] is False
+    assert data["claimable"] is False and data["claimed"] is False
 
 
 def test_weekly_prize_claim_is_atomic_ledgered_and_single_use():
@@ -79,14 +80,17 @@ def test_weekly_prize_claim_is_atomic_ledgered_and_single_use():
     second_id, second_headers, second_gang = create_gang("runner")
     third_id, third_headers, third_gang = create_gang("third")
     fourth_id, fourth_headers, fourth_gang = create_gang("fourth")
-    add_completed_activity(first_gang, first_id, 3, 100)
-    add_completed_activity(second_gang, second_id, 2, 100)
-    add_completed_activity(third_gang, third_id, 1, 100)
-    add_completed_activity(fourth_gang, fourth_id, 1, 0)
+    active_season = client.get("/v77/gangs/season", headers=first_headers).json()
+    previous_week_end = int(active_season["starts_at"]) - 100
+    add_completed_activity(first_gang, first_id, 3, 100, completed_at=previous_week_end)
+    add_completed_activity(second_gang, second_id, 2, 100, completed_at=previous_week_end)
+    add_completed_activity(third_gang, third_id, 1, 100, completed_at=previous_week_end)
+    add_completed_activity(fourth_gang, fourth_id, 1, 0, completed_at=previous_week_end)
 
     claim = client.post("/v77/gangs/season/claim", headers=first_headers)
     assert claim.status_code == 200, claim.text
     assert claim.json()["place"] == 1
+    assert claim.json()["season_key"] == active_season["previous_season_key"]
     assert claim.json()["reward"] == {"cash": 10000, "diamonds": 20, "influence": 500}
 
     with SessionLocal() as db:
@@ -104,6 +108,7 @@ def test_weekly_prize_claim_is_atomic_ledgered_and_single_use():
     refreshed = client.get("/v77/gangs/season", headers=first_headers)
     assert refreshed.json()["claimed"] is True
     assert refreshed.json()["claimable"] is False
+    assert refreshed.json()["previous_rank"] == 1
 
 
 def test_season_prize_claim_requires_active_gang_membership():
