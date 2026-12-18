@@ -48,36 +48,36 @@ def setup_facility():
 
 
 def request_and_approve(leader, property_id):
-    requested = client.post("/v84/gangs/facilities/register", headers=leader, json={"property_id": property_id})
+    requested = client.post("/v84/gangs/property-facilities/register", headers=leader, json={"property_id": property_id})
     assert requested.status_code == 200, requested.text
-    approved = client.post("/v84/gangs/facilities/approve", headers=leader,
+    approved = client.post("/v84/gangs/property-facilities/approve", headers=leader,
         json={"property_id": property_id, "reason": "Owner consent and facility review"})
     assert approved.status_code == 200, approved.text
 
 
 def test_owner_consent_and_leadership_approval_required():
     leader_id, leader, _, _, _, _, _, property_id = setup_facility()
-    response = client.post("/v84/gangs/facilities/register", headers=leader, json={"property_id": property_id})
+    response = client.post("/v84/gangs/property-facilities/register", headers=leader, json={"property_id": property_id})
     assert response.status_code == 200 and response.json()["status"] == "pending"
-    listed = client.get("/v84/gangs/facilities", headers=leader)
+    listed = client.get("/v84/gangs/property-facilities", headers=leader)
     assert listed.status_code == 200 and listed.json()["facilities"][0]["status"] == "pending"
-    approved = client.post("/v84/gangs/facilities/approve", headers=leader,
+    approved = client.post("/v84/gangs/property-facilities/approve", headers=leader,
         json={"property_id": property_id, "reason": "Approved after owner consent"})
     assert approved.status_code == 200 and approved.json()["status"] == "active"
 
 
 def test_non_owner_cannot_register_someone_elses_property():
     _, _, _, member, _, outsider, _, property_id = setup_facility()
-    response = client.post("/v84/gangs/facilities/register", headers=outsider, json={"property_id": property_id})
+    response = client.post("/v84/gangs/property-facilities/register", headers=outsider, json={"property_id": property_id})
     assert response.status_code == 403
-    response = client.post("/v84/gangs/facilities/register", headers=member, json={"property_id": property_id})
+    response = client.post("/v84/gangs/property-facilities/register", headers=member, json={"property_id": property_id})
     assert response.status_code == 404
 
 
 def test_non_leader_cannot_approve_facility():
     _, leader, _, member, _, _, _, property_id = setup_facility()
-    client.post("/v84/gangs/facilities/register", headers=leader, json={"property_id": property_id})
-    response = client.post("/v84/gangs/facilities/approve", headers=member,
+    client.post("/v84/gangs/property-facilities/register", headers=leader, json={"property_id": property_id})
+    response = client.post("/v84/gangs/property-facilities/approve", headers=member,
         json={"property_id": property_id, "reason": "Unauthorized approval attempt"})
     assert response.status_code == 403
 
@@ -85,13 +85,13 @@ def test_non_leader_cannot_approve_facility():
 def test_member_access_and_nonmember_denial_are_audited():
     _, leader, member_id, member, outsider_id, outsider, _, property_id = setup_facility()
     request_and_approve(leader, property_id)
-    allowed = client.post("/v84/gangs/facilities/access", headers=member,
+    allowed = client.post("/v84/gangs/property-facilities/access", headers=member,
         json={"property_id": property_id, "door_key": "main_gate", "action": "enter"})
-    denied = client.post("/v84/gangs/facilities/access", headers=outsider,
+    denied = client.post("/v84/gangs/property-facilities/access", headers=outsider,
         json={"property_id": property_id, "door_key": "main_gate", "action": "enter"})
     assert allowed.status_code == 200 and allowed.json()["allowed"] is True
     assert denied.status_code == 200 and denied.json()["allowed"] is False
-    logs = client.get(f"/v84/gangs/facilities/logs?property_id={property_id}", headers=leader)
+    logs = client.get(f"/v84/gangs/property-facilities/logs?property_id={property_id}", headers=leader)
     assert logs.status_code == 200
     assert {int(x["account_id"]) for x in logs.json()["events"]} >= {member_id, outsider_id}
 
@@ -99,20 +99,20 @@ def test_member_access_and_nonmember_denial_are_audited():
 def test_ranked_door_lock_blocks_entry_until_captain_unlocks():
     _, leader, _, member, _, _, _, property_id = setup_facility()
     request_and_approve(leader, property_id)
-    locked = client.post("/v84/gangs/facilities/door", headers=member, json={
+    locked = client.post("/v84/gangs/property-facilities/door", headers=member, json={
         "property_id": property_id, "door_key": "armory", "locked": True,
         "reason": "Secure the armory entrance"
     })
     assert locked.status_code == 200 and locked.json()["locked"] is True
-    denied = client.post("/v84/gangs/facilities/access", headers=member, json={
+    denied = client.post("/v84/gangs/property-facilities/access", headers=member, json={
         "property_id": property_id, "door_key": "armory", "action": "enter"})
     assert denied.status_code == 200 and denied.json()["allowed"] is False
-    unlocked = client.post("/v84/gangs/facilities/door", headers=member, json={
+    unlocked = client.post("/v84/gangs/property-facilities/door", headers=member, json={
         "property_id": property_id, "door_key": "armory", "locked": False,
         "reason": "Approved armory access window"
     })
     assert unlocked.status_code == 200
-    allowed = client.post("/v84/gangs/facilities/access", headers=member, json={
+    allowed = client.post("/v84/gangs/property-facilities/access", headers=member, json={
         "property_id": property_id, "door_key": "armory", "action": "enter"})
     assert allowed.json()["allowed"] is True
 
@@ -126,9 +126,9 @@ def test_removed_member_loses_access_and_safe_exit_remains_available():
         db.execute(text("UPDATE v24_gang_members SET active=0 WHERE gang_id=:gang AND account_id=:member"),
             {"gang": gang_id, "member": member_id})
         db.commit()
-    denied = client.post("/v84/gangs/facilities/access", headers=member, json={
+    denied = client.post("/v84/gangs/property-facilities/access", headers=member, json={
         "property_id": property_id, "door_key": "main_gate", "action": "enter"})
-    safe_exit = client.post("/v84/gangs/facilities/access", headers=member, json={
+    safe_exit = client.post("/v84/gangs/property-facilities/access", headers=member, json={
         "property_id": property_id, "door_key": "main_gate", "action": "exit"})
     assert denied.json()["allowed"] is False
     assert safe_exit.json()["allowed"] is True
@@ -141,17 +141,17 @@ def test_owner_leaving_gang_suspends_facility():
         db.execute(text("UPDATE v24_gang_members SET active=0 WHERE gang_id=:gang AND rank='leader'"),
             {"gang": gang_id})
         db.commit()
-    result = client.get("/v84/gangs/facilities", headers=leader)
+    result = client.get("/v84/gangs/property-facilities", headers=leader)
     assert result.status_code == 403
     with SessionLocal() as db:
-        status = db.execute(text("SELECT status FROM v84_gang_facilities WHERE property_id=:property"),
+        status = db.execute(text("SELECT status FROM v84_property_gang_facilities WHERE property_id=:property"),
             {"property": property_id}).scalar_one()
         assert status == "active"  # listing requires membership; access path performs suspension
-    denied = client.post("/v84/gangs/facilities/access", headers=leader, json={
+    denied = client.post("/v84/gangs/property-facilities/access", headers=leader, json={
         "property_id": property_id, "door_key": "main_gate", "action": "enter"})
     assert denied.json()["allowed"] is False
     with SessionLocal() as db:
-        status = db.execute(text("SELECT status FROM v84_gang_facilities WHERE property_id=:property"),
+        status = db.execute(text("SELECT status FROM v84_property_gang_facilities WHERE property_id=:property"),
             {"property": property_id}).scalar_one()
         assert status == "suspended"
 
@@ -159,7 +159,7 @@ def test_owner_leaving_gang_suspends_facility():
 def test_facility_owner_can_retire_designation_without_transferring_property():
     owner_id, owner, _, _, _, _, _, property_id = setup_facility()
     request_and_approve(owner, property_id)
-    retired = client.post("/v84/gangs/facilities/retire", headers=owner, json={
+    retired = client.post("/v84/gangs/property-facilities/retire", headers=owner, json={
         "property_id": property_id, "reason": "Owner withdraws facility consent"
     })
     assert retired.status_code == 200 and retired.json()["status"] == "retired"
@@ -170,8 +170,8 @@ def test_facility_owner_can_retire_designation_without_transferring_property():
 
 def test_inactive_facility_denies_entry():
     _, leader, _, member, _, _, _, property_id = setup_facility()
-    client.post("/v84/gangs/facilities/register", headers=leader, json={"property_id": property_id})
-    response = client.post("/v84/gangs/facilities/access", headers=member, json={
+    client.post("/v84/gangs/property-facilities/register", headers=leader, json={"property_id": property_id})
+    response = client.post("/v84/gangs/property-facilities/access", headers=member, json={
         "property_id": property_id, "door_key": "main_gate", "action": "enter"})
     assert response.json()["allowed"] is False
 
@@ -211,11 +211,11 @@ def test_recruit_cannot_manage_facility_door_or_audit():
         db.execute(text("UPDATE v73_gang_rank_assignments SET rank_key='recruit' WHERE account_id=:member"),
             {"member": member_id})
         db.commit()
-    door = client.post("/v84/gangs/facilities/door", headers=member_headers, json={
+    door = client.post("/v84/gangs/property-facilities/door", headers=member_headers, json={
         "property_id": property_id, "door_key": "vault", "locked": False,
         "reason": "Attempted unauthorized door operation"
     })
-    logs = client.get(f"/v84/gangs/facilities/logs?property_id={property_id}", headers=member_headers)
+    logs = client.get(f"/v84/gangs/property-facilities/logs?property_id={property_id}", headers=member_headers)
     assert door.status_code == 403
     assert logs.status_code == 403
 
@@ -227,12 +227,12 @@ def test_property_title_change_suspends_facility_and_revokes_legacy_door_listing
         prop = db.get(OwnedProperty, property_id)
         prop.owner_account_id = outsider_id
         db.commit()
-    denied = client.post("/v84/gangs/facilities/access", headers=leader, json={
+    denied = client.post("/v84/gangs/property-facilities/access", headers=leader, json={
         "property_id": property_id, "door_key": "main_gate", "action": "enter"})
     legacy = client.get(f"/v22/properties/{property_id}/doors", headers=leader)
     assert denied.json()["allowed"] is False
     assert legacy.status_code == 403
     with SessionLocal() as db:
-        status = db.execute(text("SELECT status FROM v84_gang_facilities WHERE property_id=:property"),
+        status = db.execute(text("SELECT status FROM v84_property_gang_facilities WHERE property_id=:property"),
             {"property": property_id}).scalar_one()
         assert status == "suspended"
