@@ -298,23 +298,23 @@ func _on_action(action: String) -> void:
 		"season_claim":
 			ApiClient.claim_v77_gang_season_prize()
 		"alliance_propose":
-			var target_id := _read_positive_id(_diplomacy_target_id, "أدخل رقم العصابة المستهدفة.")
-			if target_id > 0: ApiClient.propose_v77_gang_alliance(target_id)
+			var alliance_target_id := _read_positive_id(_diplomacy_target_id, "أدخل رقم العصابة المستهدفة.")
+			if alliance_target_id > 0: ApiClient.propose_v77_gang_alliance(alliance_target_id)
 		"alliance_accept":
-			var pact_id := _read_positive_id(_diplomacy_record_id, "أدخل رقم طلب التحالف.")
-			if pact_id > 0: ApiClient.accept_v77_gang_alliance(pact_id)
+			var alliance_accept_id := _read_positive_id(_diplomacy_record_id, "أدخل رقم طلب التحالف.")
+			if alliance_accept_id > 0: ApiClient.accept_v77_gang_alliance(alliance_accept_id)
 		"alliance_end":
-			var pact_id := _read_positive_id(_diplomacy_record_id, "أدخل رقم التحالف.")
-			if pact_id > 0: ApiClient.end_v77_gang_alliance(pact_id)
+			var alliance_end_id := _read_positive_id(_diplomacy_record_id, "أدخل رقم التحالف.")
+			if alliance_end_id > 0: ApiClient.end_v77_gang_alliance(alliance_end_id)
 		"war_propose":
-			var target_id := _read_positive_id(_diplomacy_target_id, "أدخل رقم العصابة المستهدفة.")
-			if target_id > 0: ApiClient.propose_v77_gang_war(target_id)
+			var war_target_id := _read_positive_id(_diplomacy_target_id, "أدخل رقم العصابة المستهدفة.")
+			if war_target_id > 0: ApiClient.propose_v77_gang_war(war_target_id)
 		"war_accept":
-			var war_id := _read_positive_id(_diplomacy_record_id, "أدخل رقم إعلان الحرب.")
-			if war_id > 0: ApiClient.accept_v77_gang_war(war_id)
+			var war_accept_id := _read_positive_id(_diplomacy_record_id, "أدخل رقم إعلان الحرب.")
+			if war_accept_id > 0: ApiClient.accept_v77_gang_war(war_accept_id)
 		"war_reject":
-			var war_id := _read_positive_id(_diplomacy_record_id, "أدخل رقم إعلان الحرب.")
-			if war_id > 0: ApiClient.reject_v77_gang_war(war_id)
+			var war_reject_id := _read_positive_id(_diplomacy_record_id, "أدخل رقم إعلان الحرب.")
+			if war_reject_id > 0: ApiClient.reject_v77_gang_war(war_reject_id)
 		"diplomacy_refresh":
 			ApiClient.fetch_v77_gang_diplomacy()
 		"refresh":
