@@ -366,10 +366,11 @@ def register_v42(app, ns):
             Account.server_id == account.server_id,
             FactionLeave.status == "pending",
         ).order_by(FactionLeave.requested_at.asc())).all()
-        return {"faction_id": actor.faction_id, "requests": [{
-            "id": int(row.FactionLeave.id), "account_id": int(row.FactionLeave.account_id),
-            "character_name": row.display_name, "requested_at": int(row.FactionLeave.requested_at or 0),
-        } for row in rows]}
+        requests = []
+        for leave, display_name in rows:
+            requests.append({"id": int(leave.id), "account_id": int(leave.account_id),
+                             "character_name": display_name, "requested_at": int(leave.requested_at or 0)})
+        return {"faction_id": actor.faction_id, "requests": requests}
 
     @app.post("/v42/factions/leave-requests/{request_id}/decision")
     def v42_faction_leave_decision(request_id: int, data: dict,
