@@ -273,6 +273,9 @@ static func can_search(property: Dictionary, faction: String, now_unix: int = -1
 static func get_furniture_catalog() -> Array[Dictionary]:
     return PROPERTY_FURNITURE_CATALOG.get_catalog()
 
+static func get_furniture_entry(item_id: String) -> Dictionary:
+    return PROPERTY_FURNITURE_CATALOG.get_entry(item_id)
+
 static func purchase_furniture(property: Dictionary, actor_id: String, item_id: String, accounts: Dictionary, method: String = "CASH") -> Dictionary:
     if not _valid_property(property) or not _is_owned(property):
         return {"ok": false, "reason": "property_not_found"}
