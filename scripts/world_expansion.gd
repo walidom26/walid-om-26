@@ -1214,7 +1214,7 @@ func _create_gang_security_nodes(hq: Node3D, venue_id: String) -> void:
 		{"key":"gate_west", "position":Vector3(-10.0,5.0,18.0), "target":Vector3(0.0,2.0,20.0)},
 		{"key":"gate_east", "position":Vector3(10.0,5.0,18.0), "target":Vector3(0.0,2.0,20.0)},
 		{"key":"perimeter_north", "position":Vector3(0.0,6.0,-10.0), "target":Vector3(0.0,1.5,12.0)},
-		{"key":"garage", "position":Vector3(42.0,5.0,34.0), "target":Vector3(20.0,1.5,32.0)}
+		{"key":"garage", "position":Vector3(42.0,5.0,34.0), "target":Vector3(20.0,1.5,32.0), "world_space":true}
 	]
 	for spec in camera_specs:
 		var camera_offset: Vector3 = spec["position"]
@@ -1226,8 +1226,10 @@ func _create_gang_security_nodes(hq: Node3D, venue_id: String) -> void:
 		surveillance.far = 220.0
 		surveillance.current = false
 		add_child(surveillance)
-		surveillance.global_position = hq.to_global(camera_offset)
-		surveillance.look_at(hq.to_global(camera_target), Vector3.UP)
+		var camera_world_position := hq.global_position + camera_offset if bool(spec.get("world_space", false)) else hq.to_global(camera_offset)
+		var target_world_position := hq.global_position + camera_target if bool(spec.get("world_space", false)) else hq.to_global(camera_target)
+		surveillance.global_position = camera_world_position
+		surveillance.look_at(target_world_position, Vector3.UP)
 		surveillance.set_meta("base_rotation", surveillance.rotation)
 		surveillance.set_meta("camera_key", str(spec["key"]))
 		surveillance.set_meta("hq_no", hq_no)
