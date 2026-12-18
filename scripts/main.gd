@@ -2049,6 +2049,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                 if is_instance_valid(world_expansion): world_expansion.call("finish_gang_hq_entry")
                 _set_status("تعذر تحديد غرفتك الخاصة. لم يتم نقلك إلى موقع غير صالح.")
                 return
+            world_expansion.call("activate_gang_room", hq_no, room_no)
             player.global_position = room_spawn
             player.velocity = Vector3.ZERO
             if is_instance_valid(world_expansion): world_expansion.call("finish_gang_hq_entry")
