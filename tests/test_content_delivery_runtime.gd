@@ -101,7 +101,9 @@ func _run() -> void:
         "game_version": "test",
         "packages": []
     }
-    var payload := JSON.stringify(unsigned_probe).to_utf8_buffer()
+    # Python content_manifest_signing.canonical_manifest_bytes sorts keys and emits compact UTF-8 JSON.
+    var canonical_probe := "{\"game_version\":\"test\",\"packages\":[],\"schema_version\":1}"
+    var payload := canonical_probe.to_utf8_buffer()
     var hash_context := HashingContext.new()
     if hash_context.start(HashingContext.HASH_SHA256) != OK:
         push_error("[ContentDeliveryTest] FAIL: could not initialize RSA test digest")
