@@ -20,3 +20,10 @@ assert "view_radius_m" in backend and "valid_for_seconds" in backend
 assert "PlayerState" in backend and "distance > 2.0" in backend
 assert "_refresh_nearby_options" in ui and "distance <= 2.0" in ui
 print("PASS: V29 document wallet routes, UI wiring, officer authorization and presentation contract")
+
+assert '"civilian"' not in backend[backend.index("def _work_record"):backend.index("def _wallet")]
+assert '"careers"' in backend and '"rank_history"' in backend and '"highest_rank"' in backend
+assert '"/v29/factions/resign"' in backend and 'faction.member.resign' in backend
+assert 'faction.member.permanent_expel' in (ROOT / "backend/app/faction_command_v42.py").read_text(encoding="utf-8")
+assert "expel-permanent" in (ROOT / "backend/app/faction_command_v42.py").read_text(encoding="utf-8")
+assert "الأرشيف المهني الكامل" in ui and "ممنوع من العودة" in ui
