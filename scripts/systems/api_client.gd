@@ -1569,7 +1569,7 @@ func fetch_v79_treasury_requests() -> Error:
 func create_v79_treasury_request(amount: int, reason: String) -> Error:
     if amount <= 0 or amount > 1000000 or reason.strip_edges().length() < 8 or reason.strip_edges().length() > 180:
         return ERR_INVALID_PARAMETER
-    return _send("v79_treasury_request", "/v79/gangs/treasury/requests", HTTPClient.METHOD_POST,
+    return _send("v79_treasury_create", "/v79/gangs/treasury/requests", HTTPClient.METHOD_POST,
         {"amount":amount,"reason":reason.strip_edges()}, true)
 
 func approve_v79_treasury_request(request_id: int) -> Error:
