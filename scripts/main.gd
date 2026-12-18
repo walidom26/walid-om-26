@@ -32,6 +32,7 @@ const INTERACTION_ZONE_SCENE = preload("res://scenes/zones/InteractionZone.tscn"
 const INTERACTION_ZONE_CATALOG = preload("res://scripts/systems/interaction_zone_catalog.gd")
 const FACTION_TEST_PANEL = preload("res://scripts/ui/faction_test_panel.gd")
 const GAMEPLAY_SYSTEMS_PANEL = preload("res://scripts/ui/gameplay_systems_panel.gd")
+const LUXURY_REAL_ESTATE_DASHBOARD = preload("res://scripts/ui/luxury_real_estate_dashboard.gd")
 const FACTION_RECRUITMENT_PANEL = preload("res://scripts/ui/faction_recruitment_panel.gd")
 const FACTION_ROSTER_PANEL = preload("res://scripts/ui/faction_roster_panel.gd")
 const RADIO_DASHBOARD_V67 = preload("res://scripts/systems/radio_dashboard_v67.gd")
@@ -185,6 +186,7 @@ var active_parking_spawn_position := Vector3.ZERO
 var faction_test_panel: CanvasLayer
 var faction_roster_panel: CanvasLayer
 var radio_dashboard_v67: CanvasLayer
+var luxury_real_estate_dashboard: CanvasLayer
 
 func _ready() -> void:
     world_audio = WORLD_AUDIO_SCRIPT.new()
@@ -291,6 +293,10 @@ func _ready() -> void:
     business_dashboard.name = "BusinessDashboard"
     add_child(business_dashboard)
     business_dashboard.configure(player)
+    luxury_real_estate_dashboard = LUXURY_REAL_ESTATE_DASHBOARD.new()
+    luxury_real_estate_dashboard.name = "LuxuryRealEstateDashboard"
+    add_child(luxury_real_estate_dashboard)
+    luxury_real_estate_dashboard.configure(self)
     law_enforcement_dashboard = LAW_ENFORCEMENT_DASHBOARD.new()
     law_enforcement_dashboard.name = "LawEnforcementDashboard"
     add_child(law_enforcement_dashboard)
