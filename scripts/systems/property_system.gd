@@ -172,7 +172,7 @@ static func revoke_key(property: Dictionary, owner_id: String, target_id: String
     return {"ok": true}
 
 static func create_lease(property: Dictionary, owner_id: String, tenant_id: String, rent: int, duration_minutes: int, accounts: Dictionary, method: String = "CASH") -> Dictionary:
-    if not _valid_property(property) or owner_id != _owner_id(property):
+    if not _valid_property(property) or not _is_owned(property) or owner_id != _owner_id(property):
         return {"ok": false, "reason": "permission_denied"}
     _ensure_schema(property)
     expire_lease(property)
@@ -285,7 +285,7 @@ static func add_furniture(property: Dictionary, actor_id: String, item_id: Strin
     return {"ok": true, "uid": uid}
 
 static func remove_furniture(property: Dictionary, actor_id: String, uid: String) -> Dictionary:
-    if not _valid_property(property) or not can_enter(property, actor_id):
+    if not _valid_property(property) or not _is_owned(property) or (actor_id != _owner_id(property) and actor_id != str(property.get("tenant_id", ""))) or not can_enter(property, actor_id):
         return {"ok": false, "reason": "permission_denied"}
     _ensure_schema(property)
     for index in range(property["furniture"].size() - 1, -1, -1):
@@ -343,7 +343,7 @@ static func transfer_sale(property: Dictionary, seller_id: String, buyer_id: Str
 
 
 static func create_utility_bill(property: Dictionary, actor_id: String, period_id: String, electricity: int, water: int, service_fee: int = 0) -> Dictionary:
-    if not _valid_property(property):
+    if not _valid_property(property) or not _is_owned(property):
         return {"ok": false, "reason": "property_not_found"}
     _ensure_schema(property)
     if actor_id != _owner_id(property) or period_id.strip_edges().is_empty():
@@ -364,7 +364,7 @@ static func create_utility_bill(property: Dictionary, actor_id: String, period_i
     return {"ok": true, "total": electricity + water + service_fee}
 
 static func pay_utility_bill(property: Dictionary, payer_id: String, period_id: String, accounts: Dictionary) -> Dictionary:
-    if not _valid_property(property):
+    if not _valid_property(property) or not _is_owned(property):
         return {"ok": false, "reason": "property_not_found"}
     _ensure_schema(property)
     expire_lease(property)
