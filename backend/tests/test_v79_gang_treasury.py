@@ -1,0 +1,111 @@
+"""V79 treasury request approval, authorization, balance and audit regression tests."""
+import os
+import tempfile
+from pathlib import Path
+
+_tmp = tempfile.TemporaryDirectory()
+os.environ["DATABASE_URL"] = "sqlite:///" + str(Path(_tmp.name) / "v79_treasury.db")
+os.environ["JWT_SECRET"] = "test-only-v79-gang-treasury-secret"
+
+from fastapi.testclient import TestClient
+from sqlalchemy import text
+from app.main import app, SessionLocal
+
+client = TestClient(app)
+
+
+def register(email, name):
+    r = client.post("/auth/register", json={
+        "email": email, "password": "StrongPass!123", "display_name": name
+    })
+    assert r.status_code == 200, r.text
+    return int(r.json()["account_id"]), {"Authorization": "Bearer " + r.json()["access_token"]}
+
+
+def setup_gang():
+    leader_id, leader_headers = register("v79-leader@test.invalid", "V79 Leader")
+    created = client.post("/v24/gangs", headers=leader_headers,
+        json={"name": "V79 Treasury Gang", "tag": "V79TG"})
+    assert created.status_code == 200, created.text
+    with SessionLocal() as db:
+        gang_id = int(db.execute(text(
+            "SELECT gang_id FROM v24_gang_members WHERE account_id=:a AND active=1"
+        ), {"a": leader_id}).scalar_one())
+    member_id, member_headers = register("v79-member@test.invalid", "V79 Member")
+    with SessionLocal() as db:
+        db.execute(text("""INSERT INTO v24_gang_members
+            (gang_id,account_id,rank,active,joined_at)
+            VALUES(:g,:a,'member',1,0)"""), {"g": gang_id, "a": member_id})
+        db.execute(text("""INSERT INTO v73_gang_economy
+            (gang_id,cash,diamonds,influence,room_level,store_level,vault_level,updated_at)
+            VALUES(:g,250000,0,0,1,1,1,0)
+            ON CONFLICT(gang_id) DO UPDATE SET cash=250000"""), {"g": gang_id})
+        db.commit()
+    return gang_id, leader_id, leader_headers, member_id, member_headers
+
+
+def test_member_can_request_but_only_other_leadership_can_pay_once():
+    gang_id, leader_id, leader_headers, member_id, member_headers = setup_gang()
+    request = client.post("/v79/gangs/treasury/requests", headers=member_headers,
+        json={"amount": 75000, "reason": "شراء معدات صيانة للمقر"})
+    assert request.status_code == 200, request.text
+    request_id = request.json()["request_id"]
+
+    self_approval = client.post("/v79/gangs/treasury/approve", headers=member_headers,
+        json={"request_id": request_id})
+    assert self_approval.status_code == 403
+
+    paid = client.post("/v79/gangs/treasury/approve", headers=leader_headers,
+        json={"request_id": request_id})
+    assert paid.status_code == 200, paid.text
+    assert paid.json()["status"] == "approved"
+    assert paid.json()["amount"] == 75000
+    assert paid.json()["treasury_cash"] == 175000
+
+    repeated = client.post("/v79/gangs/treasury/approve", headers=leader_headers,
+        json={"request_id": request_id})
+    assert repeated.status_code == 409
+
+    with SessionLocal() as db:
+        personal = db.execute(text("SELECT cash FROM profiles WHERE account_id=:a"),
+                              {"a": member_id}).scalar_one()
+        treasury = db.execute(text("SELECT cash FROM v73_gang_economy WHERE gang_id=:g"),
+                              {"g": gang_id}).scalar_one()
+        rows = db.execute(text("""SELECT reason,delta FROM v73_gang_ledger
+            WHERE gang_id=:g ORDER BY id"""), {"g": gang_id}).mappings().all()
+    assert int(personal) == 75000
+    assert int(treasury) == 175000
+    assert any(x["reason"] == "approved_treasury_withdrawal" and x["delta"] == -75000 for x in rows)
+
+
+def test_unauthorized_approval_insufficient_funds_and_cancel():
+    _, _, leader_headers, member_id, member_headers = setup_gang()
+    request = client.post("/v79/gangs/treasury/requests", headers=member_headers,
+        json={"amount": 300000, "reason": "شراء مركبة خدمة للمقر"})
+    request_id = request.json()["request_id"]
+
+    poor_funds = client.post("/v79/gangs/treasury/approve", headers=leader_headers,
+        json={"request_id": request_id})
+    assert poor_funds.status_code == 409
+
+    cancelled = client.post("/v79/gangs/treasury/cancel", headers=member_headers,
+        json={"request_id": request_id})
+    assert cancelled.status_code == 200
+    again = client.post("/v79/gangs/treasury/approve", headers=leader_headers,
+        json={"request_id": request_id})
+    assert again.status_code == 409
+
+    listing = client.get("/v79/gangs/treasury/requests", headers=leader_headers)
+    assert listing.status_code == 200
+    found = next(x for x in listing.json()["requests"] if x["id"] == request_id)
+    assert found["status"] == "cancelled"
+
+
+def test_request_reason_and_amount_are_validated():
+    _, _, _, _, member_headers = setup_gang()
+    bad_amount = client.post("/v79/gangs/treasury/requests", headers=member_headers,
+        json={"amount": 0, "reason": "سبب صالح للمراجعة"})
+    bad_reason = client.post("/v79/gangs/treasury/requests", headers=member_headers,
+        json={"amount": 1000, "reason": "قصير"})
+    assert bad_amount.status_code == 422
+    assert bad_reason.status_code == 422
