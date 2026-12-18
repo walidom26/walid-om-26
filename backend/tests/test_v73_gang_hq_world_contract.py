@@ -48,6 +48,8 @@ def test_mobile_dashboard_and_main_scene_are_connected_to_server_authorized_entr
     assert "start_v73_gang_training" in dashboard
     assert "claim_v73_gang_daily_reward" in dashboard
     assert "complete_v73_gang_activity_objective" in dashboard
+    assert "fetch_v73_gang_active_activity" in dashboard
+    assert "/v73/gangs/activities/active" in api
     assert "set_gang_activity_waypoint" in dashboard
     assert "/objectives/" in api
     assert '"/v73/gangs/hq/enter"' in api
