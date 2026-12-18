@@ -88,8 +88,12 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
 
     def actor_gang(db, account_id):
         row = one(db, """SELECT g.id AS gang_id,g.name,g.tag,m.rank,m.account_id
-            FROM v24_gang_members m JOIN v24_gangs g ON g.id=m.gang_id
-            WHERE m.account_id=:account AND m.active=1""", account=account_id)
+            FROM v24_gang_members m
+            JOIN v24_gangs g ON g.id=m.gang_id
+            JOIN accounts actor ON actor.id=m.account_id
+            JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
+            WHERE m.account_id=:account AND m.active=1
+              AND actor.server_id=gang_owner.server_id""", account=account_id)
         if not row:
             raise HTTPException(403, "Active gang membership required")
         assigned = one(db, """SELECT rank_key FROM v73_gang_rank_assignments
@@ -161,9 +165,9 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
         leadership(gang)
         if data.account_id == account.id:
             raise HTTPException(400, "You cannot invite yourself")
-        target = one(db, "SELECT id FROM accounts WHERE id=:target", target=data.account_id)
-        if not target:
-            raise HTTPException(404, "Account not found")
+        target = one(db, "SELECT id,server_id FROM accounts WHERE id=:target", target=data.account_id)
+        if not target or str(target["server_id"]) != str(account.server_id):
+            raise HTTPException(404, "Account not found on this server")
         active = one(db, "SELECT gang_id FROM v24_gang_members WHERE account_id=:target AND active=1",
                      target=data.account_id)
         if active:
@@ -195,9 +199,11 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
         rows = db.execute(text("""SELECT i.id,i.gang_id,g.name AS gang_name,i.inviter_id,
             i.expires_at,i.created_at FROM v24_gang_invites i
             JOIN v24_gangs g ON g.id=i.gang_id
+            JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
             WHERE i.invitee_id=:actor AND i.status='pending' AND i.expires_at>:now
+              AND gang_owner.server_id=:server
             ORDER BY i.created_at DESC,i.id DESC LIMIT 30"""),
-            {"actor": account.id, "now": int(time.time())}).mappings().all()
+            {"actor": account.id, "now": int(time.time()), "server": account.server_id}).mappings().all()
         return {"version": "V80", "invites": [dict(row) for row in rows]}
 
     @app.post("/v80/gangs/invites/accept")
@@ -205,9 +211,12 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
         if one(db, "SELECT 1 FROM v24_gang_members WHERE account_id=:actor AND active=1", actor=account.id):
             raise HTTPException(409, "Already in a gang")
         now = int(time.time())
-        invite = one(db, """SELECT * FROM v24_gang_invites
-            WHERE id=:id AND invitee_id=:actor AND status='pending' AND expires_at>:now""",
-            id=data.invite_id, actor=account.id, now=now)
+        invite = one(db, """SELECT i.* FROM v24_gang_invites i
+            JOIN v24_gangs g ON g.id=i.gang_id
+            JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
+            WHERE i.id=:id AND i.invitee_id=:actor AND i.status='pending'
+              AND i.expires_at>:now AND gang_owner.server_id=:server""",
+            id=data.invite_id, actor=account.id, now=now, server=account.server_id)
         if not invite:
             raise HTTPException(404, "Pending invitation not found")
         claimed = db.execute(text("""UPDATE v24_gang_invites SET status='accepted'
@@ -225,8 +234,13 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
         if membership.rowcount != 1:
             raise HTTPException(409, "Account membership changed; invitation cannot be accepted")
         db.execute(text("""UPDATE v24_gang_invites SET status='cancelled'
-            WHERE invitee_id=:actor AND status='pending' AND id<>:id"""),
-            {"actor": account.id, "id": data.invite_id})
+            WHERE invitee_id=:actor AND status='pending' AND id<>:id
+              AND gang_id IN (
+                  SELECT g.id FROM v24_gangs g
+                  JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
+                  WHERE gang_owner.server_id=:server
+              )"""),
+            {"actor": account.id, "id": data.invite_id, "server": account.server_id})
         log_action(db, int(invite["gang_id"]), account.id, account.id, "invite_accepted")
         db.commit()
         return {"success": True, "gang_id": int(invite["gang_id"]), "rank": "member"}
@@ -234,8 +248,14 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
     @app.post("/v80/gangs/invites/decline")
     def v80_decline_invite(data: InviteDecisionIn, account=Depends(current_account), db=Depends(db_dep)):
         changed = db.execute(text("""UPDATE v24_gang_invites SET status='declined'
-            WHERE id=:id AND invitee_id=:actor AND status='pending' AND expires_at>:now"""),
-            {"id": data.invite_id, "actor": account.id, "now": int(time.time())})
+            WHERE id=:id AND invitee_id=:actor AND status='pending' AND expires_at>:now
+              AND gang_id IN (
+                  SELECT g.id FROM v24_gangs g
+                  JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
+                  WHERE gang_owner.server_id=:server
+              )"""),
+            {"id": data.invite_id, "actor": account.id, "now": int(time.time()),
+             "server": account.server_id})
         if changed.rowcount != 1:
             raise HTTPException(409, "Invitation is unavailable or already processed")
         invite = one(db, "SELECT gang_id FROM v24_gang_invites WHERE id=:id", id=data.invite_id)
