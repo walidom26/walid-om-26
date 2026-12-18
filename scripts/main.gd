@@ -18,6 +18,7 @@ const PBR_TEXTURE_ROOT := "res://assets/textures/pbr/"
 const POLICE_HEADQUARTERS = preload("res://scripts/police_headquarters.gd")
 const ARMY_HEADQUARTERS = preload("res://scripts/army_headquarters.gd")
 const GUARD_FACILITIES = preload("res://scripts/republican_guard_facilities.gd")
+const GANG_HEADQUARTERS = preload("res://scripts/gang_headquarters.gd")
 const EMS_HOSPITAL = preload("res://scripts/systems/ems_hospital.gd")
 const USER_MATERIAL_FITTER = preload("res://scripts/user_material_fitter.gd")
 const MECHANIC_TAXI_SERVICES = preload("res://scripts/systems/mechanic_taxi.gd")
@@ -81,6 +82,7 @@ var active_interior_role := ""
 ## Online building entry waits for the authoritative room-access response.
 var pending_landmark: Dictionary = {}
 var pending_landmark_access := false
+var active_gang_training_session_id := ""
 var delivery_active := false
 var delivery_target := Vector3(62, 0, -28)
 var delivery_started_at := 0.0
@@ -2009,6 +2011,11 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             ApiClient.active_challenge_run_id = 0
             _set_challenge_status("تعذر بدء السباق: " + str(payload.get("detail", "تحقق من التسجيل")))
             return
+        if operation == "v64_gang_entry":
+            pending_landmark.clear()
+            pending_landmark_access = false
+            _set_status("رفض الخادم دخول مقر العصابة: " + str(payload.get("detail", "لا توجد عضوية عصابة أو لا توجد غرفة متاحة.")))
+            return
         if operation == "v27_faction_room_access":
             if not pending_hq_action.is_empty():
                 pending_hq_action = ""
@@ -2419,6 +2426,25 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         "update_ticket": _online_feedback("تم تحديث حالة التذكرة.")
         "v26_world_state": _apply_world_state(payload)
         "v26_incidents": _online_feedback("الحوادث النشطة في العالم: " + str(payload))
+        "v64_gang_entry":
+            pending_landmark_access = false
+            if bool(payload.get("allowed", false)) and not pending_landmark.is_empty():
+                var target: Dictionary = pending_landmark.duplicate(true)
+                pending_landmark.clear()
+                var target_position: Vector3 = target.get("pos", Vector3.ZERO)
+                if player.global_position.distance_to(target_position) <= 15.0:
+                    var hq_id := int(payload.get("headquarters", 0))
+                    var room_no := int(payload.get("room", 0))
+                    if hq_id >= 1 and hq_id <= 6 and room_no >= 1 and room_no <= 6:
+                        _enter_interior(str(target.get("name", "مقر العصابة")), "Gang HQ Room %d-%d" % [hq_id, room_no], target_position)
+                        _set_status("تم التحقق من عضويتك. تم توجيهك إلى المقر %d والغرفة %d." % [hq_id, room_no])
+                    else:
+                        _set_status("أعاد الخادم موقع غرفة غير صالح؛ لم يتم نقلك.")
+                else:
+                    _set_status("انتهت صلاحية طلب الدخول لأنك ابتعدت عن المدخل.")
+            else:
+                pending_landmark.clear()
+                _set_status("لا توجد غرفة عصابة مخصصة لحسابك.")
         "v27_faction_room_access":
             if not pending_hq_action.is_empty():
                 _handle_hq_room_access(payload)
@@ -3106,6 +3132,23 @@ func _request_enter_landmark(display_name: String, role: String, target_position
         _set_status("اكتملت مهمة التوصيل! مكافأة " + str(reward) + " نقدًا. الرصيد " + str(GameCore.profile.cash))
     var access := _landmark_access(role)
     var target := {"name":display_name,"role":role,"pos":target_position}
+    if role.begins_with("Gang HQ "):
+        if ApiClient.access_token.is_empty():
+            _set_status("دخول مقر العصابة يتطلب تسجيل الدخول.")
+            return false
+        if pending_landmark_access:
+            _set_status("جارٍ التحقق من طلب الدخول السابق...")
+            return true
+        pending_landmark = target.duplicate(true)
+        pending_landmark_access = true
+        var gang_entry_error: Error = ApiClient.v64_gang_enter()
+        if gang_entry_error != OK:
+            pending_landmark.clear()
+            pending_landmark_access = false
+            _set_status("تعذر إرسال طلب دخول مقر العصابة: " + str(gang_entry_error))
+        else:
+            _set_status("يتحقق الخادم من عضوية العصابة ويحدد الغرفة الخاصة تلقائياً...")
+        return true
     if not access.is_empty() and not ApiClient.access_token.is_empty():
         if pending_landmark_access:
             _set_status("جارٍ التحقق من طلب الدخول السابق...")
@@ -3216,6 +3259,11 @@ func _add_interview_room_marker(local_position: Vector3, marker_color: Color) ->
 
 func _interior_offset_for_role(role: String) -> Vector3:
     var offset_y := -3000.0
+    if role.begins_with("Gang HQ Room "):
+        var room_parts := role.trim_prefix("Gang HQ Room ").split("-")
+        var hq_id := int(room_parts[0]) if room_parts.size() > 0 else 1
+        offset_y = -3150.0 - float(clampi(hq_id, 1, 6) - 1) * 110.0
+        return Vector3(0.0, offset_y, 0.0)
     match role:
         "Police": offset_y = -150.0
         "Mountain Military": offset_y = -300.0
@@ -3295,6 +3343,16 @@ func _enter_interior(display_name: String, role: String, origin: Vector3) -> voi
             {"faction_role":role}, Color("#54D6A0"), "F", false, 4.2, interior_root)
         if is_instance_valid(faction_garage_marker):
             faction_garage_marker.add_to_group("wise_city_faction_garage_markers")
+    if role.begins_with("Gang HQ Room "):
+        var room_key := role.trim_prefix("Gang HQ Room ")
+        var room_parts := room_key.split("-")
+        var hq_id := int(room_parts[0]) if room_parts.size() > 0 else 1
+        var room_no := int(room_parts[1]) if room_parts.size() > 1 else 1
+        GANG_HEADQUARTERS.build(interior_root, offset, hq_id, room_no)
+        player.global_position = GANG_HEADQUARTERS.spawn_position(offset, room_no)
+        active_interior_name = "مقر العصابة %02d • الغرفة الخاصة %02d" % [hq_id, room_no]
+        _set_status("دخلت غرفتك الخاصة بعد تحقق الخادم. جميع صلاحيات الخزنة والمتجر والرتب يعاد التحقق منها عند كل طلب.")
+        return
     if role == "Police":
         police_hq_offset = offset
         police_hq_floor = 0
