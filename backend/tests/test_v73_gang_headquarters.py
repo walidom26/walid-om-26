@@ -52,6 +52,9 @@ def test_training_and_activity_rewards_are_server_timed_and_single_claim():
     assert again.status_code == 409
     start = client.post("/v73/gangs/activities/start", headers=headers, json={"activity_key":"resources"})
     aid = start.json()["activity_id"]
+    restored = client.get("/v73/gangs/activities/active", headers=headers)
+    assert restored.status_code == 200 and restored.json()["active"] is True
+    assert len(restored.json()["objectives"]) == 3
     early = client.post(f"/v73/gangs/activities/{aid}/complete", headers=headers)
     assert early.status_code == 409
     with SessionLocal() as db:
