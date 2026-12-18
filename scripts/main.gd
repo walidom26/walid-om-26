@@ -485,9 +485,9 @@ func _create_vehicle_market_markers() -> void:
 func _build_gang_activity_sites() -> void:
     # These PvE activity locations are deliberately separate from the three fixed public capture circles.
     var sites := [
-        {"key":"industrial_complex","title":"المجمع الصناعي • نشاط عصابات صعب","position":Vector3(-2600.0, 0.04, 900.0)},
-        {"key":"smuggling_route","title":"مسار التهريب • نشاط عالي الخطورة","position":Vector3(-5000.0, 0.04, 800.0)},
-        {"key":"resource_yard","title":"ساحة الموارد • نشاط الدوريات","position":Vector3(1100.0, 0.04, -1600.0)}
+        {"key":"industrial_complex","title":"المجمع الصناعي • نشاط عصابات صعب","position":Vector3(-3150.0, 0.04, 1250.0)},
+        {"key":"smuggling_route","title":"مسار التهريب • نشاط عالي الخطورة","position":Vector3(-5600.0, 0.04, 1300.0)},
+        {"key":"resource_yard","title":"ساحة الموارد • نشاط الدوريات","position":Vector3(1500.0, 0.04, -2100.0)}
     ]
     for site in sites:
         var key := str(site["key"])
