@@ -6,7 +6,8 @@ import time, secrets
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import text
+from sqlalchemy import text, select
+from sqlalchemy.exc import IntegrityError
 
 
 def install(engine):
