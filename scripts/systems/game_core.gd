@@ -3,6 +3,7 @@ extends Node
 # Local prototype state only. This is NOT a secure multiplayer/server economy.
 const SAVE_PATH := "user://wise_city_save.json"
 const PROPERTY_SYSTEM = preload("res://scripts/systems/property_system.gd")
+const PROPERTY_FURNITURE_RENDERER = preload("res://scripts/systems/property_furniture_renderer.gd")
 const INVENTORY_SYSTEM = preload("res://scripts/systems/inventory_system.gd")
 const DISPATCH_SYSTEM = preload("res://scripts/systems/dispatch_system.gd")
 var profile := {"name":"Citizen", "cash":2500, "bank":10000, "job":"Unemployed", "faction":"Civilian", "rank":0, "police_rank":0, "police_unit":"", "police_on_duty":false, "leadership_role":"", "irc_badge":"", "police_on_leave":false, "leave_ends_at":0, "level":1, "xp":0, "last_spawn":[0.0,0.15,8.0], "owned_vehicles":[], "properties":[], "inventory":[], "wanted":0, "jail_seconds":0, "first_deposit_done":false}
@@ -224,6 +225,22 @@ func unlist_property(property_id: String) -> Dictionary:
         return result
     return {"ok": false, "reason": "property_not_found"}
 
+
+func attach_property_furniture_renderer(interior_root: Node3D, property_id: String) -> Node3D:
+    if not is_instance_valid(interior_root):
+        return null
+    for property in profile.get("properties", []):
+        if str(property.get("id", "")) != property_id:
+            continue
+        var previous := interior_root.get_node_or_null("PropertyFurnitureRenderer")
+        if previous != null:
+            previous.queue_free()
+        var renderer := PROPERTY_FURNITURE_RENDERER.new() as Node3D
+        renderer.name = "PropertyFurnitureRenderer"
+        interior_root.add_child(renderer)
+        renderer.configure(property)
+        return renderer
+    return null
 
 func purchase_property_furniture(property_id: String, item_id: String, payment_method: String = "CASH") -> Dictionary:
     var actor_id := str(profile.get("name", "Citizen")).strip_edges()
