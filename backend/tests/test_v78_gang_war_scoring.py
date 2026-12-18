@@ -28,7 +28,7 @@ def register(email, name):
 def create_gang(suffix, prefix):
     account_id, headers = register(f"v78-war-{prefix}-{suffix}@test.invalid", f"War Leader {prefix} {suffix}")
     response = client.post("/v24/gangs", headers=headers, json={
-        "name": f"V78 War {suffix}", "tag": ("W" + suffix.upper().replace("-", ""))[:8]
+        "name": f"V78 War {prefix} {suffix}", "tag": ("W" + prefix[:3].upper() + suffix.upper().replace("-", ""))[:8]
     })
     assert response.status_code == 200, response.text
     with SessionLocal() as db:
