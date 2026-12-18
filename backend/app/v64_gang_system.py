@@ -126,7 +126,7 @@ class GangStockWithdrawal(GangBase):
     __tablename__ = "v64_gang_stock_withdrawals"
     __table_args__ = (UniqueConstraint("reference", name="uq_v64_stock_withdraw_reference"),)
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    reference: Mapped[str] = mapped_column(String(160), unique=True)
+    reference: Mapped[str] = mapped_column(String(160))
     gang_id: Mapped[int] = mapped_column(Integer, index=True)
     account_id: Mapped[int] = mapped_column(Integer, index=True)
     item_key: Mapped[str] = mapped_column(String(64))
