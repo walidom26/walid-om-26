@@ -467,7 +467,6 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
     @app.post("/v64/gangs/treasury/deposit")
     def gang_deposit(data: DepositInput, account=Depends(current_account), db=Depends(db_dep)):
         m, _ = require_member(db, account.id)
-        require_hq_location(db, account.id, int(m["gang_id"]))
         profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
         if profile is None:
             raise HTTPException(404, "Player profile not found")
@@ -478,6 +477,7 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
                     and existing.reason == "member_deposit"):
                 return {"success": True, "duplicate": True}
             raise HTTPException(409, "Idempotency reference was already used for another transaction")
+        require_hq_location(db, account.id, int(m["gang_id"]))
         if int(profile.cash) < data.amount:
             raise HTTPException(400, "Insufficient cash")
         wallet = ensure_wallet(db, int(m["gang_id"]))
@@ -504,6 +504,7 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
     @app.post("/v64/gangs/members/invite")
     def gang_member_invite(data: MemberInviteInput, account=Depends(current_account), db=Depends(db_dep)):
         m, _ = require_member(db, account.id, "members.invite")
+        require_hq_location(db, account.id, int(m["gang_id"]))
         if data.account_id == account.id:
             raise HTTPException(400, "Cannot invite yourself")
         target = db.execute(__import__("sqlalchemy").text(
@@ -530,6 +531,7 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
     @app.post("/v64/gangs/members/remove")
     def gang_member_remove(data: MemberRemoveInput, account=Depends(current_account), db=Depends(db_dep)):
         m, actor_rank = require_member(db, account.id, "members.manage")
+        require_hq_location(db, account.id, int(m["gang_id"]))
         if data.target_account_id == account.id:
             raise HTTPException(400, "Use the leave-gang flow to leave your own gang")
         target = one(db, "SELECT rank FROM v24_gang_members WHERE gang_id=:g AND account_id=:a AND active=1",
@@ -594,6 +596,7 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
     @app.post("/v64/gangs/leader/transfer")
     def gang_leadership_transfer(data: LeadershipTransferInput, account=Depends(current_account), db=Depends(db_dep)):
         m, actor_rank = require_member(db, account.id)
+        require_hq_location(db, account.id, int(m["gang_id"]))
         if actor_rank != "leader" or data.target_account_id == account.id:
             raise HTTPException(403, "Only the current gang leader can transfer leadership to another member")
         target = one(db, """SELECT rank FROM v24_gang_members
@@ -632,6 +635,7 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
             raise HTTPException(403, "You cannot grant your own or higher authority")
         if data.rank == "leader":
             raise HTTPException(403, "Leader ownership transfer requires a separate audited workflow")
+        require_hq_location(db, account.id, int(m["gang_id"]))
         db.execute(__import__("sqlalchemy").text("UPDATE v24_gang_members SET rank=:r WHERE gang_id=:g AND account_id=:a"),
                    {"r": data.rank, "g": m["gang_id"], "a": data.target_account_id})
         audit(db, int(m["gang_id"]), account.id, "member.rank_change", f"{data.target_account_id}:{old_rank}->{data.rank};{data.reason}")
