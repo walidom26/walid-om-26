@@ -194,6 +194,11 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
     @app.post("/v73/gangs/hq/enter")
     def v73_enter_hq(account=Depends(current_account), db=Depends(db_dep)):
         gang = require_gang(db, account.id)
+        # V76 lockdown is authoritative: the client cannot bypass this entrance gate.
+        security = one(db, "SELECT lockdown FROM v76_gang_security_state WHERE gang_id=:g",
+                       g=gang["gang_id"])
+        if security and int(security["lockdown"]) == 1:
+            raise HTTPException(423, "Gang headquarters is under security lockdown")
         result = payload(db, gang)
         db.commit()
         return {"success": True, "destination": result}
