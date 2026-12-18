@@ -125,3 +125,12 @@ def test_stock_withdrawal_reference_is_unique_and_payload_requires_reference():
         StockWithdrawInput(item_key="smg_ammo", quantity=1)
     valid = StockWithdrawInput(item_key="smg_ammo", quantity=1, reference="gangstock:valid:account:002")
     assert valid.reference.startswith("gangstock:")
+
+
+
+def test_all_non_room_gang_shop_items_are_delivered_to_shared_stock():
+    for key in ("diamond_crate_small", "smg_ammo_box", "rifle_ammo_box",
+                "medical_kit_crate", "armor_vest_crate", "weapon_attachment_slot",
+                "gang_uniform_pack", "vehicle_livery_pack"):
+        assert SHOP[key].get("stock_item")
+        assert int(SHOP[key].get("stock_quantity", 0)) > 0
