@@ -22,11 +22,11 @@ static func _is_owned(property: Dictionary) -> bool:
 static func _ensure_schema(property: Dictionary) -> void:
     if not property.has("keys") or not property.get("keys", []) is Array:
         property["keys"] = []
-    if not property.has("furniture") or not property.furniture is Array:
+    if not property.has("furniture") or not property.get("furniture", []) is Array:
         property["furniture"] = []
-    if not property.has("sales_history") or not property.sales_history is Array:
+    if not property.has("sales_history") or not property.get("sales_history", []) is Array:
         property["sales_history"] = []
-    if not property.has("lease_history") or not property.lease_history is Array:
+    if not property.has("lease_history") or not property.get("lease_history", []) is Array:
         property["lease_history"] = []
     if not property.has("tenant_id"):
         property["tenant_id"] = ""
@@ -146,7 +146,7 @@ static func revoke_key(property: Dictionary, owner_id: String, target_id: String
     _ensure_schema(property)
     if target_id == owner_id:
         return {"ok": false, "reason": "cannot_revoke_owner"}
-    var keys: Array = property.keys
+    var keys: Array = property["keys"]
     keys.erase(target_id)
     property["keys"] = keys
     property["version"] = int(property.version) + 1
