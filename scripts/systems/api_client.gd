@@ -1519,6 +1519,13 @@ func set_v76_gang_lockdown(enabled: bool) -> Error:
 func fetch_v76_gang_security_events() -> Error:
     return _send("v76_gang_security_events", "/v76/gangs/security/events?limit=50", HTTPClient.METHOD_GET, {}, true)
 
+# V77: weekly gang season standings and server-side prize claims.
+func fetch_v77_gang_season() -> Error:
+    return _send("v77_gang_season_state", "/v77/gangs/season", HTTPClient.METHOD_GET, {}, true)
+
+func claim_v77_gang_season_prize() -> Error:
+    return _send("v77_gang_season_claim", "/v77/gangs/season/claim", HTTPClient.METHOD_POST, {}, true)
+
 func fetch_v73_gang_active_activity() -> Error:
     return _send("v73_gang_active_activity", "/v73/gangs/activities/active", HTTPClient.METHOD_GET, {}, true)
 
