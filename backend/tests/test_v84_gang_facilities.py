@@ -120,6 +120,11 @@ def test_ranked_door_lock_blocks_entry_until_captain_unlocks():
 def test_removed_member_loses_access_and_safe_exit_remains_available():
     _, leader, _, member, _, _, gang_id, property_id = setup_facility()
     request_and_approve(leader, property_id)
+    # Establish a legitimate active entry before revocation. A safe exit is
+    # permitted only to close this previously authorized entry session.
+    entered = client.post("/v84/gangs/property-facilities/access", headers=member, json={
+        "property_id": property_id, "door_key": "main_gate", "action": "enter"})
+    assert entered.json()["allowed"] is True
     with SessionLocal() as db:
         member_id = int(db.execute(text("SELECT account_id FROM v24_gang_members WHERE gang_id=:gang AND rank='member'"),
             {"gang": gang_id}).scalar_one())
