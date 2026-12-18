@@ -114,6 +114,24 @@ func _run() -> void:
     var owner_cannot_place_tenant_stock := SYSTEM.place_purchased_furniture(rental, "landlord", "SOFA_TUFTED_LEATHER", "bedroom", Vector3(0,0,-1.5), 0.0)
     _expect(str(owner_cannot_place_tenant_stock.get("reason", "")) == "furniture_not_owned", "tenant inventory must not be spendable by landlord")
 
+    # A property sale transfers the attached furniture and stored furniture stock to the new owner.
+    var sale_property := {"id":"SALE-HOME","owned":true,"owner_id":"seller","keys":["seller"],"locked":true}
+    var sale_accounts := {"seller":{"cash":50000,"bank":0},"buyer":{"cash":10000,"bank":0}}
+    _expect(bool(SYSTEM.purchase_furniture(sale_property, "seller", "SOFA_TUFTED_LEATHER", sale_accounts, "CASH").get("ok", false)), "seller should purchase furniture before sale")
+    _expect(bool(SYSTEM.purchase_furniture(sale_property, "seller", "SOFA_TUFTED_LEATHER", sale_accounts, "CASH").get("ok", false)), "seller should be able to keep an unplaced furniture item in stock")
+    var sale_piece := SYSTEM.place_purchased_furniture(sale_property, "seller", "SOFA_TUFTED_LEATHER", "living_room", Vector3(-2,0,-1), 0.0)
+    _expect(bool(sale_piece.get("ok", false)), "seller should place a furniture item before sale")
+    var sold := SYSTEM.transfer_sale(sale_property, "seller", "buyer", 2000, sale_accounts, "CASH")
+    _expect(bool(sold.get("ok", false)), "sale should transfer the property")
+    _expect(str(sale_property.get("owner_id", "")) == "buyer", "buyer should become the property owner")
+    _expect(str(sale_property.furniture[0].get("purchased_by", "")) == "buyer", "attached furniture ownership should transfer with the property")
+    _expect(str(sale_property.furniture_inventory[0].get("owner_id", "")) == "buyer", "unplaced furniture inventory should transfer with the property")
+    var former_owner_remove := SYSTEM.remove_placed_furniture(sale_property, "seller", str(sale_piece.get("uid", "")))
+    _expect(str(former_owner_remove.get("reason", "")) == "permission_denied", "former owner must lose access after sale")
+    var buyer_remove := SYSTEM.remove_placed_furniture(sale_property, "buyer", str(sale_piece.get("uid", "")))
+    _expect(bool(buyer_remove.get("ok", false)), "new owner should manage transferred furniture")
+    _expect(str(sale_property.furniture_inventory[0].get("owner_id", "")) == "buyer", "removed furniture should return to the new owner's inventory")
+
     if _failures == 0:
         print("[PropertyFurnitureTest] PASS")
         quit(0)
