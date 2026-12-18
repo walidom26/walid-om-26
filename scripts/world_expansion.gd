@@ -94,6 +94,7 @@ func build_world() -> void:
 	_register_region_catalog()
 	_create_onestate_capture_points()
 	_create_gang_influence_points()
+	_create_gang_activity_sites()
 	_load_city_reserved_positions()
 	_create_complete_city()
 	_create_civic_faction_landmarks()
@@ -2107,6 +2108,74 @@ func _create_gang_influence_points() -> void:
 		if is_instance_valid(influence_zone):
 			influence_zone.set("detection_radius", 4.0)
 			influence_zone.set("zone_id", StringName("gang_influence_" + str(point["id"])))
+
+
+func _create_gang_activity_sites() -> void:
+	# Three PvE activity sites are deliberately separate from the fixed public
+	# capture circles (mountain, city and port) and from gang influence points.
+	var sites: Array[Dictionary] = [
+		{"key":"industrial_complex","name":"المجمع الصناعي","position":Vector3(-2600.0,0.0,900.0),"size":Vector2(180.0,140.0),"difficulty":"hard"},
+		{"key":"smuggling_route","name":"مسار التهريب الساحلي","position":Vector3(-3400.0,0.0,2400.0),"size":Vector2(130.0,110.0),"difficulty":"dangerous"},
+		{"key":"resource_yard","name":"ساحة الموارد","position":Vector3(1800.0,0.0,-1800.0),"size":Vector2(160.0,120.0),"difficulty":"easy"}
+	]
+	for site in sites:
+		var center: Vector3 = site["position"]
+		var key := str(site["key"])
+		_ground_patch("GangActivityGround_" + key, center + Vector3(0.0,-0.045,0.0), site["size"], CONCRETE)
+		var root := Node3D.new()
+		root.name = "GangActivitySite_" + key
+		root.position = center
+		root.add_to_group("wise_city_gang_activity_sites")
+		root.set_meta("site_key", key)
+		root.set_meta("difficulty", str(site["difficulty"]))
+		root.set_meta("public_capture_point", false)
+		root.set_meta("gang_influence_point", false)
+		add_child(root)
+		# Distinct silhouettes and props make each site readable from the road.
+		match key:
+			"industrial_complex":
+				_add_oriented_box(METAL, center + Vector3(-24.0,8.0,-16.0), Vector3(58.0,16.0,34.0), 0.0)
+				_add_oriented_box(ROOF, center + Vector3(-24.0,16.2,-16.0), Vector3(61.0,1.0,37.0), 0.0)
+				_add_oriented_box(METAL, center + Vector3(34.0,6.0,22.0), Vector3(38.0,12.0,24.0), 0.12)
+				for silo in range(3):
+					_add_cylinder_visual(METAL, center + Vector3(48.0 + float(silo)*13.0,0.0,-34.0), 5.0, 17.0, 20, 4.2)
+				for fence_x in [-78.0,78.0]:
+					_add_oriented_box(METAL, center + Vector3(fence_x,1.4,0.0), Vector3(0.35,2.8,112.0), 0.0)
+				for crate in range(8):
+					var x := -55.0 + float(crate % 4) * 24.0
+					var z := 40.0 + float(crate / 4) * 13.0
+					_add_box("container_526f80", center + Vector3(x,1.6,z), Vector3(18.0,3.2,10.0))
+			"smuggling_route":
+				_add_oriented_box(METAL, center + Vector3(-18.0,5.0,-12.0), Vector3(44.0,10.0,24.0), -0.18)
+				_add_oriented_box("container_526f80", center + Vector3(26.0,2.7,18.0), Vector3(24.0,5.4,10.0), 0.22)
+				_add_oriented_box("container_526f80", center + Vector3(48.0,2.7,18.0), Vector3(20.0,5.4,10.0), 0.22)
+				_add_cylinder_visual(METAL, center + Vector3(-55.0,0.0,-28.0), 0.65, 19.0, 12, 0.45)
+				_add_oriented_box(METAL, center + Vector3(-43.0,18.5,-28.0), Vector3(24.0,0.6,0.7), 0.0)
+				_add_oriented_box(METAL, center + Vector3(-32.0,9.0,-28.0), Vector3(0.6,18.0,0.6), 0.0)
+				_add_oriented_box(METAL, center + Vector3(-54.0,9.0,-28.0), Vector3(0.6,18.0,0.6), 0.0)
+			"resource_yard":
+				for pile in range(7):
+					var px := -48.0 + float(pile % 4) * 28.0
+					var pz := -26.0 + float(pile / 4) * 42.0
+					_add_sphere_visual(STONE, center + Vector3(px,2.8,pz), Vector3(8.0,3.8,6.0))
+				_add_oriented_box(METAL, center + Vector3(42.0,4.0,-22.0), Vector3(42.0,8.0,5.0), -0.22)
+				_add_oriented_box(ROOF, center + Vector3(42.0,8.2,-22.0), Vector3(44.0,0.6,7.0), -0.22)
+				_add_cylinder_visual(METAL, center + Vector3(-62.0,0.0,32.0), 4.0, 10.0, 16, 3.0)
+		var sign := Label3D.new()
+		sign.name = "GangActivitySign_" + key
+		sign.text = str(site["name"]) + "\\nنشاط عصابات • " + str(site["difficulty"])
+		sign.position = center + Vector3(0.0,5.0,-54.0)
+		sign.font_size = 24
+		sign.outline_size = 5
+		sign.modulate = Color("#D4AF37")
+		sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		add_child(sign)
+		var zone := INTERACTION_ZONE_CATALOG.make_custom_zone(self,
+			"GangActivity_" + key, "نشاط العصابات • " + str(site["name"]),
+			"gang_activity_site", Color("#D4AF37"), "", 1, "",
+			center + Vector3(0.0,0.1,0.0), {"site_key":key}, "G")
+		if is_instance_valid(zone):
+			zone.set("detection_radius", 5.0)
 
 
 func _create_capture_zone_boundary(area: Area3D, zone_id: String, radius: float, outer_radius: float) -> void:
