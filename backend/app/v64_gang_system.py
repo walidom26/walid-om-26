@@ -259,6 +259,22 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
             raise HTTPException(403, "Gang rank does not grant this capability")
         return m, rank
 
+    def require_hq_location(db, account_id: int, gang_id: int) -> int:
+        room = db.scalar(select(GangRoom).where(GangRoom.gang_id == gang_id))
+        if room is None:
+            raise HTTPException(409, "Gang has no assigned headquarters room")
+        position = db.execute(__import__("sqlalchemy").text(
+            "SELECT last_x,last_y,last_z FROM profiles WHERE account_id=:a"
+        ), {"a": account_id}).mappings().first()
+        if position is None:
+            raise HTTPException(409, "Authoritative player position is unavailable")
+        expected_y = -3150.0 - float(room.hq_id - 1) * 110.0
+        if (abs(float(position["last_y"]) - expected_y) > 12.0
+                or abs(float(position["last_x"])) > 29.0
+                or abs(float(position["last_z"])) > 34.0):
+            raise HTTPException(403, "This action is only available inside your assigned gang headquarters")
+        return int(room.hq_id)
+
     def ensure_wallet(db, gang_id: int):
         wallet = db.get(GangWallet, gang_id)
         if wallet is None:
@@ -358,6 +374,7 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
     @app.post("/v64/gangs/treasury/deposit")
     def gang_deposit(data: DepositInput, account=Depends(current_account), db=Depends(db_dep)):
         m, _ = require_member(db, account.id)
+        require_hq_location(db, account.id, int(m["gang_id"]))
         profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
         if profile is None:
             raise HTTPException(404, "Player profile not found")
@@ -554,6 +571,7 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
     @app.post("/v64/gangs/shop/purchase")
     def gang_purchase(data: PurchaseInput, account=Depends(current_account), db=Depends(db_dep)):
         m, _ = require_member(db, account.id, "shop.purchase")
+        require_hq_location(db, account.id, int(m["gang_id"]))
         item = SHOP.get(data.item_key)
         if item is None:
             raise HTTPException(404, "Unknown gang shop item")
@@ -608,6 +626,7 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
     def gang_stock_withdraw(data: StockWithdrawInput, account=Depends(current_account), db=Depends(db_dep)):
         m, _ = require_member(db, account.id, "stock.withdraw")
         gang_id = int(m["gang_id"])
+        require_hq_location(db, account.id, gang_id)
         existing = db.scalar(select(GangStockWithdrawal).where(
             GangStockWithdrawal.reference == data.reference))
         if existing:
@@ -709,6 +728,7 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
     @app.post("/v64/gangs/training/start")
     def gang_training_start(account=Depends(current_account), db=Depends(db_dep)):
         m, _ = require_member(db, account.id, "training.participate")
+        require_hq_location(db, account.id, int(m["gang_id"]))
         active = db.scalar(select(GangTrainingSession).where(
             GangTrainingSession.account_id == account.id, GangTrainingSession.status == "active"
         ).with_for_update())
@@ -725,6 +745,7 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
     @app.post("/v64/gangs/training/finish")
     def gang_training_finish(data: TrainingFinishInput, account=Depends(current_account), db=Depends(db_dep)):
         m, _ = require_member(db, account.id, "training.participate")
+        require_hq_location(db, account.id, int(m["gang_id"]))
         session = db.scalar(select(GangTrainingSession).where(
             GangTrainingSession.session_id == data.session_id,
             GangTrainingSession.account_id == account.id,
