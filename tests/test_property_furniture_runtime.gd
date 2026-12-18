@@ -15,6 +15,8 @@ func _run() -> void:
     var tiny_room := {"id":"TINY-ROOM","owned":true,"owner_id":"owner","keys":["owner"],"locked":true,"room_dimensions":{"living_room":[2.0,2.0]}}
     var tiny_room_check := SYSTEM.validate_furniture_placement(tiny_room, "SOFA_TUFTED_LEATHER", "living_room", Vector3.ZERO, 0.0)
     _expect(str(tiny_room_check.get("reason", "")) == "outside_room_bounds", "room-specific dimensions must override defaults")
+    var laptop_edge_check := SYSTEM.validate_furniture_placement(property, "LAPTOP_CLASSIC", "office", Vector3(2.0,0,0), 0.0)
+    _expect(bool(laptop_edge_check.get("ok", false)), "asset-specific laptop footprint should fit near the office wall")
     var catalog: Array[Dictionary] = SYSTEM.get_furniture_catalog()
     _expect(catalog.size() >= 64, "catalog should contain at least 64 verified furniture, electronics and decor items")
     var seen_item_ids := {}
@@ -25,6 +27,9 @@ func _run() -> void:
         _expect(str(item.get("room", "")) in SYSTEM.FURNITURE_ROOM_IDS, "catalog item should target a supported room: " + item_id)
         var category := str(item.get("category", ""))
         _expect(SYSTEM.FURNITURE_FOOTPRINTS.has(category), "catalog category needs a placement footprint: " + category)
+        if item.has("footprint"):
+            var asset_footprint: Vector2 = item.get("footprint")
+            _expect(asset_footprint.x > 0.0 and asset_footprint.y > 0.0, "asset footprint dimensions must be positive: " + item_id)
         _expect(int(item.get("price", 0)) > 0, "catalog price must be positive: " + item_id)
         var path := str(item.get("scene", ""))
         _expect(not path.is_empty() and ResourceLoader.exists(path), "catalog model path should exist: " + path)
