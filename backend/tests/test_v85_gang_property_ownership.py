@@ -149,11 +149,16 @@ def test_deputy_can_tighten_but_cannot_loosen_group_property_access():
 def test_removed_member_and_former_custodian_do_not_keep_group_title_access():
     _,leader_id,leader,member_id,member,*_=setup()
     property_id=acquire(leader).json()["property_id"]
+    guest_grant=client.post(f"/properties/{property_id}/access",headers=leader,json={
+        "account_id":member_id,"access_level":"guest"
+    })
+    assert guest_grant.status_code==200
     with SessionLocal() as db:
         db.execute(text("UPDATE v24_gang_members SET active=0 WHERE account_id=:id"),{"id":member_id})
         db.execute(text("UPDATE v24_gang_members SET active=0 WHERE account_id=:id"),{"id":leader_id})
         db.commit()
     assert client.get(f"/properties/{property_id}/furniture",headers=member).status_code==404
+    assert client.get(f"/v22/properties/{property_id}/doors",headers=member).status_code==404
     assert client.get("/v85/gangs/properties",headers=leader).status_code==403
 
 
