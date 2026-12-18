@@ -2176,6 +2176,20 @@ func _create_gang_activity_sites() -> void:
 			center + Vector3(0.0,0.1,0.0), {"site_key":key}, "G")
 		if is_instance_valid(zone):
 			zone.set("detection_radius", 5.0)
+		if key == "smuggling_route":
+			var buyer := Node3D.new()
+			buyer.name = "GangRawDiamondBuyerNPCAnchor"
+			buyer.position = center + Vector3(0.0,0.0,5.0)
+			buyer.add_to_group("gang_raw_diamond_buyer")
+			buyer.set_meta("npc_role", "smuggling_diamond_buyer")
+			buyer.set_meta("server_sale_radius_m", 15.0)
+			add_child(buyer)
+			var buyer_zone := INTERACTION_ZONE_CATALOG.make_custom_zone(self,
+				"GangRawDiamondBuyer", "تاجر الألماس الخام", "gang_diamond_buyer",
+				Color("#D4AF37"), "", 1, "", buyer.global_position,
+				{"site_key":"smuggling_route"}, "D")
+			if is_instance_valid(buyer_zone):
+				buyer_zone.set("detection_radius", 4.0)
 
 
 func _create_capture_zone_boundary(area: Area3D, zone_id: String, radius: float, outer_radius: float) -> void:
