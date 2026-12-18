@@ -112,7 +112,8 @@ def test_lockdown_blocks_authoritative_hq_entry_until_leader_releases_it():
 
 def test_intrusion_alert_uses_server_accepted_position_and_is_rate_limited():
     leader_id, leader_headers, hq_no = create_gang("delta")
-    stranger_id, stranger_headers, _ = create_gang("echo")
+    stranger_id, stranger_headers = register("v76-intruder@test.invalid", "Intruder")
+    target_gang_id = client.get("/v76/gangs/security", headers=leader_headers).json()["gang_id"]
     from app.v76_gang_security import HQ_ENTRANCES
     target_x, target_z = HQ_ENTRANCES[hq_no]
 
@@ -121,8 +122,9 @@ def test_intrusion_alert_uses_server_accepted_position_and_is_rate_limited():
 
     alert = gang_security_presence_check(stranger_id, target_x, target_z)
     assert alert is not None and alert["hq_no"] == hq_no
-    assert leader_id in alert["member_account_ids"]
-    assert alert["actor_name"] == "Security leader"
+    target_alerts = [item for item in alert["alerts"] if item["gang_id"] == target_gang_id]
+    assert len(target_alerts) == 1 and leader_id in target_alerts[0]["member_account_ids"]
+    assert alert["actor_name"] == "Intruder"
     # Same account cannot flood the alarm log on every movement packet or after the process throttle expires.
     assert gang_security_presence_check(stranger_id, target_x, target_z) is None
     time.sleep(1.05)
