@@ -511,6 +511,14 @@ func _on_interaction_zone_activated(zone_id: StringName, action_key: StringName,
         if is_instance_valid(vehicle_dealership_dashboard):
             vehicle_dealership_dashboard.call("open_dealership", str(payload.get("dealership_id", "regular")))
         return
+    if action_key == &"gang_influence_site":
+        if ApiClient.access_token.is_empty():
+            _set_status("تسجيل الدخول وعضوية العصابة مطلوبان لطلب نفوذ الموقع.")
+        else:
+            var territory_key := str(payload.get("territory_key", ""))
+            var influence_error: Error = ApiClient.capture_gang_territory(territory_key)
+            _set_status("أُرسل طلب نفوذ موقع العصابة؛ يتحقق الخادم من المسافة والرتبة والعضوية." if influence_error == OK else "تعذر إرسال طلب النفوذ: " + error_string(influence_error))
+        return
     if action_key == &"gang_activity_site":
         if ApiClient.access_token.is_empty():
             _set_status("أنشطة العصابات تتطلب تسجيل الدخول وعضوية عصابة.")
@@ -2783,16 +2791,6 @@ func _handle_menu(action: String) -> void:
         "used_vehicle_market":
             var market_error: Error = ApiClient.fetch_auctions()
             _set_status("جارٍ تحميل عروض المركبات المستعملة..." if market_error == OK else "تعذر تحميل السوق: " + str(market_error))
-        "gang_capture":
-            if ApiClient.access_token.is_empty():
-                _set_status("سجّل الدخول وادخل جلسة اللعب الجماعي قبل محاولة الاستيلاء.")
-            else:
-                var territory_key := _nearest_gang_territory_key()
-                if territory_key.is_empty():
-                    _set_status("أنت خارج مناطق الاستيلاء. انتقل إلى ساحة الحاويات أو محطة الإرسال القديمة أو الحي الشمالي.")
-                else:
-                    var capture_error: Error = ApiClient.capture_gang_territory(territory_key)
-                    _set_status("تم إرسال طلب الاستيلاء على " + territory_key + "؛ الخادم سيتحقق من موقعك وعضويتك ورتبتك." if capture_error == OK else "تعذر إرسال طلب الاستيلاء: " + str(capture_error))
         "settings": _show_touch_settings()
         "audit": _set_status("عدد أحداث السجل المحلي: " + str(GameCore.audit_log.size()) + ".")
         "close":
@@ -3253,22 +3251,6 @@ func _request_enter_landmark(display_name: String, role: String, target_position
 
 
 
-func _nearest_gang_territory_key() -> String:
-    if not is_instance_valid(player):
-        return ""
-    var territories := [
-        {"key":"harbor_yard","position":Vector3(-4200,0,0),"radius":120.0},
-        {"key":"desert_relay","position":Vector3(0,0,-3200),"radius":120.0},
-        {"key":"north_market","position":Vector3(0,0,0),"radius":120.0}
-    ]
-    var best_key := ""
-    var best_distance := 999999.0
-    for territory in territories:
-        var distance := player.global_position.distance_to(territory.position)
-        if distance <= float(territory.radius) and distance < best_distance:
-            best_distance = distance
-            best_key = str(territory.key)
-    return best_key
 
 func _load_city_venue_landmarks() -> Array[Dictionary]:
     var result: Array[Dictionary] = []
