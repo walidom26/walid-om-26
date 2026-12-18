@@ -87,8 +87,8 @@ func _is_valid_server_url(url: String) -> bool:
 
 func configure_server(url: String) -> bool:
     var clean := url.strip_edges().trim_suffix("/")
-    if not clean.begins_with("https://"):
-        return false
+    # Production endpoints require HTTPS; _is_valid_server_url permits HTTP
+    # only for localhost/127.0.0.1 so isolated runtime tests can use loopback.
     if not _is_valid_server_url(clean):
         return false
     if clean != api_base_url and _http != null and _http.get_http_client_status() != HTTPClient.STATUS_DISCONNECTED:
@@ -810,7 +810,7 @@ func _process(_delta: float) -> void:
             if str(parsed.get("nonce", "")) == _world_last_ping_nonce and _world_last_ping_msec > 0:
                 _world_rtt_ms = float(Time.get_ticks_msec() - _world_last_ping_msec)
                 _world_last_ping_msec = 0
-        elif kind in ["welcome", "player_joined", "player_left", "pose_rejected", "error", "world_state_update", "world_incident"]:
+        elif kind in ["welcome", "player_joined", "player_left", "pose_rejected", "error", "world_state_update", "world_incident", "gang_threat", "rp_fine_notice", "rp_document_request_notice", "rp_document_accepted", "rp_document_declined", "rp_faction_invite_notice", "rp_medical_sale_notice", "rp_gang_invite_notice", "rp_gang_invite_response", "rp_faction_invite_response", "rp_medical_sale_response"]:
             if kind == "welcome":
                 connected_server_id = str(parsed.get("server_id", selected_server_id))
             if kind == "player_joined" and parsed.get("avatar", {}) is Dictionary:
@@ -1024,6 +1024,61 @@ func request_hospital_treatment() -> Error:
 func revive_player(target_account_id: int) -> Error:
     if target_account_id <= 0: return ERR_INVALID_PARAMETER
     return _send("medical_revive", "/medical/revive", HTTPClient.METHOD_POST, {"target_account_id":target_account_id}, true)
+
+func fetch_nearby_players(radius_m: float = 12.0) -> Error:
+    if radius_m < 1.0 or radius_m > 20.0: return ERR_INVALID_PARAMETER
+    return _send("nearby_players", "/rp/nearby-players?radius=" + str(radius_m), HTTPClient.METHOD_GET, {}, true)
+
+func request_rp_documents(target_account_id: int, document_type: String = "identity") -> Error:
+    if target_account_id <= 0 or not document_type in ["identity", "driving_license", "weapon_permit"]: return ERR_INVALID_PARAMETER
+    return _send("rp_documents_request", "/rp/documents/request", HTTPClient.METHOD_POST, {"target_account_id":target_account_id,"document_type":document_type}, true)
+
+func fetch_rp_pending_documents() -> Error:
+    return _send("rp_documents_pending", "/rp/documents/pending", HTTPClient.METHOD_GET, {}, true)
+
+func respond_rp_documents(request_id: int, accepted: bool) -> Error:
+    if request_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("rp_documents_respond", "/rp/documents/%d/respond" % request_id, HTTPClient.METHOD_POST, {"accepted":accepted}, true)
+
+func invite_rp_faction(target_account_id: int, faction_id: String) -> Error:
+    if target_account_id <= 0 or not faction_id in ["army", "police", "republican_guard", "ems"]: return ERR_INVALID_PARAMETER
+    return _send("rp_faction_invite", "/rp/faction-invites", HTTPClient.METHOD_POST, {"target_account_id":target_account_id,"faction_id":faction_id}, true)
+
+func fetch_rp_pending_faction_invites() -> Error:
+    return _send("rp_faction_invites_pending", "/rp/faction-invites/pending", HTTPClient.METHOD_GET, {}, true)
+
+func respond_rp_faction_invite(invite_id: int, accepted: bool) -> Error:
+    if invite_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("rp_faction_invite_respond", "/rp/faction-invites/%d/respond" % invite_id, HTTPClient.METHOD_POST, {"accepted":accepted}, true)
+
+func fetch_rp_gang_profile() -> Error:
+    return _send("rp_gang_profile", "/rp/gang-profile", HTTPClient.METHOD_GET, {}, true)
+
+func invite_rp_gang(target_account_id: int) -> Error:
+    if target_account_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("rp_gang_invite", "/rp/gang-invites", HTTPClient.METHOD_POST, {"target_account_id":target_account_id}, true)
+
+func fetch_rp_pending_gang_invites() -> Error:
+    return _send("rp_gang_invites_pending", "/rp/gang-invites/pending", HTTPClient.METHOD_GET, {}, true)
+
+func respond_rp_gang_invite(invite_id: int, accepted: bool) -> Error:
+    if invite_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("rp_gang_invite_respond", "/rp/gang-invites/%d/respond" % invite_id, HTTPClient.METHOD_POST, {"accepted":accepted}, true)
+
+func threaten_rp_player(target_account_id: int, reason: String = "تهديد عصابة") -> Error:
+    if target_account_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("rp_gang_threat", "/rp/gang-threat", HTTPClient.METHOD_POST, {"target_account_id":target_account_id,"reason":reason}, true)
+
+func create_rp_medical_sale(target_account_id: int, item_id: String, quantity: int = 1) -> Error:
+    if target_account_id <= 0 or not item_id in ["medkit", "bandage", "medicine", "pills"] or quantity < 1 or quantity > 5: return ERR_INVALID_PARAMETER
+    return _send("rp_medical_sale", "/rp/medical-sales", HTTPClient.METHOD_POST, {"target_account_id":target_account_id,"item_id":item_id,"quantity":quantity}, true)
+
+func fetch_rp_pending_medical_sales() -> Error:
+    return _send("rp_medical_sales_pending", "/rp/medical-sales/pending", HTTPClient.METHOD_GET, {}, true)
+
+func respond_rp_medical_sale(sale_id: int, accepted: bool) -> Error:
+    if sale_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("rp_medical_sale_respond", "/rp/medical-sales/%d/respond" % sale_id, HTTPClient.METHOD_POST, {"accepted":accepted}, true)
 
 func police_set_restraint(target_account_id: int, action: String, reason: String) -> Error:
     if target_account_id <= 0 or not action in ["cuff", "uncuff"] or reason.strip_edges().length() < 5: return ERR_INVALID_PARAMETER
