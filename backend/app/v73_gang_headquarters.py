@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import time
+from datetime import datetime, timezone
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import text
@@ -18,6 +19,23 @@ ACTIVITIES = {
     "industrial": {"name": "المنطقة الصناعية", "risk": "high", "seconds": 180, "influence": 180, "cash": 900, "diamonds": 3},
     "smuggling": {"name": "منطقة التهريب", "risk": "medium", "seconds": 120, "influence": 110, "cash": 600, "diamonds": 2},
     "resources": {"name": "منطقة الموارد", "risk": "low", "seconds": 60, "influence": 55, "cash": 300, "diamonds": 1},
+}
+ACTIVITY_OBJECTIVES = {
+    "industrial": [
+        {"key":"secure_perimeter","title":"تأمين محيط المنطقة الصناعية","x":-3200.0,"z":1250.0,"radius":18.0},
+        {"key":"disable_signal","title":"تعطيل جهاز الإشارة","x":-3480.0,"z":1450.0,"radius":18.0},
+        {"key":"secure_crates","title":"تأمين شحنة المستودع","x":-3700.0,"z":1120.0,"radius":18.0},
+    ],
+    "smuggling": [
+        {"key":"meet_contact","title":"مقابلة جهة الاتصال في الميناء","x":-4200.0,"z":-450.0,"radius":18.0},
+        {"key":"collect_package","title":"استلام الطرد من الرصيف","x":-4380.0,"z":0.0,"radius":18.0},
+        {"key":"deliver_package","title":"تسليم الطرد إلى المستودع","x":-4000.0,"z":450.0,"radius":18.0},
+    ],
+    "resources": [
+        {"key":"search_site","title":"تفتيش موقع الموارد","x":1800.0,"z":3000.0,"radius":18.0},
+        {"key":"collect_cache","title":"جمع صندوق الموارد","x":1980.0,"z":3160.0,"radius":18.0},
+        {"key":"return_cache","title":"إيداع الموارد في نقطة التجميع","x":1620.0,"z":3260.0,"radius":18.0},
+    ],
 }
 STORE = {
     "gang_outfit": {"name": "زي العصابة الرسمي", "cash": 1200, "diamonds": 0, "influence": 0, "category": "clothing"},
@@ -83,6 +101,12 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
         """CREATE TABLE IF NOT EXISTS v73_gang_daily_claims (
             gang_id INTEGER PRIMARY KEY, claimed_at INTEGER NOT NULL,
             cash INTEGER NOT NULL, diamonds INTEGER NOT NULL, influence INTEGER NOT NULL)""",
+        """CREATE TABLE IF NOT EXISTS v73_gang_activity_objectives (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, activity_id INTEGER NOT NULL,
+            objective_key VARCHAR(40) NOT NULL, title VARCHAR(120) NOT NULL,
+            order_index INTEGER NOT NULL, target_x FLOAT NOT NULL, target_z FLOAT NOT NULL,
+            radius FLOAT NOT NULL DEFAULT 18, completed_at INTEGER,
+            UNIQUE(activity_id, objective_key), UNIQUE(activity_id, order_index))""",
     ]
     with engine.begin() as conn:
         for statement in statements:
@@ -303,12 +327,70 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
             result = db.execute(text("""INSERT INTO v73_gang_activities(gang_id,account_id,activity_key,started_at)
                 VALUES(:g,:a,:k,:t) RETURNING id"""),
                 {"g": gang["gang_id"], "a": account.id, "k": data.activity_key, "t": int(time.time())}).first()
+            activity_id = int(result[0]) if result else 0
+            for order_index, objective in enumerate(ACTIVITY_OBJECTIVES[data.activity_key], start=1):
+                db.execute(text("""INSERT INTO v73_gang_activity_objectives
+                    (activity_id,objective_key,title,order_index,target_x,target_z,radius)
+                    VALUES(:a,:k,:title,:o,:x,:z,:r)"""),
+                    {"a": activity_id, "k": objective["key"], "title": objective["title"],
+                     "o": order_index, "x": objective["x"], "z": objective["z"], "r": objective["radius"]})
             db.commit()
         except IntegrityError:
             db.rollback()
             raise HTTPException(409, "Another gang activity is already active")
-        return {"success": True, "activity_id": int(result[0]) if result else 0,
-                "activity": activity, "minimum_seconds": activity["seconds"]}
+        objectives = [dict(x) for x in db.execute(text("""SELECT objective_key AS key,title,order_index,
+            target_x,target_z,radius FROM v73_gang_activity_objectives WHERE activity_id=:a ORDER BY order_index"""),
+            {"a": activity_id}).mappings().all()]
+        return {"success": True, "activity_id": activity_id,
+                "activity": activity, "minimum_seconds": activity["seconds"], "objectives": objectives}
+
+    @app.post("/v73/gangs/activities/{activity_id}/objectives/{objective_key}/complete")
+    def v73_activity_objective_complete(activity_id: int, objective_key: str,
+                                         account=Depends(current_account), db=Depends(db_dep)):
+        gang = require_gang(db, account.id)
+        run = one(db, """SELECT * FROM v73_gang_activities WHERE id=:i AND gang_id=:g
+            AND account_id=:a AND status='active'""", i=activity_id, g=gang["gang_id"], a=account.id)
+        if not run:
+            raise HTTPException(404, "Active gang activity not found")
+        objective = one(db, """SELECT * FROM v73_gang_activity_objectives
+            WHERE activity_id=:i AND objective_key=:k""", i=activity_id, k=objective_key)
+        if not objective:
+            raise HTTPException(404, "Activity objective not found")
+        if objective["completed_at"] is not None:
+            raise HTTPException(409, "Objective already completed")
+        previous = one(db, """SELECT COUNT(*) AS n FROM v73_gang_activity_objectives
+            WHERE activity_id=:i AND order_index<:o AND completed_at IS NULL""",
+            i=activity_id, o=objective["order_index"])
+        if int(previous["n"]) > 0:
+            raise HTTPException(409, "Complete the previous objective first")
+        state = one(db, "SELECT x,y,z,updated_at FROM player_states WHERE account_id=:a", a=account.id)
+        if not state:
+            raise HTTPException(409, "Live world position is required for activity objectives")
+        updated_at = state["updated_at"]
+        if isinstance(updated_at, str):
+            updated_at = datetime.fromisoformat(updated_at.replace("Z", "+00:00"))
+        if updated_at.tzinfo is None:
+            updated_at = updated_at.replace(tzinfo=timezone.utc)
+        if (datetime.now(timezone.utc) - updated_at).total_seconds() > 20:
+            raise HTTPException(409, "Your live world position is stale; reconnect and retry")
+        distance_sq = (float(state["x"]) - float(objective["target_x"])) ** 2 + (float(state["z"]) - float(objective["target_z"])) ** 2
+        if distance_sq > float(objective["radius"]) ** 2:
+            raise HTTPException(403, "Move to the objective marker before confirming it")
+        now = int(time.time())
+        changed = db.execute(text("""UPDATE v73_gang_activity_objectives SET completed_at=:t
+            WHERE id=:id AND completed_at IS NULL"""), {"t": now, "id": objective["id"]})
+        if changed.rowcount != 1:
+            raise HTTPException(409, "Objective already processed")
+        remaining = one(db, """SELECT COUNT(*) AS n FROM v73_gang_activity_objectives
+            WHERE activity_id=:i AND completed_at IS NULL""", i=activity_id)
+        next_objective = one(db, """SELECT objective_key AS key,title,order_index,target_x,target_z,radius
+            FROM v73_gang_activity_objectives WHERE activity_id=:i AND completed_at IS NULL
+            ORDER BY order_index LIMIT 1""", i=activity_id)
+        db.commit()
+        return {"success": True, "completed_objective": objective_key,
+                "remaining_objectives": int(remaining["n"]),
+                "next_objective": dict(next_objective) if next_objective else None}
+
 
     @app.post("/v73/gangs/activities/{activity_id}/complete")
     def v73_activity_complete(activity_id: int, account=Depends(current_account), db=Depends(db_dep)):
@@ -321,6 +403,10 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
         now = int(time.time())
         if now - int(run["started_at"]) < reward["seconds"]:
             raise HTTPException(409, "Activity minimum duration not reached")
+        remaining = one(db, """SELECT COUNT(*) AS n FROM v73_gang_activity_objectives
+            WHERE activity_id=:i AND completed_at IS NULL""", i=activity_id)
+        if int(remaining["n"]) > 0:
+            raise HTTPException(409, "Complete all three field objectives before claiming activity rewards")
         ensure_economy(db, gang["gang_id"])
         changed = db.execute(text("""UPDATE v73_gang_activities SET status='completed',completed_at=:t,
             influence_reward=:i,cash_reward=:c,diamond_reward=:d WHERE id=:id AND status='active'"""),
