@@ -1,0 +1,196 @@
+"""V81 regression tests for treasury-backed stock, custody and gang fleet registry."""
+import os
+import tempfile
+import time
+from pathlib import Path
+
+_tmp = tempfile.TemporaryDirectory()
+os.environ["DATABASE_URL"] = "sqlite:///" + str(Path(_tmp.name) / "v81_assets.db")
+os.environ["JWT_SECRET"] = "test-only-v81-gang-assets-secret"
+
+from fastapi.testclient import TestClient
+from sqlalchemy import text
+from app.main import app, SessionLocal, OwnedVehicle
+import app.main as main_module
+
+main_module._AUTH_WINDOWS["/auth/register"] = (100, 3600)
+client = TestClient(app)
+_case = 0
+
+
+def register(email, name):
+    response = client.post("/auth/register", json={
+        "email": email, "password": "StrongPass!123", "display_name": name
+    })
+    assert response.status_code == 200, response.text
+    return int(response.json()["account_id"]), {
+        "Authorization": "Bearer " + response.json()["access_token"]
+    }
+
+
+def setup_gang():
+    global _case
+    _case += 1
+    suffix = str(_case)
+    leader_id, leader = register(f"v81-leader-{suffix}@test.invalid", "V81 Leader")
+    created = client.post("/v24/gangs", headers=leader, json={
+        "name": f"V81 Asset Gang {suffix}", "tag": f"A{_case:03d}"
+    })
+    assert created.status_code == 200, created.text
+    gang_id = int(created.json()["gang_id"])
+    member_id, member = register(f"v81-member-{suffix}@test.invalid", "V81 Member")
+    with SessionLocal() as db:
+        db.execute(text("""INSERT INTO v24_gang_members
+            (gang_id,account_id,rank,joined_at,active)
+            VALUES(:gang,:member,'member',:now,1)"""),
+            {"gang": gang_id, "member": member_id, "now": int(time.time())})
+        db.execute(text("""UPDATE v73_gang_economy
+            SET cash=100000,diamonds=1000,influence=1000 WHERE gang_id=:gang"""),
+            {"gang": gang_id})
+        db.commit()
+    return gang_id, leader_id, leader, member_id, member
+
+
+def create_vehicle(owner_id, plate):
+    with SessionLocal() as db:
+        vehicle = OwnedVehicle(owner_account_id=owner_id, model_id="sedan_executive",
+            display_name="Executive Sedan", plate=plate, stored=True, health=1000,
+            fuel=100.0, lease_until=0)
+        db.add(vehicle)
+        db.commit()
+        return int(vehicle.id)
+
+
+def test_treasury_purchase_storage_transfer_issue_return_and_reclaim():
+    _, _, leader, member_id, member = setup_gang()
+    purchased = client.post("/v81/gangs/store/purchase", headers=leader,
+        json={"item_key": "ammo_bundle", "quantity": 4})
+    assert purchased.status_code == 200, purchased.text
+    assert purchased.json()["charged"]["cash"] == 2000
+
+    moved = client.post("/v81/gangs/storage/transfer", headers=leader, json={
+        "item_key": "ammo_bundle", "quantity": 3, "source": "vault",
+        "destination": "armory", "reason": "نقل ذخيرة إلى مخزن التسليح"
+    })
+    assert moved.status_code == 200, moved.text
+    issued = client.post("/v81/gangs/storage/issue", headers=leader, json={
+        "item_key": "ammo_bundle", "quantity": 2, "account_id": member_id,
+        "location": "armory", "reason": "تسليم عهدة تدريب ميداني"
+    })
+    assert issued.status_code == 200, issued.text
+    returned = client.post("/v81/gangs/storage/return", headers=member, json={
+        "item_key": "ammo_bundle", "quantity": 1, "reason": "إرجاع جزء غير مستخدم"
+    })
+    assert returned.status_code == 200, returned.text
+    reclaimed = client.post("/v81/gangs/storage/reclaim", headers=leader, json={
+        "item_key": "ammo_bundle", "quantity": 1, "account_id": member_id,
+        "reason": "استرجاع عهدة بعد نهاية المهمة"
+    })
+    assert reclaimed.status_code == 200, reclaimed.text
+
+    assets = client.get("/v81/gangs/assets", headers=leader)
+    assert assets.status_code == 200
+    stock = {(x["item_key"], x["location"]): x["quantity"] for x in assets.json()["storage"]}
+    assert stock[("ammo_bundle", "vault")] == 3
+    assert stock[("ammo_bundle", "armory")] == 1
+    custody = assets.json()["custody"]
+    assert not [x for x in custody if x["account_id"] == member_id and x["quantity"] > 0]
+    with SessionLocal() as db:
+        legacy_total = db.execute(text("""SELECT quantity FROM v73_gang_inventory
+            WHERE item_key='ammo_bundle' AND gang_id=:gang"""),
+            {"gang": assets.json()["gang_id"]}).scalar_one()
+    assert legacy_total == 4
+    events = client.get("/v81/gangs/assets/movements", headers=leader).json()["events"]
+    assert [x["action"] for x in events[:4]] == [
+        "custody_reclaimed", "returned_by_member", "issued_to_member", "location_transfer"
+    ]
+
+
+def test_stock_underflow_and_rank_permissions_are_denied():
+    _, _, leader, _, member = setup_gang()
+    bought = client.post("/v81/gangs/store/purchase", headers=leader,
+        json={"item_key": "gang_outfit", "quantity": 1})
+    assert bought.status_code == 200
+    overdraw = client.post("/v81/gangs/storage/transfer", headers=leader, json={
+        "item_key": "gang_outfit", "quantity": 2, "source": "vault",
+        "destination": "armory", "reason": "محاولة نقل كمية غير متوفرة"
+    })
+    assert overdraw.status_code == 409
+    member_purchase = client.post("/v81/gangs/store/purchase", headers=member,
+        json={"item_key": "gang_outfit", "quantity": 1})
+    assert member_purchase.status_code == 403
+    member_transfer = client.post("/v81/gangs/storage/transfer", headers=member, json={
+        "item_key": "gang_outfit", "quantity": 1, "source": "vault",
+        "destination": "armory", "reason": "محاولة تجاوز صلاحيات القيادة"
+    })
+    assert member_transfer.status_code == 403
+    old_route = client.post("/v73/gangs/store/purchase", headers=leader,
+        json={"item_key": "gang_outfit", "quantity": 1})
+    assert old_route.status_code == 410
+
+
+def test_fleet_contribution_is_owner_consented_and_withdrawal_is_safe():
+    _, _, leader, member_id, member = setup_gang()
+    vehicle_id = create_vehicle(member_id, "V81M001")
+    registered = client.post("/v81/gangs/fleet/register", headers=member,
+        json={"vehicle_id": vehicle_id, "note": "مساهمة مركبة للعصابة"})
+    assert registered.status_code == 200, registered.text
+    assert registered.json()["legal_owner_id"] == member_id
+
+    not_owner = client.post("/v81/gangs/fleet/register", headers=leader,
+        json={"vehicle_id": vehicle_id, "note": "محاولة تسجيل مركبة عضو آخر"})
+    assert not_owner.status_code == 404
+    duplicate = client.post("/v81/gangs/fleet/register", headers=member,
+        json={"vehicle_id": vehicle_id, "note": "تسجيل مكرر للمركبة"})
+    assert duplicate.status_code == 409
+
+    maintenance = client.post("/v81/gangs/fleet/status", headers=leader,
+        json={"vehicle_id": vehicle_id, "status": "maintenance",
+              "reason": "إدخال المركبة إلى الصيانة الدورية"})
+    assert maintenance.status_code == 200
+    available = client.post("/v81/gangs/fleet/status", headers=leader,
+        json={"vehicle_id": vehicle_id, "status": "available",
+              "reason": "اعتماد المركبة بعد الصيانة"})
+    assert available.status_code == 200
+
+    with SessionLocal() as db:
+        db.execute(text("UPDATE owned_vehicles SET stored=0 WHERE id=:id"), {"id": vehicle_id})
+        db.commit()
+    unavailable = client.post("/v81/gangs/fleet/status", headers=leader,
+        json={"vehicle_id": vehicle_id, "status": "available",
+              "reason": "إعادة مركبة غير موجودة بالمرآب"})
+    assert unavailable.status_code == 409
+    cannot_withdraw = client.post("/v81/gangs/fleet/withdraw", headers=member,
+        json={"vehicle_id": vehicle_id, "reason": "سحب المركبة أثناء استخدامها"})
+    assert cannot_withdraw.status_code == 409
+
+    with SessionLocal() as db:
+        db.execute(text("UPDATE owned_vehicles SET stored=1,lease_token='busy',lease_until=:until WHERE id=:id"),
+            {"until": int(time.time()) + 300, "id": vehicle_id})
+        db.commit()
+    leased = client.post("/v81/gangs/fleet/withdraw", headers=member,
+        json={"vehicle_id": vehicle_id, "reason": "سحب مركبة عليها عقد نشط"})
+    assert leased.status_code == 409
+    with SessionLocal() as db:
+        db.execute(text("UPDATE owned_vehicles SET lease_token=NULL,lease_until=0 WHERE id=:id"),
+            {"id": vehicle_id})
+        db.commit()
+    withdrawn = client.post("/v81/gangs/fleet/withdraw", headers=member,
+        json={"vehicle_id": vehicle_id, "reason": "انتهاء المساهمة واسترجاع المركبة"})
+    assert withdrawn.status_code == 200
+    fleet = client.get("/v81/gangs/assets", headers=leader).json()["fleet"]
+    assert fleet == []
+
+
+def test_fleet_contribution_requires_stored_vehicle_and_membership():
+    _, _, leader, member_id, member = setup_gang()
+    vehicle_id = create_vehicle(member_id, "V81M002")
+    with SessionLocal() as db:
+        db.execute(text("UPDATE owned_vehicles SET stored=0 WHERE id=:id"), {"id": vehicle_id})
+        db.commit()
+    response = client.post("/v81/gangs/fleet/register", headers=member,
+        json={"vehicle_id": vehicle_id, "note": "مساهمة مركبة في الأسطول"})
+    assert response.status_code == 409
+    no_gang_id, no_gang = register("v81-outsider@test.invalid", "V81 Outsider")
+    blocked = client.get("/v81/gangs/assets", headers=no_gang)
+    assert blocked.status_code == 403
