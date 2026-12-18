@@ -16,6 +16,11 @@ var _activity_objectives: Array = []
 var _current_objective_key := ""
 var _gang_hq_no := 0
 var _security_lockdown := false
+var _selected_camera_key := "gate_west"
+var _selected_camera_pan := 0.0
+var _selected_camera_tilt := 0.0
+var _selected_camera_fov := 70.0
+var _selected_camera_enabled := true
 
 
 func _ready() -> void:
@@ -141,6 +146,13 @@ func _build_ui() -> void:
 		["مراقبة المحيط الشمالي", "camera_perimeter_north"],
 		["مراقبة المرآب", "camera_garage"],
 		["إيقاف عرض الكاميرا", "cctv_stop"],
+		["تحريك الكاميرا يساراً", "camera_pan_left"],
+		["تحريك الكاميرا يميناً", "camera_pan_right"],
+		["رفع زاوية الكاميرا", "camera_tilt_up"],
+		["خفض زاوية الكاميرا", "camera_tilt_down"],
+		["تقريب الصورة", "camera_zoom_in"],
+		["إبعاد الصورة", "camera_zoom_out"],
+		["إيقاف/تشغيل الكاميرا المختارة", "camera_toggle"],
 		["تحديث الأمن والسجلات", "security_refresh"],
 		["تفعيل/إلغاء الإغلاق الأمني", "security_lockdown"],
 		["دورية البوابة: مسار الدخول", "patrol_gate_entrance"],
@@ -226,6 +238,20 @@ func _on_action(action: String) -> void:
 			ApiClient.view_v76_gang_camera("perimeter_north")
 		"camera_garage":
 			ApiClient.view_v76_gang_camera("garage")
+		"camera_pan_left":
+			_configure_selected_camera(_selected_camera_pan - 12.0, _selected_camera_tilt, _selected_camera_fov, _selected_camera_enabled)
+		"camera_pan_right":
+			_configure_selected_camera(_selected_camera_pan + 12.0, _selected_camera_tilt, _selected_camera_fov, _selected_camera_enabled)
+		"camera_tilt_up":
+			_configure_selected_camera(_selected_camera_pan, _selected_camera_tilt + 5.0, _selected_camera_fov, _selected_camera_enabled)
+		"camera_tilt_down":
+			_configure_selected_camera(_selected_camera_pan, _selected_camera_tilt - 5.0, _selected_camera_fov, _selected_camera_enabled)
+		"camera_zoom_in":
+			_configure_selected_camera(_selected_camera_pan, _selected_camera_tilt, _selected_camera_fov - 5.0, _selected_camera_enabled)
+		"camera_zoom_out":
+			_configure_selected_camera(_selected_camera_pan, _selected_camera_tilt, _selected_camera_fov + 5.0, _selected_camera_enabled)
+		"camera_toggle":
+			_configure_selected_camera(_selected_camera_pan, _selected_camera_tilt, _selected_camera_fov, not _selected_camera_enabled)
 		"cctv_stop":
 			var world := get_tree().get_first_node_in_group("world_expansion")
 			if is_instance_valid(world) and world.has_method("close_gang_cctv"):
@@ -250,6 +276,16 @@ func _on_action(action: String) -> void:
 		"exit":
 			exit_requested.emit()
 	_status.text = "تم إرسال الطلب إلى الخادم..."
+
+
+func _configure_selected_camera(pan: float, tilt: float, fov: float, enabled: bool) -> void:
+	if _selected_camera_key.is_empty():
+		_status.text = "اختر كاميرا أولاً."
+		return
+	var next_pan := clampf(pan, -180.0, 180.0)
+	var next_tilt := clampf(tilt, -35.0, 35.0)
+	var next_fov := clampf(fov, 35.0, 90.0)
+	ApiClient.configure_v76_gang_camera(_selected_camera_key, enabled, next_pan, next_tilt, next_fov)
 
 
 func _read_amount() -> int:
@@ -359,6 +395,11 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 				int(payload.get("hq_no", _gang_hq_no)), camera_count,
 				"مفعّل" if _security_lockdown else "مفتوح", guards.size()]
 		"v76_gang_camera_view":
+			_selected_camera_key = str(payload.get("camera_key", ""))
+			_selected_camera_pan = float(payload.get("pan", 0.0))
+			_selected_camera_tilt = float(payload.get("tilt", 0.0))
+			_selected_camera_fov = float(payload.get("fov", 70.0))
+			_selected_camera_enabled = true
 			var world := get_tree().get_first_node_in_group("world_expansion")
 			var opened := false
 			if is_instance_valid(world) and world.has_method("open_gang_cctv"):
@@ -374,6 +415,17 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 			_status.text = "تم تحديث مسار دورية %s." % str(payload.get("guard_key", ""))
 			ApiClient.fetch_v76_gang_security()
 		"v76_gang_camera_config":
+			_selected_camera_pan = float(payload.get("pan", _selected_camera_pan))
+			_selected_camera_tilt = float(payload.get("tilt", _selected_camera_tilt))
+			_selected_camera_fov = float(payload.get("fov", _selected_camera_fov))
+			_selected_camera_enabled = bool(payload.get("enabled", _selected_camera_enabled))
+			var world := get_tree().get_first_node_in_group("world_expansion")
+			if is_instance_valid(world):
+				if _selected_camera_enabled:
+					world.call("open_gang_cctv", _gang_hq_no, _selected_camera_key,
+						_selected_camera_pan, _selected_camera_tilt, _selected_camera_fov)
+				else:
+					world.call("close_gang_cctv")
 			_status.text = "تم تحديث إعدادات الكاميرا."
 			ApiClient.fetch_v76_gang_security()
 		"v76_gang_security_events":
