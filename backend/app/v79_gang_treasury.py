@@ -131,6 +131,31 @@ def register_v79_gang_treasury(app, engine, current_account, db_dep):
                 "status": "approved", "paid_to_account": int(request["requester_id"]),
                 "amount": int(request["amount"]), "treasury_cash": int(remaining)}
 
+    @app.post("/v79/gangs/treasury/reject")
+    def v79_reject_treasury_request(data: TreasuryDecisionIn,
+            account=Depends(current_account), db=Depends(db_dep)):
+        gang = member(db, account.id)
+        approver(gang)
+        request = one(db, """SELECT * FROM v79_gang_treasury_requests
+            WHERE id=:id AND gang_id=:gang""", id=data.request_id, gang=gang["gang_id"])
+        if not request:
+            raise HTTPException(404, "Treasury request not found")
+        if int(request["requester_id"]) == int(account.id):
+            raise HTTPException(403, "A requester cannot reject their own withdrawal")
+        now = int(time.time())
+        changed = db.execute(text("""UPDATE v79_gang_treasury_requests
+            SET status='rejected',decided_by=:actor,decided_at=:now
+            WHERE id=:id AND gang_id=:gang AND status='pending'"""),
+            {"actor": account.id, "now": now, "id": data.request_id, "gang": gang["gang_id"]})
+        if changed.rowcount != 1:
+            raise HTTPException(409, "Treasury request is no longer pending")
+        db.execute(text("""INSERT INTO v73_gang_ledger
+            (gang_id,account_id,currency,delta,reason,created_at)
+            VALUES(:gang,:actor,'cash',0,'treasury_withdrawal_rejected',:now)"""),
+            {"gang": gang["gang_id"], "actor": account.id, "now": now})
+        db.commit()
+        return {"success": True, "request_id": data.request_id, "status": "rejected"}
+
     @app.post("/v79/gangs/treasury/cancel")
     def v79_cancel_treasury_request(data: TreasuryDecisionIn,
             account=Depends(current_account), db=Depends(db_dep)):
