@@ -86,3 +86,20 @@ def test_pvp_authorization_blocks_both_attacker_and_target_inside_gang_hq():
     assert "attacker_safe = in_gang_hq_safe_zone(account.id)" in backend_main
     assert "target_safe = in_gang_hq_safe_zone(data.target_account_id)" in backend_main
     assert 'reason = "gang_hq_safe_zone"' in backend_main
+
+
+
+def test_gang_membership_management_and_stock_are_wired_to_the_client():
+    backend = (ROOT / "backend/app/v64_gang_system.py").read_text(encoding="utf-8")
+    api = (ROOT / "scripts/systems/api_client.gd").read_text(encoding="utf-8")
+    dashboard = (ROOT / "scripts/systems/gang_room_dashboard.gd").read_text(encoding="utf-8")
+    assert '"/v64/gangs/members/invite"' in backend
+    assert '"/v64/gangs/members/remove"' in backend
+    assert '"/v64/gangs/leader/transfer"' in backend
+    assert '"/v64/gangs/stock/withdraw"' in backend
+    assert "player_inventory" in backend
+    assert "func v64_gang_invite(" in api
+    assert "func v64_gang_remove_member(" in api
+    assert "func v64_gang_transfer_leadership(" in api
+    assert "func v64_gang_stock_withdraw(" in api
+    assert "show_stock(payload)" in dashboard
