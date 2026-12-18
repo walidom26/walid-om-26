@@ -103,3 +103,11 @@ def test_gang_membership_management_and_stock_are_wired_to_the_client():
     assert "func v64_gang_transfer_leadership(" in api
     assert "func v64_gang_stock_withdraw(" in api
     assert "show_stock(payload)" in dashboard
+
+
+
+def test_periodic_and_surprise_payouts_follow_the_control_owner_at_the_correct_time():
+    backend = (ROOT / "backend/app/v65_gang_rewards.py").read_text(encoding="utf-8")
+    assert "pay_periodic_due(db, previous_state, clock())" in backend
+    assert "CaptureEvent.captured_at <= surprise.due_at" in backend
+    assert "owner_event.gang_id" in backend
