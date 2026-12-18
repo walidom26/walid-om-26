@@ -30,7 +30,7 @@ def test_periodic_and_daily_reward_claims_are_database_idempotent():
     assert "UniqueConstraint(\"reference\"" in backend
     assert "UniqueConstraint(\"zone_id\", \"day_key\", \"surprise_type\"" in backend
     assert "periodic:{state.zone_id}:{cycle_key}:{account_id}" in backend
-    assert 'f"surprise:{surprise.zone_id}:{day_key}:gold:{account_id}"' in backend
+    assert 'f"surprise:{surprise.zone_id}:{day_key}:{surprise.surprise_type}:gold:{account_id}"' in backend
     assert "last_periodic_at" in backend
 
 
