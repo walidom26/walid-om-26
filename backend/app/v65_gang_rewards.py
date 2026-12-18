@@ -24,6 +24,11 @@ PUBLIC_CAPTURE_REWARDS = {
     "port": {"cash": 20000, "influence": 7, "periodic_cash": 2000},
 }
 GOVERNMENT_FACTIONS = {"police", "army", "republican_guard", "ems"}
+ACTIVITY_SITE_REWARDS = {
+    "industrial_complex": {"cash": 12000, "influence": 8, "diamonds": 3},
+    "smuggling_route": {"cash": 7000, "influence": 5, "diamonds": 5},
+    "resource_yard": {"cash": 2500, "influence": 2, "diamonds": 1},
+}
 SURPRISE_TYPES = ("double", "special", "gold")\nGAME_TZ = timezone(timedelta(hours=1))
 
 
@@ -37,6 +42,7 @@ class CaptureEvent(RewardBase):
     zone_id: Mapped[str] = mapped_column(String(24), index=True)
     owner_kind: Mapped[str] = mapped_column(String(16))
     owner_key: Mapped[str] = mapped_column(String(64))
+    gang_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     captured_at: Mapped[int] = mapped_column(Integer)
 
 
@@ -257,7 +263,9 @@ def register_v65_gang_rewards(app: FastAPI, engine, SessionLocal, Profile, Walle
                 state.last_periodic_at = clock()
                 state.capture_count += 1
             db.add(CaptureEvent(event_id=data.event_id, zone_id=zone_id,
-                owner_kind=data.owner_kind, owner_key=data.owner_key, captured_at=clock()))
+                owner_kind=data.owner_kind, owner_key=data.owner_key,
+                gang_id=int(data.gang_id) if data.owner_kind == "gang" else None,
+                captured_at=clock()))
             try:
                 db.commit()
             except IntegrityError:
@@ -273,11 +281,7 @@ def register_v65_gang_rewards(app: FastAPI, engine, SessionLocal, Profile, Walle
                               x_wise_game_server_token: str | None = Header(default=None)):
         require_game_server(x_wise_game_server_token)
         site_key = data.site_key.strip().lower()
-        rewards = {
-            "industrial_complex": {"cash": 12000, "influence": 8, "diamonds": 3},
-            "smuggling_route": {"cash": 7000, "influence": 5, "diamonds": 5},
-            "resource_yard": {"cash": 2500, "influence": 2, "diamonds": 1},
-        }
+        rewards = ACTIVITY_SITE_REWARDS
         if site_key not in rewards or data.outcome != "success":
             raise HTTPException(400, "Unsupported activity outcome")
         with SessionLocal() as db:
@@ -409,8 +413,7 @@ def register_v65_gang_rewards(app: FastAPI, engine, SessionLocal, Profile, Walle
                 FROM v65_gang_activity_events WHERE site_key='smuggling_route' AND outcome='success'
                 GROUP BY gang_id ORDER BY runs DESC,influence DESC LIMIT :n"""), {"n": n}).mappings().all()
             captures = db.execute(text("""SELECT gang_id,COUNT(*) captures
-                FROM v65_capture_events e JOIN v65_capture_state s ON s.zone_id=e.zone_id
-                WHERE e.owner_kind='gang' AND s.gang_id IS NOT NULL
+                FROM v65_capture_events WHERE owner_kind='gang' AND gang_id IS NOT NULL
                 GROUP BY gang_id ORDER BY captures DESC,gang_id LIMIT :n"""), {"n": n}).mappings().all()
             money = db.execute(text("SELECT gang_id,treasury value FROM v64_gang_wallets ORDER BY treasury DESC LIMIT :n"), {"n": n}).mappings().all()
             diamonds = db.execute(text("SELECT gang_id,diamonds value FROM v64_gang_wallets ORDER BY diamonds DESC LIMIT :n"), {"n": n}).mappings().all()
