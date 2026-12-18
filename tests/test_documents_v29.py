@@ -100,7 +100,7 @@ assert 'return {"driving_license": wallet["driving_license"]}' in backend
 assert 'return {"work_record": wallet["work_record"]}' in backend
 assert 'return {"property_ownership": wallet["ownership"]}' in backend
 assert 'return {"vehicle_specs": vehicle}' in backend
-assert 'snapshot = _requested_document(db, account.id, data.document_type, data.vehicle_id)' in backend
+assert 'snapshot = _requested_document(db, account.id, key, data.vehicle_id)' in backend
 assert 'item["document"] = _requested_document(' in backend
 assert 'result["document"] = _requested_document(' in backend
 assert 'item["document"] = _wallet(' not in backend
