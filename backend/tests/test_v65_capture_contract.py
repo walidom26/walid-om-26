@@ -32,3 +32,25 @@ def test_periodic_and_daily_reward_claims_are_database_idempotent():
     assert "periodic:{state.zone_id}:{cycle_key}:{account_id}" in backend
     assert 'f"surprise:{surprise.zone_id}:{day_key}:gold:{account_id}"' in backend
     assert "last_periodic_at" in backend
+
+
+
+def test_six_private_rooms_are_server_assigned_and_wired_to_actual_interior():
+    main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
+    interior = (ROOT / "scripts/gang_headquarters.gd").read_text(encoding="utf-8")
+    dashboard = (ROOT / "scripts/systems/gang_room_dashboard.gd").read_text(encoding="utf-8")
+    assert "ApiClient.v64_gang_enter()" in main
+    assert '"Gang HQ Room %d-%d"' in main
+    assert "GANG_HEADQUARTERS.build(interior_root, offset, hq_id, room_no)" in main
+    assert "wise_city_gang_hq_safe_zones" in interior
+    assert "RoomElectronicDoor" in interior
+    assert "gang_room_shop" in interior and "gang_room_training" in interior
+    assert "show_shop(payload)" in main and "show_members(payload)" in main
+    assert "v64_gang_purchase" in dashboard and "v64_gang_change_rank" in dashboard
+
+
+def test_backend_blocks_combat_inside_six_private_gang_hq_interiors():
+    backend = (ROOT / "backend/app/v24_systems.py").read_text(encoding="utf-8")
+    assert "Combat is disabled inside private gang headquarters" in backend
+    assert "for hq_index in range(6)" in backend
+    assert "safe_profile[\"last_y\"]" in backend
