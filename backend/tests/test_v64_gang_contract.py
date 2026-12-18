@@ -1,4 +1,4 @@
-from fastapi import HTTPException
+from pathlib import Path\nfrom fastapi import HTTPException
 from sqlalchemy import create_engine
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -56,3 +56,12 @@ def test_six_rank_capability_matrix_is_explicit_and_least_privilege():
     assert "members.manage" not in CAPABILITIES["commander"]
     assert "shop.purchase" not in CAPABILITIES["fighter"]
     assert "training.participate" in CAPABILITIES["recruit"]
+
+
+
+def test_member_removal_is_server_authorized_and_audited():
+    source = (Path(__file__).resolve().parents[1] / "app/v64_gang_system.py").read_text(encoding="utf-8")
+    assert '@app.post("/v64/gangs/members/remove")' in source
+    assert 'require_member(db, account.id, "members.manage")' in source
+    assert 'You cannot remove an equal- or higher-ranked member' in source
+    assert 'audit(db, int(m["gang_id"]), account.id, "member.remove"' in source
