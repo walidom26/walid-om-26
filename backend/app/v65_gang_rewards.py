@@ -134,6 +134,13 @@ class ActivityInput(BaseModel):
 
 
 
+def is_valid_government_capture_participant(membership, faction_id: str) -> bool:
+    """Participation is proven by the trusted capture event plus current faction membership.
+    Duty status is intentionally not a reward gate: the user requirement is actual participation.
+    """
+    return membership is not None and str(membership.faction_id).strip().lower() == faction_id.strip().lower()
+
+
 def calculate_public_surprise_reward(zone_id: str, surprise_type: str) -> dict[str, int]:
     """Return the exact per-member and shared-gang reward for a scheduled surprise."""
     if zone_id not in PUBLIC_CAPTURE_REWARDS or surprise_type not in SURPRISE_TYPES:
@@ -307,7 +314,7 @@ def register_v65_gang_rewards(app: FastAPI, engine, SessionLocal, Profile, Walle
                     raise HTTPException(409, "Government capture requires verified participants")
                 for account_id in participant_ids:
                     membership = db.get(FactionMembership, account_id)
-                    if membership is None or str(membership.faction_id).lower() != data.owner_key or not bool(membership.on_duty):
+                    if not is_valid_government_capture_participant(membership, data.owner_key):
                         continue
                     if pay_cash(db, account_id, reward["cash"],
                         f"capture:{data.event_id}:cash:{account_id}", "public_capture:" + zone_id,
