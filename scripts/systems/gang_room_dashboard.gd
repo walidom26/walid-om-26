@@ -160,6 +160,10 @@ func show_members(payload: Dictionary) -> void:
         apply.text = "تحديث"
         apply.pressed.connect(_change_rank.bind(account_id, rank))
         row.add_child(apply)
+        var remove := Button.new()
+        remove.text = "إزالة"
+        remove.pressed.connect(_remove_member.bind(account_id))
+        row.add_child(remove)
 
 func show_boards(payload: Dictionary) -> void:
     _clear("لوحات التوب السبعة", "الفترة الحالية: " + str(payload.get("period", "all_time")) + " • ترتيب العصابات حسب النفوذ الجماعي.")
@@ -208,3 +212,7 @@ func _load_board_period(period: String) -> void:
     var error := ApiClient.v64_gang_boards(20, period)
     if error != OK:
         status_label.text = "تعذر تحميل الترتيب: " + error_string(error)
+
+func _remove_member(account_id: int) -> void:
+    var error := ApiClient.v64_gang_remove_member(account_id, "إزالة عضو من لوحة إدارة المقر")
+    status_label.text = "جارٍ التحقق من صلاحية إزالة العضو..." if error == OK else "تعذر إرسال الطلب: " + error_string(error)
