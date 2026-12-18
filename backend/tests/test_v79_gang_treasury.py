@@ -29,7 +29,7 @@ def setup_gang():
     suffix = str(_case_number)
     leader_id, leader_headers = register(f"v79-leader-{suffix}@test.invalid", "V79 Leader")
     created = client.post("/v24/gangs", headers=leader_headers,
-        json={"name": "V79 Treasury Gang", "tag": "V79TG"})
+        json={"name": f"V79 Treasury Gang {suffix}", "tag": f"V79T{suffix}"[:8]})
     assert created.status_code == 200, created.text
     with SessionLocal() as db:
         gang_id = int(db.execute(text(
