@@ -191,11 +191,15 @@ def register_v84_property_gang_facilities(app, engine, current_account, db_dep):
         if data.action == "exit":
             # Exiting remains possible after membership revocation or lockdown,
             # but an arbitrary caller must not use the exit action as an entry bypass.
-            previous = one(db, """SELECT action,allowed FROM v84_facility_access_log
+            previous = one(db, """SELECT action FROM v84_facility_access_log
                 WHERE property_id=:property AND account_id=:actor AND door_key=:door
+                    AND allowed=1 AND action IN ('enter','exit')
                 ORDER BY created_at DESC,id DESC LIMIT 1""",
                 property=data.property_id, actor=account.id, door=data.door_key)
-            allowed = bool(previous and previous["action"] == "enter" and int(previous["allowed"]) == 1)
+            # A denied re-entry attempt must not overwrite an earlier successful
+            # entry: only the latest successful enter/exit transition determines
+            # whether this account still has a door session to close.
+            allowed = bool(previous and previous["action"] == "enter")
             reason = "Safe exit" if allowed else "No active recorded entry for this door"
         elif row["status"] != "active":
             allowed = False
