@@ -147,6 +147,10 @@ def calculate_public_surprise_reward(zone_id: str, surprise_type: str) -> dict[s
 
 def register_v65_gang_rewards(app: FastAPI, engine, SessionLocal, Profile, WalletTransaction,
                               GoldWallet, EconomyLedger, FactionMembership) -> None:
+    # Fail closed rather than silently disabling the trusted reward bridge in production.
+    configured_game_token = os.getenv("WISE_CITY_GAME_SERVER_TOKEN", "").strip()
+    if os.getenv("APP_ENV", "development").strip().lower() == "production" and len(configured_game_token) < 32:
+        raise RuntimeError("Production requires WISE_CITY_GAME_SERVER_TOKEN with at least 32 characters")
     RewardBase.metadata.create_all(engine)
 
     def clock() -> int:
