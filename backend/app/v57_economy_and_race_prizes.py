@@ -153,4 +153,4 @@ def register_v57_economy(app: FastAPI, engine, SessionLocal, current_account,
             yield db
 
     from app.v64_gang_system import register_v64_gangs
-    register_v64_gangs(app, engine, SessionLocal, current_account, gang_db_dep, Profile, WalletTransaction)
+    register_v64_gangs(app, engine, SessionLocal, current_account, gang_db_dep, Profile, WalletTransaction)\n\n    from app.v65_gang_rewards import register_v65_gang_rewards\n    register_v65_gang_rewards(app, engine, SessionLocal, Profile, WalletTransaction,\n                              GoldWallet, EconomyLedger, FactionMembership)
