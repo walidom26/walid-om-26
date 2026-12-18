@@ -68,6 +68,10 @@ on:
       - "backend/tests/test_v83_gang_vehicle_driving.py"
       - "backend/app/v84_gang_facilities.py"
       - "backend/tests/test_v84_gang_facilities.py"
+      - "backend/app/v85_gang_hq_sessions.py"
+      - "backend/tests/test_v85_gang_hq_sessions.py"
+      - "docs/V85_GANG_HQ_SESSIONS.md"
+      - "backend/app/v73_gang_headquarters.py"
       - "docs/V84_GANG_FACILITIES.md"
       - "backend/app/v82_gang_fleet_access.py"
       - "backend/tests/test_v82_gang_fleet_access.py"
@@ -291,5 +295,12 @@ jobs:
           APP_ENV: test
           JWT_SECRET: test-only-v84-gang-facility-secret
         run: python -m pytest -q tests/test_v84_gang_facilities.py
+      - name: Run V85 gang HQ session and access audit regression tests
+        working-directory: backend
+        env:
+          PYTHONPATH: .
+          APP_ENV: test
+          JWT_SECRET: test-only-v85-gang-hq-session-secret
+        run: python -m pytest -q tests/test_v85_gang_hq_sessions.py
       - name: Run complete isolated backend suite
         run: python -u backend/tests/run_suite.py
