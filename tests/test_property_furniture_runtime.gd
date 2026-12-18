@@ -53,6 +53,40 @@ func _run() -> void:
     await process_frame
     _expect(renderer.get_visual_count() == 1, "renderer rebuild should reflect removed furniture")
 
+    # Rebuild must preserve interior room anchors and keep room-local transforms.
+    var living_room := Node3D.new()
+    living_room.name = "Room_living_room"
+    renderer.add_child(living_room)
+    renderer.configure(property)
+    await process_frame
+    _expect(renderer.get_node_or_null("Room_living_room") == living_room, "renderer rebuild must preserve room anchors")
+    _expect(renderer.get_visual_count() == 1, "renderer should still instantiate furniture after room rebuild")
+
+    # Tenant furniture is a separate ownership stack from landlord furniture.
+    var rental := {"id":"RENTAL-HOME","owned":true,"owner_id":"landlord","tenant_id":"tenant","keys":["landlord","tenant"],"locked":true}
+    var rental_accounts := {
+        "landlord":{"cash":50000,"bank":50000},
+        "tenant":{"cash":50000,"bank":50000}
+    }
+    var landlord_buy := SYSTEM.purchase_furniture(rental, "landlord", "SOFA_TUFTED_LEATHER", rental_accounts, "CASH")
+    _expect(bool(landlord_buy.get("ok", false)), "landlord should buy furniture")
+    var landlord_place := SYSTEM.place_purchased_furniture(rental, "landlord", "SOFA_TUFTED_LEATHER", "living_room", Vector3(-3,0,0), 0.0)
+    _expect(bool(landlord_place.get("ok", false)), "landlord furniture should be placeable")
+    var tenant_buy := SYSTEM.purchase_furniture(rental, "tenant", "SOFA_TUFTED_LEATHER", rental_accounts, "CASH")
+    _expect(bool(tenant_buy.get("ok", false)), "tenant should be able to buy personal furniture")
+    var tenant_place := SYSTEM.place_purchased_furniture(rental, "tenant", "SOFA_TUFTED_LEATHER", "living_room", Vector3(3,0,0), 0.0)
+    _expect(bool(tenant_place.get("ok", false)), "tenant should place only their purchased furniture")
+    var landlord_piece_uid := str(landlord_place.get("uid", ""))
+    var tenant_piece_uid := str(tenant_place.get("uid", ""))
+    var tenant_steal := SYSTEM.remove_placed_furniture(rental, "tenant", landlord_piece_uid)
+    _expect(str(tenant_steal.get("reason", "")) == "furniture_owner_mismatch", "tenant must not remove landlord furniture")
+    var landlord_move_tenant_piece := SYSTEM.move_furniture(rental, "landlord", tenant_piece_uid, "bedroom", Vector3(0,0,2), 0.0)
+    _expect(bool(landlord_move_tenant_piece.get("ok", false)), "landlord may manage room layout without changing tenant item ownership")
+    var tenant_remove := SYSTEM.remove_placed_furniture(rental, "tenant", tenant_piece_uid)
+    _expect(bool(tenant_remove.get("ok", false)), "tenant should recover their own furniture")
+    var owner_cannot_place_tenant_stock := SYSTEM.place_purchased_furniture(rental, "landlord", "SOFA_TUFTED_LEATHER", "bedroom", Vector3(0,0,-3), 0.0)
+    _expect(str(owner_cannot_place_tenant_stock.get("reason", "")) == "furniture_not_owned", "tenant inventory must not be spendable by landlord")
+
     if _failures == 0:
         print("[PropertyFurnitureTest] PASS")
         quit(0)
