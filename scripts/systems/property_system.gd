@@ -301,12 +301,14 @@ static func purchase_furniture(property: Dictionary, actor_id: String, item_id: 
     var inventory: Array = property["furniture_inventory"]
     var found := false
     for index in range(inventory.size()):
-        if str(inventory[index].get("item_id", "")) == item_id:
+        var entry: Dictionary = inventory[index]
+        var entry_owner := str(entry.get("owner_id", _owner_id(property)))
+        if str(entry.get("item_id", "")) == item_id and entry_owner == actor_id:
             inventory[index]["quantity"] = int(inventory[index].get("quantity", 0)) + 1
             found = true
             break
     if not found:
-        inventory.append({"item_id": item_id, "quantity": 1})
+        inventory.append({"item_id": item_id, "owner_id": actor_id, "quantity": 1})
     property["furniture_inventory"] = inventory
     property["version"] = int(property.get("version", 0)) + 1
     return {"ok": true, "item_id": item_id, "price": price, "balance": balance - price, "method": method}
@@ -349,7 +351,9 @@ static func place_purchased_furniture(property: Dictionary, actor_id: String, it
     var inventory: Array = property["furniture_inventory"]
     var inventory_index := -1
     for index in range(inventory.size()):
-        if str(inventory[index].get("item_id", "")) == item_id and int(inventory[index].get("quantity", 0)) > 0:
+        var entry: Dictionary = inventory[index]
+        var entry_owner := str(entry.get("owner_id", _owner_id(property)))
+        if str(entry.get("item_id", "")) == item_id and entry_owner == actor_id and int(entry.get("quantity", 0)) > 0:
             inventory_index = index
             break
     if inventory_index < 0:
@@ -360,7 +364,7 @@ static func place_purchased_furniture(property: Dictionary, actor_id: String, it
     property["furniture_inventory"] = inventory
     var uid := "%s_%d" % [item_id, int(Time.get_ticks_usec())]
     var placed: Array = property["furniture"]
-    placed.append({"uid": uid, "item_id": item_id, "scene": str(item.get("scene", "")), "category": str(item.get("category", "")), "room_id": room_id, "position": [position.x, position.y, position.z], "rotation_y": fposmod(rotation_y, TAU), "scale": scale_value, "placed_by": actor_id})
+    placed.append({"uid": uid, "item_id": item_id, "scene": str(item.get("scene", "")), "category": str(item.get("category", "")), "room_id": room_id, "position": [position.x, position.y, position.z], "rotation_y": fposmod(rotation_y, TAU), "scale": scale_value, "placed_by": actor_id, "purchased_by": actor_id})
     property["furniture"] = placed
     property["version"] = int(property.get("version", 0)) + 1
     return {"ok": true, "uid": uid}
@@ -377,6 +381,9 @@ static func move_furniture(property: Dictionary, actor_id: String, uid: String, 
     for index in range(furniture.size()):
         if str(furniture[index].get("uid", "")) != uid:
             continue
+        var furniture_owner := str(furniture[index].get("purchased_by", furniture[index].get("placed_by", _owner_id(property))))
+        if actor_id != _owner_id(property) and actor_id != furniture_owner:
+            return {"ok": false, "reason": "furniture_owner_mismatch"}
         if _has_furniture_overlap(furniture, room_id, position, uid):
             return {"ok": false, "reason": "placement_overlap"}
         furniture[index]["room_id"] = room_id
@@ -401,15 +408,20 @@ static func remove_placed_furniture(property: Dictionary, actor_id: String, uid:
         if str(furniture[index].get("uid", "")) != uid:
             continue
         var item_id := str(furniture[index].get("item_id", ""))
+        var furniture_owner := str(furniture[index].get("purchased_by", furniture[index].get("placed_by", _owner_id(property))))
+        if actor_id != _owner_id(property) and actor_id != furniture_owner:
+            return {"ok": false, "reason": "furniture_owner_mismatch"}
         var inventory: Array = property["furniture_inventory"]
         var returned := false
         for inventory_index in range(inventory.size()):
-            if str(inventory[inventory_index].get("item_id", "")) == item_id:
+            var entry: Dictionary = inventory[inventory_index]
+            var entry_owner := str(entry.get("owner_id", _owner_id(property)))
+            if str(entry.get("item_id", "")) == item_id and entry_owner == furniture_owner:
                 inventory[inventory_index]["quantity"] = int(inventory[inventory_index].get("quantity", 0)) + 1
                 returned = true
                 break
         if not returned:
-            inventory.append({"item_id": item_id, "quantity": 1})
+            inventory.append({"item_id": item_id, "owner_id": furniture_owner, "quantity": 1})
         furniture.remove_at(index)
         property["furniture"] = furniture
         property["furniture_inventory"] = inventory
