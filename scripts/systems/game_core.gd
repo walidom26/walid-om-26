@@ -195,7 +195,7 @@ func purchase_property(property_id: String, property_name: String, price: int, p
             return {"ok":false,"reason":"price_mismatch"}
         if bool(target.get("owned", false)):
             return {"ok":false,"reason":"owned"}
-    var buyer_id := str(profile.get("name", "Citizen")).strip_edges()
+    var buyer_id := _property_actor_id()
     var result: Dictionary
     if payment_method == "CASH":
         result = PROPERTY_SYSTEM.purchase(target, buyer_id, int(profile.get("cash", 0)))
@@ -213,14 +213,14 @@ func purchase_property(property_id: String, property_name: String, price: int, p
     return result
 
 func property_can_enter(property_id: String) -> bool:
-    var player_id := str(profile.get("name", "Citizen"))
+    var player_id := _property_actor_id()
     for property in profile.get("properties", []):
         if str(property.get("id", "")) == property_id:
             return PROPERTY_SYSTEM.can_enter(property, player_id)
     return false
 
 func grant_property_key(property_id: String, target_player_id: String) -> Dictionary:
-    var owner_id := str(profile.get("name", "Citizen"))
+    var owner_id := _property_actor_id()
     for property in profile.get("properties", []):
         if str(property.get("id", "")) == property_id:
             var result: Dictionary = PROPERTY_SYSTEM.grant_key(property, owner_id, target_player_id)
@@ -231,7 +231,7 @@ func grant_property_key(property_id: String, target_player_id: String) -> Dictio
     return {"ok":false,"reason":"property_not_found"}
 
 func revoke_property_key(property_id: String, target_player_id: String) -> Dictionary:
-    var owner_id := str(profile.get("name", "Citizen"))
+    var owner_id := _property_actor_id()
     for property in profile.get("properties", []):
         if str(property.get("id", "")) == property_id:
             var result: Dictionary = PROPERTY_SYSTEM.revoke_key(property, owner_id, target_player_id)
@@ -248,7 +248,7 @@ func get_property_finance(property_id: String) -> Dictionary:
     return {}
 
 func pay_property_utility_bill(property_id: String, period_id: String) -> Dictionary:
-    var payer_id := str(profile.get("name", "Citizen")).strip_edges()
+    var payer_id := _property_actor_id()
     var accounts := {payer_id: {"cash": int(profile.get("cash", 0)), "bank": int(profile.get("bank", 0))}}
     for property in profile.get("properties", []):
         if str(property.get("id", "")) != property_id:
@@ -263,7 +263,7 @@ func pay_property_utility_bill(property_id: String, period_id: String) -> Dictio
     return {"ok": false, "reason": "property_not_found"}
 
 func list_property_for_sale(property_id: String, asking_price: int) -> Dictionary:
-    var owner_id := str(profile.get("name", "Citizen")).strip_edges()
+    var owner_id := _property_actor_id()
     for property in profile.get("properties", []):
         if str(property.get("id", "")) != property_id:
             continue
@@ -275,7 +275,7 @@ func list_property_for_sale(property_id: String, asking_price: int) -> Dictionar
     return {"ok": false, "reason": "property_not_found"}
 
 func unlist_property(property_id: String) -> Dictionary:
-    var owner_id := str(profile.get("name", "Citizen")).strip_edges()
+    var owner_id := _property_actor_id()
     for property in profile.get("properties", []):
         if str(property.get("id", "")) != property_id:
             continue
