@@ -340,6 +340,23 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
             db.flush()
         return wallet
 
+    def sync_legacy_treasury_once(db, gang_id: int):
+        wallet = ensure_wallet(db, gang_id)
+        marker_ref = f"legacy-sync:{gang_id}"
+        if db.scalar(select(GangLedger.id).where(GangLedger.reference == marker_ref)):
+            return wallet
+        legacy = db.execute(__import__("sqlalchemy").text(
+            "SELECT treasury FROM v24_gangs WHERE id=:g"
+        ), {"g": gang_id}).first()
+        legacy_balance = max(0, int(legacy[0])) if legacy else 0
+        delta = legacy_balance - int(wallet.treasury)
+        if delta:
+            wallet.treasury = legacy_balance
+        db.add(GangLedger(gang_id=gang_id, actor_account_id=0, currency="treasury",
+            amount=delta, reason="legacy_treasury_reconciliation",
+            reference=marker_ref, created_at=now()))
+        return wallet
+
     def ensure_room(db, gang_id: int):
         existing = db.scalar(select(GangRoom).where(GangRoom.gang_id == gang_id))
         if existing:
@@ -363,7 +380,7 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
         for gid in legacy_ids:
             try:
                 ensure_room(seed, int(gid))
-                ensure_wallet(seed, int(gid))
+                sync_legacy_treasury_once(seed, int(gid))
             except HTTPException:
                 break
         seed.commit()
