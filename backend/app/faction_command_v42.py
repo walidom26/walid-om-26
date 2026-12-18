@@ -412,6 +412,8 @@ def register_v42(app, ns):
         current_member = db.get(FactionMembership, int(request.account_id))
         if not current_member or current_member.faction_id != actor.faction_id:
             raise HTTPException(409, "لم يعد مقدم الطلب عضواً في هذا الفصيل")
+        if current_member.on_duty:
+            raise HTTPException(409, "يجب على اللاعب إنهاء الدوام قبل اعتماد الإجازة")
         now = int(datetime.now(timezone.utc).timestamp())
         request.status = "approved" if decision == "approve" else "rejected"
         request.reviewed_by = account.id
