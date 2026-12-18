@@ -23,7 +23,7 @@ FLEET_MANAGEMENT_RANKS = ("leader", "deputy", "captain")
 
 class PurchaseIn(BaseModel):
     item_key: str = Field(min_length=2, max_length=40)
-    quantity: int = Field(ge=1, le=10)
+    quantity: int = Field(default=1, ge=1, le=10)
 
 
 class TransferIn(BaseModel):
