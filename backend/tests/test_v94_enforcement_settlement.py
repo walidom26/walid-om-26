@@ -59,6 +59,15 @@ def test_both_payments_record_one_wallet_transaction():
     assert source_for("pay_fine").count("db.add(WalletTransaction") == 1
     assert source_for("release_impounded_vehicle").count("db.add(WalletTransaction") == 1
 
+def test_invalid_legacy_amounts_are_rejected_before_wallet_access_or_debit():
+    fine = source_for("pay_fine")
+    assert fine.index("if fine.amount <= 0:") < fine.index("select(Profile)")
+    assert fine.index("if fine.amount <= 0:") < fine.index("profile.cash -= fine.amount")
+
+    release = source_for("release_impounded_vehicle")
+    assert release.index("if row.fee < 0:") < release.index("select(Profile)")
+    assert release.index("if row.fee < 0:") < release.index("profile.cash -= row.fee")
+
 
 def test_reimpound_reopens_released_unique_vehicle_record_without_duplicate_insert():
     source = source_for("impound_vehicle")
