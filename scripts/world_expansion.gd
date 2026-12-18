@@ -55,6 +55,7 @@ var _airport_bridge_guardrail_posts := 0
 var _gang_hq_entry_pending := false
 var _gang_hq_room_spawns: Dictionary = {}
 var _gang_hq_exit_spawns: Dictionary = {}
+var _gang_target_tween: Tween
 
 
 func build_world() -> void:
@@ -1130,6 +1131,14 @@ func activate_gang_room(hq_no: int, room_no: int) -> void:
 			continue
 		var active := int(room.get_meta("hq_no", 0)) == hq_no and int(room.get_meta("room_no", 0)) == room_no
 		room.visible = active
+		if active:
+			if _gang_target_tween != null and _gang_target_tween.is_running():
+				_gang_target_tween.kill()
+			var moving_target := room.get_node_or_null("TrainingTarget_02")
+			if is_instance_valid(moving_target):
+				_gang_target_tween = create_tween().set_loops()
+				_gang_target_tween.tween_property(moving_target, "position:x", 4.0, 2.0).from(-4.0)
+				_gang_target_tween.tween_property(moving_target, "position:x", -4.0, 2.0)
 
 
 func _on_gang_safe_zone_body_entered(body: Node3D) -> void:
@@ -1292,12 +1301,6 @@ func _create_gang_room_interior(anchor: Node3D, hq_no: int, room_no: int, center
 		bullseye.position.z = -0.025
 		bullseye.material_override = target_materials[1]
 		target_root.add_child(bullseye)
-	if room.visible:
-		var moving_target := room.get_node_or_null("TrainingTarget_02")
-		if is_instance_valid(moving_target):
-			var tween := create_tween().set_loops()
-			tween.tween_property(moving_target, "position:x", 4.0, 2.0).from(-4.0)
-			tween.tween_property(moving_target, "position:x", -4.0, 2.0)
 	var exit_area := Area3D.new()
 	exit_area.name = "GangRoomExit"
 	exit_area.position = Vector3(0.0, 1.2, 8.6)
