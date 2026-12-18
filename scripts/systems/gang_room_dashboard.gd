@@ -193,17 +193,19 @@ func show_members(payload: Dictionary) -> void:
         member_rank = {"officer":"commander", "member":"fighter"}.get(member_rank, member_rank)
         label.text = "الحساب #%d  •  %s" % [account_id, member_rank]
         row.add_child(label)
-        if "members.manage" in capabilities and account_id != current_account_id:
+        var ranks := ["leader", "deputy", "commander", "coordinator", "fighter", "recruit"]
+        var actor_rank_index := ranks.find(rank_name)
+        var current_rank_index := ranks.find(member_rank)
+        if "members.manage" in capabilities and account_id != current_account_id and actor_rank_index >= 0 and current_rank_index > actor_rank_index:
             var rank := OptionButton.new()
-            var ranks := ["leader", "deputy", "commander", "coordinator", "fighter", "recruit"]
-            for value in ranks:
-                rank.add_item(value)
-            var current_rank_index := ranks.find(str(member.get("rank", "recruit")))
-            rank.select(maxi(0, current_rank_index))
+            for rank_index in range(actor_rank_index + 1, ranks.size()):
+                rank.add_item(ranks[rank_index])
+            var selected_rank_index := ranks.find(member_rank) - actor_rank_index - 1
+            rank.select(maxi(0, selected_rank_index))
             row.add_child(rank)
             var apply := Button.new()
             apply.text = "تحديث"
-            apply.pressed.connect(_change_rank.bind(account_id, rank))
+            apply.pressed.connect(_change_rank.bind(account_id, rank, actor_rank_index))
             row.add_child(apply)
             var remove_button := Button.new()
             remove_button.text = "إزالة"
@@ -258,9 +260,13 @@ func _purchase_item(item_key: String) -> void:
     var error := ApiClient.v64_gang_purchase(item_key, reference)
     status_label.text = "جارٍ إرسال عملية الشراء..." if error == OK else "تعذر إرسال الطلب: " + error_string(error)
 
-func _change_rank(account_id: int, rank_picker: OptionButton) -> void:
+func _change_rank(account_id: int, rank_picker: OptionButton, actor_rank_index: int) -> void:
     var ranks := ["leader", "deputy", "commander", "coordinator", "fighter", "recruit"]
-    var chosen := ranks[rank_picker.selected]
+    var chosen_index := actor_rank_index + 1 + rank_picker.selected
+    if chosen_index < 1 or chosen_index >= ranks.size():
+        status_label.text = "الرتبة المختارة خارج صلاحياتك."
+        return
+    var chosen := ranks[chosen_index]
     var error := ApiClient.v64_gang_change_rank(account_id, chosen, "تغيير رتبة من لوحة المقر")
     status_label.text = "جارٍ التحقق من صلاحية تغيير الرتبة..." if error == OK else "تعذر إرسال الطلب: " + error_string(error)
 
