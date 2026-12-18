@@ -550,15 +550,6 @@ func _on_interaction_zone_activated(zone_id: StringName, action_key: StringName,
             var influence_error: Error = ApiClient.capture_gang_territory(territory_key)
             _set_status("أُرسل طلب نفوذ موقع العصابة؛ يتحقق الخادم من المسافة والرتبة والعضوية." if influence_error == OK else "تعذر إرسال طلب النفوذ: " + error_string(influence_error))
         return
-    if action_key == &"gang_diamond_buyer":
-        if ApiClient.access_token.is_empty():
-            _set_status("بيع الألماس الخام يتطلب حساباً موثقاً وعضوية عصابة.")
-            return
-        var sale_reference := "gangdiamond:%d:%d" % [Time.get_unix_time_from_system(), Time.get_ticks_usec()]
-        var sale_error := ApiClient.v64_gang_sell_raw_diamonds(sale_reference)
-        if sale_error != OK:
-            _set_status("تعذر إرسال بيع الألماس الخام: " + error_string(sale_error))
-        return
     if action_key == &"gang_activity_site":
         if ApiClient.access_token.is_empty():
             _set_status("أنشطة العصابات تتطلب تسجيل الدخول وعضوية عصابة.")
