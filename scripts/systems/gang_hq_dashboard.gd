@@ -266,10 +266,10 @@ func _on_action(action: String) -> void:
 			if invite_account > 0: ApiClient.create_v80_gang_invite(invite_account)
 		"member_promote":
 			var promote_account := _read_positive_id(_treasury_request_id, "أدخل رقم حساب العضو.")
-			if promote_account > 0: ApiClient.set_v80_gang_member_rank(promote_account, "officer")
+			if promote_account > 0: ApiClient.set_v80_gang_member_rank(promote_account, "captain")
 		"member_demote":
 			var demote_account := _read_positive_id(_treasury_request_id, "أدخل رقم حساب العضو.")
-			if demote_account > 0: ApiClient.set_v80_gang_member_rank(demote_account, "member")
+			if demote_account > 0: ApiClient.set_v80_gang_member_rank(demote_account, "recruit")
 		"member_warning":
 			var warning_account := _read_positive_id(_treasury_request_id, "أدخل رقم حساب العضو.")
 			if warning_account > 0 and _treasury_reason.text.strip_edges().length() >= 8:
