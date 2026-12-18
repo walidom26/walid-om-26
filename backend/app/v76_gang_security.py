@@ -53,12 +53,12 @@ def register_v76_gang_security(app, engine, current_account, db_dep):
             tilt FLOAT NOT NULL DEFAULT 0, fov FLOAT NOT NULL DEFAULT 70,
             updated_by INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL,
             UNIQUE(gang_id,camera_key))""",
-        f"""CREATE TABLE IF NOT EXISTS v76_gang_security_guards (
-            id {id_column}, gang_id INTEGER NOT NULL, guard_key VARCHAR(24) NOT NULL,
+        f"""CREATE TABLE IF NOT EXISTS v76_gang_hq_patrols (
+            id {id_column}, hq_no INTEGER NOT NULL, guard_key VARCHAR(24) NOT NULL,
             route_key VARCHAR(16) NOT NULL DEFAULT 'perimeter',
             status VARCHAR(12) NOT NULL DEFAULT 'active',
             updated_by INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL,
-            UNIQUE(gang_id,guard_key))""",
+            UNIQUE(hq_no,guard_key))""",
         f"""CREATE TABLE IF NOT EXISTS v76_gang_security_events (
             id {id_column}, gang_id INTEGER NOT NULL, actor_account_id INTEGER NOT NULL,
             event_type VARCHAR(32) NOT NULL, subject_key VARCHAR(40) NOT NULL,
@@ -111,12 +111,14 @@ def register_v76_gang_security(app, engine, current_account, db_dep):
                 (gang_id,camera_key,updated_at) VALUES(:g,:k,:t)
                 ON CONFLICT(gang_id,camera_key) DO NOTHING"""),
                 {"g": gang_id, "k": camera_key, "t": now})
-        defaults = {"gate": "entrance", "perimeter": "perimeter"}
-        for guard_key, route_key in defaults.items():
-            db.execute(text("""INSERT INTO v76_gang_security_guards
-                (gang_id,guard_key,route_key,updated_at) VALUES(:g,:k,:r,:t)
-                ON CONFLICT(gang_id,guard_key) DO NOTHING"""),
-                {"g": gang_id, "k": guard_key, "r": route_key, "t": now})
+        slot = one(db, "SELECT hq_no FROM v73_gang_hq_slots WHERE gang_id=:g", g=gang_id)
+        if slot:
+            defaults = {"gate": "entrance", "perimeter": "perimeter"}
+            for guard_key, route_key in defaults.items():
+                db.execute(text("""INSERT INTO v76_gang_hq_patrols
+                    (hq_no,guard_key,route_key,updated_at) VALUES(:h,:k,:r,:t)
+                    ON CONFLICT(hq_no,guard_key) DO NOTHING"""),
+                    {"h": int(slot["hq_no"]), "k": guard_key, "r": route_key, "t": now})
 
     def overview(db, gang):
         ensure_security(db, gang["gang_id"])
@@ -127,8 +129,8 @@ def register_v76_gang_security(app, engine, current_account, db_dep):
             FROM v76_gang_security_cameras WHERE gang_id=:g ORDER BY id"""),
             {"g": gang["gang_id"]}).mappings().all()]
         guards = [dict(x) for x in db.execute(text("""SELECT guard_key,route_key,status,updated_at
-            FROM v76_gang_security_guards WHERE gang_id=:g ORDER BY id"""),
-            {"g": gang["gang_id"]}).mappings().all()]
+            FROM v76_gang_hq_patrols WHERE hq_no=:h ORDER BY id"""),
+            {"h": int(slot["hq_no"]) if slot else 0}).mappings().all()]
         events = [dict(x) for x in db.execute(text("""SELECT id,actor_account_id,event_type,
             subject_key,details,created_at FROM v76_gang_security_events
             WHERE gang_id=:g ORDER BY id DESC LIMIT 20"""),
@@ -202,15 +204,21 @@ def register_v76_gang_security(app, engine, current_account, db_dep):
         if data.route_key not in PATROL_ROUTES or data.status not in ("active", "paused"):
             raise HTTPException(400, "Invalid patrol route or status")
         ensure_security(db, gang["gang_id"])
-        db.execute(text("""UPDATE v76_gang_security_guards SET route_key=:r,status=:s,
-            updated_by=:a,updated_at=:t WHERE gang_id=:g AND guard_key=:k"""),
+        slot = one(db, "SELECT hq_no FROM v73_gang_hq_slots WHERE gang_id=:g", g=gang["gang_id"])
+        if not slot:
+            raise HTTPException(409, "Gang HQ room has not been assigned")
+        hq_no = int(slot["hq_no"])
+        changed = db.execute(text("""UPDATE v76_gang_hq_patrols SET route_key=:r,status=:s,
+            updated_by=:a,updated_at=:t WHERE hq_no=:h AND guard_key=:k"""),
             {"r": data.route_key, "s": data.status, "a": account.id, "t": int(time.time()),
-             "g": gang["gang_id"], "k": guard_key})
+             "h": hq_no, "k": guard_key})
+        if changed.rowcount != 1:
+            raise HTTPException(404, "HQ patrol post not found")
         log_event(db, gang["gang_id"], account.id, "patrol_assignment", guard_key,
-                  f"route={data.route_key};status={data.status}")
+                  f"hq={hq_no};route={data.route_key};status={data.status}")
         db.commit()
-        return {"success": True, "guard_key": guard_key, "route_key": data.route_key,
-                "status": data.status}
+        return {"success": True, "hq_no": hq_no, "guard_key": guard_key,
+                "route_key": data.route_key, "status": data.status}
 
     @app.post("/v76/gangs/security/lockdown")
     def v76_security_lockdown(data: LockdownIn, account=Depends(current_account), db=Depends(db_dep)):
