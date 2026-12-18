@@ -848,6 +848,8 @@ func get_world_summary() -> Dictionary:
 		"capture_cover_objects": get_tree().get_nodes_in_group("wise_city_capture_cover").size(),
 		"capture_port_containers": get_tree().get_nodes_in_group("wise_city_capture_port_containers").size(),
 		"gang_headquarters": get_tree().get_nodes_in_group("gang_headquarters").size(),
+		"gang_safehouses": get_tree().get_nodes_in_group("gang_safehouses").size(),
+		"gang_hq_rooms_per_building": 6,
 		"gang_hq_parking": get_tree().get_nodes_in_group("gang_headquarters_parking").size(),
 		"civic_faction_landmarks": get_tree().get_nodes_in_group("wise_city_civic_landmarks").size(),
 		"civic_vehicle_parking": get_tree().get_nodes_in_group("wise_city_civic_vehicle_parking").size(),
@@ -1616,7 +1618,7 @@ func _create_commercial_venues() -> void:
 	for venue in venues:
 		_add_commercial_venue(str(venue["id"]), str(venue["asset"]),
 			venue["position"] as Vector3, float(venue["scale"]))
-	_create_ten_gang_headquarters()
+	_create_six_gang_headquarters_and_four_safehouses()
 	_create_city_retail_and_fuel_network()
 	_create_vehicle_market_plaza()
 
@@ -1762,7 +1764,7 @@ func _create_civic_vehicle_compound(landmark_id: String, center: Vector3, access
 		lot.add_child(bollard)
 
 
-func _create_ten_gang_headquarters() -> void:
+func _create_six_gang_headquarters_and_four_safehouses() -> void:
 	var gang_hqs: Array[Dictionary] = [
 		{"id":"gang_hq_01","asset":"external/cc0_buildings/industrial_metal_warehouse.glb","position":Vector3(-3200,0,1250)},
 		{"id":"gang_hq_02","asset":"external/cc0_buildings/industrial_factory_building.glb","position":Vector3(-2320,0,-1070)},
@@ -1782,12 +1784,19 @@ func _create_ten_gang_headquarters() -> void:
 		if hq == null:
 			push_warning("[GangHQ] Failed to place " + venue_id)
 			continue
-		hq.name = "GangHeadquarters_" + venue_id
-		hq.add_to_group("gang_headquarters")
+		var venue_number := int(venue_id.trim_prefix("gang_hq_"))
+		hq.name = ("GangHeadquarters_" if venue_number <= 6 else "GangSafehouse_") + venue_id
 		hq.set_meta("venue_id", venue_id)
-		hq.set_meta("gang_id", int(venue_id.trim_prefix("gang_hq_")))
 		hq.set_meta("asset_license_scope", "existing_project_asset")
-		_create_gang_hq_parking(venue_id, hq_position + Vector3(42.0, 0.0, 34.0))
+		if venue_number <= 6:
+			hq.add_to_group("gang_headquarters")
+			hq.set_meta("headquarters_id", venue_number)
+			hq.set_meta("room_capacity", 6)
+			_create_gang_hq_parking(venue_id, hq_position + Vector3(42.0, 0.0, 34.0))
+		else:
+			hq.add_to_group("gang_safehouses")
+			hq.set_meta("safehouse_id", venue_number - 6)
+			# Auxiliary hideouts remain visual locations, not additional room-allocation HQs.
 
 
 func _create_gang_hq_parking(venue_id: String, center: Vector3) -> void:
