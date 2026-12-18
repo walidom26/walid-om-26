@@ -26,7 +26,7 @@ def register(email, name):
 
 
 def create_gang(suffix, prefix):
-    account_id, headers = register(f"v78-war-{prefix}-{suffix}@test.invalid", f"War Leader {prefix} {suffix}")
+    account_id, headers = register(f"v78-war-{prefix}-{suffix}@test.invalid", f"War {prefix[:5]} {suffix[:5]}")
     response = client.post("/v24/gangs", headers=headers, json={
         "name": f"V78 War {prefix} {suffix}", "tag": ("W" + prefix[:3].upper() + suffix.upper().replace("-", ""))[:8]
     })
