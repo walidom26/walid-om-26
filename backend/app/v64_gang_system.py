@@ -291,6 +291,29 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
             raise HTTPException(403, "This action is only available inside your assigned gang headquarters")
         return int(room.hq_id)
 
+    def require_training_station(db, account_id: int, gang_id: int):
+        room = db.scalar(select(GangRoom).where(GangRoom.gang_id == gang_id))
+        if room is None:
+            raise HTTPException(409, "Gang has no assigned headquarters room")
+        position = db.execute(__import__("sqlalchemy").text(
+            "SELECT last_x,last_y,last_z FROM profiles WHERE account_id=:a"
+        ), {"a": account_id}).mappings().first()
+        if position is None:
+            raise HTTPException(409, "Authoritative player position is unavailable")
+        room_index = int(room.room_no) - 1
+        side = -1.0 if room_index < 3 else 1.0
+        row = room_index % 3
+        expected_x = side * 14.0
+        expected_y = -3150.0 - float(int(room.hq_id) - 1) * 110.0
+        expected_z = -15.0 + float(row) * 15.0 + 2.0
+        distance_sq = ((float(position["last_x"]) - expected_x) ** 2
+                       + (float(position["last_y"]) - expected_y) ** 2
+                       + (float(position["last_z"]) - expected_z) ** 2)
+        if distance_sq > 6.0 ** 2:
+            raise HTTPException(403, "Training is only available at your assigned room's training station")
+        return room
+
+
     def ensure_wallet(db, gang_id: int):
         wallet = db.get(GangWallet, gang_id)
         if wallet is None:
@@ -800,7 +823,7 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
     @app.post("/v64/gangs/training/start")
     def gang_training_start(account=Depends(current_account), db=Depends(db_dep)):
         m, _ = require_member(db, account.id, "training.participate")
-        require_hq_location(db, account.id, int(m["gang_id"]))
+        require_training_station(db, account.id, int(m["gang_id"]))
         active = db.scalar(select(GangTrainingSession).where(
             GangTrainingSession.account_id == account.id, GangTrainingSession.status == "active"
         ).with_for_update())
@@ -817,7 +840,7 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
     @app.post("/v64/gangs/training/finish")
     def gang_training_finish(data: TrainingFinishInput, account=Depends(current_account), db=Depends(db_dep)):
         m, _ = require_member(db, account.id, "training.participate")
-        require_hq_location(db, account.id, int(m["gang_id"]))
+        require_training_station(db, account.id, int(m["gang_id"]))
         session = db.scalar(select(GangTrainingSession).where(
             GangTrainingSession.session_id == data.session_id,
             GangTrainingSession.account_id == account.id,
