@@ -420,12 +420,16 @@ def register_v65_gang_rewards(app: FastAPI, engine, SessionLocal, Profile, Walle
                 DailySurprise.due_at <= now
             ).with_for_update()).all()
             for surprise in due:
-                state = db.get(CaptureState, surprise.zone_id)
-                if state is None or state.owner_kind != "gang" or state.gang_id is None:
+                # Resolve the owner at the secret scheduled time, not at a delayed worker tick.
+                owner_event = db.scalar(select(CaptureEvent).where(
+                    CaptureEvent.zone_id == surprise.zone_id,
+                    CaptureEvent.captured_at <= surprise.due_at
+                ).order_by(CaptureEvent.captured_at.desc(), CaptureEvent.event_id.desc()).limit(1))
+                if owner_event is None or owner_event.owner_kind != "gang" or owner_event.gang_id is None:
                     surprise.status = "skipped"
                     surprise.fired_at = now
                     continue
-                gang_id = int(state.gang_id)
+                gang_id = int(owner_event.gang_id)
                 members = active_gang_members(db, gang_id)
                 surprise_reward = calculate_public_surprise_reward(surprise.zone_id, surprise.surprise_type)
                 for account_id in members:
