@@ -16,6 +16,7 @@ var property_furniture_renderers: Dictionary = {}
 
 func _ready() -> void:
     load_local()
+    _migrate_property_identity()
 
 func load_local() -> void:
     if not FileAccess.file_exists(SAVE_PATH):
@@ -51,6 +52,53 @@ func load_local() -> void:
                 var chat_item: Variant = parsed.chat_history[index]
                 if chat_item is Dictionary:
                     chat_history.append(chat_item.duplicate(true))
+
+func _migrate_property_identity() -> void:
+    var legacy_id := str(profile.get("name", "Citizen")).strip_edges()
+    var stable_id := str(profile.get("account_id", "")).strip_edges()
+    if stable_id.is_empty():
+        stable_id = str(profile.get("character_id", "")).strip_edges()
+    if legacy_id.is_empty() or stable_id.is_empty() or legacy_id == stable_id:
+        return
+    var changed := false
+    var properties: Array = profile.get("properties", [])
+    for property in properties:
+        if not property is Dictionary:
+            continue
+        var property_changed := false
+        if str(property.get("owner_id", "")) == legacy_id:
+            property["owner_id"] = stable_id
+            property_changed = true
+        if str(property.get("tenant_id", "")) == legacy_id:
+            property["tenant_id"] = stable_id
+            property_changed = true
+        var keys: Array = property.get("keys", [])
+        for index in range(keys.size()):
+            if str(keys[index]) == legacy_id:
+                keys[index] = stable_id
+                property_changed = true
+        property["keys"] = keys
+        var inventory: Array = property.get("furniture_inventory", [])
+        for index in range(inventory.size()):
+            if inventory[index] is Dictionary and str(inventory[index].get("owner_id", "")) == legacy_id:
+                inventory[index]["owner_id"] = stable_id
+                property_changed = true
+        property["furniture_inventory"] = inventory
+        var furniture: Array = property.get("furniture", [])
+        for index in range(furniture.size()):
+            if not furniture[index] is Dictionary:
+                continue
+            for owner_field in ["purchased_by", "placed_by"]:
+                if str(furniture[index].get(owner_field, "")) == legacy_id:
+                    furniture[index][owner_field] = stable_id
+                    property_changed = true
+        property["furniture"] = furniture
+        if property_changed:
+            property["version"] = int(property.get("version", 0)) + 1
+            changed = true
+    profile["properties"] = properties
+    if changed:
+        save_local()
 
 func _property_actor_id() -> String:
     # Prefer immutable identity claims when the authenticated account flow supplies them.
