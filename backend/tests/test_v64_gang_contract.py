@@ -121,3 +121,16 @@ def test_wallet_initialization_is_safe_under_concurrent_first_access():
     assert "db.expire_all()" in wallet
     assert 'wallet = db.get(GangWallet, gang_id)' in wallet
     assert 'reference=f"legacy-opening:{gang_id}"' in wallet
+
+
+def test_training_finish_claims_session_atomically_before_awarding_points():
+    source = (Path(__file__).resolve().parents[1] / "app/v64_gang_system.py").read_text(encoding="utf-8")
+    finish = source.split('@app.post("/v64/gangs/training/finish")', 1)[1].split(
+        '@app.get("/v64/gangs/training/me")', 1
+    )[0]
+    assert "update(GangTrainingSession)" in finish
+    assert 'GangTrainingSession.status == "active"' in finish
+    assert '.values(status="processing")' in finish
+    assert "claimed.rowcount != 1" in finish
+    assert 'latest.status == "completed"' in finish
+    assert 'session.status = "completed"' in finish
