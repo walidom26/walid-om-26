@@ -166,6 +166,15 @@ class MemberInviteInput(BaseModel):
     account_id: int = Field(gt=0)
 
 
+class MemberInviteInput(BaseModel):
+    account_id: int = Field(gt=0)
+
+
+class LeadershipTransferInput(BaseModel):
+    target_account_id: int = Field(gt=0)
+    reason: str = Field(min_length=8, max_length=300)
+
+
 class MemberRemoveInput(BaseModel):
     target_account_id: int = Field(gt=0)
     reason: str = Field(min_length=5, max_length=300)
@@ -441,6 +450,54 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
         db.commit()
         return {"success": True, "new_leader_account_id": data.target_account_id,
                 "former_leader_rank": "deputy"}
+
+    @app.post("/v64/gangs/members/invite")
+    def gang_member_invite(data: MemberInviteInput, account=Depends(current_account), db=Depends(db_dep)):
+        m, _ = require_member(db, account.id, "members.invite")
+        if data.account_id == account.id:
+            raise HTTPException(400, "You are already a member of this gang")
+        target = one(db, "SELECT id FROM accounts WHERE id=:a", a=data.account_id)
+        if target is None:
+            raise HTTPException(404, "Player account not found")
+        if membership(db, data.account_id):
+            raise HTTPException(409, "Player already belongs to a gang")
+        pending = one(db, """SELECT id FROM v24_gang_invites
+            WHERE gang_id=:g AND invitee_id=:a AND status='pending' AND expires_at>:t""",
+            g=m["gang_id"], a=data.account_id, t=now())
+        if pending:
+            raise HTTPException(409, "A valid invitation already exists")
+        db.execute(__import__("sqlalchemy").text("""INSERT INTO v24_gang_invites
+            (gang_id,inviter_id,invitee_id,expires_at,created_at)
+            VALUES(:g,:i,:e,:x,:t)"""),
+            {"g":m["gang_id"],"i":account.id,"e":data.account_id,"x":now()+86400,"t":now()})
+        audit(db, int(m["gang_id"]), account.id, "member.invite", str(data.account_id))
+        db.commit()
+        return {"success": True, "invitee_account_id": data.account_id, "expires_in": 86400}
+
+    @app.post("/v64/gangs/leader/transfer")
+    def gang_leadership_transfer(data: LeadershipTransferInput, account=Depends(current_account), db=Depends(db_dep)):
+        m, actor_rank = require_member(db, account.id)
+        if actor_rank != "leader" or data.target_account_id == account.id:
+            raise HTTPException(403, "Only the current gang leader can transfer leadership to another member")
+        target = one(db, """SELECT rank FROM v24_gang_members
+            WHERE gang_id=:g AND account_id=:a AND active=1""",
+            g=m["gang_id"], a=data.target_account_id)
+        if target is None:
+            raise HTTPException(404, "Target must be an active member of this gang")
+        db.execute(__import__("sqlalchemy").text("""UPDATE v24_gang_members SET rank='deputy'
+            WHERE gang_id=:g AND account_id=:a AND active=1"""),
+            {"g":m["gang_id"],"a":account.id})
+        db.execute(__import__("sqlalchemy").text("""UPDATE v24_gang_members SET rank='leader'
+            WHERE gang_id=:g AND account_id=:a AND active=1"""),
+            {"g":m["gang_id"],"a":data.target_account_id})
+        db.execute(__import__("sqlalchemy").text(
+            "UPDATE v24_gangs SET owner_account_id=:a WHERE id=:g"),
+            {"a":data.target_account_id,"g":m["gang_id"]})
+        audit(db, int(m["gang_id"]), account.id, "leadership.transfer",
+              f"{account.id}->{data.target_account_id};{data.reason}")
+        db.commit()
+        return {"success": True, "previous_leader": account.id,
+                "new_leader": data.target_account_id}
 
     @app.post("/v64/gangs/members/rank")
     def gang_rank_change(data: RankChange, account=Depends(current_account), db=Depends(db_dep)):
