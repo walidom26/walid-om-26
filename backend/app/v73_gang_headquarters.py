@@ -246,35 +246,9 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
         raise HTTPException(410, "Direct withdrawals are disabled; submit a V79 treasury request for leadership approval")
 
     @app.post("/v73/gangs/store/purchase")
-    def v73_store_purchase(data: PurchaseIn, account=Depends(current_account), db=Depends(db_dep)):
-        gang = require_gang(db, account.id)
-        item = STORE.get(data.item_key)
-        if not item:
-            raise HTTPException(404, "Gang store item not found")
-        ensure_economy(db, gang["gang_id"])
-        cost = {k: int(item[k]) * data.quantity for k in ("cash", "diamonds", "influence")}
-        economy = one(db, "SELECT * FROM v73_gang_economy WHERE gang_id=:g", g=gang["gang_id"])
-        if any(cost[k] > int(economy[k]) for k in cost):
-            raise HTTPException(409, "Gang treasury, diamonds or influence is insufficient")
-        changed = db.execute(text("""UPDATE v73_gang_economy SET cash=cash-:c,diamonds=diamonds-:d,
-            influence=influence-:i,updated_at=:t WHERE gang_id=:g
-            AND cash>=:c AND diamonds>=:d AND influence>=:i"""),
-            {"c": cost["cash"], "d": cost["diamonds"], "i": cost["influence"], "t": int(time.time()), "g": gang["gang_id"]})
-        if changed.rowcount != 1:
-            raise HTTPException(409, "Gang balance changed; refresh and retry")
-        db.execute(text("""INSERT INTO v73_gang_inventory(gang_id,item_key,quantity) VALUES(:g,:k,:q)
-            ON CONFLICT(gang_id,item_key) DO UPDATE SET quantity=quantity+:q"""),
-            {"g": gang["gang_id"], "k": data.item_key, "q": data.quantity})
-        for currency, amount in cost.items():
-            if amount:
-                db.execute(text("""INSERT INTO v73_gang_ledger(gang_id,account_id,currency,delta,reason,created_at)
-                    VALUES(:g,:a,:c,:d,:r,:t)"""),
-                    {"g": gang["gang_id"], "a": account.id, "c": currency, "d": -amount,
-                     "r": "store:" + data.item_key, "t": int(time.time())})
-        db.commit()
-        return {"success": True, "item_key": data.item_key, "quantity": data.quantity, "charged": cost,
-                "inventory": [dict(x) for x in db.execute(text("SELECT item_key,quantity FROM v73_gang_inventory WHERE gang_id=:g"),
-                {"g": gang["gang_id"]}).mappings().all()]}
+    def v73_store_purchase(_data: PurchaseIn, account=Depends(current_account), db=Depends(db_dep)):
+        require_gang(db, account.id)
+        raise HTTPException(410, "Use V81 store purchase; all stock enters the audited storage ledger")
 
     @app.post("/v73/gangs/training/start")
     def v73_training_start(account=Depends(current_account), db=Depends(db_dep)):
