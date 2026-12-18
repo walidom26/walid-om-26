@@ -213,9 +213,9 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
                     career["highest_rank_name"] = ranks[career["highest_rank"]] if 0 <= career["highest_rank"] < len(ranks) else None
             elif any(token in action for token in ("reprimand", "discipline", "punish", "fine", "suspend")):
                 career["penalties"].append({"action": log.action_key, "details": details, "date": stamp})
-            elif any(token in action for token in ("resign", "expel", "dismiss", "permanent_expel", "transfer", "leave")):
+            elif any(token in action for token in ("resign", "expel", "dismiss", "permanent_expel", "leave")):
                 permanent = "permanent" in action or str(data.get("permanent", "")).lower() in ("1", "true", "yes")
-                exit_type = "permanent_expel" if permanent else ("resignation" if "resign" in action else ("transfer" if "transfer" in action else "expulsion"))
+                exit_type = "permanent_expel" if permanent else ("resignation" if "resign" in action else "expulsion")
                 career["exit"] = {"type": exit_type, "date": stamp,
                                   "reason": data.get("reason", details),
                                   "decided_by": data.get("actor_name", data.get("actor")),
