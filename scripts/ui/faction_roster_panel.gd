@@ -212,8 +212,10 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
             var third_reprimand := expelled and payload.has("reprimands")
             if third_reprimand:
                 status_label.text = "تم طرد العضو تلقائياً بعد التوبيخ الثالث."
+            elif bool(payload.get("permanent", false)):
+                status_label.text = "تم الطرد النهائي وتسجيل ملخص السبب في دفتر سجل العمل؛ العودة إلى هذا الفصيل ممنوعة."
             elif expelled:
-                status_label.text = "تم طرد العضو من الفصيل."
+                status_label.text = "تم طرد العضو من الفصيل وتسجيل السبب في دفتر سجل العمل."
             else:
                 status_label.text = str(payload.get("message", "تم تنفيذ الإجراء بنجاح."))
             _page = 1
@@ -337,7 +339,7 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
         var target_id := int(member.get("target_account_id", 0))
         if target_id > 0:
             var actions := HBoxContainer.new()
-            var action_labels := {"promote":"ترقية", "demote":"تخفيض", "reprimand":"توبيخ", "expel":"طرد"}
+            var action_labels := {"promote":"ترقية", "demote":"تخفيض", "reprimand":"توبيخ", "expel":"طرد عادي", "expel_permanent":"طرد نهائي"}
             var allowed: Array = member.get("allowed_actions", []) if member.get("allowed_actions", []) is Array else []
             for action_key in allowed:
                 var action_button := Button.new()
@@ -355,7 +357,12 @@ func _open_member_action(action: String, target_id: int, display_name: String) -
     target_account_input.visible = false
     var labels := {"promote":"ترقية", "demote":"تخفيض", "reprimand":"توبيخ", "expel":"طرد"}
     action_dialog.title = str(labels.get(action, "إجراء"))
-    action_dialog.dialog_text = "الإجراء على: %s\\nاكتب السبب:" % display_name
+    if action == "expel_permanent":
+        reason_input.placeholder_text = "ملخص سبب الطرد النهائي في جملة واحدة (5–180 حرفاً)"
+        action_dialog.dialog_text = "الطرد النهائي على: %s\\nاكتب ملخص السبب في جملة واحدة؛ سيُحفظ في دفتر سجل العمل ويُمنع اللاعب من العودة لهذا الفصيل." % display_name
+    else:
+        reason_input.placeholder_text = "سبب واضح لا يقل عن 5 أحرف"
+        action_dialog.dialog_text = "الإجراء على: %s\\nاكتب السبب:" % display_name
     action_dialog.popup_centered()
 
 
@@ -388,6 +395,11 @@ func _submit_member_action() -> void:
     if pending_target_account_id <= 0 or reason.length() < 5:
         status_label.text = "تحقق من رقم الحساب واكتب سبباً لا يقل عن 5 أحرف."
         return
+    if pending_action == "expel_permanent":
+        var endings := reason.count(".") + reason.count("!") + reason.count("?") + reason.count("؟")
+        if reason.contains("\\n") or reason.contains("\\r") or reason.length() > 180 or endings > 1:
+            status_label.text = "اكتب ملخص السبب في جملة واحدة فقط، بحد أقصى 180 حرفاً."
+            return
     var err := ApiClient.manage_v42_faction_member(pending_action, pending_target_account_id, reason)
     if err != OK:
         status_label.text = "تعذر إرسال الإجراء: " + str(err)
