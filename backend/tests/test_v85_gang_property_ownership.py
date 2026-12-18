@@ -238,3 +238,21 @@ def test_personal_purchase_and_gang_purchase_share_one_atomic_catalog_claim():
             WHERE property_key='apartment_02'""")).mappings().one()
         assert claim["owner_type"]=="player"
         assert claim["property_id"]==personal.json()["property_id"]
+
+
+def test_active_member_cannot_bypass_rank_policy_with_legacy_guest_grant():
+    _,_,leader,member_id,member,*_=setup()
+    property_id=acquire(leader).json()["property_id"]
+    grant=client.post(f"/properties/{property_id}/access",headers=leader,json={
+        "account_id":member_id,"access_level":"guest"
+    })
+    assert grant.status_code==200,grant.text
+
+    restricted=client.post("/v85/gangs/properties/policy",headers=leader,json={
+        "property_id":property_id,"access_policy":"leadership","reason":"قصر الدخول على القيادة فقط"
+    })
+    assert restricted.status_code==200,restricted.text
+
+    # The old guest row must not override the active member's current rank.
+    assert client.get(f"/properties/{property_id}/furniture",headers=member).status_code==404
+    assert client.get(f"/v22/properties/{property_id}/doors",headers=member).status_code==404
