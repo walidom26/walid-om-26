@@ -409,12 +409,6 @@ def register_v65_gang_rewards(app: FastAPI, engine, SessionLocal, Profile, Walle
                 surprise.status = "fired"
                 surprise.fired_at = now
                 fired_surprises += 1
-            try:
-                db.commit()
-            except IntegrityError:
-                db.rollback()
-                return {"success": True, "duplicate_race": True,
-                        "periodic_member_payments": 0, "daily_surprises_fired": 0}
             # One daily activity reward per account, based only on server-timed training
             # or successful server-authenticated PvE activity. Offline cash is credited to Profile.
             qualifying = db.execute(text("""SELECT account_id FROM v64_gang_training
@@ -423,7 +417,11 @@ def register_v65_gang_rewards(app: FastAPI, engine, SessionLocal, Profile, Walle
                 WHERE created_at>=:start AND outcome='success'"""),
                 {"d": day_key, "start": day_start}).scalars().all()
             daily_paid = 0
-            per_gang_daily_count: dict[int, int] = {}
+            per_gang_daily_count: dict[int, int] = {
+                int(row[0]): int(row[1]) for row in db.execute(text(
+                    "SELECT gang_id,COUNT(*) FROM v65_gang_daily_activity_claims WHERE day_key=:d GROUP BY gang_id"),
+                    {"d": day_key}).all()
+            }
             for account_id in sorted(set(int(x) for x in qualifying)):
                 membership = db.execute(text(
                     "SELECT gang_id FROM v24_gang_members WHERE account_id=:a AND active=1"),
