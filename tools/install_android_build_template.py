@@ -44,6 +44,20 @@ def install(template_archive: Path, build_dir: Path, version: str) -> None:
 
     if not (build_dir / "gradlew").is_file():
         raise SystemExit("Android source template did not provide android/build/gradlew.")
+    # Use Gradle's official distribution CDN directly. The hosted runner
+    # refused services.gradle.org during the wrapper bootstrap.
+    wrapper_properties = build_dir / "gradle" / "wrapper" / "gradle-wrapper.properties"
+    if not wrapper_properties.is_file():
+        raise SystemExit("Android source template is missing gradle/wrapper/gradle-wrapper.properties.")
+    wrapper_config = wrapper_properties.read_text(encoding="utf-8")
+    wrapper_config = wrapper_config.replace(
+        "services.gradle.org/distributions/",
+        "downloads.gradle.org/distributions/",
+    )
+    if "downloads.gradle.org/distributions/" not in wrapper_config:
+        raise SystemExit("Gradle wrapper distribution URL was not normalized to the official downloads CDN.")
+    wrapper_properties.write_text(wrapper_config, encoding="utf-8")
+
     (build_dir / ".gdignore").write_text("", encoding="utf-8")
     (project_android_dir / ".build_version").write_text(version + "\n", encoding="utf-8")
     print(f"Installed Android Gradle template; android/.build_version={version}")
