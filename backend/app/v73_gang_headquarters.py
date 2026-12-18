@@ -8,6 +8,7 @@ from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
+from app.v78_gang_war_scoring import record_verified_activity
 
 
 HQ_COUNT = 6
@@ -482,9 +483,14 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
         db.execute(text("""UPDATE v73_gang_economy SET influence=influence+:i,cash=cash+:c,
             diamonds=diamonds+:d,updated_at=:t WHERE gang_id=:g"""),
             {"i": reward["influence"], "c": reward["cash"], "d": reward["diamonds"], "t": now, "g": gang["gang_id"]})
+        # V78: only this server-validated completed activity can award formal war points.
+        war_score = record_verified_activity(db, activity_id=activity_id,
+            gang_id=gang["gang_id"], account_id=account.id,
+            activity_key=run["activity_key"], completed_at=now)
         db.commit()
         return {"success": True, "activity_key": run["activity_key"],
-                "rewards": {"influence": reward["influence"], "cash": reward["cash"], "diamonds": reward["diamonds"]}}
+                "rewards": {"influence": reward["influence"], "cash": reward["cash"], "diamonds": reward["diamonds"]},
+                "war_score": war_score}
 
     @app.post("/v73/gangs/daily/claim")
     def v73_daily_claim(account=Depends(current_account), db=Depends(db_dep)):
