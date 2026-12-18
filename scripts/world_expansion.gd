@@ -2032,6 +2032,9 @@ func _create_onestate_capture_points() -> void:
 		label.outline_size = 6
 		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		label.modulate = Color("#f5d78d")
+		label.add_to_group("wise_city_capture_zone_labels")
+		label.set_meta("capture_zone_id", zone_id)
+		label.set_meta("base_label", str(config["name"]))
 		add_child(label)
 		var service := get_node_or_null("/root/CaptureControlService")
 		if service != null and service.has_method("register_zone"):
