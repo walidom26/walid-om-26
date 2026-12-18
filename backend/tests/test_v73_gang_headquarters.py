@@ -2,7 +2,7 @@
 import os
 import tempfile
 from pathlib import Path
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 
 _tmp = tempfile.TemporaryDirectory()
 os.environ["DATABASE_URL"] = "sqlite:///" + str(Path(_tmp.name) / "v73_gangs.db")
@@ -44,10 +44,12 @@ def test_training_and_activity_rewards_are_server_timed_and_single_claim():
     too_early = client.post(f"/v73/gangs/training/{tid}/complete", headers=headers)
     assert too_early.status_code == 409
     with SessionLocal() as db:
-        db.execute(__import__("sqlalchemy").text("UPDATE v73_gang_training SET started_at=started_at-40 WHERE id=:i"), {"i": tid})
+        db.execute(__import__("sqlalchemy").text("UPDATE v73_gang_training SET started_at=started_at-600 WHERE id=:i"), {"i": tid})
         db.commit()
     done = client.post(f"/v73/gangs/training/{tid}/complete", headers=headers)
-    assert done.status_code == 200 and done.json()["influence_earned"] > 0
+    assert done.status_code == 200 and done.json()["influence_earned"] == 10
+    assert done.json()["score"] == 10 and done.json()["score_type"] == "attendance"
+    assert done.json()["score_basis"] == "fixed_session_completion_pending_engine_verified_hits"
     again = client.post(f"/v73/gangs/training/{tid}/complete", headers=headers)
     assert again.status_code == 409
     start = client.post("/v73/gangs/activities/start", headers=headers, json={"activity_key":"resources"})
@@ -72,15 +74,45 @@ def test_training_and_activity_rewards_are_server_timed_and_single_claim():
     wrong_location = client.post(
         f"/v73/gangs/activities/{aid}/objectives/{first_objective['key']}/complete", headers=headers)
     assert wrong_location.status_code == 403
-    for objective in start.json()["objectives"]:
+
+    # A stale position snapshot must never be accepted as proof of presence.
+    with SessionLocal() as db:
+        db.execute(__import__("sqlalchemy").text("""UPDATE player_states SET x=:x,z=:z,updated_at=:t
+            WHERE account_id=:a"""), {"a": account_id, "x": first_objective["target_x"],
+            "z": first_objective["target_z"], "t": datetime.now(timezone.utc) - timedelta(seconds=60)})
+        db.commit()
+    stale_position = client.post(
+        f"/v73/gangs/activities/{aid}/objectives/{first_objective['key']}/complete", headers=headers)
+    assert stale_position.status_code == 409
+
+    for index, objective in enumerate(start.json()["objectives"]):
         with SessionLocal() as db:
             db.execute(__import__("sqlalchemy").text("""INSERT INTO player_states
                 (account_id,x,y,z,heading,updated_at) VALUES(:a,:x,0.15,:z,0,:t)
                 ON CONFLICT(account_id) DO UPDATE SET x=:x,y=0.15,z=:z,updated_at=:t"""),
                 {"a": account_id, "x": objective["target_x"], "z": objective["target_z"], "t": datetime.now(timezone.utc)})
-            db.commit()
+            if index > 0:
+                # First try immediately after the prior objective: the server must rate-limit it.
+                db.commit()
+            else:
+                db.commit()
+        if index == 1:
+            blocked_fast = client.post(
+                f"/v73/gangs/activities/{aid}/objectives/{objective['key']}/complete", headers=headers)
+            assert blocked_fast.status_code == 409
+        if index > 0:
+            with SessionLocal() as db:
+                db.execute(__import__("sqlalchemy").text("""UPDATE v73_gang_activity_objectives
+                    SET completed_at=:t WHERE activity_id=:a AND order_index=:o"""),
+                    {"a": aid, "o": index, "t": int(__import__("time").time()) - 60})
+                db.commit()
         verified = client.post(f"/v73/gangs/activities/{aid}/objectives/{objective['key']}/complete", headers=headers)
         assert verified.status_code == 200, verified.text
+        assert verified.json()["position_max_age_seconds"] == 15
+    with SessionLocal() as db:
+        snapshots = db.execute(__import__("sqlalchemy").text("""SELECT COUNT(*) FROM v75_gang_objective_snapshots
+            WHERE activity_id=:a AND account_id=:u"""), {"a": aid, "u": account_id}).scalar_one()
+        assert snapshots == 3
     complete = client.post(f"/v73/gangs/activities/{aid}/complete", headers=headers)
     assert complete.status_code == 200 and complete.json()["rewards"]["diamonds"] == 1
     duplicate = client.post(f"/v73/gangs/activities/{aid}/complete", headers=headers)
@@ -103,6 +135,12 @@ def test_private_room_capacity_is_exactly_36():
     assert catalog.json()["headquarters_count"] == 6
     assert catalog.json()["rooms_per_headquarters"] == 6
     assert catalog.json()["total_private_rooms"] == 36
+    integrity = catalog.json()["activity_integrity"]
+    assert integrity["position_max_age_seconds"] == 15
+    assert integrity["first_objective_min_seconds"] == 8
+    assert integrity["max_travel_speed_mps"] == 9.0
+    assert integrity["interaction_seconds"] == 4
+    assert integrity["ordered_objectives"] is True
 
 
 def test_six_rank_labels_keep_legacy_officer_permissions_compatible():
@@ -129,11 +167,17 @@ def test_thirty_seventh_gang_cannot_be_assigned_a_private_room():
     _, headers = create_gang("capacity")
     with SessionLocal() as db:
         now = 1_800_000_000
-        # Previous tests may have allocated rooms; isolate the 36-capacity fixture.
-        db.execute(__import__("sqlalchemy").text("DELETE FROM v73_gang_hq_slots"))
+        occupied_rows = db.execute(__import__("sqlalchemy").text(
+            "SELECT hq_no,room_no FROM v73_gang_hq_slots"
+        )).all()
+        occupied = {(int(row[0]), int(row[1])) for row in occupied_rows}
+        available = [(hq, room) for hq in range(1, 7) for room in range(1, 7)
+                     if (hq, room) not in occupied]
+        assert len(available) >= 36 - len(occupied)
         db.execute(__import__("sqlalchemy").text(
             "INSERT INTO v73_gang_hq_slots(gang_id,hq_no,room_no,assigned_at) VALUES(:g,:h,:r,:t)"
-        ), [{"g": 90000 + i, "h": (i // 6) + 1, "r": (i % 6) + 1, "t": now} for i in range(36)])
+        ), [{"g": 90000 + i, "h": slot[0], "r": slot[1], "t": now}
+            for i, slot in enumerate(available[:36 - len(occupied)])])
         db.commit()
     denied = client.post("/v73/gangs/hq/enter", headers=headers)
     assert denied.status_code == 409
