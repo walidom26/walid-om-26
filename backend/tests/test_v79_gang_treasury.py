@@ -12,6 +12,7 @@ from sqlalchemy import text
 from app.main import app, SessionLocal
 
 client = TestClient(app)
+_case_number = 0
 
 
 def register(email, name):
@@ -23,7 +24,10 @@ def register(email, name):
 
 
 def setup_gang():
-    leader_id, leader_headers = register("v79-leader@test.invalid", "V79 Leader")
+    global _case_number
+    _case_number += 1
+    suffix = str(_case_number)
+    leader_id, leader_headers = register(f"v79-leader-{suffix}@test.invalid", "V79 Leader")
     created = client.post("/v24/gangs", headers=leader_headers,
         json={"name": "V79 Treasury Gang", "tag": "V79TG"})
     assert created.status_code == 200, created.text
@@ -31,7 +35,7 @@ def setup_gang():
         gang_id = int(db.execute(text(
             "SELECT gang_id FROM v24_gang_members WHERE account_id=:a AND active=1"
         ), {"a": leader_id}).scalar_one())
-    member_id, member_headers = register("v79-member@test.invalid", "V79 Member")
+    member_id, member_headers = register(f"v79-member-{suffix}@test.invalid", "V79 Member")
     with SessionLocal() as db:
         db.execute(text("""INSERT INTO v24_gang_members
             (gang_id,account_id,rank,active,joined_at)
