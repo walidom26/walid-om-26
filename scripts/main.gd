@@ -2619,6 +2619,10 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             _ensure_gang_room_dashboard()
             gang_room_dashboard.call("show_status", "إدارة الرتب", "تم اعتماد تغيير الرتبة على الخادم.")
             ApiClient.v64_gang_me()
+        "v64_gang_member_remove":
+            _ensure_gang_room_dashboard()
+            gang_room_dashboard.call("show_status", "إدارة الأعضاء", "تمت إزالة العضو من العصابة على الخادم.")
+            ApiClient.v64_gang_me()
         _: _online_feedback("نجح الطلب: " + operation)
 
 func _on_personal_garage_store_requested(vehicle_id: int) -> void:
