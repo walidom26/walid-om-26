@@ -176,6 +176,11 @@ class LeaderTransferInput(BaseModel):
     reason: str = Field(min_length=8, max_length=300)
 
 
+class MemberRemoveInput(BaseModel):
+    target_account_id: int = Field(gt=0)
+    reason: str = Field(min_length=5, max_length=300)
+
+
 class DepositInput(BaseModel):
     amount: int = Field(gt=0, le=1_000_000)
     reference: str = Field(min_length=12, max_length=160)
@@ -455,6 +460,26 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
         audit(db, int(m["gang_id"]), account.id, "member.rank_change", f"{data.target_account_id}:{old_rank}->{data.rank};{data.reason}")
         db.commit()
         return {"success": True, "account_id": data.target_account_id, "rank": data.rank}
+
+    @app.post("/v64/gangs/members/remove")
+    def gang_member_remove(data: MemberRemoveInput, account=Depends(current_account), db=Depends(db_dep)):
+        m, actor_rank = require_member(db, account.id, "members.manage")
+        if data.target_account_id == account.id:
+            raise HTTPException(400, "You cannot remove yourself through this action")
+        target = one(db, "SELECT rank FROM v24_gang_members WHERE gang_id=:g AND account_id=:a AND active=1",
+                     g=m["gang_id"], a=data.target_account_id)
+        if target is None:
+            raise HTTPException(404, "Active gang member not found")
+        old_rank = {"officer": "commander", "member": "fighter"}.get(str(target["rank"]), str(target["rank"]))
+        if old_rank not in RANKS or RANKS.index(actor_rank) >= RANKS.index(old_rank):
+            raise HTTPException(403, "You cannot remove an equal- or higher-ranked member")
+        db.execute(__import__("sqlalchemy").text(
+            "UPDATE v24_gang_members SET active=0 WHERE gang_id=:g AND account_id=:a AND active=1"),
+            {"g": m["gang_id"], "a": data.target_account_id})
+        audit(db, int(m["gang_id"]), account.id, "member.remove",
+              f"{data.target_account_id}:{old_rank};{data.reason}")
+        db.commit()
+        return {"success": True, "removed_account_id": data.target_account_id}
 
     @app.get("/v64/gangs/shop")
     def gang_shop(account=Depends(current_account), db=Depends(db_dep)):
