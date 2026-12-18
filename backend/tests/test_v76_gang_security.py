@@ -124,17 +124,17 @@ def test_intrusion_alert_uses_server_accepted_position_and_is_rate_limited():
     target_x, target_z = HQ_ENTRANCES[hq_no]
 
     # A gang member is not an intruder at their own HQ entrance.
-    assert gang_security_presence_check(leader_id, target_x, target_z) is None
+    assert gang_security_presence_check(leader_id, target_x, 0.8, target_z) is None
 
-    alert = gang_security_presence_check(stranger_id, target_x, target_z)
+    alert = gang_security_presence_check(stranger_id, target_x, 0.8, target_z)
     assert alert is not None and alert["hq_no"] == hq_no
     target_alerts = [item for item in alert["alerts"] if item["gang_id"] == target_gang_id]
     assert len(target_alerts) == 1 and leader_id in target_alerts[0]["member_account_ids"]
     assert alert["actor_name"] == "Intruder"
     # Same account cannot flood the alarm log on every movement packet or after the process throttle expires.
-    assert gang_security_presence_check(stranger_id, target_x, target_z) is None
+    assert gang_security_presence_check(stranger_id, target_x, 0.8, target_z) is None
     time.sleep(1.05)
-    assert gang_security_presence_check(stranger_id, target_x, target_z) is None
+    assert gang_security_presence_check(stranger_id, target_x, 0.8, target_z) is None
 
     events = client.get("/v76/gangs/security/events", headers=leader_headers).json()["events"]
     intrusion = [item for item in events if item["event_type"] == "intrusion"]
