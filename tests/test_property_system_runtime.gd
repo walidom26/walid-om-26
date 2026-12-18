@@ -67,6 +67,40 @@ func _run() -> void:
     _expect(int(sale_accounts.buyer.cash) == 2000, "buyer should be debited")
     _expect(int(sale_accounts.seller.cash) == 7000, "seller should be credited")
 
+    var landlord_tenant_property := {"id":"RENT-TRANSFER","owned":true,"owner_id":"landlord","keys":["landlord"]}
+    var rent_accounts := {"landlord":{"cash":200,"bank":0},"tenant":{"cash":5000,"bank":0}}
+    var paid_lease := SYSTEM.create_lease(landlord_tenant_property, "landlord", "tenant", 1200, 120, rent_accounts, "CASH")
+    _expect(bool(paid_lease.get("ok", false)), "lease should transfer initial rent")
+    _expect(int(rent_accounts.tenant.cash) == 3800, "tenant should pay rent")
+    _expect(int(rent_accounts.landlord.cash) == 1400, "landlord should receive rent")
+    var duplicate_period := SYSTEM.create_lease(landlord_tenant_property, "landlord", "tenant", 1200, 120, rent_accounts, "CASH")
+    _expect(not bool(duplicate_period.get("ok", false)), "second active lease must be rejected")
+
+    var bill_property := {"id":"BILL-TEST","owned":true,"owner_id":"owner","tenant_id":"resident","lease_end_unix":Time.get_unix_time_from_system()+3600}
+    var bill := SYSTEM.create_utility_bill(bill_property, "owner", "2026-12", 450, 180, 70)
+    _expect(bool(bill.get("ok", false)), "owner should create monthly utility bill")
+    _expect(int(bill.get("total", 0)) == 700, "utility bill total should add all charges")
+    var duplicate_bill := SYSTEM.create_utility_bill(bill_property, "owner", "2026-12", 450, 180, 70)
+    _expect(not bool(duplicate_bill.get("ok", false)), "duplicate utility period must be rejected")
+    var utility_accounts := {"resident":{"cash":100,"bank":1000}}
+    var bill_payment := SYSTEM.pay_utility_bill(bill_property, "resident", "2026-12", utility_accounts)
+    _expect(bool(bill_payment.get("ok", false)), "tenant should pay utility bill")
+    _expect(int(utility_accounts.resident.bank) == 400, "utility bill should debit bank when cash is insufficient")
+    var duplicate_payment := SYSTEM.pay_utility_bill(bill_property, "resident", "2026-12", utility_accounts)
+    _expect(not bool(duplicate_payment.get("ok", false)), "utility bill must not be paid twice")
+
+    var listing_property := {"id":"LISTING-TEST","owned":true,"owner_id":"owner","occupants":[]}
+    var listing := SYSTEM.set_sale_listing(listing_property, "owner", 25000)
+    _expect(bool(listing.get("ok", false)), "owner should list empty property for sale")
+    _expect(bool(SYSTEM.get_property_finance_summary(listing_property).get("active_sale_listing", false)), "finance summary should expose active listing")
+    listing_property["tenant_id"] = "tenant"
+    var blocked_listing := SYSTEM.set_sale_listing(listing_property, "owner", 30000)
+    _expect(not bool(blocked_listing.get("ok", false)), "rented property must not be listed")
+    _expect(bool(SYSTEM.cancel_sale_listing(listing_property, "owner").get("ok", false)), "owner should cancel a listing")
+
+    var invalid_method := SYSTEM.transfer_sale(sale_property, "buyer", "seller", 1000, sale_accounts, "CHEQUE")
+    _expect(str(invalid_method.get("reason", "")) == "invalid_payment_method", "unsupported sale payment method should be rejected clearly")
+
     if _failures == 0:
         print("[PropertySystemTest] PASS")
         quit(0)
