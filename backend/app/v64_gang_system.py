@@ -235,67 +235,47 @@ class CrateOpenInput(BaseModel):
 
 
 def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
-    """Atomically allocate one unique private room and initialize its shared wallet.
+    """Allocate one unique private room and initialize its shared wallet.
 
-    Allocation is performed by one conditional SQL UPDATE with RETURNING. This
-    avoids stale ORM identity-map values and makes the claim itself the concurrency
-    boundary on both SQLite and PostgreSQL.
+    The ORM claim is protected by the database uniqueness constraints. PostgreSQL
+    locks the selected free slot; SQLite serializes the write and the savepoint
+    lets a concurrent uniqueness race retry without poisoning the outer session.
     """
     if gang_id <= 0:
         raise HTTPException(422, "Gang ID must be positive")
 
-    room = db.execute(
-        text("SELECT hq_id, room_no FROM v64_gang_rooms WHERE gang_id=:g"),
-        {"g": gang_id},
-    ).mappings().first()
-
+    room = db.scalar(select(GangRoom).where(GangRoom.gang_id == gang_id))
     if room is None:
         for _ in range(HQ_COUNT * ROOMS_PER_HQ):
-            # Select a candidate separately, then claim it with a conditional UPDATE.
-            # The gang_id IS NULL predicate is the concurrency guard: if another
-            # request wins the same slot, this UPDATE returns no row and we retry.
-            candidate_id = db.execute(
-                text("""
-                    SELECT id FROM v64_gang_rooms
-                    WHERE gang_id IS NULL
-                    ORDER BY hq_id, room_no
-                    LIMIT 1
-                """)
-            ).scalar_one_or_none()
-
-            if candidate_id is None:
-                room = db.execute(
-                    text("SELECT hq_id, room_no FROM v64_gang_rooms WHERE gang_id=:g"),
-                    {"g": gang_id},
-                ).mappings().first()
+            db.expire_all()
+            candidate = db.scalar(
+                select(GangRoom)
+                .where(GangRoom.gang_id.is_(None))
+                .order_by(GangRoom.hq_id, GangRoom.room_no)
+                .limit(1)
+                .with_for_update(skip_locked=True)
+            )
+            if candidate is None:
+                db.expire_all()
+                room = db.scalar(select(GangRoom).where(GangRoom.gang_id == gang_id))
                 if room is not None:
                     break
                 raise HTTPException(409, "All 36 gang rooms are occupied; no duplicate room can be assigned")
 
-            claimed = db.execute(
-                text("""
-                    UPDATE v64_gang_rooms
-                    SET gang_id=:g, assigned_at=:t
-                    WHERE id=:room_id AND gang_id IS NULL
-                    RETURNING hq_id, room_no
-                """),
-                {"g": gang_id, "t": int(time.time()), "room_id": int(candidate_id)},
-            ).mappings().first()
-
-            if claimed is not None:
-                room = claimed
-                # Raw SQL bypasses ORM synchronization; expire loaded room rows so
-                # later authorization checks cannot observe a stale unassigned slot.
+            try:
+                with db.begin_nested():
+                    candidate.gang_id = gang_id
+                    candidate.assigned_at = int(time.time())
+                    db.flush()
+                room = candidate
+                break
+            except IntegrityError:
+                # Another request may have claimed this slot or this gang first.
                 db.expire_all()
-                break
-
-            # A competing request may have assigned this gang or claimed the slot.
-            room = db.execute(
-                text("SELECT hq_id, room_no FROM v64_gang_rooms WHERE gang_id=:g"),
-                {"g": gang_id},
-            ).mappings().first()
-            if room is not None:
-                break
+                room = db.scalar(select(GangRoom).where(GangRoom.gang_id == gang_id))
+                if room is not None:
+                    break
+                continue
 
         if room is None:
             raise HTTPException(409, "All 36 gang rooms are occupied; no duplicate room can be assigned")
@@ -323,7 +303,7 @@ def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
             ))
 
     db.flush()
-    return int(room["hq_id"]), int(room["room_no"])
+    return int(room.hq_id), int(room.room_no)
 
 def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_dep, Profile, WalletTransaction) -> None:
     GangBase.metadata.create_all(engine)
