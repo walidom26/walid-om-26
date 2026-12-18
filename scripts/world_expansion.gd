@@ -1224,7 +1224,8 @@ func _create_gang_security_nodes(hq: Node3D, venue_id: String) -> void:
 		surveillance.near = 0.12
 		surveillance.far = 220.0
 		surveillance.current = false
-		hq.add_child(surveillance)
+		add_child(surveillance)
+		surveillance.global_position = hq.to_global(spec["position"])
 		surveillance.look_at(hq.to_global(spec["target"]), Vector3.UP)
 		surveillance.set_meta("base_rotation", surveillance.rotation)
 		surveillance.set_meta("camera_key", str(spec["key"]))
@@ -1238,8 +1239,8 @@ func _create_gang_security_nodes(hq: Node3D, venue_id: String) -> void:
 		var guard := Node3D.new()
 		guard.name = "GangGuard_%02d_%s" % [hq_no, str(spec["key"])]
 		guard.set_script(GANG_GUARD_PATROL)
-		hq.add_child(guard)
-		guard.call("configure", hq_no, str(spec["key"]), str(spec["route"]), "active")
+		add_child(guard)
+		guard.call("configure", hq_no, str(spec["key"]), str(spec["route"]), "active", hq.global_position)
 
 
 func open_gang_cctv(hq_no: int, camera_key: String, pan: float = 0.0, tilt: float = 0.0, fov: float = 70.0) -> bool:
@@ -1273,6 +1274,11 @@ func close_gang_cctv() -> void:
 
 
 func apply_gang_security_state(hq_no: int, guards: Array) -> void:
+	var hq_origin := Vector3.ZERO
+	for hq in get_tree().get_nodes_in_group("gang_headquarters"):
+		if int(str(hq.get_meta("venue_id", "")).trim_prefix("gang_hq_")) == hq_no:
+			hq_origin = hq.global_position
+			break
 	for guard in get_tree().get_nodes_in_group("gang_security_guard"):
 		if not is_instance_valid(guard) or int(guard.get("hq_no")) != hq_no:
 			continue
@@ -1281,7 +1287,7 @@ func apply_gang_security_state(hq_no: int, guards: Array) -> void:
 			if assignment is Dictionary and str(assignment.get("guard_key", "")) == guard_key:
 				guard.call("configure", hq_no, guard_key,
 					str(assignment.get("route_key", "perimeter")),
-					str(assignment.get("status", "active")))
+					str(assignment.get("status", "active")), hq_origin)
 
 
 func _on_gang_hq_entry_body_entered(body: Node3D, venue_id: String) -> void:
