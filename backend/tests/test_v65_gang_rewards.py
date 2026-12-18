@@ -1,5 +1,6 @@
 from sqlalchemy import create_engine, inspect
-from sqlalchemy.orm import Session\nimport pytest
+from sqlalchemy.orm import Session
+import pytest
 
 from app.v65_gang_rewards import (
     RewardBase, CaptureEvent, CaptureState, RewardClaim, DailySurprise,
