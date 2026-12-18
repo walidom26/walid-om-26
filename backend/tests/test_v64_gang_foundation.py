@@ -163,3 +163,9 @@ def test_training_rewards_require_the_exact_assigned_room_station():
         '@app.get("/v64/gangs/training/me")', 1)[0]
     assert "require_training_station(db, account.id, int(m[\"gang_id\"]))" in start
     assert "require_training_station(db, account.id, int(m[\"gang_id\"]))" in finish
+
+
+
+def test_raw_diamond_buyer_is_at_the_smuggling_activity_site():
+    assert DIAMOND_BUYER_POSITION == ACTIVITY_SITES["smuggling_route"]["world_position"]
+    assert DIAMOND_BUYER_POSITION == [-5600.0, 1300.0]
