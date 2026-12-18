@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.v64_gang_system import (
     GangBase, GangRoom, GangWallet, GangLedger, RANKS, CAPABILITIES,
-    ACTIVITY_SITES, assign_room_and_wallet, calculate_training_award,
+    ACTIVITY_SITES, HEADQUARTERS_LAYOUT, ROOM_FEATURES, assign_room_and_wallet, calculate_training_award,
 )
 
 
@@ -75,3 +75,15 @@ def test_training_award_is_time_bounded_and_daily_cap_is_enforced():
     assert calculate_training_award(1200, 20) == (0, 0)
     with pytest.raises(ValueError):
         calculate_training_award(29, 0)
+
+
+
+def test_six_headquarters_each_have_six_private_rooms_and_all_required_features():
+    assert len(HEADQUARTERS_LAYOUT) == 6
+    assert all(len(hq["rooms"]) == 6 for hq in HEADQUARTERS_LAYOUT)
+    assert all(room["access"] == "assigned_gang_members_only"
+               for hq in HEADQUARTERS_LAYOUT for room in hq["rooms"])
+    assert {
+        "leader_office", "secure_treasury", "operations_board", "gang_shop",
+        "weapon_storage", "wardrobe", "training_room", "leaderboards", "trophy_gallery",
+    }.issubset(set(ROOM_FEATURES))
