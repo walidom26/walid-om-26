@@ -191,10 +191,13 @@ class CityVenueTests(unittest.TestCase):
         self.assertIn("live_world.by_account.get(account.id)", self.backend)
         self.assertIn("math.hypot", self.backend)
         self.assertIn("rank < 3", self.backend)
-        for territory_key in ["harbor_yard", "desert_relay", "north_market"]:
+        for territory_key in [
+            "market_district", "industrial_zone", "old_town", "harbor",
+            "harbor_warehouse", "hillside_outpost", "north_residential", "south_plaza",
+        ]:
             self.assertIn(territory_key, self.backend)
             self.assertIn(territory_key, (ROOT / "scripts/systems/api_client.gd").read_text(encoding="utf-8"))
-            self.assertIn(territory_key, self.main)
+            self.assertIn(territory_key, self.world)
 
 
 if __name__ == "__main__":
