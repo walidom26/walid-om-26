@@ -2307,7 +2307,7 @@ func _create_capture_mountain_environment(center: Vector3, mountain_height: floa
 	for route_index in range(3):
 		for step_index in range(10):
 			var t := float(step_index + 1) / 10.0
-			var angle := [-PI * 0.5, 0.15, PI * 0.78][route_index]
+			var angle: float = [-PI * 0.5, 0.15, PI * 0.78][route_index]
 			var radius := lerpf(130.0, 48.0, t)
 			var surface_y := mountain_height * (132.0 - radius) / (132.0 - 45.0)
 			var pos := Vector3(cos(angle) * radius, surface_y + 0.06, sin(angle) * radius)
