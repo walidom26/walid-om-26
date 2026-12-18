@@ -12,8 +12,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 
 
-RANKS = ("leader", "deputy", "officer", "member")
-V73_RANK = {"leader": "leader", "deputy": "deputy", "officer": "captain", "member": "recruit"}
+RANKS = ("leader", "deputy", "captain", "coordinator", "warrior", "recruit")
+V24_RANK = {"leader": "leader", "deputy": "member", "captain": "officer",
+            "coordinator": "officer", "warrior": "member", "recruit": "member"}
 
 
 class InviteIn(BaseModel):
@@ -26,7 +27,7 @@ class InviteDecisionIn(BaseModel):
 
 class RankIn(BaseModel):
     account_id: int = Field(gt=0)
-    rank: str = Field(pattern="^(deputy|officer|member)$")
+    rank: str = Field(pattern="^(deputy|captain|coordinator|warrior|recruit)$")
 
 
 class MemberActionIn(BaseModel):
@@ -67,9 +68,13 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
         value = str(rank or "member")
         if value in ("leader", "deputy"):
             return value
-        if value in ("officer", "captain", "coordinator"):
-            return "officer"
-        return "member"
+        if value in ("captain", "officer"):
+            return "captain"
+        if value == "coordinator":
+            return "coordinator"
+        if value == "warrior":
+            return "warrior"
+        return "recruit"
 
     def actor_gang(db, account_id):
         row = one(db, """SELECT g.id AS gang_id,g.name,g.tag,m.rank,m.account_id
@@ -101,7 +106,7 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
         if actor["rank"] == "leader":
             return target_rank != "leader"
         if actor["rank"] == "deputy":
-            return target_rank in ("officer", "member")
+            return target_rank in ("captain", "coordinator", "warrior", "recruit")
         return False
 
     def leadership(actor):
@@ -236,7 +241,7 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
             raise HTTPException(403, "Only the gang leader can appoint a deputy")
         now = int(time.time())
         db.execute(text("UPDATE v24_gang_members SET rank=:legacy WHERE gang_id=:gang AND account_id=:target"),
-            {"legacy": "officer" if data.rank == "officer" else "member",
+            {"legacy": V24_RANK[data.rank],
              "gang": actor["gang_id"], "target": data.account_id})
         db.execute(text("""INSERT INTO v73_gang_rank_assignments(account_id,gang_id,rank_key,updated_at)
             VALUES(:target,:gang,:rank,:now) ON CONFLICT(account_id) DO UPDATE SET
