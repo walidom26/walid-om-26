@@ -62,11 +62,15 @@ static func _add_separate_custody_wings(root: Node3D, offset: Vector3) -> void:
         _box(root, wing_name + "CustodyOuterWall", offset + Vector3(center_x + (6.1 if wing == 0 else -6.1),1.8,-10.5), Vector3(0.28,3.6,7.0), GUARD, true)
         _box(root, wing_name + "CustodyDivider", offset + Vector3(center_x,1.8,-10.5), Vector3(0.20,3.6,6.8), GUARD, true)
         _box(root, wing_name + "CustodyFrontLintel", offset + Vector3(center_x,3.35,-7.0), Vector3(12.2,0.5,0.25), GOLD, true)
+        var front_bar_count := 0
         for bar_index in range(17):
             var bar_x := center_x - 5.8 + float(bar_index) * 0.72
-            var is_gate_gap := bar_index in [3,12]
-            if not is_gate_gap:
-                _box(root, wing_name + "CustodyFrontBar", offset + Vector3(bar_x,1.65,-7.0), Vector3(0.11,3.0,0.11), GOLD, true)
+            if bar_index != 3 and bar_index != 12:
+                var bar_name := wing_name + "CustodyFrontBar_%02d" % bar_index
+                _box(root, bar_name, offset + Vector3(bar_x,1.65,-7.0), Vector3(0.11,3.0,0.11), GOLD, true)
+                front_bar_count += 1
+        if front_bar_count != 15:
+            push_error("[GuardFacilities] %s custody frontage expected 15 bars, built %d" % [wing_name, front_bar_count])
         _box(root, wing_name + "CustodyCellBench", offset + Vector3(center_x - 3.0,0.65,-12.8), Vector3(3.8,0.7,0.9), Color(0.22,0.25,0.25), false)
         _box(root, wing_name + "CustodyCellBench", offset + Vector3(center_x + 3.0,0.65,-12.8), Vector3(3.8,0.7,0.9), Color(0.22,0.25,0.25), false)
         _label(root, offset + Vector3(center_x,2.7,-13.2), "حجز مدني" if wing == 0 else "حجز حكومي", 18, Color(0.96,0.88,0.67))
@@ -125,9 +129,28 @@ static func _marker(root:Node3D,points:Array[Dictionary],pos:Vector3,title:Strin
     INTERACTION_ZONE_CATALOG.make_custom_zone(root, "GuardInteraction_" + action + "_" + str(points.size()), title, action, Color("#2B303A"), faction_id, minimum_rank, permission_key, pos, payload, "G")
     points.append({"position":pos,"title":title,"action":action})
 static func _box(root:Node3D,n:String,pos:Vector3,size:Vector3,color:Color,collision:bool)->void:
-    var body:=StaticBody3D.new() if collision else Node3D.new(); body.name=n; body.position=pos
-    var mi:=MeshInstance3D.new(); var mesh:=BoxMesh.new(); mesh.size=size; mi.mesh=mesh; var mat:=StandardMaterial3D.new(); mat.albedo_color=color; mat.roughness=0.44; mi.material_override=mat; body.add_child(mi)
-    if collision: var shape:=CollisionShape3D.new(); var box:=BoxShape3D.new(); box.size=size; shape.shape=box; body.add_child(shape)
+    var body: Node3D
+    if collision:
+        body = StaticBody3D.new()
+    else:
+        body = Node3D.new()
+    body.name = n
+    body.position = pos
+    var mesh_instance := MeshInstance3D.new()
+    var mesh := BoxMesh.new()
+    mesh.size = size
+    mesh_instance.mesh = mesh
+    var material := StandardMaterial3D.new()
+    material.albedo_color = color
+    material.roughness = 0.44
+    mesh_instance.material_override = material
+    body.add_child(mesh_instance)
+    if collision:
+        var collision_shape := CollisionShape3D.new()
+        var box_shape := BoxShape3D.new()
+        box_shape.size = size
+        collision_shape.shape = box_shape
+        body.add_child(collision_shape)
     root.add_child(body)
 static func _label(root:Node3D,pos:Vector3,text:String,size:int,color:Color)->void:
     var label:=Label3D.new(); label.text=text; label.position=pos; label.font_size=size; label.outline_size=5; label.modulate=color; root.add_child(label)
