@@ -1633,3 +1633,45 @@ func fetch_v53_public_businesses() -> Error:
 
 func fetch_v53_business_locations() -> Error:
     return _send("v53_business_locations", "/v53/businesses/locations", HTTPClient.METHOD_GET, {}, true)
+
+
+
+# V64 gang headquarters, shared wallets, rank capabilities and room entry.
+func v64_gang_catalog() -> Error:
+    return _send("v64_gang_catalog", "/v64/gangs/catalog", HTTPClient.METHOD_GET, {}, true)
+
+func v64_gang_me() -> Error:
+    return _send("v64_gang_me", "/v64/gangs/me", HTTPClient.METHOD_GET, {}, true)
+
+func v64_gang_enter() -> Error:
+    return _send("v64_gang_entry", "/v64/gangs/entry", HTTPClient.METHOD_POST, {}, true)
+
+func v64_gang_top(limit: int = 50) -> Error:
+    return _send("v64_gang_top", "/v64/gangs/top?limit=" + str(clampi(limit, 1, 100)), HTTPClient.METHOD_GET, {}, true)
+
+func v64_gang_boards(limit: int = 20) -> Error:
+    return _send("v64_gang_boards", "/v64/gangs/boards?limit=" + str(clampi(limit, 1, 100)), HTTPClient.METHOD_GET, {}, true)
+
+func v64_gang_deposit(amount: int, reference: String) -> Error:
+    if amount <= 0 or amount > 1000000 or reference.strip_edges().length() < 12:
+        return ERR_INVALID_PARAMETER
+    return _send("v64_gang_deposit", "/v64/gangs/treasury/deposit", HTTPClient.METHOD_POST, {"amount":amount,"reference":reference}, true)
+
+func v64_gang_change_rank(target_account_id: int, rank: String, reason: String) -> Error:
+    if target_account_id <= 0 or not ["leader", "deputy", "commander", "coordinator", "fighter", "recruit"].has(rank) or reason.strip_edges().length() < 5:
+        return ERR_INVALID_PARAMETER
+    return _send("v64_gang_rank_change", "/v64/gangs/members/rank", HTTPClient.METHOD_POST, {"target_account_id":target_account_id,"rank":rank,"reason":reason.strip_edges()}, true)
+
+func v64_gang_shop() -> Error:
+    return _send("v64_gang_shop", "/v64/gangs/shop", HTTPClient.METHOD_GET, {}, true)
+
+func v64_gang_purchase(item_key: String, reference: String) -> Error:
+    if item_key.strip_edges().length() < 3 or reference.strip_edges().length() < 12:
+        return ERR_INVALID_PARAMETER
+    return _send("v64_gang_purchase", "/v64/gangs/shop/purchase", HTTPClient.METHOD_POST, {"item_key":item_key,"reference":reference}, true)
+
+func v64_gang_ledger(limit: int = 50) -> Error:
+    return _send("v64_gang_ledger", "/v64/gangs/ledger?limit=" + str(clampi(limit, 1, 100)), HTTPClient.METHOD_GET, {}, true)
+
+func v64_gang_activity_sites() -> Error:
+    return _send("v64_gang_activity_sites", "/v64/gangs/activity-sites", HTTPClient.METHOD_GET, {}, true)
