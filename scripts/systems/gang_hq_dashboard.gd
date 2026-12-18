@@ -199,7 +199,8 @@ func _build_ui() -> void:
 		["اعتماد النتيجة بعد انتهاء الحرب", "war_finalize"],
 		["تحديث طلبات الخزنة", "treasury_refresh"],
 		["اعتماد طلب السحب", "treasury_approve"],
-		["إلغاء طلب السحب", "treasury_cancel"]
+		["إلغاء طلب السحب", "treasury_cancel"],
+		["رفض طلب السحب", "treasury_reject"]
 	]:
 		var b := _button(spec[0], spec[1])
 		grid.add_child(b)
@@ -248,6 +249,9 @@ func _on_action(action: String) -> void:
 		"treasury_cancel":
 			var cancel_id := _read_positive_id(_treasury_request_id, "أدخل رقم طلب السحب.")
 			if cancel_id > 0: ApiClient.cancel_v79_treasury_request(cancel_id)
+		"treasury_reject":
+			var reject_id := _read_positive_id(_treasury_request_id, "أدخل رقم طلب السحب.")
+			if reject_id > 0: ApiClient.reject_v79_treasury_request(reject_id)
 		"store_outfit":
 			ApiClient.purchase_v73_gang_item("gang_outfit")
 		"store_ammo":
@@ -449,10 +453,17 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 		"v79_treasury_list":
 			var requests: Array = payload.get("requests", []) if payload.get("requests", []) is Array else []
 			var pending := 0
+			var request_lines: Array[String] = []
 			for request in requests:
-				if str(request.get("status", "")) == "pending": pending += 1
-			_status.text = "خزنة العصابة: %s | الطلبات المعلقة: %d | إجمالي السجلات المعروضة: %d" % [
-				str(payload.get("treasury_cash", 0)), pending, requests.size()]
+				var state := str(request.get("status", ""))
+				if state == "pending": pending += 1
+				if request_lines.size() < 5:
+					request_lines.append("#%s | %s | %s | %s" % [
+						str(request.get("id", "—")), str(request.get("amount", 0)),
+						state, str(request.get("reason", ""))])
+			_status.text = "خزنة العصابة: %s | الطلبات المعلقة: %d | السجلات: %d\n%s" % [
+				str(payload.get("treasury_cash", 0)), pending, requests.size(),
+				"\n".join(request_lines)]
 		"v79_treasury_approve":
 			_status.text = "تم اعتماد الطلب #%s وصرف %s إلى صاحبه. رصيد الخزنة: %s" % [
 				str(payload.get("request_id", "—")), str(payload.get("amount", "—")),
@@ -460,6 +471,9 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 			ApiClient.fetch_v79_treasury_requests()
 		"v79_treasury_cancel":
 			_status.text = "تم إلغاء طلب السحب #%s." % str(payload.get("request_id", "—"))
+			ApiClient.fetch_v79_treasury_requests()
+		"v79_treasury_reject":
+			_status.text = "تم رفض طلب السحب #%s وتسجيل القرار في سجل العصابة." % str(payload.get("request_id", "—"))
 			ApiClient.fetch_v79_treasury_requests()
 		"v73_gang_store_purchase":
 			_status.text = "تم الشراء وإضافة العنصر إلى مخزون العصابة."
