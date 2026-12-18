@@ -30,7 +30,7 @@ def setup():
     with SessionLocal() as db:
         db.execute(text("""INSERT INTO v24_gang_members (gang_id,account_id,rank,joined_at,active)
             VALUES(:gang,:driver,'member',:now,1)"""),{"gang":gang_id,"driver":driver_id,"now":int(time.time())})
-        vehicle = OwnedVehicle(owner_account_id=owner_id,model_id="sedan_executive",
+        vehicle = OwnedVehicle(owner_account_id=owner_id,model_id="luxury_sedan",
             display_name="Executive Sedan",plate=f"V83{_case:04d}",stored=True,health=1000,
             fuel=100.0,lease_until=0)
         db.add(vehicle);db.flush();vehicle_id=int(vehicle.id)
