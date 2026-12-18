@@ -129,3 +129,7 @@ print("PASS: V29 presentation binds the requested document type before audit and
 assert 'document.get("property_ownership", document.get("ownership", {}))' in ui
 assert 'document.get("vehicle_specs", document.get("selected_vehicle", {}))' in ui
 print("PASS: document wallet renders the scoped ownership and vehicle response shapes")
+
+assert 'var selected_type := types[_document_type.selected]' in ui
+assert 'selected_type == "vehicle_specs" and is_instance_valid(_vehicle_id)' in ui
+print("PASS: UI omits vehicle IDs for non-vehicle document requests")
