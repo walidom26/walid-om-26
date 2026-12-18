@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.v64_gang_system import (
     GangBase, GangRoom, GangWallet, GangLedger, RANKS, CAPABILITIES,
-    ACTIVITY_SITES, assign_room_and_wallet,
+    ACTIVITY_SITES, assign_room_and_wallet, calculate_training_award,
 )
 
 
@@ -65,3 +65,13 @@ def test_six_rank_capabilities_and_separate_activity_sites():
     assert "treasury.manage" not in CAPABILITIES["recruit"]
     assert set(ACTIVITY_SITES) == {"industrial_complex", "smuggling_route", "resource_yard"}
     assert not (set(ACTIVITY_SITES) & {"mountain", "city", "port"})
+
+
+
+def test_training_award_is_time_bounded_and_daily_cap_is_enforced():
+    assert calculate_training_award(60, 0) == (1, 0)
+    assert calculate_training_award(600, 4) == (10, 2)
+    assert calculate_training_award(1800, 18) == (2, 1)
+    assert calculate_training_award(1200, 20) == (0, 0)
+    with pytest.raises(ValueError):
+        calculate_training_award(29, 0)
