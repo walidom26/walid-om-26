@@ -4846,7 +4846,7 @@ def v22_accept_rent(property_id:int,rental_id:int,data:V22AcceptRentIn,account:A
 def v22_set_door(property_id:int,data:V22DoorIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     prop=db.get(OwnedProperty,property_id)
     if not prop: raise HTTPException(404,"Property not found")
-    facility=db.execute(text("SELECT gang_id,status FROM v84_gang_facilities WHERE property_id=:property"),
+    facility=db.execute(text("SELECT gang_id,status,owner_id FROM v84_gang_facilities WHERE property_id=:property"),
         {"property":property_id}).mappings().first()
     if facility and facility["status"]=="active":
         if int(prop.owner_account_id)!=int(facility["owner_id"]):

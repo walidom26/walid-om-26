@@ -187,6 +187,23 @@ def test_legacy_guest_key_cannot_bypass_active_gang_facility_gate():
     assert response.status_code == 403
 
 
+def test_legacy_door_management_checks_facility_owner_and_rank():
+    _, leader, member_id, captain, _, _, _, property_id = setup_facility()
+    request_and_approve(leader, property_id)
+    allowed = client.post(f"/v22/properties/{property_id}/doors", headers=captain, json={
+        "door_key": "side_gate", "locked": False
+    })
+    assert allowed.status_code == 200, allowed.text
+    with SessionLocal() as db:
+        db.execute(text("UPDATE v73_gang_rank_assignments SET rank_key='recruit' WHERE account_id=:member"),
+            {"member": member_id})
+        db.commit()
+    denied = client.post(f"/v22/properties/{property_id}/doors", headers=captain, json={
+        "door_key": "vault", "locked": True
+    })
+    assert denied.status_code == 403, denied.text
+
+
 def test_recruit_cannot_manage_facility_door_or_audit():
     _, leader, member_id, member_headers, _, _, _, property_id = setup_facility()
     request_and_approve(leader, property_id)
