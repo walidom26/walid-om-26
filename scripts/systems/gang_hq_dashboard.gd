@@ -243,10 +243,14 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 		return
 	match operation:
 		"v73_gang_hq_state":
-			_status.text = "العصابة: %s | المقر %s | الغرفة %s\nالرتبة: %s | الأعضاء: %s" % [
+			var members: Array = payload.get("members", []) if payload.get("members", []) is Array else []
+			var member_lines: Array[String] = []
+			for member in members.slice(0, 5):
+				member_lines.append("#%s — %s" % [str(member.get("account_id", "?")), str(member.get("rank", "member"))])
+			_status.text = "العصابة: %s | المقر %s | الغرفة %s\nرتبتك: %s | الأعضاء: %s\n%s" % [
 				str(payload.get("gang_name", "—")), str(payload.get("hq_no", "—")),
 				str(payload.get("room_no", "—")), str(payload.get("rank", "—")),
-				str((payload.get("members", []) as Array).size())]
+				str(members.size()), " | ".join(member_lines)]
 		"v73_gang_active_activity":
 			if bool(payload.get("active", false)):
 				_activity_id = int(payload.get("activity_id", 0))
