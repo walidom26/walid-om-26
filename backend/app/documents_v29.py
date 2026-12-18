@@ -13,7 +13,7 @@ FACTIONS = {"police", "army", "republican_guard", "ems"}
 
 def register_v29(app, engine, current_account, db_dep, Profile, FactionMembership,
                  FactionActionLog, FactionLeave, OwnedVehicle, OwnedProperty,
-                 BusinessOwnership, PlayerLicense, PlayerState):
+                 BusinessOwnership, PlayerLicense, PlayerState, FactionMemberUnit):
     serial = "SERIAL" if engine.dialect.name == "postgresql" else "INTEGER"
     with engine.begin() as conn:
         conn.execute(text(f"""CREATE TABLE IF NOT EXISTS v29_document_requests (
@@ -47,6 +47,9 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
     class PresentIn(BaseModel):
         document_type: str = Field(pattern="^(identity|driving_license|vehicle_specs|work_record|property_ownership)$")
         vehicle_id: int | None = Field(default=None, gt=0)
+
+    class ResignIn(BaseModel):
+        reason: str = Field(min_length=5, max_length=300)
 
     def _profile(db, account_id):
         profile = db.get(Profile, account_id)
@@ -237,6 +240,27 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
     @app.get("/v29/documents/me")
     def v29_document_wallet(account=Depends(current_account), db=Depends(db_dep)):
         return {"success": True, "documents": _wallet(db, account.id)}
+
+    @app.post("/v29/factions/resign")
+    def v29_faction_resign(data: ResignIn, account=Depends(current_account), db=Depends(db_dep)):
+        member = _member(db, account.id)
+        if not member:
+            raise HTTPException(409, "لا توجد عضوية فصيل نشطة")
+        faction_id = member.faction_id
+        now = int(time.time())
+        reason = data.reason.strip()
+        db.add(FactionActionLog(account_id=account.id, faction_id=faction_id,
+            action_key="faction.member.resign", target_account_id=account.id,
+            details=f"reason={reason};exit_type=resignation"))
+        unit = db.get(FactionMemberUnit, account.id)
+        if unit:
+            db.delete(unit)
+        profile = _profile(db, account.id)
+        profile.faction = "Civilian"
+        db.delete(member)
+        db.commit()
+        return {"success": True, "faction_id": faction_id, "exit_type": "resignation",
+                "exited_at": now, "reason": reason}
 
     @app.post("/v29/documents/present")
     def v29_present_document(data: PresentIn, account=Depends(current_account), db=Depends(db_dep)):
