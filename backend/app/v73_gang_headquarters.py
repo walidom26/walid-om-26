@@ -201,6 +201,12 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
         if security and int(security["lockdown"]) == 1:
             raise HTTPException(423, "Gang headquarters is under security lockdown")
         result = payload(db, gang)
+        # V84 is enforced at the actual teleport endpoint, not just in the UI.
+        from app.v84_gang_facility_access import authorize_facility_access
+        decision = authorize_facility_access(db, gang["gang_id"], account.id,
+            "hq_entry", "door_hq_entry")
+        if not decision["allowed"]:
+            raise HTTPException(403, "Gang HQ entry denied by V84 facility policy")
         db.commit()
         return {"success": True, "destination": result}
 
