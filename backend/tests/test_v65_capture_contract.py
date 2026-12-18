@@ -111,3 +111,15 @@ def test_periodic_and_surprise_payouts_follow_the_control_owner_at_the_correct_t
     assert "pay_periodic_due(db, previous_state, clock())" in backend
     assert "CaptureEvent.captured_at <= surprise.due_at" in backend
     assert "owner_event.gang_id" in backend
+
+
+
+def test_three_pve_activity_sites_are_physically_separate_from_public_capture_zones():
+    world = (ROOT / "scripts/world_expansion.gd").read_text(encoding="utf-8")
+    backend = (ROOT / "backend/app/v64_gang_system.py").read_text(encoding="utf-8")
+    assert "func _create_gang_activity_sites()" in world
+    assert '"industrial_complex"' in world and '"smuggling_route"' in world and '"resource_yard"' in world
+    assert 'root.set_meta("public_capture_point", false)' in world
+    assert 'root.set_meta("gang_influence_point", false)' in world
+    assert '"gang_diamond_buyer"' in world
+    assert "3400.0" in backend and "2400.0" in backend
