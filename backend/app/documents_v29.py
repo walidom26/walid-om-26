@@ -175,6 +175,9 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
                 except (TypeError, ValueError):
                     initial = 0
                 career = new_career(fid, stamp, initial)
+                ranks = faction_catalog.get(fid, {}).get("ranks", []) if isinstance(faction_catalog, dict) else []
+                career["initial_rank_name"] = ranks[initial] if 0 <= initial < len(ranks) else None
+                career["highest_rank_name"] = career["initial_rank_name"]
                 career["active"] = True
                 career["events"].append({"type": "join", "date": stamp, "reason": data.get("reason", "")})
                 active_by_faction[fid] = career
@@ -206,6 +209,8 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
                 if new_rank is not None:
                     career["current_rank"] = new_rank
                     career["highest_rank"] = max(int(career["highest_rank"]), new_rank)
+                    ranks = faction_catalog.get(fid, {}).get("ranks", []) if isinstance(faction_catalog, dict) else []
+                    career["highest_rank_name"] = ranks[career["highest_rank"]] if 0 <= career["highest_rank"] < len(ranks) else None
             elif any(token in action for token in ("reprimand", "discipline", "punish", "fine", "suspend")):
                 career["penalties"].append({"action": log.action_key, "details": details, "date": stamp})
             elif any(token in action for token in ("resign", "expel", "dismiss", "permanent_expel", "transfer", "leave")):
