@@ -1116,6 +1116,134 @@
         0,
         1076
       ]
+    },
+    {
+      "id": "gang_hq_07",
+      "name_ar": "المقر الفرعي للعصابة 7",
+      "role": "Gang Satellite Outpost 07",
+      "district": "الحي الصناعي الشرقي",
+      "position": [
+        3900,
+        0,
+        -1600
+      ],
+      "category": "gang_headquarters",
+      "models": [],
+      "features": [
+        "مبنى مستقل فرعي",
+        "موقف سيارات خارجي خاص بثلاثة أماكن",
+        "نقطة انتشار وأنشطة للعصابة",
+        "لا يحجز غرفة من نظام الغرف الرئيسية"
+      ],
+      "building_position": [
+        3900,
+        0,
+        -1600
+      ],
+      "entry_position": [
+        3900,
+        0,
+        -1582
+      ],
+      "asset": "external/cc0_buildings/art_deco_skyscraper.glb",
+      "headquarters_type": "satellite_outpost",
+      "private_room_count": 0
+    },
+    {
+      "id": "gang_hq_08",
+      "name_ar": "المقر الفرعي للعصابة 8",
+      "role": "Gang Satellite Outpost 08",
+      "district": "الحي التجاري الشرقي",
+      "position": [
+        3900,
+        0,
+        800
+      ],
+      "category": "gang_headquarters",
+      "models": [],
+      "features": [
+        "مبنى مستقل فرعي",
+        "موقف سيارات خارجي خاص بثلاثة أماكن",
+        "نقطة انتشار وأنشطة للعصابة",
+        "لا يحجز غرفة من نظام الغرف الرئيسية"
+      ],
+      "building_position": [
+        3900,
+        0,
+        800
+      ],
+      "entry_position": [
+        3900,
+        0,
+        818
+      ],
+      "asset": "external/cc0_buildings/glass_skyscraper_tower.glb",
+      "headquarters_type": "satellite_outpost",
+      "private_room_count": 0
+    },
+    {
+      "id": "gang_hq_09",
+      "name_ar": "المقر الفرعي للعصابة 9",
+      "role": "Gang Satellite Outpost 09",
+      "district": "الضواحي الغربية الجنوبية",
+      "position": [
+        -3900,
+        0,
+        2800
+      ],
+      "category": "gang_headquarters",
+      "models": [],
+      "features": [
+        "مبنى مستقل فرعي",
+        "موقف سيارات خارجي خاص بثلاثة أماكن",
+        "نقطة انتشار وأنشطة للعصابة",
+        "لا يحجز غرفة من نظام الغرف الرئيسية"
+      ],
+      "building_position": [
+        -3900,
+        0,
+        2800
+      ],
+      "entry_position": [
+        -3900,
+        0,
+        2818
+      ],
+      "asset": "external/cc0_buildings/hotel_building.glb",
+      "headquarters_type": "satellite_outpost",
+      "private_room_count": 0
+    },
+    {
+      "id": "gang_hq_10",
+      "name_ar": "المقر الفرعي للعصابة 10",
+      "role": "Gang Satellite Outpost 10",
+      "district": "الضواحي الجنوبية",
+      "position": [
+        1200,
+        0,
+        -3900
+      ],
+      "category": "gang_headquarters",
+      "models": [],
+      "features": [
+        "مبنى مستقل فرعي",
+        "موقف سيارات خارجي خاص بثلاثة أماكن",
+        "نقطة انتشار وأنشطة للعصابة",
+        "لا يحجز غرفة من نظام الغرف الرئيسية"
+      ],
+      "building_position": [
+        1200,
+        0,
+        -3900
+      ],
+      "entry_position": [
+        1200,
+        0,
+        -3882
+      ],
+      "asset": "external/cc0_buildings/mid_rise_office_building.glb",
+      "headquarters_type": "satellite_outpost",
+      "private_room_count": 0
     }
   ]
 }
