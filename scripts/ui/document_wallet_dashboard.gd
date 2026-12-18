@@ -3,7 +3,8 @@ extends CanvasLayer
 var _panel: PanelContainer
 var _body: VBoxContainer
 var _status: Label
-var _target_id: LineEdit
+var _target_select: OptionButton
+var _nearby_players: Dictionary = {}
 var _vehicle_id: LineEdit
 var _document_type: OptionButton
 var _wallet: Dictionary = {}
@@ -13,6 +14,9 @@ var _outgoing: Array = []
 func _ready() -> void:
     layer = 38
     ApiClient.request_finished.connect(_on_request_finished)
+    ApiClient.live_player_update.connect(_on_remote_player_update)
+    ApiClient.live_player_avatar.connect(_on_remote_player_avatar)
+    ApiClient.world_player_left.connect(_on_remote_player_left)
     _build()
     refresh()
 
@@ -153,10 +157,9 @@ func _render() -> void:
             button.pressed.connect(func(): _present_vehicle(int(vehicle.get("id", 0))))
             _body.add_child(button)
     _heading("طلب وثيقة من لاعب")
-    _target_id = LineEdit.new()
-    _target_id.placeholder_text = "رقم اللاعب القريب"
-    _target_id.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
-    _body.add_child(_target_id)
+    _target_select = OptionButton.new()
+    _body.add_child(_target_select)
+    _refresh_nearby_options()
     _document_type = OptionButton.new()
     for item in ["بطاقة التعريف", "رخصة السياقة", "مواصفات المركبة", "دفتر سجل العمل", "بطاقة الممتلكات"]:
         _document_type.add_item(item)
@@ -213,9 +216,9 @@ func _render_document(document: Dictionary, kind: String) -> void:
         _add_label(str(document.get("driving_license", [])))
 
 func _send_request() -> void:
-    var target := int(_target_id.text) if is_instance_valid(_target_id) else 0
+    var target := int(_target_select.get_item_metadata(_target_select.selected)) if is_instance_valid(_target_select) and _target_select.item_count > 0 else 0
     if target <= 0:
-        _status.text = "أدخل رقم اللاعب المستهدف."
+        _status.text = "لا يوجد لاعب قريب ضمن مترين. اقترب منه أولاً."
         return
     var types := ["identity", "driving_license", "vehicle_specs", "work_record", "property_ownership"]
     var vehicle_id := int(_vehicle_id.text) if is_instance_valid(_vehicle_id) else 0
@@ -251,3 +254,51 @@ func _document_ar(kind: String) -> String:
     return {"identity":"بطاقة التعريف", "driving_license":"رخصة السياقة",
         "vehicle_specs":"مواصفات المركبة", "work_record":"دفتر سجل العمل",
         "property_ownership":"بطاقة الممتلكات"}.get(kind, kind)
+
+
+func _on_remote_player_update(account_id: int, position: Vector3, _heading: float, _animation_state: String) -> void:
+    var local_player := get_tree().get_first_node_in_group("local_player") as Node3D
+    if not is_instance_valid(local_player) or account_id <= 0:
+        return
+    var distance := local_player.global_position.distance_to(position)
+    if distance <= 2.0:
+        var entry: Dictionary = _nearby_players.get(account_id, {})
+        entry["position"] = position
+        entry["distance"] = distance
+        if not entry.has("name"):
+            entry["name"] = "لاعب #%d" % account_id
+        _nearby_players[account_id] = entry
+    else:
+        _nearby_players.erase(account_id)
+    _refresh_nearby_options()
+
+func _on_remote_player_avatar(account_id: int, avatar: Dictionary) -> void:
+    if not _nearby_players.has(account_id):
+        return
+    var entry: Dictionary = _nearby_players[account_id]
+    entry["name"] = str(avatar.get("display_name", avatar.get("name", "لاعب #%d" % account_id)))
+    _nearby_players[account_id] = entry
+    _refresh_nearby_options()
+
+func _on_remote_player_left(account_id: int) -> void:
+    _nearby_players.erase(account_id)
+    _refresh_nearby_options()
+
+func _refresh_nearby_options() -> void:
+    if not is_instance_valid(_target_select):
+        return
+    var previous := 0
+    if _target_select.item_count > 0 and _target_select.selected >= 0:
+        previous = int(_target_select.get_item_metadata(_target_select.selected))
+    _target_select.clear()
+    _target_select.add_item("اختر لاعباً قريباً (≤ 2 متر)")
+    _target_select.set_item_metadata(0, 0)
+    var ids: Array = _nearby_players.keys()
+    ids.sort()
+    for account_id in ids:
+        var entry: Dictionary = _nearby_players[account_id]
+        var index := _target_select.item_count
+        _target_select.add_item("%s — %.1f م" % [str(entry.get("name", "لاعب")), float(entry.get("distance", 0.0))])
+        _target_select.set_item_metadata(index, int(account_id))
+        if int(account_id) == previous:
+            _target_select.select(index)
