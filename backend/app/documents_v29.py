@@ -13,7 +13,7 @@ FACTIONS = {"police", "army", "republican_guard"}
 
 def register_v29(app, engine, current_account, db_dep, Profile, FactionMembership,
                  FactionActionLog, FactionLeave, OwnedVehicle, OwnedProperty,
-                 BusinessOwnership, PlayerLicense):
+                 BusinessOwnership, PlayerLicense, PlayerState):
     serial = "SERIAL" if engine.dialect.name == "postgresql" else "INTEGER"
     with engine.begin() as conn:
         conn.execute(text(f"""CREATE TABLE IF NOT EXISTS v29_document_requests (
@@ -201,6 +201,15 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
             raise HTTPException(400, "Cannot request your own document")
         if not db.get(Profile, data.target_account_id):
             raise HTTPException(404, "Target character not found")
+        officer_state = db.get(PlayerState, account.id)
+        target_state = db.get(PlayerState, data.target_account_id)
+        if not officer_state or not target_state:
+            raise HTTPException(409, "Both players must have an active world position")
+        distance = ((officer_state.x - target_state.x) ** 2 +
+                    (officer_state.y - target_state.y) ** 2 +
+                    (officer_state.z - target_state.z) ** 2) ** 0.5
+        if distance > 2.0:
+            raise HTTPException(403, "Target player must be within 2 metres")
         if data.document_type == "work_record":
             target_member = _member(db, data.target_account_id)
             if not target_member or target_member.faction_id in ("", "civilian", "gang"):
