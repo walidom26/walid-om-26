@@ -24,6 +24,8 @@ HQ_ENTRANCES = {
     6: (-2320.0, -2308.8),
 }
 INTRUSION_RADIUS_METERS = 5.5
+INTRUSION_VERTICAL_TOLERANCE_METERS = 2.5
+INTRUSION_ENTRY_CENTER_Y = 0.8
 INTRUSION_COOLDOWN_SECONDS = 30
 
 
@@ -265,9 +267,11 @@ def register_v76_gang_security(app, engine, current_account, db_dep):
     last_presence_check: dict[int, float] = {}
     presence_lock = Lock()
 
-    def record_presence(account_id: int, x: float, z: float):
+    def record_presence(account_id: int, x: float, y: float, z: float):
         """Called only with server-accepted WebSocket positions; returns a newly logged intrusion or None."""
-        if not all(math.isfinite(float(v)) for v in (x, z)):
+        if not all(math.isfinite(float(v)) for v in (x, y, z)):
+            return None
+        if abs(float(y) - INTRUSION_ENTRY_CENTER_Y) > INTRUSION_VERTICAL_TOLERANCE_METERS:
             return None
         candidate_hq = None
         for hq_no, target in HQ_ENTRANCES.items():
