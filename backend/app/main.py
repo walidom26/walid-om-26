@@ -189,6 +189,11 @@ def _can_use_property(db: Session, property_row: OwnedProperty, account_id: int)
     if _property_rank(db, property_row, account_id):
         return True
     if str(getattr(property_row, "owner_type", "player")) == "gang":
+        membership = db.execute(text("""SELECT active FROM v24_gang_members
+            WHERE gang_id=:gang AND account_id=:account"""),
+            {"gang":property_row.owner_gang_id,"account":account_id}).mappings().first()
+        if membership and not bool(membership["active"]):
+            return False
         guest = db.execute(text("""SELECT id FROM property_access
             WHERE property_id=:property AND account_id=:account"""),
             {"property":property_row.id,"account":account_id}).first()
@@ -4936,7 +4941,9 @@ def v22_set_door(property_id:int,data:V22DoorIn,account:Account=Depends(current_
 @app.get("/v22/properties/{property_id}/doors")
 def v22_list_doors(property_id:int,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     prop=db.get(OwnedProperty,property_id)
-    permitted=prop and (_can_use_property(db,prop,account.id) or db.scalar(select(PropertyAccess).where(PropertyAccess.property_id==property_id,PropertyAccess.account_id==account.id)))
+    permitted=prop and (_can_use_property(db,prop,account.id) or (
+        prop.owner_type != "gang" and db.scalar(select(PropertyAccess).where(
+            PropertyAccess.property_id==property_id,PropertyAccess.account_id==account.id))))
     if not permitted: raise HTTPException(403,"Property access denied")
     rows=db.scalars(select(V22PropertyDoor).where(V22PropertyDoor.property_id==property_id)).all()
     return [{"door_key":r.door_key,"locked":r.locked} for r in rows]
