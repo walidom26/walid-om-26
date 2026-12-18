@@ -5,12 +5,14 @@ This module is additive. It deliberately keeps V24 reputation semantics untouche
 from __future__ import annotations
 
 import time
+from datetime import datetime, timedelta, timezone
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import Integer, String, UniqueConstraint, select, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
+GAME_TZ = timezone(timedelta(hours=1))
 HQ_COUNT = 6
 ROOMS_PER_HQ = 6
 ROOM_FEATURES = [
@@ -424,7 +426,7 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
             session.status = "expired"
             db.commit()
             raise HTTPException(409, "Training session expired")
-        day_key = time.strftime("%Y-%m-%d", time.gmtime(now()))
+        day_key = datetime.fromtimestamp(now(), timezone.utc).astimezone(GAME_TZ).date().isoformat()
         daily = db.scalar(select(GangTraining).where(
             GangTraining.account_id == account.id, GangTraining.day_key == day_key
         ).with_for_update())
