@@ -4,14 +4,7 @@ extends CanvasLayer
 
 const PROPERTY_SYSTEM = preload("res://scripts/systems/property_system.gd")
 
-const OFFERS := [
-    {"id":"APT_DOWNTOWN_01","name":"شقة رويال — وسط المدينة","area":"وسط المدينة","kind":"شقة فاخرة","price":850000,"size":"145 م²","rooms":"3 غرف"},
-    {"id":"APT_BUSINESS_02","name":"شقة بريميوم — الحي التجاري","area":"الحي التجاري","kind":"شقة تنفيذية","price":1120000,"size":"180 م²","rooms":"4 غرف"},
-    {"id":"VILLA_ROYAL_01","name":"فيلا رويال — الحي الراقي","area":"الحي الراقي","kind":"فيلا مستقلة","price":2500000,"size":"420 م²","rooms":"6 غرف"},
-    {"id":"SHOP_COMMERCIAL_01","name":"محل تجاري — الشارع الرئيسي","area":"المنطقة التجارية","kind":"محل تجاري","price":1200000,"size":"95 م²","rooms":"واجهة + مخزن"},
-    {"id":"OFFICE_EXEC_01","name":"مكتب تنفيذي — أبراج الأعمال","area":"حي الأعمال","kind":"مكتب فاخر","price":950000,"size":"120 م²","rooms":"3 مكاتب"}
-]
-
+var _offers: Array[Dictionary] = []
 var _root: Node
 var _panel: PanelContainer
 var _content: VBoxContainer
@@ -20,6 +13,7 @@ var _tab := "market"
 
 func configure(game_root: Node) -> void:
     _root = game_root
+    _offers = PROPERTY_SYSTEM.get_catalog()
     layer = 35
     _build()
 
@@ -117,7 +111,7 @@ func _refresh() -> void:
 
 func _build_market() -> void:
     _heading("معرض العقارات | أسعار ثابتة من كتالوج المدينة")
-    for offer in OFFERS:
+    for offer in _offers:
         var card := PanelContainer.new()
         card.add_theme_stylebox_override("panel", _card_style())
         _content.add_child(card)
