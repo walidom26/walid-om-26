@@ -231,12 +231,18 @@ func _build_owned() -> void:
             var create_bill := Button.new()
             create_bill.text = "إصدار فاتورة الخدمات"
             create_bill.pressed.connect(func():
+                var electricity_text := electricity_input.text.strip_edges()
+                var water_text := water_input.text.strip_edges()
+                var service_text := service_input.text.strip_edges()
+                if not electricity_text.is_valid_int() or not water_text.is_valid_int() or (not service_text.is_empty() and not service_text.is_valid_int()):
+                    _set_status("أدخل أرقاماً صحيحة في خانات الفاتورة.")
+                    return
                 var result: Dictionary = GameCore.create_property_utility_bill(
                     str(property.get("id", "")),
                     period_input.text.strip_edges(),
-                    int(electricity_input.text),
-                    int(water_input.text),
-                    int(service_input.text)
+                    int(electricity_text),
+                    int(water_text),
+                    int(service_text) if not service_text.is_empty() else 0
                 )
                 _set_status("تم إصدار الفاتورة: WC$ %s" % _format_money(int(result.get("total", 0))) if bool(result.get("ok", false)) else "تعذر إصدار الفاتورة: " + _reason_ar(str(result.get("reason", "unknown"))))
                 _refresh()
@@ -540,6 +546,8 @@ func _reason_ar(reason: String) -> String:
         "property_in_use": return "العقار مشغول ولا يمكن عرضه للبيع."
         "already_paid": return "الفاتورة مدفوعة مسبقاً."
         "invalid_bill": return "مبالغ الفاتورة غير صالحة؛ أدخل مبلغاً موجباً دون قيم سالبة."
+        "invalid_bill_period": return "صيغة الفترة غير صحيحة. استخدم YYYY-MM وشهراً من 01 إلى 12."
+        "invalid_account_balance": return "بيانات الرصيد غير صالحة؛ راجع حسابك."
         "bill_limit": return "إجمالي الفاتورة يتجاوز الحد المسموح."
         "permission_denied": return "ليست لديك صلاحية تنفيذ هذا الإجراء."
         "bill_not_found": return "الفاتورة غير موجودة."
