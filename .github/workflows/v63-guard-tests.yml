@@ -80,6 +80,12 @@ on:
   pull_request:
     paths:
       - "backend/app/main.py"
+      - "backend/app/v24_systems.py"
+      - "backend/app/v73_gang_headquarters.py"
+      - "backend/app/v80_gang_membership.py"
+      - "backend/tests/test_v73_gang_headquarters.py"
+      - "backend/tests/v24_test.py"
+      - "backend/tests/test_v80_gang_membership.py"
       - "scripts/main.gd"
       - "scripts/district_builder.gd"
       - "scripts/systems/api_client.gd"
