@@ -32,7 +32,7 @@ PUBLIC_CAPTURE_REWARDS = {
 GOVERNMENT_FACTIONS = {"police", "army", "republican_guard", "ems"}
 ACTIVITY_SITE_REWARDS = {
     "industrial_complex": {"cash": 12000, "influence": 8, "diamonds": 3},
-    "smuggling_route": {"cash": 7000, "influence": 5, "diamonds": 5},
+    "smuggling_route": {"cash": 7000, "influence": 5, "diamonds": 0},
     "resource_yard": {"cash": 2500, "influence": 2, "diamonds": 1},
 }
 SURPRISE_TYPES = ("double", "special", "gold")
@@ -322,7 +322,7 @@ def register_v65_gang_rewards(app: FastAPI, engine, SessionLocal, Profile, Walle
                         zone_id, None, "capture"):
                         paid_count += 1
                 if paid_count <= 0:
-                    raise HTTPException(409, "No verified on-duty participants from the capturing faction")
+                    raise HTTPException(409, "No verified participants from the capturing faction")
                 state = db.get(CaptureState, zone_id)
                 if state is None:
                     state = CaptureState(zone_id=zone_id, owner_kind="neutral", owner_key="", gang_id=None, captured_at=0, last_periodic_at=0, capture_count=0)
