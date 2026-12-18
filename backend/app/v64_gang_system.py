@@ -15,6 +15,12 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 GAME_TZ = timezone(timedelta(hours=1))
 HQ_COUNT = 6
 ROOMS_PER_HQ = 6
+HQ_WORLD_POSITIONS = {
+    1: (-3200.0, 1250.0), 2: (-2320.0, -1070.0),
+    3: (-1070.0, 180.0), 4: (180.0, 2680.0),
+    5: (2680.0, 2680.0), 6: (-2320.0, -2320.0),
+}
+HQ_ENTRY_RADIUS_M = 35.0
 ROOM_FEATURES = [
     "leader_office", "secure_treasury", "operations_board", "gang_shop",
     "weapon_storage", "wardrobe", "training_room", "leaderboards", "trophy_gallery",
@@ -412,6 +418,20 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
     @app.post("/v64/gangs/entry")
     def gang_entry(account=Depends(current_account), db=Depends(db_dep)):
         m, rank = require_member(db, account.id)
+        pose = db.execute(__import__("sqlalchemy").text(
+            "SELECT x,z FROM player_states WHERE account_id=:a"), {"a": account.id}).first()
+        if pose is None:
+            pose = db.execute(__import__("sqlalchemy").text(
+                "SELECT last_x,last_z FROM profiles WHERE account_id=:a"), {"a": account.id}).first()
+        if pose is None:
+            raise HTTPException(409, "Authoritative player position is unavailable")
+        px, pz = float(pose[0]), float(pose[1])
+        near_main_entrance = any(
+            (px - hx) ** 2 + (pz - hz) ** 2 <= HQ_ENTRY_RADIUS_M ** 2
+            for hx, hz in HQ_WORLD_POSITIONS.values()
+        )
+        if not near_main_entrance:
+            raise HTTPException(403, "Gang room entry requires proximity to a registered main headquarters entrance")
         room = ensure_room(db, int(m["gang_id"]))
         require_hq_location(db, account.id, int(m["gang_id"]))
         audit(db, int(m["gang_id"]), account.id, "room.entry", f"hq={room.hq_id};room={room.room_no}")
