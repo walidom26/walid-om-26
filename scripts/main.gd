@@ -2651,6 +2651,11 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             _ensure_gang_room_dashboard()
             gang_room_dashboard.call("show_status", "مخزن العصابة", "تم سحب المادة إلى مخزون اللاعب. جارٍ تحديث المخزن.")
             ApiClient.v64_gang_stock()
+        "v64_gang_deposit":
+            _ensure_gang_room_dashboard()
+            gang_room_dashboard.call("show_status", "خزينة العصابة", "تم تسجيل الإيداع وتحديث الخزينة والسجل.")
+            ApiClient.v64_gang_ledger()
+            ApiClient.v64_gang_shop()
         "v64_gang_ledger":
             _ensure_gang_room_dashboard()
             gang_room_dashboard.call("show_ledger", payload)
