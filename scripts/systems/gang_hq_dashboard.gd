@@ -31,7 +31,8 @@ func open_hq() -> void:
 
 func close_hq() -> void:
 	_inside = false
-	visible = false
+	# Keep only the objective controls alive while a field activity is in progress.
+	visible = _activity_id > 0
 
 
 func _build_ui() -> void:
@@ -130,7 +131,7 @@ func _button(caption: String, action: String) -> Button:
 
 
 func _on_action(action: String) -> void:
-	if not _inside:
+	if not _inside and not action in ["activity_objective", "activity_complete"]:
 		return
 	match action:
 		"deposit":
@@ -198,7 +199,7 @@ func _set_activity_waypoint(objective: Dictionary) -> void:
 
 
 func _on_api_result(operation: String, success: bool, payload: Dictionary) -> void:
-	if not _inside:
+	if not _inside and _activity_id <= 0:
 		return
 	if not success and operation.begins_with("v73_gang_"):
 		_status.text = "تعذر تنفيذ العملية: " + str(payload.get("detail", payload))
@@ -247,6 +248,8 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 			_current_objective_key = ""
 			_set_activity_waypoint({})
 			_status.text = "تم اعتماد النشاط ومكافآته."
+			if not _inside:
+				visible = false
 		"v73_gang_daily_claim":
 			_status.text = "تم استلام المكافأة اليومية."
 		"v73_gang_leaderboards", "v73_gang_individual_leaderboards":
