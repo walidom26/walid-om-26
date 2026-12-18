@@ -511,6 +511,14 @@ func _on_interaction_zone_activated(zone_id: StringName, action_key: StringName,
         if is_instance_valid(vehicle_dealership_dashboard):
             vehicle_dealership_dashboard.call("open_dealership", str(payload.get("dealership_id", "regular")))
         return
+    if action_key == &"gang_activity_site":
+        if ApiClient.access_token.is_empty():
+            _set_status("أنشطة العصابات تتطلب تسجيل الدخول وعضوية عصابة.")
+        else:
+            var activity_error: Error = ApiClient.v64_gang_activity_sites()
+            if activity_error != OK:
+                _set_status("تعذر تحميل أنشطة العصابات: " + error_string(activity_error))
+        return
     if str(action_key).begins_with("gang_room_"):
         if ApiClient.access_token.is_empty():
             _set_status("خدمات غرفة العصابة تتطلب جلسة حساب موثقة.")
@@ -2492,6 +2500,9 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             _apply_world_state(payload)
             _online_feedback("تم تغيير حالة العالم على الخادم والمشهد.")
         "v26_incident_create": _online_feedback("تم إنشاء حادثة خادمية وستظهر للاعبين المتصلين: " + str(payload))
+        "v64_gang_activity_sites":
+            var sites: Array = payload.get("sites", [])
+            _set_status("مواقع أنشطة العصابات المستقلة: " + str(sites))
         "v64_gang_shop":
             _ensure_gang_room_dashboard()
             gang_room_dashboard.call("show_shop", payload)
