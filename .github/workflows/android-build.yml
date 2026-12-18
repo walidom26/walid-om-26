@@ -585,11 +585,11 @@ jobs:
           fi
           chmod +x "$GODOT_BIN"
           "$GODOT_BIN" --headless --path . --script tests/test_property_furniture_touch_studio_runtime.gd 2>&1 | tee /tmp/godot-property-touch-studio.log
-          if grep -E '^(ERROR:|SCRIPT ERROR:|Parse Error:|\\[PropertyTouchStudioTest\\] FAIL)' /tmp/godot-property-touch-studio.log; then
+          if grep -E '^(ERROR:|SCRIPT ERROR:|Parse Error:|\[PropertyTouchStudioTest\] FAIL)' /tmp/godot-property-touch-studio.log; then
             echo "Touch furniture studio runtime test failed."
             exit 1
           fi
-          grep -q "\\[PropertyTouchStudioTest\\] PASS" /tmp/godot-property-touch-studio.log
+          grep -q "\[PropertyTouchStudioTest\] PASS" /tmp/godot-property-touch-studio.log
 
       - name: Verify licensed furniture placement in faction headquarters
         run: |
