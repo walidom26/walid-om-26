@@ -182,3 +182,14 @@ def test_gang_pve_rewards_require_server_timed_site_duration():
     assert 'ACTIVITY_SITES[site_key]["minimum_seconds"]' in backend
     assert "duration_seconds: int) -> Error" in api
     assert '"duration_seconds":duration_seconds' in api
+
+
+
+def test_gang_entry_exit_returns_to_server_assigned_headquarters():
+    main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
+    assert "func _gang_hq_world_position(hq_id: int)" in main
+    assert '_enter_interior("مقر العصابة %02d" % hq_id' in main
+    for coordinate in ["-3200.0, 0.0, 1250.0", "-2320.0, 0.0, -1070.0",
+                       "-1070.0, 0.0, 180.0", "180.0, 0.0, 2680.0",
+                       "2680.0, 0.0, 2680.0", "-2320.0, 0.0, -2320.0"]:
+        assert coordinate in main
