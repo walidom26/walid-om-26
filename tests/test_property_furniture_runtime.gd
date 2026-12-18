@@ -8,7 +8,6 @@ func _initialize() -> void:
     call_deferred("_run")
 
 func _run() -> void:
-    var failures := 0
     var property := {"id":"FURNITURE-HOME","owned":true,"owner_id":"owner","keys":["owner"],"locked":true}
     var accounts := {"owner":{"cash":50000,"bank":50000}}
     var catalog: Array[Dictionary] = SYSTEM.get_furniture_catalog()
