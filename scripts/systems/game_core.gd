@@ -239,7 +239,8 @@ func attach_property_furniture_renderer(interior_root: Node3D, property_id: Stri
         var renderer := PROPERTY_FURNITURE_RENDERER.new() as Node3D
         renderer.name = "PropertyFurnitureRenderer"
         interior_root.add_child(renderer)
-        renderer.call("configure", property)
+        renderer.call("configure", property, str(profile.get("name", "Citizen")).strip_edges())
+        renderer.property_changed.connect(save_local)
         return renderer
     return null
 
