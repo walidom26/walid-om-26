@@ -98,8 +98,16 @@ def test_three_active_warnings_remove_member_and_record_audit():
     assert any(row["action"] == "member_removed_three_warnings" for row in audit.json()["events"])
 
 
+def test_legacy_invite_mutations_are_disabled():
+    _, _, leader_headers, _, _ = setup_gang()
+    invite = client.post("/v24/gangs/invites", headers=leader_headers, json={"account_id": 999999})
+    accept = client.post("/v24/gangs/invites/accept", headers=leader_headers, json={"invite_id": 1})
+    assert invite.status_code == 410
+    assert accept.status_code == 410
+
+
 def test_leader_cannot_leave_without_transferring_leadership():
     _, _, leader_headers, _, _ = setup_gang()
     response = client.post("/v80/gangs/leave", headers=leader_headers,
-        json={"account_id": 1, "reason": "طلب مغادرة العصابة لأسباب شخصية"})
+        json={"reason": "طلب مغادرة العصابة لأسباب شخصية"})
     assert response.status_code == 409
