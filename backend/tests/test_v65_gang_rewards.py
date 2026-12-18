@@ -133,3 +133,26 @@ def test_three_daily_surprise_reward_types_match_the_requested_rules():
     assert calculate_public_surprise_reward("port", "gold") == {
         "cash": 0, "gold": 20, "influence": 0
     }
+
+
+
+def test_surprise_rewards_match_the_exact_three_daily_modes():
+    assert calculate_public_surprise_reward("mountain", "double") == {
+        "cash": 30000, "gold": 0, "influence": 10}
+    assert calculate_public_surprise_reward("city", "special") == {
+        "cash": 10000, "gold": 5, "influence": 3}
+    assert calculate_public_surprise_reward("port", "gold") == {
+        "cash": 0, "gold": 20, "influence": 0}
+    with pytest.raises(ValueError):
+        calculate_public_surprise_reward("industrial_complex", "double")
+
+
+def test_government_capture_pays_only_current_members_in_verified_participant_set():
+    from types import SimpleNamespace
+    assert is_valid_government_capture_participant(
+        SimpleNamespace(faction_id="police", on_duty=False), "police")
+    assert is_valid_government_capture_participant(
+        SimpleNamespace(faction_id="republican_guard", on_duty=True), "republican_guard")
+    assert not is_valid_government_capture_participant(
+        SimpleNamespace(faction_id="army", on_duty=True), "police")
+    assert not is_valid_government_capture_participant(None, "police")
