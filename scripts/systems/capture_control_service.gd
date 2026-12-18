@@ -25,6 +25,23 @@ var _supply_crates: Dictionary = {}
 var _active_perks: Dictionary = {}
 
 
+func _ready() -> void:
+	if not multiplayer.peer_connected.is_connected(_on_capture_peer_connected):
+		multiplayer.peer_connected.connect(_on_capture_peer_connected)
+
+
+func _on_capture_peer_connected(peer_id: int) -> void:
+	if not _is_authority():
+		return
+	for zone_id in _zones.keys():
+		var state: Dictionary = _zones[zone_id]
+		var team_key := str(state.get("owner_team", ""))
+		if team_key.is_empty():
+			continue
+		var metadata: Dictionary = state.get("team_metadata", {}).get(team_key, {})
+		rpc_id(peer_id, "_receive_capture_owner_state", str(zone_id), team_key, metadata.duplicate(true))
+
+
 func _is_authority() -> bool:
 	if multiplayer.multiplayer_peer == null:
 		return true
