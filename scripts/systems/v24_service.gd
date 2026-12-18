@@ -54,8 +54,10 @@ func gang_training_finish_v64(session_id: String) -> Error:
 func gang_training_profile_v64() -> Error:
     return ApiClient.v64_gang_training_me()
 
-func gang_activity_complete_server_v65(gang_id: int, actor_account_id: int, site_key: String, event_id: String) -> Error:
-    return ApiClient.v65_server_activity_complete(gang_id, actor_account_id, site_key, "success", event_id)
+func gang_activity_complete_server_v65(gang_id: int, actor_account_id: int, site_key: String, event_id: String, duration_seconds: int = 0) -> Error:
+    if duration_seconds < 0 or duration_seconds > 3600:
+        return ERR_INVALID_PARAMETER
+    return ApiClient.v65_server_activity_complete(gang_id, actor_account_id, site_key, "success", event_id, duration_seconds)
 
 func gang_invite_v64(account_id: int) -> Error:
     return ApiClient.v64_gang_invite(account_id)
