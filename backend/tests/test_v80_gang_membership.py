@@ -67,8 +67,8 @@ def test_invite_acceptance_and_duplicate_invitation_are_atomic():
 def test_rank_authority_and_member_removal_are_enforced():
     _, _, leader_headers, member_id, member_headers = setup_gang()
     promoted = client.post("/v80/gangs/members/rank", headers=leader_headers,
-        json={"account_id": member_id, "rank": "officer"})
-    assert promoted.status_code == 200 and promoted.json()["rank"] == "officer"
+        json={"account_id": member_id, "rank": "captain"})
+    assert promoted.status_code == 200 and promoted.json()["rank"] == "captain"
     forbidden = client.post("/v80/gangs/members/rank", headers=member_headers,
         json={"account_id": member_id, "rank": "member"})
     assert forbidden.status_code == 403
@@ -96,6 +96,13 @@ def test_three_active_warnings_remove_member_and_record_audit():
     audit = client.get("/v80/gangs/audit", headers=leader_headers)
     assert audit.status_code == 200
     assert any(row["action"] == "member_removed_three_warnings" for row in audit.json()["events"])
+
+
+def test_legacy_rank_mutation_is_disabled():
+    _, _, leader_headers, member_id, _ = setup_gang()
+    response = client.post("/v73/gangs/members/rank", headers=leader_headers,
+        json={"account_id": member_id, "rank": "captain"})
+    assert response.status_code == 410
 
 
 def test_legacy_invite_mutations_are_disabled():
