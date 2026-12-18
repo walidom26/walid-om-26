@@ -142,7 +142,7 @@ def register_v78_gang_war_scoring(app, engine, current_account, db_dep):
         war = load_war(db, war_id, gang["gang_id"])
         existing = one(db, "SELECT * FROM v78_gang_war_results WHERE war_id=:war", war=war_id)
         if existing:
-            return {"success": True, "already_finalized": True, "result": dict(existing)}
+            return {"success": True, "war_id": war_id, "already_finalized": True, "result": dict(existing)}
         now = int(time.time())
         if war["status"] not in ("active", "completed") or int(war["ends_at"] or 0) > now:
             raise HTTPException(409, "War can only be finalized after its scheduled end")
@@ -164,4 +164,4 @@ def register_v78_gang_war_scoring(app, engine, current_account, db_dep):
              "actor": account.id, "now": now})
         db.commit()
         final = one(db, "SELECT * FROM v78_gang_war_results WHERE war_id=:war", war=war_id)
-        return {"success": True, "already_finalized": False, "result": dict(final)}
+        return {"success": True, "war_id": war_id, "already_finalized": False, "result": dict(final)}
