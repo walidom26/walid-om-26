@@ -11,7 +11,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker,
 from sqlalchemy.exc import IntegrityError
 from .server_directory import public_directory
 from .cluster_registry import ClusterRegistry
-from .v83_gang_vehicle_driving import (authorize_vehicle_lease, find_handover_booking, activate_shared_vehicle_lease, refresh_shared_vehicle_lease, close_shared_vehicle_lease)
+from .v83_gang_vehicle_driving import (authorize_vehicle_lease, has_delegated_vehicle_history, find_handover_booking, activate_shared_vehicle_lease, refresh_shared_vehicle_lease, close_shared_vehicle_lease)
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./wise_city_dev.db").strip()
 APP_ENV = os.getenv("APP_ENV", "development").strip().lower()
@@ -3302,7 +3302,10 @@ def save_owned_vehicle_state(vehicle_id:int,data:VehicleStateIn,account:Account=
     now=int(time.time())
     if not row: raise HTTPException(404,"Owned vehicle not found")
     vehicle_actor = authorize_vehicle_lease(db,row,account.id,data.lease_token,now)
-    if not vehicle_actor: raise HTTPException(409,"Driving lease is invalid, expired or not authorized for this account")
+    if not vehicle_actor:
+        if int(row.owner_account_id) != int(account.id) and not has_delegated_vehicle_history(db,row,account.id):
+            raise HTTPException(404,"Owned vehicle not found")
+        raise HTTPException(409,"Driving lease is invalid, expired or not authorized for this account")
     catalog=VEHICLE_CATALOG.get(row.model_id)
     if not catalog: raise HTTPException(400,"Unknown vehicle model")
     max_speed=float(catalog["max_speed"])*(1.0+0.06*row.engine_level+0.05*row.performance_level)
@@ -3329,7 +3332,10 @@ def report_vehicle_collision(vehicle_id:int,data:VehicleDamageIn,account:Account
     now=int(time.time())
     if not row: raise HTTPException(404,"Owned vehicle not found")
     vehicle_actor = authorize_vehicle_lease(db,row,account.id,data.lease_token,now)
-    if not vehicle_actor: raise HTTPException(409,"Driving lease is invalid, expired or not authorized for this account")
+    if not vehicle_actor:
+        if int(row.owner_account_id) != int(account.id) and not has_delegated_vehicle_history(db,row,account.id):
+            raise HTTPException(404,"Owned vehicle not found")
+        raise HTTPException(409,"Driving lease is invalid, expired or not authorized for this account")
     catalog=VEHICLE_CATALOG.get(row.model_id)
     if not catalog or data.impact_speed<8.0 or data.impact_speed>min(80.0,float(catalog["max_speed"])*1.1): raise HTTPException(400,"Impact speed exceeds the vehicle model limit")
     maximum=int(max(1.0,min(100.0,(data.impact_speed-7.0)*1.8)))
@@ -3344,7 +3350,10 @@ def store_owned_vehicle(vehicle_id:int,data:LeaseTokenIn,account:Account=Depends
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row: raise HTTPException(404,"Owned vehicle not found")
     vehicle_actor = authorize_vehicle_lease(db,row,account.id,data.lease_token,int(time.time()))
-    if not vehicle_actor: raise HTTPException(409,"No matching active vehicle lease for this account")
+    if not vehicle_actor:
+        if int(row.owner_account_id) != int(account.id) and not has_delegated_vehicle_history(db,row,account.id):
+            raise HTTPException(404,"Owned vehicle not found")
+        raise HTTPException(409,"No matching active vehicle lease for this account")
     if vehicle_actor == "driver":
         lease = db.execute(text("""SELECT booking_id FROM v83_gang_driver_leases
             WHERE vehicle_id=:vehicle AND driver_id=:driver AND status='active'"""),
