@@ -246,6 +246,9 @@ func request_v42_faction_leave() -> Error:
 func fetch_v42_faction_leave_requests() -> Error:
     return _send("v42_faction_leave_requests", "/v42/factions/leave-requests", HTTPClient.METHOD_GET, {}, true)
 
+func fetch_v42_faction_leave_status() -> Error:
+    return _send("v42_faction_leave_me", "/v42/factions/leave/me", HTTPClient.METHOD_GET, {}, true)
+
 func decide_v42_faction_leave_request(request_id: int, decision: String, duration_seconds: int = 0) -> Error:
     if request_id <= 0 or not decision in ["approve", "reject"]:
         return ERR_INVALID_PARAMETER
