@@ -277,8 +277,6 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
         profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
         if profile is None:
             raise HTTPException(404, "Player profile not found")
-        if int(profile.cash) < data.amount:
-            raise HTTPException(400, "Insufficient cash")
         existing = db.scalar(select(GangLedger).where(GangLedger.reference == data.reference))
         if existing:
             if (existing.gang_id == int(m["gang_id"]) and existing.actor_account_id == account.id
@@ -286,6 +284,8 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
                     and existing.reason == "member_deposit"):
                 return {"success": True, "duplicate": True}
             raise HTTPException(409, "Idempotency reference was already used for another transaction")
+        if int(profile.cash) < data.amount:
+            raise HTTPException(400, "Insufficient cash")
         wallet = ensure_wallet(db, int(m["gang_id"]))
         profile.cash -= data.amount
         wallet.treasury += data.amount
