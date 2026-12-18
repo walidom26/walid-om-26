@@ -1,5 +1,6 @@
 from sqlalchemy import create_engine, inspect
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
 import pytest
 
 from app.v65_gang_rewards import (
@@ -73,7 +74,7 @@ def test_daily_activity_reward_claim_is_unique_per_member_and_game_day():
         db.add(GangDailyActivityClaim(account_id=77, gang_id=14,
                                       day_key="2026-12-18", created_at=100))
         db.commit()
-        with pytest.raises(Exception):
+        with pytest.raises(IntegrityError):
             db.add(GangDailyActivityClaim(account_id=77, gang_id=14,
                                           day_key="2026-12-18", created_at=200))
             db.commit()
