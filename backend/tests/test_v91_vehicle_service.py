@@ -59,6 +59,10 @@ def test_zero_cost_service_returns_without_charging():
 
 def test_partial_refuel_rounds_up_and_normalizes_out_of_range_fuel():
     source = source_for("service_vehicle")
-    assert "current_fuel = min(100.0, max(0.0, float(row.fuel)))" in source
+    # The implementation first converts the persisted value, then clamps it;
+    # keep the assertions aligned with that explicit two-step normalization.
+    assert "raw_fuel = float(row.fuel)" in source
+    assert "current_fuel = min(100.0, max(0.0, raw_fuel))" in source
+    assert "row.fuel = current_fuel" in source
     assert "cost = math.ceil((100.0 - current_fuel) * 15)" in source
     assert "cost=int((100.0-row.fuel)*15)" not in source
