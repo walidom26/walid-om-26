@@ -23,7 +23,6 @@ var _zones: Dictionary = {}
 var _pending_owner_states: Dictionary = {}
 var _supply_crates: Dictionary = {}
 var _active_perks: Dictionary = {}
-var _next_rewards_tick_msec := 0
 
 
 func _is_authority() -> bool:
@@ -256,15 +255,6 @@ func _process(delta: float) -> void:
 	for zone_id in _zones.keys():
 		_step_zone(str(zone_id), maxf(delta, 0.0))
 	_step_supply_crates(maxf(delta, 0.0))
-	# Durable backend worker tick: idempotent and server-only.
-	if multiplayer.multiplayer_peer != null and multiplayer.is_server():
-		var now_msec := Time.get_ticks_msec()
-		if now_msec >= _next_rewards_tick_msec:
-			_next_rewards_tick_msec = now_msec + 60000
-			if is_instance_valid(ApiClient):
-				var tick_error: Error = ApiClient.v65_server_rewards_tick()
-				if tick_error != OK:
-					push_warning("[CaptureControlService] Reward scheduler tick could not be sent: " + error_string(tick_error))
 
 
 func _step_zone(zone_id: String, delta: float) -> void:
