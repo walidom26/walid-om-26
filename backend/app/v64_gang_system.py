@@ -8,7 +8,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import Integer, String, UniqueConstraint, select, func
+from sqlalchemy import Integer, String, UniqueConstraint, select, func, inspect
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -246,9 +246,11 @@ def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
         room.assigned_at = int(time.time())
     wallet = db.get(GangWallet, gang_id)
     if wallet is None:
-        legacy = db.execute(__import__("sqlalchemy").text(
-            "SELECT treasury FROM v24_gangs WHERE id=:g"
-        ), {"g": gang_id}).first()
+        legacy = None
+        if inspect(db.get_bind()).has_table("v24_gangs"):
+            legacy = db.execute(__import__("sqlalchemy").text(
+                "SELECT treasury FROM v24_gangs WHERE id=:g"
+            ), {"g": gang_id}).first()
         opening = max(0, int(legacy[0])) if legacy else 0
         wallet = GangWallet(gang_id=gang_id, treasury=opening, diamonds=0, influence=0)
         db.add(wallet)
