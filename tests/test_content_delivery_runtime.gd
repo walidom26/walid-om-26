@@ -85,7 +85,7 @@ func _run() -> void:
         return
 
 
-    # Generate an ephemeral key pair and verify valid, tampered and unsigned manifests.
+    # Generate an ephemeral key pair, export its public-only PEM, and verify valid, tampered and unsigned manifests.
     var original_public_key: Variant = ProjectSettings.get_setting("wise_city/content_manifest_public_key_pem", "")
     var test_crypto := Crypto.new()
     var signing_key: CryptoKey = test_crypto.generate_rsa(3072)
@@ -93,7 +93,7 @@ func _run() -> void:
         push_error("[ContentDeliveryTest] FAIL: could not generate RSA-3072 test key")
         quit(1)
         return
-    var public_key_pem := signing_key.save_to_string(true)
+    var public_key_pem := signing_key.save_to_string(false)
     ProjectSettings.set_setting("wise_city/content_manifest_public_key_pem", public_key_pem)
 
     var unsigned_probe := {
