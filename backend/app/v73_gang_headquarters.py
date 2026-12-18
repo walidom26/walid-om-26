@@ -65,6 +65,7 @@ class RankIn(BaseModel):
 
 
 def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTransaction):
+    id_column = "BIGSERIAL PRIMARY KEY" if engine.dialect.name == "postgresql" else "INTEGER PRIMARY KEY AUTOINCREMENT"
     statements = [
         """CREATE TABLE IF NOT EXISTS v73_gang_hq_slots (
             gang_id INTEGER PRIMARY KEY, hq_no INTEGER NOT NULL, room_no INTEGER NOT NULL,
@@ -77,21 +78,21 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
         """CREATE TABLE IF NOT EXISTS v73_gang_rank_assignments (
             account_id INTEGER PRIMARY KEY, gang_id INTEGER NOT NULL,
             rank_key VARCHAR(24) NOT NULL, updated_at INTEGER NOT NULL)""",
-        """CREATE TABLE IF NOT EXISTS v73_gang_ledger (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, gang_id INTEGER NOT NULL,
+        f"""CREATE TABLE IF NOT EXISTS v73_gang_ledger (
+            id {id_column}, gang_id INTEGER NOT NULL,
             account_id INTEGER NOT NULL, currency VARCHAR(16) NOT NULL,
             delta INTEGER NOT NULL, reason VARCHAR(100) NOT NULL, created_at INTEGER NOT NULL)""",
-        """CREATE TABLE IF NOT EXISTS v73_gang_inventory (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, gang_id INTEGER NOT NULL,
+        f"""CREATE TABLE IF NOT EXISTS v73_gang_inventory (
+            id {id_column}, gang_id INTEGER NOT NULL,
             item_key VARCHAR(40) NOT NULL, quantity INTEGER NOT NULL DEFAULT 0,
             UNIQUE(gang_id, item_key))""",
-        """CREATE TABLE IF NOT EXISTS v73_gang_training (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, gang_id INTEGER NOT NULL,
+        f"""CREATE TABLE IF NOT EXISTS v73_gang_training (
+            id {id_column}, gang_id INTEGER NOT NULL,
             account_id INTEGER NOT NULL, started_at INTEGER NOT NULL,
             completed_at INTEGER, score INTEGER NOT NULL DEFAULT 0,
             reward_claimed INTEGER NOT NULL DEFAULT 0)""",
-        """CREATE TABLE IF NOT EXISTS v73_gang_activities (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, gang_id INTEGER NOT NULL,
+        f"""CREATE TABLE IF NOT EXISTS v73_gang_activities (
+            id {id_column}, gang_id INTEGER NOT NULL,
             account_id INTEGER NOT NULL, activity_key VARCHAR(24) NOT NULL,
             started_at INTEGER NOT NULL, completed_at INTEGER,
             status VARCHAR(16) NOT NULL DEFAULT 'active',
@@ -101,8 +102,8 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
         """CREATE TABLE IF NOT EXISTS v73_gang_daily_claims (
             gang_id INTEGER PRIMARY KEY, claimed_at INTEGER NOT NULL,
             cash INTEGER NOT NULL, diamonds INTEGER NOT NULL, influence INTEGER NOT NULL)""",
-        """CREATE TABLE IF NOT EXISTS v73_gang_activity_objectives (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, activity_id INTEGER NOT NULL,
+        f"""CREATE TABLE IF NOT EXISTS v73_gang_activity_objectives (
+            id {id_column}, activity_id INTEGER NOT NULL,
             objective_key VARCHAR(40) NOT NULL, title VARCHAR(120) NOT NULL,
             order_index INTEGER NOT NULL, target_x FLOAT NOT NULL, target_z FLOAT NOT NULL,
             radius FLOAT NOT NULL DEFAULT 18, completed_at INTEGER,
