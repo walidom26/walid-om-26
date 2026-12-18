@@ -33,7 +33,7 @@ func _run() -> void:
     var uid := str(placed.get("uid", ""))
     _expect(property.furniture.size() == 1, "placement should persist one furniture record")
     _expect(property.furniture_inventory.is_empty(), "placement should consume one inventory unit")
-    var overlap := SYSTEM.place_purchased_furniture(property, "owner", "SOFA_TUFTED_LEATHER", "living_room", Vector3(1.1,0,1.1), 0.0)
+    var overlap := SYSTEM.place_purchased_furniture(property, "owner", "SOFA_TUFTED_LEATHER", "living_room", Vector3(3.0,0,2.0), 0.0)
     _expect(str(overlap.get("reason", "")) == "furniture_not_owned", "cannot place a second unowned item")
     var invalid_room := SYSTEM.place_purchased_furniture(property, "owner", "SOFA_TUFTED_LEATHER", "roof", Vector3.ZERO, 0.0)
     _expect(str(invalid_room.get("reason", "")) == "invalid_transform", "unknown room IDs must be rejected")
@@ -54,7 +54,7 @@ func _run() -> void:
     var removed := SYSTEM.remove_placed_furniture(property, "owner", uid)
     _expect(bool(removed.get("ok", false)), "removing a placed item should succeed")
     _expect(not property.furniture_inventory.is_empty(), "removed furniture should return to inventory")
-    renderer.configure(property)
+    renderer.configure(property, "owner")
     await process_frame
     _expect(renderer.get_visual_count() == 1, "renderer rebuild should reflect removed furniture")
 
@@ -62,7 +62,7 @@ func _run() -> void:
     var living_room := Node3D.new()
     living_room.name = "Room_living_room"
     renderer.add_child(living_room)
-    renderer.configure(property)
+    renderer.configure(property, "owner")
     await process_frame
     _expect(renderer.get_node_or_null("Room_living_room") == living_room, "renderer rebuild must preserve room anchors")
     _expect(renderer.get_visual_count() == 1, "renderer should still instantiate furniture after room rebuild")
