@@ -220,8 +220,14 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
         if not invite:
             raise HTTPException(404, "Pending invitation not found")
         claimed = db.execute(text("""UPDATE v24_gang_invites SET status='accepted'
-            WHERE id=:id AND invitee_id=:actor AND status='pending' AND expires_at>:now"""),
-            {"id": data.invite_id, "actor": account.id, "now": now})
+            WHERE id=:id AND invitee_id=:actor AND status='pending' AND expires_at>:now
+              AND gang_id IN (
+                  SELECT g.id FROM v24_gangs g
+                  JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
+                  WHERE gang_owner.server_id=:server
+              )"""),
+            {"id": data.invite_id, "actor": account.id, "now": now,
+             "server": account.server_id})
         if claimed.rowcount != 1:
             raise HTTPException(409, "Invitation was already processed")
         membership = db.execute(text("""INSERT INTO v24_gang_members
