@@ -510,7 +510,6 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
     def gang_member_invite(data: MemberInviteInput, account=Depends(current_account), db=Depends(db_dep)):
         m, _ = require_member(db, account.id, "members.invite")
         require_hq_location(db, account.id, int(m["gang_id"]))
-        require_hq_location(db, account.id, int(m["gang_id"]))
         if data.account_id == account.id:
             raise HTTPException(400, "Cannot invite yourself")
         target = db.execute(__import__("sqlalchemy").text(
