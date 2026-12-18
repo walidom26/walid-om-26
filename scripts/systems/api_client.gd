@@ -1722,13 +1722,13 @@ func v65_server_rewards_tick() -> Error:
         return ERR_UNAUTHORIZED
     return _send("v65_gang_rewards_tick", "/internal/v65/rewards/tick", HTTPClient.METHOD_POST, {}, false, PackedStringArray(["X-Wise-Game-Server-Token: " + server_token]))
 
-func v65_server_activity_complete(gang_id: int, actor_account_id: int, site_key: String, outcome: String, event_id: String) -> Error:
+func v65_server_activity_complete(gang_id: int, actor_account_id: int, site_key: String, outcome: String, event_id: String, duration_seconds: int) -> Error:
     if multiplayer.multiplayer_peer == null or not multiplayer.is_server():
         return ERR_UNAUTHORIZED
     var server_token := OS.get_environment("WISE_CITY_GAME_SERVER_TOKEN").strip_edges()
-    if server_token.length() < 32 or gang_id <= 0 or actor_account_id <= 0 or event_id.length() < 12:
+    if server_token.length() < 32 or gang_id <= 0 or actor_account_id <= 0 or event_id.length() < 12 or duration_seconds < 0 or duration_seconds > 3600:
         return ERR_INVALID_PARAMETER
-    return _send("v65_gang_activity_complete", "/internal/v65/gangs/activity/complete", HTTPClient.METHOD_POST, {"event_id":event_id,"gang_id":gang_id,"actor_account_id":actor_account_id,"site_key":site_key,"outcome":outcome}, false, PackedStringArray(["X-Wise-Game-Server-Token: " + server_token]))
+    return _send("v65_gang_activity_complete", "/internal/v65/gangs/activity/complete", HTTPClient.METHOD_POST, {"event_id":event_id,"gang_id":gang_id,"actor_account_id":actor_account_id,"site_key":site_key,"outcome":outcome,"duration_seconds":duration_seconds}, false, PackedStringArray(["X-Wise-Game-Server-Token: " + server_token]))
 
 
 func v64_gang_sell_raw_diamonds(reference: String) -> Error:
