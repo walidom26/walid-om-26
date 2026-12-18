@@ -237,6 +237,153 @@ func _build_owned() -> void:
         )
         listing_row.add_child(unlist_button)
 
+
+        _build_furniture_controls(col, str(property.get("id", "")), property)
+
+func _build_furniture_controls(parent: VBoxContainer, property_id: String, property: Dictionary) -> void:
+    var separator := HSeparator.new()
+    parent.add_child(separator)
+    var heading := Label.new()
+    heading.text = "استوديو تأثيث العقار"
+    heading.add_theme_color_override("font_color", Color("#D4AF37"))
+    parent.add_child(heading)
+    var catalog: Array[Dictionary] = PROPERTY_SYSTEM.get_furniture_catalog()
+    var picker := OptionButton.new()
+    picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    for item in catalog:
+        var index := picker.item_count
+        picker.add_item("%s — WC$ %s" % [str(item.get("name", "")), _format_money(int(item.get("price", 0)))])
+        picker.set_item_metadata(index, str(item.get("id", "")))
+    parent.add_child(picker)
+
+    var inventory: Array = property.get("furniture_inventory", [])
+    var inventory_text := "المخزون: "
+    if inventory.is_empty():
+        inventory_text += "فارغ"
+    else:
+        var inventory_parts: Array[String] = []
+        for stock in inventory:
+            var entry: Dictionary = PROPERTY_SYSTEM.PROPERTY_FURNITURE_CATALOG.get_entry(str(stock.get("item_id", "")))
+            inventory_parts.append("%s × %d" % [str(entry.get("name", stock.get("item_id", ""))), int(stock.get("quantity", 0))])
+        inventory_text += "، ".join(inventory_parts)
+    _label_to(parent, inventory_text)
+
+    var purchase_row := HBoxContainer.new()
+    parent.add_child(purchase_row)
+    var buy_cash := Button.new()
+    buy_cash.text = "شراء نقداً"
+    buy_cash.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    buy_cash.pressed.connect(func():
+        if picker.item_count == 0:
+            return
+        var item_id := str(picker.get_item_metadata(picker.selected))
+        var result: Dictionary = GameCore.purchase_property_furniture(property_id, item_id, "CASH")
+        _set_status("تم شراء قطعة الأثاث وإضافتها للمخزون." if bool(result.get("ok", false)) else "تعذر الشراء: " + _reason_ar(str(result.get("reason", "unknown"))))
+        _refresh()
+    )
+    purchase_row.add_child(buy_cash)
+    var buy_bank := Button.new()
+    buy_bank.text = "شراء بالبنك"
+    buy_bank.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    buy_bank.pressed.connect(func():
+        if picker.item_count == 0:
+            return
+        var item_id := str(picker.get_item_metadata(picker.selected))
+        var result: Dictionary = GameCore.purchase_property_furniture(property_id, item_id, "BANK")
+        _set_status("تم شراء قطعة الأثاث وإضافتها للمخزون." if bool(result.get("ok", false)) else "تعذر الشراء: " + _reason_ar(str(result.get("reason", "unknown"))))
+        _refresh()
+    )
+    purchase_row.add_child(buy_bank)
+
+    var room_picker := OptionButton.new()
+    var rooms := [
+        ["living_room", "غرفة المعيشة"], ["bedroom", "غرفة النوم"],
+        ["kitchen", "المطبخ"], ["dining_room", "غرفة الطعام"],
+        ["office", "المكتب"], ["bathroom", "الحمام"], ["balcony", "الشرفة"]
+    ]
+    for room in rooms:
+        var room_index := room_picker.item_count
+        room_picker.add_item(room[1])
+        room_picker.set_item_metadata(room_index, room[0])
+    parent.add_child(room_picker)
+
+    var coordinates := HBoxContainer.new()
+    parent.add_child(coordinates)
+    var x_input := SpinBox.new()
+    x_input.min_value = -10.0
+    x_input.max_value = 10.0
+    x_input.step = 0.5
+    x_input.prefix = "X "
+    x_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    coordinates.add_child(x_input)
+    var z_input := SpinBox.new()
+    z_input.min_value = -10.0
+    z_input.max_value = 10.0
+    z_input.step = 0.5
+    z_input.prefix = "Z "
+    z_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    coordinates.add_child(z_input)
+    var rotation_input := SpinBox.new()
+    rotation_input.min_value = 0
+    rotation_input.max_value = 359
+    rotation_input.step = 15
+    rotation_input.suffix = "°"
+    rotation_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    coordinates.add_child(rotation_input)
+
+    var place_button := Button.new()
+    place_button.text = "وضع القطعة في الغرفة"
+    place_button.pressed.connect(func():
+        if picker.item_count == 0:
+            return
+        var item_id := str(picker.get_item_metadata(picker.selected))
+        var room_id := str(room_picker.get_item_metadata(room_picker.selected))
+        var result: Dictionary = GameCore.place_property_furniture(property_id, item_id, room_id, Vector3(x_input.value, 0.0, z_input.value), deg_to_rad(rotation_input.value))
+        _set_status("تم وضع القطعة وحفظ موقعها." if bool(result.get("ok", false)) else "تعذر الوضع: " + _reason_ar(str(result.get("reason", "unknown"))))
+        _refresh()
+    )
+    parent.add_child(place_button)
+
+    var placed_picker := OptionButton.new()
+    var placed: Array = property.get("furniture", [])
+    for piece in placed:
+        var placed_index := placed_picker.item_count
+        var model: Dictionary = PROPERTY_SYSTEM.PROPERTY_FURNITURE_CATALOG.get_entry(str(piece.get("item_id", "")))
+        placed_picker.add_item(str(model.get("name", piece.get("item_id", "قطعة"))) + " — " + str(piece.get("room_id", "living_room")))
+        placed_picker.set_item_metadata(placed_index, str(piece.get("uid", "")))
+    parent.add_child(placed_picker)
+    if placed.is_empty():
+        placed_picker.disabled = true
+    var placed_actions := HBoxContainer.new()
+    parent.add_child(placed_actions)
+    var move_button := Button.new()
+    move_button.text = "تحريك / تدوير"
+    move_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    move_button.disabled = placed.is_empty()
+    move_button.pressed.connect(func():
+        if placed_picker.item_count == 0:
+            return
+        var uid := str(placed_picker.get_item_metadata(placed_picker.selected))
+        var room_id := str(room_picker.get_item_metadata(room_picker.selected))
+        var result: Dictionary = GameCore.move_property_furniture(property_id, uid, room_id, Vector3(x_input.value, 0.0, z_input.value), deg_to_rad(rotation_input.value))
+        _set_status("تم تحديث مكان واتجاه القطعة." if bool(result.get("ok", false)) else "تعذر التحريك: " + _reason_ar(str(result.get("reason", "unknown"))))
+        _refresh()
+    )
+    placed_actions.add_child(move_button)
+    var remove_button := Button.new()
+    remove_button.text = "إزالة وإرجاع للمخزون"
+    remove_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    remove_button.disabled = placed.is_empty()
+    remove_button.pressed.connect(func():
+        if placed_picker.item_count == 0:
+            return
+        var uid := str(placed_picker.get_item_metadata(placed_picker.selected))
+        var result: Dictionary = GameCore.remove_property_furniture(property_id, uid)
+        _set_status("تمت إزالة القطعة وإرجاعها للمخزون." if bool(result.get("ok", false)) else "تعذرت الإزالة: " + _reason_ar(str(result.get("reason", "unknown"))))
+        _refresh()
+    )
+    placed_actions.add_child(remove_button)
+
 func _card_style() -> StyleBoxFlat:
     var style := StyleBoxFlat.new()
     style.bg_color = Color("#182332")
@@ -280,4 +427,10 @@ func _reason_ar(reason: String) -> String:
         "already_paid": return "الفاتورة مدفوعة مسبقاً."
         "bill_not_found": return "الفاتورة غير موجودة."
         "period_already_billed": return "تم إصدار فاتورة هذه الفترة مسبقاً."
+        "door_locked": return "افتح باب العقار قبل إدارة الأثاث."
+        "furniture_not_owned": return "اشترِ القطعة أولاً قبل وضعها."
+        "unknown_furniture": return "قطعة الأثاث غير موجودة في الكتالوج."
+        "invalid_transform": return "الموقع أو الدوران أو الحجم خارج الحدود المسموحة."
+        "placement_overlap": return "المكان قريب جداً من قطعة أخرى؛ اختر موضعاً مختلفاً."
+        "furniture_limit": return "وصل العقار إلى الحد الأقصى لعدد قطع الأثاث."
         _: return reason
