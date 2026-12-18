@@ -90,3 +90,19 @@ def test_v65_reward_worker_is_registered_in_the_live_backend():
     economy = (root / "app" / "v57_economy_and_race_prizes.py").read_text(encoding="utf-8")
     assert "from app.v65_gang_rewards import register_v65_gang_rewards" in economy
     assert "register_v65_gang_rewards(app, engine, SessionLocal" in economy
+
+
+
+def test_raw_diamond_smuggling_loot_and_dangerous_buyer_are_end_to_end_wired():
+    root = Path(__file__).resolve().parents[2]
+    backend = (root / "app" / "v64_gang_system.py").read_text(encoding="utf-8")
+    rewards = (root / "app" / "v65_gang_rewards.py").read_text(encoding="utf-8")
+    client = (root.parent / "scripts" / "systems" / "api_client.gd").read_text(encoding="utf-8")
+    main = (root.parent / "scripts" / "main.gd").read_text(encoding="utf-8")
+    assert "item_id='raw_diamond'" in rewards
+    assert "player_states WHERE account_id=:a" in backend
+    assert "item_id='raw_diamond'" in backend
+    assert 'reason="raw_diamond_sale"' in backend
+    assert "func v64_gang_sell_raw_diamonds" in client
+    assert '"gang_diamond_sale"' in main
+    assert '"v64_gang_diamond_sale"' in main
