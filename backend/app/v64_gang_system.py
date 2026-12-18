@@ -104,6 +104,16 @@ class GangTraining(GangBase):
     created_at: Mapped[int] = mapped_column(Integer)
 
 
+class GangTrainingSession(GangBase):
+    __tablename__ = "v64_gang_training_sessions"
+    session_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    gang_id: Mapped[int] = mapped_column(Integer, index=True)
+    account_id: Mapped[int] = mapped_column(Integer, index=True)
+    started_at: Mapped[int] = mapped_column(Integer)
+    finished_at: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="active")
+
+
 class RankChange(BaseModel):
     target_account_id: int = Field(gt=0)
     rank: str
@@ -351,12 +361,102 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
         return [{"currency": x.currency, "amount": x.amount, "reason": x.reason, "reference": x.reference,
                  "actor_account_id": x.actor_account_id, "created_at": x.created_at} for x in rows]
 
+    @app.post("/v64/gangs/training/start")
+    def gang_training_start(account=Depends(current_account), db=Depends(db_dep)):
+        m, _ = require_member(db, account.id, "training.participate")
+        active = db.scalar(select(GangTrainingSession).where(
+            GangTrainingSession.account_id == account.id, GangTrainingSession.status == "active"
+        ).with_for_update())
+        if active:
+            raise HTTPException(409, "A training session is already active")
+        session_id = secrets_token()
+        db.add(GangTrainingSession(session_id=session_id, gang_id=int(m["gang_id"]),
+                                   account_id=account.id, started_at=now(), status="active"))
+        audit(db, int(m["gang_id"]), account.id, "training.start", session_id)
+        db.commit()
+        return {"success": True, "session_id": session_id, "started_at": now(),
+                "minimum_seconds": 30, "daily_points_cap": 20}
+
+    @app.post("/v64/gangs/training/finish")
+    def gang_training_finish(data: TrainingFinishInput, account=Depends(current_account), db=Depends(db_dep)):
+        m, _ = require_member(db, account.id, "training.participate")
+        session = db.scalar(select(GangTrainingSession).where(
+            GangTrainingSession.session_id == data.session_id,
+            GangTrainingSession.account_id == account.id,
+            GangTrainingSession.gang_id == m["gang_id"]
+        ).with_for_update())
+        if session is None:
+            raise HTTPException(404, "Training session not found")
+        if session.status == "completed":
+            return {"success": True, "duplicate": True}
+        elapsed = max(0, now() - session.started_at)
+        if elapsed < 30:
+            raise HTTPException(409, "Complete at least 30 seconds of server-timed training")
+        if elapsed > 3600:
+            session.status = "expired"
+            db.commit()
+            raise HTTPException(409, "Training session expired")
+        day_key = time.strftime("%Y-%m-%d", time.gmtime(now()))
+        daily = db.scalar(select(GangTraining).where(
+            GangTraining.account_id == account.id, GangTraining.day_key == day_key
+        ).with_for_update())
+        if daily is None:
+            daily = GangTraining(gang_id=int(m["gang_id"]), account_id=account.id,
+                                 day_key=day_key, seconds=0, points=0, created_at=now())
+            db.add(daily)
+            db.flush()
+        if daily.gang_id != int(m["gang_id"]):
+            raise HTTPException(409, "Daily training record belongs to a previous gang")
+        try:
+            points, influence = calculate_training_award(elapsed, daily.points)
+        except ValueError:
+            raise HTTPException(409, "Training session is too short")
+        daily.seconds += min(elapsed, 900)
+        daily.points += points
+        session.status = "completed"
+        session.finished_at = now()
+        wallet = ensure_wallet(db, int(m["gang_id"]))
+        if influence:
+            wallet.influence += influence
+            reference = "training:" + session.session_id
+            db.add(GangLedger(gang_id=int(m["gang_id"]), actor_account_id=account.id,
+                currency="influence", amount=influence, reason="training_threshold",
+                reference=reference, created_at=now()))
+        audit(db, int(m["gang_id"]), account.id, "training.finish",
+              f"session={session.session_id};seconds={elapsed};points={points};influence={influence}")
+        db.commit()
+        return {"success": True, "seconds": elapsed, "points_earned": points,
+                "daily_points": daily.points, "daily_points_remaining": max(0, 20 - daily.points),
+                "gang_influence_earned": influence, "gang_influence": wallet.influence}
+
+    @app.get("/v64/gangs/training/me")
+    def gang_training_me(account=Depends(current_account), db=Depends(db_dep)):
+        m, _ = require_member(db, account.id)
+        day_key = time.strftime("%Y-%m-%d", time.gmtime(now()))
+        daily = db.scalar(select(GangTraining).where(
+            GangTraining.account_id == account.id, GangTraining.day_key == day_key
+        ))
+        return {"day": day_key, "seconds": daily.seconds if daily else 0,
+                "points": daily.points if daily else 0,
+                "points_remaining": max(0, 20 - (daily.points if daily else 0)),
+                "activity_sites": ACTIVITY_SITES}
+
     @app.get("/v64/gangs/activity-sites")
     def gang_activity_sites(account=Depends(current_account), db=Depends(db_dep)):
         require_member(db, account.id)
         # These PvE sites are separate keys and never alias the three public capture areas.
         return {"sites": ACTIVITY_SITES, "public_capture_keys": ["mountain", "city", "port"],
                 "independent_from_public_capture": True}
+
+
+def calculate_training_award(elapsed_seconds: int, previous_daily_points: int) -> tuple[int, int]:
+    """Bound a timed training session and award influence only on each 5-point threshold."""
+    if elapsed_seconds < 30:
+        raise ValueError("Training session is too short")
+    raw_points = min(15, max(1, int(elapsed_seconds) // 60))
+    earned_points = min(raw_points, max(0, 20 - int(previous_daily_points)))
+    influence = ((int(previous_daily_points) + earned_points) // 5) - (int(previous_daily_points) // 5)
+    return earned_points, influence
 
 
 def secrets_token() -> str:
