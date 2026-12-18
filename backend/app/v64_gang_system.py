@@ -409,19 +409,35 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
 
 
     def ensure_wallet(db, gang_id: int):
+        if gang_id <= 0:
+            raise HTTPException(422, "Gang ID must be positive")
         wallet = db.get(GangWallet, gang_id)
-        if wallet is None:
-            legacy = db.execute(__import__("sqlalchemy").text(
-                "SELECT treasury FROM v24_gangs WHERE id=:g"
-            ), {"g": gang_id}).first()
-            opening = max(0, int(legacy[0])) if legacy else 0
-            wallet = GangWallet(gang_id=gang_id, treasury=opening, diamonds=0, influence=0)
-            db.add(wallet)
-            if opening:
-                db.add(GangLedger(gang_id=gang_id, actor_account_id=0, currency="treasury",
-                    amount=opening, reason="legacy_opening_balance",
-                    reference=f"legacy-opening:{gang_id}", created_at=now()))
-            db.flush()
+        if wallet is not None:
+            return wallet
+
+        # First-time wallet creation can be reached by multiple requests at
+        # once. Keep the wallet and its legacy opening ledger entry in one
+        # savepoint; the primary/unique constraints elect a single winner.
+        try:
+            with db.begin_nested():
+                wallet = db.get(GangWallet, gang_id)
+                if wallet is None:
+                    legacy = db.execute(__import__("sqlalchemy").text(
+                        "SELECT treasury FROM v24_gangs WHERE id=:g"
+                    ), {"g": gang_id}).first()
+                    opening = max(0, int(legacy[0])) if legacy else 0
+                    wallet = GangWallet(gang_id=gang_id, treasury=opening, diamonds=0, influence=0)
+                    db.add(wallet)
+                    if opening:
+                        db.add(GangLedger(gang_id=gang_id, actor_account_id=0, currency="treasury",
+                            amount=opening, reason="legacy_opening_balance",
+                            reference=f"legacy-opening:{gang_id}", created_at=now()))
+                    db.flush()
+        except IntegrityError:
+            db.expire_all()
+            wallet = db.get(GangWallet, gang_id)
+            if wallet is None:
+                raise
         return wallet
 
     def sync_legacy_treasury_once(db, gang_id: int):
