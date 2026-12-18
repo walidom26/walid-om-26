@@ -84,7 +84,6 @@ def test_three_capture_squares_match_city_mountain_and_port_authority():
     world = Path("scripts/world_expansion.gd").read_text(encoding="utf-8")
     main = Path("scripts/main.gd").read_text(encoding="utf-8")
     backend = Path("backend/app/v65_gang_rewards.py").read_text(encoding="utf-8")
-    legacy_gang_nodes = Path("backend/app/main.py").read_text(encoding="utf-8")
     # Public capture circles are fixed, separately named and never re-used as gang activity sites.
     capture_builder = world.split("func _create_onestate_capture_points() -> void:", 1)[1].split("func _create_gang_influence_points", 1)[0]
     assert '"center":Vector3(-3500.0, 0.0, -2700.0)' in capture_builder, "mountain capture center matches the built mountain circle"
