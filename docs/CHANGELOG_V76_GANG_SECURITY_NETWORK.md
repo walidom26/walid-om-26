@@ -18,7 +18,7 @@
 ## Explicit limits
 - CCTV is a live local Godot viewport, not a separate streamed camera service; there is no video recording or replay.
 - Patrol agents follow fixed world-space waypoints. They do not yet perform navmesh pathfinding, pursuit, arrests, combat, or weapon-hit verification.
-- Intrusion alerts are server-derived and stored; the detected player receives a warning and active gang members connected to the same world gateway receive a real-time alert. Cross-worker fanout still depends on the deployment's shared messaging layer.
+- Intrusion alerts are server-derived and stored; all gang rooms assigned to the same physical HQ share its outer-gate authorization and receive the event. The detected player receives a warning, and active members of each affected gang connected to the same world gateway receive a real-time alert. Cross-worker fanout still depends on the deployment's shared messaging layer.
 - Training remains attendance-only until engine-verified hit events are wired.
 - Android runtime/build validation must be reported separately from backend CI.
 
