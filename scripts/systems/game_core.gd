@@ -60,8 +60,11 @@ func _migrate_property_identity() -> void:
         stable_id = str(profile.get("character_id", "")).strip_edges()
     if legacy_id.is_empty() or stable_id.is_empty() or legacy_id == stable_id:
         return
+    var properties_value: Variant = profile.get("properties", [])
+    if not properties_value is Array:
+        return
     var changed := false
-    var properties: Array = profile.get("properties", [])
+    var properties: Array = properties_value
     for property in properties:
         if not property is Dictionary:
             continue
@@ -72,19 +75,28 @@ func _migrate_property_identity() -> void:
         if str(property.get("tenant_id", "")) == legacy_id:
             property["tenant_id"] = stable_id
             property_changed = true
-        var keys: Array = property.get("keys", [])
+        var keys_value: Variant = property.get("keys", [])
+        var keys: Array = keys_value if keys_value is Array else []
+        if not keys_value is Array:
+            property_changed = true
         for index in range(keys.size()):
             if str(keys[index]) == legacy_id:
                 keys[index] = stable_id
                 property_changed = true
         property["keys"] = keys
-        var inventory: Array = property.get("furniture_inventory", [])
+        var inventory_value: Variant = property.get("furniture_inventory", [])
+        var inventory: Array = inventory_value if inventory_value is Array else []
+        if not inventory_value is Array:
+            property_changed = true
         for index in range(inventory.size()):
             if inventory[index] is Dictionary and str(inventory[index].get("owner_id", "")) == legacy_id:
                 inventory[index]["owner_id"] = stable_id
                 property_changed = true
         property["furniture_inventory"] = inventory
-        var furniture: Array = property.get("furniture", [])
+        var furniture_value: Variant = property.get("furniture", [])
+        var furniture: Array = furniture_value if furniture_value is Array else []
+        if not furniture_value is Array:
+            property_changed = true
         for index in range(furniture.size()):
             if not furniture[index] is Dictionary:
                 continue
