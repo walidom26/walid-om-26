@@ -174,7 +174,7 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
             {"gang": gang["gang_id"]}).mappings().all()
         fleet = db.execute(text("""SELECT f.vehicle_id,f.contributor_id,f.status,f.note,
             v.model_id,v.display_name,v.plate,v.health,v.fuel,v.stored,
-            CASE WHEN v.stored=1 THEN f.status ELSE 'in_use_by_owner' END AS display_status
+            CASE WHEN v.stored THEN f.status ELSE 'in_use_by_owner' END AS display_status
             FROM v81_gang_fleet f JOIN owned_vehicles v ON v.id=f.vehicle_id
             WHERE f.gang_id=:gang AND f.withdrawn_at IS NULL
             ORDER BY f.status,f.vehicle_id"""), {"gang": gang["gang_id"]}).mappings().all()
@@ -254,6 +254,7 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
             quantity=quantity+:qty,issued_by=:actor,updated_at=:now"""),
             {"gang": gang["gang_id"], "target": target, "item": data.item_key,
              "qty": data.quantity, "actor": account.id, "now": int(time.time())})
+        sync_legacy_inventory(db, gang["gang_id"], data.item_key)
         log(db, gang["gang_id"], account.id, "issued_to_member", data.item_key,
             data.quantity, data.reason, target_id=target, source=data.location, destination="member_custody")
         db.commit()
