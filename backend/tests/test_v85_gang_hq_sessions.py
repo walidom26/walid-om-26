@@ -172,9 +172,11 @@ def test_leave_and_rejoin_does_not_revive_previous_hq_session():
         ), {"a": account_id}).mappings().one()
         # Simulate removal followed by a new membership in the same gang.
         db.execute(text("UPDATE v24_gang_members SET active=0 WHERE account_id=:a"), {"a": account_id})
-        db.execute(text(
-            "UPDATE v24_gang_members SET active=1,joined_at=:joined WHERE account_id=:a"
-        ), {"a": account_id, "joined": int(session["issued_at"]) + 1})
+        db.execute(text("""UPDATE v24_gang_members
+            SET active=1,joined_at=:joined,
+                membership_generation=membership_generation+1
+            WHERE account_id=:a"""),
+            {"a": account_id, "joined": int(session["issued_at"])})
         db.commit()
     heartbeat = client.post(
         "/v85/gangs/hq/heartbeat", headers=headers, json={"session_token": token}
