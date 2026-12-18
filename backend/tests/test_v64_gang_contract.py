@@ -78,3 +78,13 @@ def test_invitation_and_leadership_transfer_routes_match_the_game_client_contrac
     assert '"/v64/gangs/members/invite"' in client
     assert '"/v64/gangs/leader/transfer"' in client
     assert len([line for line in client.splitlines() if line.startswith("func v64_gang_remove_member(")]) == 1
+
+
+
+def test_gang_entry_requires_authoritative_proximity_to_a_real_hq():
+    source = (Path(__file__).resolve().parents[1] / "app/v64_gang_system.py").read_text(encoding="utf-8")
+    assert "HQ_WORLD_POSITIONS" in source
+    assert "HQ_ENTRY_RADIUS_M = 35.0" in source
+    assert "SELECT x,z FROM player_states WHERE account_id=:a" in source
+    assert "near_main_entrance" in source
+    assert "Gang room entry requires proximity" in source
