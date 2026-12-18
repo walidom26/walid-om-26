@@ -11,6 +11,10 @@
 - Player may present their own document; server returns a verified snapshot with a 30-second display window and 2 m intended view radius.
 - Only on-duty Police, Army and Republican Guard members at rank 1+ can request another player's document.
 - A player can resign through the server-audited resignation route; resignation, expulsion and permanent expulsion are kept in the career archive. Permanent expulsion is enforced against both command-based enrollment and the faction application/review workflow.
+- Self-resignation is exposed under the player's faction rank header: first confirmation, server-enforced 20-second wait, then final confirmation. Successful resignation removes the membership and unit, changes the profile to Civilian and writes the resignation event to the permanent work record.
+- Self-resignation is blocked while on duty or while a faction vehicle is checked out; the player must end duty and return the vehicle first.
+- Vacation requests have a server-enforced 20-second wait and a second confirmation. Only faction leader/deputy ranks 11–13 can approve or reject; approval durations are exactly 12 hours, 24 hours or 3 days.
+- Approved vacations use the existing `FactionLeave` model and are enforced by the existing duty-start route, preventing duty while the approved leave is active. The member can refresh their own request status.
 - Target player explicitly approves or rejects each request. The UI lists nearby players within 2 m; the server independently checks the persisted player positions and rejects requests outside that range.
 - Requests are stored server-side and decisions are single-use.
 - Vehicle specification requests must identify a vehicle currently owned by the target.
