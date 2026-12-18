@@ -242,7 +242,16 @@ def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
         room.assigned_at = int(time.time())
     wallet = db.get(GangWallet, gang_id)
     if wallet is None:
-        db.add(GangWallet(gang_id=gang_id, treasury=0, diamonds=0, influence=0))
+        legacy = db.execute(__import__("sqlalchemy").text(
+            "SELECT treasury FROM v24_gangs WHERE id=:g"
+        ), {"g": gang_id}).first()
+        opening = max(0, int(legacy[0])) if legacy else 0
+        wallet = GangWallet(gang_id=gang_id, treasury=opening, diamonds=0, influence=0)
+        db.add(wallet)
+        if opening:
+            db.add(GangLedger(gang_id=gang_id, actor_account_id=0, currency="treasury",
+                amount=opening, reason="legacy_opening_balance",
+                reference=f"legacy-opening:{gang_id}", created_at=int(time.time())))
     db.flush()
     return int(room.hq_id), int(room.room_no)
 
@@ -318,8 +327,16 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
     def ensure_wallet(db, gang_id: int):
         wallet = db.get(GangWallet, gang_id)
         if wallet is None:
-            wallet = GangWallet(gang_id=gang_id, treasury=0, diamonds=0, influence=0)
+            legacy = db.execute(__import__("sqlalchemy").text(
+                "SELECT treasury FROM v24_gangs WHERE id=:g"
+            ), {"g": gang_id}).first()
+            opening = max(0, int(legacy[0])) if legacy else 0
+            wallet = GangWallet(gang_id=gang_id, treasury=opening, diamonds=0, influence=0)
             db.add(wallet)
+            if opening:
+                db.add(GangLedger(gang_id=gang_id, actor_account_id=0, currency="treasury",
+                    amount=opening, reason="legacy_opening_balance",
+                    reference=f"legacy-opening:{gang_id}", created_at=now()))
             db.flush()
         return wallet
 
