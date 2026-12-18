@@ -38,3 +38,17 @@ assert 'مدني / لا توجد عضوية نشطة' in ui and 'طرد نهائ
 
 assert 'faction_catalog' in backend and 'current_rank_name' in backend
 assert 'old_rank_name' in backend and 'highest_rank_name' in backend
+
+
+# Leadership termination controls: resignation remains self-service; managers choose ordinary or permanent expulsion.
+faction_commands = (ROOT / "backend/app/faction_command_v42.py").read_text(encoding="utf-8")
+faction_roster = (ROOT / "backend/app/faction_progression_v41.py").read_text(encoding="utf-8")
+roster_ui = (ROOT / "scripts/ui/faction_roster_panel.gd").read_text(encoding="utf-8")
+assert '"expel_permanent"' in faction_commands and '"expel"' in faction_commands
+assert '"expel_permanent"' in roster_ui and "ملخص سبب الطرد النهائي في جملة واحدة" in roster_ui
+assert "sentence_endings > 1" in faction_commands and "لا تتجاوز 180 حرفاً" in faction_commands
+assert "faction.member.permanent_expel" in faction_commands
+assert "allowed_member_actions(actor_rank" in faction_roster
+assert '"/v42/factions/members/expel-permanent"' in api
+assert "v29_faction_resign" in ui
+print("PASS: faction resignation, ordinary expulsion, one-sentence permanent expulsion and career archive wiring")
