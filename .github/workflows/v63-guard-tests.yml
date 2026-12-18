@@ -1,3 +1,4 @@
+# Gang assets V81 regression additions are included in the guarded backend workflow.
 name: V63 Republican Guard backend checks
 
 on:
