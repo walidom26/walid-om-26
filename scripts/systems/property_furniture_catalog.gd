@@ -57,7 +57,17 @@ const ITEMS := {
     "MONITOR_DESKTOP": {"id":"MONITOR_DESKTOP","name":"شاشة حاسوب مكتبية","category":"electronics","scene":"res://assets/models/generated/interiors/desktop_monitor.glb","price":9200,"room":"office","scale":1.0},
     "CLOCK_WALL_INTERIOR": {"id":"CLOCK_WALL_INTERIOR","name":"ساعة حائط أنيقة","category":"decoration","scene":"res://assets/models/generated/interiors/interior_wall_clock.glb","price":3800,"room":"living_room","scale":1.0},
     "PICTURE_FRAME_FANCY_01": {"id":"PICTURE_FRAME_FANCY_01","name":"لوحة جدارية بإطار فاخر","category":"decoration","scene":"res://assets/models/external/polyhaven/fancy_picture_frame_01/fancy_picture_frame_01_2k.gltf","price":4200,"room":"living_room","scale":1.0},
-    "PICTURE_FRAME_FANCY_02": {"id":"PICTURE_FRAME_FANCY_02","name":"لوحة فنية بإطار مزخرف","category":"decoration","scene":"res://assets/models/external/polyhaven/fancy_picture_frame_02/fancy_picture_frame_02_2k.gltf","price":4600,"room":"office","scale":1.0}
+    "PICTURE_FRAME_FANCY_02": {"id":"PICTURE_FRAME_FANCY_02","name":"لوحة فنية بإطار مزخرف","category":"decoration","scene":"res://assets/models/external/polyhaven/fancy_picture_frame_02/fancy_picture_frame_02_2k.gltf","price":4600,"room":"office","scale":1.0},
+    "NIGHTSTAND_CLASSIC": {"id":"NIGHTSTAND_CLASSIC","name":"طاولة سرير كلاسيكية","category":"storage","scene":"res://assets/models/external/polyhaven/ClassicNightstand_01/ClassicNightstand_01_2k.gltf","price":5900,"room":"bedroom","scale":1.0},
+    "COMMODE_GOTHIC": {"id":"COMMODE_GOTHIC","name":"خزانة أدراج قوطية","category":"storage","scene":"res://assets/models/external/polyhaven/GothicCommode_01/GothicCommode_01_2k.gltf","price":11900,"room":"bedroom","scale":1.0},
+    "OTTOMAN_LUXURY": {"id":"OTTOMAN_LUXURY","name":"مقعد عثماني فاخر","category":"chairs","scene":"res://assets/models/external/polyhaven/Ottoman_01/Ottoman_01_2k.gltf","price":6400,"room":"living_room","scale":1.0},
+    "LANTERN_CHANDELIER": {"id":"LANTERN_CHANDELIER","name":"ثريا فوانيس زخرفية","category":"lighting","scene":"res://assets/models/external/polyhaven/lantern_chandelier_01/lantern_chandelier_01_2k.gltf","price":9800,"room":"dining_room","scale":1.0},
+    "PICTURE_HANGING": {"id":"PICTURE_HANGING","name":"لوحة حائط معلقة","category":"decoration","scene":"res://assets/models/external/polyhaven/hanging_picture_frame_02/hanging_picture_frame_02_2k.gltf","price":3900,"room":"bedroom","scale":1.0},
+    "LAPTOP_CLASSIC": {"id":"LAPTOP_CLASSIC","name":"حاسوب محمول أنيق","category":"electronics","scene":"res://assets/models/external/polyhaven/classic_laptop/classic_laptop_2k.gltf","price":19500,"room":"office","scale":1.0},
+    "COFFEE_CART": {"id":"COFFEE_CART","name":"عربة قهوة منزلية","category":"storage","scene":"res://assets/models/external/polyhaven/CoffeeCart_01/CoffeeCart_01_2k.gltf","price":8700,"room":"kitchen","scale":1.0},
+    "TEA_SET": {"id":"TEA_SET","name":"طقم شاي فاخر","category":"decoration","scene":"res://assets/models/external/polyhaven/tea_set_01/tea_set_01_2k.gltf","price":2500,"room":"dining_room","scale":1.0},
+    "CHAIR_MID_CENTURY": {"id":"CHAIR_MID_CENTURY","name":"كرسي استرخاء منتصف القرن","category":"chairs","scene":"res://assets/models/external/polyhaven/mid_century_lounge_chair/mid_century_lounge_chair_2k.gltf","price":9900,"room":"living_room","scale":1.0},
+    "CABINET_VINTAGE": {"id":"CABINET_VINTAGE","name":"خزانة خشبية عتيقة","category":"storage","scene":"res://assets/models/external/polyhaven/vintage_cabinet_01/vintage_cabinet_01_2k.gltf","price":15100,"room":"office","scale":1.0}
 }
 
 static func get_catalog() -> Array[Dictionary]:
