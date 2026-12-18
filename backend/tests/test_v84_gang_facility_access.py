@@ -234,3 +234,14 @@ def test_governance_rejects_whitespace_only_reasons():
         "facility_key":"vault","account_id":member_id,"duration_hours":12,"reason":"        "
     })
     assert grant.status_code == 422
+
+def test_v73_hq_teleport_endpoint_enforces_v84_entry_policy():
+    _, _, leader, _, member, _, _ = setup()
+    changed = client.post("/v84/gangs/facilities/policy", headers=leader, json={
+        "facility_key":"hq_entry","access_policy":"leadership","reason":"حصر دخول المقر بالقيادة"
+    })
+    assert changed.status_code == 200, changed.text
+    denied = client.post("/v73/gangs/hq/enter", headers=member, json={})
+    assert denied.status_code == 403
+    allowed = client.post("/v73/gangs/hq/enter", headers=leader, json={})
+    assert allowed.status_code == 200, allowed.text
