@@ -234,7 +234,7 @@ def register_v65_gang_rewards(app: FastAPI, engine, SessionLocal, Profile, Walle
                     "capture:" + data.event_id + ":influence", "public_capture:" + zone_id)
                 state = db.get(CaptureState, zone_id)
                 if state is None:
-                    state = CaptureState(zone_id=zone_id)
+                    state = CaptureState(zone_id=zone_id, owner_kind="neutral", owner_key="", gang_id=None, captured_at=0, last_periodic_at=0, capture_count=0)
                     db.add(state)
                 state.owner_kind = "gang"
                 state.owner_key = data.owner_key
@@ -257,7 +257,7 @@ def register_v65_gang_rewards(app: FastAPI, engine, SessionLocal, Profile, Walle
                         paid_count += 1
                 state = db.get(CaptureState, zone_id)
                 if state is None:
-                    state = CaptureState(zone_id=zone_id)
+                    state = CaptureState(zone_id=zone_id, owner_kind="neutral", owner_key="", gang_id=None, captured_at=0, last_periodic_at=0, capture_count=0)
                     db.add(state)
                 state.owner_kind = "government"
                 state.owner_key = data.owner_key
