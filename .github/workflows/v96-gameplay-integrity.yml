@@ -1,0 +1,31 @@
+name: V96 Gameplay Transaction and Server Isolation Integrity
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "backend/app/main.py"
+      - "backend/tests/test_v96_gameplay_transactions.py"
+      - ".github/workflows/v96-gameplay-integrity.yml"
+  push:
+    branches: [main]
+    paths:
+      - "backend/app/main.py"
+      - "backend/tests/test_v96_gameplay_transactions.py"
+      - ".github/workflows/v96-gameplay-integrity.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  gameplay-transaction-contract:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pytest
+        run: python -m pip install --disable-pip-version-check pytest
+      - name: Validate gameplay transactions and server isolation
+        run: python -m pytest -q backend/tests/test_v96_gameplay_transactions.py
