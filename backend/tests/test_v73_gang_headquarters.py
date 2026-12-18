@@ -47,7 +47,9 @@ def test_training_and_activity_rewards_are_server_timed_and_single_claim():
         db.execute(__import__("sqlalchemy").text("UPDATE v73_gang_training SET started_at=started_at-40 WHERE id=:i"), {"i": tid})
         db.commit()
     done = client.post(f"/v73/gangs/training/{tid}/complete", headers=headers)
-    assert done.status_code == 200 and done.json()["influence_earned"] > 0
+    assert done.status_code == 200 and done.json()["influence_earned"] == 10
+    assert done.json()["score"] == 10 and done.json()["score_type"] == "attendance"
+    assert done.json()["score_basis"] == "fixed_session_completion_pending_engine_verified_hits"
     again = client.post(f"/v73/gangs/training/{tid}/complete", headers=headers)
     assert again.status_code == 409
     start = client.post("/v73/gangs/activities/start", headers=headers, json={"activity_key":"resources"})
