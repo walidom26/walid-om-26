@@ -3242,6 +3242,10 @@ def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,accoun
             end_reason='lease expired before owner dispatch'
             WHERE vehicle_id=:vehicle AND status='active' AND expires_at<=:now"""),
             {"vehicle":vehicle_id,"now":now})
+        db.execute(text("""UPDATE v82_gang_fleet_bookings SET status='expired',released_at=:now,
+            release_reason='delegated driving lease expired before owner dispatch'
+            WHERE vehicle_id=:vehicle AND status='active_driving' AND expires_at<=:now"""),
+            {"vehicle":vehicle_id,"now":now})
     saved_position=db.get(PlayerState,account.id)
     requested_coordinates = (data.x, data.y, data.z) if data is not None else (None, None, None)
     if any(value is not None for value in requested_coordinates):
