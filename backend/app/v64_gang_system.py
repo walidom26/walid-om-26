@@ -465,6 +465,13 @@ def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_d
         wallet = ensure_wallet(db, int(m["gang_id"]))
         profile.cash -= data.amount
         wallet.treasury += data.amount
+        db.execute(__import__("sqlalchemy").text(
+            "UPDATE v24_gangs SET treasury=treasury+:n WHERE id=:g"
+        ), {"n": data.amount, "g": int(m["gang_id"])})
+        db.execute(__import__("sqlalchemy").text(
+            "INSERT INTO v24_gang_ledger(gang_id,account_id,delta,reason,created_at) "
+            "VALUES(:g,:a,:d,'V64 member deposit',:t)"
+        ), {"g": int(m["gang_id"]), "a": account.id, "d": data.amount, "t": now()})
         db.add(GangLedger(gang_id=int(m["gang_id"]), actor_account_id=account.id, currency="treasury",
                           amount=data.amount, reason="member_deposit", reference=data.reference, created_at=now()))
         db.add(WalletTransaction(account_id=account.id, amount=-data.amount, kind="gang_treasury", reason="V64 gang deposit"))
