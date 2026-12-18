@@ -417,6 +417,5 @@ func _career_exit_ar(value: String) -> String:
     return {
         "resignation": "استقالة",
         "expulsion": "طرد إداري",
-        "permanent_expel": "طرد نهائي دون حق العودة",
-        "transfer": "انتقال إلى فصيل آخر"
+        "permanent_expel": "طرد نهائي دون حق العودة"
     }.get(value, value)
