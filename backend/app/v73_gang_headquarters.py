@@ -18,7 +18,7 @@ LEGACY_RANK = {"leader": "leader", "deputy": "deputy", "captain": "officer", "co
 DISPLAY_RANK = {"leader": "leader", "deputy": "deputy", "officer": "captain", "member": "recruit"}
 ACTIVITY_POSITION_MAX_AGE_SECONDS = 15
 ACTIVITY_FIRST_OBJECTIVE_MIN_SECONDS = 8
-ACTIVITY_MAX_TRAVEL_SPEED_MPS = 45.0
+ACTIVITY_MAX_TRAVEL_SPEED_MPS = 9.0
 ACTIVITY_OBJECTIVE_INTERACTION_SECONDS = 4
 ACTIVITIES = {
     "industrial": {"name": "المنطقة الصناعية", "risk": "high", "seconds": 180, "influence": 180, "cash": 900, "diamonds": 3},
