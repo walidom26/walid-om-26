@@ -578,7 +578,7 @@ func _on_interaction_zone_activated(zone_id: StringName, action_key: StringName,
         match str(action_key):
             "gang_room_shop", "gang_room_wardrobe":
                 gang_error = ApiClient.v64_gang_shop()
-            "gang_room_armory":
+            "gang_room_armory", "gang_room_stock":
                 gang_error = ApiClient.v64_gang_stock()
             "gang_room_ledger":
                 gang_error = ApiClient.v64_gang_ledger()
