@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text, or_
 
 
-FACTIONS = {"police", "army", "republican_guard", "ems"}
+FACTIONS = {"police", "army", "republican_guard"}
 
 
 def register_v29(app, engine, current_account, db_dep, Profile, FactionMembership,
