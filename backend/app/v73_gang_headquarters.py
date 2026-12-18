@@ -9,8 +9,10 @@ from sqlalchemy import text
 
 HQ_COUNT = 6
 ROOMS_PER_HQ = 6
-RANKS = ("recruit", "member", "warrior", "coordinator", "captain", "leader")
+RANKS = ("leader", "deputy", "captain", "coordinator", "warrior", "recruit")
 RANK_POWER = {name: index for index, name in enumerate(RANKS)}
+LEGACY_RANK = {"leader": "leader", "deputy": "deputy", "captain": "officer", "coordinator": "officer", "warrior": "member", "recruit": "member"}
+DISPLAY_RANK = {"leader": "leader", "deputy": "deputy", "officer": "captain", "member": "warrior"}
 ACTIVITIES = {
     "industrial": {"name": "المنطقة الصناعية", "risk": "high", "seconds": 180, "influence": 180, "cash": 900, "diamonds": 3},
     "smuggling": {"name": "منطقة التهريب", "risk": "medium", "seconds": 120, "influence": 110, "cash": 600, "diamonds": 2},
@@ -123,7 +125,7 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
             "safe_zone": True, "combat_enabled": False,
             "facilities": ["leader_office", "vault", "control_board", "gang_store",
                            "armory", "wardrobe", "training_hall", "leaderboard", "rewards"],
-            "economy": dict(economy), "rank": gang["rank"],
+            "economy": dict(economy), "rank": DISPLAY_RANK.get(gang["rank"], gang["rank"]),
         }
 
     @app.get("/v73/gangs/catalog")
@@ -316,6 +318,6 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
         if gang["rank"] == "deputy" and target["rank"] in ("leader", "deputy"):
             raise HTTPException(403, "Deputies cannot change leader or deputy ranks")
         db.execute(text("UPDATE v24_gang_members SET rank=:r WHERE account_id=:a AND gang_id=:g"),
-                   {"r": data.rank, "a": data.account_id, "g": gang["gang_id"]})
+                   {"r": LEGACY_RANK[data.rank], "a": data.account_id, "g": gang["gang_id"]})
         db.commit()
         return {"success": True, "account_id": data.account_id, "rank": data.rank}
