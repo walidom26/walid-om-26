@@ -92,8 +92,13 @@ func _run() -> void:
         quit(1)
         return
     var public_key_pem := signing_key.save_to_string(true)
-    if not public_key_pem.begins_with("-----BEGIN PUBLIC KEY-----") or public_key_pem.contains("PRIVATE KEY"):
-        push_error("[ContentDeliveryTest] FAIL: RSA test key export did not produce a public-only PEM")
+    var supported_public_pem := (
+        (public_key_pem.begins_with("-----BEGIN PUBLIC KEY-----") and public_key_pem.contains("-----END PUBLIC KEY-----"))
+        or
+        (public_key_pem.begins_with("-----BEGIN RSA PUBLIC KEY-----") and public_key_pem.contains("-----END RSA PUBLIC KEY-----"))
+    )
+    if not supported_public_pem or public_key_pem.contains("PRIVATE KEY"):
+        push_error("[ContentDeliveryTest] FAIL: generated key is not a supported public-only PEM")
         quit(1)
         return
     ProjectSettings.set_setting("wise_city/content_manifest_public_key_pem", public_key_pem)
