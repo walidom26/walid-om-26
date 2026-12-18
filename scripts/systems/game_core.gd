@@ -234,6 +234,7 @@ func attach_property_furniture_renderer(interior_root: Node3D, property_id: Stri
             continue
         var previous := interior_root.get_node_or_null("PropertyFurnitureRenderer")
         if previous != null:
+            interior_root.remove_child(previous)
             previous.queue_free()
         var renderer := PROPERTY_FURNITURE_RENDERER.new() as Node3D
         renderer.name = "PropertyFurnitureRenderer"
