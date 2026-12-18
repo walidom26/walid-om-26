@@ -1446,7 +1446,7 @@ func _gang_room_create_facility_door(room: Node3D, hq_no: int, room_no: int,
 		trim.mesh = trim_mesh
 		trim.position = trim_spec[0]
 		trim.material_override = gold_material
-	hinge.add_child(trim)
+		hinge.add_child(trim)
 	var handle := MeshInstance3D.new()
 	handle.name = "GoldDoorHandle"
 	var handle_mesh := SphereMesh.new()
