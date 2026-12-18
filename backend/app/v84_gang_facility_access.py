@@ -61,6 +61,52 @@ class FacilityRevokeIn(BaseModel):
     reason: str = Field(min_length=8, max_length=180)
 
 
+
+def authorize_facility_access(db, gang_id: int, account_id: int,
+                              facility_key: str, door_key: str) -> dict:
+    """Shared authorization primitive used by both V84 doors and the real V73 HQ entry."""
+    now = int(time.time())
+    member = db.execute(text("""SELECT m.rank FROM v24_gang_members m
+        WHERE m.gang_id=:gang AND m.account_id=:account AND m.active=1"""),
+        {"gang":gang_id,"account":account_id}).mappings().first()
+    if not member:
+        raise HTTPException(403, "Active gang membership required")
+    assigned = db.execute(text("""SELECT rank_key FROM v73_gang_rank_assignments
+        WHERE gang_id=:gang AND account_id=:account"""),
+        {"gang":gang_id,"account":account_id}).mappings().first()
+    rank = str(assigned["rank_key"] if assigned else member["rank"])
+    rank = "captain" if rank == "officer" else "recruit" if rank == "member" else rank
+    facility = db.execute(text("""SELECT * FROM v84_gang_facilities
+        WHERE gang_id=:gang AND facility_key=:facility AND active=1"""),
+        {"gang":gang_id,"facility":facility_key}).mappings().first()
+    if not facility:
+        raise HTTPException(404, "Active gang facility not found")
+    expected = DOOR_FACILITY_MAP.get(door_key)
+    grant = db.execute(text("""SELECT g.id FROM v84_gang_facility_grants g
+        JOIN v24_gang_members m ON m.gang_id=g.gang_id AND m.account_id=g.account_id
+            AND m.active=1 AND g.created_at>=m.joined_at
+        WHERE g.gang_id=:gang AND g.facility_key=:facility AND g.account_id=:account
+            AND g.status='active' AND g.expires_at>:now
+        ORDER BY g.expires_at DESC,g.id DESC LIMIT 1"""),
+        {"gang":gang_id,"facility":facility_key,"account":account_id,"now":now}).mappings().first()
+    policy_ok = RANK_LEVEL.get(rank, -1) >= POLICY_LEVEL[facility["access_policy"]]
+    door_matches = expected == facility_key
+    allowed = bool(door_matches and (policy_ok or grant))
+    reason = ("door_facility_mismatch" if not door_matches else
+              "rank_policy" if policy_ok else
+              "temporary_member_grant" if grant else "rank_below_required")
+    db.execute(text("""INSERT INTO v84_gang_door_events
+        (gang_id,facility_key,door_key,actor_id,actor_rank,decision,reason,created_at)
+        VALUES(:gang,:facility,:door,:actor,:rank,:decision,:reason,:now)"""),
+        {"gang":gang_id,"facility":facility_key,"door":door_key,"actor":account_id,
+         "rank":rank,"decision":"allowed" if allowed else "denied",
+         "reason":reason,"now":now})
+    db.commit()
+    return {"allowed":allowed,"decision":reason,"facility_key":facility_key,
+            "door_key":door_key,"hq_no":int(facility["hq_no"]),
+            "room_no":int(facility["room_no"]),"authorized_at":now}
+
+
 def register_v84_gang_facility_access(app, engine, current_account, db_dep):
     id_column = "BIGSERIAL PRIMARY KEY" if engine.dialect.name == "postgresql" else "INTEGER PRIMARY KEY AUTOINCREMENT"
     with engine.begin() as conn:
@@ -195,21 +241,10 @@ def register_v84_gang_facility_access(app, engine, current_account, db_dep):
         ensure_facilities(db, gang["gang_id"])
         facility = facility_row(db, gang["gang_id"], data.facility_key)
         now = int(time.time())
-        expected_facility = DOOR_FACILITY_MAP.get(data.door_key)
-        grant = has_grant(db, gang["gang_id"], data.facility_key, account.id, now)
-        policy_ok = RANK_LEVEL.get(gang["rank"], -1) >= POLICY_LEVEL[facility["access_policy"]]
-        door_matches = expected_facility == data.facility_key
-        allowed = bool(door_matches and (policy_ok or grant))
-        reason = ("door_facility_mismatch" if not door_matches else
-                  "rank_policy" if policy_ok else
-                  "temporary_member_grant" if grant else "rank_below_required")
-        log_event(db, gang["gang_id"], data.facility_key, data.door_key,
-                  account.id, gang["rank"], "allowed" if allowed else "denied", reason, now)
-        db.commit()
-        return {"success":True,"allowed":allowed,"facility_key":data.facility_key,
-            "door_key":data.door_key,"hq_no":int(facility["hq_no"]),
-            "room_no":int(facility["room_no"]),"decision":reason,
-            "authorized_at":now,"client_must_open_door_only_when_allowed":True}
+        decision = authorize_facility_access(db, gang["gang_id"], account.id,
+            data.facility_key, data.door_key)
+        return {"success":True,**decision,
+            "client_must_open_door_only_when_allowed":True}
 
     @app.post("/v84/gangs/facilities/policy")
     def v84_set_policy(data: FacilityPolicyIn, account=Depends(current_account), db=Depends(db_dep)):
