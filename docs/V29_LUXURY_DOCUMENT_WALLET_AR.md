@@ -4,13 +4,13 @@
 1. Identity card: character name, player/identity IDs, occupation class and violation counters.
 2. Driving licence: issued licence records and status.
 3. Vehicle specifications: VIN-style server ID, model, plate, owner, insurance, inspection placeholder, upgrades and condition.
-4. Work record: permanent career archive for every character, including civilians and gang members. It preserves a separate history for every faction, join time, entry rank, every rank change, highest rank, penalties, exit time/type/reason and permanent-exclusion state.
+4. Work record: permanent career archive for every character, including civilians and gang members. It preserves each separate service period, including repeated re-entry to the same faction, join time, entry rank, every promotion/demotion, highest rank, penalties, exit time/type/reason and permanent-exclusion state.
 5. Property ownership card: counts and itemized owned vehicles, properties, businesses and land categories. Counts come from server-owned rows, never client input.
 
 ## Request and presentation
 - Player may present their own document; server returns a verified snapshot with a 30-second display window and 2 m intended view radius.
 - Only on-duty Police, Army and Republican Guard members at rank 1+ can request another player's document.
-- A player can resign through the server-audited resignation route; resignation, expulsion and permanent expulsion are kept in the career archive.
+- A player can resign through the server-audited resignation route; resignation, expulsion and permanent expulsion are kept in the career archive. Permanent expulsion is enforced against both command-based enrollment and the faction application/review workflow.
 - Target player explicitly approves or rejects each request. The UI lists nearby players within 2 m; the server independently checks the persisted player positions and rejects requests outside that range.
 - Requests are stored server-side and decisions are single-use.
 - Vehicle specification requests must identify a vehicle currently owned by the target.
