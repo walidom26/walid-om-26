@@ -149,3 +149,17 @@ def test_diamond_crate_events_are_idempotent():
                 db.add(GangCrateEvent(reference="crate:gang14:member7:one",
                     gang_id=14, account_id=7, reward_item="raw_diamond", quantity=4, created_at=2))
                 db.flush()
+
+
+
+def test_training_rewards_require_the_exact_assigned_room_station():
+    from pathlib import Path
+    source = (Path(__file__).resolve().parents[1] / "app/v64_gang_system.py").read_text(encoding="utf-8")
+    assert "def require_training_station(db, account_id: int, gang_id: int):" in source
+    assert "Training is only available at your assigned room's training station" in source
+    start = source.split('@app.post("/v64/gangs/training/start")', 1)[1].split(
+        '@app.post("/v64/gangs/training/finish")', 1)[0]
+    finish = source.split('@app.post("/v64/gangs/training/finish")', 1)[1].split(
+        '@app.get("/v64/gangs/training/me")', 1)[0]
+    assert "require_training_station(db, account.id, int(m[\"gang_id\"]))" in start
+    assert "require_training_station(db, account.id, int(m[\"gang_id\"]))" in finish
