@@ -2559,7 +2559,7 @@ def _chat_is_staff(account: Account, db: Optional[Session] = None) -> bool:
 def _chat_gang_membership(db: Session, account_id: int):
     return db.execute(text(
         "SELECT m.gang_id, g.name AS gang_name FROM v24_gang_members m "
-        "JOIN v24_gangs g ON g.id=m.gang_id WHERE m.account_id=:aid AND m.active=1 LIMIT 1"
+        "JOIN v24_gangs g ON g.id=m.gang_id WHERE m.account_id=:aid AND m.active=TRUE LIMIT 1"
     ), {"aid": account_id}).mappings().first()
 
 def _chat_channel_access(channel: str, account: Account, membership, gang, db: Optional[Session] = None):
@@ -2673,7 +2673,7 @@ def get_chat_messages(channel: str = "general", account: Account = Depends(curre
                 "SELECT c.id,c.sender_account_id,c.recipient_account_id,c.channel,c.message,c.created_at "
                 "FROM chat_messages c JOIN v24_gang_members m ON m.account_id=c.sender_account_id "
                 "JOIN accounts a ON a.id=c.sender_account_id "
-                "WHERE c.channel='gang' AND m.gang_id=:gid AND m.active=1 AND a.server_id=:sid ORDER BY c.id DESC LIMIT 50"
+                "WHERE c.channel='gang' AND m.gang_id=:gid AND m.active=TRUE AND a.server_id=:sid ORDER BY c.id DESC LIMIT 50"
             ), {"gid": int(gang["gang_id"]), "sid": account.server_id}).mappings().all()
         rows = list(reversed(rows))
     else:
@@ -3814,7 +3814,7 @@ def capture_gang_territory(territory_key: str, account: Account = Depends(curren
     membership = db.execute(text(
         "SELECT g.name AS gang_name, m.rank AS rank FROM v24_gang_members m "
         "JOIN v24_gangs g ON g.id=m.gang_id "
-        "WHERE m.account_id=:aid AND m.active=1 LIMIT 1"
+        "WHERE m.account_id=:aid AND m.active=TRUE LIMIT 1"
     ), {"aid": account.id}).mappings().first()
     if not membership:
         raise HTTPException(403, "Active gang membership is required")
