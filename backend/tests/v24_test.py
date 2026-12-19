@@ -12,8 +12,8 @@ with SessionLocal() as db: db.get(Account,admin['account_id']).role='owner'; db.
 leader=h(a['access_token']); member=h(b['access_token']); jh=h(judge['access_token']); ah=h(admin['access_token'])
 assert c.get('/v24/catalog').status_code==200
 r=c.post('/v24/gangs',headers=leader,json={'name':'Night Watch','tag':'NW','headquarters_key':'safehouse_1'}); assert r.status_code==200,r.text
-inv=c.post('/v24/gangs/invites',headers=leader,json={'account_id':b['account_id']}); assert inv.status_code==200
-invite=c.get('/v24/gangs/invites',headers=member).json()[0]; assert c.post('/v24/gangs/invites/accept',headers=member,json={'invite_id':invite['id']}).status_code==200
+inv=c.post('/v80/gangs/invites',headers=leader,json={'account_id':b['account_id']}); assert inv.status_code==200,inv.text
+invite=c.get('/v80/gangs/invites',headers=member).json()['invites'][0]; assert c.post('/v80/gangs/invites/accept',headers=member,json={'invite_id':invite['id']}).status_code==200
 assert c.post('/v24/gangs/missions',headers=member,json={'mission_key':'controlled_delivery','risk':2}).status_code==200
 assert c.post('/v24/gangs/territory',headers=leader,json={'territory_key':'market_district','action':'attack'}).status_code==200
 assert c.post('/v24/gangs/treasury/deposit',headers=member,json={'amount':100}).status_code==200

@@ -2121,6 +2121,20 @@ async def world_socket(websocket: WebSocket, room: str):
                 await live_world.send(websocket, ack)
                 await live_world.broadcast_pose(room_name, account_id, ack)
                 now=time.monotonic()
+                if now-current.get("gang_security_check_at",0.0)>=1.0:
+                    current["gang_security_check_at"]=now
+                    alert=await asyncio.to_thread(gang_security_presence_check,account_id,
+                        float(current["state"]["x"]),float(current["state"]["y"]),float(current["state"]["z"]))
+                    if alert:
+                        await live_world.send(websocket,{"type":"gang_security_notice",
+                            "code":"restricted_entrance_logged","hq_no":alert["hq_no"]})
+                        for gang_alert in alert.get("alerts", []):
+                            for member_id in gang_alert.get("member_account_ids", []):
+                                await live_world.notify_account(int(member_id), {
+                                    "type":"gang_security_alert", "hq_no":alert["hq_no"],
+                                    "gang_id":gang_alert["gang_id"], "event_id":gang_alert["event_id"],
+                                    "actor_account_id":account_id, "actor_name":alert["actor_name"],
+                                    "subject":"main_entrance"})
                 if now-live_world.last_persist_at.get(account_id,0.0)>=5.0:
                     live_world._queue_persist(account_id, current["state"], current.get("session_epoch")); live_world.last_persist_at[account_id]=now
                 continue
@@ -2154,6 +2168,20 @@ async def world_socket(websocket: WebSocket, room: str):
                 ack={"type":"player_position","account_id":account_id,"seq":seq,"x":state["x"],"y":state["y"],"z":state["z"],"heading":state["heading"],"server_time_ms":int(time.time()*1000)}
                 ack["avatar"] = current.get("avatar", {})
                 await live_world.broadcast_pose(safe_room,account_id,ack)
+                if now-current.get("gang_security_check_at",0.0)>=1.0:
+                    current["gang_security_check_at"]=now
+                    alert=await asyncio.to_thread(gang_security_presence_check,account_id,
+                        float(state["x"]),float(state["y"]),float(state["z"]))
+                    if alert:
+                        await live_world.send(websocket,{"type":"gang_security_notice",
+                            "code":"restricted_entrance_logged","hq_no":alert["hq_no"]})
+                        for gang_alert in alert.get("alerts", []):
+                            for member_id in gang_alert.get("member_account_ids", []):
+                                await live_world.notify_account(int(member_id), {
+                                    "type":"gang_security_alert", "hq_no":alert["hq_no"],
+                                    "gang_id":gang_alert["gang_id"], "event_id":gang_alert["event_id"],
+                                    "actor_account_id":account_id, "actor_name":alert["actor_name"],
+                                    "subject":"main_entrance"})
                 if now-live_world.last_persist_at.get(account_id,0.0)>=5.0:
                     live_world._queue_persist(account_id,state,current.get("session_epoch")); live_world.last_persist_at[account_id]=now
                 continue
@@ -5240,3 +5268,31 @@ register_v56(app, Base, engine, current_account, db_dep, FactionMembership, Fact
 
 from app.v57_faction_fleet import register_v57_fleet
 register_v57_fleet(app, Base, engine, current_account, db_dep, FactionMembership, FactionVehicleLease, FactionActionLog)
+
+# V73: six luxury gang headquarters, 36 private rooms and server-authoritative gang progression.
+from app.v73_gang_headquarters import register_v73_gang_hq
+register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTransaction)
+
+# V76: server-owned gang CCTV, patrol assignments, lockdown and intrusion audit.
+from app.v76_gang_security import register_v76_gang_security
+gang_security_presence_check = register_v76_gang_security(app, engine, current_account, db_dep)
+
+# V77: weekly gang seasons and single-claim server-side prize distribution.
+from app.v77_gang_seasons import register_v77_gang_seasons
+register_v77_gang_seasons(app, engine, current_account, db_dep)
+
+# V77: bilateral gang diplomacy and timed war declarations.
+from app.v77_gang_diplomacy import register_v77_gang_diplomacy
+register_v77_gang_diplomacy(app, engine, current_account, db_dep)
+
+# V78: score gang wars only from server-completed V73 field activities.
+from app.v78_gang_war_scoring import register_v78_gang_war_scoring
+register_v78_gang_war_scoring(app, engine, current_account, db_dep)
+
+# V79: auditable gang treasury requests with leadership approval.
+from app.v79_gang_treasury import register_v79_gang_treasury
+register_v79_gang_treasury(app, engine, current_account, db_dep)
+
+# V80: audited gang membership lifecycle, rank governance and discipline.
+from app.v80_gang_membership import register_v80_gang_membership
+register_v80_gang_membership(app, engine, current_account, db_dep)

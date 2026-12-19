@@ -36,6 +36,8 @@ const LUXURY_REAL_ESTATE_DASHBOARD = preload("res://scripts/ui/luxury_real_estat
 const FACTION_RECRUITMENT_PANEL = preload("res://scripts/ui/faction_recruitment_panel.gd")
 const FACTION_ROSTER_PANEL = preload("res://scripts/ui/faction_roster_panel.gd")
 const RADIO_DASHBOARD_V67 = preload("res://scripts/systems/radio_dashboard_v67.gd")
+const GANG_HQ_DASHBOARD = preload("res://scripts/systems/gang_hq_dashboard.gd")
+const GANG_INVITE_INBOX_SCRIPT = preload("res://scripts/systems/gang_invite_inbox.gd")
 
 var player: CharacterBody3D
 var vehicle: CharacterBody3D
@@ -186,6 +188,8 @@ var active_parking_spawn_position := Vector3.ZERO
 var faction_test_panel: CanvasLayer
 var faction_roster_panel: CanvasLayer
 var radio_dashboard_v67: CanvasLayer
+var gang_hq_dashboard: CanvasLayer
+var gang_invite_inbox: CanvasLayer
 var luxury_real_estate_dashboard: CanvasLayer
 
 func _ready() -> void:
@@ -258,6 +262,14 @@ func _ready() -> void:
     add_child(personal_garage_dashboard)
     personal_garage_dashboard.configure(self)
     personal_garage_dashboard.store_requested.connect(_on_personal_garage_store_requested)
+    gang_hq_dashboard = GANG_HQ_DASHBOARD.new()
+    gang_hq_dashboard.name = "GangHQDashboard"
+    add_child(gang_hq_dashboard)
+    gang_hq_dashboard.add_to_group("gang_hq_dashboard")
+    gang_hq_dashboard.exit_requested.connect(_on_gang_hq_exit_requested)
+    gang_invite_inbox = GANG_INVITE_INBOX_SCRIPT.new()
+    gang_invite_inbox.name = "GangInviteInbox"
+    add_child(gang_invite_inbox)
     ApiClient.request_finished.connect(_on_api_request_finished)
     if not FactionRecruitmentSystem.outfit_changed.is_connected(_on_recruitment_outfit_changed):
         FactionRecruitmentSystem.outfit_changed.connect(_on_recruitment_outfit_changed)
@@ -1997,9 +2009,18 @@ func _refresh_player_uniform() -> void:
     if visual.has_method("apply_official_uniform"):
         visual.call("apply_official_uniform", uniform_data)
 
+func _on_gang_hq_exit_requested() -> void:
+    if is_instance_valid(world_expansion) and is_instance_valid(player):
+        world_expansion.call("exit_gang_hq", player)
+
+
 func _on_api_request_finished(operation: String, success: bool, payload: Dictionary) -> void:
     if is_instance_valid(ems_hospital): ems_hospital.call("handle_api_result", operation, success, payload)
     if not success:
+        if operation == "v73_gang_hq_enter":
+            if is_instance_valid(world_expansion): world_expansion.call("finish_gang_hq_entry")
+            _set_status("لا يمكنك دخول مقر العصابة: " + str(payload.get("detail", "تحقق من عضويتك واتصالك")))
+            return
         if operation == "v51_activity_board":
             _set_activity_board_status("تعذر تحميل لوحة الأنشطة: " + str(payload.get("detail", payload)))
         if operation == "faction_membership":
@@ -2028,6 +2049,24 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         _online_feedback("فشل " + operation + ": " + str(payload.get("detail", payload)))
         return
     match operation:
+        "v73_gang_hq_enter":
+            var destination: Dictionary = payload.get("destination", {}) if payload.get("destination", {}) is Dictionary else {}
+            var hq_no := int(destination.get("hq_no", 0))
+            var room_no := int(destination.get("room_no", 0))
+            var room_spawn := Vector3.ZERO
+            if is_instance_valid(world_expansion) and world_expansion.has_method("get_gang_room_spawn"):
+                room_spawn = world_expansion.call("get_gang_room_spawn", hq_no, room_no)
+            if hq_no < 1 or hq_no > 6 or room_no < 1 or room_no > 6 or room_spawn == Vector3.ZERO:
+                if is_instance_valid(world_expansion): world_expansion.call("finish_gang_hq_entry")
+                _set_status("تعذر تحديد غرفتك الخاصة. لم يتم نقلك إلى موقع غير صالح.")
+                return
+            world_expansion.call("activate_gang_room", hq_no, room_no)
+            player.global_position = room_spawn
+            player.velocity = Vector3.ZERO
+            if is_instance_valid(world_expansion): world_expansion.call("finish_gang_hq_entry")
+            ApiClient.fetch_v73_gang_hq()
+            _set_status("مرحباً بك في مقر عصابتك — المقر %d | الغرفة %d" % [hq_no, room_no])
+            gang_hq_dashboard.call("open_hq")
         "v51_activity_board":
             _render_activity_board(payload)
         "challenge_catalog":
@@ -4944,7 +4983,13 @@ func _on_world_player_left(account_id: int) -> void:
     remote_players.erase(account_id)
 
 func _on_world_protocol_notice(kind: String, payload: Dictionary) -> void:
-    if kind == "restraint_update":
+    if kind == "gang_security_notice":
+        _set_status("تنبيه أمني: تم تسجيل وجودك قرب مدخل مقر العصابة رقم %s." % str(payload.get("hq_no", "—")))
+    elif kind == "gang_security_alert":
+        _set_status("إنذار المقر %s: محاولة دخول من %s (#%s)." % [
+            str(payload.get("hq_no", "—")), str(payload.get("actor_name", "لاعب")),
+            str(payload.get("actor_account_id", "—"))])
+    elif kind == "restraint_update":
         is_handcuffed = bool(payload.get("restrained", false))
         active_emote_state = "cuffed" if is_handcuffed else ""
         active_emote_remaining = 0.0
