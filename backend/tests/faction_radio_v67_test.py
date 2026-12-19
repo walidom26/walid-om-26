@@ -39,6 +39,9 @@ def main() -> None:
     gang_leader_id, gang_leader_token = register("RadioGangLeader")
     gang_member_id, gang_member_token = register("RadioGangMember")
     police_id, police_token = register("RadioPolice")
+    ems_id, ems_token = register("RadioEMS")
+    army_id, army_token = register("RadioArmy")
+    guard_id, guard_token = register("RadioGuard")
     outsider_id, outsider_token = register("RadioOutsider")
 
     # Create a real V24 gang and accept the member through the normal invitation flow.
@@ -62,8 +65,38 @@ def main() -> None:
     # An accepted faction member receives their faction channel immediately,
     # even when off duty. No other faction channel is listed or authorized.
     with SessionLocal() as db:
-        db.add(FactionMembership(account_id=police_id, faction_id="police", rank=1, on_duty=False))
+        db.add_all([
+            FactionMembership(account_id=police_id, faction_id="police", rank=1, on_duty=False),
+            FactionMembership(account_id=ems_id, faction_id="ems", rank=1, on_duty=False),
+            FactionMembership(account_id=army_id, faction_id="army", rank=1, on_duty=False),
+            FactionMembership(account_id=guard_id, faction_id="republican_guard", rank=1, on_duty=False),
+        ])
         db.commit()
+
+    # Every official faction gets exactly its own private channel, including
+    # EMS, Army and Republican Guard; cross-faction token requests are denied.
+    faction_members = [
+        ("police", police_token),
+        ("ems", ems_token),
+        ("army", army_token),
+        ("republican_guard", guard_token),
+    ]
+    for faction_id, faction_token in faction_members:
+        own_channels = client.get("/v67/radio/channels", headers=auth(faction_token))
+        assert own_channels.status_code == 200, own_channels.text
+        assert [item["id"] for item in own_channels.json()["channels"]] == [f"faction:{faction_id}"]
+        own_token = client.post("/v67/radio/token", headers=auth(faction_token),
+                                json={"channel_id": f"faction:{faction_id}"})
+        assert own_token.status_code == 200, own_token.text
+        assert own_token.json()["room"] == f"wise-main-faction-{faction_id}"
+        for other_faction, _other_token in faction_members:
+            if other_faction == faction_id:
+                continue
+            denied_cross_faction = client.post(
+                "/v67/radio/token", headers=auth(faction_token),
+                json={"channel_id": f"faction:{other_faction}"})
+            assert denied_cross_faction.status_code == 403, (
+                faction_id, other_faction, denied_cross_faction.text)
 
     police_channels = client.get("/v67/radio/channels", headers=auth(police_token))
     assert police_channels.status_code == 200, police_channels.text
