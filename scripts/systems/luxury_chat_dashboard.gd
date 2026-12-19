@@ -235,18 +235,24 @@ func _button_style(fill: String, edge: String) -> StyleBoxFlat:
 
 func _set_open(value: bool) -> void:
     _is_open = value
-    _panel.visible = value
+    _panel.visible = value or not _messages.get_children().is_empty()
+    var compose := _panel.find_child("CompactComposer", true, false)
+    if is_instance_valid(compose):
+        compose.visible = value
     if value:
+        _feed_hide_timer.stop()
         _refresh_timer.start()
         _refresh_current_channel()
+        _composer.grab_focus()
     else:
         _refresh_timer.stop()
+        _feed_hide_timer.start()
 
 func _select_channel(channel_id: String) -> void:
     _selected_channel = channel_id
     _recipient_input.visible = channel_id == "private"
     var meta := _channel_meta(channel_id)
-    _channel_title.text = str(meta.label) + "  •  " + channel_id
+    _channel_title.text = str(meta.label)
     for key in _channel_buttons:
         var tab: Button = _channel_buttons[key]
         tab.button_pressed = false
@@ -256,7 +262,9 @@ func _select_channel(channel_id: String) -> void:
         active.button_pressed = true
         active.add_theme_stylebox_override("normal", _button_style("#26384A", str(meta.color)))
     _clear_messages()
-    _status.text = "جارٍ تحميل الرسائل..."
+    _status.text = ""
+    _panel.visible = true
+    _feed_hide_timer.stop()
     _refresh_current_channel()
 
 func _channel_meta(channel_id: String) -> Dictionary:
@@ -316,7 +324,7 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             _status.text = str(payload.get("detail", "رفض الخادم الرسالة."))
 
 func _on_world_chat_received(channel: String, account_id: int, message: String) -> void:
-    if channel != _selected_channel or not _is_open:
+    if channel != _selected_channel:
         return
     _append_message({"sender_account_id":account_id,"sender_name":"لاعب " + str(account_id),"message":message,"channel":channel,"created_at":""})
 
@@ -343,15 +351,15 @@ func _append_message(item: Dictionary) -> void:
     var is_admin := bool(item.get("is_admin", false))
     var gang_name := str(item.get("gang_name", ""))
     var sender_name := str(item.get("sender_name", "لاعب " + str(item.get("sender_account_id", 0))))
+    var faction_tag := str(item.get("faction_tag", faction.tag))
+    var faction_name := str(item.get("faction_name", faction.label))
+    var rank := int(item.get("rank", 0))
     var tag := "⭐ Admin" if is_admin else faction_tag + (" " + faction_name if not faction_tag.is_empty() else "")
     if not is_admin and rank > 0 and faction_id != "civilian":
         tag += "  •  رتبة " + str(rank)
     if not gang_name.is_empty():
         tag = "💀 " + gang_name
     var tint := Color("#B58BFF") if is_admin else Color(str(item.get("faction_color", faction.color)))
-    var faction_tag := str(item.get("faction_tag", faction.tag))
-    var faction_name := str(item.get("faction_name", faction.label))
-    var rank := int(item.get("rank", 0))
     if _selected_channel == "buy_sell":
         tint = Color("#F2C94C")
     elif _selected_channel == "gang":
@@ -362,11 +370,11 @@ func _append_message(item: Dictionary) -> void:
         tint = Color("#B58BFF")
     var card := PanelContainer.new()
     var card_style := StyleBoxFlat.new()
-    card_style.bg_color = Color("#172431", 0.96)
+    card_style.bg_color = Color("#0B1520", 0.28)
     card_style.border_color = tint.darkened(0.35)
     card_style.border_width_left = 3
-    card_style.set_corner_radius_all(7)
-    card_style.set_content_margin_all(7)
+    card_style.set_corner_radius_all(3)
+    card_style.set_content_margin_all(3)
     card.add_theme_stylebox_override("panel", card_style)
     _messages.add_child(card)
     var body := VBoxContainer.new()
@@ -378,7 +386,7 @@ func _append_message(item: Dictionary) -> void:
     identity.text = (tag + "  " if not tag.is_empty() else "") + sender_name
     identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     identity.add_theme_color_override("font_color", tint)
-    identity.add_theme_font_size_override("font_size", 12)
+    identity.add_theme_font_size_override("font_size", 10)
     head.add_child(identity)
     var time_label := Label.new()
     time_label.text = str(item.get("time_label", ""))
@@ -391,6 +399,11 @@ func _append_message(item: Dictionary) -> void:
     content.add_theme_color_override("font_color", Color("#E8EDF2"))
     content.add_theme_font_size_override("font_size", 13)
     body.add_child(content)
+    while _messages.get_child_count() > 5:
+        _messages.get_child(0).queue_free()
+    _panel.visible = true
+    if not _is_open:
+        _feed_hide_timer.start()
 
 func _scroll_to_bottom() -> void:
     _scroll.scroll_vertical = int(_scroll.get_v_scroll_bar().max_value)
