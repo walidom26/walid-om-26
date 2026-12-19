@@ -148,6 +148,16 @@ jobs:
           python3 tests/test_godot_livekit_extension_config.py
           python3 tests/test_content_delivery_pipeline.py
 
+      - name: Generate per-build trusted content signing key
+        run: |
+          set -euo pipefail
+          PRIVATE_KEY="$RUNNER_TEMP/wise-city-content-signing-private.pem"
+          PUBLIC_KEY="$RUNNER_TEMP/wise-city-content-signing-public.pem"
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$PRIVATE_KEY"
+          chmod 600 "$PRIVATE_KEY"
+          openssl pkey -in "$PRIVATE_KEY" -pubout -out "$PUBLIC_KEY"
+          python3 tools/pin_content_manifest_key.py "$PUBLIC_KEY"
+
       - name: Export Android debug APK
         uses: firebelley/godot-export@v6.0.0
         with:
@@ -306,7 +316,8 @@ jobs:
             --repository "${GITHUB_REPOSITORY}" \
             --release-tag "$RELEASE_TAG" \
             --game-version "$GAME_VERSION" \
-            --chunk-mib 700
+            --chunk-mib 700 \
+            --signing-key "$RUNNER_TEMP/wise-city-content-signing-private.pem"
           python3 -m json.tool build/content-delivery/release-assets/wise-city-content-manifest.json
           find build/content-delivery/release-assets -maxdepth 1 -type f -printf '%f %s bytes\n' | sort
 
