@@ -71,11 +71,14 @@ def test_exactly_three_capture_territories_and_six_main_gang_headquarters():
     assert '"harbor_yard"' in region_builder
     assert '"desert_relay"' in region_builder
     assert '"north_market"' in region_builder
-    hq_builder = world.split("func _create_six_gang_headquarters_and_four_safehouses() -> void:", 1)[1].split("func _create_gang_hq_parking", 1)[0]
-    assert hq_builder.count('"id":"gang_hq_') == 10
-    assert "if venue_number <= 6:" in hq_builder
+    hq_builder = world.split("func _create_six_gang_headquarters() -> void:", 1)[1].split("func _create_gang_hq_parking", 1)[0]
+    assert hq_builder.count('"id":"gang_hq_') == 6
     assert 'hq.add_to_group("gang_headquarters")' in hq_builder
-    assert 'hq.add_to_group("gang_safehouses")' in hq_builder
+    assert 'hq.set_meta("hq_id", venue_number)' in hq_builder
+    assert 'hq.set_meta("gang_capacity", 6)' in hq_builder
+    assert "gang_safehouses" not in world
+    gang_system = Path("backend/app/v64_gang_system.py").read_text(encoding="utf-8")
+    assert "HQ_COUNT = 6" in gang_system and "ROOMS_PER_HQ = 6" in gang_system
     assert 'func _build_gang_activity_sites()' in main
     assert '"industrial_complex"' in main and '"smuggling_route"' in main and '"resource_yard"' in main
     assert '"gang_influence_site"' in world
