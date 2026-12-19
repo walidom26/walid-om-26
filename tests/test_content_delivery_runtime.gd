@@ -114,7 +114,9 @@ func _run() -> void:
         push_error("[ContentDeliveryTest] FAIL: RSA signing returned an empty signature")
         quit(1)
         return
-    if not public_key_pem.begins_with("-----BEGIN PUBLIC KEY-----"):
+    var generic_public_pem := public_key_pem.begins_with("-----BEGIN PUBLIC KEY-----") and public_key_pem.contains("-----END PUBLIC KEY-----")
+    var rsa_public_pem := public_key_pem.begins_with("-----BEGIN RSA PUBLIC KEY-----") and public_key_pem.contains("-----END RSA PUBLIC KEY-----")
+    if (not generic_public_pem and not rsa_public_pem) or public_key_pem.contains("PRIVATE KEY"):
         push_error("[ContentDeliveryTest] FAIL: generated public PEM has an unexpected header: " + public_key_pem.left(48))
         quit(1)
         return
