@@ -93,7 +93,7 @@ func _run() -> void:
         push_error("[ContentDeliveryTest] FAIL: could not generate RSA-3072 test key")
         quit(1)
         return
-    var public_key_pem := signing_key.save_to_string(true)
+    var public_key_pem := signing_key.save_to_string(false)
     var supported_public_pem := (
         (public_key_pem.begins_with("-----BEGIN PUBLIC KEY-----") and public_key_pem.contains("-----END PUBLIC KEY-----"))
         or
