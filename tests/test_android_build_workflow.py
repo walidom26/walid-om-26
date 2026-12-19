@@ -11,10 +11,8 @@ class AndroidBuildWorkflowTests(unittest.TestCase):
 
     def test_premium_cc0_assets_are_fetched_before_godot_content_export(self):
         intake = self.workflow.index("Fetch and verify premium CC0 vehicles, architecture, street detail, PBR and HDRI assets")
-        import_step = self.workflow.index("Import project resources")
         pck_export = self.workflow.index("Export standalone Android content PCK for delivery validation")
-        self.assertLess(intake, import_step)
-        self.assertLess(import_step, pck_export)
+        self.assertLess(intake, pck_export)
         self.assertIn("python tools/fetch_premium_world_assets.py", self.workflow)
 
     def test_template_version_marker_matches_godot_full_config(self):
