@@ -76,9 +76,40 @@ def validate_glb(data: bytes, expected_bytes: int) -> None:
     if version != 2 or declared != len(data):
         raise ValueError("invalid GLB version or declared length")
 
-def validate_jpeg(data: bytes) -> None:
-    if len(data) < 1024 or not data.startswith(b"\xff\xd8") or not data.endswith(b"\xff\xd9"):
+def validate_jpeg(data: bytes) -> tuple[int, int]:
+    if len(data) < 1024 or not data.startswith(b"\\xff\\xd8") or not data.endswith(b"\\xff\\xd9"):
         raise ValueError("invalid or incomplete JPEG texture")
+    offset = 2
+    dimensions = None
+    sof_markers = {0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF}
+    while offset + 4 <= len(data) - 2:
+        if data[offset] != 0xFF:
+            offset += 1
+            continue
+        while offset < len(data) and data[offset] == 0xFF:
+            offset += 1
+        if offset >= len(data):
+            break
+        marker = data[offset]
+        offset += 1
+        if marker in (0xD8, 0xD9, 0x01) or 0xD0 <= marker <= 0xD7:
+            continue
+        if offset + 2 > len(data):
+            break
+        segment_length = int.from_bytes(data[offset:offset + 2], "big")
+        if segment_length < 2 or offset + segment_length > len(data):
+            break
+        if marker in sof_markers and segment_length >= 7:
+            height = int.from_bytes(data[offset + 3:offset + 5], "big")
+            width = int.from_bytes(data[offset + 5:offset + 7], "big")
+            dimensions = (width, height)
+            break
+        if marker == 0xDA:
+            break
+        offset += segment_length
+    if not dimensions or min(dimensions) < 1024:
+        raise ValueError("JPEG is missing a valid 1K+ image frame")
+    return dimensions
 
 def download(url: str, limit: int) -> bytes:
     parsed = urllib.parse.urlparse(url)
