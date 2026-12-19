@@ -156,16 +156,10 @@ jobs:
           openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$PRIVATE_KEY"
           chmod 600 "$PRIVATE_KEY"
           openssl pkey -in "$PRIVATE_KEY" -pubout -out "$PUBLIC_KEY"
-          python3 - "$PUBLIC_KEY" <<'PY'
-          import json
-          import re
-          import sys
-          from pathlib import Path
-          public_key = Path(sys.argv[1]).read_text(encoding="utf-8").strip()
-          project = Path("project.godot")
-          source = project.read_text(encoding="utf-8")
-          updated, count = re.subn(
-              r'(?m)^content_manifest_public_key_pem=".*"        uses: firebelley/godot-export@v6.0.0
+          python3 tools/pin_content_manifest_key.py "$PUBLIC_KEY"
+
+      - name: Export Android debug APK
+        uses: firebelley/godot-export@v6.0.0
         with:
           godot_executable_download_url: "https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip"
           godot_export_templates_download_url: "https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_export_templates.tpz"
