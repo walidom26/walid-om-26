@@ -209,6 +209,8 @@ func _ready() -> void:
     _load_touch_settings()
     if not VoiceInterviewSystem.world_voice_state_changed.is_connected(_on_world_voice_state_changed):
         VoiceInterviewSystem.world_voice_state_changed.connect(_on_world_voice_state_changed)
+    if not VoiceInterviewSystem.speaking_changed.is_connected(_on_remote_voice_speaking_changed):
+        VoiceInterviewSystem.speaking_changed.connect(_on_remote_voice_speaking_changed)
     _build_vehicle()
     vehicle.collision_damage.connect(_on_vehicle_collision_damage)
     challenge_course = CHALLENGE_COURSE_SCRIPT.new()
@@ -3022,6 +3024,7 @@ func _action(action: String, pressed: bool) -> void:
                 social_action_menu.popup()
 
 func _on_world_voice_state_changed(state: String, _message: String) -> void:
+    _set_voice_indicator(player, state == "talking")
     var voice_button: Button = touch_buttons.get("voice")
     if not is_instance_valid(voice_button):
         return
@@ -3044,6 +3047,28 @@ func _on_world_voice_state_changed(state: String, _message: String) -> void:
         "disconnected":
             voice_button.text = "🎙 إعادة الاتصال"
             voice_button.modulate = Color.WHITE
+
+func _on_remote_voice_speaking_changed(account_id: int, speaking: bool) -> void:
+    var remote: Node3D = remote_players.get(account_id)
+    if is_instance_valid(remote):
+        _set_voice_indicator(remote, speaking)
+
+func _set_voice_indicator(target: Node3D, speaking: bool) -> void:
+    if not is_instance_valid(target):
+        return
+    var indicator := target.get_node_or_null("VoiceSpeakingIndicator") as Label3D
+    if speaking and indicator == null:
+        indicator = Label3D.new()
+        indicator.name = "VoiceSpeakingIndicator"
+        indicator.text = "● يتحدث"
+        indicator.position = Vector3(0, 3.15, 0)
+        indicator.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+        indicator.font_size = 36
+        indicator.outline_size = 8
+        indicator.modulate = Color(1.0, 0.82, 0.1)
+        target.add_child(indicator)
+    if is_instance_valid(indicator):
+        indicator.visible = speaking
 
 func _toggle_headlights() -> void:
     var new_state := false
