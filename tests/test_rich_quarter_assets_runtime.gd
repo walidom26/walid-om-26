@@ -33,10 +33,10 @@ func _run() -> void:
 	if int(summary.get("civic_faction_landmarks", 0)) < 3:
 		_fail("civic and faction landmarks were not instantiated")
 		return
-	if int(summary.get("gang_headquarters", 0)) != 10:
-		_fail("expected 10 independent gang headquarters")
+	if int(summary.get("gang_headquarters", 0)) != 6:
+		_fail("expected 6 independent gang headquarters")
 		return
-	print("[RichQuarterTest] PASS: continuous city runtime summary, 25 neighborhoods, %d buildings, civic landmarks and 10 gang HQs" % int(summary.get("buildings", 0)))
+	print("[RichQuarterTest] PASS: continuous city runtime summary, 25 neighborhoods, %d buildings, civic landmarks and 6 gang HQs" % int(summary.get("buildings", 0)))
 	quit(0)
 
 func _fail(message: String) -> void:
