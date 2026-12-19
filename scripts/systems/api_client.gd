@@ -1904,6 +1904,26 @@ func release_v82_fleet_booking(booking_id: int, reason: String = "") -> Error:
 
 
 
+# V85 gang-owned property title, acquisition and policy.
+func fetch_v85_gang_properties() -> Error:
+    return _send("v85_properties", "/v85/gangs/properties", HTTPClient.METHOD_GET, {}, true)
+
+func acquire_v85_gang_property(property_key: String) -> Error:
+    if property_key.strip_edges().is_empty(): return ERR_INVALID_PARAMETER
+    return _send("v85_property_acquire", "/v85/gangs/properties/acquire", HTTPClient.METHOD_POST,
+        {"property_key":property_key.strip_edges()}, true)
+
+func set_v85_gang_property_policy(property_id: int, policy: String, reason: String) -> Error:
+    if property_id <= 0 or not ["member","coordinator","captain","leadership"].has(policy) or reason.strip_edges().length() < 8:
+        return ERR_INVALID_PARAMETER
+    return _send("v85_property_policy", "/v85/gangs/properties/policy", HTTPClient.METHOD_POST,
+        {"property_id":property_id,"access_policy":policy,"reason":reason.strip_edges()}, true)
+
+func fetch_v85_gang_property_audit(property_id: int, limit: int = 50) -> Error:
+    if property_id <= 0 or limit < 1 or limit > 100: return ERR_INVALID_PARAMETER
+    return _send("v85_property_audit", "/v85/gangs/properties/%d/audit?limit=%d" % [property_id,limit],
+        HTTPClient.METHOD_GET, {}, true)
+
 # V84 gang facility access registry and door authorization.
 func fetch_v84_gang_facilities() -> Error:
     return _send("v84_facilities", "/v84/gangs/facilities", HTTPClient.METHOD_GET, {}, true)

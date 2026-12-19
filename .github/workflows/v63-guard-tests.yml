@@ -69,6 +69,9 @@ on:
       - "backend/tests/test_v83_gang_vehicle_driving.py"
       - "backend/app/v84_gang_facility_access.py"
       - "backend/tests/test_v84_gang_facility_access.py"
+      - "backend/app/v85_gang_property_ownership.py"
+      - "backend/tests/test_v85_gang_property_ownership.py"
+      - "docs/V85_GANG_PROPERTY_OWNERSHIP.md"
       - "docs/V84_GANG_FACILITY_ACCESS.md"
       - "scripts/systems/gang_hq_dashboard.gd"
       - "scripts/systems/api_client.gd"
@@ -106,6 +109,9 @@ on:
       - "backend/tests/test_v83_gang_vehicle_driving.py"
       - "backend/app/v84_gang_facility_access.py"
       - "backend/tests/test_v84_gang_facility_access.py"
+      - "backend/app/v85_gang_property_ownership.py"
+      - "backend/tests/test_v85_gang_property_ownership.py"
+      - "docs/V85_GANG_PROPERTY_OWNERSHIP.md"
       - "docs/V84_GANG_FACILITY_ACCESS.md"
       - "scripts/systems/gang_hq_dashboard.gd"
       - "scripts/systems/api_client.gd"
@@ -300,5 +306,12 @@ jobs:
           APP_ENV: test
           JWT_SECRET: test-only-v84-facility-access-secret
         run: python -m pytest -q tests/test_v84_gang_facility_access.py
+      - name: Run V85 gang property title and treasury acquisition regression tests
+        working-directory: backend
+        env:
+          PYTHONPATH: .
+          APP_ENV: test
+          JWT_SECRET: test-only-v85-gang-property-secret
+        run: python -m pytest -q tests/test_v85_gang_property_ownership.py
       - name: Run complete isolated backend suite
         run: python -u backend/tests/run_suite.py
