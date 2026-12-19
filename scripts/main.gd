@@ -1879,11 +1879,15 @@ func _build_online_panel(root: Control) -> void:
     admin_target_input.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
     column.add_child(admin_target_input)
     admin_action_select = OptionButton.new()
-    var admin_actions := [["تحذير", "warn"], ["كتم", "mute"], ["رفع الكتم", "unmute"], ["سجن", "jail"], ["طرد", "kick"], ["حظر", "ban"], ["رفع الحظر", "unban"]]
+    var admin_actions := [["تحذير", "warn"], ["كتم الدردشة", "mute"], ["رفع كتم الدردشة", "unmute"], ["كتم الصوت", "voice_mute"], ["رفع كتم الصوت", "voice_unmute"], ["سجن", "jail"], ["طرد", "kick"], ["حظر", "ban"], ["رفع الحظر", "unban"]]
     for action_data in admin_actions:
         admin_action_select.add_item(action_data[0])
         admin_action_select.set_item_metadata(admin_action_select.item_count - 1, action_data[1])
     column.add_child(admin_action_select)
+    var admin_duration_input := LineEdit.new()
+    admin_duration_input.placeholder_text = "المدة بالدقائق (0 = دائم، السجن الافتراضي 60)"
+    admin_duration_input.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
+    column.add_child(admin_duration_input)
     admin_reason_input = LineEdit.new()
     admin_reason_input.placeholder_text = "سبب الإجراء (إجباري)"
     column.add_child(admin_reason_input)
@@ -1896,7 +1900,8 @@ func _build_online_panel(root: Control) -> void:
             _online_feedback("أدخل رقم حساب صحيحاً وسبباً من 3 أحرف على الأقل")
             return
         var action := str(admin_action_select.get_item_metadata(admin_action_select.selected))
-        var err: Error = ApiClient.submit_admin_action(target_id, action, reason)
+        var duration_minutes := clampi(int(admin_duration_input.text) if admin_duration_input.text.is_valid_int() else 0, 0, 525600)
+        var err: Error = ApiClient.submit_admin_action(target_id, action, reason, duration_minutes * 60)
         if err != OK: _online_feedback("تعذر إرسال إجراء الإدارة: " + str(err))
     )
     column.add_child(admin_send)
