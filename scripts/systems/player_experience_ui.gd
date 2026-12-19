@@ -1494,6 +1494,8 @@ func _render_friend_list(payload: Dictionary) -> void:
     var rows: Array = payload.get("items", payload.get("friends", []))
     var friend_count := 0
     var request_count := 0
+    var request_heading_added := false
+    var friend_heading_added := false
     for raw in rows:
         if not raw is Dictionary: continue
         var row: Dictionary = raw
@@ -1502,6 +1504,14 @@ func _render_friend_list(payload: Dictionary) -> void:
         if status == "pending":
             if incoming:
                 request_count += 1
+                if not request_heading_added:
+                    var request_heading := Label.new()
+                    request_heading.text = "طلبات الصداقة المعلّقة"
+                    request_heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+                    request_heading.add_theme_font_size_override("font_size", 16)
+                    request_heading.add_theme_color_override("font_color", GOLD)
+                    _body.add_child(request_heading)
+                    request_heading_added = true
                 var request_card := PanelContainer.new()
                 request_card.add_theme_stylebox_override("panel", _phone_panel_style(GOLD))
                 _body.add_child(request_card)
@@ -1534,6 +1544,14 @@ func _render_friend_list(payload: Dictionary) -> void:
             continue
         if status != "accepted": continue
         friend_count += 1
+        if not friend_heading_added:
+            var friend_heading := Label.new()
+            friend_heading.text = "قائمة الأصدقاء"
+            friend_heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+            friend_heading.add_theme_font_size_override("font_size", 16)
+            friend_heading.add_theme_color_override("font_color", GOLD)
+            _body.add_child(friend_heading)
+            friend_heading_added = true
         var card := PanelContainer.new()
         card.add_theme_stylebox_override("panel", _phone_panel_style(TEAL))
         _body.add_child(card)
