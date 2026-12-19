@@ -135,7 +135,9 @@ class ContentDeliveryPipelineTests(unittest.TestCase):
         self.assertIn("github.event_name == 'push' && github.ref == 'refs/heads/main'", workflow)
         self.assertIn("wise-city-content-manifest.json", workflow)
         self.assertIn("Generate per-build trusted content signing key", workflow)
-        self.assertIn('content_manifest_public_key_pem=', workflow)
+        pin_script = (ROOT / "tools/pin_content_manifest_key.py").read_text(encoding="utf-8")
+        self.assertIn("content_manifest_public_key_pem=", pin_script)
+        self.assertIn("tools/pin_content_manifest_key.py", workflow)
         self.assertIn('--signing-key "$RUNNER_TEMP/wise-city-content-signing-private.pem"', workflow)
         self.assertLess(workflow.index("Generate per-build trusted content signing key"), workflow.index("Export Android debug APK"))
 
