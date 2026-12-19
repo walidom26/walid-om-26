@@ -254,6 +254,8 @@ def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
         {"g": gang_id},
     ).first()
     room_coordinates = (int(room[0]), int(room[1])) if room is not None else None
+    _debug_alloc = gang_id <= 3 or 1001 <= gang_id <= 1003
+    if _debug_alloc: print(f"[V64_ALLOC] start gang={gang_id} existing={room_coordinates}")
 
     if room_coordinates is None:
         dialect = db.get_bind().dialect.name
@@ -270,7 +272,9 @@ def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
                     .limit(1)
                 )
                 if candidate_id is None:
+                    if _debug_alloc: print(f"[V64_ALLOC] gang={gang_id} no free candidate")
                     break
+                if _debug_alloc: print(f"[V64_ALLOC] gang={gang_id} candidate_id={candidate_id}")
                 claim = db.execute(
                     rooms_table.update()
                     .where(
@@ -279,6 +283,7 @@ def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
                     )
                     .values(gang_id=gang_id, assigned_at=int(time.time()))
                 )
+                if _debug_alloc: print(f"[V64_ALLOC] gang={gang_id} rowcount={claim.rowcount}")
                 if claim.rowcount == 1:
                     db.expire_all()
                     coordinates = db.execute(
@@ -288,6 +293,7 @@ def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
                             rooms_table.c.gang_id == gang_id,
                         )
                     ).first()
+                    if _debug_alloc: print(f"[V64_ALLOC] gang={gang_id} readback={coordinates}")
                     if coordinates is not None:
                         room_coordinates = (int(coordinates[0]), int(coordinates[1]))
                         break
@@ -359,6 +365,9 @@ def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
             ))
 
     db.flush()
+    if _debug_alloc:
+        rows = db.execute(text("SELECT id, hq_id, room_no, gang_id FROM v64_gang_rooms ORDER BY id LIMIT 4")).all()
+        print(f"[V64_ALLOC] gang={gang_id} final={room_coordinates} rows={rows}")
     return room_coordinates
 
 def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_dep, Profile, WalletTransaction) -> None:
