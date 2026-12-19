@@ -954,6 +954,12 @@ func _format_currency(amount: int) -> String:
         grouped += digits[index]
     return ("-" if amount < 0 else "") + grouped
 
+func open_social_app(app: String) -> void:
+    if app not in ["contacts", "bank"]:
+        return
+    _root.visible = true
+    _open_phone_app(app)
+
 func _show_phone() -> void:
     _clear()
     _phone_page = "الرئيسية"
