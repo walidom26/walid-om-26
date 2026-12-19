@@ -47,7 +47,7 @@ def test_income_accrual_uses_whole_hours_and_preserves_remainder():
     assert accrue(1000, 4599) == (0, 1000)
     assert accrue(1000, 4600) == (1, 4600)
     assert accrue(1000, 8200) == (2, 8200)
-    assert accrue(0, 8200) == (0, 0)
+    assert accrue(0, 8200) == (0, 8200)
     assert accrue(5000, 4000) == (0, 5000)
 
 
@@ -93,3 +93,14 @@ def test_business_staff_and_invoice_counterparties_are_server_scoped():
     payment = source_for("v22_pay_invoice")
     assert "issuer_account=db.get(Account,row.issuer_id)" in payment
     assert "issuer_account.server_id!=account.server_id" in payment
+
+
+def test_legacy_business_without_income_clock_is_initialized_without_retroactive_payout():
+    node = function("_business_accrual_hours")
+    namespace = {}
+    exec(compile(ast.Module(body=[node], type_ignores=[]), str(SOURCE), "exec"), namespace)
+    accrue = namespace["_business_accrual_hours"]
+    assert accrue(0, 8200) == (0, 8200)
+    assert accrue(-1, 8200) == (0, 8200)
+    assert accrue(8200, 8200) == (0, 8200)
+    assert accrue(8200, 11800) == (1, 11800)
