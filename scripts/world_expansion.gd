@@ -1620,7 +1620,7 @@ func _create_commercial_venues() -> void:
 	for venue in venues:
 		_add_commercial_venue(str(venue["id"]), str(venue["asset"]),
 			venue["position"] as Vector3, float(venue["scale"]))
-	_create_six_gang_headquarters_and_four_safehouses()
+	_create_six_gang_headquarters()
 	_create_city_retail_and_fuel_network()
 	_create_vehicle_market_plaza()
 
@@ -1766,18 +1766,16 @@ func _create_civic_vehicle_compound(landmark_id: String, center: Vector3, access
 		lot.add_child(bollard)
 
 
-func _create_six_gang_headquarters_and_four_safehouses() -> void:
+func _create_six_gang_headquarters() -> void:
+	# Exactly six physical headquarters; each hosts six server-assigned gang rooms.
+	# No auxiliary safehouses or retired HQ 07-10 are spawned by the active world.
 	var gang_hqs: Array[Dictionary] = [
 		{"id":"gang_hq_01","asset":"external/cc0_buildings/industrial_metal_warehouse.glb","position":Vector3(-3200,0,1250)},
 		{"id":"gang_hq_02","asset":"external/cc0_buildings/industrial_factory_building.glb","position":Vector3(-2320,0,-1070)},
 		{"id":"gang_hq_03","asset":"external/cc0_buildings/city_block_corner_building.glb","position":Vector3(-1070,0,180)},
 		{"id":"gang_hq_04","asset":"external/cc0_buildings/downtown_storefront_row.glb","position":Vector3(180,0,2680)},
 		{"id":"gang_hq_05","asset":"external/cc0_buildings/modern_office_skyscraper.glb","position":Vector3(2680,0,2680)},
-		{"id":"gang_hq_06","asset":"external/cc0_buildings/apartment_tower_block.glb","position":Vector3(-2320,0,-2320)},
-		{"id":"gang_hq_07","asset":"external/cc0_buildings/mid_rise_office_building.glb","position":Vector3(180,0,-2320)},
-		{"id":"gang_hq_08","asset":"external/cc0_buildings/restaurant_building.glb","position":Vector3(2680,0,180)},
-		{"id":"gang_hq_09","asset":"external/cc0_buildings/corner_grocery_store.glb","position":Vector3(1430,0,1430)},
-		{"id":"gang_hq_10","asset":"external/cc0_buildings/art_deco_skyscraper.glb","position":Vector3(-2320,0,1430)}
+		{"id":"gang_hq_06","asset":"external/cc0_buildings/apartment_tower_block.glb","position":Vector3(-2320,0,-2320)}
 	]
 	for venue in gang_hqs:
 		var venue_id := str(venue["id"])
@@ -1787,18 +1785,13 @@ func _create_six_gang_headquarters_and_four_safehouses() -> void:
 			push_warning("[GangHQ] Failed to place " + venue_id)
 			continue
 		var venue_number := int(venue_id.trim_prefix("gang_hq_"))
-		hq.name = ("GangHeadquarters_" if venue_number <= 6 else "GangSafehouse_") + venue_id
+		hq.name = "GangHeadquarters_" + venue_id
+		hq.add_to_group("gang_headquarters")
 		hq.set_meta("venue_id", venue_id)
+		hq.set_meta("hq_id", venue_number)
+		hq.set_meta("gang_capacity", 6)
 		hq.set_meta("asset_license_scope", "existing_project_asset")
-		if venue_number <= 6:
-			hq.add_to_group("gang_headquarters")
-			hq.set_meta("headquarters_id", venue_number)
-			hq.set_meta("room_capacity", 6)
-			_create_gang_hq_parking(venue_id, hq_position + Vector3(42.0, 0.0, 34.0))
-		else:
-			hq.add_to_group("gang_safehouses")
-			hq.set_meta("safehouse_id", venue_number - 6)
-			# Auxiliary hideouts remain visual locations, not additional room-allocation HQs.
+		_create_gang_hq_parking(venue_id, hq_position + Vector3(42.0, 0.0, 34.0))
 
 
 func _create_gang_hq_parking(venue_id: String, center: Vector3) -> void:
