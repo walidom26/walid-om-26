@@ -58,8 +58,10 @@ func show_overhead(target: Node3D, kind: String, text: String) -> void:
         return
     var label := Label3D.new()
     label.name = "RPAction_" + kind
-    label.text = _display_text(kind, text)
-    label.font_size = 30
+    label.text = "【 " + _display_text(kind, text).substr(0, 120) + " 】"
+    label.font_size = 27
+    label.outline_size = 8
+    label.outline_modulate = Color("#101820")
     label.pixel_size = 0.006
     label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
     label.no_depth_test = true
