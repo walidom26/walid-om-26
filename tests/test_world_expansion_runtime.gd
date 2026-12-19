@@ -617,9 +617,8 @@ func _run() -> void:
     var gang_headquarters := get_nodes_in_group("gang_headquarters")
     _check(gang_headquarters.size() == 6,
         "إنشاء ستة مقرات عصابات رئيسية (%d/6)" % gang_headquarters.size())
-    var gang_safehouses := get_nodes_in_group("gang_safehouses")
-    _check(gang_safehouses.size() == 4,
-        "أربع منشآت إضافية مصنفة كمخابئ لا كمقرات رئيسية (%d/4)" % gang_safehouses.size())
+    _check(get_nodes_in_group("gang_safehouses").is_empty(),
+        "لا توجد مخابئ إضافية من التصميم القديم داخل العالم النشط")
     var gang_hq_assets := {}
     for hq in gang_headquarters:
         gang_hq_assets[str(hq.get_meta("city_asset_source", ""))] = true
@@ -638,9 +637,9 @@ func _run() -> void:
     _check(gang_hq_ids.size() == 6 and gang_hq_plots_separated,
         "معرّفات المقرات الرئيسية الست فريدة وقطعها غير متداخلة")
     for hq in gang_headquarters:
-        _check(int(hq.get_meta("room_capacity", 0)) == 6
-            and int(hq.get_meta("headquarters_id", 0)) >= 1
-            and int(hq.get_meta("headquarters_id", 0)) <= 6,
+        _check(int(hq.get_meta("gang_capacity", 0)) == 6
+            and int(hq.get_meta("hq_id", 0)) >= 1
+            and int(hq.get_meta("hq_id", 0)) <= 6,
             "كل مقر رئيسي يعلن ست غرف خاصة ويطابق رقم المقر المخصص")
 
     var hq_parking := get_nodes_in_group("gang_headquarters_parking")
