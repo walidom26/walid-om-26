@@ -172,12 +172,12 @@ def test_private_room_capacity_is_exactly_36():
 def test_six_rank_labels_keep_legacy_officer_permissions_compatible():
     leader_id, leader = create_gang("four")
     member_id, member = register("v73-member-four@test.invalid", "Gang member")
-    invited = client.post("/v24/gangs/invites", headers=leader, json={"account_id": member_id})
+    invited = client.post("/v80/gangs/invites", headers=leader, json={"account_id": member_id})
     assert invited.status_code == 200, invited.text
-    invite_id = client.get("/v24/gangs/invites", headers=member).json()[0]["id"]
-    accepted = client.post("/v24/gangs/invites/accept", headers=member, json={"invite_id": invite_id})
+    invite_id = client.get("/v80/gangs/invites", headers=member).json()["invites"][0]["id"]
+    accepted = client.post("/v80/gangs/invites/accept", headers=member, json={"invite_id": invite_id})
     assert accepted.status_code == 200, accepted.text
-    changed = client.post("/v73/gangs/members/rank", headers=leader,
+    changed = client.post("/v80/gangs/members/rank", headers=leader,
                           json={"account_id": member_id, "rank": "coordinator"})
     assert changed.status_code == 200, changed.text
     state = client.get("/v73/gangs/hq", headers=member)
@@ -194,11 +194,11 @@ def test_deputy_cannot_change_another_deputy_or_appoint_a_deputy():
     member_data = []
     for suffix in ("rank-deputy-a", "rank-deputy-b", "rank-member"):
         member_id, member_headers = register(f"v73-{suffix}@test.invalid", suffix)
-        invited = client.post("/v24/gangs/invites", headers=leader_headers,
+        invited = client.post("/v80/gangs/invites", headers=leader_headers,
             json={"account_id": member_id})
         assert invited.status_code == 200, invited.text
-        invite_id = client.get("/v24/gangs/invites", headers=member_headers).json()[0]["id"]
-        accepted = client.post("/v24/gangs/invites/accept", headers=member_headers,
+        invite_id = client.get("/v80/gangs/invites", headers=member_headers).json()["invites"][0]["id"]
+        accepted = client.post("/v80/gangs/invites/accept", headers=member_headers,
             json={"invite_id": invite_id})
         assert accepted.status_code == 200, accepted.text
         member_data.append((member_id, member_headers))
@@ -207,15 +207,15 @@ def test_deputy_cannot_change_another_deputy_or_appoint_a_deputy():
     deputy_b, _ = member_data[1]
     ordinary_member, _ = member_data[2]
     for account_id in (deputy_a, deputy_b):
-        promoted = client.post("/v73/gangs/members/rank", headers=leader_headers,
+        promoted = client.post("/v80/gangs/members/rank", headers=leader_headers,
             json={"account_id": account_id, "rank": "deputy"})
         assert promoted.status_code == 200, promoted.text
 
-    demote_peer = client.post("/v73/gangs/members/rank", headers=deputy_a_headers,
+    demote_peer = client.post("/v80/gangs/members/rank", headers=deputy_a_headers,
         json={"account_id": deputy_b, "rank": "captain"})
-    appoint_peer = client.post("/v73/gangs/members/rank", headers=deputy_a_headers,
+    appoint_peer = client.post("/v80/gangs/members/rank", headers=deputy_a_headers,
         json={"account_id": ordinary_member, "rank": "deputy"})
-    change_self = client.post("/v73/gangs/members/rank", headers=deputy_a_headers,
+    change_self = client.post("/v80/gangs/members/rank", headers=deputy_a_headers,
         json={"account_id": deputy_a, "rank": "captain"})
     assert demote_peer.status_code == 403
     assert appoint_peer.status_code == 403
