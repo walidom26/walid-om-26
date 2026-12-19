@@ -183,3 +183,27 @@ def test_owner_can_release_active_booking_and_end_driver_lease():
         assert row.stored is True and row.lease_token is None
     assert client.post(f"/vehicles/{vehicle_id}/state",headers=driver,
         json={"lease_token":spawned.json()["lease_token"],"x":4.0,"y":0.55,"z":1.0,"speed":0}).status_code==409
+
+
+def test_shared_driver_lease_is_server_scoped_but_owner_can_revoke_after_migration():
+    owner_id, owner, driver_id, driver, vehicle_id, booking_id = setup()
+    spawned = client.post(f"/vehicles/{vehicle_id}/spawn", headers=driver, json={})
+    assert spawned.status_code == 200, spawned.text
+    token = spawned.json()["lease_token"]
+    with SessionLocal() as db:
+        db.execute(text("UPDATE accounts SET server_id='secondary' WHERE id=:id"), {"id":driver_id})
+        db.commit()
+    denied = client.post(f"/vehicles/{vehicle_id}/state", headers=driver,
+        json={"lease_token":token,"x":1.0,"y":0.5,"z":1.0,"speed":0})
+    assert denied.status_code == 404
+    active = client.get("/v83/gangs/fleet/driver/active", headers=owner,
+        params={"vehicle_id":vehicle_id})
+    assert active.status_code == 200, active.text
+    assert int(active.json()["driver_id"]) == driver_id
+    revoked = client.post("/v83/gangs/fleet/driver/revoke", headers=owner,
+        json={"vehicle_id":vehicle_id,"reason":"driver moved to another server"})
+    assert revoked.status_code == 200, revoked.text
+    with SessionLocal() as db:
+        row = db.get(OwnedVehicle, vehicle_id)
+        assert row.owner_account_id == owner_id and row.stored is True
+        assert row.lease_token is None and row.locked is True
