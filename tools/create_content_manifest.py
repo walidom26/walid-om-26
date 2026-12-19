@@ -1,13 +1,9 @@
 #!/usr/bin/env python3
-"""Create a resumable, SHA-256 verified manifest for a large Godot content PCK.
-
-The PCK is split into independent HTTPS release assets so no single asset
-approaches GitHub Releases' per-asset size limit. The Android client downloads
-and verifies each part, then reconstructs and mounts the original PCK.
-"""
+"""Create a resumable, SHA-256 verified manifest for a large Godot content PCK."""
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
 import subprocess
@@ -95,8 +91,8 @@ def sign_manifest(manifest_path: Path, private_key: Path) -> None:
     manifest["signature"] = {
         "algorithm": "rsa-pkcs1v15-sha256",
         "encoding": "base64",
-        "payload": __import__("base64").b64encode(payload).decode("ascii"),
-        "value": __import__("base64").b64encode(signature).decode("ascii"),
+        "payload": base64.b64encode(payload).decode("ascii"),
+        "value": base64.b64encode(signature).decode("ascii"),
     }
     manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
@@ -108,11 +104,16 @@ def main() -> None:
     parser.add_argument("--repository", required=True)
     parser.add_argument("--release-tag", required=True)
     parser.add_argument("--game-version", required=True)
-    parser.add_argument("--chunk-mib", type=int, default=700)\n    parser.add_argument("--signing-key", type=Path, help="RSA private PEM used to sign the manifest")
+    parser.add_argument("--chunk-mib", type=int, default=700)
+    parser.add_argument("--signing-key", type=Path, help="RSA private PEM used to sign the manifest")
     args = parser.parse_args()
     manifest = build_manifest(args.pck, args.output_dir, args.repository, args.release_tag,
                               args.game_version, args.chunk_mib * 1024 * 1024)
-    package = manifest["packages"][0]\n    if args.signing_key:\n        sign_manifest(args.output_dir / "wise-city-content-manifest.json", args.signing_key)\n        print("Manifest RSA-SHA256 signature: created")\n    print(f"Package bytes: {package['size']}")
+    package = manifest["packages"][0]
+    if args.signing_key:
+        sign_manifest(args.output_dir / "wise-city-content-manifest.json", args.signing_key)
+        print("Manifest RSA-SHA256 signature: created")
+    print(f"Package bytes: {package['size']}")
     print(f"Package SHA-256: {package['sha256']}")
     print(f"Chunks: {len(package['chunks'])}")
     print(f"Manifest: {args.output_dir / 'wise-city-content-manifest.json'}")
