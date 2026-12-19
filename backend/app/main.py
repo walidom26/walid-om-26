@@ -2668,7 +2668,7 @@ async def send_chat_message(data: ChatIn, account: Account = Depends(current_acc
                 other = entry.get("state")
                 return bool(origin and other
                     and (origin["x"] - other["x"]) ** 2 + (origin["z"] - other["z"]) ** 2 <= 100.0
-                    and abs(origin["y"] - other["y"]) <= 12.0)
+                    and abs(origin["y"] - other["y"]) <= 4.0)
             await live_world.broadcast(room, account.id, event, predicate=nearby_recipient)
         elif channel == "private":
             destination = live_world.by_account.get(data.recipient_account_id or 0)
