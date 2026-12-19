@@ -5312,13 +5312,29 @@ func _rotate_camera(delta_pos: Vector2) -> void:
         camera.rotation.x = clampf(camera.rotation.x - delta_pos.y * 0.003, -0.5, 0.25)
 
 func _notification(what: int) -> void:
-    if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:
-        if is_instance_valid(player):
-            var save_target: Node3D = vehicle if in_vehicle and is_instance_valid(vehicle) else player
-            GameCore.profile.last_spawn = [save_target.global_position.x, save_target.global_position.y, save_target.global_position.z]
-            if not ApiClient.access_token.is_empty():
-                ApiClient.save_player_position(save_target.global_position, save_target.rotation.y)
-        GameCore.save_local()
+    var input_focus_lost := (
+        what == NOTIFICATION_WM_WINDOW_FOCUS_OUT
+        or what == NOTIFICATION_APPLICATION_FOCUS_OUT
+        or what == NOTIFICATION_APPLICATION_PAUSED
+        or what == NOTIFICATION_WM_CLOSE_REQUEST
+    )
+    if input_focus_lost:
+        # A touch button may not emit button_up when Android backgrounds the app
+        # or the window loses focus. Always release both voice channels.
+        VoiceInterviewSystem.set_world_push_to_talk(false)
+        VoiceInterviewSystem.set_radio_push_to_talk(false)
+        for action in ["voice", "radio"]:
+            var held_button: Button = touch_buttons.get(action)
+            if is_instance_valid(held_button):
+                held_button.text = "🎙 اضغط للتحدث" if action == "voice" else "📻 اضغط للإرسال"
+                held_button.modulate = Color.WHITE
+        if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:
+            if is_instance_valid(player):
+                var save_target: Node3D = vehicle if in_vehicle and is_instance_valid(vehicle) else player
+                GameCore.profile.last_spawn = [save_target.global_position.x, save_target.global_position.y, save_target.global_position.z]
+                if not ApiClient.access_token.is_empty():
+                    ApiClient.save_player_position(save_target.global_position, save_target.rotation.y)
+            GameCore.save_local()
 
 
 func _police_window(title_text: String, size: Vector2i = Vector2i(500, 540)) -> Dictionary:
