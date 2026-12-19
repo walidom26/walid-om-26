@@ -2615,7 +2615,7 @@ def _chat_row_value(row, key: str):
         return getattr(row, key)
 
 @app.post("/chat/messages")
-def send_chat_message(data: ChatIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+async def send_chat_message(data: ChatIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
     channel_aliases = {"admin": "staff", "trade": "buy_sell"}
     channel = channel_aliases.get(data.channel, data.channel)
     allowed_channels = {"general", "faction", "gang", "nearby", "buy_sell", "private", "staff", "emergency"}
@@ -2646,6 +2646,49 @@ def send_chat_message(data: ChatIn, account: Account = Depends(current_account),
                 raise HTTPException(429, "Trade chat cooldown: wait " + str(remaining) + " seconds")
     row = ChatMessage(sender_account_id=account.id, recipient_account_id=data.recipient_account_id, channel=channel, message=data.message.strip())
     db.add(row); db.commit(); db.refresh(row)
+    profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
+    faction_id = _chat_faction_key(membership.faction_id) if membership else "civilian"
+    faction_tag = {"police":"🚔","army":"🪖","ems":"⛑️","republican_guard":"🛡️"}.get(faction_id, "")
+    faction_color = {"police":"#1E90FF","army":"#228B22","ems":"#FF6F6F","republican_guard":"#FFD700","civilian":"#F1F3F5"}.get(faction_id, "#F1F3F5")
+    event = {
+        "type":"chat_message","channel":channel,"account_id":account.id,
+        "sender_name":profile.display_name if profile and profile.display_name else "لاعب " + str(account.id),
+        "faction_id":faction_id,"faction_tag":faction_tag,"faction_color":faction_color,
+        "rank":int(membership.rank) if membership else 0,"is_admin":_chat_is_staff(account, db),
+        "gang_name":str(gang["gang_name"]) if gang else "",
+        "message":data.message.strip(),"server_time_ms":int(time.time()*1000)
+    }
+    active_session = live_world.by_account.get(account.id)
+    if active_session:
+        room, sender_ws = active_session
+        if channel in {"general", "nearby"}:
+            origin_entry = live_world.rooms.get(room, {}).get(account.id, {})
+            origin = origin_entry.get("state")
+            def nearby_recipient(_aid, entry):
+                other = entry.get("state")
+                return bool(origin and other
+                    and (origin["x"] - other["x"]) ** 2 + (origin["z"] - other["z"]) ** 2 <= 2500.0
+                    and abs(origin["y"] - other["y"]) <= 12.0)
+            await live_world.broadcast(room, account.id, event, predicate=nearby_recipient)
+        elif channel == "private":
+            destination = live_world.by_account.get(data.recipient_account_id or 0)
+            if destination:
+                await live_world.send(destination[1], event)
+        elif channel == "faction":
+            permitted = set(db.scalars(select(FactionMembership.account_id).where(FactionMembership.faction_id == membership.faction_id)).all())
+            await live_world.broadcast(room, account.id, event, predicate=lambda aid, _entry: aid in permitted)
+        elif channel == "gang":
+            permitted = set(db.scalars(text("SELECT account_id FROM v24_gang_members WHERE gang_id=:gid AND active=TRUE"), {"gid":int(gang["gang_id"])}).all())
+            await live_world.broadcast(room, account.id, event, predicate=lambda aid, _entry: aid in permitted)
+        elif channel == "emergency":
+            permitted = set(db.scalars(select(FactionMembership.account_id).where(FactionMembership.faction_id.in_(["police","army","ems","republican_guard"]))).all())
+            await live_world.broadcast(room, account.id, event, predicate=lambda aid, _entry: aid in permitted)
+        elif channel == "staff":
+            permitted = set(db.scalars(select(Account.id).where(Account.role.in_(["helper","moderator","admin","administrator","senior_admin","head_admin","owner"]))).all())
+            await live_world.broadcast(room, account.id, event, predicate=lambda aid, _entry: aid in permitted)
+        else:
+            await live_world.broadcast_server(account.server_id, event)
+        await live_world.send(sender_ws, event)
     return {"success":True,"message_id":row.id,"channel":channel,"created_at":row.created_at.isoformat()}
 
 @app.get("/chat/messages")
@@ -2673,7 +2716,7 @@ def get_chat_messages(channel: str = "general", account: Account = Depends(curre
             Account, Account.id == ChatMessage.sender_account_id
         ).where(
             ChatMessage.channel == channel, Account.server_id == account.server_id, ChatMessage.created_at >= recent_cutoff,
-            ((PlayerState.x - own_position.x) * (PlayerState.x - own_position.x) + (PlayerState.z - own_position.z) * (PlayerState.z - own_position.z)) <= 1225.0,
+            ((PlayerState.x - own_position.x) * (PlayerState.x - own_position.x) + (PlayerState.z - own_position.z) * (PlayerState.z - own_position.z)) <= 2500.0,
             PlayerState.y.between(own_position.y - 12.0, own_position.y + 12.0)
         ).order_by(ChatMessage.id.desc()).limit(50)).all()
     elif channel == "faction":
