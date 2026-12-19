@@ -2642,7 +2642,6 @@ def admin_set_gang_relation(data: GangRelationIn, actor: Account = Depends(admin
     return {"success": True, "gang_id": data.gang_id, "target_gang_id": data.target_gang_id, "relation": data.relation}
 
 
-@app.post("/friends/request")
 def friend_is_blocked(db: Session, first_id: int, second_id: int) -> bool:
     return db.execute(text(
         "SELECT 1 FROM v24_friend_blocks WHERE (blocker_id=:a AND blocked_id=:b) OR (blocker_id=:b AND blocked_id=:a) LIMIT 1"
