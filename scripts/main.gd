@@ -138,6 +138,7 @@ var activity_board_panel: PanelContainer
 var activity_board_status_label: Label
 var activity_board_list: VBoxContainer
 var touch_buttons: Dictionary = {}
+var social_action_menu: PopupMenu
 var touch_settings: Dictionary = {"scale":1.0,"alpha":0.82,"positions":{},"shadows":true,"weather_effects":true,"low_end_mode":false}
 var _pbr_texture_cache: Dictionary = {}
 var police_hq_points: Array[Dictionary] = []
@@ -1061,6 +1062,18 @@ func _build_hud() -> void:
     _button(root, "فرملة يد", Vector2(-154, -218), Vector2(132, 58), "handbrake")
     _button(root, "أضواء", Vector2(-154, -286), Vector2(132, 58), "lights")
     _button(root, "🎙 اضغط للتحدث", Vector2(-174, -360), Vector2(154, 58), "voice")
+    _button(root, "📻 اضغط للإرسال", Vector2(-174, -424), Vector2(154, 58), "radio")
+    _button(root, "فتح/إغلاق اللاسلكي", Vector2(-174, -488), Vector2(154, 54), "radio_panel")
+    _button(root, "⋯ خيارات", Vector2(-174, -548), Vector2(92, 52), "quick_menu")
+    _button(root, "＋", Vector2(-76, -548), Vector2(52, 52), "social_plus")
+    social_action_menu = PopupMenu.new()
+    social_action_menu.add_item("إضافة صديق", 1)
+    social_action_menu.add_item("إرسال نقود", 2)
+    social_action_menu.id_pressed.connect(func(item_id: int):
+        if is_instance_valid(player_experience_ui):
+            player_experience_ui.call("open_social_app", "contacts" if item_id == 1 else "bank")
+    )
+    root.add_child(social_action_menu)
     _build_rp_menu(root)
     _build_vehicle_panel(root)
     _build_online_panel(root)
@@ -2990,6 +3003,23 @@ func _action(action: String, pressed: bool) -> void:
             if is_instance_valid(voice_button):
                 voice_button.text = "🎙 تتحدث الآن" if pressed else "🎙 اضغط للتحدث"
                 voice_button.modulate = Color(1.0, 0.82, 0.1) if pressed else Color.WHITE
+        "radio":
+            VoiceInterviewSystem.set_radio_push_to_talk(pressed)
+            var radio_button: Button = touch_buttons.get("radio")
+            if is_instance_valid(radio_button):
+                radio_button.text = "📻 ترسل الآن" if pressed else "📻 اضغط للإرسال"
+                radio_button.modulate = Color(1.0, 0.82, 0.1) if pressed else Color.WHITE
+        "radio_panel":
+            if pressed and is_instance_valid(radio_dashboard_v67):
+                radio_dashboard_v67.call("_toggle_panel")
+        "quick_menu":
+            if pressed and is_instance_valid(rp_panel):
+                rp_panel.visible = not rp_panel.visible
+        "social_plus":
+            if pressed and is_instance_valid(social_action_menu):
+                var viewport_size := get_viewport().get_visible_rect().size
+                social_action_menu.position = Vector2(maxf(8.0, viewport_size.x - 220.0), maxf(8.0, viewport_size.y - 440.0))
+                social_action_menu.popup()
 
 func _on_world_voice_state_changed(state: String, _message: String) -> void:
     var voice_button: Button = touch_buttons.get("voice")
