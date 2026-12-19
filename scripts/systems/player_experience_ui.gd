@@ -1044,13 +1044,6 @@ func _open_phone_app(app: String) -> void:
             )
             var load_error := ApiClient.fetch_friends()
             if load_error != OK: _message("تعذر تحميل الأصدقاء: " + str(load_error))
-        "friends":
-            _render_friend_list(payload)
-        "blocked_friends":
-            _render_blocked_friend_list(payload)
-        "friend_review", "friend_remove", "friend_block", "friend_unblock":
-            _message("تم تحديث قائمة العلاقات الاجتماعية.")
-            ApiClient.fetch_friends()
         "messages":
             var recipient := _field("رقم حساب المستلم")
             recipient.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
@@ -1499,8 +1492,6 @@ func _render_friend_list(payload: Dictionary) -> void:
     _clear()
     _phone_header("الأصدقاء", "الأصدقاء المقبولون والطلبات الواردة • بيانات مباشرة من الخادم")
     var rows: Array = payload.get("items", payload.get("friends", []))
-    if payload is Array:
-        rows = payload
     var friend_count := 0
     var request_count := 0
     for raw in rows:
@@ -1685,6 +1676,13 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             _message("فشل " + operation + ": " + error_detail)
         return
     match operation:
+        "friends":
+            _render_friend_list(payload)
+        "blocked_friends":
+            _render_blocked_friend_list(payload)
+        "friend_review", "friend_remove", "friend_block", "friend_unblock":
+            _message("تم تحديث قائمة العلاقات الاجتماعية.")
+            ApiClient.fetch_friends()
         "register", "login":
             _message("تم التحقق من الحساب. جارٍ تحميل قائمة الخوادم…")
             _awaiting_server_selection = true
