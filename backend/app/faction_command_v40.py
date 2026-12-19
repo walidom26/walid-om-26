@@ -103,7 +103,7 @@ def register_v40(app, ns):
             "rank_name": V23_FACTIONS.get(row.faction_id, {}).get("ranks", [""])[max(0, min(row.rank - 1, len(V23_FACTIONS.get(row.faction_id, {}).get("ranks", [""])) - 1))],
             "unit_id": uid, "assignment": assignment, "mission_profile": mission, "on_duty": bool(row.on_duty), "on_leave": bool(leave),
             "leave_ends_at": leave.ends_at if leave else 0,
-            "uniform": official_uniform_payload(row.faction_id, row.rank, uid, assignment, mission, True, bool(leave)),
+            "uniform": official_uniform_payload(row.faction_id, row.rank, uid, assignment, mission, bool(row.on_duty), bool(leave)),
             "fleet": FACTION_FLEET.get(row.faction_id, []),
             "capabilities": sorted(k for k, minimum in V23_FACTIONS.get(row.faction_id, {}).get("caps", {}).items() if row.rank >= minimum),
         }
