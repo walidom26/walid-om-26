@@ -87,10 +87,18 @@ MODELS = [
 ]
 
 TEXTURES = [
-    ("asphalt_01_diff_2k", "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/asphalt_01/asphalt_01_diff_2k.jpg"),
-    ("asphalt_01_nor_gl_2k", "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/asphalt_01/asphalt_01_nor_gl_2k.jpg"),
-    ("asphalt_01_rough_2k", "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/asphalt_01/asphalt_01_rough_2k.jpg"),
-    ("asphalt_01_ao_2k", "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/asphalt_01/asphalt_01_ao_2k.jpg"),
+    ("asphalt_01_diff_2k", "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/asphalt_01/asphalt_01_diff_2k.jpg", "https://polyhaven.com/a/asphalt_01"),
+    ("asphalt_01_nor_gl_2k", "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/asphalt_01/asphalt_01_nor_gl_2k.jpg", "https://polyhaven.com/a/asphalt_01"),
+    ("asphalt_01_rough_2k", "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/asphalt_01/asphalt_01_rough_2k.jpg", "https://polyhaven.com/a/asphalt_01"),
+    ("asphalt_01_ao_2k", "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/asphalt_01/asphalt_01_ao_2k.jpg", "https://polyhaven.com/a/asphalt_01"),
+    ("concrete_tile_facade_diff_2k", "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_tile_facade/concrete_tile_facade_diff_2k.jpg", "https://polyhaven.com/a/concrete_tile_facade"),
+    ("concrete_tile_facade_nor_gl_2k", "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_tile_facade/concrete_tile_facade_nor_gl_2k.jpg", "https://polyhaven.com/a/concrete_tile_facade"),
+    ("concrete_tile_facade_rough_2k", "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_tile_facade/concrete_tile_facade_rough_2k.jpg", "https://polyhaven.com/a/concrete_tile_facade"),
+    ("concrete_tile_facade_ao_2k", "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_tile_facade/concrete_tile_facade_ao_2k.jpg", "https://polyhaven.com/a/concrete_tile_facade"),
+    ("pavement_02_diff_2k", "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/pavement_02/pavement_02_diff_2k.jpg", "https://polyhaven.com/a/pavement_02"),
+    ("pavement_02_nor_gl_2k", "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/pavement_02/pavement_02_nor_gl_2k.jpg", "https://polyhaven.com/a/pavement_02"),
+    ("pavement_02_rough_2k", "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/pavement_02/pavement_02_rough_2k.jpg", "https://polyhaven.com/a/pavement_02"),
+    ("pavement_02_ao_2k", "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/pavement_02/pavement_02_ao_2k.jpg", "https://polyhaven.com/a/pavement_02"),
 ]
 ENVIRONMENT = {
     "id": "hausdorf_clear_sky_2k", "source": "Poly Haven",
@@ -197,19 +205,19 @@ def install_model(record: dict) -> dict:
     atomic_write(target, data)
     return {**record, "sha256": sha256(data), "status": "downloaded"}
 
-def install_image(asset_id: str, url: str, relative_path: str) -> dict:
+def install_image(asset_id: str, url: str, source_page: str, relative_path: str) -> dict:
     target = ROOT / relative_path
     if target.is_file():
         data = target.read_bytes()
         try:
             validate_jpeg(data)
-            return {"id": asset_id, "url": url, "path": relative_path, "bytes": len(data), "sha256": sha256(data), "status": "verified_existing"}
+            return {"id": asset_id, "url": url, "source_page": source_page, "path": relative_path, "bytes": len(data), "dimensions": validate_jpeg(data), "sha256": sha256(data), "status": "verified_existing"}
         except ValueError:
             raise ValueError(f"Refusing to overwrite invalid existing texture: {target}")
     data = download(url, 20 * 1024 * 1024)
     validate_jpeg(data)
     atomic_write(target, data)
-    return {"id": asset_id, "url": url, "path": relative_path, "bytes": len(data), "sha256": sha256(data), "status": "downloaded"}
+    return {"id": asset_id, "url": url, "source_page": source_page, "path": relative_path, "bytes": len(data), "dimensions": validate_jpeg(data), "sha256": sha256(data), "status": "downloaded"}
 
 def install_environment() -> dict:
     record = ENVIRONMENT
@@ -228,8 +236,8 @@ def install_environment() -> dict:
 def install() -> dict:
     model_results = [install_model(item) for item in MODELS]
     texture_results = [
-        install_image(asset_id, url, f"assets/textures/external/polyhaven/{asset_id}.jpg")
-        for asset_id, url in TEXTURES
+        install_image(asset_id, url, source_page, f"assets/textures/external/polyhaven/{asset_id}.jpg")
+        for asset_id, url, source_page in TEXTURES
     ]
     environment_result = install_environment()
     model_root = ROOT / "assets/models/external/mint_vehicle_towers"
@@ -257,7 +265,7 @@ def install() -> dict:
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "LICENSE_CC0.txt").write_text(polyhaven_license, encoding="utf-8")
     (texture_root / "asset_manifest.json").write_text(
-        json.dumps({"schema": "wise-city-polyhaven-pbr-v1", "asset": "Asphalt 01", "source_page": "https://polyhaven.com/a/asphalt_01", "license": "CC0-1.0", "maps": texture_results}, indent=2) + "\n", encoding="utf-8"
+        json.dumps({"schema": "wise-city-polyhaven-pbr-v1", "license": "CC0-1.0", "materials": sorted({item["source_page"] for item in texture_results}), "maps": texture_results}, indent=2) + "\n", encoding="utf-8"
     )
     (environment_root / "asset_manifest.json").write_text(
         json.dumps({"schema": "wise-city-polyhaven-environment-v1", "asset": environment_result}, indent=2) + "\n", encoding="utf-8"
