@@ -96,7 +96,7 @@ func _run() -> void:
     # Export the generated private key only to a temporary user:// file, then
     # derive the public SPKI PEM with OpenSSL exactly as the Android build does.
     # The temporary private-key file is removed immediately after export.
-    var godot_private_pem := signing_key.save_to_string(true).strip_edges()
+    var godot_private_pem := signing_key.save_to_string(false).strip_edges()
     if not godot_private_pem.contains("PRIVATE KEY") or godot_private_pem.contains("PUBLIC KEY"):
         push_error("[ContentDeliveryTest] FAIL: Godot did not serialize the generated RSA private key")
         quit(1)
