@@ -77,9 +77,10 @@ def test_exactly_three_capture_territories_and_six_gang_headquarters():
     assert 'hq.set_meta("gang_capacity", 6)' in hq_builder
     assert 'hq.set_meta("private_room_count", 6)' in hq_builder
     assert 'hq.add_to_group("gang_headquarters")' in hq_builder
-    assert 'hq.set_meta("private_room_count", 6)' in hq_builder
     assert 'hq.set_meta("gang_hq_role", "primary")' in hq_builder
     assert "is_primary" not in hq_builder
+    routing = world.split("func _create_gang_room_routing_anchors", 1)[1].split("func get_gang_room_spawn", 1)[0]
+    assert "for room_no in range(1, 7)" in routing
     assert 'func _build_gang_territory_zones()' in main
 
 
