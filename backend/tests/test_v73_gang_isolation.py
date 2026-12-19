@@ -56,7 +56,7 @@ def test_two_gangs_receive_distinct_rooms_and_isolated_treasuries_and_inventory(
     assert deposit_a.json()["gang_cash"] == 2000
     assert deposit_b.json()["gang_cash"] == 1500
 
-    purchase_a = client.post("/v73/gangs/store/purchase", headers=headers_a,
+    purchase_a = client.post("/v81/gangs/store/purchase", headers=headers_a,
         json={"item_key": "gang_outfit", "quantity": 1})
     assert purchase_a.status_code == 200, purchase_a.text
     assert purchase_a.json()["charged"]["cash"] == 1200
