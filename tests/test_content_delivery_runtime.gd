@@ -93,7 +93,7 @@ func _run() -> void:
         push_error("[ContentDeliveryTest] FAIL: could not generate RSA-3072 test key")
         quit(1)
         return
-    var public_key_pem := signing_key.save_to_string(true)
+    var public_key_pem := signing_key.save_to_string(false)
     ProjectSettings.set_setting("wise_city/content_manifest_public_key_pem", public_key_pem)
 
     var unsigned_probe := {
@@ -119,15 +119,6 @@ func _run() -> void:
         "payload": Marshalls.raw_to_base64(payload),
         "value": Marshalls.raw_to_base64(signature)
     }
-    var diagnostic_key := CryptoKey.new()
-    var diagnostic_load := diagnostic_key.load_from_string(public_key_pem, true)
-    print("[ContentDeliveryTest] RSA diagnostic: pem_header=", public_key_pem.substr(0, 32),
-        " load_status=", diagnostic_load,
-        " public_only=", diagnostic_key.is_public_only(),
-        " payload_match=", payload.get_string_from_utf8() == canonical_probe,
-        " signature_bytes=", signature.size(),
-        " verify_original=", test_crypto.verify(HashingContext.HASH_SHA256, digest, signature, signing_key),
-        " verify_public=", test_crypto.verify(HashingContext.HASH_SHA256, digest, signature, diagnostic_key))
     if not downloader._verify_manifest_signature(signed_probe):
         push_error("[ContentDeliveryTest] FAIL: valid RSA manifest signature was not accepted")
         quit(1)
