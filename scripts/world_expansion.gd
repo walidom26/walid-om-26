@@ -1090,7 +1090,7 @@ func _create_six_gang_headquarters() -> void:
 		hq.name = "GangHeadquarters_" + venue_id
 		hq.add_to_group("gang_headquarters")
 		hq.set_meta("venue_id", venue_id)
-		hq.set_meta("hq_id", venue_id)
+		hq.set_meta("hq_id", int(venue_id.trim_prefix("gang_hq_")))
 		hq.set_meta("gang_capacity", 6)
 		hq.set_meta("asset_license_scope", "existing_project_asset")
 		_create_gang_hq_parking(venue_id, hq_position + Vector3(42.0, 0.0, 34.0))
