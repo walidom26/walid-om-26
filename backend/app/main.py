@@ -3182,7 +3182,12 @@ def service_vehicle(vehicle_id:int,data:VehicleServiceIn,account:Account=Depends
         profile.cash-=cost; row.health=1000
     else:
         # Normalize legacy/out-of-range fuel values and round every partial refill up.
-        raw_fuel = float(row.fuel)
+        try:
+            raw_fuel = float(row.fuel)
+        except (TypeError, ValueError, OverflowError):
+            raise HTTPException(409, "Stored vehicle fuel is invalid; request administrator review")
+        if not math.isfinite(raw_fuel):
+            raise HTTPException(409, "Stored vehicle fuel is invalid; request administrator review")
         current_fuel = min(100.0, max(0.0, raw_fuel))
         row.fuel = current_fuel
         cost = math.ceil((100.0 - current_fuel) * 15)
