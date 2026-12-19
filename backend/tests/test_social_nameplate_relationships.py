@@ -77,3 +77,16 @@ def test_gang_relation_is_symmetric_and_neutral_by_default():
     assert world.personalize_avatar({"social": context_a}, leader_b, avatar_b)["gang_relation"] == "enemy"
     assert world.personalize_avatar({"social": context_b}, leader_a, avatar_a)["gang_relation"] == "enemy"
     assert world.personalize_avatar({"social": context_neutral}, leader_b, avatar_b)["gang_relation"] == "neutral"
+
+
+
+def test_friend_block_table_is_directional_and_detects_either_direction():
+    from app.main import friend_is_blocked
+    with SessionLocal() as db:
+        db.execute(text(
+            "INSERT INTO v24_friend_blocks(blocker_id,blocked_id,created_at) VALUES(101,202,1)"
+        ))
+        db.commit()
+        assert friend_is_blocked(db, 101, 202)
+        assert friend_is_blocked(db, 202, 101)
+        assert not friend_is_blocked(db, 101, 303)
