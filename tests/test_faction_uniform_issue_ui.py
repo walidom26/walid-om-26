@@ -13,8 +13,8 @@ assert 'uniform_status_label.text = "الزي المعتمد:' in panel
 assert 'استلام الزي الرسمي للفصيل' not in panel
 assert 'func _issue_official_uniform()' not in panel
 assert 'v40_faction_profile' in main and '_refresh_player_uniform()' in main
-assert 'official_uniform_payload(row.faction_id, row.rank, uid, assignment, mission, True, bool(leave))' in backend
+assert 'official_uniform_payload(row.faction_id, row.rank, uid, assignment, mission, bool(row.on_duty), bool(leave))' in backend
 assert 'FactionLeave' in backend and 'on_leave' in backend
-assert 'official_uniform_payload(row.faction_id, row.rank, uid, assignment, mission, True, bool(leave))' in backend
+assert 'official_uniform_payload(row.faction_id, row.rank, uid, assignment, mission, bool(row.on_duty), bool(leave))' in backend
 
 print("Faction automatic uniform profile contract checks passed.")
