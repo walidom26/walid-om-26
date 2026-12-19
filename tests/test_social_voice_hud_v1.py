@@ -4,6 +4,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 MAIN = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
+BACKEND = (ROOT / "backend/app/main.py").read_text(encoding="utf-8")
 PHONE = (ROOT / "scripts/systems/player_experience_ui.gd").read_text(encoding="utf-8")
 RADIO = (ROOT / "scripts/systems/radio_dashboard_v67.gd").read_text(encoding="utf-8")
 
@@ -32,6 +33,15 @@ class SocialVoiceHudV1Tests(unittest.TestCase):
         self.assertIn('VoiceInterviewSystem.speaking_changed.connect(_on_remote_voice_speaking_changed)', MAIN)
         self.assertIn('indicator.text = "● يتحدث"', MAIN)
         self.assertIn('_set_voice_indicator(player, state == "talking")', MAIN)
+
+    def test_remote_player_and_gang_nameplates_use_independent_relationship_colors(self):
+        self.assertIn('"display_name": display_name[:80]', BACKEND)
+        self.assertIn('"gang_name": str(gang["gang_name"])[:64] if gang else ""', BACKEND)
+        self.assertIn('player_label.modulate = Color("#22C55E") if bool(metadata.get("is_friend", false)) else Color("#FFFFFF")', MAIN)
+        self.assertIn('Color("#3B82F6")', MAIN)
+        self.assertIn('Color("#EF4444")', MAIN)
+        self.assertIn('Color("#F59E0B")', MAIN)
+        self.assertIn('metadata.get("gang_relation", "neutral")', MAIN)
 
 
 if __name__ == "__main__":
