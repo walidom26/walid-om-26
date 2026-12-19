@@ -2019,7 +2019,7 @@ def load_social_context(db: Session, account_id: int) -> dict:
         ), {"aid": account_id}).all()
     }
     own_gang = db.execute(text(
-        "SELECT gang_id FROM v24_gang_members WHERE account_id=:aid AND active=1 LIMIT 1"
+        "SELECT gang_id FROM v24_gang_members WHERE account_id=:aid AND active=TRUE LIMIT 1"
     ), {"aid": account_id}).scalar()
     relations = {}
     if own_gang is not None:
@@ -2058,7 +2058,7 @@ def public_avatar_payload(db, account_id: int) -> dict:
     gang = db.execute(text(
         "SELECT g.id AS gang_id, g.name AS gang_name FROM v24_gang_members m "
         "JOIN v24_gangs g ON g.id=m.gang_id "
-        "WHERE m.account_id=:aid AND m.active=1 LIMIT 1"
+        "WHERE m.account_id=:aid AND m.active=TRUE LIMIT 1"
     ), {"aid": account_id}).mappings().first()
     faction_id = str(membership.faction_id if membership else "civilian")
     rank = int(membership.rank if membership else 0)
