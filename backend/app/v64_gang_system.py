@@ -272,11 +272,17 @@ def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
                 )
                 if candidate_id is None:
                     break
+                # Use a Core table UPDATE rather than ORM bulk-update state.
+                # The database predicate is the atomic ownership check; rowcount
+                # determines whether this session actually claimed the candidate.
+                rooms_table = GangRoom.__table__
                 claim = db.execute(
-                    update(GangRoom)
-                    .where(GangRoom.id == candidate_id, GangRoom.gang_id.is_(None))
+                    rooms_table.update()
+                    .where(
+                        rooms_table.c.id == candidate_id,
+                        rooms_table.c.gang_id.is_(None),
+                    )
                     .values(gang_id=gang_id, assigned_at=int(time.time()))
-                    .execution_options(synchronize_session=False)
                 )
                 if claim.rowcount == 1:
                     db.expire_all()
