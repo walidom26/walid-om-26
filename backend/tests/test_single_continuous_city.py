@@ -25,7 +25,7 @@ def test_airport_is_an_offshore_island_connected_by_long_sea_bridge():
     assert "جسر المطار البحري الطويل" in world
     assert '"airport_bridge_approx_length_m": 990.0' in world
     assert '"مدرج مطار وايز الدولي"' in world
-    assert "airport_terminal_building.glb" in world
+    assert "airport-terminal-building.glb" in world
     assert "airport_control_tower.glb" in world
     assert "func _water_surface" in world
     assert "func _airport_bridge_height" in world

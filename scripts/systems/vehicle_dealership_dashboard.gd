@@ -2,11 +2,12 @@ extends CanvasLayer
 ## Arabic-first vehicle showroom browser. Purchases and balances remain server-authoritative.
 
 const DEALERSHIPS := [
-    {"id":"regular", "label":"العادي"},
+    {"id":"regular", "label":"الاقتصادي والعائلي"},
     {"id":"luxury", "label":"الفاخر"},
     {"id":"motorcycles", "label":"الدراجات"},
     {"id":"sports", "label":"الرياضي"},
     {"id":"legendary", "label":"الأسطوري"},
+    {"id":"commercial", "label":"التجارية والثقيلة"},
 ]
 
 var _catalog: Array = []
@@ -62,8 +63,11 @@ func _build_ui() -> void:
     subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     body.add_child(subtitle)
 
-    var tabs := HBoxContainer.new()
-    tabs.add_theme_constant_override("separation", 4)
+    # A 3-column grid keeps all six categories usable on narrow Android screens.
+    var tabs := GridContainer.new()
+    tabs.columns = 3
+    tabs.add_theme_constant_override("h_separation", 4)
+    tabs.add_theme_constant_override("v_separation", 4)
     body.add_child(tabs)
     for dealer in DEALERSHIPS:
         var tab := Button.new()
@@ -117,7 +121,17 @@ func _select_dealership(dealer_id: String) -> void:
     _render_catalog()
 
 func open_dealership(dealer_id: String) -> void:
-    var valid_ids := ["regular", "luxury", "motorcycles", "sports", "legendary"]
+    # Resolve the stable city venue ID to the dealership inventory category.
+    var venue_to_dealer := {
+        "standard_dealership": "regular",
+        "luxury_dealership": "luxury",
+        "motorcycle_dealership": "motorcycles",
+        "sports_dealership": "sports",
+        "legendary_dealership": "legendary",
+        "commercial_dealership": "commercial"
+    }
+    dealer_id = str(venue_to_dealer.get(dealer_id, dealer_id))
+    var valid_ids := ["regular", "luxury", "motorcycles", "sports", "legendary", "commercial"]
     if not valid_ids.has(dealer_id):
         dealer_id = "regular"
     _active_dealership = dealer_id
@@ -134,7 +148,11 @@ func _belongs_to_dealership(item: Dictionary) -> bool:
     var price := int(item.get("price", 0))
     match _active_dealership:
         "regular":
-            return price > 0 and not (category in ["luxury", "sports", "motorcycle", "legendary"])
+            # Economy and family vehicles share one civilian showroom.
+            # Used vehicles are deliberately excluded: they are sold player-to-player.
+            return price > 0 and not (category in ["luxury", "sports", "motorcycle", "legendary", "truck", "bus", "delivery", "commercial", "heavy"])
+        "commercial":
+            return price > 0 and category in ["truck", "bus", "delivery", "commercial", "heavy"]
         "luxury":
             return category == "luxury" and price > 0
         "motorcycles":

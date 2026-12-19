@@ -131,6 +131,15 @@ def register_v40(app, ns):
             raise HTTPException(403, "لا يمكن التعيين إلى رتبة مساوية أو أعلى من رتبتك")
         if data.unit_id not in allowed_units.get(actor.faction_id, set()):
             raise HTTPException(400, "الوحدة غير معتمدة لهذا الفصيل")
+        rank_names = V23_FACTIONS.get(actor.faction_id, {}).get("ranks", [])
+        if rank_names and data.rank > len(rank_names):
+            raise HTTPException(400, "الرتبة تتجاوز الحد الأعلى المعتمد للفصيل")
+        # Keep V40 appointments identical to the existing V27 police-unit rank bands.
+        if actor.faction_id == "police":
+            police_unit_ranks = {"fto": {5, 6}, "swat": {7, 8}, "ufs": {9}}
+            eligible_ranks = police_unit_ranks.get(data.unit_id)
+            if eligible_ranks is not None and data.rank not in eligible_ranks:
+                raise HTTPException(400, "رتبة العضو لا تسمح بالتعيين في هذه الوحدة")
         required = unit_rank.get(data.unit_id, 1)
         if data.rank < required:
             raise HTTPException(400, "رتبة العضو لا تسمح بهذه الوحدة")

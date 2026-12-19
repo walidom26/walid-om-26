@@ -28,6 +28,23 @@ const AMUSEMENT_ISLAND_SIZE := Vector2(1100.0, 650.0)
 const GUARD_ISLAND_CENTER := Vector3(2750.0, 0.0, -4000.0)
 const GUARD_ISLAND_SIZE := Vector2(900.0, 450.0)
 
+# Real-world fit envelopes for the checksum-pinned Mint CC0 architecture pack.
+const MINT_BUILDING_BASE_BOUNDS := {
+	"large-city-hospital": Vector3(110.0, 48.0, 88.0),
+	"hospital-building": Vector3(82.0, 36.0, 68.0),
+	"police-station-building": Vector3(68.0, 34.0, 58.0),
+	"airport-terminal-building": Vector3(180.0, 42.0, 92.0),
+	"apartment-tower-block": Vector3(46.0, 118.0, 42.0),
+	"art-deco-skyscraper": Vector3(48.0, 132.0, 44.0),
+	"brick-apartment-building": Vector3(34.0, 28.0, 30.0),
+	"city-block-corner-building": Vector3(42.0, 30.0, 36.0),
+	"hotel-building": Vector3(74.0, 82.0, 62.0),
+	"modern-office-skyscraper": Vector3(58.0, 140.0, 52.0),
+	"neoclassical-bank-building": Vector3(58.0, 38.0, 50.0),
+	"restaurant-building": Vector3(32.0, 24.0, 30.0),
+	"shopping-mall-building": Vector3(138.0, 42.0, 102.0)
+}
+
 var _materials: Dictionary = {}
 var _visual_tools: Dictionary = {}
 var _road_tool := SurfaceTool.new()
@@ -37,8 +54,6 @@ var _road_faces := PackedVector3Array()
 var _road_records: Array[Dictionary] = []
 var _region_records: Array[Dictionary] = []
 var _rng := RandomNumberGenerator.new()
-var _tree_trunks: Array[Transform3D] = []
-var _tree_crowns: Array[Transform3D] = []
 var _lamp_posts: Array[Transform3D] = []
 var _lamp_heads: Array[Transform3D] = []
 var _night_lighting_enabled := false
@@ -126,13 +141,13 @@ func _create_airport_access_and_runway() -> void:
 			_airport_bridge_guardrail_posts += 1
 		_add_box(METAL, Vector3(3700.0, _airport_bridge_height(3700.0) + 0.72, side * 15.6), Vector3(0.34, 1.44, 0.34))
 		_airport_bridge_guardrail_posts += 1
-	_add_city_asset("external/cc0_buildings/airport_terminal_building.glb",
+	_add_city_asset("external/cc0_mint/buildings/airport-terminal-building.glb",
 		Vector3(4050.0, 0.0, -140.0), 0.0, 0.82)
 	_add_city_asset("external/cc0_buildings/airport_control_tower.glb",
 		Vector3(4050.0, 0.0, 180.0), 0.0, 0.78)
 	_add_city_asset("external/cc0_buildings/concrete_parking_garage.glb",
 		Vector3(4250.0, 0.0, -300.0), 0.0, 0.72)
-	_add_city_asset("external/cc0_buildings/hotel_building.glb",
+	_add_city_asset("external/cc0_mint/buildings/hotel-building.glb",
 		Vector3(3900.0, 0.0, -300.0), 0.0, 0.62)
 
 
@@ -157,9 +172,9 @@ func _create_amusement_island() -> void:
 		AMUSEMENT_ISLAND_CENTER + Vector3(-330,0,-80), 0.0, 0.72)
 	_add_city_asset("external/cc0_buildings/baseball_stadium.glb",
 		AMUSEMENT_ISLAND_CENTER + Vector3(260,0,-70), 0.0, 0.68)
-	_add_city_asset("external/cc0_buildings/restaurant_building.glb",
+	_add_city_asset("external/cc0_mint/buildings/restaurant-building.glb",
 		AMUSEMENT_ISLAND_CENTER + Vector3(-260,0,190), 0.0, 0.58)
-	_add_city_asset("external/cc0_buildings/hotel_building.glb",
+	_add_city_asset("external/cc0_mint/buildings/hotel-building.glb",
 		AMUSEMENT_ISLAND_CENTER + Vector3(260,0,190), 0.0, 0.58)
 	_add_commercial_venue("night_lounge", "external/cc0_buildings/corner_cafe_building.glb",
 		Vector3(1900,0,3885), 0.66)
@@ -278,37 +293,33 @@ func _create_city_neighborhood(center: Vector3, neighborhood_name: String, row: 
 
 func _create_neighborhood_buildings(center: Vector3, neighborhood_name: String, row: int, col: int) -> void:
 	var tower_assets := [
-		"external/cc0_buildings/glass_skyscraper_tower.glb",
-		"external/cc0_buildings/art_deco_skyscraper.glb",
-		"external/cc0_buildings/modern_office_skyscraper.glb",
+		"external/cc0_mint/buildings/modern-office-skyscraper.glb",
+		"external/cc0_mint/buildings/art-deco-skyscraper.glb",
+		"external/cc0_mint/buildings/apartment-tower-block.glb",
+		"external/cc0_mint/buildings/brick-apartment-building.glb",
+		"external/cc0_mint/buildings/city-block-corner-building.glb",
+		"external/cc0_mint/buildings/hotel-building.glb",
+		"external/cc0_mint/buildings/restaurant-building.glb",
+		"external/cc0_mint/buildings/shopping-mall-building.glb",
 		"external/cc0_buildings/mid_rise_office_building.glb",
-		"external/cc0_buildings/apartment_tower_block.glb",
 		"user_pack/new_city_bundle/buildings/apartment_block.glb",
 		"user_pack/new_city_bundle/buildings/corner_shop_block.glb",
 		"user_pack/new_city_bundle/buildings/workshop_building.glb",
-		"external/cc0_buildings/hotel_building.glb",
-		"external/cc0_buildings/city_block_corner_building.glb",
 		"external/cc0_buildings/downtown_storefront_row.glb",
 		"external/cc0_buildings/corner_cafe_building.glb",
 		"external/cc0_buildings/corner_grocery_store.glb",
-		"external/cc0_buildings/restaurant_building.glb",
 		"external/cc0_buildings/public_library_building.glb",
 		"external/cc0_buildings/movie_theater_building.glb",
 		"external/cc0_buildings/modern_school_building.glb",
 		"external/cc0_buildings/supermarket_building.glb",
-		"external/cc0_buildings/shopping_mall_building.glb",
 		"external/cc0_buildings/concrete_parking_garage.glb",
 		"external/cc0_buildings/industrial_factory_building.glb",
 		"external/cc0_buildings/industrial_metal_warehouse.glb",
 		"external/cc0_buildings/baseball_stadium.glb",
-		"external/cc0_buildings/mint/modern_apartment_building.glb",
-		"external/cc0_buildings/mint/modern_commercial_building.glb",
 		"external/cc0_buildings/mint/modern_library_building.glb",
-		"external/cc0_buildings/mint/modern_university_building.glb",
-		"external/cc0_buildings/mint/modern_office_building.glb",
-		"external/cc0_buildings/mint/modern_coffee_shop.glb",
-		"external/cc0_buildings/mint/modern_shopping_mall.glb"
+		"external/cc0_buildings/mint/modern_university_building.glb"
 	]
+	var used_asset_paths: Array[String] = []
 	var is_core := row == 2 and col == 2
 	var is_waterfront := row == 0 or row == 4
 	var is_port := row == 2 and col <= 1
@@ -320,6 +331,15 @@ func _create_neighborhood_buildings(center: Vector3, neighborhood_name: String, 
 			if _is_reserved_city_lot(lot):
 				continue
 			var pick := posmod(row * 97 + col * 43 + lot_row * 7 + lot_col * 11, tower_assets.size())
+			# Avoid repeating the same exterior within one neighborhood.
+			for offset in range(tower_assets.size()):
+				var candidate_index := posmod(pick + offset, tower_assets.size())
+				var candidate_path := str(tower_assets[candidate_index])
+				if not used_asset_paths.has(candidate_path):
+					pick = candidate_index
+					break
+			var selected_asset_path := str(tower_assets[pick])
+			used_asset_paths.append(selected_asset_path)
 			var scale_value := 0.56
 			if is_core:
 				scale_value = 0.82 if (lot_row + lot_col) % 3 == 0 else 0.68
@@ -330,7 +350,7 @@ func _create_neighborhood_buildings(center: Vector3, neighborhood_name: String, 
 			elif (row + col + lot_row + lot_col) % 4 == 0:
 				scale_value = 0.66
 			var yaw := float(posmod(row * 3 + col + lot_row * 2 + lot_col, 4)) * PI * 0.5
-			var building := _add_city_asset(str(tower_assets[pick]), lot, yaw, scale_value)
+			var building := _add_city_asset(selected_asset_path, lot, yaw, scale_value)
 			if building != null:
 				building.add_to_group("wise_metro_buildings")
 				building.set_meta("land_use", "central_business" if is_core else ("waterfront" if is_waterfront else ("port_industrial" if is_port else "mixed_urban")))
@@ -344,9 +364,9 @@ func _create_neighborhood_buildings(center: Vector3, neighborhood_name: String, 
 			city_hall.add_to_group("wise_city_civic_landmarks")
 			city_hall.set_meta("landmark_id", "city_hall")
 			city_hall.set_meta("landmark_role", "Government")
-		_add_city_asset("external/cc0_buildings/neoclassical_bank_building.glb", center + Vector3(112,0,0), 0.0, 0.76)
+		_add_city_asset("external/cc0_mint/buildings/neoclassical-bank-building.glb", center + Vector3(112,0,0), 0.0, 0.76)
 	elif row == 1 and col == 2:
-		var hospital := _add_city_asset("user_pack/new_city_bundle/buildings/hospital_building.glb", center + Vector3(0,0,-112), 0.0, 0.76)
+		var hospital := _add_city_asset("external/cc0_mint/buildings/large-city-hospital.glb", center + Vector3(0,0,-112), 0.0, 0.76)
 		if hospital != null:
 			hospital.name = "CentralHospital"
 			hospital.add_to_group("wise_city_civic_landmarks")
@@ -441,9 +461,13 @@ func get_world_summary() -> Dictionary:
 func _setup_materials() -> void:
 	_materials[ASPHALT] = _surface_material("Asphalt012", Color(0.32, 0.34, 0.36), 0.95)
 	_materials[CONCRETE] = _surface_material("Concrete034", Color(0.55, 0.54, 0.50), 0.92)
-	_materials[STONE] = _surface_material("Concrete034", Color(0.70, 0.65, 0.55), 0.90)
+	_materials[STONE] = _surface_material("PavingStones138", Color(0.86, 0.82, 0.74), 0.88)
 	_materials[GRASS] = _surface_material("Grass004", Color(0.34, 0.42, 0.28), 1.0)
-	_materials[SAND] = _surface_material("", Color(0.68, 0.53, 0.34), 1.0)
+	_materials[SAND] = _surface_material_from_paths(
+		"res://assets/models/submitted_materials/expanded_kenney_buildings/fps-buildings-env-kit-main/environment/ground-textures/ambientcg/Ground037_2K-JPG/Ground037_2K-JPG_Color.jpg",
+		"res://assets/models/submitted_materials/expanded_kenney_buildings/fps-buildings-env-kit-main/environment/ground-textures/ambientcg/Ground037_2K-JPG/Ground037_2K-JPG_NormalGL.jpg",
+		"res://assets/models/submitted_materials/expanded_kenney_buildings/fps-buildings-env-kit-main/environment/ground-textures/ambientcg/Ground037_2K-JPG/Ground037_2K-JPG_Roughness.jpg",
+		Color(0.82, 0.70, 0.53), 1.0)
 	_materials[GLASS] = _colored_material(Color(0.10, 0.28, 0.36), 0.25, 0.35)
 	_materials[METAL] = _colored_material(Color(0.20, 0.25, 0.28), 0.78, 0.45)
 	_materials[PAINT] = _colored_material(Color(0.90, 0.77, 0.49), 0.06, 0.75)
@@ -452,30 +476,31 @@ func _setup_materials() -> void:
 
 
 func _surface_material(texture_id: String, tint: Color, roughness_value: float) -> StandardMaterial3D:
+	if texture_id.is_empty():
+		return _surface_material_from_paths("", "", "", tint, roughness_value)
+	var root := "res://assets/textures/pbr/%s" % texture_id
+	return _surface_material_from_paths(root + "_Color.jpg", root + "_NormalGL.jpg",
+		root + "_Roughness.jpg", tint, roughness_value)
+
+
+func _surface_material_from_paths(color_path: String, normal_path: String,
+		roughness_path: String, tint: Color, roughness_value: float) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = tint
 	mat.roughness = roughness_value
 	mat.uv1_triplanar = true
 	mat.uv1_scale = Vector3(0.14, 0.14, 0.14)
-	if not texture_id.is_empty():
-		var path := "res://assets/textures/pbr/%s_Color.jpg" % texture_id
-		if ResourceLoader.exists(path):
-			mat.albedo_texture = load(path) as Texture2D
-			mat.albedo_color = tint
-		var normal_path := "res://assets/textures/pbr/%s_NormalGL.jpg" % texture_id
-		if ResourceLoader.exists(normal_path):
-			mat.normal_enabled = true
-			mat.normal_texture = load(normal_path) as Texture2D
-			mat.normal_scale = 0.55
-		var roughness_path := "res://assets/textures/pbr/%s_Roughness.jpg" % texture_id
-		if ResourceLoader.exists(roughness_path):
-			mat.roughness_texture = load(roughness_path) as Texture2D
-	# Keep texture detail crisp at oblique mobile-camera angles without forcing
-	# expensive parallax or tessellation on the Android renderer.
+	if not color_path.is_empty() and ResourceLoader.exists(color_path):
+		mat.albedo_texture = load(color_path) as Texture2D
+	if not normal_path.is_empty() and ResourceLoader.exists(normal_path):
+		mat.normal_enabled = true
+		mat.normal_texture = load(normal_path) as Texture2D
+		mat.normal_scale = 0.55
+	if not roughness_path.is_empty() and ResourceLoader.exists(roughness_path):
+		mat.roughness_texture = load(roughness_path) as Texture2D
 	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	mat.uv1_triplanar_sharpness = 0.62
 	return mat
-
 
 func _colored_material(color: Color, metallic_value: float, roughness_value: float) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
@@ -593,6 +618,8 @@ func _create_roads() -> void:
 
 func _add_city_asset(relative_path: String, position: Vector3, yaw: float = 0.0,
 		scale_value: float = 1.0) -> Node3D:
+	if relative_path.begins_with("external/cc0_mint/buildings/"):
+		return _add_mint_city_asset(relative_path, position, yaw, scale_value)
 	var path := CITY_MODEL_ROOT + relative_path
 	var packed := _city_asset_scenes.get(path) as PackedScene
 	if packed == null:
@@ -632,7 +659,7 @@ func _add_city_asset(relative_path: String, position: Vector3, yaw: float = 0.0,
 		(collision_object as CollisionObject3D).collision_mask = 0
 	# Imported building meshes keep their own appearance; the city root supplies
 	# a simple authoritative static blocker so vehicles and pedestrians cannot pass through.
-	if relative_path.begins_with("external/cc0_buildings/") or relative_path.begins_with("user_pack/new_city_bundle/buildings/"):
+	if relative_path.begins_with("external/cc0_buildings/") or relative_path.begins_with("external/cc0_mint/buildings/") or relative_path.begins_with("user_pack/new_city_bundle/buildings/"):
 		var blocker := StaticBody3D.new()
 		blocker.name = "CityBuildingCollision"
 		var blocker_shape := CollisionShape3D.new()
@@ -644,6 +671,44 @@ func _add_city_asset(relative_path: String, position: Vector3, yaw: float = 0.0,
 		anchor.add_child(blocker)
 	if relative_path.begins_with("external/cc0_buildings/") or relative_path.begins_with("user_pack/new_city_bundle/buildings/"):
 		_building_count += 1
+	return anchor
+
+
+func _add_mint_city_asset(relative_path: String, position: Vector3, yaw: float,
+		scale_value: float) -> Node3D:
+	var path := CITY_MODEL_ROOT + relative_path
+	var asset_id := relative_path.get_file().trim_suffix(".glb")
+	var base_size: Vector3 = MINT_BUILDING_BASE_BOUNDS.get(asset_id, Vector3(42.0, 30.0, 36.0))
+	var target_size := base_size * maxf(scale_value, 0.1)
+	var anchor := USER_MATERIAL_FITTER.create_fitted(path, position, target_size, yaw)
+	if anchor == null:
+		push_warning("[PremiumCityAsset] Failed to fit licensed architecture: " + path)
+		return null
+	_city_asset_serial += 1
+	anchor.name = "PremiumCityAsset_%s_%03d" % [asset_id.replace("-", "_"), _city_asset_serial]
+	anchor.set_meta("city_asset_source", relative_path)
+	anchor.set_meta("asset_license", "CC0-1.0")
+	anchor.set_meta("asset_quality_tier", "premium_realistic_architecture")
+	anchor.add_to_group("wise_city_premium_architecture")
+	var fitted_bounds: Vector3 = anchor.get_meta("fitted_bounds", target_size)
+	var blocker := StaticBody3D.new()
+	blocker.name = "PremiumBuildingCollision"
+	var collision := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(maxf(fitted_bounds.x * 0.88, 1.0),
+		maxf(fitted_bounds.y, 1.0), maxf(fitted_bounds.z * 0.88, 1.0))
+	collision.shape = box
+	collision.position.y = fitted_bounds.y * 0.5
+	blocker.add_child(collision)
+	anchor.add_child(blocker)
+	# Keep the detailed architecture local to the player; distant skyline load is bounded for Android.
+	for mesh_node in anchor.find_children("*", "MeshInstance3D", true, false):
+		var mesh_instance := mesh_node as MeshInstance3D
+		mesh_instance.visibility_range_end = 2200.0
+		mesh_instance.visibility_range_end_margin = 240.0
+		mesh_instance.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	add_child(anchor)
+	_building_count += 1
 	return anchor
 
 
@@ -995,16 +1060,17 @@ func _add_costa_vista_prop(relative_path: String, position: Vector3, target_heig
 ## The catalogue coordinates are retained so existing gameplay entrances stay aligned.
 func _create_commercial_venues() -> void:
 	var venues: Array[Dictionary] = [
-		{"id": "city_car_market", "asset": "external/cc0_buildings/mint/modern_shopping_mall.glb", "position": Vector3(-14,0,-14), "scale": 0.54},
-		{"id": "standard_dealership", "asset": "external/cc0_buildings/mint/modern_commercial_building.glb", "position": Vector3(112,0,30), "scale": 0.62},
+		{"id": "city_car_market", "asset": "external/cc0_mint/buildings/shopping-mall-building.glb", "position": Vector3(-14,0,-14), "scale": 0.54},
+		{"id": "standard_dealership", "asset": "external/cc0_mint/buildings/city-block-corner-building.glb", "position": Vector3(112,0,30), "scale": 0.62},
 		{"id": "city_theatre", "asset": "external/cc0_buildings/movie_theater_building.glb", "position": Vector3(62,0,14), "scale": 0.58},
 		{"id": "vehicle_auction", "asset": "external/cc0_buildings/concrete_parking_garage.glb", "position": Vector3(-120,0,-20), "scale": 0.62},
-		{"id": "investment_exchange", "asset": "external/cc0_buildings/neoclassical_bank_building.glb", "position": Vector3(62,0,-14), "scale": 0.62},
-		{"id": "restaurant_row", "asset": "external/cc0_buildings/mint/modern_coffee_shop.glb", "position": Vector3(150,0,-100), "scale": 0.34},
-		{"id": "luxury_dealership", "asset": "external/cc0_buildings/glass_skyscraper_tower.glb", "position": Vector3(300,0,88), "scale": 0.48},
-		{"id": "legendary_dealership", "asset": "external/cc0_buildings/hotel_building.glb", "position": Vector3(300,0,190), "scale": 0.52},
-		{"id": "motorcycle_dealership", "asset": "external/cc0_buildings/corner_grocery_store.glb", "position": Vector3(-268,0,172), "scale": 0.60},
-		{"id": "sports_dealership", "asset": "external/cc0_buildings/modern_office_skyscraper.glb", "position": Vector3(412,0,342), "scale": 0.50}
+		{"id": "investment_exchange", "asset": "external/cc0_mint/buildings/neoclassical-bank-building.glb", "position": Vector3(62,0,-14), "scale": 0.62},
+		{"id": "restaurant_row", "asset": "external/cc0_mint/buildings/restaurant-building.glb", "position": Vector3(150,0,-100), "scale": 0.34},
+		{"id": "luxury_dealership", "asset": "external/cc0_mint/buildings/modern-office-skyscraper.glb", "position": Vector3(300,0,88), "scale": 0.48},
+		{"id": "legendary_dealership", "asset": "external/cc0_mint/buildings/hotel-building.glb", "position": Vector3(300,0,190), "scale": 0.52},
+		{"id": "motorcycle_dealership", "asset": "external/cc0_mint/buildings/city-block-corner-building.glb", "position": Vector3(-268,0,172), "scale": 0.60},
+		{"id": "sports_dealership", "asset": "external/cc0_mint/buildings/art-deco-skyscraper.glb", "position": Vector3(412,0,342), "scale": 0.50},
+		{"id": "commercial_dealership", "asset": "external/cc0_buildings/industrial_metal_warehouse.glb", "position": Vector3(-420,0,360), "scale": 0.58}
 	]
 	for venue in venues:
 		_add_commercial_venue(str(venue["id"]), str(venue["asset"]),
@@ -1040,10 +1106,10 @@ func _create_civic_faction_landmarks() -> void:
 	# Dedicated faction/civic exteriors stay separate from the commercial venues
 	# and use hydrated project GLBs instead of the retired compact-city boxes.
 	var sites: Array[Dictionary] = [
-		{"id":"police_hq","name":"مركز الشرطة الرئيسي","role":"Police","asset":"user_pack/faction_buildings/city-police-station.glb","position":Vector3(-2800,0,2800),"scale":0.66},
+		{"id":"police_hq","name":"مركز الشرطة الرئيسي","role":"Police","asset":"external/cc0_mint/buildings/police-station-building.glb","position":Vector3(-2800,0,2800),"scale":0.66},
 		{"id":"army_hq","name":"القاعدة العسكرية الرئيسية","role":"Mountain Military","asset":"user_pack/new_city_bundle/buildings/aircraft_hangar.glb","position":Vector3(-2800,0,-2800),"scale":0.62},
 		{"id":"republican_guard_hq","name":"مقر الحرس الجمهوري","role":"Republican Guard","asset":"user_pack/landmarks/قصر/domed-palace.glb","position":Vector3(2750,0,-4075),"scale":0.58},
-		{"id":"ems_clinic","name":"عيادة الإسعاف","role":"EMS","asset":"external/cc0_buildings/hospital_building.glb","position":Vector3(180,0,-1362),"scale":0.46},
+		{"id":"ems_clinic","name":"عيادة الإسعاف","role":"EMS","asset":"external/cc0_mint/buildings/hospital-building.glb","position":Vector3(180,0,-1362),"scale":0.46},
 		{"id":"city_hall_annex","name":"مبنى البلدية","role":"Government","asset":"external/cc0_buildings/mint/city_hall_building.glb","position":Vector3(500,0,-800),"scale":0.72},
 		{"id":"parliament","name":"مبنى البرلمان","role":"Government","asset":"external/cc0_buildings/mint/parliament_building.glb","position":Vector3(900,0,-800),"scale":0.72},
 		{"id":"natural_history_museum","name":"متحف التاريخ الطبيعي","role":"Museum","asset":"external/cc0_buildings/mint/natural_history_museum.glb","position":Vector3(1300,0,-800),"scale":0.72}
@@ -1073,14 +1139,14 @@ func _create_ten_gang_headquarters() -> void:
 	var gang_hqs: Array[Dictionary] = [
 		{"id":"gang_hq_01","asset":"external/cc0_buildings/industrial_metal_warehouse.glb","position":Vector3(-3200,0,1250)},
 		{"id":"gang_hq_02","asset":"external/cc0_buildings/industrial_factory_building.glb","position":Vector3(-2320,0,-1070)},
-		{"id":"gang_hq_03","asset":"external/cc0_buildings/city_block_corner_building.glb","position":Vector3(-1070,0,180)},
+		{"id":"gang_hq_03","asset":"external/cc0_mint/buildings/city-block-corner-building.glb","position":Vector3(-1070,0,180)},
 		{"id":"gang_hq_04","asset":"external/cc0_buildings/downtown_storefront_row.glb","position":Vector3(180,0,2680)},
-		{"id":"gang_hq_05","asset":"external/cc0_buildings/modern_office_skyscraper.glb","position":Vector3(2680,0,2680)},
-		{"id":"gang_hq_06","asset":"external/cc0_buildings/apartment_tower_block.glb","position":Vector3(-2320,0,-2320)},
+		{"id":"gang_hq_05","asset":"external/cc0_mint/buildings/modern-office-skyscraper.glb","position":Vector3(2680,0,2680)},
+		{"id":"gang_hq_06","asset":"external/cc0_mint/buildings/apartment-tower-block.glb","position":Vector3(-2320,0,-2320)},
 		{"id":"gang_hq_07","asset":"external/cc0_buildings/mid_rise_office_building.glb","position":Vector3(180,0,-2320)},
-		{"id":"gang_hq_08","asset":"external/cc0_buildings/restaurant_building.glb","position":Vector3(2680,0,180)},
+		{"id":"gang_hq_08","asset":"external/cc0_mint/buildings/restaurant-building.glb","position":Vector3(2680,0,180)},
 		{"id":"gang_hq_09","asset":"external/cc0_buildings/corner_grocery_store.glb","position":Vector3(1430,0,1430)},
-		{"id":"gang_hq_10","asset":"external/cc0_buildings/art_deco_skyscraper.glb","position":Vector3(-2320,0,1430)}
+		{"id":"gang_hq_10","asset":"external/cc0_mint/buildings/art-deco-skyscraper.glb","position":Vector3(-2320,0,1430)}
 	]
 	for venue in gang_hqs:
 		var venue_id := str(venue["id"])
@@ -1123,9 +1189,11 @@ func _create_city_retail_and_fuel_network() -> void:
 		{"id":"pharmacy_02","name":"صيدلية 2","role":"Pharmacy 02","kind":"pharmacy","asset":"external/cc0_buildings/corner_grocery_store.glb","position":Vector3(-1440,0,-2690),"scale":0.46},
 		{"id":"pharmacy_03","name":"صيدلية 3","role":"Pharmacy 03","kind":"pharmacy","asset":"external/cc0_buildings/downtown_storefront_row.glb","position":Vector3(-190,0,2310),"scale":0.42},
 		{"id":"pharmacy_04","name":"صيدلية 4","role":"Pharmacy 04","kind":"pharmacy","asset":"external/cc0_buildings/supermarket_building.glb","position":Vector3(1060,0,-1440),"scale":0.40},
-		{"id":"clothing_shop_01","name":"متجر الملابس 1","role":"Clothing Store 01","kind":"clothing","asset":"external/cc0_buildings/city_block_corner_building.glb","position":Vector3(-1440,0,1060),"scale":0.44},
-		{"id":"clothing_shop_02","name":"متجر الملابس 2","role":"Clothing Store 02","kind":"clothing","asset":"external/cc0_buildings/shopping_mall_building.glb","position":Vector3(-190,0,-190),"scale":0.38},
+		{"id":"clothing_shop_01","name":"متجر الملابس 1","role":"Clothing Store 01","kind":"clothing","asset":"external/cc0_mint/buildings/city-block-corner-building.glb","position":Vector3(-1440,0,1060),"scale":0.44},
+		{"id":"clothing_shop_02","name":"متجر الملابس 2","role":"Clothing Store 02","kind":"clothing","asset":"external/cc0_mint/buildings/shopping-mall-building.glb","position":Vector3(-190,0,-190),"scale":0.38},
 		{"id":"clothing_shop_03","name":"متجر الملابس 3","role":"Clothing Store 03","kind":"clothing","asset":"external/cc0_buildings/corner_grocery_store.glb","position":Vector3(1060,0,-190),"scale":0.48},
+		{"id":"weapon_shop_04","name":"متجر الأسلحة والذخيرة 4","role":"Weapon Shop 04","kind":"weapon","asset":"external/cc0_mint/buildings/city-block-corner-building.glb","position":Vector3(2310,0,2310),"scale":0.50},
+		{"id":"clothing_shop_04","name":"متجر الملابس 4","role":"Clothing Store 04","kind":"clothing","asset":"external/cc0_mint/buildings/restaurant-building.glb","position":Vector3(2310,0,-2690),"scale":0.46},
 	]
 	for shop in shops:
 		var landmark: Node3D = _add_commercial_venue(str(shop["id"]), str(shop["asset"]), shop["position"] as Vector3, float(shop["scale"]))
@@ -1605,35 +1673,11 @@ func _flush_surface_tool(st: SurfaceTool, material_key: String, node_name: Strin
 func _create_instanced_props() -> void:
 	_add_multimesh("StreetLights", _make_box_mesh(Vector3(0.14, 1.0, 0.14)), _lamp_posts, METAL, 0.0, 620.0)
 	_add_multimesh("StreetLightHeads", _make_box_mesh(Vector3(1.0, 1.0, 1.0)), _lamp_heads, PAINT, 0.0, 360.0)
-	_add_multimesh("TreeTrunks", _make_cylinder_mesh(Color("#70503a")), _tree_trunks, "tree_trunk", 0.0, 540.0)
-	_add_multimesh("TreeCrowns", _make_sphere_mesh(Color("#294937")), _tree_crowns, "tree_crown", 0.0, 540.0)
 
 
 func _make_box_mesh(size: Vector3) -> Mesh:
 	var mesh := BoxMesh.new()
 	mesh.size = size
-	return mesh
-
-
-func _make_cylinder_mesh(color: Color) -> Mesh:
-	var mesh := CylinderMesh.new()
-	mesh.top_radius = 0.12
-	mesh.bottom_radius = 0.18
-	mesh.height = 1.0
-	mesh.radial_segments = 6
-	var mat := _colored_material(color, 0.0, 0.94)
-	mesh.material = mat
-	return mesh
-
-
-func _make_sphere_mesh(color: Color) -> Mesh:
-	var mesh := SphereMesh.new()
-	mesh.radius = 1.0
-	mesh.height = 2.0
-	mesh.radial_segments = 8
-	mesh.rings = 5
-	var mat := _colored_material(color, 0.0, 0.92)
-	mesh.material = mat
 	return mesh
 
 

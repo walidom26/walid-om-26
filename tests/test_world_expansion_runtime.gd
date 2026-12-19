@@ -312,18 +312,25 @@ func _run() -> void:
     var weapon_count := 0
     var pharmacy_count := 0
     var clothing_count := 0
+    var weapon_fourth_found := false
+    var clothing_fourth_found := false
     var lounge_found := false
     for venue in retail:
         var venue_id := str(venue.get_meta("venue_id", ""))
         if venue_id.begins_with("weapon_shop_"): weapon_count += 1
         if venue_id.begins_with("pharmacy_"): pharmacy_count += 1
         if venue_id.begins_with("clothing_shop_"): clothing_count += 1
+        if venue_id == "weapon_shop_04":
+            weapon_fourth_found = venue.global_position.distance_to(Vector3(2310,0,2310)) < 1.0
+        if venue_id == "clothing_shop_04":
+            clothing_fourth_found = venue.global_position.distance_to(Vector3(2310,0,-2690)) < 1.0
         if venue_id == "night_lounge":
             lounge_found = true
             _check(venue.global_position.distance_to(Vector3(1900,0,3885)) < 1.0,
                 "الحانة انتقلت فعلياً إلى جزيرة الملاهي")
-    _check(weapon_count == 3 and pharmacy_count == 4 and clothing_count == 3,
-        "ثلاثة متاجر أسلحة وأربع صيدليات وثلاثة متاجر ملابس")
+    _check(weapon_count == 4 and pharmacy_count == 4 and clothing_count == 4
+        and weapon_fourth_found and clothing_fourth_found,
+        "أربعة متاجر أسلحة وأربع صيدليات وأربعة متاجر ملابس موضوعة عند إحداثيات الكتالوج")
     _check(lounge_found, "وجود الحانة ضمن منشآت جزيرة الملاهي")
     var fuel_stations := get_nodes_in_group("wise_city_fuel_stations")
     var service_garages := get_nodes_in_group("wise_city_service_garages")
@@ -365,7 +372,39 @@ func _run() -> void:
     _check(forecourt_count == 9, "تسع ساحات إسفلتية لمحطات الوقود")
 
 
+    var premium_architecture := get_nodes_in_group("wise_city_premium_architecture")
+    var premium_assets_valid := premium_architecture.size() >= 20
+    for premium in premium_architecture:
+        var fitted_bounds: Vector3 = premium.get_meta("fitted_bounds", Vector3.ZERO)
+        var blocker := premium.get_node_or_null("PremiumBuildingCollision") as StaticBody3D
+        if str(premium.get_meta("asset_license", "")) != "CC0-1.0":
+            premium_assets_valid = false
+        if str(premium.get_meta("asset_quality_tier", "")) != "premium_realistic_architecture":
+            premium_assets_valid = false
+        if fitted_bounds.x <= 1.0 or fitted_bounds.y <= 1.0 or fitted_bounds.z <= 1.0:
+            premium_assets_valid = false
+        if blocker == null or blocker.get_child_count() == 0:
+            premium_assets_valid = false
+    _check(premium_assets_valid,
+        "المباني المعمارية الفاخرة مستوردة بترخيص موثق ومقاس حقيقي وتصادم فعلي (%d)" % premium_architecture.size())
+
     var building_nodes := get_nodes_in_group("wise_metro_buildings")
+    var district_asset_sources := {}
+    var district_exteriors_unique := true
+    for building in building_nodes:
+        var district := str(building.get_meta("neighborhood", ""))
+        var source := str(building.get_meta("city_asset_source", ""))
+        if district.is_empty() or source.is_empty():
+            continue
+        if not district_asset_sources.has(district):
+            district_asset_sources[district] = {}
+        var used_in_district: Dictionary = district_asset_sources[district]
+        if used_in_district.has(source):
+            district_exteriors_unique = false
+        used_in_district[source] = true
+        district_asset_sources[district] = used_in_district
+    _check(district_exteriors_unique,
+        "لا يتكرر نموذج الواجهة نفسه داخل الحي الواحد")
     _check(building_nodes.size() >= 500,
         "تحميل 500 مبنى حضري فعلي على الأقل موزع على المدينة (%d)" % building_nodes.size())
     _check(float(summary.get("city_block_spacing_m", 0.0)) == 250.0

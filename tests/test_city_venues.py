@@ -50,20 +50,21 @@ class CityVenueTests(unittest.TestCase):
             "gang_hq_09": "Vector3(1430,0,1430)",
             "gang_hq_10": "Vector3(-2320,0,1430)",
             "sports_dealership": "Vector3(412,0,342)",
+            "commercial_dealership": "Vector3(-420,0,360)",
         }
         venues = {v["id"]: v for v in self.catalog["venues"]}
         for venue_id, vector_literal in expected.items():
             self.assertEqual(venues[venue_id]["building_position"][0], int(vector_literal.split("(")[1].split(",")[0]))
             self.assertIn(vector_literal, self.world, venue_id)
 
-    def test_all_five_vehicle_showrooms_are_separate(self):
+    def test_all_six_vehicle_showrooms_are_separate(self):
         venues = {v["id"]: v for v in self.catalog["venues"]}
         expected = {
             "standard_dealership", "luxury_dealership", "motorcycle_dealership",
-            "sports_dealership", "legendary_dealership",
+            "sports_dealership", "legendary_dealership", "commercial_dealership",
         }
         self.assertTrue(expected.issubset(venues))
-        self.assertEqual(len({venues[key]["district"] for key in expected if key != "legendary_dealership"}), 4)
+        self.assertEqual(len({venues[key]["district"] for key in expected}), 5)
         self.assertTrue(all(venues[key]["models"] for key in expected))
 
     def test_every_showroom_model_is_sellable_by_backend(self):
@@ -175,8 +176,19 @@ class CityVenueTests(unittest.TestCase):
         self.assertIn("Vector3(2750,0,-4067)", self.main)
         dashboard = (ROOT / "scripts/systems/vehicle_dealership_dashboard.gd").read_text(encoding="utf-8")
         self.assertIn("func open_dealership(dealer_id: String) -> void:", dashboard)
-        for dealer_id in ["regular", "luxury", "motorcycles", "sports", "legendary"]:
-            self.assertIn('"id":"%s"' % dealer_id, self.main)
+        self.assertIn('"Commercial Dealership"', self.main)
+        self.assertIn('return ["delivery_van","city_bus","cargo_truck"]', self.main)
+        venue_to_dealer = {
+            "standard_dealership": "regular",
+            "luxury_dealership": "luxury",
+            "motorcycle_dealership": "motorcycles",
+            "sports_dealership": "sports",
+            "legendary_dealership": "legendary",
+            "commercial_dealership": "commercial",
+        }
+        for venue_id, dealer_id in venue_to_dealer.items():
+            self.assertIn('"%s": "%s"' % (venue_id, dealer_id), dashboard)
+        self.assertIn('str(payload.get("dealership_id", "regular"))', self.main)
         self.assertIn('vehicle.add_to_group("local_player_vehicle")', self.main)
         self.assertIn("player.global_position = vehicle.global_position", self.main)
         interaction_zone = (ROOT / "scripts/systems/interaction_zone.gd").read_text(encoding="utf-8")

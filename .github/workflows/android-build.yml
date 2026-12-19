@@ -28,6 +28,18 @@ jobs:
         with:
           lfs: true
 
+      - name: Fetch checksum-verified CC0 city and furniture models
+        run: python tools/fetch_cc0_city_assets.py
+
+      - name: Fetch pinned CC0 hospital medical equipment
+        run: python tools/import_cc0_hospital_assets.py
+
+      - name: Fetch checksum-verified MakeHuman body, clothing and hair
+        run: python tools/fetch_makehuman_clothing.py
+
+      - name: Fetch pinned licensed Vinish role and hospital models
+        run: python3 tools/fetch_vinish_cc_by_packs.py
+
       - name: Configure production API and content endpoints when repository variables are set
         env:
           WISE_CITY_API_BASE_URL: ${{ vars.WISE_CITY_API_BASE_URL }}
@@ -50,15 +62,18 @@ jobs:
           npm install --no-save @gltf-transform/core@4.5.0
           gltf-transform --version
 
-      - name: Dequantize CharacterCreator assets for Godot
+      - name: Dequantize CharacterCreator and MakeHuman assets for Godot
         run: |
           set -euo pipefail
           converted=0
           for directory in \
             assets/models/characters/charactercreator_cc0 \
-            assets/models/clothing/charactercreator_cc0; do
+            assets/models/clothing/charactercreator_cc0 \
+            assets/models/characters/makehuman/body \
+            assets/models/characters/makehuman/clothing \
+            assets/models/characters/makehuman/hair; do
             if [ ! -d "$directory" ]; then
-              echo "Required CharacterCreator asset directory is missing: $directory"
+              echo "Required character asset directory is missing: $directory"
               exit 1
             fi
             while IFS= read -r -d '' source; do
@@ -84,10 +99,10 @@ jobs:
             done < <(find "$directory" -type f -name '*.glb' -print0)
           done
           if [ "$converted" -eq 0 ]; then
-            echo "No CharacterCreator GLB assets were converted."
+            echo "No CharacterCreator or MakeHuman GLB assets were converted."
             exit 1
           fi
-          echo "Prepared $converted CharacterCreator GLB files for Godot 4.7.2."
+          echo "Prepared $converted CharacterCreator and MakeHuman GLB files for Godot 4.7.2."
 
       - name: Clear stale Godot import cache
         run: rm -rf .godot/imported .godot/exported
@@ -149,6 +164,23 @@ jobs:
           python3 tests/test_content_delivery_pipeline.py
 
       - name: Export Android debug APK
+        id: android_export_attempt_1
+        continue-on-error: true
+        uses: firebelley/godot-export@v6.0.0
+        with:
+          godot_executable_download_url: "https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip"
+          godot_export_templates_download_url: "https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_export_templates.tpz"
+          relative_project_path: "./"
+          use_preset_export_path: true
+          export_debug: true
+          presets_to_export: "Android"
+          cache: false
+
+      # Maven Central can return HTTP 429 while Gradle resolves Android/Kotlin
+      # plugins. Retry the export once on the same runner so downloaded Gradle
+      # artifacts remain cached; real project/export errors still fail the job.
+      - name: Retry Android debug APK export after transient dependency throttling
+        if: steps.android_export_attempt_1.outcome == 'failure'
         uses: firebelley/godot-export@v6.0.0
         with:
           godot_executable_download_url: "https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip"
@@ -335,7 +367,7 @@ jobs:
           # load and runtime checks below still run with LiveKit enabled.
           rm -rf .godot/imported .godot/exported
           rm -f .godot/extension_list.cfg
-          "$GODOT_BIN" --headless --recovery-mode --editor --path . --import 2>&1 | tee /tmp/godot-import.log
+          "$GODOT_BIN" --headless --recovery-mode --single-threaded-scene --editor --path . --import 2>&1 | tee /tmp/godot-import.log
           # Godot 4.7.2 can emit this recoverable FileAccessMemory
           # bounds diagnostic while importing two legacy assets. Keep all
           # other import errors fatal and require both imported outputs.
@@ -367,6 +399,21 @@ jobs:
           "$GODOT_BIN" --headless --path . --quit 2>&1 | tee /tmp/godot-main-load.log
           if grep -E '^(ERROR:|SCRIPT ERROR:|Parse Error:)' /tmp/godot-main-load.log; then
             echo "Godot reported project or main-scene load errors."
+            exit 1
+          fi
+
+      - name: Verify licensed Army and Republican Guard character models at runtime
+        run: |
+          set -o pipefail
+          GODOT_BIN="$(find "$HOME/.local/share/godot/godot_executable" -maxdepth 1 -type f -name 'Godot*linux.x86_64' -print -quit)"
+          if [ -z "$GODOT_BIN" ]; then
+            echo "Godot executable was not found after project setup."
+            exit 1
+          fi
+          chmod +x "$GODOT_BIN"
+          "$GODOT_BIN" --headless --path . --script tests/test_character_visual_faction_models.gd 2>&1 | tee /tmp/godot-vinish-faction-models.log
+          if grep -E '^(ERROR:|SCRIPT ERROR:|Parse Error:)' /tmp/godot-vinish-faction-models.log || grep -Fq '[FactionCharacterVisualTest] FAIL' /tmp/godot-vinish-faction-models.log; then
+            echo "Licensed Army/Republican Guard character runtime test failed."
             exit 1
           fi
 
@@ -459,7 +506,8 @@ jobs:
           for test_script in \
             tests/test_charactercreator_assets_runtime.gd \
             tests/test_charactercreator_wardrobe_runtime.gd \
-            tests/test_character_visual_wardrobe_runtime.gd; do
+            tests/test_character_visual_wardrobe_runtime.gd \
+            tests/test_makehuman_character_runtime.gd; do
             log_file="/tmp/$(basename "$test_script" .gd).log"
             "$GODOT_BIN" --headless --path . --script "$test_script" 2>&1 | tee "$log_file"
             if grep -E '^(ERROR:|SCRIPT ERROR:|Parse Error:|\[.*Test\] FAIL)' "$log_file"; then
@@ -837,6 +885,18 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Fetch checksum-verified CC0 city and furniture models
+        run: python tools/fetch_cc0_city_assets.py
+
+      - name: Fetch pinned CC0 hospital medical equipment
+        run: python tools/import_cc0_hospital_assets.py
+
+      - name: Fetch checksum-verified MakeHuman body, clothing and hair
+        run: python tools/fetch_makehuman_clothing.py
+
+      - name: Fetch pinned licensed Vinish role and hospital models
+        run: python3 tools/fetch_vinish_cc_by_packs.py
+
       - name: Install dependencies
         run: |
           cd backend
@@ -851,6 +911,9 @@ jobs:
           python tests/test_project_integrity.py
           python tests/test_account_server_flow_contract.py
           python tests/test_vehicle_assets.py
+          python tests/test_visual_realism_contract.py
+          python tests/test_cc0_asset_fetcher.py
+          python tests/test_makehuman_clothing_assets.py
           python tests/test_city_venues.py
           python tests/test_hospital_three_floor_layout.py
           python tests/test_hospital_medical_supply.py
@@ -859,6 +922,7 @@ jobs:
           python tests/test_vehicle_lifestyle_ui.py
           python tests/test_fetch_mint_cc0_asset_batch.py
           python tests/test_kenney_audio_intake.py
+          python -m pytest -q tests/test_cc0_furniture_manifest.py tests/test_vinish_asset_packs.py tests/test_v67_faction_training_ui.py tests/test_faction_command_integrity.py
           python -m py_compile tools/integrate_mint_cc0_asset_batch.py
 
       - name: Audit real asset payloads and missing categories
