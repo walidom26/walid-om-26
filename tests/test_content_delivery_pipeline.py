@@ -27,7 +27,7 @@ class ContentDeliveryPipelineTests(unittest.TestCase):
             source.write_bytes(original)
             output = root / "release"
             manifest = MODULE.build_manifest(
-                source, output, "walidom26/wise-city-2027", "content-v-test", "0.63.0", 1024 * 1024
+                source, output, "walidom26/walid-om-26", "content-v-test", "0.63.0", 1024 * 1024
             )
             package = manifest["packages"][0]
             self.assertEqual(manifest["schema_version"], 2)
