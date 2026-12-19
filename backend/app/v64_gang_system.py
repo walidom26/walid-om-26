@@ -255,50 +255,57 @@ def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
     room_coordinates = (int(room.hq_id), int(room.room_no)) if room is not None else None
 
     if room_coordinates is None:
-        # Claim the selected row with a conditional SQL UPDATE rather than
-        # mutating an ORM instance inside a savepoint. The WHERE predicate is
-        # the final concurrency guard on SQLite (where FOR UPDATE is ignored)
-        # and PostgreSQL (where SKIP LOCKED avoids waiting on another claimant).
-        # RETURNING gives the coordinates from the row that this transaction
-        # actually won; a lost race simply retries with the next free room.
-        for _ in range(HQ_COUNT * ROOMS_PER_HQ):
-            db.expire_all()
-            candidate_id = db.scalar(
-                select(GangRoom.id)
+        if db.get_bind().dialect.name == "sqlite":
+            # SQLite must claim a room in one statement. Selecting an ID and
+            # updating it in a second statement can repeatedly observe the same
+            # candidate on legacy transaction configurations. The scalar
+            # subquery and ownership predicate make selection+claim atomic.
+            claimed = db.execute(
+                text("""
+                    UPDATE v64_gang_rooms
+                    SET gang_id=:gang_id, assigned_at=:assigned_at
+                    WHERE id = (
+                        SELECT id FROM v64_gang_rooms
+                        WHERE gang_id IS NULL
+                        ORDER BY hq_id, room_no
+                        LIMIT 1
+                    )
+                    AND gang_id IS NULL
+                    RETURNING hq_id, room_no
+                """),
+                {"gang_id": gang_id, "assigned_at": int(time.time())},
+            ).first()
+            if claimed is not None:
+                room_coordinates = (int(claimed[0]), int(claimed[1]))
+            else:
+                db.expire_all()
+                room = db.scalar(select(GangRoom).where(GangRoom.gang_id == gang_id))
+                if room is not None:
+                    room_coordinates = (int(room.hq_id), int(room.room_no))
+                else:
+                    raise HTTPException(409, "All 36 gang rooms are occupied; no duplicate room can be assigned")
+        else:
+            # PostgreSQL uses row-level locking and SKIP LOCKED so concurrent
+            # allocators claim distinct rooms without waiting on one another.
+            candidate = db.scalar(
+                select(GangRoom)
                 .where(GangRoom.gang_id.is_(None))
                 .order_by(GangRoom.hq_id, GangRoom.room_no)
                 .limit(1)
                 .with_for_update(skip_locked=True)
             )
-            if candidate_id is None:
+            if candidate is not None:
+                candidate.gang_id = gang_id
+                candidate.assigned_at = int(time.time())
+                db.flush()
+                room_coordinates = (int(candidate.hq_id), int(candidate.room_no))
+            else:
                 db.expire_all()
                 room = db.scalar(select(GangRoom).where(GangRoom.gang_id == gang_id))
                 if room is not None:
                     room_coordinates = (int(room.hq_id), int(room.room_no))
-                    break
-                raise HTTPException(409, "All 36 gang rooms are occupied; no duplicate room can be assigned")
-
-            claimed = db.execute(
-                update(GangRoom)
-                .where(GangRoom.id == candidate_id, GangRoom.gang_id.is_(None))
-                .values(gang_id=gang_id, assigned_at=int(time.time()))
-                .returning(GangRoom.hq_id, GangRoom.room_no)
-                .execution_options(synchronize_session=False)
-            ).first()
-            db.expire_all()
-            if claimed is not None:
-                room_coordinates = (int(claimed[0]), int(claimed[1]))
-                break
-
-            # Another request may have assigned this gang while we were
-            # competing for the room; preserve idempotency before retrying.
-            room = db.scalar(select(GangRoom).where(GangRoom.gang_id == gang_id))
-            if room is not None:
-                room_coordinates = (int(room.hq_id), int(room.room_no))
-                break
-
-        if room_coordinates is None:
-            raise HTTPException(409, "All 36 gang rooms are occupied; no duplicate room can be assigned")
+                else:
+                    raise HTTPException(409, "All 36 gang rooms are occupied; no duplicate room can be assigned")
 
     wallet = db.get(GangWallet, gang_id)
     if wallet is None:
