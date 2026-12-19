@@ -148,19 +148,23 @@ def refresh_shared_vehicle_lease(db, row, lease_token: str, now: int):
         {"expires":now+90,"vehicle":row.id,"token":token_hash})
     if changed.rowcount != 1:
         raise HTTPException(409, "Delegated driving lease has been revoked")
-    db.execute(text("""UPDATE v82_gang_fleet_bookings SET expires_at=:expires
+    booking_changed = db.execute(text("""UPDATE v82_gang_fleet_bookings SET expires_at=:expires
         WHERE id=:booking AND status='active_driving' AND driver_id=:driver"""),
         {"expires":now+90,"booking":lease["booking_id"],"driver":lease["driver_id"]})
+    if booking_changed.rowcount != 1:
+        raise HTTPException(409, "Delegated dispatch booking is no longer active")
 
 
 def close_shared_vehicle_lease(db, row, booking_id: int, status: str, reason: str, now: int):
-    db.execute(text("""UPDATE v83_gang_driver_leases SET status=:status,ended_at=:now,end_reason=:reason
+    lease_changed = db.execute(text("""UPDATE v83_gang_driver_leases SET status=:status,ended_at=:now,end_reason=:reason
         WHERE booking_id=:booking AND status='active'"""),
         {"status":status,"now":now,"reason":reason[:180],"booking":booking_id})
-    db.execute(text("""UPDATE v82_gang_fleet_bookings SET status=:booking_status,
+    booking_changed = db.execute(text("""UPDATE v82_gang_fleet_bookings SET status=:booking_status,
         released_at=:now,release_reason=:reason WHERE id=:booking AND status='active_driving'"""),
         {"booking_status":"revoked" if status=="revoked" else "released",
          "now":now,"reason":reason[:180],"booking":booking_id})
+    if lease_changed.rowcount not in (0, 1):
+        raise HTTPException(409, "Delegated lease close was not atomic")
     if row is not None and not row.stored:
         row.stored = True
         row.locked = True
@@ -211,8 +215,11 @@ def register_v83_gang_vehicle_driving(app, engine, current_account, db_dep):
             lease_until=row["lease_until"], last_state_at=row["last_state_at"])
         close_shared_vehicle_lease(db, vehicle, int(lease["booking_id"]), "revoked",
             data.reason, now)
-        db.execute(text("""UPDATE owned_vehicles SET stored=1,locked=1,lease_token=NULL,
-            lease_until=0,last_state_at=0 WHERE id=:vehicle"""), {"vehicle":data.vehicle_id})
+        vehicle_changed = db.execute(text("""UPDATE owned_vehicles SET stored=1,locked=1,lease_token=NULL,
+            lease_until=0,last_state_at=0 WHERE id=:vehicle AND owner_account_id=:owner"""),
+            {"vehicle":data.vehicle_id,"owner":account.id})
+        if vehicle_changed.rowcount != 1:
+            raise HTTPException(409, "Vehicle ownership or lease state changed during driver revocation")
         db.execute(text("""INSERT INTO v81_asset_movements
             (gang_id,actor_id,target_id,action,item_key,quantity,source,destination,reason,created_at)
             VALUES(:gang,:actor,:target,'fleet_driver_revoked',:item,1,'fleet','garage',:reason,:now)"""),
