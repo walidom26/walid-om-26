@@ -176,18 +176,22 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep):
     @app.post("/v82/gangs/fleet/access/revoke")
     def v82_revoke(data: KeyActionIn, account=Depends(current_account), db=Depends(db_dep)):
         gang = gang_for(db, account.id, account.server_id)
+        lock_suffix = " FOR UPDATE" if db.get_bind().dialect.name == "postgresql" else ""
         key = one(db, """SELECT * FROM v82_gang_vehicle_keys
-            WHERE id=:key AND gang_id=:gang AND status='active'""",
+            WHERE id=:key AND gang_id=:gang AND status='active'""" + lock_suffix,
             key=data.key_id, gang=gang["gang_id"])
         if not key:
             raise HTTPException(404, "Active fleet access grant not found")
         if int(key["owner_id"]) != int(account.id):
             raise HTTPException(403, "Only the vehicle owner can revoke this access grant")
+        fleet_vehicle(db, gang["gang_id"], int(key["vehicle_id"]), account.server_id, lock=True)
         now = int(time.time())
         active_driver = one(db, """SELECT vehicle_id FROM v83_gang_driver_leases
             WHERE key_id=:key AND status='active' LIMIT 1""", key=data.key_id)
-        db.execute(text("""UPDATE v82_gang_vehicle_keys SET status='revoked',revoked_at=:now
+        changed = db.execute(text("""UPDATE v82_gang_vehicle_keys SET status='revoked',revoked_at=:now
             WHERE id=:key AND status='active'"""), {"now":now,"key":data.key_id})
+        if changed.rowcount != 1:
+            raise HTTPException(409, "Fleet access grant changed; refresh and retry")
         db.execute(text("""UPDATE v83_gang_driver_leases SET status='revoked',ended_at=:now,end_reason=:reason
             WHERE key_id=:key AND status='active'"""),
             {"now":now,"reason":data.reason.strip(),"key":data.key_id})
@@ -196,9 +200,11 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep):
             AND status IN ('reserved','handover_confirmed','active_driving')"""),
             {"now":now,"reason":data.reason.strip(),"key":data.key_id})
         if active_driver:
-            db.execute(text("""UPDATE owned_vehicles SET stored=1,locked=1,lease_token=NULL,
+            stored = db.execute(text("""UPDATE owned_vehicles SET stored=1,locked=1,lease_token=NULL,
                 lease_until=0,last_state_at=0 WHERE id=:vehicle"""),
                 {"vehicle":active_driver["vehicle_id"]})
+            if stored.rowcount != 1:
+                raise HTTPException(409, "Vehicle state changed while revoking shared driving")
         log(db, gang["gang_id"], account.id, "fleet_access_revoked", int(key["vehicle_id"]), data.reason)
         db.commit()
         return {"success":True,"key_id":data.key_id,"status":"revoked"}
@@ -235,7 +241,8 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep):
     def v82_handover_confirm(data: BookingActionIn, account=Depends(current_account), db=Depends(db_dep)):
         gang = gang_for(db, account.id, account.server_id)
         now = int(time.time())
-        booking = one(db, "SELECT * FROM v82_gang_fleet_bookings WHERE id=:booking AND gang_id=:gang",
+        lock_suffix = " FOR UPDATE" if db.get_bind().dialect.name == "postgresql" else ""
+        booking = one(db, "SELECT * FROM v82_gang_fleet_bookings WHERE id=:booking AND gang_id=:gang" + lock_suffix,
             booking=data.booking_id,gang=gang["gang_id"])
         if not booking:
             raise HTTPException(404, "Fleet dispatch reservation not found")
@@ -255,8 +262,11 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep):
         key = one(db, "SELECT status FROM v82_gang_vehicle_keys WHERE id=:key", key=booking["key_id"])
         if not key or key["status"] != "active":
             raise HTTPException(409, "Owner access grant has been revoked")
-        db.execute(text("""UPDATE v82_gang_fleet_bookings SET status='handover_confirmed',
-            confirmed_at=:now WHERE id=:id AND status='reserved'"""), {"now":now,"id":data.booking_id})
+        changed = db.execute(text("""UPDATE v82_gang_fleet_bookings SET status='handover_confirmed',
+            confirmed_at=:now WHERE id=:id AND status='reserved' AND expires_at>:now"""),
+            {"now":now,"id":data.booking_id})
+        if changed.rowcount != 1:
+            raise HTTPException(409, "Reservation changed or expired before handover confirmation")
         log(db, gang["gang_id"], account.id, "fleet_handover_authorized", int(booking["vehicle_id"]),
             data.reason or "تأكيد تصريح استلام المركبة")
         db.commit()
@@ -267,9 +277,10 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep):
     @app.post("/v82/gangs/fleet/release")
     def v82_release(data: BookingActionIn, account=Depends(current_account), db=Depends(db_dep)):
         gang = gang_for(db, account.id, account.server_id)
+        lock_suffix = " FOR UPDATE" if db.get_bind().dialect.name == "postgresql" else ""
         booking = one(db, """SELECT * FROM v82_gang_fleet_bookings
             WHERE id=:booking AND gang_id=:gang
-            AND status IN ('reserved','handover_confirmed','active_driving')""",
+            AND status IN ('reserved','handover_confirmed','active_driving')""" + lock_suffix,
             booking=data.booking_id,gang=gang["gang_id"])
         if not booking:
             raise HTTPException(404, "Active dispatch reservation not found")
@@ -281,10 +292,12 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep):
         db.execute(text("""UPDATE v83_gang_driver_leases SET status='released',ended_at=:now,end_reason=:reason
             WHERE booking_id=:booking AND status='active'"""),
             {"now":now,"reason":data.reason.strip() or "released","booking":data.booking_id})
-        db.execute(text("""UPDATE v82_gang_fleet_bookings SET status='released',
+        changed = db.execute(text("""UPDATE v82_gang_fleet_bookings SET status='released',
             released_at=:now,release_reason=:reason WHERE id=:id
             AND status IN ('reserved','handover_confirmed','active_driving')"""),
             {"now":now,"reason":data.reason.strip() or "released","id":data.booking_id})
+        if changed.rowcount != 1:
+            raise HTTPException(409, "Dispatch reservation changed; refresh and retry")
         if active_driver:
             db.execute(text("""UPDATE owned_vehicles SET stored=1,locked=1,lease_token=NULL,
                 lease_until=0,last_state_at=0 WHERE id=:vehicle"""),
