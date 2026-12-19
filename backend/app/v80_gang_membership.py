@@ -130,6 +130,17 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
         if actor["rank"] not in ("leader", "deputy"):
             raise HTTPException(403, "Gang leadership required")
 
+    def active_member_count(db, gang_id, server_id):
+        # Serialize admission per gang on PostgreSQL so simultaneous invite
+        # acceptances cannot push the active roster above the hard limit.
+        if db.get_bind().dialect.name == "postgresql":
+            one(db, "SELECT id FROM v24_gangs WHERE id=:gang FOR UPDATE", gang=gang_id)
+        row = one(db, """SELECT COUNT(*) AS total FROM v24_gang_members m
+            JOIN accounts a ON a.id=m.account_id
+            WHERE m.gang_id=:gang AND m.active=1 AND a.server_id=:server""",
+            gang=gang_id, server=server_id)
+        return int(row["total"] if row else 0)
+
     def log_action(db, gang_id, actor_id, target_id, action, reason="", previous=None, new=None):
         db.execute(text("""INSERT INTO v80_gang_member_actions
             (gang_id,actor_id,target_id,action,previous_rank,new_rank,reason,created_at)
@@ -160,7 +171,7 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
         for item in member_rows:
             item["effective_rank"] = normalize_rank(item["effective_rank"])
         return {"version": "V80", "gang_id": int(gang["gang_id"]),
-                "member_count": len(rows), "members": member_rows,
+                "member_count": len(rows), "member_limit": 25, "members": member_rows,
                 "rank_policy": {"leader": "full_control_except_self",
                     "deputy": "officer_and_member_only", "officer": "no_membership_admin",
                     "three_active_warnings": "automatic_removal"}}
@@ -169,6 +180,8 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
     def v80_invite(data: InviteIn, account=Depends(current_account), db=Depends(db_dep)):
         gang = actor_gang(db, account.id)
         leadership(gang)
+        if active_member_count(db, gang["gang_id"], account.server_id) >= 25:
+            raise HTTPException(409, "Gang is full (maximum 25 active members)")
         if data.account_id == account.id:
             raise HTTPException(400, "You cannot invite yourself")
         target = one(db, "SELECT id,server_id FROM accounts WHERE id=:target", target=data.account_id)
@@ -225,6 +238,9 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
             id=data.invite_id, actor=account.id, now=now, server=account.server_id)
         if not invite:
             raise HTTPException(404, "Pending invitation not found")
+        member_count = active_member_count(db, int(invite["gang_id"]), account.server_id)
+        if member_count >= 25:
+            raise HTTPException(409, "Gang is full (maximum 25 active members)")
         claimed = db.execute(text("""UPDATE v24_gang_invites SET status='accepted'
             WHERE id=:id AND invitee_id=:actor AND status='pending' AND expires_at>:now
               AND gang_id IN (
@@ -255,7 +271,8 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
             {"actor": account.id, "id": data.invite_id, "server": account.server_id})
         log_action(db, int(invite["gang_id"]), account.id, account.id, "invite_accepted")
         db.commit()
-        return {"success": True, "gang_id": int(invite["gang_id"]), "rank": "member"}
+        return {"success": True, "gang_id": int(invite["gang_id"]), "rank": "member",
+                "member_count": member_count + 1, "member_limit": 25}
 
     @app.post("/v80/gangs/invites/decline")
     def v80_decline_invite(data: InviteDecisionIn, account=Depends(current_account), db=Depends(db_dep)):
