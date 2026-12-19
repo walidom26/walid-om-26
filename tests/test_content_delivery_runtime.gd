@@ -94,6 +94,10 @@ func _run() -> void:
         quit(1)
         return
     var public_key_pem := signing_key.save_to_string(true)
+    var public_key_probe := CryptoKey.new()
+    var public_key_load_error := public_key_probe.load_from_string(public_key_pem, true)
+    print("[ContentDeliveryTest] RSA key export: pem_bytes=", public_key_pem.to_utf8_buffer().size(),
+        " load_error=", public_key_load_error, " public_only=", public_key_probe.is_public_only())
     ProjectSettings.set_setting("wise_city/content_manifest_public_key_pem", public_key_pem)
 
     var unsigned_probe := {
@@ -117,6 +121,11 @@ func _run() -> void:
         "payload": Marshalls.raw_to_base64(payload),
         "value": Marshalls.raw_to_base64(signature)
     }
+    var parsed_signed_payload: Variant = JSON.parse_string(payload.get_string_from_utf8())
+    var direct_verify := test_crypto.verify(HashingContext.HASH_SHA256, digest, signature, public_key_probe)
+    print("[ContentDeliveryTest] RSA diagnostic: payload_matches=", parsed_signed_payload == unsigned_probe,
+        " direct_verify=", direct_verify, " signature_bytes=", signature.size(),
+        " payload_bytes=", payload.size())
     if not downloader._verify_manifest_signature(signed_probe):
         push_error("[ContentDeliveryTest] FAIL: valid RSA manifest signature was not accepted")
         quit(1)
