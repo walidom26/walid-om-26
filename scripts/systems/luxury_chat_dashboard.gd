@@ -49,6 +49,8 @@ func _ready() -> void:
     _refresh_timer.one_shot = false
     _refresh_timer.timeout.connect(_refresh_current_channel)
     add_child(_refresh_timer)
+    _select_channel("general")
+    _refresh_timer.start()
 
 func open_chat() -> void:
     _set_open(true)
@@ -93,6 +95,7 @@ func _build_ui() -> void:
 
     var channel_row := HBoxContainer.new()
     channel_row.name = "CompactChannelTabs"
+    channel_row.visible = false
     channel_row.add_theme_constant_override("separation", 3)
     outer.add_child(channel_row)
     for item in CHANNELS:
@@ -124,6 +127,7 @@ func _build_ui() -> void:
 
     _status = Label.new()
     _status.text = ""
+    _status.visible = false
     _status.add_theme_color_override("font_color", Color("#9BA9B6"))
     _status.add_theme_font_size_override("font_size", 9)
     outer.add_child(_status)
@@ -177,7 +181,6 @@ func _build_ui() -> void:
             _panel.visible = false
     )
     add_child(_feed_hide_timer)
-    _select_channel("general")
 
 func _feed_style() -> StyleBoxFlat:
     var style := StyleBoxFlat.new()
@@ -239,6 +242,10 @@ func _set_open(value: bool) -> void:
     var compose := _panel.find_child("CompactComposer", true, false)
     if is_instance_valid(compose):
         compose.visible = value
+    var tabs := _panel.find_child("CompactChannelTabs", true, false)
+    if is_instance_valid(tabs):
+        tabs.visible = value
+    _status.visible = value
     if value:
         _feed_hide_timer.stop()
         _refresh_timer.start()
@@ -333,6 +340,9 @@ func _render_messages(items: Array) -> void:
     for item in items:
         if item is Dictionary:
             _append_message(item)
+    if items.is_empty() and not _is_open:
+        _panel.visible = false
+        _feed_hide_timer.stop()
     call_deferred("_scroll_to_bottom")
 
 func _clear_messages() -> void:
@@ -391,15 +401,15 @@ func _append_message(item: Dictionary) -> void:
     var time_label := Label.new()
     time_label.text = str(item.get("time_label", ""))
     time_label.add_theme_color_override("font_color", Color("#8493A2"))
-    time_label.add_theme_font_size_override("font_size", 10)
+    time_label.add_theme_font_size_override("font_size", 9)
     head.add_child(time_label)
     var content := Label.new()
     content.text = str(item.get("message", ""))
     content.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     content.add_theme_color_override("font_color", Color("#E8EDF2"))
-    content.add_theme_font_size_override("font_size", 13)
+    content.add_theme_font_size_override("font_size", 10)
     body.add_child(content)
-    while _messages.get_child_count() > 5:
+    while _messages.get_child_count() > 4:
         _messages.get_child(0).queue_free()
     _panel.visible = true
     if not _is_open:
