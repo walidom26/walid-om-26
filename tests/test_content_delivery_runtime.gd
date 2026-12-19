@@ -94,7 +94,9 @@ func _run() -> void:
         quit(1)
         return
     var public_key_pem := signing_key.save_to_string(true)
-    if not public_key_pem.begins_with("-----BEGIN PUBLIC KEY-----") or public_key_pem.contains("PRIVATE KEY"):
+    var generic_public_pem := public_key_pem.begins_with("-----BEGIN PUBLIC KEY-----") and public_key_pem.contains("-----END PUBLIC KEY-----")
+    var rsa_public_pem := public_key_pem.begins_with("-----BEGIN RSA PUBLIC KEY-----") and public_key_pem.contains("-----END RSA PUBLIC KEY-----")
+    if (not generic_public_pem and not rsa_public_pem) or public_key_pem.contains("PRIVATE KEY"):
         push_error("[ContentDeliveryTest] FAIL: RSA test key export did not produce a public-only PEM")
         quit(1)
         return
