@@ -1541,13 +1541,19 @@ def my_vehicles(account: Account = Depends(current_account), db: Session = Depen
         JOIN v81_gang_fleet f ON f.gang_id=b.gang_id AND f.vehicle_id=b.vehicle_id
             AND f.status='available' AND f.withdrawn_at IS NULL
         JOIN owned_vehicles v ON v.id=b.vehicle_id AND v.owner_account_id=b.owner_id
+        JOIN accounts driver_account ON driver_account.id=b.driver_id
+        JOIN accounts owner_account ON owner_account.id=b.owner_id
+        JOIN v24_gangs g ON g.id=b.gang_id
+        JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
         WHERE b.driver_id=:actor AND b.expires_at>:now
+            AND driver_account.server_id=:server AND owner_account.server_id=:server
+            AND gang_owner.server_id=:server
             AND (b.status='handover_confirmed' OR
                 (b.status='active_driving' AND EXISTS (
                     SELECT 1 FROM v83_gang_driver_leases l
                     WHERE l.booking_id=b.id AND l.status='active' AND l.expires_at>:now)))
         ORDER BY b.id DESC LIMIT 50"""),
-        {"actor":account.id,"now":now}).mappings().all()
+        {"actor":account.id,"now":now,"server":account.server_id}).mappings().all()
     for entry in delegated:
         vehicle_id = int(entry["vehicle_id"])
         if vehicle_id in owned_ids:
@@ -3257,7 +3263,7 @@ def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,accoun
     is_owner = int(row.owner_account_id) == int(account.id)
     booking = None
     if not is_owner:
-        booking = find_handover_booking(db, vehicle_id, account.id, row.owner_account_id, now)
+        booking = find_handover_booking(db, vehicle_id, account.id, row.owner_account_id, now, account.server_id)
         if not booking:
             raise HTTPException(404,"Vehicle owner-confirmed gang dispatch authorization not found")
         if not row.stored:
@@ -3290,7 +3296,7 @@ def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,accoun
         row.world_x=saved_position.x+3.0; row.world_y=saved_position.y; row.world_z=saved_position.z; row.world_heading=saved_position.heading
     row.stored=False; row.locked=False; row.lease_token=secrets.token_hex(24); row.lease_until=now+90; row.last_state_at=now
     if booking:
-        activate_shared_vehicle_lease(db, booking, row, account.id, row.lease_token, now)
+        activate_shared_vehicle_lease(db, booking, row, account.id, row.lease_token, now, account.server_id)
     db.commit()
     return {"success":True,"vehicle":vehicle_payload(row),"lease_token":row.lease_token,
         "lease_expires_at":row.lease_until,"model":VEHICLE_CATALOG.get(row.model_id,{}),
@@ -3301,9 +3307,9 @@ def save_owned_vehicle_state(vehicle_id:int,data:VehicleStateIn,account:Account=
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     now=int(time.time())
     if not row: raise HTTPException(404,"Owned vehicle not found")
-    vehicle_actor = authorize_vehicle_lease(db,row,account.id,data.lease_token,now)
+    vehicle_actor = authorize_vehicle_lease(db,row,account.id,data.lease_token,now,account.server_id)
     if not vehicle_actor:
-        if int(row.owner_account_id) != int(account.id) and not has_delegated_vehicle_history(db,row,account.id):
+        if int(row.owner_account_id) != int(account.id) and not has_delegated_vehicle_history(db,row,account.id,account.server_id):
             raise HTTPException(404,"Owned vehicle not found")
         raise HTTPException(409,"Driving lease is invalid, expired or not authorized for this account")
     catalog=VEHICLE_CATALOG.get(row.model_id)
@@ -3331,9 +3337,9 @@ def report_vehicle_collision(vehicle_id:int,data:VehicleDamageIn,account:Account
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     now=int(time.time())
     if not row: raise HTTPException(404,"Owned vehicle not found")
-    vehicle_actor = authorize_vehicle_lease(db,row,account.id,data.lease_token,now)
+    vehicle_actor = authorize_vehicle_lease(db,row,account.id,data.lease_token,now,account.server_id)
     if not vehicle_actor:
-        if int(row.owner_account_id) != int(account.id) and not has_delegated_vehicle_history(db,row,account.id):
+        if int(row.owner_account_id) != int(account.id) and not has_delegated_vehicle_history(db,row,account.id,account.server_id):
             raise HTTPException(404,"Owned vehicle not found")
         raise HTTPException(409,"Driving lease is invalid, expired or not authorized for this account")
     catalog=VEHICLE_CATALOG.get(row.model_id)
@@ -3351,7 +3357,7 @@ def store_owned_vehicle(vehicle_id:int,data:LeaseTokenIn,account:Account=Depends
     if not row: raise HTTPException(404,"Owned vehicle not found")
     vehicle_actor = authorize_vehicle_lease(db,row,account.id,data.lease_token,int(time.time()))
     if not vehicle_actor:
-        if int(row.owner_account_id) != int(account.id) and not has_delegated_vehicle_history(db,row,account.id):
+        if int(row.owner_account_id) != int(account.id) and not has_delegated_vehicle_history(db,row,account.id,account.server_id):
             raise HTTPException(404,"Owned vehicle not found")
         raise HTTPException(409,"No matching active vehicle lease for this account")
     if vehicle_actor == "driver":
