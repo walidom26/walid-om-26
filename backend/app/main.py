@@ -4115,6 +4115,13 @@ async def police_custody(data: CustodyIn, actor: Account = Depends(current_accou
         state.x, state.y, state.z, state.heading = cell["x"], cell["y"], cell["z"], cell["heading"]
     db.commit()
     await live_world.notify_account(target.id, {"type":"admin_teleport","x":cell["x"],"y":cell["y"],"z":cell["z"]})
+    await live_world.notify_account(target.id, {
+        "type":"custody_notice",
+        "source_faction":member.faction_id,
+        "reason":data.reason.strip(),
+        "duration_seconds":seconds,
+        "facility":facility,
+    })
     if guard_event and guard_event.get("banned"):
         await live_world.notify_account(target.id, {"type":"admin_notice","action":"ban","reason":"تجاوز حد مخالفات/توقيف الحرس الجمهوري","duration_seconds":10 * 3600})
     return {"success":True,"target_account_id":target.id,"facility":facility,"capacity":capacity,"jail_until":profile.jail_until,"position":[cell["x"],cell["y"],cell["z"]],"guard_discipline":guard_event}
