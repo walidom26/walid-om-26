@@ -279,5 +279,21 @@ class AssetReadinessAuditTests(unittest.TestCase):
             validate_jpeg(b"\\xff\\xd8" + bytes(1022) + b"\\xff\\xd9")
 
 
+    def test_godot_pbr_material_resources_bind_all_four_2k_maps(self):
+        material_root = ROOT / "assets/materials/external/polyhaven"
+        expected = {
+            "asphalt_01": "asphalt_01",
+            "concrete_tile_facade": "concrete_tile_facade",
+            "pavement_02": "pavement_02",
+        }
+        for material_name, texture_prefix in expected.items():
+            resource = (material_root / f"{material_name}.tres").read_text(encoding="utf-8")
+            self.assertIn('type="StandardMaterial3D"', resource)
+            for suffix in ("diff_2k", "nor_gl_2k", "rough_2k", "ao_2k"):
+                self.assertIn(f"{texture_prefix}_{suffix}.jpg", resource)
+            for property_name in ("albedo_texture", "roughness_texture", "normal_enabled", "normal_texture", "ao_enabled", "ao_texture"):
+                self.assertIn(property_name, resource)
+
+
 if __name__ == "__main__":
     unittest.main()
