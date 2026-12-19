@@ -850,7 +850,6 @@ func get_world_summary() -> Dictionary:
 		"capture_cover_objects": get_tree().get_nodes_in_group("wise_city_capture_cover").size(),
 		"capture_port_containers": get_tree().get_nodes_in_group("wise_city_capture_port_containers").size(),
 		"gang_headquarters": get_tree().get_nodes_in_group("gang_headquarters").size(),
-		"gang_safehouses": get_tree().get_nodes_in_group("gang_safehouses").size(),
 		"gang_hq_rooms_per_building": 6,
 		"gang_hq_parking": get_tree().get_nodes_in_group("gang_headquarters_parking").size(),
 		"civic_faction_landmarks": get_tree().get_nodes_in_group("wise_city_civic_landmarks").size(),
