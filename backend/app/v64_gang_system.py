@@ -8,7 +8,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import Integer, String, UniqueConstraint, select, func, inspect, update, text
+from sqlalchemy import Integer, String, UniqueConstraint, select, func, update, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -237,10 +237,9 @@ class CrateOpenInput(BaseModel):
 def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
     """Assign one stable private room and initialize the gang wallet.
 
-    All ORM writes (especially first-time wallet creation) are flushed before
-    the SQLite Core room claim. This prevents a later wallet flush from
-    reverting the direct room assignment. Preloaded GangRoom entities are
-    detached first so stale identity-map state cannot overwrite the claim.
+    Table-existence checks must use the Session's current connection. Opening
+    a second Engine connection from inside an in-memory SQLite transaction can
+    roll back the pending room claim when the next wallet is initialized.
     """
     if gang_id <= 0:
         raise HTTPException(422, "Gang ID must be positive")
@@ -248,14 +247,26 @@ def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
     for loaded_room in tuple(db.identity_map.values()):
         if isinstance(loaded_room, GangRoom):
             db.expunge(loaded_room)
-    db.flush()
+    if db.new or db.dirty or db.deleted:
+        db.flush()
 
-    # Wallet initialization is independent of the room coordinates. Flush it
-    # first so the atomic room claim is the final write performed here.
     wallet = db.get(GangWallet, gang_id)
     if wallet is None:
+        dialect = db.get_bind().dialect.name
+        if dialect == "sqlite":
+            legacy_exists = db.execute(text(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='v24_gangs'"
+            )).first() is not None
+        elif dialect == "postgresql":
+            legacy_exists = db.execute(text(
+                "SELECT 1 FROM information_schema.tables "
+                "WHERE table_schema=current_schema() AND table_name='v24_gangs'"
+            )).first() is not None
+        else:
+            legacy_exists = False
+
         legacy = None
-        if inspect(db.get_bind()).has_table("v24_gangs"):
+        if legacy_exists:
             legacy = db.execute(
                 text("SELECT treasury FROM v24_gangs WHERE id=:g"),
                 {"g": gang_id},
@@ -265,15 +276,11 @@ def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
         db.add(wallet)
         if opening:
             db.add(GangLedger(
-                gang_id=gang_id,
-                actor_account_id=0,
-                currency="treasury",
-                amount=opening,
-                reason="legacy_opening_balance",
-                reference=f"legacy-opening:{gang_id}",
-                created_at=int(time.time()),
+                gang_id=gang_id, actor_account_id=0, currency="treasury",
+                amount=opening, reason="legacy_opening_balance",
+                reference=f"legacy-opening:{gang_id}", created_at=int(time.time()),
             ))
-    db.flush()
+        db.flush()
 
     existing = db.execute(
         text("SELECT hq_id, room_no FROM v64_gang_rooms WHERE gang_id=:g"),
@@ -294,7 +301,6 @@ def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
                 )
                 if candidate_id is None:
                     break
-
                 claim = db.execute(
                     update(rooms_table)
                     .where(
