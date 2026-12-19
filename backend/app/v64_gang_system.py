@@ -291,6 +291,7 @@ def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
                 else:
                     raise HTTPException(409, "All 36 gang rooms are occupied; no duplicate room can be assigned")
 
+        elif db.get_bind().dialect.name == "postgresql":
             # PostgreSQL uses row-level locking and SKIP LOCKED so concurrent
             # allocators claim distinct rooms without waiting on one another.
             candidate = db.scalar(
