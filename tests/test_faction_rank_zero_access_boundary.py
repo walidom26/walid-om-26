@@ -53,3 +53,7 @@ def test_legacy_faction_rank_endpoints_receive_zero_based_public_rank_translatio
     assert 'rank < 1 or rank > 18' not in api
     assert "Public/gameplay ranks are zero-based" in api
     assert "public rank 0..13" in api
+
+
+def test_default_permission_hint_does_not_silently_exclude_rank_zero_members():
+    assert "func can_access_zone(required_faction: String, minimum_rank: int = 0" in PERMISSION_MANAGER
