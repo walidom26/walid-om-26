@@ -2,9 +2,11 @@
 """Regression tests for the compact Android launcher and in-app world delivery."""
 from __future__ import annotations
 
+import base64
 import hashlib
 import importlib.util
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -39,6 +41,41 @@ class ContentDeliveryPipelineTests(unittest.TestCase):
                 self.assertEqual(chunk["size"], len(payload))
                 self.assertEqual(chunk["sha256"], hashlib.sha256(payload).hexdigest())
                 self.assertTrue(chunk["url"].startswith("https://github.com/"))
+
+    def test_content_manifest_is_signed_and_signature_matches_pinned_public_key(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            private_key = root / "private.pem"
+            public_key = root / "public.pem"
+            subprocess.run(
+                ["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048", "-out", str(private_key)],
+                check=True, capture_output=True,
+            )
+            subprocess.run(
+                ["openssl", "pkey", "-in", str(private_key), "-pubout", "-out", str(public_key)],
+                check=True, capture_output=True,
+            )
+            manifest_path = root / "manifest.json"
+            manifest_path.write_text(json.dumps({
+                "schema_version": 2,
+                "game_version": "test",
+                "package_version": "content-test",
+                "packages": [{"id": "world", "size": 4, "sha256": "a" * 64, "path": "user://game_data/world.pck", "chunks": []}],
+            }), encoding="utf-8")
+            MODULE.sign_manifest(manifest_path, private_key)
+            signed = json.loads(manifest_path.read_text(encoding="utf-8"))
+            signature = signed.pop("signature")
+            payload = base64.b64decode(signature["payload"], validate=True)
+            self.assertEqual(json.loads(payload), signed)
+            self.assertEqual(signature["algorithm"], "rsa-pkcs1v15-sha256")
+            self.assertEqual(signature["encoding"], "base64")
+            signature_path = root / "signature.bin"
+            signature_path.write_bytes(base64.b64decode(signature["value"], validate=True))
+            verified = subprocess.run(
+                ["openssl", "dgst", "-sha256", "-verify", str(public_key), "-signature", str(signature_path)],
+                input=payload, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True,
+            )
+            self.assertIn(b"Verified OK", verified.stdout)
 
     def test_launcher_and_full_world_use_separate_android_presets(self):
         presets = (ROOT / "export_presets.cfg").read_text(encoding="utf-8")
@@ -97,6 +134,10 @@ class ContentDeliveryPipelineTests(unittest.TestCase):
         self.assertIn("wise-city-compact-launcher-apk", workflow)
         self.assertIn("github.event_name == 'push' && github.ref == 'refs/heads/main'", workflow)
         self.assertIn("wise-city-content-manifest.json", workflow)
+        self.assertIn("Generate per-build trusted content signing key", workflow)
+        self.assertIn('content_manifest_public_key_pem=', workflow)
+        self.assertIn('--signing-key "$RUNNER_TEMP/wise-city-content-signing-private.pem"', workflow)
+        self.assertLess(workflow.index("Generate per-build trusted content signing key"), workflow.index("Export Android debug APK"))
 
 
 if __name__ == "__main__":
