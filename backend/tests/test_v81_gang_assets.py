@@ -197,3 +197,39 @@ def test_fleet_contribution_requires_stored_vehicle_and_membership():
     no_gang_id, no_gang = register("v81-outsider@test.invalid", "V81 Outsider")
     blocked = client.get("/v81/gangs/assets", headers=no_gang)
     assert blocked.status_code == 403
+
+
+def test_cross_server_member_assets_and_fleet_are_isolated():
+    gang_id, _, leader, member_id, member = setup_gang()
+    vehicle_id = create_vehicle(member_id, "V81X001")
+    registered = client.post("/v81/gangs/fleet/register", headers=member,
+        json={"vehicle_id": vehicle_id, "note": "مساهمة قبل تغيير الخادم"})
+    assert registered.status_code == 200, registered.text
+
+    with SessionLocal() as db:
+        now = int(time.time())
+        db.execute(text("""INSERT INTO v81_storage_custody
+            (gang_id,account_id,item_key,quantity,issued_by,issued_at,updated_at)
+            VALUES(:gang,:member,'gang_outfit',1,:leader,:now,:now)"""),
+            {"gang": gang_id, "member": member_id, "leader": int(leader["account_id"]) if "account_id" in leader else member_id, "now": now})
+        db.execute(text("UPDATE accounts SET server_id='secondary' WHERE id=:id"), {"id": member_id})
+        db.commit()
+
+    hidden = client.get("/v81/gangs/assets", headers=leader)
+    assert hidden.status_code == 200, hidden.text
+    assert hidden.json()["custody"] == []
+    assert hidden.json()["fleet"] == []
+    assert client.get("/v81/gangs/assets", headers=member).status_code == 403
+
+    issue = client.post("/v81/gangs/storage/issue", headers=leader,
+        json={"item_key":"gang_outfit","quantity":1,"account_id":member_id,
+              "location":"vault","reason":"صرف عهدة لعضو من خادم آخر"})
+    reclaim = client.post("/v81/gangs/storage/reclaim", headers=leader,
+        json={"item_key":"gang_outfit","quantity":1,"account_id":member_id,
+              "reason":"استرجاع عهدة عضو من خادم آخر"})
+    status = client.post("/v81/gangs/fleet/status", headers=leader,
+        json={"vehicle_id":vehicle_id,"status":"maintenance",
+              "reason":"تغيير حالة مركبة من خادم آخر"})
+    assert issue.status_code == 404
+    assert reclaim.status_code == 404
+    assert status.status_code == 404
