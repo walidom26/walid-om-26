@@ -114,3 +114,23 @@ def test_owner_cannot_confirm_after_vehicle_leaves_storage():
     denied = client.post("/v82/gangs/fleet/handover-confirm",headers=owner,
         json={"booking_id":booked.json()["booking_id"],"reason":"تأكيد الاستلام بعد خروج المركبة"})
     assert denied.status_code == 409
+
+
+def test_access_keys_cannot_cross_servers_and_owner_can_revoke_them():
+    owner_id, owner, driver_id, driver, _, _, vehicle_id = setup_gang()
+    grant = client.post("/v82/gangs/fleet/access/grant", headers=owner,
+        json={"vehicle_id":vehicle_id,"account_id":driver_id,"note":"server boundary"})
+    assert grant.status_code == 200, grant.text
+    key_id = int(grant.json()["key_id"])
+    with SessionLocal() as db:
+        db.execute(text("UPDATE accounts SET server_id='secondary' WHERE id=:id"), {"id":driver_id})
+        db.commit()
+    assert client.get("/v82/gangs/fleet/access", headers=driver).status_code == 403
+    assert client.post("/v82/gangs/fleet/book", headers=driver,
+        json={"vehicle_id":vehicle_id}).status_code == 403
+    owner_access = client.get("/v82/gangs/fleet/access", headers=owner)
+    assert owner_access.status_code == 200, owner_access.text
+    assert any(int(item["id"]) == key_id for item in owner_access.json()["keys"])
+    revoked = client.post("/v82/gangs/fleet/access/revoke", headers=owner,
+        json={"key_id":key_id,"reason":"driver account moved to another server"})
+    assert revoked.status_code == 200, revoked.text
