@@ -100,13 +100,22 @@ TEXTURES = [
     ("pavement_02_rough_2k", "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/pavement_02/pavement_02_rough_2k.jpg", "https://polyhaven.com/a/pavement_02"),
     ("pavement_02_ao_2k", "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/pavement_02/pavement_02_ao_2k.jpg", "https://polyhaven.com/a/pavement_02"),
 ]
-ENVIRONMENT = {
-    "id": "hausdorf_clear_sky_2k", "source": "Poly Haven",
-    "license": "CC0-1.0",
-    "source_page": "https://polyhaven.com/a/hausdorf_clear_sky",
-    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/exr/2k/hausdorf_clear_sky_2k.exr",
-    "path": "assets/environment/polyhaven/hausdorf_clear_sky_2k.exr",
-}
+ENVIRONMENTS = [
+    {
+        "id": "hausdorf_clear_sky_2k", "source": "Poly Haven",
+        "license": "CC0-1.0",
+        "source_page": "https://polyhaven.com/a/hausdorf_clear_sky",
+        "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/exr/2k/hausdorf_clear_sky_2k.exr",
+        "path": "assets/environment/polyhaven/hausdorf_clear_sky_2k.exr",
+    },
+    {
+        "id": "kloppenheim_05_puresky_2k", "source": "Poly Haven",
+        "license": "CC0-1.0",
+        "source_page": "https://polyhaven.com/a/kloppenheim_05_puresky",
+        "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/exr/2k/kloppenheim_05_puresky_2k.exr",
+        "path": "assets/environment/polyhaven/kloppenheim_05_puresky_2k.exr",
+    },
+]
 
 def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
@@ -219,8 +228,7 @@ def install_image(asset_id: str, url: str, source_page: str, relative_path: str)
     atomic_write(target, data)
     return {"id": asset_id, "url": url, "source_page": source_page, "path": relative_path, "bytes": len(data), "dimensions": validate_jpeg(data), "sha256": sha256(data), "status": "downloaded"}
 
-def install_environment() -> dict:
-    record = ENVIRONMENT
+def install_environment(record: dict) -> dict:
     target = ROOT / record["path"]
     if target.is_file():
         data = target.read_bytes()
@@ -239,7 +247,7 @@ def install() -> dict:
         install_image(asset_id, url, source_page, f"assets/textures/external/polyhaven/{asset_id}.jpg")
         for asset_id, url, source_page in TEXTURES
     ]
-    environment_result = install_environment()
+    environment_results = [install_environment(item) for item in ENVIRONMENTS]
     model_root = ROOT / "assets/models/external/mint_vehicle_towers"
     world_root = ROOT / "assets/models/external/mint_world_detail"
     texture_root = ROOT / "assets/textures/external/polyhaven"
@@ -268,13 +276,13 @@ def install() -> dict:
         json.dumps({"schema": "wise-city-polyhaven-pbr-v1", "license": "CC0-1.0", "materials": sorted({item["source_page"] for item in texture_results}), "maps": texture_results}, indent=2) + "\n", encoding="utf-8"
     )
     (environment_root / "asset_manifest.json").write_text(
-        json.dumps({"schema": "wise-city-polyhaven-environment-v1", "asset": environment_result}, indent=2) + "\n", encoding="utf-8"
+        json.dumps({"schema": "wise-city-polyhaven-environment-v1", "assets": environment_results}, indent=2) + "\n", encoding="utf-8"
     )
-    all_results = model_results + texture_results + [environment_result]
-    print(f"Premium CC0 world intake: {len(model_results)} GLB models, {len(texture_results)} PBR maps, 1 EXR environment.")
+    all_results = model_results + texture_results + environment_results
+    print(f"Premium CC0 world intake: {len(model_results)} GLB models, {len(texture_results)} PBR maps, {len(environment_results)} EXR environments.")
     for item in all_results:
         print(f"PASS {item['id']}: {item['bytes'] if 'bytes' in item else item.get('bytes')} bytes, {item['status']}, sha256={item['sha256']}")
-    return {"models": model_results, "textures": texture_results, "environment": environment_result}
+    return {"models": model_results, "textures": texture_results, "environments": environment_results}
 
 if __name__ == "__main__":
     install()
