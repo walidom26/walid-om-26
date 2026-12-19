@@ -69,6 +69,52 @@ def test_invite_acceptance_and_duplicate_invitation_are_atomic():
     assert members.status_code == 200 and members.json()["member_count"] == 3
 
 
+def test_gang_capacity_is_hard_limited_to_25_under_invite_acceptance():
+    gang_id, _, leader_headers, _, _ = setup_gang()
+    with SessionLocal() as db:
+        existing = db.execute(text(
+            "SELECT COUNT(*) FROM v24_gang_members WHERE gang_id=:gang AND active=1"
+        ), {"gang": gang_id}).scalar_one()
+    # Fill the roster to 24, leaving exactly one available place.
+    for index in range(24 - int(existing)):
+        member_id, _ = register(
+            f"v80-capacity-{_case}-{index}@test.invalid", "V80 Capacity Member"
+        )
+        with SessionLocal() as db:
+            db.execute(text("""INSERT INTO v24_gang_members
+                (gang_id,account_id,rank,joined_at,active)
+                VALUES(:gang,:member,'member',:joined,1)"""),
+                {"gang": gang_id, "member": member_id, "joined": index})
+            db.commit()
+
+    first_id, first_headers = register("v80-capacity-first@test.invalid", "V80 First Invite")
+    second_id, second_headers = register("v80-capacity-second@test.invalid", "V80 Second Invite")
+    first_invite = client.post("/v80/gangs/invites", headers=leader_headers,
+        json={"account_id": first_id})
+    second_invite = client.post("/v80/gangs/invites", headers=leader_headers,
+        json={"account_id": second_id})
+    assert first_invite.status_code == 200, first_invite.text
+    assert second_invite.status_code == 200, second_invite.text
+
+    accepted = client.post("/v80/gangs/invites/accept", headers=first_headers,
+        json={"invite_id": first_invite.json()["invite_id"]})
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["member_count"] == 25
+    assert accepted.json()["member_limit"] == 25
+
+    blocked = client.post("/v80/gangs/invites/accept", headers=second_headers,
+        json={"invite_id": second_invite.json()["invite_id"]})
+    assert blocked.status_code == 409
+    roster = client.get("/v80/gangs/members", headers=leader_headers)
+    assert roster.status_code == 200
+    assert roster.json()["member_count"] == 25
+    assert roster.json()["member_limit"] == 25
+    third_id, _ = register("v80-capacity-third@test.invalid", "V80 Third Invite")
+    full_invite = client.post("/v80/gangs/invites", headers=leader_headers,
+        json={"account_id": third_id})
+    assert full_invite.status_code == 409
+
+
 def test_rank_authority_and_member_removal_are_enforced():
     _, _, leader_headers, member_id, member_headers = setup_gang()
     promoted = client.post("/v80/gangs/members/rank", headers=leader_headers,
