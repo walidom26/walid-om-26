@@ -52,10 +52,14 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep):
     def one(db, sql, **params):
         return db.execute(text(sql), params).mappings().first()
 
-    def gang_for(db, account_id):
+    def gang_for(db, account_id, server_id):
         row = one(db, """SELECT g.id AS gang_id,m.rank FROM v24_gang_members m
             JOIN v24_gangs g ON g.id=m.gang_id
-            WHERE m.account_id=:actor AND m.active=1""", actor=account_id)
+            JOIN accounts actor_account ON actor_account.id=m.account_id
+            JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
+            WHERE m.account_id=:actor AND m.active=1
+              AND actor_account.server_id=:server AND gang_owner.server_id=:server""",
+            actor=account_id, server=server_id)
         if not row:
             raise HTTPException(403, "Active gang membership required")
         assigned = one(db, """SELECT rank_key FROM v73_gang_rank_assignments
@@ -63,19 +67,27 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep):
         rank = str(assigned["rank_key"] if assigned else {"officer":"captain","member":"recruit"}.get(row["rank"], row["rank"]))
         return {"gang_id": int(row["gang_id"]), "rank": rank}
 
-    def active_member(db, gang_id, account_id):
-        return one(db, """SELECT account_id FROM v24_gang_members
-            WHERE gang_id=:gang AND account_id=:target AND active=1""",
-            gang=gang_id, target=account_id) is not None
+    def active_member(db, gang_id, account_id, server_id):
+        return one(db, """SELECT m.account_id FROM v24_gang_members m
+            JOIN accounts member_account ON member_account.id=m.account_id
+            JOIN v24_gangs g ON g.id=m.gang_id
+            JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
+            WHERE m.gang_id=:gang AND m.account_id=:target AND m.active=1
+              AND member_account.server_id=:server AND gang_owner.server_id=:server""",
+            gang=gang_id, target=account_id, server=server_id) is not None
 
-    def fleet_vehicle(db, gang_id, vehicle_id, lock=False):
+    def fleet_vehicle(db, gang_id, vehicle_id, server_id, lock=False):
         suffix = " FOR UPDATE" if lock and db.get_bind().dialect.name == "postgresql" else ""
         row = one(db, """SELECT f.id AS fleet_id,f.status AS fleet_status,f.contributor_id,
             f.withdrawn_at,v.owner_account_id,v.stored,v.lease_token,v.lease_until,
             v.model_id,v.display_name,v.plate
             FROM v81_gang_fleet f JOIN owned_vehicles v ON v.id=f.vehicle_id
-            WHERE f.gang_id=:gang AND f.vehicle_id=:vehicle AND f.withdrawn_at IS NULL""" + suffix,
-            gang=gang_id, vehicle=vehicle_id)
+            JOIN accounts vehicle_owner ON vehicle_owner.id=v.owner_account_id
+            JOIN v24_gangs g ON g.id=f.gang_id
+            JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
+            WHERE f.gang_id=:gang AND f.vehicle_id=:vehicle AND f.withdrawn_at IS NULL
+              AND vehicle_owner.server_id=:server AND gang_owner.server_id=:server""" + suffix,
+            gang=gang_id, vehicle=vehicle_id, server=server_id)
         if not row:
             raise HTTPException(404, "Active contributed gang fleet vehicle not found")
         if int(row["owner_account_id"]) != int(row["contributor_id"]):
@@ -103,20 +115,32 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep):
 
     @app.get("/v82/gangs/fleet/access")
     def v82_access(account=Depends(current_account), db=Depends(db_dep)):
-        gang = gang_for(db, account.id)
+        gang = gang_for(db, account.id, account.server_id)
         now = int(time.time())
         expire_bookings(db, now)
         keys = db.execute(text("""SELECT k.id,k.vehicle_id,k.owner_id,k.grantee_id,k.status,k.note,k.created_at,
             v.display_name,v.model_id,v.plate FROM v82_gang_vehicle_keys k
             JOIN owned_vehicles v ON v.id=k.vehicle_id
-            WHERE k.gang_id=:gang AND k.status='active' AND (k.owner_id=:actor OR k.grantee_id=:actor)
+            JOIN accounts owner_account ON owner_account.id=k.owner_id
+            JOIN accounts grantee_account ON grantee_account.id=k.grantee_id
+            JOIN v24_gangs g ON g.id=k.gang_id
+            JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
+            WHERE k.gang_id=:gang AND k.status='active' AND k.expires_at>:now
+              AND owner_account.server_id=:server AND grantee_account.server_id=:server
+              AND gang_owner.server_id=:server AND (k.owner_id=:actor OR k.grantee_id=:actor)
             ORDER BY k.created_at DESC LIMIT 100"""),
-            {"gang":gang["gang_id"],"actor":account.id}).mappings().all()
-        bookings = db.execute(text("""SELECT id,vehicle_id,key_id,owner_id,driver_id,status,
-            expires_at,created_at,confirmed_at,released_at FROM v82_gang_fleet_bookings
-            WHERE gang_id=:gang AND (owner_id=:actor OR driver_id=:actor)
-            ORDER BY created_at DESC LIMIT 50"""),
-            {"gang":gang["gang_id"],"actor":account.id}).mappings().all()
+            {"gang":gang["gang_id"],"actor":account.id,"now":now,"server":account.server_id}).mappings().all()
+        bookings = db.execute(text("""SELECT b.id,b.vehicle_id,b.key_id,b.owner_id,b.driver_id,b.status,
+            b.expires_at,b.created_at,b.confirmed_at,b.released_at FROM v82_gang_fleet_bookings b
+            JOIN accounts owner_account ON owner_account.id=b.owner_id
+            JOIN accounts driver_account ON driver_account.id=b.driver_id
+            JOIN v24_gangs g ON g.id=b.gang_id
+            JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
+            WHERE b.gang_id=:gang AND owner_account.server_id=:server
+              AND driver_account.server_id=:server AND gang_owner.server_id=:server
+              AND (b.owner_id=:actor OR b.driver_id=:actor)
+            ORDER BY b.created_at DESC LIMIT 50"""),
+            {"gang":gang["gang_id"],"actor":account.id,"server":account.server_id}).mappings().all()
         db.commit()
         return {"version":"V82","keys":[dict(x) for x in keys],"bookings":[dict(x) for x in bookings],
             "vehicle_operation_enabled":False,
@@ -124,13 +148,13 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep):
 
     @app.post("/v82/gangs/fleet/access/grant")
     def v82_grant(data: GrantIn, account=Depends(current_account), db=Depends(db_dep)):
-        gang = gang_for(db, account.id)
-        row = fleet_vehicle(db, gang["gang_id"], data.vehicle_id, lock=True)
+        gang = gang_for(db, account.id, account.server_id)
+        row = fleet_vehicle(db, gang["gang_id"], data.vehicle_id, account.server_id, lock=True)
         if int(row["contributor_id"]) != int(account.id) or int(row["owner_account_id"]) != int(account.id):
             raise HTTPException(403, "Only the legal vehicle contributor can grant access")
         if data.account_id == account.id:
             raise HTTPException(400, "Owner already has native vehicle access")
-        if not active_member(db, gang["gang_id"], data.account_id):
+        if not active_member(db, gang["gang_id"], data.account_id, account.server_id):
             raise HTTPException(404, "Access recipient must be an active member of this gang")
         ensure_dispatchable(row, int(time.time()))
         now = int(time.time())
@@ -152,7 +176,7 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep):
 
     @app.post("/v82/gangs/fleet/access/revoke")
     def v82_revoke(data: KeyActionIn, account=Depends(current_account), db=Depends(db_dep)):
-        gang = gang_for(db, account.id)
+        gang = gang_for(db, account.id, account.server_id)
         key = one(db, """SELECT * FROM v82_gang_vehicle_keys
             WHERE id=:key AND gang_id=:gang AND status='active'""",
             key=data.key_id, gang=gang["gang_id"])
@@ -182,17 +206,17 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep):
 
     @app.post("/v82/gangs/fleet/book")
     def v82_book(data: BookingIn, account=Depends(current_account), db=Depends(db_dep)):
-        gang = gang_for(db, account.id)
+        gang = gang_for(db, account.id, account.server_id)
         now = int(time.time())
         expire_bookings(db, now)
-        row = fleet_vehicle(db, gang["gang_id"], data.vehicle_id, lock=True)
+        row = fleet_vehicle(db, gang["gang_id"], data.vehicle_id, account.server_id, lock=True)
         ensure_dispatchable(row, now)
         key = one(db, """SELECT * FROM v82_gang_vehicle_keys
             WHERE gang_id=:gang AND vehicle_id=:vehicle AND grantee_id=:actor AND status='active'""",
             gang=gang["gang_id"],vehicle=data.vehicle_id,actor=account.id)
         if not key or int(key["owner_id"]) != int(row["owner_account_id"]):
             raise HTTPException(403, "An active owner-issued fleet access grant is required")
-        if not active_member(db, gang["gang_id"], account.id):
+        if not active_member(db, gang["gang_id"], account.id, account.server_id):
             raise HTTPException(403, "Gang membership is no longer active")
         try:
             created = db.execute(text("""INSERT INTO v82_gang_fleet_bookings
@@ -210,7 +234,7 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep):
 
     @app.post("/v82/gangs/fleet/handover-confirm")
     def v82_handover_confirm(data: BookingActionIn, account=Depends(current_account), db=Depends(db_dep)):
-        gang = gang_for(db, account.id)
+        gang = gang_for(db, account.id, account.server_id)
         now = int(time.time())
         booking = one(db, "SELECT * FROM v82_gang_fleet_bookings WHERE id=:booking AND gang_id=:gang",
             booking=data.booking_id,gang=gang["gang_id"])
@@ -220,11 +244,11 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep):
             raise HTTPException(403, "Only the vehicle owner can confirm this authorization handover")
         if booking["status"] != "reserved" or int(booking["expires_at"]) <= now:
             raise HTTPException(409, "Reservation is no longer active")
-        current_vehicle = fleet_vehicle(db, gang["gang_id"], int(booking["vehicle_id"]), lock=True)
+        current_vehicle = fleet_vehicle(db, gang["gang_id"], int(booking["vehicle_id"]), account.server_id, lock=True)
         ensure_dispatchable(current_vehicle, now)
         if int(current_vehicle["owner_account_id"]) != int(booking["owner_id"]):
             raise HTTPException(409, "Vehicle owner changed after reservation")
-        if not active_member(db, gang["gang_id"], int(booking["driver_id"])):
+        if not active_member(db, gang["gang_id"], int(booking["driver_id"]), account.server_id):
             db.execute(text("""UPDATE v82_gang_fleet_bookings SET status='revoked',released_at=:now,
                 release_reason='driver membership inactive' WHERE id=:id"""), {"now":now,"id":data.booking_id})
             db.commit()
@@ -243,7 +267,7 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep):
 
     @app.post("/v82/gangs/fleet/release")
     def v82_release(data: BookingActionIn, account=Depends(current_account), db=Depends(db_dep)):
-        gang = gang_for(db, account.id)
+        gang = gang_for(db, account.id, account.server_id)
         booking = one(db, """SELECT * FROM v82_gang_fleet_bookings
             WHERE id=:booking AND gang_id=:gang
             AND status IN ('reserved','handover_confirmed','active_driving')""",
