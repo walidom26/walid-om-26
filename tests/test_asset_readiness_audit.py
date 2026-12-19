@@ -10,7 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools.asset_readiness_audit import CATEGORY_PATHS, audit_exit_code, build_report, is_lfs_pointer, is_tiny_png_swatch, validate_payload
-from tools.fetch_premium_world_assets import ALLOWED_HOSTS, ENVIRONMENT, MODELS, TEXTURES, validate_glb, validate_jpeg
+from tools.fetch_premium_world_assets import ALLOWED_HOSTS, ENVIRONMENTS, MODELS, TEXTURES, validate_glb, validate_jpeg
 
 
 def png_chunk(kind: bytes, payload: bytes) -> bytes:
@@ -241,6 +241,10 @@ class AssetReadinessAuditTests(unittest.TestCase):
             "world_detail_models",
         }
         self.assertEqual({item["category"] for item in MODELS}, expected)
+        self.assertEqual(len(MODELS), 7)
+        self.assertEqual({category: sum(item["category"] == category for item in MODELS) for category in expected}, {
+            "additional_vehicle_models": 3, "premium_building_models": 2, "world_detail_models": 2
+        })
         self.assertEqual(len({item["source_key"] for item in MODELS}), len(MODELS))
         for item in MODELS:
             self.assertEqual(item["license"], "CC0-1.0")
@@ -252,9 +256,9 @@ class AssetReadinessAuditTests(unittest.TestCase):
         self.assertTrue(all("dl.polyhaven.org" in url for _, url, _ in TEXTURES))
         self.assertEqual({item_id.rsplit("_", 1)[-1] for item_id, _, _ in TEXTURES}, {"2k"})
         self.assertEqual({source_page.rsplit("/", 1)[-1] for _, _, source_page in TEXTURES}, {"asphalt_01", "concrete_tile_facade", "pavement_02"})
-        self.assertIn("dl.polyhaven.org", ENVIRONMENT["url"])
-        self.assertEqual(ENVIRONMENT["license"], "CC0-1.0")
-        self.assertTrue(ENVIRONMENT["url"].endswith(".exr"))
+        self.assertEqual(len(ENVIRONMENTS), 2)
+        self.assertTrue(all("dl.polyhaven.org" in item["url"] for item in ENVIRONMENTS))
+        self.assertTrue(all(item["license"] == "CC0-1.0" and item["url"].endswith(".exr") for item in ENVIRONMENTS))
         self.assertEqual(ALLOWED_HOSTS, {"cdn.mint.gg", "dl.polyhaven.org"})
 
     def test_premium_world_intake_validates_glb_and_real_2k_jpeg_frame(self):
