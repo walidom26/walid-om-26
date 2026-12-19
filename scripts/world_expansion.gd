@@ -1013,7 +1013,7 @@ func _create_commercial_venues() -> void:
 	for venue in venues:
 		_add_commercial_venue(str(venue["id"]), str(venue["asset"]),
 			venue["position"] as Vector3, float(venue["scale"]))
-	_create_ten_gang_headquarters()
+	_create_six_gang_headquarters()
 	_create_city_retail_and_fuel_network()
 	_create_vehicle_market_plaza()
 
@@ -1073,25 +1073,19 @@ func _create_civic_faction_landmarks() -> void:
 		landmark.add_child(sign)
 
 
-func _create_ten_gang_headquarters() -> void:
-	# Ten distinct physical gang properties: six primary HQs host the 36 server-assigned
-	# private rooms; four satellite outposts add independent locations and parking.
+func _create_six_gang_headquarters() -> void:
+	# Exactly six physical headquarters. Each hosts six server-assigned private rooms.
 	var gang_hqs: Array[Dictionary] = [
-		{"id":"gang_hq_01","asset":"external/cc0_buildings/industrial_metal_warehouse.glb","position":Vector3(-3200,0,1250),"role":"primary"},
-		{"id":"gang_hq_02","asset":"external/cc0_buildings/industrial_factory_building.glb","position":Vector3(-2320,0,-1070),"role":"primary"},
-		{"id":"gang_hq_03","asset":"external/cc0_buildings/city_block_corner_building.glb","position":Vector3(-1070,0,180),"role":"primary"},
-		{"id":"gang_hq_04","asset":"external/cc0_buildings/downtown_storefront_row.glb","position":Vector3(180,0,2680),"role":"primary"},
-		{"id":"gang_hq_05","asset":"external/cc0_buildings/modern_office_skyscraper.glb","position":Vector3(2680,0,2680),"role":"primary"},
-		{"id":"gang_hq_06","asset":"external/cc0_buildings/apartment_tower_block.glb","position":Vector3(-2320,0,-2320),"role":"primary"},
-		{"id":"gang_hq_07","asset":"external/cc0_buildings/art_deco_skyscraper.glb","position":Vector3(180,0,-2320),"role":"satellite"},
-		{"id":"gang_hq_08","asset":"external/cc0_buildings/glass_skyscraper_tower.glb","position":Vector3(2680,0,180),"role":"satellite"},
-		{"id":"gang_hq_09","asset":"external/cc0_buildings/hotel_building.glb","position":Vector3(1430,0,1430),"role":"satellite"},
-		{"id":"gang_hq_10","asset":"external/cc0_buildings/mid_rise_office_building.glb","position":Vector3(-2320,0,1430),"role":"satellite"}
+		{"id":"gang_hq_01","asset":"external/cc0_buildings/industrial_metal_warehouse.glb","position":Vector3(-3200,0,1250)},
+		{"id":"gang_hq_02","asset":"external/cc0_buildings/industrial_factory_building.glb","position":Vector3(-2320,0,-1070)},
+		{"id":"gang_hq_03","asset":"external/cc0_buildings/city_block_corner_building.glb","position":Vector3(-1070,0,180)},
+		{"id":"gang_hq_04","asset":"external/cc0_buildings/downtown_storefront_row.glb","position":Vector3(180,0,2680)},
+		{"id":"gang_hq_05","asset":"external/cc0_buildings/modern_office_skyscraper.glb","position":Vector3(2680,0,2680)},
+		{"id":"gang_hq_06","asset":"external/cc0_buildings/apartment_tower_block.glb","position":Vector3(-2320,0,-2320)}
 	]
 	for venue in gang_hqs:
 		var venue_id := str(venue["id"])
 		var hq_no := int(venue_id.trim_prefix("gang_hq_"))
-		var is_primary := str(venue.get("role", "satellite")) == "primary"
 		var hq_position: Vector3 = venue["position"] as Vector3
 		var hq := _add_city_asset(str(venue["asset"]), hq_position, 0.0, 0.56)
 		if hq == null:
@@ -1100,24 +1094,15 @@ func _create_ten_gang_headquarters() -> void:
 		hq.name = "GangHeadquarters_" + venue_id
 		hq.add_to_group("gang_headquarters")
 		hq.set_meta("venue_id", venue_id)
-		hq.set_meta("gang_id", hq_no)
-		hq.set_meta("gang_hq_role", "primary" if is_primary else "satellite_outpost")
+		hq.set_meta("hq_id", hq_no)
+		hq.set_meta("gang_capacity", 6)
+		hq.set_meta("private_room_count", 6)
+		hq.set_meta("gang_hq_role", "primary")
 		hq.set_meta("asset_license_scope", "existing_project_asset")
-		hq.set_meta("private_room_count", 6 if is_primary else 0)
 		hq.set_meta("single_public_entrance", true)
 		hq.set_meta("gang_hq_safe_zone", true)
-		if is_primary:
-			_create_gang_room_routing_anchors(hq, venue_id)
-			_create_gang_hq_entry_trigger(hq, venue_id, hq_position)
-		else:
-			var outpost_sign := Label3D.new()
-			outpost_sign.name = "GangSatelliteOutpostSign"
-			outpost_sign.text = "مقر عصابة فرعي"
-			outpost_sign.position = Vector3(0.0, 4.0, 12.0)
-			outpost_sign.font_size = 22
-			outpost_sign.outline_size = 5
-			outpost_sign.modulate = Color("#e6c27a")
-			hq.add_child(outpost_sign)
+		_create_gang_room_routing_anchors(hq, venue_id)
+		_create_gang_hq_entry_trigger(hq, venue_id, hq_position)
 		_create_gang_hq_parking(venue_id, hq_position + Vector3(42.0, 0.0, 34.0))
 
 
