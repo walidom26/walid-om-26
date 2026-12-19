@@ -14,7 +14,8 @@ permissions:
 # compete across a queue of superseded commits from the same development branch.
 concurrency:
   group: wise-city-ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}
-  cancel-in-progress: true
+  # Let an active full Android validation finish; newer commits may replace the pending run.
+  cancel-in-progress: false
 
 jobs:
   build:
