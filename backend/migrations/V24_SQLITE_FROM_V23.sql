@@ -20,3 +20,5 @@ CREATE TABLE IF NOT EXISTS v24_audit (id INTEGER PRIMARY KEY AUTOINCREMENT,accou
 CREATE INDEX IF NOT EXISTS ix_v24_audit_account ON v24_audit(account_id,created_at DESC);
 CREATE INDEX IF NOT EXISTS ix_v24_crimes_account ON v24_crimes(account_id,created_at DESC);
 CREATE INDEX IF NOT EXISTS ix_v24_evidence_hash ON v24_evidence(hash);
+
+CREATE TABLE IF NOT EXISTS v24_friend_blocks (blocker_id INTEGER NOT NULL,blocked_id INTEGER NOT NULL,created_at INTEGER NOT NULL,PRIMARY KEY(blocker_id,blocked_id),CHECK(blocker_id <> blocked_id));
