@@ -25,23 +25,19 @@ The main island also contains a northern mountain range and highlands. The milit
 
 The port, airport and amusement park bridges must be navigable end-to-end, have road collision, lane markings, barriers, lighting, signs, sensible grades and junctions. No bridge should end at water or connect to a non-driveable decorative island.
 
-## 3. Ten independent gang headquarters
+## 3. Six independent gang headquarters / 36 gang rooms
 
-Build **exactly ten** distinct gang headquarters, distributed across separate neighborhoods and city edges rather than grouped into one compound. Each HQ needs its own plot, silhouette, access point, interior floor plan, garage/storage and faction-specific visual identity. Do not clone one interior ten times.
+The current approved gameplay layout supersedes the former ten-HQ proposal: build **exactly six** distinct physical gang headquarters. Each HQ serves six gangs, for **36 gang rooms total**. Distribute the six buildings across separate neighborhoods; each needs its own plot, silhouette, access point, interior floor plan, garage/storage and faction-specific visual identity. Do not clone one interior six times.
 
-Stable design IDs:
+Stable active design IDs:
 - gang_hq_01 — west industrial edge
 - gang_hq_02 — west residential edge
 - gang_hq_03 — old-town quarter
 - gang_hq_04 — south market quarter
 - gang_hq_05 — south-east residential quarter
 - gang_hq_06 — north-west neighborhood
-- gang_hq_07 — north residential quarter
-- gang_hq_08 — east commercial edge
-- gang_hq_09 — central outer ring
-- gang_hq_10 — port-side city neighborhood (not on the port island)
 
-These are ten headquarters, not ten capture zones. Entry, rooms, storage, vehicles, ranks and permissions must use the existing faction/backend authority; one gang must not access another gang's private rooms by default.
+IDs gang_hq_07 through gang_hq_10 are retired from the active world/catalog. The six physical HQ buildings are not six gangs: gang membership, six-room allocation per HQ, storage, vehicles, ranks and permissions must remain server-authoritative; one gang must not access another gang's private rooms by default.
 
 ## 4. Three rectangular capture zones + cargo takeover activity
 
@@ -108,7 +104,7 @@ The current main tree includes useful starting assets; reuse only after checking
 
 - scripts/world_expansion.gd currently declares OPEN_WORLD_SIZE = Vector2(9000, 8500) and SEAMLESS_WORLD = true, but its authored centers, roads, airport, port, mountain base, race hub, dealership venues and capture-zone positions are still clustered in the first few hundred metres. This is a declared target size, not a completed 9 × 8.5 km geography.
 - The current runtime registers only three gang capture zones: harbor_yard, desert_relay, and north_market. The current locations are port-side, desert relay and northern market; replace the latter two with the required city and mountain capture squares while retaining the port capture square on the port island.
-- The commercial venue function currently has one gang-HQ placeholder and several dealership placeholders; it does not implement ten independent headquarters or the organized public car-market parking grid.
+- The commercial venue function currently has one gang-HQ placeholder and several dealership placeholders; it does not implement six independent headquarters with 36 rooms total or the organized public car-market parking grid.
 - scripts/systems/interaction_zone_catalog.gd already defines faction/commerce interaction templates. scripts/systems/vehicle_dealership_dashboard.gd, vehicle ownership/registry systems, and the mechanic/taxi systems should be extended rather than duplicated.
 - data/world_catalog.json contains existing police, hospital, mechanic, taxi, port, airport, mountain, market, theatre and faction location entries. Reconcile stale coordinates with the new world layout rather than blindly appending duplicates.
 - scripts/army_headquarters.gd, scripts/republican_guard_facilities.gd, scripts/police_headquarters.gd, scripts/systems/mechanic_taxi.gd, and scripts/systems/vehicle_dealership_dashboard.gd are existing integration points. Preserve their gameplay behavior and move/attach their physical locations to the new geography.
@@ -118,10 +114,10 @@ The current main tree includes useful starting assets; reuse only after checking
 1. **Coordinate and geography pass:** replace the small coordinate cluster with a measured 9,000 × 8,500 m geography, coastlines, terrain, separate islands and bridge graph. Build an explicit coordinate transform/catalog; do not simply scale the root node and inadvertently enlarge collisions, player speed, interaction radii, interiors and UI.
 2. **Road graph pass:** connect every district and each island; run graph-connectivity, road-surface, bridge-endpoint, grade, collision and sidewalk-overlap tests.
 3. **Landmark pass:** place city services, military campus, mechanic/taxi, bar, theatre, market square and specialized dealerships on measured parcels.
-4. **Faction pass:** place exactly ten unique gang HQs and exactly three main capture squares; add separate bar cargo event.
+4. **Faction pass:** place exactly six unique gang HQs (36 rooms total) and exactly three main capture squares; add separate bar cargo event.
 5. **Asset pass:** use the audited repository assets where appropriate; source/create missing amusement rides and unique gang interiors with recorded licenses and attribution.
 6. **Gameplay integration:** connect all doors, interiors, markets, dealerships, jobs, faction permissions, capture events and cargo event to existing systems and server authority.
-7. **Automated gates:** assert world boundary dimensions; distinct island polygons; bridge-to-road continuity; ten unique HQ IDs and ten non-overlapping parcels; exactly three capture squares with square footprints; cargo event at bar; market bay count/alignment; unique dealership categories and district separation; no duplicate/stale catalog entries.
+7. **Automated gates:** assert world boundary dimensions; distinct island polygons; bridge-to-road continuity; six unique HQ IDs and six non-overlapping parcels; 36 server-managed rooms; exactly three capture squares with square footprints; cargo event at bar; market bay count/alignment; unique dealership categories and district separation; no duplicate/stale catalog entries.
 8. **Visual/mobile gates:** produce day/night overview captures, inspect each district, then measure Godot frame time, memory, load hitches and thermal performance on Android low/medium devices. Do not claim APK/device readiness from desktop tests.
 
 ## 10. Non-negotiable quality rules
