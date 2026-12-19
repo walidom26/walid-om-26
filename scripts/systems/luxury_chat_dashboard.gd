@@ -32,6 +32,9 @@ var _selected_channel := "general"
 var _private_recipient := 0
 var _is_open := false
 var _refresh_timer: Timer
+var _feed_hide_timer: Timer
+var _notice_panel: PanelContainer
+var _notice_label: Label
 var _last_rendered_ids: Dictionary = {}
 
 func _ready() -> void:
@@ -56,77 +59,58 @@ func _build_ui() -> void:
     _root.mouse_filter = Control.MOUSE_FILTER_IGNORE
     add_child(_root)
 
-    var launcher := Button.new()
-    launcher.name = "ChatLauncher"
-    launcher.text = "💬  الشات"
-    launcher.custom_minimum_size = Vector2(142, 46)
-    launcher.anchor_left = 1.0
-    launcher.anchor_right = 1.0
-    launcher.offset_left = -158
-    launcher.offset_right = -12
-    launcher.offset_top = 72
-    launcher.offset_bottom = 118
-    launcher.add_theme_color_override("font_color", Color("#F4F6F8"))
-    launcher.add_theme_font_size_override("font_size", 15)
-    launcher.add_theme_stylebox_override("normal", _button_style("#17232F", "#C8A85A"))
-    launcher.add_theme_stylebox_override("hover", _button_style("#243647", "#E6C878"))
-    launcher.pressed.connect(func(): _set_open(not _is_open))
-    _root.add_child(launcher)
-
+    # Compact top HUD feed, not a full-screen chat dashboard.
     _panel = PanelContainer.new()
-    _panel.name = "LuxuryChatPanel"
-    _panel.anchor_left = 0.04
-    _panel.anchor_right = 0.96
-    _panel.anchor_top = 0.12
-    _panel.anchor_bottom = 0.86
-    _panel.add_theme_stylebox_override("panel", _panel_style())
+    _panel.name = "TopChatFeed"
+    _panel.anchor_left = 0.015
+    _panel.anchor_right = 0.49
+    _panel.anchor_top = 0.105
+    _panel.anchor_bottom = 0.39
+    _panel.add_theme_stylebox_override("panel", _feed_style())
     _panel.visible = false
     _panel.mouse_filter = Control.MOUSE_FILTER_STOP
     _root.add_child(_panel)
 
     var outer := VBoxContainer.new()
-    outer.add_theme_constant_override("separation", 7)
+    outer.add_theme_constant_override("separation", 3)
     outer.layout_direction = Control.LAYOUT_DIRECTION_RTL
     _panel.add_child(outer)
 
     var header := HBoxContainer.new()
     outer.add_child(header)
     var heading := Label.new()
-    heading.text = "WISE CITY  •  مركز المحادثات"
+    heading.text = "المحادثة"
+    heading.add_theme_color_override("font_color", Color("#E8D7A8"))
+    heading.add_theme_font_size_override("font_size", 12)
     heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-    heading.add_theme_color_override("font_color", Color("#E9D39A"))
-    heading.add_theme_font_size_override("font_size", 17)
     header.add_child(heading)
-    var close := Button.new()
-    close.text = "✕"
-    close.custom_minimum_size = Vector2(42, 34)
-    close.pressed.connect(func(): _set_open(false))
-    header.add_child(close)
+    var expand := Button.new()
+    expand.text = "⌄"
+    expand.tooltip_text = "القنوات والكتابة"
+    expand.custom_minimum_size = Vector2(30, 24)
+    expand.pressed.connect(func(): _set_open(not _is_open))
+    header.add_child(expand)
 
-    _channel_title = Label.new()
-    _channel_title.add_theme_color_override("font_color", Color("#F4F6F8"))
-    _channel_title.add_theme_font_size_override("font_size", 14)
-    outer.add_child(_channel_title)
-
-    var channel_grid := GridContainer.new()
-    channel_grid.columns = 4
-    channel_grid.add_theme_constant_override("h_separation", 5)
-    channel_grid.add_theme_constant_override("v_separation", 5)
-    outer.add_child(channel_grid)
+    var channel_row := HBoxContainer.new()
+    channel_row.name = "CompactChannelTabs"
+    channel_row.add_theme_constant_override("separation", 3)
+    outer.add_child(channel_row)
     for item in CHANNELS:
         var channel_id := str(item.id)
         var tab := Button.new()
-        tab.text = str(item.icon) + " " + str(item.label)
-        tab.custom_minimum_size = Vector2(0, 34)
+        tab.text = str(item.icon)
+        tab.tooltip_text = str(item.label)
+        tab.custom_minimum_size = Vector2(27, 24)
         tab.toggle_mode = true
-        tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
         tab.add_theme_font_size_override("font_size", 12)
         tab.pressed.connect(_select_channel.bind(channel_id))
-        channel_grid.add_child(tab)
+        channel_row.add_child(tab)
         _channel_buttons[channel_id] = tab
 
-    var separator := HSeparator.new()
-    outer.add_child(separator)
+    _channel_title = Label.new()
+    _channel_title.add_theme_color_override("font_color", Color("#AEBBC8"))
+    _channel_title.add_theme_font_size_override("font_size", 10)
+    outer.add_child(_channel_title)
 
     _scroll = ScrollContainer.new()
     _scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -135,38 +119,99 @@ func _build_ui() -> void:
     outer.add_child(_scroll)
     _messages = VBoxContainer.new()
     _messages.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-    _messages.add_theme_constant_override("separation", 6)
+    _messages.add_theme_constant_override("separation", 2)
     _scroll.add_child(_messages)
 
     _status = Label.new()
-    _status.text = "اختر قناة لبدء المحادثة."
-    _status.add_theme_color_override("font_color", Color("#AAB6C2"))
-    _status.add_theme_font_size_override("font_size", 11)
+    _status.text = ""
+    _status.add_theme_color_override("font_color", Color("#9BA9B6"))
+    _status.add_theme_font_size_override("font_size", 9)
     outer.add_child(_status)
 
     var compose_row := HBoxContainer.new()
+    compose_row.name = "CompactComposer"
+    compose_row.visible = false
     outer.add_child(compose_row)
     _recipient_input = LineEdit.new()
-    _recipient_input.placeholder_text = "رقم المستلم"
+    _recipient_input.placeholder_text = "ID"
     _recipient_input.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
-    _recipient_input.custom_minimum_size = Vector2(112, 40)
+    _recipient_input.custom_minimum_size = Vector2(52, 30)
     _recipient_input.visible = false
     _recipient_input.text_changed.connect(_on_private_recipient_changed)
     compose_row.add_child(_recipient_input)
     _composer = LineEdit.new()
-    _composer.placeholder_text = "اكتب رسالتك هنا..."
+    _composer.placeholder_text = "اكتب رسالة..."
     _composer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-    _composer.custom_minimum_size = Vector2(0, 40)
+    _composer.custom_minimum_size = Vector2(0, 30)
+    _composer.add_theme_font_size_override("font_size", 12)
     _composer.text_submitted.connect(_send_current_message)
     compose_row.add_child(_composer)
     var send := Button.new()
-    send.text = "إرسال"
-    send.custom_minimum_size = Vector2(76, 40)
-    send.add_theme_stylebox_override("normal", _button_style("#80652E", "#E6C878"))
+    send.text = "➤"
+    send.custom_minimum_size = Vector2(34, 30)
     send.pressed.connect(func(): _send_current_message(_composer.text))
     compose_row.add_child(send)
 
+    _notice_panel = PanelContainer.new()
+    _notice_panel.name = "TopActionNotice"
+    _notice_panel.anchor_left = 0.22
+    _notice_panel.anchor_right = 0.78
+    _notice_panel.anchor_top = 0.025
+    _notice_panel.anchor_bottom = 0.105
+    _notice_panel.add_theme_stylebox_override("panel", _notice_style())
+    _notice_panel.visible = false
+    _root.add_child(_notice_panel)
+    _notice_label = Label.new()
+    _notice_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    _notice_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    _notice_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    _notice_label.add_theme_color_override("font_color", Color("#F5F1E8"))
+    _notice_label.add_theme_font_size_override("font_size", 12)
+    _notice_panel.add_child(_notice_label)
+
+    _feed_hide_timer = Timer.new()
+    _feed_hide_timer.one_shot = true
+    _feed_hide_timer.wait_time = 11.0
+    _feed_hide_timer.timeout.connect(func():
+        if not _is_open:
+            _panel.visible = false
+    )
+    add_child(_feed_hide_timer)
     _select_channel("general")
+
+func _feed_style() -> StyleBoxFlat:
+    var style := StyleBoxFlat.new()
+    style.bg_color = Color("#07111D", 0.56)
+    style.border_color = Color("#B99A55", 0.32)
+    style.set_border_width_all(1)
+    style.set_corner_radius_all(7)
+    style.set_content_margin_all(5)
+    return style
+
+func _notice_style() -> StyleBoxFlat:
+    var style := StyleBoxFlat.new()
+    style.bg_color = Color("#101B28", 0.92)
+    style.border_color = Color("#C8A85A", 0.85)
+    style.set_border_width_all(1)
+    style.set_corner_radius_all(8)
+    style.set_content_margin_all(7)
+    return style
+
+func show_system_notice(source: String, title: String, reason: String, duration_seconds: int = 0) -> void:
+    if not is_instance_valid(_notice_panel):
+        return
+    var detail := title
+    if not reason.strip_edges().is_empty():
+        detail += "  •  " + reason.strip_edges()
+    if duration_seconds > 0:
+        detail += "  •  المدة: " + str(duration_seconds) + " ثانية"
+    _notice_label.text = source + "  |  " + detail
+    _notice_panel.visible = true
+    var timer := get_tree().create_timer(5.0)
+    timer.timeout.connect(func():
+        if is_instance_valid(_notice_panel):
+            _notice_panel.visible = false
+    )
 
 func _panel_style() -> StyleBoxFlat:
     var style := StyleBoxFlat.new()
