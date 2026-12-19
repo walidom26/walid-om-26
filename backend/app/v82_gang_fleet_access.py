@@ -125,8 +125,7 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep):
             JOIN accounts grantee_account ON grantee_account.id=k.grantee_id
             JOIN v24_gangs g ON g.id=k.gang_id
             JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
-            WHERE k.gang_id=:gang AND k.status='active' AND k.expires_at>:now
-              AND owner_account.server_id=:server AND grantee_account.server_id=:server
+            WHERE k.gang_id=:gang AND k.status='active' AND owner_account.server_id=:server AND grantee_account.server_id=:server
               AND gang_owner.server_id=:server AND (k.owner_id=:actor OR k.grantee_id=:actor)
             ORDER BY k.created_at DESC LIMIT 100"""),
             {"gang":gang["gang_id"],"actor":account.id,"now":now,"server":account.server_id}).mappings().all()
