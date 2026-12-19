@@ -237,29 +237,25 @@ class CrateOpenInput(BaseModel):
 def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
     """Allocate one unique private room and initialize its shared wallet.
 
-    SQLite claims the first free row with one conditional UPDATE whose
-    subquery chooses the candidate inside the write statement. PostgreSQL
-    retains row-level locking with SKIP LOCKED. The unique constraints on
-    (hq_id, room_no) and gang_id remain the final integrity backstop.
+    SQLite uses a conditional Core UPDATE after detaching stale ORM room
+    entities from the Session identity map. PostgreSQL retains row-level
+    locking with SKIP LOCKED. Unique constraints remain the final backstop.
     """
     if gang_id <= 0:
         raise HTTPException(422, "Gang ID must be positive")
 
-    # Flush pending changes before the claim. This allocator may be called
-    # from sessions that already loaded GangRoom rows, so expire their ORM
-    # snapshots before issuing direct SQL to prevent stale values being reused.
+    # Detach preloaded room entities before any Core allocation. Expiring
+    # them is insufficient: a stale ORM snapshot can still flush later (for
+    # example when the wallet row is inserted) and restore NULL ownership.
+    for loaded_room in tuple(db.identity_map.values()):
+        if isinstance(loaded_room, GangRoom):
+            db.expunge(loaded_room)
     db.flush()
-    db.expire_all()
-    room = db.scalar(select(GangRoom).where(GangRoom.gang_id == gang_id))
-    room_coordinates = (int(room.hq_id), int(room.room_no)) if room is not None else None
-
-    if room_coordinates is None:
-        if db.get_bind().dialect.name == "sqlite":
-            # Select a candidate, then atomically claim that exact row with a
-            # conditional UPDATE ... RETURNING.  The returned coordinates come
-            # from the row actually changed (never from a stale ORM identity-map
-            # snapshot).  If another request wins the candidate, retry the next
-            # available row; unique constraints remain the final backstop.
+    room = db.execute(
+        text("SELECT hq_id, room_no FROM v64_gang_rooms WHERE         if db.get_bind().dialect.name == "sqlite":
+            # Select a candidate with Core SQL, then conditionally claim that
+            # exact row. A stale ORM entity cannot overwrite this update because
+            # all preloaded GangRoom instances were detached above.
             rooms_table = GangRoom.__table__
             for _attempt in range(36):
                 candidate_id = db.scalar(
@@ -270,37 +266,59 @@ def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
                 )
                 if candidate_id is None:
                     break
-
                 try:
                     with db.begin_nested():
-                        claimed = db.execute(
+                        claim = db.execute(
                             update(rooms_table)
                             .where(
                                 rooms_table.c.id == int(candidate_id),
                                 rooms_table.c.gang_id.is_(None),
                             )
                             .values(gang_id=gang_id, assigned_at=int(time.time()))
-                            .returning(rooms_table.c.hq_id, rooms_table.c.room_no)
-                        ).first()
+                        )
                 except IntegrityError:
                     db.expire_all()
-                    existing = db.scalar(select(GangRoom).where(GangRoom.gang_id == gang_id))
+                    existing = db.execute(
+                        select(rooms_table.c.hq_id, rooms_table.c.room_no)
+                        .where(rooms_table.c.gang_id == gang_id)
+                    ).first()
                     if existing is not None:
-                        room_coordinates = (int(existing.hq_id), int(existing.room_no))
+                        room_coordinates = (int(existing[0]), int(existing[1]))
                         break
                     continue
 
-                if claimed is None:
+                if claim.rowcount == 1:
                     db.expire_all()
-                    continue
-                room_coordinates = (int(claimed[0]), int(claimed[1]))
-                break
+                    coordinates = db.execute(
+                        select(rooms_table.c.hq_id, rooms_table.c.room_no)
+                        .where(
+                            rooms_table.c.id == int(candidate_id),
+                            rooms_table.c.gang_id == gang_id,
+                        )
+                    ).first()
+                    if coordinates is not None:
+                        room_coordinates = (int(coordinates[0]), int(coordinates[1]))
+                        break
+                else:
+                    existing = db.execute(
+                        select(rooms_table.c.hq_id, rooms_table.c.room_no)
+                        .where(rooms_table.c.gang_id == gang_id)
+                    ).first()
+                    if existing is not None:
+                        room_coordinates = (int(existing[0]), int(existing[1]))
+                        break
 
             if room_coordinates is None:
-                db.expire_all()
-                room = db.scalar(select(GangRoom).where(GangRoom.gang_id == gang_id))
-                if room is not None:
-                    room_coordinates = (int(room.hq_id), int(room.room_no))
+                existing = db.execute(
+                    select(rooms_table.c.hq_id, rooms_table.c.room_no)
+                    .where(rooms_table.c.gang_id == gang_id)
+                ).first()
+                if existing is not None:
+                    room_coordinates = (int(existing[0]), int(existing[1]))
+                else:
+                    raise HTTPException(409, "All 36 gang rooms are occupied; no duplicate room can be assigned")
+
+oom.hq_id), int(room.room_no))
                 else:
                     raise HTTPException(409, "All 36 gang rooms are occupied; no duplicate room can be assigned")
 
