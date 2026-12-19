@@ -30,8 +30,10 @@ def test_room_allocator_assigns_one_of_exactly_36_unique_rooms():
         assert first == (1, 1)
         assert again == first
         assert db.get(GangWallet, 1001) is not None
-        for gang_id in range(1002, 1037):
-            assign_room_and_wallet(db, gang_id)
+        remaining_assignments = [
+            assign_room_and_wallet(db, gang_id) for gang_id in range(1002, 1037)
+        ]
+        assert len(set([first, *remaining_assignments])) == 36
         db.commit()
         with pytest.raises(HTTPException) as error:
             assign_room_and_wallet(db, 1037)
