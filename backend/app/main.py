@@ -3355,7 +3355,7 @@ def report_vehicle_collision(vehicle_id:int,data:VehicleDamageIn,account:Account
 def store_owned_vehicle(vehicle_id:int,data:LeaseTokenIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row: raise HTTPException(404,"Owned vehicle not found")
-    vehicle_actor = authorize_vehicle_lease(db,row,account.id,data.lease_token,int(time.time()))
+    vehicle_actor = authorize_vehicle_lease(db,row,account.id,data.lease_token,int(time.time()),account.server_id)
     if not vehicle_actor:
         if int(row.owner_account_id) != int(account.id) and not has_delegated_vehicle_history(db,row,account.id,account.server_id):
             raise HTTPException(404,"Owned vehicle not found")
@@ -3375,7 +3375,7 @@ def set_owned_vehicle_lock(vehicle_id:int,data:VehicleLockIn,account:Account=Dep
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row: raise HTTPException(404,"Owned vehicle not found")
     if int(row.owner_account_id) != int(account.id):
-        if not data.lease_token or not authorize_vehicle_lease(db,row,account.id,data.lease_token,int(time.time())):
+        if not data.lease_token or not authorize_vehicle_lease(db,row,account.id,data.lease_token,int(time.time()),account.server_id):
             raise HTTPException(403,"Only the legal owner or current delegated driver can change the vehicle lock")
     row.locked=data.locked; db.commit(); return {"success":True,"locked":row.locked}
 
