@@ -763,3 +763,10 @@ require('button_down.connect(_on_talk_pressed)' in radio_ui and 'button_up.conne
 require('var _radio_room: Object' in voice_client and 'radio_voice_connected' in voice_client and 'world_voice_mode' in voice_client, "radio and city voice maintain independent LiveKit rooms")
 require('local_voice_position.distance_to(remote_position)' in voice_client and 'position_age_ms > 1500' in voice_client, "city voice attenuates distant speakers and mutes stale position data")
 print("V65–V69 voice, radio, interview-audio and session-ownership static checks passed.")
+
+
+# Republican Guard custody wings must not create duplicate sibling node names.
+guard_facilities_source = (ROOT / "scripts/republican_guard_facilities.gd").read_text(encoding="utf-8")
+require('wing_name + "CustodyCellBenchLeft"' in guard_facilities_source, "civilian and government custody wings use uniquely named left benches")
+require('wing_name + "CustodyCellBenchRight"' in guard_facilities_source, "civilian and government custody wings use uniquely named right benches")
+require('wing_name + "CustodyCellBench"' not in guard_facilities_source, "legacy duplicate custody bench node name is absent")
