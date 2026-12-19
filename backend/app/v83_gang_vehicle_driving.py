@@ -167,10 +167,9 @@ def authorize_vehicle_lease(db, row, account_id: int, lease_token: str, now: int
 def refresh_shared_vehicle_lease(db, row, lease_token: str, now: int):
     token_hash = hashlib.sha256(lease_token.encode("utf-8")).hexdigest()
     lease = _one(db, """SELECT * FROM v83_gang_driver_leases
-        WHERE vehicle_id=:vehicle AND driver_id=:driver AND lease_token_hash=:token
+        WHERE vehicle_id=:vehicle AND lease_token_hash=:token
           AND status='active' AND expires_at>:now""",
-        vehicle=row.id, driver=row.lease_owner_id if hasattr(row, "lease_owner_id") else None,
-        token=token_hash, now=now)
+        vehicle=row.id, token=token_hash, now=now)
     if not lease:
         raise HTTPException(409, "Delegated driving lease expired or was revoked")
     expires = now + 90
