@@ -332,6 +332,7 @@ jobs:
             --repository "${GITHUB_REPOSITORY}" \
             --release-tag "$RELEASE_TAG" \
             --game-version "$GAME_VERSION" \
+            --signing-key "$WISE_CITY_MANIFEST_SIGNING_KEY" \
             --chunk-mib 700
           python3 -m json.tool build/content-delivery/release-assets/wise-city-content-manifest.json
           find build/content-delivery/release-assets -maxdepth 1 -type f -printf '%f %s bytes\n' | sort
