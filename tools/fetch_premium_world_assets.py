@@ -31,6 +31,24 @@ MODELS = [
         "path": "assets/models/external/mint_vehicle_towers/vehicles/black-luxury-car.glb",
     },
     {
+        "id": "drift-sedan", "category": "additional_vehicle_models",
+        "source": "Mint", "license": "CC0-1.0",
+        "source_page": "https://mint.gg/free-3d-models/drift-sedan",
+        "url": "https://cdn.mint.gg/owned-artifacts/495f3c9bf3c505d59c74d64dcfb11f2864bf28befeef77b4efad1705df8cfc01",
+        "source_key": "495f3c9bf3c505d59c74d64dcfb11f2864bf28befeef77b4efad1705df8cfc01",
+        "bytes": 1956544, "triangles": 18946,
+        "path": "assets/models/external/mint_vehicle_towers/vehicles/drift-sedan.glb",
+    },
+    {
+        "id": "unmarked-police-sedan", "category": "additional_vehicle_models",
+        "source": "Mint", "license": "CC0-1.0",
+        "source_page": "https://mint.gg/free-3d-models/unmarked-police-sedan",
+        "url": "https://cdn.mint.gg/owned-artifacts/189c40d6960bd943d1f4bd1178dd7361811989cfd37d4f15e0f0ced7f72af38f",
+        "source_key": "189c40d6960bd943d1f4bd1178dd7361811989cfd37d4f15e0f0ced7f72af38f",
+        "bytes": 1405836, "triangles": 19834,
+        "path": "assets/models/external/mint_vehicle_towers/vehicles/unmarked-police-sedan.glb",
+    },
+    {
         "id": "glass-skyscraper-tower", "category": "premium_building_models",
         "source": "Mint", "license": "CC0-1.0",
         "source_page": "https://mint.gg/free-3d-models/glass-skyscraper-tower",
@@ -40,6 +58,15 @@ MODELS = [
         "path": "assets/models/external/mint_vehicle_towers/glass_towers_and_premium_buildings/glass-skyscraper-tower.glb",
     },
     {
+        "id": "glass-office-building", "category": "premium_building_models",
+        "source": "Mint", "license": "CC0-1.0",
+        "source_page": "https://mint.gg/free-3d-models/glass-office-building",
+        "url": "https://cdn.mint.gg/owned-artifacts/b294bbcdb08936495831532c20e5e8ac2c2df669aba54d8dca862fe9159e0090",
+        "source_key": "b294bbcdb08936495831532c20e5e8ac2c2df669aba54d8dca862fe9159e0090",
+        "bytes": 2363808, "triangles": 18558,
+        "path": "assets/models/external/mint_vehicle_towers/glass_towers_and_premium_buildings/glass-office-building.glb",
+    },
+    {
         "id": "modern-led-street-light", "category": "world_detail_models",
         "source": "Mint", "license": "CC0-1.0",
         "source_page": "https://mint.gg/free-3d-models/modern-led-street-light",
@@ -47,6 +74,15 @@ MODELS = [
         "source_key": "703e16a74558afc89526d022c382d0874b5f8f32187a87169b01bb7d7943376d",
         "bytes": 1262756, "triangles": 19498,
         "path": "assets/models/external/mint_world_detail/modern-led-street-light.glb",
+    },
+    {
+        "id": "bus-stop-shelter", "category": "world_detail_models",
+        "source": "Mint", "license": "CC0-1.0",
+        "source_page": "https://mint.gg/free-3d-models/bus-stop-shelter",
+        "url": "https://cdn.mint.gg/owned-artifacts/135ca8f584c8edbf710d5bb8fcd0940e06cf64cc5926019d4fe48b31e63e1e63",
+        "source_key": "135ca8f584c8edbf710d5bb8fcd0940e06cf64cc5926019d4fe48b31e63e1e63",
+        "bytes": 1947916, "triangles": 18890,
+        "path": "assets/models/external/mint_world_detail/bus-stop-shelter.glb",
     },
 ]
 
