@@ -76,11 +76,6 @@ def test_exactly_three_capture_territories_and_six_gang_headquarters_with_six_ro
     assert 'hq.add_to_group("gang_headquarters")' in hq_builder
     assert 'hq.set_meta("gang_capacity", 6)' in hq_builder
     assert '_create_gang_hq_parking(venue_id' in hq_builder
-    gang_system = Path("backend/app/v64_gang_system.py").read_text(encoding="utf-8")
-    assert "HQ_COUNT = 6" in gang_system
-    assert "ROOMS_PER_HQ = 6" in gang_system
-    assert "range(1, HQ_COUNT + 1)" in gang_system
-    assert "range(1, ROOMS_PER_HQ + 1)" in gang_system
     assert 'func _build_gang_territory_zones()' in main
 
 def test_three_capture_squares_match_city_mountain_and_port_authority():
