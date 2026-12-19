@@ -190,7 +190,8 @@ func _verify_manifest_signature(manifest: Dictionary) -> bool:
         return false
     hash_context.update(payload)
     var digest := hash_context.finish()
-    return Crypto.new().verify(HashingContext.HASH_SHA256, digest, signature, public_key)
+    var verifier := Crypto.new()
+    return verifier.verify(HashingContext.HASH_SHA256, digest, signature, public_key)
 
 func cancel_download() -> void:
     _cancel_requested = true
