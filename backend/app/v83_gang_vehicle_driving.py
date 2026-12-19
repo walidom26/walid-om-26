@@ -126,6 +126,19 @@ def authorize_vehicle_lease(db, row, account_id: int, lease_token: str, now: int
         row.last_state_at = 0
         db.commit()
         return None
+    # A driver moved to another selected server is no longer authorized to
+    # drive this vehicle, but that mismatch must not destroy the live lease.
+    # Keep the lease visible to its legal owner so the owner can explicitly
+    # revoke it; otherwise a stale/cross-server request could revoke ownership
+    # state as a side effect and prevent the owner from auditing the handover.
+    server_scope_valid = (
+        str(lease["driver_server"]) == str(server_id)
+        and str(lease["owner_server"]) == str(server_id)
+        and str(lease["gang_server"]) == str(server_id)
+    )
+    if not server_scope_valid:
+        return None
+
     valid = (
         row.lease_until > now
         and int(lease["expires_at"]) > now
