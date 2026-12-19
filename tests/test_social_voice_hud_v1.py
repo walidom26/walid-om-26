@@ -5,6 +5,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 MAIN = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
 BACKEND = (ROOT / "backend/app/main.py").read_text(encoding="utf-8")
+V24_SCHEMA = (ROOT / "backend/app/v24_systems.py").read_text(encoding="utf-8")
 PHONE = (ROOT / "scripts/systems/player_experience_ui.gd").read_text(encoding="utf-8")
 RADIO = (ROOT / "scripts/systems/radio_dashboard_v67.gd").read_text(encoding="utf-8")
 
@@ -46,3 +47,13 @@ class SocialVoiceHudV1Tests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+    def test_backend_personalizes_friend_and_gang_relation_per_viewer(self):
+        self.assertIn("def load_social_context(db: Session, account_id: int)", BACKEND)
+        self.assertIn("status='accepted'", BACKEND)
+        self.assertIn('payload["is_friend"] = int(subject_id) in social.get("friend_ids", set())', BACKEND)
+        self.assertIn('payload["gang_relation"] = relation if relation in ("allied", "enemy") else "neutral"', BACKEND)
+        self.assertIn("def admin_set_gang_relation", BACKEND)
+        self.assertIn("v24_gang_relations", V24_SCHEMA)
+        self.assertIn("load_social_context_for_account", BACKEND)
+
