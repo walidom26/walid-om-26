@@ -237,80 +237,62 @@ class CrateOpenInput(BaseModel):
 def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
     """Allocate one unique private room and initialize its shared wallet.
 
-    SQLite uses a single conditional UPDATE ... RETURNING claim. This avoids
-    stale ORM identity-map state across nested savepoints and remains atomic
-    when two requests attempt first-time allocation concurrently. PostgreSQL
-    retains row-level locking with SKIP LOCKED.
+    SQLite claims the first free room with one conditional UPDATE ... RETURNING
+    statement. The NOT EXISTS guard makes repeated/concurrent requests for the
+    same gang idempotent without mutating ORM room instances. PostgreSQL keeps
+    row-level locking with SKIP LOCKED.
     """
     if gang_id <= 0:
         raise HTTPException(422, "Gang ID must be positive")
 
-    # Flush pending room/wallet changes before the atomic SQL claim.  The
-    # allocator is also called from sessions that may already have loaded
-    # GangRoom rows; expire those ORM snapshots so a later flush cannot write
-    # stale NULL ownership back over a successful SQLite UPDATE ... RETURNING.
+    # Flush unrelated pending state and invalidate any previously loaded room
+    # snapshots so a later ORM flush cannot restore stale NULL ownership.
     db.flush()
     db.expire_all()
-    room = db.scalar(select(GangRoom).where(GangRoom.gang_id == gang_id))
-    room_coordinates = (int(room.hq_id), int(room.room_no)) if room is not None else None
+    room = db.execute(
+        text("SELECT hq_id, room_no FROM v64_gang_rooms WHERE gang_id=:g"),
+        {"g": gang_id},
+    ).first()
+    room_coordinates = (int(room[0]), int(room[1])) if room is not None else None
 
     if room_coordinates is None:
-        if db.get_bind().dialect.name == "sqlite":
-            # Claim by conditional SQL UPDATE inside a savepoint. Do not mutate an
-            # ORM GangRoom instance here: SQLite/SQLAlchemy can restore a stale
-            # identity-map snapshot after a later wallet flush, causing every
-            # subsequent gang to receive the same room.
-            for _attempt in range(36):
-                candidate_id = db.scalar(
-                    select(GangRoom.id)
-                    .where(GangRoom.gang_id.is_(None))
-                    .order_by(GangRoom.hq_id, GangRoom.room_no)
-                    .limit(1)
-                )
-                if candidate_id is None:
-                    break
-                try:
-                    with db.begin_nested():
-                        claim = db.execute(
-                            update(GangRoom)
-                            .where(
-                                GangRoom.id == candidate_id,
-                                GangRoom.gang_id.is_(None),
+        dialect = db.get_bind().dialect.name
+        if dialect == "sqlite":
+            # This is a single atomic claim. The subquery chooses the next free
+            # row, while NOT EXISTS prevents a second allocation for the same
+            # gang if two requests race. RETURNING reads the claimed row itself.
+            claimed = db.execute(
+                text("""
+                    UPDATE v64_gang_rooms
+                       SET gang_id=:g, assigned_at=:assigned_at
+                     WHERE id=(
+                         SELECT id FROM v64_gang_rooms
+                          WHERE gang_id IS NULL
+                            AND NOT EXISTS (
+                                SELECT 1 FROM v64_gang_rooms WHERE gang_id=:g
                             )
-                            .values(gang_id=gang_id, assigned_at=int(time.time()))
-                            .execution_options(synchronize_session=False)
-                        )
-                        if claim.rowcount != 1:
-                            continue
-                    db.expire_all()
-                    coordinates = db.execute(
-                        select(GangRoom.hq_id, GangRoom.room_no)
-                        .where(GangRoom.id == candidate_id, GangRoom.gang_id == gang_id)
-                    ).first()
-                    if coordinates is not None:
-                        room_coordinates = (int(coordinates[0]), int(coordinates[1]))
-                        break
-                except IntegrityError:
-                    db.expire_all()
-                    existing = db.execute(
-                        select(GangRoom.hq_id, GangRoom.room_no)
-                        .where(GangRoom.gang_id == gang_id)
-                    ).first()
-                    if existing is not None:
-                        room_coordinates = (int(existing[0]), int(existing[1]))
-                        break
-
-            if room_coordinates is None:
+                          ORDER BY hq_id, room_no
+                          LIMIT 1
+                     )
+                       AND gang_id IS NULL
+                    RETURNING hq_id, room_no
+                """),
+                {"g": gang_id, "assigned_at": int(time.time())},
+            ).first()
+            if claimed is not None:
+                room_coordinates = (int(claimed[0]), int(claimed[1]))
+            else:
                 db.expire_all()
-                room = db.scalar(select(GangRoom).where(GangRoom.gang_id == gang_id))
-                if room is not None:
-                    room_coordinates = (int(room.hq_id), int(room.room_no))
+                existing = db.execute(
+                    text("SELECT hq_id, room_no FROM v64_gang_rooms WHERE gang_id=:g"),
+                    {"g": gang_id},
+                ).first()
+                if existing is not None:
+                    room_coordinates = (int(existing[0]), int(existing[1]))
                 else:
                     raise HTTPException(409, "All 36 gang rooms are occupied; no duplicate room can be assigned")
 
-        elif db.get_bind().dialect.name == "postgresql":
-            # PostgreSQL uses row-level locking and SKIP LOCKED so concurrent
-            # allocators claim distinct rooms without waiting on one another.
+        elif dialect == "postgresql":
             candidate = db.scalar(
                 select(GangRoom)
                 .where(GangRoom.gang_id.is_(None))
@@ -330,6 +312,8 @@ def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
                     room_coordinates = (int(room.hq_id), int(room.room_no))
                 else:
                     raise HTTPException(409, "All 36 gang rooms are occupied; no duplicate room can be assigned")
+        else:
+            raise RuntimeError(f"Unsupported gang room allocation dialect: {dialect}")
 
     wallet = db.get(GangWallet, gang_id)
     if wallet is None:
