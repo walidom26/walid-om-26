@@ -196,6 +196,17 @@ def test_shared_driver_lease_is_server_scoped_but_owner_can_revoke_after_migrati
     denied = client.post(f"/vehicles/{vehicle_id}/state", headers=driver,
         json={"lease_token":token,"x":1.0,"y":0.5,"z":1.0,"speed":0})
     assert denied.status_code == 404
+    with SessionLocal() as db:
+        debug_rows = db.execute(text("""SELECT l.vehicle_id,l.driver_id,l.owner_id,l.gang_id,l.status,
+            b.status,owner_account.server_id,driver_account.server_id,g.owner_account_id,
+            gang_owner.server_id FROM v83_gang_driver_leases l
+            JOIN v82_gang_fleet_bookings b ON b.id=l.booking_id
+            JOIN accounts owner_account ON owner_account.id=l.owner_id
+            JOIN accounts driver_account ON driver_account.id=l.driver_id
+            JOIN v24_gangs g ON g.id=l.gang_id
+            JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
+            WHERE l.vehicle_id=:vehicle"""), {"vehicle":vehicle_id}).all()
+        print(f"[V83_ACTIVE_DEBUG] owner={owner_id} driver={driver_id} server={db.get(Account, owner_id).server_id} rows={debug_rows}")
     active = client.get("/v83/gangs/fleet/driver/active", headers=owner,
         params={"vehicle_id":vehicle_id})
     assert active.status_code == 200, active.text
