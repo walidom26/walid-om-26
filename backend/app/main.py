@@ -2250,7 +2250,7 @@ async def world_socket(websocket: WebSocket, room: str):
                     origin=current.get("state")
                     def near(_aid,entry):
                         other=entry.get("state")
-                        return bool(origin and other and (origin["x"]-other["x"])**2 + (origin["z"]-other["z"])**2 <= 2500.0 and abs(origin["y"]-other["y"]) <= 12.0)
+                        return bool(origin and other and (origin["x"]-other["x"])**2 + (origin["z"]-other["z"])**2 <= 100.0 and abs(origin["y"]-other["y"]) <= 4.0)
                     await live_world.broadcast(safe_room,account_id,event,predicate=near)
                     await live_world.send(websocket,event)
                 elif channel=="faction":
@@ -2667,7 +2667,7 @@ async def send_chat_message(data: ChatIn, account: Account = Depends(current_acc
             def nearby_recipient(_aid, entry):
                 other = entry.get("state")
                 return bool(origin and other
-                    and (origin["x"] - other["x"]) ** 2 + (origin["z"] - other["z"]) ** 2 <= 2500.0
+                    and (origin["x"] - other["x"]) ** 2 + (origin["z"] - other["z"]) ** 2 <= 100.0
                     and abs(origin["y"] - other["y"]) <= 12.0)
             await live_world.broadcast(room, account.id, event, predicate=nearby_recipient)
         elif channel == "private":
@@ -2716,8 +2716,8 @@ def get_chat_messages(channel: str = "general", account: Account = Depends(curre
             Account, Account.id == ChatMessage.sender_account_id
         ).where(
             ChatMessage.channel == channel, Account.server_id == account.server_id, ChatMessage.created_at >= recent_cutoff,
-            ((PlayerState.x - own_position.x) * (PlayerState.x - own_position.x) + (PlayerState.z - own_position.z) * (PlayerState.z - own_position.z)) <= 2500.0,
-            PlayerState.y.between(own_position.y - 12.0, own_position.y + 12.0)
+            ((PlayerState.x - own_position.x) * (PlayerState.x - own_position.x) + (PlayerState.z - own_position.z) * (PlayerState.z - own_position.z)) <= 100.0,
+            PlayerState.y.between(own_position.y - 4.0, own_position.y + 4.0)
         ).order_by(ChatMessage.id.desc()).limit(50)).all()
     elif channel == "faction":
         faction_query = select(ChatMessage).join(Account, Account.id == ChatMessage.sender_account_id).where(
