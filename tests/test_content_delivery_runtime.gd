@@ -93,7 +93,7 @@ func _run() -> void:
         push_error("[ContentDeliveryTest] FAIL: could not generate RSA-3072 test key")
         quit(1)
         return
-    var public_key_pem := signing_key.save_to_string(true)
+    var public_key_pem := signing_key.save_to_string(false)
     ProjectSettings.set_setting("wise_city/content_manifest_public_key_pem", public_key_pem)
 
     var unsigned_probe := {
