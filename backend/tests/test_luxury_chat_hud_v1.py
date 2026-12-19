@@ -30,7 +30,7 @@ class LuxuryChatHudV1Tests(unittest.TestCase):
         self.assertIn('elif channel in {"nearby","general"}:', BACKEND)
         self.assertIn("async def send_chat_message(", BACKEND)
         self.assertIn("await live_world.broadcast(room, account.id, event, predicate=nearby_recipient)", BACKEND)
-        self.assertIn("<= 2500.0", BACKEND)
+        self.assertIn("<= 100.0", BACKEND)
         self.assertIn("ChatMessage.channel == channel", BACKEND)
         self.assertIn('signal world_chat_received(channel: String, account_id: int, message: String, sender_name: String)', API)
         self.assertIn('func _on_world_chat_bubble_received(', MAIN)
