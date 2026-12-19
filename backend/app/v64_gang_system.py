@@ -245,19 +245,23 @@ def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
     if gang_id <= 0:
         raise HTTPException(422, "Gang ID must be positive")
 
+    _debug_alloc = gang_id <= 3 or 1001 <= gang_id <= 1003
+    if _debug_alloc:
+        print(f"[V64_ALLOC] pre-detach identity={[(type(obj).__name__, getattr(obj, 'gang_id', None)) for obj in db.identity_map.values()]} new={[(type(obj).__name__, getattr(obj, 'gang_id', None)) for obj in db.new]} dirty={[(type(obj).__name__, getattr(obj, 'gang_id', None)) for obj in db.dirty]}")
     # Detach preloaded GangRoom entities before any later wallet flush.
     # Expiring them is insufficient: a stale ORM snapshot can still be flushed
     # over the Core allocation update and restore NULL ownership.
     for loaded_room in tuple(db.identity_map.values()):
         if isinstance(loaded_room, GangRoom):
             db.expunge(loaded_room)
+    if _debug_alloc:
+        print(f"[V64_ALLOC] post-detach identity={[(type(obj).__name__, getattr(obj, 'gang_id', None)) for obj in db.identity_map.values()]} new={[(type(obj).__name__, getattr(obj, 'gang_id', None)) for obj in db.new]} dirty={[(type(obj).__name__, getattr(obj, 'gang_id', None)) for obj in db.dirty]}")
     db.flush()
     room = db.execute(
         text("SELECT hq_id, room_no FROM v64_gang_rooms WHERE gang_id=:g"),
         {"g": gang_id},
     ).first()
     room_coordinates = (int(room[0]), int(room[1])) if room is not None else None
-    _debug_alloc = gang_id <= 3 or 1001 <= gang_id <= 1003
     if _debug_alloc: print(f"[V64_ALLOC] start gang={gang_id} existing={room_coordinates}")
 
     if room_coordinates is None:
@@ -367,6 +371,8 @@ def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
                 created_at=int(time.time()),
             ))
 
+    if _debug_alloc:
+        print(f"[V64_ALLOC] pre-wallet-flush identity={[(type(obj).__name__, getattr(obj, 'gang_id', None)) for obj in db.identity_map.values()]} new={[(type(obj).__name__, getattr(obj, 'gang_id', None)) for obj in db.new]} dirty={[(type(obj).__name__, getattr(obj, 'gang_id', None)) for obj in db.dirty]}")
     db.flush()
     if _debug_alloc:
         rows = db.execute(text("SELECT id, hq_id, room_no, gang_id FROM v64_gang_rooms ORDER BY id LIMIT 4")).all()
