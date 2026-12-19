@@ -284,7 +284,8 @@ func _build_ui() -> void:
 		["تأكيد تفويض الاستلام", "fleet_handover"],
 		["إلغاء تصريح الوصول", "fleet_access_revoke"],
 		["إنهاء حجز المركبة", "fleet_release"],
-		["إلغاء قيادة العضو فوراً", "fleet_driver_revoke"]
+		["إلغاء قيادة العضو فوراً", "fleet_driver_revoke"],
+		["عرض السائق الحالي", "fleet_driver_active"]
 	]:
 		var b := _button(spec[0], spec[1])
 		grid.add_child(b)
@@ -431,6 +432,9 @@ func _on_action(action: String) -> void:
 		"fleet_release":
 			var release_id := _read_positive_id(_fleet_access_record_id, "أدخل رقم الحجز.")
 			if release_id > 0: ApiClient.release_v82_fleet_booking(release_id, _asset_reason.text)
+		"fleet_driver_active":
+			var active_vehicle := _read_positive_id(_asset_vehicle_id, "أدخل رقم المركبة.")
+			if active_vehicle > 0: ApiClient.fetch_v83_active_driver(active_vehicle)
 		"fleet_driver_revoke":
 			var revoke_vehicle := _read_positive_id(_asset_vehicle_id, "أدخل رقم المركبة.")
 			if revoke_vehicle > 0 and _asset_reason.text.strip_edges().length() >= 8:
