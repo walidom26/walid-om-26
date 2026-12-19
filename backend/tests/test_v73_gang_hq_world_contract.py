@@ -64,11 +64,12 @@ def test_mobile_dashboard_and_main_scene_are_connected_to_server_authorized_entr
     assert "fetch_v81_gang_assets" in dashboard
     assert "transfer_v81_storage" in dashboard
     assert '"/v81/gangs/store/purchase"' in api
-    assert "register_v81_gang_assets" in main
+    backend_main = (ROOT / "backend/app/main.py").read_text(encoding="utf-8")
+    assert "register_v81_gang_assets" in backend_main
     v73 = (ROOT / "backend/app/v73_gang_headquarters.py").read_text(encoding="utf-8")
     assert "Use V81 store purchase" in v73
     assert "fetch_v82_fleet_access" in dashboard
-    assert "register_v82_gang_fleet_access" in main
-    assert "register_v83_gang_vehicle_driving" in main
+    assert "register_v82_gang_fleet_access" in backend_main
+    assert "register_v83_gang_vehicle_driving" in backend_main
     main_script = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
     assert "get_active_vehicle_lease_token_for" in main_script
