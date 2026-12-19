@@ -2490,40 +2490,134 @@ def review_faction_application(application_id: int, data: FactionReviewIn, actor
     return {"success":True,"status":row.status}
 
 
+def _chat_faction_key(value: str) -> str:
+    key = str(value or "").strip().lower().replace(" ", "_").replace("-", "_")
+    aliases = {"republicanguard":"republican_guard", "guard":"republican_guard", "medical":"ems", "ambulance":"ems"}
+    return aliases.get(key, key)
+
+def _chat_is_staff(account: Account) -> bool:
+    return str(getattr(account, "role", "")).strip().lower() in {"helper", "moderator", "admin", "head_admin", "owner"}
+
+def _chat_gang_membership(db: Session, account_id: int):
+    return db.execute(text(
+        "SELECT m.gang_id, g.name AS gang_name FROM v24_gang_members m "
+        "JOIN v24_gangs g ON g.id=m.gang_id WHERE m.account_id=:aid AND m.active=1 LIMIT 1"
+    ), {"aid": account_id}).mappings().first()
+
+def _chat_channel_access(channel: str, account: Account, membership, gang):
+    faction = _chat_faction_key(membership.faction_id) if membership else ""
+    if channel == "faction":
+        return bool(membership)
+    if channel == "gang":
+        return gang is not None
+    if channel == "emergency":
+        return faction in {"police", "army", "republican_guard", "ems"}
+    if channel == "staff":
+        return _chat_is_staff(account)
+    return True
+
 @app.post("/chat/messages")
 def send_chat_message(data: ChatIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    allowed_channels = {"general", "faction", "gang", "nearby", "buy_sell", "private"}
-    if data.channel not in allowed_channels: raise HTTPException(400, "Unknown chat channel")
+    channel_aliases = {"admin": "staff", "trade": "buy_sell"}
+    channel = channel_aliases.get(data.channel, data.channel)
+    allowed_channels = {"general", "faction", "gang", "nearby", "buy_sell", "private", "staff", "emergency"}
+    if channel not in allowed_channels: raise HTTPException(400, "Unknown chat channel")
     now = int(time.time())
     mute = db.scalar(select(Punishment).where(Punishment.target_account_id == account.id, Punishment.action == "mute", Punishment.active == True))
     if mute and (mute.expires_at == 0 or mute.expires_at > now): raise HTTPException(403, "You are muted")
-    profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
-    if data.channel == "faction" and (not profile or profile.faction == "Civilian"): raise HTTPException(403, "Faction chat unavailable")
-    if data.channel == "gang" and (not profile or profile.faction != "gang"): raise HTTPException(403, "Gang chat unavailable")
-    if data.channel == "nearby" and not db.get(PlayerState, account.id): raise HTTPException(409, "Enter the world before using local chat")
-    if data.channel == "private":
-        if not data.recipient_account_id or not db.get(Account, data.recipient_account_id): raise HTTPException(404, "Private recipient not found")
-    row = ChatMessage(sender_account_id=account.id, recipient_account_id=data.recipient_account_id, channel=data.channel, message=data.message.strip())
+    membership = db.get(FactionMembership, account.id)
+    gang = _chat_gang_membership(db, account.id)
+    if channel in {"faction", "gang", "emergency", "staff"} and not _chat_channel_access(channel, account, membership, gang):
+        raise HTTPException(403, "Chat channel access denied")
+    if channel == "nearby" and not db.get(PlayerState, account.id):
+        raise HTTPException(409, "Enter the world before using local chat")
+    if channel == "private":
+        if not data.recipient_account_id or not db.get(Account, data.recipient_account_id):
+            raise HTTPException(404, "Private recipient not found")
+    if channel == "buy_sell":
+        previous = db.scalar(select(ChatMessage).where(
+            ChatMessage.sender_account_id == account.id, ChatMessage.channel == "buy_sell"
+        ).order_by(ChatMessage.id.desc()).limit(1))
+        if previous:
+            previous_time = previous.created_at
+            if previous_time.tzinfo is None:
+                previous_time = previous_time.replace(tzinfo=timezone.utc)
+            remaining = 30 - int((datetime.now(timezone.utc) - previous_time).total_seconds())
+            if remaining > 0:
+                raise HTTPException(429, "Trade chat cooldown: wait " + str(remaining) + " seconds")
+    row = ChatMessage(sender_account_id=account.id, recipient_account_id=data.recipient_account_id, channel=channel, message=data.message.strip())
     db.add(row); db.commit(); db.refresh(row)
-    return {"success":True,"message_id":row.id,"created_at":row.created_at.isoformat()}
+    return {"success":True,"message_id":row.id,"channel":channel,"created_at":row.created_at.isoformat()}
 
 @app.get("/chat/messages")
 def get_chat_messages(channel: str = "general", account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    channel = {"admin": "staff", "trade": "buy_sell"}.get(channel, channel)
+    allowed_channels = {"general", "faction", "gang", "nearby", "buy_sell", "private", "staff", "emergency"}
+    if channel not in allowed_channels:
+        raise HTTPException(400, "Unknown chat channel")
+    membership = db.get(FactionMembership, account.id)
+    gang = _chat_gang_membership(db, account.id)
+    if channel in {"faction", "gang", "emergency", "staff"} and not _chat_channel_access(channel, account, membership, gang):
+        raise HTTPException(403, "Chat channel access denied")
     if channel == "private":
         rows = db.scalars(select(ChatMessage).where(ChatMessage.channel == "private", ((ChatMessage.sender_account_id == account.id) | (ChatMessage.recipient_account_id == account.id))).order_by(ChatMessage.id.desc()).limit(50)).all()
     elif channel == "nearby":
         own_position = db.get(PlayerState, account.id)
         if not own_position:
-            return []
+            return {"items": []}
         recent_cutoff = datetime.fromtimestamp(time.time() - 60, timezone.utc)
         rows = db.scalars(select(ChatMessage).join(PlayerState, PlayerState.account_id == ChatMessage.sender_account_id).where(
             ChatMessage.channel == "nearby", ChatMessage.created_at >= recent_cutoff,
             ((PlayerState.x - own_position.x) * (PlayerState.x - own_position.x) + (PlayerState.z - own_position.z) * (PlayerState.z - own_position.z)) <= 1225.0,
             PlayerState.y.between(own_position.y - 12.0, own_position.y + 12.0)
         ).order_by(ChatMessage.id.desc()).limit(50)).all()
+    elif channel == "faction":
+        rows = db.scalars(select(ChatMessage).join(FactionMembership, FactionMembership.account_id == ChatMessage.sender_account_id).where(
+            ChatMessage.channel == "faction", FactionMembership.faction_id == membership.faction_id
+        ).order_by(ChatMessage.id.desc()).limit(50)).all()
+    elif channel == "emergency":
+        emergency_ids = ["police", "army", "republican_guard", "ems", "RepublicanGuard"]
+        rows = db.scalars(select(ChatMessage).join(FactionMembership, FactionMembership.account_id == ChatMessage.sender_account_id).where(
+            ChatMessage.channel == "emergency", FactionMembership.faction_id.in_(emergency_ids)
+        ).order_by(ChatMessage.id.desc()).limit(50)).all()
+    elif channel == "gang":
+        rows = db.execute(text(
+            "SELECT c.id,c.sender_account_id,c.recipient_account_id,c.channel,c.message,c.created_at "
+            "FROM chat_messages c JOIN v24_gang_members m ON m.account_id=c.sender_account_id "
+            "WHERE c.channel='gang' AND m.gang_id=:gid AND m.active=1 ORDER BY c.id DESC LIMIT 50"
+        ), {"gid": int(gang["gang_id"])}).mappings().all()
+        rows = list(reversed(rows))
     else:
         rows = db.scalars(select(ChatMessage).where(ChatMessage.channel == channel).order_by(ChatMessage.id.desc()).limit(50)).all()
-    return [{"id":r.id,"sender_account_id":r.sender_account_id,"recipient_account_id":r.recipient_account_id,"channel":r.channel,"message":r.message,"created_at":r.created_at.isoformat()} for r in reversed(rows)]
+    items = []
+    for r in reversed(rows):
+        sender_id = int(r["sender_account_id"] if isinstance(r, dict) or hasattr(r, "_mapping") else r.sender_account_id)
+        sender_profile = db.scalar(select(Profile).where(Profile.account_id == sender_id))
+        sender_membership = db.get(FactionMembership, sender_id)
+        sender_account = db.get(Account, sender_id)
+        sender_gang = _chat_gang_membership(db, sender_id)
+        faction_id = _chat_faction_key(sender_membership.faction_id) if sender_membership else "civilian"
+        faction_names = {"police":"الشرطة", "army":"الجيش", "ems":"الإسعاف", "republican_guard":"الحرس الجمهوري"}
+        faction_tags = {"police":"🚔", "army":"🪖", "ems":"⛑️", "republican_guard":"🛡️"}
+        faction_colors = {"police":"#1E90FF", "army":"#228B22", "ems":"#FF6F6F", "republican_guard":"#FFD700", "civilian":"#F1F3F5"}
+        created_at = r["created_at"] if isinstance(r, dict) or hasattr(r, "_mapping") else r.created_at
+        message_id = r["id"] if isinstance(r, dict) or hasattr(r, "_mapping") else r.id
+        recipient_id = r["recipient_account_id"] if isinstance(r, dict) or hasattr(r, "_mapping") else r.recipient_account_id
+        body = r["message"] if isinstance(r, dict) or hasattr(r, "_mapping") else r.message
+        stored_channel = r["channel"] if isinstance(r, dict) or hasattr(r, "_mapping") else r.channel
+        items.append({
+            "id": int(message_id), "sender_account_id": sender_id, "recipient_account_id": recipient_id,
+            "channel": str(stored_channel), "message": str(body),
+            "created_at": created_at.isoformat() if hasattr(created_at, "isoformat") else str(created_at),
+            "time_label": created_at.strftime("%H:%M") if hasattr(created_at, "strftime") else "",
+            "sender_name": str(sender_profile.display_name if sender_profile and sender_profile.display_name else "لاعب " + str(sender_id)),
+            "faction_id": faction_id, "faction_name": faction_names.get(faction_id, "مدني"),
+            "faction_tag": faction_tags.get(faction_id, ""), "faction_color": faction_colors.get(faction_id, "#F1F3F5"),
+            "rank": int(sender_membership.rank) if sender_membership else 0,
+            "is_admin": _chat_is_staff(sender_account) if sender_account else False,
+            "gang_name": str(sender_gang["gang_name"]) if sender_gang else ""
+        })
+    return {"items": items}
 
 
 # V12: social, emergency, justice, auction, business, housing and survival systems.
