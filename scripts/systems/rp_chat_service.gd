@@ -56,22 +56,94 @@ func decode_message(raw_text: String) -> Dictionary:
 func show_overhead(target: Node3D, kind: String, text: String) -> void:
     if not is_instance_valid(target) or text.strip_edges().is_empty():
         return
+    var previous := target.get_node_or_null("RPChatBubble")
+    if is_instance_valid(previous):
+        target.remove_child(previous)
+        previous.queue_free()
+
+    var lines := _wrap_bubble_text(_display_text(kind, text), 38)
+    var bubble_text := "\\n".join(lines)
+    var longest := 1
+    for line in lines:
+        longest = maxi(longest, line.length())
+    var bubble_width := clampf(0.36 + float(longest) * 0.009, 0.62, 1.38)
+    var bubble_height := 0.18 + float(lines.size()) * 0.115
+
+    var bubble := Node3D.new()
+    bubble.name = "RPChatBubble"
+    target.add_child(bubble)
+
+    var border_mesh := MeshInstance3D.new()
+    var border_quad := QuadMesh.new()
+    border_quad.size = Vector2(bubble_width, bubble_height)
+    border_mesh.mesh = border_quad
+    var border_material := StandardMaterial3D.new()
+    border_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    border_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+    border_material.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+    border_material.no_depth_test = true
+    border_material.albedo_color = Color("#C9A85C", 0.96)
+    border_mesh.material_override = border_material
+    border_mesh.position = Vector3(0.0, 2.48, 0.0)
+    bubble.add_child(border_mesh)
+
+    var fill_mesh := MeshInstance3D.new()
+    var fill_quad := QuadMesh.new()
+    fill_quad.size = Vector2(maxf(0.1, bubble_width - 0.025), maxf(0.1, bubble_height - 0.025))
+    fill_mesh.mesh = fill_quad
+    var fill_material := StandardMaterial3D.new()
+    fill_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    fill_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+    fill_material.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+    fill_material.no_depth_test = true
+    fill_material.albedo_color = Color("#101B28", 0.94)
+    fill_mesh.material_override = fill_material
+    fill_mesh.position = Vector3(0.0, 2.48, 0.002)
+    bubble.add_child(fill_mesh)
+
     var label := Label3D.new()
-    label.name = "RPAction_" + kind
-    label.text = "【 " + _display_text(kind, text).substr(0, 120) + " 】"
+    label.name = "SpeechText"
+    label.text = bubble_text
+    label.width = 360.0
     label.font_size = 27
-    label.outline_size = 8
-    label.outline_modulate = Color("#101820")
-    label.pixel_size = 0.006
+    label.outline_size = 6
+    label.outline_modulate = Color("#07111D", 1.0)
+    label.pixel_size = 0.0035
     label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
     label.no_depth_test = true
-    label.modulate = _color_for(kind)
-    label.position = Vector3(0.0, 2.45, 0.0)
-    target.add_child(label)
+    label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    label.modulate = Color("#F5F1E8", 1.0)
+    label.position = Vector3(0.0, 2.48, 0.008)
+    bubble.add_child(label)
+
     var tween := create_tween()
-    tween.tween_interval(3.0)
-    tween.tween_property(label, "modulate:a", 0.0, 2.0)
-    tween.finished.connect(label.queue_free)
+    tween.tween_interval(3.5)
+    tween.set_parallel(true)
+    tween.tween_property(label, "modulate:a", 0.0, 1.5)
+    tween.tween_property(border_material, "albedo_color:a", 0.0, 1.5)
+    tween.tween_property(fill_material, "albedo_color:a", 0.0, 1.5)
+    tween.chain().tween_callback(bubble.queue_free)
+
+func _wrap_bubble_text(value: String, max_chars: int) -> PackedStringArray:
+    var result := PackedStringArray()
+    var current := ""
+    for word in value.split(" ", false):
+        if current.is_empty():
+            current = word
+        elif current.length() + word.length() + 1 <= max_chars:
+            current += " " + word
+        else:
+            result.append(current)
+            current = word
+    if not current.is_empty():
+        result.append(current)
+    if result.is_empty():
+        result.append(value.substr(0, max_chars))
+    if result.size() > 3:
+        result.resize(3)
+        result[2] = result[2].substr(0, max_chars - 1) + "…"
+    return result
 
 func _display_text(kind: String, text: String) -> String:
     match kind:
