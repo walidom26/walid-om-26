@@ -181,3 +181,21 @@ def test_only_one_active_training_session_per_account():
             with db.begin_nested():
                 db.add(GangTrainingActive(account_id=7, session_id="training-session-0002", started_at=2))
                 db.flush()
+
+
+
+def test_room_allocation_remains_unique_across_independent_request_sessions():
+    engine = make_db()
+    assignments = []
+    for gang_id in range(1, 37):
+        with Session(engine) as db:
+            assignments.append(assign_room_and_wallet(db, gang_id))
+            db.commit()
+    assert len(set(assignments)) == 36
+    with Session(engine) as db:
+        rows = db.scalars(select(GangRoom).order_by(GangRoom.hq_id, GangRoom.room_no)).all()
+        assert len(rows) == 36
+        assert {row.gang_id for row in rows} == set(range(1, 37))
+        with pytest.raises(HTTPException) as error:
+            assign_room_and_wallet(db, 37)
+        assert error.value.status_code == 409
