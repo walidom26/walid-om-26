@@ -130,7 +130,9 @@ def validate_glb(data: bytes, expected_bytes: int) -> None:
         raise ValueError("invalid GLB version or declared length")
 
 def validate_jpeg(data: bytes) -> tuple[int, int]:
-    if len(data) < 1024 or not data.startswith(b"\\xff\\xd8") or not data.endswith(b"\\xff\\xd9"):
+    jpeg_start = bytes.fromhex("ffd8")
+    jpeg_end = bytes.fromhex("ffd9")
+    if len(data) < 1024 or not data.startswith(jpeg_start) or not data.endswith(jpeg_end):
         raise ValueError("invalid or incomplete JPEG texture")
     offset = 2
     dimensions = None
