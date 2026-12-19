@@ -1407,15 +1407,15 @@ def transfer(data: TransferIn, account: Account = Depends(current_account), db: 
     return {"success":True,"transferred":data.amount,"new_bank_balance":sender.bank}
 @app.post("/admin/actions")
 async def admin_action(data: AdminActionIn, actor: Account = Depends(admin_account), db: Session = Depends(db_dep)):
-    allowed = {"warn", "mute", "voice_mute", "unmute", "jail", "kick", "ban", "unban"}
+    allowed = {"warn", "mute", "voice_mute", "unmute", "voice_unmute", "jail", "kick", "ban", "unban"}
     if data.action not in allowed: raise HTTPException(400, "Unsupported action")
     if data.target_account_id == actor.id: raise HTTPException(400, "Cannot target own account")
     if data.target_account_id is not None and not db.get(Account, data.target_account_id): raise HTTPException(404, "Target not found")
     if data.target_account_id is not None:
         expires = int(time.time()) + data.duration_seconds if data.duration_seconds else 0
         if data.action in {"warn", "mute", "voice_mute", "unmute", "jail", "ban", "unban"}:
-            if data.action in {"unban", "unmute"}:
-                punishment_type = "ban" if data.action == "unban" else "voice_mute" if data.action == "unmute_voice" else "mute"
+            if data.action in {"unban", "unmute", "voice_unmute"}:
+                punishment_type = "ban" if data.action == "unban" else "voice_mute" if data.action == "voice_unmute" else "mute"
                 for item in db.scalars(select(Punishment).where(Punishment.target_account_id == data.target_account_id, Punishment.action == punishment_type, Punishment.active == True)).all():
                     item.active = False
             else:
@@ -1453,7 +1453,7 @@ async def admin_action(data: AdminActionIn, actor: Account = Depends(admin_accou
                 "sender_name":"سجل الإجراءات","faction_id":"civilian",
                 "message":action_messages[data.action]
             })
-    if data.target_account_id is not None and data.action in {"warn", "mute", "voice_mute", "unmute", "jail", "kick", "ban", "unban"}:
+    if data.target_account_id is not None and data.action in {"warn", "mute", "voice_mute", "unmute", "voice_unmute", "jail", "kick", "ban", "unban"}:
         await live_world.notify_account(data.target_account_id, {"type":"admin_notice", "action":data.action, "reason":data.reason.strip(), "duration_seconds":data.duration_seconds})
     return {"success":True,"recorded":True,"enforced":data.action in {"warn", "mute", "unmute", "jail", "ban", "unban", "kick"}}
 
