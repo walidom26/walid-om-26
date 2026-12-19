@@ -4,9 +4,14 @@ signal v24_result(operation: String, success: bool, payload: Dictionary)
 func gang_create(name: String, tag: String, headquarters := "safehouse_1") -> Error:
     return ApiClient._send("v24_gang_create", "/v24/gangs", HTTPClient.METHOD_POST, {"name":name,"tag":tag,"headquarters_key":headquarters}, true)
 func gang_invite(account_id: int) -> Error:
-    return ApiClient._send("v24_gang_invite", "/v24/gangs/invites", HTTPClient.METHOD_POST, {"account_id":account_id}, true)
+    return ApiClient._send("v80_invite", "/v80/gangs/invites", HTTPClient.METHOD_POST, {"account_id":account_id}, true)
 func gang_accept(invite_id: int) -> Error:
-    return ApiClient._send("v24_gang_accept", "/v24/gangs/invites/accept", HTTPClient.METHOD_POST, {"invite_id":invite_id}, true)
+    return ApiClient._send("v80_invite_accept", "/v80/gangs/invites/accept", HTTPClient.METHOD_POST, {"invite_id":invite_id}, true)
+func gang_invites() -> Error:
+    return ApiClient._send("v80_invites", "/v80/gangs/invites", HTTPClient.METHOD_GET, {}, true)
+func gang_decline(invite_id: int) -> Error:
+    if invite_id <= 0: return ERR_INVALID_PARAMETER
+    return ApiClient._send("v80_invite_decline", "/v80/gangs/invites/decline", HTTPClient.METHOD_POST, {"invite_id":invite_id}, true)
 func gang_mission(mission_key: String, risk := 2) -> Error:
     return ApiClient._send("v24_gang_mission", "/v24/gangs/missions", HTTPClient.METHOD_POST, {"mission_key":mission_key,"risk":risk}, true)
 func crime(activity_key: String, risk := 2) -> Error:
