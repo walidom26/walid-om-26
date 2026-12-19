@@ -1546,12 +1546,23 @@ func _render_friend_list(payload: Dictionary) -> void:
         var identity := VBoxContainer.new()
         identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
         top.add_child(identity)
+        var name_line := HBoxContainer.new()
+        name_line.layout_direction = Control.LAYOUT_DIRECTION_RTL
+        name_line.add_theme_constant_override("separation", 7)
+        identity.add_child(name_line)
+        var online_dot := Label.new()
+        var is_online := bool(row.get("online", false))
+        online_dot.text = "●" if is_online else "○"
+        online_dot.add_theme_font_size_override("font_size", 13)
+        online_dot.add_theme_color_override("font_color", Color("#42D879") if is_online else MUTED)
+        name_line.add_child(online_dot)
         var name_label := Label.new()
-        name_label.text = ("●  " if bool(row.get("online", false)) else "○  ") + str(row.get("display_name", "لاعب"))
+        name_label.text = str(row.get("display_name", "لاعب"))
         name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+        name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
         name_label.add_theme_font_size_override("font_size", 17)
-        name_label.add_theme_color_override("font_color", Color("#42D879") if bool(row.get("online", false)) else INK)
-        identity.add_child(name_label)
+        name_label.add_theme_color_override("font_color", INK)
+        name_line.add_child(name_label)
         var faction_label := Label.new()
         var gang_name := str(row.get("gang_name", ""))
         faction_label.text = "(" + (gang_name if not gang_name.is_empty() else str(row.get("faction_name", "مدني"))) + ")"
