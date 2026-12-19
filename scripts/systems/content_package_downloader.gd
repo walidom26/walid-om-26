@@ -175,10 +175,10 @@ func _verify_manifest_signature(manifest: Dictionary) -> bool:
         return false
     var unsigned_manifest := manifest.duplicate(true)
     unsigned_manifest.erase("signature")
-    # Match the Python signer: UTF-8 JSON, recursively sorted keys, compact separators.
-    var canonical_payload := JSON.stringify(_canonical_manifest_value(unsigned_manifest))
-    var canonical_signed := JSON.stringify(_canonical_manifest_value(signed_value))
-    if canonical_signed != canonical_payload or payload.get_string_from_utf8() != canonical_payload:
+    # Bind the verified payload to this manifest by structural JSON equality.
+    # Re-serializing through Godot and byte-comparing can reject equivalent
+    # JSON emitted by the Python release signer (number/escape formatting).
+    if signed_value != unsigned_manifest:
         return false
     var public_key := CryptoKey.new()
     if public_key.load_from_string(public_key_pem, true) != OK:
