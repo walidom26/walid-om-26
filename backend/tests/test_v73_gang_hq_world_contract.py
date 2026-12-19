@@ -61,3 +61,9 @@ def test_mobile_dashboard_and_main_scene_are_connected_to_server_authorized_entr
     assert 'GANG_HQ_DASHBOARD' in main
     assert 'GANG_INVITE_INBOX_SCRIPT' in main
     assert 'GangInviteInbox' in main
+    assert "fetch_v81_gang_assets" in dashboard
+    assert "transfer_v81_storage" in dashboard
+    assert '"/v81/gangs/store/purchase"' in api
+    assert "register_v81_gang_assets" in main
+    v73 = (ROOT / "backend/app/v73_gang_headquarters.py").read_text(encoding="utf-8")
+    assert "Use V81 store purchase" in v73
