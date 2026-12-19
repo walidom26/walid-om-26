@@ -384,7 +384,8 @@ func _send_request() -> void:
         _status.text = "لا يوجد لاعب قريب ضمن مترين. اقترب منه أولاً."
         return
     var types := ["identity", "driving_license", "vehicle_specs", "work_record", "property_ownership"]
-    var selected_type := types[_document_type.selected]
+    var selected_index: int = clampi(_document_type.selected, 0, types.size() - 1)
+    var selected_type: String = str(types[selected_index])
     var vehicle_id := int(_vehicle_id.text) if selected_type == "vehicle_specs" and is_instance_valid(_vehicle_id) else 0
     ApiClient.request_v29_document(target, selected_type, vehicle_id)
 
