@@ -142,10 +142,13 @@ func load_manifest() -> bool:
 func _verify_manifest_signature(manifest: Dictionary) -> bool:
     var signature_block: Variant = manifest.get("signature", null)
     if not signature_block is Dictionary:
+        push_error("Content manifest signature block is missing or malformed.")
         return false
     if str(signature_block.get("algorithm", "")) != "rsa-pkcs1v15-sha256":
+        push_error("Content manifest signature algorithm is unsupported.")
         return false
     if str(signature_block.get("encoding", "")) != "base64":
+        push_error("Content manifest signature encoding is unsupported.")
         return false
     var public_key_pem := str(ProjectSettings.get_setting(MANIFEST_PUBLIC_KEY_SETTING, "")).strip_edges()
     # Godot/OpenSSL may serialize an RSA public key as SubjectPublicKeyInfo
@@ -153,13 +156,16 @@ func _verify_manifest_signature(manifest: Dictionary) -> bool:
     var generic_public_pem := public_key_pem.begins_with("-----BEGIN PUBLIC KEY-----") and public_key_pem.contains("-----END PUBLIC KEY-----")
     var rsa_public_pem := public_key_pem.begins_with("-----BEGIN RSA PUBLIC KEY-----") and public_key_pem.contains("-----END RSA PUBLIC KEY-----")
     if (not generic_public_pem and not rsa_public_pem) or public_key_pem.contains("PRIVATE KEY"):
+        push_error("Content manifest public key is not a supported public-only PEM.")
         return false
     var payload := Marshalls.base64_to_raw(str(signature_block.get("payload", "")))
     var signature := Marshalls.base64_to_raw(str(signature_block.get("value", "")))
     if payload.is_empty() or signature.is_empty():
+        push_error("Content manifest payload or signature is empty after base64 decoding.")
         return false
     var signed_value: Variant = JSON.parse_string(payload.get_string_from_utf8())
     if not signed_value is Dictionary:
+        push_error("Content manifest signed payload is not a JSON object.")
         return false
     var unsigned_manifest := manifest.duplicate(true)
     unsigned_manifest.erase("signature")
@@ -168,17 +174,23 @@ func _verify_manifest_signature(manifest: Dictionary) -> bool:
     # JSON numbers/escapes differently. The signature below authenticates the exact
     # original payload bytes, while this equality binds those bytes to this manifest.
     if signed_value != unsigned_manifest:
+        push_error("Content manifest signed payload does not match the supplied manifest fields.")
         return false
     var public_key := CryptoKey.new()
     if public_key.load_from_string(public_key_pem, true) != OK:
+        push_error("Content manifest public key could not be loaded by Godot.")
         return false
     var hash_context := HashingContext.new()
     if hash_context.start(HashingContext.HASH_SHA256) != OK:
+        push_error("Content manifest SHA-256 context could not be initialized.")
         return false
     hash_context.update(payload)
     var digest := hash_context.finish()
     var verifier := Crypto.new()
-    return verifier.verify(HashingContext.HASH_SHA256, digest, signature, public_key)
+    var valid := verifier.verify(HashingContext.HASH_SHA256, digest, signature, public_key)
+    if not valid:
+        push_error("Content manifest RSA signature cryptographic verification failed.")
+    return valid
 
 func cancel_download() -> void:
     _cancel_requested = true
