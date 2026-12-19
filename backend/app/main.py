@@ -1413,7 +1413,7 @@ async def admin_action(data: AdminActionIn, actor: Account = Depends(admin_accou
     if data.target_account_id is not None and not db.get(Account, data.target_account_id): raise HTTPException(404, "Target not found")
     if data.target_account_id is not None:
         expires = int(time.time()) + data.duration_seconds if data.duration_seconds else 0
-        if data.action in {"warn", "mute", "voice_mute", "unmute", "jail", "ban", "unban"}:
+        if data.action in {"warn", "mute", "voice_mute", "unmute", "voice_unmute", "jail", "ban", "unban"}:
             if data.action in {"unban", "unmute", "voice_unmute"}:
                 punishment_type = "ban" if data.action == "unban" else "voice_mute" if data.action == "voice_unmute" else "mute"
                 for item in db.scalars(select(Punishment).where(Punishment.target_account_id == data.target_account_id, Punishment.action == punishment_type, Punishment.active == True)).all():
@@ -1455,7 +1455,7 @@ async def admin_action(data: AdminActionIn, actor: Account = Depends(admin_accou
             })
     if data.target_account_id is not None and data.action in {"warn", "mute", "voice_mute", "unmute", "voice_unmute", "jail", "kick", "ban", "unban"}:
         await live_world.notify_account(data.target_account_id, {"type":"admin_notice", "action":data.action, "reason":data.reason.strip(), "duration_seconds":data.duration_seconds})
-    return {"success":True,"recorded":True,"enforced":data.action in {"warn", "mute", "unmute", "jail", "ban", "unban", "kick"}}
+    return {"success":True,"recorded":True,"enforced":data.action in {"warn", "mute", "voice_mute", "unmute", "voice_unmute", "jail", "ban", "unban", "kick"}}
 
 @app.get("/admin/audit")
 def admin_audit(limit: int = 100, actor: Account = Depends(admin_account), db: Session = Depends(db_dep)):
