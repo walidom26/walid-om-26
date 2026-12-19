@@ -158,6 +158,28 @@ func _run() -> void:
         "payload": Marshalls.raw_to_base64(payload),
         "value": Marshalls.raw_to_base64(signature)
     }
+    var signature_probe: Dictionary = signed_probe.get("signature", {})
+    var decoded_probe_payload := Marshalls.base64_to_raw(str(signature_probe.get("payload", "")))
+    var decoded_probe_signature := Marshalls.base64_to_raw(str(signature_probe.get("value", "")))
+    var decoded_probe_document: Variant = JSON.parse_string(decoded_probe_payload.get_string_from_utf8())
+    var unsigned_probe_document: Dictionary = signed_probe.duplicate(true)
+    unsigned_probe_document.erase("signature")
+    if str(signature_probe.get("algorithm", "")) != "rsa-pkcs1v15-sha256" or str(signature_probe.get("encoding", "")) != "base64":
+        push_error("[ContentDeliveryTest] FAIL: signature metadata differs from the verifier contract")
+        quit(1)
+        return
+    if decoded_probe_payload != payload or decoded_probe_signature != signature:
+        push_error("[ContentDeliveryTest] FAIL: base64 round-trip changed the signed bytes")
+        quit(1)
+        return
+    if decoded_probe_document != unsigned_probe_document:
+        push_error("[ContentDeliveryTest] FAIL: decoded signed JSON differs structurally from the unsigned manifest")
+        quit(1)
+        return
+    if str(ProjectSettings.get_setting("wise_city/content_manifest_public_key_pem", "")) != public_key_pem:
+        push_error("[ContentDeliveryTest] FAIL: runtime verifier did not receive the generated public key")
+        quit(1)
+        return
     if not downloader._verify_manifest_signature(signed_probe):
         push_error("[ContentDeliveryTest] FAIL: valid RSA manifest signature was not accepted")
         quit(1)
