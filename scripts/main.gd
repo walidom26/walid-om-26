@@ -33,6 +33,7 @@ const INTERACTION_ZONE_CATALOG = preload("res://scripts/systems/interaction_zone
 const FACTION_TEST_PANEL = preload("res://scripts/ui/faction_test_panel.gd")
 const GAMEPLAY_SYSTEMS_PANEL = preload("res://scripts/ui/gameplay_systems_panel.gd")
 const LUXURY_REAL_ESTATE_DASHBOARD = preload("res://scripts/ui/luxury_real_estate_dashboard.gd")
+const PROPERTY_FURNITURE_TOUCH_STUDIO = preload("res://scripts/ui/property_furniture_touch_studio.gd")
 const FACTION_RECRUITMENT_PANEL = preload("res://scripts/ui/faction_recruitment_panel.gd")
 const FACTION_ROSTER_PANEL = preload("res://scripts/ui/faction_roster_panel.gd")
 const RADIO_DASHBOARD_V67 = preload("res://scripts/systems/radio_dashboard_v67.gd")
@@ -187,6 +188,8 @@ var faction_test_panel: CanvasLayer
 var faction_roster_panel: CanvasLayer
 var radio_dashboard_v67: CanvasLayer
 var luxury_real_estate_dashboard: CanvasLayer
+var property_furniture_touch_studio: CanvasLayer
+var active_property_id := ""
 
 func _ready() -> void:
     world_audio = WORLD_AUDIO_SCRIPT.new()
@@ -4768,7 +4771,67 @@ func _show_police_fleet(payload: Dictionary) -> void:
         list.add_child(button)
     window.popup_centered()
 
+func get_property_record(property_id: String) -> Dictionary:
+    for property in GameCore.profile.get("properties", []):
+        if str(property.get("id", "")) == property_id:
+            return property.duplicate(true)
+    return {}
+
+
+func refresh_property_furniture_scene(property_id: String) -> Node3D:
+    if not is_instance_valid(interior_root):
+        return null
+    var renderer: Node3D = GameCore.attach_property_furniture_renderer(interior_root, property_id)
+    if not is_instance_valid(renderer):
+        return null
+    # Each room has its own local transform space, so furniture positions remain
+    # stable when the player switches rooms or the apartment layout is adjusted.
+    var room_offsets := {
+        "living_room": Vector3(0.0, 0.0, 0.0),
+        "bedroom": Vector3(-3.0, 0.0, -3.0),
+        "kitchen": Vector3(3.0, 0.0, -3.0),
+        "dining_room": Vector3(3.0, 0.0, 2.0),
+        "office": Vector3(-3.0, 0.0, 2.0),
+        "bathroom": Vector3(4.0, 0.0, 0.0),
+        "balcony": Vector3(0.0, 0.0, 4.0)
+    }
+    for room_id in room_offsets.keys():
+        var room_root := Node3D.new()
+        room_root.name = "Room_" + str(room_id)
+        room_root.position = room_offsets[room_id]
+        renderer.add_child(room_root)
+    renderer.call("rebuild")
+    return renderer
+
+
+func open_owned_property(property_id: String) -> void:
+    if not GameCore.property_can_enter(property_id):
+        _set_status("لا تملك صلاحية دخول هذا العقار. تحقق من المفاتيح أو حالة الباب.")
+        return
+    var property := get_property_record(property_id)
+    if property.is_empty():
+        _set_status("العقار غير موجود في سجل ممتلكات الشخصية.")
+        return
+    if interior_active:
+        _exit_interior()
+    active_property_id = property_id
+    _enter_interior(str(property.get("name", "عقاري")), "Apartment", player.global_position)
+    var renderer := refresh_property_furniture_scene(property_id)
+    if not is_instance_valid(renderer):
+        _set_status("تعذر تجهيز مشهد أثاث العقار.")
+        return
+    property_furniture_touch_studio = PROPERTY_FURNITURE_TOUCH_STUDIO.new()
+    property_furniture_touch_studio.name = "PropertyFurnitureTouchStudio"
+    add_child(property_furniture_touch_studio)
+    property_furniture_touch_studio.call("configure", self, property_id, renderer, camera)
+    _set_status("دخلت عقارك. اسحب قطع الأثاث باللمس لمعاينتها وتثبيتها داخل الغرف.")
+
+
 func _exit_interior() -> void:
+    if is_instance_valid(property_furniture_touch_studio):
+        property_furniture_touch_studio.queue_free()
+    property_furniture_touch_studio = null
+    active_property_id = ""
     if is_instance_valid(interior_root):
         interior_root.queue_free()
     interior_root = null

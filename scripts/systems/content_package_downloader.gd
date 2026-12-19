@@ -139,6 +139,22 @@ func load_manifest() -> bool:
     return true
 
 
+func _canonical_manifest_value(value: Variant) -> Variant:
+    if value is Dictionary:
+        var keys: Array = value.keys()
+        keys.sort()
+        var canonical: Dictionary = {}
+        for key in keys:
+            canonical[key] = _canonical_manifest_value(value[key])
+        return canonical
+    if value is Array:
+        var canonical_array: Array = []
+        for item in value:
+            canonical_array.append(_canonical_manifest_value(item))
+        return canonical_array
+    return value
+
+
 func _verify_manifest_signature(manifest: Dictionary) -> bool:
     var signature_block: Variant = manifest.get("signature", null)
     if not signature_block is Dictionary:
@@ -159,6 +175,9 @@ func _verify_manifest_signature(manifest: Dictionary) -> bool:
         return false
     var unsigned_manifest := manifest.duplicate(true)
     unsigned_manifest.erase("signature")
+    # Bind the verified payload to this manifest by structural JSON equality.
+    # Re-serializing through Godot and byte-comparing can reject equivalent
+    # JSON emitted by the Python release signer (number/escape formatting).
     if signed_value != unsigned_manifest:
         return false
     var public_key := CryptoKey.new()
@@ -169,7 +188,8 @@ func _verify_manifest_signature(manifest: Dictionary) -> bool:
         return false
     hash_context.update(payload)
     var digest := hash_context.finish()
-    return Crypto.new().verify(HashingContext.HASH_SHA256, digest, signature, public_key)
+    var verifier := Crypto.new()
+    return verifier.verify(HashingContext.HASH_SHA256, digest, signature, public_key)
 
 func cancel_download() -> void:
     _cancel_requested = true

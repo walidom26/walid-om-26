@@ -93,7 +93,7 @@ func _run() -> void:
         push_error("[ContentDeliveryTest] FAIL: could not generate RSA-3072 test key")
         quit(1)
         return
-    var public_key_pem := signing_key.save_to_string(true)
+    var public_key_pem := signing_key.save_to_string(false)
     ProjectSettings.set_setting("wise_city/content_manifest_public_key_pem", public_key_pem)
 
     var unsigned_probe := {
@@ -101,7 +101,9 @@ func _run() -> void:
         "game_version": "test",
         "packages": []
     }
-    var payload := JSON.stringify(unsigned_probe).to_utf8_buffer()
+    # Python content_manifest_signing.canonical_manifest_bytes sorts keys and emits compact UTF-8 JSON.
+    var canonical_probe := "{\"game_version\":\"test\",\"packages\":[],\"schema_version\":1}"
+    var payload := canonical_probe.to_utf8_buffer()
     var hash_context := HashingContext.new()
     if hash_context.start(HashingContext.HASH_SHA256) != OK:
         push_error("[ContentDeliveryTest] FAIL: could not initialize RSA test digest")
