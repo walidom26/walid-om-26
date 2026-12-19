@@ -61,6 +61,13 @@ class FactionLawEnforcementV61Tests(unittest.TestCase):
         self.assertIn('"guard_civilian": GUARD_CIVILIAN_CUSTODY_POSITION', BACKEND)
         self.assertIn('"guard_government": GUARD_GOVERNMENT_CUSTODY_POSITION', BACKEND)
         self.assertIn('await live_world.notify_account(target.id, {"type":"admin_teleport"', BACKEND)
+        self.assertIn('"type":"custody_notice"', BACKEND)
+        self.assertIn('"source_faction":member.faction_id', BACKEND)
+        self.assertIn('signal custody_notice(source_faction: String, reason: String, duration_seconds: int, facility: String)', API)
+        self.assertIn('elif kind == "custody_notice":', API)
+        main = (ROOT / "scripts" / "main.gd").read_text(encoding="utf-8")
+        self.assertIn('ApiClient.custody_notice.connect(_on_custody_notice)', main)
+        self.assertIn('show_system_notice", source, title, reason, duration_seconds', main)
 
     def test_guard_headquarters_exposes_two_ground_floor_prison_entries(self):
         self.assertIn('"إدارة السجن المدني","civilian_prison"', GUARD)
