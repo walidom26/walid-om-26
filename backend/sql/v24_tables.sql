@@ -20,3 +20,5 @@ CREATE TABLE IF NOT EXISTS v24_audit (id BIGSERIAL PRIMARY KEY,account_id BIGINT
 CREATE INDEX IF NOT EXISTS ix_v24_audit_account ON v24_audit(account_id,created_at DESC);
 CREATE INDEX IF NOT EXISTS ix_v24_crimes_account ON v24_crimes(account_id,created_at DESC);
 CREATE INDEX IF NOT EXISTS ix_v24_evidence_hash ON v24_evidence(hash);
+
+CREATE TABLE IF NOT EXISTS v24_friend_blocks (blocker_id BIGINT NOT NULL REFERENCES accounts(id),blocked_id BIGINT NOT NULL REFERENCES accounts(id),created_at BIGINT NOT NULL,PRIMARY KEY(blocker_id,blocked_id),CHECK(blocker_id <> blocked_id));
