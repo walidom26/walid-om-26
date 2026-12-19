@@ -25,23 +25,19 @@ The main island also contains a northern mountain range and highlands. The milit
 
 The port, airport and amusement park bridges must be navigable end-to-end, have road collision, lane markings, barriers, lighting, signs, sensible grades and junctions. No bridge should end at water or connect to a non-driveable decorative island.
 
-## 3. Ten independent gang headquarters
+## 3. Six gang headquarters / 36 private gang rooms
 
-Build **exactly ten** distinct gang headquarters, distributed across separate neighborhoods and city edges rather than grouped into one compound. Each HQ needs its own plot, silhouette, access point, interior floor plan, garage/storage and faction-specific visual identity. Do not clone one interior ten times.
+The approved active layout is **exactly six physical gang headquarters**, with **six private gang rooms in each HQ** (36 rooms total). The old ten-HQ layout and auxiliary safehouse expansion are retired and must not be spawned, exposed as active venues, or used by gameplay systems.
 
-Stable design IDs:
+Stable active design IDs:
 - gang_hq_01 — west industrial edge
 - gang_hq_02 — west residential edge
 - gang_hq_03 — old-town quarter
 - gang_hq_04 — south market quarter
 - gang_hq_05 — south-east residential quarter
 - gang_hq_06 — north-west neighborhood
-- gang_hq_07 — north residential quarter
-- gang_hq_08 — east commercial edge
-- gang_hq_09 — central outer ring
-- gang_hq_10 — port-side city neighborhood (not on the port island)
 
-These are ten headquarters, not ten capture zones. Entry, rooms, storage, vehicles, ranks and permissions must use the existing faction/backend authority; one gang must not access another gang's private rooms by default.
+Each physical HQ has one public entry building and six private server-assigned rooms. The backend is authoritative for room allocation, membership, ranks, storage, vehicles and access. A gang must never access another gang's private room. Each HQ keeps its own three-space external parking area.
 
 ## 4. Three rectangular capture zones + cargo takeover activity
 
