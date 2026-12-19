@@ -37,6 +37,7 @@ const FACTION_RECRUITMENT_PANEL = preload("res://scripts/ui/faction_recruitment_
 const FACTION_ROSTER_PANEL = preload("res://scripts/ui/faction_roster_panel.gd")
 const RADIO_DASHBOARD_V67 = preload("res://scripts/systems/radio_dashboard_v67.gd")
 const GANG_HQ_DASHBOARD = preload("res://scripts/systems/gang_hq_dashboard.gd")
+const GANG_INVITE_INBOX_SCRIPT = preload("res://scripts/systems/gang_invite_inbox.gd")
 
 var player: CharacterBody3D
 var vehicle: CharacterBody3D
@@ -188,6 +189,7 @@ var faction_test_panel: CanvasLayer
 var faction_roster_panel: CanvasLayer
 var radio_dashboard_v67: CanvasLayer
 var gang_hq_dashboard: CanvasLayer
+var gang_invite_inbox: CanvasLayer
 var luxury_real_estate_dashboard: CanvasLayer
 
 func _ready() -> void:
@@ -265,6 +267,9 @@ func _ready() -> void:
     add_child(gang_hq_dashboard)
     gang_hq_dashboard.add_to_group("gang_hq_dashboard")
     gang_hq_dashboard.exit_requested.connect(_on_gang_hq_exit_requested)
+    gang_invite_inbox = GANG_INVITE_INBOX_SCRIPT.new()
+    gang_invite_inbox.name = "GangInviteInbox"
+    add_child(gang_invite_inbox)
     ApiClient.request_finished.connect(_on_api_request_finished)
     if not FactionRecruitmentSystem.outfit_changed.is_connected(_on_recruitment_outfit_changed):
         FactionRecruitmentSystem.outfit_changed.connect(_on_recruitment_outfit_changed)
