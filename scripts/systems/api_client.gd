@@ -834,6 +834,7 @@ func submit_admin_action(target_account_id: int, action: String, reason: String,
 func logout() -> void:
     access_token = ""
     global_access_token = ""
+    current_account_id = 0
     stop_world_session()
     _save_config()
 
