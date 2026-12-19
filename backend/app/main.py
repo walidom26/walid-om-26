@@ -2174,22 +2174,38 @@ async def world_socket(websocket: WebSocket, room: str):
             if kind=="chat":
                 text=packet.get("message","")
                 channel=packet.get("channel","general")
-                if not isinstance(text,str) or not text.strip() or len(text)>300 or channel not in {"general","nearby","faction","gang","admin","private"}:
+                channel={"admin":"staff","trade":"buy_sell"}.get(channel,channel)
+                if not isinstance(text,str) or not text.strip() or len(text)>300 or channel not in {"general","nearby","faction","gang","staff","emergency","buy_sell","private"}:
                     live_world.metrics["rejected"]+=1; continue
-                allowed=False; target=None
+                allowed=False; target=None; sender_name="لاعب "+str(account_id); sender_faction="civilian"; sender_tag=""; sender_color="#F1F3F5"; sender_gang=""
+                if channel=="buy_sell":
+                    now_mono=time.monotonic()
+                    last_trade=float(current.get("last_trade_chat_at",0.0))
+                    if now_mono-last_trade<30.0:
+                        await live_world.send(websocket,{"type":"error","code":"trade_chat_cooldown","retry_after":int(30.0-(now_mono-last_trade))})
+                        continue
                 with SessionLocal() as db:
                     acc=db.get(Account,account_id); membership=db.get(FactionMembership,account_id)
-                    if channel=="general":allowed=True
-                    elif channel=="nearby":allowed=True
-                    elif channel=="faction":allowed=membership is not None
-                    elif channel=="gang":allowed=bool(membership and "gang" in membership.faction_id.lower())
-                    elif channel=="admin":allowed=bool(acc and acc.role in {"admin","owner","moderator"})
+                    profile=db.scalar(select(Profile).where(Profile.account_id==account_id))
+                    gang=_chat_gang_membership(db,account_id)
+                    sender_name=str(profile.display_name if profile and profile.display_name else sender_name)
+                    sender_faction=_chat_faction_key(membership.faction_id) if membership else "civilian"
+                    sender_tag={"police":"🚔","army":"🪖","ems":"⛑️","republican_guard":"🛡️"}.get(sender_faction,"")
+                    sender_color={"police":"#1E90FF","army":"#228B22","ems":"#FF6F6F","republican_guard":"#FFD700","civilian":"#F1F3F5"}.get(sender_faction,"#F1F3F5")
+                    sender_gang=str(gang["gang_name"]) if gang else ""
+                    if channel in {"general","nearby","buy_sell"}: allowed=True
+                    elif channel=="faction": allowed=membership is not None
+                    elif channel=="gang": allowed=gang is not None
+                    elif channel=="emergency": allowed=sender_faction in {"police","army","republican_guard","ems"}
+                    elif channel=="staff": allowed=bool(acc and _chat_is_staff(acc))
                     elif channel=="private":
                         try:target=int(packet.get("target_account_id",0))
                         except (TypeError,ValueError):target=0
                         allowed=target>0 and target!=account_id and live_world.is_online(target)
                 if not allowed: live_world.metrics["rejected"]+=1; await live_world.send(websocket,{"type":"error","code":"channel_forbidden"}); continue
-                event={"type":"chat_message","channel":channel,"account_id":account_id,"message":text.strip(),"server_time_ms":int(time.time()*1000)}
+                if channel=="buy_sell":
+                    current["last_trade_chat_at"]=time.monotonic()
+                event={"type":"chat_message","channel":channel,"account_id":account_id,"sender_name":sender_name,"faction_id":sender_faction,"faction_tag":sender_tag,"faction_color":sender_color,"gang_name":sender_gang,"message":text.strip(),"server_time_ms":int(time.time()*1000)}
                 if channel=="private":
                     dest=live_world.by_account.get(target)
                     if dest: await live_world.send(dest[1],event)
@@ -2201,12 +2217,24 @@ async def world_socket(websocket: WebSocket, room: str):
                         return bool(origin and other and sum((origin[k]-other[k])**2 for k in ("x","y","z"))<=2500)
                     await live_world.broadcast(safe_room,account_id,event,predicate=near)
                     await live_world.send(websocket,event)
-                elif channel in {"faction","gang"}:
-                    permitted=set()
+                elif channel=="faction":
                     with SessionLocal() as db:
-                        membership=db.get(FactionMembership,account_id)
-                        if membership:
-                            permitted=set(db.scalars(select(FactionMembership.account_id).where(FactionMembership.faction_id==membership.faction_id)).all())
+                        permitted=set(db.scalars(select(FactionMembership.account_id).where(FactionMembership.faction_id==membership.faction_id)).all())
+                    await live_world.broadcast(safe_room,account_id,event,predicate=lambda aid,_entry: aid in permitted)
+                    await live_world.send(websocket,event)
+                elif channel=="gang":
+                    with SessionLocal() as db:
+                        permitted=set(db.scalars(text("SELECT account_id FROM v24_gang_members WHERE gang_id=:gid AND active=1"),{"gid":int(gang["gang_id"])}).all())
+                    await live_world.broadcast(safe_room,account_id,event,predicate=lambda aid,_entry: aid in permitted)
+                    await live_world.send(websocket,event)
+                elif channel=="emergency":
+                    with SessionLocal() as db:
+                        permitted=set(db.scalars(select(FactionMembership.account_id).where(FactionMembership.faction_id.in_(["police","army","ems","republican_guard","RepublicanGuard"]))).all())
+                    await live_world.broadcast(safe_room,account_id,event,predicate=lambda aid,_entry: aid in permitted)
+                    await live_world.send(websocket,event)
+                elif channel=="staff":
+                    with SessionLocal() as db:
+                        permitted=set(db.scalars(select(Account.id).where(Account.role.in_(["helper","moderator","admin","head_admin","owner"]))).all())
                     await live_world.broadcast(safe_room,account_id,event,predicate=lambda aid,_entry: aid in permitted)
                     await live_world.send(websocket,event)
                 else:
