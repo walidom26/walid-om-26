@@ -108,10 +108,12 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
     def one(db, sql, **params):
         return db.execute(text(sql), params).mappings().first()
 
-    def gang_for(db, account_id):
+    def gang_for(db, account_id, server_id):
         row = one(db, """SELECT g.id AS gang_id,g.name,m.rank FROM v24_gang_members m
             JOIN v24_gangs g ON g.id=m.gang_id
-            WHERE m.account_id=:actor AND m.active=1""", actor=account_id)
+            JOIN accounts actor_account ON actor_account.id=m.account_id
+            WHERE m.account_id=:actor AND m.active=1
+              AND actor_account.server_id=:server""", actor=account_id, server=server_id)
         if not row:
             raise HTTPException(403, "Active gang membership required")
         assigned = one(db, """SELECT rank_key FROM v73_gang_rank_assignments
@@ -125,10 +127,12 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
         if gang["rank"] not in ranks:
             raise HTTPException(403, "Your gang rank cannot perform this asset operation")
 
-    def active_target(db, gang_id, account_id):
-        row = one(db, """SELECT account_id FROM v24_gang_members
-            WHERE gang_id=:gang AND account_id=:target AND active=1""",
-            gang=gang_id, target=account_id)
+    def active_target(db, gang_id, account_id, server_id):
+        row = one(db, """SELECT m.account_id FROM v24_gang_members m
+            JOIN accounts target_account ON target_account.id=m.account_id
+            WHERE m.gang_id=:gang AND m.account_id=:target AND m.active=1
+              AND target_account.server_id=:server""",
+            gang=gang_id, target=account_id, server=server_id)
         if not row:
             raise HTTPException(404, "Active gang member not found")
         return int(row["account_id"])
@@ -169,7 +173,7 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
 
     @app.get("/v81/gangs/assets")
     def v81_assets(account=Depends(current_account), db=Depends(db_dep)):
-        gang = gang_for(db, account.id)
+        gang = gang_for(db, account.id, account.server_id)
         stock = db.execute(text("""SELECT item_key,location,quantity FROM v81_storage_balances
             WHERE gang_id=:gang AND quantity>0 ORDER BY item_key,location"""),
             {"gang": gang["gang_id"]}).mappings().all()
@@ -177,11 +181,16 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
             v.model_id,v.display_name,v.plate,v.health,v.fuel,v.stored,
             CASE WHEN v.stored THEN f.status ELSE 'in_use_by_owner' END AS display_status
             FROM v81_gang_fleet f JOIN owned_vehicles v ON v.id=f.vehicle_id
+            JOIN accounts vehicle_owner ON vehicle_owner.id=v.owner_account_id
+                AND vehicle_owner.server_id=:server
             WHERE f.gang_id=:gang AND f.withdrawn_at IS NULL
-            ORDER BY f.status,f.vehicle_id"""), {"gang": gang["gang_id"]}).mappings().all()
-        custody = db.execute(text("""SELECT account_id,item_key,quantity,issued_by,issued_at,updated_at
-            FROM v81_storage_custody WHERE gang_id=:gang AND quantity>0
-            ORDER BY account_id,item_key"""), {"gang": gang["gang_id"]}).mappings().all()
+            ORDER BY f.status,f.vehicle_id"""), {"gang": gang["gang_id"], "server": account.server_id}).mappings().all()
+        custody = db.execute(text("""SELECT c.account_id,c.item_key,c.quantity,c.issued_by,c.issued_at,c.updated_at
+            FROM v81_storage_custody c
+            JOIN accounts custody_account ON custody_account.id=c.account_id
+                AND custody_account.server_id=:server
+            WHERE c.gang_id=:gang AND c.quantity>0
+            ORDER BY c.account_id,c.item_key"""), {"gang": gang["gang_id"], "server": account.server_id}).mappings().all()
         economy = one(db, "SELECT cash,diamonds,influence FROM v73_gang_economy WHERE gang_id=:gang",
                       gang=gang["gang_id"])
         return {"version": "V81", "gang_id": gang["gang_id"], "rank": gang["rank"],
@@ -193,7 +202,7 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
 
     @app.post("/v81/gangs/store/purchase")
     def v81_purchase(data: PurchaseIn, account=Depends(current_account), db=Depends(db_dep)):
-        gang = gang_for(db, account.id)
+        gang = gang_for(db, account.id, account.server_id)
         require_rank(gang, LEADERSHIP_RANKS)
         item = STORE.get(data.item_key)
         if not item:
@@ -228,7 +237,7 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
 
     @app.post("/v81/gangs/storage/transfer")
     def v81_transfer(data: TransferIn, account=Depends(current_account), db=Depends(db_dep)):
-        gang = gang_for(db, account.id)
+        gang = gang_for(db, account.id, account.server_id)
         require_rank(gang, LEADERSHIP_RANKS)
         if data.source == data.destination:
             raise HTTPException(400, "Source and destination must differ")
@@ -244,9 +253,9 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
 
     @app.post("/v81/gangs/storage/issue")
     def v81_issue(data: IssueIn, account=Depends(current_account), db=Depends(db_dep)):
-        gang = gang_for(db, account.id)
+        gang = gang_for(db, account.id, account.server_id)
         require_rank(gang, LEADERSHIP_RANKS)
-        target = active_target(db, gang["gang_id"], data.account_id)
+        target = active_target(db, gang["gang_id"], data.account_id, account.server_id)
         if data.item_key not in STORE:
             raise HTTPException(404, "Unknown gang asset type")
         change_stock(db, gang["gang_id"], data.item_key, data.location, -data.quantity)
@@ -266,7 +275,7 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
 
     @app.post("/v81/gangs/storage/return")
     def v81_return(data: ReturnIn, account=Depends(current_account), db=Depends(db_dep)):
-        gang = gang_for(db, account.id)
+        gang = gang_for(db, account.id, account.server_id)
         row = one(db, """SELECT quantity FROM v81_storage_custody
             WHERE gang_id=:gang AND account_id=:actor AND item_key=:item""",
             gang=gang["gang_id"], actor=account.id, item=data.item_key)
@@ -291,10 +300,11 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
 
     @app.post("/v81/gangs/storage/reclaim")
     def v81_reclaim(data: ReclaimIn, account=Depends(current_account), db=Depends(db_dep)):
-        gang = gang_for(db, account.id)
+        gang = gang_for(db, account.id, account.server_id)
         require_rank(gang, ("leader", "deputy"))
         if data.item_key not in STORE:
             raise HTTPException(404, "Unknown gang asset type")
+        active_target(db, gang["gang_id"], data.account_id, account.server_id)
         row = one(db, """SELECT quantity FROM v81_storage_custody
             WHERE gang_id=:gang AND account_id=:target AND item_key=:item""",
             gang=gang["gang_id"], target=data.account_id, item=data.item_key)
@@ -321,7 +331,7 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
 
     @app.get("/v81/gangs/assets/movements")
     def v81_movements(limit: int = 50, account=Depends(current_account), db=Depends(db_dep)):
-        gang = gang_for(db, account.id)
+        gang = gang_for(db, account.id, account.server_id)
         rows = db.execute(text("""SELECT id,actor_id,target_id,action,item_key,quantity,
             source,destination,reason,created_at FROM v81_asset_movements
             WHERE gang_id=:gang ORDER BY id DESC LIMIT :limit"""),
@@ -330,7 +340,7 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
 
     @app.post("/v81/gangs/fleet/register")
     def v81_fleet_register(data: FleetRegisterIn, account=Depends(current_account), db=Depends(db_dep)):
-        gang = gang_for(db, account.id)
+        gang = gang_for(db, account.id, account.server_id)
         vehicle = one(db, """SELECT id,owner_account_id,model_id,display_name,plate,stored,
             lease_token,lease_until FROM owned_vehicles WHERE id=:vehicle""", vehicle=data.vehicle_id)
         if not vehicle or int(vehicle["owner_account_id"]) != int(account.id):
@@ -359,21 +369,25 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
 
     @app.post("/v81/gangs/fleet/status")
     def v81_fleet_status(data: FleetStatusIn, account=Depends(current_account), db=Depends(db_dep)):
-        gang = gang_for(db, account.id)
+        gang = gang_for(db, account.id, account.server_id)
         require_rank(gang, FLEET_MANAGEMENT_RANKS)
         row = one(db, """SELECT f.*,v.stored,v.lease_token,v.lease_until FROM v81_gang_fleet f
             JOIN owned_vehicles v ON v.id=f.vehicle_id
+            JOIN accounts vehicle_owner ON vehicle_owner.id=v.owner_account_id
+                AND vehicle_owner.server_id=:server
             WHERE f.gang_id=:gang AND f.vehicle_id=:vehicle AND f.withdrawn_at IS NULL""",
-            gang=gang["gang_id"], vehicle=data.vehicle_id)
+            gang=gang["gang_id"], vehicle=data.vehicle_id, server=account.server_id)
         if not row:
             raise HTTPException(404, "Fleet asset not found")
         now = int(time.time())
         if data.status == "available" and (not bool(row["stored"]) or
             (row["lease_token"] and int(row["lease_until"] or 0) > now)):
             raise HTTPException(409, "Vehicle must be stored and lease-free before becoming available")
-        db.execute(text("""UPDATE v81_gang_fleet SET status=:status,updated_at=:now
+        changed = db.execute(text("""UPDATE v81_gang_fleet SET status=:status,updated_at=:now
             WHERE id=:id AND withdrawn_at IS NULL"""),
             {"status": data.status, "now": now, "id": row["id"]})
+        if changed.rowcount != 1:
+            raise HTTPException(409, "Fleet status changed; refresh and retry")
         log(db, gang["gang_id"], account.id, "fleet_status", "vehicle:" + str(data.vehicle_id),
             1, data.reason, source=str(row["status"]), destination=data.status)
         db.commit()
@@ -381,11 +395,13 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
 
     @app.post("/v81/gangs/fleet/withdraw")
     def v81_fleet_withdraw(data: FleetWithdrawIn, account=Depends(current_account), db=Depends(db_dep)):
-        gang = gang_for(db, account.id)
+        gang = gang_for(db, account.id, account.server_id)
         row = one(db, """SELECT f.*,v.owner_account_id,v.stored,v.lease_token,v.lease_until
             FROM v81_gang_fleet f JOIN owned_vehicles v ON v.id=f.vehicle_id
+            JOIN accounts vehicle_owner ON vehicle_owner.id=v.owner_account_id
+                AND vehicle_owner.server_id=:server
             WHERE f.gang_id=:gang AND f.vehicle_id=:vehicle AND f.withdrawn_at IS NULL""",
-            gang=gang["gang_id"], vehicle=data.vehicle_id)
+            gang=gang["gang_id"], vehicle=data.vehicle_id, server=account.server_id)
         if not row:
             raise HTTPException(404, "Fleet asset not found")
         if int(row["contributor_id"]) != int(account.id):
@@ -395,8 +411,10 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
         now = int(time.time())
         if not bool(row["stored"]) or (row["lease_token"] and int(row["lease_until"] or 0) > now):
             raise HTTPException(409, "Vehicle must be returned to storage and lease-free before withdrawal")
-        db.execute(text("""UPDATE v81_gang_fleet SET status='withdrawn',withdrawn_at=:now,updated_at=:now
+        changed = db.execute(text("""UPDATE v81_gang_fleet SET status='withdrawn',withdrawn_at=:now,updated_at=:now
             WHERE id=:id AND withdrawn_at IS NULL"""), {"now": now, "id": row["id"]})
+        if changed.rowcount != 1:
+            raise HTTPException(409, "Fleet withdrawal already processed; refresh and retry")
         log(db, gang["gang_id"], account.id, "fleet_withdrawal", "vehicle:" + str(data.vehicle_id),
             1, data.reason, source=str(row["status"]), destination="withdrawn")
         db.commit()
