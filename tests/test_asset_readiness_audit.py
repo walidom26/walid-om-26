@@ -284,6 +284,14 @@ class AssetReadinessAuditTests(unittest.TestCase):
             validate_jpeg(bytes.fromhex("ffd8") + bytes(1022) + bytes.fromhex("ffd9"))
 
 
+    def test_city_world_generator_uses_premium_pbr_materials_with_safe_fallbacks(self):
+        world_source = (ROOT / "scripts/world_expansion.gd").read_text(encoding="utf-8")
+        for material_name in ("asphalt_01", "concrete_tile_facade", "pavement_02"):
+            self.assertIn(f"res://assets/materials/external/polyhaven/{material_name}.tres", world_source)
+        self.assertIn("func _load_pbr_material_or_fallback", world_source)
+        self.assertIn("if not ResourceLoader.exists(resource_path):", world_source)
+        self.assertIn("return fallback", world_source)
+
     def test_godot_pbr_material_resources_bind_all_four_2k_maps(self):
         material_root = ROOT / "assets/materials/external/polyhaven"
         expected = {
