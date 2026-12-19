@@ -1439,7 +1439,7 @@ async def admin_action(data: AdminActionIn, actor: Account = Depends(admin_accou
         actor_name = actor_profile.display_name if actor_profile and actor_profile.display_name else str(actor.id)
         target_name = target_profile.display_name if target_profile and target_profile.display_name else str(data.target_account_id)
         admin_label = f"{actor_role} {actor_name}".strip()
-        duration_label = f"{data.duration_seconds // 60} دقيقة" if data.duration_seconds > 0 else "دائم"
+        duration_label = f"{data.duration_seconds // 60} دقيقة" if data.duration_seconds > 0 else ("60 دقيقة" if data.action == "jail" else "دائم")
         reason_label = data.reason.strip()
         action_messages = {
             "jail": f"قام ({admin_label}) بسجن {target_name} لمدة {duration_label} بسبب {reason_label}.",
