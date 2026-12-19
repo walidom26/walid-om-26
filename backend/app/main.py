@@ -2693,8 +2693,12 @@ def auction_buy_now(listing_id:int,account:Account=Depends(current_account),db:S
 
 def _business_accrual_hours(last_collect: int, now: int) -> tuple[int, int]:
     """Return whole elapsed income hours and the next unprocessed timestamp."""
-    if last_collect <= 0 or now <= last_collect:
-        return 0, max(0, last_collect)
+    if last_collect <= 0:
+        # Legacy businesses without a valid clock start accruing from this visit;
+        # never grant an unbounded retroactive balance or leave them stuck forever.
+        return 0, max(0, now)
+    if now <= last_collect:
+        return 0, last_collect
     hours=(now-last_collect)//3600
     if hours <= 0:
         return 0, last_collect
