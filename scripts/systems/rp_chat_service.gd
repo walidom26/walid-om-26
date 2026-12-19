@@ -113,6 +113,8 @@ func show_overhead(target: Node3D, kind: String, text: String) -> void:
     label.no_depth_test = true
     label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    label.text_direction = TextServer.DIRECTION_AUTO
+    label.language = "ar"
     label.modulate = Color("#F5F1E8", 1.0)
     label.position = Vector3(0.0, 2.48, 0.008)
     bubble.add_child(label)
