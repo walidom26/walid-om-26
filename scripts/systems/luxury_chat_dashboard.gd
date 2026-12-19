@@ -360,10 +360,10 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
         else:
             _status.text = str(payload.get("detail", "رفض الخادم الرسالة."))
 
-func _on_world_chat_received(channel: String, account_id: int, message: String) -> void:
+func _on_world_chat_received(channel: String, account_id: int, message: String, sender_name: String) -> void:
     if channel != _selected_channel:
         return
-    _append_message({"sender_account_id":account_id,"sender_name":"لاعب " + str(account_id),"message":message,"channel":channel,"created_at":""})
+    _append_message({"sender_account_id":account_id,"sender_name":sender_name if not sender_name.is_empty() else "لاعب " + str(account_id),"message":message,"channel":channel,"created_at":""})
 
 func _render_messages(items: Array) -> void:
     _clear_messages()
