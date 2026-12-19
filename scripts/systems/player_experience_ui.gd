@@ -1538,7 +1538,6 @@ func _render_friend_list(payload: Dictionary) -> void:
                 reject.pressed.connect(func():
                     var e := ApiClient.remove_friend(int(row.get("id", 0)))
                     if e != OK: _message("تعذر إزالة الطلب: " + str(e))
-                    else: ApiClient.fetch_friends()
                 )
                 actions.add_child(reject)
             continue
@@ -1606,7 +1605,6 @@ func _render_friend_list(payload: Dictionary) -> void:
         remove_button.pressed.connect(func():
             var e := ApiClient.remove_friend(int(row.get("id", 0)))
             if e != OK: _message("تعذر إزالة الصديق: " + str(e))
-            else: ApiClient.fetch_friends()
         )
         actions.add_child(remove_button)
         var block_button := Button.new()
