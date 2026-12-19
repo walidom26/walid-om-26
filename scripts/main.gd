@@ -5001,10 +5001,10 @@ func _process(delta: float) -> void:
 func _on_world_chat_bubble_received(channel: String, account_id: int, message: String, sender_name: String) -> void:
     if channel not in ["general", "nearby"] or sender_name == "سجل الإجراءات" or account_id <= 0 or message.strip_edges().is_empty():
         return
-    var remote: Node3D = remote_players.get(account_id)
-    if is_instance_valid(remote):
+    var speaker: Node3D = player if account_id == ApiClient.current_account_id else remote_players.get(account_id)
+    if is_instance_valid(speaker):
         var decoded := RPChatService.decode_message(message)
-        RPChatService.show_overhead(remote, str(decoded.get("kind", "chat")), str(decoded.get("text", message)))
+        RPChatService.show_overhead(speaker, str(decoded.get("kind", "chat")), str(decoded.get("text", message)))
 
 func _on_live_player_update(account_id: int, position: Vector3, heading: float, animation_state: String = "") -> void:
     if account_id <= 0: return
