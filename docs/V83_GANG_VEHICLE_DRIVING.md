@@ -24,3 +24,5 @@ Vehicle customization, sale, insurance, servicing, impound release and ownership
 
 ## Regression tests
 The V83 suite exercises the real spawn/state/damage/store endpoints, owner revoke, membership removal, competing owner spawn, legal-title preservation and rejection without an owner-confirmed handover.
+
+A delegated driving lease is valid only while the owner, driver and gang owner belong to the same selected server. If the driver moves servers or loses active membership, vehicle state updates are rejected and the legal owner can still revoke the lease.
