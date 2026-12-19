@@ -5395,6 +5395,7 @@ register_v82_gang_fleet_access(app, engine, current_account, db_dep)
 
 # V83: bind owner-confirmed gang dispatch reservations to the real vehicle lease routes.
 from app.v83_gang_vehicle_driving import register_v83_gang_vehicle_driving
+# V83 leases are registered after V82 fleet access so every shared-drive action uses the same server-scoped membership contract.
 register_v83_gang_vehicle_driving(app, engine, current_account, db_dep)
 
 # V82/V83 dispatch and driving lease routes enforce owner consent and selected-server scope.
