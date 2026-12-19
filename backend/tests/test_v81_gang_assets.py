@@ -200,7 +200,7 @@ def test_fleet_contribution_requires_stored_vehicle_and_membership():
 
 
 def test_cross_server_member_assets_and_fleet_are_isolated():
-    gang_id, _, leader, member_id, member = setup_gang()
+    gang_id, leader_id, leader, member_id, member = setup_gang()
     vehicle_id = create_vehicle(member_id, "V81X001")
     registered = client.post("/v81/gangs/fleet/register", headers=member,
         json={"vehicle_id": vehicle_id, "note": "مساهمة قبل تغيير الخادم"})
@@ -211,7 +211,7 @@ def test_cross_server_member_assets_and_fleet_are_isolated():
         db.execute(text("""INSERT INTO v81_storage_custody
             (gang_id,account_id,item_key,quantity,issued_by,issued_at,updated_at)
             VALUES(:gang,:member,'gang_outfit',1,:leader,:now,:now)"""),
-            {"gang": gang_id, "member": member_id, "leader": int(leader["account_id"]) if "account_id" in leader else member_id, "now": now})
+            {"gang": gang_id, "member": member_id, "leader": leader_id, "now": now})
         db.execute(text("UPDATE accounts SET server_id='secondary' WHERE id=:id"), {"id": member_id})
         db.commit()
 
