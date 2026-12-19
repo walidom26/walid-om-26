@@ -82,6 +82,7 @@ var active_interior_role := ""
 ## Online building entry waits for the authoritative room-access response.
 var pending_landmark: Dictionary = {}
 var pending_landmark_access := false
+var pending_gang_facility_door_keys: Array[String] = []
 var delivery_active := false
 var delivery_target := Vector3(62, 0, -28)
 var delivery_started_at := 0.0
@@ -323,6 +324,7 @@ func _setup_interaction_zones() -> void:
     _create_city_parking_markers()
     _create_vehicle_market_markers()
     _build_gang_territory_zones()
+    _create_gang_facility_door_markers()
 
 func _create_city_marker(zone_id: String, title: String, action: String, position: Vector3,
         payload: Dictionary = {}, marker_color: Color = Color("#F2C94C"), icon: String = "E",
@@ -361,6 +363,41 @@ func _create_city_marker(zone_id: String, title: String, action: String, positio
         zone.add_child(pad)
         zone.add_to_group("wise_city_parking_markers")
     return zone
+
+func _create_gang_facility_door_markers() -> void:
+    var titles := {
+        "hq_entry":"باب المقر الرئيسي",
+        "briefing":"باب قاعة الاجتماعات",
+        "garage":"باب مرآب العصابة",
+        "armory":"باب مستودع العتاد",
+        "vault":"باب الخزينة المحمية",
+        "command_room":"باب غرفة القيادة"
+    }
+    for door in get_tree().get_nodes_in_group("gang_facility_door"):
+        if not is_instance_valid(door) or bool(door.get_meta("v84_marker_created", false)):
+            continue
+        var facility_key := str(door.get_meta("facility_key", ""))
+        var door_key := str(door.get_meta("door_key", ""))
+        var hq_no := int(door.get_meta("hq_no", 0))
+        var room_no := int(door.get_meta("room_no", 0))
+        if facility_key.is_empty() or door_key.is_empty() or hq_no <= 0 or room_no <= 0:
+            continue
+        var marker_offset: Vector3 = door.get_meta("marker_offset", Vector3(0, 0, 1.5))
+        var marker_position := door.global_position + marker_offset
+        var payload := {
+            "facility_key":facility_key,
+            "door_key":door_key,
+            "hq_no":hq_no,
+            "room_no":room_no
+        }
+        var marker := _create_city_marker(
+            "GangFacilityDoor_%02d_%02d_%s" % [hq_no, room_no, door_key],
+            str(titles.get(facility_key, "باب مرفق العصابة")),
+            "gang_facility_door", marker_position, payload,
+            Color("#D4AF37"), "E", false, 2.4, door.get_parent())
+        if marker != null:
+            door.set_meta("v84_marker_created", true)
+
 
 func _create_city_entry_markers() -> void:
     var catalog_path := "res://data/city_venues_catalog.json"
@@ -502,6 +539,21 @@ func _build_gang_territory_zones() -> void:
             zone.set("zone_id", StringName("gang_turf_" + key))
 
 func _on_interaction_zone_activated(zone_id: StringName, action_key: StringName, payload: Dictionary) -> void:
+    if action_key == &"gang_facility_door":
+        var facility_key := str(payload.get("facility_key", ""))
+        var door_key := str(payload.get("door_key", ""))
+        var hq_no := int(payload.get("hq_no", 0))
+        var room_no := int(payload.get("room_no", 0))
+        if facility_key.is_empty() or door_key.is_empty():
+            _set_status("هذا الباب لا يملك معرّف صلاحية صالحاً.")
+            return
+        var request_error: Error = ApiClient.authorize_v84_gang_door(facility_key, door_key)
+        if request_error != OK:
+            _set_status("تعذر طلب فتح الباب من الخادم: " + str(request_error))
+        else:
+            pending_gang_facility_door_keys.append("%d:%d:%s" % [hq_no, room_no, door_key])
+            _set_status("جارٍ التحقق من صلاحية الدخول إلى المرفق...")
+        return
     if action_key == &"landmark_entry":
         var target_position: Vector3 = payload.get("position", Vector3.ZERO)
         _request_enter_landmark(str(payload.get("name", "المبنى")), str(payload.get("role", "")), target_position)
@@ -2011,6 +2063,11 @@ func _on_gang_hq_exit_requested() -> void:
 func _on_api_request_finished(operation: String, success: bool, payload: Dictionary) -> void:
     if is_instance_valid(ems_hospital): ems_hospital.call("handle_api_result", operation, success, payload)
     if not success:
+        if operation == "v84_door_authorize":
+            if not pending_gang_facility_door_keys.is_empty():
+                pending_gang_facility_door_keys.pop_front()
+            _set_status("رفض الخادم فتح الباب: " + str(payload.get("detail", "تعذر التحقق من الصلاحية")))
+            return
         if operation == "v73_gang_hq_enter":
             if is_instance_valid(world_expansion): world_expansion.call("finish_gang_hq_entry")
             _set_status("لا يمكنك دخول مقر العصابة: " + str(payload.get("detail", "تحقق من عضويتك واتصالك")))
@@ -2043,6 +2100,34 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         _online_feedback("فشل " + operation + ": " + str(payload.get("detail", payload)))
         return
     match operation:
+        "v84_door_authorize":
+            var pending_key := ""
+            if not pending_gang_facility_door_keys.is_empty():
+                pending_key = pending_gang_facility_door_keys.pop_front()
+            var response_key := "%d:%d:%s" % [
+                int(payload.get("hq_no", 0)), int(payload.get("room_no", 0)), str(payload.get("door_key", ""))]
+            if pending_key.is_empty() or pending_key != response_key:
+                _set_status("تم تجاهل استجابة باب لا تطابق طلب الدخول الحالي.")
+                return
+            if not bool(payload.get("allowed", false)):
+                _set_status("تم رفض الدخول إلى %s: %s" % [
+                    str(payload.get("facility_key", "المرفق")),
+                    str(payload.get("decision", "صلاحية غير كافية"))])
+                return
+            var opened := false
+            for door in get_tree().get_nodes_in_group("gang_facility_door"):
+                if not is_instance_valid(door):
+                    continue
+                if (
+                    int(door.get_meta("hq_no", 0)) == int(payload.get("hq_no", 0))
+                    and int(door.get_meta("room_no", 0)) == int(payload.get("room_no", 0))
+                    and str(door.get_meta("door_key", "")) == str(payload.get("door_key", ""))
+                ):
+                    if door.has_method("open_authorized"):
+                        door.call("open_authorized")
+                        opened = true
+                    break
+            _set_status("تم اعتماد الدخول وفتح الباب." if opened else "تم اعتماد الدخول، لكن باب المرفق غير موجود في المشهد.")
         "v73_gang_hq_enter":
             var destination: Dictionary = payload.get("destination", {}) if payload.get("destination", {}) is Dictionary else {}
             var hq_no := int(destination.get("hq_no", 0))

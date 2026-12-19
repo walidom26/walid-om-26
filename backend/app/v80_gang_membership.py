@@ -9,7 +9,7 @@ import time
 
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 from sqlalchemy.exc import IntegrityError
 
 
@@ -59,6 +59,10 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
             severity VARCHAR(12) NOT NULL DEFAULT 'normal',
             status VARCHAR(12) NOT NULL DEFAULT 'active',
             created_at INTEGER NOT NULL, resolved_at INTEGER)"""))
+        member_columns = {column["name"] for column in inspect(conn).get_columns("v24_gang_members")}
+        if "membership_generation" not in member_columns:
+            conn.execute(text("""ALTER TABLE v24_gang_members
+                ADD COLUMN membership_generation INTEGER NOT NULL DEFAULT 0"""))
         now = int(time.time())
         conn.execute(text("""UPDATE v24_gang_invites SET status='expired'
             WHERE status='pending' AND expires_at<=:now"""), {"now": now})
@@ -204,24 +208,35 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
     def v80_accept_invite(data: InviteDecisionIn, account=Depends(current_account), db=Depends(db_dep)):
         if one(db, "SELECT 1 FROM v24_gang_members WHERE account_id=:actor AND active=1", actor=account.id):
             raise HTTPException(409, "Already in a gang")
-        now = int(time.time())
+        previous_membership = one(db, """SELECT joined_at,membership_generation
+            FROM v24_gang_members WHERE account_id=:actor""", actor=account.id)
+        # A dedicated generation counter, not wall-clock seconds, identifies
+        # each membership tenure and invalidates grants from all prior tenures.
+        request_now = int(time.time())
+        membership_joined_at = request_now
+        membership_generation = 0
+        if previous_membership:
+            membership_joined_at = max(request_now, int(previous_membership["joined_at"]) + 1)
+            membership_generation = int(previous_membership["membership_generation"]) + 1
         invite = one(db, """SELECT * FROM v24_gang_invites
             WHERE id=:id AND invitee_id=:actor AND status='pending' AND expires_at>:now""",
-            id=data.invite_id, actor=account.id, now=now)
+            id=data.invite_id, actor=account.id, now=request_now)
         if not invite:
             raise HTTPException(404, "Pending invitation not found")
         claimed = db.execute(text("""UPDATE v24_gang_invites SET status='accepted'
             WHERE id=:id AND invitee_id=:actor AND status='pending' AND expires_at>:now"""),
-            {"id": data.invite_id, "actor": account.id, "now": now})
+            {"id": data.invite_id, "actor": account.id, "now": request_now})
         if claimed.rowcount != 1:
             raise HTTPException(409, "Invitation was already processed")
         membership = db.execute(text("""INSERT INTO v24_gang_members
-            (gang_id,account_id,rank,joined_at,active)
-            VALUES(:gang,:actor,'member',:now,1)
+            (gang_id,account_id,rank,joined_at,active,membership_generation)
+            VALUES(:gang,:actor,'member',:now,1,:generation)
             ON CONFLICT(account_id) DO UPDATE SET gang_id=excluded.gang_id,
-                rank='member',joined_at=excluded.joined_at,active=1
+                rank='member',joined_at=excluded.joined_at,active=1,
+                membership_generation=excluded.membership_generation
             WHERE v24_gang_members.active=0"""),
-            {"gang": invite["gang_id"], "actor": account.id, "now": now})
+            {"gang": invite["gang_id"], "actor": account.id,
+             "now": membership_joined_at, "generation": membership_generation})
         if membership.rowcount != 1:
             raise HTTPException(409, "Account membership changed; invitation cannot be accepted")
         db.execute(text("""UPDATE v24_gang_invites SET status='cancelled'
