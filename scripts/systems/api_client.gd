@@ -1637,9 +1637,9 @@ func fetch_v80_gang_audit(limit: int = 50) -> Error:
 func fetch_v73_gang_active_activity() -> Error:
     return _send("v73_gang_active_activity", "/v73/gangs/activities/active", HTTPClient.METHOD_GET, {}, true)
 
+# Backward-compatible method name; all rank changes now use audited V80 authority.
 func change_v73_gang_rank(account_id: int, rank: String) -> Error:
-    if account_id <= 0 or not rank in ["leader", "deputy", "captain", "coordinator", "warrior", "recruit"]: return ERR_INVALID_PARAMETER
-    return _send("v73_gang_rank_change", "/v73/gangs/members/rank", HTTPClient.METHOD_POST, {"account_id":account_id,"rank":rank}, true)
+    return set_v80_gang_member_rank(account_id, rank)
 
 
 # V53 player-owned businesses and staff management.
