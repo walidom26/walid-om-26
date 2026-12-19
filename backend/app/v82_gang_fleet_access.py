@@ -192,22 +192,24 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep):
             raise HTTPException(409, "Fleet access grant changed; refresh and retry")
         now = int(time.time())
         active_driver = one(db, """SELECT vehicle_id FROM v83_gang_driver_leases
-            WHERE key_id=:key AND status='active' LIMIT 1""", key=data.key_id)
+            WHERE key_id=:key AND status='active' LIMIT 1""" + lock_suffix, key=data.key_id)
         changed = db.execute(text("""UPDATE v82_gang_vehicle_keys SET status='revoked',revoked_at=:now
             WHERE id=:key AND status='active'"""), {"now":now,"key":data.key_id})
         if changed.rowcount != 1:
             raise HTTPException(409, "Fleet access grant changed; refresh and retry")
-        db.execute(text("""UPDATE v83_gang_driver_leases SET status='revoked',ended_at=:now,end_reason=:reason
+        lease_changed = db.execute(text("""UPDATE v83_gang_driver_leases SET status='revoked',ended_at=:now,end_reason=:reason
             WHERE key_id=:key AND status='active'"""),
             {"now":now,"reason":data.reason.strip(),"key":data.key_id})
+        if active_driver and lease_changed.rowcount != 1:
+            raise HTTPException(409, "Delegated driver lease changed during revocation")
         db.execute(text("""UPDATE v82_gang_fleet_bookings SET status='revoked',released_at=:now,
             release_reason=:reason WHERE key_id=:key
             AND status IN ('reserved','handover_confirmed','active_driving')"""),
             {"now":now,"reason":data.reason.strip(),"key":data.key_id})
         if active_driver:
             stored = db.execute(text("""UPDATE owned_vehicles SET stored=1,locked=1,lease_token=NULL,
-                lease_until=0,last_state_at=0 WHERE id=:vehicle"""),
-                {"vehicle":active_driver["vehicle_id"]})
+                lease_until=0,last_state_at=0 WHERE id=:vehicle AND owner_account_id=:owner"""),
+                {"vehicle":active_driver["vehicle_id"],"owner":account.id})
             if stored.rowcount != 1:
                 raise HTTPException(409, "Vehicle state changed while revoking shared driving")
         log(db, gang["gang_id"], account.id, "fleet_access_revoked", int(key["vehicle_id"]), data.reason)
@@ -305,10 +307,12 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep):
             raise HTTPException(409, "Dispatch reservation changed; refresh and retry")
         now = int(time.time())
         active_driver = one(db, """SELECT vehicle_id FROM v83_gang_driver_leases
-            WHERE booking_id=:booking AND status='active' LIMIT 1""", booking=data.booking_id)
-        db.execute(text("""UPDATE v83_gang_driver_leases SET status='released',ended_at=:now,end_reason=:reason
+            WHERE booking_id=:booking AND status='active' LIMIT 1""" + lock_suffix, booking=data.booking_id)
+        lease_changed = db.execute(text("""UPDATE v83_gang_driver_leases SET status='released',ended_at=:now,end_reason=:reason
             WHERE booking_id=:booking AND status='active'"""),
             {"now":now,"reason":data.reason.strip() or "released","booking":data.booking_id})
+        if active_driver and lease_changed.rowcount != 1:
+            raise HTTPException(409, "Delegated driver lease changed during release")
         changed = db.execute(text("""UPDATE v82_gang_fleet_bookings SET status='released',
             released_at=:now,release_reason=:reason WHERE id=:id
             AND status IN ('reserved','handover_confirmed','active_driving')"""),
@@ -316,9 +320,11 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep):
         if changed.rowcount != 1:
             raise HTTPException(409, "Dispatch reservation changed; refresh and retry")
         if active_driver:
-            db.execute(text("""UPDATE owned_vehicles SET stored=1,locked=1,lease_token=NULL,
-                lease_until=0,last_state_at=0 WHERE id=:vehicle"""),
-                {"vehicle":active_driver["vehicle_id"]})
+            stored = db.execute(text("""UPDATE owned_vehicles SET stored=1,locked=1,lease_token=NULL,
+                lease_until=0,last_state_at=0 WHERE id=:vehicle AND owner_account_id=:owner"""),
+                {"vehicle":active_driver["vehicle_id"],"owner":account.id})
+            if stored.rowcount != 1:
+                raise HTTPException(409, "Vehicle ownership or state changed during release")
         log(db, gang["gang_id"], account.id, "fleet_dispatch_released", int(booking["vehicle_id"]),
             data.reason or "إنهاء تصريح الحجز")
         db.commit()
