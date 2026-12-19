@@ -1,24 +1,25 @@
-"""World contract: ten gang HQ properties, with six primary six-room hubs."""
+"""World contract: exactly six physical gang HQs, each with six private rooms."""
 import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_world_catalog_contains_ten_gang_headquarters_properties():
+def test_world_catalog_contains_six_gang_headquarters():
     catalog = json.loads((ROOT / "data/city_venues_catalog.json").read_text(encoding="utf-8"))
     hqs = [v for v in catalog["venues"] if v.get("category") == "gang_headquarters"]
-    assert [v["id"] for v in hqs] == [f"gang_hq_{i:02d}" for i in range(1, 11)]
+    assert [v["id"] for v in hqs] == [f"gang_hq_{i:02d}" for i in range(1, 7)]
 
 
 def test_world_builder_creates_six_room_anchors_per_primary_hq():
     source = (ROOT / "scripts/world_expansion.gd").read_text(encoding="utf-8")
-    assert "_create_ten_gang_headquarters()" in source
-    assert "func _create_ten_gang_headquarters()" in source
+    assert "_create_six_gang_headquarters()" in source
+    assert "func _create_six_gang_headquarters()" in source
     assert "func _create_gang_room_routing_anchors(hq: Node3D, venue_id: String)" in source
     assert "for room_no in range(1, 7)" in source
-    assert 'hq.set_meta("private_room_count", 6 if is_primary else 0)' in source
-    assert 'if is_primary:' in source and '"role":"satellite"' in source
+    assert 'hq.set_meta("hq_id", hq_no)' in source
+    assert 'hq.set_meta("gang_capacity", 6)' in source
+    assert 'hq.set_meta("private_room_count", 6)' in source
 
 def test_private_rooms_have_real_interior_and_entry_exit_runtime():
     source = (ROOT / "scripts/world_expansion.gd").read_text(encoding="utf-8")
