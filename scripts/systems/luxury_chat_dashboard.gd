@@ -309,6 +309,8 @@ func _append_message(item: Dictionary) -> void:
     var rank := int(item.get("rank", 0))
     if _selected_channel == "buy_sell":
         tint = Color("#F2C94C")
+    elif _selected_channel == "gang":
+        tint = Color("#B22222")
     elif _selected_channel == "emergency":
         tint = Color("#FF963D")
     elif _selected_channel == "staff":
