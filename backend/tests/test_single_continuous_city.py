@@ -77,7 +77,9 @@ def test_exactly_three_capture_territories_and_six_gang_headquarters():
     assert 'hq.set_meta("gang_capacity", 6)' in hq_builder
     assert 'hq.set_meta("private_room_count", 6)' in hq_builder
     assert 'hq.add_to_group("gang_headquarters")' in hq_builder
-    assert 'hq.set_meta("private_room_count", 6 if is_primary else 0)' in hq_builder
+    assert 'hq.set_meta("private_room_count", 6)' in hq_builder
+    assert 'hq.set_meta("gang_hq_role", "primary")' in hq_builder
+    assert "is_primary" not in hq_builder
     assert 'func _build_gang_territory_zones()' in main
 
 
