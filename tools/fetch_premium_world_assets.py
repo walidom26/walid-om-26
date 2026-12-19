@@ -241,7 +241,47 @@ def install_environment(record: dict) -> dict:
     atomic_write(target, data)
     return {**record, "bytes": len(data), "sha256": sha256(data), "status": "downloaded"}
 
+def validate_inventory() -> None:
+    expected_counts = {
+        "additional_vehicle_models": 3,
+        "premium_building_models": 2,
+        "world_detail_models": 2,
+    }
+    actual_counts = {
+        category: sum(item["category"] == category for item in MODELS)
+        for category in expected_counts
+    }
+    if actual_counts != expected_counts:
+        raise ValueError(f"premium model inventory mismatch: {actual_counts}")
+    if len({item["source_key"] for item in MODELS}) != len(MODELS):
+        raise ValueError("duplicate immutable Mint source key")
+    for item in MODELS:
+        if item["license"] != "CC0-1.0" or urllib.parse.urlparse(item["url"]).hostname != "cdn.mint.gg":
+            raise ValueError(f"unapproved model source or license: {item['id']}")
+        if item["url"].rsplit("/", 1)[-1] != item["source_key"] or item["bytes"] <= 0:
+            raise ValueError(f"invalid immutable model record: {item['id']}")
+    expected_materials = {"asphalt_01", "concrete_tile_facade", "pavement_02"}
+    if len(TEXTURES) != 12:
+        raise ValueError(f"expected 12 PBR maps, found {len(TEXTURES)}")
+    material_map_sets = {}
+    for asset_id, url, source_page in TEXTURES:
+        material_id = source_page.rsplit("/", 1)[-1]
+        material_map_sets.setdefault(material_id, set()).add(asset_id.removeprefix(material_id + "_"))
+        if urllib.parse.urlparse(url).hostname != "dl.polyhaven.org" or not asset_id.endswith("_2k"):
+            raise ValueError(f"unapproved PBR map record: {asset_id}")
+    expected_maps = {"diff_2k", "nor_gl_2k", "rough_2k", "ao_2k"}
+    if set(material_map_sets) != expected_materials or any(maps != expected_maps for maps in material_map_sets.values()):
+        raise ValueError(f"incomplete PBR map sets: {material_map_sets}")
+    if len(ENVIRONMENTS) != 2 or any(
+        item["license"] != "CC0-1.0"
+        or urllib.parse.urlparse(item["url"]).hostname != "dl.polyhaven.org"
+        or not item["url"].endswith(".exr")
+        for item in ENVIRONMENTS
+    ):
+        raise ValueError("invalid or incomplete CC0 sky environment inventory")
+
 def install() -> dict:
+    validate_inventory()
     model_results = [install_model(item) for item in MODELS]
     texture_results = [
         install_image(asset_id, url, source_page, f"assets/textures/external/polyhaven/{asset_id}.jpg")
