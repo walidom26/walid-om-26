@@ -83,37 +83,53 @@ def has_delegated_vehicle_history(db, row, account_id: int, server_id: str) -> b
 
 
 def authorize_vehicle_lease(db, row, account_id: int, lease_token: str, now: int, server_id: str):
-    if row is None or row.stored or not row.lease_token or row.lease_until <= now:
+    if row is None or row.stored or not row.lease_token:
         return None
     if not hmac.compare_digest(str(row.lease_token), str(lease_token)):
         return None
     if int(row.owner_account_id) == int(account_id):
-        return "owner"
+        if row.lease_until > now:
+            return "owner"
+        row.stored = True
+        row.locked = True
+        row.lease_token = None
+        row.lease_until = 0
+        row.last_state_at = 0
+        db.commit()
+        return None
     token_hash = hashlib.sha256(lease_token.encode("utf-8")).hexdigest()
     lease = _one(db, """SELECT l.*,b.status AS booking_status,b.expires_at AS booking_expires,
         b.driver_id AS booking_driver,b.owner_id AS booking_owner,b.key_id AS booking_key,
         k.status AS key_status,k.owner_id AS key_owner,k.grantee_id AS key_driver,
         f.status AS fleet_status,f.withdrawn_at,m.active AS member_active,
-        v.owner_account_id AS current_owner
+        v.owner_account_id AS current_owner,
+        driver_account.server_id AS driver_server,owner_account.server_id AS owner_server,
+        gang_owner.server_id AS gang_server
         FROM v83_gang_driver_leases l
         JOIN v82_gang_fleet_bookings b ON b.id=l.booking_id
-        JOIN v82_gang_vehicle_keys k ON k.id=l.key_id
-        JOIN v81_gang_fleet f ON f.gang_id=l.gang_id AND f.vehicle_id=l.vehicle_id
-        JOIN v24_gang_members m ON m.gang_id=l.gang_id AND m.account_id=l.driver_id
+        LEFT JOIN v82_gang_vehicle_keys k ON k.id=l.key_id
+        LEFT JOIN v81_gang_fleet f ON f.gang_id=l.gang_id AND f.vehicle_id=l.vehicle_id
+        LEFT JOIN v24_gang_members m ON m.gang_id=l.gang_id AND m.account_id=l.driver_id
         JOIN owned_vehicles v ON v.id=l.vehicle_id
         JOIN accounts driver_account ON driver_account.id=l.driver_id
         JOIN accounts owner_account ON owner_account.id=l.owner_id
         JOIN v24_gangs g ON g.id=l.gang_id
         JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
         WHERE l.vehicle_id=:vehicle AND l.driver_id=:driver AND l.lease_token_hash=:token
-            AND l.status='active' AND m.active=1
-            AND driver_account.server_id=:server AND owner_account.server_id=:server
-            AND gang_owner.server_id=:server""",
-        vehicle=row.id, driver=account_id, token=token_hash, server=server_id)
+            AND l.status='active'""",
+        vehicle=row.id, driver=account_id, token=token_hash)
     if not lease:
+        row.stored = True
+        row.locked = True
+        row.lease_token = None
+        row.lease_until = 0
+        row.last_state_at = 0
+        db.commit()
         return None
     valid = (
-        lease["booking_status"] == "active_driving"
+        row.lease_until > now
+        and int(lease["expires_at"]) > now
+        and lease["booking_status"] == "active_driving"
         and int(lease["booking_driver"]) == int(account_id)
         and int(lease["booking_owner"]) == int(row.owner_account_id)
         and int(lease["booking_key"]) == int(lease["key_id"])
@@ -123,54 +139,28 @@ def authorize_vehicle_lease(db, row, account_id: int, lease_token: str, now: int
         and int(lease["key_driver"]) == int(account_id)
         and lease["fleet_status"] == "available"
         and lease["withdrawn_at"] is None
-        and bool(lease["member_active"])
+        and int(lease["member_active"] or 0) == 1
         and int(lease["current_owner"]) == int(row.owner_account_id)
         and int(lease["owner_id"]) == int(row.owner_account_id)
-        and int(lease["expires_at"]) > now
+        and str(lease["driver_server"]) == str(server_id)
+        and str(lease["owner_server"]) == str(server_id)
+        and str(lease["gang_server"]) == str(server_id)
     )
     if not valid:
-        close_shared_vehicle_lease(db, row, int(lease["booking_id"]), "revoked",
-            "access, membership, fleet state or lease validation failed", now)
+        expired = (
+            row.lease_until <= now
+            or int(lease["expires_at"]) <= now
+            or int(lease["booking_expires"]) <= now
+        )
+        close_shared_vehicle_lease(
+            db, row, int(lease["booking_id"]),
+            "expired" if expired else "revoked",
+            "delegated driving authorization expired or no longer matches membership/server/fleet state",
+            now,
+        )
         db.commit()
         return None
     return "driver"
-
-
-def refresh_shared_vehicle_lease(db, row, lease_token: str, now: int):
-    token_hash = hashlib.sha256(lease_token.encode("utf-8")).hexdigest()
-    lease = _one(db, """SELECT booking_id,driver_id FROM v83_gang_driver_leases
-        WHERE vehicle_id=:vehicle AND lease_token_hash=:token AND status='active'""",
-        vehicle=row.id,token=token_hash)
-    if not lease:
-        raise HTTPException(409, "Delegated driving lease has been revoked")
-    changed = db.execute(text("""UPDATE v83_gang_driver_leases SET expires_at=:expires
-        WHERE vehicle_id=:vehicle AND lease_token_hash=:token AND status='active'"""),
-        {"expires":now+90,"vehicle":row.id,"token":token_hash})
-    if changed.rowcount != 1:
-        raise HTTPException(409, "Delegated driving lease has been revoked")
-    booking_changed = db.execute(text("""UPDATE v82_gang_fleet_bookings SET expires_at=:expires
-        WHERE id=:booking AND status='active_driving' AND driver_id=:driver"""),
-        {"expires":now+90,"booking":lease["booking_id"],"driver":lease["driver_id"]})
-    if booking_changed.rowcount != 1:
-        raise HTTPException(409, "Delegated dispatch booking is no longer active")
-
-
-def close_shared_vehicle_lease(db, row, booking_id: int, status: str, reason: str, now: int):
-    lease_changed = db.execute(text("""UPDATE v83_gang_driver_leases SET status=:status,ended_at=:now,end_reason=:reason
-        WHERE booking_id=:booking AND status='active'"""),
-        {"status":status,"now":now,"reason":reason[:180],"booking":booking_id})
-    db.execute(text("""UPDATE v82_gang_fleet_bookings SET status=:booking_status,
-        released_at=:now,release_reason=:reason WHERE id=:booking AND status='active_driving'"""),
-        {"booking_status":"revoked" if status=="revoked" else "released",
-         "now":now,"reason":reason[:180],"booking":booking_id})
-    if lease_changed.rowcount != 1:
-        raise HTTPException(409, "Delegated lease was already closed or changed concurrently")
-    if row is not None and not row.stored:
-        row.stored = True
-        row.locked = True
-        row.lease_token = None
-        row.lease_until = 0
-        row.last_state_at = 0
 
 
 def register_v83_gang_vehicle_driving(app, engine, current_account, db_dep):
