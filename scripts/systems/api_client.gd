@@ -16,6 +16,7 @@ const CONFIG_PATH := "user://wise_city_connection.cfg"
 var api_base_url := ""
 var access_token := ""
 var global_access_token := ""
+var current_account_id := 0
 var _http: HTTPRequest
 var _pending_operation := ""
 var _request_queue: Array[Dictionary] = []
@@ -906,6 +907,8 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
             parsed = response_json.data
     var payload: Dictionary = parsed if parsed is Dictionary else ({"items":parsed} if parsed is Array else {"detail":"Invalid server response"})
     var success := result == HTTPRequest.RESULT_SUCCESS and response_code >= 200 and response_code < 300
+    if success and _pending_operation == "profile":
+        current_account_id = int(payload.get("account_id", 0))
     if success and _pending_operation in ["login", "register"] and payload.has("access_token"):
         stop_world_session()
         global_access_token = str(payload.access_token)
