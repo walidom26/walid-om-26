@@ -50,3 +50,5 @@ V81 extends the existing V73 gang store instead of creating a second, disconnect
 The V81 regression suite covers treasury debit and inventory credit, location transfer, member issue/return, leadership reclaim, aggregate synchronization with V73, stock underflow, rank authorization, old-route shutdown, owner consent, duplicate fleet registration, maintenance state, storage/lease safety and non-member denial.
 
 CI also runs the preceding V73, V76, V77, V78, V79 and V80 suites. A green targeted test does not by itself prove a complete backend-suite pass, Godot runtime compatibility, multiplayer fleet spawning, production database migration or Android-device behavior.
+
+Every asset operation is scoped to the actor's selected server. Members, custody entries and fleet vehicles belonging to another server are not listed or manageable from this server.
