@@ -256,34 +256,47 @@ def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
 
     if room_coordinates is None:
         if db.get_bind().dialect.name == "sqlite":
-            # Claim the first free room in one atomic statement. Returning the
-            # coordinates directly avoids stale ORM identity-map snapshots.
-            claim = db.execute(
-                text("""
-                    UPDATE v64_gang_rooms
-                    SET gang_id=:gang_id, assigned_at=:assigned_at
-                    WHERE id = (
-                        SELECT id FROM v64_gang_rooms
-                        WHERE gang_id IS NULL
-                        ORDER BY hq_id, room_no
-                        LIMIT 1
+            # Select a candidate, then claim it with a conditional UPDATE.
+            # Do not rely on SQLite UPDATE ... RETURNING: in the CI SQLAlchemy
+            # session it repeatedly surfaced the first row despite returning
+            # a row. A rowcount-checked UPDATE plus a scalar SELECT keeps the
+            # claim inside this transaction and avoids ORM identity-map state.
+            for _attempt in range(36):
+                candidate_id = db.scalar(
+                    select(GangRoom.id)
+                    .where(GangRoom.gang_id.is_(None))
+                    .order_by(GangRoom.hq_id, GangRoom.room_no)
+                    .limit(1)
+                )
+                if candidate_id is None:
+                    break
+                rooms_table = GangRoom.__table__
+                claim = db.execute(
+                    rooms_table.update()
+                    .where(
+                        rooms_table.c.id == candidate_id,
+                        rooms_table.c.gang_id.is_(None),
                     )
-                    AND gang_id IS NULL
-                    RETURNING hq_id, room_no
-                """),
-                {"gang_id": gang_id, "assigned_at": int(time.time())},
-            ).mappings().first()
-            if claim is not None:
-                room_coordinates = (int(claim["hq_id"]), int(claim["room_no"]))
-            else:
-                # A concurrent request may have assigned this gang while this
-                # transaction waited for SQLite's writer lock.
+                    .values(gang_id=gang_id, assigned_at=int(time.time()))
+                    .execution_options(synchronize_session=False)
+                )
+                if claim.rowcount == 1:
+                    coordinates = db.execute(
+                        select(rooms_table.c.hq_id, rooms_table.c.room_no)
+                        .where(rooms_table.c.id == candidate_id)
+                    ).first()
+                    if coordinates is not None:
+                        room_coordinates = (int(coordinates[0]), int(coordinates[1]))
+                        break
+
+            if room_coordinates is None:
                 db.expire_all()
                 room = db.scalar(select(GangRoom).where(GangRoom.gang_id == gang_id))
                 if room is not None:
                     room_coordinates = (int(room.hq_id), int(room.room_no))
                 else:
                     raise HTTPException(409, "All 36 gang rooms are occupied; no duplicate room can be assigned")
+
         else:
             # PostgreSQL uses row-level locking and SKIP LOCKED so concurrent
             # allocators claim distinct rooms without waiting on one another.
