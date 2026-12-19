@@ -137,7 +137,7 @@ def test_training_and_activity_rewards_are_server_timed_and_single_claim():
 
 def test_store_spend_requires_funds_and_daily_reward_is_24_hour_limited():
     account_id, headers = create_gang("three")
-    denied = client.post("/v73/gangs/store/purchase", headers=headers, json={"item_key":"gang_outfit"})
+    denied = client.post("/v81/gangs/store/purchase", headers=headers, json={"item_key":"gang_outfit"})
     assert denied.status_code == 409
     first = client.post("/v73/gangs/daily/claim", headers=headers)
     assert first.status_code == 200
@@ -255,7 +255,7 @@ def test_vault_deposit_store_purchase_and_direct_withdrawal_is_disabled():
     deposit = client.post("/v73/gangs/vault/deposit", headers=headers, json={"amount": 2000})
     assert deposit.status_code == 200, deposit.text
     assert deposit.json()["personal_cash"] == 500
-    purchase = client.post("/v73/gangs/store/purchase", headers=headers,
+    purchase = client.post("/v81/gangs/store/purchase", headers=headers,
                            json={"item_key": "gang_outfit", "quantity": 1})
     assert purchase.status_code == 200, purchase.text
     assert purchase.json()["charged"]["cash"] == 1200
