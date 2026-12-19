@@ -2212,7 +2212,7 @@ async def world_socket(websocket: WebSocket, room: str):
                     dest=live_world.by_account.get(target)
                     if dest: await live_world.send(dest[1],event)
                     await live_world.send(websocket,event)
-                elif channel=="nearby":
+                elif channel in {"nearby","general"}:
                     origin=current.get("state")
                     def near(_aid,entry):
                         other=entry.get("state")
@@ -2630,7 +2630,7 @@ def get_chat_messages(channel: str = "general", account: Account = Depends(curre
             ChatMessage.channel == "private", Account.server_id == account.server_id,
             ((ChatMessage.sender_account_id == account.id) | (ChatMessage.recipient_account_id == account.id))
         ).order_by(ChatMessage.id.desc()).limit(50)).all()
-    elif channel == "nearby":
+    elif channel in {"nearby", "general"}:
         own_position = db.get(PlayerState, account.id)
         if not own_position:
             return {"items": []}
@@ -2638,7 +2638,7 @@ def get_chat_messages(channel: str = "general", account: Account = Depends(curre
         rows = db.scalars(select(ChatMessage).join(PlayerState, PlayerState.account_id == ChatMessage.sender_account_id).join(
             Account, Account.id == ChatMessage.sender_account_id
         ).where(
-            ChatMessage.channel == "nearby", Account.server_id == account.server_id, ChatMessage.created_at >= recent_cutoff,
+            ChatMessage.channel == channel, Account.server_id == account.server_id, ChatMessage.created_at >= recent_cutoff,
             ((PlayerState.x - own_position.x) * (PlayerState.x - own_position.x) + (PlayerState.z - own_position.z) * (PlayerState.z - own_position.z)) <= 1225.0,
             PlayerState.y.between(own_position.y - 12.0, own_position.y + 12.0)
         ).order_by(ChatMessage.id.desc()).limit(50)).all()
