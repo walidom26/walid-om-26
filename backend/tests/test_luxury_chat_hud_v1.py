@@ -17,7 +17,7 @@ class LuxuryChatHudV1Tests(unittest.TestCase):
         self.assertIn('_panel.anchor_top = 0.105', CHAT)
         self.assertIn('launcher.name = "ChatHudLauncher"', CHAT)
         self.assertIn('_feed_hide_timer.wait_time = 11.0', CHAT)
-        self.assertIn('while _messages.get_child_count() > 4:', CHAT)
+        self.assertIn('while _messages.get_child_count() > 3:', CHAT)
         self.assertIn('compose_row.visible = false', CHAT)
         self.assertIn('channel_row.visible = false', CHAT)
 
