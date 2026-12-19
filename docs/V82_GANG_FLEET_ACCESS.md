@@ -26,3 +26,5 @@ V82 is an access-grant and dispatch-reservation ledger only. It does not issue t
 
 ## Regression coverage
 Owner consent, active-member restriction, outsider rejection, one-live-booking collision, owner-only handover, release, revocation cascade, unstored/actively leased vehicle rejection and membership-removal denial.
+
+Every key, booking and fleet operation is scoped to the selected server. Owners retain visibility to revoke a stale grant if the grantee moves servers; the moved grantee cannot book or drive the vehicle.
