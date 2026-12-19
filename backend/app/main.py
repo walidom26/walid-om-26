@@ -2599,14 +2599,13 @@ def send_chat_message(data: ChatIn, account: Account = Depends(current_account),
 def get_chat_messages(channel: str = "general", account: Account = Depends(current_account), db: Session = Depends(db_dep)):
     if channel == "private":
         rows = db.scalars(select(ChatMessage).where(ChatMessage.channel == "private", ((ChatMessage.sender_account_id == account.id) | (ChatMessage.recipient_account_id == account.id))).order_by(ChatMessage.id.desc()).limit(50)).all()
-        rows = [
-            row for row in rows
-            if (lambda target_id: (
-                not friend_is_blocked(db, account.id, target_id)
-                and friend_is_accepted(db, account.id, target_id)
-                and (lambda target: target is not None and str(target.server_id) == str(account.server_id))(db.get(Account, target_id))
-            ))(row.recipient_account_id if row.sender_account_id == account.id else row.sender_account_id)
-        ]
+        visible_rows = []
+        for row in rows:
+            target_id = row.recipient_account_id if row.sender_account_id == account.id else row.sender_account_id
+            target = db.get(Account, target_id)
+            if target and str(target.server_id) == str(account.server_id) and not friend_is_blocked(db, account.id, target_id) and friend_is_accepted(db, account.id, target_id):
+                visible_rows.append(row)
+        rows = visible_rows
     elif channel == "nearby":
         own_position = db.get(PlayerState, account.id)
         if not own_position:
