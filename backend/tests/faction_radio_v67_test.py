@@ -110,6 +110,20 @@ def main() -> None:
                            json={"channel_id": f"gang:{gang_id}"})
     assert own_gang.status_code == 200, own_gang.text
     assert own_gang.json()["room"] == f"wise-main-gang-{gang_id}"
+    # Moving the account to another server must invalidate the old gang membership
+    # for radio authorization instead of simply issuing a new-server room token.
+    with SessionLocal() as db:
+        db.get(Account, gang_member_id).server_id = "elite"
+        db.commit()
+    moved_channels = client.get("/v67/radio/channels", headers=auth(gang_member_token))
+    assert moved_channels.status_code == 200, moved_channels.text
+    assert moved_channels.json()["channels"] == []
+    moved_gang = client.post("/v67/radio/token", headers=auth(gang_member_token),
+                             json={"channel_id": f"gang:{gang_id}"})
+    assert moved_gang.status_code == 403, moved_gang.text
+    with SessionLocal() as db:
+        db.get(Account, gang_member_id).server_id = "main"
+        db.commit()
     with SessionLocal() as db:
         db.get(Account, gang_member_id).server_id = "elite"
         db.commit()
