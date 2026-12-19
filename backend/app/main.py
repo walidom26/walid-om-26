@@ -2661,7 +2661,6 @@ def friend_card_payload(account_id: int, db: Session, relationship: Friendship) 
         "republican_guard": ("الحرس الجمهوري", "#D4A017"),
         "ems": ("الطب", "#EF4444"),
         "civilian": ("مدني", "#FFFFFF"),
-        "civilian": ("مدني", "#FFFFFF"),
     }
     faction_name, faction_color = faction_names.get(faction_id, (str(profile.faction if profile else "مدني"), "#FFFFFF"))
     gang = db.execute(text(
@@ -2765,7 +2764,10 @@ def block_friend(target_account_id: int, account: Account = Depends(current_acco
     target = db.get(Account, target_account_id)
     if target_account_id == account.id or not target or str(target.server_id) != str(account.server_id):
         raise HTTPException(404, "Player not found on this server")
-    if not friend_is_blocked(db, account.id, target_account_id):
+    own_block = db.execute(text(
+        "SELECT 1 FROM v24_friend_blocks WHERE blocker_id=:a AND blocked_id=:b"
+    ), {"a": account.id, "b": target_account_id}).first()
+    if not own_block:
         db.execute(text(
             "INSERT INTO v24_friend_blocks(blocker_id, blocked_id, created_at) VALUES(:a,:b,:t)"
         ), {"a": account.id, "b": target_account_id, "t": int(time.time())})
