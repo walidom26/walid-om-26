@@ -36,6 +36,7 @@ const LUXURY_REAL_ESTATE_DASHBOARD = preload("res://scripts/ui/luxury_real_estat
 const FACTION_RECRUITMENT_PANEL = preload("res://scripts/ui/faction_recruitment_panel.gd")
 const FACTION_ROSTER_PANEL = preload("res://scripts/ui/faction_roster_panel.gd")
 const RADIO_DASHBOARD_V67 = preload("res://scripts/systems/radio_dashboard_v67.gd")
+const LUXURY_CHAT_DASHBOARD = preload("res://scripts/systems/luxury_chat_dashboard.gd")
 
 var player: CharacterBody3D
 var vehicle: CharacterBody3D
@@ -187,6 +188,7 @@ var active_parking_spawn_position := Vector3.ZERO
 var faction_test_panel: CanvasLayer
 var faction_roster_panel: CanvasLayer
 var radio_dashboard_v67: CanvasLayer
+var luxury_chat_dashboard: CanvasLayer
 var luxury_real_estate_dashboard: CanvasLayer
 
 func _ready() -> void:
@@ -230,6 +232,9 @@ func _ready() -> void:
     radio_dashboard_v67 = RADIO_DASHBOARD_V67.new()
     radio_dashboard_v67.name = "FactionGangRadioV67"
     add_child(radio_dashboard_v67)
+    luxury_chat_dashboard = LUXURY_CHAT_DASHBOARD.new()
+    luxury_chat_dashboard.name = "LuxuryChatDashboard"
+    add_child(luxury_chat_dashboard)
     var recruitment_panel := FACTION_RECRUITMENT_PANEL.new()
     recruitment_panel.name = "FactionRecruitmentPanel"
     add_child(recruitment_panel)
@@ -1810,36 +1815,16 @@ func _build_online_panel(root: Control) -> void:
     )
     column.add_child(property_buy_button)
     var chat_title := Label.new()
-    chat_title.text = "الدردشة المتصلة بالخادم"
+    chat_title.text = "مركز المحادثات الفاخر"
     column.add_child(chat_title)
-    chat_channel_select = OptionButton.new()
-    for channel_data in [["عام", "general"], ["قريب", "nearby"], ["راديو الفصيل", "faction"], ["العصابة", "gang"], ["بيع وشراء", "buy_sell"], ["خاص", "private"]]:
-        chat_channel_select.add_item(channel_data[0])
-        chat_channel_select.set_item_metadata(chat_channel_select.item_count - 1, channel_data[1])
-    column.add_child(chat_channel_select)
-    chat_message_input = LineEdit.new()
-    chat_message_input.placeholder_text = "اكتب رسالتك"
-    column.add_child(chat_message_input)
-    chat_recipient_input = LineEdit.new()
-    chat_recipient_input.placeholder_text = "رقم حساب المستلم للرسائل الخاصة"
-    chat_recipient_input.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
-    column.add_child(chat_recipient_input)
-    var chat_send_button := Button.new()
-    chat_send_button.text = "إرسال رسالة"
-    chat_send_button.pressed.connect(func():
-        var channel := str(chat_channel_select.get_item_metadata(chat_channel_select.selected))
-        var err: Error = RPChatService.submit_message(channel, chat_message_input.text, int(chat_recipient_input.text))
-        if err != OK: _online_feedback("تعذر إرسال الرسالة؛ تحقق من تسجيل الدخول أو صلاحية القناة")
+    var open_luxury_chat := Button.new()
+    open_luxury_chat.text = "💬 فتح مركز الشات"
+    open_luxury_chat.custom_minimum_size = Vector2(0, 44)
+    open_luxury_chat.pressed.connect(func():
+        if is_instance_valid(luxury_chat_dashboard):
+            luxury_chat_dashboard.call("open_chat")
     )
-    column.add_child(chat_send_button)
-    var chat_load_button := Button.new()
-    chat_load_button.text = "تحميل رسائل القناة"
-    chat_load_button.pressed.connect(func():
-        var channel := str(chat_channel_select.get_item_metadata(chat_channel_select.selected))
-        var err: Error = ApiClient.fetch_chat(channel)
-        if err != OK: _online_feedback("تعذر تحميل المحادثة")
-    )
-    column.add_child(chat_load_button)
+    column.add_child(open_luxury_chat)
     ticket_subject_input = LineEdit.new()
     ticket_subject_input.placeholder_text = "عنوان تذكرة الدعم"
     column.add_child(ticket_subject_input)
