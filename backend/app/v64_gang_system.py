@@ -245,10 +245,13 @@ def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
     if gang_id <= 0:
         raise HTTPException(422, "Gang ID must be positive")
 
-    # Flush unrelated pending state and invalidate any previously loaded room
-    # snapshots so a later ORM flush cannot restore stale NULL ownership.
+    # Detach preloaded GangRoom entities before any later wallet flush.
+    # Expiring them is insufficient: a stale ORM snapshot can still be flushed
+    # over the Core allocation update and restore NULL ownership.
+    for loaded_room in tuple(db.identity_map.values()):
+        if isinstance(loaded_room, GangRoom):
+            db.expunge(loaded_room)
     db.flush()
-    db.expire_all()
     room = db.execute(
         text("SELECT hq_id, room_no FROM v64_gang_rooms WHERE gang_id=:g"),
         {"g": gang_id},
