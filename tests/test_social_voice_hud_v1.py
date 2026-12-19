@@ -44,10 +44,6 @@ class SocialVoiceHudV1Tests(unittest.TestCase):
         self.assertIn('Color("#F59E0B")', MAIN)
         self.assertIn('metadata.get("gang_relation", "neutral")', MAIN)
 
-
-if __name__ == "__main__":
-    unittest.main(verbosity=2)
-
     def test_backend_personalizes_friend_and_gang_relation_per_viewer(self):
         self.assertIn("def load_social_context(db: Session, account_id: int)", BACKEND)
         self.assertIn("status='accepted'", BACKEND)
@@ -56,4 +52,10 @@ if __name__ == "__main__":
         self.assertIn("def admin_set_gang_relation", BACKEND)
         self.assertIn("v24_gang_relations", V24_SCHEMA)
         self.assertIn("load_social_context_for_account", BACKEND)
+        self.assertIn("social_refreshed_at", BACKEND)
+        self.assertIn("await self._broadcast_social_entries(entries, message)", BACKEND)
 
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
