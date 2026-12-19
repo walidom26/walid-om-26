@@ -1449,7 +1449,7 @@ async def admin_action(data: AdminActionIn, actor: Account = Depends(admin_accou
         }
         if data.action in action_messages:
             audit_message = action_messages[data.action]
-            db.add(ChatMessage(sender_account_id=actor.id, channel="general", message=audit_message))
+            db.add(ChatMessage(sender_account_id=actor.id, channel="system", message=audit_message))
             db.commit()
             await live_world.broadcast_server(actor.server_id, {
                 "type":"chat_message","channel":"general","account_id":actor.id,
@@ -2712,12 +2712,20 @@ def get_chat_messages(channel: str = "general", account: Account = Depends(curre
         if not own_position:
             return {"items": []}
         recent_cutoff = datetime.fromtimestamp(time.time() - 60, timezone.utc)
-        rows = db.scalars(select(ChatMessage).join(PlayerState, PlayerState.account_id == ChatMessage.sender_account_id).join(
+        rows = db.scalars(select(ChatMessage).outerjoin(
+            PlayerState, PlayerState.account_id == ChatMessage.sender_account_id
+        ).join(
             Account, Account.id == ChatMessage.sender_account_id
         ).where(
-            ChatMessage.channel == channel, Account.server_id == account.server_id, ChatMessage.created_at >= recent_cutoff,
-            ((PlayerState.x - own_position.x) * (PlayerState.x - own_position.x) + (PlayerState.z - own_position.z) * (PlayerState.z - own_position.z)) <= 100.0,
-            PlayerState.y.between(own_position.y - 4.0, own_position.y + 4.0)
+            ChatMessage.channel.in_([channel, "system"]) if channel == "general" else ChatMessage.channel == channel,
+            Account.server_id == account.server_id,
+            or_(
+                ChatMessage.channel == "system",
+                (ChatMessage.created_at >= recent_cutoff)
+                & (((PlayerState.x - own_position.x) * (PlayerState.x - own_position.x)
+                    + (PlayerState.z - own_position.z) * (PlayerState.z - own_position.z)) <= 100.0)
+                & PlayerState.y.between(own_position.y - 4.0, own_position.y + 4.0)
+            )
         ).order_by(ChatMessage.id.desc()).limit(50)).all()
     elif channel == "faction":
         faction_query = select(ChatMessage).join(Account, Account.id == ChatMessage.sender_account_id).where(
@@ -4197,7 +4205,7 @@ async def police_custody(data: CustodyIn, actor: Account = Depends(current_accou
     target_name = profile.display_name if profile and profile.display_name else "اللاعب"
     authority_label = "الشرطي" if member.faction_id == "police" else "الحارس الجمهوري"
     custody_message = f"قام {authority_label} {actor_name} بسجن {target_name} لمدة {data.duration_minutes} دقيقة."
-    db.add(ChatMessage(sender_account_id=actor.id, channel="general", message=custody_message))
+    db.add(ChatMessage(sender_account_id=actor.id, channel="system", message=custody_message))
     db.commit()
     public_custody_log = {
         "type":"chat_message","channel":"general","account_id":actor.id,
