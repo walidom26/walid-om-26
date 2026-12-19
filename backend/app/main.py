@@ -2585,6 +2585,8 @@ def send_chat_message(data: ChatIn, account: Account = Depends(current_account),
     if data.channel == "nearby" and not db.get(PlayerState, account.id): raise HTTPException(409, "Enter the world before using local chat")
     if data.channel == "private":
         if not data.recipient_account_id or not db.get(Account, data.recipient_account_id): raise HTTPException(404, "Private recipient not found")
+        if friend_is_blocked(db, account.id, data.recipient_account_id):
+            raise HTTPException(403, "Private chat is blocked between these accounts")
     row = ChatMessage(sender_account_id=account.id, recipient_account_id=data.recipient_account_id, channel=data.channel, message=data.message.strip())
     db.add(row); db.commit(); db.refresh(row)
     return {"success":True,"message_id":row.id,"created_at":row.created_at.isoformat()}
