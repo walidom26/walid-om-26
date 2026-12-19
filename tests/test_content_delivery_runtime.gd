@@ -93,7 +93,13 @@ func _run() -> void:
         push_error("[ContentDeliveryTest] FAIL: could not generate RSA-3072 test key")
         quit(1)
         return
-    var public_key_pem := signing_key.save_to_string(false)
+    # `public_only=true` is required here: false exports the private key PEM,
+    # which must never be used as the manifest verification key.
+    var public_key_pem := signing_key.save_to_string(true)
+    if public_key_pem.is_empty() or public_key_pem.contains("PRIVATE KEY") or not (public_key_pem.begins_with("-----BEGIN PUBLIC KEY-----") or public_key_pem.begins_with("-----BEGIN RSA PUBLIC KEY-----")):
+        push_error("[ContentDeliveryTest] FAIL: CryptoKey did not export a public-only PEM")
+        quit(1)
+        return
     ProjectSettings.set_setting("wise_city/content_manifest_public_key_pem", public_key_pem)
 
     var unsigned_probe := {
