@@ -28,6 +28,9 @@ jobs:
         with:
           lfs: true
 
+      - name: Fetch and verify premium CC0 vehicles, architecture, street detail, PBR and HDRI assets
+        run: python tools/fetch_premium_world_assets.py
+
       - name: Fetch checksum-verified CC0 city and furniture models
         run: python tools/fetch_cc0_city_assets.py
 
