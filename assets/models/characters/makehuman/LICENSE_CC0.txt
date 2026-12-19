@@ -1,0 +1,13 @@
+MakeHuman-derived character assets — CC0 1.0 Universal
+
+Imported files are generated outputs from:
+https://github.com/kblood/CharacterCreator/tree/master/output
+
+The upstream LICENSE-NOTES.md explicitly dedicates generated body, hair, garment
+GLBs and JSON sidecars to CC0-1.0. This project imports output data only. It does
+not copy the upstream GPL-3.0 source code, Blender scripts, MPFB code or web app.
+
+Source license notes:
+https://github.com/kblood/CharacterCreator/blob/master/LICENSE-NOTES.md
+MakeHuman system asset source:
+https://static.makehumancommunity.org/assets/assetpacks/index.html

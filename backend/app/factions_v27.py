@@ -299,7 +299,12 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       seed_tasks(db,actor["faction_id"]); db.commit()
       unit_id=actor["unit_id"]
       rows=db.execute(select(faction_tasks).where(faction_tasks.c.faction_id==actor["faction_id"],faction_tasks.c.status.in_(["open","claimed"])).order_by(faction_tasks.c.id.asc()).limit(50)).mappings().all()
-      return {"faction_id":actor["faction_id"],"on_duty":actor["on_duty"],"tasks":[{**dict(r),"available":bool(actor["on_duty"] and actor["rank"]>=r["min_rank"] and (r["unit_id"] in ("general","gang") or unit_id==r["unit_id"] or unit_id=="general" and r["unit_id"] in ("patrol","driver","ambulance")))} for r in rows]}
+      return {"faction_id":actor["faction_id"],"on_duty":actor["on_duty"],"tasks":[{**dict(r),
+        "assigned_to_me":bool(r["assigned_account_id"]==account.id),
+        "available":bool(actor["on_duty"] and actor["rank"]>=r["min_rank"] and
+          (r["unit_id"] in ("general","gang") or unit_id==r["unit_id"] or unit_id=="general" and r["unit_id"] in ("patrol","driver","ambulance")) and
+          (r["status"]=="open" or r["assigned_account_id"]==account.id))}
+        for r in rows]}
 
     @app.post("/v27/factions/tasks/claim")
     def faction_task_claim(data:TaskClaim,account=Depends(current_account),db=Depends(db_dep)):
@@ -464,7 +469,19 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       return {"success":True,"faction_id":member.faction_id,"on_duty":member.on_duty}
     @app.get("/v27/factions/training-catalog")
     def training_catalog():
-      return {"courses":[{"id":"swat_qualification","name":"تأهيل SWAT","faction":"police","unit":"swat","required":"اختبار قيادة وتدريب"},{"id":"army_basic","name":"التأهيل العسكري الأساسي","faction":"army","required":"تدريب القاعدة"},{"id":"army_logistics","name":"تأهيل النقل والإمداد","faction":"army","required":"تدريب النقل"},{"id":"guard_security","name":"تأهيل الحماية","faction":"republican_guard","required":"تدريب الحماية"}],"note":"catalogue only; courses need instructor/session integration"}
+      # Keep this catalogue aligned with the authoritative V23 exam registry.
+      courses = [
+        {"id":"police_basic","name":"أساسيات الشرطة","faction":"police","unit":"general"},
+        {"id":"police_traffic","name":"تأهيل المرور","faction":"police","unit":"traffic"},
+        {"id":"swat_qualification","name":"تأهيل SWAT","faction":"police","unit":"swat"},
+        {"id":"army_basic","name":"التدريب العسكري الأساسي","faction":"army","unit":"general"},
+        {"id":"army_logistics","name":"تأهيل الإمداد والتموين","faction":"army","unit":"logistics"},
+        {"id":"guard_security","name":"حراسة المنشآت","faction":"republican_guard","unit":"general"},
+        {"id":"guard_convoy","name":"المرافقة والمواكب","faction":"republican_guard","unit":"convoy"},
+        {"id":"ems_first_aid","name":"الإسعاف الأولي والفرز","faction":"ems","unit":"ambulance"},
+        {"id":"ems_advanced","name":"تأهيل الطوارئ المتقدم","faction":"ems","unit":"emergency"}
+      ]
+      return {"courses":courses,"exam_endpoint":"/v23/factions/training/{course_id}","completion_endpoint":"/v23/factions/training/{course_id}/submit","authority":"server_scored_and_persisted","practical_sessions":"not_yet_integrated"}
     @app.get("/v27/factions/animation-catalog")
     def animation_catalog():
       return {"animations":ANIMATIONS,"integration":"catalogue_only; animation assets and player-controller bindings are not included yet"}

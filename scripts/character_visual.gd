@@ -58,6 +58,7 @@ const SUBMITTED_CIVILIAN_FEMALE := SUBMITTED_CHARACTER_ROOT + "/New Folder 4/wom
 const SUBMITTED_ARMY_MODEL := SUBMITTED_CHARACTER_ROOT + "/New Folder 8/soldier-rigged.glb"
 const SUBMITTED_DOCTOR_MODEL := SUBMITTED_CHARACTER_ROOT + "/New Folder 6/doctor-rigged.glb"
 const SUBMITTED_NURSE_MODEL := SUBMITTED_CHARACTER_ROOT + "/New Folder 10/nurse-rigged.glb"
+const VINISH_ROLE_ROOT := "res://assets/models/user_pack/vinish_assets/"
 const EXTERNAL_MODEL_GAME_HEIGHT_SCALE := 1.65
 var current_external_model_path := ""
 var generated_police_model_active := false
@@ -110,14 +111,46 @@ func use_supplied_role_model(data: Dictionary) -> void:
     if on_duty and not on_leave:
         match faction:
             "police": target_path = GENERATED_POLICE_MODEL_PATH
-            "army", "republican_guard": target_path = SUBMITTED_ARMY_MODEL
+            "army":
+                var army_model := _resolve_vinish_role_model("soldiers", "infantry")
+                target_path = army_model if not army_model.is_empty() else SUBMITTED_ARMY_MODEL
+            "republican_guard":
+                var guard_model := _resolve_vinish_role_model("soldiers", "field-officer")
+                target_path = guard_model if not guard_model.is_empty() else SUBMITTED_ARMY_MODEL
             "ems": target_path = SUBMITTED_NURSE_MODEL if female else SUBMITTED_DOCTOR_MODEL
     var requested_path := str(data.get("character_model_path", "")).strip_edges()
-    if requested_path.begins_with(SUBMITTED_CHARACTER_ROOT + "/") and requested_path.ends_with(".glb"):
+    var submitted_path := requested_path.begins_with(SUBMITTED_CHARACTER_ROOT + "/")
+    var vinish_role_path := requested_path.begins_with(VINISH_ROLE_ROOT) and (requested_path.contains("/soldiers/") or requested_path.contains("/workers_and_jobs/"))
+    if (submitted_path or vinish_role_path) and requested_path.ends_with(".glb") and FileAccess.file_exists(requested_path):
         target_path = requested_path
     _set_external_character_model(target_path, faction == "police" and on_duty and not on_leave)
     if target_path == CHARACTER_CREATOR_BODY_PATH and not _saved_appearance_data.is_empty():
         _apply_external_appearance(_saved_appearance_data)
+
+
+func _is_complete_supplied_role_model(model_path: String) -> bool:
+    return model_path.begins_with(SUBMITTED_CHARACTER_ROOT + "/") or model_path.begins_with(VINISH_ROLE_ROOT)
+
+
+func _resolve_vinish_role_model(pack_id: String, preferred_name: String) -> String:
+    var manifest_path := VINISH_ROLE_ROOT + pack_id + "/manifest.json"
+    if not FileAccess.file_exists(manifest_path):
+        return ""
+    var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(manifest_path))
+    if not parsed is Dictionary:
+        return ""
+    var assets: Array = parsed.get("assets", [])
+    var preferred := preferred_name.to_lower()
+    for asset in assets:
+        var path := "res://" + str(asset.get("file", ""))
+        var model_id := path.get_file().get_basename().to_lower()
+        if preferred in model_id and FileAccess.file_exists(path):
+            return path
+    for asset in assets:
+        var path := "res://" + str(asset.get("file", ""))
+        if FileAccess.file_exists(path):
+            return path
+    return ""
 
 func _set_external_character_model(target_path: String, is_generated_police: bool) -> void:
     if current_external_model_path == target_path and _built:
@@ -162,7 +195,7 @@ func _set_external_character_model(target_path: String, is_generated_police: boo
             _apply_external_relaxed_pose()
             if charactercreator_model_active:
                 _build_charactercreator_wardrobe()
-            elif not target_path.begins_with(SUBMITTED_CHARACTER_ROOT):
+            elif not _is_complete_supplied_role_model(target_path):
                 _build_external_cosmetics()
         _built = true
         set_variant(variant_index)
@@ -495,7 +528,10 @@ func apply_official_uniform(data: Dictionary) -> void:
             clear_official_uniform()
             official_uniform_signature = signature
             official_uniform_active = true
-            _build_faction_uniform(uniform)
+            # Complete Vinish/submitted role GLBs already include their uniform.
+            # Avoid layering primitive capsule clothing over the supplied mesh.
+            if not _is_complete_supplied_role_model(current_external_model_path):
+                _build_faction_uniform(uniform)
     else:
         clear_official_uniform()
     for item in official_uniform_nodes:
@@ -1013,12 +1049,13 @@ func _set_bone_rotation(bone_name: String, angle: float) -> void:
         skeleton.set_bone_pose_rotation(int(bone_ids[bone_name]), Quaternion(Vector3.RIGHT, angle))
 
 func _index_external_bones() -> void:
-    external_bones["left_leg"] = _find_external_bone(["L_Thigh", "LeftUpLeg", "LeftUpperLeg", "thigh_l"])
-    external_bones["right_leg"] = _find_external_bone(["R_Thigh", "RightUpLeg", "RightUpperLeg", "thigh_r"])
-    external_bones["left_calf"] = _find_external_bone(["L_Calf", "LeftLeg", "LeftLowerLeg", "calf_l"])
-    external_bones["right_calf"] = _find_external_bone(["R_Calf", "RightLeg", "RightLowerLeg", "calf_r"])
-    external_bones["left_arm"] = _find_external_bone(["L_Upperarm", "LeftArm", "LeftUpperArm", "upperarm_l"])
-    external_bones["right_arm"] = _find_external_bone(["R_Upperarm", "RightArm", "RightUpperArm", "upperarm_r"])
+    # Accept common Mixamo, Blender, Rigify and game-rig naming conventions.
+    external_bones["left_leg"] = _find_external_bone(["L_Thigh", "LeftUpLeg", "LeftUpperLeg", "thigh_l", "Thigh_L", "UpperLeg_L", "LeftLeg", "Left_Up_Leg", "Bip01_L_Thigh", "Bip001_L_Thigh", "thigh.L", "upper_leg.L", "leg_l"])
+    external_bones["right_leg"] = _find_external_bone(["R_Thigh", "RightUpLeg", "RightUpperLeg", "thigh_r", "Thigh_R", "UpperLeg_R", "RightLeg", "Right_Up_Leg", "Bip01_R_Thigh", "Bip001_R_Thigh", "thigh.R", "upper_leg.R", "leg_r"])
+    external_bones["left_calf"] = _find_external_bone(["L_Calf", "LeftLeg", "LeftLowerLeg", "calf_l", "Calf_L", "LowerLeg_L", "Shin_L", "shin.L", "lower_leg.L"])
+    external_bones["right_calf"] = _find_external_bone(["R_Calf", "RightLeg", "RightLowerLeg", "calf_r", "Calf_R", "LowerLeg_R", "Shin_R", "shin.R", "lower_leg.R"])
+    external_bones["left_arm"] = _find_external_bone(["L_Upperarm", "LeftArm", "LeftUpperArm", "upperarm_l", "UpperArm_L", "Arm_L", "upper_arm.L", "Bip01_L_UpperArm", "Bip001_L_UpperArm"])
+    external_bones["right_arm"] = _find_external_bone(["R_Upperarm", "RightArm", "RightUpperArm", "upperarm_r", "UpperArm_R", "Arm_R", "upper_arm.R", "Bip01_R_UpperArm", "Bip001_R_UpperArm"])
     external_bones["left_forearm"] = _find_external_bone(["L_Forearm", "LeftForeArm", "LeftLowerArm", "forearm_l"])
     external_bones["right_forearm"] = _find_external_bone(["R_Forearm", "RightForeArm", "RightLowerArm", "forearm_r"])
     external_bones["spine"] = _find_external_bone(["Spine2", "Spine1", "Spine", "spine_02"])
@@ -1039,12 +1076,24 @@ func _find_external_bone(candidates: Array[String]) -> int:
         var exact := external_skeleton.find_bone(candidate)
         if exact >= 0:
             return exact
+    var normalized_candidates: Array[String] = []
+    for candidate in candidates:
+        normalized_candidates.append(_normalize_external_bone_name(candidate))
     for bone_index in range(external_skeleton.get_bone_count()):
         var actual := external_skeleton.get_bone_name(bone_index).to_lower()
-        for candidate in candidates:
-            if actual == candidate.to_lower() or actual.ends_with(candidate.to_lower()):
+        var normalized_actual := _normalize_external_bone_name(actual)
+        for candidate_index in range(candidates.size()):
+            var candidate := candidates[candidate_index].to_lower()
+            if actual == candidate or actual.ends_with(candidate):
+                return bone_index
+            var normalized_candidate := normalized_candidates[candidate_index]
+            if normalized_actual == normalized_candidate or normalized_actual.ends_with(normalized_candidate):
                 return bone_index
     return -1
+
+
+func _normalize_external_bone_name(value: String) -> String:
+    return value.to_lower().replace("mixamorig:", "").replace(":", "").replace("_", "").replace("-", "").replace(".", "").replace(" ", "")
 
 func _resolve_external_bone_name(requested: String) -> String:
     if not external_skeleton:

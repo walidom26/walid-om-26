@@ -27,10 +27,14 @@ func _run() -> void:
         _check(absf(civilian_pos.x - (-12.84)) <= 0.5 and absf(government_pos.x - 5.56) <= 0.5,
             "each interaction marker lines up with its own open barred doorway")
 
-    var civilian_parts := _count_named_colliders(root, "CivilianCustody")
-    var government_parts := _count_named_colliders(root, "GovernmentCustody")
-    _check(civilian_parts >= 19, "civilian wing has separate walls, floor, lintel and barred frontage (%d)" % civilian_parts)
-    _check(government_parts >= 19, "government wing has separate walls, floor, lintel and barred frontage (%d)" % government_parts)
+    var civilian_bars := _count_named_colliders(root, "CivilianCustodyFrontBar_")
+    var government_bars := _count_named_colliders(root, "GovernmentCustodyFrontBar_")
+    _check(civilian_bars == 15, "civilian custody has 15 collidable bars and two gate openings (%d)" % civilian_bars)
+    _check(government_bars == 15, "government custody has 15 collidable bars and two gate openings (%d)" % government_bars)
+    for part_name in ["CivilianCustodyFloor", "CivilianCustodyRearWall", "CivilianCustodyOuterWall", "CivilianCustodyDivider", "CivilianCustodyFrontLintel"]:
+        _check(_has_collidable_named_node(root, part_name), "civilian custody structural collider: " + part_name)
+    for part_name in ["GovernmentCustodyFloor", "GovernmentCustodyRearWall", "GovernmentCustodyOuterWall", "GovernmentCustodyDivider", "GovernmentCustodyFrontLintel"]:
+        _check(_has_collidable_named_node(root, part_name), "government custody structural collider: " + part_name)
     _check(root.find_child("CivilianCustodyDivider", true, false) != null,
         "civilian holding cells have an internal divider")
     _check(root.find_child("GovernmentCustodyDivider", true, false) != null,
@@ -65,6 +69,16 @@ func _count_named_colliders(node: Node, prefix: String) -> int:
     for child in node.get_children():
         count += _count_named_colliders(child, prefix)
     return count
+
+func _has_collidable_named_node(node: Node, target_name: String) -> bool:
+    if node is StaticBody3D and str(node.name) == target_name:
+        for child in node.get_children():
+            if child is CollisionShape3D and child.shape != null:
+                return true
+    for child in node.get_children():
+        if _has_collidable_named_node(child, target_name):
+            return true
+    return false
 
 func _check(condition: bool, message: String) -> void:
     if condition:

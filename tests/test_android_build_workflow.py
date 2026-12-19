@@ -31,7 +31,7 @@ class AndroidBuildWorkflowTests(unittest.TestCase):
 
     def test_fresh_import_uses_recovery_mode_for_editor_only_extensions(self):
         self.assertIn("rm -f .godot/extension_list.cfg", self.workflow)
-        self.assertIn('"$GODOT_BIN" --headless --recovery-mode --editor --path . --import', self.workflow)
+        self.assertIn('"$GODOT_BIN" --headless --recovery-mode --single-threaded-scene --editor --path . --import', self.workflow)
 
     def test_android_and_livekit_regression_tests_run_before_export(self):
         self.assertIn("Run Android export and LiveKit configuration tests", self.workflow)
@@ -41,6 +41,26 @@ class AndroidBuildWorkflowTests(unittest.TestCase):
             "tests/test_godot_livekit_extension_config.py",
         ):
             self.assertIn(f"python3 {test_file}", self.workflow)
+
+    def test_android_export_retries_once_after_transient_dependency_throttling(self):
+        self.assertIn("id: android_export_attempt_1", self.workflow)
+        self.assertIn("continue-on-error: true", self.workflow)
+        self.assertIn("if: steps.android_export_attempt_1.outcome == 'failure'", self.workflow)
+        self.assertIn("Retry Android debug APK export after transient dependency throttling", self.workflow)
+        self.assertEqual(self.workflow.count("uses: firebelley/godot-export@v6.0.0"), 2)
+
+    def test_makehuman_and_charactercreator_assets_are_dequantized_before_import(self):
+        step = self.workflow.split("Dequantize CharacterCreator and MakeHuman assets for Godot", 1)[1].split("Clear stale Godot import cache", 1)[0]
+        for directory in (
+            "assets/models/characters/charactercreator_cc0",
+            "assets/models/clothing/charactercreator_cc0",
+            "assets/models/characters/makehuman/body",
+            "assets/models/characters/makehuman/clothing",
+            "assets/models/characters/makehuman/hair",
+        ):
+            self.assertIn(directory, step)
+        self.assertIn("gltf-transform dequantize", step)
+        self.assertIn("KHR_mesh_quantization", step)
 
     def test_chunked_in_app_content_pipeline_is_checked_before_export(self):
         self.assertIn("python3 tests/test_content_delivery_pipeline.py", self.workflow)
