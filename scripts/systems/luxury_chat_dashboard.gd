@@ -61,6 +61,20 @@ func _build_ui() -> void:
     _root.mouse_filter = Control.MOUSE_FILTER_IGNORE
     add_child(_root)
 
+    # Persistent, tiny launcher keeps the feed reachable after its messages fade.
+    var launcher := Button.new()
+    launcher.name = "ChatHudLauncher"
+    launcher.text = "💬"
+    launcher.tooltip_text = "فتح المحادثة"
+    launcher.anchor_left = 0.445
+    launcher.anchor_right = 0.49
+    launcher.anchor_top = 0.065
+    launcher.anchor_bottom = 0.105
+    launcher.add_theme_font_size_override("font_size", 14)
+    launcher.add_theme_stylebox_override("normal", _launcher_style())
+    launcher.pressed.connect(func(): _set_open(not _is_open))
+    _root.add_child(launcher)
+
     # Compact top HUD feed, not a full-screen chat dashboard.
     _panel = PanelContainer.new()
     _panel.name = "TopChatFeed"
@@ -181,6 +195,15 @@ func _build_ui() -> void:
             _panel.visible = false
     )
     add_child(_feed_hide_timer)
+
+func _launcher_style() -> StyleBoxFlat:
+    var style := StyleBoxFlat.new()
+    style.bg_color = Color("#0D1722", 0.72)
+    style.border_color = Color("#B99A55", 0.55)
+    style.set_border_width_all(1)
+    style.set_corner_radius_all(6)
+    style.set_content_margin_all(2)
+    return style
 
 func _feed_style() -> StyleBoxFlat:
     var style := StyleBoxFlat.new()
