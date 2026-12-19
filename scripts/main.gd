@@ -284,6 +284,8 @@ func _ready() -> void:
     ApiClient.world_player_left.connect(_on_world_player_left)
     ApiClient.world_connection_changed.connect(_on_world_connection_changed)
     ApiClient.world_protocol_notice.connect(_on_world_protocol_notice)
+    if not ApiClient.world_chat_received.is_connected(_on_world_chat_bubble_received):
+        ApiClient.world_chat_received.connect(_on_world_chat_bubble_received)
     ApiClient.admin_notification.connect(_on_admin_notification)
     if not ApiClient.custody_notice.is_connected(_on_custody_notice):
         ApiClient.custody_notice.connect(_on_custody_notice)
@@ -4995,6 +4997,14 @@ func _process(delta: float) -> void:
         hint_label.text = "أنت قرب نقطة الوظيفة: اضغط دخول/خروج لتسليم المهمة"
     else:
         hint_label.text = "قفز: زر قفز/Space | اسحب يمين الشاشة للدوران والقرص للتقريب"
+
+func _on_world_chat_bubble_received(channel: String, account_id: int, message: String, _sender_name: String) -> void:
+    if channel not in ["general", "nearby"] or account_id <= 0 or message.strip_edges().is_empty():
+        return
+    var remote: Node3D = remote_players.get(account_id)
+    if is_instance_valid(remote):
+        var decoded := RPChatService.decode_message(message)
+        RPChatService.show_overhead(remote, str(decoded.get("kind", "chat")), str(decoded.get("text", message)))
 
 func _on_live_player_update(account_id: int, position: Vector3, heading: float, animation_state: String = "") -> void:
     if account_id <= 0: return
