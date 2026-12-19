@@ -2423,8 +2423,8 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         "property_buy": _online_feedback("تم شراء العقار وتسجيل ملكيته.")
         "accept_job": _online_feedback("تم تسجيل الوظيفة على الخادم.")
         "support_ticket": _online_feedback("تم فتح تذكرة دعم رقم " + str(payload.get("id", "")))
-        "chat_send": _online_feedback("تم إرسال الرسالة إلى قناة " + str(chat_channel_select.get_item_text(chat_channel_select.selected)))
-        "chat_fetch": _online_feedback("رسائل القناة: " + str(payload.get("items", [])))
+        "chat_send", "chat_fetch":
+            pass
         "admin_tickets": _online_feedback("تذاكر اللاعبين: " + str(payload))
         "update_ticket": _online_feedback("تم تحديث حالة التذكرة.")
         "v26_world_state": _apply_world_state(payload)
