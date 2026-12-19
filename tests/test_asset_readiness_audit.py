@@ -8,7 +8,8 @@ import sys
 import zlib
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 from tools.asset_readiness_audit import CATEGORY_PATHS, audit_exit_code, build_report, is_lfs_pointer, is_tiny_png_swatch, validate_payload
 from tools.fetch_premium_world_assets import ALLOWED_HOSTS, ENVIRONMENTS, MODELS, TEXTURES, validate_glb, validate_jpeg
 
