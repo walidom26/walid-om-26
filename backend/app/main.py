@@ -2190,6 +2190,8 @@ async def world_socket(websocket: WebSocket, room: str):
                     gang=_chat_gang_membership(db,account_id)
                     sender_name=str(profile.display_name if profile and profile.display_name else sender_name)
                     sender_faction=_chat_faction_key(membership.faction_id) if membership else "civilian"
+                    sender_rank=int(membership.rank) if membership else 0
+                    sender_is_admin=_chat_is_staff(acc,db) if acc else False
                     sender_tag={"police":"🚔","army":"🪖","ems":"⛑️","republican_guard":"🛡️"}.get(sender_faction,"")
                     sender_color={"police":"#1E90FF","army":"#228B22","ems":"#FF6F6F","republican_guard":"#FFD700","civilian":"#F1F3F5"}.get(sender_faction,"#F1F3F5")
                     sender_gang=str(gang["gang_name"]) if gang else ""
@@ -2205,7 +2207,7 @@ async def world_socket(websocket: WebSocket, room: str):
                 if not allowed: live_world.metrics["rejected"]+=1; await live_world.send(websocket,{"type":"error","code":"channel_forbidden"}); continue
                 if channel=="buy_sell":
                     current["last_trade_chat_at"]=time.monotonic()
-                event={"type":"chat_message","channel":channel,"account_id":account_id,"sender_name":sender_name,"faction_id":sender_faction,"faction_tag":sender_tag,"faction_color":sender_color,"gang_name":sender_gang,"message":text.strip(),"server_time_ms":int(time.time()*1000)}
+                event={"type":"chat_message","channel":channel,"account_id":account_id,"sender_name":sender_name,"faction_id":sender_faction,"faction_tag":sender_tag,"faction_color":sender_color,"rank":sender_rank,"is_admin":sender_is_admin,"gang_name":sender_gang,"message":text.strip(),"server_time_ms":int(time.time()*1000)}
                 if channel=="private":
                     dest=live_world.by_account.get(target)
                     if dest: await live_world.send(dest[1],event)
@@ -2220,16 +2222,31 @@ async def world_socket(websocket: WebSocket, room: str):
                 elif channel=="faction":
                     with SessionLocal() as db:
                         permitted=set(db.scalars(select(FactionMembership.account_id).where(FactionMembership.faction_id==membership.faction_id)).all())
+                    with SessionLocal() as db:
+                        try:
+                            permitted.update(db.scalars(text("SELECT account_id FROM v25_admin_roles WHERE active=1 AND level IN ('helper','moderator','administrator','senior_admin','owner')")).all())
+                        except Exception:
+                            pass
                     await live_world.broadcast(safe_room,account_id,event,predicate=lambda aid,_entry: aid in permitted)
                     await live_world.send(websocket,event)
                 elif channel=="gang":
                     with SessionLocal() as db:
                         permitted=set(db.scalars(text("SELECT account_id FROM v24_gang_members WHERE gang_id=:gid AND active=1"),{"gid":int(gang["gang_id"])}).all())
+                    with SessionLocal() as db:
+                        try:
+                            permitted.update(db.scalars(text("SELECT account_id FROM v25_admin_roles WHERE active=1 AND level IN ('helper','moderator','administrator','senior_admin','owner')")).all())
+                        except Exception:
+                            pass
                     await live_world.broadcast(safe_room,account_id,event,predicate=lambda aid,_entry: aid in permitted)
                     await live_world.send(websocket,event)
                 elif channel=="emergency":
                     with SessionLocal() as db:
                         permitted=set(db.scalars(select(FactionMembership.account_id).where(FactionMembership.faction_id.in_(["police","army","ems","republican_guard","RepublicanGuard"]))).all())
+                    with SessionLocal() as db:
+                        try:
+                            permitted.update(db.scalars(text("SELECT account_id FROM v25_admin_roles WHERE active=1 AND level IN ('helper','moderator','administrator','senior_admin','owner')")).all())
+                        except Exception:
+                            pass
                     await live_world.broadcast(safe_room,account_id,event,predicate=lambda aid,_entry: aid in permitted)
                     await live_world.send(websocket,event)
                 elif channel=="staff":
@@ -2625,25 +2642,38 @@ def get_chat_messages(channel: str = "general", account: Account = Depends(curre
             PlayerState.y.between(own_position.y - 12.0, own_position.y + 12.0)
         ).order_by(ChatMessage.id.desc()).limit(50)).all()
     elif channel == "faction":
-        rows = db.scalars(select(ChatMessage).join(FactionMembership, FactionMembership.account_id == ChatMessage.sender_account_id).join(
-            Account, Account.id == ChatMessage.sender_account_id
-        ).where(
-            ChatMessage.channel == "faction", Account.server_id == account.server_id, FactionMembership.faction_id == membership.faction_id
-        ).order_by(ChatMessage.id.desc()).limit(50)).all()
+        faction_query = select(ChatMessage).join(Account, Account.id == ChatMessage.sender_account_id).where(
+            ChatMessage.channel == "faction", Account.server_id == account.server_id
+        )
+        if not staff_access:
+            faction_query = faction_query.join(FactionMembership, FactionMembership.account_id == ChatMessage.sender_account_id).where(
+                FactionMembership.faction_id == membership.faction_id
+            )
+        rows = db.scalars(faction_query.order_by(ChatMessage.id.desc()).limit(50)).all()
     elif channel == "emergency":
-        emergency_ids = ["police", "army", "republican_guard", "ems", "RepublicanGuard", "guard"]
-        rows = db.scalars(select(ChatMessage).join(FactionMembership, FactionMembership.account_id == ChatMessage.sender_account_id).join(
-            Account, Account.id == ChatMessage.sender_account_id
-        ).where(
-            ChatMessage.channel == "emergency", Account.server_id == account.server_id, FactionMembership.faction_id.in_(emergency_ids)
-        ).order_by(ChatMessage.id.desc()).limit(50)).all()
+        emergency_query = select(ChatMessage).join(Account, Account.id == ChatMessage.sender_account_id).where(
+            ChatMessage.channel == "emergency", Account.server_id == account.server_id
+        )
+        if not staff_access:
+            emergency_ids = ["police", "army", "republican_guard", "ems", "RepublicanGuard", "guard"]
+            emergency_query = emergency_query.join(FactionMembership, FactionMembership.account_id == ChatMessage.sender_account_id).where(
+                FactionMembership.faction_id.in_(emergency_ids)
+            )
+        rows = db.scalars(emergency_query.order_by(ChatMessage.id.desc()).limit(50)).all()
     elif channel == "gang":
-        rows = db.execute(text(
-            "SELECT c.id,c.sender_account_id,c.recipient_account_id,c.channel,c.message,c.created_at "
-            "FROM chat_messages c JOIN v24_gang_members m ON m.account_id=c.sender_account_id "
-            "JOIN accounts a ON a.id=c.sender_account_id "
-            "WHERE c.channel='gang' AND m.gang_id=:gid AND m.active=1 AND a.server_id=:sid ORDER BY c.id DESC LIMIT 50"
-        ), {"gid": int(gang["gang_id"]), "sid": account.server_id}).mappings().all()
+        if staff_access:
+            rows = db.execute(text(
+                "SELECT c.id,c.sender_account_id,c.recipient_account_id,c.channel,c.message,c.created_at "
+                "FROM chat_messages c JOIN accounts a ON a.id=c.sender_account_id "
+                "WHERE c.channel='gang' AND a.server_id=:sid ORDER BY c.id DESC LIMIT 50"
+            ), {"sid": account.server_id}).mappings().all()
+        else:
+            rows = db.execute(text(
+                "SELECT c.id,c.sender_account_id,c.recipient_account_id,c.channel,c.message,c.created_at "
+                "FROM chat_messages c JOIN v24_gang_members m ON m.account_id=c.sender_account_id "
+                "JOIN accounts a ON a.id=c.sender_account_id "
+                "WHERE c.channel='gang' AND m.gang_id=:gid AND m.active=1 AND a.server_id=:sid ORDER BY c.id DESC LIMIT 50"
+            ), {"gid": int(gang["gang_id"]), "sid": account.server_id}).mappings().all()
         rows = list(reversed(rows))
     else:
         rows = db.scalars(select(ChatMessage).join(Account, Account.id == ChatMessage.sender_account_id).where(
