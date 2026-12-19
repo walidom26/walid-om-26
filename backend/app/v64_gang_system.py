@@ -256,38 +256,36 @@ def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
 
     if room_coordinates is None:
         if db.get_bind().dialect.name == "sqlite":
-            # Select a candidate, then claim it with a conditional UPDATE.
-            # Do not rely on SQLite UPDATE ... RETURNING: in the CI SQLAlchemy
-            # session it repeatedly surfaced the first row despite returning
-            # a row. A rowcount-checked UPDATE plus a scalar SELECT keeps the
-            # claim inside this transaction and avoids ORM identity-map state.
+            # Claim the first free row in one SQL statement.  Keeping the
+            # candidate selection inside the UPDATE prevents the ORM identity
+            # map or a separate SELECT/UPDATE cycle from reusing a stale row.
+            # SQLite serializes writers; the conditional predicate also makes
+            # the claim safe if another transaction wins before this statement.
+            rooms_table = GangRoom.__table__
             for _attempt in range(36):
-                candidate_id = db.scalar(
-                    select(GangRoom.id)
-                    .where(GangRoom.gang_id.is_(None))
-                    .order_by(GangRoom.hq_id, GangRoom.room_no)
-                    .limit(1)
-                )
-                if candidate_id is None:
-                    break
-                rooms_table = GangRoom.__table__
                 claim = db.execute(
-                    rooms_table.update()
-                    .where(
-                        rooms_table.c.id == candidate_id,
-                        rooms_table.c.gang_id.is_(None),
-                    )
-                    .values(gang_id=gang_id, assigned_at=int(time.time()))
-                    .execution_options(synchronize_session=False)
+                    text("""
+                        UPDATE v64_gang_rooms
+                        SET gang_id = :gang_id, assigned_at = :assigned_at
+                        WHERE id = (
+                            SELECT id FROM v64_gang_rooms
+                            WHERE gang_id IS NULL
+                            ORDER BY hq_id, room_no
+                            LIMIT 1
+                        )
+                        AND gang_id IS NULL
+                    """),
+                    {"gang_id": gang_id, "assigned_at": int(time.time())},
                 )
-                if claim.rowcount == 1:
-                    coordinates = db.execute(
-                        select(rooms_table.c.hq_id, rooms_table.c.room_no)
-                        .where(rooms_table.c.id == candidate_id)
-                    ).first()
-                    if coordinates is not None:
-                        room_coordinates = (int(coordinates[0]), int(coordinates[1]))
-                        break
+                if claim.rowcount != 1:
+                    break
+                coordinates = db.execute(
+                    select(rooms_table.c.hq_id, rooms_table.c.room_no)
+                    .where(rooms_table.c.gang_id == gang_id)
+                ).first()
+                if coordinates is not None:
+                    room_coordinates = (int(coordinates[0]), int(coordinates[1]))
+                    break
 
             if room_coordinates is None:
                 db.expire_all()
