@@ -93,7 +93,7 @@ func _run() -> void:
         push_error("[ContentDeliveryTest] FAIL: could not generate RSA-3072 test key")
         quit(1)
         return
-    var public_key_pem := signing_key.save_to_string(true)
+    var public_key_pem := signing_key.save_to_string(false)
     ProjectSettings.set_setting("wise_city/content_manifest_public_key_pem", public_key_pem)
 
     var unsigned_probe := {
@@ -117,19 +117,6 @@ func _run() -> void:
         "payload": Marshalls.raw_to_base64(payload),
         "value": Marshalls.raw_to_base64(signature)
     }
-    var debug_public_key := CryptoKey.new()
-    var debug_key_load := debug_public_key.load_from_string(public_key_pem, true)
-    var debug_signed_payload: Variant = JSON.parse_string(payload.get_string_from_utf8())
-    var debug_unsigned_manifest: Dictionary = signed_probe.duplicate(true)
-    debug_unsigned_manifest.erase("signature")
-    var debug_direct_verify := test_crypto.verify(HashingContext.HASH_SHA256, digest, signature, signing_key)
-    var debug_public_verify := test_crypto.verify(HashingContext.HASH_SHA256, digest, signature, debug_public_key) if debug_key_load == OK else false
-    var debug_fresh_crypto_verify := Crypto.new().verify(HashingContext.HASH_SHA256, digest, signature, debug_public_key) if debug_key_load == OK else false
-    print("[ContentDeliveryTest] RSA_DIAG key_header=", public_key_pem.substr(0, 40).replace("\n", "|"),
-        " key_load=", debug_key_load, " key_public_only=", debug_public_key.is_public_only(),
-        " signature_bytes=", signature.size(), " direct_verify=", debug_direct_verify,
-        " public_verify=", debug_public_verify, " fresh_crypto_verify=", debug_fresh_crypto_verify, " payload_dict=", debug_signed_payload is Dictionary,
-        " dict_equal=", debug_signed_payload == debug_unsigned_manifest)
     if not downloader._verify_manifest_signature(signed_probe):
         push_error("[ContentDeliveryTest] FAIL: valid RSA manifest signature was not accepted")
         quit(1)
