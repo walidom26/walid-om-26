@@ -256,43 +256,28 @@ def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
 
     if room_coordinates is None:
         if db.get_bind().dialect.name == "sqlite":
-            # Claim by primary key with a conditional UPDATE and check rowcount.
-            # This avoids relying on SQLite UPDATE ... RETURNING result handling,
-            # which caused the allocator to hand the same room to successive gangs
-            # in the in-memory CI database. The ownership predicate is the final
-            # guard against two sessions claiming the same room.
-            from sqlalchemy import update
-
-            for _attempt in range(36):
-                candidate_id = db.scalar(
-                    select(GangRoom.id)
-                    .where(GangRoom.gang_id.is_(None))
-                    .order_by(GangRoom.hq_id, GangRoom.room_no)
-                    .limit(1)
-                )
-                if candidate_id is None:
-                    break
-                # Use a Core table UPDATE rather than ORM bulk-update state.
-                # The database predicate is the atomic ownership check; rowcount
-                # determines whether this session actually claimed the candidate.
-                rooms_table = GangRoom.__table__
-                claim = db.execute(
-                    rooms_table.update()
-                    .where(
-                        rooms_table.c.id == candidate_id,
-                        rooms_table.c.gang_id.is_(None),
+            # Claim the first free room in one atomic statement. Returning the
+            # coordinates directly avoids stale ORM identity-map snapshots.
+            claim = db.execute(
+                text("""
+                    UPDATE v64_gang_rooms
+                    SET gang_id=:gang_id, assigned_at=:assigned_at
+                    WHERE id = (
+                        SELECT id FROM v64_gang_rooms
+                        WHERE gang_id IS NULL
+                        ORDER BY hq_id, room_no
+                        LIMIT 1
                     )
-                    .values(gang_id=gang_id, assigned_at=int(time.time()))
-                )
-                if claim.rowcount == 1:
-                    db.expire_all()
-                    room = db.get(GangRoom, candidate_id)
-                    if room is not None and room.gang_id == gang_id:
-                        room_coordinates = (int(room.hq_id), int(room.room_no))
-                        break
-                db.expire_all()
-
-            if room_coordinates is None:
+                    AND gang_id IS NULL
+                    RETURNING hq_id, room_no
+                """),
+                {"gang_id": gang_id, "assigned_at": int(time.time())},
+            ).mappings().first()
+            if claim is not None:
+                room_coordinates = (int(claim["hq_id"]), int(claim["room_no"]))
+            else:
+                # A concurrent request may have assigned this gang while this
+                # transaction waited for SQLite's writer lock.
                 db.expire_all()
                 room = db.scalar(select(GangRoom).where(GangRoom.gang_id == gang_id))
                 if room is not None:
