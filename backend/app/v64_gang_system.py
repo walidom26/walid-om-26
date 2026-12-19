@@ -256,31 +256,48 @@ def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
 
     if room_coordinates is None:
         if db.get_bind().dialect.name == "sqlite":
-            # SQLite serializes writers. Claim the first free ORM row and flush
-            # immediately so the next allocation in this same Session observes
-            # the occupied room. The nested transaction keeps a uniqueness
-            # collision isolated if another writer wins the claim concurrently.
+            # Claim by conditional SQL UPDATE inside a savepoint. Do not mutate an
+            # ORM GangRoom instance here: SQLite/SQLAlchemy can restore a stale
+            # identity-map snapshot after a later wallet flush, causing every
+            # subsequent gang to receive the same room.
             for _attempt in range(36):
-                candidate = db.scalar(
-                    select(GangRoom)
+                candidate_id = db.scalar(
+                    select(GangRoom.id)
                     .where(GangRoom.gang_id.is_(None))
                     .order_by(GangRoom.hq_id, GangRoom.room_no)
                     .limit(1)
                 )
-                if candidate is None:
+                if candidate_id is None:
                     break
                 try:
                     with db.begin_nested():
-                        candidate.gang_id = gang_id
-                        candidate.assigned_at = int(time.time())
-                        db.flush()
-                    room_coordinates = (int(candidate.hq_id), int(candidate.room_no))
-                    break
+                        claim = db.execute(
+                            update(GangRoom)
+                            .where(
+                                GangRoom.id == candidate_id,
+                                GangRoom.gang_id.is_(None),
+                            )
+                            .values(gang_id=gang_id, assigned_at=int(time.time()))
+                            .execution_options(synchronize_session=False)
+                        )
+                        if claim.rowcount != 1:
+                            continue
+                    db.expire_all()
+                    coordinates = db.execute(
+                        select(GangRoom.hq_id, GangRoom.room_no)
+                        .where(GangRoom.id == candidate_id, GangRoom.gang_id == gang_id)
+                    ).first()
+                    if coordinates is not None:
+                        room_coordinates = (int(coordinates[0]), int(coordinates[1]))
+                        break
                 except IntegrityError:
                     db.expire_all()
-                    existing = db.scalar(select(GangRoom).where(GangRoom.gang_id == gang_id))
+                    existing = db.execute(
+                        select(GangRoom.hq_id, GangRoom.room_no)
+                        .where(GangRoom.gang_id == gang_id)
+                    ).first()
                     if existing is not None:
-                        room_coordinates = (int(existing.hq_id), int(existing.room_no))
+                        room_coordinates = (int(existing[0]), int(existing[1]))
                         break
 
             if room_coordinates is None:
