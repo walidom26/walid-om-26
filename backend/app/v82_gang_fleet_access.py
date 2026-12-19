@@ -125,8 +125,8 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep):
             JOIN accounts grantee_account ON grantee_account.id=k.grantee_id
             JOIN v24_gangs g ON g.id=k.gang_id
             JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
-            WHERE k.gang_id=:gang AND k.status='active' AND owner_account.server_id=:server AND grantee_account.server_id=:server
-              AND gang_owner.server_id=:server AND (k.owner_id=:actor OR k.grantee_id=:actor)
+            WHERE k.gang_id=:gang AND k.status='active' AND owner_account.server_id=:server AND gang_owner.server_id=:server
+              AND (k.owner_id=:actor OR (k.grantee_id=:actor AND grantee_account.server_id=:server))
             ORDER BY k.created_at DESC LIMIT 100"""),
             {"gang":gang["gang_id"],"actor":account.id,"now":now,"server":account.server_id}).mappings().all()
         bookings = db.execute(text("""SELECT b.id,b.vehicle_id,b.key_id,b.owner_id,b.driver_id,b.status,
@@ -136,8 +136,8 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep):
             JOIN v24_gangs g ON g.id=b.gang_id
             JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
             WHERE b.gang_id=:gang AND owner_account.server_id=:server
-              AND driver_account.server_id=:server AND gang_owner.server_id=:server
-              AND (b.owner_id=:actor OR b.driver_id=:actor)
+              AND gang_owner.server_id=:server
+              AND (b.owner_id=:actor OR (b.driver_id=:actor AND driver_account.server_id=:server))
             ORDER BY b.created_at DESC LIMIT 50"""),
             {"gang":gang["gang_id"],"actor":account.id,"server":account.server_id}).mappings().all()
         db.commit()
