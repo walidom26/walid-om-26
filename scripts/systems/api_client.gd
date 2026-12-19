@@ -1587,6 +1587,53 @@ func reject_v79_treasury_request(request_id: int) -> Error:
     return _send("v79_treasury_reject", "/v79/gangs/treasury/reject", HTTPClient.METHOD_POST,
         {"request_id":request_id}, true)
 
+# V80: audited membership, invitations, ranks, discipline and audit history.
+func fetch_v80_gang_members() -> Error:
+    return _send("v80_members", "/v80/gangs/members", HTTPClient.METHOD_GET, {}, true)
+
+func fetch_v80_gang_invites() -> Error:
+    return _send("v80_invites", "/v80/gangs/invites", HTTPClient.METHOD_GET, {}, true)
+
+func accept_v80_gang_invite(invite_id: int) -> Error:
+    if invite_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v80_invite_accept", "/v80/gangs/invites/accept", HTTPClient.METHOD_POST, {"invite_id":invite_id}, true)
+
+func decline_v80_gang_invite(invite_id: int) -> Error:
+    if invite_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v80_invite_decline", "/v80/gangs/invites/decline", HTTPClient.METHOD_POST, {"invite_id":invite_id}, true)
+
+func create_v80_gang_invite(account_id: int) -> Error:
+    if account_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v80_invite", "/v80/gangs/invites", HTTPClient.METHOD_POST, {"account_id":account_id}, true)
+
+func set_v80_gang_member_rank(account_id: int, rank: String) -> Error:
+    if account_id <= 0 or not rank in ["deputy", "captain", "coordinator", "warrior", "recruit"]: return ERR_INVALID_PARAMETER
+    return _send("v80_rank", "/v80/gangs/members/rank", HTTPClient.METHOD_POST,
+        {"account_id":account_id,"rank":rank}, true)
+
+func remove_v80_gang_member(account_id: int, reason: String) -> Error:
+    if account_id <= 0 or reason.strip_edges().length() < 8 or reason.strip_edges().length() > 180: return ERR_INVALID_PARAMETER
+    return _send("v80_remove", "/v80/gangs/members/remove", HTTPClient.METHOD_POST,
+        {"account_id":account_id,"reason":reason.strip_edges()}, true)
+
+func warn_v80_gang_member(account_id: int, reason: String) -> Error:
+    if account_id <= 0 or reason.strip_edges().length() < 8 or reason.strip_edges().length() > 180: return ERR_INVALID_PARAMETER
+    return _send("v80_warning", "/v80/gangs/members/warnings", HTTPClient.METHOD_POST,
+        {"account_id":account_id,"reason":reason.strip_edges()}, true)
+
+func clear_v80_gang_warning(warning_id: int, reason: String) -> Error:
+    if warning_id <= 0 or reason.strip_edges().length() < 8 or reason.strip_edges().length() > 180: return ERR_INVALID_PARAMETER
+    return _send("v80_warning_clear", "/v80/gangs/members/warnings/clear", HTTPClient.METHOD_POST,
+        {"warning_id":warning_id,"reason":reason.strip_edges()}, true)
+
+func leave_v80_gang(reason: String) -> Error:
+    if reason.strip_edges().length() < 8 or reason.strip_edges().length() > 180: return ERR_INVALID_PARAMETER
+    return _send("v80_leave", "/v80/gangs/leave", HTTPClient.METHOD_POST, {"reason":reason.strip_edges()}, true)
+
+func fetch_v80_gang_audit(limit: int = 50) -> Error:
+    return _send("v80_audit", "/v80/gangs/audit?limit=" + str(clampi(limit, 1, 100)), HTTPClient.METHOD_GET, {}, true)
+
+
 func fetch_v73_gang_active_activity() -> Error:
     return _send("v73_gang_active_activity", "/v73/gangs/activities/active", HTTPClient.METHOD_GET, {}, true)
 
