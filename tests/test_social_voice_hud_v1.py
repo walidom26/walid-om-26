@@ -5,6 +5,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 MAIN = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
 PHONE = (ROOT / "scripts/systems/player_experience_ui.gd").read_text(encoding="utf-8")
+RADIO = (ROOT / "scripts/systems/radio_dashboard_v67.gd").read_text(encoding="utf-8")
 
 
 class SocialVoiceHudV1Tests(unittest.TestCase):
@@ -17,6 +18,7 @@ class SocialVoiceHudV1Tests(unittest.TestCase):
 
     def test_radio_and_quick_actions_are_separate_from_push_to_talk(self):
         self.assertIn('radio_dashboard_v67.call("_toggle_panel")', MAIN)
+        self.assertNotIn('open_button.text = "📻 اللاسلكي"', RADIO)
         self.assertIn('rp_panel.visible = not rp_panel.visible', MAIN)
         self.assertIn('social_action_menu.add_item("إضافة صديق", 1)', MAIN)
         self.assertIn('social_action_menu.add_item("إرسال نقود", 2)', MAIN)
