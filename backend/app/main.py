@@ -2250,7 +2250,7 @@ async def world_socket(websocket: WebSocket, room: str):
                     origin=current.get("state")
                     def near(_aid,entry):
                         other=entry.get("state")
-                        return bool(origin and other and sum((origin[k]-other[k])**2 for k in ("x","y","z"))<=2500)
+                        return bool(origin and other and (origin["x"]-other["x"])**2 + (origin["z"]-other["z"])**2 <= 2500.0 and abs(origin["y"]-other["y"]) <= 12.0)
                     await live_world.broadcast(safe_room,account_id,event,predicate=near)
                     await live_world.send(websocket,event)
                 elif channel=="faction":
