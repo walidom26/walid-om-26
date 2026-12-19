@@ -309,6 +309,77 @@ func _build_furniture_controls(parent: VBoxContainer, property_id: String, prope
         room_picker.set_item_metadata(room_index, room[0])
     parent.add_child(room_picker)
 
+    var touch_editor_label := Label.new()
+    touch_editor_label.text = "وضع باللمس: اسحب المعاينة داخل الغرفة، ثم ثبّت القطعة."
+    touch_editor_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    touch_editor_label.add_theme_color_override("font_color", Color("#E6C875"))
+    parent.add_child(touch_editor_label)
+    var touch_editor_row := HBoxContainer.new()
+    parent.add_child(touch_editor_row)
+    var preview_button := Button.new()
+    preview_button.text = "معاينة شفافة"
+    preview_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    preview_button.pressed.connect(func():
+        if picker.item_count == 0:
+            return
+        var item_id := str(picker.get_item_metadata(picker.selected))
+        var room_id := str(room_picker.get_item_metadata(room_picker.selected))
+        var result: Dictionary = GameCore.begin_property_furniture_preview(property_id, item_id, room_id)
+        _set_status("اسحب المعاينة الشفافة إلى المكان المطلوب." if bool(result.get("ok", false)) else "تعذر بدء المعاينة: " + _reason_ar(str(result.get("reason", "unknown"))))
+    )
+    touch_editor_row.add_child(preview_button)
+    var rotate_preview_button := Button.new()
+    rotate_preview_button.text = "تدوير 15°"
+    rotate_preview_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    rotate_preview_button.pressed.connect(func():
+        _set_status("تم تدوير المعاينة." if GameCore.rotate_property_furniture_preview(property_id, 15.0) else "ابدأ المعاينة أولاً.")
+    )
+    touch_editor_row.add_child(rotate_preview_button)
+    var confirm_preview_button := Button.new()
+    confirm_preview_button.text = "تثبيت القطعة"
+    confirm_preview_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    confirm_preview_button.pressed.connect(func():
+        var result: Dictionary = GameCore.confirm_property_furniture_preview(property_id)
+        _set_status("تم تثبيت الأثاث وحفظه." if bool(result.get("ok", false)) else "تعذر التثبيت: " + _reason_ar(str(result.get("reason", "unknown"))))
+        if bool(result.get("ok", false)):
+            _refresh()
+    )
+    touch_editor_row.add_child(confirm_preview_button)
+    var cancel_preview_button := Button.new()
+    cancel_preview_button.text = "إلغاء"
+    cancel_preview_button.pressed.connect(func():
+        GameCore.cancel_property_furniture_preview(property_id)
+        _set_status("تم إلغاء المعاينة دون استهلاك قطعة من المخزون.")
+    )
+    touch_editor_row.add_child(cancel_preview_button)
+    var touch_editor_row_two := HBoxContainer.new()
+    parent.add_child(touch_editor_row_two)
+    var change_room_button := Button.new()
+    change_room_button.text = "نقل للغرفة المختارة"
+    change_room_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    change_room_button.pressed.connect(func():
+        var room_id := str(room_picker.get_item_metadata(room_picker.selected))
+        var result: Dictionary = GameCore.change_property_furniture_preview_room(property_id, room_id)
+        _set_status("تم نقل المعاينة إلى الغرفة المختارة." if bool(result.get("ok", false)) else "تعذر نقل المعاينة: " + _reason_ar(str(result.get("reason", "unknown"))))
+    )
+    touch_editor_row_two.add_child(change_room_button)
+    var scale_down_button := Button.new()
+    scale_down_button.text = "تصغير"
+    scale_down_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    scale_down_button.pressed.connect(func():
+        var result: Dictionary = GameCore.scale_property_furniture_preview(property_id, -0.1)
+        _set_status("تم تصغير المعاينة." if bool(result.get("ok", false)) else "تعذر تغيير الحجم: " + _reason_ar(str(result.get("reason", "unknown"))))
+    )
+    touch_editor_row_two.add_child(scale_down_button)
+    var scale_up_button := Button.new()
+    scale_up_button.text = "تكبير"
+    scale_up_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    scale_up_button.pressed.connect(func():
+        var result: Dictionary = GameCore.scale_property_furniture_preview(property_id, 0.1)
+        _set_status("تم تكبير المعاينة." if bool(result.get("ok", false)) else "تعذر تغيير الحجم: " + _reason_ar(str(result.get("reason", "unknown"))))
+    )
+    touch_editor_row_two.add_child(scale_up_button)
+
     var coordinates := HBoxContainer.new()
     parent.add_child(coordinates)
     var x_input := SpinBox.new()
@@ -435,4 +506,9 @@ func _reason_ar(reason: String) -> String:
         "invalid_transform": return "الموقع أو الدوران أو الحجم خارج الحدود المسموحة."
         "placement_overlap": return "المكان قريب جداً من قطعة أخرى؛ اختر موضعاً مختلفاً."
         "furniture_limit": return "وصل العقار إلى الحد الأقصى لعدد قطع الأثاث."
+        "editor_not_ready": return "افتح داخل العقار أولاً حتى يتم تشغيل محرر الأثاث."
+        "editor_actor_missing": return "تعذر تحديد مالك جلسة محرر الأثاث."
+        "preview_not_active": return "لا توجد معاينة نشطة."
+        "furniture_model_missing": return "ملف نموذج الأثاث غير متاح."
+        "furniture_model_invalid": return "تعذر تحميل نموذج الأثاث."
         _: return reason

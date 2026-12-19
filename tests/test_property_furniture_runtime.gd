@@ -43,7 +43,7 @@ func _run() -> void:
 
     var renderer := RENDERER.new()
     root.add_child(renderer)
-    renderer.call("configure", property)
+    renderer.call("configure", property, "owner")
     await process_frame
     _expect(int(renderer.call("get_visual_count")) == 2, "3D renderer should instantiate all placed furniture models")
     var removed := SYSTEM.remove_placed_furniture(property, "owner", uid)
@@ -52,6 +52,62 @@ func _run() -> void:
     renderer.configure(property)
     await process_frame
     _expect(renderer.get_visual_count() == 1, "renderer rebuild should reflect removed furniture")
+
+    # Rebuild must preserve interior room anchors and keep room-local transforms.
+    var living_room := Node3D.new()
+    living_room.name = "Room_living_room"
+    renderer.add_child(living_room)
+    renderer.configure(property)
+    await process_frame
+    _expect(renderer.get_node_or_null("Room_living_room") == living_room, "renderer rebuild must preserve room anchors")
+    _expect(renderer.get_visual_count() == 1, "renderer should still instantiate furniture after room rebuild")
+
+    # Ghost placement must not consume inventory until the user confirms.
+    var stock_before_preview := int(property.furniture_inventory[0].get("quantity", 0))
+    var preview_started := renderer.begin_preview("SOFA_TUFTED_LEATHER", "living_room")
+    _expect(bool(preview_started.get("ok", false)), "touch editor should start a furniture ghost preview")
+    var preview_transform := renderer.set_preview_transform("living_room", Vector3(7,0,7), PI / 4.0, 1.0)
+    _expect(bool(preview_transform.get("ok", false)), "preview should accept a valid room-local transform")
+    var room_change := renderer.change_preview_room("bedroom")
+    _expect(bool(room_change.get("ok", false)), "preview should move to the selected room")
+    var scale_change := renderer.adjust_preview_scale(0.1)
+    _expect(bool(scale_change.get("ok", false)), "preview scale should be adjustable within safe limits")
+    _expect(is_equal_approx(float(scale_change.get("scale", 0.0)), 1.1), "preview scale should change by the requested step")
+    var scale_limit := renderer.set_preview_transform("bedroom", Vector3(7,0,7), PI / 4.0, 1.6)
+    _expect(str(scale_limit.get("reason", "")) == "invalid_transform", "preview must reject scale beyond the configured maximum")
+    _expect(int(property.furniture_inventory[0].get("quantity", 0)) == stock_before_preview, "preview must not consume inventory")
+    var preview_commit := renderer.confirm_preview()
+    _expect(bool(preview_commit.get("ok", false)), "confirming preview should place the owned furniture")
+    _expect(int(property.furniture_inventory[0].get("quantity", 0)) == stock_before_preview - 1, "confirmed preview should consume exactly one inventory unit")
+    _expect(not renderer.is_preview_active(), "successful confirmation should close preview")
+    _expect(bool(renderer.begin_preview("SOFA_TUFTED_LEATHER", "living_room").get("ok", false)), "preview should be reusable after confirmation")
+    renderer.cancel_preview()
+    _expect(not renderer.is_preview_active(), "cancel should discard the ghost without placement")
+
+    # Tenant furniture is a separate ownership stack from landlord furniture.
+    var rental := {"id":"RENTAL-HOME","owned":true,"owner_id":"landlord","tenant_id":"tenant","keys":["landlord","tenant"],"locked":true}
+    var rental_accounts := {
+        "landlord":{"cash":50000,"bank":50000},
+        "tenant":{"cash":50000,"bank":50000}
+    }
+    var landlord_buy := SYSTEM.purchase_furniture(rental, "landlord", "SOFA_TUFTED_LEATHER", rental_accounts, "CASH")
+    _expect(bool(landlord_buy.get("ok", false)), "landlord should buy furniture")
+    var landlord_place := SYSTEM.place_purchased_furniture(rental, "landlord", "SOFA_TUFTED_LEATHER", "living_room", Vector3(-3,0,0), 0.0)
+    _expect(bool(landlord_place.get("ok", false)), "landlord furniture should be placeable")
+    var tenant_buy := SYSTEM.purchase_furniture(rental, "tenant", "SOFA_TUFTED_LEATHER", rental_accounts, "CASH")
+    _expect(bool(tenant_buy.get("ok", false)), "tenant should be able to buy personal furniture")
+    var tenant_place := SYSTEM.place_purchased_furniture(rental, "tenant", "SOFA_TUFTED_LEATHER", "living_room", Vector3(3,0,0), 0.0)
+    _expect(bool(tenant_place.get("ok", false)), "tenant should place only their purchased furniture")
+    var landlord_piece_uid := str(landlord_place.get("uid", ""))
+    var tenant_piece_uid := str(tenant_place.get("uid", ""))
+    var tenant_steal := SYSTEM.remove_placed_furniture(rental, "tenant", landlord_piece_uid)
+    _expect(str(tenant_steal.get("reason", "")) == "furniture_owner_mismatch", "tenant must not remove landlord furniture")
+    var landlord_move_tenant_piece := SYSTEM.move_furniture(rental, "landlord", tenant_piece_uid, "bedroom", Vector3(0,0,2), 0.0)
+    _expect(bool(landlord_move_tenant_piece.get("ok", false)), "landlord may manage room layout without changing tenant item ownership")
+    var tenant_remove := SYSTEM.remove_placed_furniture(rental, "tenant", tenant_piece_uid)
+    _expect(bool(tenant_remove.get("ok", false)), "tenant should recover their own furniture")
+    var owner_cannot_place_tenant_stock := SYSTEM.place_purchased_furniture(rental, "landlord", "SOFA_TUFTED_LEATHER", "bedroom", Vector3(0,0,-3), 0.0)
+    _expect(str(owner_cannot_place_tenant_stock.get("reason", "")) == "furniture_not_owned", "tenant inventory must not be spendable by landlord")
 
     if _failures == 0:
         print("[PropertyFurnitureTest] PASS")

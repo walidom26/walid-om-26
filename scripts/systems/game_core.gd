@@ -12,6 +12,7 @@ var settings := {"look_sensitivity":1.0,"weapon_sensitivity":1.0,"taser_sensitiv
 var auction := {"active":false,"vehicle_id":"","seller":"","current_bid":0,"highest_bidder":"","ends_at":0,"bids":[]}
 var dispatch_calls: Array[Dictionary] = []
 var chat_history: Array[Dictionary] = []
+var property_furniture_renderers: Dictionary = {}
 
 func _ready() -> void:
     load_local()
@@ -239,9 +240,50 @@ func attach_property_furniture_renderer(interior_root: Node3D, property_id: Stri
         var renderer := PROPERTY_FURNITURE_RENDERER.new() as Node3D
         renderer.name = "PropertyFurnitureRenderer"
         interior_root.add_child(renderer)
-        renderer.call("configure", property)
+        renderer.call("configure", property, str(profile.get("name", "Citizen")).strip_edges())
+        renderer.property_changed.connect(save_local)
+        property_furniture_renderers[property_id] = renderer
         return renderer
     return null
+
+func begin_property_furniture_preview(property_id: String, item_id: String, room_id: String) -> Dictionary:
+    var renderer: Variant = property_furniture_renderers.get(property_id)
+    if not is_instance_valid(renderer):
+        return {"ok": false, "reason": "editor_not_ready"}
+    return renderer.begin_preview(item_id, room_id)
+
+func rotate_property_furniture_preview(property_id: String, degrees: float = 15.0) -> bool:
+    var renderer: Variant = property_furniture_renderers.get(property_id)
+    if not is_instance_valid(renderer) or not renderer.is_preview_active():
+        return false
+    renderer.rotate_preview(degrees)
+    return true
+
+func change_property_furniture_preview_room(property_id: String, room_id: String) -> Dictionary:
+    var renderer: Variant = property_furniture_renderers.get(property_id)
+    if not is_instance_valid(renderer):
+        return {"ok": false, "reason": "editor_not_ready"}
+    return renderer.change_preview_room(room_id)
+
+func scale_property_furniture_preview(property_id: String, delta: float = 0.1) -> Dictionary:
+    var renderer: Variant = property_furniture_renderers.get(property_id)
+    if not is_instance_valid(renderer):
+        return {"ok": false, "reason": "editor_not_ready"}
+    return renderer.adjust_preview_scale(delta)
+func confirm_property_furniture_preview(property_id: String) -> Dictionary:
+    var renderer: Variant = property_furniture_renderers.get(property_id)
+    if not is_instance_valid(renderer):
+        return {"ok": false, "reason": "editor_not_ready"}
+    return renderer.confirm_preview()
+
+func cancel_property_furniture_preview(property_id: String) -> void:
+    var renderer: Variant = property_furniture_renderers.get(property_id)
+    if is_instance_valid(renderer):
+        renderer.cancel_preview()
+func _refresh_property_furniture_renderer(property_id: String) -> void:
+    var renderer: Variant = property_furniture_renderers.get(property_id)
+    if is_instance_valid(renderer):
+        renderer.rebuild()
 
 func purchase_property_furniture(property_id: String, item_id: String, payment_method: String = "CASH") -> Dictionary:
     var actor_id := str(profile.get("name", "Citizen")).strip_edges()
@@ -267,6 +309,7 @@ func place_property_furniture(property_id: String, item_id: String, room_id: Str
         if bool(result.get("ok", false)):
             add_audit("property furniture placed", property_id, item_id + " / " + room_id)
             save_local()
+            _refresh_property_furniture_renderer(property_id)
         return result
     return {"ok": false, "reason": "property_not_found"}
 
@@ -279,6 +322,7 @@ func move_property_furniture(property_id: String, furniture_uid: String, room_id
         if bool(result.get("ok", false)):
             add_audit("property furniture moved", property_id, furniture_uid)
             save_local()
+            _refresh_property_furniture_renderer(property_id)
         return result
     return {"ok": false, "reason": "property_not_found"}
 
@@ -291,6 +335,7 @@ func remove_property_furniture(property_id: String, furniture_uid: String) -> Di
         if bool(result.get("ok", false)):
             add_audit("property furniture removed", property_id, furniture_uid)
             save_local()
+            _refresh_property_furniture_renderer(property_id)
         return result
     return {"ok": false, "reason": "property_not_found"}
 
