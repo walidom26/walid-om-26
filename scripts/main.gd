@@ -4998,8 +4998,8 @@ func _process(delta: float) -> void:
     else:
         hint_label.text = "قفز: زر قفز/Space | اسحب يمين الشاشة للدوران والقرص للتقريب"
 
-func _on_world_chat_bubble_received(channel: String, account_id: int, message: String, _sender_name: String) -> void:
-    if channel not in ["general", "nearby"] or account_id <= 0 or message.strip_edges().is_empty():
+func _on_world_chat_bubble_received(channel: String, account_id: int, message: String, sender_name: String) -> void:
+    if channel not in ["general", "nearby"] or sender_name == "سجل الإجراءات" or account_id <= 0 or message.strip_edges().is_empty():
         return
     var remote: Node3D = remote_players.get(account_id)
     if is_instance_valid(remote):
