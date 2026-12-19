@@ -49,6 +49,10 @@ class LuxuryChatHudV1Tests(unittest.TestCase):
             self.assertIn(action, BACKEND)
         self.assertIn('await live_world.broadcast_server(actor.server_id', BACKEND)
         self.assertIn('action == "voice_mute"', BACKEND)
+        self.assertIn('["كتم الصوت", "voice_mute"]', MAIN)
+        self.assertIn('["رفع كتم الصوت", "voice_unmute"]', MAIN)
+        self.assertIn('admin_duration_input.placeholder_text', MAIN)
+        self.assertIn('duration_minutes * 60', MAIN)
         self.assertIn('Voice chat is muted by administration', BACKEND)
 
     def test_police_and_guard_custody_notices_show_the_correct_faction(self):
