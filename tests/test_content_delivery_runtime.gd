@@ -124,10 +124,11 @@ func _run() -> void:
     debug_unsigned_manifest.erase("signature")
     var debug_direct_verify := test_crypto.verify(HashingContext.HASH_SHA256, digest, signature, signing_key)
     var debug_public_verify := test_crypto.verify(HashingContext.HASH_SHA256, digest, signature, debug_public_key) if debug_key_load == OK else false
+    var debug_fresh_crypto_verify := Crypto.new().verify(HashingContext.HASH_SHA256, digest, signature, debug_public_key) if debug_key_load == OK else false
     print("[ContentDeliveryTest] RSA_DIAG key_header=", public_key_pem.substr(0, 40).replace("\n", "|"),
         " key_load=", debug_key_load, " key_public_only=", debug_public_key.is_public_only(),
         " signature_bytes=", signature.size(), " direct_verify=", debug_direct_verify,
-        " public_verify=", debug_public_verify, " payload_dict=", debug_signed_payload is Dictionary,
+        " public_verify=", debug_public_verify, " fresh_crypto_verify=", debug_fresh_crypto_verify, " payload_dict=", debug_signed_payload is Dictionary,
         " dict_equal=", debug_signed_payload == debug_unsigned_manifest)
     if not downloader._verify_manifest_signature(signed_probe):
         push_error("[ContentDeliveryTest] FAIL: valid RSA manifest signature was not accepted")
