@@ -130,7 +130,8 @@ assert 'document.get("property_ownership", document.get("ownership", {}))' in ui
 assert 'document.get("vehicle_specs", document.get("selected_vehicle", {}))' in ui
 print("PASS: document wallet renders the scoped ownership and vehicle response shapes")
 
-assert 'var selected_type := types[_document_type.selected]' in ui
+assert 'var selected_index: int = clampi(_document_type.selected, 0, types.size() - 1)' in ui
+assert 'var selected_type: String = str(types[selected_index])' in ui
 assert 'selected_type == "vehicle_specs" and is_instance_valid(_vehicle_id)' in ui
 print("PASS: UI omits vehicle IDs for non-vehicle document requests")
 
