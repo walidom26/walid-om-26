@@ -9,7 +9,7 @@ import zlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tools.asset_readiness_audit import CATEGORY_PATHS, build_report, is_lfs_pointer, is_tiny_png_swatch, validate_payload
+from tools.asset_readiness_audit import CATEGORY_PATHS, audit_exit_code, build_report, is_lfs_pointer, is_tiny_png_swatch, validate_payload
 
 
 def png_chunk(kind: bytes, payload: bytes) -> bytes:
@@ -129,6 +129,20 @@ class AssetReadinessAuditTests(unittest.TestCase):
             self.assertFalse(report["production_ready"])
             self.assertIn("visual_quality_review", report["production_blockers"])
             self.assertIn("android_device_performance_and_installation_tests", report["production_blockers"])
+
+    def test_missing_required_asset_categories_fail_ci(self):
+        self.assertEqual(
+            audit_exit_code({"invalid_or_unhydrated_count": 0, "missing_categories": []}),
+            0,
+        )
+        self.assertEqual(
+            audit_exit_code({"invalid_or_unhydrated_count": 0, "missing_categories": ["premium_building_models"]}),
+            1,
+        )
+        self.assertEqual(
+            audit_exit_code({"invalid_or_unhydrated_count": 1, "missing_categories": []}),
+            1,
+        )
 
     def test_report_exposes_missing_clothing_and_animation_categories(self):
         with tempfile.TemporaryDirectory() as tmp:
