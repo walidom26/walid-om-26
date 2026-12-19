@@ -5134,7 +5134,7 @@ func _apply_world_state(payload: Dictionary) -> void:
     _set_status("العالم: " + world_weather + " | الساعة " + str(int(hour)) + ":00 | الازدحام " + str(world_traffic_level))
 
 func _on_admin_notification(action: String, reason: String, duration_seconds: int) -> void:
-    var labels := {"warn":"تحذير إداري", "mute":"تم كتمك", "unmute":"تم رفع الكتم", "jail":"تم إيداعك السجن بقرار إداري", "kick":"تم طردك بقرار إداري", "ban":"تم حظرك بقرار إداري", "unban":"تم رفع الحظر"}
+    var labels := {"warn":"تحذير إداري", "mute":"تم كتم الدردشة", "unmute":"تم رفع كتم الدردشة", "voice_mute":"تم كتم الدردشة الصوتية", "voice_unmute":"تم رفع كتم الدردشة الصوتية", "jail":"تم إيداعك السجن بقرار إداري", "kick":"تم طردك بقرار إداري", "ban":"تم حظرك بقرار إداري", "unban":"تم رفع الحظر"}
     var title := str(labels.get(action, "إشعار إداري"))
     if is_instance_valid(luxury_chat_dashboard):
         luxury_chat_dashboard.call("show_system_notice", "الإدارة", title, reason, duration_seconds)
