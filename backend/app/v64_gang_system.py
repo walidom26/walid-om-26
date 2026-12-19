@@ -245,10 +245,19 @@ def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
     if gang_id <= 0:
         raise HTTPException(422, "Gang ID must be positive")
 
+    def _trace(stage: str) -> None:
+        if gang_id in {1, 2, 3, 1001, 1002, 1003}:
+            rows = db.execute(text(
+                "SELECT id, hq_id, room_no, gang_id FROM v64_gang_rooms ORDER BY id LIMIT 4"
+            )).all()
+            print(f"[ALLOC_TRACE] stage={stage} gang={gang_id} rows={rows}")
+
+    _trace("entry")
     for loaded_room in tuple(db.identity_map.values()):
         if isinstance(loaded_room, GangRoom):
             db.expunge(loaded_room)
     db.flush()
+    _trace("after_initial_flush")
 
     wallet = db.get(GangWallet, gang_id)
     if wallet is None:
@@ -268,12 +277,14 @@ def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
                 reference=f"legacy-opening:{gang_id}", created_at=int(time.time()),
             ))
     db.flush()
+    _trace("after_wallet_flush")
 
     existing = db.execute(
         text("SELECT hq_id, room_no FROM v64_gang_rooms WHERE gang_id=:g"),
         {"g": gang_id},
     ).first()
     room_coordinates = (int(existing[0]), int(existing[1])) if existing is not None else None
+    _trace("after_existing_lookup")
 
     if room_coordinates is None:
         dialect = db.get_bind().dialect.name
@@ -303,6 +314,7 @@ def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
                     ).first()
                     if coordinates is not None:
                         room_coordinates = (int(coordinates[0]), int(coordinates[1]))
+                        _trace("after_claim")
                         break
                 else:
                     existing = db.execute(
@@ -341,6 +353,7 @@ def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
         else:
             raise RuntimeError(f"Unsupported gang room allocation dialect: {dialect}")
 
+    _trace("before_return")
     return room_coordinates
 
 
