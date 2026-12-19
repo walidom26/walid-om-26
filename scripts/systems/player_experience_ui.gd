@@ -1679,9 +1679,12 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             _render_friend_list(payload)
         "blocked_friends":
             _render_blocked_friend_list(payload)
-        "friend_review", "friend_remove", "friend_block", "friend_unblock":
+        "friend_review", "friend_remove", "friend_block":
             _message("تم تحديث قائمة العلاقات الاجتماعية.")
             ApiClient.fetch_friends()
+        "friend_unblock":
+            _message("تم إلغاء الحظر.")
+            ApiClient.fetch_blocked_friends()
         "register", "login":
             _message("تم التحقق من الحساب. جارٍ تحميل قائمة الخوادم…")
             _awaiting_server_selection = true
