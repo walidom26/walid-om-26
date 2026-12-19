@@ -572,33 +572,5 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
 
     @app.post("/v73/gangs/members/rank")
     def v73_change_rank(data: RankIn, account=Depends(current_account), db=Depends(db_dep)):
-        gang = require_gang(db, account.id)
-        if gang["rank"] not in ("leader", "deputy"):
-            raise HTTPException(403, "Gang leader or deputy required")
-        target = one(db, """SELECT m.gang_id,
-            COALESCE(r.rank_key, CASE m.rank WHEN 'officer' THEN 'captain'
-                WHEN 'member' THEN 'recruit' ELSE m.rank END) AS rank
-            FROM v24_gang_members m
-            LEFT JOIN v73_gang_rank_assignments r
-              ON r.account_id=m.account_id AND r.gang_id=m.gang_id
-            WHERE m.account_id=:a AND m.active=1""", a=data.account_id)
-        if not target or target["gang_id"] != gang["gang_id"]:
-            raise HTTPException(404, "Active gang member not found")
-        if data.rank not in RANK_POWER or data.rank == "leader":
-            raise HTTPException(400, "Invalid target rank")
-        if int(data.account_id) == int(account.id):
-            raise HTTPException(403, "Members cannot change their own gang rank")
-        if target["rank"] == "leader":
-            raise HTTPException(403, "The gang leader rank cannot be changed through member promotion")
-        if gang["rank"] == "deputy" and (
-            target["rank"] == "deputy" or RANK_POWER[data.rank] <= RANK_POWER["deputy"]
-        ):
-            raise HTTPException(403, "Deputies cannot change deputy ranks or appoint another deputy")
-        db.execute(text("UPDATE v24_gang_members SET rank=:r WHERE account_id=:a AND gang_id=:g"),
-                   {"r": LEGACY_RANK[data.rank], "a": data.account_id, "g": gang["gang_id"]})
-        db.execute(text("""INSERT INTO v73_gang_rank_assignments(account_id,gang_id,rank_key,updated_at)
-            VALUES(:a,:g,:r,:t) ON CONFLICT(account_id) DO UPDATE SET
-            gang_id=:g,rank_key=:r,updated_at=:t"""),
-            {"a": data.account_id, "g": gang["gang_id"], "r": data.rank, "t": int(time.time())})
-        db.commit()
-        return {"success": True, "account_id": data.account_id, "rank": data.rank}
+        # V80 is the single audited rank-governance path.
+        raise HTTPException(410, "Use the V80 gang membership rank endpoint")
