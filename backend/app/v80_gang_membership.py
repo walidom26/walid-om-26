@@ -104,11 +104,13 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
         result["rank"] = rank
         return result
 
-    def target_member(db, gang_id, account_id):
+    def target_member(db, gang_id, account_id, server_id):
         lock_suffix = " FOR UPDATE" if db.get_bind().dialect.name == "postgresql" else ""
-        row = one(db, """SELECT account_id,rank FROM v24_gang_members
-            WHERE gang_id=:gang AND account_id=:target AND active=1""" + lock_suffix,
-            gang=gang_id, target=account_id)
+        row = one(db, """SELECT m.account_id,m.rank FROM v24_gang_members m
+            JOIN accounts target_account ON target_account.id=m.account_id
+            WHERE m.gang_id=:gang AND m.account_id=:target AND m.active=1
+              AND target_account.server_id=:server""" + lock_suffix,
+            gang=gang_id, target=account_id, server=server_id)
         if not row:
             raise HTTPException(404, "Active gang member not found")
         assigned = one(db, """SELECT rank_key FROM v73_gang_rank_assignments
@@ -144,12 +146,16 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
                 WHERE a.account_id=m.account_id AND a.gang_id=m.gang_id),m.rank) AS effective_rank,
             (SELECT COUNT(*) FROM v80_gang_member_warnings w
                 WHERE w.gang_id=m.gang_id AND w.target_id=m.account_id AND w.status='active') AS active_warnings
-            FROM v24_gang_members m LEFT JOIN profiles p ON p.account_id=m.account_id
-            WHERE m.gang_id=:gang AND m.active=1
+            FROM v24_gang_members m
+            JOIN accounts member_account ON member_account.id=m.account_id
+            LEFT JOIN profiles p ON p.account_id=m.account_id
+            WHERE m.gang_id=:gang AND m.active=1 AND member_account.server_id=:server
             ORDER BY CASE COALESCE((SELECT rank_key FROM v73_gang_rank_assignments a
                 WHERE a.account_id=m.account_id AND a.gang_id=m.gang_id),m.rank)
-                WHEN 'leader' THEN 0 WHEN 'deputy' THEN 1 WHEN 'officer' THEN 2 ELSE 3 END,
-                m.joined_at ASC,m.account_id ASC"""), {"gang": gang["gang_id"]}).mappings().all()
+                WHEN 'leader' THEN 0 WHEN 'deputy' THEN 1 WHEN 'captain' THEN 2
+                WHEN 'officer' THEN 2 WHEN 'coordinator' THEN 3
+                WHEN 'warrior' THEN 4 WHEN 'member' THEN 4 ELSE 5 END,
+                m.joined_at ASC,m.account_id ASC"""), {"gang": gang["gang_id"], "server": account.server_id}).mappings().all()
         member_rows = [dict(row) for row in rows]
         for item in member_rows:
             item["effective_rank"] = normalize_rank(item["effective_rank"])
@@ -276,7 +282,7 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
         leadership(actor)
         if data.account_id == account.id:
             raise HTTPException(403, "You cannot change your own rank")
-        target = target_member(db, actor["gang_id"], data.account_id)
+        target = target_member(db, actor["gang_id"], data.account_id, account.server_id)
         if not can_manage(actor, target["rank"]):
             raise HTTPException(403, "Your rank cannot manage this member")
         if data.rank == "leader":
@@ -303,7 +309,7 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
         leadership(actor)
         if data.account_id == account.id:
             raise HTTPException(403, "Use the leave endpoint to leave your gang")
-        target = target_member(db, actor["gang_id"], data.account_id)
+        target = target_member(db, actor["gang_id"], data.account_id, account.server_id)
         if not can_manage(actor, target["rank"]):
             raise HTTPException(403, "Your rank cannot remove this member")
         changed = db.execute(text("""UPDATE v24_gang_members SET active=0
@@ -344,7 +350,7 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
         leadership(actor)
         if data.account_id == account.id:
             raise HTTPException(403, "You cannot issue a warning to yourself")
-        target = target_member(db, actor["gang_id"], data.account_id)
+        target = target_member(db, actor["gang_id"], data.account_id, account.server_id)
         if not can_manage(actor, target["rank"]):
             raise HTTPException(403, "Your rank cannot discipline this member")
         now = int(time.time())
