@@ -66,3 +66,11 @@ def test_partial_refuel_rounds_up_and_normalizes_out_of_range_fuel():
     assert "row.fuel = current_fuel" in source
     assert "cost = math.ceil((100.0 - current_fuel) * 15)" in source
     assert "cost=int((100.0-row.fuel)*15)" not in source
+
+
+def test_non_finite_or_unreadable_legacy_fuel_is_rejected_before_clamping_or_charging():
+    source = source_for("service_vehicle")
+    assert "except (TypeError, ValueError, OverflowError):" in source
+    assert "if not math.isfinite(raw_fuel):" in source
+    assert source.index("if not math.isfinite(raw_fuel):") < source.index("current_fuel = min(100.0, max(0.0, raw_fuel))")
+    assert 'Stored vehicle fuel is invalid; request administrator review' in source
