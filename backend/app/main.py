@@ -1449,10 +1449,10 @@ async def admin_action(data: AdminActionIn, actor: Account = Depends(admin_accou
             duration_label = f"{data.duration_seconds} ثانية"
         reason_label = data.reason.strip()
         action_messages = {
-            "jail": f"قام ({admin_label}) بسجن {target_name} لمدة {duration_label} بسبب {reason_label}.",
+            "jail": f"قام ({admin_label}) بسجن ({target_name}) لمدة {duration_label} بسبب {reason_label}.",
             "mute": f"قام ({admin_label}) بكتم الدردشة ({target_name}) لمدة {duration_label} بسبب {reason_label}.",
             "voice_mute": f"قام ({admin_label}) بكتم الدردشة الصوتية ({target_name}) لمدة {duration_label} بسبب {reason_label}.",
-            "ban": f"قام ({admin_label}) بحظر {target_name} لمدة {duration_label} بسبب {reason_label}."
+            "ban": f"قام ({admin_label}) بحظر ({target_name}) لمدة {duration_label} بسبب {reason_label}."
         }
         if data.action in action_messages:
             audit_message = action_messages[data.action]
