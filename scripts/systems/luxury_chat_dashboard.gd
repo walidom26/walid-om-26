@@ -24,6 +24,7 @@ var _panel: PanelContainer
 var _messages: VBoxContainer
 var _scroll: ScrollContainer
 var _composer: LineEdit
+var _recipient_input: LineEdit
 var _status: Label
 var _channel_title: Label
 var _channel_buttons: Dictionary = {}
@@ -116,6 +117,7 @@ func _build_ui() -> void:
         var tab := Button.new()
         tab.text = str(item.icon) + " " + str(item.label)
         tab.custom_minimum_size = Vector2(0, 34)
+        tab.toggle_mode = true
         tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
         tab.add_theme_font_size_override("font_size", 12)
         tab.pressed.connect(_select_channel.bind(channel_id))
@@ -143,6 +145,13 @@ func _build_ui() -> void:
 
     var compose_row := HBoxContainer.new()
     outer.add_child(compose_row)
+    _recipient_input = LineEdit.new()
+    _recipient_input.placeholder_text = "رقم المستلم"
+    _recipient_input.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
+    _recipient_input.custom_minimum_size = Vector2(112, 40)
+    _recipient_input.visible = false
+    _recipient_input.text_changed.connect(func(value: String): _private_recipient = int(value) if value.is_valid_int() else 0)
+    compose_row.add_child(_recipient_input)
     _composer = LineEdit.new()
     _composer.placeholder_text = "اكتب رسالتك هنا..."
     _composer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -189,6 +198,7 @@ func _set_open(value: bool) -> void:
 
 func _select_channel(channel_id: String) -> void:
     _selected_channel = channel_id
+    _recipient_input.visible = channel_id == "private"
     var meta := _channel_meta(channel_id)
     _channel_title.text = str(meta.label) + "  •  " + channel_id
     for key in _channel_buttons:
@@ -282,10 +292,15 @@ func _append_message(item: Dictionary) -> void:
     var is_admin := bool(item.get("is_admin", false))
     var gang_name := str(item.get("gang_name", ""))
     var sender_name := str(item.get("sender_name", "لاعب " + str(item.get("sender_account_id", 0))))
-    var tag := "⭐ Admin" if is_admin else str(faction.tag) + (" " + str(faction.label) if not str(faction.tag).is_empty() else "")
+    var tag := "⭐ Admin" if is_admin else faction_tag + (" " + faction_name if not faction_tag.is_empty() else "")
+    if not is_admin and rank > 0 and faction_id != "civilian":
+        tag += "  •  رتبة " + str(rank)
     if not gang_name.is_empty():
         tag = "💀 " + gang_name
-    var tint := Color("#B58BFF") if is_admin else Color(str(faction.color))
+    var tint := Color("#B58BFF") if is_admin else Color(str(item.get("faction_color", faction.color)))
+    var faction_tag := str(item.get("faction_tag", faction.tag))
+    var faction_name := str(item.get("faction_name", faction.label))
+    var rank := int(item.get("rank", 0))
     if _selected_channel == "buy_sell":
         tint = Color("#F2C94C")
     elif _selected_channel == "emergency":
