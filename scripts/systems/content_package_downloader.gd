@@ -163,7 +163,12 @@ func _verify_manifest_signature(manifest: Dictionary) -> bool:
         return false
     var unsigned_manifest := manifest.duplicate(true)
     unsigned_manifest.erase("signature")
-    if signed_value != unsigned_manifest:
+    # Compare the JSON representation rather than Variant container identity:
+    # JSON.parse_string() may materialize numeric/array Variant types differently
+    # from the typed Dictionary/Array values supplied by the manifest loader.
+    # The exact signed payload is still checked byte-for-byte against the
+    # manifest's unsigned JSON representation before RSA verification.
+    if JSON.stringify(signed_value) != JSON.stringify(unsigned_manifest):
         return false
     var public_key := CryptoKey.new()
     if public_key.load_from_string(public_key_pem, true) != OK:
