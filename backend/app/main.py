@@ -2004,11 +2004,21 @@ def public_avatar_payload(db, account_id: int) -> dict:
                 outfit = {str(k)[:32]: str(v)[:64] for k, v in decoded.items() if len(str(k)) <= 32}
         except (TypeError, ValueError):
             outfit = {}
+    profile = db.scalar(select(Profile).where(Profile.account_id == account_id))
+    display_name = str(profile.display_name if profile and profile.display_name else "Player")
+    gang = db.execute(text(
+        "SELECT g.id AS gang_id, g.name AS gang_name FROM v24_gang_members m "
+        "JOIN v24_gangs g ON g.id=m.gang_id "
+        "WHERE m.account_id=:aid AND m.active=1 LIMIT 1"
+    ), {"aid": account_id}).mappings().first()
     faction_id = str(membership.faction_id if membership else "civilian")
     rank = int(membership.rank if membership else 0)
     unit_id = str(unit.unit_id if unit else "general")
     official_uniform = official_uniform_payload(faction_id, rank, unit_id, unit_id, "standard", bool(membership and membership.on_duty), bool(leave))
     return {
+        "display_name": display_name[:80],
+        "gang_id": int(gang["gang_id"]) if gang else 0,
+        "gang_name": str(gang["gang_name"])[:64] if gang else "",
         "variant": int(account_id) % 10000,
         "gender": str(appearance.gender if appearance else "male"),
         "skin_tone": str(appearance.skin_tone if appearance else "medium"),
