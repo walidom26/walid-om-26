@@ -208,6 +208,12 @@ jobs:
       # Maven Central can return HTTP 429 while Gradle resolves Android/Kotlin
       # plugins. Retry the export once on the same runner so downloaded Gradle
       # artifacts remain cached; real project/export errors still fail the job.
+      # Do not immediately hammer Maven Central after a 429. Allow its
+      # rate-limit window to cool down before the single same-runner retry.
+      - name: Back off before retrying Android dependency resolution
+        if: steps.android_export_attempt_1.outcome == 'failure'
+        run: sleep 120
+
       - name: Retry Android debug APK export after transient dependency throttling
         if: steps.android_export_attempt_1.outcome == 'failure'
         uses: firebelley/godot-export@v6.0.0
