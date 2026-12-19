@@ -8,7 +8,7 @@ signal world_connection_changed(connected: bool)
 signal admin_notification(action: String, reason: String, duration_seconds: int)
 signal custody_notice(source_faction: String, reason: String, duration_seconds: int, facility: String)
 signal admin_teleport_received(position: Vector3)
-signal world_chat_received(channel: String, account_id: int, message: String)
+signal world_chat_received(channel: String, account_id: int, message: String, sender_name: String)
 signal world_player_left(account_id: int)
 signal world_protocol_notice(kind: String, payload: Dictionary)
 signal multiplayer_servers_received(servers: Array)
@@ -804,7 +804,7 @@ func _process(_delta: float) -> void:
         elif kind == "player_left":
             world_player_left.emit(int(parsed.get("account_id", 0)))
         elif kind == "chat_message":
-            world_chat_received.emit(str(parsed.get("channel","general")), int(parsed.get("account_id",0)), str(parsed.get("message","")))
+            world_chat_received.emit(str(parsed.get("channel","general")), int(parsed.get("account_id",0)), str(parsed.get("message","")), str(parsed.get("sender_name","لاعب")))
         elif kind in ["restraint_update", "input_rejected"]:
             world_protocol_notice.emit(kind, parsed)
         elif kind == "pong":
