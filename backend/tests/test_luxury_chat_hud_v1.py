@@ -1,0 +1,38 @@
+"""V1 compact top HUD chat and custody-notice UI contracts."""
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+CHAT = (ROOT / "scripts" / "systems" / "luxury_chat_dashboard.gd").read_text(encoding="utf-8")
+MAIN = (ROOT / "scripts" / "main.gd").read_text(encoding="utf-8")
+API = (ROOT / "scripts" / "systems" / "api_client.gd").read_text(encoding="utf-8")
+BACKEND = (ROOT / "backend" / "app" / "main.py").read_text(encoding="utf-8")
+
+
+class LuxuryChatHudV1Tests(unittest.TestCase):
+    def test_chat_is_a_compact_top_hud_not_a_fullscreen_dashboard(self):
+        self.assertIn('_panel.name = "TopChatFeed"', CHAT)
+        self.assertIn('_panel.anchor_left = 0.015', CHAT)
+        self.assertIn('_panel.anchor_right = 0.49', CHAT)
+        self.assertIn('_panel.anchor_top = 0.105', CHAT)
+        self.assertIn('launcher.name = "ChatHudLauncher"', CHAT)
+        self.assertIn('_feed_hide_timer.wait_time = 11.0', CHAT)
+        self.assertIn('while _messages.get_child_count() > 4:', CHAT)
+        self.assertIn('compose_row.visible = false', CHAT)
+        self.assertIn('channel_row.visible = false', CHAT)
+
+    def test_admin_jail_and_moderation_notices_are_labeled_as_admin(self):
+        self.assertIn('show_system_notice", "الإدارة", title, reason, duration_seconds', MAIN)
+        self.assertIn('"jail":"تم إيداعك السجن بقرار إداري"', MAIN)
+
+    def test_police_and_guard_custody_notices_show_the_correct_faction(self):
+        self.assertIn('signal custody_notice(source_faction: String, reason: String, duration_seconds: int, facility: String)', API)
+        self.assertIn('elif kind == "custody_notice":', API)
+        self.assertIn('"source_faction":member.faction_id', BACKEND)
+        self.assertIn('source_labels := {"police":"الشرطة","republican_guard":"الحرس الجمهوري"}', MAIN)
+        self.assertIn('ApiClient.custody_notice.connect(_on_custody_notice)', MAIN)
+        self.assertIn('show_system_notice", source, title, reason, duration_seconds', MAIN)
+
+
+if __name__ == "__main__":
+    unittest.main()
