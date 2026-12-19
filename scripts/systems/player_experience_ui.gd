@@ -1024,17 +1024,33 @@ func _open_phone_app(app: String) -> void:
     _phone_header(_phone_page, "خدمات آمنة مرتبطة بحسابك في خادم المدينة.")
     match app:
         "contacts":
-            _button("تحميل جهات الاتصال/الأصدقاء", func():
+            _button("الأصدقاء والطلبات الواردة", func():
                 var e := ApiClient.fetch_friends()
-                if e != OK: _message("سجّل الدخول لتحميل الأصدقاء: " + str(e))
+                if e != OK: _message("تعذر تحميل قائمة الأصدقاء: " + str(e))
             , true)
-            _button("إضافة صديق برقم الحساب", func():
+            _button("قائمة المحظورين", func():
+                var e := ApiClient.fetch_blocked_friends()
+                if e != OK: _message("تعذر تحميل المحظورين: " + str(e))
+            )
+            _button("إضافة صديق", func():
                 var f := _field("رقم حساب اللاعب")
-                _button("إرسال طلب صداقة", func():
+                _button("إرسال طلب الصداقة", func():
+                    if not f.text.is_valid_int() or int(f.text) <= 0:
+                        _message("أدخل رقم حساب صحيحاً.")
+                        return
                     var e := ApiClient.request_friend(int(f.text))
-                    _message("تعذر الطلب: " + str(e) if e != OK else "أُرسل طلب الصداقة إلى الخادم.")
+                    _message("تعذر الطلب: " + str(e) if e != OK else "أُرسل طلب الصداقة.")
                 )
             )
+            var load_error := ApiClient.fetch_friends()
+            if load_error != OK: _message("تعذر تحميل الأصدقاء: " + str(load_error))
+        "friends":
+            _render_friend_list(payload)
+        "blocked_friends":
+            _render_blocked_friend_list(payload)
+        "friend_review", "friend_remove", "friend_block", "friend_unblock":
+            _message("تم تحديث قائمة العلاقات الاجتماعية.")
+            ApiClient.fetch_friends()
         "messages":
             var recipient := _field("رقم حساب المستلم")
             recipient.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
@@ -1478,6 +1494,167 @@ func _show_v28_license_exam(payload: Dictionary) -> void:
         _message("تعذر إرسال الاختبار: " + str(e) if e != OK else "أُرسلت الإجابات إلى الخادم للتصحيح.")
     , true)
     _button("العودة إلى تطبيق الهوية والتراخيص", func(): _open_phone_app("civic"))
+
+func _render_friend_list(payload: Dictionary) -> void:
+    _clear()
+    _phone_header("الأصدقاء", "الأصدقاء المقبولون والطلبات الواردة • بيانات مباشرة من الخادم")
+    var rows: Array = payload.get("items", payload.get("friends", []))
+    if payload is Array:
+        rows = payload
+    var friend_count := 0
+    var request_count := 0
+    for raw in rows:
+        if not raw is Dictionary: continue
+        var row: Dictionary = raw
+        var status := str(row.get("status", ""))
+        var incoming := bool(row.get("incoming", false))
+        if status == "pending":
+            if incoming:
+                request_count += 1
+                var request_card := PanelContainer.new()
+                request_card.add_theme_stylebox_override("panel", _phone_panel_style(GOLD))
+                _body.add_child(request_card)
+                var request_stack := VBoxContainer.new()
+                request_stack.add_theme_constant_override("separation", 6)
+                request_card.add_child(request_stack)
+                var request_name := Label.new()
+                request_name.text = str(row.get("display_name", "لاعب"))
+                request_name.horizontal_alignment = HORIZONTAL_ALIGNMENT.RIGHT
+                request_name.add_theme_color_override("font_color", INK)
+                request_stack.add_child(request_name)
+                var actions := HBoxContainer.new()
+                actions.layout_direction = Control.LAYOUT_DIRECTION_RTL
+                request_stack.add_child(actions)
+                var accept := Button.new()
+                accept.text = "قبول"
+                accept.pressed.connect(func():
+                    var e := ApiClient.review_friend_request(int(row.get("id", 0)), true)
+                    if e != OK: _message("تعذر قبول الطلب: " + str(e))
+                )
+                actions.add_child(accept)
+                var reject := Button.new()
+                reject.text = "رفض / إزالة"
+                reject.pressed.connect(func():
+                    var e := ApiClient.remove_friend(int(row.get("id", 0)))
+                    if e != OK: _message("تعذر إزالة الطلب: " + str(e))
+                    else: ApiClient.fetch_friends()
+                )
+                actions.add_child(reject)
+            continue
+        if status != "accepted": continue
+        friend_count += 1
+        var card := PanelContainer.new()
+        card.add_theme_stylebox_override("panel", _phone_panel_style(TEAL))
+        _body.add_child(card)
+        var stack := VBoxContainer.new()
+        stack.add_theme_constant_override("separation", 5)
+        card.add_child(stack)
+        var top := HBoxContainer.new()
+        top.layout_direction = Control.LAYOUT_DIRECTION_RTL
+        stack.add_child(top)
+        var identity := VBoxContainer.new()
+        identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        top.add_child(identity)
+        var name_label := Label.new()
+        name_label.text = ("●  " if bool(row.get("online", false)) else "○  ") + str(row.get("display_name", "لاعب"))
+        name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+        name_label.add_theme_font_size_override("font_size", 17)
+        name_label.add_theme_color_override("font_color", Color("#42D879") if bool(row.get("online", false)) else INK)
+        identity.add_child(name_label)
+        var faction_label := Label.new()
+        var gang_name := str(row.get("gang_name", ""))
+        faction_label.text = "(" + (gang_name if not gang_name.is_empty() else str(row.get("faction_name", "مدني"))) + ")"
+        faction_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+        faction_label.add_theme_font_size_override("font_size", 13)
+        faction_label.add_theme_color_override("font_color", Color("#F59E0B") if not gang_name.is_empty() else Color(str(row.get("faction_color", "#FFFFFF"))))
+        identity.add_child(faction_label)
+        var actions := HBoxContainer.new()
+        actions.layout_direction = Control.LAYOUT_DIRECTION_LTR
+        stack.add_child(actions)
+        var message_button := Button.new()
+        message_button.text = "✉ رسائل"
+        message_button.pressed.connect(func():
+            _open_friend_message(int(row.get("account_id", 0)), str(row.get("display_name", "صديق")))
+        )
+        actions.add_child(message_button)
+        var call_button := Button.new()
+        call_button.text = "☎ اتصال"
+        call_button.disabled = not bool(row.get("online", false))
+        call_button.pressed.connect(func(): _message("ميزة مكالمات الأصدقاء الخاصة قيد التنفيذ؛ لن نفتح قناة صوت عامة بدلاً منها."))
+        actions.add_child(call_button)
+        var remove_button := Button.new()
+        remove_button.text = "إزالة"
+        remove_button.pressed.connect(func():
+            var e := ApiClient.remove_friend(int(row.get("id", 0)))
+            if e != OK: _message("تعذر إزالة الصديق: " + str(e))
+            else: ApiClient.fetch_friends()
+        )
+        actions.add_child(remove_button)
+        var block_button := Button.new()
+        block_button.text = "حظر"
+        block_button.pressed.connect(func():
+            var e := ApiClient.block_friend(int(row.get("account_id", 0)))
+            if e != OK: _message("تعذر حظر اللاعب: " + str(e))
+        )
+        actions.add_child(block_button)
+    var summary := Label.new()
+    summary.text = "%d صديقاً  •  %d طلباً وارداً" % [friend_count, request_count]
+    summary.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+    summary.add_theme_color_override("font_color", MUTED)
+    _body.add_child(summary)
+    _button("تحديث القائمة", func(): ApiClient.fetch_friends(), true)
+    _button("عرض المحظورين", func(): ApiClient.fetch_blocked_friends())
+    _button("العودة إلى الهاتف", func(): _open_phone_app("contacts"))
+
+
+func _render_blocked_friend_list(payload: Dictionary) -> void:
+    _clear()
+    _phone_header("المحظورون", "إدارة الحسابات المحظورة")
+    var rows: Array = payload.get("items", [])
+    if payload is Array: rows = payload
+    if rows.is_empty():
+        var empty := Label.new()
+        empty.text = "قائمة الحظر فارغة."
+        empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+        empty.add_theme_color_override("font_color", MUTED)
+        _body.add_child(empty)
+    for raw in rows:
+        if not raw is Dictionary: continue
+        var row: Dictionary = raw
+        var card := PanelContainer.new()
+        card.add_theme_stylebox_override("panel", _phone_panel_style(Color("#D97757")))
+        _body.add_child(card)
+        var line := HBoxContainer.new()
+        line.layout_direction = Control.LAYOUT_DIRECTION_RTL
+        card.add_child(line)
+        var label := Label.new()
+        label.text = str(row.get("display_name", "لاعب محظور"))
+        label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+        label.add_theme_color_override("font_color", INK)
+        line.add_child(label)
+        var unblock := Button.new()
+        unblock.text = "إلغاء الحظر"
+        unblock.pressed.connect(func():
+            var e := ApiClient.unblock_friend(int(row.get("account_id", 0)))
+            if e != OK: _message("تعذر إلغاء الحظر: " + str(e))
+        )
+        line.add_child(unblock)
+    _button("تحديث المحظورين", func(): ApiClient.fetch_blocked_friends(), true)
+    _button("العودة إلى الأصدقاء", func(): ApiClient.fetch_friends())
+
+
+func _open_friend_message(account_id: int, display_name: String) -> void:
+    if account_id <= 0: return
+    _clear()
+    _phone_header("محادثة مع " + display_name, "رسائل خاصة بين الأصدقاء المقبولين")
+    var body := _field("اكتب رسالتك")
+    _button("إرسال الرسالة", func():
+        var e := ApiClient.send_phone_message(account_id, body.text.strip_edges())
+        _message("تعذر إرسال الرسالة: " + str(e) if e != OK else "أُرسلت الرسالة الخاصة.")
+    , true)
+    _button("العودة إلى الأصدقاء", func(): ApiClient.fetch_friends())
+
 
 func _on_request_finished(operation: String, success: bool, payload: Dictionary) -> void:
     _loading_active = false
