@@ -1569,9 +1569,8 @@ func _render_friend_list(payload: Dictionary) -> void:
         )
         actions.add_child(message_button)
         var call_button := Button.new()
-        call_button.text = "☎ اتصال"
-        call_button.disabled = not bool(row.get("online", false))
-        call_button.pressed.connect(func(): _message("ميزة مكالمات الأصدقاء الخاصة قيد التنفيذ؛ لن نفتح قناة صوت عامة بدلاً منها."))
+        call_button.text = "☎ اتصال قريباً"
+        call_button.disabled = true
         actions.add_child(call_button)
         var remove_button := Button.new()
         remove_button.text = "إزالة"
