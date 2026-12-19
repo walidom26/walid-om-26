@@ -164,7 +164,11 @@ func _verify_manifest_signature(manifest: Dictionary) -> bool:
     if str(signature_block.get("encoding", "")) != "base64":
         return false
     var public_key_pem := str(ProjectSettings.get_setting(MANIFEST_PUBLIC_KEY_SETTING, "")).strip_edges()
-    if not public_key_pem.begins_with("-----BEGIN PUBLIC KEY-----") or not public_key_pem.contains("-----END PUBLIC KEY-----"):
+    # Godot/OpenSSL may serialize an RSA public key as SubjectPublicKeyInfo
+    # (PUBLIC KEY) or PKCS#1 (RSA PUBLIC KEY). Both are public-only PEM formats.
+    var generic_public_pem := public_key_pem.begins_with("-----BEGIN PUBLIC KEY-----") and public_key_pem.contains("-----END PUBLIC KEY-----")
+    var rsa_public_pem := public_key_pem.begins_with("-----BEGIN RSA PUBLIC KEY-----") and public_key_pem.contains("-----END RSA PUBLIC KEY-----")
+    if (not generic_public_pem and not rsa_public_pem) or public_key_pem.contains("PRIVATE KEY"):
         return false
     var payload := Marshalls.base64_to_raw(str(signature_block.get("payload", "")))
     var signature := Marshalls.base64_to_raw(str(signature_block.get("value", "")))
@@ -175,9 +179,6 @@ func _verify_manifest_signature(manifest: Dictionary) -> bool:
         return false
     var unsigned_manifest := manifest.duplicate(true)
     unsigned_manifest.erase("signature")
-    # Bind the verified payload to this manifest by structural JSON equality.
-    # Re-serializing through Godot and byte-comparing can reject equivalent
-    # JSON emitted by the Python release signer (number/escape formatting).
     if signed_value != unsigned_manifest:
         return false
     var public_key := CryptoKey.new()
