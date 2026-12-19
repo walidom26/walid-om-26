@@ -285,6 +285,8 @@ func _ready() -> void:
     ApiClient.world_connection_changed.connect(_on_world_connection_changed)
     ApiClient.world_protocol_notice.connect(_on_world_protocol_notice)
     ApiClient.admin_notification.connect(_on_admin_notification)
+    if not ApiClient.custody_notice.is_connected(_on_custody_notice):
+        ApiClient.custody_notice.connect(_on_custody_notice)
     player_experience_ui = PLAYER_EXPERIENCE_UI.new()
     add_child(player_experience_ui)
     player_experience_ui.entered_world.connect(_on_player_entered_world)
@@ -5127,6 +5129,20 @@ func _on_admin_notification(action: String, reason: String, duration_seconds: in
     if is_instance_valid(luxury_chat_dashboard):
         luxury_chat_dashboard.call("show_system_notice", "الإدارة", title, reason, duration_seconds)
     _set_status(title + " | السبب: " + reason + " | المدة: " + str(duration_seconds) + " ثانية")
+
+func _on_custody_notice(source_faction: String, reason: String, duration_seconds: int, facility: String) -> void:
+    var source_labels := {"police":"الشرطة","republican_guard":"الحرس الجمهوري"}
+    var source := str(source_labels.get(source_faction.strip_edges().to_lower(), "جهة إنفاذ القانون"))
+    var title := "تم توقيفك ونقلك إلى مركز الاحتجاز"
+    if facility == "police_civilian":
+        title = "تم توقيفك ونقلك إلى مركز احتجاز الشرطة"
+    elif facility == "guard_civilian":
+        title = "تم توقيفك ونقلك إلى سجن الحرس الجمهوري"
+    elif facility == "guard_government":
+        title = "تم توقيفك ونقلك إلى السجن الحكومي للحرس الجمهوري"
+    if is_instance_valid(luxury_chat_dashboard):
+        luxury_chat_dashboard.call("show_system_notice", source, title, reason, duration_seconds)
+    _set_status(source + " | " + title + " | " + reason)
 
 func _set_status(value: String) -> void:
     if status_label:
