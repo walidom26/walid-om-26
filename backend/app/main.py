@@ -2643,26 +2643,146 @@ def admin_set_gang_relation(data: GangRelationIn, actor: Account = Depends(admin
 
 
 @app.post("/friends/request")
+def friend_is_blocked(db: Session, first_id: int, second_id: int) -> bool:
+    return db.execute(text(
+        "SELECT 1 FROM v24_friend_blocks WHERE (blocker_id=:a AND blocked_id=:b) OR (blocker_id=:b AND blocked_id=:a) LIMIT 1"
+    ), {"a": first_id, "b": second_id}).first() is not None
+
+
+def friend_card_payload(account_id: int, db: Session, relationship: Friendship) -> dict:
+    target_id = relationship.addressee_id if relationship.requester_id == account_id else relationship.requester_id
+    target = db.get(Account, target_id)
+    profile = db.scalar(select(Profile).where(Profile.account_id == target_id))
+    membership = db.get(FactionMembership, target_id)
+    faction_id = str(membership.faction_id if membership else (profile.faction if profile else "civilian")).strip().lower()
+    faction_names = {
+        "police": ("الشرطة", "#3B82F6"),
+        "army": ("الجيش", "#22A447"),
+        "republican_guard": ("الحرس الجمهوري", "#D4A017"),
+        "ems": ("الطب", "#EF4444"),
+        "civilian": ("مدني", "#FFFFFF"),
+        "civilian": ("مدني", "#FFFFFF"),
+    }
+    faction_name, faction_color = faction_names.get(faction_id, (str(profile.faction if profile else "مدني"), "#FFFFFF"))
+    gang = db.execute(text(
+        "SELECT g.name FROM v24_gang_members m JOIN v24_gangs g ON g.id=m.gang_id "
+        "WHERE m.account_id=:aid AND m.active=TRUE LIMIT 1"
+    ), {"aid": target_id}).scalar()
+    return {
+        "id": relationship.id,
+        "account_id": target_id,
+        "status": relationship.status,
+        "incoming": relationship.addressee_id == account_id,
+        "display_name": str(profile.display_name if profile and profile.display_name else f"Player {target_id}")[:80],
+        "online": bool(live_world.is_online(target_id)),
+        "faction_id": faction_id,
+        "faction_name": faction_name,
+        "faction_color": faction_color,
+        "gang_name": str(gang or ""),
+        "server_id": str(target.server_id if target else ""),
+    }
+
+
+@app.post("/friends/request")
 def friend_request(data: FriendIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    if data.account_id == account.id or not db.get(Account, data.account_id): raise HTTPException(400, "Invalid friend account")
+    target = db.get(Account, data.account_id)
+    if data.account_id == account.id or not target or str(target.server_id) != str(account.server_id):
+        raise HTTPException(400, "Invalid friend account or server")
+    if friend_is_blocked(db, account.id, data.account_id):
+        raise HTTPException(403, "Friend requests are blocked between these accounts")
     existing = db.scalar(select(Friendship).where(((Friendship.requester_id == account.id) & (Friendship.addressee_id == data.account_id)) | ((Friendship.requester_id == data.account_id) & (Friendship.addressee_id == account.id))))
     if existing:
-        if existing.status == "rejected": existing.requester_id, existing.addressee_id, existing.status = account.id, data.account_id, "pending"; db.commit(); return {"success":True,"status":"pending"}
+        if existing.status == "rejected":
+            existing.requester_id, existing.addressee_id, existing.status = account.id, data.account_id, "pending"
+            db.commit()
+            return {"success": True, "status": "pending"}
         raise HTTPException(409, "Friend request already exists")
-    db.add(Friendship(requester_id=account.id, addressee_id=data.account_id)); db.commit()
-    return {"success":True,"status":"pending"}
+    db.add(Friendship(requester_id=account.id, addressee_id=data.account_id))
+    db.commit()
+    return {"success": True, "status": "pending"}
+
 
 @app.get("/friends")
 def friends(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    rows = db.scalars(select(Friendship).where(((Friendship.requester_id == account.id) | (Friendship.addressee_id == account.id)) & (Friendship.status.in_(["pending","accepted"]))).order_by(Friendship.id.desc()).limit(100)).all()
-    return [{"id":r.id,"account_id":r.addressee_id if r.requester_id == account.id else r.requester_id,"status":r.status,"incoming":r.addressee_id == account.id} for r in rows]
+    rows = db.scalars(select(Friendship).where(
+        ((Friendship.requester_id == account.id) | (Friendship.addressee_id == account.id)) &
+        (Friendship.status.in_(["pending", "accepted"]))
+    ).order_by(Friendship.id.desc()).limit(100)).all()
+    result = []
+    for row in rows:
+        target_id = row.addressee_id if row.requester_id == account.id else row.requester_id
+        target = db.get(Account, target_id)
+        if not target or str(target.server_id) != str(account.server_id) or friend_is_blocked(db, account.id, target_id):
+            continue
+        result.append(friend_card_payload(account.id, db, row))
+    return result
+
+
+@app.get("/friends/blocked")
+def blocked_friends(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    rows = db.execute(text(
+        "SELECT blocked_id FROM v24_friend_blocks WHERE blocker_id=:aid ORDER BY created_at DESC LIMIT 100"
+    ), {"aid": account.id}).all()
+    result = []
+    for row in rows:
+        target_id = int(row[0])
+        target = db.get(Account, target_id)
+        if not target:
+            continue
+        profile = db.scalar(select(Profile).where(Profile.account_id == target_id))
+        result.append({
+            "account_id": target_id,
+            "display_name": str(profile.display_name if profile and profile.display_name else f"Player {target_id}")[:80],
+            "online": bool(live_world.is_online(target_id)),
+        })
+    return result
+
 
 @app.patch("/friends/{request_id}")
 def friend_review(request_id: int, data: FriendReviewIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    row=db.get(Friendship,request_id)
-    if not row or row.addressee_id != account.id or row.status != "pending": raise HTTPException(404,"Incoming request not found")
-    row.status = "accepted" if data.decision == "accept" else "rejected"; db.commit()
-    return {"success":True,"status":row.status}
+    row = db.get(Friendship, request_id)
+    if not row or row.addressee_id != account.id or row.status != "pending":
+        raise HTTPException(404, "Incoming request not found")
+    if friend_is_blocked(db, account.id, row.requester_id):
+        raise HTTPException(403, "This account is blocked")
+    row.status = "accepted" if data.decision == "accept" else "rejected"
+    db.commit()
+    return {"success": True, "status": row.status}
+
+
+@app.delete("/friends/{request_id}")
+def friend_remove(request_id: int, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    row = db.get(Friendship, request_id)
+    if not row or account.id not in (row.requester_id, row.addressee_id):
+        raise HTTPException(404, "Friend relationship not found")
+    db.delete(row)
+    db.commit()
+    return {"success": True, "removed": True}
+
+
+@app.post("/friends/{target_account_id}/block")
+def block_friend(target_account_id: int, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    target = db.get(Account, target_account_id)
+    if target_account_id == account.id or not target or str(target.server_id) != str(account.server_id):
+        raise HTTPException(404, "Player not found on this server")
+    if not friend_is_blocked(db, account.id, target_account_id):
+        db.execute(text(
+            "INSERT INTO v24_friend_blocks(blocker_id, blocked_id, created_at) VALUES(:a,:b,:t)"
+        ), {"a": account.id, "b": target_account_id, "t": int(time.time())})
+    db.execute(text(
+        "DELETE FROM friendships WHERE (requester_id=:a AND addressee_id=:b) OR (requester_id=:b AND addressee_id=:a)"
+    ), {"a": account.id, "b": target_account_id})
+    db.commit()
+    return {"success": True, "blocked_account_id": target_account_id}
+
+
+@app.delete("/friends/{target_account_id}/block")
+def unblock_friend(target_account_id: int, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    db.execute(text(
+        "DELETE FROM v24_friend_blocks WHERE blocker_id=:a AND blocked_id=:b"
+    ), {"a": account.id, "b": target_account_id})
+    db.commit()
+    return {"success": True, "unblocked_account_id": target_account_id}
 
 @app.post("/dispatch/calls")
 def create_dispatch(data: DispatchIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
@@ -4200,6 +4320,8 @@ def phone_send(data: PhoneMessageIn, account: Account = Depends(current_account)
     recipient = db.scalar(select(Account).where(Account.id == data.recipient_account_id))
     if data.recipient_account_id == account.id or not recipient or recipient.server_id != account.server_id:
         raise HTTPException(404, "Recipient not found")
+    if friend_is_blocked(db, account.id, data.recipient_account_id):
+        raise HTTPException(403, "Messaging is blocked between these accounts")
     sender_profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
     if not sender_profile:
         raise HTTPException(404, "Sender profile not found")
