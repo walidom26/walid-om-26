@@ -235,119 +235,20 @@ class CrateOpenInput(BaseModel):
 
 
 def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
-    """Allocate one unique private room and initialize its shared wallet.
+    """Assign one stable private room and initialize the gang wallet.
 
-    SQLite claims the first free room with one conditional UPDATE ... RETURNING
-    statement. The NOT EXISTS guard makes repeated/concurrent requests for the
-    same gang idempotent without mutating ORM room instances. PostgreSQL keeps
-    row-level locking with SKIP LOCKED.
+    Flush all ORM writes (especially first-time wallet creation) before the
+    SQLite Core room claim. A wallet flush after the claim was observed to
+    revert that assignment in CI even with no GangRoom object in the identity
+    map, so the atomic room claim is deliberately the final write here.
     """
     if gang_id <= 0:
         raise HTTPException(422, "Gang ID must be positive")
 
-    _debug_alloc = gang_id <= 3 or 1001 <= gang_id <= 1003
-    if _debug_alloc:
-        print(f"[V64_ALLOC] pre-detach identity={[(type(obj).__name__, getattr(obj, 'gang_id', None)) for obj in db.identity_map.values()]} new={[(type(obj).__name__, getattr(obj, 'gang_id', None)) for obj in db.new]} dirty={[(type(obj).__name__, getattr(obj, 'gang_id', None)) for obj in db.dirty]}")
-    # Detach preloaded GangRoom entities before any later wallet flush.
-    # Expiring them is insufficient: a stale ORM snapshot can still be flushed
-    # over the Core allocation update and restore NULL ownership.
     for loaded_room in tuple(db.identity_map.values()):
         if isinstance(loaded_room, GangRoom):
             db.expunge(loaded_room)
-    if _debug_alloc:
-        print(f"[V64_ALLOC] post-detach identity={[(type(obj).__name__, getattr(obj, 'gang_id', None)) for obj in db.identity_map.values()]} new={[(type(obj).__name__, getattr(obj, 'gang_id', None)) for obj in db.new]} dirty={[(type(obj).__name__, getattr(obj, 'gang_id', None)) for obj in db.dirty]}")
     db.flush()
-    room = db.execute(
-        text("SELECT hq_id, room_no FROM v64_gang_rooms WHERE gang_id=:g"),
-        {"g": gang_id},
-    ).first()
-    room_coordinates = (int(room[0]), int(room[1])) if room is not None else None
-    if _debug_alloc: print(f"[V64_ALLOC] start gang={gang_id} existing={room_coordinates}")
-
-    if room_coordinates is None:
-        dialect = db.get_bind().dialect.name
-        if dialect == "sqlite":
-            # Use scalar/Core SQL only. A GangRoom ORM instance retained in the
-            # session identity map can later flush stale NULL ownership over a
-            # successful allocation when the wallet row is flushed.
-            rooms_table = GangRoom.__table__
-            for _attempt in range(36):
-                candidate_id = db.scalar(
-                    select(rooms_table.c.id)
-                    .where(rooms_table.c.gang_id.is_(None))
-                    .order_by(rooms_table.c.hq_id, rooms_table.c.room_no)
-                    .limit(1)
-                )
-                if candidate_id is None:
-                    if _debug_alloc: print(f"[V64_ALLOC] gang={gang_id} no free candidate")
-                    break
-                if _debug_alloc: print(f"[V64_ALLOC] gang={gang_id} candidate_id={candidate_id}")
-                claim = db.execute(
-                    rooms_table.update()
-                    .where(
-                        rooms_table.c.id == candidate_id,
-                        rooms_table.c.gang_id.is_(None),
-                    )
-                    .values(gang_id=gang_id, assigned_at=int(time.time()))
-                )
-                if _debug_alloc: print(f"[V64_ALLOC] gang={gang_id} rowcount={claim.rowcount}")
-                if claim.rowcount == 1:
-                    db.expire_all()
-                    coordinates = db.execute(
-                        select(rooms_table.c.hq_id, rooms_table.c.room_no)
-                        .where(
-                            rooms_table.c.id == candidate_id,
-                            rooms_table.c.gang_id == gang_id,
-                        )
-                    ).first()
-                    if _debug_alloc: print(f"[V64_ALLOC] gang={gang_id} readback={coordinates}")
-                    if coordinates is not None:
-                        room_coordinates = (int(coordinates[0]), int(coordinates[1]))
-                        break
-                else:
-                    # Another allocator may have claimed this candidate. First
-                    # recover this gang's existing assignment (idempotency), then
-                    # retry the next free row if it belongs to another gang.
-                    existing = db.execute(
-                        select(rooms_table.c.hq_id, rooms_table.c.room_no)
-                        .where(rooms_table.c.gang_id == gang_id)
-                    ).first()
-                    if existing is not None:
-                        room_coordinates = (int(existing[0]), int(existing[1]))
-                        break
-
-            if room_coordinates is None:
-                existing = db.execute(
-                    select(rooms_table.c.hq_id, rooms_table.c.room_no)
-                    .where(rooms_table.c.gang_id == gang_id)
-                ).first()
-                if existing is not None:
-                    room_coordinates = (int(existing[0]), int(existing[1]))
-                else:
-                    raise HTTPException(409, "All 36 gang rooms are occupied; no duplicate room can be assigned")
-
-        elif dialect == "postgresql":
-            candidate = db.scalar(
-                select(GangRoom)
-                .where(GangRoom.gang_id.is_(None))
-                .order_by(GangRoom.hq_id, GangRoom.room_no)
-                .limit(1)
-                .with_for_update(skip_locked=True)
-            )
-            if candidate is not None:
-                candidate.gang_id = gang_id
-                candidate.assigned_at = int(time.time())
-                db.flush()
-                room_coordinates = (int(candidate.hq_id), int(candidate.room_no))
-            else:
-                db.expire_all()
-                room = db.scalar(select(GangRoom).where(GangRoom.gang_id == gang_id))
-                if room is not None:
-                    room_coordinates = (int(room.hq_id), int(room.room_no))
-                else:
-                    raise HTTPException(409, "All 36 gang rooms are occupied; no duplicate room can be assigned")
-        else:
-            raise RuntimeError(f"Unsupported gang room allocation dialect: {dialect}")
 
     wallet = db.get(GangWallet, gang_id)
     if wallet is None:
@@ -362,22 +263,86 @@ def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
         db.add(wallet)
         if opening:
             db.add(GangLedger(
-                gang_id=gang_id,
-                actor_account_id=0,
-                currency="treasury",
-                amount=opening,
-                reason="legacy_opening_balance",
-                reference=f"legacy-opening:{gang_id}",
-                created_at=int(time.time()),
+                gang_id=gang_id, actor_account_id=0, currency="treasury",
+                amount=opening, reason="legacy_opening_balance",
+                reference=f"legacy-opening:{gang_id}", created_at=int(time.time()),
             ))
-
-    if _debug_alloc:
-        print(f"[V64_ALLOC] pre-wallet-flush identity={[(type(obj).__name__, getattr(obj, 'gang_id', None)) for obj in db.identity_map.values()]} new={[(type(obj).__name__, getattr(obj, 'gang_id', None)) for obj in db.new]} dirty={[(type(obj).__name__, getattr(obj, 'gang_id', None)) for obj in db.dirty]}")
     db.flush()
-    if _debug_alloc:
-        rows = db.execute(text("SELECT id, hq_id, room_no, gang_id FROM v64_gang_rooms ORDER BY id LIMIT 4")).all()
-        print(f"[V64_ALLOC] gang={gang_id} final={room_coordinates} rows={rows}")
+
+    existing = db.execute(
+        text("SELECT hq_id, room_no FROM v64_gang_rooms WHERE gang_id=:g"),
+        {"g": gang_id},
+    ).first()
+    room_coordinates = (int(existing[0]), int(existing[1])) if existing is not None else None
+
+    if room_coordinates is None:
+        dialect = db.get_bind().dialect.name
+        if dialect == "sqlite":
+            rooms_table = GangRoom.__table__
+            for _attempt in range(36):
+                candidate_id = db.scalar(
+                    select(rooms_table.c.id)
+                    .where(rooms_table.c.gang_id.is_(None))
+                    .order_by(rooms_table.c.hq_id, rooms_table.c.room_no)
+                    .limit(1)
+                )
+                if candidate_id is None:
+                    break
+                claim = db.execute(
+                    update(rooms_table)
+                    .where(
+                        rooms_table.c.id == int(candidate_id),
+                        rooms_table.c.gang_id.is_(None),
+                    )
+                    .values(gang_id=gang_id, assigned_at=int(time.time()))
+                )
+                if claim.rowcount == 1:
+                    coordinates = db.execute(
+                        select(rooms_table.c.hq_id, rooms_table.c.room_no)
+                        .where(rooms_table.c.id == int(candidate_id), rooms_table.c.gang_id == gang_id)
+                    ).first()
+                    if coordinates is not None:
+                        room_coordinates = (int(coordinates[0]), int(coordinates[1]))
+                        break
+                else:
+                    existing = db.execute(
+                        select(rooms_table.c.hq_id, rooms_table.c.room_no)
+                        .where(rooms_table.c.gang_id == gang_id)
+                    ).first()
+                    if existing is not None:
+                        room_coordinates = (int(existing[0]), int(existing[1]))
+                        break
+            if room_coordinates is None:
+                existing = db.execute(
+                    select(rooms_table.c.hq_id, rooms_table.c.room_no)
+                    .where(rooms_table.c.gang_id == gang_id)
+                ).first()
+                if existing is not None:
+                    room_coordinates = (int(existing[0]), int(existing[1]))
+                else:
+                    raise HTTPException(409, "All 36 gang rooms are occupied; no duplicate room can be assigned")
+        elif dialect == "postgresql":
+            candidate = db.scalar(
+                select(GangRoom).where(GangRoom.gang_id.is_(None))
+                .order_by(GangRoom.hq_id, GangRoom.room_no).limit(1)
+                .with_for_update(skip_locked=True)
+            )
+            if candidate is not None:
+                candidate.gang_id = gang_id
+                candidate.assigned_at = int(time.time())
+                db.flush()
+                room_coordinates = (int(candidate.hq_id), int(candidate.room_no))
+            else:
+                existing = db.scalar(select(GangRoom).where(GangRoom.gang_id == gang_id))
+                if existing is not None:
+                    room_coordinates = (int(existing.hq_id), int(existing.room_no))
+                else:
+                    raise HTTPException(409, "All 36 gang rooms are occupied; no duplicate room can be assigned")
+        else:
+            raise RuntimeError(f"Unsupported gang room allocation dialect: {dialect}")
+
     return room_coordinates
+
 
 def register_v64_gangs(app: FastAPI, engine, SessionLocal, current_account, db_dep, Profile, WalletTransaction) -> None:
     GangBase.metadata.create_all(engine)
