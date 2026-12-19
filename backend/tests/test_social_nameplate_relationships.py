@@ -81,12 +81,16 @@ def test_gang_relation_is_symmetric_and_neutral_by_default():
 
 
 def test_friend_block_table_is_directional_and_detects_either_direction():
-    from app.main import friend_is_blocked
+    from app.main import friend_is_blocked, friend_is_accepted
+    first = _register("block-a@social.test", "BlockA")
+    second = _register("block-b@social.test", "BlockB")
     with SessionLocal() as db:
+        db.add(Friendship(requester_id=first, addressee_id=second, status="accepted"))
         db.execute(text(
-            "INSERT INTO v24_friend_blocks(blocker_id,blocked_id,created_at) VALUES(101,202,1)"
-        ))
+            "INSERT INTO v24_friend_blocks(blocker_id,blocked_id,created_at) VALUES(:a,:b,1)"
+        ), {"a": first, "b": second})
         db.commit()
-        assert friend_is_blocked(db, 101, 202)
-        assert friend_is_blocked(db, 202, 101)
-        assert not friend_is_blocked(db, 101, 303)
+        assert friend_is_blocked(db, first, second)
+        assert friend_is_blocked(db, second, first)
+        assert not friend_is_blocked(db, first, first + 999)
+        assert friend_is_accepted(db, first, second)
