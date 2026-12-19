@@ -86,6 +86,7 @@ func _build_ui() -> void:
 
     var outer := VBoxContainer.new()
     outer.add_theme_constant_override("separation", 7)
+    outer.layout_direction = Control.LAYOUT_DIRECTION_RTL
     _panel.add_child(outer)
 
     var header := HBoxContainer.new()
@@ -150,7 +151,7 @@ func _build_ui() -> void:
     _recipient_input.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
     _recipient_input.custom_minimum_size = Vector2(112, 40)
     _recipient_input.visible = false
-    _recipient_input.text_changed.connect(func(value: String): _private_recipient = int(value) if value.is_valid_int() else 0)
+    _recipient_input.text_changed.connect(_on_private_recipient_changed)
     compose_row.add_child(_recipient_input)
     _composer = LineEdit.new()
     _composer.placeholder_text = "اكتب رسالتك هنا..."
@@ -246,6 +247,11 @@ func _send_current_message(value: String) -> void:
 
 func set_private_recipient(account_id: int) -> void:
     _private_recipient = maxi(0, account_id)
+    if is_instance_valid(_recipient_input):
+        _recipient_input.text = str(_private_recipient) if _private_recipient > 0 else ""
+
+func _on_private_recipient_changed(value: String) -> void:
+    _private_recipient = int(value) if value.is_valid_int() else 0
 
 func _on_request_finished(operation: String, success: bool, payload: Dictionary) -> void:
     if operation == "chat_fetch":
