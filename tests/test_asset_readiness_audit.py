@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from tools.asset_readiness_audit import CATEGORY_PATHS, audit_exit_code, build_report, is_lfs_pointer, is_tiny_png_swatch, validate_payload
-from tools.fetch_premium_world_assets import ALLOWED_HOSTS, ENVIRONMENTS, MODELS, TEXTURES, validate_glb, validate_jpeg
+from tools.fetch_premium_world_assets import ALLOWED_HOSTS, ENVIRONMENTS, MODELS, TEXTURES, validate_glb, validate_inventory, validate_jpeg
 
 
 def png_chunk(kind: bytes, payload: bytes) -> bytes:
@@ -261,6 +261,9 @@ class AssetReadinessAuditTests(unittest.TestCase):
         self.assertTrue(all("dl.polyhaven.org" in item["url"] for item in ENVIRONMENTS))
         self.assertTrue(all(item["license"] == "CC0-1.0" and item["url"].endswith(".exr") for item in ENVIRONMENTS))
         self.assertEqual(ALLOWED_HOSTS, {"cdn.mint.gg", "dl.polyhaven.org"})
+
+    def test_premium_world_inventory_is_complete_before_download(self):
+        validate_inventory()
 
     def test_premium_world_intake_validates_glb_and_real_2k_jpeg_frame(self):
         glb = b"glTF" + struct.pack("<II", 2, 128) + bytes(116)
