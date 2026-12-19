@@ -25,6 +25,20 @@ class LuxuryChatHudV1Tests(unittest.TestCase):
         self.assertIn('show_system_notice", "الإدارة", title, reason, duration_seconds', MAIN)
         self.assertIn('"jail":"تم إيداعك السجن بقرار إداري"', MAIN)
 
+    def test_general_chat_is_server_enforced_proximity_chat_and_has_overhead_bubbles(self):
+        self.assertIn('elif channel in {"nearby", "general"}:', BACKEND)
+        self.assertIn('elif channel in {"nearby","general"}:', BACKEND)
+        self.assertIn('signal world_chat_received(channel: String, account_id: int, message: String, sender_name: String)', API)
+        self.assertIn('func _on_world_chat_bubble_received(', MAIN)
+        self.assertIn('RPChatService.show_overhead(remote', MAIN)
+
+    def test_admin_moderation_audit_covers_jail_text_mute_voice_mute_and_ban(self):
+        for action in ['"jail": f"قام ({admin_label}) بسجن', '"mute": f"قام ({admin_label}) بكتم الدردشة', '"voice_mute": f"قام ({admin_label}) بكتم الدردشة الصوتية', '"ban": f"قام ({admin_label}) بحظر']:
+            self.assertIn(action, BACKEND)
+        self.assertIn('await live_world.broadcast_server(actor.server_id', BACKEND)
+        self.assertIn('action == "voice_mute"', BACKEND)
+        self.assertIn('Voice chat is muted by administration', BACKEND)
+
     def test_police_and_guard_custody_notices_show_the_correct_faction(self):
         self.assertIn('signal custody_notice(source_faction: String, reason: String, duration_seconds: int, facility: String)', API)
         self.assertIn('elif kind == "custody_notice":', API)
