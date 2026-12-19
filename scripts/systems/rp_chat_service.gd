@@ -66,7 +66,7 @@ func show_overhead(target: Node3D, kind: String, text: String) -> void:
     var longest := 1
     for line in lines:
         longest = maxi(longest, line.length())
-    var bubble_width := clampf(0.36 + float(longest) * 0.009, 0.62, 1.38)
+    var bubble_width := clampf(0.42 + float(longest) * 0.025, 0.58, 1.38)
     var bubble_height := 0.18 + float(lines.size()) * 0.115
 
     var bubble := Node3D.new()
@@ -104,11 +104,11 @@ func show_overhead(target: Node3D, kind: String, text: String) -> void:
     var label := Label3D.new()
     label.name = "SpeechText"
     label.text = bubble_text
-    label.width = 360.0
+    label.width = bubble_width / 0.0025
     label.font_size = 27
     label.outline_size = 6
     label.outline_modulate = Color("#07111D", 1.0)
-    label.pixel_size = 0.0035
+    label.pixel_size = 0.0025
     label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
     label.no_depth_test = true
     label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
