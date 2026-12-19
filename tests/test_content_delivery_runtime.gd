@@ -162,8 +162,12 @@ func _run() -> void:
     var decoded_probe_payload := Marshalls.base64_to_raw(str(signature_probe.get("payload", "")))
     var decoded_probe_signature := Marshalls.base64_to_raw(str(signature_probe.get("value", "")))
     var decoded_probe_document: Variant = JSON.parse_string(decoded_probe_payload.get_string_from_utf8())
-    var unsigned_probe_document: Dictionary = signed_probe.duplicate(true)
-    unsigned_probe_document.erase("signature")
+    # Reparse the unsigned fixture through Godot JSON so numeric Variant types match the manifest parsed from HTTP JSON.
+    var unsigned_probe_document: Variant = JSON.parse_string(JSON.stringify(unsigned_probe))
+    if not unsigned_probe_document is Dictionary:
+        push_error("[ContentDeliveryTest] FAIL: unsigned manifest fixture could not be normalized through JSON")
+        quit(1)
+        return
     if str(signature_probe.get("algorithm", "")) != "rsa-pkcs1v15-sha256" or str(signature_probe.get("encoding", "")) != "base64":
         push_error("[ContentDeliveryTest] FAIL: signature metadata differs from the verifier contract")
         quit(1)
