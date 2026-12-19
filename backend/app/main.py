@@ -2622,7 +2622,8 @@ def get_chat_messages(channel: str = "general", account: Account = Depends(curre
         raise HTTPException(400, "Unknown chat channel")
     membership = db.get(FactionMembership, account.id)
     gang = _chat_gang_membership(db, account.id)
-    if channel in {"faction", "gang", "emergency", "staff"} and not _chat_channel_access(channel, account, membership, gang):
+    staff_access = _chat_is_staff(account, db)
+    if channel in {"faction", "gang", "emergency", "staff"} and not _chat_channel_access(channel, account, membership, gang, db) and not (staff_access and channel != "private"):
         raise HTTPException(403, "Chat channel access denied")
     if channel == "private":
         rows = db.scalars(select(ChatMessage).join(Account, Account.id == ChatMessage.sender_account_id).where(
