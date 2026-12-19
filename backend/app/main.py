@@ -2650,6 +2650,14 @@ def friend_is_blocked(db: Session, first_id: int, second_id: int) -> bool:
     ), {"a": first_id, "b": second_id}).first() is not None
 
 
+def friend_is_accepted(db: Session, first_id: int, second_id: int) -> bool:
+    return db.scalar(select(Friendship.id).where(
+        Friendship.status == "accepted",
+        ((Friendship.requester_id == first_id) & (Friendship.addressee_id == second_id)) |
+        ((Friendship.requester_id == second_id) & (Friendship.addressee_id == first_id))
+    )) is not None
+
+
 def friend_card_payload(account_id: int, db: Session, relationship: Friendship) -> dict:
     target_id = relationship.addressee_id if relationship.requester_id == account_id else relationship.requester_id
     target = db.get(Account, target_id)
@@ -4325,6 +4333,8 @@ def phone_send(data: PhoneMessageIn, account: Account = Depends(current_account)
         raise HTTPException(404, "Recipient not found")
     if friend_is_blocked(db, account.id, data.recipient_account_id):
         raise HTTPException(403, "Messaging is blocked between these accounts")
+    if not friend_is_accepted(db, account.id, data.recipient_account_id):
+        raise HTTPException(403, "Phone messages are available to accepted friends only")
     sender_profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
     if not sender_profile:
         raise HTTPException(404, "Sender profile not found")
@@ -4341,7 +4351,12 @@ def phone_inbox(unread_only: bool = False, account: Account = Depends(current_ac
     query = select(PhoneMessage).where((PhoneMessage.sender_id == account.id) | (PhoneMessage.recipient_id == account.id))
     if unread_only: query = query.where(PhoneMessage.recipient_id == account.id, PhoneMessage.read_at.is_(None))
     rows = db.scalars(query.order_by(PhoneMessage.id.desc()).limit(100)).all()
-    return [{"id":r.id,"sender_id":r.sender_id,"recipient_id":r.recipient_id,"message":r.body,"read":r.read_at is not None,"created_at":r.created_at.isoformat()} for r in reversed(rows)]
+    visible_rows = [
+        row for row in rows
+        if not friend_is_blocked(db, account.id, row.sender_id if row.sender_id != account.id else row.recipient_id)
+        and friend_is_accepted(db, account.id, row.sender_id if row.sender_id != account.id else row.recipient_id)
+    ]
+    return [{"id":r.id,"sender_id":r.sender_id,"recipient_id":r.recipient_id,"message":r.body,"read":r.read_at is not None,"created_at":r.created_at.isoformat()} for r in reversed(visible_rows)]
 
 @app.post("/phone/messages/{message_id}/read")
 def phone_mark_read(message_id: int, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
