@@ -22,12 +22,21 @@ def register_v67_radio(
     account_server_id,
 ) -> None:
     def _gang_membership(db, account_id: int):
+        # Membership is valid only on the same selected server as its gang owner.
+        # A player switching servers must not carry an old gang radio identity.
+        server_id = account_server_id(account_id)
+        if not server_id:
+            return None
         return db.execute(text(
             "SELECT g.id AS gang_id, g.name AS gang_name, m.rank AS rank "
             "FROM v24_gang_members m "
             "JOIN v24_gangs g ON g.id=m.gang_id "
-            "WHERE m.account_id=:aid AND m.active=TRUE LIMIT 1"
-        ), {"aid": account_id}).mappings().first()
+            "JOIN accounts member_account ON member_account.id=m.account_id "
+            "JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id "
+            "WHERE m.account_id=:aid AND m.active=TRUE "
+            "AND member_account.server_id=gang_owner.server_id "
+            "AND member_account.server_id=:server LIMIT 1"
+        ), {"aid": account_id, "server": server_id}).mappings().first()
 
     def _available_channels(account, db) -> list[dict]:
         channels: list[dict] = []
