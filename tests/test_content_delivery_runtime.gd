@@ -137,6 +137,20 @@ func _run() -> void:
         push_error("[ContentDeliveryTest] FAIL: independent Crypto instance rejected a valid RSA signature")
         quit(1)
         return
+    var parsed_payload: Variant = JSON.parse_string(payload.get_string_from_utf8())
+    if not parsed_payload is Dictionary:
+        push_error("[ContentDeliveryTest] FAIL: canonical signed payload is not a JSON object")
+        quit(1)
+        return
+    if int(parsed_payload.get("schema_version", -1)) != 1 or str(parsed_payload.get("game_version", "")) != "test":
+        push_error("[ContentDeliveryTest] FAIL: canonical signed payload fields do not match the unsigned manifest")
+        quit(1)
+        return
+    var parsed_packages: Variant = parsed_payload.get("packages")
+    if not parsed_packages is Array or not parsed_packages.is_empty():
+        push_error("[ContentDeliveryTest] FAIL: canonical signed payload package list does not match the unsigned manifest")
+        quit(1)
+        return
     var signed_probe: Dictionary = unsigned_probe.duplicate(true)
     signed_probe["signature"] = {
         "algorithm": "rsa-pkcs1v15-sha256",
