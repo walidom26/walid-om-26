@@ -163,6 +163,10 @@ func _verify_manifest_signature(manifest: Dictionary) -> bool:
         return false
     var unsigned_manifest := manifest.duplicate(true)
     unsigned_manifest.erase("signature")
+    # Compare the decoded signed document structurally. Do not re-serialize it
+    # with Godot and compare bytes: Python/OpenSSL and Godot may format equivalent
+    # JSON numbers/escapes differently. The signature below authenticates the exact
+    # original payload bytes, while this equality binds those bytes to this manifest.
     if signed_value != unsigned_manifest:
         return false
     var public_key := CryptoKey.new()
