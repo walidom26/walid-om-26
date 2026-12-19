@@ -1251,8 +1251,12 @@ def version_info():
             "voice":voice_capability_status()}
 
 @app.post("/voice/token")
-def voice_token(data: VoiceTokenIn, account: Account = Depends(current_account)):
+def voice_token(data: VoiceTokenIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
     """Issue a short-lived LiveKit room token; media never passes through FastAPI."""
+    now = int(time.time())
+    voice_mute = db.scalar(select(Punishment).where(Punishment.target_account_id == account.id, Punishment.action == "voice_mute", Punishment.active == True).order_by(Punishment.id.desc()).limit(1))
+    if voice_mute and (voice_mute.expires_at == 0 or voice_mute.expires_at > now):
+        raise HTTPException(403, "Voice chat is muted by administration")
     room = voice_room_name(data.room)
     public_url = configured_livekit_public_url()
     if not public_url:
@@ -1403,15 +1407,15 @@ def transfer(data: TransferIn, account: Account = Depends(current_account), db: 
     return {"success":True,"transferred":data.amount,"new_bank_balance":sender.bank}
 @app.post("/admin/actions")
 async def admin_action(data: AdminActionIn, actor: Account = Depends(admin_account), db: Session = Depends(db_dep)):
-    allowed = {"warn", "mute", "unmute", "jail", "kick", "ban", "unban"}
+    allowed = {"warn", "mute", "voice_mute", "unmute", "jail", "kick", "ban", "unban"}
     if data.action not in allowed: raise HTTPException(400, "Unsupported action")
     if data.target_account_id == actor.id: raise HTTPException(400, "Cannot target own account")
     if data.target_account_id is not None and not db.get(Account, data.target_account_id): raise HTTPException(404, "Target not found")
     if data.target_account_id is not None:
         expires = int(time.time()) + data.duration_seconds if data.duration_seconds else 0
-        if data.action in {"warn", "mute", "unmute", "jail", "ban", "unban"}:
+        if data.action in {"warn", "mute", "voice_mute", "unmute", "jail", "ban", "unban"}:
             if data.action in {"unban", "unmute"}:
-                punishment_type = "ban" if data.action == "unban" else "mute"
+                punishment_type = "ban" if data.action == "unban" else "voice_mute" if data.action == "unmute_voice" else "mute"
                 for item in db.scalars(select(Punishment).where(Punishment.target_account_id == data.target_account_id, Punishment.action == punishment_type, Punishment.active == True)).all():
                     item.active = False
             else:
@@ -1422,7 +1426,34 @@ async def admin_action(data: AdminActionIn, actor: Account = Depends(admin_accou
             pass  # The live session is closed below when the player is connected.
     db.add(AdminAudit(actor_account_id=actor.id, target_account_id=data.target_account_id, action=data.action, reason=data.reason.strip(), duration_seconds=data.duration_seconds))
     db.commit()
-    if data.target_account_id is not None and data.action in {"warn", "mute", "unmute", "jail", "kick", "ban", "unban"}:
+    if data.target_account_id is not None:
+        actor_profile = db.scalar(select(Profile).where(Profile.account_id == actor.id))
+        target_profile = db.scalar(select(Profile).where(Profile.account_id == data.target_account_id))
+        actor_role = str(actor.role or "admin").strip().lower()
+        try:
+            assigned_role = db.execute(text("SELECT level FROM v25_admin_roles WHERE account_id=:aid AND active=1"), {"aid":actor.id}).scalar()
+            if assigned_role:
+                actor_role = str(assigned_role).strip().lower()
+        except Exception:
+            pass
+        actor_name = actor_profile.display_name if actor_profile and actor_profile.display_name else str(actor.id)
+        target_name = target_profile.display_name if target_profile and target_profile.display_name else str(data.target_account_id)
+        admin_label = f"{actor_role} {actor_name}".strip()
+        duration_label = f"{data.duration_seconds // 60} دقيقة" if data.duration_seconds > 0 else "دائم"
+        reason_label = data.reason.strip()
+        action_messages = {
+            "jail": f"قام ({admin_label}) بسجن {target_name} لمدة {duration_label} بسبب {reason_label}.",
+            "mute": f"قام ({admin_label}) بكتم الدردشة ({target_name}) لمدة {duration_label} بسبب {reason_label}.",
+            "voice_mute": f"قام ({admin_label}) بكتم الدردشة الصوتية ({target_name}) لمدة {duration_label} بسبب {reason_label}.",
+            "ban": f"قام ({admin_label}) بحظر {target_name} لمدة {duration_label} بسبب {reason_label}."
+        }
+        if data.action in action_messages:
+            await live_world.broadcast_server(actor.server_id, {
+                "type":"chat_message","channel":"general","account_id":actor.id,
+                "sender_name":"سجل الإجراءات","faction_id":"civilian",
+                "message":action_messages[data.action]
+            })
+    if data.target_account_id is not None and data.action in {"warn", "mute", "voice_mute", "unmute", "jail", "kick", "ban", "unban"}:
         await live_world.notify_account(data.target_account_id, {"type":"admin_notice", "action":data.action, "reason":data.reason.strip(), "duration_seconds":data.duration_seconds})
     return {"success":True,"recorded":True,"enforced":data.action in {"warn", "mute", "unmute", "jail", "ban", "unban", "kick"}}
 
@@ -4115,6 +4146,16 @@ async def police_custody(data: CustodyIn, actor: Account = Depends(current_accou
         state.x, state.y, state.z, state.heading = cell["x"], cell["y"], cell["z"], cell["heading"]
     db.commit()
     await live_world.notify_account(target.id, {"type":"admin_teleport","x":cell["x"],"y":cell["y"],"z":cell["z"]})
+    actor_profile = db.scalar(select(Profile).where(Profile.account_id == actor.id))
+    actor_name = actor_profile.display_name if actor_profile and actor_profile.display_name else "الضابط"
+    target_name = profile.display_name if profile and profile.display_name else "اللاعب"
+    authority_label = "الشرطي" if member.faction_id == "police" else "الحارس الجمهوري"
+    public_custody_log = {
+        "type":"chat_message","channel":"general","account_id":actor.id,
+        "sender_name":"سجل الإجراءات","faction_id":member.faction_id,
+        "message":f"قام {authority_label} {actor_name} بسجن {target_name} لمدة {data.duration_minutes} دقيقة."
+    }
+    await live_world.broadcast_server(target.server_id, public_custody_log)
     await live_world.notify_account(target.id, {
         "type":"custody_notice",
         "source_faction":member.faction_id,
