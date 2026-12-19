@@ -63,7 +63,7 @@ def test_airport_port_and_amusement_islands_have_open_water_gaps_and_bridges():
     assert '"AmusementIsland"' in world
 
 
-def test_exactly_three_capture_territories_and_ten_gang_headquarters():
+def test_exactly_three_capture_territories_and_six_gang_headquarters_with_six_rooms_each():
     world = Path("scripts/world_expansion.gd").read_text(encoding="utf-8")
     main = Path("scripts/main.gd").read_text(encoding="utf-8")
     region_builder = world.split("func _register_region_catalog() -> void:", 1)[1].split("func _ensure_region_area", 1)[0]
@@ -71,9 +71,16 @@ def test_exactly_three_capture_territories_and_ten_gang_headquarters():
     assert '"harbor_yard"' in region_builder
     assert '"desert_relay"' in region_builder
     assert '"north_market"' in region_builder
-    hq_builder = world.split("func _create_ten_gang_headquarters() -> void:", 1)[1].split("func _add_commercial_venue", 1)[0]
-    assert hq_builder.count('"id":"gang_hq_') == 10
+    hq_builder = world.split("func _create_six_gang_headquarters() -> void:", 1)[1].split("func _create_gang_hq_parking", 1)[0]
+    assert hq_builder.count('"id":"gang_hq_') == 6
     assert 'hq.add_to_group("gang_headquarters")' in hq_builder
+    assert 'hq.set_meta("gang_capacity", 6)' in hq_builder
+    assert '_create_gang_hq_parking(venue_id' in hq_builder
+    gang_system = Path("backend/app/v64_gang_system.py").read_text(encoding="utf-8")
+    assert "HQ_COUNT = 6" in gang_system
+    assert "ROOMS_PER_HQ = 6" in gang_system
+    assert "range(1, HQ_COUNT + 1)" in gang_system
+    assert "range(1, ROOMS_PER_HQ + 1)" in gang_system
     assert 'func _build_gang_territory_zones()' in main
 
 def test_three_capture_squares_match_city_mountain_and_port_authority():
