@@ -5102,9 +5102,51 @@ func _on_live_player_avatar(account_id: int, avatar: Dictionary) -> void:
         add_child(remote)
         remote_players[account_id] = remote
     remote.set_meta("avatar", avatar.duplicate(true))
+    _update_remote_nameplate(remote, avatar)
     var visual := remote.get_node_or_null("CharacterVisual")
     if visual and visual.has_method("apply_network_appearance"):
         visual.call("apply_network_appearance", avatar)
+
+func _update_remote_nameplate(remote: Node3D, metadata: Dictionary) -> void:
+    if not is_instance_valid(remote):
+        return
+    var player_label := remote.get_node_or_null("PlayerNameplate") as Label3D
+    if player_label == null:
+        player_label = Label3D.new()
+        player_label.name = "PlayerNameplate"
+        player_label.position = Vector3(0, 3.55, 0)
+        player_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+        player_label.font_size = 30
+        player_label.outline_size = 7
+        remote.add_child(player_label)
+    var display_name := str(metadata.get("display_name", "")).strip_edges()
+    player_label.text = display_name if not display_name.is_empty() else "لاعب"
+    player_label.modulate = Color("#22C55E") if bool(metadata.get("is_friend", false)) else Color("#FFFFFF")
+
+    var gang_label := remote.get_node_or_null("GangNameplate") as Label3D
+    var gang_name := str(metadata.get("gang_name", "")).strip_edges()
+    if gang_name.is_empty():
+        if is_instance_valid(gang_label):
+            gang_label.visible = false
+        return
+    if gang_label == null:
+        gang_label = Label3D.new()
+        gang_label.name = "GangNameplate"
+        gang_label.position = Vector3(0, 3.12, 0)
+        gang_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+        gang_label.font_size = 23
+        gang_label.outline_size = 6
+        remote.add_child(gang_label)
+    gang_label.text = gang_name
+    var relation := str(metadata.get("gang_relation", "neutral")).to_lower()
+    match relation:
+        "allied", "ally", "alliance":
+            gang_label.modulate = Color("#3B82F6")
+        "enemy", "hostile":
+            gang_label.modulate = Color("#EF4444")
+        _:
+            gang_label.modulate = Color("#F59E0B")
+    gang_label.visible = true
 
 func _update_remote_players(delta: float) -> void:
     var now := Time.get_ticks_msec() / 1000.0
