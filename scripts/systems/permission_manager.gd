@@ -20,7 +20,7 @@ func apply_server_profile(snapshot: Dictionary) -> void:
     profile.call("apply_server_snapshot", snapshot)
     profile_changed.emit(profile)
 
-func can_access_zone(required_faction: String, minimum_rank: int = 1, permission_key: String = "") -> bool:
+func can_access_zone(required_faction: String, minimum_rank: int = 0, permission_key: String = "") -> bool:
     if required_faction.is_empty():
         return true
     if profile == null or str(profile.get("faction_id")) != required_faction:
