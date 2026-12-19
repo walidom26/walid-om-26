@@ -93,7 +93,7 @@ func _run() -> void:
         push_error("[ContentDeliveryTest] FAIL: could not generate RSA-3072 test key")
         quit(1)
         return
-    var public_key_pem := signing_key.save_to_string(false)
+    var public_key_pem := signing_key.save_to_string(true)
     var supported_public_pem := (
         (public_key_pem.begins_with("-----BEGIN PUBLIC KEY-----") and public_key_pem.contains("-----END PUBLIC KEY-----"))
         or
@@ -122,6 +122,10 @@ func _run() -> void:
     var verification_key := CryptoKey.new()
     if verification_key.load_from_string(public_key_pem, true) != OK:
         push_error("[ContentDeliveryTest] FAIL: public-only PEM could not be reloaded")
+        quit(1)
+        return
+    if not verification_key.is_public_only():
+        push_error("[ContentDeliveryTest] FAIL: verification key retained private material")
         quit(1)
         return
     if not test_crypto.verify(HashingContext.HASH_SHA256, digest, signature, verification_key):
