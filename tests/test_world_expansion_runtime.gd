@@ -292,6 +292,19 @@ func _run() -> void:
             "كل مقر عصابة يملك موقفاً خارجياً بثلاثة أماكن")
     _check(hq_parking.size() == 10 and parking_ids.size() == 10,
         "عشرة مواقف سيارات مستقلة مرتبطة بمقرات العصابات العشرة")
+    var primary_hq_count := 0
+    var satellite_hq_count := 0
+    for hq in gang_headquarters:
+        if str(hq.get_meta("gang_hq_role", "")) == "primary":
+            primary_hq_count += 1
+            _check(int(hq.get_meta("private_room_count", 0)) == 6,
+                "كل مقر رئيسي يملك ست غرف خاصة")
+        elif str(hq.get_meta("gang_hq_role", "")) == "satellite_outpost":
+            satellite_hq_count += 1
+            _check(int(hq.get_meta("private_room_count", -1)) == 0,
+                "المقر الفرعي لا ينتحل غرفة من نظام الغرف الستة والثلاثين")
+    _check(primary_hq_count == 6 and satellite_hq_count == 4,
+        "ستة مقرات رئيسية وأربعة مقرات فرعية مستقلة")
 
     var civic_landmarks := get_nodes_in_group("wise_city_civic_landmarks")
     var civic_ids := {}
