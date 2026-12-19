@@ -1,6 +1,6 @@
 {
   "schema": "wise-city-asset-acquisition-v55",
-  "repository": "walidom26/wise-city-2027",
+  "repository": "walidom26/walid-om-26",
   "branch": "assets/full-world-acquisition-v55",
   "policy": "Only count binary assets after license, integrity, Godot import, integration, and Android verification.",
   "sources": [
