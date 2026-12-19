@@ -149,7 +149,7 @@ func _verify_manifest_signature(manifest: Dictionary) -> bool:
         return false
     var public_key_pem := str(ProjectSettings.get_setting(MANIFEST_PUBLIC_KEY_SETTING, "")).strip_edges()
     # Godot/OpenSSL may serialize an RSA public key as SubjectPublicKeyInfo
-    # (PUBLIC KEY) or PKCS#1 (RSA PUBLIC KEY). Accept both public-only PEM forms.
+    # (PUBLIC KEY) or PKCS#1 (RSA PUBLIC KEY). Both are public-only PEM formats.
     var generic_public_pem := public_key_pem.begins_with("-----BEGIN PUBLIC KEY-----") and public_key_pem.contains("-----END PUBLIC KEY-----")
     var rsa_public_pem := public_key_pem.begins_with("-----BEGIN RSA PUBLIC KEY-----") and public_key_pem.contains("-----END RSA PUBLIC KEY-----")
     if (not generic_public_pem and not rsa_public_pem) or public_key_pem.contains("PRIVATE KEY"):
@@ -173,7 +173,10 @@ func _verify_manifest_signature(manifest: Dictionary) -> bool:
         return false
     hash_context.update(payload)
     var digest := hash_context.finish()
-    # Keep the Crypto instance alive for the complete OpenSSL verification call.
+    # Compare the decoded signed document structurally. Do not re-serialize it
+    # with Godot and compare bytes: Python/OpenSSL and Godot may format equivalent
+    # JSON numbers/escapes differently. The signature below authenticates the exact
+    # original payload bytes, while this equality binds those bytes to this manifest.
     var verifier := Crypto.new()
     return verifier.verify(HashingContext.HASH_SHA256, digest, signature, public_key)
 
