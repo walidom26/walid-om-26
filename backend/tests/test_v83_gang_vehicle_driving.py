@@ -206,7 +206,7 @@ def test_shared_driver_lease_is_server_scoped_but_owner_can_revoke_after_migrati
             JOIN v24_gangs g ON g.id=l.gang_id
             JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
             WHERE l.vehicle_id=:vehicle"""), {"vehicle":vehicle_id}).all()
-        print(f"[V83_ACTIVE_DEBUG] owner={owner_id} driver={driver_id} server={db.get(Account, owner_id).server_id} rows={debug_rows}")
+        print(f"[V83_ACTIVE_DEBUG] owner={owner_id} driver={driver_id} rows={debug_rows}")
     active = client.get("/v83/gangs/fleet/driver/active", headers=owner,
         params={"vehicle_id":vehicle_id})
     assert active.status_code == 200, active.text
