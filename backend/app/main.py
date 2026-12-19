@@ -2197,7 +2197,7 @@ async def world_socket(websocket: WebSocket, room: str):
                     elif channel=="faction": allowed=membership is not None
                     elif channel=="gang": allowed=gang is not None
                     elif channel=="emergency": allowed=sender_faction in {"police","army","republican_guard","ems"}
-                    elif channel=="staff": allowed=bool(acc and _chat_is_staff(acc))
+                    elif channel=="staff": allowed=bool(acc and _chat_is_staff(acc,db))
                     elif channel=="private":
                         try:target=int(packet.get("target_account_id",0))
                         except (TypeError,ValueError):target=0
@@ -2235,6 +2235,10 @@ async def world_socket(websocket: WebSocket, room: str):
                 elif channel=="staff":
                     with SessionLocal() as db:
                         permitted=set(db.scalars(select(Account.id).where(Account.role.in_(["helper","moderator","admin","administrator","senior_admin","head_admin","owner"]))).all())
+                        try:
+                            permitted.update(db.scalars(text("SELECT account_id FROM v25_admin_roles WHERE active=1 AND level IN ('helper','moderator','administrator','senior_admin','owner')")).all())
+                        except Exception:
+                            pass
                     await live_world.broadcast(safe_room,account_id,event,predicate=lambda aid,_entry: aid in permitted)
                     await live_world.send(websocket,event)
                 else:
@@ -2523,8 +2527,17 @@ def _chat_faction_key(value: str) -> str:
     aliases = {"republicanguard":"republican_guard", "guard":"republican_guard", "medical":"ems", "ambulance":"ems"}
     return aliases.get(key, key)
 
-def _chat_is_staff(account: Account) -> bool:
-    return str(getattr(account, "role", "")).strip().lower() in {"helper", "moderator", "admin", "administrator", "senior_admin", "head_admin", "owner"}
+def _chat_is_staff(account: Account, db: Optional[Session] = None) -> bool:
+    roles = {"helper", "moderator", "admin", "administrator", "senior_admin", "head_admin", "owner"}
+    if str(getattr(account, "role", "")).strip().lower() in roles:
+        return True
+    if db is not None:
+        try:
+            assigned = db.execute(text("SELECT level FROM v25_admin_roles WHERE account_id=:aid AND active=1"), {"aid": account.id}).scalar()
+            return str(assigned or "").strip().lower() in roles
+        except Exception:
+            return False
+    return False
 
 def _chat_gang_membership(db: Session, account_id: int):
     return db.execute(text(
@@ -2532,7 +2545,7 @@ def _chat_gang_membership(db: Session, account_id: int):
         "JOIN v24_gangs g ON g.id=m.gang_id WHERE m.account_id=:aid AND m.active=1 LIMIT 1"
     ), {"aid": account_id}).mappings().first()
 
-def _chat_channel_access(channel: str, account: Account, membership, gang):
+def _chat_channel_access(channel: str, account: Account, membership, gang, db: Optional[Session] = None):
     faction = _chat_faction_key(membership.faction_id) if membership else ""
     if channel == "faction":
         return bool(membership)
@@ -2541,7 +2554,7 @@ def _chat_channel_access(channel: str, account: Account, membership, gang):
     if channel == "emergency":
         return faction in {"police", "army", "republican_guard", "ems"}
     if channel == "staff":
-        return _chat_is_staff(account)
+        return _chat_is_staff(account, db)
     return True
 
 def _chat_row_value(row, key: str):
@@ -2561,7 +2574,7 @@ def send_chat_message(data: ChatIn, account: Account = Depends(current_account),
     if mute and (mute.expires_at == 0 or mute.expires_at > now): raise HTTPException(403, "You are muted")
     membership = db.get(FactionMembership, account.id)
     gang = _chat_gang_membership(db, account.id)
-    if channel in {"faction", "gang", "emergency", "staff"} and not _chat_channel_access(channel, account, membership, gang):
+    if channel in {"faction", "gang", "emergency", "staff"} and not _chat_channel_access(channel, account, membership, gang, db):
         raise HTTPException(403, "Chat channel access denied")
     if channel == "nearby" and not db.get(PlayerState, account.id):
         raise HTTPException(409, "Enter the world before using local chat")
@@ -2661,7 +2674,7 @@ def get_chat_messages(channel: str = "general", account: Account = Depends(curre
             "faction_id": faction_id, "faction_name": faction_names.get(faction_id, "مدني"),
             "faction_tag": faction_tags.get(faction_id, ""), "faction_color": faction_colors.get(faction_id, "#F1F3F5"),
             "rank": int(sender_membership.rank) if sender_membership else 0,
-            "is_admin": _chat_is_staff(sender_account) if sender_account else False,
+            "is_admin": _chat_is_staff(sender_account, db) if sender_account else False,
             "gang_name": str(sender_gang["gang_name"]) if sender_gang else ""
         })
     return {"items": items}
