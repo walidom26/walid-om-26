@@ -1,0 +1,205 @@
+#!/usr/bin/env python3
+"""Fetch a small, pinned CC0 premium-world starter set for WISE CITY RP.
+
+The model URLs are immutable Mint object IDs; the Poly Haven downloads are
+versioned by asset slug and resolution. Every payload is structurally checked,
+size-limited, SHA-256 recorded, and accompanied by source/license metadata.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import struct
+import tempfile
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+MAX_BYTES = 80 * 1024 * 1024
+ALLOWED_HOSTS = {"cdn.mint.gg", "dl.polyhaven.org"}
+
+MODELS = [
+    {
+        "id": "black-luxury-car", "category": "additional_vehicle_models",
+        "source": "Mint", "license": "CC0-1.0",
+        "source_page": "https://mint.gg/free-3d-models/black-luxury-car",
+        "url": "https://cdn.mint.gg/owned-artifacts/6b01b28de9369e7d95fb3371b3cd7e857f02f060c35f0fdb9a37325cf0913ef4",
+        "source_key": "6b01b28de9369e7d95fb3371b3cd7e857f02f060c35f0fdb9a37325cf0913ef4",
+        "bytes": 1904440, "triangles": 19556,
+        "path": "assets/models/external/mint_vehicle_towers/vehicles/black-luxury-car.glb",
+    },
+    {
+        "id": "glass-skyscraper-tower", "category": "premium_building_models",
+        "source": "Mint", "license": "CC0-1.0",
+        "source_page": "https://mint.gg/free-3d-models/glass-skyscraper-tower",
+        "url": "https://cdn.mint.gg/owned-artifacts/344966f3f7e93949ec04f2784ab0794af65a7be9d2b60511ea62427061bbccae",
+        "source_key": "344966f3f7e93949ec04f2784ab0794af65a7be9d2b60511ea62427061bbccae",
+        "bytes": 2577020, "triangles": 19172,
+        "path": "assets/models/external/mint_vehicle_towers/glass_towers_and_premium_buildings/glass-skyscraper-tower.glb",
+    },
+    {
+        "id": "modern-led-street-light", "category": "world_detail_models",
+        "source": "Mint", "license": "CC0-1.0",
+        "source_page": "https://mint.gg/free-3d-models/modern-led-street-light",
+        "url": "https://cdn.mint.gg/owned-artifacts/703e16a74558afc89526d022c382d0874b5f8f32187a87169b01bb7d7943376d",
+        "source_key": "703e16a74558afc89526d022c382d0874b5f8f32187a87169b01bb7d7943376d",
+        "bytes": 1262756, "triangles": 19498,
+        "path": "assets/models/external/mint_world_detail/modern-led-street-light.glb",
+    },
+]
+
+TEXTURES = [
+    ("asphalt_01_diff_2k", "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/asphalt_01/asphalt_01_diff_2k.jpg"),
+    ("asphalt_01_nor_gl_2k", "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/asphalt_01/asphalt_01_nor_gl_2k.jpg"),
+    ("asphalt_01_rough_2k", "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/asphalt_01/asphalt_01_rough_2k.jpg"),
+    ("asphalt_01_ao_2k", "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/asphalt_01/asphalt_01_ao_2k.jpg"),
+]
+ENVIRONMENT = {
+    "id": "hausdorf_clear_sky_2k", "source": "Poly Haven",
+    "license": "CC0-1.0",
+    "source_page": "https://polyhaven.com/a/hausdorf_clear_sky",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/exr/2k/hausdorf_clear_sky_2k.exr",
+    "path": "assets/environment/polyhaven/hausdorf_clear_sky_2k.exr",
+}
+
+def sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+def validate_glb(data: bytes, expected_bytes: int) -> None:
+    if len(data) != expected_bytes:
+        raise ValueError(f"GLB byte-count mismatch: expected {expected_bytes}, got {len(data)}")
+    if len(data) < 20 or data[:4] != b"glTF":
+        raise ValueError("invalid GLB header")
+    version, declared = struct.unpack_from("<II", data, 4)
+    if version != 2 or declared != len(data):
+        raise ValueError("invalid GLB version or declared length")
+
+def validate_jpeg(data: bytes) -> None:
+    if len(data) < 1024 or not data.startswith(b"\xff\xd8") or not data.endswith(b"\xff\xd9"):
+        raise ValueError("invalid or incomplete JPEG texture")
+
+def download(url: str, limit: int) -> bytes:
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme != "https" or parsed.hostname not in ALLOWED_HOSTS:
+        raise ValueError(f"unapproved asset host: {url}")
+    request = urllib.request.Request(url, headers={"User-Agent": "WISE-CITY-RP-CC0-asset-import/1.0"})
+    with urllib.request.urlopen(request, timeout=120) as response:
+        final_host = urllib.parse.urlparse(response.geturl()).hostname
+        if final_host not in ALLOWED_HOSTS:
+            raise ValueError(f"redirected to unapproved host: {final_host}")
+        declared = response.headers.get("Content-Length")
+        if declared and int(declared) > limit:
+            raise ValueError(f"asset exceeds size limit: {declared}")
+        data = response.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError("asset exceeds download size limit")
+    return data
+
+def atomic_write(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        Path(temporary).replace(path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+def install_model(record: dict) -> dict:
+    url_key = record["url"].rsplit("/", 1)[-1]
+    if url_key != record["source_key"]:
+        raise ValueError(f"{record['id']}: immutable source-key mismatch")
+    target = ROOT / record["path"]
+    if target.is_file():
+        current = target.read_bytes()
+        if current.startswith(b"version https://git-lfs.github.com/spec/v1"):
+            current = b""
+        else:
+            try:
+                validate_glb(current, record["bytes"])
+                return {**record, "sha256": sha256(current), "status": "verified_existing"}
+            except ValueError:
+                raise ValueError(f"Refusing to overwrite an unexpected existing model: {target}")
+    data = download(record["url"], 12 * 1024 * 1024)
+    validate_glb(data, record["bytes"])
+    atomic_write(target, data)
+    return {**record, "sha256": sha256(data), "status": "downloaded"}
+
+def install_image(asset_id: str, url: str, relative_path: str) -> dict:
+    target = ROOT / relative_path
+    if target.is_file():
+        data = target.read_bytes()
+        try:
+            validate_jpeg(data)
+            return {"id": asset_id, "url": url, "path": relative_path, "bytes": len(data), "sha256": sha256(data), "status": "verified_existing"}
+        except ValueError:
+            raise ValueError(f"Refusing to overwrite invalid existing texture: {target}")
+    data = download(url, 20 * 1024 * 1024)
+    validate_jpeg(data)
+    atomic_write(target, data)
+    return {"id": asset_id, "url": url, "path": relative_path, "bytes": len(data), "sha256": sha256(data), "status": "downloaded"}
+
+def install_environment() -> dict:
+    record = ENVIRONMENT
+    target = ROOT / record["path"]
+    if target.is_file():
+        data = target.read_bytes()
+        if data.startswith(b"\x76\x2f\x31\x01") and len(data) > 100_000:
+            return {**record, "bytes": len(data), "sha256": sha256(data), "status": "verified_existing"}
+        raise ValueError(f"Invalid existing OpenEXR environment map: {target}")
+    data = download(record["url"], MAX_BYTES)
+    if len(data) <= 100_000 or not data.startswith(b"\x76\x2f\x31\x01"):
+        raise ValueError("Invalid or incomplete Poly Haven OpenEXR environment map")
+    atomic_write(target, data)
+    return {**record, "bytes": len(data), "sha256": sha256(data), "status": "downloaded"}
+
+def install() -> dict:
+    model_results = [install_model(item) for item in MODELS]
+    texture_results = [
+        install_image(asset_id, url, f"assets/textures/external/polyhaven/{asset_id}.jpg")
+        for asset_id, url in TEXTURES
+    ]
+    environment_result = install_environment()
+    model_root = ROOT / "assets/models/external/mint_vehicle_towers"
+    world_root = ROOT / "assets/models/external/mint_world_detail"
+    texture_root = ROOT / "assets/textures/external/polyhaven"
+    environment_root = ROOT / "assets/environment/polyhaven"
+    license_text = (
+        "All 3D models in this folder are CC0 1.0 Universal.\n"
+        "Source: Mint free 3D models. Each model's source page and immutable source object key "
+        "are recorded in asset_manifest.json.\n"
+        "License: https://creativecommons.org/publicdomain/zero/1.0/\n"
+    )
+    for folder in (model_root, world_root):
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "LICENSE_CC0.txt").write_text(license_text, encoding="utf-8")
+    (model_root / "asset_manifest.json").write_text(
+        json.dumps({"schema": "wise-city-mint-cc0-v1", "assets": model_results}, indent=2) + "\n", encoding="utf-8"
+    )
+    polyhaven_license = (
+        "All texture and environment assets in this folder are CC0 1.0 Universal.\n"
+        "Source: Poly Haven. Asset pages and SHA-256 values are recorded in asset_manifest.json.\n"
+        "License: https://creativecommons.org/publicdomain/zero/1.0/\n"
+    )
+    for folder in (texture_root, environment_root):
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "LICENSE_CC0.txt").write_text(polyhaven_license, encoding="utf-8")
+    (texture_root / "asset_manifest.json").write_text(
+        json.dumps({"schema": "wise-city-polyhaven-pbr-v1", "asset": "Asphalt 01", "source_page": "https://polyhaven.com/a/asphalt_01", "license": "CC0-1.0", "maps": texture_results}, indent=2) + "\n", encoding="utf-8"
+    )
+    (environment_root / "asset_manifest.json").write_text(
+        json.dumps({"schema": "wise-city-polyhaven-environment-v1", "asset": environment_result}, indent=2) + "\n", encoding="utf-8"
+    )
+    all_results = model_results + texture_results + [environment_result]
+    print(f"Premium CC0 world intake: {len(model_results)} GLB models, {len(texture_results)} PBR maps, 1 EXR environment.")
+    for item in all_results:
+        print(f"PASS {item['id']}: {item['bytes'] if 'bytes' in item else item.get('bytes')} bytes, {item['status']}, sha256={item['sha256']}")
+    return {"models": model_results, "textures": texture_results, "environment": environment_result}
+
+if __name__ == "__main__":
+    install()
