@@ -98,7 +98,7 @@ def sign_manifest(manifest_path: Path, private_key: Path) -> None:
         "payload": __import__("base64").b64encode(payload).decode("ascii"),
         "value": __import__("base64").b64encode(signature).decode("ascii"),
     }
-    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
 def main() -> None:
