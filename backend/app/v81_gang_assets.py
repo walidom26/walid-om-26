@@ -113,7 +113,7 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
             JOIN v24_gangs g ON g.id=m.gang_id
             JOIN accounts actor_account ON actor_account.id=m.account_id
             WHERE m.account_id=:actor AND m.active=1
-              AND actor_account.server_id=:server""", actor=account_id, server=server_id)
+              AND actor_account.server_id=:server AND g.server_id=:server""", actor=account_id, server=server_id)
         if not row:
             raise HTTPException(403, "Active gang membership required")
         assigned = one(db, """SELECT rank_key FROM v73_gang_rank_assignments
@@ -130,8 +130,9 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
     def active_target(db, gang_id, account_id, server_id):
         row = one(db, """SELECT m.account_id FROM v24_gang_members m
             JOIN accounts target_account ON target_account.id=m.account_id
+            JOIN v24_gangs target_gang ON target_gang.id=m.gang_id
             WHERE m.gang_id=:gang AND m.account_id=:target AND m.active=1
-              AND target_account.server_id=:server""",
+              AND target_account.server_id=:server AND target_gang.server_id=:server""",
             gang=gang_id, target=account_id, server=server_id)
         if not row:
             raise HTTPException(404, "Active gang member not found")
