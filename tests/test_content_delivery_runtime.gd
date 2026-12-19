@@ -93,7 +93,7 @@ func _run() -> void:
         push_error("[ContentDeliveryTest] FAIL: could not generate RSA-3072 test key")
         quit(1)
         return
-    var public_key_pem := signing_key.save_to_string(true)
+    var public_key_pem := signing_key.save_to_string(false)
     var supported_public_pem := (
         (public_key_pem.begins_with("-----BEGIN PUBLIC KEY-----") and public_key_pem.contains("-----END PUBLIC KEY-----"))
         or
@@ -105,11 +105,13 @@ func _run() -> void:
         return
     ProjectSettings.set_setting("wise_city/content_manifest_public_key_pem", public_key_pem)
 
-    var unsigned_probe := {
+    var unsigned_probe_raw := {
         "schema_version": 1,
         "game_version": "test",
         "packages": []
     }
+    # Match the Variant types produced when the manifest is parsed from JSON.
+    var unsigned_probe: Dictionary = JSON.parse_string(JSON.stringify(unsigned_probe_raw))
     var payload := JSON.stringify(unsigned_probe).to_utf8_buffer()
     var hash_context := HashingContext.new()
     if hash_context.start(HashingContext.HASH_SHA256) != OK:
