@@ -1811,7 +1811,7 @@ class LiveWorld:
         payload["gang_relation"] = relation if relation in ("allied", "enemy") else "neutral"
         return payload
 
-    async def _broadcast_social_entries(self, entries, message):
+    async def _broadcast_social_entries(self, room, entries, message):
         if not entries:
             return
         subject_id = int(message.get("account_id", 0) or 0)
@@ -1819,8 +1819,12 @@ class LiveWorld:
             personalized = dict(message)
             if isinstance(message.get("avatar"), dict):
                 personalized["avatar"] = self.personalize_avatar(entry, subject_id, message["avatar"])
-            return await self.send(entry["ws"], personalized)
-        await asyncio.gather(*(deliver(aid, entry) for aid, entry in entries))
+            ok = await self.send(entry["ws"], personalized)
+            return observer_id, entry["ws"], ok
+        results = await asyncio.gather(*(deliver(aid, entry) for aid, entry in entries))
+        for observer_id, ws, ok in results:
+            if not ok:
+                self.leave(room, observer_id, ws)
 
     async def broadcast_pose(self, room, sender, message):
         room_players=self.rooms.get(room,{})
@@ -1855,7 +1859,7 @@ class LiveWorld:
                 if entry:departed.append((aid,entry))
         self.metrics["aoi_filtered"] += max(0,len(room_players)-1-len(entries))
         if isinstance(message.get("avatar"), dict):
-            await self._broadcast_social_entries(entries, message)
+            await self._broadcast_social_entries(room, entries, message)
         else:
             await self._broadcast_entries(room,entries,message)
         if departed:
