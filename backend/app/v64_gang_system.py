@@ -237,18 +237,17 @@ class CrateOpenInput(BaseModel):
 def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
     """Allocate one unique private room and initialize its shared wallet.
 
-    SQLite uses a single conditional UPDATE ... RETURNING claim. This avoids
-    stale ORM identity-map state across nested savepoints and remains atomic
-    when two requests attempt first-time allocation concurrently. PostgreSQL
-    retains row-level locking with SKIP LOCKED.
+    SQLite claims the first free row with one conditional UPDATE whose
+    subquery chooses the candidate inside the write statement. PostgreSQL
+    retains row-level locking with SKIP LOCKED. The unique constraints on
+    (hq_id, room_no) and gang_id remain the final integrity backstop.
     """
     if gang_id <= 0:
         raise HTTPException(422, "Gang ID must be positive")
 
-    # Flush pending room/wallet changes before the atomic SQL claim.  The
-    # allocator is also called from sessions that may already have loaded
-    # GangRoom rows; expire those ORM snapshots so a later flush cannot write
-    # stale NULL ownership back over a successful SQLite UPDATE ... RETURNING.
+    # Flush pending changes before the claim. This allocator may be called
+    # from sessions that already loaded GangRoom rows, so expire their ORM
+    # snapshots before issuing direct SQL to prevent stale values being reused.
     db.flush()
     db.expire_all()
     room = db.scalar(select(GangRoom).where(GangRoom.gang_id == gang_id))
