@@ -241,6 +241,11 @@ def build_report(root: Path = ROOT) -> dict:
     }
 
 
+def audit_exit_code(report: dict) -> int:
+    """Fail CI when required production asset categories are absent or payloads are invalid."""
+    return 1 if report["invalid_or_unhydrated_count"] or report["missing_categories"] else 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", default="build/asset_readiness_report.json")
@@ -258,9 +263,9 @@ def main() -> int:
     if report["invalid_or_unhydrated"]:
         for item in report["invalid_or_unhydrated"][:30]:
             print(f"FAIL: {item['path']}: {item['error']}")
-    # Missing categories are reported as an honest gap; malformed or unhydrated
-    # files fail CI. Production readiness is deliberately never inferred here.
-    return 1 if report["invalid_or_unhydrated_count"] else 0
+    # Required category gaps and malformed/unhydrated payloads both fail CI.
+    # This is an asset-integrity gate, not a production-readiness certification.
+    return audit_exit_code(report)
 
 
 if __name__ == "__main__":
