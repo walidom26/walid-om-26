@@ -97,7 +97,7 @@ def build_manifest(pck: Path, output_dir: Path, repository: str, release_tag: st
         "value": base64.b64encode(signed.stdout).decode("ascii"),
     }
     manifest_path = output_dir / "wise-city-content-manifest.json"
-    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return manifest
 
 
