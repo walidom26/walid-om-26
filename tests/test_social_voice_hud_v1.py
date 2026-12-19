@@ -53,7 +53,7 @@ class SocialVoiceHudV1Tests(unittest.TestCase):
         self.assertIn("v24_gang_relations", V24_SCHEMA)
         self.assertIn("load_social_context_for_account", BACKEND)
         self.assertIn("social_refreshed_at", BACKEND)
-        self.assertIn("await self._broadcast_social_entries(entries, message)", BACKEND)
+        self.assertIn("await self._broadcast_social_entries(room, entries, message)", BACKEND)
 
 
 
