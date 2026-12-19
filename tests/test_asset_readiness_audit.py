@@ -10,6 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools.asset_readiness_audit import CATEGORY_PATHS, audit_exit_code, build_report, is_lfs_pointer, is_tiny_png_swatch, validate_payload
+from tools.fetch_premium_world_assets import ALLOWED_HOSTS, ENVIRONMENT, MODELS, TEXTURES, validate_glb, validate_jpeg
 
 
 def png_chunk(kind: bytes, payload: bytes) -> bytes:
@@ -231,6 +232,46 @@ class AssetReadinessAuditTests(unittest.TestCase):
             report = build_report(root)
             for category in ("job_npc_models", "faction_uniform_models", "hospital_equipment"):
                 self.assertEqual(report["categories"][category]["file_count"], 1)
+
+
+    def test_premium_world_intake_covers_all_five_missing_categories(self):
+        expected = {
+            "additional_vehicle_models",
+            "premium_building_models",
+            "world_detail_models",
+        }
+        self.assertEqual({item["category"] for item in MODELS}, expected)
+        self.assertEqual(len({item["source_key"] for item in MODELS}), len(MODELS))
+        for item in MODELS:
+            self.assertEqual(item["license"], "CC0-1.0")
+            self.assertEqual(item["url"].rsplit("/", 1)[-1], item["source_key"])
+            self.assertIn("cdn.mint.gg", item["url"])
+            self.assertTrue(item["path"].endswith(".glb"))
+            self.assertGreater(item["triangles"], 18000)
+        self.assertEqual(len(TEXTURES), 4)
+        self.assertTrue(all("dl.polyhaven.org" in url for _, url in TEXTURES))
+        self.assertEqual({item_id.rsplit("_", 1)[-1] for item_id, _ in TEXTURES}, {"2k"})
+        self.assertIn("dl.polyhaven.org", ENVIRONMENT["url"])
+        self.assertEqual(ENVIRONMENT["license"], "CC0-1.0")
+        self.assertTrue(ENVIRONMENT["url"].endswith(".exr"))
+        self.assertEqual(ALLOWED_HOSTS, {"cdn.mint.gg", "dl.polyhaven.org"})
+
+    def test_premium_world_intake_validates_glb_and_real_2k_jpeg_frame(self):
+        glb = b"glTF" + struct.pack("<II", 2, 128) + bytes(116)
+        validate_glb(glb, 128)
+        jpeg = (
+            b"\\xff\\xd8\\xff\\xc0"
+            + (17).to_bytes(2, "big")
+            + bytes([8])
+            + (2048).to_bytes(2, "big")
+            + (2048).to_bytes(2, "big")
+            + bytes([3])
+            + bytes(9)
+            + b"\\xff\\xd9"
+        )
+        self.assertEqual(validate_jpeg(jpeg), (2048, 2048))
+        with self.assertRaises(ValueError):
+            validate_jpeg(b"\\xff\\xd8" + bytes(1022) + b"\\xff\\xd9")
 
 
 if __name__ == "__main__":
