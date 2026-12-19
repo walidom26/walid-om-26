@@ -6,6 +6,7 @@ signal live_player_update(account_id: int, position: Vector3, heading: float, an
 signal live_player_avatar(account_id: int, avatar: Dictionary)
 signal world_connection_changed(connected: bool)
 signal admin_notification(action: String, reason: String, duration_seconds: int)
+signal custody_notice(source_faction: String, reason: String, duration_seconds: int, facility: String)
 signal admin_teleport_received(position: Vector3)
 signal world_chat_received(channel: String, account_id: int, message: String)
 signal world_player_left(account_id: int)
@@ -821,6 +822,8 @@ func _process(_delta: float) -> void:
             world_protocol_notice.emit(kind, parsed)
         elif kind == "admin_notice":
             admin_notification.emit(str(parsed.get("action", "")), str(parsed.get("reason", "")), int(parsed.get("duration_seconds", 0)))
+        elif kind == "custody_notice":
+            custody_notice.emit(str(parsed.get("source_faction", "")), str(parsed.get("reason", "")), int(parsed.get("duration_seconds", 0)), str(parsed.get("facility", "")))
         elif kind == "admin_teleport":
             admin_teleport_received.emit(Vector3(float(parsed.get("x",0)),float(parsed.get("y",0)),float(parsed.get("z",0))))
 
