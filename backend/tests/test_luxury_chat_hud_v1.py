@@ -31,10 +31,14 @@ class LuxuryChatHudV1Tests(unittest.TestCase):
         self.assertIn("async def send_chat_message(", BACKEND)
         self.assertIn("await live_world.broadcast(room, account.id, event, predicate=nearby_recipient)", BACKEND)
         self.assertIn("<= 100.0", BACKEND)
+        self.assertIn("<= 4.0", BACKEND)
         self.assertIn("ChatMessage.channel == channel", BACKEND)
         self.assertIn('signal world_chat_received(channel: String, account_id: int, message: String, sender_name: String)', API)
         self.assertIn('func _on_world_chat_bubble_received(', MAIN)
         self.assertIn('RPChatService.show_overhead(remote', MAIN)
+        bubble_service = (ROOT / "scripts" / "systems" / "rp_chat_service.gd").read_text(encoding="utf-8")
+        self.assertIn("var border_quad := QuadMesh.new()", bubble_service)
+        self.assertIn("label.billboard = BaseMaterial3D.BILLBOARD_ENABLED", bubble_service)
 
     def test_admin_moderation_audit_covers_jail_text_mute_voice_mute_and_ban(self):
         for action in ['"jail": f"قام ({admin_label}) بسجن', '"mute": f"قام ({admin_label}) بكتم الدردشة', '"voice_mute": f"قام ({admin_label}) بكتم الدردشة الصوتية', '"ban": f"قام ({admin_label}) بحظر']:
