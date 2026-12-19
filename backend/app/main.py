@@ -5296,3 +5296,7 @@ register_v79_gang_treasury(app, engine, current_account, db_dep)
 # V80: audited gang membership lifecycle, rank governance and discipline.
 from app.v80_gang_membership import register_v80_gang_membership
 register_v80_gang_membership(app, engine, current_account, db_dep)
+
+# V81: gang storage custody, location movements and contributed fleet registry.
+from app.v81_gang_assets import register_v81_gang_assets
+register_v81_gang_assets(app, engine, current_account, db_dep)
