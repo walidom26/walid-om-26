@@ -94,7 +94,44 @@ func _run() -> void:
         quit(1)
         return
     # Export only the public key: the downloader deliberately rejects private-key PEMs.
-    var public_key_pem := signing_key.save_to_string(false)
+    # Export the generated private key only to a temporary user:// file, then
+    # derive the public SPKI PEM with OpenSSL exactly as the Android build does.
+    # The temporary private-key file is removed immediately after export.
+    var godot_private_pem := signing_key.save_to_string(false).strip_edges()
+    if not godot_private_pem.contains("PRIVATE KEY") or godot_private_pem.contains("PUBLIC KEY"):
+        push_error("[ContentDeliveryTest] FAIL: Godot did not serialize the generated RSA private key")
+        quit(1)
+        return
+    var private_key_path := "user://content-delivery-test-private.pem"
+    var public_key_path := "user://content-delivery-test-spki.pem"
+    var private_key_file := FileAccess.open(private_key_path, FileAccess.WRITE)
+    if private_key_file == null:
+        push_error("[ContentDeliveryTest] FAIL: could not write temporary RSA private key")
+        quit(1)
+        return
+    private_key_file.store_string(godot_private_pem)
+    private_key_file.close()
+    var openssl_output: Array[String] = []
+    var openssl_status := OS.execute("openssl", PackedStringArray([
+        "pkey", "-in", ProjectSettings.globalize_path(private_key_path),
+        "-pubout", "-out", ProjectSettings.globalize_path(public_key_path)
+    ]), openssl_output, true)
+    DirAccess.remove_absolute(ProjectSettings.globalize_path(private_key_path))
+    if openssl_status != 0 or not FileAccess.file_exists(public_key_path):
+        push_error("[ContentDeliveryTest] FAIL: OpenSSL could not export the test public key")
+        quit(1)
+        return
+    var public_key_pem := FileAccess.get_file_as_string(public_key_path).strip_edges()
+    DirAccess.remove_absolute(ProjectSettings.globalize_path(public_key_path))
+    if not public_key_pem.begins_with("-----BEGIN PUBLIC KEY-----") or public_key_pem.contains("PRIVATE KEY"):
+        push_error("[ContentDeliveryTest] FAIL: OpenSSL did not produce a public-only SubjectPublicKeyInfo PEM")
+        quit(1)
+        return
+    var public_key_probe := CryptoKey.new()
+    if public_key_probe.load_from_string(public_key_pem, true) != OK or not public_key_probe.is_public_only():
+        push_error("[ContentDeliveryTest] FAIL: exported SPKI public key could not be reloaded as public-only")
+        quit(1)
+        return
     ProjectSettings.set_setting("wise_city/content_manifest_public_key_pem", public_key_pem)
 
     var unsigned_probe := {
