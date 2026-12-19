@@ -6,6 +6,7 @@ var _panel: PanelContainer
 var _status: Label
 var _amount: LineEdit
 var _member_account_id: LineEdit
+var _invite_id: LineEdit
 var _rank_option: OptionButton
 var _training_id := 0
 var _activity_id := 0
@@ -47,6 +48,8 @@ func open_hq() -> void:
 	ApiClient.fetch_v77_gang_diplomacy()
 	ApiClient.fetch_v77_gang_season()
 	ApiClient.fetch_v79_treasury_requests()
+	ApiClient.fetch_v80_gang_members()
+	ApiClient.fetch_v80_gang_invites()
 
 
 func close_hq() -> void:
@@ -111,7 +114,7 @@ func _build_ui() -> void:
 	column.add_child(amount_row)
 	var treasury_row := HBoxContainer.new()
 	_treasury_reason = LineEdit.new()
-	_treasury_reason.placeholder_text = "سبب طلب السحب (8 أحرف على الأقل)"
+	_treasury_reason.placeholder_text = "سبب الطلب / الإنذار / الإزالة (8 أحرف على الأقل)"
 	_treasury_reason.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	treasury_row.add_child(_treasury_reason)
 	_treasury_request_id = LineEdit.new()
@@ -129,17 +132,26 @@ func _build_ui() -> void:
 	scroll.add_child(scroll_content)
 	var rank_row := HBoxContainer.new()
 	_member_account_id = LineEdit.new()
-	_member_account_id.placeholder_text = "ID العضو"
+	_member_account_id.placeholder_text = "ID العضو / اللاعب"
 	_member_account_id.custom_minimum_size.x = 72
 	rank_row.add_child(_member_account_id)
 	_rank_option = OptionButton.new()
 	_rank_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for rank in [["زعيم","leader"],["نائب","deputy"],["قائد","captain"],["منسق","coordinator"],["محارب","warrior"],["مجند","recruit"]]:
+	for rank in [["نائب","deputy"],["قائد","captain"],["منسق","coordinator"],["محارب","warrior"],["مجند","recruit"]]:
 		_rank_option.add_item(rank[0])
 		_rank_option.set_item_metadata(_rank_option.item_count - 1, rank[1])
 	rank_row.add_child(_rank_option)
 	rank_row.add_child(_button("تغيير الرتبة", "rank_change"))
 	scroll_content.add_child(rank_row)
+	var invite_row := HBoxContainer.new()
+	_invite_id = LineEdit.new()
+	_invite_id.placeholder_text = "رقم الدعوة الواردة"
+	_invite_id.custom_minimum_size.x = 100
+	invite_row.add_child(_invite_id)
+	invite_row.add_child(_button("تحديث الدعوات", "invites_refresh"))
+	invite_row.add_child(_button("قبول الدعوة", "invite_accept"))
+	invite_row.add_child(_button("رفض الدعوة", "invite_decline"))
+	scroll_content.add_child(invite_row)
 	var diplomacy_inputs := HBoxContainer.new()
 	_diplomacy_target_id = LineEdit.new()
 	_diplomacy_target_id.placeholder_text = "ID العصابة المستهدفة"
@@ -200,7 +212,15 @@ func _build_ui() -> void:
 		["تحديث طلبات الخزنة", "treasury_refresh"],
 		["اعتماد طلب السحب", "treasury_approve"],
 		["إلغاء طلب السحب", "treasury_cancel"],
-		["رفض طلب السحب", "treasury_reject"]
+		["رفض طلب السحب", "treasury_reject"],
+		["تحديث أعضاء العصابة", "members_refresh"],
+		["إرسال دعوة لعضو", "member_invite"],
+		["ترقية العضو إلى ضابط", "member_promote"],
+		["إعادة العضو إلى رتبة عضو", "member_demote"],
+		["إصدار إنذار للعضو", "member_warning"],
+		["إزالة عضو من العصابة", "member_remove"],
+		["سجل إدارة العضوية", "members_audit"],
+		["مغادرة العصابة", "member_leave"]
 	]:
 		var b := _button(spec[0], spec[1])
 		grid.add_child(b)
@@ -252,6 +272,44 @@ func _on_action(action: String) -> void:
 		"treasury_reject":
 			var reject_id := _read_positive_id(_treasury_request_id, "أدخل رقم طلب السحب.")
 			if reject_id > 0: ApiClient.reject_v79_treasury_request(reject_id)
+		"invites_refresh":
+			ApiClient.fetch_v80_gang_invites()
+		"invite_accept":
+			var accepted_invite := _read_positive_id(_invite_id, "أدخل رقم الدعوة الواردة.")
+			if accepted_invite > 0: ApiClient.accept_v80_gang_invite(accepted_invite)
+		"invite_decline":
+			var declined_invite := _read_positive_id(_invite_id, "أدخل رقم الدعوة الواردة.")
+			if declined_invite > 0: ApiClient.decline_v80_gang_invite(declined_invite)
+		"member_leave":
+			if _treasury_reason.text.strip_edges().length() >= 8:
+				ApiClient.leave_v80_gang(_treasury_reason.text)
+			else:
+				_status.text = "أدخل سبب المغادرة (8 أحرف على الأقل)."
+		"members_refresh":
+			ApiClient.fetch_v80_gang_members()
+		"member_invite":
+			var invite_account := _read_positive_id(_member_account_id, "أدخل رقم حساب اللاعب.")
+			if invite_account > 0: ApiClient.create_v80_gang_invite(invite_account)
+		"member_promote":
+			var promote_account := _read_positive_id(_member_account_id, "أدخل رقم حساب العضو.")
+			if promote_account > 0: ApiClient.set_v80_gang_member_rank(promote_account, "captain")
+		"member_demote":
+			var demote_account := _read_positive_id(_member_account_id, "أدخل رقم حساب العضو.")
+			if demote_account > 0: ApiClient.set_v80_gang_member_rank(demote_account, "recruit")
+		"member_warning":
+			var warning_account := _read_positive_id(_member_account_id, "أدخل رقم حساب العضو.")
+			if warning_account > 0 and _treasury_reason.text.strip_edges().length() >= 8:
+				ApiClient.warn_v80_gang_member(warning_account, _treasury_reason.text)
+			else:
+				_status.text = "أدخل رقم الحساب وسبباً لا يقل عن 8 أحرف."
+		"member_remove":
+			var remove_account := _read_positive_id(_member_account_id, "أدخل رقم حساب العضو.")
+			if remove_account > 0 and _treasury_reason.text.strip_edges().length() >= 8:
+				ApiClient.remove_v80_gang_member(remove_account, _treasury_reason.text)
+			else:
+				_status.text = "أدخل رقم الحساب وسبب الإزالة (8 أحرف على الأقل)."
+		"members_audit":
+			ApiClient.fetch_v80_gang_audit()
 		"store_outfit":
 			ApiClient.purchase_v73_gang_item("gang_outfit")
 		"store_ammo":
@@ -280,7 +338,7 @@ func _on_action(action: String) -> void:
 				_status.text = "أدخل رقم حساب العضو بشكل صحيح."
 				return
 			var rank_key := str(_rank_option.get_item_metadata(_rank_option.selected))
-			ApiClient.change_v73_gang_rank(int(_member_account_id.text), rank_key)
+			ApiClient.set_v80_gang_member_rank(int(_member_account_id.text), rank_key)
 		"daily":
 			ApiClient.claim_v73_gang_daily_reward()
 		"leaderboards":
@@ -407,7 +465,7 @@ func _set_activity_waypoint(objective: Dictionary) -> void:
 func _on_api_result(operation: String, success: bool, payload: Dictionary) -> void:
 	if not _inside and _activity_id <= 0 and not _activity_pending:
 		return
-	if not success and (operation.begins_with("v73_gang_") or operation.begins_with("v76_gang_") or operation.begins_with("v77_gang_") or operation.begins_with("v79_treasury_")):
+	if not success and (operation.begins_with("v73_gang_") or operation.begins_with("v76_gang_") or operation.begins_with("v77_gang_") or operation.begins_with("v79_treasury_") or operation.begins_with("v80_")):
 		if operation == "v73_gang_activity_start":
 			_activity_pending = false
 			if not _inside:
@@ -475,6 +533,53 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 		"v79_treasury_reject":
 			_status.text = "تم رفض طلب السحب #%s وتسجيل القرار في سجل العصابة." % str(payload.get("request_id", "—"))
 			ApiClient.fetch_v79_treasury_requests()
+		"v80_members":
+			var members: Array = payload.get("members", []) if payload.get("members", []) is Array else []
+			var member_lines: Array[String] = []
+			for item in members.slice(0, 8):
+				member_lines.append("#%s | %s | إنذارات: %s" % [
+					str(item.get("account_id", "—")),
+					str(item.get("effective_rank", item.get("rank", "member"))),
+					str(item.get("active_warnings", 0))])
+			_status.text = "إدارة الأعضاء V80 | العدد النشط: %s\n%s" % [
+				str(payload.get("member_count", members.size())), "\n".join(member_lines)]
+		"v80_invites":
+			var invites: Array = payload.get("invites", []) if payload.get("invites", []) is Array else []
+			var invite_lines: Array[String] = []
+			for item in invites.slice(0, 6):
+				invite_lines.append("#%s | %s | تنتهي: %s" % [str(item.get("id", "—")), str(item.get("gang_name", "عصابة")), str(item.get("expires_at", "—"))])
+			_status.text = "دعوات العصابات الواردة: %s\n%s" % [str(invites.size()), "\n".join(invite_lines)]
+		"v80_invite_accept":
+			_status.text = "تم قبول الدعوة والانضمام إلى العصابة."
+			ApiClient.fetch_v80_gang_members()
+		"v80_invite_decline":
+			_status.text = "تم رفض الدعوة."
+			ApiClient.fetch_v80_gang_invites()
+		"v80_invite":
+			_status.text = "تم إرسال الدعوة رقم #%s وتنتهي بعد 24 ساعة." % str(payload.get("invite_id", "—"))
+		"v80_rank":
+			_status.text = "تم تحديث رتبة العضو #%s إلى %s." % [
+				str(payload.get("account_id", "—")), str(payload.get("rank", "—"))]
+			ApiClient.fetch_v80_gang_members()
+		"v80_remove":
+			_status.text = "تمت إزالة العضو #%s من العصابة مع تسجيل السبب." % str(payload.get("account_id", "—"))
+			ApiClient.fetch_v80_gang_members()
+		"v80_warning":
+			_status.text = "تم تسجيل الإنذار #%s | الإنذارات النشطة: %s | إزالة تلقائية: %s" % [
+				str(payload.get("warning_id", "—")), str(payload.get("active_warnings", 0)),
+				"نعم" if bool(payload.get("member_removed", false)) else "لا"]
+			ApiClient.fetch_v80_gang_members()
+		"v80_leave":
+			_status.text = "تمت مغادرة العصابة. أعد تسجيل الدخول لتحديث صلاحيات الجلسة."
+		"v80_audit":
+			var events: Array = payload.get("events", []) if payload.get("events", []) is Array else []
+			var audit_lines: Array[String] = []
+			for item in events.slice(0, 8):
+				audit_lines.append("%s | #%s ← #%s | %s" % [
+					str(item.get("action", "event")), str(item.get("target_id", "—")),
+					str(item.get("actor_id", "—")), str(item.get("reason", ""))])
+			_status.text = "سجل إدارة العصابة V80 | الأحداث: %s\n%s" % [
+				str(events.size()), "\n".join(audit_lines)]
 		"v73_gang_store_purchase":
 			_status.text = "تم الشراء وإضافة العنصر إلى مخزون العصابة."
 		"v73_gang_rank_change":
