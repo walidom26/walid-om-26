@@ -159,12 +159,12 @@ def close_shared_vehicle_lease(db, row, booking_id: int, status: str, reason: st
     lease_changed = db.execute(text("""UPDATE v83_gang_driver_leases SET status=:status,ended_at=:now,end_reason=:reason
         WHERE booking_id=:booking AND status='active'"""),
         {"status":status,"now":now,"reason":reason[:180],"booking":booking_id})
-    booking_changed = db.execute(text("""UPDATE v82_gang_fleet_bookings SET status=:booking_status,
+    db.execute(text("""UPDATE v82_gang_fleet_bookings SET status=:booking_status,
         released_at=:now,release_reason=:reason WHERE id=:booking AND status='active_driving'"""),
         {"booking_status":"revoked" if status=="revoked" else "released",
          "now":now,"reason":reason[:180],"booking":booking_id})
-    if lease_changed.rowcount not in (0, 1):
-        raise HTTPException(409, "Delegated lease close was not atomic")
+    if lease_changed.rowcount != 1:
+        raise HTTPException(409, "Delegated lease was already closed or changed concurrently")
     if row is not None and not row.stored:
         row.stored = True
         row.locked = True
