@@ -266,18 +266,19 @@ class AssetReadinessAuditTests(unittest.TestCase):
         glb = b"glTF" + struct.pack("<II", 2, 128) + bytes(116)
         validate_glb(glb, 128)
         jpeg = (
-            b"\\xff\\xd8\\xff\\xc0"
+            bytes.fromhex("ffd8ffc0")
             + (17).to_bytes(2, "big")
             + bytes([8])
             + (2048).to_bytes(2, "big")
             + (2048).to_bytes(2, "big")
             + bytes([3])
             + bytes(9)
-            + b"\\xff\\xd9"
+            + bytes(1024)
+            + bytes.fromhex("ffd9")
         )
         self.assertEqual(validate_jpeg(jpeg), (2048, 2048))
         with self.assertRaises(ValueError):
-            validate_jpeg(b"\\xff\\xd8" + bytes(1022) + b"\\xff\\xd9")
+            validate_jpeg(bytes.fromhex("ffd8") + bytes(1022) + bytes.fromhex("ffd9"))
 
 
     def test_godot_pbr_material_resources_bind_all_four_2k_maps(self):
