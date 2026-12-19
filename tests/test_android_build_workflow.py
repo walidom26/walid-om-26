@@ -22,6 +22,13 @@ class AndroidBuildWorkflowTests(unittest.TestCase):
         self.assertIn("test -f android/build/gradlew", self.workflow)
         self.assertIn("test -s android/.build_version", self.workflow)
 
+    def test_gradle_wrapper_uses_official_downloads_cdn(self):
+        installer = (ROOT / "tools/install_android_build_template.py").read_text(encoding="utf-8")
+        self.assertIn("services.gradle.org/distributions/", installer)
+        self.assertIn("downloads.gradle.org/distributions/", installer)
+        self.assertIn("gradle/wrapper/gradle-wrapper.properties", installer)
+        self.assertIn("Gradle wrapper distribution URL was not normalized", installer)
+
     def test_generated_android_gradle_assets_are_moved_before_godot_scans(self):
         isolate = self.workflow.index("Isolate generated Android Gradle assets from Godot project scans")
         pack_export = self.workflow.index("Export standalone Android content PCK for delivery validation")

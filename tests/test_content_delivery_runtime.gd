@@ -93,7 +93,7 @@ func _run() -> void:
         push_error("[ContentDeliveryTest] FAIL: could not generate RSA-3072 test key")
         quit(1)
         return
-    var public_key_pem := signing_key.save_to_string(true)
+    var public_key_pem := signing_key.save_to_string(false)
     ProjectSettings.set_setting("wise_city/content_manifest_public_key_pem", public_key_pem)
 
     var unsigned_probe := {
@@ -102,6 +102,20 @@ func _run() -> void:
         "packages": []
     }
     var payload := JSON.stringify(unsigned_probe).to_utf8_buffer()
+    var parsed_payload: Variant = JSON.parse_string(payload.get_string_from_utf8())
+    if not parsed_payload is Dictionary:
+        push_error("[ContentDeliveryTest] FAIL: canonical signed payload is not a JSON object")
+        quit(1)
+        return
+    if int(parsed_payload.get("schema_version", -1)) != 1 or str(parsed_payload.get("game_version", "")) != "test" or not parsed_payload.get("packages", null) is Array:
+        push_error("[ContentDeliveryTest] FAIL: canonical signed payload fields do not match the unsigned manifest")
+        quit(1)
+        return
+    var parsed_packages: Array = parsed_payload["packages"]
+    if not parsed_packages.is_empty():
+        push_error("[ContentDeliveryTest] FAIL: canonical signed payload package list changed during JSON round-trip")
+        quit(1)
+        return
     var hash_context := HashingContext.new()
     if hash_context.start(HashingContext.HASH_SHA256) != OK:
         push_error("[ContentDeliveryTest] FAIL: could not initialize RSA test digest")
@@ -110,6 +124,11 @@ func _run() -> void:
     hash_context.update(payload)
     var digest := hash_context.finish()
     var signature := test_crypto.sign(HashingContext.HASH_SHA256, digest, signing_key)
+    var verification_key := CryptoKey.new()
+    if verification_key.load_from_string(public_key_pem, true) != OK or not test_crypto.verify(HashingContext.HASH_SHA256, digest, signature, verification_key):
+        push_error("[ContentDeliveryTest] FAIL: direct RSA sign/verify round-trip failed")
+        quit(1)
+        return
     var signed_probe: Dictionary = unsigned_probe.duplicate(true)
     signed_probe["signature"] = {
         "algorithm": "rsa-pkcs1v15-sha256",

@@ -137,6 +137,8 @@ jobs:
           test -f android/build/gradlew
           test -s android/.build_version
           grep -qx "$template_version" android/.build_version
+          test -f android/build/gradle/wrapper/gradle-wrapper.properties
+          grep -q 'downloads.gradle.org/distributions/' android/build/gradle/wrapper/gradle-wrapper.properties
 
       - name: Install pinned Godot LiveKit Android GDExtension
         run: python tools/fetch_godot_livekit.py
@@ -147,6 +149,7 @@ jobs:
           python3 tests/test_android_export_profile.py
           python3 tests/test_godot_livekit_extension_config.py
           python3 tests/test_content_delivery_pipeline.py
+          python3 tests/test_documents_v29.py
 
       - name: Export Android debug APK
         uses: firebelley/godot-export@v6.0.0
