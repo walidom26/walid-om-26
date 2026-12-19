@@ -123,6 +123,32 @@ func _run() -> void:
         "payload": Marshalls.raw_to_base64(payload),
         "value": Marshalls.raw_to_base64(signature)
     }
+    var diagnostic_signature: Dictionary = signed_probe.get("signature", {})
+    var diagnostic_payload := Marshalls.base64_to_raw(str(diagnostic_signature.get("payload", "")))
+    var diagnostic_signature_bytes := Marshalls.base64_to_raw(str(diagnostic_signature.get("value", "")))
+    var diagnostic_document: Variant = JSON.parse_string(diagnostic_payload.get_string_from_utf8())
+    var diagnostic_unsigned: Dictionary = signed_probe.duplicate(true)
+    diagnostic_unsigned.erase("signature")
+    if diagnostic_document != diagnostic_unsigned:
+        push_error("[ContentDeliveryTest] FAIL: signed payload JSON differs structurally from manifest")
+        quit(1)
+        return
+    var diagnostic_key := CryptoKey.new()
+    if diagnostic_key.load_from_string(public_key_pem, true) != OK or not diagnostic_key.is_public_only():
+        push_error("[ContentDeliveryTest] FAIL: public-only PEM cannot be loaded by verifier")
+        quit(1)
+        return
+    var diagnostic_hash := HashingContext.new()
+    if diagnostic_hash.start(HashingContext.HASH_SHA256) != OK:
+        push_error("[ContentDeliveryTest] FAIL: verifier SHA-256 initialization failed")
+        quit(1)
+        return
+    diagnostic_hash.update(diagnostic_payload)
+    var diagnostic_digest := diagnostic_hash.finish()
+    if not Crypto.new().verify(HashingContext.HASH_SHA256, diagnostic_digest, diagnostic_signature_bytes, diagnostic_key):
+        push_error("[ContentDeliveryTest] FAIL: independently loaded public key rejected generated signature")
+        quit(1)
+        return
     if not downloader._verify_manifest_signature(signed_probe):
         push_error("[ContentDeliveryTest] FAIL: valid RSA manifest signature was not accepted")
         quit(1)
