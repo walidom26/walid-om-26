@@ -2544,6 +2544,12 @@ def _chat_channel_access(channel: str, account: Account, membership, gang):
         return _chat_is_staff(account)
     return True
 
+def _chat_row_value(row, key: str):
+    try:
+        return row[key]
+    except (TypeError, KeyError, IndexError):
+        return getattr(row, key)
+
 @app.post("/chat/messages")
 def send_chat_message(data: ChatIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
     channel_aliases = {"admin": "staff", "trade": "buy_sell"}
@@ -2604,7 +2610,7 @@ def get_chat_messages(channel: str = "general", account: Account = Depends(curre
             ChatMessage.channel == "faction", FactionMembership.faction_id == membership.faction_id
         ).order_by(ChatMessage.id.desc()).limit(50)).all()
     elif channel == "emergency":
-        emergency_ids = ["police", "army", "republican_guard", "ems", "RepublicanGuard"]
+        emergency_ids = ["police", "army", "republican_guard", "ems", "RepublicanGuard", "guard"]
         rows = db.scalars(select(ChatMessage).join(FactionMembership, FactionMembership.account_id == ChatMessage.sender_account_id).where(
             ChatMessage.channel == "emergency", FactionMembership.faction_id.in_(emergency_ids)
         ).order_by(ChatMessage.id.desc()).limit(50)).all()
@@ -2619,7 +2625,7 @@ def get_chat_messages(channel: str = "general", account: Account = Depends(curre
         rows = db.scalars(select(ChatMessage).where(ChatMessage.channel == channel).order_by(ChatMessage.id.desc()).limit(50)).all()
     items = []
     for r in reversed(rows):
-        sender_id = int(r["sender_account_id"] if isinstance(r, dict) or hasattr(r, "_mapping") else r.sender_account_id)
+        sender_id = int(_chat_row_value(r, "sender_account_id"))
         sender_profile = db.scalar(select(Profile).where(Profile.account_id == sender_id))
         sender_membership = db.get(FactionMembership, sender_id)
         sender_account = db.get(Account, sender_id)
@@ -2628,11 +2634,11 @@ def get_chat_messages(channel: str = "general", account: Account = Depends(curre
         faction_names = {"police":"الشرطة", "army":"الجيش", "ems":"الإسعاف", "republican_guard":"الحرس الجمهوري"}
         faction_tags = {"police":"🚔", "army":"🪖", "ems":"⛑️", "republican_guard":"🛡️"}
         faction_colors = {"police":"#1E90FF", "army":"#228B22", "ems":"#FF6F6F", "republican_guard":"#FFD700", "civilian":"#F1F3F5"}
-        created_at = r["created_at"] if isinstance(r, dict) or hasattr(r, "_mapping") else r.created_at
-        message_id = r["id"] if isinstance(r, dict) or hasattr(r, "_mapping") else r.id
-        recipient_id = r["recipient_account_id"] if isinstance(r, dict) or hasattr(r, "_mapping") else r.recipient_account_id
-        body = r["message"] if isinstance(r, dict) or hasattr(r, "_mapping") else r.message
-        stored_channel = r["channel"] if isinstance(r, dict) or hasattr(r, "_mapping") else r.channel
+        created_at = _chat_row_value(r, "created_at")
+        message_id = _chat_row_value(r, "id")
+        recipient_id = _chat_row_value(r, "recipient_account_id")
+        body = _chat_row_value(r, "message")
+        stored_channel = _chat_row_value(r, "channel")
         items.append({
             "id": int(message_id), "sender_account_id": sender_id, "recipient_account_id": recipient_id,
             "channel": str(stored_channel), "message": str(body),
