@@ -1439,7 +1439,14 @@ async def admin_action(data: AdminActionIn, actor: Account = Depends(admin_accou
         actor_name = actor_profile.display_name if actor_profile and actor_profile.display_name else str(actor.id)
         target_name = target_profile.display_name if target_profile and target_profile.display_name else str(data.target_account_id)
         admin_label = f"{actor_role} {actor_name}".strip()
-        duration_label = f"{data.duration_seconds // 60} دقيقة" if data.duration_seconds > 0 else ("60 دقيقة" if data.action == "jail" else "دائم")
+        if data.duration_seconds <= 0:
+            duration_label = "60 دقيقة" if data.action == "jail" else "دائم"
+        elif data.duration_seconds >= 60 and data.duration_seconds % 60 == 0:
+            duration_label = f"{data.duration_seconds // 60} دقيقة"
+        elif data.duration_seconds >= 60:
+            duration_label = f"{data.duration_seconds // 60} دقيقة و{data.duration_seconds % 60} ثانية"
+        else:
+            duration_label = f"{data.duration_seconds} ثانية"
         reason_label = data.reason.strip()
         action_messages = {
             "jail": f"قام ({admin_label}) بسجن {target_name} لمدة {duration_label} بسبب {reason_label}.",
@@ -4204,7 +4211,7 @@ async def police_custody(data: CustodyIn, actor: Account = Depends(current_accou
     actor_name = actor_profile.display_name if actor_profile and actor_profile.display_name else "الضابط"
     target_name = profile.display_name if profile and profile.display_name else "اللاعب"
     authority_label = "الشرطي" if member.faction_id == "police" else "الحارس الجمهوري"
-    custody_message = f"قام {authority_label} {actor_name} بسجن {target_name} لمدة {data.duration_minutes} دقيقة."
+    custody_message = f"قام ({authority_label} {actor_name}) بسجن ({target_name}) لمدة {data.duration_minutes} دقيقة."
     db.add(ChatMessage(sender_account_id=actor.id, channel="system", message=custody_message))
     db.commit()
     public_custody_log = {
