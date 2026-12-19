@@ -100,11 +100,15 @@ func _run() -> void:
         " load_error=", public_key_load_error, " public_only=", public_key_probe.is_public_only())
     ProjectSettings.set_setting("wise_city/content_manifest_public_key_pem", public_key_pem)
 
-    var unsigned_probe := {
+    var unsigned_probe_raw := {
         "schema_version": 1,
         "game_version": "test",
         "packages": []
     }
+    # JSON.parse_string converts numeric JSON values to the same Variant types
+    # used when the production manifest is loaded over HTTP. Normalize the
+    # fixture before signing so the structural equality check is meaningful.
+    var unsigned_probe: Dictionary = JSON.parse_string(JSON.stringify(unsigned_probe_raw))
     var payload := JSON.stringify(unsigned_probe).to_utf8_buffer()
     var hash_context := HashingContext.new()
     if hash_context.start(HashingContext.HASH_SHA256) != OK:
