@@ -237,7 +237,7 @@ func _send_current_message(value: String) -> void:
     if _selected_channel == "private" and _private_recipient <= 0:
         _status.text = "اختر مستلم الرسالة الخاصة من قائمة الأصدقاء أولاً."
         return
-    var err: Error = ApiClient.send_chat(_selected_channel, clean, _private_recipient)
+    var err: Error = RPChatService.submit_message(_selected_channel, clean, _private_recipient)
     if err != OK:
         _status.text = "تعذر إرسال الرسالة. تحقق من صلاحية القناة."
         return
