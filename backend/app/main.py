@@ -2584,7 +2584,9 @@ def send_chat_message(data: ChatIn, account: Account = Depends(current_account),
     if data.channel == "gang" and (not profile or profile.faction != "gang"): raise HTTPException(403, "Gang chat unavailable")
     if data.channel == "nearby" and not db.get(PlayerState, account.id): raise HTTPException(409, "Enter the world before using local chat")
     if data.channel == "private":
-        if not data.recipient_account_id or not db.get(Account, data.recipient_account_id): raise HTTPException(404, "Private recipient not found")
+        recipient = db.get(Account, data.recipient_account_id) if data.recipient_account_id else None
+        if not recipient or str(recipient.server_id) != str(account.server_id):
+            raise HTTPException(404, "Private recipient not found on this server")
         if friend_is_blocked(db, account.id, data.recipient_account_id):
             raise HTTPException(403, "Private chat is blocked between these accounts")
     row = ChatMessage(sender_account_id=account.id, recipient_account_id=data.recipient_account_id, channel=data.channel, message=data.message.strip())
@@ -2735,7 +2737,7 @@ def blocked_friends(account: Account = Depends(current_account), db: Session = D
     for row in rows:
         target_id = int(row[0])
         target = db.get(Account, target_id)
-        if not target:
+        if not target or str(target.server_id) != str(account.server_id):
             continue
         profile = db.scalar(select(Profile).where(Profile.account_id == target_id))
         result.append({
