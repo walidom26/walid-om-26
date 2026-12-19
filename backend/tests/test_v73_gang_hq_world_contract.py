@@ -20,6 +20,7 @@ def test_world_builder_creates_six_room_anchors_per_primary_hq():
     assert 'hq.set_meta("private_room_count", 6 if is_primary else 0)' in source
     assert 'if is_primary:' in source and '"role":"satellite"' in source
 
+
 def test_private_rooms_have_real_interior_and_entry_exit_runtime():
     source = (ROOT / "scripts/world_expansion.gd").read_text(encoding="utf-8")
     for required in (
@@ -43,6 +44,7 @@ def test_mobile_dashboard_and_main_scene_are_connected_to_server_authorized_entr
     dashboard = (ROOT / "scripts/systems/gang_hq_dashboard.gd").read_text(encoding="utf-8")
     main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
     api = (ROOT / "scripts/systems/api_client.gd").read_text(encoding="utf-8")
+    backend_main = (ROOT / "backend/app/main.py").read_text(encoding="utf-8")
     assert "func open_hq()" in dashboard
     assert "deposit_v73_gang_vault" in dashboard
     assert "start_v73_gang_training" in dashboard
@@ -64,6 +66,7 @@ def test_mobile_dashboard_and_main_scene_are_connected_to_server_authorized_entr
     assert "fetch_v81_gang_assets" in dashboard
     assert "transfer_v81_storage" in dashboard
     assert '"/v81/gangs/store/purchase"' in api
-    assert "register_v81_gang_assets" in main
+    # Server route registration belongs to the FastAPI backend, not the Godot scene.
+    assert "register_v81_gang_assets" in backend_main
     v73 = (ROOT / "backend/app/v73_gang_headquarters.py").read_text(encoding="utf-8")
     assert "Use V81 store purchase" in v73
