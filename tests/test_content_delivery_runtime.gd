@@ -93,10 +93,30 @@ func _run() -> void:
         push_error("[ContentDeliveryTest] FAIL: could not generate RSA-3072 test key")
         quit(1)
         return
-    # `public_only=true` exports only the public key; false exports private PEM.
-    var public_key_pem := signing_key.save_to_string(true)
-    if public_key_pem.is_empty() or public_key_pem.contains("PRIVATE KEY") or not (public_key_pem.begins_with("-----BEGIN PUBLIC KEY-----") or public_key_pem.begins_with("-----BEGIN RSA PUBLIC KEY-----")):
-        push_error("[ContentDeliveryTest] FAIL: CryptoKey did not export a public-only PEM")
+    # Convert Godot's PKCS#1 public serialization to the SPKI PEM accepted by mbedTLS.
+    var private_key_path := "user://content-delivery-test-private.pem"
+    var public_key_path := "user://content-delivery-test-public.pem"
+    var private_key_file := FileAccess.open(private_key_path, FileAccess.WRITE)
+    if private_key_file == null:
+        push_error("[ContentDeliveryTest] FAIL: could not write temporary RSA private key")
+        quit(1)
+        return
+    private_key_file.store_string(signing_key.save_to_string(false))
+    private_key_file.close()
+    var openssl_output: Array[String] = []
+    var openssl_status := OS.execute("openssl", PackedStringArray([
+        "pkey", "-in", ProjectSettings.globalize_path(private_key_path),
+        "-pubout", "-out", ProjectSettings.globalize_path(public_key_path)
+    ]), openssl_output, true)
+    DirAccess.remove_absolute(ProjectSettings.globalize_path(private_key_path))
+    if openssl_status != 0 or not FileAccess.file_exists(public_key_path):
+        push_error("[ContentDeliveryTest] FAIL: OpenSSL could not export the test public key")
+        quit(1)
+        return
+    var public_key_pem := FileAccess.get_file_as_string(public_key_path).strip_edges()
+    DirAccess.remove_absolute(ProjectSettings.globalize_path(public_key_path))
+    if not public_key_pem.begins_with("-----BEGIN PUBLIC KEY-----") or public_key_pem.contains("PRIVATE KEY"):
+        push_error("[ContentDeliveryTest] FAIL: OpenSSL did not produce a public-only SubjectPublicKeyInfo PEM")
         quit(1)
         return
     ProjectSettings.set_setting("wise_city/content_manifest_public_key_pem", public_key_pem)
