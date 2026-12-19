@@ -28,3 +28,5 @@ GET /v80/gangs/members; POST /v80/gangs/invites; GET /v80/gangs/invites; POST /v
 
 ## Validation boundary
 Automated API regression tests run in GitHub Actions. Godot editor/runtime, multiplayer concurrency under load, PostgreSQL production migration and physical Android validation remain separate release gates.
+
+The client exposes a global invitation inbox so a player can accept or decline an invitation without entering the gang headquarters.
