@@ -2589,6 +2589,8 @@ def send_chat_message(data: ChatIn, account: Account = Depends(current_account),
             raise HTTPException(404, "Private recipient not found on this server")
         if friend_is_blocked(db, account.id, data.recipient_account_id):
             raise HTTPException(403, "Private chat is blocked between these accounts")
+        if not friend_is_accepted(db, account.id, data.recipient_account_id):
+            raise HTTPException(403, "Private chat is available to accepted friends only")
     row = ChatMessage(sender_account_id=account.id, recipient_account_id=data.recipient_account_id, channel=data.channel, message=data.message.strip())
     db.add(row); db.commit(); db.refresh(row)
     return {"success":True,"message_id":row.id,"created_at":row.created_at.isoformat()}
@@ -2597,6 +2599,14 @@ def send_chat_message(data: ChatIn, account: Account = Depends(current_account),
 def get_chat_messages(channel: str = "general", account: Account = Depends(current_account), db: Session = Depends(db_dep)):
     if channel == "private":
         rows = db.scalars(select(ChatMessage).where(ChatMessage.channel == "private", ((ChatMessage.sender_account_id == account.id) | (ChatMessage.recipient_account_id == account.id))).order_by(ChatMessage.id.desc()).limit(50)).all()
+        rows = [
+            row for row in rows
+            if (lambda target_id: (
+                not friend_is_blocked(db, account.id, target_id)
+                and friend_is_accepted(db, account.id, target_id)
+                and (lambda target: target is not None and str(target.server_id) == str(account.server_id))(db.get(Account, target_id))
+            ))(row.recipient_account_id if row.sender_account_id == account.id else row.sender_account_id)
+        ]
     elif channel == "nearby":
         own_position = db.get(PlayerState, account.id)
         if not own_position:
