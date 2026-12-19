@@ -35,6 +35,7 @@ var _refresh_timer: Timer
 var _feed_hide_timer: Timer
 var _notice_panel: PanelContainer
 var _notice_label: Label
+var _notice_timer: Timer
 var _last_rendered_ids: Dictionary = {}
 
 func _ready() -> void:
@@ -66,8 +67,9 @@ func _build_ui() -> void:
     launcher.name = "ChatHudLauncher"
     launcher.text = "💬"
     launcher.tooltip_text = "فتح المحادثة"
-    launcher.anchor_left = 0.445
+    launcher.anchor_left = 0.405
     launcher.anchor_right = 0.49
+    launcher.custom_minimum_size = Vector2(32, 28)
     launcher.anchor_top = 0.065
     launcher.anchor_bottom = 0.105
     launcher.add_theme_font_size_override("font_size", 14)
@@ -81,7 +83,7 @@ func _build_ui() -> void:
     _panel.anchor_left = 0.015
     _panel.anchor_right = 0.49
     _panel.anchor_top = 0.105
-    _panel.anchor_bottom = 0.39
+    _panel.anchor_bottom = 0.44
     _panel.add_theme_stylebox_override("panel", _feed_style())
     _panel.visible = false
     _panel.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -187,6 +189,15 @@ func _build_ui() -> void:
     _notice_label.add_theme_font_size_override("font_size", 12)
     _notice_panel.add_child(_notice_label)
 
+    _notice_timer = Timer.new()
+    _notice_timer.one_shot = true
+    _notice_timer.wait_time = 5.0
+    _notice_timer.timeout.connect(func():
+        if is_instance_valid(_notice_panel):
+            _notice_panel.visible = false
+    )
+    add_child(_notice_timer)
+
     _feed_hide_timer = Timer.new()
     _feed_hide_timer.one_shot = true
     _feed_hide_timer.wait_time = 11.0
@@ -233,11 +244,7 @@ func show_system_notice(source: String, title: String, reason: String, duration_
         detail += "  •  المدة: " + str(duration_seconds) + " ثانية"
     _notice_label.text = source + "  |  " + detail
     _notice_panel.visible = true
-    var timer := get_tree().create_timer(5.0)
-    timer.timeout.connect(func():
-        if is_instance_valid(_notice_panel):
-            _notice_panel.visible = false
-    )
+    _notice_timer.start()
 
 func _panel_style() -> StyleBoxFlat:
     var style := StyleBoxFlat.new()
@@ -262,10 +269,10 @@ func _button_style(fill: String, edge: String) -> StyleBoxFlat:
 func _set_open(value: bool) -> void:
     _is_open = value
     _panel.visible = value or not _messages.get_children().is_empty()
-    var compose := _panel.find_child("CompactComposer", true, false)
+    var compose := _panel.find_child("CompactComposer", true, false) as Control
     if is_instance_valid(compose):
         compose.visible = value
-    var tabs := _panel.find_child("CompactChannelTabs", true, false)
+    var tabs := _panel.find_child("CompactChannelTabs", true, false) as Control
     if is_instance_valid(tabs):
         tabs.visible = value
     _status.visible = value
@@ -432,7 +439,7 @@ func _append_message(item: Dictionary) -> void:
     content.add_theme_color_override("font_color", Color("#E8EDF2"))
     content.add_theme_font_size_override("font_size", 10)
     body.add_child(content)
-    while _messages.get_child_count() > 4:
+    while _messages.get_child_count() > 3:
         _messages.get_child(0).queue_free()
     _panel.visible = true
     if not _is_open:
