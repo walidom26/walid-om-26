@@ -2158,6 +2158,16 @@ async def world_socket(websocket: WebSocket, room: str):
                     try:
                         current["social"] = await asyncio.to_thread(load_social_context_for_account, account_id)
                         current["social_refreshed_at"] = time.monotonic()
+                        for target_id in list(current.get("visible_players", set())):
+                            target = live_world.rooms.get(safe_room, {}).get(target_id)
+                            if target and target.get("state") and isinstance(target.get("avatar"), dict):
+                                await live_world.send(websocket, {
+                                    "type": "player_position", "account_id": target_id,
+                                    **target["state"],
+                                    "avatar": live_world.personalize_avatar(current, target_id, target["avatar"]),
+                                    "seq": target.get("last_seq", 0),
+                                    "server_time_ms": int(time.time() * 1000),
+                                })
                     except Exception:
                         pass
                 stamp=packet.get("sent_ms")
