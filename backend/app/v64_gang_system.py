@@ -254,37 +254,10 @@ def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
     room = db.scalar(select(GangRoom).where(GangRoom.gang_id == gang_id))
     room_coordinates = (int(room.hq_id), int(room.room_no)) if room is not None else None
 
-    if room_coordinates is None and db.get_bind().dialect.name == "sqlite":
-        # Claim by primary key with a conditional UPDATE.  Selecting the
-        # candidate separately avoids SQLite's scalar-subquery UPDATE edge
-        # cases and the predicate prevents two allocators claiming one room.
-        for _ in range(HQ_COUNT * ROOMS_PER_HQ):
-            candidate_id = db.scalar(
-                select(GangRoom.id)
-                .where(GangRoom.gang_id.is_(None))
-                .order_by(GangRoom.hq_id, GangRoom.room_no)
-                .limit(1)
-            )
-            if candidate_id is None:
-                break
-            claimed = db.execute(
-                update(GangRoom)
-                .where(GangRoom.id == candidate_id, GangRoom.gang_id.is_(None))
-                .values(gang_id=gang_id, assigned_at=int(time.time()))
-                .returning(GangRoom.hq_id, GangRoom.room_no)
-            ).mappings().first()
-            db.expire_all()
-            if claimed is not None:
-                room_coordinates = (int(claimed["hq_id"]), int(claimed["room_no"]))
-                break
-        if room_coordinates is None:
-            room = db.scalar(select(GangRoom).where(GangRoom.gang_id == gang_id))
-            if room is not None:
-                room_coordinates = (int(room.hq_id), int(room.room_no))
-            else:
-                raise HTTPException(409, "All 36 gang rooms are occupied; no duplicate room can be assigned")
-
     if room_coordinates is None:
+        # Use one ORM claim path on SQLite and PostgreSQL. PostgreSQL applies
+        # row-level SKIP LOCKED; SQLite serializes writes and the unique
+        # constraints plus savepoint retry protect competing claims.
         for _ in range(HQ_COUNT * ROOMS_PER_HQ):
             db.expire_all()
             candidate = db.scalar(
