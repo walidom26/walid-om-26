@@ -374,11 +374,12 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
     def v81_fleet_status(data: FleetStatusIn, account=Depends(current_account), db=Depends(db_dep)):
         gang = gang_for(db, account.id, account.server_id)
         require_rank(gang, FLEET_MANAGEMENT_RANKS)
+        lock_suffix = " FOR UPDATE OF f,v" if db.get_bind().dialect.name == "postgresql" else ""
         row = one(db, """SELECT f.*,v.stored,v.lease_token,v.lease_until FROM v81_gang_fleet f
             JOIN owned_vehicles v ON v.id=f.vehicle_id
             JOIN accounts vehicle_owner ON vehicle_owner.id=v.owner_account_id
                 AND vehicle_owner.server_id=:server
-            WHERE f.gang_id=:gang AND f.vehicle_id=:vehicle AND f.withdrawn_at IS NULL""",
+            WHERE f.gang_id=:gang AND f.vehicle_id=:vehicle AND f.withdrawn_at IS NULL""" + lock_suffix,
             gang=gang["gang_id"], vehicle=data.vehicle_id, server=account.server_id)
         if not row:
             raise HTTPException(404, "Fleet asset not found")
@@ -386,6 +387,14 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
         if data.status == "available" and (not bool(row["stored"]) or
             (row["lease_token"] and int(row["lease_until"] or 0) > now)):
             raise HTTPException(409, "Vehicle must be stored and lease-free before becoming available")
+        if data.status == "maintenance":
+            active_key = one(db, """SELECT id FROM v82_gang_vehicle_keys
+                WHERE vehicle_id=:vehicle AND status='active' LIMIT 1""", vehicle=data.vehicle_id)
+            active_booking = one(db, """SELECT id FROM v82_gang_fleet_bookings
+                WHERE vehicle_id=:vehicle AND status IN ('reserved','handover_confirmed','active_driving')
+                LIMIT 1""", vehicle=data.vehicle_id)
+            if active_key or active_booking:
+                raise HTTPException(409, "Revoke active fleet access and release bookings before maintenance")
         changed = db.execute(text("""UPDATE v81_gang_fleet SET status=:status,updated_at=:now
             WHERE id=:id AND withdrawn_at IS NULL"""),
             {"status": data.status, "now": now, "id": row["id"]})
@@ -399,11 +408,12 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
     @app.post("/v81/gangs/fleet/withdraw")
     def v81_fleet_withdraw(data: FleetWithdrawIn, account=Depends(current_account), db=Depends(db_dep)):
         gang = gang_for(db, account.id, account.server_id)
+        lock_suffix = " FOR UPDATE OF f,v" if db.get_bind().dialect.name == "postgresql" else ""
         row = one(db, """SELECT f.*,v.owner_account_id,v.stored,v.lease_token,v.lease_until
             FROM v81_gang_fleet f JOIN owned_vehicles v ON v.id=f.vehicle_id
             JOIN accounts vehicle_owner ON vehicle_owner.id=v.owner_account_id
                 AND vehicle_owner.server_id=:server
-            WHERE f.gang_id=:gang AND f.vehicle_id=:vehicle AND f.withdrawn_at IS NULL""",
+            WHERE f.gang_id=:gang AND f.vehicle_id=:vehicle AND f.withdrawn_at IS NULL""" + lock_suffix,
             gang=gang["gang_id"], vehicle=data.vehicle_id, server=account.server_id)
         if not row:
             raise HTTPException(404, "Fleet asset not found")
@@ -414,6 +424,13 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
         now = int(time.time())
         if not bool(row["stored"]) or (row["lease_token"] and int(row["lease_until"] or 0) > now):
             raise HTTPException(409, "Vehicle must be returned to storage and lease-free before withdrawal")
+        active_key = one(db, """SELECT id FROM v82_gang_vehicle_keys
+            WHERE vehicle_id=:vehicle AND status='active' LIMIT 1""", vehicle=data.vehicle_id)
+        active_booking = one(db, """SELECT id FROM v82_gang_fleet_bookings
+            WHERE vehicle_id=:vehicle AND status IN ('reserved','handover_confirmed','active_driving')
+            LIMIT 1""", vehicle=data.vehicle_id)
+        if active_key or active_booking:
+            raise HTTPException(409, "Revoke all fleet access and release active bookings before withdrawal")
         changed = db.execute(text("""UPDATE v81_gang_fleet SET status='withdrawn',withdrawn_at=:now,updated_at=:now
             WHERE id=:id AND withdrawn_at IS NULL"""), {"now": now, "id": row["id"]})
         if changed.rowcount != 1:
