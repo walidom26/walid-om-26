@@ -93,15 +93,30 @@ func _run() -> void:
         push_error("[ContentDeliveryTest] FAIL: could not generate RSA-3072 test key")
         quit(1)
         return
-    # Convert Godot's PKCS#1 public serialization to the SPKI PEM accepted by mbedTLS.
-    var private_key_path := "user://content-delivery-test-private.pem"
-    var public_key_path := "user://content-delivery-test-public.pem"
+    # Godot may serialize public-only RSA keys as PKCS#1 or SPKI PEM.
+    # Prove the serialization is public-only and can be reloaded before
+    # converting it to the SPKI form used by the Android verifier.
+    var godot_public_pem := signing_key.save_to_string(false).strip_edges()
+    var generic_public_pem := godot_public_pem.begins_with("-----BEGIN PUBLIC KEY-----") and godot_public_pem.contains("-----END PUBLIC KEY-----")
+    var rsa_public_pem := godot_public_pem.begins_with("-----BEGIN RSA PUBLIC KEY-----") and godot_public_pem.contains("-----END RSA PUBLIC KEY-----")
+    if (not generic_public_pem and not rsa_public_pem) or godot_public_pem.contains("PRIVATE KEY"):
+        push_error("[ContentDeliveryTest] FAIL: Godot did not serialize a public-only RSA PEM")
+        quit(1)
+        return
+    var public_key_roundtrip := CryptoKey.new()
+    if public_key_roundtrip.load_from_string(godot_public_pem, true) != OK or not public_key_roundtrip.is_public_only():
+        push_error("[ContentDeliveryTest] FAIL: Godot public-only RSA PEM could not be reloaded")
+        quit(1)
+        return
+
+    var private_key_path := "user://content-delivery-test-public.pem"
+    var public_key_path := "user://content-delivery-test-spki.pem"
     var private_key_file := FileAccess.open(private_key_path, FileAccess.WRITE)
     if private_key_file == null:
         push_error("[ContentDeliveryTest] FAIL: could not write temporary RSA private key")
         quit(1)
         return
-    private_key_file.store_string(signing_key.save_to_string(false))
+    private_key_file.store_string(godot_public_pem)
     private_key_file.close()
     var openssl_output: Array[String] = []
     var openssl_status := OS.execute("openssl", PackedStringArray([
