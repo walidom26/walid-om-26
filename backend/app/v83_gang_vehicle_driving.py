@@ -241,8 +241,8 @@ def register_v83_gang_vehicle_driving(app, engine, current_account, db_dep):
             JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
             WHERE l.vehicle_id=:vehicle AND l.status='active'
                 AND (l.owner_id=:actor OR l.driver_id=:actor)
-                AND owner_account.server_id=:server AND driver_account.server_id=:server
-                AND gang_owner.server_id=:server""",
+                AND owner_account.server_id=:server AND gang_owner.server_id=:server
+                AND (l.owner_id=:actor OR driver_account.server_id=:server)""",
             vehicle=vehicle_id,actor=account.id,server=account.server_id)
         if not row:
             raise HTTPException(404, "No active delegated driver lease")
