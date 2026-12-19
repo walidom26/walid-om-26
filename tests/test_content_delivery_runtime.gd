@@ -85,7 +85,7 @@ func _run() -> void:
         return
 
 
-    # Generate an ephemeral key pair, export its public-only PEM, and verify valid, tampered and unsigned manifests.
+    # Generate an ephemeral key pair and verify valid, tampered and unsigned manifests.
     var original_public_key: Variant = ProjectSettings.get_setting("wise_city/content_manifest_public_key_pem", "")
     var test_crypto := Crypto.new()
     var signing_key: CryptoKey = test_crypto.generate_rsa(3072)
@@ -121,7 +121,7 @@ func _run() -> void:
     var signature := test_crypto.sign(HashingContext.HASH_SHA256, digest, signing_key)
     var verification_key := CryptoKey.new()
     if verification_key.load_from_string(public_key_pem, true) != OK:
-        push_error("[ContentDeliveryTest] FAIL: public-only PEM could not be reloaded")
+        push_error("[ContentDeliveryTest] FAIL: generated public-only PEM could not be reloaded")
         quit(1)
         return
     if not verification_key.is_public_only():
