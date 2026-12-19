@@ -48,6 +48,9 @@ class LuxuryChatHudV1Tests(unittest.TestCase):
         for action in ['"jail": f"قام ({admin_label}) بسجن', '"mute": f"قام ({admin_label}) بكتم الدردشة', '"voice_mute": f"قام ({admin_label}) بكتم الدردشة الصوتية', '"ban": f"قام ({admin_label}) بحظر']:
             self.assertIn(action, BACKEND)
         self.assertIn('await live_world.broadcast_server(actor.server_id', BACKEND)
+        self.assertIn('ChatMessage.channel.in_([channel, "system"]) if channel == "general" else ChatMessage.channel == channel', BACKEND)
+        self.assertIn('admin_label = f"{actor_role} {actor_name}".strip()', BACKEND)
+        self.assertIn('channel="system", message=audit_message', BACKEND)
         self.assertIn('action == "voice_mute"', BACKEND)
         self.assertIn('["كتم الصوت", "voice_mute"]', MAIN)
         self.assertIn('["رفع كتم الصوت", "voice_unmute"]', MAIN)
