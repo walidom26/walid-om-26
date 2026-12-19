@@ -72,3 +72,6 @@ default_bus_layout="res://audio/default_bus_layout.tres"
 
 ; Empty by default: signed remote content is rejected until a trusted release key is pinned.
 content_manifest_public_key_pem=""
+
+[editor]
+import/use_multiple_threads=false
