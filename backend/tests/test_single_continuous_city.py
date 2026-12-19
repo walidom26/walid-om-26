@@ -63,7 +63,7 @@ def test_airport_port_and_amusement_islands_have_open_water_gaps_and_bridges():
     assert '"AmusementIsland"' in world
 
 
-def test_exactly_three_capture_territories_and_ten_gang_properties():
+def test_exactly_three_capture_territories_and_six_gang_headquarters():
     world = Path("scripts/world_expansion.gd").read_text(encoding="utf-8")
     main = Path("scripts/main.gd").read_text(encoding="utf-8")
     region_builder = world.split("func _register_region_catalog() -> void:", 1)[1].split("func _ensure_region_area", 1)[0]
@@ -71,10 +71,11 @@ def test_exactly_three_capture_territories_and_ten_gang_properties():
     assert '"harbor_yard"' in region_builder
     assert '"desert_relay"' in region_builder
     assert '"north_market"' in region_builder
-    hq_builder = world.split("func _create_ten_gang_headquarters() -> void:", 1)[1].split("func _create_gang_room_routing_anchors", 1)[0]
-    assert hq_builder.count('"id":"gang_hq_') == 10
-    assert hq_builder.count('"role":"primary"') == 6
-    assert hq_builder.count('"role":"satellite"') == 4
+    hq_builder = world.split("func _create_six_gang_headquarters() -> void:", 1)[1].split("func _create_gang_room_routing_anchors", 1)[0]
+    assert hq_builder.count('"id":"gang_hq_') == 6
+    assert 'hq.set_meta("hq_id", hq_no)' in hq_builder
+    assert 'hq.set_meta("gang_capacity", 6)' in hq_builder
+    assert 'hq.set_meta("private_room_count", 6)' in hq_builder
     assert 'hq.add_to_group("gang_headquarters")' in hq_builder
     assert 'hq.set_meta("private_room_count", 6 if is_primary else 0)' in hq_builder
     assert 'func _build_gang_territory_zones()' in main
