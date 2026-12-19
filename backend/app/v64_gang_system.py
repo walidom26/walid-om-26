@@ -258,34 +258,55 @@ def assign_room_and_wallet(db, gang_id: int) -> tuple[int, int]:
     if room_coordinates is None:
         dialect = db.get_bind().dialect.name
         if dialect == "sqlite":
-            # This is a single atomic claim. The subquery chooses the next free
-            # row, while NOT EXISTS prevents a second allocation for the same
-            # gang if two requests race. RETURNING reads the claimed row itself.
-            claimed = db.execute(
-                text("""
-                    UPDATE v64_gang_rooms
-                       SET gang_id=:g, assigned_at=:assigned_at
-                     WHERE id=(
-                         SELECT id FROM v64_gang_rooms
-                          WHERE gang_id IS NULL
-                            AND NOT EXISTS (
-                                SELECT 1 FROM v64_gang_rooms WHERE gang_id=:g
-                            )
-                          ORDER BY hq_id, room_no
-                          LIMIT 1
-                     )
-                       AND gang_id IS NULL
-                    RETURNING hq_id, room_no
-                """),
-                {"g": gang_id, "assigned_at": int(time.time())},
-            ).first()
-            if claimed is not None:
-                room_coordinates = (int(claimed[0]), int(claimed[1]))
-            else:
-                db.expire_all()
+            # Use scalar/Core SQL only. A GangRoom ORM instance retained in the
+            # session identity map can later flush stale NULL ownership over a
+            # successful allocation when the wallet row is flushed.
+            rooms_table = GangRoom.__table__
+            for _attempt in range(36):
+                candidate_id = db.scalar(
+                    select(rooms_table.c.id)
+                    .where(rooms_table.c.gang_id.is_(None))
+                    .order_by(rooms_table.c.hq_id, rooms_table.c.room_no)
+                    .limit(1)
+                )
+                if candidate_id is None:
+                    break
+                claim = db.execute(
+                    rooms_table.update()
+                    .where(
+                        rooms_table.c.id == candidate_id,
+                        rooms_table.c.gang_id.is_(None),
+                    )
+                    .values(gang_id=gang_id, assigned_at=int(time.time()))
+                )
+                if claim.rowcount == 1:
+                    db.expire_all()
+                    coordinates = db.execute(
+                        select(rooms_table.c.hq_id, rooms_table.c.room_no)
+                        .where(
+                            rooms_table.c.id == candidate_id,
+                            rooms_table.c.gang_id == gang_id,
+                        )
+                    ).first()
+                    if coordinates is not None:
+                        room_coordinates = (int(coordinates[0]), int(coordinates[1]))
+                        break
+                else:
+                    # Another allocator may have claimed this candidate. First
+                    # recover this gang's existing assignment (idempotency), then
+                    # retry the next free row if it belongs to another gang.
+                    existing = db.execute(
+                        select(rooms_table.c.hq_id, rooms_table.c.room_no)
+                        .where(rooms_table.c.gang_id == gang_id)
+                    ).first()
+                    if existing is not None:
+                        room_coordinates = (int(existing[0]), int(existing[1]))
+                        break
+
+            if room_coordinates is None:
                 existing = db.execute(
-                    text("SELECT hq_id, room_no FROM v64_gang_rooms WHERE gang_id=:g"),
-                    {"g": gang_id},
+                    select(rooms_table.c.hq_id, rooms_table.c.room_no)
+                    .where(rooms_table.c.gang_id == gang_id)
                 ).first()
                 if existing is not None:
                     room_coordinates = (int(existing[0]), int(existing[1]))
