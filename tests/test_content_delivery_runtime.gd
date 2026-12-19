@@ -102,11 +102,13 @@ func _run() -> void:
         return
     ProjectSettings.set_setting("wise_city/content_manifest_public_key_pem", public_key_pem)
 
-    var unsigned_probe := {
+    var unsigned_probe_raw := {
         "schema_version": 1,
         "game_version": "test",
         "packages": []
     }
+    # Match the Variant types produced when the manifest is parsed from JSON.
+    var unsigned_probe: Dictionary = JSON.parse_string(JSON.stringify(unsigned_probe_raw))
     var payload := JSON.stringify(unsigned_probe).to_utf8_buffer()
     var hash_context := HashingContext.new()
     if hash_context.start(HashingContext.HASH_SHA256) != OK:
