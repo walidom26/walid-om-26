@@ -188,3 +188,21 @@ def test_legacy_cross_server_pending_invite_cannot_be_listed_or_accepted():
         membership = db.execute(text("SELECT 1 FROM v24_gang_members WHERE account_id=:id AND active=1"),
             {"id": target_id}).first()
     assert membership is None
+
+
+def test_cross_server_member_cannot_be_managed_or_listed():
+    _, _, leader_headers, member_id, _ = setup_gang()
+    with SessionLocal() as db:
+        db.execute(text("UPDATE accounts SET server_id='secondary' WHERE id=:id"), {"id": member_id})
+        db.commit()
+
+    assert client.get("/v80/gangs/members", headers=leader_headers).json()["member_count"] == 1
+    rank = client.post("/v80/gangs/members/rank", headers=leader_headers,
+        json={"account_id": member_id, "rank": "captain"})
+    warning = client.post("/v80/gangs/members/warnings", headers=leader_headers,
+        json={"account_id": member_id, "reason": "محاولة تعديل عضو من خادم آخر"})
+    removal = client.post("/v80/gangs/members/remove", headers=leader_headers,
+        json={"account_id": member_id, "reason": "محاولة إزالة عضو من خادم آخر"})
+    assert rank.status_code == 404
+    assert warning.status_code == 404
+    assert removal.status_code == 404
