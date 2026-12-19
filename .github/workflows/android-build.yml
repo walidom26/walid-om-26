@@ -156,6 +156,32 @@ jobs:
       - name: Install pinned Godot LiveKit Android GDExtension
         run: python tools/fetch_godot_livekit.py
 
+      - name: Generate build-scoped RSA key for signed content manifests
+        shell: bash
+        run: |
+          set -euo pipefail
+          private_key="$RUNNER_TEMP/wise-city-content-signing-private.pem"
+          public_key="$RUNNER_TEMP/wise-city-content-signing-public.pem"
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$private_key"
+          openssl pkey -in "$private_key" -pubout -out "$public_key"
+          chmod 600 "$private_key"
+          python3 - "$public_key" project.godot <<'PY'
+          import pathlib
+          import sys
+
+          public_pem = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8").strip()
+          escaped = public_pem.replace("\\", "\\\\").replace("\n", "\\n").replace('"', '\\"')
+          project = pathlib.Path(sys.argv[2])
+          lines = project.read_text(encoding="utf-8").splitlines()
+          matches = [i for i, line in enumerate(lines) if line.startswith("content_manifest_public_key_pem=")]
+          if len(matches) != 1:
+              raise SystemExit("Expected exactly one content_manifest_public_key_pem project setting")
+          lines[matches[0]] = 'content_manifest_public_key_pem="' + escaped + '"'
+          project.write_text("\n".join(lines) + "\n", encoding="utf-8")
+          PY
+          echo "WISE_CITY_MANIFEST_SIGNING_KEY=$private_key" >> "$GITHUB_ENV"
+          echo "Build-scoped RSA public key embedded for manifest verification."
+
       - name: Run Android export and LiveKit configuration tests
         run: |
           python3 tests/test_android_build_workflow.py
@@ -338,6 +364,7 @@ jobs:
             --repository "${GITHUB_REPOSITORY}" \
             --release-tag "$RELEASE_TAG" \
             --game-version "$GAME_VERSION" \
+            --signing-key "$WISE_CITY_MANIFEST_SIGNING_KEY" \
             --chunk-mib 700
           python3 -m json.tool build/content-delivery/release-assets/wise-city-content-manifest.json
           find build/content-delivery/release-assets -maxdepth 1 -type f -printf '%f %s bytes\n' | sort

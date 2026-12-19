@@ -42,6 +42,16 @@ class AndroidBuildWorkflowTests(unittest.TestCase):
         ):
             self.assertIn(f"python3 {test_file}", self.workflow)
 
+    def test_signed_manifest_key_is_embedded_before_android_export(self):
+        key_step = self.workflow.index("Generate build-scoped RSA key for signed content manifests")
+        export_step = self.workflow.index("Export Android debug APK")
+        manifest_step = self.workflow.index("Create resumable in-app content release chunks and manifest")
+        self.assertLess(key_step, export_step)
+        self.assertLess(export_step, manifest_step)
+        self.assertIn("openssl genpkey -algorithm RSA", self.workflow)
+        self.assertIn("content_manifest_public_key_pem=", self.workflow)
+        self.assertIn('--signing-key "$WISE_CITY_MANIFEST_SIGNING_KEY"', self.workflow)
+
     def test_android_export_retries_once_after_transient_dependency_throttling(self):
         self.assertIn("id: android_export_attempt_1", self.workflow)
         self.assertIn("continue-on-error: true", self.workflow)

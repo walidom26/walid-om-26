@@ -2,9 +2,11 @@
 """Regression tests for the compact Android launcher and in-app world delivery."""
 from __future__ import annotations
 
+import base64
 import hashlib
 import importlib.util
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -24,8 +26,34 @@ class ContentDeliveryPipelineTests(unittest.TestCase):
             original = bytes((index * 31) % 251 for index in range(2 * 1024 * 1024 + 137))
             source.write_bytes(original)
             output = root / "release"
+            private_key = root / "manifest-private.pem"
+            public_key = root / "manifest-public.pem"
+            subprocess.run(
+                ["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048", "-out", str(private_key)],
+                check=True, capture_output=True,
+            )
+            subprocess.run(
+                ["openssl", "pkey", "-in", str(private_key), "-pubout", "-out", str(public_key)],
+                check=True, capture_output=True,
+            )
             manifest = MODULE.build_manifest(
-                source, output, "walidom26/walid-om-26", "content-v-test", "0.63.0", 1024 * 1024
+                source, output, "walidom26/walid-om-26", "content-v-test", "0.63.0", private_key, 1024 * 1024
+            )
+            signature = manifest["signature"]
+            self.assertEqual(signature["algorithm"], "rsa-pkcs1v15-sha256")
+            payload = base64.b64decode(signature["payload"], validate=True)
+            signature_bytes = base64.b64decode(signature["value"], validate=True)
+            unsigned = dict(manifest)
+            unsigned.pop("signature")
+            expected_payload = json.dumps(unsigned, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            self.assertEqual(payload, expected_payload)
+            payload_file = root / "signed-payload.json"
+            signature_file = root / "signed-payload.sig"
+            payload_file.write_bytes(payload)
+            signature_file.write_bytes(signature_bytes)
+            subprocess.run(
+                ["openssl", "dgst", "-sha256", "-verify", str(public_key), "-signature", str(signature_file), str(payload_file)],
+                check=True, capture_output=True,
             )
             package = manifest["packages"][0]
             self.assertEqual(manifest["schema_version"], 2)
