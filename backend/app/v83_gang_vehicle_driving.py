@@ -163,6 +163,48 @@ def authorize_vehicle_lease(db, row, account_id: int, lease_token: str, now: int
     return "driver"
 
 
+
+def refresh_shared_vehicle_lease(db, row, lease_token: str, now: int):
+    token_hash = hashlib.sha256(lease_token.encode("utf-8")).hexdigest()
+    lease = _one(db, """SELECT * FROM v83_gang_driver_leases
+        WHERE vehicle_id=:vehicle AND driver_id=:driver AND lease_token_hash=:token
+          AND status='active' AND expires_at>:now""",
+        vehicle=row.id, driver=row.lease_owner_id if hasattr(row, "lease_owner_id") else None,
+        token=token_hash, now=now)
+    if not lease:
+        raise HTTPException(409, "Delegated driving lease expired or was revoked")
+    expires = now + 90
+    changed = db.execute(text("""UPDATE v83_gang_driver_leases SET expires_at=:expires
+        WHERE id=:id AND status='active' AND expires_at>:now"""),
+        {"expires":expires,"id":lease["id"],"now":now})
+    if changed.rowcount != 1:
+        raise HTTPException(409, "Delegated driving lease changed during heartbeat")
+    booking_changed = db.execute(text("""UPDATE v82_gang_fleet_bookings SET expires_at=:expires
+        WHERE id=:booking AND status='active_driving' AND driver_id=:driver"""),
+        {"expires":expires,"booking":lease["booking_id"],"driver":lease["driver_id"]})
+    if booking_changed.rowcount != 1:
+        raise HTTPException(409, "Delegated dispatch booking is no longer active")
+    row.lease_until = expires
+
+
+def close_shared_vehicle_lease(db, row, booking_id: int, status: str, reason: str, now: int):
+    lease_changed = db.execute(text("""UPDATE v83_gang_driver_leases SET status=:status,ended_at=:now,end_reason=:reason
+        WHERE booking_id=:booking AND status='active'"""),
+        {"status":status,"now":now,"reason":reason[:180],"booking":booking_id})
+    if lease_changed.rowcount != 1:
+        raise HTTPException(409, "Delegated lease was already closed or changed concurrently")
+    db.execute(text("""UPDATE v82_gang_fleet_bookings SET status=:booking_status,
+        released_at=:now,release_reason=:reason WHERE id=:booking AND status='active_driving'"""),
+        {"booking_status":"revoked" if status=="revoked" else ("expired" if status=="expired" else "released"),
+         "now":now,"reason":reason[:180],"booking":booking_id})
+    if row is not None and not row.stored:
+        row.stored = True
+        row.locked = True
+        row.lease_token = None
+        row.lease_until = 0
+        row.last_state_at = 0
+
+
 def register_v83_gang_vehicle_driving(app, engine, current_account, db_dep):
     id_column = "BIGSERIAL PRIMARY KEY" if engine.dialect.name == "postgresql" else "INTEGER PRIMARY KEY AUTOINCREMENT"
     with engine.begin() as conn:
