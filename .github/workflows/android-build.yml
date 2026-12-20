@@ -133,7 +133,7 @@ jobs:
           unpack=/tmp/godot-export-templates
           rm -rf "$unpack"
           mkdir -p "$version_dir" "$unpack"
-          curl --fail --location --retry 3 \
+          curl --fail --location --retry 5 --retry-all-errors --retry-delay 2 --retry-max-time 900 --continue-at - \
             "https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_export_templates.tpz" \
             --output "$archive"
           unzip -q "$archive" -d "$unpack"
