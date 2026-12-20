@@ -503,7 +503,23 @@ func fetch_friends() -> Error:
     return _send("friends", "/friends", HTTPClient.METHOD_GET, {}, true)
 
 func review_friend_request(request_id: int, accept: bool) -> Error:
+    if request_id <= 0: return ERR_INVALID_PARAMETER
     return _send("friend_review", "/friends/" + str(request_id), HTTPClient.METHOD_PATCH, {"decision":"accept" if accept else "reject"}, true)
+
+func remove_friend(request_id: int) -> Error:
+    if request_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("friend_remove", "/friends/" + str(request_id), HTTPClient.METHOD_DELETE, {}, true)
+
+func fetch_blocked_friends() -> Error:
+    return _send("blocked_friends", "/friends/blocked", HTTPClient.METHOD_GET, {}, true)
+
+func block_friend(account_id: int) -> Error:
+    if account_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("friend_block", "/friends/" + str(account_id) + "/block", HTTPClient.METHOD_POST, {}, true)
+
+func unblock_friend(account_id: int) -> Error:
+    if account_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("friend_unblock", "/friends/" + str(account_id) + "/block", HTTPClient.METHOD_DELETE, {}, true)
 
 func create_dispatch_call(service: String, description: String, position: Vector3) -> Error:
     return _send("dispatch_create", "/dispatch/calls", HTTPClient.METHOD_POST, {"service":service,"description":description,"x":position.x,"y":position.y,"z":position.z}, true)

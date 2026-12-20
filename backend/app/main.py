@@ -775,6 +775,7 @@ class VoiceTokenIn(BaseModel): room: str = Field(default="main", min_length=1, m
 
 class FriendIn(BaseModel): account_id: int = Field(gt=0)
 class FriendReviewIn(BaseModel): decision: str = Field(pattern="^(accept|reject)$")
+class GangRelationIn(BaseModel): gang_id: int = Field(gt=0); target_gang_id: int = Field(gt=0); relation: str = Field(pattern="^(allied|enemy|neutral)$")
 class DispatchIn(BaseModel): service: str = Field(pattern="^(police|ems|mechanic|security)$"); description: str = Field(min_length=5, max_length=500); x: float = Field(ge=-10000, le=10000); y: float = Field(ge=-1000, le=10000); z: float = Field(ge=-10000, le=10000)
 class DispatchUpdateIn(BaseModel): status: str = Field(pattern="^(accepted|resolved|cancelled)$")
 class CourtCaseIn(BaseModel): defendant_id: int = Field(gt=0); charge: str = Field(min_length=3, max_length=160); details: str = Field(min_length=5, max_length=2000)
@@ -1888,6 +1889,30 @@ class LiveWorld:
         for room, members in list(self.rooms.items()):
             if room.split(":", 1)[0] == server_key:
                 await self._broadcast_entries(room, list(members.items()), message)
+    def personalize_avatar(self, observer_entry, subject_id, avatar):
+        payload = dict(avatar or {})
+        social = observer_entry.get("social", {})
+        payload["is_friend"] = int(subject_id) in social.get("friend_ids", set())
+        subject_gang = int(payload.get("gang_id") or 0)
+        relation = social.get("gang_relations", {}).get(subject_gang, "neutral")
+        payload["gang_relation"] = relation if relation in ("allied", "enemy") else "neutral"
+        return payload
+
+    async def _broadcast_social_entries(self, room, entries, message):
+        if not entries:
+            return
+        subject_id = int(message.get("account_id", 0) or 0)
+        async def deliver(observer_id, entry):
+            personalized = dict(message)
+            if isinstance(message.get("avatar"), dict):
+                personalized["avatar"] = self.personalize_avatar(entry, subject_id, message["avatar"])
+            ok = await self.send(entry["ws"], personalized)
+            return observer_id, entry["ws"], ok
+        results = await asyncio.gather(*(deliver(aid, entry) for aid, entry in entries))
+        for observer_id, ws, ok in results:
+            if not ok:
+                self.leave(room, observer_id, ws)
+
     async def broadcast_pose(self, room, sender, message):
         room_players=self.rooms.get(room,{})
         source_entry=room_players.get(sender,{})
@@ -1920,7 +1945,10 @@ class LiveWorld:
                 self._set_visible(room,aid,sender,False)
                 if entry:departed.append((aid,entry))
         self.metrics["aoi_filtered"] += max(0,len(room_players)-1-len(entries))
-        await self._broadcast_entries(room,entries,message)
+        if isinstance(message.get("avatar"), dict):
+            await self._broadcast_social_entries(room, entries, message)
+        else:
+            await self._broadcast_entries(room,entries,message)
         if departed:
             await self._broadcast_entries(room,departed,{"type":"player_left","account_id":sender})
     async def broadcast_leave(self, room, account_id):
@@ -1946,6 +1974,10 @@ live_world = LiveWorld()
 def live_server_player_count(server_id: str) -> int:
     prefix = str(server_id).strip() + ":"
     return sum(1 for room, _socket in live_world.by_account.values() if room.startswith(prefix))
+
+def load_social_context_for_account(account_id: int) -> dict:
+    with SessionLocal() as db:
+        return load_social_context(db, account_id)
 
 def account_server_id(account_id: int) -> Optional[str]:
     with SessionLocal() as db:
@@ -2069,6 +2101,27 @@ def pin_socket_to_custody(room: str, account_id: int, session: dict) -> dict:
     live_world.last_pose[account_id] = (cell["x"], cell["y"], cell["z"], now, int(session.get("last_seq", 0)))
     return cell
 
+def load_social_context(db: Session, account_id: int) -> dict:
+    """Viewer-specific social facts; never expose one viewer's friend list to another."""
+    friend_ids = {
+        int(row[0]) for row in db.execute(text(
+            "SELECT CASE WHEN requester_id=:aid THEN addressee_id ELSE requester_id END "
+            "FROM friendships WHERE status='accepted' AND (requester_id=:aid OR addressee_id=:aid)"
+        ), {"aid": account_id}).all()
+    }
+    own_gang = db.execute(text(
+        "SELECT gang_id FROM v24_gang_members WHERE account_id=:aid AND active=TRUE LIMIT 1"
+    ), {"aid": account_id}).scalar()
+    relations = {}
+    if own_gang is not None:
+        rows = db.execute(text(
+            "SELECT CASE WHEN gang_low_id=:gid THEN gang_high_id ELSE gang_low_id END AS other_id, relation "
+            "FROM v24_gang_relations WHERE gang_low_id=:gid OR gang_high_id=:gid"
+        ), {"gid": int(own_gang)}).mappings().all()
+        relations = {int(row["other_id"]): str(row["relation"]) for row in rows}
+    return {"friend_ids": friend_ids, "gang_relations": relations}
+
+
 def public_avatar_payload(db, account_id: int) -> dict:
     """Return only appearance data needed to render a nearby player.
 
@@ -2091,11 +2144,21 @@ def public_avatar_payload(db, account_id: int) -> dict:
                 outfit = {str(k)[:32]: str(v)[:64] for k, v in decoded.items() if len(str(k)) <= 32}
         except (TypeError, ValueError):
             outfit = {}
+    profile = db.scalar(select(Profile).where(Profile.account_id == account_id))
+    display_name = str(profile.display_name if profile and profile.display_name else "Player")
+    gang = db.execute(text(
+        "SELECT g.id AS gang_id, g.name AS gang_name FROM v24_gang_members m "
+        "JOIN v24_gangs g ON g.id=m.gang_id "
+        "WHERE m.account_id=:aid AND m.active=TRUE LIMIT 1"
+    ), {"aid": account_id}).mappings().first()
     faction_id = str(membership.faction_id if membership else "civilian")
     rank = int(membership.rank if membership else 0)
     unit_id = str(unit.unit_id if unit else "general")
     official_uniform = official_uniform_payload(faction_id, rank, unit_id, unit_id, "standard", bool(membership and membership.on_duty), bool(leave))
     return {
+        "display_name": display_name[:80],
+        "gang_id": int(gang["gang_id"]) if gang else 0,
+        "gang_name": str(gang["gang_name"])[:64] if gang else "",
         "variant": int(account_id) % 10000,
         "gender": str(appearance.gender if appearance else "male"),
         "skin_tone": str(appearance.skin_tone if appearance else "medium"),
@@ -2147,8 +2210,11 @@ async def world_socket(websocket: WebSocket, room: str):
             pose={"x":float(row.x),"y":float(row.y),"z":float(row.z),"heading":float(row.heading)} if row else {"x":0.0,"y":0.15,"z":8.0,"heading":0.0}
             prof=db.scalar(select(Profile).where(Profile.account_id==account_id)); display_name=prof.display_name if prof else f"Player {account_id}"
             avatar=public_avatar_payload(db, account_id)
+            social_context=load_social_context(db, account_id)
             jailed_until=int(prof.jail_until) if prof else 0
         current["custody_checked_at"]=time.monotonic()
+        current["social"]=social_context
+        current["social_refreshed_at"]=time.monotonic()
         current["jailed_until"]=jailed_until
         if jailed_until>int(time.time()):
             current["custody_position"] = custody_position_for_account(account_id)
@@ -2166,7 +2232,7 @@ async def world_socket(websocket: WebSocket, room: str):
             if dx*dx+dz*dz>radius_sq: continue
             live_world._set_visible(safe_room,account_id,other_id,True)
             live_world._set_visible(safe_room,other_id,account_id,True)
-            await live_world.send(websocket,{"type":"player_position","account_id":other_id,**other["state"],"avatar":other.get("avatar",{}),"seq":other.get("last_seq",0),"server_time_ms":int(time.time()*1000)})
+            await live_world.send(websocket,{"type":"player_position","account_id":other_id,**other["state"],"avatar":live_world.personalize_avatar(current, other_id, other.get("avatar",{})),"seq":other.get("last_seq",0),"server_time_ms":int(time.time()*1000)})
         await live_world.broadcast_pose(safe_room,account_id,{"type":"player_joined","account_id":account_id,"display_name":display_name,"avatar":avatar})
         while True:
             raw=await websocket.receive_text()
@@ -2179,6 +2245,22 @@ async def world_socket(websocket: WebSocket, room: str):
                 live_world.metrics["rejected"]+=1; continue
             kind=packet.get("type")
             if kind=="ping":
+                if time.monotonic() - float(current.get("social_refreshed_at", 0.0)) >= 30.0:
+                    try:
+                        current["social"] = await asyncio.to_thread(load_social_context_for_account, account_id)
+                        current["social_refreshed_at"] = time.monotonic()
+                        for target_id in list(current.get("visible_players", set())):
+                            target = live_world.rooms.get(safe_room, {}).get(target_id)
+                            if target and target.get("state") and isinstance(target.get("avatar"), dict):
+                                await live_world.send(websocket, {
+                                    "type": "player_position", "account_id": target_id,
+                                    **target["state"],
+                                    "avatar": live_world.personalize_avatar(current, target_id, target["avatar"]),
+                                    "seq": target.get("last_seq", 0),
+                                    "server_time_ms": int(time.time() * 1000),
+                                })
+                    except Exception:
+                        pass
                 stamp=packet.get("sent_ms")
                 if isinstance(stamp,(int,float)) and abs(time.time()*1000-float(stamp))<120000:
                     current["rtt_ms"]=round(max(0,time.time()*1000-float(stamp)),1)
@@ -2686,6 +2768,10 @@ async def send_chat_message(data: ChatIn, account: Account = Depends(current_acc
         recipient = db.get(Account, data.recipient_account_id) if data.recipient_account_id else None
         if not recipient or recipient.server_id != account.server_id:
             raise HTTPException(404, "Private recipient not found on this game server")
+        if friend_is_blocked(db, account.id, data.recipient_account_id):
+            raise HTTPException(403, "Private chat is blocked between these accounts")
+        if not friend_is_accepted(db, account.id, data.recipient_account_id):
+            raise HTTPException(403, "Private chat is available to accepted friends only")
     if channel == "buy_sell":
         previous = db.scalar(select(ChatMessage).where(
             ChatMessage.sender_account_id == account.id, ChatMessage.channel == "buy_sell"
@@ -2760,6 +2846,13 @@ def get_chat_messages(channel: str = "general", account: Account = Depends(curre
             ChatMessage.channel == "private", Account.server_id == account.server_id,
             ((ChatMessage.sender_account_id == account.id) | (ChatMessage.recipient_account_id == account.id))
         ).order_by(ChatMessage.id.desc()).limit(50)).all()
+        visible_rows = []
+        for row in rows:
+            target_id = row.recipient_account_id if row.sender_account_id == account.id else row.sender_account_id
+            target = db.get(Account, target_id)
+            if target and target.server_id == account.server_id and not friend_is_blocked(db, account.id, target_id) and friend_is_accepted(db, account.id, target_id):
+                visible_rows.append(row)
+        rows = visible_rows
     elif channel in {"nearby", "general"}:
         own_position = db.get(PlayerState, account.id)
         if not own_position:
@@ -2850,40 +2943,189 @@ def get_chat_messages(channel: str = "general", account: Account = Depends(curre
 
 
 # V12: social, emergency, justice, auction, business, housing and survival systems.
+@app.put("/admin/gang-relations")
+def admin_set_gang_relation(data: GangRelationIn, actor: Account = Depends(admin_account), db: Session = Depends(db_dep)):
+    if data.gang_id == data.target_gang_id:
+        raise HTTPException(400, "A gang cannot have a relation with itself")
+    gangs = db.execute(text(
+        "SELECT g.id, owner.server_id FROM v24_gangs g "
+        "JOIN accounts owner ON owner.id=g.owner_account_id "
+        "WHERE g.id IN (:a,:b)"
+    ), {"a": data.gang_id, "b": data.target_gang_id}).mappings().all()
+    if len(gangs) != 2 or any(str(row["server_id"]) != str(actor.server_id) for row in gangs):
+        raise HTTPException(404, "Both gangs must exist on the current game server")
+    low, high = sorted((data.gang_id, data.target_gang_id))
+    existing = db.execute(text(
+        "SELECT gang_low_id FROM v24_gang_relations WHERE gang_low_id=:lo AND gang_high_id=:hi"
+    ), {"lo": low, "hi": high}).first()
+    if data.relation == "neutral":
+        db.execute(text("DELETE FROM v24_gang_relations WHERE gang_low_id=:lo AND gang_high_id=:hi"), {"lo": low, "hi": high})
+    elif existing:
+        db.execute(text(
+            "UPDATE v24_gang_relations SET relation=:r, updated_by=:u, updated_at=:t "
+            "WHERE gang_low_id=:lo AND gang_high_id=:hi"
+        ), {"r": data.relation, "u": actor.id, "t": int(time.time()), "lo": low, "hi": high})
+    else:
+        db.execute(text(
+            "INSERT INTO v24_gang_relations(gang_low_id,gang_high_id,relation,updated_by,updated_at) "
+            "VALUES(:lo,:hi,:r,:u,:t)"
+        ), {"lo": low, "hi": high, "r": data.relation, "u": actor.id, "t": int(time.time())})
+    db.add(AdminAudit(actor_account_id=actor.id, target_account_id=None, action="gang_relation",
+                      reason=f"{low}:{high}:{data.relation}"))
+    db.commit()
+    return {"success": True, "gang_id": data.gang_id, "target_gang_id": data.target_gang_id, "relation": data.relation}
+
+
+def friend_is_blocked(db: Session, first_id: int, second_id: int) -> bool:
+    return db.execute(text(
+        "SELECT 1 FROM v24_friend_blocks WHERE (blocker_id=:a AND blocked_id=:b) OR (blocker_id=:b AND blocked_id=:a) LIMIT 1"
+    ), {"a": first_id, "b": second_id}).first() is not None
+
+
+def friend_is_accepted(db: Session, first_id: int, second_id: int) -> bool:
+    return db.scalar(select(Friendship.id).where(
+        Friendship.status == "accepted",
+        ((Friendship.requester_id == first_id) & (Friendship.addressee_id == second_id)) |
+        ((Friendship.requester_id == second_id) & (Friendship.addressee_id == first_id))
+    )) is not None
+
+
+def friend_card_payload(account_id: int, db: Session, relationship: Friendship) -> dict:
+    target_id = relationship.addressee_id if relationship.requester_id == account_id else relationship.requester_id
+    target = db.get(Account, target_id)
+    profile = db.scalar(select(Profile).where(Profile.account_id == target_id))
+    membership = db.get(FactionMembership, target_id)
+    faction_id = str(membership.faction_id if membership else (profile.faction if profile else "civilian")).strip().lower()
+    faction_names = {
+        "police": ("الشرطة", "#3B82F6"),
+        "army": ("الجيش", "#22A447"),
+        "republican_guard": ("الحرس الجمهوري", "#D4A017"),
+        "ems": ("الطب", "#EF4444"),
+        "civilian": ("مدني", "#FFFFFF"),
+    }
+    faction_name, faction_color = faction_names.get(faction_id, (str(profile.faction if profile else "مدني"), "#FFFFFF"))
+    gang = db.execute(text(
+        "SELECT g.name FROM v24_gang_members m JOIN v24_gangs g ON g.id=m.gang_id "
+        "WHERE m.account_id=:aid AND m.active=TRUE LIMIT 1"
+    ), {"aid": target_id}).scalar()
+    return {
+        "id": relationship.id,
+        "account_id": target_id,
+        "status": relationship.status,
+        "incoming": relationship.addressee_id == account_id,
+        "display_name": str(profile.display_name if profile and profile.display_name else f"Player {target_id}")[:80],
+        "online": bool(live_world.is_online(target_id)),
+        "faction_id": faction_id,
+        "faction_name": faction_name,
+        "faction_color": faction_color,
+        "gang_name": str(gang or ""),
+        "server_id": str(target.server_id if target else ""),
+    }
+
+
 @app.post("/friends/request")
-def friend_request(data: FriendIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
-    if data.account_id == account.id:
-        raise HTTPException(400, "Invalid friend account")
-    db.scalar(select(Account).where(Account.id == account.id).with_for_update())
-    target = db.scalar(select(Account).where(Account.id == data.account_id, Account.server_id == account.server_id))
-    if not target:
-        raise HTTPException(400, "Invalid friend account")
-    if db.get_bind().dialect.name == "postgresql":
-        low_id, high_id = sorted((account.id, data.account_id))
-        db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:lock_key))"), {"lock_key": f"wise_city_friend:{low_id}:{high_id}"})
-    existing = db.scalar(select(Friendship).where(((Friendship.requester_id == account.id) & (Friendship.addressee_id == data.account_id)) | ((Friendship.requester_id == data.account_id) & (Friendship.addressee_id == account.id))).with_for_update())
+def friend_request(data: FriendIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    target = db.get(Account, data.account_id)
+    if data.account_id == account.id or not target or str(target.server_id) != str(account.server_id):
+        raise HTTPException(400, "Invalid friend account or server")
+    if friend_is_blocked(db, account.id, data.account_id):
+        raise HTTPException(403, "Friend requests are blocked between these accounts")
+    existing = db.scalar(select(Friendship).where(((Friendship.requester_id == account.id) & (Friendship.addressee_id == data.account_id)) | ((Friendship.requester_id == data.account_id) & (Friendship.addressee_id == account.id))))
     if existing:
-        if existing.status == "rejected": existing.requester_id, existing.addressee_id, existing.status = account.id, data.account_id, "pending"; db.commit(); return {"success":True,"status":"pending"}
+        if existing.status == "rejected":
+            existing.requester_id, existing.addressee_id, existing.status = account.id, data.account_id, "pending"
+            db.commit()
+            return {"success": True, "status": "pending"}
         raise HTTPException(409, "Friend request already exists")
-    db.add(Friendship(requester_id=account.id, addressee_id=data.account_id)); db.commit()
-    return {"success":True,"status":"pending"}
+    db.add(Friendship(requester_id=account.id, addressee_id=data.account_id))
+    db.commit()
+    return {"success": True, "status": "pending"}
+
 
 @app.get("/friends")
 def friends(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    server_account_ids = select(Account.id).where(Account.server_id == account.server_id)
     rows = db.scalars(select(Friendship).where(
-        (((Friendship.requester_id == account.id) & Friendship.addressee_id.in_(server_account_ids)) |
-         ((Friendship.addressee_id == account.id) & Friendship.requester_id.in_(server_account_ids))) &
-        (Friendship.status.in_(["pending","accepted"]))
+        ((Friendship.requester_id == account.id) | (Friendship.addressee_id == account.id)) &
+        (Friendship.status.in_(["pending", "accepted"]))
     ).order_by(Friendship.id.desc()).limit(100)).all()
-    return [{"id":r.id,"account_id":r.addressee_id if r.requester_id == account.id else r.requester_id,"status":r.status,"incoming":r.addressee_id == account.id} for r in rows]
+    result = []
+    for row in rows:
+        target_id = row.addressee_id if row.requester_id == account.id else row.requester_id
+        target = db.get(Account, target_id)
+        if not target or str(target.server_id) != str(account.server_id) or friend_is_blocked(db, account.id, target_id):
+            continue
+        result.append(friend_card_payload(account.id, db, row))
+    return result
+
+
+@app.get("/friends/blocked")
+def blocked_friends(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    rows = db.execute(text(
+        "SELECT blocked_id FROM v24_friend_blocks WHERE blocker_id=:aid ORDER BY created_at DESC LIMIT 100"
+    ), {"aid": account.id}).all()
+    result = []
+    for row in rows:
+        target_id = int(row[0])
+        target = db.get(Account, target_id)
+        if not target or str(target.server_id) != str(account.server_id):
+            continue
+        profile = db.scalar(select(Profile).where(Profile.account_id == target_id))
+        result.append({
+            "account_id": target_id,
+            "display_name": str(profile.display_name if profile and profile.display_name else f"Player {target_id}")[:80],
+            "online": bool(live_world.is_online(target_id)),
+        })
+    return result
+
 
 @app.patch("/friends/{request_id}")
-def friend_review(request_id: int, data: FriendReviewIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
-    row=db.scalar(select(Friendship).join(Account, Account.id==Friendship.requester_id).where(Friendship.id==request_id,Account.server_id==account.server_id).with_for_update())
-    if not row or row.addressee_id != account.id or row.status != "pending": raise HTTPException(404,"Incoming request not found")
-    row.status = "accepted" if data.decision == "accept" else "rejected"; db.commit()
-    return {"success":True,"status":row.status}
+def friend_review(request_id: int, data: FriendReviewIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    row = db.get(Friendship, request_id)
+    if not row or row.addressee_id != account.id or row.status != "pending":
+        raise HTTPException(404, "Incoming request not found")
+    if friend_is_blocked(db, account.id, row.requester_id):
+        raise HTTPException(403, "This account is blocked")
+    row.status = "accepted" if data.decision == "accept" else "rejected"
+    db.commit()
+    return {"success": True, "status": row.status}
+
+
+@app.delete("/friends/{request_id}")
+def friend_remove(request_id: int, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    row = db.get(Friendship, request_id)
+    if not row or account.id not in (row.requester_id, row.addressee_id):
+        raise HTTPException(404, "Friend relationship not found")
+    db.delete(row)
+    db.commit()
+    return {"success": True, "removed": True}
+
+
+@app.post("/friends/{target_account_id}/block")
+def block_friend(target_account_id: int, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    target = db.get(Account, target_account_id)
+    if target_account_id == account.id or not target or str(target.server_id) != str(account.server_id):
+        raise HTTPException(404, "Player not found on this server")
+    own_block = db.execute(text(
+        "SELECT 1 FROM v24_friend_blocks WHERE blocker_id=:a AND blocked_id=:b"
+    ), {"a": account.id, "b": target_account_id}).first()
+    if not own_block:
+        db.execute(text(
+            "INSERT INTO v24_friend_blocks(blocker_id, blocked_id, created_at) VALUES(:a,:b,:t)"
+        ), {"a": account.id, "b": target_account_id, "t": int(time.time())})
+    db.execute(text(
+        "DELETE FROM friendships WHERE (requester_id=:a AND addressee_id=:b) OR (requester_id=:b AND addressee_id=:a)"
+    ), {"a": account.id, "b": target_account_id})
+    db.commit()
+    return {"success": True, "blocked_account_id": target_account_id}
+
+
+@app.delete("/friends/{target_account_id}/block")
+def unblock_friend(target_account_id: int, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    db.execute(text(
+        "DELETE FROM v24_friend_blocks WHERE blocker_id=:a AND blocked_id=:b"
+    ), {"a": account.id, "b": target_account_id})
+    db.commit()
+    return {"success": True, "unblocked_account_id": target_account_id}
 
 @app.post("/dispatch/calls")
 def create_dispatch(data: DispatchIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
@@ -4618,6 +4860,22 @@ async def police_custody(data: CustodyIn, actor: Account = Depends(current_accou
     custody_message = f"قام ({authority_label} {actor_name}) بسجن ({target_name}) لمدة {data.duration_minutes} دقيقة."
     db.add(ChatMessage(sender_account_id=actor.id, channel="system", message=custody_message))
     db.commit()
+    await live_world.broadcast_server(target.server_id, {
+        "type":"chat_message","channel":"general","account_id":actor.id,
+        "sender_name":"سجل الإجراءات","faction_id":member.faction_id,
+        "message":custody_message
+    })
+    await live_world.notify_account(target.id, {
+        "type":"custody_notice","source_faction":member.faction_id,
+        "reason":data.reason.strip(),"duration_seconds":seconds,"facility":facility
+    })
+    actor_profile = db.scalar(select(Profile).where(Profile.account_id == actor.id))
+    actor_name = actor_profile.display_name if actor_profile and actor_profile.display_name else "الضابط"
+    target_name = profile.display_name if profile and profile.display_name else "اللاعب"
+    authority_label = "الشرطي" if member.faction_id == "police" else "الحارس الجمهوري"
+    custody_message = f"قام ({authority_label} {actor_name}) بسجن ({target_name}) لمدة {data.duration_minutes} دقيقة."
+    db.add(ChatMessage(sender_account_id=actor.id, channel="system", message=custody_message))
+    db.commit()
     public_custody_log = {
         "type":"chat_message","channel":"general","account_id":actor.id,
         "sender_name":"سجل الإجراءات","faction_id":member.faction_id,
@@ -4834,6 +5092,10 @@ def phone_send(data: PhoneMessageIn, account: Account = Depends(current_account)
     recipient = db.scalar(select(Account).where(Account.id == data.recipient_account_id))
     if data.recipient_account_id == account.id or not recipient or recipient.server_id != account.server_id:
         raise HTTPException(404, "Recipient not found")
+    if friend_is_blocked(db, account.id, data.recipient_account_id):
+        raise HTTPException(403, "Messaging is blocked between these accounts")
+    if not friend_is_accepted(db, account.id, data.recipient_account_id):
+        raise HTTPException(403, "Phone messages are available to accepted friends only")
     sender_profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
     if not sender_profile:
         raise HTTPException(404, "Sender profile not found")
@@ -4850,7 +5112,12 @@ def phone_inbox(unread_only: bool = False, account: Account = Depends(current_ac
     query = select(PhoneMessage).where((PhoneMessage.sender_id == account.id) | (PhoneMessage.recipient_id == account.id))
     if unread_only: query = query.where(PhoneMessage.recipient_id == account.id, PhoneMessage.read_at.is_(None))
     rows = db.scalars(query.order_by(PhoneMessage.id.desc()).limit(100)).all()
-    return [{"id":r.id,"sender_id":r.sender_id,"recipient_id":r.recipient_id,"message":r.body,"read":r.read_at is not None,"created_at":r.created_at.isoformat()} for r in reversed(rows)]
+    visible_rows = [
+        row for row in rows
+        if not friend_is_blocked(db, account.id, row.sender_id if row.sender_id != account.id else row.recipient_id)
+        and friend_is_accepted(db, account.id, row.sender_id if row.sender_id != account.id else row.recipient_id)
+    ]
+    return [{"id":r.id,"sender_id":r.sender_id,"recipient_id":r.recipient_id,"message":r.body,"read":r.read_at is not None,"created_at":r.created_at.isoformat()} for r in reversed(visible_rows)]
 
 @app.post("/phone/messages/{message_id}/read")
 def phone_mark_read(message_id: int, account: Account = Depends(current_account), db: Session = Depends(db_dep)):

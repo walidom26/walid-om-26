@@ -22,18 +22,6 @@ func _build_ui() -> void:
     root.mouse_filter = Control.MOUSE_FILTER_IGNORE
     add_child(root)
 
-    var open_button := Button.new()
-    open_button.text = "📻 اللاسلكي"
-    open_button.custom_minimum_size = Vector2(142, 48)
-    open_button.anchor_left = 1.0
-    open_button.anchor_right = 1.0
-    open_button.offset_left = -158
-    open_button.offset_right = -12
-    open_button.offset_top = 18
-    open_button.offset_bottom = 66
-    open_button.pressed.connect(_toggle_panel)
-    root.add_child(open_button)
-
     _panel = PanelContainer.new()
     _panel.anchor_left = 1.0
     _panel.anchor_right = 1.0
