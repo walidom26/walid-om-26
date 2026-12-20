@@ -3115,7 +3115,7 @@ def blocked_friends(account: Account = Depends(current_account), db: Session = D
 
 @app.patch("/friends/{request_id}")
 def friend_review(request_id: int, data: FriendReviewIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
-    row = db.scalar(select(Friendship).join(Account, Account.id == Friendship.requester_id).where(Friendship.id==request_id,Account.server_id==account.server_id).with_for_update())
+    row = db.scalar(select(Friendship).join(Account, Account.id == Friendship.requester_id).where(Friendship.id==request_id,Account.server_id == account.server_id).with_for_update())
     if not row or row.addressee_id != account.id or row.status != "pending":
         raise HTTPException(404, "Incoming request not found")
     if friend_is_blocked(db, account.id, row.requester_id):
@@ -3481,13 +3481,14 @@ def business_mine(account:Account=Depends(current_account),db:Session=Depends(db
     return [{"id":r.id,"business_key":r.business_key,"name":r.name,"balance":r.balance,"level":r.level} for r in rows]
 
 
-@app.post("/needs/update")
+
 def _decayed_needs(hunger: int, thirst: int, last_update: int, now: int) -> tuple[int, int]:
     """Compute elapsed survival decay consistently for reads and item consumption."""
     elapsed = max(0, now - last_update)
     decay = min(100, elapsed // 900)
     return max(0, hunger - decay), max(0, thirst - decay * 2)
 
+@app.post("/needs/update")
 def update_needs(data:NeedsUpdateIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     db.scalar(select(Account.id).where(Account.id == account.id).with_for_update())
     row=db.scalar(select(PlayerNeeds).where(PlayerNeeds.account_id == account.id).with_for_update())
@@ -6772,165 +6773,6 @@ def rp_emergency_history(incident_id: int, account: Account = Depends(current_ac
         "events": [{"event": e.event, "details": e.details, "actor_id": e.actor_id, "created_at": e.created_at} for e in events],
         "medical_care": [{"treatment": c.treatment, "patient_id": c.patient_id, "medic_id": c.medic_id, "health_before": c.health_before, "health_after": c.health_after, "created_at": c.created_at} for c in care],
     }
-
-# V28.5 additive civic identity, driver licensing, vehicle registration and police road checks.
-from app.v28_civic import register_v28
-register_v28(app, engine, current_account, db_dep, Profile, WalletTransaction, FactionMembership, OwnedVehicle)
-
-# V29 server-authoritative identity, vehicle, faction work and property documents.
-from app.documents_v29 import register_v29
-register_v29(app, engine, current_account, db_dep, Profile, FactionMembership,
-             FactionActionLog, FactionLeave, OwnedVehicle, OwnedProperty,
-             BusinessOwnership, PlayerLicense, PlayerState, FactionMemberUnit, V23_FACTIONS)
-
-# V39: playable mechanic workshop and taxi dispatch, billing and trip records.
-from app.v39_services import register_v39
-register_v39(app, engine, current_account, db_dep, Profile, WalletTransaction, FactionMembership, OwnedVehicle)
-
-# V40: one authoritative command/uniform contract for the four main factions.
-from app.faction_command_v40 import register_v40
-register_v40(app, {"Base": Base, "engine": engine, "FactionMembership": FactionMembership,
-                   "FactionMemberUnit": FactionMemberUnit, "CharacterAppearance": CharacterAppearance,
-                   "FactionActionLog": FactionActionLog, "FactionLeave": FactionLeave,
-                   "V23FactionRecord": V23FactionRecord, "V23_FACTIONS": V23_FACTIONS,
-                   "FACTION_FLEET": FACTION_FLEET, "current_account": current_account,
-                   "db_dep": db_dep, "official_uniform_payload": official_uniform_payload})
-
-
-# V41: server-scoped faction roster and rank progression read API.
-from app.faction_progression_v41 import register_v41
-register_v41(app, {"Account": Account, "Profile": Profile, "FactionMembership": FactionMembership,
-                    "current_account": current_account, "db_dep": db_dep, "live_world": live_world,
-                    "engine": engine})
-from app.faction_command_v42 import register_v42
-register_v42(app, {"Account": Account, "Profile": Profile, "FactionMembership": FactionMembership,
-                   "FactionMemberUnit": FactionMemberUnit, "FactionActionLog": FactionActionLog,
-                   "current_account": current_account, "db_dep": db_dep, "engine": engine})
-
-
-# V50: city challenge registration and server-side run lifecycle.
-# These modules were present and covered by backend tests but were not wired into the FastAPI app.
-from app.v50_challenge_league import register_v50
-register_v50(app, engine, SessionLocal, current_account, admin_account, Profile, WalletTransaction)
-
-from app.v50_challenge_runs import register_v50_runs
-register_v50_runs(app, engine, SessionLocal, current_account, Profile, live_world, _v22_money)
-
-
-# V53: player-owned businesses, employee invitations and business payroll.
-from app.v53_player_businesses import register_v53_businesses
-register_v53_businesses(app, Base, engine, current_account, db_dep, Profile, Account, WalletTransaction)
-
-
-# V52: authoritative weekly street-racing API and Gold prize ledger.
-from app.v52_racing import register_v52
-register_v52(app, {"Base": Base, "engine": engine, "Account": Account, "Profile": Profile,
-                   "WalletTransaction": WalletTransaction, "OwnedVehicle": OwnedVehicle,
-                   "PlayerState": PlayerState, "current_account": current_account,
-                   "admin_account": admin_account, "db_dep": db_dep})
-
-
-# V64 persistent progression: created after all legacy models are registered.
-from app.v64_progression import register_v64
-_v64_progression = register_v64(app, {
-    "Base": Base, "engine": engine, "Account": Account, "Profile": Profile,
-    "WalletTransaction": WalletTransaction, "current_account": current_account,
-    "db_dep": db_dep,
-})
-
-# V65: server-authoritative four-faction recruitment, voice interview permissions and rank-one onboarding.
-from app.faction_recruitment_v65 import register_v65
-register_v65(app, {
-    "Base": Base, "engine": engine, "Account": Account, "Profile": Profile,
-    "FactionMembership": FactionMembership, "GuardPermanentExclusion": GuardPermanentExclusion,
-    "CharacterAppearance": CharacterAppearance, "current_account": current_account,
-    "db_dep": db_dep, "live_world": live_world,
-    "livekit_access_token": livekit_access_token,
-    "configured_livekit_public_url": configured_livekit_public_url,
-    "official_uniform_payload": official_uniform_payload,
-})
-
-
-# V66: authenticated, non-faction city-wide push-to-talk voice room.
-from app.world_voice_v66 import register_v66_voice
-register_v66_voice(app, current_account, livekit_access_token, configured_livekit_public_url, account_server_id)
-
-# V67: membership-authorized faction and gang radio channels.
-from app.faction_radio_v67 import register_v67_radio
-register_v67_radio(app, current_account, db_dep, FactionMembership, livekit_access_token, configured_livekit_public_url, account_server_id)
-
-
-# V56: fixed weekly Friday 20:00 race schedule (+01:00 game clock).
-from app.v56_weekly_race_schedule import register_v56_weekly_race
-register_v56_weekly_race(app)
-
-# V57: separate USD/Gold balances and admin-reviewed weekly city sprint prizes.
-from app.v57_economy_and_race_prizes import register_v57_economy
-register_v57_economy(app, engine, SessionLocal, current_account, admin_account, Profile, WalletTransaction)
-
-
-# Ported V51/V52 and V54-V57 server-authoritative systems from the legacy foundation PR.
-from app.v51_activity_board import register_v51_activity_board
-register_v51_activity_board(app, engine, current_account)
-
-from app.v52_daily_missions import register_v52_daily_missions
-register_v52_daily_missions(app, Base, engine, current_account, db_dep, Profile, WalletTransaction, JobRun)
-
-from app.v54_service_contracts import register_v54_contracts
-register_v54_contracts(app, Base, engine, current_account, db_dep, Profile, Account, WalletTransaction)
-
-from app.v55_gang_mentorship import register_v55_mentorship
-register_v55_mentorship(app, Base, engine, current_account, db_dep, Profile, WalletTransaction, JobRun, JOB_CATALOG_V22)
-
-from app.v56_faction_professions import register_v56
-register_v56(app, Base, engine, current_account, db_dep, FactionMembership, FactionMemberUnit, FactionActionLog)
-
-from app.v57_faction_fleet import register_v57_fleet
-register_v57_fleet(app, Base, engine, current_account, db_dep, FactionMembership, FactionVehicleLease, FactionActionLog)
-
-# V73: six luxury gang headquarters, 36 private rooms and server-authoritative gang progression.
-from app.v73_gang_headquarters import register_v73_gang_hq
-register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTransaction)
-
-# V76: server-owned gang CCTV, patrol assignments, lockdown and intrusion audit.
-from app.v76_gang_security import register_v76_gang_security
-gang_security_presence_check = register_v76_gang_security(app, engine, current_account, db_dep)
-
-# V77: weekly gang seasons and single-claim server-side prize distribution.
-from app.v77_gang_seasons import register_v77_gang_seasons
-register_v77_gang_seasons(app, engine, current_account, db_dep)
-
-# V77: bilateral gang diplomacy and timed war declarations.
-from app.v77_gang_diplomacy import register_v77_gang_diplomacy
-register_v77_gang_diplomacy(app, engine, current_account, db_dep)
-
-# V78: score gang wars only from server-completed V73 field activities.
-from app.v78_gang_war_scoring import register_v78_gang_war_scoring
-register_v78_gang_war_scoring(app, engine, current_account, db_dep)
-
-# V79: auditable gang treasury requests with leadership approval.
-from app.v79_gang_treasury import register_v79_gang_treasury
-register_v79_gang_treasury(app, engine, current_account, db_dep)
-
-# V80: audited gang membership lifecycle, rank governance and discipline.
-from app.v80_gang_membership import register_v80_gang_membership
-register_v80_gang_membership(app, engine, current_account, db_dep)
-
-# V81: gang storage custody, location movements and contributed fleet registry.
-from app.v81_gang_assets import register_v81_gang_assets
-register_v81_gang_assets(app, engine, current_account, db_dep)
-
-# V82: owner-consented gang fleet access grants and exclusive dispatch reservations.
-from app.v82_gang_fleet_access import register_v82_gang_fleet_access
-register_v82_gang_fleet_access(app, engine, current_account, db_dep)
-
-# V83: bind owner-confirmed gang dispatch reservations to the real vehicle lease routes.
-from app.v83_gang_vehicle_driving import register_v83_gang_vehicle_driving
-# Keep the V80 membership -> V81 asset storage -> V82 fleet access -> V83 driving lease dependency order.
-# V83 leases remain server-scoped and must be registered after V82 fleet authorization.
-register_v83_gang_vehicle_driving(app, engine, current_account, db_dep)
-
-# V82/V83 dispatch and driving lease routes enforce owner consent and selected-server scope.
 
 # V84: consent-based gang facility designation, rank-controlled doors and access audit.
 from app.v84_gang_facilities import register_v84_property_gang_facilities
