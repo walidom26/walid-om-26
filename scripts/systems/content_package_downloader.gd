@@ -139,6 +139,22 @@ func load_manifest() -> bool:
     return true
 
 
+func _canonical_manifest_value(value: Variant) -> Variant:
+    if value is Dictionary:
+        var keys: Array = value.keys()
+        keys.sort()
+        var canonical: Dictionary = {}
+        for key in keys:
+            canonical[key] = _canonical_manifest_value(value[key])
+        return canonical
+    if value is Array:
+        var canonical_array: Array = []
+        for item in value:
+            canonical_array.append(_canonical_manifest_value(item))
+        return canonical_array
+    return value
+
+
 func _verify_manifest_signature(manifest: Dictionary) -> bool:
     var signature_block: Variant = manifest.get("signature", null)
     if not signature_block is Dictionary:
@@ -163,7 +179,7 @@ func _verify_manifest_signature(manifest: Dictionary) -> bool:
         return false
     var unsigned_manifest := manifest.duplicate(true)
     unsigned_manifest.erase("signature")
-    if signed_value != unsigned_manifest:
+    if JSON.stringify(_canonical_manifest_value(signed_value)) != JSON.stringify(_canonical_manifest_value(unsigned_manifest)):
         return false
     var public_key := CryptoKey.new()
     if public_key.load_from_string(public_key_pem, true) != OK:
