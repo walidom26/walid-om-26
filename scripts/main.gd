@@ -2159,7 +2159,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                 GameCore.profile.police_on_leave = false
                 GameCore.profile.leave_ends_at = 0
             var permission_faction := str(payload.get("faction", "")).to_lower() if bool(payload.get("member", false)) else "civilian"
-            var permission_rank := int(payload.get("rank", 1)) if bool(payload.get("member", false)) else 1
+            var permission_rank := maxi(0, int(payload.get("rank", 1)) - 1) if bool(payload.get("member", false)) else 0
             PermissionManager.apply_server_profile({"faction_id":permission_faction,"rank":permission_rank})
             _refresh_player_uniform()
         "v27_faction_roster":
@@ -2180,7 +2180,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                 var v40_labels := {"police":"Police", "army":"Army", "republican_guard":"Republican Guard", "ems":"EMS"}
                 GameCore.profile.faction = str(v40_labels.get(v40_faction_id, "Civilian"))
                 GameCore.profile.faction_id = v40_faction_id
-                GameCore.profile.faction_rank = int(payload.get("rank", 1))
+                GameCore.profile.faction_rank = clampi(int(payload.get("rank", 1)) - 1, 0, 13)
                 GameCore.profile.faction_unit = str(payload.get("unit_id", "general"))
                 GameCore.profile.faction_on_duty = bool(payload.get("on_duty", false))
                 GameCore.profile.faction_on_leave = bool(payload.get("on_leave", false))
@@ -2198,7 +2198,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                 GameCore.profile.police_on_duty = false
                 GameCore.profile.police_on_leave = false
             var permission_faction_v40 := str(payload.get("faction_id", "")).to_lower() if v40_member else "civilian"
-            var permission_rank_v40 := int(payload.get("rank", 1)) if v40_member else 1
+            var permission_rank_v40 := maxi(0, int(payload.get("rank", 1)) - 1) if v40_member else 0
             PermissionManager.apply_server_profile({"faction_id":permission_faction_v40,"rank":permission_rank_v40})
             _refresh_player_uniform()
         "faction_leave_request": _online_feedback("تم إرسال طلب الإجازة إلى قيادة الفصيل.")
@@ -4609,9 +4609,11 @@ func _show_faction_command_panel(roster: Dictionary) -> void:
     rank_label.text = "الرتبة الجديدة (رتبتك الحالية: %d)" % faction_rank
     column.add_child(rank_label)
     var rank_input := SpinBox.new()
-    rank_input.min_value = 1
-    rank_input.max_value = max(1, faction_rank - 1)
-    rank_input.value = max(1, faction_rank - 1)
+    # GameCore.profile.faction_rank is already normalized to the public 0..13 range.
+    # A leader may appoint only below their own public rank; rank 13 may appoint through 12.
+    rank_input.min_value = 0
+    rank_input.max_value = clampi(faction_rank - 1, 0, 13)
+    rank_input.value = clampi(faction_rank - 1, 0, 13)
     rank_input.step = 1
     column.add_child(rank_input)
     var unit_label := Label.new()

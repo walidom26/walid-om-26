@@ -7,7 +7,7 @@ const FACTION_DATA := preload("res://scripts/factions/faction_data.gd")
 @export var account_id: int = 0
 @export var display_name: String = "Citizen"
 @export var faction_id: String = "civilian"
-@export_range(1, 14, 1) var rank: int = 1
+@export_range(0, 13, 1) var rank: int = 0
 @export_range(0, 2147483647, 1) var cash: int = 1000
 @export var inventory: Dictionary = {}
 @export var owned_vehicles: Array[Dictionary] = []
@@ -15,7 +15,7 @@ const FACTION_DATA := preload("res://scripts/factions/faction_data.gd")
 
 func set_faction_rank(next_faction: String, next_rank: int) -> void:
     faction_id = next_faction if FACTION_DATA.FACTIONS.has(next_faction) else "civilian"
-    rank = clampi(next_rank, 1, FACTION_DATA.MAX_RANK)
+    rank = clampi(next_rank, 0, FACTION_DATA.MAX_RANK)
 
 func apply_server_snapshot(snapshot: Dictionary) -> void:
     account_id = int(snapshot.get("account_id", account_id))

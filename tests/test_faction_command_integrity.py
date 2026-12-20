@@ -31,7 +31,9 @@ def test_leadership_panel_uses_authenticated_server_appointments():
     assert 'func _show_faction_command_panel(roster: Dictionary)' in MAIN
     assert 'ApiClient.appoint_v40_faction_member(account_id' in MAIN
     assert 'ApiClient.fetch_v27_faction_roster()' in MAIN
-    assert 'rank_input.max_value = max(1, faction_rank - 1)' in MAIN
+    assert 'rank_input.max_value = clampi(faction_rank - 1, 0, 13)' in MAIN
+    assert 'rank_input.value = clampi(faction_rank - 1, 0, 13)' in MAIN
+    assert 'rank 13 may appoint through 12' in MAIN
     assert '"v40_faction_appoint":' in MAIN
     assert "سجل أعضاء الجيش والترقيات والتعيينات" in MAIN
     assert "سجل أعضاء الحرس والتعيينات" in MAIN

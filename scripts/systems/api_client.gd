@@ -261,8 +261,9 @@ func fetch_v27_faction_roster() -> Error:
     return _send("v27_faction_roster", "/v27/factions/roster", HTTPClient.METHOD_GET, {}, true)
 
 func set_v27_faction_member_rank(account_id: int, rank: int) -> Error:
-    if account_id <= 0 or rank < 1 or rank > 20: return ERR_INVALID_PARAMETER
-    return _send("v27_faction_rank_update", "/v27/factions/members/rank", HTTPClient.METHOD_PATCH, {"account_id":account_id,"rank":rank}, true)
+    # Public/gameplay ranks are zero-based (0..13); legacy backend storage is one-based.
+    if account_id <= 0 or rank < 0 or rank > 13: return ERR_INVALID_PARAMETER
+    return _send("v27_faction_rank_update", "/v27/factions/members/rank", HTTPClient.METHOD_PATCH, {"account_id":account_id,"rank":rank + 1}, true)
 
 func set_v27_faction_member_unit(account_id: int, unit_id: String) -> Error:
     if account_id <= 0 or unit_id.strip_edges().is_empty(): return ERR_INVALID_PARAMETER
@@ -285,9 +286,10 @@ func fetch_v40_faction_profile() -> Error:
 func appoint_v40_faction_member(account_id: int, rank: int, unit_id: String, reason: String, assignment: String = "", mission_profile: String = "standard") -> Error:
     var clean_unit := unit_id.strip_edges()
     var clean_reason := reason.strip_edges()
-    if account_id <= 0 or rank < 1 or rank > 18 or clean_unit.is_empty() or clean_reason.length() < 5 or clean_reason.length() > 300:
+    # Translate public rank 0..13 to the legacy one-based membership value.
+    if account_id <= 0 or rank < 0 or rank > 13 or clean_unit.is_empty() or clean_reason.length() < 5 or clean_reason.length() > 300:
         return ERR_INVALID_PARAMETER
-    return _send("v40_faction_appoint", "/v40/factions/members/appoint", HTTPClient.METHOD_POST, {"account_id":account_id,"rank":rank,"unit_id":clean_unit,"assignment":assignment.strip_edges(),"mission_profile":mission_profile.strip_edges(),"reason":clean_reason}, true)
+    return _send("v40_faction_appoint", "/v40/factions/members/appoint", HTTPClient.METHOD_POST, {"account_id":account_id,"rank":rank + 1,"unit_id":clean_unit,"assignment":assignment.strip_edges(),"mission_profile":mission_profile.strip_edges(),"reason":clean_reason}, true)
 
 func refresh_v40_official_uniform(force: bool = false) -> Error:
     return _send("v40_uniform_refresh", "/v40/factions/uniform/refresh", HTTPClient.METHOD_POST, {"force":force}, true)
