@@ -374,14 +374,15 @@ def install(app, ns):
                 raise HTTPException(409, "لديك عضوية فصيل بالفعل")
             if row.faction_id == "republican_guard" and db.get(GuardPermanentExclusion, account.id):
                 raise HTTPException(403, "تم استبعادك نهائياً من الحرس الجمهوري ولا يمكن إعادة قبولك")
-            db.add(FactionMembership(account_id=account.id, faction_id=row.faction_id, rank=1, on_duty=False))
-            profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
-            if profile:
-                profile.faction = row.faction_id
+            # Acceptance only starts the recruitment path. Membership is granted
+            # exclusively by V65 after the physical tour and verified voice interview.
         _log(db, account, row.faction_id, "faction.invite.respond", row.inviter_id, row.status)
         db.commit()
         await live_world.notify_account(row.inviter_id, {"type":"rp_faction_invite_response","target_id":account.id,"faction_id":row.faction_id,"accepted":bool(data.accepted)})
-        return {"success": True, "status": row.status, "faction_id": row.faction_id if data.accepted else None}
+        return {"success": True, "status": row.status,
+                "faction_id": row.faction_id if data.accepted else None,
+                "requires_recruitment": bool(data.accepted),
+                "next_step": "sign_at_recruitment_desk_and_complete_voice_interview" if data.accepted else None}
 
 
     @app.post("/rp/gang-invites")
