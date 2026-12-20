@@ -5438,6 +5438,10 @@ register_v56(app, Base, engine, current_account, db_dep, FactionMembership, Fact
 from app.v57_faction_fleet import register_v57_fleet
 register_v57_fleet(app, Base, engine, current_account, db_dep, FactionMembership, FactionVehicleLease, FactionActionLog)
 
+# V85: short-lived, revocable gang HQ entry sessions and access audit.
+from app.v85_gang_hq_sessions import register_v85_gang_hq_sessions
+register_v85_gang_hq_sessions(app, engine, current_account, db_dep)
+
 # V73: six luxury gang headquarters, 36 private rooms and server-authoritative gang progression.
 from app.v73_gang_headquarters import register_v73_gang_hq
 register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTransaction)
