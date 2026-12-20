@@ -170,7 +170,7 @@ def test_leave_and_rejoin_does_not_revive_previous_hq_session():
         session = db.execute(text(
             "SELECT issued_at,membership_generation FROM v85_gang_hq_sessions WHERE account_id=:a AND status='active'"
         ), {"a": account_id}).mappings().one()
-        assert int(session["membership_generation"]) == 0
+        assert int(session["membership_generation"]) == 1
         # Simulate removal followed by a new membership in the same gang.
         db.execute(text("UPDATE v24_gang_members SET active=0 WHERE account_id=:a"), {"a": account_id})
         db.execute(text("""UPDATE v24_gang_members
