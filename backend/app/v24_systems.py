@@ -86,7 +86,7 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
             r=db.execute(text("INSERT INTO v24_gangs(name,tag,owner_account_id,headquarters_key,created_at) VALUES(:n,:t,:a,:h,:x) RETURNING id"), {"n":data.name.strip(),"t":data.tag.upper(),"a":account.id,"h":data.headquarters_key,"x":now()}).first()
             gid=r[0] if r else one(db,"SELECT id FROM v24_gangs WHERE owner_account_id=:a ORDER BY id DESC",a=account.id)["id"]
         except Exception: raise HTTPException(409,"Gang name or tag already exists")
-        db.execute(text("INSERT INTO v24_gang_members(gang_id,account_id,rank,joined_at,membership_generation) VALUES(:g,:a,'leader',:t,0)"), {'g': gid, 'a': account.id, 't': now()}); audit(db,account.id,"gang.create",gid,data.name); db.commit()
+        db.execute(text("INSERT INTO v24_gang_members(gang_id,account_id,rank,joined_at) VALUES(:g,:a,'leader',:t)"), {'g': gid, 'a': account.id, 't': now()}); audit(db,account.id,"gang.create",gid,data.name); db.commit()
         return {"gang_id":gid,"name":data.name,"rank":"leader"}
     @router.get("/gangs/me")
     def my_gang(account=Depends(current_account),db=Depends(db_dep)):
