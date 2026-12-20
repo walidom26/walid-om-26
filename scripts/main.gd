@@ -5989,15 +5989,16 @@ func _show_army_duty_window() -> void:
     var leave_reason := LineEdit.new()
     leave_reason.placeholder_text = "سبب الإجازة (5 أحرف على الأقل)"
     column.add_child(leave_reason)
-    var leave_hours := SpinBox.new()
-    leave_hours.min_value = 1
-    leave_hours.max_value = 336
-    leave_hours.value = 24
-    column.add_child(leave_hours)
+    var leave_duration := OptionButton.new()
+    leave_duration.add_item("12 ساعة", 12)
+    leave_duration.add_item("24 ساعة", 24)
+    leave_duration.add_item("3 أيام", 72)
+    leave_duration.select(1)
+    column.add_child(leave_duration)
     var leave := Button.new()
     leave.text = "إرسال طلب إجازة إلى القيادة"
     leave.pressed.connect(func():
-        var err: Error = ApiClient.request_faction_leave(leave_reason.text, int(leave_hours.value))
+        var err: Error = ApiClient.request_faction_leave(leave_reason.text, leave_duration.get_selected_id())
         if err != OK: _set_status("تعذر إرسال طلب الإجازة: " + str(err))
     )
     column.add_child(leave)
@@ -6219,6 +6220,13 @@ func _show_army_leadership_window() -> void:
         if err != OK: _set_status("تعذرت مراجعة طلب الإجازة: " + str(err))
     )
     column.add_child(review_leave)
+    var reject_leave := Button.new()
+    reject_leave.text = "رفض طلب الإجازة"
+    reject_leave.pressed.connect(func():
+        var err: Error = ApiClient.review_faction_leave(int(leave_id.text), "reject")
+        if err != OK: _set_status("تعذر رفض طلب الإجازة: " + str(err))
+    )
+    column.add_child(reject_leave)
     var member_id := LineEdit.new()
     member_id.placeholder_text = "رقم حساب العضو لتغيير وحدته"
     column.add_child(member_id)
