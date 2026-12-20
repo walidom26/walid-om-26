@@ -1,0 +1,32 @@
+
+name: V94 Auction Escrow Integrity
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "backend/app/main.py"
+      - "backend/tests/test_v94_auction_escrow.py"
+      - ".github/workflows/v94-auction-escrow.yml"
+  push:
+    branches: [main]
+    paths:
+      - "backend/app/main.py"
+      - "backend/tests/test_v94_auction_escrow.py"
+      - ".github/workflows/v94-auction-escrow.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  auction-escrow-contract:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pytest test runner
+        run: python -m pip install --disable-pip-version-check pytest
+      - name: Validate auction escrow, refunds, ownership transfer and server isolation
+        run: python -m pytest -q backend/tests/test_v94_auction_escrow.py
