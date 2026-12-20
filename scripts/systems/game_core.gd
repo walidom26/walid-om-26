@@ -12,9 +12,11 @@ var settings := {"look_sensitivity":1.0,"weapon_sensitivity":1.0,"taser_sensitiv
 var auction := {"active":false,"vehicle_id":"","seller":"","current_bid":0,"highest_bidder":"","ends_at":0,"bids":[]}
 var dispatch_calls: Array[Dictionary] = []
 var chat_history: Array[Dictionary] = []
+var property_furniture_renderers: Dictionary = {}
 
 func _ready() -> void:
     load_local()
+    _migrate_property_identity()
 
 func load_local() -> void:
     if not FileAccess.file_exists(SAVE_PATH):
@@ -50,6 +52,81 @@ func load_local() -> void:
                 var chat_item: Variant = parsed.chat_history[index]
                 if chat_item is Dictionary:
                     chat_history.append(chat_item.duplicate(true))
+
+func _migrate_property_identity() -> void:
+    var legacy_id := str(profile.get("name", "Citizen")).strip_edges()
+    var stable_id := str(profile.get("account_id", "")).strip_edges()
+    if stable_id.is_empty():
+        stable_id = str(profile.get("character_id", "")).strip_edges()
+    if legacy_id.is_empty() or stable_id.is_empty() or legacy_id == stable_id:
+        return
+    var properties_value: Variant = profile.get("properties", [])
+    if not properties_value is Array:
+        return
+    var changed := false
+    var properties: Array = properties_value
+    for property in properties:
+        if not property is Dictionary:
+            continue
+        var property_changed := false
+        if str(property.get("owner_id", "")) == legacy_id:
+            property["owner_id"] = stable_id
+            property_changed = true
+        if str(property.get("tenant_id", "")) == legacy_id:
+            property["tenant_id"] = stable_id
+            property_changed = true
+        var keys_value: Variant = property.get("keys", [])
+        var keys: Array = keys_value if keys_value is Array else []
+        if not keys_value is Array:
+            property_changed = true
+        for index in range(keys.size()):
+            if str(keys[index]) == legacy_id:
+                keys[index] = stable_id
+                property_changed = true
+        property["keys"] = keys
+        var inventory_value: Variant = property.get("furniture_inventory", [])
+        var inventory: Array = inventory_value if inventory_value is Array else []
+        if not inventory_value is Array:
+            property_changed = true
+        for index in range(inventory.size()):
+            if inventory[index] is Dictionary and str(inventory[index].get("owner_id", "")) == legacy_id:
+                inventory[index]["owner_id"] = stable_id
+                property_changed = true
+        property["furniture_inventory"] = inventory
+        var furniture_value: Variant = property.get("furniture", [])
+        var furniture: Array = furniture_value if furniture_value is Array else []
+        if not furniture_value is Array:
+            property_changed = true
+        for index in range(furniture.size()):
+            if not furniture[index] is Dictionary:
+                continue
+            for owner_field in ["purchased_by", "placed_by"]:
+                if str(furniture[index].get(owner_field, "")) == legacy_id:
+                    furniture[index][owner_field] = stable_id
+                    property_changed = true
+        property["furniture"] = furniture
+        if property_changed:
+            property["version"] = int(property.get("version", 0)) + 1
+            changed = true
+    profile["properties"] = properties
+    if changed:
+        save_local()
+
+func get_property_actor_id() -> String:
+    return _property_actor_id()
+
+func _property_actor_id() -> String:
+    _migrate_property_identity()
+    # Prefer immutable identity claims when the authenticated account flow supplies them.
+    # Character name is retained only for legacy local saves without an account identifier.
+    var account_id := str(profile.get("account_id", "")).strip_edges()
+    if not account_id.is_empty():
+        return account_id
+    var character_id := str(profile.get("character_id", "")).strip_edges()
+    if not character_id.is_empty():
+        return character_id
+    var legacy_name := str(profile.get("name", "Citizen")).strip_edges()
+    return legacy_name if not legacy_name.is_empty() else "local_player"
 
 func save_local() -> bool:
     var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
@@ -107,6 +184,7 @@ func purchase_property(property_id: String, property_name: String, price: int, p
         return {"ok":false,"reason":"invalid_property_or_price"}
     if payment_method not in ["CASH", "BANK"]:
         return {"ok":false,"reason":"invalid_payment_method"}
+    var buyer_id := _property_actor_id()
     var properties: Array = profile.get("properties", []).duplicate(true)
     var target: Dictionary = {}
     for property in properties:
@@ -134,7 +212,6 @@ func purchase_property(property_id: String, property_name: String, price: int, p
             return {"ok":false,"reason":"price_mismatch"}
         if bool(target.get("owned", false)):
             return {"ok":false,"reason":"owned"}
-    var buyer_id := str(profile.get("name", "Citizen")).strip_edges()
     var result: Dictionary
     if payment_method == "CASH":
         result = PROPERTY_SYSTEM.purchase(target, buyer_id, int(profile.get("cash", 0)))
@@ -152,14 +229,14 @@ func purchase_property(property_id: String, property_name: String, price: int, p
     return result
 
 func property_can_enter(property_id: String) -> bool:
-    var player_id := str(profile.get("name", "Citizen"))
+    var player_id := _property_actor_id()
     for property in profile.get("properties", []):
         if str(property.get("id", "")) == property_id:
             return PROPERTY_SYSTEM.can_enter(property, player_id)
     return false
 
 func grant_property_key(property_id: String, target_player_id: String) -> Dictionary:
-    var owner_id := str(profile.get("name", "Citizen"))
+    var owner_id := _property_actor_id()
     for property in profile.get("properties", []):
         if str(property.get("id", "")) == property_id:
             var result: Dictionary = PROPERTY_SYSTEM.grant_key(property, owner_id, target_player_id)
@@ -170,7 +247,7 @@ func grant_property_key(property_id: String, target_player_id: String) -> Dictio
     return {"ok":false,"reason":"property_not_found"}
 
 func revoke_property_key(property_id: String, target_player_id: String) -> Dictionary:
-    var owner_id := str(profile.get("name", "Citizen"))
+    var owner_id := _property_actor_id()
     for property in profile.get("properties", []):
         if str(property.get("id", "")) == property_id:
             var result: Dictionary = PROPERTY_SYSTEM.revoke_key(property, owner_id, target_player_id)
@@ -186,8 +263,20 @@ func get_property_finance(property_id: String) -> Dictionary:
             return PROPERTY_SYSTEM.get_property_finance_summary(property)
     return {}
 
+func create_property_utility_bill(property_id: String, period_id: String, electricity: int, water: int, service_fee: int = 0) -> Dictionary:
+    var owner_id := _property_actor_id()
+    for property in profile.get("properties", []):
+        if str(property.get("id", "")) != property_id:
+            continue
+        var result: Dictionary = PROPERTY_SYSTEM.create_utility_bill(property, owner_id, period_id, electricity, water, service_fee)
+        if bool(result.get("ok", false)):
+            add_audit("property utility bill created", property_id, period_id)
+            save_local()
+        return result
+    return {"ok": false, "reason": "property_not_found"}
+
 func pay_property_utility_bill(property_id: String, period_id: String) -> Dictionary:
-    var payer_id := str(profile.get("name", "Citizen")).strip_edges()
+    var payer_id := _property_actor_id()
     var accounts := {payer_id: {"cash": int(profile.get("cash", 0)), "bank": int(profile.get("bank", 0))}}
     for property in profile.get("properties", []):
         if str(property.get("id", "")) != property_id:
@@ -202,7 +291,7 @@ func pay_property_utility_bill(property_id: String, period_id: String) -> Dictio
     return {"ok": false, "reason": "property_not_found"}
 
 func list_property_for_sale(property_id: String, asking_price: int) -> Dictionary:
-    var owner_id := str(profile.get("name", "Citizen")).strip_edges()
+    var owner_id := _property_actor_id()
     for property in profile.get("properties", []):
         if str(property.get("id", "")) != property_id:
             continue
@@ -214,7 +303,7 @@ func list_property_for_sale(property_id: String, asking_price: int) -> Dictionar
     return {"ok": false, "reason": "property_not_found"}
 
 func unlist_property(property_id: String) -> Dictionary:
-    var owner_id := str(profile.get("name", "Citizen")).strip_edges()
+    var owner_id := _property_actor_id()
     for property in profile.get("properties", []):
         if str(property.get("id", "")) != property_id:
             continue
@@ -239,12 +328,53 @@ func attach_property_furniture_renderer(interior_root: Node3D, property_id: Stri
         var renderer := PROPERTY_FURNITURE_RENDERER.new() as Node3D
         renderer.name = "PropertyFurnitureRenderer"
         interior_root.add_child(renderer)
-        renderer.call("configure", property)
+        renderer.call("configure", property, _property_actor_id())
+        renderer.property_changed.connect(save_local)
+        property_furniture_renderers[property_id] = renderer
         return renderer
     return null
 
+func begin_property_furniture_preview(property_id: String, item_id: String, room_id: String) -> Dictionary:
+    var renderer: Variant = property_furniture_renderers.get(property_id)
+    if not is_instance_valid(renderer):
+        return {"ok": false, "reason": "editor_not_ready"}
+    return renderer.begin_preview(item_id, room_id)
+
+func rotate_property_furniture_preview(property_id: String, degrees: float = 15.0) -> bool:
+    var renderer: Variant = property_furniture_renderers.get(property_id)
+    if not is_instance_valid(renderer) or not renderer.is_preview_active():
+        return false
+    var result: Dictionary = renderer.rotate_preview(degrees)
+    return bool(result.get("ok", false))
+
+func change_property_furniture_preview_room(property_id: String, room_id: String) -> Dictionary:
+    var renderer: Variant = property_furniture_renderers.get(property_id)
+    if not is_instance_valid(renderer):
+        return {"ok": false, "reason": "editor_not_ready"}
+    return renderer.change_preview_room(room_id)
+
+func scale_property_furniture_preview(property_id: String, delta: float = 0.1) -> Dictionary:
+    var renderer: Variant = property_furniture_renderers.get(property_id)
+    if not is_instance_valid(renderer):
+        return {"ok": false, "reason": "editor_not_ready"}
+    return renderer.adjust_preview_scale(delta)
+func confirm_property_furniture_preview(property_id: String) -> Dictionary:
+    var renderer: Variant = property_furniture_renderers.get(property_id)
+    if not is_instance_valid(renderer):
+        return {"ok": false, "reason": "editor_not_ready"}
+    return renderer.confirm_preview()
+
+func cancel_property_furniture_preview(property_id: String) -> void:
+    var renderer: Variant = property_furniture_renderers.get(property_id)
+    if is_instance_valid(renderer):
+        renderer.cancel_preview()
+func _refresh_property_furniture_renderer(property_id: String) -> void:
+    var renderer: Variant = property_furniture_renderers.get(property_id)
+    if is_instance_valid(renderer):
+        renderer.rebuild()
+
 func purchase_property_furniture(property_id: String, item_id: String, payment_method: String = "CASH") -> Dictionary:
-    var actor_id := str(profile.get("name", "Citizen")).strip_edges()
+    var actor_id := _property_actor_id()
     var accounts := {actor_id: {"cash": int(profile.get("cash", 0)), "bank": int(profile.get("bank", 0))}}
     for property in profile.get("properties", []):
         if str(property.get("id", "")) != property_id:
@@ -259,7 +389,7 @@ func purchase_property_furniture(property_id: String, item_id: String, payment_m
     return {"ok": false, "reason": "property_not_found"}
 
 func place_property_furniture(property_id: String, item_id: String, room_id: String, local_position: Vector3, rotation_y: float, scale_value: float = 1.0) -> Dictionary:
-    var actor_id := str(profile.get("name", "Citizen")).strip_edges()
+    var actor_id := _property_actor_id()
     for property in profile.get("properties", []):
         if str(property.get("id", "")) != property_id:
             continue
@@ -267,11 +397,12 @@ func place_property_furniture(property_id: String, item_id: String, room_id: Str
         if bool(result.get("ok", false)):
             add_audit("property furniture placed", property_id, item_id + " / " + room_id)
             save_local()
+            _refresh_property_furniture_renderer(property_id)
         return result
     return {"ok": false, "reason": "property_not_found"}
 
 func move_property_furniture(property_id: String, furniture_uid: String, room_id: String, local_position: Vector3, rotation_y: float, scale_value: float = 1.0) -> Dictionary:
-    var actor_id := str(profile.get("name", "Citizen")).strip_edges()
+    var actor_id := _property_actor_id()
     for property in profile.get("properties", []):
         if str(property.get("id", "")) != property_id:
             continue
@@ -279,11 +410,12 @@ func move_property_furniture(property_id: String, furniture_uid: String, room_id
         if bool(result.get("ok", false)):
             add_audit("property furniture moved", property_id, furniture_uid)
             save_local()
+            _refresh_property_furniture_renderer(property_id)
         return result
     return {"ok": false, "reason": "property_not_found"}
 
 func remove_property_furniture(property_id: String, furniture_uid: String) -> Dictionary:
-    var actor_id := str(profile.get("name", "Citizen")).strip_edges()
+    var actor_id := _property_actor_id()
     for property in profile.get("properties", []):
         if str(property.get("id", "")) != property_id:
             continue
@@ -291,6 +423,7 @@ func remove_property_furniture(property_id: String, furniture_uid: String) -> Di
         if bool(result.get("ok", false)):
             add_audit("property furniture removed", property_id, furniture_uid)
             save_local()
+            _refresh_property_furniture_renderer(property_id)
         return result
     return {"ok": false, "reason": "property_not_found"}
 
