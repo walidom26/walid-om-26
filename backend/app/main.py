@@ -5682,7 +5682,7 @@ class V22BusinessEmployee(Base):
     __table_args__=(UniqueConstraint("business_id","account_id",name="uq_v22_business_employee"),)
 class V22PayrollLog(Base):
     __tablename__ = "v22_payroll_logs"
-    __table_args__ = (UniqueConstraint("business_id", "day_key", name="uq_v22_payroll_business_day"),)
+    __table_args__ = (UniqueConstraint("business_id", "day_key", name="uq_v22_payroll_daily"),)
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     business_id: Mapped[int] = mapped_column(ForeignKey("business_ownership.id"), index=True)
     day_key: Mapped[str] = mapped_column(String(10), nullable=False)
