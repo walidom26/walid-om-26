@@ -233,13 +233,20 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
     def v80_accept_invite(data: InviteDecisionIn, account=Depends(current_account), db=Depends(db_dep)):
         if one(db, "SELECT 1 FROM v24_gang_members WHERE account_id=:actor AND active=1", actor=account.id):
             raise HTTPException(409, "Already in a gang")
-        now = int(time.time())
+        previous_membership = one(db, """SELECT joined_at,membership_generation
+            FROM v24_gang_members WHERE account_id=:actor""", actor=account.id)
+        request_now = int(time.time())
+        membership_joined_at = request_now
+        membership_generation = 0
+        if previous_membership:
+            membership_joined_at = max(request_now, int(previous_membership["joined_at"]) + 1)
+            membership_generation = int(previous_membership["membership_generation"]) + 1
         invite = one(db, """SELECT i.* FROM v24_gang_invites i
             JOIN v24_gangs g ON g.id=i.gang_id
             JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
             WHERE i.id=:id AND i.invitee_id=:actor AND i.status='pending'
               AND i.expires_at>:now AND gang_owner.server_id=:server""",
-            id=data.invite_id, actor=account.id, now=now, server=account.server_id)
+            id=data.invite_id, actor=account.id, now=request_now, server=account.server_id)
         if not invite:
             raise HTTPException(404, "Pending invitation not found")
         member_count = active_member_count(db, int(invite["gang_id"]), account.server_id)
@@ -252,17 +259,19 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
                   JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
                   WHERE gang_owner.server_id=:server
               )"""),
-            {"id": data.invite_id, "actor": account.id, "now": now,
+            {"id": data.invite_id, "actor": account.id, "now": request_now,
              "server": account.server_id})
         if claimed.rowcount != 1:
             raise HTTPException(409, "Invitation was already processed")
         membership = db.execute(text("""INSERT INTO v24_gang_members
-            (gang_id,account_id,rank,joined_at,active)
-            VALUES(:gang,:actor,'member',:now,1)
+            (gang_id,account_id,rank,joined_at,active,membership_generation)
+            VALUES(:gang,:actor,'member',:now,1,:generation)
             ON CONFLICT(account_id) DO UPDATE SET gang_id=excluded.gang_id,
-                rank='member',joined_at=excluded.joined_at,active=1
+                rank='member',joined_at=excluded.joined_at,active=1,
+                membership_generation=excluded.membership_generation
             WHERE v24_gang_members.active=0"""),
-            {"gang": invite["gang_id"], "actor": account.id, "now": now})
+            {"gang": invite["gang_id"], "actor": account.id,
+             "now": membership_joined_at, "generation": membership_generation})
         if membership.rowcount != 1:
             raise HTTPException(409, "Account membership changed; invitation cannot be accepted")
         db.execute(text("""UPDATE v24_gang_invites SET status='cancelled'
