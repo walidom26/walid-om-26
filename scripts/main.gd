@@ -39,6 +39,7 @@ const LUXURY_REAL_ESTATE_DASHBOARD = preload("res://scripts/ui/luxury_real_estat
 const FACTION_RECRUITMENT_PANEL = preload("res://scripts/ui/faction_recruitment_panel.gd")
 const FACTION_ROSTER_PANEL = preload("res://scripts/ui/faction_roster_panel.gd")
 const RADIO_DASHBOARD_V67 = preload("res://scripts/systems/radio_dashboard_v67.gd")
+const SURVIVAL_NEEDS_HUD = preload("res://scripts/systems/survival_needs_hud.gd")
 
 var player: CharacterBody3D
 var vehicle: CharacterBody3D
@@ -193,6 +194,7 @@ var active_parking_spawn_position := Vector3.ZERO
 var faction_test_panel: CanvasLayer
 var faction_roster_panel: CanvasLayer
 var radio_dashboard_v67: CanvasLayer
+var survival_needs_hud: CanvasLayer
 var luxury_real_estate_dashboard: CanvasLayer
 
 func _ready() -> void:
@@ -236,6 +238,10 @@ func _ready() -> void:
     radio_dashboard_v67 = RADIO_DASHBOARD_V67.new()
     radio_dashboard_v67.name = "FactionGangRadioV67"
     add_child(radio_dashboard_v67)
+    survival_needs_hud = SURVIVAL_NEEDS_HUD.new()
+    survival_needs_hud.name = "SurvivalNeedsHUD"
+    add_child(survival_needs_hud)
+    survival_needs_hud.configure(self)
     var recruitment_panel := FACTION_RECRUITMENT_PANEL.new()
     recruitment_panel.name = "FactionRecruitmentPanel"
     add_child(recruitment_panel)
