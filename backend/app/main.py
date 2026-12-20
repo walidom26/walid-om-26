@@ -2782,8 +2782,8 @@ async def send_chat_message(data: ChatIn, account: Account = Depends(current_acc
     if channel in {"general", "nearby"} and not db.get(PlayerState, account.id):
         raise HTTPException(409, "Enter the world before using proximity chat")
     if channel == "private":
-        recipient = db.get(Account, data.recipient_account_id) if data.recipient_account_id else None
-        if not recipient or recipient.server_id != account.server_id:
+        recipient = db.scalar(select(Account).where(Account.id == data.recipient_account_id, Account.server_id == account.server_id)) if data.recipient_account_id else None
+        if not recipient:
             raise HTTPException(404, "Private recipient not found on this game server")
         if friend_is_blocked(db, account.id, data.recipient_account_id):
             raise HTTPException(403, "Private chat is blocked between these accounts")
@@ -3046,8 +3046,8 @@ def friend_request(data: FriendIn, account: Account = Depends(current_account), 
     if db.bind.dialect.name == "postgresql":
         db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:lock_key))"), {"lock_key": lock_key})
     db.scalar(select(Account).where(Account.id == account.id).with_for_update())
-    target = db.get(Account, data.account_id)
-    if data.account_id == account.id or not target or str(target.server_id) != str(account.server_id):
+    target = db.scalar(select(Account).where(Account.id == data.account_id, Account.server_id == account.server_id))
+    if data.account_id == account.id or not target:
         raise HTTPException(400, "Invalid friend account or server")
     if friend_is_blocked(db, account.id, data.account_id):
         raise HTTPException(403, "Friend requests are blocked between these accounts")
@@ -3100,8 +3100,8 @@ def blocked_friends(account: Account = Depends(current_account), db: Session = D
 
 
 @app.patch("/friends/{request_id}")
-def friend_review(request_id: int, data: FriendReviewIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    row = db.get(Friendship, request_id)
+def friend_review(request_id: int, data: FriendReviewIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
+    row = db.scalar(select(Friendship).join(Account, Account.id==Friendship.requester_id).where(Friendship.id==request_id,Account.server_id == account.server_id).with_for_update())
     if not row or row.addressee_id != account.id or row.status != "pending":
         raise HTTPException(404, "Incoming request not found")
     if friend_is_blocked(db, account.id, row.requester_id):
