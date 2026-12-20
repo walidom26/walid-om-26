@@ -236,7 +236,7 @@ def test_challenge_run_requires_registration_and_validates_checkpoints(monkeypat
     with SessionLocal() as db:
         account = db.scalar(select(Account).where(Account.email == "league-runner@test.invalid"))
         profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
-        assert profile.cash == 2500
+        assert profile.cash == 100_000 - ENTRY_FEE_CASH
         assert profile.xp == 0
         prize_rows = db.scalars(select(V22EconomyAudit).where(
             V22EconomyAudit.account_id == account.id,
