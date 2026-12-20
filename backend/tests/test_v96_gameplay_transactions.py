@@ -185,7 +185,7 @@ def test_daily_rewards_inventory_consumption_and_survival_updates_lock_state():
     assert "PlayerNeeds.account_id==account.id).with_for_update()" in consume
     assert "Depends(serialized_write_db_dep)" in needs
     assert "select(Account.id).where(Account.id == account.id).with_for_update()" in needs
-    assert "PlayerNeeds.account_id==account.id).with_for_update()" in needs
+    assert "PlayerNeeds.account_id == account.id).with_for_update()" in needs
 
 
 def test_global_registration_and_character_slots_are_serialized():
