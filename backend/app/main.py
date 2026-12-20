@@ -6180,6 +6180,9 @@ def issue_ems_medical_supply(account: Account = Depends(current_account), db: Se
     return {"success": True, "item_id": "medical_kit", "quantity": item.quantity, "issue_day": today}
 
 
+class RpMedicalCareIn(BaseModel):
+    treatment: str = Field(pattern="^(first_aid|stabilize|revive|medical_kit)$")
+
 @app.post("/rp/emergency/incidents/{incident_id}/treat")
 def rp_treat_emergency_patient(incident_id: int, data: RpMedicalCareIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
     row = db.get(RpEmergencyIncident, incident_id)
@@ -6464,9 +6467,6 @@ class RpEmergencyCreateIn(BaseModel):
 class RpEmergencyStatusIn(BaseModel):
     status: str = Field(pattern="^(enroute|on_scene|transporting|resolved|cancelled)$")
     outcome: str = Field(default="", max_length=300)
-
-class RpMedicalCareIn(BaseModel):
-    treatment: str = Field(pattern="^(first_aid|stabilize|revive|medical_kit)$")
 
 _RP_EMERGENCY_FACTIONS = {
     "police": ("police", 2),
