@@ -8,8 +8,10 @@ import sys
 import zlib
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tools.asset_readiness_audit import CATEGORY_PATHS, build_report, is_lfs_pointer, is_tiny_png_swatch, validate_payload
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from tools.asset_readiness_audit import CATEGORY_PATHS, audit_exit_code, build_report, is_lfs_pointer, is_tiny_png_swatch, validate_payload
+from tools.fetch_premium_world_assets import ALLOWED_HOSTS, ENVIRONMENTS, MODELS, TEXTURES, validate_glb, validate_inventory, validate_jpeg
 
 
 def png_chunk(kind: bytes, payload: bytes) -> bytes:
@@ -130,6 +132,20 @@ class AssetReadinessAuditTests(unittest.TestCase):
             self.assertIn("visual_quality_review", report["production_blockers"])
             self.assertIn("android_device_performance_and_installation_tests", report["production_blockers"])
 
+    def test_missing_required_asset_categories_fail_ci(self):
+        self.assertEqual(
+            audit_exit_code({"invalid_or_unhydrated_count": 0, "missing_categories": []}),
+            0,
+        )
+        self.assertEqual(
+            audit_exit_code({"invalid_or_unhydrated_count": 0, "missing_categories": ["premium_building_models"]}),
+            1,
+        )
+        self.assertEqual(
+            audit_exit_code({"invalid_or_unhydrated_count": 1, "missing_categories": []}),
+            1,
+        )
+
     def test_report_exposes_missing_clothing_and_animation_categories(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -217,6 +233,79 @@ class AssetReadinessAuditTests(unittest.TestCase):
             report = build_report(root)
             for category in ("job_npc_models", "faction_uniform_models", "hospital_equipment"):
                 self.assertEqual(report["categories"][category]["file_count"], 1)
+
+
+    def test_premium_world_intake_covers_all_five_missing_categories(self):
+        expected = {
+            "additional_vehicle_models",
+            "premium_building_models",
+            "world_detail_models",
+        }
+        self.assertEqual({item["category"] for item in MODELS}, expected)
+        self.assertEqual(len(MODELS), 7)
+        self.assertEqual({category: sum(item["category"] == category for item in MODELS) for category in expected}, {
+            "additional_vehicle_models": 3, "premium_building_models": 2, "world_detail_models": 2
+        })
+        self.assertEqual(len({item["source_key"] for item in MODELS}), len(MODELS))
+        for item in MODELS:
+            self.assertEqual(item["license"], "CC0-1.0")
+            self.assertEqual(item["url"].rsplit("/", 1)[-1], item["source_key"])
+            self.assertIn("cdn.mint.gg", item["url"])
+            self.assertTrue(item["path"].endswith(".glb"))
+            self.assertGreater(item["triangles"], 18000)
+        self.assertEqual(len(TEXTURES), 12)
+        self.assertTrue(all("dl.polyhaven.org" in url for _, url, _ in TEXTURES))
+        self.assertEqual({item_id.rsplit("_", 1)[-1] for item_id, _, _ in TEXTURES}, {"2k"})
+        self.assertEqual({source_page.rsplit("/", 1)[-1] for _, _, source_page in TEXTURES}, {"asphalt_01", "concrete_tile_facade", "pavement_02"})
+        self.assertEqual(len(ENVIRONMENTS), 2)
+        self.assertTrue(all("dl.polyhaven.org" in item["url"] for item in ENVIRONMENTS))
+        self.assertTrue(all(item["license"] == "CC0-1.0" and item["url"].endswith(".exr") for item in ENVIRONMENTS))
+        self.assertEqual(ALLOWED_HOSTS, {"cdn.mint.gg", "dl.polyhaven.org"})
+
+    def test_premium_world_inventory_is_complete_before_download(self):
+        validate_inventory()
+
+    def test_premium_world_intake_validates_glb_and_real_2k_jpeg_frame(self):
+        glb = b"glTF" + struct.pack("<II", 2, 128) + bytes(116)
+        validate_glb(glb, 128)
+        jpeg = (
+            bytes.fromhex("ffd8ffc0")
+            + (17).to_bytes(2, "big")
+            + bytes([8])
+            + (2048).to_bytes(2, "big")
+            + (2048).to_bytes(2, "big")
+            + bytes([3])
+            + bytes(9)
+            + bytes(1024)
+            + bytes.fromhex("ffd9")
+        )
+        self.assertEqual(validate_jpeg(jpeg), (2048, 2048))
+        with self.assertRaises(ValueError):
+            validate_jpeg(bytes.fromhex("ffd8") + bytes(1022) + bytes.fromhex("ffd9"))
+
+
+    def test_city_world_generator_uses_premium_pbr_materials_with_safe_fallbacks(self):
+        world_source = (ROOT / "scripts/world_expansion.gd").read_text(encoding="utf-8")
+        for material_name in ("asphalt_01", "concrete_tile_facade", "pavement_02"):
+            self.assertIn(f"res://assets/materials/external/polyhaven/{material_name}.tres", world_source)
+        self.assertIn("func _load_pbr_material_or_fallback", world_source)
+        self.assertIn("if not ResourceLoader.exists(resource_path):", world_source)
+        self.assertIn("return fallback", world_source)
+
+    def test_godot_pbr_material_resources_bind_all_four_2k_maps(self):
+        material_root = ROOT / "assets/materials/external/polyhaven"
+        expected = {
+            "asphalt_01": "asphalt_01",
+            "concrete_tile_facade": "concrete_tile_facade",
+            "pavement_02": "pavement_02",
+        }
+        for material_name, texture_prefix in expected.items():
+            resource = (material_root / f"{material_name}.tres").read_text(encoding="utf-8")
+            self.assertIn('type="StandardMaterial3D"', resource)
+            for suffix in ("diff_2k", "nor_gl_2k", "rough_2k", "ao_2k"):
+                self.assertIn(f"{texture_prefix}_{suffix}.jpg", resource)
+            for property_name in ("albedo_texture", "roughness_texture", "normal_enabled", "normal_texture", "ao_enabled", "ao_texture"):
+                self.assertIn(property_name, resource)
 
 
 if __name__ == "__main__":
