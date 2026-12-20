@@ -2744,22 +2744,35 @@ def get_needs(account:Account=Depends(current_account),db:Session=Depends(db_dep
     return {"hunger":max(0,row.hunger-decay),"thirst":max(0,row.thirst-decay*2)}
 
 @app.post("/properties/{property_id}/furniture")
-def place_furniture(property_id:int,data:FurnitureIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
-    prop=db.get(OwnedProperty,property_id)
+def place_furniture(property_id:int,data:FurnitureIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
+    # Lock the owned property before counting/placing so concurrent requests cannot exceed the 40-item cap.
+    prop=db.scalar(select(OwnedProperty).where(OwnedProperty.id==property_id).with_for_update())
     if not prop or prop.owner_account_id!=account.id: raise HTTPException(404,"Owned property not found")
     allowed={"sofa","bed","table","chair","wardrobe","tv","lamp","plant","safe"}
     if data.item_id not in allowed: raise HTTPException(400,"Furniture item unavailable")
-    count=db.scalar(select(PropertyFurniture).where(PropertyFurniture.property_id==property_id))
-    rows=db.scalars(select(PropertyFurniture).where(PropertyFurniture.property_id==property_id)).all()
-    if len(rows)>=40: raise HTTPException(400,"Furniture limit reached")
-    row=PropertyFurniture(property_id=property_id,item_id=data.item_id,x=data.x,y=data.y,z=data.z,rotation=data.rotation); db.add(row); db.commit(); db.refresh(row)
+    furniture_count=db.scalar(select(func.count()).select_from(PropertyFurniture).where(PropertyFurniture.property_id==property_id)) or 0
+    if furniture_count>=40: raise HTTPException(400,"Furniture limit reached")
+    row=PropertyFurniture(property_id=property_id,item_id=data.item_id,x=data.x,y=data.y,z=data.z,rotation=data.rotation)
+    db.add(row)
+    db.commit()
+    db.refresh(row)
     return {"success":True,"furniture_id":row.id}
+
 
 @app.get("/properties/{property_id}/furniture")
 def list_furniture(property_id:int,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
-    prop=db.get(OwnedProperty,property_id)
-    if not prop or prop.owner_account_id!=account.id: raise HTTPException(404,"Owned property not found")
-    rows=db.scalars(select(PropertyFurniture).where(PropertyFurniture.property_id==property_id)).all()
+    prop=db.scalar(
+        select(OwnedProperty)
+        .join(Account, Account.id == OwnedProperty.owner_account_id)
+        .where(OwnedProperty.id==property_id, Account.server_id==account.server_id)
+    )
+    if not prop:
+        raise HTTPException(404,"Owned property not found")
+    if prop.owner_account_id != account.id:
+        access=db.scalar(select(PropertyAccess).where(PropertyAccess.property_id==property_id,PropertyAccess.account_id==account.id))
+        if not access:
+            raise HTTPException(404,"Owned property not found")
+    rows=db.scalars(select(PropertyFurniture).where(PropertyFurniture.property_id==property_id).order_by(PropertyFurniture.id.asc())).all()
     return [{"id":r.id,"item_id":r.item_id,"x":r.x,"y":r.y,"z":r.z,"rotation":r.rotation} for r in rows]
 
 
@@ -3041,7 +3054,9 @@ def set_faction_rank(data:FactionRankIn,actor:Account=Depends(admin_account),db:
 def grant_property_access(property_id:int,data:PropertyAccessIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     prop=db.get(OwnedProperty,property_id)
     if not prop or prop.owner_account_id!=account.id: raise HTTPException(404,"Owned property not found")
-    if data.account_id==account.id or not db.get(Account,data.account_id): raise HTTPException(400,"Invalid guest account")
+    guest=db.get(Account,data.account_id)
+    if data.account_id==account.id or not guest or guest.server_id!=account.server_id:
+        raise HTTPException(400,"Guest must be a different account on the same server")
     row=db.scalar(select(PropertyAccess).where(PropertyAccess.property_id==property_id,PropertyAccess.account_id==data.account_id))
     if row: row.access_level=data.access_level
     else: db.add(PropertyAccess(property_id=property_id,account_id=data.account_id,access_level=data.access_level))
@@ -4689,14 +4704,18 @@ def v22_abandon_job(run_id:int,account:Account=Depends(current_account),db:Sessi
 def v22_offer_rent(property_id:int,data:V22RentIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     prop=db.get(OwnedProperty,property_id)
     if not prop or prop.owner_account_id!=account.id: raise HTTPException(404,"Property not owned")
-    if data.tenant_id==account.id or not db.get(Account,data.tenant_id): raise HTTPException(400,"Invalid tenant")
+    tenant_account=db.get(Account,data.tenant_id)
+    if data.tenant_id==account.id or not tenant_account or tenant_account.server_id!=account.server_id:
+        raise HTTPException(400,"Tenant must be a different account on the same server")
     rental=V22Rental(property_id=property_id,landlord_id=account.id,tenant_id=data.tenant_id,weekly_rent=data.weekly_rent,expires_at=int(time.time())+86400,status="pending")
     db.add(rental); db.commit(); db.refresh(rental); return {"rental_id":rental.id,"status":"pending","expires_at":rental.expires_at}
 @app.post("/v22/properties/{property_id}/keys")
 def v22_property_key(property_id:int,data:PropertyAccessIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     prop=db.get(OwnedProperty,property_id)
     if not prop or prop.owner_account_id!=account.id: raise HTTPException(404,"Property not owned")
-    if not db.get(Account,data.account_id): raise HTTPException(404,"Player not found")
+    guest=db.get(Account,data.account_id)
+    if not guest or guest.server_id!=account.server_id:
+        raise HTTPException(404,"Player not found on this server")
     row=db.scalar(select(PropertyAccess).where(PropertyAccess.property_id==property_id,PropertyAccess.account_id==data.account_id))
     if row: row.access_level=data.access_level
     else: db.add(PropertyAccess(property_id=property_id,account_id=data.account_id,access_level=data.access_level))
@@ -4706,7 +4725,9 @@ def v22_sell_property(property_id:int,data:V22TradeIn,account:Account=Depends(cu
     prop=db.scalar(select(OwnedProperty).where(OwnedProperty.id==property_id).with_for_update())
     buyer=_v22_profile(db,data.recipient_account_id); seller=_v22_profile(db,account.id)
     if not prop or prop.owner_account_id!=account.id: raise HTTPException(404,"Property not owned")
-    if not buyer or data.recipient_account_id==account.id: raise HTTPException(404,"Buyer invalid")
+    buyer_account=db.get(Account,data.recipient_account_id)
+    if not buyer or not buyer_account or buyer_account.server_id!=account.server_id or data.recipient_account_id==account.id:
+        raise HTTPException(404,"Buyer not available on this server")
     if data.amount>10000000: raise HTTPException(400,"Sale price exceeds cap")
     _v22_money(db,buyer,"bank",-data.amount,"property_sale",f"property:{property_id}",account.id)
     _v22_money(db,seller,"bank",data.amount,"property_sale",f"property:{property_id}",account.id)
@@ -4805,6 +4826,9 @@ def v22_accept_rent(property_id:int,rental_id:int,data:V22AcceptRentIn,account:A
     rent=db.scalar(select(V22Rental).where(V22Rental.id==rental_id,V22Rental.property_id==property_id).with_for_update())
     if not rent or rent.tenant_id!=account.id: raise HTTPException(404,"Rental offer not found")
     if rent.status!="pending": raise HTTPException(409,"Rental offer is not pending")
+    landlord_account=db.get(Account,rent.landlord_id)
+    if not landlord_account or landlord_account.server_id!=account.server_id:
+        raise HTTPException(404,"Rental offer not found on this server")
     tenant=_v22_profile(db,account.id); landlord=_v22_profile(db,rent.landlord_id)
     _v22_money(db,tenant,"bank",-rent.weekly_rent,"rent_payment",f"rental:{rent.id}",account.id)
     _v22_money(db,landlord,"bank",rent.weekly_rent,"rent_income",f"rental:{rent.id}",account.id)
@@ -4823,7 +4847,11 @@ def v22_set_door(property_id:int,data:V22DoorIn,account:Account=Depends(current_
     db.commit(); return {"success":True,"door_key":door.door_key,"locked":door.locked}
 @app.get("/v22/properties/{property_id}/doors")
 def v22_list_doors(property_id:int,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
-    prop=db.get(OwnedProperty,property_id)
+    prop=db.scalar(
+        select(OwnedProperty)
+        .join(Account, Account.id == OwnedProperty.owner_account_id)
+        .where(OwnedProperty.id == property_id, Account.server_id == account.server_id)
+    )
     permitted=prop and (prop.owner_account_id==account.id or db.scalar(select(PropertyAccess).where(PropertyAccess.property_id==property_id,PropertyAccess.account_id==account.id)))
     if not permitted: raise HTTPException(403,"Property access denied")
     rows=db.scalars(select(V22PropertyDoor).where(V22PropertyDoor.property_id==property_id)).all()
