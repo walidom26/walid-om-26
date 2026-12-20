@@ -2869,37 +2869,83 @@ def list_furniture(property_id:int,account:Account=Depends(current_account),db:S
 
 @app.post("/auction/settle-expired")
 def settle_expired_auctions(actor:Account=Depends(admin_account),db:Session=Depends(serialized_write_db_dep)):
-    now=int(time.time()); rows=db.scalars(select(AuctionListing).where(AuctionListing.status=="open",AuctionListing.ends_at<=now).with_for_update()).all(); settled=[]
-    for row in rows:
+    now=int(time.time())
+    listing_ids=db.scalars(
+        select(AuctionListing.id)
+        .where(AuctionListing.status=="open",AuctionListing.ends_at<=now)
+        .order_by(AuctionListing.id.asc())
+    ).all()
+    settled=[]
+    for listing_id in listing_ids:
+        row=db.scalar(select(AuctionListing).where(AuctionListing.id==listing_id).with_for_update())
+        if not row or row.status!="open" or row.ends_at>now:
+            continue
+        integrity_error=_auction_escrow_integrity_error(row)
+        if integrity_error:
+            row.status="review_required"
+            settled.append({"listing_id":row.id,"status":row.status})
+            continue
         if row.highest_bidder_id:
-            seller=db.scalar(select(Profile).where(Profile.account_id==row.seller_id)); buyer=db.scalar(select(Profile).where(Profile.account_id==row.highest_bidder_id))
-            if seller and buyer:
-                if row.item_type=="vehicle":
-                    obj=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==int(row.item_ref)).with_for_update())
-                    if obj and obj.owner_account_id==row.seller_id and not obj.stored and not obj.lease_token and obj.lease_until<=now:
-                        obj.owner_account_id=row.highest_bidder_id; obj.stored=True; obj.locked=True; obj.lease_token=None; obj.lease_until=0
-                        seller.bank+=row.highest_bid; row.status="sold"
-                        db.add(WalletTransaction(account_id=row.seller_id,amount=row.highest_bid,kind="auction_sale",reason=f"Auction #{row.id}"))
-                    else:
-                        buyer.bank+=row.highest_bid; row.status="cancelled"
-                        db.add(WalletTransaction(account_id=row.highest_bidder_id,amount=row.highest_bid,kind="auction_refund",reason=f"Invalid vehicle auction #{row.id}"))
+            seller_account=db.get(Account,row.seller_id)
+            buyer_account=db.get(Account,row.highest_bidder_id)
+            wallets=_lock_auction_profiles(db,[row.seller_id,row.highest_bidder_id])
+            seller=wallets.get(row.seller_id)
+            buyer=wallets.get(row.highest_bidder_id)
+            if not buyer:
+                row.status="review_required"
+                settled.append({"listing_id":row.id,"status":row.status})
+                continue
+            if not seller_account or not buyer_account or seller_account.server_id!=buyer_account.server_id:
+                buyer.bank+=row.highest_bid
+                db.add(WalletTransaction(account_id=row.highest_bidder_id,amount=row.highest_bid,kind="auction_refund",reason=f"Cross-server auction refund #{row.id}"))
+                row.status="cancelled"
+                settled.append({"listing_id":row.id,"status":row.status})
+                continue
+            if not seller:
+                row.status="review_required"
+                settled.append({"listing_id":row.id,"status":row.status})
+                continue
+            if row.item_type=="vehicle":
+                obj=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==int(row.item_ref)).with_for_update())
+                valid=obj and obj.owner_account_id==row.seller_id and not obj.stored and not obj.lease_token and obj.lease_until<=now
+                if valid:
+                    obj.owner_account_id=row.highest_bidder_id
+                    obj.stored=True
+                    obj.locked=True
+                    obj.lease_token=None
+                    obj.lease_until=0
                 else:
-                    obj=db.get(OwnedProperty,int(row.item_ref))
-                    if obj and obj.owner_account_id==row.seller_id:
-                        obj.owner_account_id=row.highest_bidder_id; seller.bank+=row.highest_bid; row.status="sold"
-                        db.add(WalletTransaction(account_id=row.seller_id,amount=row.highest_bid,kind="auction_sale",reason=f"Auction #{row.id}"))
-                    else:
-                        buyer.bank+=row.highest_bid; row.status="cancelled"
-                        db.add(WalletTransaction(account_id=row.highest_bidder_id,amount=row.highest_bid,kind="auction_refund",reason=f"Invalid property auction #{row.id}"))
-            else: row.status="cancelled"
+                    buyer.bank+=row.highest_bid
+                    db.add(WalletTransaction(account_id=row.highest_bidder_id,amount=row.highest_bid,kind="auction_refund",reason=f"Invalid vehicle auction #{row.id}"))
+                    row.status="cancelled"
+                    settled.append({"listing_id":row.id,"status":row.status})
+                    continue
+            else:
+                obj=db.scalar(select(OwnedProperty).where(OwnedProperty.id==int(row.item_ref)).with_for_update())
+                if obj and obj.owner_account_id==row.seller_id:
+                    obj.owner_account_id=row.highest_bidder_id
+                else:
+                    buyer.bank+=row.highest_bid
+                    db.add(WalletTransaction(account_id=row.highest_bidder_id,amount=row.highest_bid,kind="auction_refund",reason=f"Invalid property auction #{row.id}"))
+                    row.status="cancelled"
+                    settled.append({"listing_id":row.id,"status":row.status})
+                    continue
+            seller.bank+=row.highest_bid
+            row.status="sold"
+            db.add(WalletTransaction(account_id=row.seller_id,amount=row.highest_bid,kind="auction_sale",reason=f"Auction #{row.id}"))
         else:
             if row.item_type=="vehicle":
                 obj=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==int(row.item_ref)).with_for_update())
                 if obj and obj.owner_account_id==row.seller_id:
-                    obj.stored=True; obj.locked=True; obj.lease_token=None; obj.lease_until=0
+                    obj.stored=True
+                    obj.locked=True
+                    obj.lease_token=None
+                    obj.lease_until=0
             row.status="expired"
         settled.append({"listing_id":row.id,"status":row.status})
-    db.commit(); return {"success":True,"settled":settled}
+    db.commit()
+    return {"success":True,"settled":settled}
+
 
 
 def _faction_leave_leader_threshold(faction_id: str) -> int:
@@ -3169,15 +3215,29 @@ def revoke_property_access(property_id:int,guest_id:int,account:Account=Depends(
 @app.post("/auction/listings/{listing_id}/cancel")
 def cancel_auction(listing_id:int,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     row=db.scalar(select(AuctionListing).where(AuctionListing.id==listing_id).with_for_update())
-    if not row or row.seller_id!=account.id or row.status!="open": raise HTTPException(404,"Your open auction was not found")
-    if row.highest_bidder_id:
-        bidder=db.scalar(select(Profile).where(Profile.account_id==row.highest_bidder_id))
-        if bidder: bidder.bank+=row.highest_bid; db.add(WalletTransaction(account_id=row.highest_bidder_id,amount=row.highest_bid,kind="auction_refund",reason=f"Cancelled auction #{row.id}"))
+    if not row or row.seller_id!=account.id or row.status!="open":
+        raise HTTPException(404,"Your open auction was not found")
+    integrity_error=_auction_escrow_integrity_error(row)
+    if integrity_error:
+        raise HTTPException(409,integrity_error)
+    wallets=_lock_auction_profiles(db,[row.highest_bidder_id])
+    bidder=wallets.get(row.highest_bidder_id) if row.highest_bidder_id else None
+    if row.highest_bidder_id and not bidder:
+        raise HTTPException(409,"Highest bidder wallet is unavailable; auction requires administrator review")
+    if bidder:
+        bidder.bank+=row.highest_bid
+        db.add(WalletTransaction(account_id=row.highest_bidder_id,amount=row.highest_bid,kind="auction_refund",reason=f"Cancelled auction #{row.id}"))
     if row.item_type=="vehicle":
         vehicle=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==int(row.item_ref)).with_for_update())
         if vehicle and vehicle.owner_account_id==row.seller_id:
-            vehicle.stored=True; vehicle.locked=True; vehicle.lease_token=None; vehicle.lease_until=0
-    row.status="cancelled"; db.commit(); return {"success":True,"status":"cancelled"}
+            vehicle.stored=True
+            vehicle.locked=True
+            vehicle.lease_token=None
+            vehicle.lease_until=0
+    row.status="cancelled"
+    db.commit()
+    return {"success":True,"status":"cancelled"}
+
 
 @app.post("/business/collect")
 def collect_business_income(account:Account=Depends(current_account),db:Session=Depends(db_dep)):
