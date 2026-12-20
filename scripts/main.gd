@@ -5859,14 +5859,16 @@ func _army_label(column: VBoxContainer, text_value: String) -> void:
 func _show_army_command_window() -> void:
     var ui := _army_window("WISE CITY ARMY | نظام القيادة والخدمة")
     var column: VBoxContainer = ui.column
-    _army_label(column, ArmyFactionSystem.summary())
-    _army_label(column, "الرتب: %d | الوحدات: %d | المهام: %d" % [ArmyFactionSystem.RANKS.size(), ArmyFactionSystem.UNITS.size(), ArmyFactionSystem.MISSIONS.size()])
-    for unit_id in ArmyFactionSystem.UNITS:
-        var unit: Dictionary = ArmyFactionSystem.UNITS[unit_id]
-        _army_label(column, "• %s — %s" % [str(unit.name), str(unit.description)])
+    _army_label(column, "طلبات التجنيد تُرسل إلى الخادم وتخضع لمسار المقابلة الصوتية قبل اعتماد العضوية.")
     var apply := Button.new()
     apply.text = "إرسال طلب انضمام للجيش"
-    apply.pressed.connect(func(): _set_status("تم إرسال طلب الجيش محلياً" if ArmyFactionSystem.apply("طلب من لوحة الهاتف") else "لديك طلب سابق أو عضوية قائمة"))
+    apply.pressed.connect(func():
+        if ApiClient.access_token.is_empty():
+            _set_status("يجب تسجيل الدخول أولاً.")
+            return
+        var err: Error = ApiClient.sign_faction_recruitment("army")
+        if err != OK: _set_status("تعذر إرسال طلب التجنيد: " + str(err))
+    )
     column.add_child(apply)
     var close := Button.new()
     close.text = "إغلاق"
@@ -5875,22 +5877,47 @@ func _show_army_command_window() -> void:
     ui.window.popup_centered()
 
 func _show_army_duty_window() -> void:
-    var ui := _army_window("الدوام والإجازة العسكرية", Vector2i(500, 360))
+    var ui := _army_window("الدوام والإجازة العسكرية", Vector2i(520, 440))
     var column: VBoxContainer = ui.column
-    _army_label(column, ArmyFactionSystem.summary())
+    _army_label(column, "حالة الدوام والإجازة تُقرأ وتُحفظ من الخادم.")
+    var refresh := Button.new()
+    refresh.text = "تحديث حالة الدوام والإجازة"
+    refresh.pressed.connect(func():
+        ApiClient.fetch_v27_faction_duty_status()
+        ApiClient.fetch_faction_leave_status()
+    )
+    column.add_child(refresh)
     var start := Button.new()
     start.text = "بدء الدوام"
-    start.disabled = bool(ArmyFactionSystem.state.on_duty)
-    start.pressed.connect(func(): _set_status("بدأ دوام الجيش" if ArmyFactionSystem.start_duty() else "تعذر بدء الدوام: تحقق من العضوية أو الإجازة"))
+    start.pressed.connect(func():
+        var err: Error = ApiClient.start_v27_faction_duty()
+        if err != OK: _set_status("تعذر بدء الدوام: " + str(err))
+    )
     column.add_child(start)
     var end := Button.new()
     end.text = "إنهاء الدوام وإرجاع العهدة"
-    end.pressed.connect(func(): _set_status("تم إنهاء الدوام" if ArmyFactionSystem.end_duty() else "لا يوجد دوام فعال"))
+    end.pressed.connect(func():
+        var err: Error = ApiClient.end_v27_faction_duty()
+        if err != OK: _set_status("تعذر إنهاء الدوام: " + str(err))
+    )
     column.add_child(end)
+    var leave_reason := LineEdit.new()
+    leave_reason.placeholder_text = "سبب الإجازة (5 أحرف على الأقل)"
+    column.add_child(leave_reason)
+    var leave_hours := SpinBox.new()
+    leave_hours.min_value = 1
+    leave_hours.max_value = 336
+    leave_hours.value = 24
+    column.add_child(leave_hours)
     var leave := Button.new()
-    leave.text = "طلب إجازة V36 لمدة 10 دقائق"
-    leave.pressed.connect(func(): _set_status("تم تفعيل الإجازة" if ArmyFactionSystem.request_leave(600, "إجازة شخصية موثقة") else "الإجازة تتطلب رتبة قيادة وخروجاً من الدوام"))
+    leave.text = "إرسال طلب إجازة إلى القيادة"
+    leave.pressed.connect(func():
+        var err: Error = ApiClient.request_faction_leave(leave_reason.text, int(leave_hours.value))
+        if err != OK: _set_status("تعذر إرسال طلب الإجازة: " + str(err))
+    )
     column.add_child(leave)
+    ApiClient.fetch_v27_faction_duty_status()
+    ApiClient.fetch_faction_leave_status()
     ui.window.popup_centered()
 
 func _show_army_training_window() -> void:
@@ -5899,7 +5926,10 @@ func _show_army_training_window() -> void:
     _army_label(column, "اختر التأهيل المطلوب. الأسئلة والتصحيح وحفظ النتيجة تتم على الخادم؛ لا تُمنح شهادة بنتيجة محلية ثابتة.")
     var courses := [
         {"id":"army_basic","name":"التأهيل العسكري الأساسي"},
-        {"id":"army_logistics","name":"تأهيل الإمداد والتموين"}
+        {"id":"army_logistics","name":"تأهيل الإمداد والتموين"},
+        {"id":"army_security","name":"أمن المنشآت العسكرية"},
+        {"id":"army_field_first_aid","name":"الإسعافات الأولية الميدانية"},
+        {"id":"army_operations","name":"إدارة العمليات العسكرية"}
     ]
     for course in courses:
         var course_id := str(course.id)
@@ -5928,21 +5958,85 @@ func _show_army_vehicle_window() -> void:
     ui.window.popup_centered()
 
 func _show_army_missions_window() -> void:
-    var ui := _army_window("مركز العمليات والمهام", Vector2i(560, 520))
+    var ui := _army_window("مركز العمليات والمهام", Vector2i(600, 620))
     var column: VBoxContainer = ui.column
-    for mission_id in ArmyFactionSystem.MISSIONS:
-        var item: Dictionary = ArmyFactionSystem.MISSIONS[mission_id]
-        var button := Button.new()
-        button.text = "%s | مكافأة %d" % [str(item.title), int(item.reward)]
-        button.pressed.connect(func(): _set_status("تم استلام المهمة" if ArmyFactionSystem.claim_mission(mission_id) else "لا تملك رتبة/وحدة أو لديك مهمة نشطة"))
-        column.add_child(button)
-    var complete := Button.new()
-    complete.text = "إكمال المهمة الحالية بتقرير RP"
-    complete.pressed.connect(func():
-        var reward := ArmyFactionSystem.complete_mission("تم تنفيذ المهمة ميدانياً وتوثيق النتيجة")
-        _set_status("اكتملت المهمة ومكافأتها " + str(reward))
+    if ApiClient.access_token.is_empty():
+        _army_label(column, "يجب تسجيل الدخول أولاً لعرض المهام والعمليات العسكرية.")
+        ui.window.popup_centered()
+        return
+    var refresh := Button.new()
+    refresh.text = "تحديث مهام الخدمة والعمليات"
+    refresh.pressed.connect(func():
+        ApiClient.fetch_v27_faction_tasks()
+        ApiClient.fetch_v95_army_operations_catalog()
+        ApiClient.fetch_v95_army_operations_me()
     )
-    column.add_child(complete)
+    column.add_child(refresh)
+    var mission_id := LineEdit.new()
+    mission_id.placeholder_text = "معرّف العملية: base_security / logistics ..."
+    column.add_child(mission_id)
+    var briefing := LineEdit.new()
+    briefing.placeholder_text = "موجز العملية (8 أحرف على الأقل)"
+    column.add_child(briefing)
+    var start := Button.new()
+    start.text = "إنشاء عملية عسكرية"
+    start.pressed.connect(func():
+        var err: Error = ApiClient.start_v95_army_operation(mission_id.text.strip_edges(), briefing.text)
+        if err != OK: _set_status("تعذر إنشاء العملية: " + str(err))
+    )
+    column.add_child(start)
+    var operation_id := LineEdit.new()
+    operation_id.placeholder_text = "رقم العملية"
+    column.add_child(operation_id)
+    var join := Button.new()
+    join.text = "الانضمام إلى عملية"
+    join.pressed.connect(func():
+        var err: Error = ApiClient.join_v95_army_operation(int(operation_id.text))
+        if err != OK: _set_status("تعذر الانضمام: " + str(err))
+    )
+    column.add_child(join)
+    var stage_id := LineEdit.new()
+    stage_id.placeholder_text = "معرّف المرحلة"
+    column.add_child(stage_id)
+    var stage_note := LineEdit.new()
+    stage_note.placeholder_text = "ملاحظة تنفيذ المرحلة (8 أحرف على الأقل)"
+    column.add_child(stage_note)
+    var advance := Button.new()
+    advance.text = "اعتماد المرحلة التالية"
+    advance.pressed.connect(func():
+        var err: Error = ApiClient.advance_v95_army_operation(int(operation_id.text), stage_id.text, stage_note.text)
+        if err != OK: _set_status("تعذر اعتماد المرحلة: " + str(err))
+    )
+    column.add_child(advance)
+    var report_input := TextEdit.new()
+    report_input.custom_minimum_size.y = 76
+    report_input.placeholder_text = "تقرير RP مفصل للعملية (30 حرفاً على الأقل)"
+    column.add_child(report_input)
+    var report := Button.new()
+    report.text = "رفع تقرير العملية"
+    report.pressed.connect(func():
+        var err: Error = ApiClient.report_v95_army_operation(int(operation_id.text), report_input.text)
+        if err != OK: _set_status("تعذر رفع التقرير: " + str(err))
+    )
+    column.add_child(report)
+    var decision := OptionButton.new()
+    decision.add_item("اعتماد", 0)
+    decision.add_item("رفض", 1)
+    column.add_child(decision)
+    var review_note := LineEdit.new()
+    review_note.placeholder_text = "سبب قرار القيادة (8 أحرف على الأقل)"
+    column.add_child(review_note)
+    var review := Button.new()
+    review.text = "مراجعة العملية"
+    review.pressed.connect(func():
+        var choice := "approve" if decision.get_selected_id() == 0 else "reject"
+        var err: Error = ApiClient.review_v95_army_operation(int(operation_id.text), choice, review_note.text)
+        if err != OK: _set_status("تعذر مراجعة العملية: " + str(err))
+    )
+    column.add_child(review)
+    ApiClient.fetch_v27_faction_tasks()
+    ApiClient.fetch_v95_army_operations_catalog()
+    ApiClient.fetch_v95_army_operations_me()
     ui.window.popup_centered()
 
 func _show_army_armory_window() -> void:
