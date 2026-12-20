@@ -7,10 +7,12 @@ server-validated checkpoint telemetry and are a later production gate.
 from __future__ import annotations
 
 import time
+from datetime import datetime, timezone
 from sqlalchemy import Boolean, Integer, String, UniqueConstraint, select, update
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from fastapi import Depends, HTTPException
 from app.v57_economy_and_race_prizes import RACE_PRIZES
+from app.v56_weekly_race_schedule import GAME_TIMEZONE, RACE_WEEKDAYS, RACE_HOUR, REGISTRATION_MINUTES, ENTRY_FEE_CASH
 
 
 class LeagueBase(DeclarativeBase):
@@ -66,7 +68,7 @@ def _event_payload(row: ChallengeEvent) -> dict:
     return payload
 
 
-def register_v50(app, engine, SessionLocal, current_account, admin_account):
+def register_v50(app, engine, SessionLocal, current_account, admin_account, Profile=None, WalletTransaction=None):
     LeagueBase.metadata.create_all(engine)
     with SessionLocal() as db:
         for event_id, name, category, description in SEED_EVENTS:
@@ -90,6 +92,12 @@ def register_v50(app, engine, SessionLocal, current_account, admin_account):
                     "scope": "registration_board",
                     "notice": "التسجيل فقط؛ النتائج والجوائز لا تُحتسب قبل ربط نقاط التحقق والتحقق الخادمي."}
 
+    def city_sprint_registration_open(now_unix: int | None = None) -> bool:
+        now = datetime.fromtimestamp(int(time.time()) if now_unix is None else int(now_unix), timezone.utc).astimezone(GAME_TIMEZONE)
+        if now.weekday() not in RACE_WEEKDAYS or now.hour != RACE_HOUR - 1:
+            return False
+        return now.minute >= 60 - REGISTRATION_MINUTES
+
     @app.post("/v50/challenges/{event_id}/join")
     def v50_challenge_join(event_id: str, account=Depends(current_account)):
         with SessionLocal() as db:
@@ -98,6 +106,8 @@ def register_v50(app, engine, SessionLocal, current_account, admin_account):
                 raise HTTPException(404, "الفعالية غير موجودة")
             if not event.active:
                 raise HTTPException(409, "التسجيل مغلق لهذه الفعالية")
+            if event_id == "city_sprint" and not city_sprint_registration_open():
+                raise HTTPException(409, "يفتح تسجيل سباق المدينة قبل الانطلاق بـ15 دقيقة يومي الثلاثاء والجمعة")
             existing = db.scalar(select(ChallengeRegistration).where(
                 ChallengeRegistration.account_id == account.id,
                 ChallengeRegistration.event_id == event_id))
@@ -111,6 +121,21 @@ def register_v50(app, engine, SessionLocal, current_account, admin_account):
             if reserved.rowcount != 1:
                 db.rollback()
                 raise HTTPException(409, "اكتمل عدد المشاركين أو أُغلق التسجيل")
+            if event_id == "city_sprint":
+                if Profile is None or WalletTransaction is None:
+                    db.rollback()
+                    raise HTTPException(503, "نظام رسوم السباق غير مهيأ")
+                debited = db.execute(update(Profile).where(
+                    Profile.account_id == account.id,
+                    Profile.cash >= ENTRY_FEE_CASH
+                ).values(cash=Profile.cash - ENTRY_FEE_CASH))
+                if debited.rowcount != 1:
+                    db.rollback()
+                    raise HTTPException(409, "تحتاج إلى 30,000$ للتسجيل في سباق المدينة")
+                db.add(WalletTransaction(
+                    account_id=account.id, amount=-ENTRY_FEE_CASH,
+                    kind="race_entry", reason="رسوم دخول سباق المدينة",
+                ))
             now = int(time.time())
             if existing:
                 existing.status = "registered"
@@ -123,7 +148,7 @@ def register_v50(app, engine, SessionLocal, current_account, admin_account):
                 db.add(registration)
             db.commit()
             return {"success": True, "registration_id": registration.id, "event_id": event_id,
-                    "status": "registered"}
+                    "status": "registered", "entry_fee": ENTRY_FEE_CASH if event_id == "city_sprint" else 0}
 
     @app.post("/v50/challenges/{event_id}/leave")
     def v50_challenge_leave(event_id: str, account=Depends(current_account)):
@@ -133,6 +158,10 @@ def register_v50(app, engine, SessionLocal, current_account, admin_account):
                 ChallengeRegistration.event_id == event_id))
             if not registration or registration.status != "registered":
                 raise HTTPException(409, "لا يوجد تسجيل نشط لهذه الفعالية")
+            if event_id == "city_sprint":
+                local_now = datetime.fromtimestamp(int(time.time()), timezone.utc).astimezone(GAME_TIMEZONE)
+                if local_now.weekday() in RACE_WEEKDAYS and local_now.hour >= RACE_HOUR:
+                    raise HTTPException(409, "لا يمكن إلغاء التسجيل بعد انطلاق موعد السباق")
             changed = db.execute(update(ChallengeRegistration).where(
                 ChallengeRegistration.id == registration.id,
                 ChallengeRegistration.status == "registered"
@@ -144,8 +173,23 @@ def register_v50(app, engine, SessionLocal, current_account, admin_account):
                 ChallengeEvent.event_id == event_id,
                 ChallengeEvent.registered_count > 0
             ).values(registered_count=ChallengeEvent.registered_count - 1))
+            if event_id == "city_sprint":
+                if Profile is None or WalletTransaction is None:
+                    db.rollback()
+                    raise HTTPException(503, "نظام استرداد رسوم السباق غير مهيأ")
+                refunded = db.execute(update(Profile).where(
+                    Profile.account_id == account.id
+                ).values(cash=Profile.cash + ENTRY_FEE_CASH))
+                if refunded.rowcount != 1:
+                    db.rollback()
+                    raise HTTPException(409, "تعذر استرداد رسوم السباق؛ لم يتم إلغاء التسجيل")
+                db.add(WalletTransaction(
+                    account_id=account.id, amount=ENTRY_FEE_CASH,
+                    kind="race_refund", reason="استرداد رسوم إلغاء تسجيل سباق المدينة",
+                ))
             db.commit()
-            return {"success": True, "event_id": event_id, "status": "cancelled"}
+            return {"success": True, "event_id": event_id, "status": "cancelled",
+                    "refund": ENTRY_FEE_CASH if event_id == "city_sprint" else 0}
 
     @app.get("/v50/challenges/me")
     def v50_my_challenges(account=Depends(current_account)):
