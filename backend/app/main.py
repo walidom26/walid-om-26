@@ -6418,6 +6418,7 @@ register_v79_gang_treasury(app, engine, current_account, db_dep)
 # so it can reuse the existing authentication, database session and ORM entities.
 from app.v24_systems import register_v24
 register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction, CourtCase, EvidenceRecord, current_account, db_dep, admin_account)
+Base.metadata.create_all(engine)
 
 # V80: audited gang membership lifecycle, rank governance and discipline.
 from app.v80_gang_membership import register_v80_gang_membership
