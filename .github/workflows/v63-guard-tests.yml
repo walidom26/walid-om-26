@@ -137,3 +137,5 @@ jobs:
         run: python -m pytest -q backend/tests/test_faction_law_enforcement_v61.py tests/test_v88_api_server_session_isolation.py
       - name: Run complete isolated backend suite
         run: python -u backend/tests/run_suite.py
+      - name: Run V85 revocable gang HQ session tests
+        run: python -m pytest -q backend/tests/test_v85_gang_hq_sessions.py
