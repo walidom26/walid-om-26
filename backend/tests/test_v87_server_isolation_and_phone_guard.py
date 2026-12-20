@@ -6,7 +6,7 @@ from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
-from app.main import Account, PhoneMessage, Profile, SessionLocal, V22EconomyAudit, WalletTransaction, app
+from app.main import Account, Friendship, PhoneMessage, Profile, SessionLocal, V22EconomyAudit, WalletTransaction, app
 
 
 def _register(client: TestClient, email: str) -> tuple[int, dict[str, str]]:
@@ -30,6 +30,7 @@ def _setup_accounts():
         remote = db.get(Account, remote_id)
         assert remote is not None
         remote.server_id = "elite"
+        db.add(Friendship(requester_id=sender_id, addressee_id=local_id, status="accepted"))
         db.commit()
     return client, prefix, sender_id, sender_headers, local_id, remote_id
 
