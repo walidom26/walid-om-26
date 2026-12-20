@@ -36,7 +36,7 @@ class AndroidBuildWorkflowTests(unittest.TestCase):
     def test_post_export_import_preserves_verified_asset_import_cache(self):
         self.assertIn("rm -rf .godot/imported .godot/exported", self.workflow)
         self.assertIn("Preserve that imported cache", self.workflow)
-        import_step = self.workflow.split("- name: Import project resources", 1)[1].split("\\n      - name:", 1)[0]
+        import_step = self.workflow.split("- name: Import project resources", 1)[1].split("\n      - name:", 1)[0]
         self.assertIn("rm -rf .godot/exported", import_step)
         self.assertNotIn("rm -rf .godot/imported", import_step)
         self.assertIn('"$GODOT_BIN" --headless --recovery-mode --single-threaded-scene --editor --path . --import', import_step)
