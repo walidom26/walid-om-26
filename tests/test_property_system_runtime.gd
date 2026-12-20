@@ -86,9 +86,19 @@ func _run() -> void:
     var utility_accounts := {"resident":{"cash":100,"bank":1000}}
     var bill_payment := SYSTEM.pay_utility_bill(bill_property, "resident", "2026-12", utility_accounts)
     _expect(bool(bill_payment.get("ok", false)), "tenant should pay utility bill")
-    _expect(int(utility_accounts.resident.bank) == 400, "utility bill should debit bank when cash is insufficient")
+    _expect(int(utility_accounts.resident.cash) == 0, "utility payment should spend available cash first")
+    _expect(int(utility_accounts.resident.bank) == 400, "utility payment should debit only the remaining amount from bank")
+    _expect(int(bill_payment.get("cash_paid", 0)) == 100 and int(bill_payment.get("bank_paid", 0)) == 600, "split payment should report both debits")
     var duplicate_payment := SYSTEM.pay_utility_bill(bill_property, "resident", "2026-12", utility_accounts)
     _expect(not bool(duplicate_payment.get("ok", false)), "utility bill must not be paid twice")
+    var insufficient_bill := SYSTEM.create_utility_bill(bill_property, "owner", "2026-14", 200, 100, 0)
+    _expect(bool(insufficient_bill.get("ok", false)), "owner should create a second utility bill")
+    var insufficient_accounts := {"resident":{"cash":100,"bank":100}}
+    var insufficient_payment := SYSTEM.pay_utility_bill(bill_property, "resident", "2026-14", insufficient_accounts)
+    _expect(not bool(insufficient_payment.get("ok", false)), "utility payment must reject insufficient combined funds")
+    _expect(int(insufficient_accounts.resident.cash) == 100 and int(insufficient_accounts.resident.bank) == 100, "failed utility payment must preserve both balances")
+    var unpaid_bills: Array = bill_property.get("utility_bills", [])
+    _expect(not bool(unpaid_bills[1].get("paid", false)), "failed utility payment must leave the bill unpaid")
 
     var listing_property := {"id":"LISTING-TEST","owned":true,"owner_id":"owner","occupants":[]}
     var listing := SYSTEM.set_sale_listing(listing_property, "owner", 25000)
