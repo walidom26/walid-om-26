@@ -4526,6 +4526,24 @@ def use_inventory_item(data:UseItemIn,account:Account=Depends(current_account),d
 class LicenseRequestIn(BaseModel):
     license_type: str = Field(pattern=r"^(car|motorcycle|weapon)$")
 
+class LicenseReviewIn(BaseModel):
+    status: str = Field(pattern=r"^(approved|rejected)$")
+
+
+class ReportIn(BaseModel):
+    target_account_id: int = Field(gt=0)
+    category: str = Field(min_length=2, max_length=40)
+    description: str = Field(min_length=20, max_length=1000)
+
+
+class ReportReviewIn(BaseModel):
+    status: str = Field(pattern=r"^(reviewed|resolved|dismissed)$")
+
+
+class TerritoryUpdateIn(BaseModel):
+    controlling_gang: str = Field(min_length=2, max_length=64)
+    influence: int = Field(ge=0, le=1000000)
+
 
 @app.get("/licenses")
 def list_licenses(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
