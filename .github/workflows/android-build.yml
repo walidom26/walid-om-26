@@ -149,6 +149,7 @@ jobs:
       - name: Run Android export and LiveKit configuration tests
         run: |
           python3 tests/test_android_build_workflow.py
+          python3 tests/test_gradle_maven_mirror.py
           python3 tests/test_android_export_profile.py
           python3 tests/test_godot_livekit_extension_config.py
           python3 tests/test_content_delivery_pipeline.py
