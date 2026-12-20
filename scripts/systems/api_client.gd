@@ -175,9 +175,11 @@ func use_inventory_item(item_id: String) -> Error:
     if item_id.strip_edges().is_empty(): return ERR_INVALID_PARAMETER
     return _send("use_item", "/inventory/use", HTTPClient.METHOD_POST, {"item_id":item_id.strip_edges()}, true)
 
-func set_owned_vehicle_lock(vehicle_id: int, locked: bool) -> Error:
+func set_owned_vehicle_lock(vehicle_id: int, locked: bool, lease_token: String = "") -> Error:
     if vehicle_id <= 0: return ERR_INVALID_PARAMETER
-    return _send("vehicle_lock", "/vehicles/" + str(vehicle_id) + "/lock", HTTPClient.METHOD_PATCH, {"locked":locked}, true)
+    var body := {"locked":locked}
+    if lease_token.length() >= 32: body["lease_token"] = lease_token
+    return _send("vehicle_lock", "/vehicles/" + str(vehicle_id) + "/lock", HTTPClient.METHOD_PATCH, body, true)
 
 func service_owned_vehicle(vehicle_id: int, action: String) -> Error:
     if vehicle_id <= 0 or not action in ["repair","refuel"]: return ERR_INVALID_PARAMETER
@@ -810,7 +812,7 @@ func _process(_delta: float) -> void:
             if str(parsed.get("nonce", "")) == _world_last_ping_nonce and _world_last_ping_msec > 0:
                 _world_rtt_ms = float(Time.get_ticks_msec() - _world_last_ping_msec)
                 _world_last_ping_msec = 0
-        elif kind in ["welcome", "player_joined", "player_left", "pose_rejected", "error", "world_state_update", "world_incident"]:
+        elif kind in ["welcome", "player_joined", "player_left", "pose_rejected", "error", "world_state_update", "world_incident", "gang_security_notice", "gang_security_alert"]:
             if kind == "welcome":
                 connected_server_id = str(parsed.get("server_id", selected_server_id))
             if kind == "player_joined" and parsed.get("avatar", {}) is Dictionary:
@@ -1439,6 +1441,209 @@ func claim_v52_daily_mission(mission_key: String) -> Error:
     return _send("v52_daily_mission_claim", "/v52/daily-missions/" + mission_key + "/claim", HTTPClient.METHOD_POST, {}, true)
 
 
+# V73: luxury gang HQ routing, treasury, store, training and gang-only activities.
+func fetch_v73_gang_catalog() -> Error:
+    return _send("v73_gang_catalog", "/v73/gangs/catalog", HTTPClient.METHOD_GET, {}, false)
+
+func enter_v73_gang_hq() -> Error:
+    return _send("v73_gang_hq_enter", "/v73/gangs/hq/enter", HTTPClient.METHOD_POST, {}, true)
+
+func fetch_v73_gang_hq() -> Error:
+    return _send("v73_gang_hq_state", "/v73/gangs/hq", HTTPClient.METHOD_GET, {}, true)
+
+func deposit_v73_gang_vault(amount: int) -> Error:
+    if amount <= 0: return ERR_INVALID_PARAMETER
+    return _send("v73_gang_vault_deposit", "/v73/gangs/vault/deposit", HTTPClient.METHOD_POST, {"amount":amount}, true)
+
+func withdraw_v73_gang_vault(amount: int) -> Error:
+    if amount <= 0: return ERR_INVALID_PARAMETER
+    return _send("v73_gang_vault_withdraw", "/v73/gangs/vault/withdraw", HTTPClient.METHOD_POST, {"amount":amount}, true)
+
+func purchase_v73_gang_item(item_key: String, quantity: int = 1) -> Error:
+    if item_key.strip_edges().is_empty() or quantity < 1 or quantity > 10: return ERR_INVALID_PARAMETER
+    return _send("v81_store_purchase", "/v81/gangs/store/purchase", HTTPClient.METHOD_POST, {"item_key":item_key.strip_edges(),"quantity":quantity}, true)
+
+func start_v73_gang_training() -> Error:
+    return _send("v73_gang_training_start", "/v73/gangs/training/start", HTTPClient.METHOD_POST, {}, true)
+
+func complete_v73_gang_training(training_id: int) -> Error:
+    if training_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v73_gang_training_complete", "/v73/gangs/training/" + str(training_id) + "/complete", HTTPClient.METHOD_POST, {}, true)
+
+func start_v73_gang_activity(activity_key: String) -> Error:
+    if not activity_key in ["industrial", "smuggling", "resources"]: return ERR_INVALID_PARAMETER
+    return _send("v73_gang_activity_start", "/v73/gangs/activities/start", HTTPClient.METHOD_POST, {"activity_key":activity_key}, true)
+
+func complete_v73_gang_activity(activity_id: int) -> Error:
+    if activity_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v73_gang_activity_complete", "/v73/gangs/activities/" + str(activity_id) + "/complete", HTTPClient.METHOD_POST, {}, true)
+
+func complete_v73_gang_activity_objective(activity_id: int, objective_key: String) -> Error:
+    if activity_id <= 0 or objective_key.strip_edges().is_empty(): return ERR_INVALID_PARAMETER
+    return _send("v73_gang_activity_objective", "/v73/gangs/activities/" + str(activity_id) + "/objectives/" + objective_key.uri_encode() + "/complete", HTTPClient.METHOD_POST, {}, true)
+
+func claim_v73_gang_daily_reward() -> Error:
+    return _send("v73_gang_daily_claim", "/v73/gangs/daily/claim", HTTPClient.METHOD_POST, {}, true)
+
+func fetch_v73_gang_leaderboards() -> Error:
+    return _send("v73_gang_leaderboards", "/v73/gangs/leaderboards", HTTPClient.METHOD_GET, {}, true)
+
+func fetch_v73_gang_individual_leaderboards() -> Error:
+    return _send("v73_gang_individual_leaderboards", "/v73/gangs/leaderboards/individuals", HTTPClient.METHOD_GET, {}, true)
+
+# V76: server-authorized gang CCTV, patrol assignment and HQ lockdown.
+func fetch_v76_gang_security() -> Error:
+    return _send("v76_gang_security_state", "/v76/gangs/security", HTTPClient.METHOD_GET, {}, true)
+
+func view_v76_gang_camera(camera_key: String) -> Error:
+    if not camera_key in ["gate_west", "gate_east", "perimeter_north", "garage"]:
+        return ERR_INVALID_PARAMETER
+    return _send("v76_gang_camera_view", "/v76/gangs/security/cameras/" + camera_key + "/view", HTTPClient.METHOD_POST, {}, true)
+
+func configure_v76_gang_camera(camera_key: String, enabled: bool, pan: float, tilt: float, fov: float) -> Error:
+    if not camera_key in ["gate_west", "gate_east", "perimeter_north", "garage"]:
+        return ERR_INVALID_PARAMETER
+    if pan < -180.0 or pan > 180.0 or tilt < -35.0 or tilt > 35.0 or fov < 35.0 or fov > 90.0:
+        return ERR_INVALID_PARAMETER
+    return _send("v76_gang_camera_config", "/v76/gangs/security/cameras/" + camera_key,
+        HTTPClient.METHOD_PATCH, {"enabled":enabled,"pan":pan,"tilt":tilt,"fov":fov}, true)
+
+func assign_v76_gang_patrol(guard_key: String, route_key: String, status: String = "active") -> Error:
+    if not guard_key in ["gate", "perimeter"] or not route_key in ["entrance", "perimeter", "garage", "stationary"] or not status in ["active", "paused"]:
+        return ERR_INVALID_PARAMETER
+    return _send("v76_gang_patrol_assignment", "/v76/gangs/security/guards/" + guard_key + "/patrol",
+        HTTPClient.METHOD_PATCH, {"route_key":route_key,"status":status}, true)
+
+func set_v76_gang_lockdown(enabled: bool) -> Error:
+    return _send("v76_gang_lockdown", "/v76/gangs/security/lockdown",
+        HTTPClient.METHOD_POST, {"enabled":enabled}, true)
+
+func fetch_v76_gang_security_events() -> Error:
+    return _send("v76_gang_security_events", "/v76/gangs/security/events?limit=50", HTTPClient.METHOD_GET, {}, true)
+
+# V77: weekly gang season standings and server-side prize claims.
+func fetch_v77_gang_season() -> Error:
+    return _send("v77_gang_season_state", "/v77/gangs/season", HTTPClient.METHOD_GET, {}, true)
+
+func claim_v77_gang_season_prize() -> Error:
+    return _send("v77_gang_season_claim", "/v77/gangs/season/claim", HTTPClient.METHOD_POST, {}, true)
+
+# V77: bilateral gang diplomacy controls.
+func fetch_v77_gang_diplomacy() -> Error:
+    return _send("v77_gang_diplomacy", "/v77/gangs/diplomacy", HTTPClient.METHOD_GET, {}, true)
+
+func propose_v77_gang_alliance(target_gang_id: int) -> Error:
+    if target_gang_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v77_gang_alliance_propose", "/v77/gangs/alliances/propose", HTTPClient.METHOD_POST, {"target_gang_id":target_gang_id}, true)
+
+func accept_v77_gang_alliance(alliance_id: int) -> Error:
+    if alliance_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v77_gang_alliance_accept", "/v77/gangs/alliances/" + str(alliance_id) + "/accept", HTTPClient.METHOD_POST, {}, true)
+
+func end_v77_gang_alliance(alliance_id: int) -> Error:
+    if alliance_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v77_gang_alliance_end", "/v77/gangs/alliances/" + str(alliance_id) + "/end", HTTPClient.METHOD_POST, {}, true)
+
+func propose_v77_gang_war(target_gang_id: int) -> Error:
+    if target_gang_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v77_gang_war_propose", "/v77/gangs/wars/propose", HTTPClient.METHOD_POST, {"target_gang_id":target_gang_id}, true)
+
+func accept_v77_gang_war(war_id: int) -> Error:
+    if war_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v77_gang_war_accept", "/v77/gangs/wars/" + str(war_id) + "/accept", HTTPClient.METHOD_POST, {}, true)
+
+func reject_v77_gang_war(war_id: int) -> Error:
+    if war_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v77_gang_war_reject", "/v77/gangs/wars/" + str(war_id) + "/reject", HTTPClient.METHOD_POST, {}, true)
+
+# V78: war score is read-only to clients; only the server's verified activity pipeline writes points.
+func fetch_v78_gang_war_score(war_id: int) -> Error:
+    if war_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v78_gang_war_score", "/v78/gangs/wars/" + str(war_id) + "/score", HTTPClient.METHOD_GET, {}, true)
+
+func finalize_v78_gang_war(war_id: int) -> Error:
+    if war_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v78_gang_war_finalize", "/v78/gangs/wars/" + str(war_id) + "/finalize", HTTPClient.METHOD_POST, {}, true)
+
+func fetch_v79_treasury_requests() -> Error:
+    return _send("v79_treasury_list", "/v79/gangs/treasury/requests", HTTPClient.METHOD_GET, {}, true)
+
+func create_v79_treasury_request(amount: int, reason: String) -> Error:
+    if amount <= 0 or amount > 1000000 or reason.strip_edges().length() < 8 or reason.strip_edges().length() > 180:
+        return ERR_INVALID_PARAMETER
+    return _send("v79_treasury_create", "/v79/gangs/treasury/requests", HTTPClient.METHOD_POST,
+        {"amount":amount,"reason":reason.strip_edges()}, true)
+
+func approve_v79_treasury_request(request_id: int) -> Error:
+    if request_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v79_treasury_approve", "/v79/gangs/treasury/approve", HTTPClient.METHOD_POST,
+        {"request_id":request_id}, true)
+
+func cancel_v79_treasury_request(request_id: int) -> Error:
+    if request_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v79_treasury_cancel", "/v79/gangs/treasury/cancel", HTTPClient.METHOD_POST,
+        {"request_id":request_id}, true)
+
+func reject_v79_treasury_request(request_id: int) -> Error:
+    if request_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v79_treasury_reject", "/v79/gangs/treasury/reject", HTTPClient.METHOD_POST,
+        {"request_id":request_id}, true)
+
+# V80: audited membership, invitations, ranks, discipline and audit history.
+func fetch_v80_gang_members() -> Error:
+    return _send("v80_members", "/v80/gangs/members", HTTPClient.METHOD_GET, {}, true)
+
+func fetch_v80_gang_invites() -> Error:
+    return _send("v80_invites", "/v80/gangs/invites", HTTPClient.METHOD_GET, {}, true)
+
+func accept_v80_gang_invite(invite_id: int) -> Error:
+    if invite_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v80_invite_accept", "/v80/gangs/invites/accept", HTTPClient.METHOD_POST, {"invite_id":invite_id}, true)
+
+func decline_v80_gang_invite(invite_id: int) -> Error:
+    if invite_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v80_invite_decline", "/v80/gangs/invites/decline", HTTPClient.METHOD_POST, {"invite_id":invite_id}, true)
+
+func create_v80_gang_invite(account_id: int) -> Error:
+    if account_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v80_invite", "/v80/gangs/invites", HTTPClient.METHOD_POST, {"account_id":account_id}, true)
+
+func set_v80_gang_member_rank(account_id: int, rank: String) -> Error:
+    if account_id <= 0 or not rank in ["deputy", "captain", "coordinator", "warrior", "recruit"]: return ERR_INVALID_PARAMETER
+    return _send("v80_rank", "/v80/gangs/members/rank", HTTPClient.METHOD_POST,
+        {"account_id":account_id,"rank":rank}, true)
+
+func remove_v80_gang_member(account_id: int, reason: String) -> Error:
+    if account_id <= 0 or reason.strip_edges().length() < 8 or reason.strip_edges().length() > 180: return ERR_INVALID_PARAMETER
+    return _send("v80_remove", "/v80/gangs/members/remove", HTTPClient.METHOD_POST,
+        {"account_id":account_id,"reason":reason.strip_edges()}, true)
+
+func warn_v80_gang_member(account_id: int, reason: String) -> Error:
+    if account_id <= 0 or reason.strip_edges().length() < 8 or reason.strip_edges().length() > 180: return ERR_INVALID_PARAMETER
+    return _send("v80_warning", "/v80/gangs/members/warnings", HTTPClient.METHOD_POST,
+        {"account_id":account_id,"reason":reason.strip_edges()}, true)
+
+func clear_v80_gang_warning(warning_id: int, reason: String) -> Error:
+    if warning_id <= 0 or reason.strip_edges().length() < 8 or reason.strip_edges().length() > 180: return ERR_INVALID_PARAMETER
+    return _send("v80_warning_clear", "/v80/gangs/members/warnings/clear", HTTPClient.METHOD_POST,
+        {"warning_id":warning_id,"reason":reason.strip_edges()}, true)
+
+func leave_v80_gang(reason: String) -> Error:
+    if reason.strip_edges().length() < 8 or reason.strip_edges().length() > 180: return ERR_INVALID_PARAMETER
+    return _send("v80_leave", "/v80/gangs/leave", HTTPClient.METHOD_POST, {"reason":reason.strip_edges()}, true)
+
+func fetch_v80_gang_audit(limit: int = 50) -> Error:
+    return _send("v80_audit", "/v80/gangs/audit?limit=" + str(clampi(limit, 1, 100)), HTTPClient.METHOD_GET, {}, true)
+
+
+func fetch_v73_gang_active_activity() -> Error:
+    return _send("v73_gang_active_activity", "/v73/gangs/activities/active", HTTPClient.METHOD_GET, {}, true)
+
+# Backward-compatible method name; all rank changes now use audited V80 authority.
+func change_v73_gang_rank(account_id: int, rank: String) -> Error:
+    return set_v80_gang_member_rank(account_id, rank)
+
+
 # V53 player-owned businesses and staff management.
 
 
@@ -1633,3 +1838,100 @@ func fetch_v53_public_businesses() -> Error:
 
 func fetch_v53_business_locations() -> Error:
     return _send("v53_business_locations", "/v53/businesses/locations", HTTPClient.METHOD_GET, {}, true)
+
+# V81 gang assets, location-aware storage custody and contributed fleet.
+func fetch_v81_gang_assets() -> Error:
+    return _send("v81_assets", "/v81/gangs/assets", HTTPClient.METHOD_GET, {}, true)
+
+func fetch_v81_asset_movements(limit: int = 50) -> Error:
+    return _send("v81_movements", "/v81/gangs/assets/movements?limit=" + str(clampi(limit, 1, 100)), HTTPClient.METHOD_GET, {}, true)
+
+func transfer_v81_storage(item_key: String, quantity: int, source: String, destination: String, reason: String) -> Error:
+    if item_key.strip_edges().is_empty() or quantity < 1 or quantity > 500 or source == destination or reason.strip_edges().length() < 8:
+        return ERR_INVALID_PARAMETER
+    if not ["vault","armory","garage","field_depot"].has(source) or not ["vault","armory","garage","field_depot"].has(destination):
+        return ERR_INVALID_PARAMETER
+    return _send("v81_storage_transfer", "/v81/gangs/storage/transfer", HTTPClient.METHOD_POST,
+        {"item_key":item_key,"quantity":quantity,"source":source,"destination":destination,"reason":reason.strip_edges()}, true)
+
+func issue_v81_storage(item_key: String, quantity: int, account_id: int, location: String, reason: String) -> Error:
+    if item_key.strip_edges().is_empty() or quantity < 1 or quantity > 100 or account_id <= 0 or reason.strip_edges().length() < 8:
+        return ERR_INVALID_PARAMETER
+    return _send("v81_storage_issue", "/v81/gangs/storage/issue", HTTPClient.METHOD_POST,
+        {"item_key":item_key,"quantity":quantity,"account_id":account_id,"location":location,"reason":reason.strip_edges()}, true)
+
+func return_v81_storage(item_key: String, quantity: int, reason: String) -> Error:
+    if item_key.strip_edges().is_empty() or quantity < 1 or quantity > 100 or reason.strip_edges().length() < 8:
+        return ERR_INVALID_PARAMETER
+    return _send("v81_storage_return", "/v81/gangs/storage/return", HTTPClient.METHOD_POST,
+        {"item_key":item_key,"quantity":quantity,"reason":reason.strip_edges()}, true)
+
+func register_v81_fleet_vehicle(vehicle_id: int, note: String = "") -> Error:
+    if vehicle_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v81_fleet_register", "/v81/gangs/fleet/register", HTTPClient.METHOD_POST,
+        {"vehicle_id":vehicle_id,"note":note}, true)
+
+func set_v81_fleet_status(vehicle_id: int, status: String, reason: String) -> Error:
+    if vehicle_id <= 0 or not ["available","maintenance"].has(status) or reason.strip_edges().length() < 8:
+        return ERR_INVALID_PARAMETER
+    return _send("v81_fleet_status", "/v81/gangs/fleet/status", HTTPClient.METHOD_POST,
+        {"vehicle_id":vehicle_id,"status":status,"reason":reason.strip_edges()}, true)
+
+func withdraw_v81_fleet_vehicle(vehicle_id: int, reason: String) -> Error:
+    if vehicle_id <= 0 or reason.strip_edges().length() < 8: return ERR_INVALID_PARAMETER
+    return _send("v81_fleet_withdraw", "/v81/gangs/fleet/withdraw", HTTPClient.METHOD_POST,
+        {"vehicle_id":vehicle_id,"reason":reason.strip_edges()}, true)
+
+func reclaim_v81_storage(item_key: String, quantity: int, account_id: int, reason: String) -> Error:
+    if item_key.strip_edges().is_empty() or quantity < 1 or quantity > 100 or account_id <= 0 or reason.strip_edges().length() < 8:
+        return ERR_INVALID_PARAMETER
+    return _send("v81_storage_reclaim", "/v81/gangs/storage/reclaim", HTTPClient.METHOD_POST,
+        {"item_key":item_key,"quantity":quantity,"account_id":account_id,"reason":reason.strip_edges()}, true)
+
+
+# V82 gang fleet access grants and dispatch reservations.
+func fetch_v82_fleet_access() -> Error:
+    return _send("v82_fleet_access", "/v82/gangs/fleet/access", HTTPClient.METHOD_GET, {}, true)
+
+func grant_v82_fleet_access(vehicle_id: int, account_id: int, note: String = "") -> Error:
+    if vehicle_id <= 0 or account_id <= 0:
+        return ERR_INVALID_PARAMETER
+    return _send("v82_fleet_access_grant", "/v82/gangs/fleet/access/grant", HTTPClient.METHOD_POST,
+        {"vehicle_id":vehicle_id,"account_id":account_id,"note":note.strip_edges()}, true)
+
+func revoke_v82_fleet_access(key_id: int, reason: String) -> Error:
+    if key_id <= 0 or reason.strip_edges().length() < 8:
+        return ERR_INVALID_PARAMETER
+    return _send("v82_fleet_access_revoke", "/v82/gangs/fleet/access/revoke", HTTPClient.METHOD_POST,
+        {"key_id":key_id,"reason":reason.strip_edges()}, true)
+
+func book_v82_fleet_vehicle(vehicle_id: int) -> Error:
+    if vehicle_id <= 0:
+        return ERR_INVALID_PARAMETER
+    return _send("v82_fleet_book", "/v82/gangs/fleet/book", HTTPClient.METHOD_POST,
+        {"vehicle_id":vehicle_id}, true)
+
+func confirm_v82_fleet_handover(booking_id: int, reason: String = "") -> Error:
+    if booking_id <= 0:
+        return ERR_INVALID_PARAMETER
+    return _send("v82_fleet_handover", "/v82/gangs/fleet/handover-confirm", HTTPClient.METHOD_POST,
+        {"booking_id":booking_id,"reason":reason.strip_edges()}, true)
+
+func release_v82_fleet_booking(booking_id: int, reason: String = "") -> Error:
+    if booking_id <= 0:
+        return ERR_INVALID_PARAMETER
+    return _send("v82_fleet_release", "/v82/gangs/fleet/release", HTTPClient.METHOD_POST,
+        {"booking_id":booking_id,"reason":reason.strip_edges()}, true)
+
+
+# V83 shared gang vehicle driving lease; owner-only financial/title routes remain unchanged.
+func revoke_v83_shared_driver(vehicle_id: int, reason: String) -> Error:
+    if vehicle_id <= 0 or reason.strip_edges().length() < 8:
+        return ERR_INVALID_PARAMETER
+    return _send("v83_driver_revoke", "/v83/gangs/fleet/driver/revoke", HTTPClient.METHOD_POST,
+        {"vehicle_id":vehicle_id,"reason":reason.strip_edges()}, true)
+
+func fetch_v83_active_driver(vehicle_id: int) -> Error:
+    if vehicle_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v83_driver_active", "/v83/gangs/fleet/driver/active?vehicle_id=%d" % vehicle_id,
+        HTTPClient.METHOD_GET, {}, true)

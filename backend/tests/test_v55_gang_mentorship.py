@@ -24,14 +24,14 @@ def setup_gang(suffix):
     mentor_id, mentor = register(f"mentor-{suffix}-v55@test.invalid", "Mentor")
     mentee_id, mentee = register(f"mentee-{suffix}-v55@test.invalid", "Mentee")
     assert client.post("/v24/gangs", headers=leader, json={"name":f"V55 Mentors {suffix}","tag":"M" + suffix.upper()}).status_code == 200
-    invite = client.post("/v24/gangs/invites", headers=leader, json={"account_id":mentor_id})
+    invite = client.post("/v80/gangs/invites", headers=leader, json={"account_id":mentor_id})
     assert invite.status_code == 200, invite.text
-    invite_id = client.get("/v24/gangs/invites", headers=mentor).json()[0]["id"]
-    assert client.post("/v24/gangs/invites/accept", headers=mentor, json={"invite_id":invite_id}).status_code == 200
-    invite = client.post("/v24/gangs/invites", headers=leader, json={"account_id":mentee_id})
+    invite_id = client.get("/v80/gangs/invites", headers=mentor).json()["invites"][0]["id"]
+    assert client.post("/v80/gangs/invites/accept", headers=mentor, json={"invite_id":invite_id}).status_code == 200
+    invite = client.post("/v80/gangs/invites", headers=leader, json={"account_id":mentee_id})
     assert invite.status_code == 200, invite.text
-    invite_id = client.get("/v24/gangs/invites", headers=mentee).json()[0]["id"]
-    assert client.post("/v24/gangs/invites/accept", headers=mentee, json={"invite_id":invite_id}).status_code == 200
+    invite_id = client.get("/v80/gangs/invites", headers=mentee).json()["invites"][0]["id"]
+    assert client.post("/v80/gangs/invites/accept", headers=mentee, json={"invite_id":invite_id}).status_code == 200
     with SessionLocal() as db:
         db.execute(__import__("sqlalchemy").text("UPDATE v24_gang_members SET rank='officer' WHERE account_id=:a"), {"a":mentor_id})
         db.commit()
