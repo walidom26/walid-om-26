@@ -395,7 +395,7 @@ def install(app, ns):
         if not gang:
             raise HTTPException(403, "عضوية عصابة فعالة مطلوبة")
         gang_rank = {"member": 10, "officer": 11, "deputy": 12, "leader": 13}.get(str(gang["rank"]), 0)
-        if gang_rank not in {10, 11, 12, 13}:
+        if gang_rank not in {11, 12, 13}:
             raise HTTPException(403, "رتبتك لا تسمح بدعوة أعضاء جدد")
         target = db.get(Account, data.target_account_id)
         if not target:
@@ -453,7 +453,7 @@ def install(app, ns):
             inviter = db.execute(text(
                 "SELECT rank FROM v24_gang_members WHERE account_id=:aid AND gang_id=:gid AND active=1"
             ), {"aid": invite["inviter_id"], "gid": invite["gang_id"]}).mappings().first()
-            if not inviter or str(inviter["rank"]) not in {"member", "officer", "deputy", "leader"}:
+            if not inviter or str(inviter["rank"]) not in {"officer", "deputy", "leader"}:
                 raise HTTPException(403, "لم تعد الدعوة صالحة؛ صلاحية الداعي تغيرت")
             inactive_membership = db.execute(text(
                 "SELECT account_id FROM v24_gang_members WHERE account_id=:aid LIMIT 1"
