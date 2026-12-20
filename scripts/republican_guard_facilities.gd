@@ -52,7 +52,7 @@ static func build_headquarters(root: Node3D, offset: Vector3) -> Array[Dictionar
     INTERIOR_FURNITURE.decorate_faction(root, "republican_guard", offset)
     return points
 static func _add_separate_custody_wings(root: Node3D, offset: Vector3) -> void:
-    # Two physically separated holding wings on the ground floor: civilian and government custody.
+    # Exactly two physical holding cells on the ground floor: one civilian and one government.
     for wing in range(2):
         var center_x := -9.2 if wing == 0 else 9.2
         var wing_color := Color(0.34,0.39,0.38) if wing == 0 else Color(0.34,0.36,0.43)
@@ -78,8 +78,8 @@ static func _add_separate_custody_wings(root: Node3D, offset: Vector3) -> void:
                 front_bar_count += 1
         if front_bar_count != 15:
             push_error("[GuardFacilities] %s custody frontage expected 15 bars, built %d" % [wing_name, front_bar_count])
-        _box(root, wing_name + "CustodyCellBench", offset + Vector3(center_x - 3.0,0.65,-12.8), Vector3(3.8,0.7,0.9), Color(0.22,0.25,0.25), false)
-        _box(root, wing_name + "CustodyCellBench", offset + Vector3(center_x + 3.0,0.65,-12.8), Vector3(3.8,0.7,0.9), Color(0.22,0.25,0.25), false)
+        _box(root, wing_name + "CustodyCellBenchLeft", offset + Vector3(center_x - 3.2,0.65,-12.8), Vector3(1.8,0.7,0.9), Color(0.22,0.25,0.25), false)
+        _box(root, wing_name + "CustodyCellBenchRight", offset + Vector3(center_x + 3.2,0.65,-12.8), Vector3(1.8,0.7,0.9), Color(0.22,0.25,0.25), false)
         _label(root, offset + Vector3(center_x,2.7,-13.2), "حجز مدني" if wing == 0 else "حجز حكومي", 18, Color(0.96,0.88,0.67))
 
 

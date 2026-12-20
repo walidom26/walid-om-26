@@ -1037,9 +1037,15 @@ func _create_sidewalk_collision() -> void:
 
 
 func _setup_materials() -> void:
-	_materials[ASPHALT] = _surface_material("Asphalt012", Color(0.32, 0.34, 0.36), 0.95)
-	_materials[CONCRETE] = _surface_material("Concrete034", Color(0.55, 0.54, 0.50), 0.92)
-	_materials[STONE] = _surface_material("PavingStones138", Color(0.86, 0.82, 0.74), 0.88)
+	_materials[ASPHALT] = _load_pbr_material_or_fallback(
+		"res://assets/materials/external/polyhaven/asphalt_01.tres",
+		_surface_material("Asphalt012", Color(0.32, 0.34, 0.36), 0.95))
+	_materials[CONCRETE] = _load_pbr_material_or_fallback(
+		"res://assets/materials/external/polyhaven/concrete_tile_facade.tres",
+		_surface_material("Concrete034", Color(0.55, 0.54, 0.50), 0.92))
+	_materials[STONE] = _load_pbr_material_or_fallback(
+		"res://assets/materials/external/polyhaven/pavement_02.tres",
+		_surface_material("PavingStones138", Color(0.86, 0.82, 0.74), 0.88))
 	_materials[GRASS] = _surface_material("Grass004", Color(0.34, 0.42, 0.28), 1.0)
 	_materials[SAND] = _surface_material_from_paths(
 		"res://assets/models/submitted_materials/expanded_kenney_buildings/fps-buildings-env-kit-main/environment/ground-textures/ambientcg/Ground037_2K-JPG/Ground037_2K-JPG_Color.jpg",
@@ -1059,6 +1065,22 @@ func _setup_materials() -> void:
 	_materials["traffic_sign_blue"] = _colored_material(Color("#174a72"), 0.08, 0.52)
 	_materials["traffic_stop_reflector"] = _colored_material(Color("#f4e8bd"), 0.05, 0.28)
 	_materials["tactile_warning"] = _colored_material(Color("#d9b45e"), 0.04, 0.82)
+
+
+func _load_pbr_material_or_fallback(resource_path: String,
+		fallback: StandardMaterial3D) -> StandardMaterial3D:
+	if not ResourceLoader.exists(resource_path):
+		return fallback
+	var loaded := load(resource_path) as StandardMaterial3D
+	if loaded == null:
+		push_warning("Premium PBR material could not be loaded: %s" % resource_path)
+		return fallback
+	loaded.uv1_triplanar = true
+	loaded.uv1_scale = Vector3(0.14, 0.14, 0.14)
+	loaded.uv1_triplanar_sharpness = 0.62
+	loaded.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	loaded.normal_scale = 0.55
+	return loaded
 
 
 func _surface_material(texture_id: String, tint: Color, roughness_value: float) -> StandardMaterial3D:

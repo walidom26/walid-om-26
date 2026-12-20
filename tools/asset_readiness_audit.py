@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import struct
+import sys
 import zlib
 from pathlib import Path
 
@@ -241,10 +242,29 @@ def build_report(root: Path = ROOT) -> dict:
     }
 
 
+def audit_exit_code(report: dict) -> int:
+    """Fail CI when required production asset categories are absent or payloads are invalid."""
+    return 1 if report["invalid_or_unhydrated_count"] or report["missing_categories"] else 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", default="build/asset_readiness_report.json")
     args = parser.parse_args()
+    # Asset readiness runs after importing the declared free CC0 source packs.
+    # Keep this in the audit entry point so every CI job audits the same hydrated payload.
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    try:
+        from tools.fetch_premium_world_assets import install as install_premium_world_assets
+        intake = install_premium_world_assets()
+        print(
+            "Premium CC0 intake verified: "
+            f"{len(intake['models'])} models, {len(intake['textures'])} PBR maps, 1 environment map."
+        )
+    except Exception as exc:
+        print(f"Premium CC0 asset intake failed: {exc}")
+        return 2
     report = build_report()
     output = ROOT / args.output
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -258,9 +278,9 @@ def main() -> int:
     if report["invalid_or_unhydrated"]:
         for item in report["invalid_or_unhydrated"][:30]:
             print(f"FAIL: {item['path']}: {item['error']}")
-    # Missing categories are reported as an honest gap; malformed or unhydrated
-    # files fail CI. Production readiness is deliberately never inferred here.
-    return 1 if report["invalid_or_unhydrated_count"] else 0
+    # Required category gaps and malformed/unhydrated payloads both fail CI.
+    # This is an asset-integrity gate, not a production-readiness certification.
+    return audit_exit_code(report)
 
 
 if __name__ == "__main__":

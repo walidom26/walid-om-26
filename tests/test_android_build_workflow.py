@@ -9,6 +9,12 @@ class AndroidBuildWorkflowTests(unittest.TestCase):
     def setUpClass(cls):
         cls.workflow = (ROOT / ".github/workflows/android-build.yml").read_text(encoding="utf-8")
 
+    def test_premium_cc0_assets_are_fetched_before_godot_content_export(self):
+        intake = self.workflow.index("Fetch and verify premium CC0 vehicles, architecture, street detail, PBR and HDRI assets")
+        pck_export = self.workflow.index("Export standalone Android content PCK for delivery validation")
+        self.assertLess(intake, pck_export)
+        self.assertIn("python tools/fetch_premium_world_assets.py", self.workflow)
+
     def test_template_version_marker_matches_godot_full_config(self):
         self.assertIn("template_version='4.7.2.stable'", self.workflow)
         self.assertIn('version_dir="$HOME/.local/share/godot/export_templates/$template_version"', self.workflow)
@@ -21,6 +27,8 @@ class AndroidBuildWorkflowTests(unittest.TestCase):
         self.assertIn("test -f android/build/build.gradle", self.workflow)
         self.assertIn("test -f android/build/gradlew", self.workflow)
         self.assertIn("test -s android/.build_version", self.workflow)
+        self.assertIn("Configure resilient Maven Central mirror for Android Gradle", self.workflow)
+        self.assertIn("python3 tools/configure_gradle_maven_mirror.py android/build", self.workflow)
 
     def test_generated_android_gradle_assets_are_moved_before_godot_scans(self):
         isolate = self.workflow.index("Isolate generated Android Gradle assets from Godot project scans")
@@ -37,10 +45,21 @@ class AndroidBuildWorkflowTests(unittest.TestCase):
         self.assertIn("Run Android export and LiveKit configuration tests", self.workflow)
         for test_file in (
             "tests/test_android_build_workflow.py",
+            "tests/test_gradle_maven_mirror.py",
             "tests/test_android_export_profile.py",
             "tests/test_godot_livekit_extension_config.py",
         ):
             self.assertIn(f"python3 {test_file}", self.workflow)
+
+    def test_signed_manifest_key_is_embedded_before_android_export(self):
+        key_step = self.workflow.index("Generate build-scoped RSA key for signed content manifests")
+        export_step = self.workflow.index("Export Android debug APK")
+        manifest_step = self.workflow.index("Create resumable in-app content release chunks and manifest")
+        self.assertLess(key_step, export_step)
+        self.assertLess(export_step, manifest_step)
+        self.assertIn("openssl genpkey -algorithm RSA", self.workflow)
+        self.assertIn("content_manifest_public_key_pem=", self.workflow)
+        self.assertIn('--signing-key "$WISE_CITY_MANIFEST_SIGNING_KEY"', self.workflow)
 
     def test_android_export_retries_once_after_transient_dependency_throttling(self):
         self.assertIn("id: android_export_attempt_1", self.workflow)
