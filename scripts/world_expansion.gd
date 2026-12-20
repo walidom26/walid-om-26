@@ -2403,7 +2403,8 @@ func _create_onestate_capture_points() -> void:
 		area.set_meta("control_point_id", "onestate_capture_" + zone_id)
 		area.set_meta("capture_zone_id", zone_id)
 		area.set_meta("control_point_name", str(config["name"]))
-		area.set_meta("capture_mode", "server_authoritative_faction_control")
+		area.set_meta("capture_mode", "onestate_style_faction_control")
+		area.set_meta("capture_authority", "server_authoritative")
 		area.set_meta("combat_policy", "pvp_when_contested")
 		area.set_meta("combat_state_authority", "server_required")
 		area.set_meta("capture_radius_m", float(config["radius"]))
@@ -2425,6 +2426,20 @@ func _create_onestate_capture_points() -> void:
 		area.add_child(shape)
 		add_child(area)
 		_create_capture_zone_boundary(area, zone_id, float(config["radius"]), float(config["combat_diameter"]) * 0.5)
+		var public_marker := MeshInstance3D.new()
+		public_marker.name = "OneStateCaptureMarker_" + str(area.get_meta("control_point_id"))
+		public_marker.position = center + Vector3(0.0, 0.22, 0.0)
+		var public_ring := TorusMesh.new()
+		public_ring.inner_radius = 84.2
+		public_ring.outer_radius = 85.0
+		public_ring.rings = 8
+		public_ring.ring_segments = 128
+		public_marker.mesh = public_ring
+		public_marker.material_override = _colored_material(Color("#D4AF37"), 0.16, 0.36)
+		var public_ring_material := public_marker.material_override as StandardMaterial3D
+		public_ring_material.emission_enabled = true
+		public_ring_material.emission = Color("#9b742b")
+		add_child(public_marker)
 		var label := Label3D.new()
 		label.name = "CaptureZoneLabel_" + zone_id
 		label.text = str(config["name"])
@@ -2462,7 +2477,6 @@ func _create_gang_influence_points() -> void:
 		marker.name = "GangInfluence_" + str(point["id"])
 		marker.position = point["position"]
 		marker.add_to_group("gang_influence_points")
-		marker.add_to_group("gang_territory")
 		marker.set_meta("territory_key", str(point["id"]))
 		marker.set_meta("territory_system", "gang_influence_only")
 		marker.set_meta("public_capture_point", false)
