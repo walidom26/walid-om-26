@@ -6222,6 +6222,11 @@ def rp_emergency_history(incident_id: int, account: Account = Depends(current_ac
         "medical_care": [{"treatment": c.treatment, "patient_id": c.patient_id, "medic_id": c.medic_id, "health_before": c.health_before, "health_after": c.health_after, "created_at": c.created_at} for c in care],
     }
 
+# V23 official faction operations must be installed before V29/V40 consume its catalog.
+from . import factions_v23 as _factions_v23
+_factions_v23.install(app, globals())
+Base.metadata.create_all(engine)
+
 # V28.5 additive civic identity, driver licensing, vehicle registration and police road checks.
 from app.v28_civic import register_v28
 register_v28(app, engine, current_account, db_dep, Profile, WalletTransaction, FactionMembership, OwnedVehicle)
@@ -6254,7 +6259,7 @@ register_v41(app, {"Account": Account, "Profile": Profile, "FactionMembership": 
 from app.faction_command_v42 import register_v42
 register_v42(app, {"Account": Account, "Profile": Profile, "FactionMembership": FactionMembership,
                    "FactionMemberUnit": FactionMemberUnit, "FactionActionLog": FactionActionLog,
-                   "current_account": current_account, "db_dep": db_dep, "engine": engine})
+                   "FactionLeave": FactionLeave, "current_account": current_account, "db_dep": db_dep, "engine": engine})
 
 
 # V50: city challenge registration and server-side run lifecycle.
