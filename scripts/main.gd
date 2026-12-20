@@ -5582,7 +5582,7 @@ func _on_world_protocol_notice(kind: String, payload: Dictionary) -> void:
     elif kind == "rp_faction_invite_notice":
         ApiClient.fetch_rp_pending_faction_invites()
     elif kind == "rp_faction_invite_response":
-        _set_status("رد اللاعب على دعوة الفصيل: " + ("قبل الانضمام إلى " + str(payload.get("faction_id", "الفصيل")) if bool(payload.get("accepted", false)) else "رفض الدعوة"))
+        _set_status("رد اللاعب على دعوة الفصيل: " + ("قبل بدء إجراءات التوظيف في " + str(payload.get("faction_id", "الفصيل")) + "؛ العضوية بعد اجتياز المقابلة الصوتية." if bool(payload.get("accepted", false)) else "رفض الدعوة"))
     elif kind == "rp_medical_sale_notice":
         ApiClient.fetch_rp_pending_medical_sales()
     elif kind == "rp_medical_sale_response":
