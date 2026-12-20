@@ -500,7 +500,7 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
 
     @app.get("/v73/gangs/leaderboards")
     def v73_leaderboards(account=Depends(current_account), db=Depends(db_dep)):
-        require_gang(db, account.id)
+        gang = require_gang(db, account.id)
         rows = db.execute(text("""SELECT g.id,g.name,g.tag,e.cash,e.diamonds,e.influence,
             (SELECT COUNT(*) FROM v24_gang_members m
                 JOIN accounts member_account ON member_account.id=m.account_id
@@ -508,7 +508,7 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
             FROM v24_gangs g
             JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
             LEFT JOIN v73_gang_economy e ON e.gang_id=g.id
-            WHERE gang_owner.server_id=:server"""), {"server": require_gang(db, account.id)["server_id"]}).mappings().all()
+            WHERE gang_owner.server_id=:server"""), {"server": gang["server_id"]}).mappings().all()
         data = [dict(x) for x in rows]
         return {"gangs_by_influence": sorted(data, key=lambda x: x["influence"] or 0, reverse=True)[:50],
                 "gangs_by_cash": sorted(data, key=lambda x: x["cash"] or 0, reverse=True)[:50],
@@ -517,7 +517,6 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
 
     @app.get("/v73/gangs/leaderboards/individuals")
     def v73_individual_leaderboards(account=Depends(current_account), db=Depends(db_dep)):
-        require_gang(db, account.id)
         gang = require_gang(db, account.id)
         activity = db.execute(text("""SELECT a.account_id,p.display_name,
             COUNT(*) AS completed_activities,COALESCE(SUM(a.influence_reward),0) AS influence,
