@@ -86,7 +86,15 @@ def install(app, ns):
     class DecisionIn(BaseModel):
         accepted: bool
 
-    def _nearby(actor_id: int, target_id: int, radius: float = 12.0):
+    def _nearby(actor_id: int, target_id: int, radius: float = 12.0, db=None):
+        if db is None:
+            raise HTTPException(500, "تعذر التحقق من خادم اللاعبين")
+        actor_account = db.get(Account, actor_id)
+        target_account = db.get(Account, target_id)
+        if not actor_account or not target_account:
+            raise HTTPException(404, "حساب اللاعب غير موجود")
+        if actor_account.server_id != target_account.server_id:
+            raise HTTPException(409, "يجب أن يكون اللاعبان على نفس خادم اللعب")
         actor_session = live_world.by_account.get(actor_id)
         target_session = live_world.by_account.get(target_id)
         actor_pose = live_world.last_pose.get(actor_id)
@@ -131,7 +139,7 @@ def install(app, ns):
         target = db.get(Account, data.target_account_id)
         if not target:
             raise HTTPException(404, "اللاعب غير موجود")
-        _nearby(account.id, target.id)
+        _nearby(account.id, target.id, db=db)
         now = int(__import__("time").time())
         pending = db.scalar(select(RPDocumentRequest).where(
             RPDocumentRequest.requester_id == account.id,
@@ -229,7 +237,7 @@ def install(app, ns):
         target = db.get(Account, data.target_account_id)
         if not target:
             raise HTTPException(404, "اللاعب غير موجود")
-        _nearby(account.id, target.id)
+        _nearby(account.id, target.id, db=db)
         existing = db.get(FactionMembership, target.id)
         if existing:
             raise HTTPException(409, "اللاعب عضو بالفعل في فصيل")
@@ -260,7 +268,7 @@ def install(app, ns):
         target = db.get(Account, data.target_account_id)
         if not target:
             raise HTTPException(404, "المشتري غير موجود")
-        _nearby(account.id, target.id)
+        _nearby(account.id, target.id, db=db)
         stock = db.scalar(select(PlayerItem).where(
             PlayerItem.account_id == account.id, PlayerItem.item_id == data.item_id).with_for_update())
         if not stock or stock.quantity < data.quantity:
@@ -307,7 +315,7 @@ def install(app, ns):
         seller_member = db.get(FactionMembership, row.seller_id)
         if not seller_member or seller_member.faction_id != "ems" or not seller_member.on_duty:
             raise HTTPException(403, "البائع لم يعد على رأس عمله في الإسعاف")
-        _nearby(row.seller_id, account.id)
+        _nearby(row.seller_id, account.id, db=db)
         seller_stock = db.scalar(select(PlayerItem).where(
             PlayerItem.account_id == row.seller_id, PlayerItem.item_id == row.item_id).with_for_update())
         buyer_profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
@@ -391,7 +399,7 @@ def install(app, ns):
         target = db.get(Account, data.target_account_id)
         if not target:
             raise HTTPException(404, "اللاعب غير موجود")
-        _nearby(account.id, target.id)
+        _nearby(account.id, target.id, db=db)
         existing = db.execute(text(
             "SELECT 1 FROM v24_gang_members WHERE account_id=:aid AND active=1 LIMIT 1"
         ), {"aid": target.id}).first()
@@ -489,7 +497,7 @@ def install(app, ns):
         target = db.get(Account, data.target_account_id)
         if not target:
             raise HTTPException(404, "اللاعب غير موجود")
-        distance = _nearby(account.id, target.id)
+        distance = _nearby(account.id, target.id, db=db)
         actor_profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
         attacker_name = actor_profile.display_name if actor_profile else "لاعب عصابة"
         db.execute(text(
