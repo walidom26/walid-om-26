@@ -1,10 +1,10 @@
-import os, tempfile
+import os, tempfile, time
 fd, dbpath = tempfile.mkstemp(suffix=".db"); os.close(fd)
 os.environ["DATABASE_URL"] = "sqlite:///" + dbpath
 os.environ["JWT_SECRET"] = "test-secret-v23-only"
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from app.main import app, SessionLocal, Account, Profile, FactionMembership, FactionMemberUnit, V23FactionAttendance
+from app.main import app, SessionLocal, Account, Profile, FactionMembership, FactionMemberUnit, V23FactionAttendance, live_world
 c = TestClient(app)
 
 def register(email, name):
@@ -64,12 +64,45 @@ assert r.status_code==200,r.text
 lease=c.post("/factions/garage/dispatch",headers=h(police),json={"model_id":"swat_van"})
 assert lease.status_code==200,lease.text
 assert c.post("/factions/garage/return",headers=h(police),json={"lease_token":lease.json()["lease_token"]}).status_code==200
-# A police rank alone cannot issue traffic fines or file investigation evidence outside the relevant unit.
+# Fine actions verify live same-room proximity and push the fine notice to the target.
+class FineTestSocket:
+    async def send_text(self, message):
+        return None
+fine_actor_socket = FineTestSocket()
+fine_target_socket = FineTestSocket()
+live_world.by_account[pid] = ("main", fine_actor_socket)
+live_world.by_account[tid] = ("main", fine_target_socket)
+live_world.last_pose[pid] = (0.0, 0.0, 0.0, time.monotonic(), 1)
+live_world.last_pose[tid] = (2.0, 0.0, 0.0, time.monotonic(), 1)
+# Quick-action fines require public rank 2, but do not force the officer into a traffic sub-unit.
+with SessionLocal() as db:
+    db.get(FactionMembership,pid).rank=2
+    db.get(FactionMemberUnit,pid).unit_id="general"
+    db.commit()
 assert c.post("/police/fines",headers=h(police),json={"target_account_id":tid,"reason":"مخالفة سرعة موثقة","amount":100}).status_code==403
-with SessionLocal() as db: db.get(FactionMemberUnit,pid).unit_id="traffic"; db.commit()
+with SessionLocal() as db:
+    db.get(FactionMembership,pid).rank=3
+    db.commit()
 assert c.post("/police/fines",headers=h(police),json={"target_account_id":tid,"reason":"مخالفة سرعة موثقة","amount":100}).status_code==200
+# Republican Guard receives the same public rank-two fine authority.
+live_world.by_account[gid] = ("main", FineTestSocket())
+live_world.last_pose[gid] = (0.0, 0.0, 0.0, time.monotonic(), 1)
+with SessionLocal() as db:
+    db.get(FactionMembership,gid).rank=2
+    db.commit()
+assert c.post("/police/fines",headers=h(guard),json={"target_account_id":tid,"reason":"مخالفة حرس اختبار","amount":100}).status_code==403
+with SessionLocal() as db:
+    db.get(FactionMembership,gid).rank=3
+    db.commit()
+assert c.post("/police/fines",headers=h(guard),json={"target_account_id":tid,"reason":"مخالفة حرس اختبار","amount":100}).status_code==200
+with SessionLocal() as db:
+    db.get(FactionMembership,gid).rank=14
+    db.commit()
 assert c.post("/v23/police/actions",headers=h(police),json={"action":"evidence","target_account_id":tid,"details":"دليل مروري موثق"}).status_code==403
-with SessionLocal() as db: db.get(FactionMemberUnit,pid).unit_id="investigations"; db.commit()
+with SessionLocal() as db:
+    db.get(FactionMembership,pid).rank=7  # Restore the qualified investigations rank after the fine-permission boundary checks.
+    db.get(FactionMemberUnit,pid).unit_id="investigations"
+    db.commit()
 assert c.post("/v23/police/actions",headers=h(police),json={"action":"evidence","target_account_id":tid,"details":"دليل قضية موثق"}).status_code==200
 # Army base permissions, seeded controlled stock, certified missions and rank-limited withdrawal.
 assert c.get("/v23/army/base/access",headers=h(army)).status_code==200
@@ -111,6 +144,15 @@ intake=c.post("/v23/ems/intake",headers=h(ems),json={"target_account_id":tid,"sy
 assert intake.status_code==200,intake.text
 assert c.post("/v23/ems/treat",headers=h(ems),json={"target_account_id":tid,"details":"إسعاف أولي"}).status_code==403
 pass_course(ems,"ems_first_aid")
+# Model two authenticated players in the same live room with fresh server-owned poses.
+# HTTP position updates are deliberately not used as movement authority.
+room = "main:test-v23-ems"
+ems_socket, target_socket = object(), object()
+live_world.by_account[eid] = (room, ems_socket)
+live_world.by_account[tid] = (room, target_socket)
+pose_time = time.monotonic()
+live_world.last_pose[eid] = (0.0, 0.0, 0.0, pose_time, 1)
+live_world.last_pose[tid] = (1.0, 0.0, 0.0, pose_time, 1)
 treat=c.post("/v23/ems/treat",headers=h(ems),json={"target_account_id":tid,"details":"علاج أولي"})
 assert treat.status_code==200 and treat.json()["health"]>=30,treat.text
 assert c.post("/v23/ems/revive",headers=h(ems),json={"target_account_id":tid}).status_code==403

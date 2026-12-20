@@ -1,0 +1,126 @@
+
+"""V71 quick-action authorization and transaction contract tests."""
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+BACKEND = (ROOT / "backend" / "app" / "quick_actions_v71.py").read_text(encoding="utf-8")
+MAIN = (ROOT / "backend" / "app" / "main.py").read_text(encoding="utf-8")
+MENU = (ROOT / "scripts" / "systems" / "quick_action_menu.gd").read_text(encoding="utf-8")
+CLIENT = (ROOT / "scripts" / "systems" / "api_client.gd").read_text(encoding="utf-8")
+GAME = (ROOT / "scripts" / "main.gd").read_text(encoding="utf-8")
+
+
+def test_document_requests_are_consent_gated_and_limited_to_official_factions():
+    assert '@app.post("/rp/documents/request")' in BACKEND
+    assert '@app.post("/rp/documents/{request_id}/respond")' in BACKEND
+    assert 'member.faction_id not in {"army", "police", "republican_guard"}' in BACKEND
+    assert 'row.status = "accepted" if data.accepted else "declined"' in BACKEND
+    assert 'if data.accepted:' in BACKEND
+    assert 'RPDocumentRequest.requester_id == account.id' in BACKEND
+    assert 'row.status = "delivered"' in BACKEND
+    assert 'profile.email' not in BACKEND
+    assert 'class DocumentRequestIn(TargetIn)' in BACKEND
+    assert 'document_type: str = Field(pattern="^(identity|driving_license|weapon_permit)$")' in BACKEND
+    assert 'class RPDocumentSelection(Base)' in BACKEND
+    assert 'player_licenses WHERE account_id=:aid' in BACKEND
+    assert 'documents["weapon_permit"]' in BACKEND
+
+
+def test_faction_invite_acceptance_requires_v65_recruitment_and_never_creates_membership():
+    assert '@app.post("/rp/faction-invites")' in BACKEND
+    assert '@app.post("/rp/faction-invites/{invite_id}/respond")' in BACKEND
+    assert 'if senior and int(member.rank or 0) < 11:' in BACKEND
+    response_start = BACKEND.index('async def rp_faction_invite_respond')
+    response = BACKEND[response_start:BACKEND.index('@app.post("/rp/gang-invites")', response_start)]
+    assert 'row.status = "accepted" if data.accepted else "declined"' in response
+    assert 'requires_recruitment' in response
+    assert 'sign_at_recruitment_desk_and_complete_voice_interview' in response
+    assert 'FactionMembership(' not in response
+    assert 'passed_voice_interview' not in response
+    assert '"invite_faction", 11' in MENU
+
+
+def test_medical_sales_are_two_party_and_settle_inventory_and_cash():
+    assert '@app.post("/rp/medical-sales")' in BACKEND
+    assert '@app.post("/rp/medical-sales/{sale_id}/respond")' in BACKEND
+    assert 'seller_stock.quantity -= row.quantity' in BACKEND
+    assert 'buyer_stock.quantity += row.quantity' in BACKEND
+    assert 'buyer_profile.cash -= total' in BACKEND
+    assert 'seller_profile.cash += total' in BACKEND
+    assert 'if row.status != "pending" or row.expires_at <= now:' in BACKEND
+    assert 'member = _official_member(account, db, "ems")' in BACKEND
+
+
+def test_guard_permanent_exclusion_and_medical_items_remain_authoritative():
+    assert 'db.get(GuardPermanentExclusion, account.id)' in BACKEND
+    assert 'medical_effects={"medkit":40,"bandage":15,"medicine":25,"pills":10}' in MAIN
+    assert 'if medical.is_down: raise HTTPException(409' in MAIN
+    assert 'medical.health=min(100,medical.health+medical_effects[data.item_id])' in MAIN
+
+
+def test_quick_actions_use_existing_server_fine_and_custody_contracts():
+    assert 'ApiClient.issue_v23_police_fine(target_id' in GAME
+    assert 'ApiClient.transfer_player_to_custody(target_id' in GAME
+    assert 'data.duration_minutes not in {10, 20, 40}' in MAIN
+    assert 'data.duration_minutes not in {5, 10, 20}' in MAIN
+    assert 'func create_rp_medical_sale' in CLIENT
+    assert 'func request_rp_documents' in CLIENT
+
+
+def test_gang_actions_are_server_authoritative_and_rank_mapped():
+    assert '@app.get("/rp/gang-profile")' in BACKEND
+    assert '"member": 10, "officer": 11, "deputy": 12, "leader": 13' in BACKEND
+    assert '@app.post("/rp/gang-invites")' in BACKEND
+    assert '@app.post("/rp/gang-invites/{invite_id}/respond")' in BACKEND
+    assert '_nearby(account.id, target.id, db=db)' in BACKEND
+    assert '@app.post("/rp/gang-threat")' in BACKEND
+    assert '"duration_seconds": 4' in BACKEND
+    assert 'await live_world.notify_account(target.id' in BACKEND
+    assert 'func invite_rp_gang' in CLIENT
+    assert 'func respond_rp_gang_invite' in CLIENT
+    assert 'func threaten_rp_player' in CLIENT
+    assert 'pending_document_type' in GAME
+    assert 'func _show_gang_threat_overlay' in GAME
+    assert 'tween.tween_interval(3.6)' in GAME
+
+
+def test_law_enforcement_rank_thresholds_match_quick_action_rules():
+    assert 'minimum_public_rank=1' in MAIN
+    assert 'minimum_public_rank=2' in MAIN
+    assert 'type":"rp_fine_notice"' in MAIN
+    assert 'type":"chat_message"' in MAIN
+    fine_route = MAIN[MAIN.index('@app.post("/police/fines")'):MAIN.index('@app.get("/police/fines")')]
+    assert '_require_nearby_live_target(actor.id, target.id)' in fine_route
+    assert 'ApiClient.request_rp_documents(target_id, pending_document_type)' in GAME
+    assert 'ApiClient.threaten_rp_player(target_id)' in GAME
+
+
+def test_legacy_gang_invites_do_not_grant_member_rank_invite_authority():
+    invite_start = BACKEND.index("async def rp_gang_invite")
+    invite_end = BACKEND.index('@app.get("/rp/gang-invites/pending")', invite_start)
+    invite_route = BACKEND[invite_start:invite_end]
+    assert 'if gang_rank not in {11, 12, 13}:' in invite_route
+    respond_start = BACKEND.index("async def rp_gang_invite_respond")
+    respond_end = BACKEND.index('@app.get("/rp/gang-profile")', respond_start)
+    respond_route = BACKEND[respond_start:respond_end]
+    assert 'str(inviter["rank"]) not in {"officer", "deputy", "leader"}' in respond_route
+    assert 'str(inviter["rank"]) not in {"member", "officer", "deputy", "leader"}' not in respond_route
+
+
+def test_quick_actions_reject_cross_server_targets_even_when_room_ids_match():
+    assert "def _nearby(actor_id: int, target_id: int, radius: float = 12.0, db=None):" in BACKEND
+    assert "actor_account = db.get(Account, actor_id)" in BACKEND
+    assert "target_account = db.get(Account, target_id)" in BACKEND
+    assert "if actor_account.server_id != target_account.server_id:" in BACKEND
+    assert "يجب أن يكون اللاعبان على نفس خادم اللعب" in BACKEND
+    assert "_nearby(account.id, target.id, db=db)" in BACKEND
+    assert "_nearby(row.seller_id, account.id, db=db)" in BACKEND
+
+
+def test_ems_proximity_rejects_cross_server_accounts_before_room_distance():
+    factions = (ROOT / "backend" / "app" / "factions_v23.py").read_text(encoding="utf-8")
+    assert "def require_nearby_player(actor_id, target_id, radius=12.0, db=None):" in factions
+    assert "actor_account = db.get(Account, actor_id)" in factions
+    assert "target_account = db.get(Account, target_id)" in factions
+    assert "if actor_account.server_id != target_account.server_id:" in factions
+    assert factions.count("require_nearby_player(account.id, data.target_account_id, 12.0, db=db)") == 2

@@ -2529,7 +2529,7 @@ PROPERTY_CATALOG = {
     "villa_01": ("فيلا فاخرة", 240000), "garage_01": ("مرآب خاص", 42000)
 }
 ITEM_CATALOG = {
-    "water": ("ماء", 15), "sandwich": ("شطيرة", 35), "medkit": ("حقيبة إسعاف", 180),
+    "water": ("ماء", 15), "sandwich": ("شطيرة", 35), "medkit": ("حقيبة إسعاف", 180), "medicine": ("دواء", 120), "pills": ("حبوب علاجية", 90),
     "repair_kit": ("عدة إصلاح", 250), "phone": ("هاتف", 500),
     "bandage": ("ضماد", 25), "metal_scrap": ("خردة معدنية", 30),
     "toolbox": ("صندوق أدوات", 120), "bread": ("خبز", 12)
@@ -4396,15 +4396,40 @@ def return_faction_vehicle(data:LeaseTokenIn,account:Account=Depends(current_acc
 def use_inventory_item(data:UseItemIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     db.scalar(select(Account).where(Account.id==account.id).with_for_update())
     effects={"water":(0,35),"soda":(0,25),"sandwich":(30,5),"burger":(40,0),"meal":(50,20)}
-    if data.item_id not in effects: raise HTTPException(400,"This item cannot be consumed")
+    medical_effects={"medkit":40,"bandage":15,"medicine":25,"pills":10}
+    if data.item_id not in effects and data.item_id not in medical_effects:
+        raise HTTPException(400,"This item cannot be consumed")
     item=db.scalar(select(PlayerItem).where(PlayerItem.account_id==account.id,PlayerItem.item_id==data.item_id).with_for_update())
-    if not item or item.quantity<=0: raise HTTPException(404,"Item not in inventory")
-    needs=db.scalar(select(PlayerNeeds).where(PlayerNeeds.account_id==account.id).with_for_update())
-    if not needs: needs=PlayerNeeds(account_id=account.id,last_update=int(time.time())); db.add(needs)
-    hunger,thirst=effects[data.item_id]; needs.hunger=min(100,needs.hunger+hunger); needs.thirst=min(100,needs.thirst+thirst); needs.last_update=int(time.time())
+    if not item or item.quantity<=0:
+        raise HTTPException(404,"Item not in inventory")
+    health_value = None
+    hunger_value = None
+    thirst_value = None
+    if data.item_id in effects:
+        needs=db.scalar(select(PlayerNeeds).where(PlayerNeeds.account_id==account.id).with_for_update())
+        if not needs:
+            needs=PlayerNeeds(account_id=account.id,hunger=100,thirst=100,last_update=int(time.time()))
+            db.add(needs)
+        hunger,thirst=effects[data.item_id]
+        needs.hunger=min(100,needs.hunger+hunger)
+        needs.thirst=min(100,needs.thirst+thirst)
+        needs.last_update=int(time.time())
+        hunger_value,thirst_value=needs.hunger,needs.thirst
+    else:
+        medical=db.get(MedicalState,account.id)
+        if not medical:
+            medical=MedicalState(account_id=account.id,health=100,is_down=False)
+            db.add(medical)
+        if medical.is_down:
+            raise HTTPException(409,"EMS revival is required before using medicine")
+        medical.health=min(100,medical.health+medical_effects[data.item_id])
+        medical.updated_at=datetime.now(timezone.utc)
+        health_value=medical.health
     item.quantity-=1
-    if item.quantity<=0: db.delete(item)
-    db.commit(); return {"success":True,"hunger":needs.hunger,"thirst":needs.thirst}
+    if item.quantity<=0:
+        db.delete(item)
+    db.commit()
+    return {"success":True,"hunger":hunger_value,"thirst":thirst_value,"health":health_value}
 
 
 # V13 expansion: driving licenses, player reports, gang territory control and daily rewards.
@@ -4677,8 +4702,9 @@ GUARD_CUSTODY_OPTIONS_MINUTES = tuple(value * GUARD_PUNISHMENT_MULTIPLIER for va
 GUARD_SERIOUS_WANTED_LEVEL = 3
 GUARD_PROTECTED_FACTIONS = {"police", "army", "ems", "medical", "emergency medical services", "government", "republican_guard", "mechanic", "taxi", "media"}
 
-def _require_law_enforcement(account: Account, db: Session, guard_allowed: bool = True) -> FactionMembership:
-    # FactionMembership.account_id is the model primary key.
+def _require_law_enforcement(account: Account, db: Session, guard_allowed: bool = True, minimum_public_rank: Optional[int] = None) -> FactionMembership:
+    # FactionMembership.account_id is the model primary key. Public faction
+    # ranks are zero-based in the RP ladder; stored membership ranks are +1.
     member = db.get(FactionMembership, account.id)
     if not member or not member.on_duty:
         raise HTTPException(403, "Active on-duty law-enforcement membership required")
@@ -4687,11 +4713,15 @@ def _require_law_enforcement(account: Account, db: Session, guard_allowed: bool 
         rank = int(member.rank or 0)
     except (TypeError, ValueError):
         rank = 0
+    if minimum_public_rank is not None:
+        required_stored_rank = int(minimum_public_rank) + 1
+        if faction_id == "police" and rank >= required_stored_rank:
+            return member
+        if guard_allowed and faction_id == "republican_guard" and rank >= required_stored_rank:
+            return member
+        raise HTTPException(403, "Your faction rank does not grant this law-enforcement action")
     thresholds = FACTION_CAPABILITY_THRESHOLDS.get(faction_id, {})
     police_custody_rank = int(thresholds.get("police.detain", 3))
-    # Guard custody is a fixed constitutional authority threshold (rank 5+).
-    # Keep it explicit so changes to unrelated capability catalogues cannot
-    # silently remove the Guard's legal custody authority.
     guard_custody_rank = 5
     if faction_id == "police" and rank >= police_custody_rank:
         return member
@@ -4706,12 +4736,72 @@ def _target_profile(db: Session, target_id: int) -> tuple[Account, Profile]:
         raise HTTPException(404, "Target player not found")
     return target, profile
 
+def _require_nearby_live_target(actor_id: int, target_id: int, radius: float = 12.0) -> float:
+    actor_session = live_world.by_account.get(actor_id)
+    target_session = live_world.by_account.get(target_id)
+    actor_pose = live_world.last_pose.get(actor_id)
+    target_pose = live_world.last_pose.get(target_id)
+    now_mono = time.monotonic()
+    if not actor_session or not target_session or actor_session[0] != target_session[0]:
+        raise HTTPException(409, "Target must be connected to your current world room")
+    if not actor_pose or not target_pose or len(actor_pose) < 4 or len(target_pose) < 4:
+        raise HTTPException(409, "Fresh live positions are required for this action")
+    if now_mono - float(actor_pose[3]) > 8.0 or now_mono - float(target_pose[3]) > 8.0:
+        raise HTTPException(409, "Live position is stale; try again")
+    dx = float(target_pose[0]) - float(actor_pose[0])
+    dy = float(target_pose[1]) - float(actor_pose[1])
+    dz = float(target_pose[2]) - float(actor_pose[2])
+    distance = math.sqrt(dx * dx + dy * dy + dz * dz)
+    if distance > max(1.0, min(float(radius), 20.0)):
+        raise HTTPException(403, "Target is outside the permitted interaction distance")
+    return distance
+
+
+@app.get("/rp/nearby-players")
+def rp_nearby_players(account: Account = Depends(current_account), db: Session = Depends(db_dep), radius: float = 12.0):
+    """Return privacy-minimal online players in the caller's current world room and nearby radius."""
+    own_session = live_world.by_account.get(account.id)
+    own_pose = live_world.last_pose.get(account.id)
+    now_mono = time.monotonic()
+    safe_radius = max(1.0, min(float(radius), 20.0))
+    if not own_session or not own_pose or len(own_pose) < 4 or now_mono - float(own_pose[3]) > 8.0:
+        raise HTTPException(409, "A fresh live-world position is required to list nearby players")
+    own_room = own_session[0]
+    ox, oy, oz = (float(own_pose[index]) for index in range(3))
+    results = []
+    for target_id, target_session in list(live_world.by_account.items()):
+        if target_id == account.id or not target_session or target_session[0] != own_room:
+            continue
+        target_pose = live_world.last_pose.get(target_id)
+        if not target_pose or len(target_pose) < 4 or now_mono - float(target_pose[3]) > 8.0:
+            continue
+        dx = float(target_pose[0]) - ox
+        dy = float(target_pose[1]) - oy
+        dz = float(target_pose[2]) - oz
+        distance = math.sqrt(dx * dx + dy * dy + dz * dz)
+        if distance > safe_radius:
+            continue
+        profile = db.scalar(select(Profile).where(Profile.account_id == target_id))
+        if profile is None:
+            continue
+        membership = db.get(FactionMembership, target_id)
+        results.append({
+            "account_id": target_id,
+            "display_name": str(profile.display_name or "Player")[:48],
+            "faction_id": str(membership.faction_id if membership else "civilian"),
+            "distance_m": round(distance, 1),
+        })
+    results.sort(key=lambda item: (item["distance_m"], item["display_name"].casefold()))
+    return {"players": results, "radius_m": safe_radius, "room": str(own_room)}
+
+
 @app.post("/police/restraints")
 async def police_restraints(data: RestraintIn, actor: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    member = _require_law_enforcement(actor, db)
+    member = _require_law_enforcement(actor, db, minimum_public_rank=1)
     target, profile = _target_profile(db, data.target_account_id)
     if target.id == actor.id:
         raise HTTPException(400, "You cannot restrain yourself")
+    _require_nearby_live_target(actor.id, target.id)
     if profile.jail_until > int(time.time()):
         raise HTTPException(409, "Target is already in custody")
     active = db.scalar(select(Punishment).where(Punishment.target_account_id == target.id, Punishment.action == "cuff", Punishment.active == True, Punishment.expires_at > int(time.time())).order_by(Punishment.id.desc()).limit(1))
@@ -4785,11 +4875,12 @@ def police_update_wanted(data: WantedUpdateIn, actor: Account = Depends(current_
 
 @app.post("/police/custody")
 async def police_custody(data: CustodyIn, actor: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
-    member = _require_law_enforcement(actor, db)
+    member = _require_law_enforcement(actor, db, minimum_public_rank=2)
     target, profile = _target_profile(db, data.target_account_id)
     now = int(time.time())
     if target.id == actor.id:
         raise HTTPException(400, "You cannot arrest yourself")
+    _require_nearby_live_target(actor.id, target.id)
     cuff = db.scalar(select(Punishment).where(Punishment.target_account_id == target.id, Punishment.action == "cuff", Punishment.active == True, Punishment.expires_at > int(time.time())).order_by(Punishment.id.desc()).limit(1))
     if not cuff:
         raise HTTPException(409, "Target must be handcuffed before custody transfer")
@@ -5938,6 +6029,11 @@ Base.metadata.create_all(engine)
 # V23 official faction operations are additive and retain all V22 rows.
 from . import factions_v23 as _factions_v23
 _factions_v23.install(app, globals())
+Base.metadata.create_all(engine)
+
+# V71 consent-based document requests and senior-rank direct faction invitations.
+from app.quick_actions_v71 import install as install_quick_actions_v71
+install_quick_actions_v71(app, globals())
 Base.metadata.create_all(engine)
 
 # V24 additive crime, gang, combat and justice systems. Imported after V23 definitions
