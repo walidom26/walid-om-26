@@ -113,6 +113,13 @@ def test_challenge_registration_lifecycle_and_persistence(monkeypatch):
         assert rows[0].status == "registered"
         assert event.registered_count == 1
 
+    race_started = datetime(2026, 12, 15, 20, 1, tzinfo=GAME_TIMEZONE).timestamp()
+    monkeypatch.setattr(league_module.time, "time", lambda: race_started)
+    assert client.post("/v50/challenges/city_sprint/leave", headers=headers).status_code == 409
+    with SessionLocal() as db:
+        account = db.scalar(select(Account).where(Account.email == "league-player@test.invalid"))
+        profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
+        assert profile.cash == 100_000 - ENTRY_FEE_CASH
 
 
 def test_city_sprint_requires_registration_window_and_sufficient_cash(monkeypatch):
