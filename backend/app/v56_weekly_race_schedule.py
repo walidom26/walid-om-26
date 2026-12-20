@@ -43,7 +43,7 @@ def weekly_race_schedule(now: datetime | None = None) -> dict:
     current = (now or datetime.now(timezone.utc)).astimezone(GAME_TIMEZONE)
     start = next_race_start(current)
     registration = start - timedelta(minutes=REGISTRATION_MINUTES)
-    weekday_name = "Friday"
+    weekday_name = start.strftime("%A")
     return {
         "clock_label": "توقيت اللعبة",
         "game_time": current.isoformat(),
@@ -55,7 +55,7 @@ def weekly_race_schedule(now: datetime | None = None) -> dict:
         "race_start_unix": int(start.timestamp()),
         "seconds_until_start": max(0, int((start - current).total_seconds())),
         "weekday": weekday_name,
-        "weekdays": ["Friday"],
+        "weekdays": ["Tuesday", "Friday"],
         "hour": "20:00",
         "capacity": 100,
         "recurrence": "weekly",
@@ -65,7 +65,7 @@ def weekly_race_schedule(now: datetime | None = None) -> dict:
         "finalist_reward_each": FINALIST_REWARD,
         "podium_rewards": PODIUM_REWARDS,
         "prize_stacking": "podium_places_1_to_3_only; places_4_to_10_receive_100000_usd",
-        "notice": "يفتح التسجيل قبل السباق بـ15 دقيقة. كل يوم جمعة الساعة 20:00 بتوقيت اللعبة."
+        "notice": "يفتح التسجيل قبل السباق بـ15 دقيقة. كل يوم ثلاثاء وجمعة الساعة 20:00 بتوقيت اللعبة."
     }
 
 def register_v56_weekly_race(app: FastAPI) -> None:
