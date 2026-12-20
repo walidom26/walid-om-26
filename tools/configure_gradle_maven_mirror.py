@@ -20,7 +20,7 @@ def configure_gradle_mirror(root: Path) -> int:
         raise FileNotFoundError(f"Gradle template directory does not exist: {root}")
     changed = 0
     for path in sorted(root.rglob("*")):
-        if not path.is_file() or path.suffix not in {".gradle", ".kts"}:
+        if not path.is_file() or path.suffix != ".gradle":
             continue
         original = path.read_text(encoding="utf-8")
         if "mavenCentral()" not in original or MIRROR_URL in original:
@@ -36,7 +36,7 @@ def configure_gradle_mirror(root: Path) -> int:
             changed += count
     if changed == 0:
         already_configured = any(
-            path.is_file() and path.suffix in {".gradle", ".kts"}
+            path.is_file() and path.suffix == ".gradle"
             and MIRROR_URL in path.read_text(encoding="utf-8")
             for path in root.rglob("*")
         )
