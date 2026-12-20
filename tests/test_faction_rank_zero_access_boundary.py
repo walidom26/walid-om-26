@@ -57,3 +57,10 @@ def test_legacy_faction_rank_endpoints_receive_zero_based_public_rank_translatio
 
 def test_default_permission_hint_does_not_silently_exclude_rank_zero_members():
     assert "func can_access_zone(required_faction: String, minimum_rank: int = 0" in PERMISSION_MANAGER
+
+def test_leadership_rank_selector_includes_public_rank_zero_and_stays_below_leader():
+    main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
+    assert "rank_input.min_value = 0" in main
+    assert "rank_input.max_value = clampi(faction_rank - 2, 0, 13)" in main
+    assert "rank_input.value = clampi(faction_rank - 2, 0, 13)" in main
+    assert "rank_input.min_value = 1" not in main
