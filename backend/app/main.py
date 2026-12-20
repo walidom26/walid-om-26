@@ -4523,6 +4523,10 @@ def use_inventory_item(data:UseItemIn,account:Account=Depends(current_account),d
     return {"success":True,"hunger":hunger_value,"thirst":thirst_value,"health":health_value}
 
 
+class LicenseRequestIn(BaseModel):
+    license_type: str = Field(pattern=r"^(car|motorcycle|weapon)$")
+
+
 @app.get("/licenses")
 def list_licenses(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
     rows = db.scalars(select(PlayerLicense).where(PlayerLicense.account_id == account.id).order_by(PlayerLicense.id.desc())).all()
@@ -5121,12 +5125,12 @@ def custody_status(account: Account = Depends(current_account), db: Session = De
 async def issue_traffic_fine(data: FineCreateIn, actor: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
     member = db.get(FactionMembership, actor.id)
     if member and member.faction_id == "republican_guard":
-        if not member.on_duty or "guard.detain" not in faction_capabilities(member):
-            raise HTTPException(403, "Republican Guard rank 5 and active duty are required to issue a fine")
+        if not member.on_duty or int(member.rank or 0) < 3:
+            raise HTTPException(403, "Republican Guard rank 2 and active duty are required to issue a fine")
         fine_reason = "الحرس الجمهوري | " + data.reason.strip()
         action_faction = "republican_guard"
     else:
-        require_v23_capability(actor, db, "traffic.issue_fine", "police", allow_admin=True, unit_id="traffic")
+        require_v23_capability(actor, db, "traffic.issue_fine", "police", allow_admin=True)
         fine_reason = data.reason.strip()
         action_faction = "police"
     target = db.get(Account, data.target_account_id)
@@ -5140,6 +5144,18 @@ async def issue_traffic_fine(data: FineCreateIn, actor: Account = Depends(curren
     guard_event = _guard_record_discipline_event(db, target.id, "guard_fine", str(fine.id), actor.id, int(time.time())) if action_faction == "republican_guard" else None
     db.add(FactionActionLog(account_id=actor.id, faction_id=action_faction, action_key="discipline.issue_fine", target_account_id=target.id, details=f"amount={assessed_amount};multiplier={GUARD_PUNISHMENT_MULTIPLIER if action_faction == 'republican_guard' else 1};reason={data.reason.strip()}"))
     db.commit(); db.refresh(fine)
+    actor_profile = db.scalar(select(Profile).where(Profile.account_id == actor.id))
+    target_profile = db.scalar(select(Profile).where(Profile.account_id == target.id))
+    actor_name = actor_profile.display_name if actor_profile and actor_profile.display_name else "الضابط"
+    target_name = target_profile.display_name if target_profile and target_profile.display_name else "اللاعب"
+    authority_label = "الشرطة" if action_faction == "police" else "الحرس الجمهوري"
+    fine_notice_message = f"قام ({authority_label} {actor_name}) بتحرير مخالفة بحق ({target_name}) بقيمة {assessed_amount}."
+    db.add(ChatMessage(sender_account_id=actor.id, channel="system", message=fine_notice_message))
+    db.commit()
+    await live_world.broadcast_server(target.server_id, {"type":"chat_message","channel":"general","account_id":actor.id,
+        "sender_name":"سجل المخالفات","faction_id":action_faction,"message":fine_notice_message})
+    await live_world.notify_account(target.id, {"type":"rp_fine_notice","fine_id":fine.id,"issued_by":actor.id,
+        "faction_id":action_faction,"amount":assessed_amount,"reason":fine_reason})
     if guard_event and guard_event.get("banned"):
         await live_world.notify_account(target.id, {"type":"admin_notice","action":"ban","reason":"تجاوز 5 مخالفات من الحرس الجمهوري خلال يوم واحد","duration_seconds":10 * 3600})
     return {"success": True, "fine_id": fine.id, "amount": fine.amount, "base_amount": data.amount, "multiplier": GUARD_PUNISHMENT_MULTIPLIER if action_faction == "republican_guard" else 1, "issued_by_faction": action_faction, "guard_discipline": guard_event}
@@ -6021,6 +6037,9 @@ class V22PropertyDoor(Base):
     door_key: Mapped[str]=mapped_column(String(48))
     locked: Mapped[bool]=mapped_column(default=True)
     __table_args__=(UniqueConstraint("property_id","door_key",name="uq_v22_property_door"),)
+class V22BusinessDepositIn(BaseModel):
+    idempotency_key: str = Field(min_length=12, max_length=40, pattern=r"^[A-Za-z0-9_-]+$")
+
 class V22FoundBusinessIn(BaseModel):
     business_key:str=Field(min_length=3,max_length=48,pattern="^[a-z0-9_]+$")
     name:str=Field(min_length=3,max_length=100)
@@ -6039,6 +6058,35 @@ def v22_found_business(data:V22FoundBusinessIn,account:Account=Depends(current_a
     db.add(b); db.flush()
     db.add(V22EconomyAudit(reference="V22-BFOUND-"+uuid.uuid4().hex,account_id=account.id,actor_account_id=account.id,currency="USD",pocket="business",delta=0,before_balance=0,after_balance=0,kind="business_foundation",memo=f"business:{b.id}"))
     db.commit(); db.refresh(b); return {"success":True,"business_id":b.id,"business_key":b.business_key,"startup_fee":10000,"balance":b.balance}
+
+@app.post("/v22/businesses/{business_id}/deposit")
+def v22_business_deposit(business_id: int, amount: int, data: V22BusinessDepositIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
+    if amount <= 0 or amount > 1_000_000:
+        raise HTTPException(400, "Business deposit must be between 1 and 1000000")
+    reference = f"V22-BDEP-{business_id}-{data.idempotency_key}"
+    fingerprint = f"business:{business_id}|amount:{amount}"
+    existing = db.scalar(select(V22EconomyAudit).where(V22EconomyAudit.reference == reference))
+    if existing:
+        if existing.actor_account_id != account.id or existing.memo != fingerprint:
+            raise HTTPException(409, "Idempotency key already used for a different business deposit")
+        return {"success": True, "business_id": business_id, "amount": amount, "duplicate": True}
+    business = db.scalar(select(BusinessOwnership).where(BusinessOwnership.id == business_id).with_for_update())
+    if not business or business.owner_id != account.id:
+        raise HTTPException(404, "Business not managed")
+    owner = db.get(Account, business.owner_id)
+    if not owner or owner.server_id != account.server_id:
+        raise HTTPException(404, "Business not found on this server")
+    profile = _v22_profile(db, account.id)
+    if not profile:
+        raise HTTPException(404, "Account profile not found")
+    before = int(business.balance)
+    _v22_money(db, profile, "bank", -amount, "business_deposit", f"business:{business_id}", account.id)
+    business.balance = before + amount
+    db.add(V22EconomyAudit(reference=reference, account_id=account.id, actor_account_id=account.id,
+                           currency="USD", pocket="business", delta=amount, before_balance=before,
+                           after_balance=business.balance, kind="business_deposit", memo=fingerprint))
+    db.commit()
+    return {"success": True, "business_id": business_id, "amount": amount, "business_balance": business.balance, "duplicate": False}
 @app.post("/v22/properties/{property_id}/rent/{rental_id}/accept")
 def v22_accept_rent(property_id:int,rental_id:int,data:V22AcceptRentIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     rent=db.scalar(select(V22Rental).where(V22Rental.id==rental_id,V22Rental.property_id==property_id).with_for_update())
@@ -6111,219 +6159,6 @@ def v22_list_doors(property_id:int,account:Account=Depends(current_account),db:S
     rows=db.scalars(select(V22PropertyDoor).where(V22PropertyDoor.property_id==property_id)).all()
     return [{"door_key":r.door_key,"locked":r.locked} for r in rows]
 
-
-@app.post("/rp/emergency/incidents")
-def rp_create_emergency_incident(data: RpEmergencyCreateIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    now = int(time.time())
-    active = db.scalar(select(RpEmergencyIncident).where(
-        RpEmergencyIncident.caller_id == account.id,
-        RpEmergencyIncident.status.in_(["open", "accepted", "enroute", "on_scene", "transporting"])
-    ).order_by(RpEmergencyIncident.id.desc()))
-    if active:
-        raise HTTPException(409, f"An active incident already exists: {active.id}")
-    recent = db.scalar(select(RpEmergencyIncident).where(
-        RpEmergencyIncident.caller_id == account.id,
-        RpEmergencyIncident.created_at > now - 15
-    ).order_by(RpEmergencyIncident.id.desc()))
-    if recent:
-        raise HTTPException(429, "Please wait before creating another emergency call")
-    x, y, z = _rp_player_position(db, account.id)
-    row = RpEmergencyIncident(
-        caller_id=account.id, service=data.service, category=data.category,
-        description=data.description.strip(), x=x, y=y, z=z, status="open", created_at=now
-    )
-    db.add(row)
-    db.flush()
-    db.add(RpEmergencyEvent(incident_id=row.id, actor_id=account.id, event="created", details=data.description.strip()[:300], created_at=now))
-    db.commit()
-    db.refresh(row)
-    return {"success": True, "incident": _rp_incident_payload(row)}
-
-@app.get("/rp/emergency/incidents")
-def rp_list_emergency_incidents(service: str, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    if service not in _RP_EMERGENCY_FACTIONS:
-        raise HTTPException(400, "Unsupported emergency service")
-    _rp_emergency_responder(account, db, service)
-    rows = db.scalars(select(RpEmergencyIncident).where(
-        RpEmergencyIncident.service == service,
-        RpEmergencyIncident.status.in_(["open", "accepted", "enroute", "on_scene", "transporting"])
-    ).order_by(RpEmergencyIncident.created_at.asc()).limit(100)).all()
-    return {"service": service, "incidents": [_rp_incident_payload(row) for row in rows]}
-
-@app.post("/rp/emergency/incidents/{incident_id}/claim")
-def rp_claim_emergency_incident(incident_id: int, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    row = db.get(RpEmergencyIncident, incident_id)
-    if not row:
-        raise HTTPException(404, "Emergency incident not found")
-    _rp_emergency_responder(account, db, row.service)
-    now = int(time.time())
-    claimed = db.execute(update(RpEmergencyIncident).where(
-        RpEmergencyIncident.id == incident_id,
-        RpEmergencyIncident.status == "open",
-        RpEmergencyIncident.assigned_to.is_(None)
-    ).values(assigned_to=account.id, status="accepted", accepted_at=now))
-    if claimed.rowcount != 1:
-        db.rollback()
-        raise HTTPException(409, "Incident is no longer available")
-    row = db.get(RpEmergencyIncident, incident_id)
-    db.add(RpEmergencyEvent(incident_id=row.id, actor_id=account.id, event="accepted", details="Responder accepted the call", created_at=now))
-    db.commit()
-    return {"success": True, "incident": _rp_incident_payload(row)}
-
-@app.patch("/rp/emergency/incidents/{incident_id}/status")
-def rp_update_emergency_status(incident_id: int, data: RpEmergencyStatusIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    row = db.get(RpEmergencyIncident, incident_id)
-    if not row:
-        raise HTTPException(404, "Emergency incident not found")
-    if data.status == "cancelled":
-        if row.caller_id != account.id or row.status != "open":
-            raise HTTPException(403, "Only the caller can cancel an unassigned open incident")
-    else:
-        _rp_emergency_responder(account, db, row.service)
-        if row.assigned_to != account.id:
-            raise HTTPException(403, "Only the assigned responder can update this incident")
-        allowed = {"accepted": "enroute", "enroute": "on_scene", "on_scene": "transporting", "transporting": "resolved"}
-        if allowed.get(row.status) != data.status:
-            raise HTTPException(409, "Invalid incident status transition")
-        if data.status == "on_scene":
-            if _rp_incident_distance(db, row, account.id) > 35.0:
-                raise HTTPException(409, "Responder must be at the incident location")
-        elif data.status == "transporting":
-            if row.status != "on_scene" or _rp_incident_distance(db, row, account.id) > 45.0:
-                raise HTTPException(409, "Responder must be at the incident before transport")
-        elif data.status == "resolved":
-            if row.service == "ems":
-                x, y, z = _rp_player_position(db, account.id)
-                hospital_distance = math.sqrt((x - 14.0) ** 2 + y ** 2 + (z + 14.0) ** 2)
-                # Hospital interior is isolated below the city at y=-150.
-                inside_hospital_interior = abs(x) <= 18.0 and -160.0 <= y <= -140.0 and -15.0 <= z <= 15.0
-                if row.status != "transporting" or (hospital_distance > 30.0 and not inside_hospital_interior):
-                    raise HTTPException(409, "EMS responder must complete patient handoff at the hospital")
-            elif _rp_incident_distance(db, row, account.id) > 45.0:
-                raise HTTPException(409, "Responder must be at the incident location")
-    now = int(time.time())
-    row.status = data.status
-    if data.status == "resolved":
-        row.resolved_at = now
-        row.outcome = data.outcome.strip() or "Service completed"
-    elif data.outcome.strip():
-        row.outcome = data.outcome.strip()
-    db.add(RpEmergencyEvent(incident_id=row.id, actor_id=account.id, event=data.status, details=data.outcome.strip()[:300], created_at=now))
-    db.commit()
-    return {"success": True, "incident": _rp_incident_payload(row)}
-
-@app.post("/medical/supplies/issue")
-def issue_ems_medical_supply(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    member = db.get(FactionMembership, account.id)
-    if not member or member.faction_id != "ems" or member.rank < 1 or not member.on_duty:
-        raise HTTPException(403, "Medical supplies require an on-duty EMS member")
-    today = datetime.now(timezone.utc).date().isoformat()
-    previous = db.scalar(select(RpMedicalSupplyIssue).where(
-        RpMedicalSupplyIssue.account_id == account.id,
-        RpMedicalSupplyIssue.issue_day == today
-    ).with_for_update())
-    if previous:
-        raise HTTPException(409, "Daily medical supply allowance already issued")
-    item = db.scalar(select(PlayerItem).where(
-        PlayerItem.account_id == account.id,
-        PlayerItem.item_id == "medical_kit"
-    ).with_for_update())
-    if item is None:
-        item = PlayerItem(account_id=account.id, item_id="medical_kit", quantity=0)
-        db.add(item)
-    item.quantity += 1
-    db.add(RpMedicalSupplyIssue(account_id=account.id, issue_day=today, item_id="medical_kit", created_at=int(time.time())))
-    db.add(FactionActionLog(account_id=account.id, faction_id="ems", action_key="ems.medical_supply_issue", details="medical_kit;daily_allowance=1"))
-    try:
-        db.commit()
-    except IntegrityError:
-        # A concurrent request may win the unique daily-allowance constraint.
-        # Roll back the item increment too, then return the same clear conflict.
-        db.rollback()
-        raise HTTPException(409, "Daily medical supply allowance already issued")
-    return {"success": True, "item_id": "medical_kit", "quantity": item.quantity, "issue_day": today}
-
-
-@app.post("/rp/emergency/incidents/{incident_id}/treat")
-def rp_treat_emergency_patient(incident_id: int, data: RpMedicalCareIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    row = db.get(RpEmergencyIncident, incident_id)
-    if not row:
-        raise HTTPException(404, "Emergency incident not found")
-    if row.service != "ems" or row.status != "on_scene" or row.assigned_to != account.id:
-        raise HTTPException(403, "Treatment requires the assigned EMS responder to be on scene")
-    member = _rp_emergency_responder(account, db, "ems")
-    if data.treatment == "revive" and member.rank < 4:
-        raise HTTPException(403, "Advanced resuscitation requires EMS rank 4 or higher")
-    if _rp_incident_distance(db, row, account.id) > 20.0:
-        raise HTTPException(409, "Medic must be within 20 metres of the patient")
-    patient = db.get(MedicalState, row.caller_id)
-    if not patient:
-        patient = MedicalState(account_id=row.caller_id, health=100, is_down=False)
-        db.add(patient)
-        db.flush()
-    before = int(patient.health)
-    previous_treatment = db.scalar(select(RpMedicalCareLog).where(
-        RpMedicalCareLog.incident_id == row.id,
-        RpMedicalCareLog.patient_id == row.caller_id,
-        RpMedicalCareLog.treatment == data.treatment
-    ))
-    if previous_treatment:
-        raise HTTPException(409, "This treatment has already been recorded for this incident")
-    if data.treatment == "medical_kit":
-        if member.rank < 2:
-            raise HTTPException(403, "Medical kit treatment requires EMS rank 2 or higher")
-        item = db.scalar(select(PlayerItem).where(
-            PlayerItem.account_id == account.id,
-            PlayerItem.item_id == "medical_kit"
-        ).with_for_update())
-        if not item or item.quantity <= 0:
-            raise HTTPException(409, "An issued medical kit is required")
-        if patient.is_down:
-            raise HTTPException(409, "Unconscious patient requires stabilization or resuscitation")
-        patient.health = min(100, patient.health + 22)
-        item.quantity -= 1
-        if item.quantity <= 0:
-            db.delete(item)
-    elif data.treatment == "first_aid":
-        if patient.is_down:
-            raise HTTPException(409, "Unconscious patient requires stabilization or resuscitation")
-        patient.health = min(100, patient.health + 20)
-    elif data.treatment == "stabilize":
-        if not patient.is_down:
-            raise HTTPException(409, "Patient is not unconscious")
-        patient.health = max(10, patient.health)
-        patient.is_down = True
-    elif data.treatment == "revive":
-        if not patient.is_down:
-            raise HTTPException(409, "Patient is not unconscious")
-        patient.health = max(35, patient.health)
-        patient.is_down = False
-    patient.updated_at = datetime.now(timezone.utc)
-    now = int(time.time())
-    db.add(RpMedicalCareLog(
-        incident_id=row.id, patient_id=row.caller_id, medic_id=account.id,
-        treatment=data.treatment, health_before=before, health_after=int(patient.health), created_at=now
-    ))
-    db.add(RpEmergencyEvent(incident_id=row.id, actor_id=account.id, event="medical_treatment", details=data.treatment, created_at=now))
-    db.commit()
-    return {"success": True, "patient_id": row.caller_id, "treatment": data.treatment, "health_before": before, "health_after": patient.health, "is_down": patient.is_down}
-
-@app.get("/rp/emergency/incidents/{incident_id}/history")
-def rp_emergency_history(incident_id: int, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    row = db.scalar(select(RpEmergencyIncident).join(Account, Account.id == RpEmergencyIncident.caller_id).where(
-        RpEmergencyIncident.id == incident_id, Account.server_id == account.server_id
-    ))
-    if not row:
-        raise HTTPException(404, "Emergency incident not found")
-    if account.id not in (row.caller_id, row.assigned_to) and account.role not in ("owner", "administrator", "senior_admin"):
-        raise HTTPException(403, "Incident history is private")
-    events = db.scalars(select(RpEmergencyEvent).where(RpEmergencyEvent.incident_id == incident_id).order_by(RpEmergencyEvent.id.asc())).all()
-    care = db.scalars(select(RpMedicalCareLog).where(RpMedicalCareLog.incident_id == incident_id).order_by(RpMedicalCareLog.id.asc())).all()
-    return {
-        "incident": _rp_incident_payload(row),
-        "events": [{"event": e.event, "details": e.details, "actor_id": e.actor_id, "created_at": e.created_at} for e in events],
-        "medical_care": [{"treatment": c.treatment, "patient_id": c.patient_id, "medic_id": c.medic_id, "health_before": c.health_before, "health_after": c.health_after, "created_at": c.created_at} for c in care],
-    }
 
 # V28.5 additive civic identity, driver licensing, vehicle registration and police road checks.
 from app.v28_civic import register_v28
