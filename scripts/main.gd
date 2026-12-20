@@ -33,6 +33,7 @@ const INTERACTION_ZONE_CATALOG = preload("res://scripts/systems/interaction_zone
 const FACTION_TEST_PANEL = preload("res://scripts/ui/faction_test_panel.gd")
 const GAMEPLAY_SYSTEMS_PANEL = preload("res://scripts/ui/gameplay_systems_panel.gd")
 const LUXURY_REAL_ESTATE_DASHBOARD = preload("res://scripts/ui/luxury_real_estate_dashboard.gd")
+const DOCUMENT_WALLET_DASHBOARD = preload("res://scripts/ui/document_wallet_dashboard.gd")
 const FACTION_RECRUITMENT_PANEL = preload("res://scripts/ui/faction_recruitment_panel.gd")
 const FACTION_ROSTER_PANEL = preload("res://scripts/ui/faction_roster_panel.gd")
 const RADIO_DASHBOARD_V67 = preload("res://scripts/systems/radio_dashboard_v67.gd")
@@ -188,6 +189,7 @@ var faction_test_panel: CanvasLayer
 var faction_roster_panel: CanvasLayer
 var radio_dashboard_v67: CanvasLayer
 var luxury_real_estate_dashboard: CanvasLayer
+var document_wallet_dashboard: CanvasLayer
 
 func _ready() -> void:
     world_audio = WORLD_AUDIO_SCRIPT.new()
@@ -298,6 +300,9 @@ func _ready() -> void:
     luxury_real_estate_dashboard.name = "LuxuryRealEstateDashboard"
     add_child(luxury_real_estate_dashboard)
     luxury_real_estate_dashboard.configure(self)
+    document_wallet_dashboard = DOCUMENT_WALLET_DASHBOARD.new()
+    document_wallet_dashboard.name = "LuxuryDocumentWallet"
+    add_child(document_wallet_dashboard)
     law_enforcement_dashboard = LAW_ENFORCEMENT_DASHBOARD.new()
     law_enforcement_dashboard.name = "LawEnforcementDashboard"
     add_child(law_enforcement_dashboard)
