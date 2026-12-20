@@ -39,6 +39,9 @@ def main() -> None:
     gang_leader_id, gang_leader_token = register("RadioGangLeader")
     gang_member_id, gang_member_token = register("RadioGangMember")
     police_id, police_token = register("RadioPolice")
+    ems_id, ems_token = register("RadioEMS")
+    army_id, army_token = register("RadioArmy")
+    guard_id, guard_token = register("RadioGuard")
     outsider_id, outsider_token = register("RadioOutsider")
 
     # Create a real V24 gang and accept the member through the normal invitation flow.
@@ -62,8 +65,38 @@ def main() -> None:
     # An accepted faction member receives their faction channel immediately,
     # even when off duty. No other faction channel is listed or authorized.
     with SessionLocal() as db:
-        db.add(FactionMembership(account_id=police_id, faction_id="police", rank=1, on_duty=False))
+        db.add_all([
+            FactionMembership(account_id=police_id, faction_id="police", rank=1, on_duty=False),
+            FactionMembership(account_id=ems_id, faction_id="ems", rank=1, on_duty=False),
+            FactionMembership(account_id=army_id, faction_id="army", rank=1, on_duty=False),
+            FactionMembership(account_id=guard_id, faction_id="republican_guard", rank=1, on_duty=False),
+        ])
         db.commit()
+
+    # Every official faction gets exactly its own private channel, including
+    # EMS, Army and Republican Guard; cross-faction token requests are denied.
+    faction_members = [
+        ("police", police_token),
+        ("ems", ems_token),
+        ("army", army_token),
+        ("republican_guard", guard_token),
+    ]
+    for faction_id, faction_token in faction_members:
+        own_channels = client.get("/v67/radio/channels", headers=auth(faction_token))
+        assert own_channels.status_code == 200, own_channels.text
+        assert [item["id"] for item in own_channels.json()["channels"]] == [f"faction:{faction_id}"]
+        own_token = client.post("/v67/radio/token", headers=auth(faction_token),
+                                json={"channel_id": f"faction:{faction_id}"})
+        assert own_token.status_code == 200, own_token.text
+        assert own_token.json()["room"] == f"wise-main-faction-{faction_id}"
+        for other_faction, _other_token in faction_members:
+            if other_faction == faction_id:
+                continue
+            denied_cross_faction = client.post(
+                "/v67/radio/token", headers=auth(faction_token),
+                json={"channel_id": f"faction:{other_faction}"})
+            assert denied_cross_faction.status_code == 403, (
+                faction_id, other_faction, denied_cross_faction.text)
 
     police_channels = client.get("/v67/radio/channels", headers=auth(police_token))
     assert police_channels.status_code == 200, police_channels.text
@@ -72,7 +105,19 @@ def main() -> None:
     own_police = client.post("/v67/radio/token", headers=auth(police_token),
                              json={"channel_id": "faction:police"})
     assert own_police.status_code == 200, own_police.text
-    assert own_police.json()["room"] == "wise-faction-police"
+    assert own_police.json()["room"] == "wise-main-faction-police"
+    # The same faction on another game server must receive a different LiveKit room.
+    with SessionLocal() as db:
+        db.get(Account, police_id).server_id = "elite"
+        db.commit()
+    elite_police = client.post("/v67/radio/token", headers=auth(police_token),
+                               json={"channel_id": "faction:police"})
+    assert elite_police.status_code == 200, elite_police.text
+    assert elite_police.json()["room"] == "wise-elite-faction-police"
+    assert elite_police.json()["room"] != own_police.json()["room"]
+    with SessionLocal() as db:
+        db.get(Account, police_id).server_id = "main"
+        db.commit()
     denied_other_faction = client.post("/v67/radio/token", headers=auth(police_token),
                                        json={"channel_id": "faction:ems"})
     assert denied_other_faction.status_code == 403, denied_other_faction.text
@@ -97,7 +142,32 @@ def main() -> None:
     own_gang = client.post("/v67/radio/token", headers=auth(gang_member_token),
                            json={"channel_id": f"gang:{gang_id}"})
     assert own_gang.status_code == 200, own_gang.text
-    assert own_gang.json()["room"] == f"wise-gang-{gang_id}"
+    assert own_gang.json()["room"] == f"wise-main-gang-{gang_id}"
+    # Moving the account to another server must invalidate the old gang membership
+    # for radio authorization instead of simply issuing a new-server room token.
+    with SessionLocal() as db:
+        db.get(Account, gang_member_id).server_id = "elite"
+        db.commit()
+    moved_channels = client.get("/v67/radio/channels", headers=auth(gang_member_token))
+    assert moved_channels.status_code == 200, moved_channels.text
+    assert moved_channels.json()["channels"] == []
+    moved_gang = client.post("/v67/radio/token", headers=auth(gang_member_token),
+                             json={"channel_id": f"gang:{gang_id}"})
+    assert moved_gang.status_code == 403, moved_gang.text
+    with SessionLocal() as db:
+        db.get(Account, gang_member_id).server_id = "main"
+        db.commit()
+    with SessionLocal() as db:
+        db.get(Account, gang_member_id).server_id = "elite"
+        db.commit()
+    elite_gang = client.post("/v67/radio/token", headers=auth(gang_member_token),
+                             json={"channel_id": f"gang:{gang_id}"})
+    assert elite_gang.status_code == 200, elite_gang.text
+    assert elite_gang.json()["room"] == f"wise-elite-gang-{gang_id}"
+    assert elite_gang.json()["room"] != own_gang.json()["room"]
+    with SessionLocal() as db:
+        db.get(Account, gang_member_id).server_id = "main"
+        db.commit()
     denied_other_gang = client.post("/v67/radio/token", headers=auth(gang_member_token),
                                     json={"channel_id": f"gang:{gang_id + 100000}"})
     assert denied_other_gang.status_code == 403, denied_other_gang.text
@@ -127,6 +197,17 @@ def main() -> None:
     world_voice = client.post("/v66/voice/world-token", headers=auth(outsider_token))
     assert world_voice.status_code == 200, world_voice.text
     assert world_voice.json()["room"] == "wise-city-world-main"
+    # City-wide proximity voice is also isolated across selected game servers.
+    with SessionLocal() as db:
+        db.get(Account, outsider_id).server_id = "elite"
+        db.commit()
+    elite_world_voice = client.post("/v66/voice/world-token", headers=auth(outsider_token))
+    assert elite_world_voice.status_code == 200, elite_world_voice.text
+    assert elite_world_voice.json()["room"] == "wise-city-world-elite"
+    assert elite_world_voice.json()["room"] != world_voice.json()["room"]
+    with SessionLocal() as db:
+        db.get(Account, outsider_id).server_id = "main"
+        db.commit()
     assert world_voice.json()["url"] == "ws://127.0.0.1:7880"
     assert world_voice.json()["mode"] == "world_push_to_talk"
     assert world_voice.json()["token"]
