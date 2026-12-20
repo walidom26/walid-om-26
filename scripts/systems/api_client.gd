@@ -2207,6 +2207,3 @@ func create_rp_medical_sale(target_account_id: int, item_id: String, quantity: i
         return ERR_INVALID_PARAMETER
     return _send("rp_medical_sale_create", "/rp/medical-sales", HTTPClient.METHOD_POST,
         {"target_account_id":target_account_id,"item_id":item_id,"quantity":quantity}, true)
-
-func fetch_rp_quick_action_inbox() -> Error:
-    return _send("rp_quick_action_inbox", "/rp/quick-actions/inbox", HTTPClient.METHOD_GET, {}, true)
