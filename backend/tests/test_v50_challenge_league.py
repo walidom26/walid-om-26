@@ -5,6 +5,7 @@ Run: PYTHONPATH=backend python -m pytest backend/tests/test_v50_challenge_league
 import os
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 import pytest
 from datetime import datetime
 
@@ -26,7 +27,7 @@ from app.v56_weekly_race_schedule import GAME_TIMEZONE, ENTRY_FEE_CASH
 
 def open_race_registration(monkeypatch):
     race_open = datetime(2026, 12, 15, 19, 50, tzinfo=GAME_TIMEZONE).timestamp()
-    monkeypatch.setattr(league_module.time, 'time', lambda: race_open)
+    monkeypatch.setattr(league_module, 'time', SimpleNamespace(time=lambda: race_open))
 
 
 def give_race_cash(email: str, amount: int = 100_000):
@@ -114,7 +115,7 @@ def test_challenge_registration_lifecycle_and_persistence(monkeypatch):
         assert event.registered_count == 1
 
     race_started = datetime(2026, 12, 15, 20, 1, tzinfo=GAME_TIMEZONE).timestamp()
-    monkeypatch.setattr(league_module.time, "time", lambda: race_started)
+    monkeypatch.setattr(league_module, "time", SimpleNamespace(time=lambda: race_started))
     assert client.post("/v50/challenges/city_sprint/leave", headers=headers).status_code == 409
     with SessionLocal() as db:
         account = db.scalar(select(Account).where(Account.email == "league-player@test.invalid"))
@@ -143,7 +144,7 @@ def test_city_sprint_requires_registration_window_and_sufficient_cash(monkeypatc
         )) is None
 
     closed_time = datetime(2026, 12, 20, 19, 50, tzinfo=GAME_TIMEZONE).timestamp()
-    monkeypatch.setattr(league_module.time, "time", lambda: closed_time)
+    monkeypatch.setattr(league_module, "time", SimpleNamespace(time=lambda: closed_time))
     give_race_cash("league-poor@test.invalid", 100_000)
     closed = client.post("/v50/challenges/city_sprint/join", headers=headers)
     assert closed.status_code == 409
