@@ -42,7 +42,7 @@ def test_shop_purchases_and_consumption_are_serialized_writes():
     assert "Depends(serialized_write_db_dep)" in shop
     assert "with_for_update()" in shop
     use_start = BACKEND.index("def use_inventory_item(")
-    use_end = BACKEND.index("\n\n# V13 expansion", use_start)
+    use_end = BACKEND.index("\n@app.", use_start)
     use = BACKEND[use_start:use_end]
     assert "Depends(serialized_write_db_dep)" in use
     assert "select(Account).where(Account.id==account.id).with_for_update()" in use
