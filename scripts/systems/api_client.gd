@@ -2109,3 +2109,46 @@ func fetch_v83_active_driver(vehicle_id: int) -> Error:
     if vehicle_id <= 0: return ERR_INVALID_PARAMETER
     return _send("v83_driver_active", "/v83/gangs/fleet/driver/active?vehicle_id=%d" % vehicle_id,
         HTTPClient.METHOD_GET, {}, true)
+
+
+# V84 gang facilities: owner consent, leadership approval, door permissions and access audit.
+func fetch_v84_gang_facilities() -> Error:
+    return _send("v84_facilities", "/v84/gangs/property-facilities", HTTPClient.METHOD_GET, {}, true)
+
+func fetch_inventory() -> Error:
+    return _send("inventory_list", "/inventory", HTTPClient.METHOD_GET, {}, true)
+
+func fetch_shop_catalog() -> Error:
+    return _send("shop_catalog", "/shop/catalog", HTTPClient.METHOD_GET, {}, false)
+
+func register_v84_gang_facility(property_id: int) -> Error:
+    if property_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v84_facility_register", "/v84/gangs/property-facilities/register", HTTPClient.METHOD_POST,
+        {"property_id":property_id}, true)
+
+func approve_v84_gang_facility(property_id: int, reason: String) -> Error:
+    if property_id <= 0 or reason.strip_edges().length() < 8: return ERR_INVALID_PARAMETER
+    return _send("v84_facility_approve", "/v84/gangs/property-facilities/approve", HTTPClient.METHOD_POST,
+        {"property_id":property_id,"reason":reason.strip_edges()}, true)
+
+func retire_v84_gang_facility(property_id: int, reason: String) -> Error:
+    if property_id <= 0 or reason.strip_edges().length() < 8: return ERR_INVALID_PARAMETER
+    return _send("v84_facility_retire", "/v84/gangs/property-facilities/retire", HTTPClient.METHOD_POST,
+        {"property_id":property_id,"reason":reason.strip_edges()}, true)
+
+func check_v84_facility_access(property_id: int, door_key: String, action: String = "enter") -> Error:
+    if property_id <= 0 or door_key.strip_edges().length() < 2 or not ["enter","exit","interact"].has(action):
+        return ERR_INVALID_PARAMETER
+    return _send("v84_facility_access", "/v84/gangs/property-facilities/access", HTTPClient.METHOD_POST,
+        {"property_id":property_id,"door_key":door_key.strip_edges(),"action":action}, true)
+
+func set_v84_facility_door(property_id: int, door_key: String, locked: bool, reason: String) -> Error:
+    if property_id <= 0 or door_key.strip_edges().length() < 2 or reason.strip_edges().length() < 8:
+        return ERR_INVALID_PARAMETER
+    return _send("v84_facility_door", "/v84/gangs/property-facilities/door", HTTPClient.METHOD_POST,
+        {"property_id":property_id,"door_key":door_key.strip_edges(),"locked":locked,"reason":reason.strip_edges()}, true)
+
+func fetch_v84_facility_logs(property_id: int) -> Error:
+    if property_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v84_facility_logs", "/v84/gangs/property-facilities/logs?property_id=%d" % property_id,
+        HTTPClient.METHOD_GET, {}, true)

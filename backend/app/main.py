@@ -1570,7 +1570,7 @@ def ticket_messages(ticket_id: int, account: Account = Depends(current_account),
 
 @app.post("/support/tickets/{ticket_id}/messages")
 def reply_ticket(ticket_id: int, data: TicketReplyIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
-    ticket = db.scalar(select(SupportTicket).join(Account, Account.id == SupportTicket.account_id).where(SupportTicket.id == ticket_id, Account.server_id == account.server_id).with_for_update())
+    ticket = db.scalar(select(SupportTicket).join(Account, Account.id == SupportTicket.account_id).where(SupportTicket.id == ticket_id, Account.server_id==account.server_id).with_for_update())
     is_admin = account.role in ("owner", "administrator", "senior_admin")
     if not ticket or (ticket.account_id != account.id and not is_admin):
         raise HTTPException(404, "Ticket not found")
@@ -2782,7 +2782,10 @@ async def send_chat_message(data: ChatIn, account: Account = Depends(current_acc
     if channel in {"general", "nearby"} and not db.get(PlayerState, account.id):
         raise HTTPException(409, "Enter the world before using proximity chat")
     if channel == "private":
-        recipient = db.get(Account, data.recipient_account_id) if data.recipient_account_id else None
+        recipient = db.scalar(select(Account).where(
+            Account.id == data.recipient_account_id,
+            Account.server_id == account.server_id
+        ))
         if not recipient or recipient.server_id != account.server_id:
             raise HTTPException(404, "Private recipient not found on this game server")
         if friend_is_blocked(db, account.id, data.recipient_account_id):
@@ -4919,7 +4922,7 @@ def police_update_wanted(data: WantedUpdateIn, actor: Account = Depends(current_
 
 @app.post("/police/custody")
 async def police_custody(data: CustodyIn, actor: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
-    member = _require_law_enforcement(actor, db)
+    member = _require_law_enforcement(actor, db, minimum_public_rank=2)
     target, profile = _target_profile(db, data.target_account_id)
     now = int(time.time())
     if target.id == actor.id:
@@ -5043,6 +5046,8 @@ async def police_custody(data: CustodyIn, actor: Account = Depends(current_accou
     if guard_event and guard_event.get("banned"):
         await live_world.notify_account(target.id, {"type":"admin_notice","action":"ban","reason":"تجاوز حد مخالفات/توقيف الحرس الجمهوري","duration_seconds":10 * 3600})
     return {"success":True,"target_account_id":target.id,"facility":facility,"capacity":capacity,"jail_until":profile.jail_until,"position":[cell["x"],cell["y"],cell["z"]],"guard_discipline":guard_event}
+
+
 
 @app.get("/police/custody/status")
 def custody_status(account: Account = Depends(current_account), db: Session = Depends(db_dep)):

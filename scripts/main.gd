@@ -39,6 +39,7 @@ const FACTION_RECRUITMENT_PANEL = preload("res://scripts/ui/faction_recruitment_
 const FACTION_ROSTER_PANEL = preload("res://scripts/ui/faction_roster_panel.gd")
 const RADIO_DASHBOARD_V67 = preload("res://scripts/systems/radio_dashboard_v67.gd")
 const SURVIVAL_NEEDS_HUD = preload("res://scripts/systems/survival_needs_hud.gd")
+const INVENTORY_DASHBOARD = preload("res://scripts/systems/inventory_dashboard.gd")
 const QUICK_ACTION_MENU = preload("res://scripts/systems/quick_action_menu.gd")
 const LUXURY_CHAT_DASHBOARD = preload("res://scripts/systems/luxury_chat_dashboard.gd")
 const GANG_HQ_DASHBOARD = preload("res://scripts/systems/gang_hq_dashboard.gd")
@@ -203,6 +204,7 @@ var faction_test_panel: CanvasLayer
 var faction_roster_panel: CanvasLayer
 var radio_dashboard_v67: CanvasLayer
 var survival_needs_hud: CanvasLayer
+var inventory_dashboard: CanvasLayer
 var luxury_chat_dashboard: CanvasLayer
 var gang_hq_dashboard: CanvasLayer
 var gang_invite_inbox: CanvasLayer
@@ -258,6 +260,10 @@ func _ready() -> void:
     survival_needs_hud.name = "SurvivalNeedsHUD"
     add_child(survival_needs_hud)
     survival_needs_hud.configure(self)
+    inventory_dashboard = INVENTORY_DASHBOARD.new()
+    inventory_dashboard.name = "InventoryDashboard"
+    add_child(inventory_dashboard)
+    inventory_dashboard.configure(self)
     luxury_chat_dashboard = LUXURY_CHAT_DASHBOARD.new()
     luxury_chat_dashboard.name = "LuxuryChatDashboard"
     add_child(luxury_chat_dashboard)
