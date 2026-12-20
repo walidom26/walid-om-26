@@ -3544,6 +3544,13 @@ def business_mine(account:Account=Depends(current_account),db:Session=Depends(db
     rows=db.scalars(select(BusinessOwnership).where(BusinessOwnership.owner_id==account.id).order_by(BusinessOwnership.id.asc())).all()
     return [{"id":r.id,"business_key":r.business_key,"name":r.name,"balance":r.balance,"level":r.level} for r in rows]
 
+def _decayed_needs(hunger: int, thirst: int, last_update: int, now: int) -> tuple[int, int]:
+    """Apply one authoritative elapsed-time decay rule without mutating persistence."""
+    elapsed = max(0, int(now) - int(last_update))
+    decay = min(100, elapsed // 900)
+    return max(0, int(hunger) - decay), max(0, int(thirst) - decay * 2)
+
+
 @app.post("/needs/update")
 def update_needs(data:NeedsUpdateIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     db.scalar(select(Account.id).where(Account.id == account.id).with_for_update())
@@ -3564,9 +3571,10 @@ def update_needs(data:NeedsUpdateIn,account:Account=Depends(current_account),db:
 @app.get("/needs")
 def get_needs(account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     row=db.get(PlayerNeeds,account.id)
-    if not row: row=PlayerNeeds(account_id=account.id,last_update=int(time.time())); db.add(row); db.commit()
-    elapsed=max(0,int(time.time())-row.last_update); decay=min(100,elapsed//900)
-    return {"hunger":max(0,row.hunger-decay),"thirst":max(0,row.thirst-decay*2)}
+    if not row:
+        return {"hunger":100,"thirst":100}
+    hunger, thirst = _decayed_needs(row.hunger,row.thirst,row.last_update,int(time.time()))
+    return {"hunger":hunger,"thirst":thirst}
 
 @app.post("/properties/{property_id}/furniture")
 def place_furniture(property_id:int,data:FurnitureIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
@@ -4509,8 +4517,7 @@ def use_inventory_item(data:UseItemIn,account:Account=Depends(current_account),d
         if not medical:
             medical=MedicalState(account_id=account.id,health=100,is_down=False)
             db.add(medical)
-        if medical.is_down:
-            raise HTTPException(409,"EMS revival is required before using medicine")
+        if medical.is_down: raise HTTPException(409,"EMS revival is required before using medicine")
         medical.health=min(100,medical.health+medical_effects[data.item_id])
         medical.updated_at=datetime.now(timezone.utc)
         health_value=medical.health
@@ -5117,8 +5124,8 @@ def custody_status(account: Account = Depends(current_account), db: Session = De
 async def issue_traffic_fine(data: FineCreateIn, actor: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
     member = db.get(FactionMembership, actor.id)
     if member and member.faction_id == "republican_guard":
-        if not member.on_duty or "guard.detain" not in faction_capabilities(member):
-            raise HTTPException(403, "Republican Guard rank 5 and active duty are required to issue a fine")
+        if not member.on_duty or int(member.rank or 0) < 3:
+            raise HTTPException(403, "Republican Guard rank 2 and active duty are required to issue a fine")
         fine_reason = "الحرس الجمهوري | " + data.reason.strip()
         action_faction = "republican_guard"
     else:
@@ -5126,8 +5133,9 @@ async def issue_traffic_fine(data: FineCreateIn, actor: Account = Depends(curren
         fine_reason = data.reason.strip()
         action_faction = "police"
     target = db.get(Account, data.target_account_id)
-    if not target: raise HTTPException(404, "Player not found")
+    if not target or target.server_id != actor.server_id: raise HTTPException(404, "Player not found on this server")
     if target.id == actor.id: raise HTTPException(400, "You cannot fine yourself")
+    _require_nearby_live_target(actor.id, target.id)
     assessed_amount = data.amount * (GUARD_PUNISHMENT_MULTIPLIER if action_faction == "republican_guard" else 1)
     fine_reason = (fine_reason + " | غرامة مضاعفة ×2") if action_faction == "republican_guard" else fine_reason
     fine = TrafficFine(account_id=target.id, issued_by=actor.id, reason=fine_reason, amount=assessed_amount)
@@ -5691,6 +5699,26 @@ class V22BusinessStock(Base):
     item_id: Mapped[str]=mapped_column(String(40))
     quantity: Mapped[int]=mapped_column(Integer,default=0)
     __table_args__=(UniqueConstraint("business_id","item_id",name="uq_v22_business_stock"),)
+
+class V22PayrollLog(Base):
+    __tablename__ = "v22_payroll_logs"
+    __table_args__ = (UniqueConstraint("business_id", "day_key", name="uq_v22_payroll_daily"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    business_id: Mapped[int] = mapped_column(ForeignKey("business_ownership.id"), index=True)
+    day_key: Mapped[str] = mapped_column(String(10), nullable=False)
+    amount: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+class V22CommercialLot(Base):
+    __tablename__ = "v22_commercial_lots"
+    __table_args__ = (UniqueConstraint("server_id", "site_key", name="uq_v22_commercial_server_site"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    server_id: Mapped[str] = mapped_column(String(32), index=True)
+    site_key: Mapped[str] = mapped_column(String(40))
+    display_name: Mapped[str] = mapped_column(String(80))
+    price: Mapped[int] = mapped_column(Integer)
+    owner_account_id: Mapped[Optional[int]] = mapped_column(ForeignKey("accounts.id"), nullable=True, index=True)
+    purchased_at: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
 class V22Invoice(Base):
     __tablename__="v22_invoices"
     id: Mapped[int]=mapped_column(Integer,primary_key=True)
@@ -5742,6 +5770,69 @@ def _v22_money(session, profile, pocket, delta, kind, memo, actor_id=None):
 
 def _v22_profile(db, account_id):
     return db.scalar(select(Profile).where(Profile.account_id==account_id).with_for_update())
+
+class V22CommercialBuyIn(V22Input):
+    site_key: str = Field(min_length=3, max_length=40)
+
+
+@app.get("/v22/properties/commercial/catalog")
+def v22_commercial_catalog(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    catalog = [
+        ("market_stall", "سوق تجاري", 100000),
+        ("corner_shop", "متجر زاوية", 125000),
+        ("service_kiosk", "كشك خدمات", 150000),
+    ]
+    for site_key, display_name, price in catalog:
+        row = db.scalar(select(V22CommercialLot).where(
+            V22CommercialLot.server_id == account.server_id,
+            V22CommercialLot.site_key == site_key))
+        if row is None:
+            db.add(V22CommercialLot(server_id=account.server_id, site_key=site_key,
+                display_name=display_name, price=price))
+    db.commit()
+    rows = db.scalars(select(V22CommercialLot).where(
+        V22CommercialLot.server_id == account.server_id).order_by(V22CommercialLot.id.asc())).all()
+    return [{"site_key": row.site_key, "name": row.display_name, "price": row.price,
+             "available": row.owner_account_id is None,
+             "owned_by_player": row.owner_account_id == account.id} for row in rows]
+
+
+@app.post("/v22/properties/commercial/buy")
+def v22_buy_commercial_property(data: V22CommercialBuyIn,
+    account: Account = Depends(current_account),
+    db: Session = Depends(serialized_write_db_dep)):
+    reference = "V22-COMM-" + uuid.uuid5(uuid.NAMESPACE_URL, data.idempotency_key).hex[:32]
+    memo = "commercial:" + data.site_key
+    prior = db.scalar(select(V22EconomyAudit).where(V22EconomyAudit.reference == reference))
+    if prior:
+        if prior.actor_account_id != account.id or prior.memo != memo:
+            raise HTTPException(409, "Idempotency key already used")
+        return {"success": True, "duplicate": True, "site_key": data.site_key,
+                "price": abs(prior.delta), "owner_account_id": account.id}
+    db.scalar(select(Account).where(Account.id == account.id).with_for_update())
+    lot = db.scalar(select(V22CommercialLot).where(
+        V22CommercialLot.server_id == account.server_id,
+        V22CommercialLot.site_key == data.site_key).with_for_update())
+    if lot is None:
+        raise HTTPException(404, "Commercial property not found on this server")
+    if lot.owner_account_id is not None:
+        raise HTTPException(409, "Commercial property is already owned")
+    profile = _v22_profile(db, account.id)
+    before = int(profile.bank)
+    after = before - int(lot.price)
+    if after < 0:
+        raise HTTPException(400, "Insufficient bank funds")
+    profile.bank = after
+    db.add(V22EconomyAudit(reference=reference, account_id=account.id,
+        actor_account_id=account.id, currency="USD", pocket="bank",
+        delta=-int(lot.price), before_balance=before, after_balance=after,
+        kind="commercial_property_purchase", memo=memo))
+    lot.owner_account_id = account.id
+    lot.purchased_at = int(time.time())
+    db.commit()
+    return {"success": True, "duplicate": False, "site_key": lot.site_key,
+            "price": lot.price, "owner_account_id": account.id}
+
 
 @app.get("/v22/economy/account")
 def v22_account(account:Account=Depends(current_account),db:Session=Depends(db_dep)):
