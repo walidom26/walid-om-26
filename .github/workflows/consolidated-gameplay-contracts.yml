@@ -1,4 +1,5 @@
 name: Consolidated Gameplay Contracts
+# Re-run after the V92/V96 source-contract fixes in the consolidated repair batch.
 
 on:
   pull_request:
