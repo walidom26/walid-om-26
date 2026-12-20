@@ -83,8 +83,10 @@ class FactionLawEnforcementV61Tests(unittest.TestCase):
         self.assertIn('else "10"', law_ui)
 
     def test_ems_field_treatment_requires_same_room_live_proximity(self):
-        self.assertIn("def require_nearby_player(actor_id, target_id, radius=12.0):", V23)
-        self.assertEqual(V23.count("require_nearby_player(account.id, data.target_account_id, 12.0)"), 2)
+        self.assertIn("def require_nearby_player(actor_id, target_id, radius=12.0, db=None):", V23)
+        self.assertEqual(V23.count("require_nearby_player(account.id, data.target_account_id, 12.0, db=db)"), 2)
+        self.assertIn("actor_account.server_id != target_account.server_id", V23)
+        self.assertIn("now_mono - float(target_pose[3]) > 8.0", V23)
         self.assertIn("actor_session[0] != target_session[0]", V23)
         self.assertIn("now_mono - float(target_pose[3]) > 8.0", V23)
 
