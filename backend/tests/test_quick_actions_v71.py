@@ -30,7 +30,7 @@ def test_faction_invite_acceptance_requires_v65_recruitment_and_never_creates_me
     assert '@app.post("/rp/faction-invites/{invite_id}/respond")' in BACKEND
     assert 'if senior and int(member.rank or 0) < 11:' in BACKEND
     response_start = BACKEND.index('async def rp_faction_invite_respond')
-    response = BACKEND[response_start:BACKEND.index("MEDICAL_ITEM_PRICES", response_start)]
+    response = BACKEND[response_start:BACKEND.index('@app.post("/rp/gang-invites")', response_start)]
     assert 'row.status = "accepted" if data.accepted else "declined"' in response
     assert 'requires_recruitment' in response
     assert 'sign_at_recruitment_desk_and_complete_voice_interview' in response
@@ -71,7 +71,7 @@ def test_gang_actions_are_server_authoritative_and_rank_mapped():
     assert '"member": 10, "officer": 11, "deputy": 12, "leader": 13' in BACKEND
     assert '@app.post("/rp/gang-invites")' in BACKEND
     assert '@app.post("/rp/gang-invites/{invite_id}/respond")' in BACKEND
-    assert '_nearby(account.id, target.id)' in BACKEND
+    assert '_nearby(account.id, target.id, db=db)' in BACKEND
     assert '@app.post("/rp/gang-threat")' in BACKEND
     assert '"duration_seconds": 4' in BACKEND
     assert 'await live_world.notify_account(target.id' in BACKEND
