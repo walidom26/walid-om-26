@@ -114,6 +114,32 @@ def test_challenge_registration_lifecycle_and_persistence(monkeypatch):
         assert event.registered_count == 1
 
 
+
+def test_city_sprint_requires_registration_window_and_sufficient_cash(monkeypatch):
+    open_race_registration(monkeypatch)
+    headers = register("league-poor@test.invalid", "PoorRunner")
+    denied = client.post("/v50/challenges/city_sprint/join", headers=headers)
+    assert denied.status_code == 409
+    assert "30,000" in denied.text
+    with SessionLocal() as db:
+        account = db.scalar(select(Account).where(Account.email == "league-poor@test.invalid"))
+        profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
+        event = db.get(ChallengeEvent, "city_sprint")
+        assert profile.cash == 2500
+        assert event.registered_count == 0
+        assert db.scalar(select(WalletTransaction).where(
+            WalletTransaction.account_id == account.id,
+            WalletTransaction.kind == "race_entry",
+        )) is None
+
+    closed_time = datetime(2026, 12, 20, 19, 50, tzinfo=GAME_TIMEZONE).timestamp()
+    monkeypatch.setattr(league_module.time, "time", lambda: closed_time)
+    give_race_cash("league-poor@test.invalid", 100_000)
+    closed = client.post("/v50/challenges/city_sprint/join", headers=headers)
+    assert closed.status_code == 409
+    assert "15 دقيقة" in closed.text
+
+
 def test_challenge_admin_toggle_and_capacity(monkeypatch):
     open_race_registration(monkeypatch)
     player = register("league-player2@test.invalid", "LeaguePlayer2")
