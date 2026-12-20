@@ -235,6 +235,26 @@ def install(app, ns):
 
     ns["require_v23_capability"] = require_v23_capability
 
+    def require_nearby_player(actor_id, target_id, radius=12.0):
+        actor_session = live_world.by_account.get(actor_id)
+        target_session = live_world.by_account.get(target_id)
+        actor_pose = live_world.last_pose.get(actor_id)
+        target_pose = live_world.last_pose.get(target_id)
+        now_mono = time.monotonic()
+        if not actor_session or not target_session or actor_session[0] != target_session[0]:
+            raise HTTPException(409, "اللاعب يجب أن يكون متصلاً في نفس الغرفة")
+        if not actor_pose or not target_pose or len(actor_pose) < 4 or len(target_pose) < 4:
+            raise HTTPException(409, "تعذر التحقق من موقع اللاعب الحالي")
+        if now_mono - float(actor_pose[3]) > 8.0 or now_mono - float(target_pose[3]) > 8.0:
+            raise HTTPException(409, "موقع اللاعب قديم؛ أعد المحاولة")
+        dx = float(target_pose[0]) - float(actor_pose[0])
+        dy = float(target_pose[1]) - float(actor_pose[1])
+        dz = float(target_pose[2]) - float(actor_pose[2])
+        distance = math.sqrt(dx * dx + dy * dy + dz * dz)
+        if distance > radius:
+            raise HTTPException(403, "اللاعب خارج نطاق الإسعاف القريب")
+        return distance
+
     def record_action(db, member, actor, key, target_id=None, details="", status="open"):
         faction_id = member.faction_id if member else ("police" if key.startswith(("police.", "swat.")) else "")
         row = V23FactionRecord(faction_id=faction_id, actor_account_id=actor.id, target_account_id=target_id, action_key=key, details=details[:4000], status=status)
@@ -791,6 +811,7 @@ def install(app, ns):
             raise HTTPException(403, "اجتياز الإسعاف الأولي مطلوب")
         if not db.get(Account, data.target_account_id):
             raise HTTPException(404, "المريض غير موجود")
+        require_nearby_player(account.id, data.target_account_id, 12.0)
         state = db.get(MedicalState, data.target_account_id)
         if not state:
             state = MedicalState(account_id=data.target_account_id, health=100, is_down=False); db.add(state)
@@ -809,6 +830,7 @@ def install(app, ns):
             raise HTTPException(403, "اجتياز تأهيل الطوارئ المتقدم مطلوب")
         if not db.get(Account, data.target_account_id):
             raise HTTPException(404, "المريض غير موجود")
+        require_nearby_player(account.id, data.target_account_id, 12.0)
         state = db.get(MedicalState, data.target_account_id)
         if not state:
             state = MedicalState(account_id=data.target_account_id, health=50, is_down=False); db.add(state)
