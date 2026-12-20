@@ -97,3 +97,12 @@ def test_quick_actions_reject_cross_server_targets_even_when_room_ids_match():
     assert "يجب أن يكون اللاعبان على نفس خادم اللعب" in BACKEND
     assert "_nearby(account.id, target.id, db=db)" in BACKEND
     assert "_nearby(row.seller_id, account.id, db=db)" in BACKEND
+
+
+def test_ems_proximity_rejects_cross_server_accounts_before_room_distance():
+    factions = (ROOT / "backend" / "app" / "factions_v23.py").read_text(encoding="utf-8")
+    assert "def require_nearby_player(actor_id, target_id, radius=12.0, db=None):" in factions
+    assert "actor_account = db.get(Account, actor_id)" in factions
+    assert "target_account = db.get(Account, target_id)" in factions
+    assert "if actor_account.server_id != target_account.server_id:" in factions
+    assert factions.count("require_nearby_player(account.id, data.target_account_id, 12.0, db=db)") == 2
