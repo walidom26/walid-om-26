@@ -6059,6 +6059,13 @@ def v22_business_deposit(business_id: int, amount: int, data: V22BusinessDeposit
     business = db.scalar(select(BusinessOwnership).where(BusinessOwnership.id == business_id).with_for_update())
     if not business or business.owner_id != account.id:
         raise HTTPException(404, "Business not managed")
+    # Recheck after acquiring the business row lock so concurrent retries with the
+    # same idempotency key return the original result instead of racing the unique index.
+    existing = db.scalar(select(V22EconomyAudit).where(V22EconomyAudit.reference == reference))
+    if existing:
+        if existing.actor_account_id != account.id or existing.memo != fingerprint:
+            raise HTTPException(409, "Idempotency key already used for a different business deposit")
+        return {"success": True, "business_id": business_id, "amount": amount, "duplicate": True}
     owner = db.get(Account, business.owner_id)
     if not owner or owner.server_id != account.server_id:
         raise HTTPException(404, "Business not found on this server")
