@@ -36,6 +36,7 @@ const LUXURY_REAL_ESTATE_DASHBOARD = preload("res://scripts/ui/luxury_real_estat
 const FACTION_RECRUITMENT_PANEL = preload("res://scripts/ui/faction_recruitment_panel.gd")
 const FACTION_ROSTER_PANEL = preload("res://scripts/ui/faction_roster_panel.gd")
 const RADIO_DASHBOARD_V67 = preload("res://scripts/systems/radio_dashboard_v67.gd")
+const QUICK_ACTION_MENU = preload("res://scripts/systems/quick_action_menu.gd")
 
 var player: CharacterBody3D
 var vehicle: CharacterBody3D
@@ -182,6 +183,10 @@ var challenge_event_select: OptionButton
 var challenge_status_label: Label
 var active_challenge_event_id := ""
 var pending_challenge_checkpoint := 0
+var pending_quick_action := ""
+var pending_document_type := "identity"
+var active_dispatch_service := "police"
+var gang_threat_overlay: CanvasLayer
 var personal_parking_zone: Area3D
 var active_parking_spawn_position := Vector3.ZERO
 var faction_test_panel: CanvasLayer
@@ -1060,7 +1065,11 @@ func _build_hud() -> void:
     _button(root, "فرامل", Vector2(-154, -150), Vector2(132, 58), "brake")
     _button(root, "فرملة يد", Vector2(-154, -218), Vector2(132, 58), "handbrake")
     _button(root, "أضواء", Vector2(-154, -286), Vector2(132, 58), "lights")
-    _button(root, "🎙 اضغط للتحدث", Vector2(-174, -360), Vector2(154, 58), "voice")
+    _button(root, "🎙 اضغط للتحدث", Vector2(-174, -132), Vector2(154, 58), "voice")
+    var quick_action_menu := QUICK_ACTION_MENU.new()
+    quick_action_menu.name = "MobileQuickActionMenu"
+    root.add_child(quick_action_menu)
+    quick_action_menu.configure(self, root, touch_buttons.get("voice"))
     _build_rp_menu(root)
     _build_vehicle_panel(root)
     _build_online_panel(root)
@@ -1371,6 +1380,405 @@ func _build_rp_menu(root: Control) -> void:
     )
 
 
+
+func _on_quick_action_requested(action_key: String) -> void:
+    match action_key:
+        "interactions":
+            _show_emote_window()
+        "documents":
+            _show_quick_document_type_picker()
+        "dispatch":
+            var faction_id := str(PermissionManager.profile.get("faction_id")).to_lower() if PermissionManager.profile != null else "civilian"
+            active_dispatch_service = "security" if faction_id == "republican_guard" else faction_id
+            if not active_dispatch_service in ["police", "ems", "security"]:
+                _set_status("صندوق البلاغات غير متاح لفصيلك.")
+            elif ApiClient.access_token.is_empty():
+                _set_status("يجب تسجيل الدخول لعرض البلاغات.")
+            else:
+                var dispatch_error: Error = ApiClient.fetch_dispatch_calls(active_dispatch_service)
+                if dispatch_error != OK: _set_status("تعذر تحميل البلاغات: " + error_string(dispatch_error))
+        "cuff", "uncuff", "fines", "jail", "medical_treat", "medical_revive", "medical_sell_medicine", "medical_sell_pills", "invite_faction", "invite_gang", "gang_threat":
+            _fetch_nearby_for_quick_action(action_key)
+        _:
+            _set_status("إجراء غير معروف: " + action_key)
+
+
+func _show_quick_document_type_picker() -> void:
+    var dialog := Window.new()
+    dialog.title = "اختيار الوثيقة المطلوبة"
+    dialog.size = Vector2i(340, 230)
+    var margin := MarginContainer.new()
+    margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    margin.add_theme_constant_override("margin_left", 14)
+    margin.add_theme_constant_override("margin_right", 14)
+    margin.add_theme_constant_override("margin_top", 14)
+    margin.add_theme_constant_override("margin_bottom", 14)
+    dialog.add_child(margin)
+    var column := VBoxContainer.new()
+    column.add_theme_constant_override("separation", 10)
+    margin.add_child(column)
+    var prompt := Label.new()
+    prompt.text = "حدد نوع الوثيقة التي تريد طلبها من اللاعب القريب."
+    prompt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    column.add_child(prompt)
+    var choice := OptionButton.new()
+    choice.add_item("بطاقة التعريف", 0)
+    choice.add_item("رخصة السياقة", 1)
+    choice.add_item("رخصة السلاح", 2)
+    column.add_child(choice)
+    var submit := Button.new()
+    submit.text = "اختيار لاعب قريب"
+    submit.pressed.connect(func():
+        pending_document_type = ["identity", "driving_license", "weapon_permit"][choice.get_selected_id()]
+        dialog.queue_free()
+        _fetch_nearby_for_quick_action("documents")
+    )
+    column.add_child(submit)
+    var cancel := Button.new()
+    cancel.text = "إلغاء"
+    cancel.pressed.connect(func(): dialog.queue_free())
+    column.add_child(cancel)
+    dialog.close_requested.connect(func(): dialog.queue_free())
+    add_child(dialog)
+    dialog.popup_centered()
+
+
+func _fetch_nearby_for_quick_action(action_key: String) -> void:
+    if ApiClient.access_token.is_empty():
+        _set_status("يجب تسجيل الدخول أولاً.")
+        return
+    pending_quick_action = action_key
+    var request_error := ApiClient.fetch_nearby_players(12.0)
+    if request_error != OK:
+        pending_quick_action = ""
+        _set_status("تعذر تحميل اللاعبين القريبين: " + error_string(request_error))
+    else:
+        _set_status("جارٍ تحميل اللاعبين المتصلين في محيطك...")
+
+
+func _show_nearby_quick_action_picker(payload: Dictionary) -> void:
+    var players_nearby: Array = payload.get("players", []) if payload.get("players", []) is Array else []
+    if players_nearby.is_empty():
+        pending_quick_action = ""
+        _set_status("لا يوجد لاعب متصل قريب منك حالياً.")
+        return
+    var action_key := pending_quick_action
+    var dialog := Window.new()
+    dialog.title = "اختر لاعباً قريباً"
+    dialog.size = Vector2i(340, 300)
+    dialog.min_size = Vector2i(300, 240)
+    var margin := MarginContainer.new()
+    margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    margin.add_theme_constant_override("margin_left", 12)
+    margin.add_theme_constant_override("margin_right", 12)
+    margin.add_theme_constant_override("margin_top", 12)
+    margin.add_theme_constant_override("margin_bottom", 12)
+    dialog.add_child(margin)
+    var column := VBoxContainer.new()
+    column.add_theme_constant_override("separation", 8)
+    margin.add_child(column)
+    var note := Label.new()
+    note.text = "القائمة تعرض لاعبي الغرفة الحالية ضمن 12 متراً فقط."
+    note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    column.add_child(note)
+    var scroll := ScrollContainer.new()
+    scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    column.add_child(scroll)
+    var list := VBoxContainer.new()
+    list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    scroll.add_child(list)
+    for item in players_nearby:
+        if not item is Dictionary:
+            continue
+        var target_id := int(item.get("account_id", 0))
+        if target_id <= 0:
+            continue
+        var display_name := str(item.get("display_name", "لاعب"))
+        var target_faction := str(item.get("faction_id", "civilian"))
+        var distance := float(item.get("distance_m", 0.0))
+        var target_button := Button.new()
+        target_button.text = "%s  •  %.1f م" % [display_name, distance]
+        target_button.custom_minimum_size.y = 42
+        target_button.pressed.connect(func():
+            dialog.hide()
+            _execute_nearby_quick_action(action_key, target_id, display_name, target_faction)
+            dialog.queue_free()
+        )
+        list.add_child(target_button)
+    var close_button := Button.new()
+    close_button.text = "إلغاء"
+    close_button.pressed.connect(func():
+        pending_quick_action = ""
+        dialog.queue_free()
+    )
+    column.add_child(close_button)
+    add_child(dialog)
+    dialog.close_requested.connect(func():
+        pending_quick_action = ""
+        dialog.queue_free()
+    )
+    dialog.popup_centered()
+
+
+func _execute_nearby_quick_action(action_key: String, target_id: int, display_name: String, target_faction: String = "civilian") -> void:
+    pending_quick_action = ""
+    var request_error: Error = ERR_INVALID_PARAMETER
+    match action_key:
+        "documents":
+            request_error = ApiClient.request_rp_documents(target_id, pending_document_type)
+        "invite_faction":
+            var faction_id := str(PermissionManager.profile.get("faction_id")).to_lower() if PermissionManager.profile != null else ""
+            request_error = ApiClient.invite_rp_faction(target_id, faction_id)
+        "invite_gang":
+            request_error = ApiClient.invite_rp_gang(target_id)
+        "gang_threat":
+            request_error = ApiClient.threaten_rp_player(target_id)
+        "cuff":
+            request_error = ApiClient.police_set_restraint(target_id, "cuff", "تقييد ميداني")
+        "uncuff":
+            request_error = ApiClient.police_set_restraint(target_id, "uncuff", "فك تقييد ميداني")
+        "fines":
+            _show_quick_fine_dialog(target_id, display_name)
+            return
+        "jail":
+            _show_quick_jail_dialog(target_id, display_name, target_faction)
+            return
+        "medical_treat":
+            request_error = ApiClient.treat_v23_ems_patient(target_id, "علاج ميداني")
+        "medical_revive":
+            request_error = ApiClient.revive_v23_ems_patient(target_id, "إنعاش ميداني")
+        "medical_sell_medicine":
+            request_error = ApiClient.create_rp_medical_sale(target_id, "medicine", 1)
+        "medical_sell_pills":
+            request_error = ApiClient.create_rp_medical_sale(target_id, "pills", 1)
+    if request_error == OK:
+        _set_status("تم إرسال الإجراء إلى الخادم للاعب %s." % display_name)
+    else:
+        _set_status("تعذر إرسال الإجراء: " + error_string(request_error))
+
+
+func _show_quick_fine_dialog(target_id: int, display_name: String) -> void:
+    var dialog := Window.new()
+    dialog.title = "إصدار مخالفة — " + display_name
+    dialog.size = Vector2i(360, 330)
+    var margin := MarginContainer.new()
+    margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    margin.add_theme_constant_override("margin_left", 12)
+    margin.add_theme_constant_override("margin_right", 12)
+    margin.add_theme_constant_override("margin_top", 12)
+    margin.add_theme_constant_override("margin_bottom", 12)
+    dialog.add_child(margin)
+    var column := VBoxContainer.new()
+    column.add_theme_constant_override("separation", 9)
+    margin.add_child(column)
+    var category_label := Label.new()
+    category_label.text = "تصنيف المخالفة"
+    column.add_child(category_label)
+    var category := OptionButton.new()
+    category.add_item("جنحة", 0)
+    category.add_item("انتهاك", 1)
+    category.add_item("جناية", 2)
+    column.add_child(category)
+    var code_label := Label.new()
+    code_label.text = "رقم المخالفة"
+    column.add_child(code_label)
+    var code := LineEdit.new()
+    code.placeholder_text = "مثال: 1.1"
+    code.max_length = 12
+    column.add_child(code)
+    var reason := LineEdit.new()
+    reason.placeholder_text = "سبب المخالفة بالتفصيل"
+    column.add_child(reason)
+    var amount := SpinBox.new()
+    amount.min_value = 100
+    amount.max_value = 100000
+    amount.step = 100
+    amount.value = 1000
+    amount.suffix = " WC$"
+    column.add_child(amount)
+    var issue := Button.new()
+    issue.text = "تأكيد وإصدار المخالفة"
+    issue.pressed.connect(func():
+        var clean_code := code.text.strip_edges()
+        var code_pattern := RegEx.new()
+        code_pattern.compile("^[0-9]+\\.[0-9]+$")
+        if not code_pattern.search(clean_code):
+            _set_status("أدخل رقم مخالفة صحيحاً مثل 1.1.")
+            return
+        if reason.text.strip_edges().length() < 3:
+            _set_status("اكتب سبب المخالفة قبل التأكيد.")
+            return
+        var category_name: String = ["جنحة", "انتهاك", "جناية"][category.get_selected_id()]
+        var full_reason := "%s | رقم %s | %s" % [category_name, clean_code, reason.text.strip_edges()]
+        var err: Error = ApiClient.issue_v23_police_fine(target_id, full_reason, int(amount.value))
+        if err == OK:
+            dialog.queue_free()
+            _set_status("أُرسلت المخالفة إلى الخادم للتسجيل في سجل اللاعب.")
+        else:
+            _set_status("تعذر إصدار المخالفة: " + error_string(err))
+    )
+    column.add_child(issue)
+    var cancel := Button.new()
+    cancel.text = "إلغاء"
+    cancel.pressed.connect(func(): dialog.queue_free())
+    column.add_child(cancel)
+    add_child(dialog)
+    dialog.popup_centered()
+
+
+func _show_quick_jail_dialog(target_id: int, display_name: String, target_faction: String = "civilian") -> void:
+    var dialog := Window.new()
+    dialog.title = "إيداع السجن — " + display_name
+    dialog.size = Vector2i(350, 290)
+    var column := VBoxContainer.new()
+    column.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    column.add_theme_constant_override("separation", 9)
+    dialog.add_child(column)
+    var faction_id := str(PermissionManager.profile.get("faction_id")).to_lower() if PermissionManager.profile != null else ""
+    var duration := OptionButton.new()
+    var durations := [10, 20, 40] if faction_id == "republican_guard" else [5, 10, 20]
+    for minutes in durations:
+        duration.add_item("%d دقيقة" % minutes, minutes)
+    column.add_child(duration)
+    var facility := OptionButton.new()
+    facility.add_item("السجن المدني", 0)
+    if faction_id == "republican_guard":
+        facility.add_item("السجن الحكومي", 1)
+        var protected_target := target_faction in ["police", "army", "ems", "medical", "government", "republican_guard", "mechanic", "taxi", "media"]
+        facility.select(1 if protected_target else 0)
+    column.add_child(facility)
+    var reason := LineEdit.new()
+    reason.placeholder_text = "سبب الإيداع"
+    reason.text = "مخالفة موثقة"
+    column.add_child(reason)
+    var submit := Button.new()
+    submit.text = "تأكيد الإيداع"
+    submit.pressed.connect(func():
+        var prison_type := "government" if facility.get_selected_id() == 1 else "civilian"
+        var err: Error = ApiClient.transfer_player_to_custody(target_id, prison_type, reason.text.strip_edges(), duration.get_selected_id())
+        if err == OK:
+            dialog.queue_free()
+            _set_status("أُرسل طلب الإيداع؛ الخادم سيتحقق من الأصفاد والجهة والمدة والطاقة الاستيعابية.")
+        else:
+            _set_status("تعذر إرسال الإيداع: " + error_string(err))
+    )
+    column.add_child(submit)
+    var cancel := Button.new()
+    cancel.text = "إلغاء"
+    cancel.pressed.connect(func(): dialog.queue_free())
+    column.add_child(cancel)
+    add_child(dialog)
+    dialog.popup_centered()
+
+
+func _show_rp_document_requests(payload: Dictionary) -> void:
+    var document_labels := {"identity":"بطاقة التعريف", "driving_license":"رخصة السياقة", "weapon_permit":"رخصة السلاح"}
+    var requests: Array = payload.get("requests", [])
+    for request in requests:
+        if not request is Dictionary: continue
+        var request_id := int(request.get("id", 0))
+        if request_id <= 0: continue
+        var document_type := str(request.get("document_type", "identity"))
+        var dialog := ConfirmationDialog.new()
+        dialog.title = "طلب وثيقة رسمي"
+        dialog.dialog_text = "طلبت منك جهة %s تقديم: %s. هل توافق على عرضها؟" % [
+            str(request.get("faction_id", "جهة رسمية")), str(document_labels.get(document_type, "وثيقة"))
+        ]
+        dialog.confirmed.connect(func(): ApiClient.respond_rp_documents(request_id, true))
+        dialog.canceled.connect(func(): ApiClient.respond_rp_documents(request_id, false))
+        add_child(dialog)
+        dialog.popup_centered()
+    var accepted: Array = payload.get("accepted", [])
+    for item in accepted:
+        if item is Dictionary:
+            _show_rp_document_card(item.get("documents", {}), str(item.get("document_type", "identity")))
+    var declined: Array = payload.get("declined", [])
+    for item in declined:
+        if item is Dictionary:
+            _online_feedback("رفض اللاعب رقم %s تقديم الوثيقة المطلوبة." % str(item.get("target_id", "—")))
+
+
+func _show_rp_document_card(documents: Dictionary, document_type: String = "identity") -> void:
+    var identity: Dictionary = documents.get("identity", {})
+    var faction_card_value: Variant = documents.get("faction_card", {})
+    var faction_card: Dictionary = faction_card_value if faction_card_value is Dictionary else {}
+    var driving_license: Dictionary = documents.get("driving_license", {}) if documents.get("driving_license", {}) is Dictionary else {}
+    var weapon_permit: Dictionary = documents.get("weapon_permit", {}) if documents.get("weapon_permit", {}) is Dictionary else {}
+    var dialog := AcceptDialog.new()
+    dialog.title = "الوثيقة المعتمدة"
+    match document_type:
+        "driving_license":
+            dialog.dialog_text = "رخصة السياقة\nالنوع: %s\nالحالة: %s" % [
+                str(driving_license.get("license_type", "غير محدد")),
+                str(driving_license.get("status", "غير متوفر"))
+            ]
+        "weapon_permit":
+            dialog.dialog_text = "رخصة السلاح\nالحالة: %s" % str(weapon_permit.get("status", "غير متوفر"))
+        _:
+            dialog.dialog_text = "بطاقة التعريف\nالاسم: %s\nرقم الحساب: %s\nالمستوى: %s" % [
+                str(identity.get("display_name", "لاعب")),
+                str(identity.get("account_id", "")),
+                str(identity.get("level", 1))
+            ]
+    if not faction_card.is_empty():
+        dialog.dialog_text += "\nالفصيل: %s\nالرتبة: %s" % [
+            str(faction_card.get("faction_id", "مدني")), str(faction_card.get("rank", "—"))
+        ]
+    add_child(dialog)
+    dialog.popup_centered()
+
+
+func _show_rp_gang_invites(payload: Dictionary) -> void:
+    var invites: Array = payload.get("invites", [])
+    for invite in invites:
+        if not invite is Dictionary: continue
+        var invite_id := int(invite.get("id", 0))
+        if invite_id <= 0: continue
+        var dialog := ConfirmationDialog.new()
+        dialog.title = "دعوة انضمام إلى عصابة"
+        dialog.dialog_text = "دعوة للانضمام إلى عصابة %s [%s]. هل تقبل؟" % [
+            str(invite.get("gang_name", "عصابة")), str(invite.get("gang_tag", ""))
+        ]
+        dialog.confirmed.connect(func(): ApiClient.respond_rp_gang_invite(invite_id, true))
+        dialog.canceled.connect(func(): ApiClient.respond_rp_gang_invite(invite_id, false))
+        add_child(dialog)
+        dialog.popup_centered()
+
+
+func _show_rp_faction_invites(payload: Dictionary) -> void:
+    var invites: Array = payload.get("invites", [])
+    for invite in invites:
+        if not invite is Dictionary: continue
+        var invite_id := int(invite.get("id", 0))
+        if invite_id <= 0: continue
+        var dialog := ConfirmationDialog.new()
+        dialog.title = "دعوة انضمام إلى فصيل"
+        dialog.dialog_text = "دعوة رسمية للانضمام إلى: %s. قبول الدعوة ينشئ عضويتك برتبة البداية." % str(invite.get("faction_id", "فصيل"))
+        dialog.confirmed.connect(func(): ApiClient.respond_rp_faction_invite(invite_id, true))
+        dialog.canceled.connect(func(): ApiClient.respond_rp_faction_invite(invite_id, false))
+        add_child(dialog)
+        dialog.popup_centered()
+
+
+func _show_rp_medical_sales(payload: Dictionary) -> void:
+    var sales: Array = payload.get("sales", [])
+    for sale in sales:
+        if not sale is Dictionary: continue
+        var sale_id := int(sale.get("id", 0))
+        if sale_id <= 0: continue
+        var item_id := str(sale.get("item_id", "medicine"))
+        var item_name := "حبوب علاجية" if item_id == "pills" else ("حقيبة إسعاف" if item_id == "medkit" else ("ضماد" if item_id == "bandage" else "دواء"))
+        var dialog := ConfirmationDialog.new()
+        dialog.title = "عرض بيع من الفصيل الطبي"
+        dialog.dialog_text = "عرض: %s × %s\nالسعر الإجمالي: %s WC$\nهل تقبل الشراء؟" % [
+            item_name, str(sale.get("quantity", 1)), str(sale.get("total", 0))
+        ]
+        dialog.confirmed.connect(func(): ApiClient.respond_rp_medical_sale(sale_id, true))
+        dialog.canceled.connect(func(): ApiClient.respond_rp_medical_sale(sale_id, false))
+        add_child(dialog)
+        dialog.popup_centered()
+
+
 func _show_emote_window() -> void:
     if is_handcuffed:
         _set_status("لا يمكنك تنفيذ التحيات أو الرقص وأنت مكبّل.")
@@ -1394,18 +1802,40 @@ func _show_emote_window() -> void:
     intro.text = "اختر حركة. تظهر للاعبين القريبين عبر مزامنة العالم."
     intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     column.add_child(intro)
+    var emoji_title := Label.new()
+    emoji_title.text = "الإيموجيات السريعة"
+    emoji_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    column.add_child(emoji_title)
+    var emoji_grid := GridContainer.new()
+    emoji_grid.columns = 5
+    emoji_grid.add_theme_constant_override("h_separation", 5)
+    emoji_grid.add_theme_constant_override("v_separation", 5)
+    column.add_child(emoji_grid)
+    for emoji in ["😀", "😃", "😄", "😁", "😆", "😅", "🤣", "😂", "🙂", "🙃", "😉", "😊", "😍", "🥰", "😘", "😎", "🤩", "🥳", "😏", "😢", "😭", "😡", "🤬", "😱", "😴", "🤔", "🤫", "🤗", "😇", "🤝", "🙏", "👏", "🙌", "👍", "👎", "👊", "✊", "🤟", "🤘", "👌", "❤️", "🧡", "💛", "💚", "💙", "💜", "🖤", "💔", "💖", "🔥", "💯", "✨", "⭐", "🎉", "🎊", "🏆", "⚽", "🏎️", "🚗", "🚕", "🚓", "🚑", "🚒", "🚁", "✈️", "🚢", "🏍️", "🛠️", "💊", "💉", "🩺", "🏥", "🚨", "⚠️", "✅", "❌", "⛔", "🔒", "🔑", "📱", "💰", "💎", "🌹", "☀️", "🌙", "☕", "🍔", "🍕", "🎮", "🎵", "📸", "👮", "🫡"]:
+        var emoji_text := str(emoji)
+        var emoji_button := Button.new()
+        emoji_button.text = emoji_text
+        emoji_button.custom_minimum_size = Vector2(48, 42)
+        emoji_button.pressed.connect(func():
+            var emoji_error: Error = ApiClient.send_world_chat("nearby", emoji_text)
+            if emoji_error == OK:
+                _set_status("تم إرسال الإيموجي للاعبين القريبين.")
+            else:
+                _set_status("تعذر إرسال الإيموجي: " + error_string(emoji_error))
+            window.hide()
+        )
+        emoji_grid.add_child(emoji_button)
+    var action_title := Label.new()
+    action_title.text = "الرقصات والتحيات ورفع اليدين"
+    action_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    column.add_child(action_title)
     var actions := [
         ["تحية ودية", "greet", 3.0],
         ["تلويح باليد", "wave", 4.0],
         ["تحية عسكرية", "salute", 3.0],
         ["رقص", "dance", 6.0],
         ["تصفيق", "clap", 4.0],
-        ["رفع اليدين", "hands_up", 5.0],
-        ["الإشارة إلى الأمام", "point", 3.0],
-        ["استخدام الهاتف", "phone", 5.0],
-        ["الجلوس", "sit", 8.0],
-        ["الضحك", "laugh", 4.0],
-        ["الركوع", "kneel", 6.0]
+        ["رفع اليدين", "hands_up", 5.0]
     ]
     for item in actions:
         var action_button := Button.new()
@@ -2001,6 +2431,10 @@ func _refresh_player_uniform() -> void:
 func _on_api_request_finished(operation: String, success: bool, payload: Dictionary) -> void:
     if is_instance_valid(ems_hospital): ems_hospital.call("handle_api_result", operation, success, payload)
     if not success:
+        if operation == "nearby_players":
+            pending_quick_action = ""
+            _set_status("تعذر تحميل اللاعبين القريبين: " + str(payload.get("detail", payload)))
+            return
         if operation == "v51_activity_board":
             _set_activity_board_status("تعذر تحميل لوحة الأنشطة: " + str(payload.get("detail", payload)))
         if operation == "faction_membership":
@@ -2036,6 +2470,54 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         _online_feedback("فشل " + operation + ": " + str(payload.get("detail", payload)))
         return
     match operation:
+        "nearby_players":
+            _show_nearby_quick_action_picker(payload)
+        "rp_documents_request":
+            _online_feedback("تم إرسال طلب الوثيقة المحددة؛ لا تُعرض بيانات اللاعب إلا بعد موافقته.")
+        "rp_documents_pending":
+            _show_rp_document_requests(payload)
+        "rp_documents_respond":
+            if payload.has("documents"):
+                _show_rp_document_card(payload.get("documents", {}))
+            else:
+                _online_feedback("تم تسجيل ردك على طلب الوثائق.")
+        "rp_faction_invite":
+            _online_feedback("تم إرسال دعوة الفصيل، وتنتظر قبول اللاعب.")
+        "rp_gang_profile":
+            if bool(payload.get("member", false)):
+                var gang_public_rank := int(payload.get("rank", 10))
+                GameCore.profile.faction = "Gang"
+                GameCore.profile.faction_id = "gang"
+                GameCore.profile.faction_rank = gang_public_rank
+                GameCore.profile.faction_on_duty = true
+                PermissionManager.apply_server_profile({"faction_id":"gang","rank":gang_public_rank})
+            elif PermissionManager.profile != null and str(PermissionManager.profile.get("faction_id")) == "gang":
+                GameCore.profile.faction = "Civilian"
+                GameCore.profile.faction_id = "civilian"
+                GameCore.profile.faction_rank = 1
+                GameCore.profile.faction_on_duty = false
+                PermissionManager.apply_server_profile({"faction_id":"civilian","rank":1})
+            _refresh_player_uniform()
+        "rp_gang_invite":
+            _online_feedback("تم إرسال دعوة العصابة، وتنتظر موافقة اللاعب.")
+        "rp_gang_invites_pending":
+            _show_rp_gang_invites(payload)
+        "rp_gang_invite_respond":
+            _online_feedback("تم تسجيل رد دعوة العصابة.")
+            ApiClient.fetch_rp_gang_profile()
+        "rp_gang_threat":
+            _online_feedback("وصل إشعار التهديد إلى اللاعب المستهدف لمدة أربع ثوانٍ.")
+        "rp_faction_invites_pending":
+            _show_rp_faction_invites(payload)
+        "rp_faction_invite_respond":
+            _online_feedback("تم تسجيل رد الدعوة وتحديث عضوية الفصيل.")
+            ApiClient.fetch_faction_membership()
+        "rp_medical_sale":
+            _online_feedback("تم إرسال عرض بيع المستلزمات الطبية، وينتظر موافقة المشتري.")
+        "rp_medical_sales_pending":
+            _show_rp_medical_sales(payload)
+        "rp_medical_sale_respond":
+            _online_feedback("تمت معالجة عرض البيع وتحديث المخزون والمحفظة.")
         "v51_activity_board":
             _render_activity_board(payload)
         "challenge_catalog":
@@ -2153,6 +2635,8 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             var permission_faction_v40 := str(payload.get("faction_id", "")).to_lower() if v40_member else "civilian"
             var permission_rank_v40 := int(payload.get("rank", 1)) if v40_member else 1
             PermissionManager.apply_server_profile({"faction_id":permission_faction_v40,"rank":permission_rank_v40})
+            if not v40_member:
+                ApiClient.fetch_rp_gang_profile()
             _refresh_player_uniform()
         "faction_leave_request": _online_feedback("تم إرسال طلب الإجازة إلى قيادة الفصيل.")
         "faction_leave_status":
@@ -2220,7 +2704,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         "dispatch_list": _show_dispatch_calls(payload)
         "dispatch_update":
             _online_feedback("تم تحديث حالة البلاغ على الخادم.")
-            ApiClient.fetch_dispatch_calls("police")
+            ApiClient.fetch_dispatch_calls(active_dispatch_service)
         "court_cases": _show_court_cases(payload)
         "court_file":
             _online_feedback("تم إنشاء ملف القضية على الخادم رقم " + str(payload.get("case_id", "")))
@@ -5087,7 +5571,33 @@ func _on_world_player_left(account_id: int) -> void:
     remote_players.erase(account_id)
 
 func _on_world_protocol_notice(kind: String, payload: Dictionary) -> void:
-    if kind == "restraint_update":
+    if kind == "gang_threat":
+        _show_gang_threat_overlay(str(payload.get("attacker_name", "لاعب")))
+    elif kind == "rp_document_request_notice":
+        ApiClient.fetch_rp_pending_documents()
+    elif kind == "rp_document_accepted":
+        ApiClient.fetch_rp_pending_documents()
+    elif kind == "rp_document_declined":
+        _set_status("رفض اللاعب رقم %s تقديم الوثيقة المطلوبة." % str(payload.get("target_id", "—")))
+    elif kind == "rp_faction_invite_notice":
+        ApiClient.fetch_rp_pending_faction_invites()
+    elif kind == "rp_faction_invite_response":
+        _set_status("رد اللاعب على دعوة الفصيل: " + ("قبل الانضمام إلى " + str(payload.get("faction_id", "الفصيل")) if bool(payload.get("accepted", false)) else "رفض الدعوة"))
+    elif kind == "rp_medical_sale_notice":
+        ApiClient.fetch_rp_pending_medical_sales()
+    elif kind == "rp_medical_sale_response":
+        _set_status("رد المشتري على عرض الدواء: " + ("تمت الموافقة وإتمام البيع." if bool(payload.get("accepted", false)) else "تم رفض العرض."))
+    elif kind == "rp_gang_invite_notice":
+        ApiClient.fetch_rp_pending_gang_invites()
+    elif kind == "rp_gang_invite_response":
+        _set_status("رد اللاعب على دعوة العصابة: " + ("قبل الدعوة" if bool(payload.get("accepted", false)) else "رفض الدعوة"))
+    elif kind == "rp_fine_notice":
+        _set_status("تلقيت مخالفة من %s | السبب: %s | المبلغ: %s WC$" % [
+            str(payload.get("issuer_name", "الشرطة")),
+            str(payload.get("reason", "غير محدد")),
+            str(payload.get("amount", 0))
+        ])
+    elif kind == "restraint_update":
         is_handcuffed = bool(payload.get("restrained", false))
         active_emote_state = "cuffed" if is_handcuffed else ""
         active_emote_remaining = 0.0
@@ -5103,6 +5613,45 @@ func _on_world_protocol_notice(kind: String, payload: Dictionary) -> void:
     elif kind == "world_incident":
         var incident: Dictionary = payload.get("incident", {})
         _set_status("بلاغ حيّ | " + str(incident.get("incident_type", "حادث")) + " | الموقع: " + str(incident.get("location_key", "غير محدد")) + " | الخطورة: " + str(incident.get("severity", 1)))
+
+
+func _show_gang_threat_overlay(attacker_name: String) -> void:
+    if is_instance_valid(gang_threat_overlay):
+        gang_threat_overlay.queue_free()
+    var active_overlay := CanvasLayer.new()
+    gang_threat_overlay = active_overlay
+    active_overlay.layer = 120
+    add_child(active_overlay)
+    var root := Control.new()
+    root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    active_overlay.add_child(root)
+    var tint := ColorRect.new()
+    tint.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    tint.color = Color(0.72, 0.02, 0.04, 0.38)
+    tint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    root.add_child(tint)
+    var label := Label.new()
+    label.text = "👊 تم تهديدك من قبل " + attacker_name
+    label.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+    label.position = Vector2(-260, -42)
+    label.size = Vector2(520, 84)
+    label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    label.add_theme_font_size_override("font_size", 24)
+    label.add_theme_color_override("font_color", Color("#FFFFFF"))
+    root.add_child(label)
+    var tween := create_tween()
+    tween.tween_interval(3.6)
+    tween.tween_property(tint, "modulate:a", 0.0, 0.4)
+    tween.parallel().tween_property(label, "modulate:a", 0.0, 0.4)
+    tween.finished.connect(func():
+        if is_instance_valid(active_overlay):
+            active_overlay.queue_free()
+        if gang_threat_overlay == active_overlay:
+            gang_threat_overlay = null
+    )
 
 
 func _on_world_connection_changed(connected: bool) -> void:
@@ -5608,7 +6157,9 @@ func _show_police_range_training() -> void:
     window.popup_centered()
 
 func _show_dispatch_calls(payload: Dictionary) -> void:
-    var ui := _police_window("بلاغات الشرطة", Vector2i(540, 540))
+    var service_labels := {"police":"بلاغات الشرطة", "ems":"بلاغات الإسعاف", "security":"بلاغات الحماية"}
+    var window_title := str(service_labels.get(active_dispatch_service, "البلاغات"))
+    var ui := _police_window(window_title, Vector2i(540, 540))
     var window: Window = ui["window"]
     var column: VBoxContainer = ui["column"]
     var calls: Array = payload.get("items", [])
