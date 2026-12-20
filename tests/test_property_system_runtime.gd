@@ -81,14 +81,21 @@ func _run() -> void:
     var bill := SYSTEM.create_utility_bill(bill_property, "owner", "2026-12", 450, 180, 70)
     _expect(bool(bill.get("ok", false)), "owner should create monthly utility bill")
     _expect(int(bill.get("total", 0)) == 700, "utility bill total should add all charges")
+    var invalid_bill := SYSTEM.create_utility_bill(bill_property, "owner", "2026-11", -5, 100, 0)
+    _expect(str(invalid_bill.get("reason", "")) == "invalid_bill", "negative utility charges must be rejected")
+    var invalid_period := SYSTEM.create_utility_bill(bill_property, "owner", "2026-13", 100, 0, 0)
+    _expect(str(invalid_period.get("reason", "")) == "invalid_bill_period", "utility period must use a real YYYY-MM month")
+    var malformed_period := SYSTEM.create_utility_bill(bill_property, "owner", "26-12", 100, 0, 0)
+    _expect(str(malformed_period.get("reason", "")) == "invalid_bill_period", "short utility periods must be rejected")
     var duplicate_bill := SYSTEM.create_utility_bill(bill_property, "owner", "2026-12", 450, 180, 70)
     _expect(not bool(duplicate_bill.get("ok", false)), "duplicate utility period must be rejected")
     var utility_accounts := {"resident":{"cash":100,"bank":1000}}
     var bill_payment := SYSTEM.pay_utility_bill(bill_property, "resident", "2026-12", utility_accounts)
     _expect(bool(bill_payment.get("ok", false)), "tenant should pay utility bill")
-    _expect(int(utility_accounts.resident.cash) == 0, "utility payment should spend available cash first")
-    _expect(int(utility_accounts.resident.bank) == 400, "utility payment should debit only the remaining amount from bank")
-    _expect(int(bill_payment.get("cash_paid", 0)) == 100 and int(bill_payment.get("bank_paid", 0)) == 600, "split payment should report both debits")
+    _expect(int(utility_accounts.resident.cash) == 0 and int(utility_accounts.resident.bank) == 400, "utility bill should use cash first and debit only the remaining bank amount")
+    _expect(int(bill_payment.get("cash_used", 0)) == 100 and int(bill_payment.get("bank_used", 0)) == 600, "split payment should report both debits")
+    _expect(int(bill_payment.get("cash_paid", 0)) == 100 and int(bill_payment.get("bank_paid", 0)) == 600, "split payment compatibility fields should report both debits")
+    _expect(int(bill_property.utility_bills[0].payment_breakdown.cash) == 100 and int(bill_property.utility_bills[0].payment_breakdown.bank) == 600, "bill history should persist the split payment")
     var duplicate_payment := SYSTEM.pay_utility_bill(bill_property, "resident", "2026-12", utility_accounts)
     _expect(not bool(duplicate_payment.get("ok", false)), "utility bill must not be paid twice")
     var insufficient_bill := SYSTEM.create_utility_bill(bill_property, "owner", "2026-14", 200, 100, 0)
@@ -97,8 +104,15 @@ func _run() -> void:
     var insufficient_payment := SYSTEM.pay_utility_bill(bill_property, "resident", "2026-14", insufficient_accounts)
     _expect(not bool(insufficient_payment.get("ok", false)), "utility payment must reject insufficient combined funds")
     _expect(int(insufficient_accounts.resident.cash) == 100 and int(insufficient_accounts.resident.bank) == 100, "failed utility payment must preserve both balances")
-    var unpaid_bills: Array = bill_property.get("utility_bills", [])
-    _expect(not bool(unpaid_bills[1].get("paid", false)), "failed utility payment must leave the bill unpaid")
+    _expect(not bool(bill_property.utility_bills[1].get("paid", false)), "failed utility payment must leave the bill unpaid")
+
+    var full_bill_property := {"id":"BILL-HISTORY-LIMIT","owned":true,"owner_id":"owner","utility_bills":[]}
+    for month_index in range(SYSTEM.MAX_UTILITY_BILLS):
+        full_bill_property.utility_bills.append({"period_id":"ARCHIVE-%03d" % month_index,"total":100,"paid":false})
+    var preserve_history := SYSTEM.create_utility_bill(full_bill_property, "owner", "2026-11", 100, 0, 0)
+    _expect(str(preserve_history.get("reason", "")) == "bill_limit", "bill history must enforce a safe cap instead of deleting old unpaid records")
+    _expect(full_bill_property.utility_bills.size() == SYSTEM.MAX_UTILITY_BILLS, "bill cap must preserve every existing unpaid record")
+    _expect(str(full_bill_property.utility_bills[0].get("period_id", "")) == "ARCHIVE-000", "oldest unpaid utility bill must not be silently discarded")
 
     var listing_property := {"id":"LISTING-TEST","owned":true,"owner_id":"owner","occupants":[]}
     var listing := SYSTEM.set_sale_listing(listing_property, "owner", 25000)
