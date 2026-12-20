@@ -63,7 +63,7 @@ def test_airport_port_and_amusement_islands_have_open_water_gaps_and_bridges():
     assert '"AmusementIsland"' in world
 
 
-def test_exactly_three_capture_territories_and_ten_gang_headquarters():
+def test_exactly_three_capture_territories_and_six_gang_headquarters():
     world = Path("scripts/world_expansion.gd").read_text(encoding="utf-8")
     main = Path("scripts/main.gd").read_text(encoding="utf-8")
     region_builder = world.split("func _register_region_catalog() -> void:", 1)[1].split("func _ensure_region_area", 1)[0]
@@ -71,17 +71,23 @@ def test_exactly_three_capture_territories_and_ten_gang_headquarters():
     assert '"harbor_yard"' in region_builder
     assert '"desert_relay"' in region_builder
     assert '"north_market"' in region_builder
-    hq_builder = world.split("func _create_ten_gang_headquarters() -> void:", 1)[1].split("func _add_commercial_venue", 1)[0]
-    assert hq_builder.count('"id":"gang_hq_') == 10
+    hq_builder = world.split("func _create_six_gang_headquarters() -> void:", 1)[1].split("func _create_gang_room_routing_anchors", 1)[0]
+    assert hq_builder.count('"id":"gang_hq_') == 6
+    assert 'hq.set_meta("hq_id", hq_no)' in hq_builder
+    assert 'hq.set_meta("gang_capacity", 6)' in hq_builder
+    assert 'hq.set_meta("private_room_count", 6)' in hq_builder
     assert 'hq.add_to_group("gang_headquarters")' in hq_builder
+    assert 'hq.set_meta("gang_hq_role", "primary")' in hq_builder
+    assert "is_primary" not in hq_builder
+    routing = world.split("func _create_gang_room_routing_anchors", 1)[1].split("func get_gang_room_spawn", 1)[0]
+    assert "for room_no in range(1, 7)" in routing
     assert 'func _build_gang_territory_zones()' in main
+
 
 def test_three_capture_squares_match_city_mountain_and_port_authority():
     world = Path("scripts/world_expansion.gd").read_text(encoding="utf-8")
     main = Path("scripts/main.gd").read_text(encoding="utf-8")
     backend = Path("backend/app/main.py").read_text(encoding="utf-8")
-    # The world builder, client interaction markers and backend authority
-    # must agree on all three capture centers.
     for source in (world, main):
         assert "Vector3(-4200" in source, "port capture square must be on the port island"
         assert "Vector3(0,0,-3200)" in source or "Vector3(0.0, 0.04, -3200.0)" in source, "mountain capture square must be north"
