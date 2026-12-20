@@ -6381,6 +6381,500 @@ register_v83_gang_vehicle_driving(app, engine, current_account, db_dep)
 
 # V82/V83 dispatch and driving lease routes enforce owner consent and selected-server scope.
 
+# V71 consent-based document requests and senior-rank direct faction invitations.
+from app.quick_actions_v71 import install as install_quick_actions_v71
+install_quick_actions_v71(app, globals())
+Base.metadata.create_all(engine)
+
+# V24 additive crime, gang, combat and justice systems. Imported after V23 definitions
+# so it can reuse the existing authentication, database session and ORM entities.
+from app.v24_systems import register_v24
+register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction, CourtCase, EvidenceRecord, current_account, db_dep, admin_account)
+
+# V25 administration, support, permissions and immutable action audit.
+from app.v25_admin import register_v25
+register_v25(app, engine, SessionLocal, Account, Profile, Punishment, PlayerState, OwnedVehicle, OwnedProperty, FactionMembership, FactionApplication, AuctionListing, current_account, db_dep, live_world)
+from app.v26_world import register_v26
+register_v26(app, engine, SessionLocal, Account, Profile, PlayerItem, FactionMembership, current_account, db_dep, live_world)
+from app.factions_v27 import register_v27
+register_v27(app, engine, Account, current_account, db_dep, globals())
+
+
+# V28.4: server-authoritative emergency dispatch workflow and medical field-care records.
+class RpEmergencyIncident(Base):
+    __tablename__ = "rp_emergency_incidents"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    caller_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
+    service: Mapped[str] = mapped_column(String(16), index=True)
+    category: Mapped[str] = mapped_column(String(24))
+    description: Mapped[str] = mapped_column(String(500))
+    x: Mapped[float] = mapped_column(Float, default=0.0)
+    y: Mapped[float] = mapped_column(Float, default=0.0)
+    z: Mapped[float] = mapped_column(Float, default=0.0)
+    status: Mapped[str] = mapped_column(String(16), default="open", index=True)
+    assigned_to: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
+    created_at: Mapped[int] = mapped_column(Integer, default=0)
+    accepted_at: Mapped[int] = mapped_column(Integer, default=0)
+    resolved_at: Mapped[int] = mapped_column(Integer, default=0)
+    outcome: Mapped[str] = mapped_column(String(300), default="")
+
+class RpEmergencyEvent(Base):
+    __tablename__ = "rp_emergency_events"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    incident_id: Mapped[int] = mapped_column(ForeignKey("rp_emergency_incidents.id"), index=True)
+    actor_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
+    event: Mapped[str] = mapped_column(String(24))
+    details: Mapped[str] = mapped_column(String(300), default="")
+    created_at: Mapped[int] = mapped_column(Integer, default=0)
+
+class RpMedicalCareLog(Base):
+    __tablename__ = "rp_medical_care_logs"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    incident_id: Mapped[int] = mapped_column(ForeignKey("rp_emergency_incidents.id"), index=True)
+    patient_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
+    medic_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
+    treatment: Mapped[str] = mapped_column(String(24))
+    health_before: Mapped[int] = mapped_column(Integer)
+    health_after: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[int] = mapped_column(Integer, default=0)
+
+class RpMedicalSupplyIssue(Base):
+    __tablename__ = "rp_medical_supply_issues"
+    __table_args__ = (UniqueConstraint("account_id", "issue_day", name="uq_ems_medical_supply_daily"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
+    issue_day: Mapped[str] = mapped_column(String(10), index=True)
+    item_id: Mapped[str] = mapped_column(String(40), default="medical_kit")
+    created_at: Mapped[int] = mapped_column(Integer, default=0)
+
+Base.metadata.create_all(engine)
+
+# Additive migration for existing SQLite development databases. PostgreSQL
+# deployments use schema_postgresql.sql; both paths preserve existing records.
+with engine.begin() as _migration_conn:
+    for _column, _definition in [("assignment", "VARCHAR(64) DEFAULT 'general'"), ("mission_profile", "VARCHAR(64) DEFAULT 'standard'")]:
+        try:
+            _migration_conn.execute(text(f"ALTER TABLE faction_member_units ADD COLUMN {_column} {_definition}"))
+        except Exception:
+            pass
+
+class RpEmergencyCreateIn(BaseModel):
+    service: str = Field(pattern="^(police|ems|mechanic|security)$")
+    category: str = Field(default="assistance", pattern="^(assistance|medical|traffic|crime|fire|vehicle|security|other)$")
+    description: str = Field(min_length=5, max_length=500)
+
+class RpEmergencyStatusIn(BaseModel):
+    status: str = Field(pattern="^(enroute|on_scene|transporting|resolved|cancelled)$")
+    outcome: str = Field(default="", max_length=300)
+
+class RpMedicalCareIn(BaseModel):
+    treatment: str = Field(pattern="^(first_aid|stabilize|revive|medical_kit)$")
+
+_RP_EMERGENCY_FACTIONS = {
+    "police": ("police", 2),
+    "ems": ("ems", 1),
+    "mechanic": ("mechanic", 1),
+    "security": ("republican_guard", 2),
+}
+
+def _rp_emergency_responder(account: Account, db: Session, service: str) -> FactionMembership:
+    expected, min_rank = _RP_EMERGENCY_FACTIONS[service]
+    member = db.get(FactionMembership, account.id)
+    if not member or member.faction_id != expected or member.rank < min_rank or not member.on_duty:
+        raise HTTPException(403, "Responder must be an eligible on-duty member of this service")
+    return member
+
+def _rp_player_position(db: Session, account_id: int) -> tuple[float, float, float]:
+    state = db.get(PlayerState, account_id)
+    if state:
+        return (float(state.x), float(state.y), float(state.z))
+    profile = db.scalar(select(Profile).where(Profile.account_id == account_id))
+    if profile:
+        return (float(profile.last_x), float(profile.last_y), float(profile.last_z))
+    raise HTTPException(409, "Player location is not available yet")
+
+def _rp_incident_payload(row: RpEmergencyIncident) -> dict:
+    return {
+        "id": row.id, "caller_id": row.caller_id, "service": row.service,
+        "category": row.category, "description": row.description,
+        "position": {"x": row.x, "y": row.y, "z": row.z},
+        "status": row.status, "assigned_to": row.assigned_to,
+        "created_at": row.created_at, "outcome": row.outcome,
+    }
+
+def _rp_incident_distance(db: Session, incident: RpEmergencyIncident, account_id: int) -> float:
+    x, y, z = _rp_player_position(db, account_id)
+    return math.sqrt((x - incident.x) ** 2 + (y - incident.y) ** 2 + (z - incident.z) ** 2)
+
+@app.post("/rp/emergency/incidents")
+def rp_create_emergency_incident(data: RpEmergencyCreateIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    now = int(time.time())
+    active = db.scalar(select(RpEmergencyIncident).where(
+        RpEmergencyIncident.caller_id == account.id,
+        RpEmergencyIncident.status.in_(["open", "accepted", "enroute", "on_scene", "transporting"])
+    ).order_by(RpEmergencyIncident.id.desc()))
+    if active:
+        raise HTTPException(409, f"An active incident already exists: {active.id}")
+    recent = db.scalar(select(RpEmergencyIncident).where(
+        RpEmergencyIncident.caller_id == account.id,
+        RpEmergencyIncident.created_at > now - 15
+    ).order_by(RpEmergencyIncident.id.desc()))
+    if recent:
+        raise HTTPException(429, "Please wait before creating another emergency call")
+    x, y, z = _rp_player_position(db, account.id)
+    row = RpEmergencyIncident(
+        caller_id=account.id, service=data.service, category=data.category,
+        description=data.description.strip(), x=x, y=y, z=z, status="open", created_at=now
+    )
+    db.add(row)
+    db.flush()
+    db.add(RpEmergencyEvent(incident_id=row.id, actor_id=account.id, event="created", details=data.description.strip()[:300], created_at=now))
+    db.commit()
+    db.refresh(row)
+    return {"success": True, "incident": _rp_incident_payload(row)}
+
+@app.get("/rp/emergency/incidents")
+def rp_list_emergency_incidents(service: str, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    if service not in _RP_EMERGENCY_FACTIONS:
+        raise HTTPException(400, "Unsupported emergency service")
+    _rp_emergency_responder(account, db, service)
+    rows = db.scalars(select(RpEmergencyIncident).where(
+        RpEmergencyIncident.service == service,
+        RpEmergencyIncident.status.in_(["open", "accepted", "enroute", "on_scene", "transporting"])
+    ).order_by(RpEmergencyIncident.created_at.asc()).limit(100)).all()
+    return {"service": service, "incidents": [_rp_incident_payload(row) for row in rows]}
+
+@app.post("/rp/emergency/incidents/{incident_id}/claim")
+def rp_claim_emergency_incident(incident_id: int, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    row = db.get(RpEmergencyIncident, incident_id)
+    if not row:
+        raise HTTPException(404, "Emergency incident not found")
+    _rp_emergency_responder(account, db, row.service)
+    now = int(time.time())
+    claimed = db.execute(update(RpEmergencyIncident).where(
+        RpEmergencyIncident.id == incident_id,
+        RpEmergencyIncident.status == "open",
+        RpEmergencyIncident.assigned_to.is_(None)
+    ).values(assigned_to=account.id, status="accepted", accepted_at=now))
+    if claimed.rowcount != 1:
+        db.rollback()
+        raise HTTPException(409, "Incident is no longer available")
+    row = db.get(RpEmergencyIncident, incident_id)
+    db.add(RpEmergencyEvent(incident_id=row.id, actor_id=account.id, event="accepted", details="Responder accepted the call", created_at=now))
+    db.commit()
+    return {"success": True, "incident": _rp_incident_payload(row)}
+
+@app.patch("/rp/emergency/incidents/{incident_id}/status")
+def rp_update_emergency_status(incident_id: int, data: RpEmergencyStatusIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    row = db.get(RpEmergencyIncident, incident_id)
+    if not row:
+        raise HTTPException(404, "Emergency incident not found")
+    if data.status == "cancelled":
+        if row.caller_id != account.id or row.status != "open":
+            raise HTTPException(403, "Only the caller can cancel an unassigned open incident")
+    else:
+        _rp_emergency_responder(account, db, row.service)
+        if row.assigned_to != account.id:
+            raise HTTPException(403, "Only the assigned responder can update this incident")
+        allowed = {"accepted": "enroute", "enroute": "on_scene", "on_scene": "transporting", "transporting": "resolved"}
+        if allowed.get(row.status) != data.status:
+            raise HTTPException(409, "Invalid incident status transition")
+        if data.status == "on_scene":
+            if _rp_incident_distance(db, row, account.id) > 35.0:
+                raise HTTPException(409, "Responder must be at the incident location")
+        elif data.status == "transporting":
+            if row.status != "on_scene" or _rp_incident_distance(db, row, account.id) > 45.0:
+                raise HTTPException(409, "Responder must be at the incident before transport")
+        elif data.status == "resolved":
+            if row.service == "ems":
+                x, y, z = _rp_player_position(db, account.id)
+                hospital_distance = math.sqrt((x - 14.0) ** 2 + y ** 2 + (z + 14.0) ** 2)
+                # Hospital interior is isolated below the city at y=-150.
+                inside_hospital_interior = abs(x) <= 18.0 and -160.0 <= y <= -140.0 and -15.0 <= z <= 15.0
+                if row.status != "transporting" or (hospital_distance > 30.0 and not inside_hospital_interior):
+                    raise HTTPException(409, "EMS responder must complete patient handoff at the hospital")
+            elif _rp_incident_distance(db, row, account.id) > 45.0:
+                raise HTTPException(409, "Responder must be at the incident location")
+    now = int(time.time())
+    row.status = data.status
+    if data.status == "resolved":
+        row.resolved_at = now
+        row.outcome = data.outcome.strip() or "Service completed"
+    elif data.outcome.strip():
+        row.outcome = data.outcome.strip()
+    db.add(RpEmergencyEvent(incident_id=row.id, actor_id=account.id, event=data.status, details=data.outcome.strip()[:300], created_at=now))
+    db.commit()
+    return {"success": True, "incident": _rp_incident_payload(row)}
+
+@app.post("/medical/supplies/issue")
+def issue_ems_medical_supply(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    member = db.get(FactionMembership, account.id)
+    if not member or member.faction_id != "ems" or member.rank < 1 or not member.on_duty:
+        raise HTTPException(403, "Medical supplies require an on-duty EMS member")
+    today = datetime.now(timezone.utc).date().isoformat()
+    previous = db.scalar(select(RpMedicalSupplyIssue).where(
+        RpMedicalSupplyIssue.account_id == account.id,
+        RpMedicalSupplyIssue.issue_day == today
+    ).with_for_update())
+    if previous:
+        raise HTTPException(409, "Daily medical supply allowance already issued")
+    item = db.scalar(select(PlayerItem).where(
+        PlayerItem.account_id == account.id,
+        PlayerItem.item_id == "medical_kit"
+    ).with_for_update())
+    if item is None:
+        item = PlayerItem(account_id=account.id, item_id="medical_kit", quantity=0)
+        db.add(item)
+    item.quantity += 1
+    db.add(RpMedicalSupplyIssue(account_id=account.id, issue_day=today, item_id="medical_kit", created_at=int(time.time())))
+    db.add(FactionActionLog(account_id=account.id, faction_id="ems", action_key="ems.medical_supply_issue", details="medical_kit;daily_allowance=1"))
+    try:
+        db.commit()
+    except IntegrityError:
+        # A concurrent request may win the unique daily-allowance constraint.
+        # Roll back the item increment too, then return the same clear conflict.
+        db.rollback()
+        raise HTTPException(409, "Daily medical supply allowance already issued")
+    return {"success": True, "item_id": "medical_kit", "quantity": item.quantity, "issue_day": today}
+
+
+@app.post("/rp/emergency/incidents/{incident_id}/treat")
+def rp_treat_emergency_patient(incident_id: int, data: RpMedicalCareIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    row = db.get(RpEmergencyIncident, incident_id)
+    if not row:
+        raise HTTPException(404, "Emergency incident not found")
+    if row.service != "ems" or row.status != "on_scene" or row.assigned_to != account.id:
+        raise HTTPException(403, "Treatment requires the assigned EMS responder to be on scene")
+    member = _rp_emergency_responder(account, db, "ems")
+    if data.treatment == "revive" and member.rank < 4:
+        raise HTTPException(403, "Advanced resuscitation requires EMS rank 4 or higher")
+    if _rp_incident_distance(db, row, account.id) > 20.0:
+        raise HTTPException(409, "Medic must be within 20 metres of the patient")
+    patient = db.get(MedicalState, row.caller_id)
+    if not patient:
+        patient = MedicalState(account_id=row.caller_id, health=100, is_down=False)
+        db.add(patient)
+        db.flush()
+    before = int(patient.health)
+    previous_treatment = db.scalar(select(RpMedicalCareLog).where(
+        RpMedicalCareLog.incident_id == row.id,
+        RpMedicalCareLog.patient_id == row.caller_id,
+        RpMedicalCareLog.treatment == data.treatment
+    ))
+    if previous_treatment:
+        raise HTTPException(409, "This treatment has already been recorded for this incident")
+    if data.treatment == "medical_kit":
+        if member.rank < 2:
+            raise HTTPException(403, "Medical kit treatment requires EMS rank 2 or higher")
+        item = db.scalar(select(PlayerItem).where(
+            PlayerItem.account_id == account.id,
+            PlayerItem.item_id == "medical_kit"
+        ).with_for_update())
+        if not item or item.quantity <= 0:
+            raise HTTPException(409, "An issued medical kit is required")
+        if patient.is_down:
+            raise HTTPException(409, "Unconscious patient requires stabilization or resuscitation")
+        patient.health = min(100, patient.health + 22)
+        item.quantity -= 1
+        if item.quantity <= 0:
+            db.delete(item)
+    elif data.treatment == "first_aid":
+        if patient.is_down:
+            raise HTTPException(409, "Unconscious patient requires stabilization or resuscitation")
+        patient.health = min(100, patient.health + 20)
+    elif data.treatment == "stabilize":
+        if not patient.is_down:
+            raise HTTPException(409, "Patient is not unconscious")
+        patient.health = max(10, patient.health)
+        patient.is_down = True
+    elif data.treatment == "revive":
+        if not patient.is_down:
+            raise HTTPException(409, "Patient is not unconscious")
+        patient.health = max(35, patient.health)
+        patient.is_down = False
+    patient.updated_at = datetime.now(timezone.utc)
+    now = int(time.time())
+    db.add(RpMedicalCareLog(
+        incident_id=row.id, patient_id=row.caller_id, medic_id=account.id,
+        treatment=data.treatment, health_before=before, health_after=int(patient.health), created_at=now
+    ))
+    db.add(RpEmergencyEvent(incident_id=row.id, actor_id=account.id, event="medical_treatment", details=data.treatment, created_at=now))
+    db.commit()
+    return {"success": True, "patient_id": row.caller_id, "treatment": data.treatment, "health_before": before, "health_after": patient.health, "is_down": patient.is_down}
+
+@app.get("/rp/emergency/incidents/{incident_id}/history")
+def rp_emergency_history(incident_id: int, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    row = db.get(RpEmergencyIncident, incident_id)
+    if not row:
+        raise HTTPException(404, "Emergency incident not found")
+    if account.id not in (row.caller_id, row.assigned_to) and account.role not in ("owner", "administrator", "senior_admin"):
+        raise HTTPException(403, "Incident history is private")
+    events = db.scalars(select(RpEmergencyEvent).where(RpEmergencyEvent.incident_id == incident_id).order_by(RpEmergencyEvent.id.asc())).all()
+    care = db.scalars(select(RpMedicalCareLog).where(RpMedicalCareLog.incident_id == incident_id).order_by(RpMedicalCareLog.id.asc())).all()
+    return {
+        "incident": _rp_incident_payload(row),
+        "events": [{"event": e.event, "details": e.details, "actor_id": e.actor_id, "created_at": e.created_at} for e in events],
+        "medical_care": [{"treatment": c.treatment, "patient_id": c.patient_id, "medic_id": c.medic_id, "health_before": c.health_before, "health_after": c.health_after, "created_at": c.created_at} for c in care],
+    }
+
+# V28.5 additive civic identity, driver licensing, vehicle registration and police road checks.
+from app.v28_civic import register_v28
+register_v28(app, engine, current_account, db_dep, Profile, WalletTransaction, FactionMembership, OwnedVehicle)
+
+# V29 server-authoritative identity, vehicle, faction work and property documents.
+from app.documents_v29 import register_v29
+register_v29(app, engine, current_account, db_dep, Profile, FactionMembership,
+             FactionActionLog, FactionLeave, OwnedVehicle, OwnedProperty,
+             BusinessOwnership, PlayerLicense, PlayerState, FactionMemberUnit, V23_FACTIONS)
+
+# V39: playable mechanic workshop and taxi dispatch, billing and trip records.
+from app.v39_services import register_v39
+register_v39(app, engine, current_account, db_dep, Profile, WalletTransaction, FactionMembership, OwnedVehicle)
+
+# V40: one authoritative command/uniform contract for the four main factions.
+from app.faction_command_v40 import register_v40
+register_v40(app, {"Base": Base, "engine": engine, "FactionMembership": FactionMembership,
+                   "FactionMemberUnit": FactionMemberUnit, "CharacterAppearance": CharacterAppearance,
+                   "FactionActionLog": FactionActionLog, "FactionLeave": FactionLeave,
+                   "V23FactionRecord": V23FactionRecord, "V23_FACTIONS": V23_FACTIONS,
+                   "FACTION_FLEET": FACTION_FLEET, "current_account": current_account,
+                   "db_dep": db_dep, "official_uniform_payload": official_uniform_payload})
+
+
+# V41: server-scoped faction roster and rank progression read API.
+from app.faction_progression_v41 import register_v41
+register_v41(app, {"Account": Account, "Profile": Profile, "FactionMembership": FactionMembership,
+                    "current_account": current_account, "db_dep": db_dep, "live_world": live_world,
+                    "engine": engine})
+from app.faction_command_v42 import register_v42
+register_v42(app, {"Account": Account, "Profile": Profile, "FactionMembership": FactionMembership,
+                   "FactionMemberUnit": FactionMemberUnit, "FactionActionLog": FactionActionLog,
+                   "current_account": current_account, "db_dep": db_dep, "engine": engine})
+
+
+# V50: city challenge registration and server-side run lifecycle.
+# These modules were present and covered by backend tests but were not wired into the FastAPI app.
+from app.v50_challenge_league import register_v50
+register_v50(app, engine, SessionLocal, current_account, admin_account, Profile, WalletTransaction)
+
+from app.v50_challenge_runs import register_v50_runs
+register_v50_runs(app, engine, SessionLocal, current_account, Profile, live_world, _v22_money)
+
+
+# V53: player-owned businesses, employee invitations and business payroll.
+from app.v53_player_businesses import register_v53_businesses
+register_v53_businesses(app, Base, engine, current_account, db_dep, Profile, Account, WalletTransaction)
+
+
+# V52: authoritative weekly street-racing API and Gold prize ledger.
+from app.v52_racing import register_v52
+register_v52(app, {"Base": Base, "engine": engine, "Account": Account, "Profile": Profile,
+                   "WalletTransaction": WalletTransaction, "OwnedVehicle": OwnedVehicle,
+                   "PlayerState": PlayerState, "current_account": current_account,
+                   "admin_account": admin_account, "db_dep": db_dep})
+
+
+# V64 persistent progression: created after all legacy models are registered.
+from app.v64_progression import register_v64
+_v64_progression = register_v64(app, {
+    "Base": Base, "engine": engine, "Account": Account, "Profile": Profile,
+    "WalletTransaction": WalletTransaction, "current_account": current_account,
+    "db_dep": db_dep,
+})
+
+# V65: server-authoritative four-faction recruitment, voice interview permissions and rank-one onboarding.
+from app.faction_recruitment_v65 import register_v65
+register_v65(app, {
+    "Base": Base, "engine": engine, "Account": Account, "Profile": Profile,
+    "FactionMembership": FactionMembership, "GuardPermanentExclusion": GuardPermanentExclusion,
+    "CharacterAppearance": CharacterAppearance, "current_account": current_account,
+    "db_dep": db_dep, "live_world": live_world,
+    "livekit_access_token": livekit_access_token,
+    "configured_livekit_public_url": configured_livekit_public_url,
+    "official_uniform_payload": official_uniform_payload,
+})
+
+
+# V66: authenticated, non-faction city-wide push-to-talk voice room.
+from app.world_voice_v66 import register_v66_voice
+register_v66_voice(app, current_account, livekit_access_token, configured_livekit_public_url, account_server_id)
+
+# V67: membership-authorized faction and gang radio channels.
+from app.faction_radio_v67 import register_v67_radio
+register_v67_radio(app, current_account, db_dep, FactionMembership, livekit_access_token, configured_livekit_public_url, account_server_id)
+
+
+# V56: fixed weekly Friday 20:00 race schedule (+01:00 game clock).
+from app.v56_weekly_race_schedule import register_v56_weekly_race
+register_v56_weekly_race(app)
+
+# V57: separate USD/Gold balances and admin-reviewed weekly city sprint prizes.
+from app.v57_economy_and_race_prizes import register_v57_economy
+register_v57_economy(app, engine, SessionLocal, current_account, admin_account, Profile, WalletTransaction)
+
+
+# Ported V51/V52 and V54-V57 server-authoritative systems from the legacy foundation PR.
+from app.v51_activity_board import register_v51_activity_board
+register_v51_activity_board(app, engine, current_account)
+
+from app.v52_daily_missions import register_v52_daily_missions
+register_v52_daily_missions(app, Base, engine, current_account, db_dep, Profile, WalletTransaction, JobRun)
+
+from app.v54_service_contracts import register_v54_contracts
+register_v54_contracts(app, Base, engine, current_account, db_dep, Profile, Account, WalletTransaction)
+
+from app.v55_gang_mentorship import register_v55_mentorship
+register_v55_mentorship(app, Base, engine, current_account, db_dep, Profile, WalletTransaction, JobRun, JOB_CATALOG_V22)
+
+from app.v56_faction_professions import register_v56
+register_v56(app, Base, engine, current_account, db_dep, FactionMembership, FactionMemberUnit, FactionActionLog)
+
+from app.v57_faction_fleet import register_v57_fleet
+register_v57_fleet(app, Base, engine, current_account, db_dep, FactionMembership, FactionVehicleLease, FactionActionLog)
+
+# V73: six luxury gang headquarters, 36 private rooms and server-authoritative gang progression.
+from app.v73_gang_headquarters import register_v73_gang_hq
+register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTransaction)
+
+# V76: server-owned gang CCTV, patrol assignments, lockdown and intrusion audit.
+from app.v76_gang_security import register_v76_gang_security
+gang_security_presence_check = register_v76_gang_security(app, engine, current_account, db_dep)
+
+# V77: weekly gang seasons and single-claim server-side prize distribution.
+from app.v77_gang_seasons import register_v77_gang_seasons
+register_v77_gang_seasons(app, engine, current_account, db_dep)
+
+# V77: bilateral gang diplomacy and timed war declarations.
+from app.v77_gang_diplomacy import register_v77_gang_diplomacy
+register_v77_gang_diplomacy(app, engine, current_account, db_dep)
+
+# V78: score gang wars only from server-completed V73 field activities.
+from app.v78_gang_war_scoring import register_v78_gang_war_scoring
+register_v78_gang_war_scoring(app, engine, current_account, db_dep)
+
+# V79: auditable gang treasury requests with leadership approval.
+from app.v79_gang_treasury import register_v79_gang_treasury
+register_v79_gang_treasury(app, engine, current_account, db_dep)
+
+# V80: audited gang membership lifecycle, rank governance and discipline.
+from app.v80_gang_membership import register_v80_gang_membership
+register_v80_gang_membership(app, engine, current_account, db_dep)
+
+# V81: gang storage custody, location movements and contributed fleet registry.
+from app.v81_gang_assets import register_v81_gang_assets
+register_v81_gang_assets(app, engine, current_account, db_dep)
+
+# V82: owner-consented gang fleet access grants and exclusive dispatch reservations.
+from app.v82_gang_fleet_access import register_v82_gang_fleet_access
+register_v82_gang_fleet_access(app, engine, current_account, db_dep)
+
+# V83: bind owner-confirmed gang dispatch reservations to the real vehicle lease routes.
+from app.v83_gang_vehicle_driving import register_v83_gang_vehicle_driving
+# Keep the V80 membership -> V81 asset storage -> V82 fleet access -> V83 driving lease dependency order.
+# V83 leases remain server-scoped and must be registered after V82 fleet authorization.
+register_v83_gang_vehicle_driving(app, engine, current_account, db_dep)
+
+# V82/V83 dispatch and driving lease routes enforce owner consent and selected-server scope.
 
 # V84: consent-based gang facility designation, rank-controlled doors and access audit.
 from app.v84_gang_facilities import register_v84_property_gang_facilities
