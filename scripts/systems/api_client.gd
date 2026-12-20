@@ -505,6 +505,12 @@ func revive_v23_ems_patient(target_account_id: int, details: String = "") -> Err
 func transport_v23_ems_patient(target_account_id: int, details: String = "") -> Error:
     return _send("v23_ems_transport", "/v23/ems/transport", HTTPClient.METHOD_POST, {"target_account_id":target_account_id,"details":details}, true)
 
+func fetch_inventory() -> Error:
+    return _send("inventory_list", "/inventory", HTTPClient.METHOD_GET, {}, true)
+
+func fetch_shop_catalog() -> Error:
+    return _send("shop_catalog", "/shop/catalog", HTTPClient.METHOD_GET, {}, false)
+
 func buy_shop_item(item_id: String) -> Error:
     return _send("shop_buy", "/shop/buy", HTTPClient.METHOD_POST, {"item_id":item_id}, true)
 

@@ -27,6 +27,7 @@ const CHALLENGE_COURSE_SCRIPT = preload("res://scripts/systems/challenge_course_
 const RACING_DASHBOARD = preload("res://scripts/systems/racing_dashboard.gd")
 const VEHICLE_DEALERSHIP_DASHBOARD = preload("res://scripts/systems/vehicle_dealership_dashboard.gd")
 const PERSONAL_GARAGE_DASHBOARD = preload("res://scripts/systems/personal_garage_dashboard.gd")
+const INVENTORY_DASHBOARD = preload("res://scripts/systems/inventory_dashboard.gd")
 const LAW_ENFORCEMENT_DASHBOARD = preload("res://scripts/systems/law_enforcement_dashboard.gd")
 const INTERACTION_ZONE_SCENE = preload("res://scenes/zones/InteractionZone.tscn")
 const INTERACTION_ZONE_CATALOG = preload("res://scripts/systems/interaction_zone_catalog.gd")
@@ -175,6 +176,7 @@ var mechanic_taxi_services: CanvasLayer
 var racing_dashboard: CanvasLayer
 var vehicle_dealership_dashboard: CanvasLayer
 var personal_garage_dashboard: CanvasLayer
+var inventory_dashboard: CanvasLayer
 var law_enforcement_dashboard: CanvasLayer
 var active_emote_state := ""
 var active_emote_remaining := 0.0
@@ -284,6 +286,10 @@ func _ready() -> void:
     add_child(personal_garage_dashboard)
     personal_garage_dashboard.configure(self)
     personal_garage_dashboard.store_requested.connect(_on_personal_garage_store_requested)
+    inventory_dashboard = INVENTORY_DASHBOARD.new()
+    inventory_dashboard.name = "InventoryDashboard"
+    add_child(inventory_dashboard)
+    inventory_dashboard.configure(self)
     gang_hq_dashboard = GANG_HQ_DASHBOARD.new()
     gang_hq_dashboard.name = "GangHQDashboard"
     add_child(gang_hq_dashboard)
