@@ -138,4 +138,4 @@ jobs:
       - name: Run complete isolated backend suite
         run: python -u backend/tests/run_suite.py
       - name: Run V85 revocable gang HQ session tests
-        run: python -m pytest -q backend/tests/test_v85_gang_hq_sessions.py
+        run: python -m pytest -q backend/tests/test_v84_gang_facilities.py backend/tests/test_v85_gang_hq_sessions.py
