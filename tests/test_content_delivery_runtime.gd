@@ -93,15 +93,23 @@ func _run() -> void:
         push_error("[ContentDeliveryTest] FAIL: could not generate RSA-3072 test key")
         quit(1)
         return
-    # Convert Godot's PKCS#1 public serialization to the SPKI PEM accepted by mbedTLS.
+    # Export the generated private key only to a temporary user:// file, then
+    # derive the public SPKI PEM with OpenSSL exactly as the Android build does.
+    # The temporary private-key file is removed immediately after export.
+    var godot_private_pem := signing_key.save_to_string(false).strip_edges()
+    if not godot_private_pem.contains("PRIVATE KEY") or godot_private_pem.contains("PUBLIC KEY"):
+        push_error("[ContentDeliveryTest] FAIL: Godot did not serialize the generated RSA private key")
+        quit(1)
+        return
+
     var private_key_path := "user://content-delivery-test-private.pem"
-    var public_key_path := "user://content-delivery-test-public.pem"
+    var public_key_path := "user://content-delivery-test-spki.pem"
     var private_key_file := FileAccess.open(private_key_path, FileAccess.WRITE)
     if private_key_file == null:
         push_error("[ContentDeliveryTest] FAIL: could not write temporary RSA private key")
         quit(1)
         return
-    private_key_file.store_string(signing_key.save_to_string(false))
+    private_key_file.store_string(godot_private_pem)
     private_key_file.close()
     var openssl_output: Array[String] = []
     var openssl_status := OS.execute("openssl", PackedStringArray([
@@ -117,6 +125,11 @@ func _run() -> void:
     DirAccess.remove_absolute(ProjectSettings.globalize_path(public_key_path))
     if not public_key_pem.begins_with("-----BEGIN PUBLIC KEY-----") or public_key_pem.contains("PRIVATE KEY"):
         push_error("[ContentDeliveryTest] FAIL: OpenSSL did not produce a public-only SubjectPublicKeyInfo PEM")
+        quit(1)
+        return
+    var public_key_roundtrip := CryptoKey.new()
+    if public_key_roundtrip.load_from_string(public_key_pem, true) != OK or not public_key_roundtrip.is_public_only():
+        push_error("[ContentDeliveryTest] FAIL: exported SPKI public key could not be reloaded as public-only")
         quit(1)
         return
     ProjectSettings.set_setting("wise_city/content_manifest_public_key_pem", public_key_pem)
