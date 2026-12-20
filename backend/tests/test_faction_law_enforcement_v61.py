@@ -37,10 +37,14 @@ class FactionLawEnforcementV61Tests(unittest.TestCase):
         self.assertIn('profile.wanted = data.level', BACKEND)
         self.assertIn('GUARD_SERIOUS_WANTED_LEVEL = 3', BACKEND)
 
-    def test_guard_has_two_separate_prisons_with_double_police_capacity(self):
+    def test_guard_has_exactly_two_physical_holding_cells(self):
         self.assertIn('POLICE_JAIL_CAPACITY = 20', BACKEND)
-        self.assertIn('GUARD_CIVILIAN_JAIL_CAPACITY = 40', BACKEND)
-        self.assertIn('GUARD_GOVERNMENT_JAIL_CAPACITY = 40', BACKEND)
+        self.assertIn('GUARD_CIVILIAN_JAIL_CAPACITY = 1', BACKEND)
+        self.assertIn('GUARD_GOVERNMENT_JAIL_CAPACITY = 1', BACKEND)
+        self.assertIn('GUARD_TOTAL_JAIL_CAPACITY = GUARD_CIVILIAN_JAIL_CAPACITY + GUARD_GOVERNMENT_JAIL_CAPACITY', BACKEND)
+        self.assertIn('wing_name + "CustodyCellBench"', GUARD)
+        self.assertNotIn('CustodyCellBenchRight', GUARD)
+        self.assertNotIn('CustodyCellBenchLeft', GUARD)
         self.assertIn('facility = "guard_civilian"', BACKEND)
         self.assertIn('facility = "guard_government"', BACKEND)
         self.assertIn('Faction personnel must be transferred to the government prison', BACKEND)
