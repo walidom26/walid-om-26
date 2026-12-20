@@ -13,10 +13,10 @@ from app.v56_weekly_race_schedule import (
 def test_tuesday_and_friday_races_use_game_clock_and_one_hundred_player_capacity():
     tuesday = weekly_race_schedule(datetime(2026, 12, 15, 18, 50, tzinfo=timezone.utc))
     friday = weekly_race_schedule(datetime(2026, 12, 18, 18, 50, tzinfo=timezone.utc))
-    assert datetime.fromisoformat(tuesday["race_start"]).weekday() == 4
+    assert datetime.fromisoformat(tuesday["race_start"]).weekday() == 1
     assert datetime.fromisoformat(friday["race_start"]).weekday() == 4
     assert tuesday["hour"] == friday["hour"] == "20:00"
-    assert tuesday["weekdays"] == ["Friday"]
+    assert tuesday["weekdays"] == ["Tuesday", "Friday"]
     assert friday["capacity"] == 100
     assert friday["recurrence"] == "weekly"
     assert "entry_fee" not in friday
@@ -39,7 +39,7 @@ def test_schedule_exposes_only_game_time_label_not_location_timezone():
     assert "timezone_offset" not in schedule
     assert "Africa/Algiers" not in str(schedule)
     assert "بتوقيت اللعبة" in schedule["notice"]
-    assert "الثلاثاء" not in schedule["notice"]
+    assert "الثلاثاء" in schedule["notice"] and "الجمعة" in schedule["notice"]
 
 
 def test_round_progression_and_breaks_are_consistent():
