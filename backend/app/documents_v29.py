@@ -10,6 +10,7 @@ from sqlalchemy import text, or_
 
 
 FACTIONS = {"police", "army", "republican_guard"}
+CAREER_FACTIONS = {"police", "army", "republican_guard", "ems", "private_security"}
 
 
 def register_v29(app, engine, current_account, db_dep, Profile, FactionMembership,
@@ -139,10 +140,13 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
     def _work_record(db, account_id):
         """Permanent, episode-based career archive across all factions."""
         member = _member(db, account_id)
-        logs = db.query(FactionActionLog).filter(or_(
-            FactionActionLog.target_account_id == account_id,
-            FactionActionLog.account_id == account_id
-        )).order_by(FactionActionLog.created_at.asc(), FactionActionLog.id.asc()).all()
+        logs = db.query(FactionActionLog).filter(
+            FactionActionLog.faction_id.in_(CAREER_FACTIONS),
+            or_(
+                FactionActionLog.target_account_id == account_id,
+                FactionActionLog.account_id == account_id
+            )
+        ).order_by(FactionActionLog.created_at.asc(), FactionActionLog.id.asc()).all()
         names = {"police": "الشرطة الوطنية", "army": "الجيش",
                  "republican_guard": "الحرس الجمهوري", "ems": "الإسعاف والطب",
                  "private_security": "الأمن الخاص"}
@@ -234,7 +238,7 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
                 active_by_faction.pop(fid, None)
             career["events"].append({"type": log.action_key, "date": stamp, "details": details})
 
-        if member:
+        if member and str(member.faction_id) in CAREER_FACTIONS:
             fid = str(member.faction_id)
             career = active_by_faction.get(fid)
             if career is None:
@@ -253,6 +257,8 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
         careers.sort(key=lambda item: item.get("join_at") or 0)
         faction_ids = {item["faction_id"] for item in careers}
         current = next((item for item in careers if item.get("active")), None)
+        if not careers:
+            return None
         return {"current_faction": current["faction_id"] if current else None,
                 "current_rank": current["current_rank"] if current else None,
                 "careers": careers, "total_factions": len(faction_ids),
@@ -270,17 +276,20 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
         license_records.extend([{"id": row["id"], "type": row["license_type"], "status": row["status"],
                                  "issued_at": row["applied_at"], "expires_at": row["expires_at"]}
                                 for row in v28_rows])
-        return {
+        documents = {
             "identity": {"full_name": profile.display_name, "age": None,
                          "identity_number": f"ID-{account_id:08d}", "player_id": account_id,
                          "occupation_type": "faction" if member and member.faction_id not in ("", "civilian", "gang") else "civilian",
                          "faction_id": member.faction_id if member else None,
                          "gang_id": None, "violations": {"misdemeanors": None, "violations": None, "felonies": None}},
             "driving_license": license_records,
-            "work_record": _work_record(db, account_id),
             "permissions": {"can_request_documents": bool(member and member.faction_id in FACTIONS and member.on_duty and member.rank >= 1)},
             "ownership": _ownership(db, account_id)
         }
+        work_record = _work_record(db, account_id)
+        if work_record is not None:
+            documents["work_record"] = work_record
+        return documents
 
     def _requested_document(db, account_id, document_type, vehicle_id=None):
         if document_type == "vehicle_specs":
@@ -294,6 +303,8 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
         if document_type == "driving_license":
             return {"driving_license": wallet["driving_license"]}
         if document_type == "work_record":
+            if "work_record" not in wallet:
+                raise HTTPException(404, "لا يوجد سجل خدمة فصائل لهذا اللاعب")
             return {"work_record": wallet["work_record"]}
         if document_type == "property_ownership":
             return {"property_ownership": wallet["ownership"]}
