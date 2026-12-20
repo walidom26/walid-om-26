@@ -5934,7 +5934,7 @@ func _show_army_service_points(payload: Dictionary) -> void:
     for entry_value in entries:
         if entry_value is Dictionary:
             var entry: Dictionary = entry_value
-            _army_label(column, "%s | %+d | %s" % [str(entry.get("reason", entry.get("action", "")), int(entry.get("points", 0)), str(entry.get("created_at", ""))])
+            _army_label(column, "%s | %+d | %s" % [str(entry.get("reason", entry.get("action", ""))), int(entry.get("points", 0)), str(entry.get("created_at", ""))])
     if entries.is_empty(): _army_label(column, "لا توجد قيود نقاط حديثة.")
     ui.window.popup_centered()
 
@@ -6162,9 +6162,9 @@ func _show_army_records_window() -> void:
     ui.window.popup_centered()
 
 func _show_army_leadership_window() -> void:
-    var ui := _army_window("قيادة الجيش والتعيينات", Vector2i(560, 520))
+    var ui := _army_window("قيادة الجيش والتعيينات", Vector2i(560, 560))
     var column: VBoxContainer = ui.column
-    _army_label(column, "الصلاحيات: " + ("قيادة كاملة" if ArmyFactionSystem.has_permission("leadership") else "قراءة محدودة"))
+    _army_label(column, "الرتب والتعيينات ومراجعة الإجازات تُتحقق وتُحفظ على الخادم.")
     var roster_button := Button.new()
     roster_button.text = "سجل أعضاء الجيش والترقيات والتعيينات"
     roster_button.pressed.connect(func():
@@ -6178,11 +6178,49 @@ func _show_army_leadership_window() -> void:
             _set_status("تعذر تحميل سجل الأعضاء: " + str(roster_error))
     )
     column.add_child(roster_button)
-    for unit_id in ArmyFactionSystem.UNITS:
-        var button := Button.new()
-        button.text = "تعيين: " + str(ArmyFactionSystem.UNITS[unit_id].name)
-        button.pressed.connect(func(): _set_status("تم تعيينك في " + str(ArmyFactionSystem.UNITS[unit_id].name) if ArmyFactionSystem.assign_unit(unit_id) else "لا تملك صلاحية التعيين"))
-        column.add_child(button)
+    var leave_requests := Button.new()
+    leave_requests.text = "طلبات الإجازة المعلقة"
+    leave_requests.pressed.connect(func():
+        var err: Error = ApiClient.fetch_pending_faction_leaves()
+        if err != OK: _set_status("تعذر تحميل طلبات الإجازة: " + str(err))
+    )
+    column.add_child(leave_requests)
+    var leave_id := LineEdit.new()
+    leave_id.placeholder_text = "رقم طلب الإجازة للمراجعة"
+    column.add_child(leave_id)
+    var review_leave := Button.new()
+    review_leave.text = "اعتماد طلب الإجازة"
+    review_leave.pressed.connect(func():
+        var err: Error = ApiClient.review_faction_leave(int(leave_id.text), "approve")
+        if err != OK: _set_status("تعذرت مراجعة طلب الإجازة: " + str(err))
+    )
+    column.add_child(review_leave)
+    var member_id := LineEdit.new()
+    member_id.placeholder_text = "رقم حساب العضو لتغيير وحدته"
+    column.add_child(member_id)
+    var unit_id := LineEdit.new()
+    unit_id.placeholder_text = "معرّف الوحدة (infantry / training / logistics)"
+    column.add_child(unit_id)
+    var assign_unit := Button.new()
+    assign_unit.text = "حفظ تعيين الوحدة"
+    assign_unit.pressed.connect(func():
+        var err: Error = ApiClient.set_v27_faction_member_unit(int(member_id.text), unit_id.text)
+        if err != OK: _set_status("تعذر تعيين الوحدة: " + str(err))
+    )
+    column.add_child(assign_unit)
+    var action_id := LineEdit.new()
+    action_id.placeholder_text = "رقم حساب العضو للإجراء القيادي"
+    column.add_child(action_id)
+    var action_reason := LineEdit.new()
+    action_reason.placeholder_text = "سبب القرار (5 أحرف على الأقل)"
+    column.add_child(action_reason)
+    var promote := Button.new()
+    promote.text = "ترقية العضو"
+    promote.pressed.connect(func():
+        var err: Error = ApiClient.manage_v42_faction_member("promote", int(action_id.text), action_reason.text)
+        if err != OK: _set_status("تعذرت الترقية: " + str(err))
+    )
+    column.add_child(promote)
     ui.window.popup_centered()
 
 func _show_army_elevator() -> void:
