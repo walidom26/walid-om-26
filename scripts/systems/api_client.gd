@@ -219,7 +219,9 @@ func manage_v42_faction_member(action: String, target_account_id: int, reason: S
         "promote": "/v42/factions/members/promote",
         "demote": "/v42/factions/members/demote",
         "reprimand": "/v42/factions/members/reprimand",
-        "expel": "/v42/factions/members/expel"
+        "resign": "/v42/factions/members/resign",
+        "expel": "/v42/factions/members/expel",
+        "expel_permanent": "/v42/factions/members/expel-permanent"
     }
     if not routes.has(action) or target_account_id <= 0 or reason.strip_edges().length() < 5:
         return ERR_INVALID_PARAMETER
@@ -230,6 +232,39 @@ func manage_v42_faction_member(action: String, target_account_id: int, reason: S
 
 func fetch_v42_faction_audit(limit: int = 50) -> Error:
     return _send("v42_faction_audit", "/v42/factions/audit?limit=" + str(clampi(limit, 1, 100)), HTTPClient.METHOD_GET, {}, true)
+
+func start_v42_self_resignation(reason: String = "") -> Error:
+    var clean_reason := reason.strip_edges()
+    if clean_reason.is_empty():
+        clean_reason = "استقالة ذاتية بطلب اللاعب"
+    if clean_reason.length() < 5 or clean_reason.length() > 300:
+        return ERR_INVALID_PARAMETER
+    return _send("v42_self_resignation_start", "/v42/factions/self/resignation/start", HTTPClient.METHOD_POST, {"reason":clean_reason}, true)
+
+func confirm_v42_self_resignation(intent_id: int) -> Error:
+    if intent_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v42_self_resignation_confirm", "/v42/factions/self/resignation/confirm", HTTPClient.METHOD_POST, {"intent_id": intent_id}, true)
+
+func start_v42_faction_leave() -> Error:
+    return _send("v42_faction_leave_start", "/v42/factions/leave-requests/start", HTTPClient.METHOD_POST, {}, true)
+
+func confirm_v42_faction_leave(intent_id: int) -> Error:
+    if intent_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v42_faction_leave_confirm", "/v42/factions/leave-requests/confirm", HTTPClient.METHOD_POST, {"intent_id": intent_id}, true)
+
+func fetch_v42_faction_leave_requests() -> Error:
+    return _send("v42_faction_leave_requests", "/v42/factions/leave-requests", HTTPClient.METHOD_GET, {}, true)
+
+func fetch_v42_faction_leave_status() -> Error:
+    return _send("v42_faction_leave_me", "/v42/factions/leave/me", HTTPClient.METHOD_GET, {}, true)
+
+func decide_v42_faction_leave_request(request_id: int, decision: String, duration_seconds: int = 0) -> Error:
+    if request_id <= 0 or not decision in ["approve", "reject"]:
+        return ERR_INVALID_PARAMETER
+    if decision == "approve" and not duration_seconds in [43200, 86400, 259200]:
+        return ERR_INVALID_PARAMETER
+    return _send("v42_faction_leave_decision", "/v42/factions/leave-requests/" + str(request_id) + "/decision",
+        HTTPClient.METHOD_POST, {"decision": decision, "duration_seconds": duration_seconds}, true)
 
 
 func fetch_v23_faction_catalog() -> Error:
@@ -1633,3 +1668,43 @@ func fetch_v53_public_businesses() -> Error:
 
 func fetch_v53_business_locations() -> Error:
     return _send("v53_business_locations", "/v53/businesses/locations", HTTPClient.METHOD_GET, {}, true)
+
+
+# V29 luxury identity, vehicle, faction career and property ownership documents.
+func fetch_v29_document_wallet() -> Error:
+    return _send("v29_document_wallet", "/v29/documents/me", HTTPClient.METHOD_GET, {}, true)
+
+func present_v29_document(document_type: String, vehicle_id: int = 0) -> Error:
+    if not ["identity", "driving_license", "vehicle_specs", "work_record", "property_ownership"].has(document_type):
+        return ERR_INVALID_PARAMETER
+    if document_type == "vehicle_specs" and vehicle_id <= 0:
+        return ERR_INVALID_PARAMETER
+    var body := {"document_type":document_type}
+    if vehicle_id > 0:
+        body["vehicle_id"] = vehicle_id
+    return _send("v29_document_present", "/v29/documents/present", HTTPClient.METHOD_POST, body, true)
+
+func request_v29_document(target_account_id: int, document_type: String, vehicle_id: int = 0) -> Error:
+    if target_account_id <= 0 or not ["identity", "driving_license", "vehicle_specs", "work_record", "property_ownership"].has(document_type):
+        return ERR_INVALID_PARAMETER
+    if document_type == "vehicle_specs" and vehicle_id <= 0:
+        return ERR_INVALID_PARAMETER
+    var body := {"target_account_id":target_account_id,"document_type":document_type}
+    if vehicle_id > 0:
+        body["vehicle_id"] = vehicle_id
+    return _send("v29_document_request", "/v29/documents/request", HTTPClient.METHOD_POST, body, true)
+
+func fetch_v29_document_requests() -> Error:
+    return _send("v29_document_requests", "/v29/documents/requests", HTTPClient.METHOD_GET, {}, true)
+
+func fetch_v29_outgoing_document_requests() -> Error:
+    return _send("v29_document_outgoing", "/v29/documents/outgoing", HTTPClient.METHOD_GET, {}, true)
+
+func decide_v29_document_request(request_id: int, decision: String) -> Error:
+    if request_id <= 0 or not ["approve", "reject"].has(decision):
+        return ERR_INVALID_PARAMETER
+    return _send("v29_document_decision", "/v29/documents/requests/%d/decision" % request_id, HTTPClient.METHOD_POST, {"decision":decision}, true)
+
+
+func resign_from_faction(reason: String) -> Error:
+    return _send("v29_faction_resign", "/v29/factions/resign", HTTPClient.METHOD_POST, {"reason": reason}, true)
