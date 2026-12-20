@@ -5442,6 +5442,10 @@ register_v57_fleet(app, Base, engine, current_account, db_dep, FactionMembership
 from app.v73_gang_headquarters import register_v73_gang_hq
 register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTransaction)
 
+# V84: server-owned gang property facilities and access audit.
+from app.v84_gang_facilities import register_v84_property_gang_facilities
+register_v84_property_gang_facilities(app, engine, current_account, db_dep)
+
 # V85: short-lived, revocable gang HQ entry sessions and access audit.
 from app.v85_gang_hq_sessions import register_v85_gang_hq_sessions
 register_v85_gang_hq_sessions(app, engine, current_account, db_dep)
