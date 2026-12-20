@@ -285,6 +285,14 @@ func _build_ui() -> void:
 		["إلغاء تصريح الوصول", "fleet_access_revoke"],
 		["إنهاء حجز المركبة", "fleet_release"],
 		["إلغاء قيادة العضو فوراً", "fleet_driver_revoke"],
+		["تحديث مرافق العصابة V84", "facilities_refresh"],
+		["تسجيل عقار بموافقة مالكه", "facility_register"],
+		["اعتماد طلب المرفق", "facility_approve"],
+		["إلغاء تخصيص المرفق", "facility_retire"],
+		["التحقق من دخول الباب", "facility_access"],
+		["قفل الباب المحدد", "facility_lock"],
+		["فتح الباب المحدد", "facility_unlock"],
+		["سجل دخول المقر", "facility_logs"],
 		["عرض السائق الحالي", "fleet_driver_active"]
 	]:
 		var b := _button(spec[0], spec[1])
