@@ -23,7 +23,7 @@ class FactionLawEnforcementV61Tests(unittest.TestCase):
 
     def test_handcuff_and_release_require_authorized_on_duty_actor(self):
         self.assertIn('@app.post("/police/restraints")', BACKEND)
-        self.assertIn('_require_law_enforcement(actor, db)', BACKEND)
+        self.assertIn('_require_law_enforcement(actor, db, minimum_public_rank=1)', BACKEND)
         self.assertIn('data.action == "cuff"', BACKEND)
         self.assertIn('active.active = False', BACKEND)
         self.assertIn('action_key="custody." + data.action', BACKEND)
@@ -49,6 +49,7 @@ class FactionLawEnforcementV61Tests(unittest.TestCase):
 
     def test_custody_requires_handcuffs_and_records_duration(self):
         self.assertIn('@app.post("/police/custody")', BACKEND)
+        self.assertIn('_require_law_enforcement(actor, db, minimum_public_rank=2)', BACKEND)
         self.assertIn('Target must be handcuffed before custody transfer', BACKEND)
         self.assertIn('profile.jail_until = now + seconds', BACKEND)
         self.assertIn('action="jail"', BACKEND)
@@ -74,18 +75,24 @@ class FactionLawEnforcementV61Tests(unittest.TestCase):
         self.assertIn("world_protocol_notice.connect(_on_world_protocol_notice)", main)
         self.assertIn("تم تقييد شخصيتك بالأصفاد", main)
 
-    def test_guard_custody_enforces_two_hour_minimum(self):
-        self.assertIn('member.faction_id == "republican_guard" and data.duration_minutes < 120', BACKEND)
-        self.assertIn('Republican Guard minimum custody is 120 minutes', BACKEND)
-        main = (ROOT / "scripts" / "main.gd").read_text(encoding="utf-8")
-        self.assertIn('duration.min_value = 120', main)
-        self.assertIn('duration.value = 120', main)
+    def test_guard_custody_uses_exact_double_police_durations(self):
+        self.assertIn('data.duration_minutes not in {10, 20, 40}', BACKEND)
+        self.assertIn('data.duration_minutes not in {5, 10, 20}', BACKEND)
+        law_ui = (ROOT / "scripts" / "systems" / "law_enforcement_dashboard.gd").read_text(encoding="utf-8")
+        self.assertIn('not [10, 20, 40].has(duration)', law_ui)
+        self.assertIn('else "10"', law_ui)
 
-    def test_guard_rank_five_can_issue_audited_fines(self):
-        self.assertIn('member.faction_id == "republican_guard"', BACKEND)
-        self.assertIn('"guard.detain" not in faction_capabilities(member)', BACKEND)
+    def test_ems_field_treatment_requires_same_room_live_proximity(self):
+        self.assertIn("def require_nearby_player(actor_id, target_id, radius=12.0):", V23)
+        self.assertEqual(V23.count("require_nearby_player(account.id, data.target_account_id, 12.0)"), 2)
+        self.assertIn("actor_session[0] != target_session[0]", V23)
+        self.assertIn("now_mono - float(target_pose[3]) > 8.0", V23)
+
+    def test_police_and_guard_rank_two_can_issue_audited_fines(self):
+        self.assertIn('member = _require_law_enforcement(actor, db, minimum_public_rank=2)', BACKEND)
         self.assertIn('action_key="discipline.issue_fine"', BACKEND)
         self.assertIn('issued_by_faction', BACKEND)
+        self.assertIn('type":"rp_fine_notice"', BACKEND)
         main = (ROOT / "scripts" / "main.gd").read_text(encoding="utf-8")
         self.assertIn('ApiClient.issue_v23_police_fine', main)
         self.assertIn('"v23_police_fine": _online_feedback', main)
