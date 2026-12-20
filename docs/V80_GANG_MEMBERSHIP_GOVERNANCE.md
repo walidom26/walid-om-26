@@ -1,0 +1,32 @@
+# V80 — Gang membership governance and discipline
+
+## Scope
+V80 adds a server-authoritative lifecycle for gang invitations, membership, rank changes, removals, warnings and audit history. It builds on V24 membership rows and V73 rank assignments without replacing either data model.
+
+## Membership lifecycle
+- Leader/deputy can invite a registered account that is not an active member.
+- Duplicate pending invitations are rejected; invitations expire after 24 hours.
+- Only the invited account can accept or decline. Acceptance conditionally claims the pending invitation and activates one membership row.
+- The active member list reports effective V73 rank and active warning count.
+- A leader cannot leave without a separate leadership-transfer flow. Other active members can leave through the audited leave endpoint.
+
+## Authority
+- Leader can manage deputy, captain, coordinator, warrior and recruit records, but cannot modify or remove themselves.
+- Deputy can manage captain/coordinator/warrior/recruit only and cannot appoint another deputy.
+- Captain/coordinator/warrior/recruit cannot administer membership.
+- Rank changes update both V24 legacy rank and V73 effective rank assignment.
+- The canonical rank ladder is leader, deputy, captain, coordinator, warrior and recruit. The API rejects self-rank changes and direct leader assignment; the older V73 rank route is disabled so all changes are audited through V80.
+
+## Discipline
+- Leader/deputy may issue a reasoned warning to a lower-rank member.
+- Three active warnings automatically deactivate membership and remove its V73 rank assignment.
+- Only the leader can clear an active warning; the clear operation records a reason and timestamp.
+- Removals, rank changes, invites, declines, warnings and departures are recorded in V80 action history.
+
+## Endpoints
+GET /v80/gangs/members; POST /v80/gangs/invites; GET /v80/gangs/invites; POST /v80/gangs/invites/accept; POST /v80/gangs/invites/decline; POST /v80/gangs/members/rank; POST /v80/gangs/members/remove; POST /v80/gangs/leave; POST /v80/gangs/members/warnings; POST /v80/gangs/members/warnings/clear; GET /v80/gangs/audit?limit=50.
+
+## Validation boundary
+Automated API regression tests run in GitHub Actions. Godot editor/runtime, multiplayer concurrency under load, PostgreSQL production migration and physical Android validation remain separate release gates.
+
+The client exposes a global invitation inbox so a player can accept or decline an invitation without entering the gang headquarters.
