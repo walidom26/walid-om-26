@@ -527,7 +527,7 @@ print("WISE CITY RP chat and faction QA integrity checks passed.")
 
 # Local chat is server-position filtered rather than a global public channel.
 require('if channel in {"general", "nearby"} and not db.get(PlayerState, account.id):' in backend_source, "general and nearby chat require a server-saved world position")
-require('elif channel == "nearby":' in backend_source and '((PlayerState.x - own_position.x) * (PlayerState.x - own_position.x)' in backend_source and 'ChatMessage.created_at >= recent_cutoff' in backend_source, "local chat history is limited to recent nearby senders")
+require('elif channel in {"nearby", "general"}:' in backend_source and '((PlayerState.x - own_position.x) * (PlayerState.x - own_position.x)' in backend_source and 'ChatMessage.created_at >= recent_cutoff' in backend_source, "general and nearby chat history is limited to recent server-positioned senders")
 print("WISE CITY nearby chat server filter integrity checks passed.")
 
 
