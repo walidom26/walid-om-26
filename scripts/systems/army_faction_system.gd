@@ -5,18 +5,21 @@ signal changed(state: Dictionary)
 const SAVE_PATH := "user://wise_city_army.json"
 const FACTION := "army"
 const RANKS := [
-    {"id":"recruit","name":"مستجد","min":0,"command":false},
+    {"id":"recruit","name":"مجند","min":0,"command":false},
     {"id":"private","name":"جندي","min":1,"command":false},
-    {"id":"corporal","name":"عريف","min":2,"command":false},
-    {"id":"sergeant","name":"رقيب","min":3,"command":false},
-    {"id":"staff_sergeant","name":"رقيب أول","min":4,"command":false},
-    {"id":"lieutenant","name":"ملازم","min":5,"command":true},
-    {"id":"captain","name":"نقيب","min":6,"command":true},
-    {"id":"major","name":"رائد","min":7,"command":true},
-    {"id":"lieutenant_colonel","name":"مقدم","min":8,"command":true},
-    {"id":"colonel","name":"عقيد","min":9,"command":true},
-    {"id":"brigadier","name":"عميد","min":10,"command":true},
-    {"id":"commander","name":"قائد الجيش","min":11,"command":true}
+    {"id":"private_first_class","name":"جندي أول","min":2,"command":false},
+    {"id":"specialist","name":"أخصائي","min":3,"command":false},
+    {"id":"corporal","name":"عريف","min":4,"command":false},
+    {"id":"sergeant","name":"رقيب","min":5,"command":false},
+    {"id":"staff_sergeant","name":"رقيب أول","min":6,"command":false},
+    {"id":"lieutenant","name":"ملازم","min":7,"command":false},
+    {"id":"captain","name":"نقيب","min":8,"command":false},
+    {"id":"major_general","name":"لواء","min":9,"command":true},
+    {"id":"lieutenant_general","name":"فريق","min":10,"command":true},
+    {"id":"second_deputy","name":"نائب القائد العام الثاني","min":11,"command":true},
+    {"id":"first_deputy","name":"نائب القائد العام الأول","min":12,"command":true},
+    {"id":"commander_in_chief","name":"القائد العام / جنرال","min":13,"command":true}
+
 ]
 const UNITS := {
     "general":{"name":"القيادة العامة","min_rank":0,"uniform":"field_command","description":"إدارة عامة ومتابعة أفراد الفصيل"},

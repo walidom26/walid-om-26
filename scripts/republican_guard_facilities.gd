@@ -67,9 +67,10 @@ static func _add_separate_custody_wings(root: Node3D, offset: Vector3) -> void:
             var bar_x := center_x - 5.8 + float(bar_index) * 0.72
             # Keep two deliberate gate openings; every other bar is a real collider.
             if bar_index != 3 and bar_index != 12:
+                var bar_name := wing_name + "CustodyFrontBar_%02d" % bar_index
                 _box(
                     root,
-                    wing_name + "CustodyFrontBar_%02d" % bar_index,
+                    bar_name,
                     offset + Vector3(bar_x, 1.65, -7.0),
                     Vector3(0.11, 3.0, 0.11),
                     GOLD,
@@ -142,7 +143,12 @@ static func _marker(root:Node3D,points:Array[Dictionary],pos:Vector3,title:Strin
 static func _box(root:Node3D,n:String,pos:Vector3,size:Vector3,color:Color,collision:bool)->void:
     var body:=StaticBody3D.new() if collision else Node3D.new(); body.name=n; body.position=pos
     var mi:=MeshInstance3D.new(); var mesh:=BoxMesh.new(); mesh.size=size; mi.mesh=mesh; var mat:=StandardMaterial3D.new(); mat.albedo_color=color; mat.roughness=0.44; mi.material_override=mat; body.add_child(mi)
-    if collision: var shape:=CollisionShape3D.new(); var box:=BoxShape3D.new(); box.size=size; shape.shape=box; body.add_child(shape)
+    if collision:
+        var collision_shape := CollisionShape3D.new()
+        var box := BoxShape3D.new()
+        box.size = size
+        collision_shape.shape = box
+        body.add_child(collision_shape)
     root.add_child(body)
 static func _label(root:Node3D,pos:Vector3,text:String,size:int,color:Color)->void:
     var label:=Label3D.new(); label.text=text; label.position=pos; label.font_size=size; label.outline_size=5; label.modulate=color; root.add_child(label)

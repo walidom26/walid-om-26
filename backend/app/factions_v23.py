@@ -66,6 +66,32 @@ def install(app, ns):
         status: Mapped[str] = mapped_column(String(20), default="open", index=True)
         created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
+    class V23ArmyOperation(Base):
+        __tablename__ = "v23_army_operations"
+        id: Mapped[int] = mapped_column(Integer, primary_key=True)
+        leader_account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
+        unit_id: Mapped[str] = mapped_column(String(32), index=True)
+        mission_id: Mapped[str] = mapped_column(String(48), index=True)
+        status: Mapped[str] = mapped_column(String(24), default="active", index=True)
+        completed_stages: Mapped[int] = mapped_column(Integer, default=0)
+        last_stage_at: Mapped[int] = mapped_column(Integer, default=0)
+        briefing: Mapped[str] = mapped_column(String(1000), default="")
+        report: Mapped[str] = mapped_column(Text, default="")
+        review_note: Mapped[str] = mapped_column(String(1000), default="")
+        reviewed_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+        created_at: Mapped[int] = mapped_column(Integer, index=True)
+        submitted_at: Mapped[int | None] = mapped_column(Integer, nullable=True)
+        reviewed_at: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    class V23ArmyOperationMember(Base):
+        __tablename__ = "v23_army_operation_members"
+        __table_args__ = (UniqueConstraint("operation_id", "account_id", name="uq_v23_army_operation_member"),)
+        id: Mapped[int] = mapped_column(Integer, primary_key=True)
+        operation_id: Mapped[int] = mapped_column(ForeignKey("v23_army_operations.id"), index=True)
+        account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
+        joined_at: Mapped[int] = mapped_column(Integer)
+        is_leader: Mapped[bool] = mapped_column(Boolean, default=False)
+
     class V23FactionTraining(Base):
         __tablename__ = "v23_faction_training"
         __table_args__ = (UniqueConstraint("account_id", "course_id", name="uq_v23_training_account_course"),)
@@ -94,6 +120,17 @@ def install(app, ns):
         item_id: Mapped[str] = mapped_column(String(48))
         quantity: Mapped[int] = mapped_column(Integer, default=0)
         updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+    class V23ArmyEquipmentLease(Base):
+        __tablename__ = "v23_army_equipment_leases"
+        __table_args__ = (UniqueConstraint("account_id", "item_id", name="uq_v23_army_equipment_lease"),)
+        id: Mapped[int] = mapped_column(Integer, primary_key=True)
+        account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
+        item_id: Mapped[str] = mapped_column(String(48), index=True)
+        quantity: Mapped[int] = mapped_column(Integer, default=0)
+        active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+        issued_at: Mapped[int] = mapped_column(Integer)
+        returned_at: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     class V23PolicePointBalance(Base):
         __tablename__ = "v23_police_point_balances"
@@ -161,7 +198,7 @@ def install(app, ns):
         closed_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
         closed_at: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
-    ns.update({"V23FactionRecord": V23FactionRecord, "V23FactionTraining": V23FactionTraining, "V23FactionAttendance": V23FactionAttendance, "V23FactionStock": V23FactionStock, "V23PolicePointBalance": V23PolicePointBalance, "V23PolicePointLedger": V23PolicePointLedger, "V23PoliceEquipmentStock": V23PoliceEquipmentStock, "V23PoliceEquipmentLease": V23PoliceEquipmentLease, "V23PoliceEquipmentPurchase": V23PoliceEquipmentPurchase, "V23PoliceCustody": V23PoliceCustody, "V23PoliceWarrant": V23PoliceWarrant})
+    ns.update({"V23FactionRecord": V23FactionRecord, "V23ArmyOperation": V23ArmyOperation, "V23ArmyOperationMember": V23ArmyOperationMember, "V23FactionTraining": V23FactionTraining, "V23FactionAttendance": V23FactionAttendance, "V23FactionStock": V23FactionStock, "V23ArmyEquipmentLease": V23ArmyEquipmentLease, "V23PolicePointBalance": V23PolicePointBalance, "V23PolicePointLedger": V23PolicePointLedger, "V23PoliceEquipmentStock": V23PoliceEquipmentStock, "V23PoliceEquipmentLease": V23PoliceEquipmentLease, "V23PoliceEquipmentPurchase": V23PoliceEquipmentPurchase, "V23PoliceCustody": V23PoliceCustody, "V23PoliceWarrant": V23PoliceWarrant})
 
     # Course answer keys remain only on the server; clients receive prompts and option lists.
     courses = {
@@ -187,6 +224,18 @@ def install(app, ns):
         "army_logistics": ("army", "إمداد ومستودعات", 2, [
             ("ما شرط صرف العتاد؟", ["صلاحية رتبة وتسجيل كمية", "صرف غير محدود", "لا تحقق مطلوب"], 0),
             ("كيف توثق الإمداد؟", ["بقيد مخزون وسجل حركة", "شفهياً فقط", "لا يوثق"], 0),
+        ]),
+        "army_field_first_aid": ("army", "الإسعاف الميداني العسكري", 2, [
+            ("ما الأولوية عند العثور على مصاب؟", ["تأمين المكان وطلب الإسعاف وتقديم المساعدة المسموحة", "تركه ومتابعة المهمة", "نقله دون تنسيق"], 0),
+            ("كيف يتم تسليم الحالة؟", ["تسليم موثق لفريق EMS", "ترك المصاب دون بلاغ", "حذف سجل الحالة"], 0),
+        ]),
+        "army_security": ("army", "أمن المنشآت ونقاط التفتيش", 2, [
+            ("كيف يتم التعامل مع زائر القاعدة؟", ["التحقق من التصريح وتسجيل الدخول", "السماح بالدخول للجميع", "مصادرة ممتلكاته"], 0),
+            ("متى يتم تصعيد حادث أمني؟", ["عند وجود سبب موثق ووفق التسلسل القيادي", "بلا سبب", "بقرار فردي خارج الدوام"], 0),
+        ]),
+        "army_operations": ("army", "قيادة العمليات والتنسيق", 2, [
+            ("ما المطلوب قبل بدء عملية مشتركة؟", ["موافقة وتحديد قائد ونطاق المهمة", "التحرك الفردي دون تنسيق", "تجاوز صلاحيات الفصائل الأخرى"], 0),
+            ("كيف تغلق العملية؟", ["تقرير ومراجعة وإعادة العهدة", "حذف السجل", "صرف مكافأة ذاتية"], 0),
         ]),
         "guard_security": ("republican_guard", "حراسة المنشآت", 3, [
             ("كيف يمنح تصريح دخول؟", ["حسب الدور والرتبة والتحقق", "يدخل الجميع للمكاتب", "بلا سجل"], 0),
@@ -522,6 +571,40 @@ def install(app, ns):
 
     ns["revoke_police_loadout"] = revoke_police_loadout
 
+    def revoke_army_equipment(db, account_id, faction_id):
+        if faction_id != "army":
+            return 0
+        member = db.get(FactionMembership, account_id)
+        actor = db.get(Account, account_id)
+        if not member or not actor or member.faction_id != "army":
+            return 0
+        leases = db.scalars(select(V23ArmyEquipmentLease).where(
+            V23ArmyEquipmentLease.account_id == account_id,
+            V23ArmyEquipmentLease.active == True,
+        ).with_for_update()).all()
+        returned_quantity = 0
+        now = int(time.time())
+        for lease in leases:
+            stock = db.scalar(select(V23FactionStock).where(
+                V23FactionStock.faction_id == "army",
+                V23FactionStock.item_id == lease.item_id,
+            ).with_for_update())
+            if stock is None:
+                stock = V23FactionStock(faction_id="army", item_id=lease.item_id, quantity=0)
+                db.add(stock)
+                db.flush()
+            stock.quantity += lease.quantity
+            stock.updated_at = datetime.now(timezone.utc)
+            lease.quantity = 0
+            lease.active = False
+            lease.returned_at = now
+            record_action(db, member, actor, "army.armory.auto_return", None,
+                          f"item={lease.item_id};reason=duty_end", "returned")
+            returned_quantity += 1
+        return returned_quantity
+
+    ns["revoke_army_equipment"] = revoke_army_equipment
+
     @app.post("/v23/police/warrants")
     def v23_police_warrant(data: V23WarrantRequest, account=Depends(current_account), db=Depends(db_dep)):
         member = require_v23_capability(account, db, "police.investigate", "police", unit_id="investigations")
@@ -687,6 +770,224 @@ def install(app, ns):
         db.commit(); db.refresh(row)
         return {"success": True, "mission_id": data.mission_id, "record_id": row.id, "status": row.status, "note": "مهمة Roleplay داخل اللعبة فقط"}
 
+    # V95: squad-based Army operations with server-owned stages and command review.
+    army_operation_catalog = {
+        "base_security": {"name":"تأمين القاعدة", "unit":"base_security", "min_rank":1, "course":"army_security", "stages":["briefing","checkpoint","perimeter_patrol","debrief"], "stage_names":["إحاطة المهمة","تفعيل نقطة التفتيش","دورية محيط القاعدة","تسليم التقرير"], "max_members":4},
+        "training_exercise": {"name":"تمرين ميداني", "unit":"training", "min_rank":1, "course":"army_basic", "stages":["safety_briefing","practical_drill","instructor_review"], "stage_names":["إحاطة السلامة","تنفيذ التدريب","تقييم المدرب"], "max_members":6},
+        "logistics": {"name":"قافلة إمداد", "unit":"logistics", "min_rank":2, "course":"army_logistics", "stages":["load_manifest","dispatch_convoy","delivery_confirmation","return_inventory"], "stage_names":["مطابقة الحمولة","انطلاق القافلة","تأكيد التسليم","إرجاع العهدة"], "max_members":4},
+        "search_and_rescue": {"name":"بحث وإنقاذ مدني", "unit":"infantry", "min_rank":2, "course":"army_field_first_aid", "stages":["incident_briefing","search_area","assist_civilians","ems_handover"], "stage_names":["إحاطة البلاغ","تمشيط المنطقة","تقديم المساعدة","تسليم الحالة للإسعاف"], "max_members":6},
+        "joint_ceremony": {"name":"تأمين فعالية رسمية مشتركة", "unit":"operations", "min_rank":4, "course":"army_operations", "stages":["command_briefing","site_sweep","joint_coordination","event_closeout"], "stage_names":["إحاطة القيادة","تجهيز الموقع","التنسيق مع الفصائل","إغلاق الفعالية"], "max_members":8},
+    }
+    class V95ArmyOperationStart(BaseModel):
+        mission_id: str = Field(pattern="^(base_security|training_exercise|logistics|search_and_rescue|joint_ceremony)$")
+        briefing: str = Field(min_length=8, max_length=1000)
+    class V95ArmyOperationStage(BaseModel):
+        stage_id: str = Field(min_length=3, max_length=48)
+        note: str = Field(min_length=8, max_length=500)
+    class V95ArmyOperationReport(BaseModel):
+        report: str = Field(min_length=30, max_length=3000)
+    class V95ArmyOperationReview(BaseModel):
+        decision: str = Field(pattern="^(approve|reject)$")
+        note: str = Field(min_length=8, max_length=1000)
+
+    # FastAPI resolves postponed annotations against the module namespace.
+    # These schemas are declared inside install(), so publish them before the
+    # route decorators inspect the `data` annotations.
+    globals().update({
+        "V95ArmyOperationStart": V95ArmyOperationStart,
+        "V95ArmyOperationStage": V95ArmyOperationStage,
+        "V95ArmyOperationReport": V95ArmyOperationReport,
+        "V95ArmyOperationReview": V95ArmyOperationReview,
+    })
+
+    def _v95_army_operation_same_server(db, operation, account) -> bool:
+        leader = db.get(Account, operation.leader_account_id)
+        return bool(leader and leader.server_id == account.server_id)
+
+    @app.get("/v95/army/operations/catalog")
+    def v95_army_operation_catalog(account=Depends(current_account), db=Depends(db_dep)):
+        member = require_v23_capability(account, db, "army.base_access", "army", require_duty=False)
+        unit = db.get(FactionMemberUnit, account.id)
+        unit_id = unit.unit_id if unit else "general"
+        passed = {row.course_id for row in db.scalars(select(V23FactionTraining).where(V23FactionTraining.account_id == account.id, V23FactionTraining.passed == True)).all()}
+        return {"unit_id":unit_id, "operations":[{"id":key, **cfg, "eligible":member.rank >= cfg["min_rank"] and unit_id == cfg["unit"] and cfg["course"] in passed} for key,cfg in army_operation_catalog.items()]}
+
+    @app.post("/v95/army/operations")
+    def v95_army_operation_start(data: V95ArmyOperationStart, account=Depends(current_account), db=Depends(db_dep)):
+        member = require_v23_capability(account, db, "army.mission", "army")
+        cfg = army_operation_catalog[data.mission_id]
+        unit = db.get(FactionMemberUnit, account.id)
+        unit_id = unit.unit_id if unit else "general"
+        if member.rank < cfg["min_rank"] or unit_id != cfg["unit"]:
+            raise HTTPException(403, "رتبتك أو وحدتك لا تسمح بهذه العملية")
+        if not db.scalar(select(V23FactionTraining.id).where(V23FactionTraining.account_id == account.id, V23FactionTraining.course_id == cfg["course"], V23FactionTraining.passed == True)):
+            raise HTTPException(403, "يجب اجتياز الدورة المطلوبة قبل استلام العملية")
+        # Serialize concurrent starts for the same character on PostgreSQL.
+        db.scalar(select(Account.id).where(Account.id == account.id).with_for_update())
+        active_member = db.scalar(select(V23ArmyOperationMember).join(V23ArmyOperation, V23ArmyOperation.id == V23ArmyOperationMember.operation_id).where(V23ArmyOperationMember.account_id == account.id, V23ArmyOperation.status.in_(["active", "pending_review"])).limit(1))
+        if active_member:
+            raise HTTPException(409, "لديك عملية عسكرية نشطة أو بانتظار المراجعة")
+        now = int(time.time())
+        operation = V23ArmyOperation(leader_account_id=account.id, unit_id=unit_id, mission_id=data.mission_id, status="active", briefing=data.briefing.strip(), created_at=now)
+        db.add(operation); db.flush()
+        db.add(V23ArmyOperationMember(operation_id=operation.id, account_id=account.id, joined_at=now, is_leader=True))
+        record_action(db, member, account, "army.operation.started", None, f"operation={operation.id};mission={data.mission_id};unit={unit_id}", "active")
+        db.commit(); db.refresh(operation)
+        return {"success":True,"operation_id":operation.id,"mission_id":operation.mission_id,"status":operation.status,"next_stage":cfg["stages"][0],"stage_name":cfg["stage_names"][0],"max_members":cfg["max_members"]}
+
+    @app.post("/v95/army/operations/{operation_id}/join")
+    def v95_army_operation_join(operation_id:int, account=Depends(current_account), db=Depends(db_dep)):
+        member = require_v23_capability(account, db, "army.base_access", "army")
+        operation = db.scalar(select(V23ArmyOperation).where(V23ArmyOperation.id == operation_id).with_for_update())
+        if not operation or operation.status != "active":
+            raise HTTPException(404, "العملية غير متاحة للانضمام")
+        if not _v95_army_operation_same_server(db, operation, account):
+            raise HTTPException(404, "العملية غير متاحة على هذا الخادم")
+        unit = db.get(FactionMemberUnit, account.id)
+        unit_id = unit.unit_id if unit else "general"
+        cfg = army_operation_catalog[operation.mission_id]
+        if unit_id != operation.unit_id or member.rank < cfg["min_rank"]:
+            raise HTTPException(403, "يجب أن تكون من الوحدة والرتبة المؤهلة للعملية")
+        if not db.scalar(select(V23FactionTraining.id).where(V23FactionTraining.account_id == account.id, V23FactionTraining.course_id == cfg["course"], V23FactionTraining.passed == True)):
+            raise HTTPException(403, "يجب أن تجتاز الدورة المطلوبة قبل الانضمام إلى العملية")
+        if db.scalar(select(V23ArmyOperationMember.id).where(V23ArmyOperationMember.operation_id == operation_id, V23ArmyOperationMember.account_id == account.id)):
+            raise HTTPException(409, "أنت عضو بالفعل في هذه العملية")
+        # A character cannot join two concurrent operations from parallel requests.
+        db.scalar(select(Account.id).where(Account.id == account.id).with_for_update())
+        active_member = db.scalar(select(V23ArmyOperationMember).join(V23ArmyOperation, V23ArmyOperation.id == V23ArmyOperationMember.operation_id).where(V23ArmyOperationMember.account_id == account.id, V23ArmyOperation.status.in_(["active", "pending_review"])).limit(1))
+        if active_member:
+            raise HTTPException(409, "أنت مشارك في عملية أخرى")
+        count = len(db.scalars(select(V23ArmyOperationMember.id).where(V23ArmyOperationMember.operation_id == operation_id)).all())
+        if count >= cfg["max_members"]:
+            raise HTTPException(409, "اكتمل عدد أفراد فريق العملية")
+        db.add(V23ArmyOperationMember(operation_id=operation_id, account_id=account.id, joined_at=int(time.time()), is_leader=False))
+        record_action(db, member, account, "army.operation.joined", operation.leader_account_id, f"operation={operation.id}", "active")
+        db.commit()
+        return {"success":True,"operation_id":operation.id,"members":count+1}
+
+    @app.post("/v95/army/operations/{operation_id}/stage")
+    def v95_army_operation_stage(operation_id:int, data:V95ArmyOperationStage, account=Depends(current_account), db=Depends(db_dep)):
+        member = require_v23_capability(account, db, "army.mission", "army")
+        operation = db.scalar(select(V23ArmyOperation).where(V23ArmyOperation.id == operation_id).with_for_update())
+        if not operation or operation.status != "active":
+            raise HTTPException(404, "العملية غير نشطة")
+        if not _v95_army_operation_same_server(db, operation, account):
+            raise HTTPException(404, "العملية غير متاحة على هذا الخادم")
+        participant = db.scalar(select(V23ArmyOperationMember).where(V23ArmyOperationMember.operation_id == operation_id, V23ArmyOperationMember.account_id == account.id))
+        if not participant:
+            raise HTTPException(403, "لست عضواً في فريق هذه العملية")
+        cfg = army_operation_catalog[operation.mission_id]
+        index = operation.completed_stages
+        if index >= len(cfg["stages"]) or data.stage_id != cfg["stages"][index]:
+            raise HTTPException(409, "يجب تنفيذ المرحلة التالية المحددة من الخادم")
+        now = int(time.time())
+        if operation.last_stage_at and now - operation.last_stage_at < 10:
+            raise HTTPException(429, "انتظر قبل تسجيل المرحلة التالية")
+        operation.completed_stages += 1
+        operation.last_stage_at = now
+        record_action(db, member, account, "army.operation.stage", operation.leader_account_id, f"operation={operation.id};stage={data.stage_id};note={data.note.strip()}", "completed")
+        db.commit()
+        next_index = operation.completed_stages
+        return {"success":True,"completed_stages":operation.completed_stages,"required_stages":len(cfg["stages"]),"next_stage":cfg["stages"][next_index] if next_index < len(cfg["stages"]) else None,"next_stage_name":cfg["stage_names"][next_index] if next_index < len(cfg["stage_names"]) else None}
+
+    @app.post("/v95/army/operations/{operation_id}/report")
+    def v95_army_operation_report(operation_id:int, data:V95ArmyOperationReport, account=Depends(current_account), db=Depends(db_dep)):
+        member = require_v23_capability(account, db, "army.mission", "army")
+        operation = db.scalar(select(V23ArmyOperation).where(V23ArmyOperation.id == operation_id).with_for_update())
+        if not operation or operation.status != "active":
+            raise HTTPException(404, "العملية غير نشطة")
+        if not _v95_army_operation_same_server(db, operation, account):
+            raise HTTPException(404, "العملية غير متاحة على هذا الخادم")
+        participant = db.scalar(select(V23ArmyOperationMember.id).where(V23ArmyOperationMember.operation_id == operation_id, V23ArmyOperationMember.account_id == account.id))
+        if not participant:
+            raise HTTPException(403, "لست عضواً في فريق هذه العملية")
+        cfg = army_operation_catalog[operation.mission_id]
+        if operation.completed_stages != len(cfg["stages"]):
+            raise HTTPException(409, "لا يمكن رفع التقرير قبل إكمال جميع مراحل العملية")
+        operation.report = data.report.strip()
+        operation.status = "pending_review"
+        operation.submitted_at = int(time.time())
+        record_action(db, member, account, "army.operation.submitted", operation.leader_account_id, f"operation={operation.id};report={data.report.strip()}", "pending_review")
+        db.commit()
+        return {"success":True,"operation_id":operation.id,"status":operation.status}
+
+    @app.post("/v95/army/operations/{operation_id}/cancel")
+    def v95_army_operation_cancel(operation_id:int, account=Depends(current_account), db=Depends(db_dep)):
+        member = require_v23_capability(account, db, "army.base_access", "army")
+        operation = db.scalar(select(V23ArmyOperation).where(V23ArmyOperation.id == operation_id).with_for_update())
+        if not operation or operation.status != "active":
+            raise HTTPException(404, "لا توجد عملية نشطة لإلغائها")
+        if not _v95_army_operation_same_server(db, operation, account):
+            raise HTTPException(404, "العملية غير متاحة على هذا الخادم")
+        if operation.leader_account_id != account.id and member.rank < 11:
+            raise HTTPException(403, "إلغاء العملية متاح لقائدها أو القيادة العليا فقط")
+        operation.status = "cancelled"
+        operation.review_note = "تم إلغاء العملية بواسطة " + str(account.id)
+        operation.reviewed_by = account.id
+        operation.reviewed_at = int(time.time())
+        record_action(db, member, account, "army.operation.cancelled", operation.leader_account_id, f"operation={operation.id}", "cancelled")
+        db.commit()
+        return {"success":True,"operation_id":operation.id,"status":"cancelled"}
+
+    @app.get("/v95/army/operations/me")
+    def v95_army_operations_me(account=Depends(current_account), db=Depends(db_dep)):
+        require_v23_capability(account, db, "army.base_access", "army", require_duty=False)
+        rows = db.scalars(select(V23ArmyOperation).join(V23ArmyOperationMember, V23ArmyOperationMember.operation_id == V23ArmyOperation.id).where(V23ArmyOperationMember.account_id == account.id).order_by(V23ArmyOperation.id.desc()).limit(30)).all()
+        return [{"id":r.id,"mission_id":r.mission_id,"status":r.status,"unit_id":r.unit_id,"completed_stages":r.completed_stages,"required_stages":len(army_operation_catalog[r.mission_id]["stages"]),"leader_account_id":r.leader_account_id,"created_at":r.created_at,"report":r.report} for r in rows]
+
+    @app.get("/v95/army/operations/pending")
+    def v95_army_operations_pending(account=Depends(current_account), db=Depends(db_dep)):
+        require_v23_capability(account, db, "army.command", "army")
+        rows = db.scalars(
+            select(V23ArmyOperation)
+            .join(Account, Account.id == V23ArmyOperation.leader_account_id)
+            .where(
+                V23ArmyOperation.status == "pending_review",
+                Account.server_id == account.server_id,
+            )
+            .order_by(V23ArmyOperation.submitted_at.asc())
+            .limit(100)
+        ).all()
+        return [{"id":r.id,"mission_id":r.mission_id,"leader_account_id":r.leader_account_id,"unit_id":r.unit_id,"report":r.report,"submitted_at":r.submitted_at} for r in rows]
+
+    @app.post("/v95/army/operations/{operation_id}/review")
+    def v95_army_operation_review(operation_id:int, data:V95ArmyOperationReview, account=Depends(current_account), db=Depends(db_dep)):
+        commander = require_v23_capability(account, db, "army.command", "army")
+        operation = db.scalar(select(V23ArmyOperation).where(V23ArmyOperation.id == operation_id).with_for_update())
+        if not operation or operation.status != "pending_review":
+            raise HTTPException(404, "لا توجد عملية بانتظار المراجعة")
+        if not _v95_army_operation_same_server(db, operation, account):
+            raise HTTPException(404, "العملية غير متاحة على هذا الخادم")
+        if operation.leader_account_id == account.id:
+            raise HTTPException(403, "لا يمكنك مراجعة عملية كنت قائدها")
+        operation.status = "approved" if data.decision == "approve" else "rejected"
+        operation.review_note = data.note.strip()
+        operation.reviewed_by = account.id
+        operation.reviewed_at = int(time.time())
+        points_per_member = 0
+        if data.decision == "approve":
+            rewards = {
+                "base_security": 40,
+                "training_exercise": 50,
+                "logistics": 45,
+                "search_and_rescue": 60,
+                "joint_ceremony": 35,
+            }
+            points_per_member = rewards.get(operation.mission_id, 0)
+            participants = db.scalars(select(V23ArmyOperationMember).where(
+                V23ArmyOperationMember.operation_id == operation.id
+            ).order_by(V23ArmyOperationMember.account_id)).all()
+            for participant in participants:
+                award_task_points(
+                    db, service_point_balances, service_point_ledger,
+                    participant.account_id, "army",
+                    -(10_000_000_000 + operation.id * 1000 + participant.account_id),
+                    points_per_member, "army_operation:" + operation.mission_id,
+                )
+        record_action(db, commander, account, "army.operation.review." + data.decision, operation.leader_account_id, f"operation={operation.id};note={data.note.strip()};points_per_member={points_per_member}", operation.status)
+        db.commit()
+        return {"success":True,"operation_id":operation.id,"status":operation.status,"review_note":operation.review_note,"points_per_member":points_per_member}
+
     @app.get("/v23/army/armory")
     def v23_armory(account=Depends(current_account), db=Depends(db_dep)):
         require_v23_capability(account, db, "army.armory.read", "army", require_duty=False)
@@ -703,16 +1004,57 @@ def install(app, ns):
     def v23_armory_change(data: V23ArmoryChange, account=Depends(current_account), db=Depends(db_dep)):
         cap = "army.armory.withdraw" if data.action == "issue" else "army.armory.read"
         member = require_v23_capability(account, db, cap, "army")
-        row = db.scalar(select(V23FactionStock).where(V23FactionStock.faction_id == "army", V23FactionStock.item_id == data.item_id).with_for_update())
-        if row is None:
-            row = V23FactionStock(faction_id="army", item_id=data.item_id, quantity=0); db.add(row); db.flush()
-        if data.action == "issue" and row.quantity < data.quantity:
-            raise HTTPException(409, "الكمية غير متوفرة في المستودع")
-        row.quantity += -data.quantity if data.action == "issue" else data.quantity
+        row = db.scalar(select(V23FactionStock).where(
+            V23FactionStock.faction_id == "army",
+            V23FactionStock.item_id == data.item_id,
+        ).with_for_update())
+        lease = db.scalar(select(V23ArmyEquipmentLease).where(
+            V23ArmyEquipmentLease.account_id == account.id,
+            V23ArmyEquipmentLease.item_id == data.item_id,
+        ).with_for_update())
+        now = int(time.time())
+        if data.action == "issue":
+            if lease and lease.active:
+                raise HTTPException(409, "لديك عهدة نشطة من هذا العنصر؛ أعدها قبل طلب كمية أخرى")
+            if row is None:
+                row = V23FactionStock(faction_id="army", item_id=data.item_id, quantity=0)
+                db.add(row)
+                db.flush()
+            if row.quantity < data.quantity:
+                raise HTTPException(409, "الكمية غير متوفرة في المستودع")
+            row.quantity -= data.quantity
+            if lease is None:
+                lease = V23ArmyEquipmentLease(
+                    account_id=account.id, item_id=data.item_id, quantity=data.quantity,
+                    active=True, issued_at=now, returned_at=None,
+                )
+                db.add(lease)
+            else:
+                lease.quantity = data.quantity
+                lease.active = True
+                lease.issued_at = now
+                lease.returned_at = None
+        else:
+            if lease is None or not lease.active or lease.quantity < data.quantity:
+                raise HTTPException(409, "لا توجد عهدة نشطة بهذه الكمية لإرجاعها")
+            if row is None:
+                raise HTTPException(409, "سجل مخزون المستودع غير موجود")
+            row.quantity += data.quantity
+            lease.quantity -= data.quantity
+            if lease.quantity == 0:
+                lease.active = False
+                lease.returned_at = now
         row.updated_at = datetime.now(timezone.utc)
-        record_action(db, member, account, "army.armory." + data.action, None, f"{data.item_id};quantity={data.quantity}")
+        record_action(
+            db, member, account, "army.armory." + data.action, None,
+            f"{data.item_id};quantity={data.quantity};lease_remaining={lease.quantity}",
+        )
         db.commit()
-        return {"success": True, "item_id": row.item_id, "quantity": row.quantity}
+        return {
+            "success": True, "item_id": data.item_id, "action": data.action,
+            "quantity": row.quantity, "issued_quantity": lease.quantity,
+            "lease_active": lease.active,
+        }
 
     @app.post("/v23/army/permits")
     def v23_army_permit(data: V23Permit, account=Depends(current_account), db=Depends(db_dep)):

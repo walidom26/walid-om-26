@@ -1,0 +1,150 @@
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+MAIN = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
+API = (ROOT / "scripts/systems/api_client.gd").read_text(encoding="utf-8")
+ARMY = (ROOT / "scripts/systems/army_faction_system.gd").read_text(encoding="utf-8")
+V23 = (ROOT / "backend/app/factions_v23.py").read_text(encoding="utf-8")
+V27 = (ROOT / "backend/app/factions_v27.py").read_text(encoding="utf-8")
+GUARD = (ROOT / "scripts/republican_guard_facilities.gd").read_text(encoding="utf-8")
+
+
+def test_army_training_uses_server_scored_courses():
+    window = MAIN.split("func _show_army_training_window() -> void:", 1)[1].split("func _show_army_vehicle_window()", 1)[0]
+    for course in ("army_basic", "army_logistics", "army_security", "army_field_first_aid", "army_operations"):
+        assert f'"{course}"' in window
+    assert "ApiClient.fetch_v23_training_exam" in window
+    assert "ArmyFactionSystem.complete_training(" not in window
+
+
+def test_army_daily_tasks_and_operations_are_server_authoritative():
+    window = MAIN.split("func _show_army_missions_window() -> void:", 1)[1].split("func _show_army_armory_window()", 1)[0]
+    assert "ApiClient.fetch_v27_faction_tasks()" in window
+    assert "ApiClient.fetch_v95_army_operations_catalog()" in window
+    assert "ApiClient.start_v95_army_operation(" in window
+    assert "ApiClient.join_v95_army_operation(" in window
+    assert "ApiClient.advance_v95_army_operation(" in window
+    assert "ApiClient.report_v95_army_operation(" in window
+    assert "ApiClient.review_v95_army_operation(" in window
+    assert "report_input.text" in window and "stage_note.text" in window
+    assert "يجب تسجيل الدخول أولاً" in window
+    assert "ArmyFactionSystem.claim_mission(" not in window
+    assert "ArmyFactionSystem.complete_mission(" not in window
+
+
+def test_army_operation_api_client_covers_full_lifecycle():
+    for method in (
+        "fetch_v95_army_operations_catalog", "start_v95_army_operation",
+        "join_v95_army_operation", "advance_v95_army_operation",
+        "report_v95_army_operation", "cancel_v95_army_operation",
+        "fetch_v95_army_operations_me", "fetch_v95_army_operations_pending",
+        "review_v95_army_operation",
+    ):
+        assert f"func {method}(" in API
+
+
+def test_server_checks_duty_training_unit_and_independent_command_review():
+    assert 'require_v23_capability(account, db, "army.mission", "army")' in V23
+    assert "if require_duty and not member.on_duty:" in V23
+    assert "unit_id != operation.unit_id" in V23
+    assert "V23ArmyOperationMember.account_id == account.id" in V23
+    assert 'if not operation or operation.status != "pending_review"' in V23
+    assert "if operation.leader_account_id == account.id:" in V23
+    assert "points_per_member = rewards.get(operation.mission_id, 0)" in V23
+    assert 'award_task_points(' in V23
+    assert '"army_operation:" + operation.mission_id' in V23
+
+
+def test_guard_custody_geometry_creates_distinct_collidable_front_bars():
+    assert 'var bar_name := wing_name + "CustodyFrontBar_%02d" % bar_index' in GUARD
+    assert "if bar_index != 3 and bar_index != 12:" in GUARD
+    assert "if front_bar_count != 15:" in GUARD
+    assert "front_bar_count += 1" in GUARD
+    assert "var collision_shape := CollisionShape3D.new()" in GUARD
+    assert "body.add_child(collision_shape)" in GUARD
+
+
+def test_army_duty_fleet_armory_records_and_leadership_use_server_apis():
+    duty = MAIN.split("func _show_army_duty_window() -> void:", 1)[1].split("func _show_army_training_window()", 1)[0]
+    vehicles = MAIN.split("func _show_army_vehicle_window() -> void:", 1)[1].split("func _show_army_missions_window()", 1)[0]
+    armory = MAIN.split("func _show_army_armory_window() -> void:", 1)[1].split("func _show_army_records_window()", 1)[0]
+    records = MAIN.split("func _show_army_records_window() -> void:", 1)[1].split("func _show_army_records(payload", 1)[0]
+    leadership = MAIN.split("func _show_army_leadership_window() -> void:", 1)[1].split("func _show_army_elevator()", 1)[0]
+    assert "ApiClient.fetch_v27_faction_duty_status()" in duty
+    assert "ApiClient.start_v27_faction_duty()" in duty
+    assert "ApiClient.end_v27_faction_duty()" in duty
+    assert "_refresh_player_uniform()" in MAIN
+    assert "ApiClient.fetch_v27_faction_fleet()" in vehicles
+    assert "ApiClient.fetch_v23_armory()" in armory
+    assert "ApiClient.change_v23_armory(" in armory
+    assert "ApiClient.fetch_v23_faction_records(" in records
+    assert "ApiClient.fetch_v41_faction_service_points_ledger(" in records
+    assert "ApiClient.fetch_v27_faction_roster()" in leadership
+    assert "ApiClient.set_v27_faction_member_rank(" not in leadership
+    assert "ApiClient.set_v27_faction_member_unit(" in leadership
+    assert "ApiClient.manage_v42_faction_member(" in leadership
+    assert "ArmyFactionSystem." not in duty + vehicles + armory + records + leadership
+
+
+def test_army_recruitment_is_not_saved_as_local_fake_membership():
+    command = MAIN.split("func _show_army_command_window() -> void:", 1)[1].split("func _show_army_duty_window()", 1)[0]
+    assert 'ApiClient.sign_faction_recruitment("army")' in command
+    assert "ArmyFactionSystem.apply(" not in command
+
+
+def test_shared_fleet_and_task_windows_are_faction_aware_and_null_safe():
+    assert 'payload.get("faction_id", "الفصيل")' in MAIN
+    assert 'var active_value: Variant = payload.get("active_checkout", null)' in MAIN
+    assert 'active_value if active_value is Dictionary else {}' in MAIN
+    assert 'payload.get("faction_id", "")) == "army"' in MAIN
+    assert "ApiClient.return_v27_faction_vehicle()" in MAIN
+
+
+def test_army_armory_and_service_points_render_actual_server_payloads():
+    assert "func _show_army_armory(payload: Dictionary) -> void:" in MAIN
+    assert 'payload.get("items", [])' in MAIN
+    assert 'payload.get("entries", [])' in MAIN
+    assert "آخر القيود المسترجعة" in MAIN
+    assert '"v23_armory": _show_army_armory(payload)' in MAIN
+    assert '"v41_faction_service_points_ledger": _show_army_service_points(payload)' in MAIN
+
+
+def test_army_armory_tracks_member_leases_and_blocks_stock_inflation():
+    assert "class V23ArmyEquipmentLease(Base):" in V23
+    assert "uq_v23_army_equipment_lease" in V23
+    assert "lease is None or not lease.active or lease.quantity < data.quantity" in V23
+    assert "لديك عهدة نشطة من هذا العنصر" in V23
+    assert "لا توجد عهدة نشطة بهذه الكمية لإرجاعها" in V23
+    assert "lease_remaining=" in V23
+
+
+def test_army_roster_displays_canonical_zero_based_public_ranks():
+    assert "الرتبة العامة %d/13" in MAIN
+    assert 'int(member.get("rank", 1)) - 1' in MAIN
+
+
+def test_army_leave_requests_and_command_reviews_use_server_workflow():
+    duty = MAIN.split("func _show_army_duty_window() -> void:", 1)[1].split("func _show_army_training_window()", 1)[0]
+    leadership = MAIN.split("func _show_army_leadership_window() -> void:", 1)[1].split("func _show_army_elevator()", 1)[0]
+    assert "ApiClient.request_faction_leave(" in duty
+    assert "ApiClient.fetch_faction_leave_status()" in duty
+    assert "ApiClient.fetch_pending_faction_leaves()" in leadership
+    assert "ApiClient.review_faction_leave(" in leadership
+    assert "func _show_faction_leave_pending(payload: Dictionary) -> void:" in MAIN
+    assert '"/factions/leave/request"' in API
+    assert '"/factions/leave/pending"' in API
+
+
+def test_ending_army_duty_returns_equipment_and_vehicle_leases_server_side():
+    assert 'globals().get("revoke_army_equipment"' in V27
+    assert "returned_vehicle_models=[]" in V27
+    assert "FactionVehicleLease.active==True" in V27
+    assert '"vehicle_returned":bool(returned_vehicle_models)' in V27
+    assert "_clear_faction_vehicle_after_server_return()" in MAIN
+    assert 'if bool(payload.get("vehicle_returned", false))' in MAIN
+
+
+def test_duty_end_response_identifies_faction_for_correct_client_state():
+    assert '"faction_id":member.faction_id,"on_duty":False' in V27
+    assert 'GameCore.profile.faction_on_duty = false' in MAIN
+    assert 'if bool(payload.get("vehicle_returned", false))' in MAIN
