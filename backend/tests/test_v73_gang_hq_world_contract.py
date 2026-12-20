@@ -74,3 +74,11 @@ def test_mobile_dashboard_and_main_scene_are_connected_to_server_authorized_entr
     assert "register_v83_gang_vehicle_driving" in backend_main
     main_script = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
     assert "get_active_vehicle_lease_token_for" in main_script
+
+def test_gang_hq_and_leaderboards_are_isolated_per_game_server():
+    source = (ROOT / "backend/app/v73_gang_headquarters.py").read_text(encoding="utf-8")
+    assert "JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id" in source
+    assert "member_account.server_id=gang_owner.server_id" in source
+    assert "WHERE gang_owner.server_id=:server" in source
+    assert "member_account.server_id=:server" in source
+    assert 'def require_gang(db, account_id):' in source
