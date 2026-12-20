@@ -2529,9 +2529,9 @@ PROPERTY_CATALOG = {
     "villa_01": ("فيلا فاخرة", 240000), "garage_01": ("مرآب خاص", 42000)
 }
 ITEM_CATALOG = {
-    "water": ("ماء", 15), "sandwich": ("شطيرة", 35), "medkit": ("حقيبة إسعاف", 180), "medicine": ("دواء", 120), "pills": ("حبوب علاجية", 90),
+    "water": ("ماء", 15), "sandwich": ("شطيرة", 35), "medkit": ("حقيبة إسعاف", 180),
     "repair_kit": ("عدة إصلاح", 250), "phone": ("هاتف", 500),
-    "bandage": ("ضماد", 25), "metal_scrap": ("خردة معدنية", 30),
+    "bandage": ("ضماد", 25), "medicine": ("دواء", 80), "pills": ("حبوب", 50), "metal_scrap": ("خردة معدنية", 30),
     "toolbox": ("صندوق أدوات", 120), "bread": ("خبز", 12)
 }
 FACTION_CATALOG = {"police", "army", "republican_guard", "ems", "government", "mechanic", "taxi", "media", "gang"}
@@ -4432,21 +4432,6 @@ def use_inventory_item(data:UseItemIn,account:Account=Depends(current_account),d
     return {"success":True,"hunger":hunger_value,"thirst":thirst_value,"health":health_value}
 
 
-# V13 expansion: driving licenses, player reports, gang territory control and daily rewards.
-class LicenseRequestIn(BaseModel):
-    license_type: str = Field(pattern="^(car|motorcycle|truck|pilot|boat)$")
-class ReportIn(BaseModel):
-    target_account_id: int = Field(gt=0)
-    category: str = Field(pattern="^(cheating|harassment|bug|rule_break|other)$")
-    description: str = Field(min_length=10, max_length=1000)
-class ReportReviewIn(BaseModel):
-    status: str = Field(pattern="^(investigating|resolved|rejected)$")
-class TerritoryUpdateIn(BaseModel):
-    controlling_gang: str = Field(min_length=2, max_length=32)
-    influence: int = Field(ge=0, le=100)
-class LicenseReviewIn(BaseModel):
-    status: str = Field(pattern="^(approved|rejected|revoked)$")
-
 @app.get("/licenses")
 def list_licenses(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
     rows = db.scalars(select(PlayerLicense).where(PlayerLicense.account_id == account.id).order_by(PlayerLicense.id.desc())).all()
@@ -4702,6 +4687,35 @@ GUARD_CUSTODY_OPTIONS_MINUTES = tuple(value * GUARD_PUNISHMENT_MULTIPLIER for va
 GUARD_SERIOUS_WANTED_LEVEL = 3
 GUARD_PROTECTED_FACTIONS = {"police", "army", "ems", "medical", "emergency medical services", "government", "republican_guard", "mechanic", "taxi", "media"}
 
+def _require_law_enforcement(account: Account, db: Session, guard_allowed: bool = True) -> FactionMembership:
+    # FactionMembership.account_id is the model primary key.
+    member = db.get(FactionMembership, account.id)
+    if not member or not member.on_duty:
+        raise HTTPException(403, "Active on-duty law-enforcement membership required")
+    faction_id = str(member.faction_id or "").strip().lower()
+    try:
+        rank = int(member.rank or 0)
+    except (TypeError, ValueError):
+        rank = 0
+    thresholds = FACTION_CAPABILITY_THRESHOLDS.get(faction_id, {})
+    police_custody_rank = int(thresholds.get("police.detain", 3))
+    # Guard custody is a fixed constitutional authority threshold (rank 5+).
+    # Keep it explicit so changes to unrelated capability catalogues cannot
+    # silently remove the Guard's legal custody authority.
+    guard_custody_rank = 5
+    if faction_id == "police" and rank >= police_custody_rank:
+        return member
+    if guard_allowed and faction_id == "republican_guard" and rank >= guard_custody_rank:
+        return member
+    raise HTTPException(403, "Your faction rank does not grant custody authority")
+
+def _target_profile(db: Session, target_id: int) -> tuple[Account, Profile]:
+    target = db.get(Account, target_id)
+    profile = db.scalar(select(Profile).where(Profile.account_id == target_id))
+    if not target or not profile:
+        raise HTTPException(404, "Target player not found")
+    return target, profile
+
 def _require_law_enforcement(account: Account, db: Session, guard_allowed: bool = True, minimum_public_rank: Optional[int] = None) -> FactionMembership:
     # FactionMembership.account_id is the model primary key. Public faction
     # ranks are zero-based in the RP ladder; stored membership ranks are +1.
@@ -4729,13 +4743,6 @@ def _require_law_enforcement(account: Account, db: Session, guard_allowed: bool 
         return member
     raise HTTPException(403, "Your faction rank does not grant custody authority")
 
-def _target_profile(db: Session, target_id: int) -> tuple[Account, Profile]:
-    target = db.get(Account, target_id)
-    profile = db.scalar(select(Profile).where(Profile.account_id == target_id))
-    if not target or not profile:
-        raise HTTPException(404, "Target player not found")
-    return target, profile
-
 def _require_nearby_live_target(actor_id: int, target_id: int, radius: float = 12.0) -> float:
     actor_session = live_world.by_account.get(actor_id)
     target_session = live_world.by_account.get(target_id)
@@ -4755,7 +4762,6 @@ def _require_nearby_live_target(actor_id: int, target_id: int, radius: float = 1
     if distance > max(1.0, min(float(radius), 20.0)):
         raise HTTPException(403, "Target is outside the permitted interaction distance")
     return distance
-
 
 @app.get("/rp/nearby-players")
 def rp_nearby_players(account: Account = Depends(current_account), db: Session = Depends(db_dep), radius: float = 12.0):
@@ -4794,14 +4800,13 @@ def rp_nearby_players(account: Account = Depends(current_account), db: Session =
     results.sort(key=lambda item: (item["distance_m"], item["display_name"].casefold()))
     return {"players": results, "radius_m": safe_radius, "room": str(own_room)}
 
-
 @app.post("/police/restraints")
 async def police_restraints(data: RestraintIn, actor: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    member = _require_law_enforcement(actor, db, minimum_public_rank=1)
+    member = _require_law_enforcement(actor, db)
     target, profile = _target_profile(db, data.target_account_id)
+    _require_nearby_live_target(actor.id, target.id)
     if target.id == actor.id:
         raise HTTPException(400, "You cannot restrain yourself")
-    _require_nearby_live_target(actor.id, target.id)
     if profile.jail_until > int(time.time()):
         raise HTTPException(409, "Target is already in custody")
     active = db.scalar(select(Punishment).where(Punishment.target_account_id == target.id, Punishment.action == "cuff", Punishment.active == True, Punishment.expires_at > int(time.time())).order_by(Punishment.id.desc()).limit(1))
@@ -4875,12 +4880,11 @@ def police_update_wanted(data: WantedUpdateIn, actor: Account = Depends(current_
 
 @app.post("/police/custody")
 async def police_custody(data: CustodyIn, actor: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
-    member = _require_law_enforcement(actor, db, minimum_public_rank=2)
+    member = _require_law_enforcement(actor, db)
     target, profile = _target_profile(db, data.target_account_id)
     now = int(time.time())
     if target.id == actor.id:
         raise HTTPException(400, "You cannot arrest yourself")
-    _require_nearby_live_target(actor.id, target.id)
     cuff = db.scalar(select(Punishment).where(Punishment.target_account_id == target.id, Punishment.action == "cuff", Punishment.active == True, Punishment.expires_at > int(time.time())).order_by(Punishment.id.desc()).limit(1))
     if not cuff:
         raise HTTPException(409, "Target must be handcuffed before custody transfer")
