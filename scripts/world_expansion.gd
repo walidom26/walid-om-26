@@ -15,6 +15,8 @@ const ROOF := "roof"
 const ROAD_MEDIAN_PATH := "res://assets/models/roads/median-barrier-glare-screen.glb"
 const CITY_MODEL_ROOT := "res://assets/models/"
 const USER_MATERIAL_FITTER := preload("res://scripts/user_material_fitter.gd")
+const VEHICLE_VISUAL_FACTORY = preload("res://scripts/vehicle_visual_factory.gd")
+const INTERACTION_ZONE_CATALOG = preload("res://scripts/systems/interaction_zone_catalog.gd")
 const CITY_NEIGHBORHOOD_SPACING := 1250.0
 const CITY_NEIGHBORHOOD_COUNT := 5
 const WORLD_SIZE := Vector2(9000.0, 8500.0)
@@ -67,6 +69,16 @@ var _costa_vista_scenes: Dictionary = {}
 var _city_asset_serial := 0
 var _airport_bridge_guardrail_segments := 0
 var _airport_bridge_guardrail_posts := 0
+var _sidewalk_segment_count := 0
+var _sidewalk_faces := PackedVector3Array()
+var _crosswalk_tactile_stud_transforms: Array[Transform3D] = []
+var _crosswalk_bollard_transforms: Array[Transform3D] = []
+var _crosswalk_bollard_reflector_transforms: Array[Transform3D] = []
+var _coastal_terrain_patch_count := 0
+var _coastal_terrain_triangle_count := 0
+var _coastal_terrain_collision_count := 0
+var _mountain_guardrail_segments := 0
+var _mountain_guardrail_posts := 0
 var _gang_hq_entry_pending := false
 var _gang_hq_room_spawns: Dictionary = {}
 var _gang_hq_exit_spawns: Dictionary = {}
@@ -83,30 +95,399 @@ func build_world() -> void:
 	_shoulder_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_marking_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_create_roads()
+	_create_premium_pedestrian_crossings()
+	_create_mountain_road_safety()
 	_flush_geometry(true)
 	_create_road_collision()
+	_create_sidewalk_collision()
 	_water_surface("OpenOcean", Vector3(0, -0.52, 0), WORLD_SIZE)
 	_ground_patch("ContinuousMetroMainland", Vector3(0, -0.18, 0), MAINLAND_SIZE, GRASS)
 	_ground_patch("WesternPortReclaimedCoast", Vector3(PORT_COMPLEX_CENTER.x, -0.17, PORT_COMPLEX_CENTER.z), PORT_COMPLEX_SIZE, GRASS)
 	_ground_patch("EasternAirportIsland", Vector3(AIRPORT_ISLAND_CENTER.x, -0.18, AIRPORT_ISLAND_CENTER.z), AIRPORT_ISLAND_SIZE, GRASS)
 	_ground_patch("AmusementIsland", Vector3(AMUSEMENT_ISLAND_CENTER.x, -0.18, AMUSEMENT_ISLAND_CENTER.z), AMUSEMENT_ISLAND_SIZE, GRASS)
+	_create_coastal_terrain()
 	_create_amusement_island()
 	_create_airport_access_and_runway()
 	_create_opposite_coast_port()
 	_create_republican_guard_island()
 	_register_region_catalog()
 	_create_onestate_capture_points()
+	_create_gang_influence_points()
+	_create_gang_activity_sites()
 	_load_city_reserved_positions()
 	_create_complete_city()
 	_create_civic_faction_landmarks()
+	_create_mountain_military_complex()
+	_create_traffic_infrastructure()
 	_create_commercial_venues()
 	_create_costa_vista_foliage()
+	_create_polyhaven_world_detail()
 	_create_costa_vista_street_furniture()
+	_create_district_public_realm()
+	_create_public_transit_stops()
 	_create_instanced_props()
 	_flush_geometry(false)
 	print("[WISE METRO] world=single_continuous_city mainland=%s airport_island=%s bridge_m=990 port=west neighborhoods=%d buildings=%d roads=%d" % [
 		str(MAINLAND_SIZE), str(AIRPORT_ISLAND_SIZE),
 		CITY_NEIGHBORHOOD_COUNT * CITY_NEIGHBORHOOD_COUNT, _building_count, _road_records.size()])
+
+
+
+## WISE CITY mountain military complex: guarded approach, elevated observation posts and a marked training yard.
+func _create_mountain_road_safety() -> void:
+	var route_points: Array[Vector3] = [
+		Vector3(-3250,0,-1750), Vector3(-3200,0.8,-1950), Vector3(-3060,1.5,-2140),
+		Vector3(-3000,2.2,-2360), Vector3(-2910,2.8,-2550), Vector3(-2800,3.0,-2800)
+	]
+	for i in range(route_points.size() - 1):
+		var a := route_points[i]
+		var b := route_points[i + 1]
+		var delta := Vector3(b.x - a.x, 0.0, b.z - a.z)
+		var segment_length := delta.length()
+		if segment_length < 1.0:
+			continue
+		var direction := delta.normalized()
+		var side := Vector3(-direction.z, 0.0, direction.x)
+		var yaw := atan2(-direction.z, direction.x)
+		var midpoint := (a + b) * 0.5
+		for side_sign in [-1.0, 1.0]:
+			var rail_center: Vector3 = midpoint + side * (10.1 * side_sign) + Vector3(0.0, 1.05, 0.0)
+			_add_oriented_box(METAL, rail_center, Vector3(segment_length + 0.5, 0.18, 0.22), yaw)
+			_mountain_guardrail_segments += 1
+			var post_count := maxi(2, ceili(segment_length / 12.0))
+			for post_index in range(post_count + 1):
+				var t := float(post_index) / float(post_count)
+				var post_pos: Vector3 = a.lerp(b, t) + side * (10.1 * side_sign) + Vector3(0.0, 0.48, 0.0)
+				_add_oriented_box(METAL, post_pos, Vector3(0.18, 0.96, 0.18), yaw)
+				_mountain_guardrail_posts += 1
+	# Reflective route studs are batched into the road-marking surface.
+	for point_index in range(route_points.size() - 1):
+		var a := route_points[point_index]
+		var b := route_points[point_index + 1]
+		var length := Vector2(b.x - a.x, b.z - a.z).length()
+		var studs := maxi(1, ceili(length / 18.0))
+		for stud_index in range(studs):
+			var t := (float(stud_index) + 0.5) / float(studs)
+			var p := a.lerp(b, t) + Vector3(0.0, 0.16, 0.0)
+			_add_box(PAINT, p, Vector3(0.34, 0.045, 0.34))
+
+
+func _create_mountain_military_complex() -> void:
+	var tower_positions: Array[Vector3] = [
+		Vector3(-3190.0, 0.0, -2260.0),
+		Vector3(-2630.0, 0.0, -2500.0),
+		Vector3(-3140.0, 0.0, -2960.0),
+		Vector3(-2520.0, 0.0, -3060.0)
+	]
+	for i in range(tower_positions.size()):
+		_create_mountain_watchtower(i + 1, tower_positions[i])
+	# Three clearly separated target bays inside the army training compound.
+	var target_positions: Array[Vector3] = [
+		Vector3(-2940.0, 0.0, -2920.0),
+		Vector3(-2820.0, 0.0, -2920.0),
+		Vector3(-2700.0, 0.0, -2920.0)
+	]
+	for i in range(target_positions.size()):
+		_create_military_training_target(i + 1, target_positions[i])
+	var range_area := Area3D.new()
+	range_area.name = "MountainMilitaryTrainingRange"
+	range_area.position = Vector3(-2820.0, 0.0, -2920.0)
+	range_area.monitoring = false
+	range_area.monitorable = true
+	range_area.add_to_group("wise_city_military_training_range")
+	range_area.set_meta("range_id", "mountain_training_range_01")
+	range_area.set_meta("faction_access", "Army")
+	range_area.set_meta("training_bays", 3)
+	range_area.set_meta("combat_mode", "authorized_training_only")
+	var range_shape := CollisionShape3D.new()
+	var range_box := BoxShape3D.new()
+	range_box.size = Vector3(360.0, 16.0, 190.0)
+	range_shape.shape = range_box
+	range_area.add_child(range_shape)
+	add_child(range_area)
+
+
+func _create_mountain_watchtower(tower_index: int, center: Vector3) -> void:
+	var tower := Node3D.new()
+	tower.name = "MountainWatchtower_%02d" % tower_index
+	tower.position = center
+	tower.add_to_group("wise_city_mountain_watchtowers")
+	tower.set_meta("tower_index", tower_index)
+	tower.set_meta("faction_access", "Army")
+	add_child(tower)
+	var shaft := MeshInstance3D.new()
+	shaft.name = "ReinforcedConcreteShaft"
+	var shaft_mesh := CylinderMesh.new()
+	shaft_mesh.top_radius = 0.42
+	shaft_mesh.bottom_radius = 0.62
+	shaft_mesh.height = 8.0
+	shaft_mesh.radial_segments = 10
+	shaft.mesh = shaft_mesh
+	shaft.position.y = 4.0
+	shaft.material_override = _get_material(CONCRETE)
+	tower.add_child(shaft)
+	var platform := MeshInstance3D.new()
+	platform.name = "ArmoredObservationDeck"
+	var platform_mesh := CylinderMesh.new()
+	platform_mesh.top_radius = 2.4
+	platform_mesh.bottom_radius = 2.4
+	platform_mesh.height = 0.38
+	platform_mesh.radial_segments = 12
+	platform.mesh = platform_mesh
+	platform.position.y = 8.15
+	platform.material_override = _get_material(METAL)
+	tower.add_child(platform)
+	var roof := MeshInstance3D.new()
+	roof.name = "ObservationCanopy"
+	var roof_mesh := CylinderMesh.new()
+	roof_mesh.top_radius = 1.5
+	roof_mesh.bottom_radius = 2.0
+	roof_mesh.height = 0.5
+	roof_mesh.radial_segments = 10
+	roof.mesh = roof_mesh
+	roof.position.y = 9.4
+	roof.material_override = _colored_material(Color("#4d5941"), 0.9, 0.1)
+	tower.add_child(roof)
+	for post_angle in range(8):
+		var angle: float = TAU * float(post_angle) / 8.0
+		var post := MeshInstance3D.new()
+		post.name = "DeckSafetyPost_%02d" % post_angle
+		var post_mesh := CylinderMesh.new()
+		post_mesh.top_radius = 0.07
+		post_mesh.bottom_radius = 0.07
+		post_mesh.height = 1.1
+		post.mesh = post_mesh
+		post.position = Vector3(cos(angle) * 2.05, 8.8, sin(angle) * 2.05)
+		post.material_override = _get_material(METAL)
+		tower.add_child(post)
+	var beacon := OmniLight3D.new()
+	beacon.name = "NightIdentificationBeacon"
+	beacon.position.y = 10.1
+	beacon.light_color = Color("#d4af37")
+	beacon.light_energy = 0.7
+	beacon.omni_range = 18.0
+	beacon.shadow_enabled = false
+	beacon.visible = _night_lighting_enabled
+	beacon.add_to_group("world_street_lamp_light")
+	tower.add_child(beacon)
+	var blocker := StaticBody3D.new()
+	blocker.name = "WatchtowerCollision"
+	blocker.collision_layer = 1
+	blocker.collision_mask = 1
+	var blocker_shape := CollisionShape3D.new()
+	var blocker_box := BoxShape3D.new()
+	blocker_box.size = Vector3(1.3, 8.0, 1.3)
+	blocker_shape.shape = blocker_box
+	blocker_shape.position.y = 4.0
+	blocker.add_child(blocker_shape)
+	tower.add_child(blocker)
+
+
+func _create_military_training_target(target_index: int, center: Vector3) -> void:
+	var target := Node3D.new()
+	target.name = "MilitaryTrainingTarget_%02d" % target_index
+	target.position = center
+	target.add_to_group("wise_city_military_training_targets")
+	target.set_meta("target_index", target_index)
+	target.set_meta("training_range_id", "mountain_training_range_01")
+	add_child(target)
+	for x_offset in [-0.9, 0.9]:
+		var support := MeshInstance3D.new()
+		support.name = "TargetSupport"
+		var support_mesh := BoxMesh.new()
+		support_mesh.size = Vector3(0.14, 2.8, 0.14)
+		support.mesh = support_mesh
+		support.position = Vector3(x_offset, 1.4, 0.0)
+		support.material_override = _get_material(METAL)
+		target.add_child(support)
+	var board := MeshInstance3D.new()
+	board.name = "ArmoredTargetBoard"
+	var board_mesh := BoxMesh.new()
+	board_mesh.size = Vector3(2.0, 1.35, 0.16)
+	board.mesh = board_mesh
+	board.position.y = 2.0
+	board.material_override = _colored_material(Color("#4d5941"), 0.9, 0.1)
+	target.add_child(board)
+	var collision := StaticBody3D.new()
+	collision.name = "TrainingTargetCollision"
+	collision.collision_layer = 1
+	collision.collision_mask = 1
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(2.0, 2.8, 0.22)
+	shape.shape = box
+	shape.position.y = 1.4
+	collision.add_child(shape)
+	target.add_child(collision)
+
+
+
+## City traffic infrastructure: compact MultiMesh batching keeps the visual system affordable on mobile.
+func _create_traffic_infrastructure() -> void:
+	var pole_transforms: Array[Transform3D] = []
+	var housing_transforms: Array[Transform3D] = []
+	var red_transforms: Array[Transform3D] = []
+	var amber_transforms: Array[Transform3D] = []
+	var green_transforms: Array[Transform3D] = []
+	var junction_coordinates: Array[float] = [-1500.0, 0.0, 1500.0]
+	var junction_index := 0
+	for junction_x in junction_coordinates:
+		for junction_z in junction_coordinates:
+			junction_index += 1
+			var junction := Node3D.new()
+			junction.name = "TrafficSignalJunction_%02d" % junction_index
+			junction.position = Vector3(junction_x, 0.0, junction_z)
+			junction.add_to_group("wise_city_traffic_signal_junctions")
+			junction.set_meta("junction_id", "traffic_junction_%02d" % junction_index)
+			junction.set_meta("signal_heads", 4)
+			junction.set_meta("control_mode", "server_authoritative_cycle")
+			junction.set_meta("phase_order", ["north_south_green", "north_south_amber", "all_red", "east_west_green", "east_west_amber", "all_red"])
+			junction.set_meta("phase_durations_seconds", [22, 3, 1, 22, 3, 1])
+			junction.set_meta("pedestrian_crossing_group", "wise_city_crosswalks")
+			add_child(junction)
+			for corner_x in [-1.0, 1.0]:
+				for corner_z in [-1.0, 1.0]:
+					var pole_position := Vector3(junction_x + corner_x * 20.0, 3.2, junction_z + corner_z * 20.0)
+					var facing := atan2(-corner_z, -corner_x)
+					var basis := Basis(Vector3.UP, facing)
+					pole_transforms.append(Transform3D(basis.scaled(Vector3(0.18, 6.4, 0.18)), pole_position))
+					var head_position := Vector3(junction_x + corner_x * 17.7, 4.75, junction_z + corner_z * 17.7)
+					housing_transforms.append(Transform3D(basis.scaled(Vector3(0.72, 1.9, 0.42)), head_position))
+					# Three non-animated lens meshes are intentionally dark; the server-owned
+					# phase metadata is the contract for the live traffic controller.
+					for lens_index in range(3):
+						var lens_position := head_position + Vector3(0.0, 0.52 - float(lens_index) * 0.52, 0.28)
+						var lens_transform := Transform3D(basis.scaled(Vector3(0.25, 0.25, 0.08)), lens_position)
+						if lens_index == 0:
+							red_transforms.append(lens_transform)
+						elif lens_index == 1:
+							amber_transforms.append(lens_transform)
+						else:
+							green_transforms.append(lens_transform)
+					var head_marker := Node3D.new()
+					head_marker.name = "SignalHead_%02d_%s_%s" % [junction_index, str(corner_x), str(corner_z)]
+					head_marker.position = head_position
+					head_marker.add_to_group("wise_city_traffic_signal_heads")
+					head_marker.set_meta("junction_id", "traffic_junction_%02d" % junction_index)
+					head_marker.set_meta("phase_controlled", true)
+					junction.add_child(head_marker)
+	_add_multimesh("TrafficSignalPoles", _make_box_mesh(Vector3.ONE), pole_transforms, METAL, 0.0, 520.0)
+	_add_multimesh("TrafficSignalHousings", _make_box_mesh(Vector3.ONE), housing_transforms, "traffic_housing", 0.0, 420.0)
+	_add_multimesh("TrafficSignalRedLenses", _make_box_mesh(Vector3.ONE), red_transforms, "traffic_lens_red", 0.0, 360.0)
+	_add_multimesh("TrafficSignalAmberLenses", _make_box_mesh(Vector3.ONE), amber_transforms, "traffic_lens_amber", 0.0, 360.0)
+	_add_multimesh("TrafficSignalGreenLenses", _make_box_mesh(Vector3.ONE), green_transforms, "traffic_lens_green", 0.0, 360.0)
+	_create_traffic_stop_lines()
+	_create_traffic_direction_signs()
+
+
+
+
+## High-visibility stop bars and reflective lane studs at all signalized junction approaches.
+func _create_traffic_stop_lines() -> void:
+	var stud_transforms: Array[Transform3D] = []
+	var stop_line_tool := SurfaceTool.new()
+	stop_line_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var stop_line_count := 0
+	var junction_coordinates: Array[float] = [-1500.0, 0.0, 1500.0]
+	for junction_x in junction_coordinates:
+		for junction_z in junction_coordinates:
+			var junction := Node3D.new()
+			junction.name = "TrafficStopMarkings_%d_%d" % [roundi(junction_x), roundi(junction_z)]
+			junction.position = Vector3(junction_x, 0.0, junction_z)
+			junction.add_to_group("wise_city_traffic_stop_line_junctions")
+			junction.set_meta("approach_count", 4)
+			junction.set_meta("marking_style", "high_visibility_solid_stop_bar")
+			junction.set_meta("reflective_stud_spacing_m", 2.5)
+			add_child(junction)
+			var approaches: Array[Dictionary] = [
+				{"center":Vector3(0.0, 0.205, -27.0), "along_x":true},
+				{"center":Vector3(0.0, 0.205, 27.0), "along_x":true},
+				{"center":Vector3(-27.0, 0.205, 0.0), "along_x":false},
+				{"center":Vector3(27.0, 0.205, 0.0), "along_x":false}
+			]
+			for approach in approaches:
+				var center: Vector3 = approach["center"]
+				var a := junction.position + center
+				var b := a + (Vector3(19.0, 0.0, 0.0) if bool(approach["along_x"]) else Vector3(0.0, 0.0, 19.0))
+				_add_road_quad(stop_line_tool, a, b, 0.19, Vector3.UP, null)
+				for stud_index in range(8):
+					var along := -8.75 + float(stud_index) * 2.5
+					var stud_position: Vector3 = junction.position + center
+					if bool(approach["along_x"]):
+						stud_position.x += along
+					else:
+						stud_position.z += along
+					stud_position.y = 0.225
+					stud_transforms.append(Transform3D(
+						Basis.IDENTITY.scaled(Vector3(0.16, 0.035, 0.16)), stud_position))
+				stop_line_count += 1
+	var stop_line_mesh := stop_line_tool.commit()
+	if stop_line_mesh != null:
+		var stop_line_visual := MeshInstance3D.new()
+		stop_line_visual.name = "TrafficStopBars"
+		stop_line_visual.mesh = stop_line_mesh
+		stop_line_visual.material_override = _get_material(PAINT)
+		stop_line_visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		stop_line_visual.add_to_group("wise_city_traffic_stop_bar_visuals")
+		add_child(stop_line_visual)
+	_add_multimesh("TrafficStopLineReflectiveStuds", _make_box_mesh(Vector3.ONE),
+		stud_transforms, "traffic_stop_reflector", 0.0, 160.0)
+	print("[WISE TRAFFIC] stop_lines=", stop_line_count, " reflective_studs=", stud_transforms.size())
+
+func _create_traffic_direction_signs() -> void:
+	var sign_positions: Array[Vector3] = [
+		Vector3(-1420.0, 4.2, -1515.0), Vector3(-80.0, 4.2, -1515.0),
+		Vector3(1420.0, 4.2, -1515.0), Vector3(-1420.0, 4.2, 1515.0),
+		Vector3(-80.0, 4.2, 1515.0), Vector3(1420.0, 4.2, 1515.0),
+		Vector3(-1515.0, 4.2, -1420.0), Vector3(-1515.0, 4.2, 80.0),
+		Vector3(-1515.0, 4.2, 1420.0), Vector3(1515.0, 4.2, -1420.0),
+		Vector3(1515.0, 4.2, 80.0), Vector3(1515.0, 4.2, 1420.0),
+		Vector3(-3000.0, 4.2, -2700.0), Vector3(3000.0, 4.2, -2700.0),
+		Vector3(-3000.0, 4.2, 2700.0), Vector3(3000.0, 4.2, 2700.0),
+		Vector3(3900.0, 4.2, 0.0), Vector3(-4200.0, 4.2, 0.0)
+	]
+	var destinations := ["وسط المدينة", "الميناء", "المطار", "المستشفى", "السوق", "الواجهة البحرية"]
+	for index in range(sign_positions.size()):
+		var sign := Node3D.new()
+		sign.name = "TrafficDirectionSign_%02d" % (index + 1)
+		sign.position = sign_positions[index]
+		if absf(sign_positions[index].x) > absf(sign_positions[index].z):
+			sign.rotation.y = PI * 0.5 if sign_positions[index].x < 0.0 else -PI * 0.5
+		else:
+			sign.rotation.y = 0.0 if sign_positions[index].z < 0.0 else PI
+		sign.add_to_group("wise_city_traffic_direction_signs")
+		sign.set_meta("sign_id", "direction_sign_%02d" % (index + 1))
+		sign.set_meta("destination", destinations[index % destinations.size()])
+		sign.set_meta("sign_type", "directional")
+		add_child(sign)
+		var board := MeshInstance3D.new()
+		board.name = "ReflectiveDirectionalBoard"
+		var board_mesh := BoxMesh.new()
+		board_mesh.size = Vector3(3.2, 1.35, 0.12)
+		board.mesh = board_mesh
+		board.material_override = _get_material("traffic_sign_blue")
+		sign.add_child(board)
+		var label := Label3D.new()
+		label.name = "ArabicDestinationLabel"
+		label.text = destinations[index % destinations.size()] + "  →"
+		label.font_size = 48
+		label.pixel_size = 0.012
+		label.position = Vector3(0.0, 0.0, 0.075)
+		label.modulate = Color("#ffffff")
+		label.outline_size = 8
+		label.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+		sign.add_child(label)
+		var pole := MeshInstance3D.new()
+		pole.name = "SignSupportPole"
+		var pole_mesh := CylinderMesh.new()
+		pole_mesh.top_radius = 0.07
+		pole_mesh.bottom_radius = 0.09
+		pole_mesh.height = 3.6
+		pole.mesh = pole_mesh
+		pole.position.y = -2.0
+		pole.material_override = _get_material(METAL)
+		sign.add_child(pole)
+		sign.set_meta("has_arabic_destination_label", true)
 
 
 func _water_surface(label: String, center: Vector3, span: Vector2) -> void:
@@ -121,6 +502,78 @@ func _water_surface(label: String, center: Vector3, span: Vector2) -> void:
 	visual.material_override = _get_material("water")
 	visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(visual)
+
+
+## Marked pedestrian crossings at the nine central arterial junctions.
+## Geometry is batched into shared surfaces and MultiMeshes for Android.
+func _create_premium_pedestrian_crossings() -> void:
+	var junction_coordinates: Array[float] = [-1500.0, 0.0, 1500.0]
+	var crossing_count := 0
+	var stripe_count := 0
+	for junction_x in junction_coordinates:
+		for junction_z in junction_coordinates:
+			var crossing := Node3D.new()
+			crossing.name = "PremiumPedestrianCrossing_%d_%d" % [roundi(junction_x), roundi(junction_z)]
+			crossing.position = Vector3(junction_x, 0.0, junction_z)
+			crossing.add_to_group("wise_city_crosswalks")
+			crossing.set_meta("crossing_style", "high_visibility_zebra")
+			crossing.set_meta("stripe_count", 28)
+			crossing.set_meta("stripe_span_m", 19.0)
+			crossing.set_meta("tactile_stud_count", 96)
+			crossing.set_meta("safety_bollard_count", 4)
+			add_child(crossing)
+			# East/west arms: zebra bars span the north/south carriageway width.
+			for approach_x in [-14.5, 14.5]:
+				for stripe_index in range(7):
+					var stripe_z := -7.2 + float(stripe_index) * 2.4
+					_add_box(PAINT, Vector3(junction_x + approach_x, 0.19, junction_z + stripe_z),
+						Vector3(0.62, 0.035, 19.0))
+					stripe_count += 1
+			# North/south arms: zebra bars span the east/west carriageway width.
+			for approach_z in [-14.5, 14.5]:
+				for stripe_index in range(7):
+					var stripe_x := -7.2 + float(stripe_index) * 2.4
+					_add_box(PAINT, Vector3(junction_x + stripe_x, 0.19, junction_z + approach_z),
+						Vector3(19.0, 0.035, 0.62))
+					stripe_count += 1
+			# Contrasting curb-transition pads with tactile warning studs.
+			for pad_offset in [Vector3(-14.5, 0.13, -10.5), Vector3(14.5, 0.13, -10.5),
+				Vector3(-14.5, 0.13, 10.5), Vector3(14.5, 0.13, 10.5)]:
+				var pad_center: Vector3 = Vector3(junction_x, 0.0, junction_z) + pad_offset
+				_add_box(STONE, pad_center, Vector3(2.0, 0.08, 1.8))
+				for stud_row in range(4):
+					for stud_col in range(6):
+						var stud_position: Vector3 = pad_center + Vector3(-0.70 + float(stud_col) * 0.28,
+							0.20, -0.51 + float(stud_row) * 0.34)
+						_crosswalk_tactile_stud_transforms.append(Transform3D(
+							Basis.IDENTITY.scaled(Vector3(0.12, 0.05, 0.12)), stud_position))
+				# One short steel bollard protects each curb corner; its amber band is a separate batch.
+				var corner_direction := Vector3(signf(pad_offset.x), 0.0, signf(pad_offset.z))
+				var bollard_position: Vector3 = pad_center + corner_direction * 1.35 + Vector3(0.0, 0.39, 0.0)
+				_crosswalk_bollard_transforms.append(Transform3D(
+					Basis.IDENTITY.scaled(Vector3(0.22, 0.78, 0.22)), bollard_position))
+				_crosswalk_bollard_reflector_transforms.append(Transform3D(
+					Basis.IDENTITY.scaled(Vector3(0.25, 0.10, 0.25)),
+					bollard_position + Vector3(0.0, 0.22, 0.0)))
+			crossing_count += 1
+	var bollard_collision := StaticBody3D.new()
+	bollard_collision.name = "CrosswalkSafetyBollardCollision"
+	bollard_collision.collision_layer = 1
+	bollard_collision.collision_mask = 1
+	bollard_collision.add_to_group("wise_city_crosswalk_safety_collision")
+	for bollard_transform in _crosswalk_bollard_transforms:
+		var collision_shape := CollisionShape3D.new()
+		var bollard_shape := BoxShape3D.new()
+		bollard_shape.size = Vector3(0.22, 0.78, 0.22)
+		collision_shape.shape = bollard_shape
+		collision_shape.position = bollard_transform.origin
+		bollard_collision.add_child(collision_shape)
+	add_child(bollard_collision)
+	if crossing_count != 9 or stripe_count != 252:
+		push_warning("[WISE ROAD DETAIL] pedestrian crossings=%d stripes=%d" % [crossing_count, stripe_count])
+	else:
+		print("[WISE ROAD DETAIL] premium_crossings=9 zebra_stripes=252 tactile_studs=",
+			_crosswalk_tactile_stud_transforms.size(), " safety_bollards=", _crosswalk_bollard_transforms.size())
 
 
 func _create_airport_access_and_runway() -> void:
@@ -240,7 +693,8 @@ func _load_city_reserved_positions() -> void:
 		Vector3(-2800,0,2800), Vector3(-2800,0,-2800), Vector3(2750,0,-4075),
 		Vector3(0,0,-112), Vector3(112,0,0), Vector3(0,0,-1362),
 		Vector3(180,0,-1362), Vector3(0,0,1138), Vector3(-2500,0,-112),
-		Vector3(-1250,0,-112)
+		Vector3(-1250,0,-112),
+		Vector3(-2600,0,900), Vector3(-3400,0,2400), Vector3(1800,0,-1800)
 	]
 	_city_reserved_positions.append_array(fixed_sites)
 	# Reserve small neighborhood parks before placing the block buildings.
@@ -416,9 +870,15 @@ func get_world_summary() -> Dictionary:
 	return {
 		"world_mode": "single_continuous_city",
 		"onestate_capture_points": get_tree().get_nodes_in_group("onestate_capture_points").size(),
+		"capture_zone_boundaries": get_tree().get_nodes_in_group("wise_city_capture_zone_boundaries").size(),
+		"capture_cover_objects": get_tree().get_nodes_in_group("wise_city_capture_cover").size(),
+		"capture_port_containers": get_tree().get_nodes_in_group("wise_city_capture_port_containers").size(),
 		"gang_headquarters": get_tree().get_nodes_in_group("gang_headquarters").size(),
+		"gang_hq_rooms_per_building": 6,
 		"gang_hq_parking": get_tree().get_nodes_in_group("gang_headquarters_parking").size(),
 		"civic_faction_landmarks": get_tree().get_nodes_in_group("wise_city_civic_landmarks").size(),
+		"civic_vehicle_parking": get_tree().get_nodes_in_group("wise_city_civic_vehicle_parking").size(),
+		"civic_vehicle_access_zones": get_tree().get_nodes_in_group("wise_city_civic_vehicle_access_zones").size(),
 		"weapon_shops": weapon_shop_count,
 		"pharmacies": pharmacy_count,
 		"clothing_shops": clothing_shop_count,
@@ -458,8 +918,122 @@ func get_world_summary() -> Dictionary:
 		"world_bounds_area_km2": 76.5,
 		"roads": _road_records.duplicate(true),
 		"regions": _region_records.duplicate(true),
-		"road_triangles": _road_faces.size() / 3
+		"road_triangles": _road_faces.size() / 3,
+		"sidewalk_segments": _sidewalk_segment_count,
+		"sidewalk_collision_triangles": _sidewalk_faces.size() / 3,
+		"coastal_terrain_patches": _coastal_terrain_patch_count,
+		"coastal_terrain_triangles": _coastal_terrain_triangle_count,
+		"coastal_terrain_collisions": _coastal_terrain_collision_count,
+		"mountain_road_guardrail_segments": _mountain_guardrail_segments,
+		"mountain_road_guardrail_posts": _mountain_guardrail_posts,
+		"mountain_watchtowers": get_tree().get_nodes_in_group("wise_city_mountain_watchtowers").size(),
+		"mountain_training_targets": get_tree().get_nodes_in_group("wise_city_military_training_targets").size(),
+		"traffic_signal_junctions": get_tree().get_nodes_in_group("wise_city_traffic_signal_junctions").size(),
+		"traffic_signal_heads": get_tree().get_nodes_in_group("wise_city_traffic_signal_heads").size(),
+		"traffic_stop_line_junctions": get_tree().get_nodes_in_group("wise_city_traffic_stop_line_junctions").size(),
+		"traffic_direction_signs": get_tree().get_nodes_in_group("wise_city_traffic_direction_signs").size(),
+		"public_realm_districts": get_tree().get_nodes_in_group("wise_city_public_realm_districts").size(),
+		"district_furniture": get_tree().get_nodes_in_group("wise_city_district_furniture").size(),
+		"transit_stops": get_tree().get_nodes_in_group("wise_city_transit_stops").size(),
+		"transit_routes": _get_transit_route_count(),
+		"crosswalk_tactile_studs": _crosswalk_tactile_stud_transforms.size(),
+		"crosswalk_safety_bollards": _crosswalk_bollard_transforms.size(),
+		"crosswalk_bollard_reflectors": _crosswalk_bollard_reflector_transforms.size(),
+		"crosswalk_safety_collision_shapes": _crosswalk_bollard_transforms.size()
 	}
+
+
+## Sculpted coastal berms and sandy shoulders, kept outside the arterial corridors.
+## The same generated mesh supplies both the visible terrain and its physical collision.
+func _create_coastal_terrain() -> void:
+	var patches: Array[Dictionary] = [
+		{"name":"NorthwestCoastalDunes", "center":Vector3(-1600.0, 0.0, -3415.0), "span":Vector2(2700.0, 110.0), "phase":0.4},
+		{"name":"NortheastCoastalDunes", "center":Vector3(1450.0, 0.0, -3415.0), "span":Vector2(2300.0, 110.0), "phase":1.7},
+		{"name":"SouthernCoastalDunes", "center":Vector3(0.0, 0.0, 3415.0), "span":Vector2(6200.0, 110.0), "phase":2.8},
+		{"name":"WesternRockyShore", "center":Vector3(-3370.0, 0.0, 1700.0), "span":Vector2(110.0, 2500.0), "phase":3.6},
+		{"name":"EasternRockyShore", "center":Vector3(3370.0, 0.0, 1700.0), "span":Vector2(110.0, 2500.0), "phase":4.5},
+		{"name":"NorthCentralCoastalDunes", "center":Vector3(25.0, 0.0, -3415.0), "span":Vector2(500.0, 110.0), "phase":5.2}
+	]
+	for patch in patches:
+		var patch_name := str(patch["name"])
+		var center: Vector3 = patch["center"]
+		var span: Vector2 = patch["span"]
+		var phase := float(patch["phase"])
+		var divisions_x := 32 if span.x > span.y else 6
+		var divisions_z := 32 if span.y > span.x else 6
+		var mesh_builder := SurfaceTool.new()
+		mesh_builder.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for iz in range(divisions_z):
+			for ix in range(divisions_x):
+				var u0 := float(ix) / float(divisions_x)
+				var u1 := float(ix + 1) / float(divisions_x)
+				var v0 := float(iz) / float(divisions_z)
+				var v1 := float(iz + 1) / float(divisions_z)
+				var p00 := _coastal_terrain_vertex(center, span, u0, v0, phase)
+				var p10 := _coastal_terrain_vertex(center, span, u1, v0, phase)
+				var p01 := _coastal_terrain_vertex(center, span, u0, v1, phase)
+				var p11 := _coastal_terrain_vertex(center, span, u1, v1, phase)
+				mesh_builder.add_vertex(p00)
+				mesh_builder.add_vertex(p01)
+				mesh_builder.add_vertex(p11)
+				mesh_builder.add_vertex(p00)
+				mesh_builder.add_vertex(p11)
+				mesh_builder.add_vertex(p10)
+		mesh_builder.generate_normals()
+		var dune_mesh := mesh_builder.commit()
+		var dune_visual := MeshInstance3D.new()
+		dune_visual.name = patch_name
+		dune_visual.mesh = dune_mesh
+		dune_visual.material_override = _get_material(SAND)
+		dune_visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		dune_visual.add_to_group("wise_city_coastal_terrain")
+		dune_visual.set_meta("terrain_style", "sculpted_coastal_berm")
+		dune_visual.set_meta("terrain_span_m", span)
+		add_child(dune_visual)
+		var dune_body := StaticBody3D.new()
+		dune_body.name = patch_name + "Collision"
+		dune_body.collision_layer = 1
+		dune_body.collision_mask = 1
+		var dune_shape := CollisionShape3D.new()
+		var dune_collision := ConcavePolygonShape3D.new()
+		dune_collision.backface_collision = true
+		dune_collision.set_faces(dune_mesh.get_faces())
+		dune_shape.shape = dune_collision
+		dune_body.add_child(dune_shape)
+		dune_body.add_to_group("wise_city_coastal_terrain_collision")
+		add_child(dune_body)
+		_coastal_terrain_patch_count += 1
+		_coastal_terrain_triangle_count += int(dune_mesh.get_faces().size() / 3)
+		_coastal_terrain_collision_count += 1
+
+
+func _coastal_terrain_vertex(center: Vector3, span: Vector2, u: float, v: float, phase: float) -> Vector3:
+	var local_x := (u - 0.5) * span.x
+	var local_z := (v - 0.5) * span.y
+	var narrow_axis := (v - 0.5) * 2.0 if span.x >= span.y else (u - 0.5) * 2.0
+	var shoulder := pow(maxf(0.0, 1.0 - absf(narrow_axis)), 1.65)
+	var undulation := 0.78 + 0.22 * sin((u * 3.2 + v * 2.1) * PI + phase)
+	var micro_relief := 0.16 * sin((u * 8.0 + phase) * PI) * cos((v * 5.0 - phase) * PI)
+	var height := 0.18 + 2.65 * shoulder * undulation + micro_relief
+	return Vector3(center.x + local_x, center.y + maxf(0.08, height), center.z + local_z)
+
+
+func _create_sidewalk_collision() -> void:
+	if _sidewalk_faces.is_empty():
+		return
+	var sidewalk_body := StaticBody3D.new()
+	sidewalk_body.name = "ConnectedPedestrianSidewalkNetwork"
+	sidewalk_body.collision_layer = 1
+	sidewalk_body.collision_mask = 1
+	sidewalk_body.add_to_group("wise_city_sidewalk_collision")
+	var sidewalk_shape := CollisionShape3D.new()
+	sidewalk_shape.name = "PedestrianSurfaceCollision"
+	var sidewalk_mesh := ConcavePolygonShape3D.new()
+	sidewalk_mesh.backface_collision = true
+	sidewalk_mesh.set_faces(_sidewalk_faces)
+	sidewalk_shape.shape = sidewalk_mesh
+	sidewalk_body.add_child(sidewalk_shape)
+	add_child(sidewalk_body)
 
 
 func _setup_materials() -> void:
@@ -477,6 +1051,14 @@ func _setup_materials() -> void:
 	_materials[PAINT] = _colored_material(Color(0.90, 0.77, 0.49), 0.06, 0.75)
 	_materials[ROOF] = _colored_material(Color(0.27, 0.26, 0.24), 0.0, 0.93)
 	_materials["wayfinding_board"] = _colored_material(Color("#174b3a"), 0.12, 0.42)
+	_materials["traffic_housing"] = _colored_material(Color("#20272b"), 0.72, 0.38)
+	_materials["traffic_lens_red"] = _colored_material(Color("#7b2020"), 0.0, 0.3)
+	_materials["traffic_lens_amber"] = _colored_material(Color("#80601c"), 0.0, 0.3)
+	_materials["traffic_lens_green"] = _colored_material(Color("#1e633c"), 0.0, 0.3)
+	_materials["traffic_sign_white"] = _colored_material(Color("#e8e6dc"), 0.0, 0.65)
+	_materials["traffic_sign_blue"] = _colored_material(Color("#174a72"), 0.08, 0.52)
+	_materials["traffic_stop_reflector"] = _colored_material(Color("#f4e8bd"), 0.05, 0.28)
+	_materials["tactile_warning"] = _colored_material(Color("#d9b45e"), 0.04, 0.82)
 
 
 func _surface_material(texture_id: String, tint: Color, roughness_value: float) -> StandardMaterial3D:
@@ -611,6 +1193,10 @@ func _create_roads() -> void:
 		Vector3(2750,0,-3775), Vector3(2750,0,-3890), Vector3(2750,0,-4010)])
 	_add_route("وصلة موقف الحرس الجمهوري", "local", 12.0, [
 		Vector3(2750,0,-4010), Vector3(2790,0,-4025), Vector3(2825,0,-4040)])
+	# Mountain military access: a winding, graded route from the northwest arterial to the mountain base.
+	_add_route("طريق القاعدة العسكرية الجبلي", "highway", 18.0, [
+		Vector3(-3250,0,-1750), Vector3(-3200,0.8,-1950), Vector3(-3060,1.5,-2140),
+		Vector3(-3000,2.2,-2360), Vector3(-2910,2.8,-2550), Vector3(-2800,3.0,-2800)])
 	_add_route("جسر جزيرة الملاهي", "bridge", 22.0, [
 		Vector3(1750,0,3250), Vector3(1750,2,3340), Vector3(1750,3,3430),
 		Vector3(1750,2,3520), Vector3(1750,0,3525)])
@@ -785,6 +1371,30 @@ func _add_route(label: String, road_type: String, width: float, points: Array) -
 			var bb := b0 + Vector3(0.0, 0.08, 0.0)
 			_add_road_quad(_shoulder_tool, aa, bb, route_width * 0.5 + edge_width, Vector3.UP, null)
 			_add_road_quad(_road_tool, aa + Vector3(0.0, 0.035, 0.0), bb + Vector3(0.0, 0.035, 0.0), route_width * 0.5, Vector3.UP, null)
+			# Stone edge strips and continuous pedestrian sidewalks on urban arterial roads.
+			# Kept in shared SurfaceTools so the Android renderer draws only a few batches.
+			if road_type == "arterial":
+				var sidewalk_y := 0.13
+				var curb_offset := route_width * 0.5 + 0.18
+				var sidewalk_offset := route_width * 0.5 + 2.05
+				for side_sign in [-1.0, 1.0]:
+					var curb_a: Vector3 = aa + side * (curb_offset * side_sign) + Vector3(0.0, sidewalk_y, 0.0)
+					var curb_b: Vector3 = bb + side * (curb_offset * side_sign) + Vector3(0.0, sidewalk_y, 0.0)
+					_add_road_quad(_get_visual_tool(STONE), curb_a, curb_b, 0.16, Vector3.UP, null)
+					var walk_a: Vector3 = aa + side * (sidewalk_offset * side_sign) + Vector3(0.0, 0.045, 0.0)
+					var walk_b: Vector3 = bb + side * (sidewalk_offset * side_sign) + Vector3(0.0, 0.045, 0.0)
+					_add_road_quad(_get_visual_tool(CONCRETE), walk_a, walk_b, 1.65, Vector3.UP, null)
+					var walk_left_a: Vector3 = walk_a + side * 1.65
+					var walk_right_a: Vector3 = walk_a - side * 1.65
+					var walk_left_b: Vector3 = walk_b + side * 1.65
+					var walk_right_b: Vector3 = walk_b - side * 1.65
+					_sidewalk_faces.append(walk_left_a)
+					_sidewalk_faces.append(walk_left_b)
+					_sidewalk_faces.append(walk_right_b)
+					_sidewalk_faces.append(walk_left_a)
+					_sidewalk_faces.append(walk_right_b)
+					_sidewalk_faces.append(walk_right_a)
+				_sidewalk_segment_count += 1
 			var face_height_a := aa.y + 0.035
 			var face_height_b := bb.y + 0.035
 			var left_a := Vector3(a0.x, face_height_a, a0.z) + side * (route_width * 0.5)
@@ -1137,6 +1747,90 @@ func _create_civic_faction_landmarks() -> void:
 		sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		sign.modulate = Color("#f3e2b8")
 		landmark.add_child(sign)
+		_create_civic_vehicle_compound(str(site["id"]), site["position"] as Vector3, str(site["role"]))
+
+
+func _create_civic_vehicle_compound(landmark_id: String, center: Vector3, access_role: String) -> void:
+	var lot := Node3D.new()
+	lot.name = "CivicVehicleParking_" + landmark_id
+	lot.add_to_group("wise_city_civic_vehicle_parking")
+	lot.set_meta("landmark_id", landmark_id)
+	lot.set_meta("parking_spaces", 6)
+	lot.set_meta("access_role", access_role)
+	lot.set_meta("parking_mode", "static_server_authorized")
+	add_child(lot)
+	lot.global_position = center + Vector3(0.0, 0.0, 34.0)
+
+	var asphalt := MeshInstance3D.new()
+	asphalt.name = "CivicParkingAsphalt"
+	var asphalt_mesh := BoxMesh.new()
+	asphalt_mesh.size = Vector3(22.0, 0.14, 18.0)
+	asphalt.mesh = asphalt_mesh
+	asphalt.position.y = -0.07
+	asphalt.material_override = _colored_material(Color("#292f35"), 0.08, 0.9)
+	asphalt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	lot.add_child(asphalt)
+
+	var body := StaticBody3D.new()
+	body.name = "CivicParkingCollision"
+	body.collision_layer = 1
+	body.collision_mask = 0
+	body.position.y = -0.08
+	var shape := CollisionShape3D.new()
+	shape.name = "ParkingSurfaceShape"
+	var box := BoxShape3D.new()
+	box.size = Vector3(22.0, 0.16, 18.0)
+	shape.shape = box
+	body.add_child(shape)
+	lot.add_child(body)
+
+	var stripe_material := _colored_material(Color("#e8dfc9"), 0.04, 0.62)
+	for row in range(2):
+		for divider in range(4):
+			var line := MeshInstance3D.new()
+			line.name = "ParkingBayDivider_%d_%d" % [row, divider]
+			var line_mesh := BoxMesh.new()
+			line_mesh.size = Vector3(0.10, 0.025, 7.0)
+			line.mesh = line_mesh
+			line.position = Vector3(-9.0 + float(divider) * 6.0, 0.012, -4.2 + float(row) * 8.4)
+			line.material_override = stripe_material
+			line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			lot.add_child(line)
+
+	var area := Area3D.new()
+	area.name = "CivicVehicleAccessArea"
+	area.add_to_group("wise_city_civic_vehicle_access_zones")
+	area.set_meta("landmark_id", landmark_id)
+	area.set_meta("access_role", access_role)
+	area.set_meta("authority", "server_required")
+	area.set_meta("authorization_state", "not_connected")
+	area.collision_layer = 1 << 18
+	area.collision_mask = 1
+	area.monitoring = true
+	area.monitorable = true
+	var area_shape := CollisionShape3D.new()
+	area_shape.name = "VehicleAccessVolume"
+	var area_box := BoxShape3D.new()
+	area_box.size = Vector3(24.0, 3.0, 20.0)
+	area_shape.shape = area_box
+	area_shape.position.y = 1.5
+	area.add_child(area_shape)
+	lot.add_child(area)
+
+	# Low-profile entrance bollards define the driveway without blocking vehicles.
+	for side in [-1.0, 1.0]:
+		var bollard := MeshInstance3D.new()
+		bollard.name = "DrivewayBollard"
+		var bollard_mesh := CylinderMesh.new()
+		bollard_mesh.top_radius = 0.10
+		bollard_mesh.bottom_radius = 0.15
+		bollard_mesh.height = 0.72
+		bollard.mesh = bollard_mesh
+		bollard.position = Vector3(side * 10.4, 0.36, 8.1)
+		bollard.material_override = _colored_material(Color("#b58a48"), 0.7, 0.3)
+		bollard.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		lot.add_child(bollard)
+
 
 
 func _create_six_gang_headquarters() -> void:
@@ -1668,50 +2362,618 @@ func _add_venue_sign(anchor: Node3D, text_value: String) -> void:
 
 
 func _create_onestate_capture_points() -> void:
-	var points: Array[Dictionary] = [
-		{"id":"onestate_capture_01","name":"نقطة الاستيلاء الأولى","position":Vector3(-1000,0,-1000)},
-		{"id":"onestate_capture_02","name":"نقطة الاستيلاء الثانية","position":Vector3(0,0,1500)},
-		{"id":"onestate_capture_03","name":"نقطة الاستيلاء الثالثة","position":Vector3(0,0,3000)}
+	var zones: Array[Dictionary] = [
+		{"id":"mountain","name":"استيلاء الجبل","center":Vector3(-3500.0, 0.0, -2700.0),
+			"radius":45.0,"combat_diameter":250.0,"height":45.0,"interval":2.0,
+			"bonus_streets":3,"bonus_rate":1.0,"reward":{"cash":15000,"influence":5,
+			"shop_seconds":1800,"buff_id":"weapon_power","buff_percent":10,"buff_seconds":1200}},
+		{"id":"city","name":"استيلاء المدينة","center":Vector3(0.0, 0.0, 0.0),
+			"radius":37.5,"combat_diameter":180.0,"height":0.0,"interval":1.5,
+			"bonus_streets":3,"bonus_rate":1.2,"control_ids":["city_street_01","city_street_02","city_street_03"],"reward":{"cash":10000,"influence":3,
+			"shop_discount_percent":10,"shop_seconds":3600,"mission_seconds":1800}},
+		{"id":"port","name":"استيلاء الميناء","center":Vector3(-4200.0, 0.0, 0.0),
+			"radius":50.0,"combat_diameter":300.0,"height":0.0,"interval":1.0,
+			"bonus_streets":3,"bonus_rate":1.3,"control_ids":["port_lane_01","port_lane_02","port_lane_03"],"reward":{"cash":20000,"influence":7,
+			"trade_seconds":3600,"movement_percent":15,"buff_seconds":1200}}
 	]
-	for point in points:
+	for config in zones:
+		var zone_id := str(config["id"])
+		var center: Vector3 = config["center"] as Vector3
+		if zone_id == "mountain":
+			_create_capture_mountain_environment(center, float(config["height"]))
+		elif zone_id == "city":
+			_create_capture_city_environment(center)
+		elif zone_id == "port":
+			_create_capture_port_environment(center)
 		var area := Area3D.new()
-		area.name = "OneStateCapturePoint_" + str(point["id"])
-		area.position = point["position"]
+		area.name = "CaptureZone_" + zone_id.capitalize()
+		area.position = center + Vector3(0.0, float(config["height"]), 0.0)
 		area.monitoring = true
 		area.monitorable = true
 		area.add_to_group("onestate_capture_points")
+		area.add_to_group("public_capture_points")
 		area.add_to_group("world_control_points")
-		area.set_meta("control_point_id", str(point["id"]))
-		area.set_meta("control_point_name", str(point["name"]))
-		area.set_meta("capture_mode", "onestate_style_faction_control")
-		area.set_meta("capture_radius_m", 85.0)
+		area.add_to_group("wise_city_capture_zones")
+		area.set_meta("capture_system", "public_faction_capture")
+		area.set_meta("territory_system", "independent_from_gang_territories")
+		area.set_meta("owner_display_policy", "government_generic_gang_named")
+		area.set_meta("reward_policy", "government_participants_only_gang_all_members")
+		area.set_meta("fixed_world_location", true)
+		area.set_meta("open_to_all_eligible_factions", true)
+		area.set_meta("control_point_id", "onestate_capture_" + zone_id)
+		area.set_meta("capture_zone_id", zone_id)
+		area.set_meta("control_point_name", str(config["name"]))
+		area.set_meta("capture_mode", "server_authoritative_faction_control")
+		area.set_meta("combat_policy", "pvp_when_contested")
+		area.set_meta("combat_state_authority", "server_required")
+		area.set_meta("capture_radius_m", float(config["radius"]))
+		area.set_meta("capture_diameter_m", float(config["radius"]) * 2.0)
+		area.set_meta("combat_envelope_diameter_m", float(config["combat_diameter"]))
+		area.set_meta("capture_interval_seconds", float(config["interval"]))
+		area.set_meta("capture_rate_percent", 1.0)
+		area.set_meta("capture_decay_percent", 1.0)
+		area.set_meta("capture_decay_interval_seconds", 3.0)
+		area.set_meta("bonus_control_points_required", int(config["bonus_streets"]))
+		area.set_meta("bonus_capture_rate_multiplier", float(config["bonus_rate"]))
+		area.set_meta("reward_config", (config["reward"] as Dictionary).duplicate(true))
 		var shape := CollisionShape3D.new()
+		shape.name = "CaptureCylinder"
 		var cylinder := CylinderShape3D.new()
-		cylinder.radius = 85.0
-		cylinder.height = 12.0
+		cylinder.radius = float(config["radius"])
+		cylinder.height = 24.0 if zone_id != "mountain" else 34.0
 		shape.shape = cylinder
 		area.add_child(shape)
 		add_child(area)
-		var marker := MeshInstance3D.new()
-		marker.name = "OneStateCaptureMarker_" + str(point["id"])
-		var ring := TorusMesh.new()
-		ring.inner_radius = 82.0
-		ring.outer_radius = 85.0
-		ring.rings = 4
-		ring.ring_segments = 64
-		marker.mesh = ring
-		marker.position = point["position"] + Vector3(0.0, 0.25, 0.0)
-		marker.material_override = _colored_material(Color("#e3b64c"), 0.12, 0.38)
-		add_child(marker)
+		_create_capture_zone_boundary(area, zone_id, float(config["radius"]), float(config["combat_diameter"]) * 0.5)
 		var label := Label3D.new()
-		label.name = "OneStateCaptureLabel_" + str(point["id"])
-		label.text = str(point["name"])
-		label.position = point["position"] + Vector3(0.0, 4.0, 0.0)
+		label.name = "CaptureZoneLabel_" + zone_id
+		label.text = str(config["name"])
+		label.position = center + Vector3(0.0, float(config["height"]) + 5.0, 0.0)
 		label.font_size = 28
-		label.outline_size = 5
+		label.outline_size = 6
 		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		label.modulate = Color("#f5d78d")
+		label.add_to_group("wise_city_capture_zone_labels")
+		label.set_meta("capture_zone_id", zone_id)
+		label.set_meta("base_label", str(config["name"]))
 		add_child(label)
+		var service := get_node_or_null("/root/CaptureControlService")
+		if service != null and service.has_method("register_zone"):
+			service.call("register_zone", config)
+		if service != null and service.has_method("bind_zone_area"):
+			service.call("bind_zone_area", area, zone_id)
+
+
+## Separate gang influence nodes, distributed around gang districts.
+## They are not public capture circles and never move the mountain/city/port capture points.
+func _create_gang_influence_points() -> void:
+	var points: Array[Dictionary] = [
+		{"id":"market_district","name":"نفوذ السوق","position":Vector3(700.0, 0.0, 650.0)},
+		{"id":"industrial_zone","name":"نفوذ المنطقة الصناعية","position":Vector3(-2600.0, 0.0, 900.0)},
+		{"id":"old_town","name":"نفوذ المدينة القديمة","position":Vector3(-900.0, 0.0, 1500.0)},
+		{"id":"harbor","name":"نفوذ الواجهة البحرية","position":Vector3(-5000.0, 0.0, 800.0)},
+		{"id":"harbor_warehouse","name":"نفوذ المستودعات","position":Vector3(-4900.0, 0.0, -700.0)},
+		{"id":"hillside_outpost","name":"نفوذ المرتفعات","position":Vector3(-2500.0, 0.0, -1800.0)},
+		{"id":"north_residential","name":"نفوذ الأحياء الشمالية","position":Vector3(1100.0, 0.0, -1600.0)},
+		{"id":"south_plaza","name":"نفوذ الساحة الجنوبية","position":Vector3(1600.0, 0.0, 2800.0)}
+	]
+	for point in points:
+		var marker := Node3D.new()
+		marker.name = "GangInfluence_" + str(point["id"])
+		marker.position = point["position"]
+		marker.add_to_group("gang_influence_points")
+		marker.add_to_group("gang_territory")
+		marker.set_meta("territory_key", str(point["id"]))
+		marker.set_meta("territory_system", "gang_influence_only")
+		marker.set_meta("public_capture_point", false)
+		marker.set_meta("interaction_radius_m", 120.0)
+		var ring := MeshInstance3D.new()
+		ring.name = "GangInfluenceRing"
+		var torus := TorusMesh.new()
+		torus.inner_radius = 5.2
+		torus.outer_radius = 5.8
+		ring.mesh = torus
+		var material := StandardMaterial3D.new()
+		material.albedo_color = Color("#b88b42")
+		material.emission_enabled = true
+		material.emission = Color("#8c642d")
+		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		ring.material_override = material
+		ring.position.y = 0.12
+		marker.add_child(ring)
+		var label := Label3D.new()
+		label.name = "GangInfluenceLabel"
+		label.text = str(point["name"])
+		label.position.y = 2.4
+		label.font_size = 18
+		label.outline_size = 5
+		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		label.modulate = Color("#e2c27a")
+		marker.add_child(label)
+		add_child(marker)
+		var influence_zone := INTERACTION_ZONE_CATALOG.make_custom_zone(
+			self, "GangInfluenceInteraction_" + str(point["id"]),
+			"نفوذ العصابة • " + str(point["name"]), "gang_influence_site",
+			Color("#D4AF37"), "", 1, "", marker.global_position,
+			{"territory_key":str(point["id"])}, "G")
+		if is_instance_valid(influence_zone):
+			influence_zone.set("detection_radius", 4.0)
+			influence_zone.set("zone_id", StringName("gang_influence_" + str(point["id"])))
+
+
+func _create_gang_activity_sites() -> void:
+	# Three PvE activity sites are deliberately separate from the fixed public
+	# capture circles (mountain, city and port) and from gang influence points.
+	var sites: Array[Dictionary] = [
+		{"key":"industrial_complex","name":"المجمع الصناعي","position":Vector3(-2600.0,0.0,900.0),"size":Vector2(180.0,140.0),"difficulty":"hard"},
+		{"key":"smuggling_route","name":"مسار التهريب الساحلي","position":Vector3(-3400.0,0.0,2400.0),"size":Vector2(130.0,110.0),"difficulty":"dangerous"},
+		{"key":"resource_yard","name":"ساحة الموارد","position":Vector3(1800.0,0.0,-1800.0),"size":Vector2(160.0,120.0),"difficulty":"easy"}
+	]
+	for site in sites:
+		var center: Vector3 = site["position"]
+		var key := str(site["key"])
+		_ground_patch("GangActivityGround_" + key, center + Vector3(0.0,-0.045,0.0), site["size"], CONCRETE)
+		var root := Node3D.new()
+		root.name = "GangActivitySite_" + key
+		root.position = center
+		root.add_to_group("wise_city_gang_activity_sites")
+		root.set_meta("site_key", key)
+		root.set_meta("difficulty", str(site["difficulty"]))
+		root.set_meta("public_capture_point", false)
+		root.set_meta("gang_influence_point", false)
+		add_child(root)
+		# Distinct silhouettes and props make each site readable from the road.
+		match key:
+			"industrial_complex":
+				_add_oriented_box(METAL, center + Vector3(-24.0,8.0,-16.0), Vector3(58.0,16.0,34.0), 0.0)
+				_add_oriented_box(ROOF, center + Vector3(-24.0,16.2,-16.0), Vector3(61.0,1.0,37.0), 0.0)
+				_add_oriented_box(METAL, center + Vector3(34.0,6.0,22.0), Vector3(38.0,12.0,24.0), 0.12)
+				for silo in range(3):
+					_add_cylinder_visual(METAL, center + Vector3(48.0 + float(silo)*13.0,0.0,-34.0), 5.0, 17.0, 20, 4.2)
+				for fence_x in [-78.0,78.0]:
+					_add_oriented_box(METAL, center + Vector3(fence_x,1.4,0.0), Vector3(0.35,2.8,112.0), 0.0)
+				for crate in range(8):
+					var x := -55.0 + float(crate % 4) * 24.0
+					var z := 40.0 + float(crate / 4) * 13.0
+					_add_box("container_526f80", center + Vector3(x,1.6,z), Vector3(18.0,3.2,10.0))
+			"smuggling_route":
+				_add_oriented_box(METAL, center + Vector3(-18.0,5.0,-12.0), Vector3(44.0,10.0,24.0), -0.18)
+				_add_oriented_box("container_526f80", center + Vector3(26.0,2.7,18.0), Vector3(24.0,5.4,10.0), 0.22)
+				_add_oriented_box("container_526f80", center + Vector3(48.0,2.7,18.0), Vector3(20.0,5.4,10.0), 0.22)
+				_add_cylinder_visual(METAL, center + Vector3(-55.0,0.0,-28.0), 0.65, 19.0, 12, 0.45)
+				_add_oriented_box(METAL, center + Vector3(-43.0,18.5,-28.0), Vector3(24.0,0.6,0.7), 0.0)
+				_add_oriented_box(METAL, center + Vector3(-32.0,9.0,-28.0), Vector3(0.6,18.0,0.6), 0.0)
+				_add_oriented_box(METAL, center + Vector3(-54.0,9.0,-28.0), Vector3(0.6,18.0,0.6), 0.0)
+			"resource_yard":
+				for pile in range(7):
+					var px := -48.0 + float(pile % 4) * 28.0
+					var pz := -26.0 + float(pile / 4) * 42.0
+					_add_sphere_visual(STONE, center + Vector3(px,2.8,pz), Vector3(8.0,3.8,6.0))
+				_add_oriented_box(METAL, center + Vector3(42.0,4.0,-22.0), Vector3(42.0,8.0,5.0), -0.22)
+				_add_oriented_box(ROOF, center + Vector3(42.0,8.2,-22.0), Vector3(44.0,0.6,7.0), -0.22)
+				_add_cylinder_visual(METAL, center + Vector3(-62.0,0.0,32.0), 4.0, 10.0, 16, 3.0)
+		var sign := Label3D.new()
+		sign.name = "GangActivitySign_" + key
+		sign.text = str(site["name"]) + "\\nنشاط عصابات • " + str(site["difficulty"])
+		sign.position = center + Vector3(0.0,5.0,-54.0)
+		sign.font_size = 24
+		sign.outline_size = 5
+		sign.modulate = Color("#D4AF37")
+		sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		add_child(sign)
+		var zone := INTERACTION_ZONE_CATALOG.make_custom_zone(self,
+			"GangActivity_" + key, "نشاط العصابات • " + str(site["name"]),
+			"gang_activity_site", Color("#D4AF37"), "", 1, "",
+			center + Vector3(0.0,0.1,0.0), {"site_key":key}, "G")
+		if is_instance_valid(zone):
+			zone.set("detection_radius", 5.0)
+		if key == "smuggling_route":
+			# The NPC anchor is spawned by main.gd; this is only its interaction marker.
+			var buyer_position := center + Vector3(0.0,0.0,5.0)
+			var buyer_zone := INTERACTION_ZONE_CATALOG.make_custom_zone(self,
+				"GangRawDiamondBuyer", "تاجر الألماس الخام", "gang_diamond_sale",
+				Color("#D4AF37"), "", 1, "", buyer_position,
+				{"site_key":"smuggling_route"}, "D")
+			if is_instance_valid(buyer_zone):
+				buyer_zone.set("detection_radius", 4.0)
+
+
+func _create_capture_zone_boundary(area: Area3D, zone_id: String, radius: float, outer_radius: float) -> void:
+	var boundary := Node3D.new()
+	boundary.name = "CaptureCircleBoundary_" + zone_id
+	boundary.add_to_group("wise_city_capture_zone_boundaries")
+	boundary.set_meta("boundary_shape", "circle")
+	boundary.set_meta("capture_zone_id", zone_id)
+	boundary.set_meta("radius_m", radius)
+	boundary.set_meta("outer_combat_radius_m", outer_radius)
+	area.add_child(boundary)
+	var ring := MeshInstance3D.new()
+	ring.name = "CaptureRadiusRing"
+	var torus := TorusMesh.new()
+	torus.inner_radius = radius - 0.65
+	torus.outer_radius = radius
+	torus.rings = 8
+	torus.ring_segments = 96
+	ring.mesh = torus
+	ring.position.y = 0.18
+	ring.material_override = _colored_material(Color("#e3b64c"), 0.18, 0.32)
+	var ring_material := ring.material_override as StandardMaterial3D
+	ring_material.emission_enabled = true
+	ring_material.emission = Color("#c28b28")
+	boundary.add_child(ring)
+	var outer := MeshInstance3D.new()
+	outer.name = "CombatEnvelopeGuide"
+	var outer_torus := TorusMesh.new()
+	outer_torus.inner_radius = outer_radius - 0.24
+	outer_torus.outer_radius = outer_radius
+	outer_torus.rings = 4
+	outer_torus.ring_segments = 128
+	outer.mesh = outer_torus
+	outer.position.y = 45.0 * (132.0 - outer_radius) / (132.0 - 45.0) - 45.0 if zone_id == "mountain" else 0.12
+	outer.material_override = _colored_material(Color("#b6a078"), 0.05, 0.75)
+	outer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	boundary.add_child(outer)
+
+
+func _add_capture_static_box(parent: Node3D, object_name: String, local_position: Vector3,
+		size: Vector3, material: Material, collision_enabled: bool = true) -> StaticBody3D:
+	var body := StaticBody3D.new()
+	body.name = object_name
+	body.position = local_position
+	var visual := MeshInstance3D.new()
+	visual.name = "VisibleGeometry"
+	var box_mesh := BoxMesh.new()
+	box_mesh.size = size
+	visual.mesh = box_mesh
+	visual.material_override = material
+	visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	body.add_child(visual)
+	if collision_enabled:
+		var collision := CollisionShape3D.new()
+		collision.name = "CoverCollision"
+		var box_shape := BoxShape3D.new()
+		box_shape.size = size
+		collision.shape = box_shape
+		body.add_child(collision)
+	parent.add_child(body)
+	return body
+
+
+func _add_capture_rock(parent: Node3D, object_name: String, local_position: Vector3,
+		radius: float, height: float, large_cover: bool) -> void:
+	var body := StaticBody3D.new()
+	body.name = object_name
+	body.position = local_position
+	body.add_to_group("wise_city_capture_cover")
+	body.add_to_group("wise_city_capture_mountain_cover")
+	body.set_meta("cover_class", "primary" if large_cover else "secondary")
+	var visual := MeshInstance3D.new()
+	visual.name = "RockMesh"
+	var sphere := SphereMesh.new()
+	sphere.radius = radius
+	sphere.height = height
+	sphere.radial_segments = 12
+	sphere.rings = 6
+	visual.mesh = sphere
+	visual.scale = Vector3(1.0, 0.82, 1.12)
+	visual.material_override = _get_material(STONE)
+	visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	body.add_child(visual)
+	var collision := CollisionShape3D.new()
+	var shape := SphereShape3D.new()
+	shape.radius = radius
+	collision.shape = shape
+	body.add_child(collision)
+	parent.add_child(body)
+
+
+func _create_capture_mountain_environment(center: Vector3, mountain_height: float) -> void:
+	var hill := StaticBody3D.new()
+	hill.name = "MountainCaptureHill"
+	hill.position = center
+	hill.add_to_group("wise_city_capture_mountain_terrain")
+	hill.set_meta("height_m", mountain_height)
+	hill.set_meta("base_diameter_m", 264.0)
+	var hill_mesh := MeshInstance3D.new()
+	hill_mesh.name = "RockyMountainDome"
+	var hill_cone := CylinderMesh.new()
+	hill_cone.top_radius = 45.0
+	hill_cone.bottom_radius = 132.0
+	hill_cone.height = mountain_height
+	hill_cone.radial_segments = 48
+	hill_mesh.mesh = hill_cone
+	hill_mesh.position.y = mountain_height * 0.5
+	hill_mesh.material_override = _get_material(STONE)
+	hill_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	hill.add_child(hill_mesh)
+	var hill_collision := CollisionShape3D.new()
+	var hill_shape := ConcavePolygonShape3D.new()
+	hill_shape.set_faces(hill_cone.get_faces())
+	hill_collision.shape = hill_shape
+	hill_collision.position.y = mountain_height * 0.5
+	hill.add_child(hill_collision)
+	add_child(hill)
+	# Three distinct ascent routes: broad switchback, narrow service stair and rocky scramble.
+	for route_index in range(3):
+		for step_index in range(10):
+			var t := float(step_index + 1) / 10.0
+			var angle: float = [-PI * 0.5, 0.15, PI * 0.78][route_index]
+			var radius := lerpf(130.0, 48.0, t)
+			var surface_y := mountain_height * (132.0 - radius) / (132.0 - 45.0)
+			var pos := Vector3(cos(angle) * radius, surface_y + 0.06, sin(angle) * radius)
+			var step_size := Vector3(8.0, 0.12, 4.2) if route_index == 0 else Vector3(3.8, 0.12, 2.8)
+			var stair := _add_capture_static_box(hill, "MountainAscent_%d_Step_%02d" % [route_index + 1, step_index + 1],
+				pos, step_size, _get_material(CONCRETE))
+			stair.add_to_group("wise_city_capture_mountain_routes")
+			stair.set_meta("ascent_route", ["main_wide","secondary_narrow","rock_scramble"][route_index])
+			if route_index == 2:
+				stair.set_meta("surface_style", "rough_rock_step")
+	# Eight primary and twelve secondary rock-cover positions around the summit.
+	for i in range(8):
+		var angle := TAU * float(i) / 8.0
+		var rock_radius := 31.0
+		var surface_y := mountain_height
+		var pos := Vector3(cos(angle) * rock_radius, surface_y + 1.0, sin(angle) * rock_radius)
+		_add_capture_rock(hill, "MountainPrimaryCover_%02d" % (i + 1), pos, 3.8, 5.8, true)
+	for i in range(12):
+		var angle := TAU * float(i) / 12.0 + 0.18
+		var rock_radius := 39.0
+		var surface_y := mountain_height * sqrt(maxf(0.0, 1.0 - (rock_radius * rock_radius) / (132.0 * 132.0)))
+		var pos := Vector3(cos(angle) * rock_radius, surface_y + 0.55, sin(angle) * rock_radius)
+		_add_capture_rock(hill, "MountainSecondaryCover_%02d" % (i + 1), pos, 1.8, 2.7, false)
+	var tower := Node3D.new()
+	tower.name = "MountainCaptureWoodenWatchtower"
+	var tower_radius := Vector2(13.0, 9.0).length()
+	var tower_surface_y := mountain_height
+	tower.position = Vector3(-13.0, tower_surface_y, 9.0)
+	tower.add_to_group("wise_city_capture_landmarks")
+	tower.add_to_group("wise_city_capture_watchtowers")
+	tower.set_meta("tower_height_m", 6.0)
+	hill.add_child(tower)
+	_add_capture_static_box(tower, "WoodenTowerDeck", Vector3(0, 3.2, 0), Vector3(4.2, 0.3, 4.2), _colored_material(Color("#76583f"), 0.92, 0.0))
+	for x in [-1.8, 1.8]:
+		for z in [-1.8, 1.8]:
+			_add_capture_static_box(tower, "WoodenTowerPost", Vector3(x, 1.6, z), Vector3(0.22, 3.2, 0.22), _colored_material(Color("#76583f"), 0.92, 0.0))
+	_add_capture_static_box(tower, "WoodenTowerRoof", Vector3(0, 6.0, 0), Vector3(5.0, 0.25, 5.0), _colored_material(Color("#76583f"), 0.92, 0.0))
+	var tent := _add_capture_static_box(hill, "AbandonedMountainTent",
+		Vector3(18.0, mountain_height + 1.2, -13.0), Vector3(5.0, 2.4, 3.8), _colored_material(Color("#4d5941"), 0.9, 0.1), false)
+	tent.add_to_group("wise_city_capture_landmarks")
+	tent.add_to_group("wise_city_capture_abandoned_tents")
+	var sniper := _add_capture_static_box(hill, "MountainSniperOverlook",
+		Vector3(0.0, mountain_height + 0.3, -35.0), Vector3(10.0, 0.6, 7.0), _get_material(METAL))
+	sniper.add_to_group("wise_city_capture_landmarks")
+	sniper.add_to_group("wise_city_capture_sniper_spots")
+	sniper.set_meta("position_role", "high_sniper_spot")
+	var crate := Area3D.new()
+	crate.name = "MountainAmmunitionSupplyCrate"
+	crate.position = Vector3(9.0, mountain_height + 0.5, 18.0)
+	crate.monitoring = true
+	crate.add_to_group("wise_city_capture_supply_crates")
+	crate.set_meta("crate_id", "mountain_ammo_crate_01")
+	crate.set_meta("respawn_seconds", 300.0)
+	crate.set_meta("authority", "server_required")
+	var crate_visual := MeshInstance3D.new()
+	var crate_mesh := BoxMesh.new()
+	crate_mesh.size = Vector3(1.5, 1.0, 1.1)
+	crate_visual.mesh = crate_mesh
+	crate_visual.material_override = _colored_material(Color("#76583f"), 0.92, 0.0)
+	crate.add_child(crate_visual)
+	var crate_collision := CollisionShape3D.new()
+	var crate_shape := BoxShape3D.new()
+	crate_shape.size = Vector3(2.0, 2.0, 2.0)
+	crate_collision.shape = crate_shape
+	crate.add_child(crate_collision)
+	hill.add_child(crate)
+	var service := get_node_or_null("/root/CaptureControlService")
+	if service != null and service.has_method("register_supply_crate"):
+		service.call("register_supply_crate", "mountain_ammo_crate_01", crate, 300.0)
+
+
+func _create_capture_wrecked_vehicle(parent: Node3D, index: int, local_position: Vector3, yaw: float) -> void:
+	var wreck := StaticBody3D.new()
+	wreck.name = "CityWreckedVehicle_%02d" % index
+	wreck.position = local_position
+	wreck.rotation.y = yaw
+	wreck.add_to_group("wise_city_capture_wrecked_vehicles")
+	wreck.add_to_group("wise_city_capture_cover")
+	wreck.add_to_group("wise_city_capture_city_cover")
+	wreck.set_meta("vehicle_state", "wrecked_static_cover")
+	parent.add_child(wreck)
+	var vehicle_collision := CollisionShape3D.new()
+	vehicle_collision.name = "VehicleCollision"
+	var vehicle_box := BoxShape3D.new()
+	vehicle_box.size = Vector3(5.2, 1.6, 2.5)
+	vehicle_collision.shape = vehicle_box
+	vehicle_collision.position.y = 0.8
+	wreck.add_child(vehicle_collision)
+	var model_ids := ["compact_sedan", "family_suv", "delivery_van", "offroad_4x4",
+		"taxi_sedan", "police_sedan", "sport_coupe", "family_sedan"]
+	var paint_colors := ["#55483f", "#6b5143", "#485052", "#625a4d",
+		"#554b38", "#4a5055", "#493d38", "#55514b"]
+	if VEHICLE_VISUAL_FACTORY.apply_model(wreck, model_ids[(index - 1) % model_ids.size()],
+			paint_colors[(index - 1) % paint_colors.size()]):
+		return
+	var rust := _colored_material(Color("#68483b"), 0.86, 0.28)
+	var dark_rust := _colored_material(Color("#392f2c"), 0.94, 0.12)
+	_add_capture_static_box(wreck, "BurnedVehicleChassis", Vector3(0.0, 0.78, 0.0),
+		Vector3(5.2, 0.92, 2.45), rust)
+	_add_capture_static_box(wreck, "DamagedPassengerCabin", Vector3(-0.25, 1.48, 0.0),
+		Vector3(2.75, 0.72, 2.0), dark_rust)
+	_add_capture_static_box(wreck, "BentFrontHood", Vector3(1.72, 1.18, 0.0),
+		Vector3(1.35, 0.18, 2.15), rust)
+	for x in [-1.72, 1.72]:
+		for z in [-1.28, 1.28]:
+			var wheel := StaticBody3D.new()
+			wheel.name = "BurnedWheel"
+			wheel.position = Vector3(x, 0.62, z)
+			var wheel_mesh := MeshInstance3D.new()
+			var tire := CylinderMesh.new()
+			tire.top_radius = 0.62
+			tire.bottom_radius = 0.62
+			tire.height = 0.34
+			tire.radial_segments = 12
+			wheel_mesh.mesh = tire
+			wheel_mesh.rotation.x = PI * 0.5
+			wheel_mesh.material_override = _colored_material(Color("#1d2022"), 0.98, 0.0)
+			wheel.add_child(wheel_mesh)
+			var wheel_collision := CollisionShape3D.new()
+			var wheel_shape := CylinderShape3D.new()
+			wheel_shape.radius = 0.62
+			wheel_shape.height = 0.34
+			wheel_collision.shape = wheel_shape
+			wheel_collision.rotation.x = PI * 0.5
+			wheel.add_child(wheel_collision)
+			wreck.add_child(wheel)
+	var broken_glass := MeshInstance3D.new()
+	broken_glass.name = "BrokenWindshield"
+	var glass_mesh := BoxMesh.new()
+	glass_mesh.size = Vector3(0.08, 0.62, 1.75)
+	broken_glass.mesh = glass_mesh
+	broken_glass.position = Vector3(0.42, 1.52, -0.02)
+	broken_glass.rotation.z = -0.12
+	broken_glass.material_override = _colored_material(Color("#293c42"), 0.2, 0.22)
+	wreck.add_child(broken_glass)
+
+
+func _create_capture_city_environment(center: Vector3) -> void:
+	var district := Node3D.new()
+	district.name = "CityCaptureUrbanCombatSet"
+	district.position = center
+	district.add_to_group("wise_city_capture_city_environment")
+	add_child(district)
+	# Three climbable two-storey structures; stair flights lead to connected roof-jump points.
+	for i in range(3):
+		var building := Node3D.new()
+		building.name = "CityCaptureClimbableBuilding_%02d" % (i + 1)
+		building.position = Vector3([-28.0, 0.0, 28.0][i], 0.0, [-12.0, 26.0, -10.0][i])
+		building.add_to_group("wise_city_capture_climbable_buildings")
+		building.set_meta("storeys", 2)
+		building.set_meta("building_height_m", 7.2)
+		district.add_child(building)
+		_add_capture_static_box(building, "TwoStoreyBuildingShell", Vector3(0, 3.6, 0),
+			Vector3(18.0, 7.2, 14.0), _get_material("concrete"), true)
+		_add_capture_static_box(building, "AccessibleRoofDeck", Vector3(0, 7.35, 0),
+			Vector3(18.5, 0.3, 14.5), _get_material(ROOF), false)
+		for step_index in range(9):
+			_add_capture_static_box(building, "ExternalRoofStair_%02d" % step_index,
+				Vector3(-11.0 + float(step_index) * 1.25, 0.38 + float(step_index) * 0.78, 5.0),
+				Vector3(3.2, 0.45, 2.4), _get_material(CONCRETE))
+	# A low rooftop bridge links the second and third roofs as a deliberate jump route.
+	var roof_jump := _add_capture_static_box(district, "CityRooftopJumpBridge",
+		Vector3(0.0, 7.55, -11.0), Vector3(40.0, 0.35, 2.2), _get_material(METAL), true)
+	roof_jump.add_to_group("wise_city_capture_landmarks")
+	roof_jump.set_meta("jump_link", "building_01_to_building_03")
+	# Eight wrecked vehicles: simple damaged silhouettes with physical cover collision.
+	for i in range(8):
+		var angle := TAU * float(i) / 8.0
+		var pos := Vector3(cos(angle) * 51.0, 0.0, sin(angle) * 51.0)
+		_create_capture_wrecked_vehicle(district, i + 1, pos, angle)
+	# Six roadblocks plus twelve smaller secondary cover points.
+	for i in range(6):
+		var angle := TAU * float(i) / 6.0
+		var pos := Vector3(cos(angle) * 34.0, 0.0, sin(angle) * 34.0)
+		var barrier := _add_capture_static_box(district, "CityRoadBarrier_%02d" % (i + 1), pos,
+			Vector3(5.0, 1.2, 0.8), _colored_material(Color("#d0a044"), 0.78, 0.12))
+		barrier.add_to_group("wise_city_capture_city_barriers")
+		barrier.add_to_group("wise_city_capture_cover")
+		barrier.add_to_group("wise_city_capture_city_cover")
+	for i in range(12):
+		var angle := TAU * float(i) / 12.0
+		var pos := Vector3(cos(angle) * 61.0, 0.0, sin(angle) * 61.0)
+		var cover := _add_capture_static_box(district, "CitySecondaryCover_%02d" % (i + 1),
+			pos, Vector3(1.5, 1.1, 1.5), _get_material(CONCRETE))
+		cover.set_meta("cover_class", "secondary")
+		cover.add_to_group("wise_city_capture_cover")
+		cover.add_to_group("wise_city_capture_city_cover")
+	var tavern := _add_capture_static_box(district, "CityCaptureCornerTavern",
+		Vector3(0.0, 1.8, -59.0), Vector3(12.0, 3.6, 8.0), _colored_material(Color("#4a3430"), 0.92, 0.0), false)
+	tavern.add_to_group("wise_city_capture_landmarks")
+	tavern.add_to_group("wise_city_capture_taverns")
+	var alley := _add_capture_static_box(district, "CityNarrowRearAlleyMarker",
+		Vector3(0.0, 0.1, 42.0), Vector3(2.8, 0.2, 18.0), _get_material(ASPHALT), false)
+	alley.add_to_group("wise_city_capture_landmarks")
+	alley.add_to_group("wise_city_capture_narrow_alleys")
+	alley.set_meta("passage_width_m", 2.8)
+	for street_index in range(3):
+		var street := Area3D.new()
+		street.name = "CityCaptureMainStreet_%02d" % (street_index + 1)
+		street.position = Vector3(-55.0 + float(street_index) * 55.0, 1.5, 0.0)
+		street.add_to_group("wise_city_capture_control_streets")
+		street.set_meta("capture_zone_id", "city")
+		street.set_meta("street_id", "city_street_%02d" % (street_index + 1))
+		street.set_meta("authority", "server_required")
+		var street_shape := CollisionShape3D.new()
+		var street_box := BoxShape3D.new()
+		street_box.size = Vector3(10.0, 3.0, 90.0)
+		street_shape.shape = street_box
+		street.add_child(street_shape)
+		district.add_child(street)
+
+
+func _create_capture_port_environment(center: Vector3) -> void:
+	var port := Node3D.new()
+	port.name = "PortCaptureContainerYard"
+	port.position = center
+	port.add_to_group("wise_city_capture_port_environment")
+	add_child(port)
+	# 45 climbable freight containers in nine columns and five rows.
+	for row in range(5):
+		for column in range(9):
+			var index := row * 9 + column + 1
+			var pos := Vector3(-64.0 + float(column) * 16.0, 3.0, -38.0 + float(row) * 18.0)
+			var container := _add_capture_static_box(port, "PortFreightContainer_%02d" % index,
+				pos, Vector3(12.0, 6.0, 2.6), _colored_material(Color("#315a70"), 0.82, 0.25))
+			container.add_to_group("wise_city_capture_port_containers")
+			container.add_to_group("wise_city_capture_cover")
+			container.set_meta("climbable_surface", true)
+			container.set_meta("container_index", index)
+			# Ladder rungs at selected columns provide deliberate access to container tops.
+			if column in [1, 4, 7] and row in [0, 2, 4]:
+				for rung in range(8):
+					_add_capture_static_box(container, "ContainerLadderRung_%02d" % rung,
+						Vector3(0.0, -2.65 + float(rung) * 0.72, 1.38),
+						Vector3(0.65, 0.12, 0.12), _get_material(METAL))
+	# Three narrow cargo lanes are separately represented for server-side lane-control checks.
+	for lane_index in range(3):
+		var lane := Area3D.new()
+		lane.name = "PortNarrowCargoLane_%02d" % (lane_index + 1)
+		lane.position = Vector3(-48.0 + float(lane_index) * 48.0, 1.5, 0.0)
+		lane.add_to_group("wise_city_capture_control_lanes")
+		lane.set_meta("capture_zone_id", "port")
+		lane.set_meta("lane_id", "port_lane_%02d" % (lane_index + 1))
+		lane.set_meta("authority", "server_required")
+		var lane_shape := CollisionShape3D.new()
+		var lane_box := BoxShape3D.new()
+		lane_box.size = Vector3(3.0, 3.0, 80.0)
+		lane_shape.shape = lane_box
+		lane.add_child(lane_shape)
+		port.add_child(lane)
+	# Twenty-metre gantry crane, two heavy trucks and timber cargo stacks.
+	var crane := Node3D.new()
+	crane.name = "PortGantryCrane20m"
+	crane.position = Vector3(0.0, 0.0, -66.0)
+	crane.add_to_group("wise_city_capture_landmarks")
+	crane.add_to_group("wise_city_capture_port_cranes")
+	crane.set_meta("height_m", 20.0)
+	port.add_child(crane)
+	for x in [-8.0, 8.0]:
+		_add_capture_static_box(crane, "CraneLeg", Vector3(x, 10.0, 0.0),
+			Vector3(0.8, 20.0, 0.8), _get_material(METAL))
+	_add_capture_static_box(crane, "CraneTopBeam", Vector3(0.0, 19.6, 0.0),
+		Vector3(18.0, 0.8, 1.2), _get_material(METAL))
+	for i in range(2):
+		var truck := _add_capture_static_box(port, "PortHeavyTruck_%02d" % (i + 1),
+			Vector3(-32.0 + float(i) * 64.0, 1.4, 62.0), Vector3(10.0, 2.8, 3.4),
+			_colored_material(Color("#68483b"), 0.86, 0.28))
+		truck.add_to_group("wise_city_capture_heavy_trucks")
+	for i in range(12):
+		_add_capture_static_box(port, "PortWoodenCargoCrate_%02d" % (i + 1),
+			Vector3(-22.0 + float(i % 4) * 14.0, 1.0, 48.0 + float(floori(float(i) / 4.0)) * 5.0),
+			Vector3(2.4, 2.0, 2.4), _colored_material(Color("#76583f"), 0.92, 0.0))
+	var lookout := _add_capture_static_box(port, "PortContainerTopLookout",
+		Vector3(0.0, 10.0, -8.0), Vector3(10.0, 0.5, 7.0), _get_material(METAL), true)
+	lookout.add_to_group("wise_city_capture_landmarks")
+	lookout.set_meta("position_role", "elevated_container_lookout")
 
 
 func _add_commercial_venue(venue_id: String, asset_path: String,
@@ -1724,7 +2986,172 @@ func _add_commercial_venue(venue_id: String, asset_path: String,
 	landmark.add_to_group("wise_city_commercial_venues")
 	landmark.set_meta("venue_id", venue_id)
 	landmark.set_meta("venue_asset", asset_path)
+	_create_commercial_entrance(landmark, venue_id)
+	_create_commercial_parking(landmark, venue_id)
 	return landmark
+
+
+## Six marked customer spaces and a collision-backed forecourt beside each commercial venue.
+## This is static parking infrastructure; vehicle ownership/slot reservation remains gameplay-owned.
+func _create_commercial_parking(landmark: Node3D, venue_id: String) -> void:
+	var parking := Node3D.new()
+	parking.name = "CommercialParking_" + venue_id
+	parking.add_to_group("wise_city_commercial_parking")
+	parking.set_meta("venue_id", venue_id)
+	parking.set_meta("parking_spaces", 6)
+	parking.set_meta("parking_mode", "unreserved_static")
+	add_child(parking)
+	parking.global_position = landmark.global_position + Vector3(0.0, 0.0, 27.0)
+
+	var asphalt := MeshInstance3D.new()
+	asphalt.name = "CommercialParkingAsphalt"
+	var asphalt_mesh := BoxMesh.new()
+	asphalt_mesh.size = Vector3(25.0, 0.12, 19.0)
+	asphalt.mesh = asphalt_mesh
+	asphalt.position.y = -0.06
+	asphalt.material_override = _colored_material(Color("#343a3e"), 0.06, 0.88)
+	asphalt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parking.add_child(asphalt)
+
+	var parking_body := StaticBody3D.new()
+	parking_body.name = "CommercialParkingCollision"
+	parking_body.position.y = -0.08
+	parking_body.collision_layer = 1
+	parking_body.collision_mask = 0
+	var parking_shape := CollisionShape3D.new()
+	parking_shape.name = "ParkingSurfaceShape"
+	var parking_box := BoxShape3D.new()
+	parking_box.size = Vector3(25.0, 0.16, 19.0)
+	parking_shape.shape = parking_box
+	parking_body.add_child(parking_shape)
+	parking.add_child(parking_body)
+
+	var stripe_material := _colored_material(Color("#e7e1cf"), 0.04, 0.62)
+	for slot_index in range(7):
+		var stripe := MeshInstance3D.new()
+		stripe.name = "ParkingBayDivider_%02d" % slot_index
+		var stripe_mesh := BoxMesh.new()
+		stripe_mesh.size = Vector3(0.11, 0.025, 6.2)
+		stripe.mesh = stripe_mesh
+		stripe.position = Vector3(-9.0 + float(slot_index) * 3.0, 0.012, -4.0)
+		stripe.material_override = stripe_material
+		stripe.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		parking.add_child(stripe)
+
+	var end_line := MeshInstance3D.new()
+	end_line.name = "ParkingBayEndLine"
+	var end_mesh := BoxMesh.new()
+	end_mesh.size = Vector3(18.0, 0.025, 0.11)
+	end_line.mesh = end_mesh
+	end_line.position = Vector3(0.0, 0.012, -7.1)
+	end_line.material_override = stripe_material
+	end_line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parking.add_child(end_line)
+
+	var curb_material := _colored_material(Color("#858b89"), 0.18, 0.72)
+	for side in [-1.0, 1.0]:
+		var curb := MeshInstance3D.new()
+		curb.name = "ParkingEdgeKerb"
+		var curb_mesh := BoxMesh.new()
+		curb_mesh.size = Vector3(0.22, 0.18, 18.0)
+		curb.mesh = curb_mesh
+		curb.position = Vector3(side * 12.35, 0.04, 0.0)
+		curb.material_override = curb_material
+		curb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		parking.add_child(curb)
+
+	for side in [-1.0, 1.0]:
+		var bollard := MeshInstance3D.new()
+		bollard.name = "ParkingEntranceBollard"
+		var bollard_mesh := CylinderMesh.new()
+		bollard_mesh.top_radius = 0.12
+		bollard_mesh.bottom_radius = 0.16
+		bollard_mesh.height = 0.85
+		bollard.mesh = bollard_mesh
+		bollard.position = Vector3(side * 11.0, 0.425, 8.0)
+		bollard.material_override = _colored_material(Color("#b58a48"), 0.72, 0.3)
+		bollard.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		parking.add_child(bollard)
+
+
+## Authored access portal and queryable entry volume for each commercial building.
+## The portal is visual/physical infrastructure; the actual interior transition remains server/gameplay-owned.
+func _create_commercial_entrance(landmark: Node3D, venue_id: String) -> void:
+	var portal := Node3D.new()
+	portal.name = "CommercialEntrance_" + venue_id
+	portal.add_to_group("wise_city_commercial_entrances")
+	portal.set_meta("venue_id", venue_id)
+	portal.set_meta("interaction_kind", "enter_commercial_venue")
+	portal.set_meta("authority", "server_required")
+	portal.set_meta("interior_transition", "not_connected")
+	add_child(portal)
+	portal.global_position = landmark.global_position + Vector3(0.0, 0.0, 7.0)
+
+	var frame_material := _colored_material(Color("#b88b43"), 0.78, 0.28)
+	var glass_material := _colored_material(Color("#172d38"), 0.42, 0.18)
+	var threshold_material := _colored_material(Color("#e0b85e"), 0.32, 0.3)
+	threshold_material.emission_enabled = true
+	threshold_material.emission = Color("#8b6427")
+	threshold_material.emission_energy_multiplier = 0.55
+
+	for side in [-1.0, 1.0]:
+		var pillar := MeshInstance3D.new()
+		pillar.name = "BrushedGoldDoorJamb"
+		var pillar_mesh := BoxMesh.new()
+		pillar_mesh.size = Vector3(0.18, 2.9, 0.22)
+		pillar.mesh = pillar_mesh
+		pillar.position = Vector3(side * 1.18, 1.45, 0.0)
+		pillar.material_override = frame_material
+		pillar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		portal.add_child(pillar)
+
+	var header := MeshInstance3D.new()
+	header.name = "GoldPortalHeader"
+	var header_mesh := BoxMesh.new()
+	header_mesh.size = Vector3(2.52, 0.18, 0.24)
+	header.mesh = header_mesh
+	header.position = Vector3(0.0, 2.88, 0.0)
+	header.material_override = frame_material
+	header.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	portal.add_child(header)
+
+	var door := MeshInstance3D.new()
+	door.name = "TintedGlassEntranceDoor"
+	var door_mesh := BoxMesh.new()
+	door_mesh.size = Vector3(2.12, 2.62, 0.075)
+	door.mesh = door_mesh
+	door.position = Vector3(0.0, 1.31, -0.08)
+	door.material_override = glass_material
+	door.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	portal.add_child(door)
+
+	var threshold := MeshInstance3D.new()
+	threshold.name = "IlluminatedEntranceThreshold"
+	var threshold_mesh := BoxMesh.new()
+	threshold_mesh.size = Vector3(2.42, 0.055, 0.72)
+	threshold.mesh = threshold_mesh
+	threshold.position = Vector3(0.0, 0.045, 0.22)
+	threshold.material_override = threshold_material
+	threshold.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	portal.add_child(threshold)
+
+	var access_area := Area3D.new()
+	access_area.name = "CommercialEntryInteractionArea"
+	access_area.position = Vector3(0.0, 1.15, 1.15)
+	access_area.monitoring = true
+	access_area.monitorable = true
+	access_area.collision_layer = 1 << 18
+	access_area.collision_mask = 1
+	access_area.add_to_group("wise_city_building_entry_areas")
+	access_area.set_meta("venue_id", venue_id)
+	access_area.set_meta("interaction_radius_m", 2.2)
+	var access_shape := CollisionShape3D.new()
+	access_shape.name = "PlayerAccessVolume"
+	var access_box := BoxShape3D.new()
+	access_box.size = Vector3(3.2, 2.5, 3.2)
+	access_shape.shape = access_box
+	access_area.add_child(access_shape)
+	portal.add_child(access_area)
 
 
 ## Furnish the central pedestrian/commercial district with unique licensed CC0 props.
@@ -1750,6 +3177,115 @@ func _create_costa_vista_street_furniture() -> void:
 		push_warning("[CostaVista] Only %d licensed street-furniture props loaded in downtown" % created)
 
 
+## Eight premium, licensed bus shelters placed on the actual arterial sidewalk corridors.
+## This pass authors stop scenery and route identity only; vehicle dispatch/timetables remain a separate gameplay system.
+func _create_public_transit_stops() -> void:
+	var stop_placements: Array[Dictionary] = [
+		{"id":"r1_01","route":"R1","route_name":"خط الواجهة البحرية","stop_name":"محطة الساحل الغربي","position":Vector3(-2250.0, 0.0, -1511.55),"yaw":0.0,"index":1},
+		{"id":"r1_02","route":"R1","route_name":"خط الواجهة البحرية","stop_name":"محطة السوق القديم","position":Vector3(-750.0, 0.0, -1511.55),"yaw":0.0,"index":2},
+		{"id":"r1_03","route":"R1","route_name":"خط الواجهة البحرية","stop_name":"محطة وسط المدينة","position":Vector3(750.0, 0.0, -1511.55),"yaw":0.0,"index":3},
+		{"id":"r1_04","route":"R1","route_name":"خط الواجهة البحرية","stop_name":"محطة الحي الشرقي","position":Vector3(2250.0, 0.0, -1511.55),"yaw":0.0,"index":4},
+		{"id":"r2_01","route":"R2","route_name":"خط الأحياء الشرقية","stop_name":"محطة المرتفعات","position":Vector3(1511.55, 0.0, -2250.0),"yaw":-PI * 0.5,"index":1},
+		{"id":"r2_02","route":"R2","route_name":"خط الأحياء الشرقية","stop_name":"محطة الحي السكني","position":Vector3(1511.55, 0.0, -750.0),"yaw":-PI * 0.5,"index":2},
+		{"id":"r2_03","route":"R2","route_name":"خط الأحياء الشرقية","stop_name":"محطة الحي الطبي","position":Vector3(1511.55, 0.0, 750.0),"yaw":-PI * 0.5,"index":3},
+		{"id":"r2_04","route":"R2","route_name":"خط الأحياء الشرقية","stop_name":"محطة الجنوب الشرقي","position":Vector3(1511.55, 0.0, 2250.0),"yaw":-PI * 0.5,"index":4}
+	]
+	for placement in stop_placements:
+		var stop := _add_costa_vista_prop(
+			"models/props/bus_shelter.glb",
+			placement["position"] as Vector3,
+			2.8
+		)
+		if stop == null:
+			push_warning("[WISE TRANSIT] Unable to load bus shelter: " + str(placement["id"]))
+			continue
+		stop.name = "TransitStop_" + str(placement["id"])
+		stop.rotation.y = float(placement["yaw"])
+		stop.add_to_group("wise_city_transit_stops")
+		stop.set_meta("stop_id", str(placement["id"]))
+		stop.set_meta("route_id", str(placement["route"]))
+		stop.set_meta("route_name_ar", str(placement["route_name"]))
+		stop.set_meta("stop_name_ar", str(placement["stop_name"]))
+		stop.set_meta("stop_index", int(placement["index"]))
+		stop.set_meta("road_offset_m", 11.55)
+		stop.set_meta("stop_asset_style", "licensed_glass_and_steel_bus_shelter")
+		stop.set_meta("service_state", "visual_stop_only")
+		var board := MeshInstance3D.new()
+		board.name = "TransitRouteBoard"
+		var board_mesh := BoxMesh.new()
+		board_mesh.size = Vector3(1.35, 0.72, 0.12)
+		board.mesh = board_mesh
+		board.position = Vector3(0.0, 2.18, 0.78)
+		board.material_override = _colored_material(Color("#173a48"), 0.32, 0.34)
+		board.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		stop.add_child(board)
+		var label := Label3D.new()
+		label.name = "TransitRouteBoardLabel"
+		label.text = "WISE TRANSIT  •  " + str(placement["route"]) + "\n" + str(placement["stop_name"])
+		label.font_size = 22
+		label.pixel_size = 0.012
+		label.outline_size = 4
+		label.position = Vector3(0.0, 2.18, 0.855)
+		label.modulate = Color("#fff3d8")
+		label.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+		stop.add_child(label)
+	print("[WISE TRANSIT] licensed bus shelters placed=", get_tree().get_nodes_in_group("wise_city_transit_stops").size())
+
+
+
+
+
+## Licensed civic furniture in five public destinations.
+func _create_district_public_realm() -> void:
+	var districts: Array[Dictionary] = [
+		{"id":"civic_square", "center":Vector3(175.0, 0.0, 95.0), "yaw":0.0},
+		{"id":"medical_precinct", "center":Vector3(110.0, 0.0, -1450.0), "yaw":PI * 0.5},
+		{"id":"police_precinct", "center":Vector3(-2700.0, 0.0, 2700.0), "yaw":-PI * 0.5},
+		{"id":"harbor_prom", "center":Vector3(-4200.0, 0.0, 560.0), "yaw":PI},
+		{"id":"amusement_entrance", "center":Vector3(1750.0, 0.0, 3900.0), "yaw":0.0}
+	]
+	var created := 0
+	for district in districts:
+		var center: Vector3 = district["center"]
+		var yaw := float(district["yaw"])
+		var placements: Array[Dictionary] = [
+			{"asset":"models/props/bench_park.glb", "offset":Vector3(-8.0, 0.0, -3.0), "height":1.15},
+			{"asset":"models/props/bench_park.glb", "offset":Vector3(8.0, 0.0, -3.0), "height":1.15},
+			{"asset":"models/props/trash_bin.glb", "offset":Vector3(-11.0, 0.0, 6.0), "height":0.9},
+			{"asset":"models/props/fire_hydrant.glb", "offset":Vector3(11.0, 0.0, 6.0), "height":0.85}
+		]
+		var district_node := Node3D.new()
+		district_node.name = "PublicRealm_" + str(district["id"])
+		district_node.position = center
+		district_node.rotation.y = yaw
+		district_node.add_to_group("wise_city_public_realm_districts")
+		district_node.set_meta("district_id", str(district["id"]))
+		district_node.set_meta("furniture_target_count", placements.size())
+		add_child(district_node)
+		for placement in placements:
+			var local_offset: Vector3 = placement["offset"]
+			var world_offset := Basis(Vector3.UP, yaw) * local_offset
+			var prop := _add_costa_vista_prop(str(placement["asset"]),
+				center + world_offset, float(placement["height"]))
+			if prop == null:
+				continue
+			prop.name = "PublicRealm_%s_%s_%02d" % [
+				str(district["id"]), str(placement["asset"]).get_file().trim_suffix(".glb"), created + 1]
+			prop.rotation.y = yaw
+			prop.add_to_group("wise_city_district_furniture")
+			prop.set_meta("district_id", str(district["id"]))
+			prop.set_meta("placement_class", "civic_public_realm")
+			created += 1
+	print("[WISE PUBLIC REALM] licensed props loaded=", created, " districts=", districts.size())
+
+
+func _get_transit_route_count() -> int:
+	var routes := {}
+	for stop in get_tree().get_nodes_in_group("wise_city_transit_stops"):
+		routes[str(stop.get_meta("route_id", ""))] = true
+	return routes.size()
+
+
 ## Place licensed agave clusters in the dry outer districts and mountain approaches.
 ## These are separate from the urban park palms and use the same measured-bounds fitter.
 func _create_costa_vista_foliage() -> void:
@@ -1769,6 +3305,60 @@ func _create_costa_vista_foliage() -> void:
 	for index in range(mountain_approach_clusters.size()):
 		var mountain_scale := 0.90 + float(index % 2) * 0.16
 		_add_costa_vista_prop("models/nature/plant_agave.glb", mountain_approach_clusters[index], 1.35 * mountain_scale)
+
+
+
+## V1 premium world-detail pass: licensed, textured Poly Haven CC0 assets.
+## Instances are sparse and grouped so mobile profiling/LOD can target them independently.
+func _create_polyhaven_world_detail() -> void:
+	var placements: Array[Dictionary] = [
+		# Coastal promenade: distinctive sculptural landmarks and a real timber pier.
+		{"asset": "external/polyhaven/bronze_ray_statue/bronze_ray_statue_2k.gltf", "position": Vector3(520.0, 0.0, 2940.0), "yaw": 0.0, "scale": 0.72},
+		{"asset": "external/polyhaven/bronze_whale_statue/bronze_whale_statue_2k.gltf", "position": Vector3(680.0, 0.0, 2940.0), "yaw": PI * 0.5, "scale": 0.68},
+		{"asset": "external/polyhaven/modular_wooden_pier/modular_wooden_pier_2k.gltf", "position": Vector3(860.0, 0.0, 3060.0), "yaw": 0.0, "scale": 0.82},
+		{"asset": "external/polyhaven/stone_fire_pit/stone_fire_pit_2k.gltf", "position": Vector3(430.0, 0.0, 3070.0), "yaw": 0.0, "scale": 0.72},
+		{"asset": "external/polyhaven/coastal_cliff_01/coastal_cliff_01_2k.gltf", "position": Vector3(-3300.0, -1.0, 1180.0), "yaw": PI * 0.5, "scale": 1.35},
+		{"asset": "external/polyhaven/coastal_cliff_01/coastal_cliff_01_2k.gltf", "position": Vector3(-3300.0, -1.0, -1180.0), "yaw": -PI * 0.5, "scale": 1.25},
+		{"asset": "external/polyhaven/coastal_cliff_01/coastal_cliff_01_2k.gltf", "position": Vector3(3300.0, -1.0, 1120.0), "yaw": -PI * 0.5, "scale": 1.2},
+		# Upscale civic gardens: varied species instead of repeated placeholder trees.
+		{"asset": "external/polyhaven/pachira_aquatica_01/pachira_aquatica_01_2k.gltf", "position": Vector3(120.0, 0.0, 110.0), "yaw": 0.3, "scale": 0.88},
+		{"asset": "external/polyhaven/pachira_aquatica_01/pachira_aquatica_01_2k.gltf", "position": Vector3(-120.0, 0.0, 110.0), "yaw": 2.2, "scale": 0.78},
+		{"asset": "external/polyhaven/searsia_lucida/searsia_lucida_2k.gltf", "position": Vector3(145.0, 0.0, 145.0), "yaw": 0.4, "scale": 0.62},
+		{"asset": "external/polyhaven/shrub_01/shrub_01_2k.gltf", "position": Vector3(-150.0, 0.0, 145.0), "yaw": 1.1, "scale": 0.7},
+		{"asset": "external/polyhaven/shrub_02/shrub_02_2k.gltf", "position": Vector3(165.0, 0.0, 85.0), "yaw": 2.0, "scale": 0.66},
+		{"asset": "external/polyhaven/shrub_04/shrub_04_2k.gltf", "position": Vector3(-165.0, 0.0, 85.0), "yaw": 0.8, "scale": 0.64},
+		{"asset": "external/polyhaven/didelta_spinosa/didelta_spinosa_2k.gltf", "position": Vector3(190.0, 0.0, 130.0), "yaw": 0.0, "scale": 0.52},
+		{"asset": "external/polyhaven/cheiridopsis_succulent/cheiridopsis_succulent_2k.gltf", "position": Vector3(-190.0, 0.0, 130.0), "yaw": 0.0, "scale": 0.48},
+		# Mountain access and dry outer suburbs receive region-appropriate scrub.
+		{"asset": "external/polyhaven/dry_branches_medium_01/dry_branches_medium_01_2k.gltf", "position": Vector3(1040.0, 0.0, -1480.0), "yaw": 0.2, "scale": 0.82},
+		{"asset": "external/polyhaven/dry_branches_medium_01/dry_branches_medium_01_2k.gltf", "position": Vector3(1460.0, 0.0, -1540.0), "yaw": 1.8, "scale": 0.76},
+		{"asset": "external/polyhaven/othonna_cerarioides/othonna_cerarioides_2k.gltf", "position": Vector3(-1540.0, 0.0, 1060.0), "yaw": 0.6, "scale": 0.62},
+		{"asset": "external/polyhaven/othonna_cerarioides/othonna_cerarioides_2k.gltf", "position": Vector3(-1660.0, 0.0, 1190.0), "yaw": 1.3, "scale": 0.58},
+		{"asset": "external/polyhaven/grass_medium_01/grass_medium_01_2k.gltf", "position": Vector3(-1450.0, 0.0, 1320.0), "yaw": 0.0, "scale": 0.7},
+		{"asset": "external/polyhaven/grass_medium_02/grass_medium_02_2k.gltf", "position": Vector3(-1320.0, 0.0, 1390.0), "yaw": 0.8, "scale": 0.66},
+		# Waterfront and civic architecture get authored decorative focal points.
+		{"asset": "external/polyhaven/gothic_statue/gothic_statue_2k.gltf", "position": Vector3(0.0, 0.0, -180.0), "yaw": PI, "scale": 0.58},
+		{"asset": "external/polyhaven/lion_head/lion_head_2k.gltf", "position": Vector3(45.0, 2.0, -178.0), "yaw": 0.0, "scale": 0.42},
+		{"asset": "external/polyhaven/large_iron_gate/large_iron_gate_2k.gltf", "position": Vector3(2780.0, 0.0, -3890.0), "yaw": PI * 0.5, "scale": 0.72},
+		{"asset": "external/polyhaven/utility_box_02/utility_box_02_2k.gltf", "position": Vector3(-4320.0, 0.0, 520.0), "yaw": 0.0, "scale": 0.62}
+	]
+	var loaded := 0
+	for placement in placements:
+		var asset_position: Vector3 = placement["position"]
+		var asset := _add_city_asset(
+			str(placement["asset"]),
+			asset_position,
+			float(placement["yaw"]),
+			float(placement["scale"])
+		)
+		if asset != null:
+			asset.add_to_group("wise_city_polyhaven_world_detail")
+			asset.set_meta("world_detail_category", "premium_environment")
+			loaded += 1
+	if loaded < placements.size():
+		push_warning("[WISE WORLD DETAIL] Loaded %d/%d licensed environment assets" % [loaded, placements.size()])
+	else:
+		print("[WISE WORLD DETAIL] premium CC0 environment assets loaded=", loaded)
 
 
 func _create_road_collision() -> void:
@@ -2005,6 +3595,9 @@ func _flush_surface_tool(st: SurfaceTool, material_key: String, node_name: Strin
 func _create_instanced_props() -> void:
 	_add_multimesh("StreetLights", _make_box_mesh(Vector3(0.14, 1.0, 0.14)), _lamp_posts, METAL, 0.0, 620.0)
 	_add_multimesh("StreetLightHeads", _make_box_mesh(Vector3(1.0, 1.0, 1.0)), _lamp_heads, PAINT, 0.0, 360.0)
+	_add_multimesh("CrosswalkTactileWarningStuds", _make_box_mesh(Vector3.ONE), _crosswalk_tactile_stud_transforms, "tactile_warning", 0.0, 180.0)
+	_add_multimesh("CrosswalkSafetyBollards", _make_box_mesh(Vector3.ONE), _crosswalk_bollard_transforms, METAL, 0.0, 220.0)
+	_add_multimesh("CrosswalkSafetyBollardReflectors", _make_box_mesh(Vector3.ONE), _crosswalk_bollard_reflector_transforms, PAINT, 0.0, 220.0)
 
 
 func _make_box_mesh(size: Vector3) -> Mesh:
