@@ -360,12 +360,14 @@ jobs:
             exit 1
           fi
           chmod +x "$GODOT_BIN"
-          # The export action may have populated caches and the GDExtension
-          # registry already. Force a fresh resource scan and remove the stale
-          # registry. Recovery mode prevents editor-only GDExtension lifecycle
-          # hooks from being reinitialized during import; the normal project
-          # load and runtime checks below still run with LiveKit enabled.
-          rm -rf .godot/imported .godot/exported
+          # The Android exporter has already imported the project resources
+          # and produced a verified APK/PCK. Preserve that imported cache:
+          # deleting it here forces a second full asset import and can trigger
+          # native importer crashes on large audio/model collections. Clear
+          # only generated export data and the stale GDExtension registry.
+          # Recovery mode avoids editor-only extension lifecycle hooks; normal
+          # project load and runtime checks below still run with LiveKit enabled.
+          rm -rf .godot/exported
           rm -f .godot/extension_list.cfg
           "$GODOT_BIN" --headless --recovery-mode --single-threaded-scene --editor --path . --import 2>&1 | tee /tmp/godot-import.log
           # Godot 4.7.2 can emit this recoverable FileAccessMemory
