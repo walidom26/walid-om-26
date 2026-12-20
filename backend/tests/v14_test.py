@@ -1,10 +1,10 @@
-import os, tempfile
+import os, tempfile, time
 from pathlib import Path
 fd, dbpath = tempfile.mkstemp(suffix='.db'); os.close(fd)
 os.environ['DATABASE_URL'] = 'sqlite:///' + dbpath
 os.environ['JWT_SECRET'] = 'test-secret-v14-only'
 from fastapi.testclient import TestClient
-from app.main import app, SessionLocal, Account, Profile, OwnedVehicle, FactionMembership
+from app.main import app, SessionLocal, Account, Profile, OwnedVehicle, FactionMembership, live_world
 c=TestClient(app)
 def register(email,name):
  r=c.post('/auth/register',json={'email':email,'password':'StrongPass123!','display_name':name}); assert r.status_code==200,r.text
@@ -25,6 +25,15 @@ r=c.post('/medical/damage?amount=50',headers=h(player)); assert r.json()['is_dow
 assert c.post('/medical/revive',headers=h(player),json={'target_account_id':pid}).status_code==403
 r=c.post('/medical/revive',headers=h(ems),json={'target_account_id':pid}); assert r.status_code==200 and r.json()['health']==50,r.text
 r=c.post('/medical/hospital',headers=h(player)); assert r.status_code==200 and r.json()['health']==100,r.text
+# Fines require two live characters in the same room with fresh authoritative poses.
+class V14FineSocket:
+    async def send_text(self, message):
+        return None
+live_world.by_account[aid] = ("v14-test-room", V14FineSocket())
+live_world.by_account[pid] = ("v14-test-room", V14FineSocket())
+fine_now = time.monotonic()
+live_world.last_pose[aid] = (0.0, 0.0, 0.0, fine_now, 1)
+live_world.last_pose[pid] = (2.0, 0.0, 0.0, fine_now, 1)
 r=c.post('/police/fines',headers=h(admin),json={'target_account_id':pid,'reason':'Speeding in city zone','amount':150}); assert r.status_code==200,r.text
 fine_id=r.json()['fine_id']
 assert len(c.get('/police/fines',headers=h(player)).json())==1
