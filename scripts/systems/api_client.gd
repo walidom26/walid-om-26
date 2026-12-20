@@ -1633,3 +1633,7 @@ func fetch_v53_public_businesses() -> Error:
 
 func fetch_v53_business_locations() -> Error:
     return _send("v53_business_locations", "/v53/businesses/locations", HTTPClient.METHOD_GET, {}, true)
+
+
+func fetch_auction_list() -> Error:
+    return _send("auction_list", "/auction/listings", HTTPClient.METHOD_GET, {}, true)
