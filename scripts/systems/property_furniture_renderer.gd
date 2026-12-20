@@ -11,8 +11,11 @@ func configure(property_data: Dictionary) -> void:
     rebuild()
 
 func rebuild() -> int:
-    for child in get_children():
-        child.queue_free()
+    # Preserve named room roots so rebuilding furniture never destroys the
+    # apartment's room layout or the active placement editor's coordinate spaces.
+    for visual in _visuals.values():
+        if is_instance_valid(visual):
+            (visual as Node3D).queue_free()
     _visuals.clear()
     var placed: Array = _property.get("furniture", [])
     var count := 0
