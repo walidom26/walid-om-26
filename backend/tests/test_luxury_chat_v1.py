@@ -9,7 +9,7 @@ os.environ["JWT_SECRET"] = "test-only-luxury-chat-secret-000000000000000"
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select, text
-from app.main import app, SessionLocal, Account, FactionMembership
+from app.main import app, SessionLocal, Account, FactionMembership, PlayerState
 
 client = TestClient(app)
 
@@ -44,6 +44,16 @@ with SessionLocal() as db:
         db.add(FactionMembership(account_id=aid, faction_id=faction, rank=3, on_duty=True))
     db.get(Account, admin_id).role = "owner"
     db.commit()
+
+# General/local chat is proximity-only and requires an active world position.
+assert client.post("/chat/messages", headers={"Authorization": "Bearer " + civilian}, json={"channel": "general", "message": "outside world"}).status_code == 409
+with SessionLocal() as db:
+    db.add(PlayerState(account_id=civilian_id, x=0.0, y=0.0, z=0.0))
+    db.commit()
+local_message = client.post("/chat/messages", headers={"Authorization": "Bearer " + civilian}, json={"channel": "general", "message": "Hello nearby city"})
+assert local_message.status_code == 200, local_message.text
+local_history = client.get("/chat/messages?channel=general", headers={"Authorization": "Bearer " + civilian})
+assert local_history.status_code == 200 and any(x["message"] == "Hello nearby city" for x in local_history.json()["items"])
 
 # Faction chat is private to members of the same faction, not merely any faction.
 assert client.post("/chat/messages", headers={"Authorization": "Bearer " + police_a}, json={"channel": "faction", "message": "Police only"}).status_code == 200
