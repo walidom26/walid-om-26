@@ -12,6 +12,7 @@ var _training_id := 0
 var _activity_id := 0
 var _activity_pending := false
 var _inside := false
+var _session_heartbeat_elapsed := 0.0
 var _activity_key := "resources"
 var _activity_objectives: Array = []
 var _current_objective_key := ""
@@ -41,6 +42,15 @@ func _ready() -> void:
 	visible = false
 	ApiClient.request_finished.connect(_on_api_result)
 
+func _process(delta: float) -> void:
+	if not _inside or ApiClient.active_gang_hq_session_token.length() < 32:
+		_session_heartbeat_elapsed = 0.0
+		return
+	_session_heartbeat_elapsed += delta
+	if _session_heartbeat_elapsed >= 45.0:
+		_session_heartbeat_elapsed = 0.0
+		ApiClient.heartbeat_v85_gang_hq()
+
 
 func open_hq() -> void:
 	_inside = true
@@ -63,7 +73,11 @@ func open_hq() -> void:
 
 
 func close_hq() -> void:
+	var was_inside := _inside
 	_inside = false
+	_session_heartbeat_elapsed = 0.0
+	if was_inside and ApiClient.active_gang_hq_session_token.length() >= 32:
+		ApiClient.exit_v85_gang_hq()
 	var world := get_tree().get_first_node_in_group("world_expansion")
 	if is_instance_valid(world) and world.has_method("close_gang_cctv"):
 		world.call("close_gang_cctv")
@@ -616,6 +630,8 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 				str(payload.get("gang_name", "—")), str(payload.get("hq_no", "—")),
 				str(payload.get("room_no", "—")), str(payload.get("rank", "—")),
 				str(members.size()), " | ".join(member_lines)]
+			if str(payload.get("rank", "")) in ["leader", "deputy", "captain"]:
+				ApiClient.fetch_v85_gang_hq_audit()
 		"v73_gang_active_activity":
 			if bool(payload.get("active", false)):
 				_activity_id = int(payload.get("activity_id", 0))
