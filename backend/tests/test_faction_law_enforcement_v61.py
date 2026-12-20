@@ -23,7 +23,7 @@ class FactionLawEnforcementV61Tests(unittest.TestCase):
 
     def test_handcuff_and_release_require_authorized_on_duty_actor(self):
         self.assertIn('@app.post("/police/restraints")', BACKEND)
-        self.assertIn('_require_law_enforcement(actor, db)', BACKEND)
+        self.assertIn('_require_law_enforcement(actor, db, minimum_public_rank=1)', BACKEND)
         self.assertIn('data.action == "cuff"', BACKEND)
         self.assertIn('active.active = False', BACKEND)
         self.assertIn('action_key="custody." + data.action', BACKEND)
@@ -53,6 +53,7 @@ class FactionLawEnforcementV61Tests(unittest.TestCase):
 
     def test_custody_requires_handcuffs_and_records_duration(self):
         self.assertIn('@app.post("/police/custody")', BACKEND)
+        self.assertIn('_require_law_enforcement(actor, db, minimum_public_rank=2)', BACKEND)
         self.assertIn('Target must be handcuffed before custody transfer', BACKEND)
         self.assertIn('profile.jail_until = now + seconds', BACKEND)
         self.assertIn('action="jail"', BACKEND)
