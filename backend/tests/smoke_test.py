@@ -98,9 +98,11 @@ print('PASS: ban enforcement, live moderation notification, and unban restoratio
 client.post('/admin/actions', headers={"Authorization":"Bearer "+owner_token}, json={"target_account_id":player_id,"action":"unmute","reason":"prepare chat test"})
 with SessionLocal() as db:
     db.add(PlayerState(account_id=player_id, x=0.0, y=0.15, z=8.0))
+    db.add(PlayerState(account_id=owner_id, x=5.0, y=0.15, z=8.0))
     db.commit()
 assert client.post('/chat/messages', headers={"Authorization":"Bearer "+player_token}, json={"channel":"general","message":"Hello city"}).status_code == 200
-assert len(client.get('/chat/messages?channel=general', headers={"Authorization":"Bearer "+owner_token}).json()) >= 1
+general_history = client.get('/chat/messages?channel=general', headers={"Authorization":"Bearer "+owner_token})
+assert general_history.status_code == 200 and any(item["message"] == "Hello city" for item in general_history.json()["items"])
 assert client.post('/admin/actions', headers={"Authorization":"Bearer "+owner_token}, json={"target_account_id":player_id,"action":"mute","reason":"chat moderation","duration_seconds":300}).status_code == 200
 assert client.post('/chat/messages', headers={"Authorization":"Bearer "+player_token}, json={"channel":"general","message":"Muted message"}).status_code == 403
 assert client.post('/admin/actions', headers={"Authorization":"Bearer "+owner_token}, json={"target_account_id":player_id,"action":"unmute","reason":"mute lifted"}).status_code == 200
