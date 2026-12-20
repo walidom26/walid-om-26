@@ -139,6 +139,7 @@ var activity_board_panel: PanelContainer
 var activity_board_status_label: Label
 var activity_board_list: VBoxContainer
 var touch_buttons: Dictionary = {}
+var social_action_menu: PopupMenu
 var touch_settings: Dictionary = {"scale":1.0,"alpha":0.82,"positions":{},"shadows":true,"weather_effects":true,"low_end_mode":false}
 var _pbr_texture_cache: Dictionary = {}
 var police_hq_points: Array[Dictionary] = []
@@ -210,6 +211,8 @@ func _ready() -> void:
     _load_touch_settings()
     if not VoiceInterviewSystem.world_voice_state_changed.is_connected(_on_world_voice_state_changed):
         VoiceInterviewSystem.world_voice_state_changed.connect(_on_world_voice_state_changed)
+    if not VoiceInterviewSystem.speaking_changed.is_connected(_on_remote_voice_speaking_changed):
+        VoiceInterviewSystem.speaking_changed.connect(_on_remote_voice_speaking_changed)
     _build_vehicle()
     vehicle.collision_damage.connect(_on_vehicle_collision_damage)
     challenge_course = CHALLENGE_COURSE_SCRIPT.new()
@@ -1070,6 +1073,18 @@ func _build_hud() -> void:
     _button(root, "فرملة يد", Vector2(-154, -218), Vector2(132, 58), "handbrake")
     _button(root, "أضواء", Vector2(-154, -286), Vector2(132, 58), "lights")
     _button(root, "🎙 اضغط للتحدث", Vector2(-174, -360), Vector2(154, 58), "voice")
+    _button(root, "📻 اضغط للإرسال", Vector2(-174, -424), Vector2(154, 58), "radio")
+    _button(root, "فتح/إغلاق اللاسلكي", Vector2(-174, -488), Vector2(154, 54), "radio_panel")
+    _button(root, "⋯ خيارات", Vector2(-174, -548), Vector2(92, 52), "quick_menu")
+    _button(root, "＋", Vector2(-76, -548), Vector2(52, 52), "social_plus")
+    social_action_menu = PopupMenu.new()
+    social_action_menu.add_item("إضافة صديق", 1)
+    social_action_menu.add_item("إرسال نقود", 2)
+    social_action_menu.id_pressed.connect(func(item_id: int):
+        if is_instance_valid(player_experience_ui):
+            player_experience_ui.call("open_social_app", "contacts" if item_id == 1 else "bank")
+    )
+    root.add_child(social_action_menu)
     _build_rp_menu(root)
     _build_vehicle_panel(root)
     _build_online_panel(root)
@@ -2984,8 +2999,26 @@ func _action(action: String, pressed: bool) -> void:
             if is_instance_valid(voice_button):
                 voice_button.text = "🎙 تتحدث الآن" if pressed else "🎙 اضغط للتحدث"
                 voice_button.modulate = Color(1.0, 0.82, 0.1) if pressed else Color.WHITE
+        "radio":
+            VoiceInterviewSystem.set_radio_push_to_talk(pressed)
+            var radio_button: Button = touch_buttons.get("radio")
+            if is_instance_valid(radio_button):
+                radio_button.text = "📻 ترسل الآن" if pressed else "📻 اضغط للإرسال"
+                radio_button.modulate = Color(1.0, 0.82, 0.1) if pressed else Color.WHITE
+        "radio_panel":
+            if pressed and is_instance_valid(radio_dashboard_v67):
+                radio_dashboard_v67.call("_toggle_panel")
+        "quick_menu":
+            if pressed and is_instance_valid(rp_panel):
+                rp_panel.visible = not rp_panel.visible
+        "social_plus":
+            if pressed and is_instance_valid(social_action_menu):
+                var viewport_size := get_viewport().get_visible_rect().size
+                social_action_menu.position = Vector2(maxf(8.0, viewport_size.x - 220.0), maxf(8.0, viewport_size.y - 440.0))
+                social_action_menu.popup()
 
 func _on_world_voice_state_changed(state: String, _message: String) -> void:
+    _set_voice_indicator(player, state == "talking")
     var voice_button: Button = touch_buttons.get("voice")
     if not is_instance_valid(voice_button):
         return
@@ -3008,6 +3041,28 @@ func _on_world_voice_state_changed(state: String, _message: String) -> void:
         "disconnected":
             voice_button.text = "🎙 إعادة الاتصال"
             voice_button.modulate = Color.WHITE
+
+func _on_remote_voice_speaking_changed(account_id: int, speaking: bool) -> void:
+    var remote: Node3D = remote_players.get(account_id)
+    if is_instance_valid(remote):
+        _set_voice_indicator(remote, speaking)
+
+func _set_voice_indicator(target: Node3D, speaking: bool) -> void:
+    if not is_instance_valid(target):
+        return
+    var indicator := target.get_node_or_null("VoiceSpeakingIndicator") as Label3D
+    if speaking and indicator == null:
+        indicator = Label3D.new()
+        indicator.name = "VoiceSpeakingIndicator"
+        indicator.text = "● يتحدث"
+        indicator.position = Vector3(0, 3.15, 0)
+        indicator.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+        indicator.font_size = 36
+        indicator.outline_size = 8
+        indicator.modulate = Color(1.0, 0.82, 0.1)
+        target.add_child(indicator)
+    if is_instance_valid(indicator):
+        indicator.visible = speaking
 
 func _toggle_headlights() -> void:
     var new_state := false
@@ -5049,9 +5104,51 @@ func _on_live_player_avatar(account_id: int, avatar: Dictionary) -> void:
         add_child(remote)
         remote_players[account_id] = remote
     remote.set_meta("avatar", avatar.duplicate(true))
+    _update_remote_nameplate(remote, avatar)
     var visual := remote.get_node_or_null("CharacterVisual")
     if visual and visual.has_method("apply_network_appearance"):
         visual.call("apply_network_appearance", avatar)
+
+func _update_remote_nameplate(remote: Node3D, metadata: Dictionary) -> void:
+    if not is_instance_valid(remote):
+        return
+    var player_label := remote.get_node_or_null("PlayerNameplate") as Label3D
+    if player_label == null:
+        player_label = Label3D.new()
+        player_label.name = "PlayerNameplate"
+        player_label.position = Vector3(0, 3.55, 0)
+        player_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+        player_label.font_size = 30
+        player_label.outline_size = 7
+        remote.add_child(player_label)
+    var display_name := str(metadata.get("display_name", "")).strip_edges()
+    player_label.text = display_name if not display_name.is_empty() else "لاعب"
+    player_label.modulate = Color("#22C55E") if bool(metadata.get("is_friend", false)) else Color("#FFFFFF")
+
+    var gang_label := remote.get_node_or_null("GangNameplate") as Label3D
+    var gang_name := str(metadata.get("gang_name", "")).strip_edges()
+    if gang_name.is_empty():
+        if is_instance_valid(gang_label):
+            gang_label.visible = false
+        return
+    if gang_label == null:
+        gang_label = Label3D.new()
+        gang_label.name = "GangNameplate"
+        gang_label.position = Vector3(0, 3.12, 0)
+        gang_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+        gang_label.font_size = 23
+        gang_label.outline_size = 6
+        remote.add_child(gang_label)
+    gang_label.text = gang_name
+    var relation := str(metadata.get("gang_relation", "neutral")).to_lower()
+    match relation:
+        "allied", "ally", "alliance":
+            gang_label.modulate = Color("#3B82F6")
+        "enemy", "hostile":
+            gang_label.modulate = Color("#EF4444")
+        _:
+            gang_label.modulate = Color("#F59E0B")
+    gang_label.visible = true
 
 func _update_remote_players(delta: float) -> void:
     var now := Time.get_ticks_msec() / 1000.0
@@ -5234,13 +5331,29 @@ func _rotate_camera(delta_pos: Vector2) -> void:
         camera.rotation.x = clampf(camera.rotation.x - delta_pos.y * 0.003, -0.5, 0.25)
 
 func _notification(what: int) -> void:
-    if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:
-        if is_instance_valid(player):
-            var save_target: Node3D = vehicle if in_vehicle and is_instance_valid(vehicle) else player
-            GameCore.profile.last_spawn = [save_target.global_position.x, save_target.global_position.y, save_target.global_position.z]
-            if not ApiClient.access_token.is_empty():
-                ApiClient.save_player_position(save_target.global_position, save_target.rotation.y)
-        GameCore.save_local()
+    var input_focus_lost := (
+        what == NOTIFICATION_WM_WINDOW_FOCUS_OUT
+        or what == NOTIFICATION_APPLICATION_FOCUS_OUT
+        or what == NOTIFICATION_APPLICATION_PAUSED
+        or what == NOTIFICATION_WM_CLOSE_REQUEST
+    )
+    if input_focus_lost:
+        # A touch button may not emit button_up when Android backgrounds the app
+        # or the window loses focus. Always release both voice channels.
+        VoiceInterviewSystem.set_world_push_to_talk(false)
+        VoiceInterviewSystem.set_radio_push_to_talk(false)
+        for action in ["voice", "radio"]:
+            var held_button: Button = touch_buttons.get(action)
+            if is_instance_valid(held_button):
+                held_button.text = "🎙 اضغط للتحدث" if action == "voice" else "📻 اضغط للإرسال"
+                held_button.modulate = Color.WHITE
+        if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:
+            if is_instance_valid(player):
+                var save_target: Node3D = vehicle if in_vehicle and is_instance_valid(vehicle) else player
+                GameCore.profile.last_spawn = [save_target.global_position.x, save_target.global_position.y, save_target.global_position.z]
+                if not ApiClient.access_token.is_empty():
+                    ApiClient.save_player_position(save_target.global_position, save_target.rotation.y)
+            GameCore.save_local()
 
 
 func _police_window(title_text: String, size: Vector2i = Vector2i(500, 540)) -> Dictionary:
