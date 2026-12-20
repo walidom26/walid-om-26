@@ -2767,14 +2767,19 @@ def review_faction_application(application_id: int, data: FactionReviewIn, actor
 
 
 @app.post("/chat/messages")
-async def send_chat_message(data: ChatIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+async def send_chat_message(data: ChatIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
     channel_aliases = {"admin": "staff", "trade": "buy_sell"}
     channel = channel_aliases.get(data.channel, data.channel)
     allowed_channels = {"general", "faction", "gang", "nearby", "buy_sell", "private", "staff", "emergency"}
-    if channel not in allowed_channels: raise HTTPException(400, "Unknown chat channel")
+    if channel not in allowed_channels:
+        raise HTTPException(400, "Unknown chat channel")
     now = int(time.time())
-    mute = db.scalar(select(Punishment).where(Punishment.target_account_id == account.id, Punishment.action == "mute", Punishment.active == True))
-    if mute and (mute.expires_at == 0 or mute.expires_at > now): raise HTTPException(403, "You are muted")
+    mute = db.scalar(select(Punishment).where(
+        Punishment.target_account_id == account.id,
+        Punishment.action == "mute", Punishment.active == True
+    ))
+    if mute and (mute.expires_at == 0 or mute.expires_at > now):
+        raise HTTPException(403, "You are muted")
     membership = db.get(FactionMembership, account.id)
     gang = _chat_gang_membership(db, account.id)
     if channel in {"faction", "gang", "emergency", "staff"} and not _chat_channel_access(channel, account, membership, gang, db):
@@ -2782,9 +2787,9 @@ async def send_chat_message(data: ChatIn, account: Account = Depends(current_acc
     if channel in {"general", "nearby"} and not db.get(PlayerState, account.id):
         raise HTTPException(409, "Enter the world before using proximity chat")
     if channel == "private":
-        recipient = db.get(Account, data.recipient_account_id) if data.recipient_account_id else None
-        if not recipient or recipient.server_id != account.server_id:
-            raise HTTPException(404, "Private recipient not found on this game server")
+        recipient = db.scalar(select(Account).where(Account.id == data.recipient_account_id, Account.server_id == account.server_id))
+        if not recipient:
+            raise HTTPException(404, "Private recipient not found on this server")
         if friend_is_blocked(db, account.id, data.recipient_account_id):
             raise HTTPException(403, "Private chat is blocked between these accounts")
         if not friend_is_accepted(db, account.id, data.recipient_account_id):
@@ -2801,7 +2806,9 @@ async def send_chat_message(data: ChatIn, account: Account = Depends(current_acc
             if remaining > 0:
                 raise HTTPException(429, "Trade chat cooldown: wait " + str(remaining) + " seconds")
     row = ChatMessage(sender_account_id=account.id, recipient_account_id=data.recipient_account_id, channel=channel, message=data.message.strip())
-    db.add(row); db.commit(); db.refresh(row)
+    db.add(row)
+    db.commit()
+    db.refresh(row)
     profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
     faction_id = _chat_faction_key(membership.faction_id) if membership else "civilian"
     faction_tag = {"police":"🚔","army":"🪖","ems":"⛑️","republican_guard":"🛡️"}.get(faction_id, "")
@@ -2822,30 +2829,39 @@ async def send_chat_message(data: ChatIn, account: Account = Depends(current_acc
             origin = origin_entry.get("state")
             def nearby_recipient(_aid, entry):
                 other = entry.get("state")
-                return bool(origin and other
-                    and (origin["x"] - other["x"]) ** 2 + (origin["z"] - other["z"]) ** 2 <= 100.0
-                    and abs(origin["y"] - other["y"]) <= 4.0)
+                return bool(origin and other and
+                    (origin["x"] - other["x"]) ** 2 + (origin["z"] - other["z"]) ** 2 <= 100.0 and
+                    abs(origin["y"] - other["y"]) <= 4.0)
             await live_world.broadcast(room, account.id, event, predicate=nearby_recipient)
         elif channel == "private":
             destination = live_world.by_account.get(data.recipient_account_id or 0)
             if destination:
                 await live_world.send(destination[1], event)
         elif channel == "faction":
-            permitted = set(db.scalars(select(FactionMembership.account_id).where(FactionMembership.faction_id == membership.faction_id)).all())
+            permitted = set(db.scalars(select(FactionMembership.account_id).where(
+                FactionMembership.faction_id == membership.faction_id
+            )).all())
             await live_world.broadcast(room, account.id, event, predicate=lambda aid, _entry: aid in permitted)
         elif channel == "gang":
-            permitted = set(db.scalars(text("SELECT account_id FROM v24_gang_members WHERE gang_id=:gid AND active=TRUE"), {"gid":int(gang["gang_id"])}).all())
+            permitted = set(db.scalars(text(
+                "SELECT account_id FROM v24_gang_members WHERE account_id=:aid AND active=TRUE AND gang_id=:gid"
+            ), {"aid": account.id, "gid": int(gang["gang_id"])}).all())
             await live_world.broadcast(room, account.id, event, predicate=lambda aid, _entry: aid in permitted)
         elif channel == "emergency":
-            permitted = set(db.scalars(select(FactionMembership.account_id).where(FactionMembership.faction_id.in_(["police","army","ems","republican_guard"]))).all())
+            permitted = set(db.scalars(select(FactionMembership.account_id).where(
+                FactionMembership.faction_id.in_(["police","army","ems","republican_guard"])
+            )).all())
             await live_world.broadcast(room, account.id, event, predicate=lambda aid, _entry: aid in permitted)
         elif channel == "staff":
-            permitted = set(db.scalars(select(Account.id).where(Account.role.in_(["helper","moderator","admin","administrator","senior_admin","head_admin","owner"]))).all())
+            permitted = set(db.scalars(select(Account.id).where(
+                Account.role.in_(["helper","moderator","admin","administrator","senior_admin","head_admin","owner"])
+            )).all())
             await live_world.broadcast(room, account.id, event, predicate=lambda aid, _entry: aid in permitted)
         else:
             await live_world.broadcast_server(account.server_id, event)
         await live_world.send(sender_ws, event)
     return {"success":True,"message_id":row.id,"channel":channel,"created_at":row.created_at.isoformat()}
+
 
 @app.get("/chat/messages")
 def get_chat_messages(channel: str = "general", account: Account = Depends(current_account), db: Session = Depends(db_dep)):
@@ -3041,13 +3057,27 @@ def friend_card_payload(account_id: int, db: Session, relationship: Friendship) 
 
 
 @app.post("/friends/request")
-def friend_request(data: FriendIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    target = db.get(Account, data.account_id)
-    if data.account_id == account.id or not target or str(target.server_id) != str(account.server_id):
+def friend_request(data: FriendIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
+    if data.account_id == account.id:
+        raise HTTPException(400, "Invalid friend account or server")
+    low_id, high_id = sorted((int(account.id), int(data.account_id)))
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:lock_key))"), {
+            "lock_key": f"wise_city_friend:{account.server_id}:{low_id}:{high_id}"
+        })
+    locked_accounts = db.scalars(select(Account).where(
+        Account.id.in_([low_id, high_id]),
+        Account.server_id == account.server_id
+    ).order_by(Account.id).with_for_update()).all()
+    target = next((row for row in locked_accounts if row.id == data.account_id), None)
+    if not target or len(locked_accounts) != 2:
         raise HTTPException(400, "Invalid friend account or server")
     if friend_is_blocked(db, account.id, data.account_id):
         raise HTTPException(403, "Friend requests are blocked between these accounts")
-    existing = db.scalar(select(Friendship).where(((Friendship.requester_id == account.id) & (Friendship.addressee_id == data.account_id)) | ((Friendship.requester_id == data.account_id) & (Friendship.addressee_id == account.id))))
+    existing = db.scalar(select(Friendship).where(
+        ((Friendship.requester_id == account.id) & (Friendship.addressee_id == data.account_id))
+        | ((Friendship.requester_id == data.account_id) & (Friendship.addressee_id == account.id))
+    ).with_for_update())
     if existing:
         if existing.status == "rejected":
             existing.requester_id, existing.addressee_id, existing.status = account.id, data.account_id, "pending"
@@ -3061,15 +3091,17 @@ def friend_request(data: FriendIn, account: Account = Depends(current_account), 
 
 @app.get("/friends")
 def friends(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    server_account_ids = select(Account.id).where(Account.server_id == account.server_id)
     rows = db.scalars(select(Friendship).where(
         ((Friendship.requester_id == account.id) | (Friendship.addressee_id == account.id)) &
-        (Friendship.status.in_(["pending", "accepted"]))
+        (Friendship.status.in_(["pending", "accepted"])) &
+        Friendship.addressee_id.in_(server_account_ids) &
+        Friendship.requester_id.in_(server_account_ids)
     ).order_by(Friendship.id.desc()).limit(100)).all()
     result = []
     for row in rows:
         target_id = row.addressee_id if row.requester_id == account.id else row.requester_id
-        target = db.get(Account, target_id)
-        if not target or str(target.server_id) != str(account.server_id) or friend_is_blocked(db, account.id, target_id):
+        if friend_is_blocked(db, account.id, target_id):
             continue
         result.append(friend_card_payload(account.id, db, row))
     return result
@@ -3096,8 +3128,10 @@ def blocked_friends(account: Account = Depends(current_account), db: Session = D
 
 
 @app.patch("/friends/{request_id}")
-def friend_review(request_id: int, data: FriendReviewIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    row = db.get(Friendship, request_id)
+def friend_review(request_id: int, data: FriendReviewIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
+    row = db.scalar(select(Friendship).join(
+        Account, Account.id == Friendship.requester_id
+    ).where(Friendship.id==request_id,Account.server_id==account.server_id).with_for_update())
     if not row or row.addressee_id != account.id or row.status != "pending":
         raise HTTPException(404, "Incoming request not found")
     if friend_is_blocked(db, account.id, row.requester_id):
@@ -5994,18 +6028,25 @@ def v22_set_door(property_id:int,data:V22DoorIn,account:Account=Depends(current_
 
 @app.get("/v22/properties/{property_id}/doors")
 def v22_list_doors(property_id:int,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
-    prop=db.get(OwnedProperty,property_id)
-    if not prop: raise HTTPException(404,"Property not found")
+    prop=db.scalar(select(OwnedProperty).join(Account,Account.id==OwnedProperty.owner_account_id).where(
+        OwnedProperty.id==property_id,Account.server_id == account.server_id))
+    if not prop: raise HTTPException(404,"Property not found on this server")
     facility=db.execute(text("SELECT gang_id,status,owner_id FROM v84_property_gang_facilities WHERE property_id=:property"),
         {"property":property_id}).mappings().first()
     if facility and facility["status"]=="active":
         permitted=int(prop.owner_account_id)==int(facility["owner_id"]) and db.execute(text("""SELECT 1 FROM v24_gang_members actor
             JOIN v24_gang_members owner ON owner.gang_id=actor.gang_id
+            JOIN accounts actor_account ON actor_account.id=actor.account_id
+            JOIN accounts owner_account ON owner_account.id=owner.account_id
             WHERE actor.gang_id=:gang AND actor.account_id=:actor AND actor.active=1
-            AND owner.account_id=:owner AND owner.active=1 LIMIT 1"""),
-            {"gang":facility["gang_id"],"actor":account.id,"owner":facility["owner_id"]}).first()
+            AND owner.account_id=:owner AND owner.active=1
+            AND actor_account.server_id=:server AND owner_account.server_id=:server LIMIT 1"""),
+            {"gang":facility["gang_id"],"actor":account.id,"owner":facility["owner_id"],"server":account.server_id}).first()
     else:
-        permitted=prop.owner_account_id==account.id or db.scalar(select(PropertyAccess).where(PropertyAccess.property_id==property_id,PropertyAccess.account_id==account.id))
+        permitted=prop.owner_account_id==account.id or db.scalar(select(PropertyAccess).join(
+            Account,Account.id==PropertyAccess.account_id).where(
+            PropertyAccess.property_id==property_id,PropertyAccess.account_id==account.id,
+            Account.server_id == account.server_id))
     if not permitted: raise HTTPException(403,"Property access denied")
     rows=db.scalars(select(V22PropertyDoor).where(V22PropertyDoor.property_id==property_id)).all()
     return [{"door_key":r.door_key,"locked":r.locked} for r in rows]
