@@ -94,6 +94,18 @@ def test_law_enforcement_rank_thresholds_match_quick_action_rules():
     assert 'ApiClient.threaten_rp_player(target_id)' in GAME
 
 
+def test_legacy_gang_invites_do_not_grant_member_rank_invite_authority():
+    invite_start = BACKEND.index("async def rp_gang_invite")
+    invite_end = BACKEND.index('@app.get("/rp/gang-invites/pending")', invite_start)
+    invite_route = BACKEND[invite_start:invite_end]
+    assert 'if gang_rank not in {11, 12, 13}:' in invite_route
+    respond_start = BACKEND.index("async def rp_gang_invite_respond")
+    respond_end = BACKEND.index('@app.get("/rp/gang-profile")', respond_start)
+    respond_route = BACKEND[respond_start:respond_end]
+    assert 'str(inviter["rank"]) not in {"officer", "deputy", "leader"}' in respond_route
+    assert 'str(inviter["rank"]) not in {"member", "officer", "deputy", "leader"}' not in respond_route
+
+
 def test_quick_actions_reject_cross_server_targets_even_when_room_ids_match():
     assert "def _nearby(actor_id: int, target_id: int, radius: float = 12.0, db=None):" in BACKEND
     assert "actor_account = db.get(Account, actor_id)" in BACKEND
