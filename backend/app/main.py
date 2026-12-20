@@ -4843,7 +4843,7 @@ def rp_nearby_players(account: Account = Depends(current_account), db: Session =
 
 @app.post("/police/restraints")
 async def police_restraints(data: RestraintIn, actor: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    member = _require_law_enforcement(actor, db)
+    member = _require_law_enforcement(actor, db, minimum_public_rank=1)
     target, profile = _target_profile(db, data.target_account_id)
     _require_nearby_live_target(actor.id, target.id)
     if target.id == actor.id:
