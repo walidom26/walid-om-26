@@ -10,7 +10,7 @@ from app.v56_weekly_race_schedule import (
 )
 
 
-def test_friday_only_race_uses_game_clock_and_one_hundred_player_capacity():
+def test_tuesday_and_friday_races_use_game_clock_and_one_hundred_player_capacity():
     tuesday = weekly_race_schedule(datetime(2026, 12, 15, 18, 50, tzinfo=timezone.utc))
     friday = weekly_race_schedule(datetime(2026, 12, 18, 18, 50, tzinfo=timezone.utc))
     assert datetime.fromisoformat(tuesday["race_start"]).weekday() == 4
