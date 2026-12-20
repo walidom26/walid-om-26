@@ -6,7 +6,7 @@ os.environ["DATABASE_URL"] = "sqlite:///" + str(Path(_tmp.name) / "test.db")
 os.environ["JWT_SECRET"] = "test-only-secret-not-for-production-000000000000"
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from app.main import app, SessionLocal, Account
+from app.main import app, SessionLocal, Account, PlayerState
 
 client = TestClient(app)
 assert client.get('/health').status_code == 200
@@ -85,6 +85,9 @@ with client.websocket_connect('/ws/world/main?token='+player_token) as ws:
     assert ws.receive_json()['type'] == 'welcome'
     banned = client.post('/admin/actions', headers={"Authorization":"Bearer "+owner_token}, json={"target_account_id":player_id,"action":"ban","reason":"test ban","duration_seconds":300})
     assert banned.status_code == 200
+    action_log = ws.receive_json()
+    assert action_log['type'] == 'chat_message' and action_log['channel'] == 'general'
+    assert 'حظر' in action_log['message']
     notice = ws.receive_json()
     assert notice['type'] == 'admin_notice' and notice['action'] == 'ban'
 assert client.get('/me', headers={"Authorization":"Bearer "+player_token}).status_code == 403
@@ -93,8 +96,20 @@ assert client.get('/me', headers={"Authorization":"Bearer "+player_token}).statu
 print('PASS: ban enforcement, live moderation notification, and unban restoration')
 # Chat channels respect server-side mute and faction permissions
 client.post('/admin/actions', headers={"Authorization":"Bearer "+owner_token}, json={"target_account_id":player_id,"action":"unmute","reason":"prepare chat test"})
+with SessionLocal() as db:
+    # WebSocket joins may already have created authoritative player rows.
+    # Upsert positions instead of inserting duplicate primary keys.
+    for account_id, x in ((player_id, 0.0), (owner_id, 5.0)):
+        state = db.get(PlayerState, account_id)
+        if state is None:
+            state = PlayerState(account_id=account_id, x=x, y=0.15, z=8.0)
+            db.add(state)
+        else:
+            state.x, state.y, state.z = x, 0.15, 8.0
+    db.commit()
 assert client.post('/chat/messages', headers={"Authorization":"Bearer "+player_token}, json={"channel":"general","message":"Hello city"}).status_code == 200
-assert len(client.get('/chat/messages?channel=general', headers={"Authorization":"Bearer "+owner_token}).json()) >= 1
+general_history = client.get('/chat/messages?channel=general', headers={"Authorization":"Bearer "+owner_token})
+assert general_history.status_code == 200 and any(item["message"] == "Hello city" for item in general_history.json()["items"])
 assert client.post('/admin/actions', headers={"Authorization":"Bearer "+owner_token}, json={"target_account_id":player_id,"action":"mute","reason":"chat moderation","duration_seconds":300}).status_code == 200
 assert client.post('/chat/messages', headers={"Authorization":"Bearer "+player_token}, json={"channel":"general","message":"Muted message"}).status_code == 403
 assert client.post('/admin/actions', headers={"Authorization":"Bearer "+owner_token}, json={"target_account_id":player_id,"action":"unmute","reason":"mute lifted"}).status_code == 200
