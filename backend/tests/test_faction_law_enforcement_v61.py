@@ -74,12 +74,17 @@ class FactionLawEnforcementV61Tests(unittest.TestCase):
         self.assertIn("world_protocol_notice.connect(_on_world_protocol_notice)", main)
         self.assertIn("تم تقييد شخصيتك بالأصفاد", main)
 
-    def test_guard_custody_enforces_two_hour_minimum(self):
-        self.assertIn('member.faction_id == "republican_guard" and data.duration_minutes < 120', BACKEND)
-        self.assertIn('Republican Guard minimum custody is 120 minutes', BACKEND)
+    def test_guard_custody_and_fines_are_exactly_double_police(self):
+        self.assertIn("GUARD_PUNISHMENT_MULTIPLIER = 2", BACKEND)
+        self.assertIn("GUARD_CUSTODY_OPTIONS_MINUTES = tuple(value * GUARD_PUNISHMENT_MULTIPLIER for value in POLICE_CUSTODY_OPTIONS_MINUTES)", BACKEND)
+        self.assertIn("data.duration_minutes not in GUARD_CUSTODY_OPTIONS_MINUTES", BACKEND)
+        self.assertIn("assessed_amount = data.amount * (GUARD_PUNISHMENT_MULTIPLIER if action_faction == \"republican_guard\" else 1)", BACKEND)
+        self.assertIn('"multiplier": GUARD_PUNISHMENT_MULTIPLIER', BACKEND)
         main = (ROOT / "scripts" / "main.gd").read_text(encoding="utf-8")
-        self.assertIn('duration.min_value = 120', main)
-        self.assertIn('duration.value = 120', main)
+        self.assertIn('duration.add_item("10 دقائق", 10)', main)
+        self.assertIn('duration.add_item("20 دقيقة", 20)', main)
+        self.assertIn('duration.add_item("40 دقيقة", 40)', main)
+        self.assertIn("10 أو 20 أو 40 دقيقة", main)
 
     def test_guard_rank_five_can_issue_audited_fines(self):
         self.assertIn('member.faction_id == "republican_guard"', BACKEND)
