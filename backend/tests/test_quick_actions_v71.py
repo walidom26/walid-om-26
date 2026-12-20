@@ -25,12 +25,16 @@ def test_document_requests_are_consent_gated_and_limited_to_official_factions():
     assert 'documents["weapon_permit"]' in BACKEND
 
 
-def test_direct_faction_invites_require_public_rank_ten_or_higher_and_acceptance():
+def test_faction_invite_acceptance_requires_v65_recruitment_and_never_creates_membership():
     assert '@app.post("/rp/faction-invites")' in BACKEND
     assert '@app.post("/rp/faction-invites/{invite_id}/respond")' in BACKEND
     assert 'if senior and int(member.rank or 0) < 11:' in BACKEND
-    assert 'row.status = "accepted" if data.accepted else "declined"' in BACKEND
-    assert 'FactionMembership(account_id=account.id, faction_id=row.faction_id, rank=1, on_duty=False)' in BACKEND
+    response = BACKEND[BACKEND.index('async def rp_faction_invite_respond'):BACKEND.index('@app.post("/rp/medical-sales")')]
+    assert 'row.status = "accepted" if data.accepted else "declined"' in response
+    assert 'requires_recruitment' in response
+    assert 'sign_at_recruitment_desk_and_complete_voice_interview' in response
+    assert 'FactionMembership(' not in response
+    assert 'passed_voice_interview' not in response
     assert '"invite_faction", 11' in MENU
 
 
