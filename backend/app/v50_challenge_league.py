@@ -160,7 +160,9 @@ def register_v50(app, engine, SessionLocal, current_account, admin_account, Prof
                 raise HTTPException(409, "لا يوجد تسجيل نشط لهذه الفعالية")
             if event_id == "city_sprint":
                 local_now = datetime.fromtimestamp(int(time.time()), timezone.utc).astimezone(GAME_TIMEZONE)
-                if local_now.weekday() in RACE_WEEKDAYS and local_now.hour >= RACE_HOUR:
+                joined_local = datetime.fromtimestamp(int(registration.joined_at), timezone.utc).astimezone(GAME_TIMEZONE)
+                race_start = joined_local.replace(hour=RACE_HOUR, minute=0, second=0, microsecond=0)
+                if local_now >= race_start:
                     raise HTTPException(409, "لا يمكن إلغاء التسجيل بعد انطلاق موعد السباق")
             changed = db.execute(update(ChallengeRegistration).where(
                 ChallengeRegistration.id == registration.id,
