@@ -4,7 +4,7 @@ os.environ['DATABASE_URL'] = 'sqlite:///' + dbpath
 os.environ['JWT_SECRET'] = 'test-secret-v15-only'
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from app.main import app, SessionLocal, Profile, PhoneMessage, TradeListing, Achievement
+from app.main import app, SessionLocal, Profile, PhoneMessage, TradeListing, Achievement, Friendship
 c=TestClient(app)
 def register(email,name):
  r=c.post('/auth/register',json={'email':email,'password':'StrongPass123!','display_name':name}); assert r.status_code==200,r.text
@@ -15,7 +15,9 @@ b, bid=register('v15b@example.com','PlayerB')
 admin, admin_id=register('v15admin@example.com','AdminV15')
 with SessionLocal() as db:
     from app.main import Account
-    db.get(Account,admin_id).role='owner'; db.commit()
+    db.get(Account,admin_id).role='owner'
+    db.add(Friendship(requester_id=aid, addressee_id=bid, status='accepted'))
+    db.commit()
 # Private phone messages: only sender/recipient can see; only recipient can mark read.
 r=c.post('/phone/messages',headers=h(a),json={'recipient_account_id':bid,'message':'Meet at the city hall.'}); assert r.status_code==200,r.text
 mid=r.json()['message_id']
