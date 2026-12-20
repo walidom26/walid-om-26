@@ -120,12 +120,16 @@ static func build_palace(root: Node3D, offset: Vector3) -> Array[Dictionary]:
 static func _marker(root:Node3D,points:Array[Dictionary],pos:Vector3,title:String,action:String)->void:
     var faction_id := "" if action == "exit" else "republican_guard"
     var permission_key := "guard_site"
-    var minimum_rank := 1
+    var minimum_rank := 0
     match action:
         "access", "palace_permit":
             permission_key = "guard_checkpoint"; minimum_rank = 2
         "vehicles":
             permission_key = "guard_vehicle"; minimum_rank = 3
+        "missions":
+            permission_key = "guard_site"; minimum_rank = 3
+        "records":
+            permission_key = "guard_site"; minimum_rank = 5
         "permits":
             permission_key = "guard_checkpoint"; minimum_rank = 4
         "civilian_prison", "government_prison":
