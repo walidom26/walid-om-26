@@ -12,7 +12,7 @@ from sqlalchemy import text
 def install(engine):
     statements = [
     """CREATE TABLE IF NOT EXISTS v24_gangs (id INTEGER PRIMARY KEY AUTOINCREMENT, name VARCHAR(48) UNIQUE NOT NULL, tag VARCHAR(8) UNIQUE NOT NULL, owner_account_id INTEGER NOT NULL, headquarters_key VARCHAR(48) NOT NULL DEFAULT 'safehouse_1', treasury INTEGER NOT NULL DEFAULT 0, reputation INTEGER NOT NULL DEFAULT 0, level INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL)""",
-    """CREATE TABLE IF NOT EXISTS v24_gang_members (gang_id INTEGER NOT NULL, account_id INTEGER PRIMARY KEY, rank VARCHAR(24) NOT NULL DEFAULT 'member', joined_at INTEGER NOT NULL, active INTEGER NOT NULL DEFAULT 1)""",
+    """CREATE TABLE IF NOT EXISTS v24_gang_members (gang_id INTEGER NOT NULL, account_id INTEGER PRIMARY KEY, rank VARCHAR(24) NOT NULL DEFAULT 'member', joined_at INTEGER NOT NULL, active INTEGER NOT NULL DEFAULT 1, membership_generation INTEGER NOT NULL DEFAULT 0)""",
     """CREATE TABLE IF NOT EXISTS v24_gang_invites (id INTEGER PRIMARY KEY AUTOINCREMENT, gang_id INTEGER NOT NULL, inviter_id INTEGER NOT NULL, invitee_id INTEGER NOT NULL, status VARCHAR(16) NOT NULL DEFAULT 'pending', expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL)""",
     """CREATE TABLE IF NOT EXISTS v24_gang_ledger (id INTEGER PRIMARY KEY AUTOINCREMENT, gang_id INTEGER NOT NULL, account_id INTEGER NOT NULL, delta INTEGER NOT NULL, reason VARCHAR(180) NOT NULL, created_at INTEGER NOT NULL)""",
     """CREATE TABLE IF NOT EXISTS v24_gang_missions (id INTEGER PRIMARY KEY AUTOINCREMENT, gang_id INTEGER NOT NULL, actor_id INTEGER NOT NULL, mission_key VARCHAR(48) NOT NULL, risk INTEGER NOT NULL, reward INTEGER NOT NULL, status VARCHAR(16) NOT NULL DEFAULT 'completed', created_at INTEGER NOT NULL)""",
@@ -31,6 +31,9 @@ def install(engine):
     ]
     with engine.begin() as conn:
         for statement in statements: conn.execute(text(statement))
+        member_columns = {column["name"] for column in inspect(conn).get_columns("v24_gang_members")}
+        if "membership_generation" not in member_columns:
+            conn.execute(text("ALTER TABLE v24_gang_members ADD COLUMN membership_generation INTEGER NOT NULL DEFAULT 0"))
 
 
 def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction, CourtCase, EvidenceRecord, current_account, db_dep, admin_account):
