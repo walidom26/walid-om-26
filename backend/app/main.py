@@ -2767,8 +2767,7 @@ def review_faction_application(application_id: int, data: FactionReviewIn, actor
     return {"success":True,"status":row.status}
 
 
-@app.post("/chat/messages")
-async def _chat_is_staff(account: Account, db: Session) -> bool:
+def _chat_is_staff(account: Account, db: Session) -> bool:
     return str(account.role or "").lower() in {"helper", "moderator", "admin", "administrator", "senior_admin", "head_admin", "owner"}
 
 
@@ -2816,6 +2815,7 @@ def _chat_row_value(row, key: str):
         return getattr(row, key, None)
 
 
+@app.post("/chat/messages")
 async def send_chat_message(data: ChatIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
     channel_aliases = {"admin": "staff", "trade": "buy_sell"}
     channel = channel_aliases.get(data.channel, data.channel)
