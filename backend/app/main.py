@@ -1570,7 +1570,7 @@ def ticket_messages(ticket_id: int, account: Account = Depends(current_account),
 
 @app.post("/support/tickets/{ticket_id}/messages")
 def reply_ticket(ticket_id: int, data: TicketReplyIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
-    ticket = db.scalar(select(SupportTicket).join(Account, Account.id == SupportTicket.account_id).where(SupportTicket.id == ticket_id, Account.server_id==account.server_id).with_for_update())
+    ticket = db.scalar(select(SupportTicket).join(Account, Account.id == SupportTicket.account_id).where(SupportTicket.id == ticket_id, Account.server_id == account.server_id).with_for_update())
     is_admin = account.role in ("owner", "administrator", "senior_admin")
     if not ticket or (ticket.account_id != account.id and not is_admin):
         raise HTTPException(404, "Ticket not found")
@@ -2701,6 +2701,7 @@ def shop_buy(data: PurchaseIn, account: Account = Depends(current_account), db: 
     if data.item_id not in ITEM_CATALOG: raise HTTPException(404, "Item not found")
     name, price = ITEM_CATALOG[data.item_id]
     profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
+    if not profile: raise HTTPException(404, "Profile missing")
     if profile.cash < price: raise HTTPException(400, "Insufficient cash")
     item = db.scalar(select(PlayerItem).where(PlayerItem.account_id == account.id, PlayerItem.item_id == data.item_id).with_for_update())
     if item is None: item = PlayerItem(account_id=account.id, item_id=data.item_id, quantity=0); db.add(item)
@@ -2787,7 +2788,7 @@ async def send_chat_message(data: ChatIn, account: Account = Depends(current_acc
             Account.server_id == account.server_id
         ))
         if not recipient or recipient.server_id != account.server_id:
-            raise HTTPException(404, "Private recipient not found on this game server")
+            raise HTTPException(404, "Private recipient not found on this server")
         if friend_is_blocked(db, account.id, data.recipient_account_id):
             raise HTTPException(403, "Private chat is blocked between these accounts")
         if not friend_is_accepted(db, account.id, data.recipient_account_id):
@@ -3118,7 +3119,7 @@ def blocked_friends(account: Account = Depends(current_account), db: Session = D
 
 @app.patch("/friends/{request_id}")
 def friend_review(request_id: int, data: FriendReviewIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
-    row = db.scalar(select(Friendship).join(Account, Account.id == Friendship.requester_id).where(Friendship.id==request_id,Account.server_id == account.server_id).with_for_update())
+    row = db.scalar(select(Friendship).join(Account, Account.id==Friendship.requester_id).where(Friendship.id==request_id,Account.server_id==account.server_id).with_for_update())
     if not row or row.addressee_id != account.id or row.status != "pending":
         raise HTTPException(404, "Incoming request not found")
     if friend_is_blocked(db, account.id, row.requester_id):
