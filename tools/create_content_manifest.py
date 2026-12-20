@@ -8,8 +8,10 @@ and verifies each part, then reconstructs and mounts the original PCK.
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
+import subprocess
 from pathlib import Path
 
 CHUNK_BYTES_DEFAULT = 700 * 1024 * 1024
@@ -24,7 +26,8 @@ def sha256_file(path: Path) -> str:
 
 
 def build_manifest(pck: Path, output_dir: Path, repository: str, release_tag: str,
-                   game_version: str, chunk_bytes: int = CHUNK_BYTES_DEFAULT) -> dict:
+                   game_version: str, signing_key: Path,
+                   chunk_bytes: int = CHUNK_BYTES_DEFAULT) -> dict:
     if not pck.is_file() or pck.stat().st_size <= 0:
         raise ValueError(f"Content PCK is missing or empty: {pck}")
     if chunk_bytes <= 0 or chunk_bytes >= 2 * 1024 * 1024 * 1024:
@@ -75,6 +78,24 @@ def build_manifest(pck: Path, output_dir: Path, repository: str, release_tag: st
             "chunks": chunks,
         }],
     }
+    # Sign the exact compact UTF-8 JSON payload that the Godot client verifies.
+    # Keep insertion order identical to the manifest object and reject missing
+    # keys: publishing an unsigned manifest would be unusable by the fail-closed client.
+    if not signing_key.is_file() or signing_key.stat().st_size <= 0:
+        raise ValueError(f"Manifest signing private key is missing: {signing_key}")
+    payload = json.dumps(manifest, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    signed = subprocess.run(
+        ["openssl", "dgst", "-sha256", "-sign", str(signing_key), "-binary"],
+        input=payload, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
+    )
+    if signed.returncode != 0 or not signed.stdout:
+        raise RuntimeError(f"RSA manifest signing failed: {signed.stderr.decode(errors='replace')}")
+    manifest["signature"] = {
+        "algorithm": "rsa-pkcs1v15-sha256",
+        "encoding": "base64",
+        "payload": base64.b64encode(payload).decode("ascii"),
+        "value": base64.b64encode(signed.stdout).decode("ascii"),
+    }
     manifest_path = output_dir / "wise-city-content-manifest.json"
     manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return manifest
@@ -88,9 +109,10 @@ def main() -> None:
     parser.add_argument("--release-tag", required=True)
     parser.add_argument("--game-version", required=True)
     parser.add_argument("--chunk-mib", type=int, default=700)
+    parser.add_argument("--signing-key", required=True, type=Path)
     args = parser.parse_args()
     manifest = build_manifest(args.pck, args.output_dir, args.repository, args.release_tag,
-                              args.game_version, args.chunk_mib * 1024 * 1024)
+                              args.game_version, args.signing_key, args.chunk_mib * 1024 * 1024)
     package = manifest["packages"][0]
     print(f"Package bytes: {package['size']}")
     print(f"Package SHA-256: {package['sha256']}")
