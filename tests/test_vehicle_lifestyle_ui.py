@@ -4,6 +4,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 MAIN = (ROOT / "scripts" / "main.gd").read_text(encoding="utf-8")
+BACKEND = (ROOT / "backend" / "app" / "main.py").read_text(encoding="utf-8")
 API = (ROOT / "scripts" / "systems" / "api_client.gd").read_text(encoding="utf-8")
 RACING = (ROOT / "scripts" / "systems" / "racing_dashboard.gd").read_text(encoding="utf-8")
 DEALERSHIP = (ROOT / "scripts" / "systems" / "vehicle_dealership_dashboard.gd").read_text(encoding="utf-8")
