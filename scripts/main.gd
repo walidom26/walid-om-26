@@ -1753,7 +1753,7 @@ func _show_rp_faction_invites(payload: Dictionary) -> void:
         if invite_id <= 0: continue
         var dialog := ConfirmationDialog.new()
         dialog.title = "دعوة انضمام إلى فصيل"
-        dialog.dialog_text = "دعوة رسمية للانضمام إلى: %s. قبول الدعوة ينشئ عضويتك برتبة البداية." % str(invite.get("faction_id", "فصيل"))
+        dialog.dialog_text = "دعوة لبدء إجراءات التوظيف في: %s. القبول لا يمنح عضوية مباشرة؛ يجب إكمال الجولة والمقابلة الصوتية أولاً." % str(invite.get("faction_id", "فصيل"))
         dialog.confirmed.connect(func(): ApiClient.respond_rp_faction_invite(invite_id, true))
         dialog.canceled.connect(func(): ApiClient.respond_rp_faction_invite(invite_id, false))
         add_child(dialog)
