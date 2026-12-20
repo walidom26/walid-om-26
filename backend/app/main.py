@@ -4921,7 +4921,7 @@ def police_update_wanted(data: WantedUpdateIn, actor: Account = Depends(current_
 
 @app.post("/police/custody")
 async def police_custody(data: CustodyIn, actor: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
-    member = _require_law_enforcement(actor, db)
+    member = _require_law_enforcement(actor, db, minimum_public_rank=2)
     target, profile = _target_profile(db, data.target_account_id)
     now = int(time.time())
     if target.id == actor.id:
