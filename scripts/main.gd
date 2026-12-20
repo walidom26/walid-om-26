@@ -152,6 +152,8 @@ var police_custody_roster_view := false
 var police_range_hits := 0
 var police_range_status_label: Label
 var army_hq_points: Array[Dictionary] = []
+var army_current_operation_id := 0
+var army_current_operation_next_stage := ""
 var army_hq_offset := Vector3.ZERO
 var army_hq_floor := 0
 var nearest_army_point := -1
@@ -2199,20 +2201,71 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             ApiClient.fetch_v22_job_state()
         "faction_apply": _online_feedback("تم إرسال طلب الانضمام للفصيل للإدارة.")
         "v27_faction_duty_start":
-            GameCore.profile.police_on_duty = true
+            GameCore.profile.faction_on_duty = true
+            if str(payload.get("faction_id", "")) == "police":
+                GameCore.profile.police_on_duty = true
             _refresh_player_uniform()
-            _online_feedback("تم تسجيل بدء الدوام الشرطي على الخادم وتحديث الزي.")
+            _online_feedback("تم تسجيل بدء دوام الفصيل على الخادم.")
+            ApiClient.fetch_v27_faction_duty_status()
         "v27_faction_duty_end":
-            GameCore.profile.police_on_duty = false
+            GameCore.profile.faction_on_duty = false
+            if str(payload.get("faction_id", "")) == "police":
+                GameCore.profile.police_on_duty = false
+            if bool(payload.get("vehicle_returned", false)):
+                _clear_faction_vehicle_after_server_return()
             _refresh_player_uniform()
-            _online_feedback("تم تسجيل نهاية الدوام الشرطي على الخادم وإخفاء تجهيزات الدوام.")
+            _online_feedback("تم إنهاء الدوام وإرجاع العهدة والمركبة تلقائياً حسب سجلات الخادم.")
+            ApiClient.fetch_v27_faction_duty_status()
+        "v27_faction_duty_status":
+            GameCore.profile.faction_on_duty = bool(payload.get("on_duty", false))
+            if str(payload.get("faction_id", "")).to_lower() == "police":
+                GameCore.profile.police_on_duty = bool(payload.get("on_duty", false))
+            _refresh_player_uniform()
+            _online_feedback("حالة الدوام: " + ("نشط" if bool(payload.get("on_duty", false)) else "منتهٍ") + " | مدة الحضور: " + str(int(payload.get("elapsed_seconds", 0))) + " ثانية.")
+        "faction_leave_request":
+            _online_feedback("تم إرسال طلب الإجازة إلى قيادة الفصيل.")
+            ApiClient.fetch_faction_leave_status()
+        "faction_leave_status":
+            GameCore.profile.faction_on_leave = bool(payload.get("on_leave", false))
+            if str(payload.get("faction_id", GameCore.profile.faction)).to_lower() == "police":
+                GameCore.profile.police_on_leave = bool(payload.get("on_leave", false))
+            GameCore.profile.leave_ends_at = int(payload.get("ends_at", 0)) if bool(payload.get("on_leave", false)) else 0
+            _refresh_player_uniform()
+            _online_feedback("حالة الإجازة: " + str(payload.get("status", "لا يوجد طلب")) + (" | إجازة سارية" if bool(payload.get("on_leave", false)) else ""))
+        "faction_leave_pending": _show_faction_leave_pending(payload)
+        "faction_leave_review":
+            _online_feedback("تم تسجيل قرار القيادة بشأن الإجازة.")
+            ApiClient.fetch_pending_faction_leaves()
         "v27_faction_tasks": _show_police_task_board(payload)
-        "v27_faction_task_claim": _online_feedback("تم حجز المهمة على الخادم. بعد تنفيذ RP سجّل تقريرها من واجهة المهام.")
+        "v27_faction_task_claim":
+            _online_feedback("تم حجز المهمة على الخادم. بعد تنفيذ RP سجّل تقريرها من واجهة المهام.")
+            ApiClient.fetch_v27_faction_tasks()
         "v27_faction_task_complete":
-            _online_feedback("تم حفظ تقرير إتمام المهمة واحتساب نقاط الشرطة المؤهلة على الخادم.")
+            _online_feedback("تم حفظ تقرير إتمام المهمة واحتساب نقاط الخدمة للفصيل على الخادم.")
             ApiClient.fetch_v27_faction_tasks()
         "v27_faction_fleet": _show_police_fleet(payload)
-        "v27_faction_vehicle_return": _online_feedback("تم تسجيل إرجاع مركبة الشرطة وإقفال عهدتها على الخادم.")
+        "v27_faction_vehicle_return":
+            _online_feedback("تم تسجيل إرجاع مركبة الفصيل وإقفال عهدتها على الخادم.")
+            ApiClient.fetch_v27_faction_fleet()
+        "v27_faction_roster": _show_army_roster(payload)
+        "v27_faction_rank_update":
+            _online_feedback("تم تحديث رتبة العضو بعد تحقق صلاحية القيادة.")
+            ApiClient.fetch_v27_faction_roster()
+        "v27_faction_unit_update":
+            _online_feedback("تم تحديث وحدة العضو على الخادم.")
+            ApiClient.fetch_v27_faction_roster()
+        "v42_faction_member_promote":
+            _online_feedback("تمت ترقية العضو وتسجيل القرار.")
+            ApiClient.fetch_v27_faction_roster()
+        "v42_faction_member_demote":
+            _online_feedback("تم تخفيض رتبة العضو وتسجيل القرار.")
+            ApiClient.fetch_v27_faction_roster()
+        "v42_faction_member_reprimand":
+            _online_feedback("تم تسجيل الإنذار الإداري.")
+            ApiClient.fetch_v27_faction_roster()
+        "v42_faction_member_expel":
+            _online_feedback("تم فصل العضو من الفصيل وتسجيل القرار.")
+            ApiClient.fetch_v27_faction_roster()
         "my_fines": _show_police_fines(payload)
         "pay_fine":
             _online_feedback("تم تسجيل تسوية المخالفة على الخادم.")
@@ -2228,6 +2281,67 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         "court_evidence":
             _online_feedback("تم تسجيل الدليل وإرفاقه بسجل القضية على الخادم.")
             ApiClient.fetch_court_cases()
+        "v95_army_operation_start":
+            army_current_operation_id = int(payload.get("operation_id", 0))
+            army_current_operation_next_stage = str(payload.get("next_stage", ""))
+            _online_feedback("بدأت العملية العسكرية رقم %d. المرحلة الأولى: %s" % [army_current_operation_id, army_current_operation_next_stage])
+        "v95_army_operation_join":
+            _online_feedback("تم الانضمام إلى فريق العملية العسكرية على الخادم.")
+            ApiClient.fetch_v95_army_operations_me()
+        "v95_army_operation_stage":
+            var returned_stage: Variant = payload.get("next_stage", null)
+            army_current_operation_next_stage = str(returned_stage) if returned_stage != null else ""
+            _online_feedback("تم اعتماد المرحلة %d من %d." % [int(payload.get("completed_stages", 0)), int(payload.get("required_stages", 0))])
+        "v95_army_operation_report":
+            army_current_operation_next_stage = ""
+            _online_feedback("تم رفع تقرير العملية إلى قيادة الجيش للمراجعة.")
+            ApiClient.fetch_v95_army_operations_me()
+        "v95_army_operations_catalog":
+            var army_ops: Array = payload.get("operations", [])
+            var eligible_ops: Array[String] = []
+            for op in army_ops:
+                if bool(op.get("eligible", false)): eligible_ops.append(str(op.get("name", op.get("id", ""))))
+            _online_feedback("تم تحديث كتالوج الجيش. العمليات المؤهلة: " + (str(eligible_ops) if not eligible_ops.is_empty() else "لا توجد؛ تحقق من الوحدة والدورات والرتبة."))
+        "v95_army_operations_me":
+            var army_rows: Array = payload.get("items", []) if payload.get("items", []) is Array else []
+            var latest: Dictionary = army_rows[0] if not army_rows.is_empty() else {}
+            var active_operation: Dictionary = {}
+            for operation_row in army_rows:
+                if str(operation_row.get("status", "")) == "active":
+                    active_operation = operation_row
+                    break
+            if not active_operation.is_empty():
+                army_current_operation_id = int(active_operation.get("id", 0))
+                var cfg_stages := {"base_security":["briefing","checkpoint","perimeter_patrol","debrief"],"training_exercise":["safety_briefing","practical_drill","instructor_review"],"logistics":["load_manifest","dispatch_convoy","delivery_confirmation","return_inventory"],"search_and_rescue":["incident_briefing","search_area","assist_civilians","ems_handover"],"joint_ceremony":["command_briefing","site_sweep","joint_coordination","event_closeout"]}
+                var stage_list: Array = cfg_stages.get(str(active_operation.get("mission_id", "")), [])
+                var completed := int(active_operation.get("completed_stages", 0))
+                army_current_operation_next_stage = str(stage_list[completed]) if completed < stage_list.size() else ""
+                _online_feedback("العملية النشطة #%d: %s | المراحل %d/%d" % [army_current_operation_id, str(active_operation.get("mission_id", "")), completed, int(active_operation.get("required_stages", 0))])
+            else:
+                army_current_operation_id = 0
+                army_current_operation_next_stage = ""
+                if not latest.is_empty():
+                    _online_feedback("لا توجد عملية نشطة. آخر عملية #%d: %s | الحالة %s" % [int(latest.get("id", 0)), str(latest.get("mission_id", "")), str(latest.get("status", ""))])
+                else:
+                    _online_feedback("لا توجد عمليات مسجلة في حسابك.")
+        "v95_army_operations_pending":
+            var pending_ops: Array = payload.get("items", []) if payload.get("items", []) is Array else []
+            var pending_ids: Array[String] = []
+            for op in pending_ops: pending_ids.append("#" + str(op.get("id", 0)) + " " + str(op.get("mission_id", "")))
+            _online_feedback("عمليات بانتظار المراجعة: " + (str(pending_ids) if not pending_ids.is_empty() else "لا توجد عمليات معلقة."))
+        "v95_army_operation_review":
+            _online_feedback("تم تسجيل قرار القيادة للعملية #" + str(payload.get("operation_id", "")) + ": " + str(payload.get("status", "")))
+            ApiClient.fetch_v95_army_operations_me()
+        "v95_army_operation_cancel":
+            army_current_operation_next_stage = ""
+            _online_feedback("تم إلغاء العملية العسكرية #" + str(payload.get("operation_id", "")) + ".")
+            ApiClient.fetch_v95_army_operations_me()
+        "v23_armory": _show_army_armory(payload)
+        "v23_armory_change":
+            _online_feedback("تم تحديث مخزون الجيش والعهدة على الخادم.")
+            ApiClient.fetch_v23_armory()
+        "v23_faction_records": _show_army_records(payload)
+        "v41_faction_service_points_ledger": _show_army_service_points(payload)
         "v23_police_equipment_catalog": _show_police_equipment(payload)
         "v23_police_equipment_purchase":
             _online_feedback("تم شراء العنصر بنقاط الشرطة. الرصيد المتبقي: " + str(payload.get("points", 0)))
@@ -2398,23 +2512,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                 vehicle.set("drive_enabled", false)
             _online_feedback("تم تسليم " + v27_model_id + " بعهدة V27 للفصيل. اقترب منها واضغط دخول/خروج.")
         "v27_faction_vehicle_return":
-            active_faction_lease_token = ""
-            vehicle.set("drive_enabled", false)
-            vehicle.set_physics_process(false)
-            vehicle.visible = false
-            vehicle.collision_layer = 0
-            vehicle.collision_mask = 0
-            if in_vehicle:
-                in_vehicle = false
-                vehicle.remove_from_group("local_player_vehicle")
-                player.collision_layer = _player_collision_layer_before_vehicle
-                player.collision_mask = _player_collision_mask_before_vehicle
-                if is_instance_valid(camera_pivot) and is_instance_valid(player): camera_pivot.reparent(player)
-                camera_pivot.position = Vector3(0, 1.45, 0)
-                camera_spring_arm.position = Vector3(0, 1.25, 0)
-                player.global_position = vehicle.global_position + vehicle.global_basis.x * 2.5
-                player.visible = true
-                player.set_physics_process(true)
+            _clear_faction_vehicle_after_server_return()
             _online_feedback("تم تسجيل إعادة مركبة الفصيل وإلغاء عهدتها.")
         "faction_vehicle_return":
             active_faction_lease_token = ""
@@ -4736,7 +4834,7 @@ func _show_faction_leave_requests(payload: Dictionary) -> void:
 
 func _show_police_task_board(payload: Dictionary) -> void:
     var window := Window.new()
-    window.title = "مهام الشرطة المحفوظة على الخادم"
+    window.title = "مهام " + ("الجيش" if str(payload.get("faction_id", "")) == "army" else "الشرطة") + " المحفوظة على الخادم"
     window.size = Vector2i(480, 520)
     window.unresizable = false
     add_child(window)
@@ -4762,7 +4860,7 @@ func _show_police_task_board(payload: Dictionary) -> void:
     for task in tasks:
         if not task is Dictionary: continue
         var task_id := int(task.get("id", 0))
-        var task_title := str(task.get("title", "مهمة شرطة"))
+        var task_title := str(task.get("title", "مهمة فصيل"))
         var task_button := Button.new()
         var task_status := str(task.get("status", "open"))
         task_button.text = task_title + (" — حجز المهمة" if task_status == "open" else " — إرسال تقرير الإتمام" if task_status == "claimed" else " — مكتملة")
@@ -4874,19 +4972,56 @@ func _show_faction_vehicle_garage(payload: Dictionary) -> void:
     column.add_child(close)
     window.popup_centered()
 
+func _clear_faction_vehicle_after_server_return() -> void:
+    active_faction_lease_token = ""
+    ApiClient.active_v27_faction_lease_token = ""
+    if is_instance_valid(vehicle):
+        vehicle.set("drive_enabled", false)
+        vehicle.set_physics_process(false)
+        vehicle.visible = false
+        vehicle.collision_layer = 0
+        vehicle.collision_mask = 0
+    if in_vehicle:
+        in_vehicle = false
+        if is_instance_valid(vehicle):
+            vehicle.remove_from_group("local_player_vehicle")
+        if is_instance_valid(player):
+            player.collision_layer = _player_collision_layer_before_vehicle
+            player.collision_mask = _player_collision_mask_before_vehicle
+            if is_instance_valid(camera_pivot):
+                camera_pivot.reparent(player)
+                camera_pivot.position = Vector3(0, 1.45, 0)
+            if is_instance_valid(camera_spring_arm):
+                camera_spring_arm.position = Vector3(0, 1.25, 0)
+            if is_instance_valid(vehicle):
+                player.global_position = vehicle.global_position + vehicle.global_basis.x * 2.5
+            player.visible = true
+            player.set_physics_process(true)
+
 func _show_police_fleet(payload: Dictionary) -> void:
     var window := Window.new()
-    window.title = "مرآب أسطول الشرطة"
+    window.title = "مرآب أسطول " + str(payload.get("faction_id", "الفصيل"))
     window.size = Vector2i(460, 460)
     add_child(window)
     var column := VBoxContainer.new()
     column.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     column.add_theme_constant_override("separation", 8)
     window.add_child(column)
-    var active: Dictionary = payload.get("active_checkout", {})
+    var active_value: Variant = payload.get("active_checkout", null)
+    var active: Dictionary = active_value if active_value is Dictionary else {}
     var header := Label.new()
     header.text = "العهدة النشطة: " + (str(active.get("model_id", "لا توجد")) if not active.is_empty() else "لا توجد")
     column.add_child(header)
+    if not active.is_empty():
+        var return_vehicle := Button.new()
+        return_vehicle.text = "إرجاع الآلية الحالية وإقفال العهدة"
+        return_vehicle.custom_minimum_size.y = 48
+        return_vehicle.pressed.connect(func():
+            window.queue_free()
+            var err := ApiClient.return_v27_faction_vehicle()
+            if err != OK: _set_status("تعذر إرجاع الآلية: " + str(err))
+        )
+        column.add_child(return_vehicle)
     var scroll := ScrollContainer.new()
     scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
     column.add_child(scroll)
