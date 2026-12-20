@@ -2767,7 +2767,7 @@ def review_faction_application(application_id: int, data: FactionReviewIn, actor
 
 
 @app.post("/chat/messages")
-async def send_chat_message(data: ChatIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+async def send_chat_message(data: ChatIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
     channel_aliases = {"admin": "staff", "trade": "buy_sell"}
     channel = channel_aliases.get(data.channel, data.channel)
     allowed_channels = {"general", "faction", "gang", "nearby", "buy_sell", "private", "staff", "emergency"}
@@ -3041,13 +3041,17 @@ def friend_card_payload(account_id: int, db: Session, relationship: Friendship) 
 
 
 @app.post("/friends/request")
-def friend_request(data: FriendIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+def friend_request(data: FriendIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
+    lock_key = f"wise_city_friend:{min(account.id, data.account_id)}:{max(account.id, data.account_id)}"
+    if db.bind.dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:lock_key))"), {"lock_key": lock_key})
+    db.scalar(select(Account).where(Account.id == account.id).with_for_update())
     target = db.get(Account, data.account_id)
     if data.account_id == account.id or not target or str(target.server_id) != str(account.server_id):
         raise HTTPException(400, "Invalid friend account or server")
     if friend_is_blocked(db, account.id, data.account_id):
         raise HTTPException(403, "Friend requests are blocked between these accounts")
-    existing = db.scalar(select(Friendship).where(((Friendship.requester_id == account.id) & (Friendship.addressee_id == data.account_id)) | ((Friendship.requester_id == data.account_id) & (Friendship.addressee_id == account.id))))
+    existing = db.scalar(select(Friendship).where(((Friendship.requester_id == account.id) & (Friendship.addressee_id == data.account_id)) | ((Friendship.requester_id == data.account_id) & (Friendship.addressee_id == account.id))).with_for_update())
     if existing:
         if existing.status == "rejected":
             existing.requester_id, existing.addressee_id, existing.status = account.id, data.account_id, "pending"
@@ -5996,6 +6000,8 @@ def v22_set_door(property_id:int,data:V22DoorIn,account:Account=Depends(current_
 def v22_list_doors(property_id:int,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     prop=db.get(OwnedProperty,property_id)
     if not prop: raise HTTPException(404,"Property not found")
+    owner_on_server = db.scalar(select(Account.id).join(OwnedProperty, OwnedProperty.owner_account_id == Account.id).where(OwnedProperty.id == property_id, Account.server_id == account.server_id))
+    if not owner_on_server: raise HTTPException(404,"Property not found on this game server")
     facility=db.execute(text("SELECT gang_id,status,owner_id FROM v84_property_gang_facilities WHERE property_id=:property"),
         {"property":property_id}).mappings().first()
     if facility and facility["status"]=="active":
@@ -6341,50 +6347,6 @@ register_v56(app, Base, engine, current_account, db_dep, FactionMembership, Fact
 
 from app.v57_faction_fleet import register_v57_fleet
 register_v57_fleet(app, Base, engine, current_account, db_dep, FactionMembership, FactionVehicleLease, FactionActionLog)
-
-# V73: six luxury gang headquarters, 36 private rooms and server-authoritative gang progression.
-from app.v73_gang_headquarters import register_v73_gang_hq
-register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTransaction)
-
-# V76: server-owned gang CCTV, patrol assignments, lockdown and intrusion audit.
-from app.v76_gang_security import register_v76_gang_security
-gang_security_presence_check = register_v76_gang_security(app, engine, current_account, db_dep)
-
-# V77: weekly gang seasons and single-claim server-side prize distribution.
-from app.v77_gang_seasons import register_v77_gang_seasons
-register_v77_gang_seasons(app, engine, current_account, db_dep)
-
-# V77: bilateral gang diplomacy and timed war declarations.
-from app.v77_gang_diplomacy import register_v77_gang_diplomacy
-register_v77_gang_diplomacy(app, engine, current_account, db_dep)
-
-# V78: score gang wars only from server-completed V73 field activities.
-from app.v78_gang_war_scoring import register_v78_gang_war_scoring
-register_v78_gang_war_scoring(app, engine, current_account, db_dep)
-
-# V79: auditable gang treasury requests with leadership approval.
-from app.v79_gang_treasury import register_v79_gang_treasury
-register_v79_gang_treasury(app, engine, current_account, db_dep)
-
-# V80: audited gang membership lifecycle, rank governance and discipline.
-from app.v80_gang_membership import register_v80_gang_membership
-register_v80_gang_membership(app, engine, current_account, db_dep)
-
-# V81: gang storage custody, location movements and contributed fleet registry.
-from app.v81_gang_assets import register_v81_gang_assets
-register_v81_gang_assets(app, engine, current_account, db_dep)
-
-# V82: owner-consented gang fleet access grants and exclusive dispatch reservations.
-from app.v82_gang_fleet_access import register_v82_gang_fleet_access
-register_v82_gang_fleet_access(app, engine, current_account, db_dep)
-
-# V83: bind owner-confirmed gang dispatch reservations to the real vehicle lease routes.
-from app.v83_gang_vehicle_driving import register_v83_gang_vehicle_driving
-# Keep the V80 membership -> V81 asset storage -> V82 fleet access -> V83 driving lease dependency order.
-# V83 leases remain server-scoped and must be registered after V82 fleet authorization.
-register_v83_gang_vehicle_driving(app, engine, current_account, db_dep)
-
-# V82/V83 dispatch and driving lease routes enforce owner consent and selected-server scope.
 
 # V71 consent-based document requests and senior-rank direct faction invitations.
 from app.quick_actions_v71 import install as install_quick_actions_v71
