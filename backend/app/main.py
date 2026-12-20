@@ -2419,15 +2419,39 @@ def property_catalog():
     return [{"id":key,"name":value[0],"price":value[1]} for key,value in PROPERTY_CATALOG.items()]
 
 @app.post("/properties/buy")
-def buy_property(data: PurchaseIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    if data.item_id not in PROPERTY_CATALOG: raise HTTPException(404, "Property not found")
+def buy_property(data: PurchaseIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
+    if data.item_id not in PROPERTY_CATALOG:
+        raise HTTPException(404, "Property not found")
     name, price = PROPERTY_CATALOG[data.item_id]
-    if db.scalar(select(OwnedProperty).where(OwnedProperty.property_key == data.item_id)): raise HTTPException(409, "Property already owned")
-    profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
-    if profile.bank < price: raise HTTPException(400, "Insufficient bank balance")
+
+    # Serialize claims for the same physical property within each game server.
+    # SQLite acquires BEGIN IMMEDIATE through serialized_write_db_dep; PostgreSQL
+    # uses a transaction-scoped advisory lock to prevent two buyers winning at once.
+    if db.get_bind().dialect.name == "postgresql":
+        lock_digest = hashlib.sha256(f"{account.server_id}:{data.item_id}".encode("utf-8")).digest()
+        lock_key = int.from_bytes(lock_digest[:8], "big", signed=True)
+        db.execute(text("SELECT pg_advisory_xact_lock(:lock_key)"), {"lock_key": lock_key})
+
+    existing = db.scalar(
+        select(OwnedProperty)
+        .join(Account, Account.id == OwnedProperty.owner_account_id)
+        .where(OwnedProperty.property_key == data.item_id, Account.server_id == account.server_id)
+    )
+    if existing:
+        raise HTTPException(409, "Property already owned on this server")
+
+    profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
+    if not profile:
+        raise HTTPException(404, "Profile missing")
+    if profile.bank < price:
+        raise HTTPException(400, "Insufficient bank balance")
+
     profile.bank -= price
     prop = OwnedProperty(owner_account_id=account.id, property_key=data.item_id, display_name=name)
-    db.add(prop); db.add(WalletTransaction(account_id=account.id, amount=-price, kind="property_purchase", reason=data.item_id)); db.commit(); db.refresh(prop)
+    db.add(prop)
+    db.add(WalletTransaction(account_id=account.id, amount=-price, kind="property_purchase", reason=data.item_id))
+    db.commit()
+    db.refresh(prop)
     return {"success":True,"property_id":prop.id,"bank":profile.bank}
 
 @app.get("/shop/catalog")
@@ -2440,15 +2464,29 @@ def inventory(account: Account = Depends(current_account), db: Session = Depends
     return [{"item_id":r.item_id,"name":ITEM_CATALOG.get(r.item_id,(r.item_id,0))[0],"quantity":r.quantity} for r in rows]
 
 @app.post("/shop/buy")
-def shop_buy(data: PurchaseIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    if data.item_id not in ITEM_CATALOG: raise HTTPException(404, "Item not found")
+def shop_buy(data: PurchaseIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
+    if data.item_id not in ITEM_CATALOG:
+        raise HTTPException(404, "Item not found")
     name, price = ITEM_CATALOG[data.item_id]
-    profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
-    if profile.cash < price: raise HTTPException(400, "Insufficient cash")
-    item = db.scalar(select(PlayerItem).where(PlayerItem.account_id == account.id, PlayerItem.item_id == data.item_id))
-    if item is None: item = PlayerItem(account_id=account.id, item_id=data.item_id, quantity=0); db.add(item)
-    item.quantity += 1; profile.cash -= price
-    db.add(WalletTransaction(account_id=account.id, amount=-price, kind="shop_purchase", reason=data.item_id)); db.commit()
+    # The account profile row serializes purchases for this character on PostgreSQL;
+    # SQLite takes BEGIN IMMEDIATE before this read through serialized_write_db_dep.
+    profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
+    if not profile:
+        raise HTTPException(404, "Profile missing")
+    if profile.cash < price:
+        raise HTTPException(400, "Insufficient cash")
+    item = db.scalar(
+        select(PlayerItem)
+        .where(PlayerItem.account_id == account.id, PlayerItem.item_id == data.item_id)
+        .with_for_update()
+    )
+    if item is None:
+        item = PlayerItem(account_id=account.id, item_id=data.item_id, quantity=0)
+        db.add(item)
+    item.quantity += 1
+    profile.cash -= price
+    db.add(WalletTransaction(account_id=account.id, amount=-price, kind="shop_purchase", reason=data.item_id))
+    db.commit()
     return {"success":True,"item":name,"quantity":item.quantity,"cash":profile.cash}
 
 @app.post("/factions/apply")
@@ -3041,7 +3079,11 @@ def set_faction_rank(data:FactionRankIn,actor:Account=Depends(admin_account),db:
 def grant_property_access(property_id:int,data:PropertyAccessIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     prop=db.get(OwnedProperty,property_id)
     if not prop or prop.owner_account_id!=account.id: raise HTTPException(404,"Owned property not found")
-    if data.account_id==account.id or not db.get(Account,data.account_id): raise HTTPException(400,"Invalid guest account")
+    guest = db.get(Account, data.account_id)
+    if data.account_id == account.id or not guest:
+        raise HTTPException(400, "Invalid guest account")
+    if guest.server_id != account.server_id:
+        raise HTTPException(400, "Property access can only be granted to an account on the same server")
     row=db.scalar(select(PropertyAccess).where(PropertyAccess.property_id==property_id,PropertyAccess.account_id==data.account_id))
     if row: row.access_level=data.access_level
     else: db.add(PropertyAccess(property_id=property_id,account_id=data.account_id,access_level=data.access_level))
@@ -3504,17 +3546,33 @@ def return_faction_vehicle(data:LeaseTokenIn,account:Account=Depends(current_acc
     return {"success":True,"returned":lease.model_id}
 
 @app.post("/inventory/use")
-def use_inventory_item(data:UseItemIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+def use_inventory_item(data:UseItemIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     effects={"water":(0,35),"soda":(0,25),"sandwich":(30,5),"burger":(40,0),"meal":(50,20)}
-    if data.item_id not in effects: raise HTTPException(400,"This item cannot be consumed")
-    item=db.scalar(select(PlayerItem).where(PlayerItem.account_id==account.id,PlayerItem.item_id==data.item_id))
-    if not item or item.quantity<=0: raise HTTPException(404,"Item not in inventory")
-    needs=db.get(PlayerNeeds,account.id)
-    if not needs: needs=PlayerNeeds(account_id=account.id,last_update=int(time.time())); db.add(needs)
-    hunger,thirst=effects[data.item_id]; needs.hunger=min(100,needs.hunger+hunger); needs.thirst=min(100,needs.thirst+thirst); needs.last_update=int(time.time())
+    if data.item_id not in effects:
+        raise HTTPException(400,"This item cannot be consumed")
+    # Serialize all consumption for this account so concurrent different items
+    # cannot race to create/update the single PlayerNeeds row.
+    db.scalar(select(Account).where(Account.id==account.id).with_for_update())
+    item=db.scalar(
+        select(PlayerItem)
+        .where(PlayerItem.account_id==account.id,PlayerItem.item_id==data.item_id)
+        .with_for_update()
+    )
+    if not item or item.quantity<=0:
+        raise HTTPException(404,"Item not in inventory")
+    needs=db.scalar(select(PlayerNeeds).where(PlayerNeeds.account_id==account.id).with_for_update())
+    if not needs:
+        needs=PlayerNeeds(account_id=account.id,last_update=int(time.time()))
+        db.add(needs)
+    hunger,thirst=effects[data.item_id]
+    needs.hunger=min(100,needs.hunger+hunger)
+    needs.thirst=min(100,needs.thirst+thirst)
+    needs.last_update=int(time.time())
     item.quantity-=1
-    if item.quantity<=0: db.delete(item)
-    db.commit(); return {"success":True,"hunger":needs.hunger,"thirst":needs.thirst}
+    if item.quantity<=0:
+        db.delete(item)
+    db.commit()
+    return {"success":True,"hunger":needs.hunger,"thirst":needs.thirst}
 
 
 # V13 expansion: driving licenses, player reports, gang territory control and daily rewards.
