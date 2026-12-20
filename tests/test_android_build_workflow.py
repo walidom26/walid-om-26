@@ -39,6 +39,7 @@ class AndroidBuildWorkflowTests(unittest.TestCase):
         self.assertIn("Run Android export and LiveKit configuration tests", self.workflow)
         for test_file in (
             "tests/test_android_build_workflow.py",
+            "tests/test_gradle_maven_mirror.py",
             "tests/test_android_export_profile.py",
             "tests/test_godot_livekit_extension_config.py",
         ):
