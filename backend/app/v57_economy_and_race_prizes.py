@@ -91,11 +91,11 @@ def register_v57_economy(app: FastAPI, engine, SessionLocal, current_account,
             local_fridays = []
             for run in runs:
                 local_start = datetime.fromtimestamp(run.started_at, timezone.utc).astimezone(GAME_TZ)
-                if local_start.weekday() != 4 or not (20 <= local_start.hour < 22):
-                    raise HTTPException(409, "المحاولة ليست ضمن نافذة سباق الجمعة من 20:00 إلى 22:00")
+                if local_start.weekday() not in (1, 4) or not (20 <= local_start.hour < 22):
+                    raise HTTPException(409, "المحاولة ليست ضمن نافذة سباق الثلاثاء أو الجمعة من 20:00 إلى 22:00")
                 local_fridays.append(local_start.date().isoformat())
             if len(set(local_fridays)) != 1:
-                raise HTTPException(409, "يجب أن تكون النتائج من نفس سباق الجمعة")
+                raise HTTPException(409, "يجب أن تكون النتائج من نفس سباق الثلاثاء أو الجمعة")
             week_key = local_fridays[0]
             paid = []
             for rank, run in enumerate(runs, start=1):
