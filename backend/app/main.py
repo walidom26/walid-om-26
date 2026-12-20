@@ -6366,6 +6366,11 @@ register_v78_gang_war_scoring(app, engine, current_account, db_dep)
 from app.v79_gang_treasury import register_v79_gang_treasury
 register_v79_gang_treasury(app, engine, current_account, db_dep)
 
+# V24 additive crime, gang, combat and justice systems. Imported after V23 definitions
+# so it can reuse the existing authentication, database session and ORM entities.
+from app.v24_systems import register_v24
+register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction, CourtCase, EvidenceRecord, current_account, db_dep, admin_account)
+
 # V80: audited gang membership lifecycle, rank governance and discipline.
 from app.v80_gang_membership import register_v80_gang_membership
 register_v80_gang_membership(app, engine, current_account, db_dep)
@@ -6391,10 +6396,7 @@ from app.quick_actions_v71 import install as install_quick_actions_v71
 install_quick_actions_v71(app, globals())
 Base.metadata.create_all(engine)
 
-# V24 additive crime, gang, combat and justice systems. Imported after V23 definitions
-# so it can reuse the existing authentication, database session and ORM entities.
-from app.v24_systems import register_v24
-register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction, CourtCase, EvidenceRecord, current_account, db_dep, admin_account)
+
 
 # V25 administration, support, permissions and immutable action audit.
 from app.v25_admin import register_v25
