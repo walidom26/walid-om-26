@@ -74,6 +74,10 @@ live_world.by_account[pid] = ("main", fine_actor_socket)
 live_world.by_account[tid] = ("main", fine_target_socket)
 live_world.last_pose[pid] = (0.0, 0.0, 0.0, time.monotonic(), 1)
 live_world.last_pose[tid] = (2.0, 0.0, 0.0, time.monotonic(), 1)
+def refresh_fine_positions(actor_id):
+    now_mono = time.monotonic()
+    live_world.last_pose[actor_id] = (0.0, 0.0, 0.0, now_mono, 1)
+    live_world.last_pose[tid] = (2.0, 0.0, 0.0, now_mono, 1)
 # Quick-action fines require public rank 2, but do not force the officer into a traffic sub-unit.
 with SessionLocal() as db:
     db.get(FactionMembership,pid).rank=2
@@ -83,6 +87,7 @@ assert c.post("/police/fines",headers=h(police),json={"target_account_id":tid,"r
 with SessionLocal() as db:
     db.get(FactionMembership,pid).rank=3
     db.commit()
+refresh_fine_positions(pid)
 assert c.post("/police/fines",headers=h(police),json={"target_account_id":tid,"reason":"مخالفة سرعة موثقة","amount":100}).status_code==200
 # Republican Guard receives the same public rank-two fine authority.
 live_world.by_account[gid] = ("main", FineTestSocket())
@@ -94,6 +99,7 @@ assert c.post("/police/fines",headers=h(guard),json={"target_account_id":tid,"re
 with SessionLocal() as db:
     db.get(FactionMembership,gid).rank=3
     db.commit()
+refresh_fine_positions(gid)
 assert c.post("/police/fines",headers=h(guard),json={"target_account_id":tid,"reason":"مخالفة حرس اختبار","amount":100}).status_code==200
 with SessionLocal() as db:
     db.get(FactionMembership,gid).rank=14
