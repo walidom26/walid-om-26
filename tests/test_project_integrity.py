@@ -602,7 +602,7 @@ vitals_source = (ROOT / gameplay_services["VitalsVehicleSystem"]).read_text(enco
 require("server_sync_required.emit" in vitals_source, "vitals and vehicle actions explicitly request authoritative server sync")
 require("ApiClient.use_inventory_item(item_id)" in vitals_source and "apply_server_vitals(payload)" in vitals_source, "consumables reconcile only after backend confirmation")
 wanted_source = (ROOT / gameplay_services["WantedReputationSystem"]).read_text(encoding="utf-8")
-require("POLICE_CUSTODY_MINUTES := [5, 10, 20]" in wanted_source and "GUARD_MINIMUM_CUSTODY_MINUTES := 120" in wanted_source, "police custody presets and separate two-hour Guard minimum are enforced")
+require("POLICE_CUSTODY_MINUTES := [5, 10, 20]" in wanted_source and "GUARD_CUSTODY_MINUTES := [10, 20, 40]" in wanted_source, "Police and Guard custody presets enforce exact x2 durations")
 require("server_sync_required.emit(\"custody\"" in wanted_source, "custody requests are routed for server validation")
 achievement_source = (ROOT / gameplay_services["ProfileAchievementsSystem"]).read_text(encoding="utf-8")
 require("ContractSystem.contract_completed.connect" in achievement_source, "completed contracts advance achievement statistics")
@@ -663,7 +663,8 @@ require('get_remaining_seconds()' in contract_source, "contract HUD uses a publi
 require('VitalsVehicleSystem.set_vehicle_snapshot' in main_gd_source, "vehicle spawn, telemetry and damage update the gameplay vehicle state")
 require('gameplay_panel.call("configure", self)' in main_gd_source, "mobile gameplay panel is configured against the live world")
 require('Police custody duration must be 5, 10 or 20 minutes' in backend_source, "server restricts Police custody to 5, 10 or 20 minutes")
-require('data.duration_minutes < 120' in backend_source, "server enforces the Republican Guard two-hour minimum")
+require('GUARD_CUSTODY_OPTIONS_MINUTES = tuple(value * GUARD_PUNISHMENT_MULTIPLIER for value in POLICE_CUSTODY_OPTIONS_MINUTES)' in backend_source, "server enforces exactly double Republican Guard custody presets")
+require('assessed_amount = data.amount * (GUARD_PUNISHMENT_MULTIPLIER if action_faction == "republican_guard" else 1)' in backend_source, "Republican Guard fines are doubled server-side")
 require('server_offences' in wanted_source and '"offences": snapshot.get("offences", [])' in achievement_source, "offence history hydrates from persistent server records")
 require('var _request_queue: Array[Dictionary]' in api_source, "REST requests are queued instead of discarded when HTTPRequest is busy")
 require('JOB_DEADLINES_SECONDS = {"quick_delivery": 900, "quick_mechanic": 1200, "quick_taxi": 720}' in backend_source, "quick contract deadlines are enforced by backend time")
@@ -762,3 +763,10 @@ require('button_down.connect(_on_talk_pressed)' in radio_ui and 'button_up.conne
 require('var _radio_room: Object' in voice_client and 'radio_voice_connected' in voice_client and 'world_voice_mode' in voice_client, "radio and city voice maintain independent LiveKit rooms")
 require('local_voice_position.distance_to(remote_position)' in voice_client and 'position_age_ms > 1500' in voice_client, "city voice attenuates distant speakers and mutes stale position data")
 print("V65–V69 voice, radio, interview-audio and session-ownership static checks passed.")
+
+
+# Republican Guard custody wings must not create duplicate sibling node names.
+guard_facilities_source = (ROOT / "scripts/republican_guard_facilities.gd").read_text(encoding="utf-8")
+require('wing_name + "CustodyCellBenchLeft"' in guard_facilities_source, "civilian and government custody wings use uniquely named left benches")
+require('wing_name + "CustodyCellBenchRight"' in guard_facilities_source, "civilian and government custody wings use uniquely named right benches")
+require('wing_name + "CustodyCellBench"' not in guard_facilities_source, "legacy duplicate custody bench node name is absent")
