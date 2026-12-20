@@ -6034,12 +6034,16 @@ func _show_army_training_window() -> void:
 func _show_army_vehicle_window() -> void:
     var ui := _army_window("مرآب الآليات العسكرية", Vector2i(520, 420))
     var column: VBoxContainer = ui.column
-    for vehicle_id in ArmyFactionSystem.VEHICLES:
-        var item: Dictionary = ArmyFactionSystem.VEHICLES[vehicle_id]
-        var button := Button.new()
-        button.text = "%s | تصريح رتبة %d" % [str(item.name), int(item.min_rank)]
-        button.pressed.connect(func(): _set_status("تم إصدار تصريح " + vehicle_id if ArmyFactionSystem.request_vehicle(vehicle_id) else "لا تملك صلاحية هذه الآلية"))
-        column.add_child(button)
+    _army_label(column, "الأسطول والتصاريح المتاحة تُحمّل من الخادم وفق الرتبة والوحدة والدوام.")
+    var refresh := Button.new()
+    refresh.text = "تحميل أسطول الجيش"
+    refresh.pressed.connect(func():
+        var err: Error = ApiClient.fetch_v27_faction_fleet()
+        if err != OK: _set_status("تعذر تحميل أسطول الجيش: " + str(err))
+    )
+    column.add_child(refresh)
+    var err: Error = ApiClient.fetch_v27_faction_fleet()
+    if err != OK: _set_status("تعذر تحميل أسطول الجيش: " + str(err))
     ui.window.popup_centered()
 
 func _show_army_missions_window() -> void:
@@ -6135,6 +6139,26 @@ func _show_army_armory_window() -> void:
         if err != OK: _set_status("تعذر تحميل المستودع: " + str(err))
     )
     column.add_child(refresh)
+    var item_id := LineEdit.new()
+    item_id.placeholder_text = "معرّف العنصر لاستلامه أو إرجاعه"
+    column.add_child(item_id)
+    var quantity := SpinBox.new()
+    quantity.min_value = 1
+    quantity.max_value = 5
+    quantity.value = 1
+    column.add_child(quantity)
+    var action := OptionButton.new()
+    action.add_item("استلام عهدة", 0)
+    action.add_item("إرجاع عهدة", 1)
+    column.add_child(action)
+    var change := Button.new()
+    change.text = "تنفيذ حركة العهدة على الخادم"
+    change.pressed.connect(func():
+        var action_name := "issue" if action.get_selected_id() == 0 else "return"
+        var change_error: Error = ApiClient.change_v23_armory(item_id.text.strip_edges(), int(quantity.value), action_name)
+        if change_error != OK: _set_status("تعذر تحديث العهدة: " + str(change_error))
+    )
+    column.add_child(change)
     var records := Button.new()
     records.text = "عرض سجل الخدمة ونقاط الفصيل"
     records.pressed.connect(func():
