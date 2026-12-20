@@ -41,6 +41,14 @@ class AndroidBuildWorkflowTests(unittest.TestCase):
         self.assertIn("rm -f .godot/extension_list.cfg", self.workflow)
         self.assertIn('"$GODOT_BIN" --headless --recovery-mode --single-threaded-scene --editor --path . --import', self.workflow)
 
+    def test_post_export_import_preserves_verified_asset_import_cache(self):
+        self.assertIn("rm -rf .godot/imported .godot/exported", self.workflow)
+        self.assertIn("Preserve that imported cache", self.workflow)
+        import_step = self.workflow.split("- name: Import project resources", 1)[1].split("\n      - name:", 1)[0]
+        self.assertIn("rm -rf .godot/exported", import_step)
+        self.assertNotIn("rm -rf .godot/imported", import_step)
+        self.assertIn('"$GODOT_BIN" --headless --recovery-mode --single-threaded-scene --editor --path . --import', import_step)
+
     def test_android_and_livekit_regression_tests_run_before_export(self):
         self.assertIn("Run Android export and LiveKit configuration tests", self.workflow)
         for test_file in (

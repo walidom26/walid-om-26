@@ -4,6 +4,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 MAIN = (ROOT / "scripts" / "main.gd").read_text(encoding="utf-8")
+BACKEND = (ROOT / "backend" / "app" / "main.py").read_text(encoding="utf-8")
 API = (ROOT / "scripts" / "systems" / "api_client.gd").read_text(encoding="utf-8")
 RACING = (ROOT / "scripts" / "systems" / "racing_dashboard.gd").read_text(encoding="utf-8")
 DEALERSHIP = (ROOT / "scripts" / "systems" / "vehicle_dealership_dashboard.gd").read_text(encoding="utf-8")
@@ -83,6 +84,54 @@ class VehicleLifestyleUiTests(unittest.TestCase):
         self.assertNotIn("fetch_vehicle_ownership_history", GARAGE)
         self.assertNotIn("fetch_my_auctions", GARAGE)
         self.assertNotIn("fetch_my_auction_bids", GARAGE)
+
+
+
+    def test_used_market_transactions_are_serialized_with_vehicle_sales_and_auctions(self):
+        for function_name in (
+            "create_used_vehicle_listing", "buy_used_vehicle_listing", "cancel_used_vehicle_listing",
+            "create_vehicle_sale_offer", "confirm_vehicle_sale_offer", "cancel_vehicle_sale_offer",
+            "auction_create", "auction_bid", "auction_buy_now", "cancel_auction",
+            "spawn_owned_vehicle", "vehicle_garage",
+        ):
+            start = BACKEND.index(f"def {function_name}(")
+            signature = BACKEND[start:BACKEND.index("\n", start)]
+            self.assertIn("serialized_write_db_dep", signature, function_name)
+        self.assertIn("active_market_listing=db.scalar(select(UsedVehicleListing)", BACKEND)
+        self.assertIn("Account.server_id==account.server_id", BACKEND)
+        self.assertIn("Used-car listings are limited to the same server", BACKEND)
+        self.assertIn("Buyer must be a different account on the same server", BACKEND)
+        self.assertIn("Sale offer participants must belong to the same server", BACKEND)
+        self.assertIn('"seller_name":seller.display_name', BACKEND)
+        self.assertIn('var seller_name := str(listing.get("seller_name", "لاعب"))', GARAGE)
+        self.assertIn('"seller_name":seller.display_name', BACKEND)
+        self.assertIn('var seller_name := str(listing.get("seller_name", "لاعب"))', GARAGE)
+
+    def test_public_used_vehicle_market_is_connected_to_garage_ui(self):
+        self.assertIn("func create_used_vehicle_listing", API)
+        self.assertIn('"/vehicles/market-listings"', API)
+        self.assertIn("func fetch_used_vehicle_market", API)
+        self.assertIn("func buy_used_vehicle_listing", API)
+        self.assertIn("func cancel_used_vehicle_listing", API)
+        self.assertIn("func _publish_used_vehicle", GARAGE)
+        self.assertIn("func _render_used_vehicle_market", GARAGE)
+        self.assertIn("_market_model_filter = LineEdit.new()", GARAGE)
+        self.assertIn("_market_min_price_filter = LineEdit.new()", GARAGE)
+        self.assertIn("_market_max_price_filter = LineEdit.new()", GARAGE)
+        self.assertIn("ApiClient.fetch_used_vehicle_market(model_filter, min_price, max_price, _market_page_size + 1, _market_offset)", GARAGE)
+        self.assertIn('"used_market_buy"', GARAGE)
+
+    def test_public_used_market_supports_duration_and_real_pagination(self):
+        self.assertIn("_market_duration_select.set_item_metadata(0, 24)", GARAGE)
+        self.assertIn("_market_duration_select.set_item_metadata(1, 72)", GARAGE)
+        self.assertIn("_market_duration_select.set_item_metadata(2, 168)", GARAGE)
+        self.assertIn("create_used_vehicle_listing(_selected_vehicle_id, price, duration_hours)", GARAGE)
+        self.assertIn("func _change_market_page(direction: int)", GARAGE)
+        self.assertIn("_market_page_size + 1, _market_offset", GARAGE)
+        self.assertIn("_market_has_next = rows.size() > _market_page_size", GARAGE)
+        self.assertIn("rows.slice(0, mini(rows.size(), _market_page_size))", GARAGE)
+        self.assertIn("_market_previous_button.disabled = _market_offset <= 0", GARAGE)
+        self.assertIn("_market_next_button.disabled = not _market_has_next", GARAGE)
 
 
 if __name__ == "__main__":
