@@ -98,9 +98,9 @@ class FactionLawEnforcementV61Tests(unittest.TestCase):
         self.assertIn('duration.add_item("40 دقيقة", 40)', main)
         self.assertIn("10 أو 20 أو 40 دقيقة", main)
 
-    def test_guard_rank_five_can_issue_audited_fines(self):
+    def test_guard_rank_two_can_issue_audited_fines_without_detention_capability(self):
         self.assertIn('member.faction_id == "republican_guard"', BACKEND)
-        self.assertIn('"guard.detain" not in faction_capabilities(member)', BACKEND)
+        self.assertIn('int(member.rank or 0) < 3', BACKEND)
         self.assertIn('action_key="discipline.issue_fine"', BACKEND)
         self.assertIn('issued_by_faction', BACKEND)
         main = (ROOT / "scripts" / "main.gd").read_text(encoding="utf-8")
