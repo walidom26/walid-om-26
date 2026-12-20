@@ -5,25 +5,25 @@ const ROOT := "res://assets/models/user_pack/vinish_interior_furniture/"
 
 const LAYOUTS := {
 	"police": [
-		{"model":"gaming-chair","category":"chairs","position":Vector3(-12.0,4.25,-2.7),"yaw":PI},
-		{"model":"director-chair","category":"chairs","position":Vector3(0.0,4.25,-2.7),"yaw":PI},
-		{"model":"folding-chair","category":"chairs","position":Vector3(12.0,4.25,-2.7),"yaw":PI},
-		{"model":"two-seat-sofa","category":"sofas","position":Vector3(-7.0,4.25,5.2),"yaw":PI},
-		{"model":"recliner-sofa","category":"sofas","position":Vector3(7.0,4.25,5.2),"yaw":PI}
+		{"model":"director-chair","category":"chairs","position":Vector3(-9.0,4.25,-2.7),"yaw":PI},
+		{"model":"bentwood-chair","category":"chairs","position":Vector3(9.0,4.25,-2.7),"yaw":PI},
+		{"model":"two-seat-sofa","category":"sofas","position":Vector3(-10.0,4.25,5.2),"yaw":PI},
+		{"model":"tufted-leather-sofa","category":"sofas","position":Vector3(0.0,4.25,5.2),"yaw":PI},
+		{"model":"camelback-sofa","category":"sofas","position":Vector3(10.0,4.25,5.2),"yaw":PI}
 	],
 	"army": [
-		{"model":"ladder-back-chair","category":"chairs","position":Vector3(-11.0,4.0,-3.8),"yaw":PI},
-		{"model":"windsor-chair","category":"chairs","position":Vector3(0.0,4.0,-3.8),"yaw":PI},
-		{"model":"rocking-chair","category":"chairs","position":Vector3(11.0,4.0,-3.8),"yaw":PI},
-		{"model":"camelback-sofa","category":"sofas","position":Vector3(-8.0,8.0,8.0),"yaw":PI},
-		{"model":"mid-century-sofa","category":"sofas","position":Vector3(8.0,8.0,8.0),"yaw":PI}
+		{"model":"folding-chair","category":"chairs","position":Vector3(-10.0,4.0,-3.8),"yaw":PI},
+		{"model":"stacking-chair","category":"chairs","position":Vector3(10.0,4.0,-3.8),"yaw":PI},
+		{"model":"mid-century-sofa","category":"sofas","position":Vector3(-10.0,8.0,8.0),"yaw":PI},
+		{"model":"modular-sofa","category":"sofas","position":Vector3(0.0,8.0,8.0),"yaw":PI},
+		{"model":"corner-sofa","category":"sofas","position":Vector3(10.0,8.0,8.0),"yaw":PI}
 	],
 	"republican_guard": [
-		{"model":"papasan-chair","category":"chairs","position":Vector3(-10.0,4.2,-3.2),"yaw":PI},
-		{"model":"adirondack-chair","category":"chairs","position":Vector3(0.0,4.2,-3.2),"yaw":PI},
-		{"model":"deck-chair","category":"chairs","position":Vector3(10.0,4.2,-3.2),"yaw":PI},
-		{"model":"chaise-longue","category":"sofas","position":Vector3(-9.0,8.4,-8.0),"yaw":PI},
-		{"model":"modular-sofa","category":"sofas","position":Vector3(9.0,8.4,-8.0),"yaw":PI}
+		{"model":"wingback-chair","category":"chairs","position":Vector3(-9.0,4.2,-3.2),"yaw":PI},
+		{"model":"ladder-back-chair","category":"chairs","position":Vector3(9.0,4.2,-3.2),"yaw":PI},
+		{"model":"curved-velvet-sofa","category":"sofas","position":Vector3(-10.0,8.4,-8.0),"yaw":PI},
+		{"model":"recliner-sofa","category":"sofas","position":Vector3(0.0,8.4,-8.0),"yaw":PI},
+		{"model":"futon-sofa","category":"sofas","position":Vector3(10.0,8.4,-8.0),"yaw":PI}
 	]
 }
 
