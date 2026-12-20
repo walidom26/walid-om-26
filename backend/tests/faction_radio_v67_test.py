@@ -49,13 +49,13 @@ def main() -> None:
     })
     assert created.status_code == 200, created.text
     gang_id = int(created.json()["gang_id"])
-    invite = client.post("/v24/gangs/invites", headers=auth(gang_leader_token),
+    invite = client.post("/v80/gangs/invites", headers=auth(gang_leader_token),
                          json={"account_id": gang_member_id})
     assert invite.status_code == 200, invite.text
-    invitations = client.get("/v24/gangs/invites", headers=auth(gang_member_token))
+    invitations = client.get("/v80/gangs/invites", headers=auth(gang_member_token))
     assert invitations.status_code == 200, invitations.text
-    invitation_id = int(invitations.json()[0]["id"])
-    accepted = client.post("/v24/gangs/invites/accept", headers=auth(gang_member_token),
+    invitation_id = int(invitations.json()["invites"][0]["id"])
+    accepted = client.post("/v80/gangs/invites/accept", headers=auth(gang_member_token),
                            json={"invite_id": invitation_id})
     assert accepted.status_code == 200, accepted.text
 
