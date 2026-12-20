@@ -2788,7 +2788,7 @@ async def send_chat_message(data: ChatIn, account: Account = Depends(current_acc
             Account.server_id == account.server_id
         ))
         if not recipient or recipient.server_id != account.server_id:
-            raise HTTPException(404, "Private recipient not found on this server")
+            raise HTTPException(404, "Private recipient not found on this game server")
         if friend_is_blocked(db, account.id, data.recipient_account_id):
             raise HTTPException(403, "Private chat is blocked between these accounts")
         if not friend_is_accepted(db, account.id, data.recipient_account_id):
