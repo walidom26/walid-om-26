@@ -6684,41 +6684,6 @@ def rp_emergency_history(incident_id: int, account: Account = Depends(current_ac
         "medical_care": [{"treatment": c.treatment, "patient_id": c.patient_id, "medic_id": c.medic_id, "health_before": c.health_before, "health_after": c.health_after, "created_at": c.created_at} for c in care],
     }
 
-# V28.5 additive civic identity, driver licensing, vehicle registration and police road checks.
-from app.v28_civic import register_v28
-register_v28(app, engine, current_account, db_dep, Profile, WalletTransaction, FactionMembership, OwnedVehicle)
-
-# V29 server-authoritative identity, vehicle, faction work and property documents.
-from app.documents_v29 import register_v29
-register_v29(app, engine, current_account, db_dep, Profile, FactionMembership,
-             FactionActionLog, FactionLeave, OwnedVehicle, OwnedProperty,
-             BusinessOwnership, PlayerLicense, PlayerState, FactionMemberUnit, V23_FACTIONS)
-
-# V39: playable mechanic workshop and taxi dispatch, billing and trip records.
-from app.v39_services import register_v39
-register_v39(app, engine, current_account, db_dep, Profile, WalletTransaction, FactionMembership, OwnedVehicle)
-
-# V40: one authoritative command/uniform contract for the four main factions.
-from app.faction_command_v40 import register_v40
-register_v40(app, {"Base": Base, "engine": engine, "FactionMembership": FactionMembership,
-                   "FactionMemberUnit": FactionMemberUnit, "CharacterAppearance": CharacterAppearance,
-                   "FactionActionLog": FactionActionLog, "FactionLeave": FactionLeave,
-                   "V23FactionRecord": V23FactionRecord, "V23_FACTIONS": V23_FACTIONS,
-                   "FACTION_FLEET": FACTION_FLEET, "current_account": current_account,
-                   "db_dep": db_dep, "official_uniform_payload": official_uniform_payload})
-
-
-# V41: server-scoped faction roster and rank progression read API.
-from app.faction_progression_v41 import register_v41
-register_v41(app, {"Account": Account, "Profile": Profile, "FactionMembership": FactionMembership,
-                    "current_account": current_account, "db_dep": db_dep, "live_world": live_world,
-                    "engine": engine})
-from app.faction_command_v42 import register_v42
-register_v42(app, {"Account": Account, "Profile": Profile, "FactionMembership": FactionMembership,
-                   "FactionMemberUnit": FactionMemberUnit, "FactionActionLog": FactionActionLog,
-                   "current_account": current_account, "db_dep": db_dep, "engine": engine})
-
-
 # V50: city challenge registration and server-side run lifecycle.
 # These modules were present and covered by backend tests but were not wired into the FastAPI app.
 from app.v50_challenge_league import register_v50
