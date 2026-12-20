@@ -41,6 +41,7 @@ var active_v22_job_run_id := 0
 var active_v22_job_stage := 0
 var active_v22_job_waypoint: Dictionary = {}
 var active_v27_faction_lease_token := ""
+var active_gang_hq_session_token := ""
 
 func has_authenticated_session() -> bool:
     return not access_token.strip_edges().is_empty()
@@ -109,6 +110,7 @@ func configure_server(url: String) -> bool:
         active_v22_job_run_id = 0
         active_v22_job_stage = 0
         active_v27_faction_lease_token = ""
+        active_gang_hq_session_token = ""
     api_base_url = clean
     _save_config()
     return true
@@ -1077,6 +1079,12 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
         active_v27_faction_lease_token = str(payload.get("lease_token", ""))
     if success and _pending_operation == "v27_faction_vehicle_return":
         active_v27_faction_lease_token = ""
+    if success and _pending_operation == "v73_gang_hq_enter":
+        active_gang_hq_session_token = str(payload.get("session_token", ""))
+    if success and _pending_operation == "v85_gang_hq_exit":
+        active_gang_hq_session_token = ""
+    if not success and _pending_operation == "v85_gang_hq_heartbeat":
+        active_gang_hq_session_token = ""
     if success and _pending_operation == "multiplayer_servers":
         var servers: Array = payload.get("servers", []) if payload.get("servers", []) is Array else []
         multiplayer_servers_received.emit(servers)
@@ -2114,6 +2122,21 @@ func fetch_v83_active_driver(vehicle_id: int) -> Error:
 # V84 gang facilities: owner consent, leadership approval, door permissions and access audit.
 func fetch_v84_gang_facilities() -> Error:
     return _send("v84_facilities", "/v84/gangs/property-facilities", HTTPClient.METHOD_GET, {}, true)
+
+# V85: short-lived server-issued gang HQ session lifecycle.
+func heartbeat_v85_gang_hq() -> Error:
+    if active_gang_hq_session_token.length() < 32: return ERR_UNAUTHORIZED
+    return _send("v85_gang_hq_heartbeat", "/v85/gangs/hq/heartbeat", HTTPClient.METHOD_POST,
+        {"session_token":active_gang_hq_session_token}, true)
+
+func exit_v85_gang_hq() -> Error:
+    if active_gang_hq_session_token.length() < 32: return ERR_UNAUTHORIZED
+    return _send("v85_gang_hq_exit", "/v85/gangs/hq/exit", HTTPClient.METHOD_POST,
+        {"session_token":active_gang_hq_session_token}, true)
+
+func fetch_v85_gang_hq_audit() -> Error:
+    return _send("v85_gang_hq_audit", "/v85/gangs/hq/audit", HTTPClient.METHOD_GET, {}, true)
+
 
 func fetch_inventory() -> Error:
     return _send("inventory_list", "/inventory", HTTPClient.METHOD_GET, {}, true)

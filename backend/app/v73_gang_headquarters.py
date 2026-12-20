@@ -201,8 +201,10 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
         if security and int(security["lockdown"]) == 1:
             raise HTTPException(423, "Gang headquarters is under security lockdown")
         result = payload(db, gang)
+        from app.v85_gang_hq_sessions import issue_v85_hq_session
+        session_payload = issue_v85_hq_session(db, gang, result, account.id)
         db.commit()
-        return {"success": True, "destination": result}
+        return {"success": True, "destination": result, **session_payload}
 
     @app.get("/v73/gangs/hq")
     def v73_hq_state(account=Depends(current_account), db=Depends(db_dep)):
