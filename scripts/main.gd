@@ -4562,9 +4562,11 @@ func _show_faction_command_panel(roster: Dictionary) -> void:
     rank_label.text = "الرتبة الجديدة (رتبتك الحالية: %d)" % faction_rank
     column.add_child(rank_label)
     var rank_input := SpinBox.new()
-    rank_input.min_value = 1
-    rank_input.max_value = max(1, faction_rank - 1)
-    rank_input.value = max(1, faction_rank - 1)
+    # Membership rank is stored internally as 1..14; public rank is 0..13.
+    # A leader can appoint only below their own public rank, including rank 0.
+    rank_input.min_value = 0
+    rank_input.max_value = clampi(faction_rank - 2, 0, 13)
+    rank_input.value = clampi(faction_rank - 2, 0, 13)
     rank_input.step = 1
     column.add_child(rank_input)
     var unit_label := Label.new()
