@@ -1,0 +1,32 @@
+name: V91 Vehicle Service Transaction Safety
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "backend/app/main.py"
+      - "backend/tests/test_v91_vehicle_service.py"
+      - ".github/workflows/v91-vehicle-service-atomicity.yml"
+  push:
+    branches: [main]
+    paths:
+      - "backend/app/main.py"
+      - "backend/tests/test_v91_vehicle_service.py"
+      - ".github/workflows/v91-vehicle-service-atomicity.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  vehicle-service-contract:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pytest test runner
+        run: python -m pip install --disable-pip-version-check pytest
+
+      - name: Validate atomic vehicle repair and refuel transactions
+        run: python -m pytest -q backend/tests/test_v91_vehicle_service.py
