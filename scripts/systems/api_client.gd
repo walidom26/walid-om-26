@@ -392,6 +392,43 @@ func fetch_v23_army_base_access() -> Error:
 func create_v23_army_mission(mission_id: String, summary: String) -> Error:
     return _send("v23_army_mission", "/v23/army/missions", HTTPClient.METHOD_POST, {"mission_id":mission_id,"summary":summary}, true)
 
+func fetch_v95_army_operations_catalog() -> Error:
+    return _send("v95_army_operations_catalog", "/v95/army/operations/catalog", HTTPClient.METHOD_GET, {}, true)
+
+func start_v95_army_operation(mission_id: String, briefing: String) -> Error:
+    if not mission_id in ["base_security","training_exercise","logistics","search_and_rescue","joint_ceremony"] or briefing.strip_edges().length() < 8:
+        return ERR_INVALID_PARAMETER
+    return _send("v95_army_operation_start", "/v95/army/operations", HTTPClient.METHOD_POST, {"mission_id":mission_id,"briefing":briefing.strip_edges()}, true)
+
+func join_v95_army_operation(operation_id: int) -> Error:
+    if operation_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v95_army_operation_join", "/v95/army/operations/%d/join" % operation_id, HTTPClient.METHOD_POST, {}, true)
+
+func advance_v95_army_operation(operation_id: int, stage_id: String, note: String) -> Error:
+    if operation_id <= 0 or stage_id.strip_edges().length() < 3 or note.strip_edges().length() < 8:
+        return ERR_INVALID_PARAMETER
+    return _send("v95_army_operation_stage", "/v95/army/operations/%d/stage" % operation_id, HTTPClient.METHOD_POST, {"stage_id":stage_id,"note":note.strip_edges()}, true)
+
+func report_v95_army_operation(operation_id: int, report: String) -> Error:
+    if operation_id <= 0 or report.strip_edges().length() < 30:
+        return ERR_INVALID_PARAMETER
+    return _send("v95_army_operation_report", "/v95/army/operations/%d/report" % operation_id, HTTPClient.METHOD_POST, {"report":report.strip_edges()}, true)
+
+func cancel_v95_army_operation(operation_id: int) -> Error:
+    if operation_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v95_army_operation_cancel", "/v95/army/operations/%d/cancel" % operation_id, HTTPClient.METHOD_POST, {}, true)
+
+func fetch_v95_army_operations_me() -> Error:
+    return _send("v95_army_operations_me", "/v95/army/operations/me", HTTPClient.METHOD_GET, {}, true)
+
+func fetch_v95_army_operations_pending() -> Error:
+    return _send("v95_army_operations_pending", "/v95/army/operations/pending", HTTPClient.METHOD_GET, {}, true)
+
+func review_v95_army_operation(operation_id: int, decision: String, note: String) -> Error:
+    if operation_id <= 0 or not decision in ["approve","reject"] or note.strip_edges().length() < 8:
+        return ERR_INVALID_PARAMETER
+    return _send("v95_army_operation_review", "/v95/army/operations/%d/review" % operation_id, HTTPClient.METHOD_POST, {"decision":decision,"note":note.strip_edges()}, true)
+
 func fetch_v23_armory() -> Error:
     return _send("v23_armory", "/v23/army/armory", HTTPClient.METHOD_GET, {}, true)
 
