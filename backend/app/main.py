@@ -2634,8 +2634,8 @@ async def send_chat_message(data: ChatIn, account: Account = Depends(current_acc
     gang = _chat_gang_membership(db, account.id)
     if channel in {"faction", "gang", "emergency", "staff"} and not _chat_channel_access(channel, account, membership, gang, db):
         raise HTTPException(403, "Chat channel access denied")
-    if channel == "nearby" and not db.get(PlayerState, account.id):
-        raise HTTPException(409, "Enter the world before using local chat")
+    if channel in {"general", "nearby"} and not db.get(PlayerState, account.id):
+        raise HTTPException(409, "Enter the world before using proximity chat")
     if channel == "private":
         recipient = db.get(Account, data.recipient_account_id) if data.recipient_account_id else None
         if not recipient or recipient.server_id != account.server_id:
