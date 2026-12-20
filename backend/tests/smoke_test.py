@@ -85,6 +85,9 @@ with client.websocket_connect('/ws/world/main?token='+player_token) as ws:
     assert ws.receive_json()['type'] == 'welcome'
     banned = client.post('/admin/actions', headers={"Authorization":"Bearer "+owner_token}, json={"target_account_id":player_id,"action":"ban","reason":"test ban","duration_seconds":300})
     assert banned.status_code == 200
+    action_log = ws.receive_json()
+    assert action_log['type'] == 'chat_message' and action_log['channel'] == 'general'
+    assert 'حظر' in action_log['message']
     notice = ws.receive_json()
     assert notice['type'] == 'admin_notice' and notice['action'] == 'ban'
 assert client.get('/me', headers={"Authorization":"Bearer "+player_token}).status_code == 403
