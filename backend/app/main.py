@@ -5088,6 +5088,17 @@ async def issue_traffic_fine(data: FineCreateIn, actor: Account = Depends(curren
     guard_event = _guard_record_discipline_event(db, target.id, "guard_fine", str(fine.id), actor.id, int(time.time())) if action_faction == "republican_guard" else None
     db.add(FactionActionLog(account_id=actor.id, faction_id=action_faction, action_key="discipline.issue_fine", target_account_id=target.id, details=f"amount={assessed_amount};multiplier={GUARD_PUNISHMENT_MULTIPLIER if action_faction == 'republican_guard' else 1};reason={data.reason.strip()}"))
     db.commit(); db.refresh(fine)
+    actor_profile = db.scalar(select(Profile).where(Profile.account_id == actor.id))
+    target_profile = db.scalar(select(Profile).where(Profile.account_id == target.id))
+    await live_world.broadcast_server(actor.server_id, {
+        "type":"rp_fine_notice",
+        "actor_id":actor.id,
+        "actor_name":actor_profile.display_name if actor_profile and actor_profile.display_name else "لاعب " + str(actor.id),
+        "target_id":target.id,
+        "target_name":target_profile.display_name if target_profile and target_profile.display_name else "لاعب " + str(target.id),
+        "amount":assessed_amount,
+        "message":"قام " + (actor_profile.display_name if actor_profile and actor_profile.display_name else "لاعب " + str(actor.id)) + " بتحرير مخالفة ضد " + (target_profile.display_name if target_profile and target_profile.display_name else "لاعب " + str(target.id))
+    })
     if guard_event and guard_event.get("banned"):
         await live_world.notify_account(target.id, {"type":"admin_notice","action":"ban","reason":"تجاوز 5 مخالفات من الحرس الجمهوري خلال يوم واحد","duration_seconds":10 * 3600})
     return {"success": True, "fine_id": fine.id, "amount": fine.amount, "base_amount": data.amount, "multiplier": GUARD_PUNISHMENT_MULTIPLIER if action_faction == "republican_guard" else 1, "issued_by_faction": action_faction, "guard_discipline": guard_event}
