@@ -9,7 +9,7 @@ try:
 except ZoneInfoNotFoundError:
     GAME_TIMEZONE = timezone(timedelta(hours=1), name="game-clock")
 
-RACE_WEEKDAYS = (4,)  # Friday only; Monday=0
+RACE_WEEKDAYS = (1, 4)  # Tuesday and Friday; Monday=0
 RACE_HOUR = 20
 REGISTRATION_MINUTES = 15
 ROUND_BREAK_MINUTES = 3
