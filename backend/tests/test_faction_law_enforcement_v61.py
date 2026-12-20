@@ -86,6 +86,12 @@ class FactionLawEnforcementV61Tests(unittest.TestCase):
         self.assertIn("world_protocol_notice.connect(_on_world_protocol_notice)", main)
         self.assertIn("تم تقييد شخصيتك بالأصفاد", main)
 
+
+    def test_police_targets_are_scoped_to_the_actor_game_server(self):
+        self.assertIn("def _target_profile(db: Session, target_id: int, server_id: Optional[str] = None)", BACKEND)
+        self.assertIn("account_query = account_query.where(Account.server_id == server_id)", BACKEND)
+        self.assertEqual(BACKEND.count("target, profile = _target_profile(db, data.target_account_id, actor.server_id)"), 3)
+
     def test_guard_custody_and_fines_are_exactly_double_police(self):
         self.assertIn("GUARD_PUNISHMENT_MULTIPLIER = 2", BACKEND)
         self.assertIn("GUARD_CUSTODY_OPTIONS_MINUTES = tuple(value * GUARD_PUNISHMENT_MULTIPLIER for value in POLICE_CUSTODY_OPTIONS_MINUTES)", BACKEND)
