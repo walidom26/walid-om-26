@@ -81,7 +81,7 @@ def test_chat_private_recipients_and_history_are_server_scoped():
     read = source_for("get_chat_messages")
     assert "Depends(serialized_write_db_dep)" in send
     assert "Account.server_id == account.server_id" in send
-    assert "Private recipient not found on this server" in send
+    assert "Private recipient not found on this game server" in send
     assert "FactionMembership, account.id" in send
     assert "v24_gang_members m JOIN accounts a ON a.id=m.account_id" in send
     assert "a.server_id=:sid" in send
@@ -136,7 +136,7 @@ def test_support_ticket_updates_keep_audit_atomic_and_server_local():
     assert "db.add(AdminAudit(" in update
     assert "Account.server_id == account.server_id" in messages
     assert "Depends(serialized_write_db_dep)" in reply
-    assert "Account.server_id == account.server_id).with_for_update()" in reply
+    assert "Account.server_id==account.server_id).with_for_update()" in reply
 
 
 def test_friendship_requests_are_pair_locked_and_server_scoped():
@@ -148,7 +148,7 @@ def test_friendship_requests_are_pair_locked_and_server_scoped():
     assert "pg_advisory_xact_lock(hashtext(:lock_key))" in request
     assert ".with_for_update()" in request
     assert "Depends(serialized_write_db_dep)" in review
-    assert "Friendship.requester_id).where(Friendship.id==request_id,Account.server_id==account.server_id).with_for_update()" in review
+    assert "Friendship.requester_id).where(Friendship.id==request_id,Account.server_id == account.server_id).with_for_update()" in review
     listing = source_for("friends")
     assert "server_account_ids = select(Account.id).where(Account.server_id == account.server_id)" in listing
     assert "Friendship.addressee_id.in_(server_account_ids)" in listing
