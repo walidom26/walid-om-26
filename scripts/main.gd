@@ -2161,7 +2161,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             GameCore.profile.police_on_leave = bool(payload.get("on_leave", false))
             GameCore.profile.leave_ends_at = int(payload.get("ends_at", 0)) if GameCore.profile.police_on_leave else 0
             _refresh_player_uniform()
-        "faction_leave_pending": _show_faction_leave_requests(payload)
+        "faction_leave_pending": _show_faction_leave_pending(payload)
         "faction_leave_review":
             _online_feedback("تم تسجيل قرار قيادة الفصيل بشأن الإجازة.")
             ApiClient.fetch_pending_faction_leaves()
@@ -5856,6 +5856,91 @@ func _army_label(column: VBoxContainer, text_value: String) -> void:
     label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
     column.add_child(label)
 
+func _show_army_roster(payload: Dictionary) -> void:
+    var ui := _army_window("سجل أعضاء الجيش والرتب والوحدات", Vector2i(600, 620))
+    var column: VBoxContainer = ui.column
+    var members: Array = payload.get("members", [])
+    _army_label(column, "عدد الأعضاء المعروضين: " + str(members.size()))
+    for member_value in members:
+        if not member_value is Dictionary: continue
+        var member: Dictionary = member_value
+        var account_id := int(member.get("account_id", 0))
+        var public_rank := clampi(int(member.get("rank", 1)) - 1, 0, 13)
+        _army_label(column, "العضو #%d | الرتبة العامة %d/13 | الوحدة: %s | الدوام: %s" % [account_id, public_rank, str(member.get("unit_id", "general")), "نشط" if bool(member.get("on_duty", false)) else "منتهٍ"])
+        var actions := HBoxContainer.new()
+        var unit_button := Button.new()
+        unit_button.text = "تعيين وحدة"
+        unit_button.pressed.connect(func():
+            var err: Error = ApiClient.set_v27_faction_member_unit(account_id, "infantry")
+            if err != OK: _set_status("تعذر تحديث وحدة العضو: " + str(err))
+        )
+        actions.add_child(unit_button)
+        for action_name in ["promote", "demote", "reprimand", "expel"]:
+            var action_button := Button.new()
+            action_button.text = {"promote":"ترقية","demote":"تخفيض","reprimand":"إنذار","expel":"فصل"}[action_name]
+            var captured_action := action_name
+            action_button.pressed.connect(func():
+                var err: Error = ApiClient.manage_v42_faction_member(captured_action, account_id, "قرار قيادة موثق من لوحة الجيش")
+                if err != OK: _set_status("تعذر تنفيذ الإجراء: " + str(err))
+            )
+            actions.add_child(action_button)
+        column.add_child(actions)
+    ui.window.popup_centered()
+
+func _show_army_armory(payload: Dictionary) -> void:
+    var ui := _army_window("مستودع الجيش والعهدة", Vector2i(560, 560))
+    var column: VBoxContainer = ui.column
+    _army_label(column, "الفصيل: " + str(payload.get("faction_id", "army")))
+    var items: Array = payload.get("items", [])
+    var entries: Array = payload.get("entries", [])
+    for item_value in items:
+        if not item_value is Dictionary: continue
+        var item: Dictionary = item_value
+        var item_id := str(item.get("item_id", ""))
+        _army_label(column, "%s | الكمية المتاحة: %d" % [item_id, int(item.get("quantity", 0))])
+        var issue := Button.new()
+        issue.text = "استلام عهدة واحدة"
+        issue.disabled = int(item.get("quantity", 0)) <= 0
+        issue.pressed.connect(func():
+            var err: Error = ApiClient.change_v23_armory(item_id, 1, "issue")
+            if err != OK: _set_status("تعذر استلام العهدة: " + str(err))
+        )
+        column.add_child(issue)
+    _army_label(column, "آخر القيود المسترجعة:")
+    for entry_value in entries:
+        if entry_value is Dictionary:
+            var entry: Dictionary = entry_value
+            _army_label(column, "%s | %s | %s" % [str(entry.get("item_id", "")), str(entry.get("action", "")), str(entry.get("created_at", ""))])
+    ui.window.popup_centered()
+
+func _show_army_records(payload: Dictionary) -> void:
+    var ui := _army_window("سجل الخدمة الرسمي", Vector2i(600, 560))
+    var column: VBoxContainer = ui.column
+    var rows: Array = payload.get("items", []) if payload.get("items", []) is Array else []
+    if rows.is_empty() and payload.get("records", []) is Array:
+        rows = payload.get("records", [])
+    for row_value in rows:
+        if row_value is Dictionary:
+            var row: Dictionary = row_value
+            _army_label(column, "%s | %s | %s" % [str(row.get("action", "")), str(row.get("details", "")), str(row.get("created_at", ""))])
+    if rows.is_empty(): _army_label(column, "لا توجد سجلات خدمة متاحة.")
+    ui.window.popup_centered()
+
+func _show_army_service_points(payload: Dictionary) -> void:
+    var ui := _army_window("سجل نقاط خدمة الفصيل", Vector2i(560, 520))
+    var column: VBoxContainer = ui.column
+    _army_label(column, "رصيد نقاط الخدمة: " + str(payload.get("balance", payload.get("points", 0))))
+    var entries: Array = payload.get("entries", [])
+    for entry_value in entries:
+        if entry_value is Dictionary:
+            var entry: Dictionary = entry_value
+            _army_label(column, "%s | %+d | %s" % [str(entry.get("reason", entry.get("action", "")), int(entry.get("points", 0)), str(entry.get("created_at", ""))])
+    if entries.is_empty(): _army_label(column, "لا توجد قيود نقاط حديثة.")
+    ui.window.popup_centered()
+
+func _show_faction_leave_pending(payload: Dictionary) -> void:
+    _show_faction_leave_requests(payload)
+
 func _show_army_command_window() -> void:
     var ui := _army_window("WISE CITY ARMY | نظام القيادة والخدمة")
     var column: VBoxContainer = ui.column
@@ -6042,21 +6127,38 @@ func _show_army_missions_window() -> void:
 func _show_army_armory_window() -> void:
     var ui := _army_window("مستودع المعدات حسب الصلاحية", Vector2i(520, 460))
     var column: VBoxContainer = ui.column
-    for item_id in ArmyFactionSystem.EQUIPMENT:
-        var item: Dictionary = ArmyFactionSystem.EQUIPMENT[item_id]
-        var button := Button.new()
-        button.text = "%s | رتبة %d" % [str(item.name), int(item.min_rank)]
-        button.pressed.connect(func(): _set_status("تم استلام " + item_id if ArmyFactionSystem.claim_equipment(item_id) else "مرفوض: الدوام أو الرتبة أو الوحدة لا تسمح"))
-        column.add_child(button)
+    _army_label(column, "المخزون والعهدة الفعلية تُحمّل من الخادم.")
+    var refresh := Button.new()
+    refresh.text = "تحديث المستودع"
+    refresh.pressed.connect(func():
+        var err: Error = ApiClient.fetch_v23_armory()
+        if err != OK: _set_status("تعذر تحميل المستودع: " + str(err))
+    )
+    column.add_child(refresh)
+    var records := Button.new()
+    records.text = "عرض سجل الخدمة ونقاط الفصيل"
+    records.pressed.connect(func():
+        ApiClient.fetch_v23_faction_records(50)
+        ApiClient.fetch_v41_faction_service_points_ledger(20)
+    )
+    column.add_child(records)
+    var err: Error = ApiClient.fetch_v23_armory()
+    if err != OK: _set_status("تعذر تحميل المستودع: " + str(err))
     ui.window.popup_centered()
 
 func _show_army_records_window() -> void:
     var ui := _army_window("سجل الخدمة والمخالفات والعقوبات", Vector2i(650, 620))
     var column: VBoxContainer = ui.column
-    _army_label(column, "سجل الخدمة:")
-    for record in ArmyFactionSystem.state.service_log:
-        _army_label(column, "%s — %s — %s" % [str(record.at), str(record.action), str(record.details)])
-    _army_label(column, "المخالفات: " + str(ArmyFactionSystem.state.violations.size()))
+    _army_label(column, "سجل الخدمة والعقوبات ونقاط الفصيل من السجلات الرسمية.")
+    var refresh := Button.new()
+    refresh.text = "تحميل السجلات الخادمية"
+    refresh.pressed.connect(func():
+        ApiClient.fetch_v23_faction_records(50)
+        ApiClient.fetch_v41_faction_service_points_ledger(20)
+    )
+    column.add_child(refresh)
+    ApiClient.fetch_v23_faction_records(50)
+    ApiClient.fetch_v41_faction_service_points_ledger(20)
     ui.window.popup_centered()
 
 func _show_army_leadership_window() -> void:
