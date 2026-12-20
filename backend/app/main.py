@@ -2784,7 +2784,7 @@ async def send_chat_message(data: ChatIn, account: Account = Depends(current_acc
     if channel == "private":
         recipient = db.scalar(select(Account).where(Account.id == data.recipient_account_id, Account.server_id == account.server_id)) if data.recipient_account_id else None
         if not recipient:
-            raise HTTPException(404, "Private recipient not found on this game server")
+            raise HTTPException(404, "Private recipient not found on this server")
         if friend_is_blocked(db, account.id, data.recipient_account_id):
             raise HTTPException(403, "Private chat is blocked between these accounts")
         if not friend_is_accepted(db, account.id, data.recipient_account_id):
@@ -3101,7 +3101,7 @@ def blocked_friends(account: Account = Depends(current_account), db: Session = D
 
 @app.patch("/friends/{request_id}")
 def friend_review(request_id: int, data: FriendReviewIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
-    row = db.scalar(select(Friendship).join(Account, Account.id==Friendship.requester_id).where(Friendship.id==request_id,Account.server_id == account.server_id).with_for_update())
+    row = db.scalar(select(Friendship).join(Account, Account.id==Friendship.requester_id).where(Friendship.id==request_id,Account.server_id==account.server_id).with_for_update())
     if not row or row.addressee_id != account.id or row.status != "pending":
         raise HTTPException(404, "Incoming request not found")
     if friend_is_blocked(db, account.id, row.requester_id):
