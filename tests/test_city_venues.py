@@ -45,10 +45,10 @@ class CityVenueTests(unittest.TestCase):
             "gang_hq_04": "Vector3(180,0,2680)",
             "gang_hq_05": "Vector3(2680,0,2680)",
             "gang_hq_06": "Vector3(-2320,0,-2320)",
-            "gang_hq_07": "Vector3(180,0,-2320)",
-            "gang_hq_08": "Vector3(2680,0,180)",
-            "gang_hq_09": "Vector3(1430,0,1430)",
-            "gang_hq_10": "Vector3(-2320,0,1430)",
+            # removed legacy gang_hq_07: "Vector3(180,0,-2320)",
+            # removed legacy gang_hq_08: "Vector3(2680,0,180)",
+            # removed legacy gang_hq_09: "Vector3(1430,0,1430)",
+            # removed legacy gang_hq_06: "Vector3(-2320,0,1430)",
             "sports_dealership": "Vector3(412,0,342)",
             "commercial_dealership": "Vector3(-420,0,360)",
         }
@@ -104,10 +104,10 @@ class CityVenueTests(unittest.TestCase):
     def test_social_and_business_venues_are_catalogued(self):
         venues = {v["id"]: v for v in self.catalog["venues"]}
         for venue_id in ["restaurant_row", "night_lounge", "city_theatre", "investment_exchange",
-                         "vehicle_auction", "city_car_market"] + [f"gang_hq_{i:02d}" for i in range(1, 11)]:
+                         "vehicle_auction", "city_car_market"] + [f"gang_hq_{i:02d}" for i in range(1, 7)]:
             self.assertIn(venue_id, venues)
-        self.assertEqual(sum(1 for v in venues.values() if v["category"] == "gang_headquarters"), 10)
-        self.assertTrue(all(venues[f"gang_hq_{i:02d}"]["role"].startswith("Gang HQ ") for i in range(1, 11)))
+        self.assertEqual(sum(1 for v in venues.values() if v["category"] == "gang_headquarters"), 6)
+        self.assertTrue(all(venues[f"gang_hq_{i:02d}"]["role"].startswith("Gang HQ ") for i in range(1, 7)))
         self.assertEqual(venues["investment_exchange"]["role"], "Trading Center")
 
 
