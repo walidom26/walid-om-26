@@ -42,6 +42,15 @@ class ChallengeRegistration(LeagueBase):
     cancelled_at: Mapped[int] = mapped_column(Integer, default=0)
 
 
+class RaceEntryFee(LeagueBase):
+    __tablename__ = "v56_race_entry_fees"
+    registration_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[int] = mapped_column(Integer, index=True)
+    amount: Mapped[int] = mapped_column(Integer, default=ENTRY_FEE_CASH)
+    status: Mapped[str] = mapped_column(String(12), default="paid", index=True)
+    updated_at: Mapped[int] = mapped_column(Integer, default=0)
+
+
 SEED_EVENTS = (
     ("city_sprint", "سباق شوارع المدينة", "race", "سباق نقاط تفتيش على طرق مغلقة ومركبات ضمن فئات متوازنة."),
     ("desert_drift", "تحدي الدريفت الصحراوي", "drift", "قياس التحكم والانجراف داخل حلبة مخصصة بعيداً عن حركة المرور."),
@@ -146,7 +155,26 @@ def register_v50(app, engine, SessionLocal, current_account, admin_account, Prof
                 registration = ChallengeRegistration(account_id=account.id, event_id=event_id,
                                                        status="registered", joined_at=now)
                 db.add(registration)
-            db.commit()
+            db.flush()
+            if event_id == "city_sprint":
+                fee_record = db.get(RaceEntryFee, registration.id)
+                if fee_record is None:
+                    db.add(RaceEntryFee(
+                        registration_id=registration.id, account_id=account.id,
+                        amount=ENTRY_FEE_CASH, status="paid", updated_at=now,
+                    ))
+                else:
+                    fee_record.amount = ENTRY_FEE_CASH
+                    fee_record.status = "paid"
+                    fee_record.updated_at = now
+            try:
+                db.commit()
+            except Exception as exc:
+                db.rollback()
+                from sqlalchemy.exc import IntegrityError
+                if isinstance(exc, IntegrityError):
+                    raise HTTPException(409, "تم تسجيلك بالفعل في هذه الفعالية")
+                raise
             return {"success": True, "registration_id": registration.id, "event_id": event_id,
                     "status": "registered", "entry_fee": ENTRY_FEE_CASH if event_id == "city_sprint" else 0}
 
@@ -175,23 +203,29 @@ def register_v50(app, engine, SessionLocal, current_account, admin_account, Prof
                 ChallengeEvent.event_id == event_id,
                 ChallengeEvent.registered_count > 0
             ).values(registered_count=ChallengeEvent.registered_count - 1))
+            refund_amount = 0
             if event_id == "city_sprint":
-                if Profile is None or WalletTransaction is None:
-                    db.rollback()
-                    raise HTTPException(503, "نظام استرداد رسوم السباق غير مهيأ")
-                refunded = db.execute(update(Profile).where(
-                    Profile.account_id == account.id
-                ).values(cash=Profile.cash + ENTRY_FEE_CASH))
-                if refunded.rowcount != 1:
-                    db.rollback()
-                    raise HTTPException(409, "تعذر استرداد رسوم السباق؛ لم يتم إلغاء التسجيل")
-                db.add(WalletTransaction(
-                    account_id=account.id, amount=ENTRY_FEE_CASH,
-                    kind="race_refund", reason="استرداد رسوم إلغاء تسجيل سباق المدينة",
-                ))
+                fee_record = db.get(RaceEntryFee, registration.id)
+                if fee_record is not None and fee_record.status == "paid":
+                    if Profile is None or WalletTransaction is None:
+                        db.rollback()
+                        raise HTTPException(503, "نظام استرداد رسوم السباق غير مهيأ")
+                    refunded = db.execute(update(Profile).where(
+                        Profile.account_id == account.id
+                    ).values(cash=Profile.cash + ENTRY_FEE_CASH))
+                    if refunded.rowcount != 1:
+                        db.rollback()
+                        raise HTTPException(409, "تعذر استرداد رسوم السباق؛ لم يتم إلغاء التسجيل")
+                    db.add(WalletTransaction(
+                        account_id=account.id, amount=ENTRY_FEE_CASH,
+                        kind="race_refund", reason="استرداد رسوم إلغاء تسجيل سباق المدينة",
+                    ))
+                    fee_record.status = "refunded"
+                    fee_record.updated_at = int(time.time())
+                    refund_amount = ENTRY_FEE_CASH
             db.commit()
             return {"success": True, "event_id": event_id, "status": "cancelled",
-                    "refund": ENTRY_FEE_CASH if event_id == "city_sprint" else 0}
+                    "refund": refund_amount}
 
     @app.get("/v50/challenges/me")
     def v50_my_challenges(account=Depends(current_account)):
