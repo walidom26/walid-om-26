@@ -2866,6 +2866,7 @@ async def send_chat_message(data: ChatIn, account: Account = Depends(current_acc
 @app.get("/chat/messages")
 def get_chat_messages(channel: str = "general", account: Account = Depends(current_account), db: Session = Depends(db_dep)):
     channel = {"admin": "staff", "trade": "buy_sell"}.get(channel, channel)
+    server_account_ids = select(Account.id).where(Account.server_id == account.server_id)
     allowed_channels = {"general", "faction", "gang", "nearby", "buy_sell", "private", "staff", "emergency"}
     if channel not in allowed_channels:
         raise HTTPException(400, "Unknown chat channel")
@@ -2877,6 +2878,8 @@ def get_chat_messages(channel: str = "general", account: Account = Depends(curre
     if channel == "private":
         rows = db.scalars(select(ChatMessage).join(Account, Account.id == ChatMessage.sender_account_id).where(
             ChatMessage.channel == "private", Account.server_id == account.server_id,
+            ChatMessage.sender_account_id.in_(server_account_ids),
+            ChatMessage.recipient_account_id.in_(server_account_ids),
             ((ChatMessage.sender_account_id == account.id) | (ChatMessage.recipient_account_id == account.id))
         ).order_by(ChatMessage.id.desc()).limit(50)).all()
         visible_rows = []
@@ -2927,18 +2930,17 @@ def get_chat_messages(channel: str = "general", account: Account = Depends(curre
         rows = db.scalars(emergency_query.order_by(ChatMessage.id.desc()).limit(50)).all()
     elif channel == "gang":
         if staff_access:
-            rows = db.execute(text(
-                "SELECT c.id,c.sender_account_id,c.recipient_account_id,c.channel,c.message,c.created_at "
-                "FROM chat_messages c JOIN accounts a ON a.id=c.sender_account_id "
-                "WHERE c.channel='gang' AND a.server_id=:sid ORDER BY c.id DESC LIMIT 50"
-            ), {"sid": account.server_id}).mappings().all()
+            gang_account_ids = server_account_ids
         else:
-            rows = db.execute(text(
-                "SELECT c.id,c.sender_account_id,c.recipient_account_id,c.channel,c.message,c.created_at "
-                "FROM chat_messages c JOIN v24_gang_members m ON m.account_id=c.sender_account_id "
-                "JOIN accounts a ON a.id=c.sender_account_id "
-                "WHERE c.channel='gang' AND m.gang_id=:gid AND m.active=TRUE AND a.server_id=:sid ORDER BY c.id DESC LIMIT 50"
-            ), {"gid": int(gang["gang_id"]), "sid": account.server_id}).mappings().all()
+            gang_account_ids = db.scalars(text(
+                "SELECT m.account_id FROM v24_gang_members m JOIN accounts a ON a.id=m.account_id "
+                "WHERE m.gang_id=:gid AND m.active=TRUE AND a.server_id=:sid"
+            ), {"gid": int(gang["gang_id"]), "sid": account.server_id}).all()
+        rows = db.scalars(select(ChatMessage).where(
+            ChatMessage.channel == "gang",
+            ChatMessage.sender_account_id.in_(gang_account_ids),
+            ChatMessage.sender_account_id.in_(server_account_ids)
+        ).order_by(ChatMessage.id.desc()).limit(50)).all()
         rows = list(reversed(rows))
     else:
         rows = db.scalars(select(ChatMessage).join(Account, Account.id == ChatMessage.sender_account_id).where(
@@ -2976,6 +2978,8 @@ def get_chat_messages(channel: str = "general", account: Account = Depends(curre
 
 
 # V12: social, emergency, justice, auction, business, housing and survival systems.
+
+
 @app.put("/admin/gang-relations")
 def admin_set_gang_relation(data: GangRelationIn, actor: Account = Depends(admin_account), db: Session = Depends(db_dep)):
     if data.gang_id == data.target_gang_id:
@@ -3496,15 +3500,20 @@ def business_mine(account:Account=Depends(current_account),db:Session=Depends(db
 
 @app.post("/needs/update")
 def update_needs(data:NeedsUpdateIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
-    db.scalar(select(Account).where(Account.id==account.id).with_for_update())
-    row=db.scalar(select(PlayerNeeds).where(PlayerNeeds.account_id==account.id).with_for_update())
+    db.scalar(select(Account.id).where(Account.id == account.id).with_for_update())
+    row=db.scalar(select(PlayerNeeds).where(PlayerNeeds.account_id == account.id).with_for_update())
     now=int(time.time())
-    if not row: row=PlayerNeeds(account_id=account.id,hunger=100,thirst=100,last_update=now); db.add(row)
+    if not row:
+        row=PlayerNeeds(account_id=account.id,hunger=100,thirst=100,last_update=now)
+        db.add(row)
     else:
-        elapsed=max(0,now-row.last_update); decay=min(100,elapsed//900)
-        row.hunger=max(0,row.hunger-decay); row.thirst=max(0,row.thirst-decay*2)
-    row.hunger=max(0,min(100,row.hunger+data.hunger_delta)); row.thirst=max(0,min(100,row.thirst+data.thirst_delta)); row.last_update=now; db.commit()
+        row.hunger, row.thirst = _decayed_needs(row.hunger, row.thirst, row.last_update, now)
+    row.hunger=max(0,min(100,row.hunger+data.hunger_delta))
+    row.thirst=max(0,min(100,row.thirst+data.thirst_delta))
+    row.last_update=now
+    db.commit()
     return {"hunger":row.hunger,"thirst":row.thirst,"updated_at":row.last_update}
+
 
 @app.get("/needs")
 def get_needs(account:Account=Depends(current_account),db:Session=Depends(db_dep)):
