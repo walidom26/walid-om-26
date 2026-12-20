@@ -5891,6 +5891,37 @@ def v22_sell_property(property_id:int,data:V22TradeIn,account:Account=Depends(cu
 def v22_businesses(account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     rows=db.scalars(select(BusinessOwnership).where(BusinessOwnership.owner_id==account.id)).all()
     return [{"id":b.id,"business_key":b.business_key,"name":b.name,"balance":b.balance,"level":b.level,"employees":db.query(V22BusinessEmployee).filter(V22BusinessEmployee.business_id==b.id,V22BusinessEmployee.active==True).count(),"stock":[{"item_id":s.item_id,"quantity":s.quantity} for s in db.scalars(select(V22BusinessStock).where(V22BusinessStock.business_id==b.id)).all()]} for b in rows]
+@app.post("/v22/businesses/{business_id}/deposit")
+def v22_business_deposit(business_id:int,amount:int=Query(gt=0,le=1000000),data:V22Input=...,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
+    # Idempotent transfer from the owner's bank wallet into the business treasury.
+    ref="V22-BDEP-"+data.idempotency_key
+    fingerprint=f"business:{business_id}|amount:{amount}"
+    existing=db.scalar(select(V22EconomyAudit).where(V22EconomyAudit.reference==ref))
+    if existing:
+        if existing.actor_account_id!=account.id or existing.memo!=fingerprint:
+            raise HTTPException(409,"Idempotency key already used for a different business deposit")
+        return {"success":True,"reference":ref,"duplicate":True,"business_balance":existing.after_balance}
+    db.scalar(select(Account).where(Account.id==account.id).with_for_update())
+    business=db.scalar(select(BusinessOwnership).join(Account,Account.id==BusinessOwnership.owner_id).where(
+        BusinessOwnership.id==business_id,BusinessOwnership.owner_id==account.id,
+        Account.server_id==account.server_id).with_for_update())
+    if not business:
+        raise HTTPException(404,"Business not managed on this server")
+    profile=db.scalar(select(Profile).where(Profile.account_id==account.id).with_for_update())
+    if not profile:
+        raise HTTPException(404,"Profile not found")
+    before=int(business.balance)
+    after=before+amount
+    if after>2_000_000_000:
+        raise HTTPException(400,"Business balance cap exceeded")
+    _v22_money(db,profile,"bank",-amount,"business_deposit",fingerprint,account.id)
+    business.balance=after
+    db.add(V22EconomyAudit(reference=ref,account_id=account.id,actor_account_id=account.id,
+        currency="USD",pocket="business",delta=amount,before_balance=before,
+        after_balance=after,kind="business_deposit",memo=fingerprint))
+    db.commit()
+    return {"success":True,"reference":ref,"duplicate":False,"business_balance":after}
+
 @app.post("/v22/businesses/{business_id}/hire")
 def v22_hire(business_id:int,data:V22HireIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     b=db.get(BusinessOwnership,business_id)
