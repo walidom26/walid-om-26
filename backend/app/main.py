@@ -5965,200 +5965,51 @@ def v22_accept_rent(property_id:int,rental_id:int,data:V22AcceptRentIn,account:A
 @app.post("/v22/properties/{property_id}/doors")
 def v22_set_door(property_id:int,data:V22DoorIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     prop=db.get(OwnedProperty,property_id)
-    if not prop or prop.owner_account_id!=account.id: raise HTTPException(404,"Property not owned")
+    if not prop: raise HTTPException(404,"Property not found")
+    facility=db.execute(text("SELECT gang_id,status,owner_id FROM v84_property_gang_facilities WHERE property_id=:property"),
+        {"property":property_id}).mappings().first()
+    if facility and facility["status"]=="active":
+        if int(prop.owner_account_id)!=int(facility["owner_id"]):
+            raise HTTPException(409,"Gang facility title owner changed; designation is suspended")
+        membership=db.execute(text("""SELECT m.rank,COALESCE(a.rank_key,m.rank) AS effective_rank
+            FROM v24_gang_members m
+            JOIN v24_gang_members facility_owner ON facility_owner.gang_id=m.gang_id
+                AND facility_owner.account_id=:owner AND facility_owner.active=1
+            LEFT JOIN v73_gang_rank_assignments a
+            ON a.gang_id=m.gang_id AND a.account_id=m.account_id
+            WHERE m.gang_id=:gang AND m.account_id=:actor AND m.active=1"""),
+            {"gang":facility["gang_id"],"owner":facility["owner_id"],"actor":account.id}).mappings().first()
+        rank=str(membership["effective_rank"]) if membership else ""
+        if rank=="officer": rank="captain"
+        if rank=="member": rank="recruit"
+        if rank not in ("leader","deputy","captain"):
+            raise HTTPException(403,"Gang facility door management requires captain rank or higher")
+    elif prop.owner_account_id!=account.id:
+        raise HTTPException(404,"Property not owned")
     door=db.scalar(select(V22PropertyDoor).where(V22PropertyDoor.property_id==property_id,V22PropertyDoor.door_key==data.door_key))
     if not door: door=V22PropertyDoor(property_id=property_id,door_key=data.door_key,locked=data.locked); db.add(door)
     else: door.locked=data.locked
     db.commit(); return {"success":True,"door_key":door.door_key,"locked":door.locked}
+
+
 @app.get("/v22/properties/{property_id}/doors")
 def v22_list_doors(property_id:int,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
-    prop=db.scalar(
-        select(OwnedProperty)
-        .join(Account, Account.id == OwnedProperty.owner_account_id)
-        .where(OwnedProperty.id == property_id, Account.server_id == account.server_id)
-    )
-    permitted=prop and (prop.owner_account_id==account.id or db.scalar(select(PropertyAccess).where(PropertyAccess.property_id==property_id,PropertyAccess.account_id==account.id)))
+    prop=db.get(OwnedProperty,property_id)
+    if not prop: raise HTTPException(404,"Property not found")
+    facility=db.execute(text("SELECT gang_id,status,owner_id FROM v84_property_gang_facilities WHERE property_id=:property"),
+        {"property":property_id}).mappings().first()
+    if facility and facility["status"]=="active":
+        permitted=int(prop.owner_account_id)==int(facility["owner_id"]) and db.execute(text("""SELECT 1 FROM v24_gang_members actor
+            JOIN v24_gang_members owner ON owner.gang_id=actor.gang_id
+            WHERE actor.gang_id=:gang AND actor.account_id=:actor AND actor.active=1
+            AND owner.account_id=:owner AND owner.active=1 LIMIT 1"""),
+            {"gang":facility["gang_id"],"actor":account.id,"owner":facility["owner_id"]}).first()
+    else:
+        permitted=prop.owner_account_id==account.id or db.scalar(select(PropertyAccess).where(PropertyAccess.property_id==property_id,PropertyAccess.account_id==account.id))
     if not permitted: raise HTTPException(403,"Property access denied")
     rows=db.scalars(select(V22PropertyDoor).where(V22PropertyDoor.property_id==property_id)).all()
     return [{"door_key":r.door_key,"locked":r.locked} for r in rows]
-# Re-run create_all after V22 classes declared; create_all is additive and preserves V21 tables/data.
-Base.metadata.create_all(engine)
-@app.post("/v22/businesses/{business_id}/deposit")
-def v22_business_deposit(business_id:int,data:V22Input,amount:int=Query(gt=0,le=50000),account:Account=Depends(current_account),db:Session=Depends(db_dep)):
-    b=db.scalar(select(BusinessOwnership).where(BusinessOwnership.id==business_id).with_for_update())
-    p=_v22_profile(db,account.id)
-    if not b or b.owner_id!=account.id: raise HTTPException(404,"Business not managed")
-    ref="V22-BDEP-"+data.idempotency_key
-    if db.scalar(select(V22EconomyAudit).where(V22EconomyAudit.reference==ref)): return {"success":True,"duplicate":True,"business_balance":b.balance}
-    _v22_money(db,p,"bank",-amount,"business_deposit",f"business:{business_id}",account.id)
-    before=b.balance; b.balance+=amount
-    db.add(V22EconomyAudit(reference=ref,account_id=account.id,actor_account_id=account.id,currency="USD",pocket="business",delta=amount,before_balance=before,after_balance=b.balance,kind="business_deposit",memo=f"business:{business_id}"))
-    db.commit(); return {"success":True,"deposited":amount,"business_balance":b.balance}
-class V22CommercialSite(Base):
-    __tablename__="v22_commercial_sites"
-    id: Mapped[int]=mapped_column(Integer,primary_key=True)
-    site_key: Mapped[str]=mapped_column(String(48),unique=True,index=True)
-    owner_id: Mapped[int]=mapped_column(ForeignKey("accounts.id"),index=True)
-    property_id: Mapped[int]=mapped_column(ForeignKey("owned_properties.id"),unique=True)
-    purchase_price: Mapped[int]=mapped_column(Integer)
-    created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
-class V22CommercialBuyIn(V22Input): site_key:str=Field(pattern="^(market_stall|workshop_lot|office_suite)$")
-COMMERCIAL_SITES={"market_stall":("كشك السوق المركزي",80000),"workshop_lot":("قطعة ورشة تجارية",180000),"office_suite":("مكتب خدمات مدني",320000)}
-@app.get("/v22/properties/commercial/catalog")
-def v22_commercial_catalog(db:Session=Depends(db_dep)):
-    owned={r.site_key for r in db.scalars(select(V22CommercialSite)).all()}
-    return [{"site_key":k,"name":v[0],"price":v[1],"available":k not in owned} for k,v in COMMERCIAL_SITES.items()]
-@app.post("/v22/properties/commercial/buy")
-def v22_commercial_buy(data:V22CommercialBuyIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
-    if db.scalar(select(V22CommercialSite).where(V22CommercialSite.site_key==data.site_key).with_for_update()): raise HTTPException(409,"Commercial site already owned")
-    p=_v22_profile(db,account.id); name,price=COMMERCIAL_SITES[data.site_key]
-    _v22_money(db,p,"bank",-price,"commercial_property_purchase",data.site_key,account.id)
-    prop=OwnedProperty(owner_account_id=account.id,property_key="commercial_"+data.site_key,display_name=name)
-    db.add(prop); db.flush()
-    site=V22CommercialSite(site_key=data.site_key,owner_id=account.id,property_id=prop.id,purchase_price=price); db.add(site)
-    db.commit(); return {"success":True,"site_key":site.site_key,"property_id":prop.id,"price":price,"bank":p.bank}
-Base.metadata.create_all(engine)
-class V22PayrollLog(Base):
-    __tablename__="v22_payroll_logs"
-    id: Mapped[int]=mapped_column(Integer,primary_key=True)
-    business_id: Mapped[int]=mapped_column(ForeignKey("business_ownership.id"),index=True)
-    day_key: Mapped[str]=mapped_column(String(10))
-    amount: Mapped[int]=mapped_column(Integer)
-    created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
-    __table_args__=(UniqueConstraint("business_id","day_key",name="uq_v22_payroll_daily"),)
 
-Base.metadata.create_all(engine)
-
-
-# V23 official faction operations are additive and retain all V22 rows.
-from . import factions_v23 as _factions_v23
-_factions_v23.install(app, globals())
-Base.metadata.create_all(engine)
-
-# V71 consent-based document requests and senior-rank direct faction invitations.
-from app.quick_actions_v71 import install as install_quick_actions_v71
-install_quick_actions_v71(app, globals())
-Base.metadata.create_all(engine)
-
-# V24 additive crime, gang, combat and justice systems. Imported after V23 definitions
-# so it can reuse the existing authentication, database session and ORM entities.
-from app.v24_systems import register_v24
-register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction, CourtCase, EvidenceRecord, current_account, db_dep, admin_account)
-
-# V25 administration, support, permissions and immutable action audit.
-from app.v25_admin import register_v25
-register_v25(app, engine, SessionLocal, Account, Profile, Punishment, PlayerState, OwnedVehicle, OwnedProperty, FactionMembership, FactionApplication, AuctionListing, current_account, db_dep, live_world)
-from app.v26_world import register_v26
-register_v26(app, engine, SessionLocal, Account, Profile, PlayerItem, FactionMembership, current_account, db_dep, live_world)
-from app.factions_v27 import register_v27
-register_v27(app, engine, Account, current_account, db_dep, globals())
-
-
-# V28.4: server-authoritative emergency dispatch workflow and medical field-care records.
-class RpEmergencyIncident(Base):
-    __tablename__ = "rp_emergency_incidents"
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    caller_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
-    service: Mapped[str] = mapped_column(String(16), index=True)
-    category: Mapped[str] = mapped_column(String(24))
-    description: Mapped[str] = mapped_column(String(500))
-    x: Mapped[float] = mapped_column(Float, default=0.0)
-    y: Mapped[float] = mapped_column(Float, default=0.0)
-    z: Mapped[float] = mapped_column(Float, default=0.0)
-    status: Mapped[str] = mapped_column(String(16), default="open", index=True)
-    assigned_to: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
-    created_at: Mapped[int] = mapped_column(Integer, default=0)
-    accepted_at: Mapped[int] = mapped_column(Integer, default=0)
-    resolved_at: Mapped[int] = mapped_column(Integer, default=0)
-    outcome: Mapped[str] = mapped_column(String(300), default="")
-
-class RpEmergencyEvent(Base):
-    __tablename__ = "rp_emergency_events"
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    incident_id: Mapped[int] = mapped_column(ForeignKey("rp_emergency_incidents.id"), index=True)
-    actor_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
-    event: Mapped[str] = mapped_column(String(24))
-    details: Mapped[str] = mapped_column(String(300), default="")
-    created_at: Mapped[int] = mapped_column(Integer, default=0)
-
-class RpMedicalCareLog(Base):
-    __tablename__ = "rp_medical_care_logs"
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    incident_id: Mapped[int] = mapped_column(ForeignKey("rp_emergency_incidents.id"), index=True)
-    patient_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
-    medic_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
-    treatment: Mapped[str] = mapped_column(String(24))
-    health_before: Mapped[int] = mapped_column(Integer)
-    health_after: Mapped[int] = mapped_column(Integer)
-    created_at: Mapped[int] = mapped_column(Integer, default=0)
-
-class RpMedicalSupplyIssue(Base):
-    __tablename__ = "rp_medical_supply_issues"
-    __table_args__ = (UniqueConstraint("account_id", "issue_day", name="uq_ems_medical_supply_daily"),)
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
-    issue_day: Mapped[str] = mapped_column(String(10), index=True)
-    item_id: Mapped[str] = mapped_column(String(40), default="medical_kit")
-    created_at: Mapped[int] = mapped_column(Integer, default=0)
-
-Base.metadata.create_all(engine)
-
-# Additive migration for existing SQLite development databases. PostgreSQL
-# deployments use schema_postgresql.sql; both paths preserve existing records.
-with engine.begin() as _migration_conn:
-    for _column, _definition in [("assignment", "VARCHAR(64) DEFAULT 'general'"), ("mission_profile", "VARCHAR(64) DEFAULT 'standard'")]:
-        try:
-            _migration_conn.execute(text(f"ALTER TABLE faction_member_units ADD COLUMN {_column} {_definition}"))
-        except Exception:
-            pass
-
-class RpEmergencyCreateIn(BaseModel):
-    service: str = Field(pattern="^(police|ems|mechanic|security)$")
-    category: str = Field(default="assistance", pattern="^(assistance|medical|traffic|crime|fire|vehicle|security|other)$")
-    description: str = Field(min_length=5, max_length=500)
-
-class RpEmergencyStatusIn(BaseModel):
-    status: str = Field(pattern="^(enroute|on_scene|transporting|resolved|cancelled)$")
-    outcome: str = Field(default="", max_length=300)
-
-class RpMedicalCareIn(BaseModel):
-    treatment: str = Field(pattern="^(first_aid|stabilize|revive|medical_kit)$")
-
-_RP_EMERGENCY_FACTIONS = {
-    "police": ("police", 2),
-    "ems": ("ems", 1),
-    "mechanic": ("mechanic", 1),
-    "security": ("republican_guard", 2),
-}
-
-def _rp_emergency_responder(account: Account, db: Session, service: str) -> FactionMembership:
-    expected, min_rank = _RP_EMERGENCY_FACTIONS[service]
-    member = db.get(FactionMembership, account.id)
-    if not member or member.faction_id != expected or member.rank < min_rank or not member.on_duty:
-        raise HTTPException(403, "Responder must be an eligible on-duty member of this service")
-    return member
-
-def _rp_player_position(db: Session, account_id: int) -> tuple[float, float, float]:
-    state = db.get(PlayerState, account_id)
-    if state:
-        return (float(state.x), float(state.y), float(state.z))
-    profile = db.scalar(select(Profile).where(Profile.account_id == account_id))
-    if profile:
-        return (float(profile.last_x), float(profile.last_y), float(profile.last_z))
-    raise HTTPException(409, "Player location is not available yet")
-
-def _rp_incident_payload(row: RpEmergencyIncident) -> dict:
-    return {
-        "id": row.id, "caller_id": row.caller_id, "service": row.service,
-        "category": row.category, "description": row.description,
-        "position": {"x": row.x, "y": row.y, "z": row.z},
-        "status": row.status, "assigned_to": row.assigned_to,
-        "created_at": row.created_at, "outcome": row.outcome,
-    }
-
-def _rp_incident_distance(db: Session, incident: RpEmergencyIncident, account_id: int) -> float:
-    x, y, z = _rp_player_position(db, account_id)
-    return math.sqrt((x - incident.x) ** 2 + (y - incident.y) ** 2 + (z - incident.z) ** 2)
 
 @app.post("/rp/emergency/incidents")
 def rp_create_emergency_incident(data: RpEmergencyCreateIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
@@ -6529,3 +6380,8 @@ from app.v83_gang_vehicle_driving import register_v83_gang_vehicle_driving
 register_v83_gang_vehicle_driving(app, engine, current_account, db_dep)
 
 # V82/V83 dispatch and driving lease routes enforce owner consent and selected-server scope.
+
+
+# V84: consent-based gang facility designation, rank-controlled doors and access audit.
+from app.v84_gang_facilities import register_v84_property_gang_facilities
+register_v84_property_gang_facilities(app, engine, current_account, db_dep)
