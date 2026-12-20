@@ -2722,6 +2722,10 @@ async def send_chat_message(data: ChatIn, account: Account = Depends(current_acc
         recipient = db.get(Account, data.recipient_account_id) if data.recipient_account_id else None
         if not recipient or recipient.server_id != account.server_id:
             raise HTTPException(404, "Private recipient not found on this game server")
+        if friend_is_blocked(db, account.id, data.recipient_account_id):
+            raise HTTPException(403, "Private chat is blocked between these accounts")
+        if not friend_is_accepted(db, account.id, data.recipient_account_id):
+            raise HTTPException(403, "Private chat is available to accepted friends only")
     if channel == "buy_sell":
         previous = db.scalar(select(ChatMessage).where(
             ChatMessage.sender_account_id == account.id, ChatMessage.channel == "buy_sell"
@@ -2796,6 +2800,13 @@ def get_chat_messages(channel: str = "general", account: Account = Depends(curre
             ChatMessage.channel == "private", Account.server_id == account.server_id,
             ((ChatMessage.sender_account_id == account.id) | (ChatMessage.recipient_account_id == account.id))
         ).order_by(ChatMessage.id.desc()).limit(50)).all()
+        visible_rows = []
+        for row in rows:
+            target_id = row.recipient_account_id if row.sender_account_id == account.id else row.sender_account_id
+            target = db.get(Account, target_id)
+            if target and target.server_id == account.server_id and not friend_is_blocked(db, account.id, target_id) and friend_is_accepted(db, account.id, target_id):
+                visible_rows.append(row)
+        rows = visible_rows
     elif channel in {"nearby", "general"}:
         own_position = db.get(PlayerState, account.id)
         if not own_position:
