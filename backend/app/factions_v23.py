@@ -235,7 +235,15 @@ def install(app, ns):
 
     ns["require_v23_capability"] = require_v23_capability
 
-    def require_nearby_player(actor_id, target_id, radius=12.0):
+    def require_nearby_player(actor_id, target_id, radius=12.0, db=None):
+        if db is None:
+            raise HTTPException(500, "تعذر التحقق من خادم اللاعبين")
+        actor_account = db.get(Account, actor_id)
+        target_account = db.get(Account, target_id)
+        if not actor_account or not target_account:
+            raise HTTPException(404, "حساب اللاعب غير موجود")
+        if actor_account.server_id != target_account.server_id:
+            raise HTTPException(409, "يجب أن يكون اللاعبان على نفس خادم اللعب")
         actor_session = live_world.by_account.get(actor_id)
         target_session = live_world.by_account.get(target_id)
         actor_pose = live_world.last_pose.get(actor_id)
@@ -811,7 +819,7 @@ def install(app, ns):
             raise HTTPException(403, "اجتياز الإسعاف الأولي مطلوب")
         if not db.get(Account, data.target_account_id):
             raise HTTPException(404, "المريض غير موجود")
-        require_nearby_player(account.id, data.target_account_id, 12.0)
+        require_nearby_player(account.id, data.target_account_id, 12.0, db=db)
         state = db.get(MedicalState, data.target_account_id)
         if not state:
             state = MedicalState(account_id=data.target_account_id, health=100, is_down=False); db.add(state)
@@ -830,7 +838,7 @@ def install(app, ns):
             raise HTTPException(403, "اجتياز تأهيل الطوارئ المتقدم مطلوب")
         if not db.get(Account, data.target_account_id):
             raise HTTPException(404, "المريض غير موجود")
-        require_nearby_player(account.id, data.target_account_id, 12.0)
+        require_nearby_player(account.id, data.target_account_id, 12.0, db=db)
         state = db.get(MedicalState, data.target_account_id)
         if not state:
             state = MedicalState(account_id=data.target_account_id, health=50, is_down=False); db.add(state)
