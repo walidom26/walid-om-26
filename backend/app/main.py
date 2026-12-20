@@ -1254,8 +1254,12 @@ def version_info():
             "voice":voice_capability_status()}
 
 @app.post("/voice/token")
-def voice_token(data: VoiceTokenIn, account: Account = Depends(current_account)):
+def voice_token(data: VoiceTokenIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
     """Issue a short-lived LiveKit room token; media never passes through FastAPI."""
+    now = int(time.time())
+    voice_mute = db.scalar(select(Punishment).where(Punishment.target_account_id == account.id, Punishment.action == "voice_mute", Punishment.active == True).order_by(Punishment.id.desc()).limit(1))
+    if voice_mute and (voice_mute.expires_at == 0 or voice_mute.expires_at > now):
+        raise HTTPException(403, "Voice chat is muted by administration")
     room = voice_room_name(data.room)
     public_url = configured_livekit_public_url()
     if not public_url:
@@ -1411,15 +1415,15 @@ def transfer(data: TransferIn, account: Account = Depends(current_account), db: 
     return {"success":True,"transferred":data.amount,"new_bank_balance":sender.bank}
 @app.post("/admin/actions")
 async def admin_action(data: AdminActionIn, actor: Account = Depends(admin_account), db: Session = Depends(db_dep)):
-    allowed = {"warn", "mute", "unmute", "jail", "kick", "ban", "unban"}
+    allowed = {"warn", "mute", "voice_mute", "unmute", "voice_unmute", "jail", "kick", "ban", "unban"}
     if data.action not in allowed: raise HTTPException(400, "Unsupported action")
     if data.target_account_id == actor.id: raise HTTPException(400, "Cannot target own account")
     if data.target_account_id is not None and not db.get(Account, data.target_account_id): raise HTTPException(404, "Target not found")
     if data.target_account_id is not None:
         expires = int(time.time()) + data.duration_seconds if data.duration_seconds else 0
-        if data.action in {"warn", "mute", "unmute", "jail", "ban", "unban"}:
-            if data.action in {"unban", "unmute"}:
-                punishment_type = "ban" if data.action == "unban" else "mute"
+        if data.action in {"warn", "mute", "voice_mute", "unmute", "voice_unmute", "jail", "ban", "unban"}:
+            if data.action in {"unban", "unmute", "voice_unmute"}:
+                punishment_type = "ban" if data.action == "unban" else "voice_mute" if data.action == "voice_unmute" else "mute"
                 for item in db.scalars(select(Punishment).where(Punishment.target_account_id == data.target_account_id, Punishment.action == punishment_type, Punishment.active == True)).all():
                     item.active = False
             else:
@@ -1430,9 +1434,46 @@ async def admin_action(data: AdminActionIn, actor: Account = Depends(admin_accou
             pass  # The live session is closed below when the player is connected.
     db.add(AdminAudit(actor_account_id=actor.id, target_account_id=data.target_account_id, action=data.action, reason=data.reason.strip(), duration_seconds=data.duration_seconds))
     db.commit()
-    if data.target_account_id is not None and data.action in {"warn", "mute", "unmute", "jail", "kick", "ban", "unban"}:
+    if data.target_account_id is not None:
+        actor_profile = db.scalar(select(Profile).where(Profile.account_id == actor.id))
+        target_profile = db.scalar(select(Profile).where(Profile.account_id == data.target_account_id))
+        actor_role = str(actor.role or "admin").strip().lower()
+        try:
+            assigned_role = db.execute(text("SELECT level FROM v25_admin_roles WHERE account_id=:aid AND active=1"), {"aid":actor.id}).scalar()
+            if assigned_role:
+                actor_role = str(assigned_role).strip().lower()
+        except Exception:
+            pass
+        actor_name = actor_profile.display_name if actor_profile and actor_profile.display_name else str(actor.id)
+        target_name = target_profile.display_name if target_profile and target_profile.display_name else str(data.target_account_id)
+        admin_label = f"{actor_role} {actor_name}".strip()
+        if data.duration_seconds <= 0:
+            duration_label = "60 دقيقة" if data.action == "jail" else "دائم"
+        elif data.duration_seconds >= 60 and data.duration_seconds % 60 == 0:
+            duration_label = f"{data.duration_seconds // 60} دقيقة"
+        elif data.duration_seconds >= 60:
+            duration_label = f"{data.duration_seconds // 60} دقيقة و{data.duration_seconds % 60} ثانية"
+        else:
+            duration_label = f"{data.duration_seconds} ثانية"
+        reason_label = data.reason.strip()
+        action_messages = {
+            "jail": f"قام ({admin_label}) بسجن ({target_name}) لمدة {duration_label} بسبب {reason_label}.",
+            "mute": f"قام ({admin_label}) بكتم الدردشة ({target_name}) لمدة {duration_label} بسبب {reason_label}.",
+            "voice_mute": f"قام ({admin_label}) بكتم الدردشة الصوتية ({target_name}) لمدة {duration_label} بسبب {reason_label}.",
+            "ban": f"قام ({admin_label}) بحظر ({target_name}) لمدة {duration_label} بسبب {reason_label}."
+        }
+        if data.action in action_messages:
+            audit_message = action_messages[data.action]
+            db.add(ChatMessage(sender_account_id=actor.id, channel="system", message=audit_message))
+            db.commit()
+            await live_world.broadcast_server(actor.server_id, {
+                "type":"chat_message","channel":"general","account_id":actor.id,
+                "sender_name":"سجل الإجراءات","faction_id":"civilian",
+                "message":audit_message
+            })
+    if data.target_account_id is not None and data.action in {"warn", "mute", "voice_mute", "unmute", "voice_unmute", "jail", "kick", "ban", "unban"}:
         await live_world.notify_account(data.target_account_id, {"type":"admin_notice", "action":data.action, "reason":data.reason.strip(), "duration_seconds":data.duration_seconds})
-    return {"success":True,"recorded":True,"enforced":data.action in {"warn", "mute", "unmute", "jail", "ban", "unban", "kick"}}
+    return {"success":True,"recorded":True,"enforced":data.action in {"warn", "mute", "voice_mute", "unmute", "voice_unmute", "jail", "ban", "unban", "kick"}}
 
 @app.get("/admin/audit")
 def admin_audit(limit: int = 100, actor: Account = Depends(admin_account), db: Session = Depends(db_dep)):
@@ -2248,39 +2289,88 @@ async def world_socket(websocket: WebSocket, room: str):
             if kind=="chat":
                 text=packet.get("message","")
                 channel=packet.get("channel","general")
-                if not isinstance(text,str) or not text.strip() or len(text)>300 or channel not in {"general","nearby","faction","gang","admin","private"}:
+                channel={"admin":"staff","trade":"buy_sell"}.get(channel,channel)
+                if not isinstance(text,str) or not text.strip() or len(text)>300 or channel not in {"general","nearby","faction","gang","staff","emergency","buy_sell","private"}:
                     live_world.metrics["rejected"]+=1; continue
-                allowed=False; target=None
+                allowed=False; target=None; sender_name="لاعب "+str(account_id); sender_faction="civilian"; sender_tag=""; sender_color="#F1F3F5"; sender_gang=""
+                if channel=="buy_sell":
+                    now_mono=time.monotonic()
+                    last_trade=float(current.get("last_trade_chat_at",0.0))
+                    if now_mono-last_trade<30.0:
+                        await live_world.send(websocket,{"type":"error","code":"trade_chat_cooldown","retry_after":int(30.0-(now_mono-last_trade))})
+                        continue
                 with SessionLocal() as db:
                     acc=db.get(Account,account_id); membership=db.get(FactionMembership,account_id)
-                    if channel=="general":allowed=True
-                    elif channel=="nearby":allowed=True
-                    elif channel=="faction":allowed=membership is not None
-                    elif channel=="gang":allowed=bool(membership and "gang" in membership.faction_id.lower())
-                    elif channel=="admin":allowed=bool(acc and acc.role in {"admin","owner","moderator"})
+                    profile=db.scalar(select(Profile).where(Profile.account_id==account_id))
+                    gang=_chat_gang_membership(db,account_id)
+                    sender_name=str(profile.display_name if profile and profile.display_name else sender_name)
+                    sender_faction=_chat_faction_key(membership.faction_id) if membership else "civilian"
+                    sender_rank=int(membership.rank) if membership else 0
+                    sender_is_admin=_chat_is_staff(acc,db) if acc else False
+                    sender_tag={"police":"🚔","army":"🪖","ems":"⛑️","republican_guard":"🛡️"}.get(sender_faction,"")
+                    sender_color={"police":"#1E90FF","army":"#228B22","ems":"#FF6F6F","republican_guard":"#FFD700","civilian":"#F1F3F5"}.get(sender_faction,"#F1F3F5")
+                    sender_gang=str(gang["gang_name"]) if gang else ""
+                    if channel in {"general","nearby","buy_sell"}: allowed=True
+                    elif channel=="faction": allowed=membership is not None
+                    elif channel=="gang": allowed=gang is not None
+                    elif channel=="emergency": allowed=sender_faction in {"police","army","republican_guard","ems"}
+                    elif channel=="staff": allowed=bool(acc and _chat_is_staff(acc,db))
                     elif channel=="private":
                         try:target=int(packet.get("target_account_id",0))
                         except (TypeError,ValueError):target=0
                         allowed=target>0 and target!=account_id and live_world.is_online(target)
                 if not allowed: live_world.metrics["rejected"]+=1; await live_world.send(websocket,{"type":"error","code":"channel_forbidden"}); continue
-                event={"type":"chat_message","channel":channel,"account_id":account_id,"message":text.strip(),"server_time_ms":int(time.time()*1000)}
+                if channel=="buy_sell":
+                    current["last_trade_chat_at"]=time.monotonic()
+                event={"type":"chat_message","channel":channel,"account_id":account_id,"sender_name":sender_name,"faction_id":sender_faction,"faction_tag":sender_tag,"faction_color":sender_color,"rank":sender_rank,"is_admin":sender_is_admin,"gang_name":sender_gang,"message":text.strip(),"server_time_ms":int(time.time()*1000)}
                 if channel=="private":
                     dest=live_world.by_account.get(target)
                     if dest: await live_world.send(dest[1],event)
                     await live_world.send(websocket,event)
-                elif channel=="nearby":
+                elif channel in {"nearby","general"}:
                     origin=current.get("state")
                     def near(_aid,entry):
                         other=entry.get("state")
-                        return bool(origin and other and sum((origin[k]-other[k])**2 for k in ("x","y","z"))<=2500)
+                        return bool(origin and other and (origin["x"]-other["x"])**2 + (origin["z"]-other["z"])**2 <= 100.0 and abs(origin["y"]-other["y"]) <= 4.0)
                     await live_world.broadcast(safe_room,account_id,event,predicate=near)
                     await live_world.send(websocket,event)
-                elif channel in {"faction","gang"}:
-                    permitted=set()
+                elif channel=="faction":
                     with SessionLocal() as db:
-                        membership=db.get(FactionMembership,account_id)
-                        if membership:
-                            permitted=set(db.scalars(select(FactionMembership.account_id).where(FactionMembership.faction_id==membership.faction_id)).all())
+                        permitted=set(db.scalars(select(FactionMembership.account_id).where(FactionMembership.faction_id==membership.faction_id)).all())
+                    with SessionLocal() as db:
+                        try:
+                            permitted.update(db.scalars(text("SELECT account_id FROM v25_admin_roles WHERE active=1 AND level IN ('helper','moderator','administrator','senior_admin','owner')")).all())
+                        except Exception:
+                            pass
+                    await live_world.broadcast(safe_room,account_id,event,predicate=lambda aid,_entry: aid in permitted)
+                    await live_world.send(websocket,event)
+                elif channel=="gang":
+                    with SessionLocal() as db:
+                        permitted=set(db.scalars(text("SELECT account_id FROM v24_gang_members WHERE gang_id=:gid AND active=1"),{"gid":int(gang["gang_id"])}).all())
+                    with SessionLocal() as db:
+                        try:
+                            permitted.update(db.scalars(text("SELECT account_id FROM v25_admin_roles WHERE active=1 AND level IN ('helper','moderator','administrator','senior_admin','owner')")).all())
+                        except Exception:
+                            pass
+                    await live_world.broadcast(safe_room,account_id,event,predicate=lambda aid,_entry: aid in permitted)
+                    await live_world.send(websocket,event)
+                elif channel=="emergency":
+                    with SessionLocal() as db:
+                        permitted=set(db.scalars(select(FactionMembership.account_id).where(FactionMembership.faction_id.in_(["police","army","ems","republican_guard","RepublicanGuard"]))).all())
+                    with SessionLocal() as db:
+                        try:
+                            permitted.update(db.scalars(text("SELECT account_id FROM v25_admin_roles WHERE active=1 AND level IN ('helper','moderator','administrator','senior_admin','owner')")).all())
+                        except Exception:
+                            pass
+                    await live_world.broadcast(safe_room,account_id,event,predicate=lambda aid,_entry: aid in permitted)
+                    await live_world.send(websocket,event)
+                elif channel=="staff":
+                    with SessionLocal() as db:
+                        permitted=set(db.scalars(select(Account.id).where(Account.role.in_(["helper","moderator","admin","administrator","senior_admin","head_admin","owner"]))).all())
+                        try:
+                            permitted.update(db.scalars(text("SELECT account_id FROM v25_admin_roles WHERE active=1 AND level IN ('helper','moderator','administrator','senior_admin','owner')")).all())
+                        except Exception:
+                            pass
                     await live_world.broadcast(safe_room,account_id,event,predicate=lambda aid,_entry: aid in permitted)
                     await live_world.send(websocket,event)
                 else:
@@ -4064,7 +4154,7 @@ def capture_gang_territory(territory_key: str, account: Account = Depends(curren
     membership = db.execute(text(
         "SELECT g.name AS gang_name, m.rank AS rank FROM v24_gang_members m "
         "JOIN v24_gangs g ON g.id=m.gang_id "
-        "WHERE m.account_id=:aid AND m.active=1 LIMIT 1"
+        "WHERE m.account_id=:aid AND m.active=TRUE LIMIT 1"
     ), {"aid": account.id}).mappings().first()
     if not membership:
         raise HTTPException(403, "Active gang membership is required")
@@ -4393,6 +4483,42 @@ async def police_custody(data: CustodyIn, actor: Account = Depends(current_accou
         state.x, state.y, state.z, state.heading = cell["x"], cell["y"], cell["z"], cell["heading"]
     db.commit()
     await live_world.notify_account(target.id, {"type":"admin_teleport","x":cell["x"],"y":cell["y"],"z":cell["z"]})
+    actor_profile = db.scalar(select(Profile).where(Profile.account_id == actor.id))
+    actor_name = actor_profile.display_name if actor_profile and actor_profile.display_name else "الضابط"
+    target_name = profile.display_name if profile and profile.display_name else "اللاعب"
+    authority_label = "الشرطي" if member.faction_id == "police" else "الحارس الجمهوري"
+    custody_message = f"قام ({authority_label} {actor_name}) بسجن ({target_name}) لمدة {data.duration_minutes} دقيقة."
+    db.add(ChatMessage(sender_account_id=actor.id, channel="system", message=custody_message))
+    db.commit()
+    await live_world.broadcast_server(target.server_id, {
+        "type":"chat_message","channel":"general","account_id":actor.id,
+        "sender_name":"سجل الإجراءات","faction_id":member.faction_id,
+        "message":custody_message
+    })
+    await live_world.notify_account(target.id, {
+        "type":"custody_notice","source_faction":member.faction_id,
+        "reason":data.reason.strip(),"duration_seconds":seconds,"facility":facility
+    })
+    actor_profile = db.scalar(select(Profile).where(Profile.account_id == actor.id))
+    actor_name = actor_profile.display_name if actor_profile and actor_profile.display_name else "الضابط"
+    target_name = profile.display_name if profile and profile.display_name else "اللاعب"
+    authority_label = "الشرطي" if member.faction_id == "police" else "الحارس الجمهوري"
+    custody_message = f"قام ({authority_label} {actor_name}) بسجن ({target_name}) لمدة {data.duration_minutes} دقيقة."
+    db.add(ChatMessage(sender_account_id=actor.id, channel="system", message=custody_message))
+    db.commit()
+    public_custody_log = {
+        "type":"chat_message","channel":"general","account_id":actor.id,
+        "sender_name":"سجل الإجراءات","faction_id":member.faction_id,
+        "message":custody_message
+    }
+    await live_world.broadcast_server(target.server_id, public_custody_log)
+    await live_world.notify_account(target.id, {
+        "type":"custody_notice",
+        "source_faction":member.faction_id,
+        "reason":data.reason.strip(),
+        "duration_seconds":seconds,
+        "facility":facility,
+    })
     if guard_event and guard_event.get("banned"):
         await live_world.notify_account(target.id, {"type":"admin_notice","action":"ban","reason":"تجاوز حد مخالفات/توقيف الحرس الجمهوري","duration_seconds":10 * 3600})
     return {"success":True,"target_account_id":target.id,"facility":facility,"capacity":capacity,"jail_until":profile.jail_until,"position":[cell["x"],cell["y"],cell["z"]],"guard_discipline":guard_event}
