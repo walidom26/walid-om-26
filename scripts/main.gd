@@ -38,6 +38,7 @@ const PROPERTY_FURNITURE_TOUCH_STUDIO = preload("res://scripts/ui/property_furni
 const FACTION_RECRUITMENT_PANEL = preload("res://scripts/ui/faction_recruitment_panel.gd")
 const FACTION_ROSTER_PANEL = preload("res://scripts/ui/faction_roster_panel.gd")
 const RADIO_DASHBOARD_V67 = preload("res://scripts/systems/radio_dashboard_v67.gd")
+const SURVIVAL_NEEDS_HUD = preload("res://scripts/systems/survival_needs_hud.gd")
 const QUICK_ACTION_MENU = preload("res://scripts/systems/quick_action_menu.gd")
 const LUXURY_CHAT_DASHBOARD = preload("res://scripts/systems/luxury_chat_dashboard.gd")
 const GANG_HQ_DASHBOARD = preload("res://scripts/systems/gang_hq_dashboard.gd")
@@ -201,6 +202,7 @@ var active_parking_spawn_position := Vector3.ZERO
 var faction_test_panel: CanvasLayer
 var faction_roster_panel: CanvasLayer
 var radio_dashboard_v67: CanvasLayer
+var survival_needs_hud: CanvasLayer
 var luxury_chat_dashboard: CanvasLayer
 var gang_hq_dashboard: CanvasLayer
 var gang_invite_inbox: CanvasLayer
@@ -252,6 +254,10 @@ func _ready() -> void:
     radio_dashboard_v67 = RADIO_DASHBOARD_V67.new()
     radio_dashboard_v67.name = "FactionGangRadioV67"
     add_child(radio_dashboard_v67)
+    survival_needs_hud = SURVIVAL_NEEDS_HUD.new()
+    survival_needs_hud.name = "SurvivalNeedsHUD"
+    add_child(survival_needs_hud)
+    survival_needs_hud.configure(self)
     luxury_chat_dashboard = LUXURY_CHAT_DASHBOARD.new()
     luxury_chat_dashboard.name = "LuxuryChatDashboard"
     add_child(luxury_chat_dashboard)

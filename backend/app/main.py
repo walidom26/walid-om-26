@@ -2767,7 +2767,7 @@ def review_faction_application(application_id: int, data: FactionReviewIn, actor
 
 
 @app.post("/chat/messages")
-async def send_chat_message(data: ChatIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+async def send_chat_message(data: ChatIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep))
     channel_aliases = {"admin": "staff", "trade": "buy_sell"}
     channel = channel_aliases.get(data.channel, data.channel)
     allowed_channels = {"general", "faction", "gang", "nearby", "buy_sell", "private", "staff", "emergency"}
@@ -2834,7 +2834,7 @@ async def send_chat_message(data: ChatIn, account: Account = Depends(current_acc
             permitted = set(db.scalars(select(FactionMembership.account_id).where(FactionMembership.faction_id == membership.faction_id)).all())
             await live_world.broadcast(room, account.id, event, predicate=lambda aid, _entry: aid in permitted)
         elif channel == "gang":
-            permitted = set(db.scalars(text("SELECT account_id FROM v24_gang_members WHERE gang_id=:gid AND active=TRUE"), {"gid":int(gang["gang_id"])}).all())
+            permitted = set(db.scalars(text("SELECT m.account_id FROM v24_gang_members m JOIN accounts a ON a.id=m.account_id WHERE m.gang_id=:gid AND m.active=TRUE AND a.server_id=:sid"), {"gid":int(gang["gang_id"]), "sid":account.server_id}).all())
             await live_world.broadcast(room, account.id, event, predicate=lambda aid, _entry: aid in permitted)
         elif channel == "emergency":
             permitted = set(db.scalars(select(FactionMembership.account_id).where(FactionMembership.faction_id.in_(["police","army","ems","republican_guard"]))).all())
@@ -2850,6 +2850,7 @@ async def send_chat_message(data: ChatIn, account: Account = Depends(current_acc
 @app.get("/chat/messages")
 def get_chat_messages(channel: str = "general", account: Account = Depends(current_account), db: Session = Depends(db_dep)):
     channel = {"admin": "staff", "trade": "buy_sell"}.get(channel, channel)
+    server_account_ids = select(Account.id).where(Account.server_id == account.server_id)
     allowed_channels = {"general", "faction", "gang", "nearby", "buy_sell", "private", "staff", "emergency"}
     if channel not in allowed_channels:
         raise HTTPException(400, "Unknown chat channel")
@@ -2861,6 +2862,8 @@ def get_chat_messages(channel: str = "general", account: Account = Depends(curre
     if channel == "private":
         rows = db.scalars(select(ChatMessage).join(Account, Account.id == ChatMessage.sender_account_id).where(
             ChatMessage.channel == "private", Account.server_id == account.server_id,
+            ChatMessage.sender_account_id.in_(server_account_ids),
+            ChatMessage.recipient_account_id.in_(server_account_ids),
             ((ChatMessage.sender_account_id == account.id) | (ChatMessage.recipient_account_id == account.id))
         ).order_by(ChatMessage.id.desc()).limit(50)).all()
         visible_rows = []
@@ -2911,18 +2914,17 @@ def get_chat_messages(channel: str = "general", account: Account = Depends(curre
         rows = db.scalars(emergency_query.order_by(ChatMessage.id.desc()).limit(50)).all()
     elif channel == "gang":
         if staff_access:
-            rows = db.execute(text(
-                "SELECT c.id,c.sender_account_id,c.recipient_account_id,c.channel,c.message,c.created_at "
-                "FROM chat_messages c JOIN accounts a ON a.id=c.sender_account_id "
-                "WHERE c.channel='gang' AND a.server_id=:sid ORDER BY c.id DESC LIMIT 50"
-            ), {"sid": account.server_id}).mappings().all()
+            gang_account_ids = server_account_ids
         else:
-            rows = db.execute(text(
-                "SELECT c.id,c.sender_account_id,c.recipient_account_id,c.channel,c.message,c.created_at "
-                "FROM chat_messages c JOIN v24_gang_members m ON m.account_id=c.sender_account_id "
-                "JOIN accounts a ON a.id=c.sender_account_id "
-                "WHERE c.channel='gang' AND m.gang_id=:gid AND m.active=TRUE AND a.server_id=:sid ORDER BY c.id DESC LIMIT 50"
-            ), {"gid": int(gang["gang_id"]), "sid": account.server_id}).mappings().all()
+            gang_account_ids = db.scalars(text(
+                "SELECT m.account_id FROM v24_gang_members m JOIN accounts a ON a.id=m.account_id "
+                "WHERE m.gang_id=:gid AND m.active=TRUE AND a.server_id=:sid"
+            ), {"gid": int(gang["gang_id"]), "sid": account.server_id}).all()
+        rows = db.scalars(select(ChatMessage).where(
+            ChatMessage.channel == "gang",
+            ChatMessage.sender_account_id.in_(gang_account_ids),
+            ChatMessage.sender_account_id.in_(server_account_ids)
+        ).order_by(ChatMessage.id.desc()).limit(50)).all()
         rows = list(reversed(rows))
     else:
         rows = db.scalars(select(ChatMessage).join(Account, Account.id == ChatMessage.sender_account_id).where(
@@ -3041,13 +3043,27 @@ def friend_card_payload(account_id: int, db: Session, relationship: Friendship) 
 
 
 @app.post("/friends/request")
-def friend_request(data: FriendIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    target = db.get(Account, data.account_id)
-    if data.account_id == account.id or not target or str(target.server_id) != str(account.server_id):
+def friend_request(data: FriendIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
+    if data.account_id == account.id:
+        raise HTTPException(400, "Invalid friend account or server")
+    low_id, high_id = sorted((int(account.id), int(data.account_id)))
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:lock_key))"), {
+            "lock_key": f"wise_city_friend:{account.server_id}:{low_id}:{high_id}"
+        })
+    locked_accounts = db.scalars(select(Account).where(
+        Account.id.in_([low_id, high_id]),
+        Account.server_id == account.server_id
+    ).order_by(Account.id).with_for_update()).all()
+    target = next((row for row in locked_accounts if row.id == data.account_id), None)
+    if not target or len(locked_accounts) != 2:
         raise HTTPException(400, "Invalid friend account or server")
     if friend_is_blocked(db, account.id, data.account_id):
         raise HTTPException(403, "Friend requests are blocked between these accounts")
-    existing = db.scalar(select(Friendship).where(((Friendship.requester_id == account.id) & (Friendship.addressee_id == data.account_id)) | ((Friendship.requester_id == data.account_id) & (Friendship.addressee_id == account.id))))
+    existing = db.scalar(select(Friendship).where(
+        ((Friendship.requester_id == account.id) & (Friendship.addressee_id == data.account_id))
+        | ((Friendship.requester_id == data.account_id) & (Friendship.addressee_id == account.id))
+    ).with_for_update())
     if existing:
         if existing.status == "rejected":
             existing.requester_id, existing.addressee_id, existing.status = account.id, data.account_id, "pending"
@@ -3061,15 +3077,17 @@ def friend_request(data: FriendIn, account: Account = Depends(current_account), 
 
 @app.get("/friends")
 def friends(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    server_account_ids = select(Account.id).where(Account.server_id == account.server_id)
     rows = db.scalars(select(Friendship).where(
         ((Friendship.requester_id == account.id) | (Friendship.addressee_id == account.id)) &
-        (Friendship.status.in_(["pending", "accepted"]))
+        (Friendship.status.in_(["pending", "accepted"])) &
+        Friendship.addressee_id.in_(server_account_ids) &
+        Friendship.requester_id.in_(server_account_ids)
     ).order_by(Friendship.id.desc()).limit(100)).all()
     result = []
     for row in rows:
         target_id = row.addressee_id if row.requester_id == account.id else row.requester_id
-        target = db.get(Account, target_id)
-        if not target or str(target.server_id) != str(account.server_id) or friend_is_blocked(db, account.id, target_id):
+        if friend_is_blocked(db, account.id, target_id):
             continue
         result.append(friend_card_payload(account.id, db, row))
     return result
@@ -3096,8 +3114,8 @@ def blocked_friends(account: Account = Depends(current_account), db: Session = D
 
 
 @app.patch("/friends/{request_id}")
-def friend_review(request_id: int, data: FriendReviewIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    row = db.get(Friendship, request_id)
+def friend_review(request_id: int, data: FriendReviewIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
+    row = db.scalar(select(Friendship).join(Account, Account.id == Friendship.requester_id).where(Friendship.id==request_id,Account.server_id==account.server_id).with_for_update())
     if not row or row.addressee_id != account.id or row.status != "pending":
         raise HTTPException(404, "Incoming request not found")
     if friend_is_blocked(db, account.id, row.requester_id):
@@ -3457,27 +3475,44 @@ def business_buy(data:BusinessBuyIn,account:Account=Depends(current_account),db:
 
 @app.get("/business/mine")
 def business_mine(account:Account=Depends(current_account),db:Session=Depends(db_dep)):
-    rows=db.scalars(select(BusinessOwnership).where(BusinessOwnership.owner_id==account.id).order_by(BusinessOwnership.id.asc())).all()
+    rows=db.scalars(select(BusinessOwnership).join(Account,Account.id==BusinessOwnership.owner_id).where(
+        BusinessOwnership.owner_id==account.id, Account.server_id == account.server_id
+    ).order_by(BusinessOwnership.id.asc())).all()
     return [{"id":r.id,"business_key":r.business_key,"name":r.name,"balance":r.balance,"level":r.level} for r in rows]
 
+
 @app.post("/needs/update")
+def _decayed_needs(hunger: int, thirst: int, last_update: int, now: int) -> tuple[int, int]:
+    """Compute elapsed survival decay consistently for reads and item consumption."""
+    elapsed = max(0, now - last_update)
+    decay = min(100, elapsed // 900)
+    return max(0, hunger - decay), max(0, thirst - decay * 2)
+
 def update_needs(data:NeedsUpdateIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
-    db.scalar(select(Account).where(Account.id==account.id).with_for_update())
-    row=db.scalar(select(PlayerNeeds).where(PlayerNeeds.account_id==account.id).with_for_update())
+    db.scalar(select(Account.id).where(Account.id == account.id).with_for_update())
+    row=db.scalar(select(PlayerNeeds).where(PlayerNeeds.account_id == account.id).with_for_update())
     now=int(time.time())
-    if not row: row=PlayerNeeds(account_id=account.id,hunger=100,thirst=100,last_update=now); db.add(row)
+    if not row:
+        row=PlayerNeeds(account_id=account.id,hunger=100,thirst=100,last_update=now)
+        db.add(row)
     else:
-        elapsed=max(0,now-row.last_update); decay=min(100,elapsed//900)
-        row.hunger=max(0,row.hunger-decay); row.thirst=max(0,row.thirst-decay*2)
-    row.hunger=max(0,min(100,row.hunger+data.hunger_delta)); row.thirst=max(0,min(100,row.thirst+data.thirst_delta)); row.last_update=now; db.commit()
+        row.hunger, row.thirst = _decayed_needs(row.hunger, row.thirst, row.last_update, now)
+    row.hunger=max(0,min(100,row.hunger+data.hunger_delta))
+    row.thirst=max(0,min(100,row.thirst+data.thirst_delta))
+    row.last_update=now
+    db.commit()
     return {"hunger":row.hunger,"thirst":row.thirst,"updated_at":row.last_update}
+
 
 @app.get("/needs")
 def get_needs(account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+    now=int(time.time())
     row=db.get(PlayerNeeds,account.id)
-    if not row: row=PlayerNeeds(account_id=account.id,last_update=int(time.time())); db.add(row); db.commit()
-    elapsed=max(0,int(time.time())-row.last_update); decay=min(100,elapsed//900)
-    return {"hunger":max(0,row.hunger-decay),"thirst":max(0,row.thirst-decay*2)}
+    if not row:
+        return {"hunger":100,"thirst":100}
+    hunger, thirst = _decayed_needs(row.hunger, row.thirst, row.last_update, now)
+    return {"hunger":hunger,"thirst":thirst}
+
 
 @app.post("/properties/{property_id}/furniture")
 def place_furniture(property_id:int,data:FurnitureIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
@@ -4407,13 +4442,16 @@ def use_inventory_item(data:UseItemIn,account:Account=Depends(current_account),d
     thirst_value = None
     if data.item_id in effects:
         needs=db.scalar(select(PlayerNeeds).where(PlayerNeeds.account_id==account.id).with_for_update())
+        now=int(time.time())
         if not needs:
-            needs=PlayerNeeds(account_id=account.id,hunger=100,thirst=100,last_update=int(time.time()))
+            needs=PlayerNeeds(account_id=account.id,hunger=100,thirst=100,last_update=now)
             db.add(needs)
+        else:
+            needs.hunger, needs.thirst = _decayed_needs(needs.hunger,needs.thirst,needs.last_update,now)
         hunger,thirst=effects[data.item_id]
         needs.hunger=min(100,needs.hunger+hunger)
         needs.thirst=min(100,needs.thirst+thirst)
-        needs.last_update=int(time.time())
+        needs.last_update=now
         hunger_value,thirst_value=needs.hunger,needs.thirst
     else:
         medical=db.get(MedicalState,account.id)
@@ -5964,8 +6002,9 @@ def v22_accept_rent(property_id:int,rental_id:int,data:V22AcceptRentIn,account:A
     db.commit(); return {"success":True,"rental_id":rent.id,"paid":rent.weekly_rent,"expires_at":rent.expires_at}
 @app.post("/v22/properties/{property_id}/doors")
 def v22_set_door(property_id:int,data:V22DoorIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
-    prop=db.get(OwnedProperty,property_id)
-    if not prop: raise HTTPException(404,"Property not found")
+    prop=db.scalar(select(OwnedProperty).join(Account,Account.id==OwnedProperty.owner_account_id).where(
+        OwnedProperty.id==property_id, Account.server_id == account.server_id))
+    if not prop: raise HTTPException(404,"Property not found on this server")
     facility=db.execute(text("SELECT gang_id,status,owner_id FROM v84_property_gang_facilities WHERE property_id=:property"),
         {"property":property_id}).mappings().first()
     if facility and facility["status"]=="active":
@@ -5994,18 +6033,25 @@ def v22_set_door(property_id:int,data:V22DoorIn,account:Account=Depends(current_
 
 @app.get("/v22/properties/{property_id}/doors")
 def v22_list_doors(property_id:int,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
-    prop=db.get(OwnedProperty,property_id)
-    if not prop: raise HTTPException(404,"Property not found")
+    prop=db.scalar(select(OwnedProperty).join(Account,Account.id==OwnedProperty.owner_account_id).where(
+        OwnedProperty.id==property_id,Account.server_id == account.server_id))
+    if not prop: raise HTTPException(404,"Property not found on this server")
     facility=db.execute(text("SELECT gang_id,status,owner_id FROM v84_property_gang_facilities WHERE property_id=:property"),
         {"property":property_id}).mappings().first()
     if facility and facility["status"]=="active":
         permitted=int(prop.owner_account_id)==int(facility["owner_id"]) and db.execute(text("""SELECT 1 FROM v24_gang_members actor
             JOIN v24_gang_members owner ON owner.gang_id=actor.gang_id
+            JOIN accounts actor_account ON actor_account.id=actor.account_id
+            JOIN accounts owner_account ON owner_account.id=owner.account_id
             WHERE actor.gang_id=:gang AND actor.account_id=:actor AND actor.active=1
-            AND owner.account_id=:owner AND owner.active=1 LIMIT 1"""),
-            {"gang":facility["gang_id"],"actor":account.id,"owner":facility["owner_id"]}).first()
+            AND owner.account_id=:owner AND owner.active=1
+            AND actor_account.server_id=:server AND owner_account.server_id=:server LIMIT 1"""),
+            {"gang":facility["gang_id"],"actor":account.id,"owner":facility["owner_id"],"server":account.server_id}).first()
     else:
-        permitted=prop.owner_account_id==account.id or db.scalar(select(PropertyAccess).where(PropertyAccess.property_id==property_id,PropertyAccess.account_id==account.id))
+        permitted=prop.owner_account_id==account.id or db.scalar(select(PropertyAccess).join(
+            Account,Account.id==PropertyAccess.account_id).where(
+            PropertyAccess.property_id==property_id,PropertyAccess.account_id==account.id,
+            Account.server_id == account.server_id))
     if not permitted: raise HTTPException(403,"Property access denied")
     rows=db.scalars(select(V22PropertyDoor).where(V22PropertyDoor.property_id==property_id)).all()
     return [{"door_key":r.door_key,"locked":r.locked} for r in rows]
@@ -6209,7 +6255,9 @@ def rp_treat_emergency_patient(incident_id: int, data: RpMedicalCareIn, account:
 
 @app.get("/rp/emergency/incidents/{incident_id}/history")
 def rp_emergency_history(incident_id: int, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    row = db.get(RpEmergencyIncident, incident_id)
+    row = db.scalar(select(RpEmergencyIncident).join(Account, Account.id == RpEmergencyIncident.caller_id).where(
+        RpEmergencyIncident.id == incident_id, Account.server_id == account.server_id
+    ))
     if not row:
         raise HTTPException(404, "Emergency incident not found")
     if account.id not in (row.caller_id, row.assigned_to) and account.role not in ("owner", "administrator", "senior_admin"):
@@ -6225,6 +6273,11 @@ def rp_emergency_history(incident_id: int, account: Account = Depends(current_ac
 # V28.5 additive civic identity, driver licensing, vehicle registration and police road checks.
 from app.v28_civic import register_v28
 register_v28(app, engine, current_account, db_dep, Profile, WalletTransaction, FactionMembership, OwnedVehicle)
+
+# V23 official faction catalog must populate the shared namespace before V29/V40.
+from . import factions_v23 as _factions_v23
+_factions_v23.install(app, globals())
+Base.metadata.create_all(engine)
 
 # V29 server-authoritative identity, vehicle, faction work and property documents.
 from app.documents_v29 import register_v29
@@ -6254,7 +6307,7 @@ register_v41(app, {"Account": Account, "Profile": Profile, "FactionMembership": 
 from app.faction_command_v42 import register_v42
 register_v42(app, {"Account": Account, "Profile": Profile, "FactionMembership": FactionMembership,
                    "FactionMemberUnit": FactionMemberUnit, "FactionActionLog": FactionActionLog,
-                   "current_account": current_account, "db_dep": db_dep, "engine": engine})
+                   "FactionLeave": FactionLeave, "current_account": current_account, "db_dep": db_dep, "engine": engine})
 
 
 # V50: city challenge registration and server-side run lifecycle.
@@ -6361,6 +6414,11 @@ register_v78_gang_war_scoring(app, engine, current_account, db_dep)
 from app.v79_gang_treasury import register_v79_gang_treasury
 register_v79_gang_treasury(app, engine, current_account, db_dep)
 
+# V24 additive crime, gang, combat and justice systems. Imported after V23 definitions
+# so it can reuse the existing authentication, database session and ORM entities.
+from app.v24_systems import register_v24
+register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction, CourtCase, EvidenceRecord, current_account, db_dep, admin_account)
+
 # V80: audited gang membership lifecycle, rank governance and discipline.
 from app.v80_gang_membership import register_v80_gang_membership
 register_v80_gang_membership(app, engine, current_account, db_dep)
@@ -6386,10 +6444,7 @@ from app.quick_actions_v71 import install as install_quick_actions_v71
 install_quick_actions_v71(app, globals())
 Base.metadata.create_all(engine)
 
-# V24 additive crime, gang, combat and justice systems. Imported after V23 definitions
-# so it can reuse the existing authentication, database session and ORM entities.
-from app.v24_systems import register_v24
-register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction, CourtCase, EvidenceRecord, current_account, db_dep, admin_account)
+
 
 # V25 administration, support, permissions and immutable action audit.
 from app.v25_admin import register_v25

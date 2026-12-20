@@ -83,7 +83,8 @@ def test_chat_private_recipients_and_history_are_server_scoped():
     assert "Account.server_id == account.server_id" in send
     assert "Private recipient not found on this server" in send
     assert "FactionMembership, account.id" in send
-    assert "v24_gang_members WHERE account_id=:aid AND active=TRUE" in send
+    assert "v24_gang_members m JOIN accounts a ON a.id=m.account_id" in send
+    assert "a.server_id=:sid" in send
     assert "server_account_ids = select(Account.id).where(Account.server_id == account.server_id)" in read
     assert "ChatMessage.sender_account_id.in_(server_account_ids)" in read
     assert "ChatMessage.recipient_account_id.in_(server_account_ids)" in read
@@ -184,8 +185,8 @@ def test_daily_rewards_inventory_consumption_and_survival_updates_lock_state():
     assert "PlayerItem.item_id==data.item_id).with_for_update()" in consume
     assert "PlayerNeeds.account_id==account.id).with_for_update()" in consume
     assert "Depends(serialized_write_db_dep)" in needs
-    assert "select(Account).where(Account.id==account.id).with_for_update()" in needs
-    assert "PlayerNeeds.account_id==account.id).with_for_update()" in needs
+    assert "select(Account.id).where(Account.id == account.id).with_for_update()" in needs
+    assert "PlayerNeeds.account_id == account.id).with_for_update()" in needs
 
 
 def test_global_registration_and_character_slots_are_serialized():

@@ -1,0 +1,36 @@
+
+name: V89 Survival Needs HUD
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "scripts/main.gd"
+      - "scripts/systems/survival_needs_hud.gd"
+      - "tests/test_survival_needs_hud.py"
+      - ".github/workflows/v89-survival-needs-hud.yml"
+  push:
+    branches: [main]
+    paths:
+      - "scripts/main.gd"
+      - "scripts/systems/survival_needs_hud.gd"
+      - "tests/test_survival_needs_hud.py"
+      - ".github/workflows/v89-survival-needs-hud.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  source-contract:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pytest test runner
+        run: python -m pip install --disable-pip-version-check pytest
+      - name: Validate V89 server-authoritative needs HUD
+        run: python -m pytest -q tests/test_survival_needs_hud.py
+      - name: Validate elapsed decay before food and drink consumption
+        run: python -m pytest -q backend/tests/test_v89_needs_decay.py
