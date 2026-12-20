@@ -253,10 +253,11 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
         if claimed.rowcount != 1:
             raise HTTPException(409, "Invitation was already processed")
         membership = db.execute(text("""INSERT INTO v24_gang_members
-            (gang_id,account_id,rank,joined_at,active)
-            VALUES(:gang,:actor,'member',:now,1)
+            (gang_id,account_id,rank,joined_at,active,membership_generation)
+            VALUES(:gang,:actor,'member',:now,1,1)
             ON CONFLICT(account_id) DO UPDATE SET gang_id=excluded.gang_id,
-                rank='member',joined_at=excluded.joined_at,active=1
+                rank='member',joined_at=excluded.joined_at,active=1,
+                membership_generation=v24_gang_members.membership_generation+1
             WHERE v24_gang_members.active=0"""),
             {"gang": invite["gang_id"], "actor": account.id, "now": now})
         if membership.rowcount != 1:
@@ -329,7 +330,7 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
         target = target_member(db, actor["gang_id"], data.account_id, account.server_id)
         if not can_manage(actor, target["rank"]):
             raise HTTPException(403, "Your rank cannot remove this member")
-        changed = db.execute(text("""UPDATE v24_gang_members SET active=0
+        changed = db.execute(text("""UPDATE v24_gang_members SET active=0,membership_generation=membership_generation+1
             WHERE gang_id=:gang AND account_id=:target AND active=1"""),
             {"gang": actor["gang_id"], "target": data.account_id})
         if changed.rowcount != 1:
@@ -349,7 +350,7 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
         actor = actor_gang(db, account.id)
         if actor["rank"] == "leader":
             raise HTTPException(409, "Gang leader must transfer leadership before leaving")
-        changed = db.execute(text("""UPDATE v24_gang_members SET active=0
+        changed = db.execute(text("""UPDATE v24_gang_members SET active=0,membership_generation=membership_generation+1
             WHERE gang_id=:gang AND account_id=:actor AND active=1"""),
             {"gang": actor["gang_id"], "actor": account.id})
         if changed.rowcount != 1:
@@ -381,7 +382,7 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
             gang=actor["gang_id"], target=data.account_id)["n"])
         removed = False
         if count >= 3:
-            changed = db.execute(text("""UPDATE v24_gang_members SET active=0
+            changed = db.execute(text("""UPDATE v24_gang_members SET active=0,membership_generation=membership_generation+1
                 WHERE gang_id=:gang AND account_id=:target AND active=1"""),
                 {"gang": actor["gang_id"], "target": data.account_id})
             removed = changed.rowcount == 1

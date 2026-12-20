@@ -6783,3 +6783,7 @@ def rp_emergency_history(incident_id: int, account: Account = Depends(current_ac
 # V84: consent-based gang facility designation, rank-controlled doors and access audit.
 from app.v84_gang_facilities import register_v84_property_gang_facilities
 register_v84_property_gang_facilities(app, engine, current_account, db_dep)
+
+# V85 revocable HQ sessions and access audit.
+from app.v85_gang_hq_sessions import register_v85_gang_hq_sessions
+register_v85_gang_hq_sessions(app, engine, current_account, db_dep)

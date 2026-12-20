@@ -1,0 +1,38 @@
+name: V85 Gang HQ Session Integrity
+
+on:
+  pull_request:
+    paths:
+      - "backend/app/v85_gang_hq_sessions.py"
+      - "backend/app/v73_gang_headquarters.py"
+      - "backend/tests/test_v85_gang_hq_sessions.py"
+      - ".github/workflows/v85-gang-hq-sessions.yml"
+  push:
+    branches: [main]
+    paths:
+      - "backend/app/v85_gang_hq_sessions.py"
+      - "backend/app/v73_gang_headquarters.py"
+      - "backend/tests/test_v85_gang_hq_sessions.py"
+      - ".github/workflows/v85-gang-hq-sessions.yml"
+
+jobs:
+  session-contract:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      APP_ENV: test
+      PYTHONPATH: .
+      JWT_SECRET: test-only-v85-gang-hq-session-secret-000000000000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install backend test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pytest
+      - name: Verify HQ session issue, renewal, revocation and audit
+        run: python -m pytest -q tests/test_v85_gang_hq_sessions.py

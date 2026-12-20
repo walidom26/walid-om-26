@@ -4,6 +4,13 @@ import tempfile
 import time
 from pathlib import Path
 
+# The follow-up pytest step runs from the repository root, so its imports must
+# explicitly include the backend package directory.
+_guard_workflow = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "v63-guard-tests.yml"
+_guard_workflow_text = _guard_workflow.read_text(encoding="utf-8")
+_guard_static_step = _guard_workflow_text.split("Run V61/V63 guard static contracts", 1)[1].split("Run complete isolated backend suite", 1)[0]
+assert "PYTHONPATH: backend" in _guard_static_step, "V61/V63 static contract pytest step must expose backend package path"
+
 _tmp = tempfile.TemporaryDirectory()
 os.environ["DATABASE_URL"] = "sqlite:///" + str(Path(_tmp.name) / "guard-v63.db")
 os.environ["JWT_SECRET"] = "test-only-guard-v63-secret-000000000000000000"
