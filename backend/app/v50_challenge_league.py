@@ -1,8 +1,8 @@
-"""V50 City Challenge League registration board.
+"""V50 City Challenge League registration and atomic City Sprint entry fees.
 
-This module intentionally handles event discovery and seat reservations only.
-It does not award prizes or accept client-submitted race times; those require
-server-validated checkpoint telemetry and are a later production gate.
+This module reserves seats and collects/refunds the City Sprint entry fee in
+the same transaction. It does not award prizes or accept client-submitted race
+times; those require server-validated checkpoint telemetry.
 """
 from __future__ import annotations
 
