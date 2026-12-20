@@ -19,14 +19,24 @@ def register_v67_radio(
     FactionMembership,
     livekit_access_token,
     configured_livekit_public_url,
+    account_server_id,
 ) -> None:
     def _gang_membership(db, account_id: int):
+        # Membership is valid only on the same selected server as its gang owner.
+        # A player switching servers must not carry an old gang radio identity.
+        server_id = account_server_id(account_id)
+        if not server_id:
+            return None
         return db.execute(text(
             "SELECT g.id AS gang_id, g.name AS gang_name, m.rank AS rank "
             "FROM v24_gang_members m "
             "JOIN v24_gangs g ON g.id=m.gang_id "
-            "WHERE m.account_id=:aid AND m.active=TRUE LIMIT 1"
-        ), {"aid": account_id}).mappings().first()
+            "JOIN accounts member_account ON member_account.id=m.account_id "
+            "JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id "
+            "WHERE m.account_id=:aid AND m.active=TRUE "
+            "AND member_account.server_id=gang_owner.server_id "
+            "AND member_account.server_id=:server LIMIT 1"
+        ), {"aid": account_id, "server": server_id}).mappings().first()
 
     def _available_channels(account, db) -> list[dict]:
         channels: list[dict] = []
@@ -66,7 +76,7 @@ def register_v67_radio(
             faction_id = channel_id.split(":", 1)[1]
             if faction_id not in FACTION_LABELS or not member or member.faction_id != faction_id:
                 raise HTTPException(403, "هذا التردد مخصص لأعضاء الفصيل فقط.")
-            return "wise-faction-" + faction_id, "faction"
+            return "faction:" + faction_id, "faction"
         if channel_id.startswith("gang:"):
             if member and member.faction_id in FACTION_LABELS:
                 raise HTTPException(403, "عضوية الفصيل تمنح لاسلكي الفصيل فقط.")
@@ -77,7 +87,7 @@ def register_v67_radio(
             gang = _gang_membership(db, account.id)
             if not gang or int(gang["gang_id"]) != gang_id:
                 raise HTTPException(403, "هذا التردد مخصص لأعضاء العصابة النشطين فقط.")
-            return "wise-gang-" + str(gang_id), "gang"
+            return "gang:" + str(gang_id), "gang"
         raise HTTPException(400, "التردد اللاسلكي غير معروف.")
 
     @app.get("/v67/radio/channels")
@@ -97,6 +107,14 @@ def register_v67_radio(
         public_url = configured_livekit_public_url()
         if not public_url:
             raise HTTPException(503, "خدمة اللاسلكي غير مهيأة حالياً على الخادم.")
+        server_id = account_server_id(account.id)
+        scope = "".join(ch for ch in str(server_id or "").lower()[:24] if ch.isalnum() or ch in "-_")
+        if not scope:
+            raise HTTPException(409, "لا يوجد خادم شخصية صالح لقناة اللاسلكي.")
+        if channel_kind == "faction":
+            room_name = f"wise-{scope}-faction-{room_name.split(chr(58), 1)[1]}"
+        else:
+            room_name = f"wise-{scope}-gang-{room_name.split(chr(58), 1)[1]}"
         token = livekit_access_token(account.id, room_name)
         return {
             "channel_id": channel_id,
