@@ -6,8 +6,9 @@ signal live_player_update(account_id: int, position: Vector3, heading: float, an
 signal live_player_avatar(account_id: int, avatar: Dictionary)
 signal world_connection_changed(connected: bool)
 signal admin_notification(action: String, reason: String, duration_seconds: int)
+signal custody_notice(source_faction: String, reason: String, duration_seconds: int, facility: String)
 signal admin_teleport_received(position: Vector3)
-signal world_chat_received(channel: String, account_id: int, message: String)
+signal world_chat_received(channel: String, account_id: int, message: String, sender_name: String)
 signal world_player_left(account_id: int)
 signal world_protocol_notice(kind: String, payload: Dictionary)
 signal multiplayer_servers_received(servers: Array)
@@ -15,6 +16,7 @@ const CONFIG_PATH := "user://wise_city_connection.cfg"
 var api_base_url := ""
 var access_token := ""
 var global_access_token := ""
+var current_account_id := 0
 var _http: HTTPRequest
 var _pending_operation := ""
 var _request_queue: Array[Dictionary] = []
@@ -872,7 +874,7 @@ func _process(_delta: float) -> void:
         elif kind == "player_left":
             world_player_left.emit(int(parsed.get("account_id", 0)))
         elif kind == "chat_message":
-            world_chat_received.emit(str(parsed.get("channel","general")), int(parsed.get("account_id",0)), str(parsed.get("message","")))
+            world_chat_received.emit(str(parsed.get("channel","general")), int(parsed.get("account_id",0)), str(parsed.get("message","")), str(parsed.get("sender_name","لاعب")))
         elif kind in ["restraint_update", "input_rejected"]:
             world_protocol_notice.emit(kind, parsed)
         elif kind == "pong":
@@ -890,6 +892,8 @@ func _process(_delta: float) -> void:
             world_protocol_notice.emit(kind, parsed)
         elif kind == "admin_notice":
             admin_notification.emit(str(parsed.get("action", "")), str(parsed.get("reason", "")), int(parsed.get("duration_seconds", 0)))
+        elif kind == "custody_notice":
+            custody_notice.emit(str(parsed.get("source_faction", "")), str(parsed.get("reason", "")), int(parsed.get("duration_seconds", 0)), str(parsed.get("facility", "")))
         elif kind == "admin_teleport":
             admin_teleport_received.emit(Vector3(float(parsed.get("x",0)),float(parsed.get("y",0)),float(parsed.get("z",0))))
 
@@ -899,6 +903,7 @@ func submit_admin_action(target_account_id: int, action: String, reason: String,
 func logout() -> void:
     access_token = ""
     global_access_token = ""
+    current_account_id = 0
     stop_world_session()
     _save_config()
 
@@ -972,6 +977,8 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
             parsed = response_json.data
     var payload: Dictionary = parsed if parsed is Dictionary else ({"items":parsed} if parsed is Array else {"detail":"Invalid server response"})
     var success := result == HTTPRequest.RESULT_SUCCESS and response_code >= 200 and response_code < 300
+    if success and _pending_operation == "profile":
+        current_account_id = int(payload.get("account_id", 0))
     if success and _pending_operation in ["login", "register"] and payload.has("access_token"):
         stop_world_session()
         global_access_token = str(payload.access_token)

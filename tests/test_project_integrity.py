@@ -519,15 +519,16 @@ for command in ["/me", "/do", "/try"]:
     require(command in rp_chat, f"RP chat parser supports {command}")
 require('"[RP:ME] " + body' in rp_chat and '"[RP:DO] " + body' in rp_chat and '"[RP:TRY] " + body' in rp_chat, "RP actions are encoded for server persistence")
 require("func show_overhead(target: Node3D" in rp_chat and "Label3D.new()" in rp_chat, "RP actions can display above a character")
-require("RPChatService.submit_message(channel" in main_gd and '"nearby"' in main_gd, "mobile chat sends local and RP commands through server adapter")
+chat_dashboard = (ROOT / "scripts/systems/luxury_chat_dashboard.gd").read_text(encoding="utf-8")
+require("luxury_chat_dashboard = LUXURY_CHAT_DASHBOARD.new()" in main_gd and "RPChatService.submit_message(_selected_channel" in chat_dashboard and 'if channel == "local":' in rp_chat and 'server_channel = "nearby"' in rp_chat, "mobile chat dashboard sends local and RP commands through server adapter")
 require("OS.is_debug_build()" in qa_panel and "set_debug_faction_rank" in qa_panel, "faction/rank switcher is restricted to debug builds")
 require('"republican_guard"' in faction_data and '"republican_guard"' in zone_catalog, "Republican Guard uses backend faction identifier")
 print("WISE CITY RP chat and faction QA integrity checks passed.")
 
 
 # Local chat is server-position filtered rather than a global public channel.
-require('data.channel == "nearby" and not db.get(PlayerState, account.id)' in backend_source, "local chat requires a saved world position")
-require('elif channel == "nearby":' in backend_source and '((PlayerState.x - own_position.x) * (PlayerState.x - own_position.x)' in backend_source and 'ChatMessage.created_at >= recent_cutoff' in backend_source, "local chat history is limited to recent nearby senders")
+require('if channel in {"general", "nearby"} and not db.get(PlayerState, account.id):' in backend_source, "general and nearby chat require a server-saved world position")
+require('elif channel in {"nearby", "general"}:' in backend_source and '((PlayerState.x - own_position.x) * (PlayerState.x - own_position.x)' in backend_source and 'ChatMessage.created_at >= recent_cutoff' in backend_source, "general and nearby chat history is limited to recent server-positioned senders")
 print("WISE CITY nearby chat server filter integrity checks passed.")
 
 

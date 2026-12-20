@@ -37,6 +37,7 @@ const PROPERTY_FURNITURE_TOUCH_STUDIO = preload("res://scripts/ui/property_furni
 const FACTION_RECRUITMENT_PANEL = preload("res://scripts/ui/faction_recruitment_panel.gd")
 const FACTION_ROSTER_PANEL = preload("res://scripts/ui/faction_roster_panel.gd")
 const RADIO_DASHBOARD_V67 = preload("res://scripts/systems/radio_dashboard_v67.gd")
+const LUXURY_CHAT_DASHBOARD = preload("res://scripts/systems/luxury_chat_dashboard.gd")
 const GANG_HQ_DASHBOARD = preload("res://scripts/systems/gang_hq_dashboard.gd")
 const GANG_INVITE_INBOX_SCRIPT = preload("res://scripts/systems/gang_invite_inbox.gd")
 
@@ -193,6 +194,7 @@ var active_parking_spawn_position := Vector3.ZERO
 var faction_test_panel: CanvasLayer
 var faction_roster_panel: CanvasLayer
 var radio_dashboard_v67: CanvasLayer
+var luxury_chat_dashboard: CanvasLayer
 var gang_hq_dashboard: CanvasLayer
 var gang_invite_inbox: CanvasLayer
 var luxury_real_estate_dashboard: CanvasLayer
@@ -240,6 +242,9 @@ func _ready() -> void:
     radio_dashboard_v67 = RADIO_DASHBOARD_V67.new()
     radio_dashboard_v67.name = "FactionGangRadioV67"
     add_child(radio_dashboard_v67)
+    luxury_chat_dashboard = LUXURY_CHAT_DASHBOARD.new()
+    luxury_chat_dashboard.name = "LuxuryChatDashboard"
+    add_child(luxury_chat_dashboard)
     var recruitment_panel := FACTION_RECRUITMENT_PANEL.new()
     recruitment_panel.name = "FactionRecruitmentPanel"
     add_child(recruitment_panel)
@@ -297,7 +302,11 @@ func _ready() -> void:
     ApiClient.world_player_left.connect(_on_world_player_left)
     ApiClient.world_connection_changed.connect(_on_world_connection_changed)
     ApiClient.world_protocol_notice.connect(_on_world_protocol_notice)
+    if not ApiClient.world_chat_received.is_connected(_on_world_chat_bubble_received):
+        ApiClient.world_chat_received.connect(_on_world_chat_bubble_received)
     ApiClient.admin_notification.connect(_on_admin_notification)
+    if not ApiClient.custody_notice.is_connected(_on_custody_notice):
+        ApiClient.custody_notice.connect(_on_custody_notice)
     player_experience_ui = PLAYER_EXPERIENCE_UI.new()
     add_child(player_experience_ui)
     player_experience_ui.entered_world.connect(_on_player_entered_world)
@@ -1843,36 +1852,16 @@ func _build_online_panel(root: Control) -> void:
     )
     column.add_child(property_buy_button)
     var chat_title := Label.new()
-    chat_title.text = "الدردشة المتصلة بالخادم"
+    chat_title.text = "مركز المحادثات الفاخر"
     column.add_child(chat_title)
-    chat_channel_select = OptionButton.new()
-    for channel_data in [["عام", "general"], ["قريب", "nearby"], ["راديو الفصيل", "faction"], ["العصابة", "gang"], ["بيع وشراء", "buy_sell"], ["خاص", "private"]]:
-        chat_channel_select.add_item(channel_data[0])
-        chat_channel_select.set_item_metadata(chat_channel_select.item_count - 1, channel_data[1])
-    column.add_child(chat_channel_select)
-    chat_message_input = LineEdit.new()
-    chat_message_input.placeholder_text = "اكتب رسالتك"
-    column.add_child(chat_message_input)
-    chat_recipient_input = LineEdit.new()
-    chat_recipient_input.placeholder_text = "رقم حساب المستلم للرسائل الخاصة"
-    chat_recipient_input.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
-    column.add_child(chat_recipient_input)
-    var chat_send_button := Button.new()
-    chat_send_button.text = "إرسال رسالة"
-    chat_send_button.pressed.connect(func():
-        var channel := str(chat_channel_select.get_item_metadata(chat_channel_select.selected))
-        var err: Error = RPChatService.submit_message(channel, chat_message_input.text, int(chat_recipient_input.text))
-        if err != OK: _online_feedback("تعذر إرسال الرسالة؛ تحقق من تسجيل الدخول أو صلاحية القناة")
+    var open_luxury_chat := Button.new()
+    open_luxury_chat.text = "💬 فتح مركز الشات"
+    open_luxury_chat.custom_minimum_size = Vector2(0, 44)
+    open_luxury_chat.pressed.connect(func():
+        if is_instance_valid(luxury_chat_dashboard):
+            luxury_chat_dashboard.call("open_chat")
     )
-    column.add_child(chat_send_button)
-    var chat_load_button := Button.new()
-    chat_load_button.text = "تحميل رسائل القناة"
-    chat_load_button.pressed.connect(func():
-        var channel := str(chat_channel_select.get_item_metadata(chat_channel_select.selected))
-        var err: Error = ApiClient.fetch_chat(channel)
-        if err != OK: _online_feedback("تعذر تحميل المحادثة")
-    )
-    column.add_child(chat_load_button)
+    column.add_child(open_luxury_chat)
     ticket_subject_input = LineEdit.new()
     ticket_subject_input.placeholder_text = "عنوان تذكرة الدعم"
     column.add_child(ticket_subject_input)
@@ -1923,11 +1912,15 @@ func _build_online_panel(root: Control) -> void:
     admin_target_input.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
     column.add_child(admin_target_input)
     admin_action_select = OptionButton.new()
-    var admin_actions := [["تحذير", "warn"], ["كتم", "mute"], ["رفع الكتم", "unmute"], ["سجن", "jail"], ["طرد", "kick"], ["حظر", "ban"], ["رفع الحظر", "unban"]]
+    var admin_actions := [["تحذير", "warn"], ["كتم الدردشة", "mute"], ["رفع كتم الدردشة", "unmute"], ["كتم الصوت", "voice_mute"], ["رفع كتم الصوت", "voice_unmute"], ["سجن", "jail"], ["طرد", "kick"], ["حظر", "ban"], ["رفع الحظر", "unban"]]
     for action_data in admin_actions:
         admin_action_select.add_item(action_data[0])
         admin_action_select.set_item_metadata(admin_action_select.item_count - 1, action_data[1])
     column.add_child(admin_action_select)
+    var admin_duration_input := LineEdit.new()
+    admin_duration_input.placeholder_text = "المدة بالدقائق (0 = دائم، السجن الافتراضي 60)"
+    admin_duration_input.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
+    column.add_child(admin_duration_input)
     admin_reason_input = LineEdit.new()
     admin_reason_input.placeholder_text = "سبب الإجراء (إجباري)"
     column.add_child(admin_reason_input)
@@ -1940,7 +1933,8 @@ func _build_online_panel(root: Control) -> void:
             _online_feedback("أدخل رقم حساب صحيحاً وسبباً من 3 أحرف على الأقل")
             return
         var action := str(admin_action_select.get_item_metadata(admin_action_select.selected))
-        var err: Error = ApiClient.submit_admin_action(target_id, action, reason)
+        var duration_minutes := clampi(int(admin_duration_input.text) if admin_duration_input.text.is_valid_int() else 0, 0, 525600)
+        var err: Error = ApiClient.submit_admin_action(target_id, action, reason, duration_minutes * 60)
         if err != OK: _online_feedback("تعذر إرسال إجراء الإدارة: " + str(err))
     )
     column.add_child(admin_send)
@@ -2594,8 +2588,8 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         "property_buy": _online_feedback("تم شراء العقار وتسجيل ملكيته.")
         "accept_job": _online_feedback("تم تسجيل الوظيفة على الخادم.")
         "support_ticket": _online_feedback("تم فتح تذكرة دعم رقم " + str(payload.get("id", "")))
-        "chat_send": _online_feedback("تم إرسال الرسالة إلى قناة " + str(chat_channel_select.get_item_text(chat_channel_select.selected)))
-        "chat_fetch": _online_feedback("رسائل القناة: " + str(payload.get("items", [])))
+        "chat_send", "chat_fetch":
+            pass
         "admin_tickets": _online_feedback("تذاكر اللاعبين: " + str(payload))
         "update_ticket": _online_feedback("تم تحديث حالة التذكرة.")
         "v26_world_state": _apply_world_state(payload)
@@ -5305,6 +5299,14 @@ func _process(delta: float) -> void:
     else:
         hint_label.text = "قفز: زر قفز/Space | اسحب يمين الشاشة للدوران والقرص للتقريب"
 
+func _on_world_chat_bubble_received(channel: String, account_id: int, message: String, sender_name: String) -> void:
+    if channel not in ["general", "nearby"] or sender_name == "سجل الإجراءات" or account_id <= 0 or message.strip_edges().is_empty():
+        return
+    var speaker: Node3D = player if account_id == ApiClient.current_account_id else remote_players.get(account_id)
+    if is_instance_valid(speaker):
+        var decoded := RPChatService.decode_message(message)
+        RPChatService.show_overhead(speaker, str(decoded.get("kind", "chat")), str(decoded.get("text", message)))
+
 func _on_live_player_update(account_id: int, position: Vector3, heading: float, animation_state: String = "") -> void:
     if account_id <= 0: return
     var remote: Node3D = remote_players.get(account_id)
@@ -5439,8 +5441,25 @@ func _apply_world_state(payload: Dictionary) -> void:
     _set_status("العالم: " + world_weather + " | الساعة " + str(int(hour)) + ":00 | الازدحام " + str(world_traffic_level))
 
 func _on_admin_notification(action: String, reason: String, duration_seconds: int) -> void:
-    var labels := {"warn":"تحذير إداري", "mute":"تم كتمك", "unmute":"تم رفع الكتم", "jail":"تم سجنك", "kick":"تم طردك", "ban":"تم حظرك", "unban":"تم رفع الحظر"}
-    _set_status(str(labels.get(action, "إشعار إداري")) + " | السبب: " + reason + " | المدة: " + str(duration_seconds) + " ثانية")
+    var labels := {"warn":"تحذير إداري", "mute":"تم كتم الدردشة", "unmute":"تم رفع كتم الدردشة", "voice_mute":"تم كتم الدردشة الصوتية", "voice_unmute":"تم رفع كتم الدردشة الصوتية", "jail":"تم إيداعك السجن بقرار إداري", "kick":"تم طردك بقرار إداري", "ban":"تم حظرك بقرار إداري", "unban":"تم رفع الحظر"}
+    var title := str(labels.get(action, "إشعار إداري"))
+    if is_instance_valid(luxury_chat_dashboard):
+        luxury_chat_dashboard.call("show_system_notice", "الإدارة", title, reason, duration_seconds)
+    _set_status(title + " | السبب: " + reason + " | المدة: " + str(duration_seconds) + " ثانية")
+
+func _on_custody_notice(source_faction: String, reason: String, duration_seconds: int, facility: String) -> void:
+    var source_labels := {"police":"الشرطة","republican_guard":"الحرس الجمهوري"}
+    var source := str(source_labels.get(source_faction.strip_edges().to_lower(), "جهة إنفاذ القانون"))
+    var title := "تم توقيفك ونقلك إلى مركز الاحتجاز"
+    if facility == "police_civilian":
+        title = "تم توقيفك ونقلك إلى مركز احتجاز الشرطة"
+    elif facility == "guard_civilian":
+        title = "تم توقيفك ونقلك إلى سجن الحرس الجمهوري"
+    elif facility == "guard_government":
+        title = "تم توقيفك ونقلك إلى السجن الحكومي للحرس الجمهوري"
+    if is_instance_valid(luxury_chat_dashboard):
+        luxury_chat_dashboard.call("show_system_notice", source, title, reason, duration_seconds)
+    _set_status(source + " | " + title + " | " + reason)
 
 func _set_status(value: String) -> void:
     if status_label:
