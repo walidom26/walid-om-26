@@ -118,7 +118,7 @@ func _build() -> void:
     reason_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     fields.add_child(reason_input)
     action_select = OptionButton.new()
-    for item in [["تحذير","warn"],["كتم","mute"],["رفع الكتم","unmute"],["تجميد","freeze"],["رفع التجميد","unfreeze"],["مراقبة","spectate"],["نقل","teleport"],["إحضار","bring"],["إخراج من المركبة","eject_vehicle"],["سجن","jail"],["طرد","kick"],["حظر","ban"],["رفع الحظر","pardon"]]:
+    for item in [["تحذير","warn"],["كتم الدردشة","mute"],["رفع كتم الدردشة","unmute"],["كتم الصوت","voice_mute"],["رفع كتم الصوت","voice_unmute"],["تجميد","freeze"],["رفع التجميد","unfreeze"],["مراقبة","spectate"],["نقل","teleport"],["إحضار","bring"],["إخراج من المركبة","eject_vehicle"],["سجن","jail"],["طرد","kick"],["حظر","ban"],["رفع الحظر","pardon"]]:
         action_select.add_item(item[0])
         action_select.set_item_metadata(action_select.item_count - 1, item[1])
     action_box.add_child(action_select)
