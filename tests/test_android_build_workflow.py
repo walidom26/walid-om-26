@@ -74,7 +74,9 @@ class AndroidBuildWorkflowTests(unittest.TestCase):
         self.assertIn("continue-on-error: true", self.workflow)
         self.assertIn("if: steps.android_export_attempt_1.outcome == 'failure'", self.workflow)
         self.assertIn("Retry Android debug APK export after transient dependency throttling", self.workflow)
-        self.assertEqual(self.workflow.count("uses: firebelley/godot-export@v6.0.0"), 2)
+        self.assertEqual(self.workflow.count("uses: firebelley/godot-export@v6.0.0"), 3)
+        self.assertIn("--retry-all-errors", self.workflow)
+        self.assertIn("--continue-at -", self.workflow)
 
     def test_makehuman_and_charactercreator_assets_are_dequantized_before_import(self):
         step = self.workflow.split("Dequantize CharacterCreator and MakeHuman assets for Godot", 1)[1].split("Clear stale Godot import cache", 1)[0]

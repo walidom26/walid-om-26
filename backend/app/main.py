@@ -2844,23 +2844,55 @@ def auction_buy_now(listing_id:int,account:Account=Depends(current_account),db:S
     row.status="sold"; db.add(WalletTransaction(account_id=account.id,amount=-row.buy_now_price,kind="auction_purchase",reason=f"Auction #{row.id}")); db.add(WalletTransaction(account_id=row.seller_id,amount=row.buy_now_price,kind="auction_sale",reason=f"Auction #{row.id}")); db.commit()
     return {"success":True,"status":"sold","price":row.buy_now_price}
 
+def _business_accrual_hours(last_collect: int, now: int) -> tuple[int, int]:
+    """Return whole elapsed income hours and the next unprocessed timestamp."""
+    if last_collect <= 0:
+        # Legacy businesses without a valid clock start accruing from this visit;
+        # never grant an unbounded retroactive balance or leave them stuck forever.
+        return 0, max(0, now)
+    if now <= last_collect:
+        return 0, last_collect
+    hours=(now-last_collect)//3600
+    if hours <= 0:
+        return 0, last_collect
+    return hours, last_collect + hours*3600
+
+
 @app.get("/business/catalog")
 def business_catalog():
     return [{"id":"market_01","name":"Mini Market","price":250000},{"id":"garage_01","name":"Auto Garage","price":400000},{"id":"cafe_01","name":"City Cafe","price":320000},{"id":"fuel_01","name":"Fuel Station","price":650000}]
 
 @app.post("/business/buy")
-def business_buy(data:BusinessBuyIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+def business_buy(data:BusinessBuyIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     catalog={"market_01":("Mini Market",250000),"garage_01":("Auto Garage",400000),"cafe_01":("City Cafe",320000),"fuel_01":("Fuel Station",650000)}
-    if data.business_id not in catalog: raise HTTPException(404,"Business not found")
-    if db.scalar(select(BusinessOwnership).where(BusinessOwnership.business_key==data.business_id)): raise HTTPException(409,"Business already owned")
-    profile=db.scalar(select(Profile).where(Profile.account_id==account.id)); name,price=catalog[data.business_id]
-    if not profile or profile.bank<price: raise HTTPException(400,"Insufficient bank balance")
-    profile.bank-=price; row=BusinessOwnership(owner_id=account.id,business_key=data.business_id,name=name); db.add(row); db.add(WalletTransaction(account_id=account.id,amount=-price,kind="business_purchase",reason=data.business_id)); db.commit(); db.refresh(row)
+    if data.business_id not in catalog:
+        raise HTTPException(404,"Business not found")
+    # Lock the buyer wallet before validating funds; the unique business_key constraint
+    # remains the cross-account arbiter when two players buy the same business at once.
+    profile=db.scalar(select(Profile).where(Profile.account_id==account.id).with_for_update())
+    if not profile:
+        raise HTTPException(404,"Player wallet not found")
+    name,price=catalog[data.business_id]
+    if profile.bank<price:
+        raise HTTPException(400,"Insufficient bank balance")
+    if db.scalar(select(BusinessOwnership).where(BusinessOwnership.business_key==data.business_id)):
+        raise HTTPException(409,"Business already owned")
+    now=int(time.time())
+    row=BusinessOwnership(owner_id=account.id,business_key=data.business_id,name=name,last_collect=now)
+    profile.bank-=price
+    db.add(row)
+    db.add(WalletTransaction(account_id=account.id,amount=-price,kind="business_purchase",reason=data.business_id))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409,"Business already owned")
+    db.refresh(row)
     return {"success":True,"business_id":row.id,"bank":profile.bank}
 
 @app.get("/business/mine")
 def business_mine(account:Account=Depends(current_account),db:Session=Depends(db_dep)):
-    rows=db.scalars(select(BusinessOwnership).where(BusinessOwnership.owner_id==account.id)).all()
+    rows=db.scalars(select(BusinessOwnership).where(BusinessOwnership.owner_id==account.id).order_by(BusinessOwnership.id.asc())).all()
     return [{"id":r.id,"business_key":r.business_key,"name":r.name,"balance":r.balance,"level":r.level} for r in rows]
 
 @app.post("/needs/update")
@@ -3230,24 +3262,39 @@ def cancel_auction(listing_id:int,account:Account=Depends(current_account),db:Se
     row.status="cancelled"; db.commit(); return {"success":True,"status":"cancelled"}
 
 @app.post("/business/collect")
-def collect_business_income(account:Account=Depends(current_account),db:Session=Depends(db_dep)):
-    rows=db.scalars(select(BusinessOwnership).where(BusinessOwnership.owner_id==account.id)).all()
-    if not rows: raise HTTPException(404,"No business owned")
-    now=int(time.time()); total=0
+def collect_business_income(account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
+    rows=db.scalars(select(BusinessOwnership).where(BusinessOwnership.owner_id==account.id).order_by(BusinessOwnership.id.asc()).with_for_update()).all()
+    if not rows:
+        raise HTTPException(404,"No business owned")
+    now=int(time.time())
+    total=0
     for row in rows:
-        if now-row.last_collect>=3600:
-            base={"market_01":220,"garage_01":300,"cafe_01":260,"fuel_01":420}.get(row.business_key,150)
-            earned=base*row.level; row.balance+=earned; row.last_collect=now; total+=earned
-    db.commit(); return {"success":True,"collected":total,"businesses":[{"id":r.id,"balance":r.balance,"level":r.level} for r in rows]}
+        hours, next_collect = _business_accrual_hours(row.last_collect, now)
+        if hours <= 0:
+            continue
+        base={"market_01":220,"garage_01":300,"cafe_01":260,"fuel_01":420}.get(row.business_key,150)
+        earned=base*max(1,row.level)*hours
+        row.balance+=earned
+        row.last_collect=next_collect
+        total+=earned
+    db.commit()
+    return {"success":True,"collected":total,"businesses":[{"id":r.id,"balance":r.balance,"level":r.level,"last_collect":r.last_collect} for r in rows]}
 
 @app.post("/business/withdraw")
-def withdraw_business_income(account:Account=Depends(current_account),db:Session=Depends(db_dep)):
-    rows=db.scalars(select(BusinessOwnership).where(BusinessOwnership.owner_id==account.id)).all()
-    total=sum(r.balance for r in rows)
-    if total<=0: raise HTTPException(400,"No business balance available")
-    profile=db.scalar(select(Profile).where(Profile.account_id==account.id)); profile.bank+=total
-    for row in rows: row.balance=0
-    db.add(WalletTransaction(account_id=account.id,amount=total,kind="business_income",reason="Business income withdrawal")); db.commit()
+def withdraw_business_income(account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
+    # Lock wallet and business balances so concurrent withdrawals cannot pay the same balance twice.
+    profile=db.scalar(select(Profile).where(Profile.account_id==account.id).with_for_update())
+    if not profile:
+        raise HTTPException(404,"Player wallet not found")
+    rows=db.scalars(select(BusinessOwnership).where(BusinessOwnership.owner_id==account.id).order_by(BusinessOwnership.id.asc()).with_for_update()).all()
+    total=sum(max(0,int(row.balance)) for row in rows)
+    if total<=0:
+        raise HTTPException(400,"No business balance available")
+    for row in rows:
+        row.balance=0
+    profile.bank+=total
+    db.add(WalletTransaction(account_id=account.id,amount=total,kind="business_income",reason="Business income withdrawal"))
+    db.commit()
     return {"success":True,"amount":total,"bank":profile.bank}
 
 
@@ -5026,7 +5073,9 @@ def v22_businesses(account:Account=Depends(current_account),db:Session=Depends(d
 def v22_hire(business_id:int,data:V22HireIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     b=db.get(BusinessOwnership,business_id)
     if not b or b.owner_id!=account.id: raise HTTPException(404,"Business not managed")
-    if data.account_id==account.id or not db.get(Account,data.account_id): raise HTTPException(400,"Invalid employee")
+    employee=db.get(Account,data.account_id)
+    if data.account_id==account.id or not employee or employee.server_id!=account.server_id:
+        raise HTTPException(400,"Employee must be a different account on the same server")
     row=db.scalar(select(V22BusinessEmployee).where(V22BusinessEmployee.business_id==business_id,V22BusinessEmployee.account_id==data.account_id))
     if row: row.salary=data.salary; row.role=data.role; row.active=True
     else: db.add(V22BusinessEmployee(business_id=business_id,account_id=data.account_id,salary=data.salary,role=data.role))
@@ -5038,6 +5087,10 @@ def v22_payroll(business_id:int,account:Account=Depends(current_account),db:Sess
     day=datetime.now(timezone.utc).strftime("%Y-%m-%d")
     if db.scalar(select(V22PayrollLog).where(V22PayrollLog.business_id==business_id,V22PayrollLog.day_key==day)): raise HTTPException(409,"Payroll already issued for this UTC day")
     staff=db.scalars(select(V22BusinessEmployee).where(V22BusinessEmployee.business_id==business_id,V22BusinessEmployee.active==True).with_for_update()).all()
+    for employee in staff:
+        employee_account=db.get(Account,employee.account_id)
+        if not employee_account or employee_account.server_id!=account.server_id:
+            raise HTTPException(409,"Business payroll contains an employee from another server")
     total=sum(e.salary for e in staff)
     if total<=0 or b.balance<total: raise HTTPException(400,"Insufficient business balance")
     b.balance-=total
@@ -5055,7 +5108,9 @@ def v22_stock(business_id:int,data:V22StockIn,account:Account=Depends(current_ac
     row.quantity=min(100000,row.quantity+data.quantity); db.commit(); return {"success":True,"item_id":data.item_id,"quantity":row.quantity}
 @app.post("/v22/invoices")
 def v22_create_invoice(data:V22InvoiceIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
-    if data.payer_id==account.id or not db.get(Account,data.payer_id): raise HTTPException(400,"Invalid payer")
+    payer_account=db.get(Account,data.payer_id)
+    if data.payer_id==account.id or not payer_account or payer_account.server_id!=account.server_id:
+        raise HTTPException(400,"Invoice payer must be a different account on the same server")
     row=V22Invoice(issuer_id=account.id,payer_id=data.payer_id,amount=data.amount,memo=data.memo.strip(),due_at=int(time.time())+7*86400)
     db.add(row); db.commit(); db.refresh(row); return {"invoice_id":row.id,"status":row.status,"due_at":row.due_at}
 @app.get("/v22/invoices")
@@ -5066,6 +5121,9 @@ def v22_invoices(account:Account=Depends(current_account),db:Session=Depends(db_
 def v22_pay_invoice(invoice_id:int,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     row=db.scalar(select(V22Invoice).where(V22Invoice.id==invoice_id).with_for_update())
     if not row or row.payer_id!=account.id: raise HTTPException(404,"Invoice not found")
+    issuer_account=db.get(Account,row.issuer_id)
+    if not issuer_account or issuer_account.server_id!=account.server_id:
+        raise HTTPException(404,"Invoice not found on this server")
     if row.status!="open": raise HTTPException(409,"Invoice already paid or closed")
     payer=_v22_profile(db,account.id); issuer=_v22_profile(db,row.issuer_id)
     tax=(row.amount*5)//100
