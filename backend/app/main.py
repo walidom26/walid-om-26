@@ -5069,38 +5069,6 @@ async def police_custody(data: CustodyIn, actor: Account = Depends(current_accou
     custody_message = f"قام ({authority_label} {actor_name}) بسجن ({target_name}) لمدة {data.duration_minutes} دقيقة."
     db.add(ChatMessage(sender_account_id=actor.id, channel="system", message=custody_message))
     db.commit()
-    await live_world.broadcast_server(target.server_id, {
-        "type":"chat_message","channel":"general","account_id":actor.id,
-        "sender_name":"سجل الإجراءات","faction_id":member.faction_id,
-        "message":custody_message
-    })
-    await live_world.notify_account(target.id, {
-        "type":"custody_notice","source_faction":member.faction_id,
-        "reason":data.reason.strip(),"duration_seconds":seconds,"facility":facility
-    })
-    actor_profile = db.scalar(select(Profile).where(Profile.account_id == actor.id))
-    actor_name = actor_profile.display_name if actor_profile and actor_profile.display_name else "الضابط"
-    target_name = profile.display_name if profile and profile.display_name else "اللاعب"
-    authority_label = "الشرطي" if member.faction_id == "police" else "الحارس الجمهوري"
-    custody_message = f"قام ({authority_label} {actor_name}) بسجن ({target_name}) لمدة {data.duration_minutes} دقيقة."
-    db.add(ChatMessage(sender_account_id=actor.id, channel="system", message=custody_message))
-    db.commit()
-    await live_world.broadcast_server(target.server_id, {
-        "type":"chat_message","channel":"general","account_id":actor.id,
-        "sender_name":"سجل الإجراءات","faction_id":member.faction_id,
-        "message":custody_message
-    })
-    await live_world.notify_account(target.id, {
-        "type":"custody_notice","source_faction":member.faction_id,
-        "reason":data.reason.strip(),"duration_seconds":seconds,"facility":facility
-    })
-    actor_profile = db.scalar(select(Profile).where(Profile.account_id == actor.id))
-    actor_name = actor_profile.display_name if actor_profile and actor_profile.display_name else "الضابط"
-    target_name = profile.display_name if profile and profile.display_name else "اللاعب"
-    authority_label = "الشرطي" if member.faction_id == "police" else "الحارس الجمهوري"
-    custody_message = f"قام ({authority_label} {actor_name}) بسجن ({target_name}) لمدة {data.duration_minutes} دقيقة."
-    db.add(ChatMessage(sender_account_id=actor.id, channel="system", message=custody_message))
-    db.commit()
     public_custody_log = {
         "type":"chat_message","channel":"general","account_id":actor.id,
         "sender_name":"سجل الإجراءات","faction_id":member.faction_id,
