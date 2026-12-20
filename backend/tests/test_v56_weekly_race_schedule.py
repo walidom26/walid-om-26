@@ -18,8 +18,8 @@ def test_tuesday_and_friday_races_use_game_clock_and_one_hundred_player_capacity
     assert tuesday["hour"] == friday["hour"] == "20:00"
     assert tuesday["weekdays"] == ["Tuesday", "Friday"]
     assert friday["capacity"] == 100
-    assert friday["recurrence"] == "weekly"
-    assert "entry_fee" not in friday
+    assert tuesday["recurrence"] == friday["recurrence"] == "twice_weekly"
+    assert tuesday["entry_fee"] == friday["entry_fee"] == {"cash": 30_000, "currency": "USD"}
 
 
 def test_registration_opens_fifteen_minutes_before_race():
