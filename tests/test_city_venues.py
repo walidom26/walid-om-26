@@ -45,10 +45,6 @@ class CityVenueTests(unittest.TestCase):
             "gang_hq_04": "Vector3(180,0,2680)",
             "gang_hq_05": "Vector3(2680,0,2680)",
             "gang_hq_06": "Vector3(-2320,0,-2320)",
-            # removed legacy gang_hq_07: "Vector3(180,0,-2320)",
-            # removed legacy gang_hq_08: "Vector3(2680,0,180)",
-            # removed legacy gang_hq_09: "Vector3(1430,0,1430)",
-            # removed legacy gang_hq_06: "Vector3(-2320,0,1430)",
             "sports_dealership": "Vector3(412,0,342)",
             "commercial_dealership": "Vector3(-420,0,360)",
         }
