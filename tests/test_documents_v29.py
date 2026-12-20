@@ -139,3 +139,11 @@ assert "def _has_fresh_world_position(" in backend
 assert "return -5.0 <= age_seconds <= 15.0" in backend
 assert "Both players must have a fresh world position" in backend
 print("PASS: V29 nearby document requests require fresh server position timestamps")
+
+# Career records belong only to official faction service, never civilians or gang-only characters.
+assert 'CAREER_FACTIONS = {"police", "army", "republican_guard", "ems", "private_security"}' in backend
+assert 'FactionActionLog.faction_id.in_(CAREER_FACTIONS)' in backend
+assert 'if not careers:' in backend and 'documents["work_record"] = work_record' in backend
+assert 'لا يوجد سجل خدمة فصائل لهذا اللاعب' in backend
+assert 'if not careers.is_empty():' in ui and 'مدني / لا توجد عضوية نشطة' not in ui
+print("PASS: work record is exposed only for characters with official faction service; civilian/gang-only profiles do not receive an empty work record")
