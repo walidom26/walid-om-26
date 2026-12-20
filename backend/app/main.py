@@ -3704,45 +3704,67 @@ class HealIn(BaseModel):
 
 @app.get("/medical/status")
 def medical_status(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    # Status is a read-only endpoint; absent rows represent a healthy player.
     row = db.get(MedicalState, account.id)
     if not row:
-        row = MedicalState(account_id=account.id, health=100, is_down=False)
-        db.add(row); db.commit()
+        return {"health": 100, "is_down": False}
     return {"health": row.health, "is_down": row.is_down}
 
 @app.post("/medical/damage")
-def medical_damage(amount: int = 10, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    # Server clamps damage; client cannot submit negative healing or lethal overflow.
-    if amount < 1 or amount > 50: raise HTTPException(400, "Damage must be between 1 and 50")
-    row = db.get(MedicalState, account.id)
-    if not row: row = MedicalState(account_id=account.id); db.add(row)
-    if row.is_down: raise HTTPException(409, "Player is already down")
+def medical_damage(amount: int = 10, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
+    # Serialize first-time row creation and simultaneous damage updates.
+    if amount < 1 or amount > 50:
+        raise HTTPException(400, "Damage must be between 1 and 50")
+    db.scalar(select(Account).where(Account.id == account.id).with_for_update())
+    row = db.scalar(select(MedicalState).where(MedicalState.account_id == account.id).with_for_update())
+    if not row:
+        row = MedicalState(account_id=account.id, health=100, is_down=False)
+        db.add(row)
+    if row.is_down:
+        raise HTTPException(409, "Player is already down")
     row.health = max(0, row.health - amount)
     row.is_down = row.health == 0
-    row.updated_at = datetime.now(timezone.utc); db.commit()
+    row.updated_at = datetime.now(timezone.utc)
+    db.commit()
     return {"health": row.health, "is_down": row.is_down}
 
 @app.post("/medical/hospital")
-def hospital_treatment(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
-    if not profile: raise HTTPException(404, "Profile not found")
-    row = db.get(MedicalState, account.id)
-    if not row: row = MedicalState(account_id=account.id); db.add(row)
+def hospital_treatment(account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
+    # Wallet and medical state change together; repeated requests cannot double-charge a healthy player.
+    profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
+    if not profile:
+        raise HTTPException(404, "Profile not found")
+    row = db.scalar(select(MedicalState).where(MedicalState.account_id == account.id).with_for_update())
+    if not row:
+        row = MedicalState(account_id=account.id, health=100, is_down=False)
+        db.add(row)
+    if row.health >= 100 and not row.is_down:
+        return {"success": True, "health": 100, "cost": 0, "cash": profile.cash}
     cost = 300
-    if profile.cash < cost: raise HTTPException(400, "Insufficient cash for hospital treatment")
-    profile.cash -= cost; row.health = 100; row.is_down = False; row.updated_at = datetime.now(timezone.utc)
+    if profile.cash < cost:
+        raise HTTPException(400, "Insufficient cash for hospital treatment")
+    profile.cash -= cost
+    row.health = 100
+    row.is_down = False
+    row.updated_at = datetime.now(timezone.utc)
     db.add(WalletTransaction(account_id=account.id, amount=-cost, kind="hospital", reason="Hospital treatment"))
     db.commit()
     return {"success": True, "health": 100, "cost": cost, "cash": profile.cash}
 
 @app.post("/medical/revive")
-def revive_player(data: HealIn, actor: Account = Depends(current_account), db: Session = Depends(db_dep)):
+def revive_player(data: HealIn, actor: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
     require_v23_capability(actor, db, "ems.revive", "ems", allow_admin=True)
-    target = db.get(Account, data.target_account_id)
-    if not target: raise HTTPException(404, "Player not found")
-    row = db.get(MedicalState, target.id)
-    if not row: row = MedicalState(account_id=target.id); db.add(row)
-    row.health = 50; row.is_down = False; row.updated_at = datetime.now(timezone.utc)
+    target = db.scalar(select(Account).where(Account.id == data.target_account_id).with_for_update())
+    if not target:
+        raise HTTPException(404, "Player not found")
+    if target.server_id != actor.server_id:
+        raise HTTPException(404, "Player not found")
+    row = db.scalar(select(MedicalState).where(MedicalState.account_id == target.id).with_for_update())
+    if not row or not row.is_down:
+        raise HTTPException(409, "Player is not down and does not need revival")
+    row.health = 50
+    row.is_down = False
+    row.updated_at = datetime.now(timezone.utc)
     db.add(AdminAudit(actor_account_id=actor.id, target_account_id=target.id, action="medical_revive", reason="EMS revive"))
     db.commit()
     return {"success": True, "target_account_id": target.id, "health": 50}
