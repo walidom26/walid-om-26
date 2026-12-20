@@ -5120,7 +5120,7 @@ async def issue_traffic_fine(data: FineCreateIn, actor: Account = Depends(curren
         fine_reason = data.reason.strip()
         action_faction = "police"
     target = db.get(Account, data.target_account_id)
-    if not target: raise HTTPException(404, "Player not found")
+    if not target or target.server_id != actor.server_id: raise HTTPException(404, "Player not found on this server")
     if target.id == actor.id: raise HTTPException(400, "You cannot fine yourself")
     _require_nearby_live_target(actor.id, target.id)
     assessed_amount = data.amount * (GUARD_PUNISHMENT_MULTIPLIER if action_faction == "republican_guard" else 1)
