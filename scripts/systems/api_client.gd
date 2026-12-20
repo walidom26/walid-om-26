@@ -37,6 +37,7 @@ var active_job_run_id := 0
 var _last_progression_distance_km := -1
 var active_v22_job_run_id := 0
 var active_v22_job_stage := 0
+var active_v22_job_waypoint: Dictionary = {}
 var active_v27_faction_lease_token := ""
 
 func has_authenticated_session() -> bool:
@@ -993,18 +994,23 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
     if success and _pending_operation == "v22_start_job":
         active_v22_job_run_id = int(payload.get("run_id", 0))
         active_v22_job_stage = 0
+        active_v22_job_waypoint = payload.get("first_waypoint", {}) if payload.get("first_waypoint", {}) is Dictionary else {}
     if success and _pending_operation == "v22_job_state":
         var saved_run_id: Variant = payload.get("active_run", null)
         active_v22_job_run_id = int(saved_run_id) if saved_run_id != null else 0
         active_v22_job_stage = int(payload.get("active_stages", 0))
+        active_v22_job_waypoint = payload.get("next_waypoint", {}) if payload.get("next_waypoint", {}) is Dictionary else {}
     if success and _pending_operation == "v22_job_progress":
         active_v22_job_stage = int(payload.get("completed_stages", active_v22_job_stage))
+        active_v22_job_waypoint = payload.get("next_waypoint", {}) if payload.get("next_waypoint", {}) is Dictionary else {}
     if success and _pending_operation == "v22_job_complete":
         active_v22_job_run_id = 0
         active_v22_job_stage = 0
+        active_v22_job_waypoint = {}
     if success and _pending_operation == "v22_job_abandon":
         active_v22_job_run_id = 0
         active_v22_job_stage = 0
+        active_v22_job_waypoint = {}
     if success and _pending_operation == "challenge_start":
         active_challenge_run_id = int(payload.get("run_id", 0))
     if success and _pending_operation == "challenge_checkpoint" and str(payload.get("status", "")) == "completed":

@@ -98,6 +98,7 @@ var online_panel: PanelContainer
 var online_status_label: Label
 var online_jobs_container: VBoxContainer
 var online_job_status_label: Label
+var job_waypoint_label: Label
 var online_url_input: LineEdit
 var online_email_input: LineEdit
 var online_password_input: LineEdit
@@ -1071,6 +1072,16 @@ func _build_hud() -> void:
     hint_label.add_theme_font_size_override("font_size", 13)
     hint_label.add_theme_color_override("font_color", Color.WHITE)
     root.add_child(hint_label)
+
+    job_waypoint_label = Label.new()
+    job_waypoint_label.name = "CivilianJobWaypointHUD"
+    job_waypoint_label.position = Vector2(20, 130)
+    job_waypoint_label.custom_minimum_size = Vector2(340, 30)
+    job_waypoint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    job_waypoint_label.add_theme_font_size_override("font_size", 14)
+    job_waypoint_label.add_theme_color_override("font_color", Color("#8fe6ff"))
+    job_waypoint_label.visible = false
+    root.add_child(job_waypoint_label)
 
     _button(root, "↑", Vector2(82, -184), Vector2(62, 56), "forward")
     _button(root, "↓", Vector2(82, -54), Vector2(62, 56), "back")
@@ -5168,7 +5179,48 @@ func _exit_interior() -> void:
     active_interior_name = ""
     active_interior_role = ""
 
+func _update_job_waypoint_hud() -> void:
+    if not is_instance_valid(job_waypoint_label):
+        return
+    var waypoint: Dictionary = ApiClient.active_v22_job_waypoint
+    if waypoint.is_empty() or not is_instance_valid(player):
+        job_waypoint_label.visible = false
+        return
+    var moving_actor: Node3D = vehicle if in_vehicle and is_instance_valid(vehicle) else player
+    var target_x := float(waypoint.get("x", moving_actor.global_position.x))
+    var target_z := float(waypoint.get("z", moving_actor.global_position.z))
+    var target_position := Vector3(target_x, moving_actor.global_position.y, target_z)
+    var offset := Vector2(target_x - moving_actor.global_position.x, target_z - moving_actor.global_position.z)
+    var distance := offset.length()
+    var direction := _job_waypoint_direction(moving_actor, target_position, distance)
+    var stage_text := " • المرحلة %d" % maxi(1, ApiClient.active_v22_job_stage + 1)
+    var waypoint_name := str(waypoint.get("name", "نقطة العمل"))
+    var arrival_text := " • وصلت" if distance <= 3.0 else ""
+    job_waypoint_label.text = "%s  GPS الوظيفة: %s%s  •  %.0f م%s" % [direction, waypoint_name, stage_text, distance, arrival_text]
+    job_waypoint_label.visible = true
+
+
+func _job_waypoint_direction(actor: Node3D, target_position: Vector3, distance: float) -> String:
+    if distance <= 3.0:
+        return "✓"
+    var offset := Vector2(target_position.x - actor.global_position.x, target_position.z - actor.global_position.z)
+    if offset.length_squared() <= 0.0001:
+        return "✓"
+    # Godot's forward axis is -Z; positive yaw turns the actor toward -X.
+    var world_bearing := atan2(offset.x, -offset.y)
+    var relative_bearing := wrapf(world_bearing + actor.global_rotation.y, -PI, PI)
+    var magnitude := absf(relative_bearing)
+    if magnitude <= PI / 8.0:
+        return "↑"
+    if magnitude >= PI * 7.0 / 8.0:
+        return "↓"
+    if relative_bearing > 0.0:
+        return "↗" if magnitude < PI * 5.0 / 8.0 else "→"
+    return "↖" if magnitude < PI * 5.0 / 8.0 else "←"
+
+
 func _process(delta: float) -> void:
+    _update_job_waypoint_hud()
     if is_instance_valid(world_map_overlay) and is_instance_valid(player):
         var map_target: Node3D = vehicle if in_vehicle and is_instance_valid(vehicle) else player
         world_map_overlay.call("set_player_state", map_target.global_position, map_target.rotation.y)
