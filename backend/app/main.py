@@ -3337,24 +3337,39 @@ def vehicle_garage(vehicle_id:int,stored:bool,account:Account=Depends(current_ac
     db.commit(); return {"success":True,"stored":row.stored,"plate":row.plate}
 
 @app.post("/vehicles/{vehicle_id}/service")
-def service_vehicle(vehicle_id:int,data:VehicleServiceIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
-    row=db.get(OwnedVehicle,vehicle_id)
+def service_vehicle(vehicle_id:int,data:VehicleServiceIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
+    # Serialize service requests and lock both owned vehicle and wallet before calculating charges.
+    row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
     active_auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(row.id),AuctionListing.status=="open"))
     if active_auction: raise HTTPException(409,"Cancel or settle the active vehicle auction before service")
     if row.stored: raise HTTPException(400,"Take the vehicle out of the garage first")
-    profile=db.scalar(select(Profile).where(Profile.account_id==account.id))
+    profile=db.scalar(select(Profile).where(Profile.account_id==account.id).with_for_update())
+    if not profile: raise HTTPException(404,"Player wallet not found")
     if data.action=="repair":
         cost=max(0,(1000-row.health)*2)
-        if cost<=0: return {"success":True,"cost":0,"health":row.health}
+        if cost<=0: return {"success":True,"cost":0,"health":row.health,"cash":profile.cash}
         if profile.cash<cost: raise HTTPException(400,"Insufficient cash for repair")
         profile.cash-=cost; row.health=1000
     else:
-        cost=int((100.0-row.fuel)*15)
-        if cost<=0: return {"success":True,"cost":0,"fuel":row.fuel}
+        # Normalize legacy/out-of-range fuel values and round every partial refill up.
+        try:
+            raw_fuel = float(row.fuel)
+        except (TypeError, ValueError, OverflowError):
+            raise HTTPException(409, "Stored vehicle fuel is invalid; request administrator review")
+        if not math.isfinite(raw_fuel):
+            raise HTTPException(409, "Stored vehicle fuel is invalid; request administrator review")
+        current_fuel = min(100.0, max(0.0, raw_fuel))
+        row.fuel = current_fuel
+        cost = math.ceil((100.0 - current_fuel) * 15)
+        if cost <= 0:
+            if current_fuel != raw_fuel:
+                db.commit()
+            return {"success":True,"cost":0,"fuel":row.fuel,"cash":profile.cash}
         if profile.cash<cost: raise HTTPException(400,"Insufficient cash for refuel")
         profile.cash-=cost; row.fuel=100.0
-    db.add(WalletTransaction(account_id=account.id,amount=-cost,kind="vehicle_service",reason=data.action)); db.commit()
+    db.add(WalletTransaction(account_id=account.id,amount=-cost,kind="vehicle_service",reason=data.action))
+    db.commit()
     return {"success":True,"cost":cost,"cash":profile.cash,"health":row.health,"fuel":row.fuel}
 
 # V19: server-issued vehicle leases. Clients never choose owners, fuel, health or odometer values.
