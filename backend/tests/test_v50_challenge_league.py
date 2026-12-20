@@ -124,6 +124,9 @@ def test_challenge_registration_lifecycle_and_persistence(monkeypatch):
 
 def test_city_sprint_requires_registration_window_and_sufficient_cash(monkeypatch):
     open_race_registration(monkeypatch)
+    with SessionLocal() as db:
+        event_before = db.get(ChallengeEvent, "city_sprint")
+        registered_before = event_before.registered_count
     headers = register("league-poor@test.invalid", "PoorRunner")
     denied = client.post("/v50/challenges/city_sprint/join", headers=headers)
     assert denied.status_code == 409
@@ -133,7 +136,7 @@ def test_city_sprint_requires_registration_window_and_sufficient_cash(monkeypatc
         profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
         event = db.get(ChallengeEvent, "city_sprint")
         assert profile.cash == 2500
-        assert event.registered_count == 0
+        assert event.registered_count == registered_before
         assert db.scalar(select(WalletTransaction).where(
             WalletTransaction.account_id == account.id,
             WalletTransaction.kind == "race_entry",
