@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from app.v78_gang_war_scoring import record_verified_activity
+from app.v85_gang_hq_sessions import issue_v85_hq_session, audit_v85_hq_event
 
 
 HQ_COUNT = 6
@@ -199,10 +200,14 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
         security = one(db, "SELECT lockdown FROM v76_gang_security_state WHERE gang_id=:g",
                        g=gang["gang_id"])
         if security and int(security["lockdown"]) == 1:
+            audit_v85_hq_event(db, int(gang["gang_id"]), account.id, "entry_denied",
+                               0, 0, "security_lockdown")
+            db.commit()
             raise HTTPException(423, "Gang headquarters is under security lockdown")
         result = payload(db, gang)
+        session = issue_v85_hq_session(db, gang, result, account.id)
         db.commit()
-        return {"success": True, "destination": result}
+        return {"success": True, "destination": result, **session}
 
     @app.get("/v73/gangs/hq")
     def v73_hq_state(account=Depends(current_account), db=Depends(db_dep)):
