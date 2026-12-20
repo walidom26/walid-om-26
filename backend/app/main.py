@@ -4822,11 +4822,14 @@ def _require_law_enforcement(account: Account, db: Session, guard_allowed: bool 
         return member
     raise HTTPException(403, "Your faction rank does not grant custody authority")
 
-def _target_profile(db: Session, target_id: int) -> tuple[Account, Profile]:
-    target = db.get(Account, target_id)
+def _target_profile(db: Session, target_id: int, server_id: Optional[str] = None) -> tuple[Account, Profile]:
+    account_query = select(Account).where(Account.id == target_id)
+    if server_id is not None:
+        account_query = account_query.where(Account.server_id == server_id)
+    target = db.scalar(account_query)
     profile = db.scalar(select(Profile).where(Profile.account_id == target_id))
     if not target or not profile:
-        raise HTTPException(404, "Target player not found")
+        raise HTTPException(404, "Target player not found on this server")
     return target, profile
 
 def _require_law_enforcement(account: Account, db: Session, guard_allowed: bool = True, minimum_public_rank: Optional[int] = None) -> FactionMembership:
@@ -4916,7 +4919,7 @@ def rp_nearby_players(account: Account = Depends(current_account), db: Session =
 @app.post("/police/restraints")
 async def police_restraints(data: RestraintIn, actor: Account = Depends(current_account), db: Session = Depends(db_dep)):
     member = _require_law_enforcement(actor, db, minimum_public_rank=1)
-    target, profile = _target_profile(db, data.target_account_id)
+    target, profile = _target_profile(db, data.target_account_id, actor.server_id)
     _require_nearby_live_target(actor.id, target.id)
     if target.id == actor.id:
         raise HTTPException(400, "You cannot restrain yourself")
@@ -4960,7 +4963,7 @@ def police_update_wanted(data: WantedUpdateIn, actor: Account = Depends(current_
     wanted_rank = {"police": 3, "republican_guard": 5}.get(actor_faction)
     if wanted_rank is None or actor_rank < wanted_rank:
         raise HTTPException(403, "Your faction rank does not grant wanted-list authority")
-    target, profile = _target_profile(db, data.target_account_id)
+    target, profile = _target_profile(db, data.target_account_id, actor.server_id)
     if target.id == actor.id:
         raise HTTPException(400, "You cannot issue a wanted status to yourself")
     actor_faction = str(member.faction_id or "").strip().lower()
@@ -4994,7 +4997,7 @@ def police_update_wanted(data: WantedUpdateIn, actor: Account = Depends(current_
 @app.post("/police/custody")
 async def police_custody(data: CustodyIn, actor: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
     member = _require_law_enforcement(actor, db, minimum_public_rank=2)
-    target, profile = _target_profile(db, data.target_account_id)
+    target, profile = _target_profile(db, data.target_account_id, actor.server_id)
     now = int(time.time())
     if target.id == actor.id:
         raise HTTPException(400, "You cannot arrest yourself")
