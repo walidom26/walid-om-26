@@ -29,7 +29,8 @@ def test_faction_invite_acceptance_requires_v65_recruitment_and_never_creates_me
     assert '@app.post("/rp/faction-invites")' in BACKEND
     assert '@app.post("/rp/faction-invites/{invite_id}/respond")' in BACKEND
     assert 'if senior and int(member.rank or 0) < 11:' in BACKEND
-    response = BACKEND[BACKEND.index('async def rp_faction_invite_respond'):BACKEND.index('@app.post("/rp/medical-sales")')]
+    response_start = BACKEND.index('async def rp_faction_invite_respond')
+    response = BACKEND[response_start:BACKEND.index("MEDICAL_ITEM_PRICES", response_start)]
     assert 'row.status = "accepted" if data.accepted else "declined"' in response
     assert 'requires_recruitment' in response
     assert 'sign_at_recruitment_desk_and_complete_voice_interview' in response
