@@ -2175,3 +2175,38 @@ func fetch_v84_facility_logs(property_id: int) -> Error:
     if property_id <= 0: return ERR_INVALID_PARAMETER
     return _send("v84_facility_logs", "/v84/gangs/property-facilities/logs?property_id=%d" % property_id,
         HTTPClient.METHOD_GET, {}, true)
+
+
+# V71 mobile RP quick actions: server-authoritative gang, document and EMS requests.
+func invite_rp_gang(target_account_id: int) -> Error:
+    if target_account_id <= 0:
+        return ERR_INVALID_PARAMETER
+    return _send("rp_gang_invite", "/rp/gang-invites", HTTPClient.METHOD_POST,
+        {"target_account_id":target_account_id}, true)
+
+func respond_rp_gang_invite(invite_id: int, accepted: bool) -> Error:
+    if invite_id <= 0:
+        return ERR_INVALID_PARAMETER
+    return _send("rp_gang_invite_respond", "/rp/gang-invites/%d/respond" % invite_id,
+        HTTPClient.METHOD_POST, {"accepted":accepted}, true)
+
+func threaten_rp_player(target_account_id: int, reason: String = "تهديد عصابة") -> Error:
+    if target_account_id <= 0 or reason.strip_edges().length() < 3:
+        return ERR_INVALID_PARAMETER
+    return _send("rp_gang_threat", "/rp/gang-threat", HTTPClient.METHOD_POST,
+        {"target_account_id":target_account_id,"reason":reason.strip_edges()}, true)
+
+func request_rp_documents(target_account_id: int, document_type: String) -> Error:
+    if target_account_id <= 0 or not ["identity","driving_license","weapon_permit"].has(document_type):
+        return ERR_INVALID_PARAMETER
+    return _send("rp_documents_request", "/rp/documents/request", HTTPClient.METHOD_POST,
+        {"target_account_id":target_account_id,"document_type":document_type}, true)
+
+func create_rp_medical_sale(target_account_id: int, item_id: String, quantity: int = 1) -> Error:
+    if target_account_id <= 0 or not ["medkit","bandage","medicine","pills"].has(item_id) or quantity < 1 or quantity > 5:
+        return ERR_INVALID_PARAMETER
+    return _send("rp_medical_sale_create", "/rp/medical-sales", HTTPClient.METHOD_POST,
+        {"target_account_id":target_account_id,"item_id":item_id,"quantity":quantity}, true)
+
+func fetch_rp_quick_action_inbox() -> Error:
+    return _send("rp_quick_action_inbox", "/rp/quick-actions/inbox", HTTPClient.METHOD_GET, {}, true)
