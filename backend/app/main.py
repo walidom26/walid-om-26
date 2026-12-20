@@ -5835,69 +5835,6 @@ def v22_buy_commercial_property(data: V22CommercialBuyIn,
             "price": lot.price, "owner_account_id": account.id}
 
 
-class V22CommercialBuyIn(V22Input):
-    site_key: str = Field(min_length=3, max_length=40)
-
-
-@app.get("/v22/properties/commercial/catalog")
-def v22_commercial_catalog(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    catalog = [
-        ("market_stall", "سوق تجاري", 100000),
-        ("corner_shop", "متجر زاوية", 125000),
-        ("service_kiosk", "كشك خدمات", 150000),
-    ]
-    for site_key, display_name, price in catalog:
-        row = db.scalar(select(V22CommercialLot).where(
-            V22CommercialLot.server_id == account.server_id,
-            V22CommercialLot.site_key == site_key))
-        if row is None:
-            db.add(V22CommercialLot(server_id=account.server_id, site_key=site_key,
-                display_name=display_name, price=price))
-    db.commit()
-    rows = db.scalars(select(V22CommercialLot).where(
-        V22CommercialLot.server_id == account.server_id).order_by(V22CommercialLot.id.asc())).all()
-    return [{"site_key": row.site_key, "name": row.display_name, "price": row.price,
-             "available": row.owner_account_id is None,
-             "owned_by_player": row.owner_account_id == account.id} for row in rows]
-
-
-@app.post("/v22/properties/commercial/buy")
-def v22_buy_commercial_property(data: V22CommercialBuyIn,
-    account: Account = Depends(current_account),
-    db: Session = Depends(serialized_write_db_dep)):
-    reference = "V22-COMM-" + uuid.uuid5(uuid.NAMESPACE_URL, data.idempotency_key).hex[:32]
-    memo = "commercial:" + data.site_key
-    prior = db.scalar(select(V22EconomyAudit).where(V22EconomyAudit.reference == reference))
-    if prior:
-        if prior.actor_account_id != account.id or prior.memo != memo:
-            raise HTTPException(409, "Idempotency key already used")
-        return {"success": True, "duplicate": True, "site_key": data.site_key,
-                "price": abs(prior.delta), "owner_account_id": account.id}
-    db.scalar(select(Account).where(Account.id == account.id).with_for_update())
-    lot = db.scalar(select(V22CommercialLot).where(
-        V22CommercialLot.server_id == account.server_id,
-        V22CommercialLot.site_key == data.site_key).with_for_update())
-    if lot is None:
-        raise HTTPException(404, "Commercial property not found on this server")
-    if lot.owner_account_id is not None:
-        raise HTTPException(409, "Commercial property is already owned")
-    profile = _v22_profile(db, account.id)
-    before = int(profile.bank)
-    after = before - int(lot.price)
-    if after < 0:
-        raise HTTPException(400, "Insufficient bank funds")
-    profile.bank = after
-    db.add(V22EconomyAudit(reference=reference, account_id=account.id,
-        actor_account_id=account.id, currency="USD", pocket="bank",
-        delta=-int(lot.price), before_balance=before, after_balance=after,
-        kind="commercial_property_purchase", memo=memo))
-    lot.owner_account_id = account.id
-    lot.purchased_at = int(time.time())
-    db.commit()
-    return {"success": True, "duplicate": False, "site_key": lot.site_key,
-            "price": lot.price, "owner_account_id": account.id}
-
-
 @app.get("/v22/economy/account")
 def v22_account(account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     p=_v22_profile(db,account.id)
