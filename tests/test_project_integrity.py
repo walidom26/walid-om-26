@@ -602,7 +602,7 @@ vitals_source = (ROOT / gameplay_services["VitalsVehicleSystem"]).read_text(enco
 require("server_sync_required.emit" in vitals_source, "vitals and vehicle actions explicitly request authoritative server sync")
 require("ApiClient.use_inventory_item(item_id)" in vitals_source and "apply_server_vitals(payload)" in vitals_source, "consumables reconcile only after backend confirmation")
 wanted_source = (ROOT / gameplay_services["WantedReputationSystem"]).read_text(encoding="utf-8")
-require("POLICE_CUSTODY_MINUTES := [5, 10, 20]" in wanted_source and "GUARD_MINIMUM_CUSTODY_MINUTES := 120" in wanted_source, "police custody presets and separate two-hour Guard minimum are enforced")
+require("POLICE_CUSTODY_MINUTES := [5, 10, 20]" in wanted_source and "GUARD_CUSTODY_MINUTES := [10, 20, 40]" in wanted_source, "Police and Guard custody durations enforce the exact 2x rule")
 require("server_sync_required.emit(\"custody\"" in wanted_source, "custody requests are routed for server validation")
 achievement_source = (ROOT / gameplay_services["ProfileAchievementsSystem"]).read_text(encoding="utf-8")
 require("ContractSystem.contract_completed.connect" in achievement_source, "completed contracts advance achievement statistics")
@@ -663,7 +663,7 @@ require('get_remaining_seconds()' in contract_source, "contract HUD uses a publi
 require('VitalsVehicleSystem.set_vehicle_snapshot' in main_gd_source, "vehicle spawn, telemetry and damage update the gameplay vehicle state")
 require('gameplay_panel.call("configure", self)' in main_gd_source, "mobile gameplay panel is configured against the live world")
 require('Police custody duration must be 5, 10 or 20 minutes' in backend_source, "server restricts Police custody to 5, 10 or 20 minutes")
-require('data.duration_minutes < 120' in backend_source, "server enforces the Republican Guard two-hour minimum")
+require('data.duration_minutes not in {10, 20, 40}' in backend_source, "server enforces doubled Republican Guard custody durations")
 require('server_offences' in wanted_source and '"offences": snapshot.get("offences", [])' in achievement_source, "offence history hydrates from persistent server records")
 require('var _request_queue: Array[Dictionary]' in api_source, "REST requests are queued instead of discarded when HTTPRequest is busy")
 require('JOB_DEADLINES_SECONDS = {"quick_delivery": 900, "quick_mechanic": 1200, "quick_taxi": 720}' in backend_source, "quick contract deadlines are enforced by backend time")
@@ -762,3 +762,76 @@ require('button_down.connect(_on_talk_pressed)' in radio_ui and 'button_up.conne
 require('var _radio_room: Object' in voice_client and 'radio_voice_connected' in voice_client and 'world_voice_mode' in voice_client, "radio and city voice maintain independent LiveKit rooms")
 require('local_voice_position.distance_to(remote_position)' in voice_client and 'position_age_ms > 1500' in voice_client, "city voice attenuates distant speakers and mutes stale position data")
 print("V65–V69 voice, radio, interview-audio and session-ownership static checks passed.")
+
+
+# V70 premium mobile quick-action dock and faction/rank visibility contract.
+quick_actions = ROOT / "scripts/systems/quick_action_menu.gd"
+require(quick_actions.is_file(), "V70 mobile quick-action dock module exists")
+quick_action_source = quick_actions.read_text(encoding="utf-8")
+for faction_id in ["civilian", "gang", "army", "police", "republican_guard", "ems"]:
+    require(f'"{faction_id}": [' in quick_action_source, f"V70 quick actions define an explicit menu for {faction_id}")
+for action_key in ["interactions", "documents", "cuff", "uncuff", "fines", "jail", "medical_treat", "medical_sell_medicine", "medical_sell_pills", "invite_faction", "invite_gang", "gang_threat"]:
+    require(f'"{action_key}"' in quick_action_source, f"V70 quick-action catalog contains {action_key}")
+require('if rank < min_rank:' in quick_action_source and '"invite_faction", 11' in quick_action_source, "V71 faction invitations are hidden below public rank 10")
+require('_voice_button.position.x - 41.0' in quick_action_source and '_voice_button.position.y - 60.0' in quick_action_source, "V70 three-dot action button is a separate circle beside push-to-talk and clear of movement controls")
+require('Color("#D4AF37")' in quick_action_source and 'Color("#0F141E")' in quick_action_source, "V70 quick-action dock uses the approved dark and gold palette")
+require('quick_action_menu.configure(self, root, touch_buttons.get("voice"))' in main_gd_source, "V70 quick-action dock is connected to the actual gameplay microphone control")
+require('func _on_quick_action_requested(action_key: String)' in main_gd_source and '_show_emote_window()' in main_gd_source, "V70 menu dispatch is wired to gameplay action handlers")
+print("V70 mobile quick-action dock static integrity checks passed; multiplayer proximity and device interaction require runtime validation.")
+
+
+# V70 live nearby-player roster and server-side proximity checks.
+require('@app.get("/rp/nearby-players")' in backend_main_source, "V70 backend exposes a live nearby-player roster")
+require('target_session[0] != own_room' in backend_main_source and 'now_mono - float(target_pose[3]) > 8.0' in backend_main_source, "V70 nearby roster filters to same room and fresh position samples")
+require('select(Profile).where(Profile.account_id == target_id)' in backend_main_source, "V70 nearby roster resolves profile rows by account ID, not database row ID")
+require('def _require_nearby_live_target' in backend_main_source and '_require_nearby_live_target(actor.id, target.id)' in backend_main_source, "V70 restraint and custody endpoints enforce server-side live proximity")
+require('func fetch_nearby_players' in radio_api and '"/rp/nearby-players?radius="' in radio_api, "V70 Godot API retrieves nearby player choices")
+require('func _show_nearby_quick_action_picker' in main_gd_source and 'func _execute_nearby_quick_action' in main_gd_source, "V70 cuff and EMS actions use a real nearby-player picker")
+require('ApiClient.police_set_restraint(target_id, "cuff"' in main_gd_source and 'ApiClient.police_set_restraint(target_id, "uncuff"' in main_gd_source, "V70 cuff and uncuff buttons call the server restraint API")
+print("V70 nearby-player and proximity enforcement integrity checks passed.")
+
+
+# V70 custody policy is exactly 5/10/20 minutes for Police and 2x for Guard.
+require('data.duration_minutes not in {5, 10, 20}' in backend_main_source, "V70 Police custody accepts only 5, 10 or 20 minutes")
+require('data.duration_minutes not in {10, 20, 40}' in backend_main_source, "V70 Republican Guard custody accepts only doubled 10, 20 or 40 minute durations")
+require('GUARD_CUSTODY_MINUTES := [10, 20, 40]' in wanted_source, "V70 client custody policy matches the Guard double-duration rule")
+require('not [10, 20, 40].has(duration)' in law_ui, "V70 custody dashboard validates Guard double durations before sending")
+print("V70 Police/Guard custody duration policy integrity checks passed.")
+
+
+# V71/V72: Complete quick-action acceptance contracts, including rank-gated EMS revival.
+quick_menu_v72 = (ROOT / "scripts/systems/quick_action_menu.gd").read_text(encoding="utf-8")
+quick_host_v72 = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
+quick_api_v72 = (ROOT / "scripts/systems/api_client.gd").read_text(encoding="utf-8")
+quick_backend_v72 = (ROOT / "backend/app/quick_actions_v71.py").read_text(encoding="utf-8")
+require('["✚", "الإنعاش", "medical_revive", 4]' in quick_menu_v72, "EMS revival is visible from its configured minimum stored rank")
+require('"medical_revive"' in quick_host_v72 and 'ApiClient.revive_v23_ems_patient(target_id' in quick_host_v72, "EMS revival quick action reaches the authenticated server API")
+require('func revive_v23_ems_patient(' in quick_api_v72, "Godot API exposes the EMS revival request")
+require('actor_session[0] != target_session[0]' in quick_backend_v72, "quick actions reject targets in another live room")
+require('now_mono - float(actor_pose[3]) > 8.0' in quick_backend_v72 and 'now_mono - float(target_pose[3]) > 8.0' in quick_backend_v72, "quick actions reject stale actor or target position samples")
+require('if distance > radius:' in quick_backend_v72 and 'radius: float = 12.0' in quick_backend_v72, "quick actions enforce the 12-metre server proximity boundary")
+require('int(member.rank or 0) < 11' in quick_backend_v72 and 'senior=True' in quick_backend_v72, "direct official-faction invitations are limited to public ranks 10–13")
+require('row.target_id != account.id' in quick_backend_v72 and 'row.status = "accepted" if data.accepted else "declined"' in quick_backend_v72, "only the requested player can explicitly accept or decline a document request")
+require('requester_member.faction_id != row.faction_id' in quick_backend_v72 and 'not requester_member.on_duty' in quick_backend_v72, "document consent is revalidated against the issuing faction and duty state")
+require('seller_stock.quantity < row.quantity' in quick_backend_v72 and 'buyer_profile.cash < total' in quick_backend_v72, "medical sale acceptance rechecks live stock and buyer funds")
+require('seller_member.faction_id != "ems" or not seller_member.on_duty' in quick_backend_v72, "medical sale acceptance rechecks that the seller remains on EMS duty")
+require('WalletTransaction(account_id=account.id, amount=-total' in quick_backend_v72 and 'WalletTransaction(account_id=row.seller_id, amount=total' in quick_backend_v72, "medical trades write both buyer and seller wallet ledger entries")
+require('row.status = "accepted"' in quick_backend_v72 and 'with_for_update()' in quick_backend_v72, "medical sale settlement serializes the pending offer before transfer")
+print("V71/V72 quick-action, EMS revival, consent, proximity and two-party settlement contracts passed.")
+
+
+# V72: Live dispatch inbox actions are reachable from the mobile faction menu.
+dispatch_menu_v72 = (ROOT / "scripts/systems/quick_action_menu.gd").read_text(encoding="utf-8")
+dispatch_host_v72 = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
+dispatch_backend_v72 = (ROOT / "backend/app/main.py").read_text(encoding="utf-8")
+for dispatch_faction in ["police", "republican_guard", "ems"]:
+    require(f'"{dispatch_faction}": [' in dispatch_menu_v72, f"V72 dispatch faction menu exists for {dispatch_faction}")
+require('"dispatch"' in dispatch_menu_v72, "V72 quick-action catalog exposes dispatch inbox entry")
+require('active_dispatch_service = "security" if faction_id == "republican_guard" else faction_id' in dispatch_host_v72, "Republican Guard dispatch maps to its protected security service")
+require('ApiClient.fetch_dispatch_calls(active_dispatch_service)' in dispatch_host_v72, "mobile dispatch action fetches the selected faction inbox")
+require('var service_labels := {"police":"بلاغات الشرطة", "ems":"بلاغات الإسعاف", "security":"بلاغات الحماية"}' in dispatch_host_v72, "dispatch window title reflects the actual receiving service")
+require('ApiClient.fetch_dispatch_calls(active_dispatch_service)' in dispatch_host_v72, "dispatch status refresh stays scoped to the active service")
+require('require_v23_capability(account, db, "dispatch.respond", "police")' in dispatch_backend_v72, "Police dispatch inbox requires the server capability")
+require('require_v23_capability(account, db, "ems.dispatch", "ems")' in dispatch_backend_v72, "EMS dispatch inbox requires the server capability")
+require('allowed={"mechanic":"Mechanic","security":"republican_guard"}' in dispatch_backend_v72, "Republican Guard security dispatch checks the actual faction profile")
+print("V72 Police, Republican Guard and EMS dispatch inbox integration contracts passed.")
