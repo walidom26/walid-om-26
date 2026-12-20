@@ -5719,6 +5719,26 @@ class V22CommercialLot(Base):
     price: Mapped[int] = mapped_column(Integer)
     owner_account_id: Mapped[Optional[int]] = mapped_column(ForeignKey("accounts.id"), nullable=True, index=True)
     purchased_at: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+
+class V22PayrollLog(Base):
+    __tablename__ = "v22_payroll_logs"
+    __table_args__ = (UniqueConstraint("business_id", "day_key", name="uq_v22_payroll_daily"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    business_id: Mapped[int] = mapped_column(ForeignKey("business_ownership.id"), index=True)
+    day_key: Mapped[str] = mapped_column(String(10), nullable=False)
+    amount: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+class V22CommercialLot(Base):
+    __tablename__ = "v22_commercial_lots"
+    __table_args__ = (UniqueConstraint("server_id", "site_key", name="uq_v22_commercial_server_site"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    server_id: Mapped[str] = mapped_column(String(32), index=True)
+    site_key: Mapped[str] = mapped_column(String(40))
+    display_name: Mapped[str] = mapped_column(String(80))
+    price: Mapped[int] = mapped_column(Integer)
+    owner_account_id: Mapped[Optional[int]] = mapped_column(ForeignKey("accounts.id"), nullable=True, index=True)
+    purchased_at: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
 class V22Invoice(Base):
     __tablename__="v22_invoices"
     id: Mapped[int]=mapped_column(Integer,primary_key=True)
@@ -5770,6 +5790,69 @@ def _v22_money(session, profile, pocket, delta, kind, memo, actor_id=None):
 
 def _v22_profile(db, account_id):
     return db.scalar(select(Profile).where(Profile.account_id==account_id).with_for_update())
+
+class V22CommercialBuyIn(V22Input):
+    site_key: str = Field(min_length=3, max_length=40)
+
+
+@app.get("/v22/properties/commercial/catalog")
+def v22_commercial_catalog(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    catalog = [
+        ("market_stall", "سوق تجاري", 100000),
+        ("corner_shop", "متجر زاوية", 125000),
+        ("service_kiosk", "كشك خدمات", 150000),
+    ]
+    for site_key, display_name, price in catalog:
+        row = db.scalar(select(V22CommercialLot).where(
+            V22CommercialLot.server_id == account.server_id,
+            V22CommercialLot.site_key == site_key))
+        if row is None:
+            db.add(V22CommercialLot(server_id=account.server_id, site_key=site_key,
+                display_name=display_name, price=price))
+    db.commit()
+    rows = db.scalars(select(V22CommercialLot).where(
+        V22CommercialLot.server_id == account.server_id).order_by(V22CommercialLot.id.asc())).all()
+    return [{"site_key": row.site_key, "name": row.display_name, "price": row.price,
+             "available": row.owner_account_id is None,
+             "owned_by_player": row.owner_account_id == account.id} for row in rows]
+
+
+@app.post("/v22/properties/commercial/buy")
+def v22_buy_commercial_property(data: V22CommercialBuyIn,
+    account: Account = Depends(current_account),
+    db: Session = Depends(serialized_write_db_dep)):
+    reference = "V22-COMM-" + uuid.uuid5(uuid.NAMESPACE_URL, data.idempotency_key).hex[:32]
+    memo = "commercial:" + data.site_key
+    prior = db.scalar(select(V22EconomyAudit).where(V22EconomyAudit.reference == reference))
+    if prior:
+        if prior.actor_account_id != account.id or prior.memo != memo:
+            raise HTTPException(409, "Idempotency key already used")
+        return {"success": True, "duplicate": True, "site_key": data.site_key,
+                "price": abs(prior.delta), "owner_account_id": account.id}
+    db.scalar(select(Account).where(Account.id == account.id).with_for_update())
+    lot = db.scalar(select(V22CommercialLot).where(
+        V22CommercialLot.server_id == account.server_id,
+        V22CommercialLot.site_key == data.site_key).with_for_update())
+    if lot is None:
+        raise HTTPException(404, "Commercial property not found on this server")
+    if lot.owner_account_id is not None:
+        raise HTTPException(409, "Commercial property is already owned")
+    profile = _v22_profile(db, account.id)
+    before = int(profile.bank)
+    after = before - int(lot.price)
+    if after < 0:
+        raise HTTPException(400, "Insufficient bank funds")
+    profile.bank = after
+    db.add(V22EconomyAudit(reference=reference, account_id=account.id,
+        actor_account_id=account.id, currency="USD", pocket="bank",
+        delta=-int(lot.price), before_balance=before, after_balance=after,
+        kind="commercial_property_purchase", memo=memo))
+    lot.owner_account_id = account.id
+    lot.purchased_at = int(time.time())
+    db.commit()
+    return {"success": True, "duplicate": False, "site_key": lot.site_key,
+            "price": lot.price, "owner_account_id": account.id}
+
 
 class V22CommercialBuyIn(V22Input):
     site_key: str = Field(min_length=3, max_length=40)
@@ -6084,9 +6167,12 @@ def v22_hire(business_id:int,data:V22HireIn,account:Account=Depends(current_acco
     else: db.add(V22BusinessEmployee(business_id=business_id,account_id=data.account_id,salary=data.salary,role=data.role))
     db.commit(); return {"success":True,"employee_id":data.account_id,"salary":data.salary}
 @app.post("/v22/businesses/{business_id}/payroll")
-def v22_payroll(business_id:int,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
-    b=db.scalar(select(BusinessOwnership).where(BusinessOwnership.id==business_id).with_for_update())
-    if not b or b.owner_id!=account.id: raise HTTPException(404,"Business not managed")
+def v22_payroll(business_id:int,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
+    db.scalar(select(Account.id).where(Account.id==account.id).with_for_update())
+    b=db.scalar(select(BusinessOwnership).join(Account,Account.id==BusinessOwnership.owner_id).where(
+        BusinessOwnership.id==business_id,BusinessOwnership.owner_id==account.id,
+        Account.server_id==account.server_id).with_for_update())
+    if not b: raise HTTPException(404,"Business not managed on this server")
     day=datetime.now(timezone.utc).strftime("%Y-%m-%d")
     if db.scalar(select(V22PayrollLog).where(V22PayrollLog.business_id==business_id,V22PayrollLog.day_key==day)): raise HTTPException(409,"Payroll already issued for this UTC day")
     staff=db.scalars(select(V22BusinessEmployee).where(V22BusinessEmployee.business_id==business_id,V22BusinessEmployee.active==True).with_for_update()).all()
