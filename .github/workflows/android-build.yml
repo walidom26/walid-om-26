@@ -157,6 +157,11 @@ jobs:
           test -s android/.build_version
           grep -qx "$template_version" android/.build_version
 
+      # Prefer Google's Maven Central mirror to avoid shared-runner HTTP 429
+      # throttling, while retaining Maven Central as a fallback.
+      - name: Configure resilient Maven Central mirror for Android Gradle
+        run: python3 tools/configure_gradle_maven_mirror.py android/build
+
       - name: Install pinned Godot LiveKit Android GDExtension
         run: python tools/fetch_godot_livekit.py
 
@@ -189,6 +194,7 @@ jobs:
       - name: Run Android export and LiveKit configuration tests
         run: |
           python3 tests/test_android_build_workflow.py
+          python3 tests/test_gradle_maven_mirror.py
           python3 tests/test_android_export_profile.py
           python3 tests/test_godot_livekit_extension_config.py
           python3 tests/test_content_delivery_pipeline.py
