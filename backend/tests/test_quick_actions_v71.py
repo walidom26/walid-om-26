@@ -87,3 +87,13 @@ def test_law_enforcement_rank_thresholds_match_quick_action_rules():
     assert '_require_nearby_live_target(actor.id, target.id)' in fine_route
     assert 'ApiClient.request_rp_documents(target_id, pending_document_type)' in GAME
     assert 'ApiClient.threaten_rp_player(target_id)' in GAME
+
+
+def test_quick_actions_reject_cross_server_targets_even_when_room_ids_match():
+    assert "def _nearby(actor_id: int, target_id: int, radius: float = 12.0, db=None):" in BACKEND
+    assert "actor_account = db.get(Account, actor_id)" in BACKEND
+    assert "target_account = db.get(Account, target_id)" in BACKEND
+    assert "if actor_account.server_id != target_account.server_id:" in BACKEND
+    assert "يجب أن يكون اللاعبان على نفس خادم اللعب" in BACKEND
+    assert "_nearby(account.id, target.id, db=db)" in BACKEND
+    assert "_nearby(row.seller_id, account.id, db=db)" in BACKEND
