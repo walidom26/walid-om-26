@@ -176,11 +176,33 @@ jobs:
           presets_to_export: "Android"
           cache: false
 
-      # Maven Central can return HTTP 429 while Gradle resolves Android/Kotlin
-      # plugins. Retry the export once on the same runner so downloaded Gradle
-      # artifacts remain cached; real project/export errors still fail the job.
-      - name: Retry Android debug APK export after transient dependency throttling
+      # Maven Central occasionally rate-limits Gradle plugin downloads (HTTP 429).
+      # Retry twice with backoff on the same runner; a persistent failure still
+      # fails the job and cannot be mistaken for a successful APK export.
+      - name: Back off before retrying Android export after dependency throttling
         if: steps.android_export_attempt_1.outcome == 'failure'
+        run: sleep 45
+
+      - name: Retry Android debug APK export after transient dependency throttling
+        id: android_export_attempt_2
+        if: steps.android_export_attempt_1.outcome == 'failure'
+        continue-on-error: true
+        uses: firebelley/godot-export@v6.0.0
+        with:
+          godot_executable_download_url: "https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip"
+          godot_export_templates_download_url: "https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_export_templates.tpz"
+          relative_project_path: "./"
+          use_preset_export_path: true
+          export_debug: true
+          presets_to_export: "Android"
+          cache: false
+
+      - name: Back off before final Android export attempt
+        if: steps.android_export_attempt_2.outcome == 'failure'
+        run: sleep 90
+
+      - name: Final Android debug APK export retry
+        if: steps.android_export_attempt_2.outcome == 'failure'
         uses: firebelley/godot-export@v6.0.0
         with:
           godot_executable_download_url: "https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip"
