@@ -170,7 +170,7 @@ func _build_owned() -> void:
         lock.text = "تحديث حالة القفل"
         lock.pressed.connect(func():
             var current := bool(property.get("locked", true))
-            var result: Dictionary = PROPERTY_SYSTEM.set_door(property, str(GameCore.profile.get("name","Citizen")), current)
+            var result: Dictionary = PROPERTY_SYSTEM.set_door(property, GameCore.get_property_actor_id(), current)
             _set_status("تم تحديث حالة الباب." if bool(result.get("ok",false)) else "تعذر تغيير حالة الباب: " + _reason_ar(str(result.get("reason","unknown"))))
             GameCore.save_local()
             _refresh()
@@ -201,6 +201,53 @@ func _build_owned() -> void:
         key_row.add_child(revoke)
         var finance: Dictionary = PROPERTY_SYSTEM.get_property_finance_summary(property)
         _label_to(col, "الإيجار: WC$ %s | فواتير غير مدفوعة: WC$ %s" % [_format_money(int(finance.get("rent_price", 0))), _format_money(int(finance.get("unpaid_utilities", 0)))])
+        if str(property.get("owner_id", "")) == GameCore.get_property_actor_id():
+            var bill_heading := Label.new()
+            bill_heading.text = "إدارة فواتير الخدمات"
+            bill_heading.add_theme_color_override("font_color", Color("#D4AF37"))
+            col.add_child(bill_heading)
+            var period_input := LineEdit.new()
+            var current_date := Time.get_datetime_dict_from_system()
+            period_input.text = "%04d-%02d" % [int(current_date.get("year", 2026)), int(current_date.get("month", 1))]
+            period_input.placeholder_text = "الفترة YYYY-MM"
+            col.add_child(period_input)
+            var bill_values := HBoxContainer.new()
+            col.add_child(bill_values)
+            var electricity_input := LineEdit.new()
+            electricity_input.placeholder_text = "الكهرباء"
+            electricity_input.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
+            electricity_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+            bill_values.add_child(electricity_input)
+            var water_input := LineEdit.new()
+            water_input.placeholder_text = "الماء"
+            water_input.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
+            water_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+            bill_values.add_child(water_input)
+            var service_input := LineEdit.new()
+            service_input.placeholder_text = "الخدمات"
+            service_input.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
+            service_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+            bill_values.add_child(service_input)
+            var create_bill := Button.new()
+            create_bill.text = "إصدار فاتورة الخدمات"
+            create_bill.pressed.connect(func():
+                var electricity_text := electricity_input.text.strip_edges()
+                var water_text := water_input.text.strip_edges()
+                var service_text := service_input.text.strip_edges()
+                if not electricity_text.is_valid_int() or not water_text.is_valid_int() or (not service_text.is_empty() and not service_text.is_valid_int()):
+                    _set_status("أدخل أرقاماً صحيحة في خانات الفاتورة.")
+                    return
+                var result: Dictionary = GameCore.create_property_utility_bill(
+                    str(property.get("id", "")),
+                    period_input.text.strip_edges(),
+                    int(electricity_text),
+                    int(water_text),
+                    int(service_text) if not service_text.is_empty() else 0
+                )
+                _set_status("تم إصدار الفاتورة: WC$ %s" % _format_money(int(result.get("total", 0))) if bool(result.get("ok", false)) else "تعذر إصدار الفاتورة: " + _reason_ar(str(result.get("reason", "unknown"))))
+                _refresh()
+            )
+            col.add_child(create_bill)
         var bills: Array = property.get("utility_bills", [])
         for bill in bills:
             if not bool(bill.get("paid", false)):
@@ -321,6 +368,77 @@ func _build_furniture_controls(parent: VBoxContainer, property_id: String, prope
         room_picker.set_item_metadata(room_index, room[0])
     parent.add_child(room_picker)
 
+    var touch_editor_label := Label.new()
+    touch_editor_label.text = "وضع باللمس: اسحب المعاينة داخل الغرفة، ثم ثبّت القطعة."
+    touch_editor_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    touch_editor_label.add_theme_color_override("font_color", Color("#E6C875"))
+    parent.add_child(touch_editor_label)
+    var touch_editor_row := HBoxContainer.new()
+    parent.add_child(touch_editor_row)
+    var preview_button := Button.new()
+    preview_button.text = "معاينة شفافة"
+    preview_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    preview_button.pressed.connect(func():
+        if picker.item_count == 0:
+            return
+        var item_id := str(picker.get_item_metadata(picker.selected))
+        var room_id := str(room_picker.get_item_metadata(room_picker.selected))
+        var result: Dictionary = GameCore.begin_property_furniture_preview(property_id, item_id, room_id)
+        _set_status("اسحب المعاينة الشفافة إلى المكان المطلوب." if bool(result.get("ok", false)) else "تعذر بدء المعاينة: " + _reason_ar(str(result.get("reason", "unknown"))))
+    )
+    touch_editor_row.add_child(preview_button)
+    var rotate_preview_button := Button.new()
+    rotate_preview_button.text = "تدوير 15°"
+    rotate_preview_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    rotate_preview_button.pressed.connect(func():
+        _set_status("تم تدوير المعاينة." if GameCore.rotate_property_furniture_preview(property_id, 15.0) else "تعذر تدوير المعاينة: لا توجد مساحة كافية أو أن المعاينة غير نشطة.")
+    )
+    touch_editor_row.add_child(rotate_preview_button)
+    var confirm_preview_button := Button.new()
+    confirm_preview_button.text = "تثبيت القطعة"
+    confirm_preview_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    confirm_preview_button.pressed.connect(func():
+        var result: Dictionary = GameCore.confirm_property_furniture_preview(property_id)
+        _set_status("تم تثبيت الأثاث وحفظه." if bool(result.get("ok", false)) else "تعذر التثبيت: " + _reason_ar(str(result.get("reason", "unknown"))))
+        if bool(result.get("ok", false)):
+            _refresh()
+    )
+    touch_editor_row.add_child(confirm_preview_button)
+    var cancel_preview_button := Button.new()
+    cancel_preview_button.text = "إلغاء"
+    cancel_preview_button.pressed.connect(func():
+        GameCore.cancel_property_furniture_preview(property_id)
+        _set_status("تم إلغاء المعاينة دون استهلاك قطعة من المخزون.")
+    )
+    touch_editor_row.add_child(cancel_preview_button)
+    var touch_editor_row_two := HBoxContainer.new()
+    parent.add_child(touch_editor_row_two)
+    var change_room_button := Button.new()
+    change_room_button.text = "نقل للغرفة المختارة"
+    change_room_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    change_room_button.pressed.connect(func():
+        var room_id := str(room_picker.get_item_metadata(room_picker.selected))
+        var result: Dictionary = GameCore.change_property_furniture_preview_room(property_id, room_id)
+        _set_status("تم نقل المعاينة إلى الغرفة المختارة." if bool(result.get("ok", false)) else "تعذر نقل المعاينة: " + _reason_ar(str(result.get("reason", "unknown"))))
+    )
+    touch_editor_row_two.add_child(change_room_button)
+    var scale_down_button := Button.new()
+    scale_down_button.text = "تصغير"
+    scale_down_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    scale_down_button.pressed.connect(func():
+        var result: Dictionary = GameCore.scale_property_furniture_preview(property_id, -0.1)
+        _set_status("تم تصغير المعاينة." if bool(result.get("ok", false)) else "تعذر تغيير الحجم: " + _reason_ar(str(result.get("reason", "unknown"))))
+    )
+    touch_editor_row_two.add_child(scale_down_button)
+    var scale_up_button := Button.new()
+    scale_up_button.text = "تكبير"
+    scale_up_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    scale_up_button.pressed.connect(func():
+        var result: Dictionary = GameCore.scale_property_furniture_preview(property_id, 0.1)
+        _set_status("تم تكبير المعاينة." if bool(result.get("ok", false)) else "تعذر تغيير الحجم: " + _reason_ar(str(result.get("reason", "unknown"))))
+    )
+    touch_editor_row_two.add_child(scale_up_button)
+
     var coordinates := HBoxContainer.new()
     parent.add_child(coordinates)
     var x_input := SpinBox.new()
@@ -439,6 +557,11 @@ func _reason_ar(reason: String) -> String:
         "key_limit": return "وصل العقار إلى الحد الأقصى للمفاتيح."
         "property_in_use": return "العقار مشغول ولا يمكن عرضه للبيع."
         "already_paid": return "الفاتورة مدفوعة مسبقاً."
+        "invalid_bill": return "مبالغ الفاتورة غير صالحة؛ أدخل مبلغاً موجباً دون قيم سالبة."
+        "invalid_bill_period": return "صيغة الفترة غير صحيحة. استخدم YYYY-MM وشهراً من 01 إلى 12."
+        "invalid_account_balance": return "بيانات الرصيد غير صالحة؛ راجع حسابك."
+        "bill_limit": return "إجمالي الفاتورة يتجاوز الحد المسموح."
+        "permission_denied": return "ليست لديك صلاحية تنفيذ هذا الإجراء."
         "bill_not_found": return "الفاتورة غير موجودة."
         "period_already_billed": return "تم إصدار فاتورة هذه الفترة مسبقاً."
         "door_locked": return "افتح باب العقار قبل إدارة الأثاث."
@@ -446,5 +569,12 @@ func _reason_ar(reason: String) -> String:
         "unknown_furniture": return "قطعة الأثاث غير موجودة في الكتالوج."
         "invalid_transform": return "الموقع أو الدوران أو الحجم خارج الحدود المسموحة."
         "placement_overlap": return "المكان قريب جداً من قطعة أخرى؛ اختر موضعاً مختلفاً."
+        "outside_room_bounds": return "حجم القطعة أو موقعها يتجاوز حدود الغرفة؛ حرّكها إلى الداخل أو اختر غرفة أوسع."
+        "invalid_room_dimensions": return "أبعاد الغرفة غير صالحة؛ راجع إعدادات مساحة العقار."
         "furniture_limit": return "وصل العقار إلى الحد الأقصى لعدد قطع الأثاث."
+        "editor_not_ready": return "افتح داخل العقار أولاً حتى يتم تشغيل محرر الأثاث."
+        "editor_actor_missing": return "تعذر تحديد مالك جلسة محرر الأثاث."
+        "preview_not_active": return "لا توجد معاينة نشطة."
+        "furniture_model_missing": return "ملف نموذج الأثاث غير متاح."
+        "furniture_model_invalid": return "تعذر تحميل نموذج الأثاث."
         _: return reason
