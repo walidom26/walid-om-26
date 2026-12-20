@@ -134,6 +134,8 @@ jobs:
           JWT_SECRET: test-only-guard-v63-secret-000000000000000000
         run: python tests/test_guard_discipline_v63.py
       - name: Run V61/V63 guard static contracts
+        env:
+          PYTHONPATH: backend
         run: python -m pytest -q backend/tests/test_faction_law_enforcement_v61.py tests/test_v88_api_server_session_isolation.py
       - name: Run complete isolated backend suite
         run: python -u backend/tests/run_suite.py
