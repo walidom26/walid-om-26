@@ -1520,7 +1520,7 @@ func _render_friend_list(payload: Dictionary) -> void:
                 request_card.add_child(request_stack)
                 var request_name := Label.new()
                 request_name.text = str(row.get("display_name", "لاعب"))
-                request_name.horizontal_alignment = HORIZONTAL_ALIGNMENT.RIGHT
+                request_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
                 request_name.add_theme_color_override("font_color", INK)
                 request_stack.add_child(request_name)
                 var actions := HBoxContainer.new()
@@ -1624,11 +1624,14 @@ func _render_friend_list(payload: Dictionary) -> void:
     _button("العودة إلى الهاتف", func(): _open_phone_app("contacts"))
 
 
-func _render_blocked_friend_list(payload: Dictionary) -> void:
+func _render_blocked_friend_list(payload: Variant) -> void:
     _clear()
     _phone_header("المحظورون", "إدارة الحسابات المحظورة")
-    var rows: Array = payload.get("items", [])
-    if payload is Array: rows = payload
+    var rows: Array = []
+    if payload is Array:
+        rows = payload
+    elif payload is Dictionary:
+        rows = payload.get("items", [])
     if rows.is_empty():
         var empty := Label.new()
         empty.text = "قائمة الحظر فارغة."
