@@ -38,7 +38,7 @@ func _run() -> void:
     _expect(not bool(poor_property.get("owned", false)), "failed purchase must not transfer ownership")
 
     var lease_property := {"id":"LEASE-TEST","price":3000,"owned":true,"owner_id":"owner"}
-    var lease_accounts := {"tenant":{"cash":5000,"bank":0}}
+    var lease_accounts := {"owner":{"cash":0,"bank":0},"tenant":{"cash":5000,"bank":0}}
     var lease := SYSTEM.create_lease(lease_property, "owner", "tenant", 1000, 60, lease_accounts)
     _expect(bool(lease.get("ok", false)), "valid lease should succeed")
     _expect(int(lease_accounts.tenant.cash) == 4000, "rent should be charged")
