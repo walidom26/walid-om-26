@@ -2763,23 +2763,37 @@ def business_mine(account:Account=Depends(current_account),db:Session=Depends(db
     rows=db.scalars(select(BusinessOwnership).where(BusinessOwnership.owner_id==account.id)).all()
     return [{"id":r.id,"business_key":r.business_key,"name":r.name,"balance":r.balance,"level":r.level} for r in rows]
 
+def _decayed_needs(hunger: int, thirst: int, last_update: int, now: int) -> tuple[int, int]:
+    """Compute elapsed survival decay consistently for reads and item consumption."""
+    elapsed = max(0, now - last_update)
+    decay = min(100, elapsed // 900)
+    return max(0, hunger - decay), max(0, thirst - decay * 2)
+
+
 @app.post("/needs/update")
-def update_needs(data:NeedsUpdateIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
-    row=db.get(PlayerNeeds,account.id)
+def update_needs(data:NeedsUpdateIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
+    db.scalar(select(Account.id).where(Account.id == account.id).with_for_update())
+    row=db.scalar(select(PlayerNeeds).where(PlayerNeeds.account_id == account.id).with_for_update())
     now=int(time.time())
-    if not row: row=PlayerNeeds(account_id=account.id,hunger=100,thirst=100,last_update=now); db.add(row)
+    if not row:
+        row=PlayerNeeds(account_id=account.id,hunger=100,thirst=100,last_update=now)
+        db.add(row)
     else:
-        elapsed=max(0,now-row.last_update); decay=min(100,elapsed//900)
-        row.hunger=max(0,row.hunger-decay); row.thirst=max(0,row.thirst-decay*2)
-    row.hunger=max(0,min(100,row.hunger+data.hunger_delta)); row.thirst=max(0,min(100,row.thirst+data.thirst_delta)); row.last_update=now; db.commit()
+        row.hunger, row.thirst = _decayed_needs(row.hunger, row.thirst, row.last_update, now)
+    row.hunger=max(0,min(100,row.hunger+data.hunger_delta))
+    row.thirst=max(0,min(100,row.thirst+data.thirst_delta))
+    row.last_update=now
+    db.commit()
     return {"hunger":row.hunger,"thirst":row.thirst,"updated_at":row.last_update}
 
 @app.get("/needs")
 def get_needs(account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+    now=int(time.time())
     row=db.get(PlayerNeeds,account.id)
-    if not row: row=PlayerNeeds(account_id=account.id,last_update=int(time.time())); db.add(row); db.commit()
-    elapsed=max(0,int(time.time())-row.last_update); decay=min(100,elapsed//900)
-    return {"hunger":max(0,row.hunger-decay),"thirst":max(0,row.thirst-decay*2)}
+    if not row:
+        return {"hunger":100,"thirst":100}
+    hunger,thirst=_decayed_needs(row.hunger,row.thirst,row.last_update,now)
+    return {"hunger":hunger,"thirst":thirst}
 
 @app.post("/properties/{property_id}/furniture")
 def place_furniture(property_id:int,data:FurnitureIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
@@ -3550,45 +3564,26 @@ def use_inventory_item(data:UseItemIn,account:Account=Depends(current_account),d
     effects={"water":(0,35),"soda":(0,25),"sandwich":(30,5),"burger":(40,0),"meal":(50,20)}
     if data.item_id not in effects:
         raise HTTPException(400,"This item cannot be consumed")
-    # Serialize all consumption for this account so concurrent different items
-    # cannot race to create/update the single PlayerNeeds row.
     db.scalar(select(Account).where(Account.id==account.id).with_for_update())
-    item=db.scalar(
-        select(PlayerItem)
-        .where(PlayerItem.account_id==account.id,PlayerItem.item_id==data.item_id)
-        .with_for_update()
-    )
+    item=db.scalar(select(PlayerItem).where(PlayerItem.account_id==account.id,PlayerItem.item_id==data.item_id).with_for_update())
     if not item or item.quantity<=0:
         raise HTTPException(404,"Item not in inventory")
+    now=int(time.time())
     needs=db.scalar(select(PlayerNeeds).where(PlayerNeeds.account_id==account.id).with_for_update())
     if not needs:
-        needs=PlayerNeeds(account_id=account.id,last_update=int(time.time()))
+        needs=PlayerNeeds(account_id=account.id,hunger=100,thirst=100,last_update=now)
         db.add(needs)
+    else:
+        needs.hunger,needs.thirst=_decayed_needs(needs.hunger,needs.thirst,needs.last_update,now)
     hunger,thirst=effects[data.item_id]
     needs.hunger=min(100,needs.hunger+hunger)
     needs.thirst=min(100,needs.thirst+thirst)
-    needs.last_update=int(time.time())
+    needs.last_update=now
     item.quantity-=1
     if item.quantity<=0:
         db.delete(item)
     db.commit()
     return {"success":True,"hunger":needs.hunger,"thirst":needs.thirst}
-
-
-# V13 expansion: driving licenses, player reports, gang territory control and daily rewards.
-class LicenseRequestIn(BaseModel):
-    license_type: str = Field(pattern="^(car|motorcycle|truck|pilot|boat)$")
-class ReportIn(BaseModel):
-    target_account_id: int = Field(gt=0)
-    category: str = Field(pattern="^(cheating|harassment|bug|rule_break|other)$")
-    description: str = Field(min_length=10, max_length=1000)
-class ReportReviewIn(BaseModel):
-    status: str = Field(pattern="^(investigating|resolved|rejected)$")
-class TerritoryUpdateIn(BaseModel):
-    controlling_gang: str = Field(min_length=2, max_length=32)
-    influence: int = Field(ge=0, le=100)
-class LicenseReviewIn(BaseModel):
-    status: str = Field(pattern="^(approved|rejected|revoked)$")
 
 @app.get("/licenses")
 def list_licenses(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
