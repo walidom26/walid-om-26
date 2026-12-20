@@ -4,7 +4,7 @@
 - Every Tuesday and Friday at 20:00 بتوقيت اللعبة.
 - Registration opens at 19:45 and closes at 20:00.
 - The game clock is internally aligned with Algeria's current civil time; player-facing labels must say only **توقيت اللعبة**.
-- Entry fee: $30,000, charged once per registered account. The schedule advertises the fee; the live V52 join endpoint still needs atomic debit integration before collection is active.
+- Entry fee: $30,000 per registered player. The schedule advertises the fee; the live V52 join endpoint still requires atomic debit/refund integration before collection is active.
 
 ## Competition
 - Capacity: 100 eligible unique players.
@@ -21,7 +21,7 @@
 | 3rd | $300,000 | 10 |
 | 4th–10th | $100,000 each | 0 |
 
-The podium amounts are the complete prizes for those places. Do **not** add the $100,000 award to first, second, or third. Only places 4–10 receive $100,000. The $30,000 entry fee is separate from prizes.
+The podium amounts are the complete prizes for those places. Do **not** add the $100,000 award to first, second, or third. Only places 4–10 receive $100,000. The $30,000 entry fee is separate from prizes. Listed prizes are paid only after administrative verification.
 
 ## Rules engine
 `backend/app/v57_friday_championship.py` calculates round progression and exact non-stacking payouts. Finish order must originate from server-validated checkpoint completion.

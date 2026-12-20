@@ -148,8 +148,8 @@ def register_v50_runs(app, engine, SessionLocal, current_account, Profile, live_
             now = int(time.time())
             if event_id == "city_sprint":
                 game_now = datetime.fromtimestamp(now, timezone.utc).astimezone(GAME_TIMEZONE)
-                if game_now.weekday() != 4 or not (20 <= game_now.hour < 22):
-                    raise HTTPException(409, "سباق المدينة الأسبوعي متاح يوم الجمعة من 20:00 إلى 22:00 بتوقيت اللعبة")
+                if game_now.weekday() not in (1, 4) or not (20 <= game_now.hour < 22):
+                    raise HTTPException(409, "سباق المدينة متاح يوم الثلاثاء أو الجمعة من 20:00 إلى 22:00 بتوقيت اللعبة")
             active = db.scalar(select(ChallengeRun).where(
                 ChallengeRun.account_id == account.id, ChallengeRun.status == "running"
             ))

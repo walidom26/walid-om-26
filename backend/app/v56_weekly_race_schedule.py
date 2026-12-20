@@ -1,4 +1,4 @@
-"""Twice-weekly championship schedule on the canonical WISE CITY game clock."""
+"""Twice-weekly Tuesday and Friday championship schedule on the canonical WISE CITY game clock."""
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from fastapi import FastAPI
@@ -44,7 +44,7 @@ def weekly_race_schedule(now: datetime | None = None) -> dict:
     current = (now or datetime.now(timezone.utc)).astimezone(GAME_TIMEZONE)
     start = next_race_start(current)
     registration = start - timedelta(minutes=REGISTRATION_MINUTES)
-    weekday_name = "Tuesday" if start.weekday() == 1 else "Friday"
+    weekday_name = start.strftime("%A")
     return {
         "clock_label": "توقيت اللعبة",
         "game_time": current.isoformat(),
@@ -58,6 +58,7 @@ def weekly_race_schedule(now: datetime | None = None) -> dict:
         "weekday": weekday_name,
         "weekdays": ["Tuesday", "Friday"],
         "hour": "20:00",
+        "capacity": 100,
         "recurrence": "twice_weekly",
         "entry_fee": {"cash": ENTRY_FEE_CASH, "currency": "USD"},
         "round_break_minutes": ROUND_BREAK_MINUTES,
