@@ -132,7 +132,8 @@ class CityVenueTests(unittest.TestCase):
         self.assertEqual(bar["district"], "جزيرة الملاهي")
         self.assertEqual(bar["building_position"], [1900, 0, 3885])
         self.assertEqual(bar["entry_position"], [1900, 0, 3870])
-        for i in range(1, 11):
+        # The approved world uses six headquarters, each with six private rooms.
+        for i in range(1, 7):
             hq = venues[f"gang_hq_{i:02d}"]
             self.assertEqual(hq["category"], "gang_headquarters")
             self.assertIn("موقف سيارات خارجي خاص بثلاثة أماكن", hq["features"])
