@@ -22,6 +22,12 @@ def test_tuesday_and_friday_races_use_game_clock_and_one_hundred_player_capacity
     assert tuesday["entry_fee"] == friday["entry_fee"] == {"cash": 30_000, "currency": "USD"}
 
 
+def test_live_race_start_gate_accepts_both_tuesday_and_friday():
+    source = (Path(__file__).resolve().parents[1] / "app" / "v50_challenge_runs.py").read_text(encoding="utf-8")
+    assert "game_now.weekday() not in (1, 4)" in source
+    assert "الثلاثاء أو الجمعة" in source
+
+
 def test_registration_opens_fifteen_minutes_before_race():
     before = weekly_race_schedule(datetime(2026, 12, 18, 18, 44, tzinfo=timezone.utc))
     during = weekly_race_schedule(datetime(2026, 12, 18, 18, 50, tzinfo=timezone.utc))
