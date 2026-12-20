@@ -238,7 +238,19 @@ func _build_owned() -> void:
         listing_row.add_child(unlist_button)
 
 
-        _build_furniture_controls(col, str(property.get("id", "")), property)
+        var property_id := str(property.get("id", ""))
+        var enter_home := Button.new()
+        enter_home.text = "دخول العقار • استوديو التأثيث باللمس"
+        enter_home.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        enter_home.disabled = not GameCore.property_can_enter(property_id)
+        enter_home.pressed.connect(func():
+            if is_instance_valid(_root) and _root.has_method("open_owned_property"):
+                _root.call("open_owned_property", property_id)
+            else:
+                _set_status("مشهد العقار غير متاح حالياً.")
+        )
+        col.add_child(enter_home)
+        _build_furniture_controls(col, property_id, property)
 
 func _build_furniture_controls(parent: VBoxContainer, property_id: String, property: Dictionary) -> void:
     var separator := HSeparator.new()
