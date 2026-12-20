@@ -5074,7 +5074,7 @@ async def issue_traffic_fine(data: FineCreateIn, actor: Account = Depends(curren
         fine_reason = "الحرس الجمهوري | " + data.reason.strip()
         action_faction = "republican_guard"
     else:
-        require_v23_capability(actor, db, "traffic.issue_fine", "police", allow_admin=True, unit_id="traffic")
+        require_v23_capability(actor, db, "traffic.issue_fine", "police", allow_admin=True)
         fine_reason = data.reason.strip()
         action_faction = "police"
     target = db.get(Account, data.target_account_id)
