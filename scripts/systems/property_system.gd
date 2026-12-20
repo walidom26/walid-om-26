@@ -535,11 +535,14 @@ static func pay_utility_bill(property: Dictionary, payer_id: String, period_id: 
         var account: Dictionary = accounts[payer_id]
         var cash := int(account.get("cash", 0))
         var bank := int(account.get("bank", 0))
-        var field := "cash" if cash >= total else "bank"
-        var balance := cash if field == "cash" else bank
-        if total <= 0 or balance < total:
+        if total <= 0 or cash < 0 or bank < 0 or cash + bank < total:
             return {"ok": false, "reason": "insufficient_funds"}
-        account[field] = balance - total
+        # Spend cash first, then debit only the remaining amount from the bank.
+        # Validate the combined balance before mutating either the account or bill.
+        var cash_paid := mini(cash, total)
+        var bank_paid := total - cash_paid
+        account["cash"] = cash - cash_paid
+        account["bank"] = bank - bank_paid
         accounts[payer_id] = account
         bill["paid"] = true
         bill["paid_by"] = payer_id
@@ -547,7 +550,8 @@ static func pay_utility_bill(property: Dictionary, payer_id: String, period_id: 
         bills[index] = bill
         property["utility_bills"] = bills
         property["version"] = int(property.get("version", 0)) + 1
-        return {"ok": true, "amount": total, "payment_method": field.to_upper()}
+        var payment_method := "CASH" if bank_paid == 0 else ("BANK" if cash_paid == 0 else "CASH_AND_BANK")
+        return {"ok": true, "amount": total, "payment_method": payment_method, "cash_paid": cash_paid, "bank_paid": bank_paid}
     return {"ok": false, "reason": "bill_not_found"}
 
 static func set_sale_listing(property: Dictionary, owner_id: String, asking_price: int) -> Dictionary:
