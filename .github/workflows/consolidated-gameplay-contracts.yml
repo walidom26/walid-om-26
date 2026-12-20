@@ -1,0 +1,38 @@
+name: Consolidated Gameplay Contracts
+
+on:
+  pull_request:
+    paths:
+      - "backend/app/main.py"
+      - "backend/app/v84_gang_facilities.py"
+      - "backend/tests/test_v84_gang_facilities.py"
+      - "backend/tests/test_v92_shop_purchases.py"
+      - "backend/tests/test_v89_needs_decay.py"
+      - "backend/tests/test_v96_gameplay_transactions.py"
+      - "scripts/systems/inventory_dashboard.gd"
+      - "tests/test_inventory_dashboard.py"
+      - ".github/workflows/consolidated-gameplay-contracts.yml"
+
+jobs:
+  backend-and-ui-contracts:
+    runs-on: ubuntu-latest
+    env:
+      APP_ENV: test
+      PYTHONPATH: .
+      JWT_SECRET: test-only-consolidated-gameplay-contract-secret-000000000000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install backend test dependencies
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pytest
+      - name: Run backend purchase, facilities and transaction contracts
+        working-directory: backend
+        run: |
+          python -m pytest -q tests/test_v84_gang_facilities.py tests/test_v92_shop_purchases.py tests/test_v89_needs_decay.py tests/test_v96_gameplay_transactions.py
+      - name: Run inventory dashboard wiring contract
+        run: python -m pytest -q tests/test_inventory_dashboard.py
