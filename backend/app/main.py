@@ -2768,7 +2768,55 @@ def review_faction_application(application_id: int, data: FactionReviewIn, actor
 
 
 @app.post("/chat/messages")
-async def send_chat_message(data: ChatIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
+async def _chat_is_staff(account: Account, db: Session) -> bool:
+    return str(account.role or "").lower() in {"helper", "moderator", "admin", "administrator", "senior_admin", "head_admin", "owner"}
+
+
+def _chat_faction_key(faction_id: str) -> str:
+    normalized = str(faction_id or "").strip().lower().replace("-", "_").replace(" ", "_")
+    aliases = {"republicanguard": "republican_guard", "guard": "republican_guard", "medical": "ems", "ambulance": "ems"}
+    return aliases.get(normalized, normalized or "civilian")
+
+
+def _chat_gang_membership(db: Session, account_id: int):
+    account = db.get(Account, account_id)
+    if not account:
+        return None
+    row = db.execute(text(
+        "SELECT m.gang_id, g.name AS gang_name, m.rank "
+        "FROM v24_gang_members m "
+        "JOIN v24_gangs g ON g.id=m.gang_id "
+        "JOIN accounts a ON a.id=m.account_id "
+        "WHERE m.account_id=:aid AND m.active=TRUE AND a.server_id=:sid "
+        "ORDER BY m.gang_id LIMIT 1"
+    ), {"aid": int(account_id), "sid": account.server_id}).mappings().first()
+    return dict(row) if row else None
+
+
+def _chat_channel_access(channel: str, account: Account, membership, gang, db: Session) -> bool:
+    if _chat_is_staff(account, db):
+        return True
+    if channel == "faction":
+        return membership is not None
+    if channel == "gang":
+        return gang is not None
+    if channel == "emergency":
+        return bool(membership and _chat_faction_key(membership.faction_id) in {"police", "army", "republican_guard", "ems"})
+    if channel == "staff":
+        return False
+    return True
+
+
+def _chat_row_value(row, key: str):
+    if isinstance(row, dict):
+        return row.get(key)
+    try:
+        return row[key]
+    except (KeyError, TypeError, IndexError):
+        return getattr(row, key, None)
+
+
+def send_chat_message(data: ChatIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
     channel_aliases = {"admin": "staff", "trade": "buy_sell"}
     channel = channel_aliases.get(data.channel, data.channel)
     allowed_channels = {"general", "faction", "gang", "nearby", "buy_sell", "private", "staff", "emergency"}
