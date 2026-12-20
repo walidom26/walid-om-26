@@ -1,4 +1,4 @@
-"""Friday-only championship schedule on the canonical WISE CITY game clock."""
+"""Twice-weekly Tuesday and Friday championship schedule on the canonical WISE CITY game clock."""
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from fastapi import FastAPI
@@ -13,6 +13,7 @@ RACE_WEEKDAYS = (1, 4)  # Tuesday and Friday; Monday=0
 RACE_HOUR = 20
 REGISTRATION_MINUTES = 15
 ROUND_BREAK_MINUTES = 3
+ENTRY_FEE_CASH = 30_000
 TOURNAMENT_ROUNDS = [
     {"round": 1, "name": "التصفيات الأولى", "entrants": 100, "qualifiers": 80, "eliminated": 20},
     {"round": 2, "name": "التصفيات الثانية", "entrants": 80, "qualifiers": 50, "eliminated": 30},
@@ -58,14 +59,15 @@ def weekly_race_schedule(now: datetime | None = None) -> dict:
         "weekdays": ["Tuesday", "Friday"],
         "hour": "20:00",
         "capacity": 100,
-        "recurrence": "weekly",
+        "recurrence": "twice_weekly",
+        "entry_fee": {"cash": ENTRY_FEE_CASH, "currency": "USD"},
         "round_break_minutes": ROUND_BREAK_MINUTES,
         "round_end_rule": "end_when_qualifier_target_reached",
         "rounds": TOURNAMENT_ROUNDS,
         "finalist_reward_each": FINALIST_REWARD,
         "podium_rewards": PODIUM_REWARDS,
         "prize_stacking": "podium_places_1_to_3_only; places_4_to_10_receive_100000_usd",
-        "notice": "يفتح التسجيل قبل السباق بـ15 دقيقة. كل يوم ثلاثاء وجمعة الساعة 20:00 بتوقيت اللعبة."
+        "notice": "يفتح التسجيل قبل السباق بـ15 دقيقة. الثلاثاء والجمعة الساعة 20:00 بتوقيت اللعبة."
     }
 
 def register_v56_weekly_race(app: FastAPI) -> None:
