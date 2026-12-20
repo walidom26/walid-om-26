@@ -158,7 +158,10 @@ def main() -> None:
         db.get(Account, gang_member_id).server_id = "main"
         db.commit()
     with SessionLocal() as db:
+        # A member may use the gang channel on the new server only after the
+        # gang owner is also assigned to that same server.
         db.get(Account, gang_member_id).server_id = "elite"
+        db.get(Account, gang_leader_id).server_id = "elite"
         db.commit()
     elite_gang = client.post("/v67/radio/token", headers=auth(gang_member_token),
                              json={"channel_id": f"gang:{gang_id}"})
@@ -167,6 +170,7 @@ def main() -> None:
     assert elite_gang.json()["room"] != own_gang.json()["room"]
     with SessionLocal() as db:
         db.get(Account, gang_member_id).server_id = "main"
+        db.get(Account, gang_leader_id).server_id = "main"
         db.commit()
     denied_other_gang = client.post("/v67/radio/token", headers=auth(gang_member_token),
                                     json={"channel_id": f"gang:{gang_id + 100000}"})
