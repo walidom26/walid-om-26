@@ -1,0 +1,32 @@
+
+name: V86 Job Waypoint Guidance
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "scripts/main.gd"
+      - "tests/test_v86_job_waypoint_guidance.py"
+      - ".github/workflows/v86-job-waypoint-guidance.yml"
+  push:
+    branches: [main]
+    paths:
+      - "scripts/main.gd"
+      - "tests/test_v86_job_waypoint_guidance.py"
+      - ".github/workflows/v86-job-waypoint-guidance.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  source-contract:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pytest test runner
+        run: python -m pip install --disable-pip-version-check pytest
+      - name: Validate V86 job waypoint HUD contract
+        run: python -m pytest -q tests/test_v86_job_waypoint_guidance.py
