@@ -213,21 +213,19 @@ func _render() -> void:
         for lic in licenses:
             _add_label("النوع: %s  |  الحالة: %s" % [lic.get("type", "—"), lic.get("status", "—")])
     _present_button("عرض رخصة السياقة", "driving_license")
-    _heading("دفتر سجل العمل — الأرشيف المهني")
     var work: Dictionary = _wallet.get("work_record", {})
     var careers: Array = work.get("careers", [])
-    _add_label("عدد الفصائل التي خدم فيها: %d\nعدد فترات الخدمة: %d\nالحالة الحالية: %s" % [
-        int(work.get("total_factions", 0)), int(work.get("total_service_periods", careers.size())),
-        "على رأس الخدمة" if bool(work.get("active", false)) else "مدني / لا توجد عضوية نشطة"])
-    if careers.is_empty():
-        _add_label("لا توجد خدمة فصائل مسجلة حتى الآن.")
-    else:
+    if not careers.is_empty():
+        _heading("دفتر سجل العمل — الأرشيف المهني")
+        _add_label("عدد الفصائل التي خدم فيها: %d\nعدد فترات الخدمة: %d\nالحالة الحالية: %s" % [
+            int(work.get("total_factions", 0)), int(work.get("total_service_periods", careers.size())),
+            "على رأس الخدمة" if bool(work.get("active", false)) else "انتهت الخدمة"])
         for career in careers:
             var status := "نشط" if bool(career.get("active", false)) else "منتهٍ"
             _add_label("%s — %s — أعلى رتبة: %s" % [
                 career.get("faction_name", career.get("faction_id", "فصيل")),
                 status, str(career.get("highest_rank_name", career.get("highest_rank", "—")))])
-    _present_button("فتح الأرشيف المهني الكامل", "work_record")
+        _present_button("فتح الأرشيف المهني الكامل", "work_record")
     if bool(work.get("active", false)):
         var resign_reason := LineEdit.new()
         resign_reason.placeholder_text = "سبب الاستقالة (5 أحرف على الأقل)"
