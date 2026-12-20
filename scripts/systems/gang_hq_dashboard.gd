@@ -612,7 +612,20 @@ func _set_activity_waypoint(objective: Dictionary) -> void:
 func _on_api_result(operation: String, success: bool, payload: Dictionary) -> void:
 	if not _inside and _activity_id <= 0 and not _activity_pending:
 		return
-	if not success and (operation.begins_with("v73_gang_") or operation.begins_with("v76_gang_") or operation.begins_with("v77_gang_") or operation.begins_with("v79_treasury_") or operation.begins_with("v80_") or operation.begins_with("v81_") or operation.begins_with("v82_") or operation.begins_with("v83_")):
+	if not success and operation == "v85_gang_hq_heartbeat":
+		var http_status := int(payload.get("http_status", 0))
+		if http_status not in [401, 403, 404, 409, 410, 423]:
+			_status.text = "تعذر التحقق من جلسة المقر مؤقتاً؛ ستتم إعادة المحاولة تلقائياً."
+			return
+		_status.text = "انتهت صلاحية دخول المقر أو سُحبت العضوية؛ سيتم إخراجك بأمان."
+		var world := get_tree().get_first_node_in_group("world_expansion")
+		var local_player := get_tree().get_first_node_in_group("local_player")
+		if is_instance_valid(world) and is_instance_valid(local_player) and world.has_method("exit_gang_hq"):
+			world.call("exit_gang_hq", local_player)
+		else:
+			close_hq()
+		return
+	if not success and (operation.begins_with("v73_gang_") or operation.begins_with("v76_gang_") or operation.begins_with("v77_gang_") or operation.begins_with("v79_treasury_") or operation.begins_with("v80_") or operation.begins_with("v81_") or operation.begins_with("v82_") or operation.begins_with("v83_") or operation.begins_with("v85_")):
 		if operation == "v73_gang_activity_start":
 			_activity_pending = false
 			if not _inside:
@@ -620,6 +633,16 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 		_status.text = "تعذر تنفيذ العملية: " + str(payload.get("detail", payload))
 		return
 	match operation:
+		"v85_gang_hq_audit":
+			var hq_events: Array = payload.get("events", []) if payload.get("events", []) is Array else []
+			var hq_lines: Array[String] = []
+			for event in hq_events.slice(0, 8):
+				hq_lines.append("#%s | %s | مقر %s / غرفة %s | %s" % [
+					str(event.get("account_id", "—")), str(event.get("action", "")),
+					str(event.get("hq_no", "—")), str(event.get("room_no", "—")),
+					str(event.get("reason", ""))])
+			_status.text = "السجل الأمني للمقر V85 | %d حدثاً\n%s" % [
+				hq_events.size(), "\n".join(hq_lines)]
 		"v73_gang_hq_state":
 			_gang_hq_no = int(payload.get("hq_no", 0))
 			var members: Array = payload.get("members", []) if payload.get("members", []) is Array else []
