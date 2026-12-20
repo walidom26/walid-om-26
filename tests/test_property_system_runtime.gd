@@ -42,6 +42,7 @@ func _run() -> void:
     var lease := SYSTEM.create_lease(lease_property, "owner", "tenant", 1000, 60, lease_accounts)
     _expect(bool(lease.get("ok", false)), "valid lease should succeed")
     _expect(int(lease_accounts.tenant.cash) == 4000, "rent should be charged")
+    _expect(int(lease_accounts.owner.cash) == 1000, "landlord should receive rent")
     _expect(str(lease_property.tenant_id) == "tenant", "tenant should be assigned")
     _expect(SYSTEM.can_enter(lease_property, "tenant"), "tenant should enter")
     _expect(SYSTEM.expire_lease(lease_property, int(lease.lease_end_unix)), "expired lease should clean up")
