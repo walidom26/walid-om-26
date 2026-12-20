@@ -9,7 +9,7 @@ import time
 
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 from sqlalchemy.exc import IntegrityError
 
 
@@ -59,6 +59,10 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
             severity VARCHAR(12) NOT NULL DEFAULT 'normal',
             status VARCHAR(12) NOT NULL DEFAULT 'active',
             created_at INTEGER NOT NULL, resolved_at INTEGER)"""))
+        member_columns = {column["name"] for column in inspect(conn).get_columns("v24_gang_members")}
+        if "membership_generation" not in member_columns:
+            conn.execute(text("""ALTER TABLE v24_gang_members
+                ADD COLUMN membership_generation INTEGER NOT NULL DEFAULT 0"""))
         now = int(time.time())
         conn.execute(text("""UPDATE v24_gang_invites SET status='expired'
             WHERE status='pending' AND expires_at<=:now"""), {"now": now})
