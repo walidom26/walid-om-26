@@ -6,7 +6,7 @@ os.environ["DATABASE_URL"] = "sqlite:///" + str(Path(_tmp.name) / "test.db")
 os.environ["JWT_SECRET"] = "test-only-secret-not-for-production-000000000000"
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from app.main import app, SessionLocal, Account
+from app.main import app, SessionLocal, Account, PlayerState
 
 client = TestClient(app)
 assert client.get('/health').status_code == 200
@@ -96,6 +96,9 @@ assert client.get('/me', headers={"Authorization":"Bearer "+player_token}).statu
 print('PASS: ban enforcement, live moderation notification, and unban restoration')
 # Chat channels respect server-side mute and faction permissions
 client.post('/admin/actions', headers={"Authorization":"Bearer "+owner_token}, json={"target_account_id":player_id,"action":"unmute","reason":"prepare chat test"})
+with SessionLocal() as db:
+    db.add(PlayerState(account_id=player_id, x=0.0, y=0.15, z=8.0))
+    db.commit()
 assert client.post('/chat/messages', headers={"Authorization":"Bearer "+player_token}, json={"channel":"general","message":"Hello city"}).status_code == 200
 assert len(client.get('/chat/messages?channel=general', headers={"Authorization":"Bearer "+owner_token}).json()) >= 1
 assert client.post('/admin/actions', headers={"Authorization":"Bearer "+owner_token}, json={"target_account_id":player_id,"action":"mute","reason":"chat moderation","duration_seconds":300}).status_code == 200
