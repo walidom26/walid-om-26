@@ -5122,6 +5122,7 @@ async def issue_traffic_fine(data: FineCreateIn, actor: Account = Depends(curren
     target = db.get(Account, data.target_account_id)
     if not target: raise HTTPException(404, "Player not found")
     if target.id == actor.id: raise HTTPException(400, "You cannot fine yourself")
+    _require_nearby_live_target(actor.id, target.id)
     assessed_amount = data.amount * (GUARD_PUNISHMENT_MULTIPLIER if action_faction == "republican_guard" else 1)
     fine_reason = (fine_reason + " | غرامة مضاعفة ×2") if action_faction == "republican_guard" else fine_reason
     fine = TrafficFine(account_id=target.id, issued_by=actor.id, reason=fine_reason, amount=assessed_amount)
@@ -5679,6 +5680,14 @@ class V22BusinessEmployee(Base):
     salary: Mapped[int]=mapped_column(Integer,default=0)
     active: Mapped[bool]=mapped_column(default=True)
     __table_args__=(UniqueConstraint("business_id","account_id",name="uq_v22_business_employee"),)
+class V22PayrollLog(Base):
+    __tablename__ = "v22_payroll_logs"
+    __table_args__ = (UniqueConstraint("business_id", "day_key", name="uq_v22_payroll_business_day"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    business_id: Mapped[int] = mapped_column(ForeignKey("business_ownership.id"), index=True)
+    day_key: Mapped[str] = mapped_column(String(10), nullable=False)
+    amount: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 class V22BusinessStock(Base):
     __tablename__="v22_business_stock"
     id: Mapped[int]=mapped_column(Integer,primary_key=True)
