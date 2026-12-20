@@ -21,6 +21,8 @@ class AndroidBuildWorkflowTests(unittest.TestCase):
         self.assertIn("test -f android/build/build.gradle", self.workflow)
         self.assertIn("test -f android/build/gradlew", self.workflow)
         self.assertIn("test -s android/.build_version", self.workflow)
+        self.assertIn("Configure resilient Maven Central mirror for Android Gradle", self.workflow)
+        self.assertIn("python3 tools/configure_gradle_maven_mirror.py android/build", self.workflow)
 
     def test_generated_android_gradle_assets_are_moved_before_godot_scans(self):
         isolate = self.workflow.index("Isolate generated Android Gradle assets from Godot project scans")
