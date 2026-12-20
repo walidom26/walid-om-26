@@ -6240,6 +6240,11 @@ def v22_list_doors(property_id:int,account:Account=Depends(current_account),db:S
     return [{"door_key":r.door_key,"locked":r.locked} for r in rows]
 
 
+class RpEmergencyCreateIn(BaseModel):
+    service: str = Field(pattern="^(police|ems|mechanic|security)$")
+    category: str = Field(default="assistance", pattern="^(assistance|medical|traffic|crime|fire|vehicle|security|other)$")
+    description: str = Field(min_length=5, max_length=500)
+
 @app.post("/rp/emergency/incidents")
 def rp_create_emergency_incident(data: RpEmergencyCreateIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
     now = int(time.time())
@@ -6698,10 +6703,6 @@ with engine.begin() as _migration_conn:
         except Exception:
             pass
 
-class RpEmergencyCreateIn(BaseModel):
-    service: str = Field(pattern="^(police|ems|mechanic|security)$")
-    category: str = Field(default="assistance", pattern="^(assistance|medical|traffic|crime|fire|vehicle|security|other)$")
-    description: str = Field(min_length=5, max_length=500)
 
 class RpEmergencyStatusIn(BaseModel):
     status: str = Field(pattern="^(enroute|on_scene|transporting|resolved|cancelled)$")
