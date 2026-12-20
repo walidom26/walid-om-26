@@ -5720,25 +5720,6 @@ class V22CommercialLot(Base):
     owner_account_id: Mapped[Optional[int]] = mapped_column(ForeignKey("accounts.id"), nullable=True, index=True)
     purchased_at: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
 
-class V22PayrollLog(Base):
-    __tablename__ = "v22_payroll_logs"
-    __table_args__ = (UniqueConstraint("business_id", "day_key", name="uq_v22_payroll_daily"),)
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    business_id: Mapped[int] = mapped_column(ForeignKey("business_ownership.id"), index=True)
-    day_key: Mapped[str] = mapped_column(String(10), nullable=False)
-    amount: Mapped[int] = mapped_column(Integer, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
-
-class V22CommercialLot(Base):
-    __tablename__ = "v22_commercial_lots"
-    __table_args__ = (UniqueConstraint("server_id", "site_key", name="uq_v22_commercial_server_site"),)
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    server_id: Mapped[str] = mapped_column(String(32), index=True)
-    site_key: Mapped[str] = mapped_column(String(40))
-    display_name: Mapped[str] = mapped_column(String(80))
-    price: Mapped[int] = mapped_column(Integer)
-    owner_account_id: Mapped[Optional[int]] = mapped_column(ForeignKey("accounts.id"), nullable=True, index=True)
-    purchased_at: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
 class V22Invoice(Base):
     __tablename__="v22_invoices"
     id: Mapped[int]=mapped_column(Integer,primary_key=True)
