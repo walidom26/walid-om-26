@@ -60,7 +60,7 @@ def test_exact_non_stacking_prizes():
     }
 
 
-def test_race_awards_accept_friday_only():
+def test_race_awards_accept_tuesday_and_friday():
     source = (Path(__file__).resolve().parents[1] / "app" / "v57_economy_and_race_prizes.py").read_text(encoding="utf-8")
-    assert "if local_start.weekday() != 4" in source
-    assert "weekday() not in (1, 4)" not in source
+    assert "if local_start.weekday() not in (1, 4)" in source
+    assert "نافذة سباق الثلاثاء أو الجمعة" in source
