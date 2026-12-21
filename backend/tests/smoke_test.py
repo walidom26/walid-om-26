@@ -6,7 +6,7 @@ os.environ["DATABASE_URL"] = "sqlite:///" + str(Path(_tmp.name) / "test.db")
 os.environ["JWT_SECRET"] = "test-only-secret-not-for-production-000000000000"
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from app.main import app, SessionLocal, Account, PlayerState
+from app.main import app, SessionLocal, Account, Profile, PlayerState
 
 client = TestClient(app)
 assert client.get('/health').status_code == 200
@@ -243,6 +243,20 @@ appearance = {"gender":"male","skin_tone":"medium","hair_style":"curly","hair_co
 # Clothing ownership is server-authoritative: arbitrary/unowned assets cannot be equipped.
 assert client.put('/character/appearance', headers={"Authorization":"Bearer "+player_token},
                   json={**appearance, "outfit":{"top":"urban_jacket_04"}}).status_code == 403
+# A wrong-slot asset and an insufficient balance are rejected without charging the wallet.
+assert client.put('/character/appearance', headers={"Authorization":"Bearer "+player_token},
+                  json={**appearance, "outfit":{"bottom":"jacket_02"}}).status_code == 400
+with SessionLocal() as db:
+    player_profile = db.scalar(select(Profile).where(Profile.account_id == player_id))
+    original_cash = player_profile.cash
+    player_profile.cash = 0
+    db.commit()
+assert client.post('/character/wardrobe/buy', headers={"Authorization":"Bearer "+player_token},
+                   json={"item_id":"jacket_02"}).status_code == 400
+with SessionLocal() as db:
+    player_profile = db.scalar(select(Profile).where(Profile.account_id == player_id))
+    player_profile.cash = original_cash
+    db.commit()
 for wardrobe_id in ("jacket_02", "jeans_01", "sneakers_03"):
     purchase = client.post('/character/wardrobe/buy', headers={"Authorization":"Bearer "+player_token},
                            json={"item_id":wardrobe_id})
