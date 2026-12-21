@@ -960,6 +960,13 @@ func open_social_app(app: String) -> void:
     _root.visible = true
     _open_phone_app(app)
 
+func open_wardrobe_app() -> void:
+    if not _is_entered or ApiClient.access_token.is_empty():
+        _message("تسجيل الدخول مطلوب لاستخدام خزانة الملابس.")
+        return
+    _root.visible = true
+    _open_phone_app("wardrobe")
+
 func _show_phone() -> void:
     _clear()
     _phone_page = "الرئيسية"
