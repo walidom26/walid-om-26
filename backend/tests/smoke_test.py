@@ -240,6 +240,16 @@ assert client.post('/business/withdraw', headers={"Authorization":"Bearer "+play
 print('PASS: V12.1 faction duty, salary, rank management, property guest access and business income')
 # V12.2: character appearance persistence, garage/service lifecycle and consumable items.
 appearance = {"gender":"male","skin_tone":"medium","hair_style":"curly","hair_color":"brown","outfit":{"top":"jacket_02","bottom":"jeans_01","shoes":"sneakers_03"}}
+# Clothing ownership is server-authoritative: arbitrary/unowned assets cannot be equipped.
+assert client.put('/character/appearance', headers={"Authorization":"Bearer "+player_token},
+                  json={**appearance, "outfit":{"top":"urban_jacket_04"}}).status_code == 403
+for wardrobe_id in ("jacket_02", "jeans_01", "sneakers_03"):
+    purchase = client.post('/character/wardrobe/buy', headers={"Authorization":"Bearer "+player_token},
+                           json={"item_id":wardrobe_id})
+    assert purchase.status_code == 200, purchase.text
+assert client.post('/character/wardrobe/buy', headers={"Authorization":"Bearer "+player_token},
+                   json={"item_id":"jacket_02"}).status_code == 409
+assert client.get('/character/wardrobe', headers={"Authorization":"Bearer "+player_token}).status_code == 200
 assert client.put('/character/appearance', headers={"Authorization":"Bearer "+player_token}, json=appearance).status_code == 200
 assert client.get('/character/appearance', headers={"Authorization":"Bearer "+player_token}).json()['hair_style'] == 'curly'
 with SessionLocal() as db:
