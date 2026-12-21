@@ -79,15 +79,27 @@ static func apply_outfit(
         if top_root:
             result["garment_roots"].append(top_root)
             result["top"] = _first_mesh(top_root)
+            if top_choice == "jacket_02":
+                _tint_garment(top_root, Color("#47352b"), 0.42)
+            elif top_choice == "urban_jacket_04":
+                _tint_garment(top_root, Color("#59616a"), 0.58)
     if not bottom_id.is_empty():
         var bottom_root := attach_garment(character_root, target_skeleton, container, bottom_id)
         if bottom_root:
             result["garment_roots"].append(bottom_root)
             result["bottom"] = _first_mesh(bottom_root)
+            if bottom_choice == "jeans_01":
+                _tint_garment(bottom_root, Color("#273a58"), 0.72)
+            elif bottom_choice == "cargo_pants_02":
+                _tint_garment(bottom_root, Color("#5a5940"), 0.78)
     var shoes_root := attach_garment(character_root, target_skeleton, container, shoe_id)
     if shoes_root:
         result["garment_roots"].append(shoes_root)
         result["shoes"] = _first_mesh(shoes_root)
+        if shoes_choice == "sneakers_03":
+            _tint_garment(shoes_root, Color("#d7e2ec"), 0.82)
+        elif shoes_choice == "sneakers_black_01":
+            _tint_garment(shoes_root, Color("#24272b"), 0.72)
 
     var hair_id := _resolve_hair_id(hair_choice, gender)
     if hair_id != "none":
@@ -212,6 +224,18 @@ static func _find_meshes(node: Node) -> Array[MeshInstance3D]:
 static func _first_mesh(node: Node) -> MeshInstance3D:
     var meshes := _find_meshes(node)
     return meshes[0] if not meshes.is_empty() else null
+
+static func _tint_garment(root: Node3D, tint: Color, roughness: float) -> void:
+    for mesh_instance in _find_meshes(root):
+        if mesh_instance.mesh == null:
+            continue
+        for surface_index in range(mesh_instance.mesh.get_surface_count()):
+            var source_material := mesh_instance.get_active_material(surface_index)
+            if source_material is StandardMaterial3D:
+                var variant_material := (source_material as StandardMaterial3D).duplicate() as StandardMaterial3D
+                variant_material.albedo_color = variant_material.albedo_color * tint
+                variant_material.roughness = roughness
+                mesh_instance.set_surface_override_material(surface_index, variant_material)
 
 
 static func _resolve_hair_id(style: String, gender: String) -> String:
