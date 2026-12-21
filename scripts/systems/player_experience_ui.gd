@@ -1692,6 +1692,8 @@ func _render_character_wardrobe(payload: Dictionary) -> void:
             owned[str(raw.get("item_id", ""))] = true
     var appearance: Dictionary = payload.get("appearance", {})
     var current_outfit: Dictionary = appearance.get("outfit", {})
+    var slot_labels := {"top":"ملابس علوية", "bottom":"ملابس سفلية", "shoes":"أحذية",
+                        "hat":"قبعات", "accessory":"إكسسوارات"}
     if catalog.is_empty():
         _message("كتالوج الملابس غير متاح حالياً.")
         return
@@ -1727,7 +1729,7 @@ func _render_character_wardrobe(payload: Dictionary) -> void:
         title.add_theme_color_override("font_color", INK)
         details.add_child(title)
         var meta := Label.new()
-        meta.text = "%s  •  %s" % [slot, "مملوكة" if is_owned else ("مجانية" if price == 0 else _format_currency(price))]
+        meta.text = "%s  •  %s" % [str(slot_labels.get(slot, slot)), "مملوكة" if is_owned else ("مجانية" if price == 0 else _format_currency(price))]
         meta.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
         meta.add_theme_font_size_override("font_size", 12)
         meta.add_theme_color_override("font_color", GOLD if is_owned else MUTED)
