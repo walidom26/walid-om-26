@@ -501,7 +501,7 @@ jobs:
             exit 1
           fi
           chmod +x "$GODOT_BIN"
-          "$GODOT_BIN" --headless --path . --script tests/test_remote_player_lifecycle.gd 2>&1 | tee /tmp/godot-remote-player-lifecycle.log
+          timeout --signal=TERM --kill-after=10s 120s "$GODOT_BIN" --headless --path . --script tests/test_remote_player_lifecycle.gd 2>&1 | tee /tmp/godot-remote-player-lifecycle.log
           if grep -E '^(ERROR:|SCRIPT ERROR:|Parse Error:|Assertion failed:)' /tmp/godot-remote-player-lifecycle.log; then
             echo "Real-player-only remote lifecycle test failed."
             exit 1
