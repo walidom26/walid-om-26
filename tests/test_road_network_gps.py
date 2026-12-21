@@ -19,6 +19,8 @@ def test_map_tap_snaps_destination_to_the_nearest_road_and_builds_route():
     source = MAP.read_text(encoding="utf-8")
     assert "func _set_gps_destination_from_map(" in source
     assert "_road_graph.get_closest_point(requested_position)" in source
+    assert "GPS_MAX_SNAP_DISTANCE := 250.0" in source
+    assert "requested_position.distance_to(snapped_position) > GPS_MAX_SNAP_DISTANCE" in source
     assert "_road_graph.get_point_path(start_id, end_id)" in source
     assert "_gps_route_reachable = true" in source
 
@@ -27,6 +29,7 @@ def test_route_is_drawn_over_existing_roads_and_recalculated_as_player_moves():
     source = MAP.read_text(encoding="utf-8")
     assert "GPS_RECALCULATE_DISTANCE := 8.0" in source
     assert "_rebuild_gps_route()" in source
+    assert "_last_route_origin = _player_position" in source
     assert "draw_line(previous_point, route_point, Color(1.0,0.72,0.20,0.98), 3.2, true)" in source
     assert "func set_player_state(position: Vector3, yaw: float) -> void:" in source
 
