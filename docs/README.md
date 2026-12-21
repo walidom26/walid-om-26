@@ -6,6 +6,7 @@
 - [الفهرس الكامل المصنف لجميع ملفات docs](FILE_CATALOG_AR.md)
 - [خريطة بنية المشروع وقواعد تنظيم الملفات](PROJECT_STRUCTURE_AR.md)
 - [تدقيق ملفات الجذر وخطة التنظيف الآمن](ROOT_CLEANUP_AUDIT_AR.md)
+- [فهرس الوثائق التاريخية المتبقية في الجذر](ROOT_DOCUMENTS_INDEX_AR.md)
 - [التصور المعماري المرجعي](ARCHITECTURE_AR.md)
 
 ## البناء والتشغيل
