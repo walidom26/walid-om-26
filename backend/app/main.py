@@ -4089,10 +4089,21 @@ def character_wardrobe(account: Account = Depends(current_account), db: Session 
         CharacterWardrobeItem.account_id == account.id
     ).order_by(CharacterWardrobeItem.acquired_at.asc(), CharacterWardrobeItem.item_id.asc())).all()
     appearance = db.get(CharacterAppearance, account.id)
+    appearance_payload = {
+        "gender": appearance.gender, "skin_tone": appearance.skin_tone,
+        "hair_style": appearance.hair_style, "hair_color": appearance.hair_color,
+        "outfit": json.loads(appearance.outfit_json or "{}"),
+    } if appearance else {
+        "gender": "male", "skin_tone": "medium", "hair_style": "short",
+        "hair_color": "black", "outfit": {},
+    }
     return {
         "items": [{"item_id": row.item_id, "name": WARDROBE_CATALOG[row.item_id][0],
                    "slot": WARDROBE_CATALOG[row.item_id][1], "source": row.source} for row in rows],
-        "equipped": json.loads(appearance.outfit_json or "{}") if appearance else {},
+        "catalog": [{"id": item_id, "name": value[0], "slot": value[1],
+                     "price": value[2], "collection": value[3]} for item_id, value in WARDROBE_CATALOG.items()],
+        "equipped": appearance_payload["outfit"],
+        "appearance": appearance_payload,
     }
 
 
