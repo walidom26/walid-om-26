@@ -116,7 +116,6 @@ func _run() -> void:
         "pkey", "-in", ProjectSettings.globalize_path(private_key_path),
         "-pubout", "-out", ProjectSettings.globalize_path(public_key_path)
     ]), openssl_output, true)
-    DirAccess.remove_absolute(ProjectSettings.globalize_path(private_key_path))
     if openssl_status != 0 or not FileAccess.file_exists(public_key_path):
         push_error("[ContentDeliveryTest] FAIL: OpenSSL could not export the test public key")
         quit(1)
@@ -142,14 +141,35 @@ func _run() -> void:
     # Match the Variant types produced when the manifest is parsed from JSON.
     var unsigned_probe: Dictionary = JSON.parse_string(JSON.stringify(unsigned_probe_raw))
     var payload := JSON.stringify(unsigned_probe).to_utf8_buffer()
-    var hash_context := HashingContext.new()
-    if hash_context.start(HashingContext.HASH_SHA256) != OK:
-        push_error("[ContentDeliveryTest] FAIL: could not initialize RSA test digest")
+    # Use the same OpenSSL SHA-256/RSA signer as tools/create_content_manifest.py.
+    # This tests the actual production wire format instead of a second signer implementation.
+    var payload_path := "user://content-delivery-test-payload.json"
+    var signature_path := "user://content-delivery-test-signature.bin"
+    var payload_file := FileAccess.open(payload_path, FileAccess.WRITE)
+    if payload_file == null:
+        push_error("[ContentDeliveryTest] FAIL: could not write signed manifest payload")
         quit(1)
         return
-    hash_context.update(payload)
-    var digest := hash_context.finish()
-    var signature := test_crypto.sign(HashingContext.HASH_SHA256, digest, signing_key)
+    payload_file.store_buffer(payload)
+    payload_file.close()
+    var signing_output: Array[String] = []
+    var signing_status := OS.execute("openssl", PackedStringArray([
+        "dgst", "-sha256", "-sign", ProjectSettings.globalize_path(private_key_path),
+        "-out", ProjectSettings.globalize_path(signature_path),
+        ProjectSettings.globalize_path(payload_path)
+    ]), signing_output, true)
+    DirAccess.remove_absolute(ProjectSettings.globalize_path(private_key_path))
+    DirAccess.remove_absolute(ProjectSettings.globalize_path(payload_path))
+    if signing_status != 0 or not FileAccess.file_exists(signature_path):
+        push_error("[ContentDeliveryTest] FAIL: OpenSSL could not sign the manifest payload")
+        quit(1)
+        return
+    var signature := FileAccess.get_file_as_bytes(signature_path)
+    DirAccess.remove_absolute(ProjectSettings.globalize_path(signature_path))
+    if signature.size() != 384:
+        push_error("[ContentDeliveryTest] FAIL: OpenSSL produced an unexpected RSA-3072 signature size")
+        quit(1)
+        return
     var signed_probe: Dictionary = unsigned_probe.duplicate(true)
     signed_probe["signature"] = {
         "algorithm": "rsa-pkcs1v15-sha256",
