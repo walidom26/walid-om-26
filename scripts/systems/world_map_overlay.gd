@@ -1,12 +1,27 @@
 extends Control
+## Live city map with a road-graph GPS route planner.
 const WORLD_MIN_X := -4500.0
 const WORLD_MAX_X := 4500.0
 const WORLD_MIN_Z := -4250.0
 const WORLD_MAX_Z := 4250.0
 const MAP_MARGIN := 10.0
 const HEADER_HEIGHT := 23.0
+const GPS_RECALCULATE_DISTANCE := 8.0
+const GPS_ARRIVAL_DISTANCE := 8.0
+
+signal gps_destination_changed(active: bool, destination: Vector3, road_distance_m: float)
+
 var _world_roads: Array[Dictionary] = []
 var _world_regions: Array[Dictionary] = []
+var _road_graph := AStar3D.new()
+var _road_node_ids: Dictionary = {}
+var _gps_destination := Vector3.ZERO
+var _gps_route_points: Array[Vector3] = []
+var _gps_route_length := 0.0
+var _gps_route_reachable := false
+var _gps_active := false
+var _last_route_origin := Vector3(INF, INF, INF)
+
 const DISTRICTS := [
     {"name":"وسط المدينة","position":Vector3(0,0,0),"color":Color(0.25,0.85,0.78)},
     {"name":"الميناء","position":Vector3(-4200,0,0),"color":Color(0.95,0.48,0.30)},
@@ -17,31 +32,70 @@ const DISTRICTS := [
 var _player_position := Vector3.ZERO
 var _player_yaw := 0.0
 var _expanded := false
+
+
 func _ready() -> void:
     name = "WorldMapOverlay"
     z_index = 80
     mouse_filter = Control.MOUSE_FILTER_STOP
     _apply_layout()
     queue_redraw()
+
+
 func set_world_roads(records: Array) -> void:
     _world_roads.clear()
+    _road_graph.clear()
+    _road_node_ids.clear()
     for record in records:
-        if record is Dictionary and record.has("from") and record.has("to"):
-            _world_roads.append(record)
+        if not record is Dictionary or not record.has("from") or not record.has("to"):
+            continue
+        var road_from: Vector3 = record.get("from", Vector3.ZERO)
+        var road_to: Vector3 = record.get("to", Vector3.ZERO)
+        if road_from.distance_squared_to(road_to) < 1.0:
+            continue
+        _world_roads.append(record)
+        var from_id := _get_or_add_road_node(road_from)
+        var to_id := _get_or_add_road_node(road_to)
+        if from_id != to_id and not _road_graph.are_points_connected(from_id, to_id):
+            _road_graph.connect_points(from_id, to_id, true)
+    _last_route_origin = Vector3(INF, INF, INF)
+    _rebuild_gps_route()
     queue_redraw()
+
+
+func _road_node_key(position: Vector3) -> Vector3i:
+    return Vector3i(roundi(position.x * 2.0), roundi(position.y * 2.0), roundi(position.z * 2.0))
+
+
+func _get_or_add_road_node(position: Vector3) -> int:
+    var key := _road_node_key(position)
+    if _road_node_ids.has(key):
+        return int(_road_node_ids[key])
+    var point_id := _road_node_ids.size() + 1
+    _road_graph.add_point(point_id, position)
+    _road_node_ids[key] = point_id
+    return point_id
+
+
 func set_world_regions(records: Array) -> void:
     _world_regions.clear()
     for record in records:
         if record is Dictionary and record.has("center") and record.has("title"):
             _world_regions.append(record)
     queue_redraw()
+
+
 func set_player_state(position: Vector3, yaw: float) -> void:
     var moved := _player_position.distance_squared_to(position) >= 0.36
     var turned := absf(wrapf(yaw - _player_yaw, -PI, PI)) >= 0.035
+    _player_position = position
+    _player_yaw = yaw
+    if _gps_active and (_last_route_origin.distance_to(position) >= GPS_RECALCULATE_DISTANCE):
+        _rebuild_gps_route()
     if moved or turned:
-        _player_position = position
-        _player_yaw = yaw
         queue_redraw()
+
+
 func _apply_layout() -> void:
     set_anchors_preset(Control.PRESET_TOP_RIGHT)
     var side := 220.0 if _expanded else 166.0
@@ -51,35 +105,133 @@ func _apply_layout() -> void:
     offset_bottom = 12.0 + side
     custom_minimum_size = Vector2(side, side)
     size = Vector2(side, side)
+
+
 func set_expanded(value: bool) -> void:
     if _expanded == value:
         return
     _expanded = value
     _apply_layout()
     queue_redraw()
+
+
+func clear_gps_destination() -> void:
+    if not _gps_active:
+        return
+    _gps_active = false
+    _gps_route_points.clear()
+    _gps_route_length = 0.0
+    _gps_route_reachable = false
+    _last_route_origin = Vector3(INF, INF, INF)
+    gps_destination_changed.emit(false, Vector3.ZERO, 0.0)
+    queue_redraw()
+
+
 func _gui_input(event: InputEvent) -> void:
     var activate := false
+    var local_position := Vector2.ZERO
     if event is InputEventScreenTouch and event.pressed:
         activate = true
+        local_position = event.position
     elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
         activate = true
-    if activate:
-        _expanded = not _expanded
-        _apply_layout()
-        queue_redraw()
+        local_position = event.position
+    if not activate:
+        return
+    if not _expanded:
+        set_expanded(true)
         accept_event()
+        return
+    if local_position.y <= HEADER_HEIGHT:
+        set_expanded(false)
+        accept_event()
+        return
+    var inner := Rect2(Vector2(6, HEADER_HEIGHT), size - Vector2(12, HEADER_HEIGHT + 6))
+    if not inner.has_point(local_position):
+        return
+    if _gps_active:
+        var destination_point := _world_to_map(_gps_destination, inner)
+        if destination_point.distance_to(local_position) <= 16.0:
+            clear_gps_destination()
+            accept_event()
+            return
+    _set_gps_destination_from_map(local_position, inner)
+    accept_event()
+
+
+func _set_gps_destination_from_map(local_position: Vector2, rect: Rect2) -> void:
+    if _road_graph.get_point_count() <= 0:
+        return
+    var requested_position := _map_to_world(local_position, rect)
+    var destination_id := _road_graph.get_closest_point(requested_position)
+    if destination_id <= 0:
+        return
+    _gps_destination = _road_graph.get_point_position(destination_id)
+    _gps_active = true
+    _last_route_origin = Vector3(INF, INF, INF)
+    _rebuild_gps_route()
+    gps_destination_changed.emit(true, _gps_destination, _gps_route_length)
+    queue_redraw()
+
+
+func _rebuild_gps_route() -> void:
+    _gps_route_points.clear()
+    _gps_route_length = 0.0
+    _gps_route_reachable = false
+    if not _gps_active or _road_graph.get_point_count() <= 0:
+        return
+    var start_id := _road_graph.get_closest_point(_player_position)
+    var end_id := _road_graph.get_closest_point(_gps_destination)
+    if start_id <= 0 or end_id <= 0:
+        return
+    var path := _road_graph.get_point_path(start_id, end_id)
+    if path.is_empty():
+        return
+    _gps_route_points.assign(path)
+    _gps_route_length = _player_position.distance_to(path[0])
+    for index in range(1, path.size()):
+        _gps_route_length += path[index - 1].distance_to(path[index])
+    _gps_route_length += path[path.size() - 1].distance_to(_gps_destination)
+    _gps_route_reachable = true
+    _last_route_origin = _player_position
+
+
+func _map_to_world(point: Vector2, rect: Rect2) -> Vector3:
+    var usable := rect.size - Vector2(MAP_MARGIN * 2.0, MAP_MARGIN * 2.0)
+    var nx := clampf((point.x - rect.position.x - MAP_MARGIN) / maxf(usable.x, 1.0), 0.0, 1.0)
+    var ny := clampf((point.y - rect.position.y - MAP_MARGIN) / maxf(usable.y, 1.0), 0.0, 1.0)
+    return Vector3(
+        lerpf(WORLD_MIN_X, WORLD_MAX_X, nx),
+        0.0,
+        lerpf(WORLD_MIN_Z, WORLD_MAX_Z, 1.0 - ny)
+    )
+
+
 func _world_to_map(position: Vector3, rect: Rect2) -> Vector2:
     var usable := rect.size - Vector2(MAP_MARGIN * 2.0, MAP_MARGIN * 2.0)
     var nx := clampf((position.x - WORLD_MIN_X) / (WORLD_MAX_X - WORLD_MIN_X), 0.0, 1.0)
     var nz := clampf((position.z - WORLD_MIN_Z) / (WORLD_MAX_Z - WORLD_MIN_Z), 0.0, 1.0)
     return rect.position + Vector2(MAP_MARGIN + nx * usable.x, MAP_MARGIN + (1.0 - nz) * usable.y)
+
+
+func _format_distance(distance_m: float) -> String:
+    if distance_m >= 1000.0:
+        return "%.1f كم" % (distance_m / 1000.0)
+    return "%.0f م" % distance_m
+
+
 func _draw() -> void:
     var bounds := Rect2(Vector2.ZERO, size)
     draw_rect(bounds, Color(0.025,0.045,0.055,0.96), true)
     draw_rect(bounds, Color(0.42,0.58,0.58,0.95), false, 1.5)
     var inner := Rect2(Vector2(6, HEADER_HEIGHT), size - Vector2(12, HEADER_HEIGHT + 6))
     draw_rect(inner, Color(0.035,0.065,0.075,0.94), true)
-    draw_string(get_theme_default_font(), Vector2(12,17), "خريطة المدينة  •  اضغط للتكبير", HORIZONTAL_ALIGNMENT_LEFT, size.x - 20, 10, Color(0.94,0.91,0.78))
+    var header_text := "خريطة المدينة • اضغط للتكبير"
+    if _expanded and _gps_active:
+        header_text = "GPS • %s • اضغط علامة الوجهة للإلغاء" % (_format_distance(_gps_route_length) if _gps_route_reachable else "لا يوجد مسار متصل")
+    elif _expanded:
+        header_text = "خريطة المدينة • اختر طريقاً لتحديد الوجهة"
+    draw_string(get_theme_default_font(), Vector2(12,17), header_text, HORIZONTAL_ALIGNMENT_LEFT, size.x - 20, 10, Color(0.94,0.91,0.78))
     for fraction in [0.25,0.5,0.75]:
         var grid_fraction: float = float(fraction)
         var gx: float = inner.position.x + inner.size.x * grid_fraction
@@ -98,6 +250,14 @@ func _draw() -> void:
         elif road_type in ["snow", "tunnel"]:
             road_color = Color(0.58,0.75,0.91,0.90)
         draw_line(_world_to_map(road_from,inner),_world_to_map(road_to,inner),road_color,2.0 if _expanded else 1.25,true)
+    if _expanded and _gps_active and _gps_route_reachable:
+        var previous_point := _world_to_map(_player_position, inner)
+        for route_position in _gps_route_points:
+            var route_point := _world_to_map(route_position, inner)
+            draw_line(previous_point, route_point, Color(1.0,0.72,0.20,0.98), 3.2, true)
+            previous_point = route_point
+        var final_point := _world_to_map(_gps_destination, inner)
+        draw_line(previous_point, final_point, Color(1.0,0.72,0.20,0.98), 3.2, true)
     for district in DISTRICTS:
         var p := _world_to_map(district.position,inner)
         draw_circle(p,4.0 if _expanded else 3.0,district.color)
@@ -118,6 +278,15 @@ func _draw() -> void:
             draw_circle(marker_position,3.2,marker_color)
             if region_type in ["gang", "danger", "slippery"]:
                 draw_string(get_theme_default_font(),marker_position+Vector2(5,3),str(region.get("title","")),HORIZONTAL_ALIGNMENT_LEFT,inner.size.x*0.42,8,Color(0.88,0.91,0.90))
+    if _gps_active:
+        var destination_point := _world_to_map(_gps_destination, inner)
+        draw_circle(destination_point,7.0,Color(1.0,0.72,0.20,0.95))
+        draw_circle(destination_point,3.0,Color(0.10,0.14,0.17,1.0))
+        if _expanded:
+            var remaining := _player_position.distance_to(_gps_destination)
+            var arrival_text := " • وصلت" if remaining <= GPS_ARRIVAL_DISTANCE else ""
+            var route_text := _format_distance(_gps_route_length) if _gps_route_reachable else "لا يوجد مسار بري متصل"
+            draw_string(get_theme_default_font(),Vector2(12,size.y-10),"الوجهة: %s%s" % [route_text,arrival_text],HORIZONTAL_ALIGNMENT_LEFT,size.x-20,9,Color(1.0,0.82,0.42))
     var player_point := _world_to_map(_player_position,inner)
     draw_circle(player_point,6.0,Color(0.98,0.80,0.24))
     var direction := Vector2(sin(_player_yaw),-cos(_player_yaw)).normalized()
