@@ -56,6 +56,7 @@ class AndroidBuildWorkflowTests(unittest.TestCase):
             "tests/test_gradle_maven_mirror.py",
             "tests/test_android_export_profile.py",
             "tests/test_godot_livekit_extension_config.py",
+            "tests/test_godot_import_artifact_audit.py",
         ):
             self.assertIn(f"python3 {test_file}", self.workflow)
 
