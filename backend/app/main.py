@@ -2566,9 +2566,9 @@ WARDROBE_CATALOG = {
     "jacket_02": ("سترة جلدية", "top", 450, "urban"),
     "jeans_01": ("جينز داكن", "bottom", 350, "urban"),
     "sneakers_03": ("حذاء رياضي فاخر", "shoes", 300, "urban"),
-    "urban_jacket_04": ("سترة حضرية مميزة", "top", 900, "premium"),
+    "urban_jacket_04": ("معطف حضري فاخر", "top", 900, "premium"),
     "cargo_pants_02": ("جينز حضري فاخر", "bottom", 600, "premium"),
-    "sneakers_black_01": ("حذاء أسود فاخر", "shoes", 650, "premium"),
+    "sneakers_black_01": ("حذاء فاخر", "shoes", 650, "premium"),
 }
 WARDROBE_STARTER_ITEMS = tuple(item_id for item_id, item in WARDROBE_CATALOG.items() if item[3] == "starter")
 WARDROBE_MORPHOLOGY = {
