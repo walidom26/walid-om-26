@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "scripts/systems/world_map_overlay.gd"
+      - "scripts/main.gd"
       - "tests/test_road_network_gps.py"
       - ".github/workflows/road-network-gps.yml"
       - "docs/CHANGELOG_V97_ROAD_NETWORK_GPS_AR.md"
