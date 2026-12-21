@@ -187,7 +187,8 @@ func _rebuild_gps_route() -> void:
     var path := _road_graph.get_point_path(start_id, end_id)
     if path.is_empty():
         return
-    _gps_route_points.assign(path)
+    for route_position in path:
+        _gps_route_points.append(route_position)
     _gps_route_length = _player_position.distance_to(path[0])
     for index in range(1, path.size()):
         _gps_route_length += path[index - 1].distance_to(path[index])
