@@ -796,4 +796,8 @@ require('"wardrobe":"الخزانة والملابس"' in wardrobe_ui and
         "func _render_character_wardrobe(payload: Dictionary)" in wardrobe_ui and
         "ApiClient.buy_character_wardrobe_item(item_id)" in wardrobe_ui,
         "Arabic in-game phone contains a live wardrobe purchase and equip screen")
+wardrobe_factory = (ROOT / "scripts/charactercreator_asset_factory.gd").read_text(encoding="utf-8")
+require('"jacket_02"' in wardrobe_factory and '"urban_jacket_04"' in wardrobe_factory and
+        '"jeans_01", "cargo_pants_02"' in wardrobe_factory,
+        "purchased clothing identifiers resolve to real skinned CC0 garment assets")
 print("V98 server-authoritative wardrobe contracts passed.")
