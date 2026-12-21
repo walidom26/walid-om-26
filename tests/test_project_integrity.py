@@ -813,6 +813,9 @@ require(len(clothing_venues) == 4 and '"wardrobe_store"' in wardrobe_main and
 require('"appearance_clinic"' in wardrobe_main and '"barber_shop"' in wardrobe_main and
         "open_appearance_service_app" in wardrobe_ui,
         "beauty clinic and barber interaction actions open their dedicated service screens")
+interaction_catalog_source = (ROOT / "scripts/systems/interaction_zone_catalog.gd").read_text(encoding="utf-8")
+require('"id":"barber_shop"' in interaction_catalog_source,
+        "barber shop is registered as a world interaction zone")
 wardrobe_factory = (ROOT / "scripts/charactercreator_asset_factory.gd").read_text(encoding="utf-8")
 require('"jacket_02"' in wardrobe_factory and '"urban_jacket_04"' in wardrobe_factory and
         '"jeans_01", "cargo_pants_02"' in wardrobe_factory,
