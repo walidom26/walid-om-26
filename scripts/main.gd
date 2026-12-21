@@ -5873,7 +5873,7 @@ func _on_live_player_update(account_id: int, position: Vector3, heading: float, 
         remote.add_child(character)
         character.call_deferred("set_variant", account_id)
         add_child(remote)
-        remote.global_position = position
+        remote.position = position
         remote.rotation.y = heading
         remote.set_meta("remote_target_position", position)
         remote.set_meta("remote_target_heading", heading)
@@ -5955,12 +5955,12 @@ func _update_remote_players(delta: float) -> void:
             continue
         var target: Vector3 = remote.get_meta("remote_target_position", remote.global_position)
         var heading := float(remote.get_meta("remote_target_heading", remote.rotation.y))
-        var error_distance := remote.global_position.distance_to(target)
+        var error_distance := remote.position.distance_to(target)
         if error_distance > 18.0:
-            remote.global_position = target
+            remote.position = target
         else:
             var blend := 1.0 - exp(-delta / 0.10)
-            remote.global_position = remote.global_position.lerp(target, blend)
+            remote.position = remote.position.lerp(target, blend)
         remote.rotation.y = lerp_angle(remote.rotation.y, heading, 1.0 - exp(-delta / 0.10))
         var character := remote.get_node_or_null("CharacterVisual")
         if character and character.has_method("set_motion"):
@@ -5972,7 +5972,7 @@ func _update_remote_players(delta: float) -> void:
                 var supported_states := ["idle", "walk", "run", "sit", "stand", "interact", "work", "combat", "fall", "down", "greet", "wave", "salute", "dance", "clap", "hands_up", "point", "phone", "cuffed"]
                 character.call("set_animation_state", explicit_state if explicit_state in supported_states else ("run" if estimated_speed > 5.4 else ("walk" if estimated_speed > 0.15 else "idle")))
             if character.has_method("set_lod_distance") and is_instance_valid(player):
-                character.call("set_lod_distance", remote.global_position.distance_to(player.global_position))
+                character.call("set_lod_distance", remote.position.distance_to(player.position))
 
 func _on_world_player_left(account_id: int) -> void:
     if account_id <= 0: return
