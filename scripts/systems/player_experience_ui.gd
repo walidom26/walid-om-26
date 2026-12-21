@@ -1006,7 +1006,8 @@ func _show_phone() -> void:
         ["!", "الطوارئ", "emergency"], ["⌕", "الخريطة", "map"],
         ["↗", "المكالمات", "calls"], ["◇", "سوق اللاعبين", "market"],
         ["▱", "المزادات", "auctions"], ["⚑", "البلاغات", "reports"],
-        ["⚙", "الإعدادات", "settings"], ["●", "الإشعارات", "notifications"]
+        ["⚙", "الإعدادات", "settings"], ["●", "الإشعارات", "notifications"],
+        ["♜", "الخزانة والملابس", "wardrobe"]
     ]
     for app_data in apps:
         _phone_app_button(str(app_data[0]), str(app_data[1]), str(app_data[2]))
@@ -1019,10 +1020,14 @@ func _show_phone() -> void:
 
 func _open_phone_app(app: String) -> void:
     _clear()
-    var names := {"contacts":"جهات الاتصال","messages":"الرسائل","calls":"المكالمات","emergency":"الطوارئ 911","map":"الخرائط","bank":"البنك","jobs":"الوظائف","factions":"الفصائل","properties":"العقارات","vehicles":"المركبات","civic":"الهوية والتراخيص","market":"سوق اللاعبين","auctions":"المزادات","reports":"البلاغات","settings":"الإعدادات","notifications":"الإشعارات"}
+    var names := {"contacts":"جهات الاتصال","messages":"الرسائل","calls":"المكالمات","emergency":"الطوارئ 911","map":"الخرائط","bank":"البنك","jobs":"الوظائف","factions":"الفصائل","properties":"العقارات","vehicles":"المركبات","civic":"الهوية والتراخيص","market":"سوق اللاعبين","auctions":"المزادات","reports":"البلاغات","settings":"الإعدادات","notifications":"الإشعارات","wardrobe":"الخزانة والملابس"}
     _phone_page = str(names.get(app, "الهاتف"))
     _phone_header(_phone_page, "خدمات آمنة مرتبطة بحسابك في خادم المدينة.")
     match app:
+        "wardrobe":
+            var wardrobe_error := ApiClient.fetch_character_wardrobe()
+            if wardrobe_error != OK:
+                _message("تعذر تحميل الخزانة: " + str(wardrobe_error))
         "contacts":
             _button("الأصدقاء والطلبات الواردة", func():
                 var e := ApiClient.fetch_friends()
@@ -1678,6 +1683,89 @@ func _open_friend_message(account_id: int, display_name: String) -> void:
     _button("العودة إلى الأصدقاء", func(): ApiClient.fetch_friends())
 
 
+func _render_character_wardrobe(payload: Dictionary) -> void:
+    var catalog: Array = payload.get("catalog", [])
+    var owned_rows: Array = payload.get("items", [])
+    var owned := {}
+    for raw in owned_rows:
+        if raw is Dictionary:
+            owned[str(raw.get("item_id", ""))] = true
+    var appearance: Dictionary = payload.get("appearance", {})
+    var current_outfit: Dictionary = appearance.get("outfit", {})
+    if catalog.is_empty():
+        _message("كتالوج الملابس غير متاح حالياً.")
+        return
+    var summary := Label.new()
+    summary.text = "قطعك المملوكة: %d  •  الأسعار بعملة المدينة" % owned.size()
+    summary.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+    summary.add_theme_color_override("font_color", MUTED)
+    _body.add_child(summary)
+    for raw_item in catalog:
+        if not raw_item is Dictionary:
+            continue
+        var item: Dictionary = raw_item
+        var item_id := str(item.get("id", ""))
+        var item_name := str(item.get("name", item_id))
+        var slot := str(item.get("slot", ""))
+        var price := int(item.get("price", 0))
+        var is_owned := bool(owned.get(item_id, false))
+        var card := PanelContainer.new()
+        card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        card.add_theme_stylebox_override("panel", _phone_panel_style(GOLD if is_owned else TEAL))
+        _body.add_child(card)
+        var row := HBoxContainer.new()
+        row.layout_direction = Control.LAYOUT_DIRECTION_RTL
+        row.add_theme_constant_override("separation", 10)
+        card.add_child(row)
+        var details := VBoxContainer.new()
+        details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        details.add_theme_constant_override("separation", 3)
+        row.add_child(details)
+        var title := Label.new()
+        title.text = item_name
+        title.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+        title.add_theme_color_override("font_color", INK)
+        details.add_child(title)
+        var meta := Label.new()
+        meta.text = "%s  •  %s" % [slot, "مملوكة" if is_owned else ("مجانية" if price == 0 else _format_money(price))]
+        meta.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+        meta.add_theme_font_size_override("font_size", 12)
+        meta.add_theme_color_override("font_color", GOLD if is_owned else MUTED)
+        details.add_child(meta)
+        var action := Button.new()
+        action.custom_minimum_size = Vector2(92, 44)
+        action.add_theme_stylebox_override("normal", _phone_panel_style(GOLD if is_owned else TEAL))
+        action.add_theme_color_override("font_color", INK)
+        if is_owned:
+            action.text = "تجهيز"
+            var equipped := str(current_outfit.get(slot, ""))
+            action.disabled = equipped == item_id
+            action.pressed.connect(func():
+                var next_appearance := appearance.duplicate(true)
+                var next_outfit: Dictionary = next_appearance.get("outfit", {}).duplicate(true)
+                next_outfit[slot] = item_id
+                next_appearance["outfit"] = next_outfit
+                var save_error := ApiClient.save_character_appearance(
+                    str(next_appearance.get("gender", "male")),
+                    str(next_appearance.get("skin_tone", "medium")),
+                    str(next_appearance.get("hair_style", "short")),
+                    str(next_appearance.get("hair_color", "black")),
+                    next_outfit
+                )
+                if save_error != OK:
+                    _message("تعذر تجهيز القطعة: " + str(save_error))
+            )
+        else:
+            action.text = "شراء"
+            action.disabled = price <= 0
+            action.pressed.connect(func():
+                var buy_error := ApiClient.buy_character_wardrobe_item(item_id)
+                if buy_error != OK:
+                    _message("تعذر شراء القطعة: " + str(buy_error))
+            )
+        row.add_child(action)
+
+
 func _on_request_finished(operation: String, success: bool, payload: Dictionary) -> void:
     _loading_active = false
     _loading_overlay.visible = false
@@ -1707,6 +1795,11 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             _message("فشل " + operation + ": " + error_detail)
         return
     match operation:
+        "wardrobe_owned":
+            _render_character_wardrobe(payload)
+        "wardrobe_buy":
+            _message("تم شراء القطعة وإضافتها إلى خزانتك.")
+            ApiClient.fetch_character_wardrobe()
         "friends":
             _render_friend_list(payload)
         "blocked_friends":
