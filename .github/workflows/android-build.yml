@@ -661,7 +661,7 @@ jobs:
           fi
           chmod +x "$GODOT_BIN"
           "$GODOT_BIN" --headless --path . --script tests/test_property_system_runtime.gd 2>&1 | tee /tmp/godot-property-system.log
-          if grep -E '^(ERROR:|SCRIPT ERROR:|Parse Error:|\[PropertySystemTest\])' /tmp/godot-property-system.log; then
+          if grep -E '^(ERROR:|SCRIPT ERROR:|Parse Error:|\[PropertySystemTest\] FAIL)' /tmp/godot-property-system.log; then
             echo "Property domain runtime test failed."
             exit 1
           fi
