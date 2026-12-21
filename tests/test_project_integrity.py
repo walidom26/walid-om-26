@@ -772,3 +772,28 @@ guard_facilities_source = (ROOT / "scripts/republican_guard_facilities.gd").read
 require('wing_name + "CustodyCellBenchLeft"' in guard_facilities_source, "civilian and government custody wings use uniquely named left benches")
 require('wing_name + "CustodyCellBenchRight"' in guard_facilities_source, "civilian and government custody wings use uniquely named right benches")
 require('wing_name + "CustodyCellBench"' not in guard_facilities_source, "legacy duplicate custody bench node name is absent")
+
+# V98: clothing purchases, ownership and live Arabic wardrobe screen.
+wardrobe_backend = (ROOT / "backend/app/main.py").read_text(encoding="utf-8")
+wardrobe_api = (ROOT / "scripts/systems/api_client.gd").read_text(encoding="utf-8")
+wardrobe_ui = (ROOT / "scripts/systems/player_experience_ui.gd").read_text(encoding="utf-8")
+require("class CharacterWardrobeItem(Base)" in wardrobe_backend and
+        'UniqueConstraint("account_id", "item_id", name="uq_character_wardrobe_account_item")' in wardrobe_backend,
+        "wardrobe ownership is persistent and unique per character")
+require('"/character/wardrobe/catalog"' in wardrobe_backend and
+        '"/character/wardrobe/buy"' in wardrobe_backend and
+        "profile.cash -= price" in wardrobe_backend and "WalletTransaction" in wardrobe_backend,
+        "wardrobe catalog and purchases debit the server wallet with a transaction record")
+require("if value not in owned_ids" in wardrobe_backend and "catalog_item[1] != slot" in wardrobe_backend,
+        "appearance API rejects unowned items and slot spoofing")
+require("_appearance_leave_authorized" in wardrobe_backend and
+        "WARDROBE_MORPHOLOGY" in wardrobe_backend,
+        "faction leave authorization and morphology allowlists protect appearance edits")
+require("func fetch_character_wardrobe()" in wardrobe_api and
+        "func buy_character_wardrobe_item(item_id: String)" in wardrobe_api,
+        "Godot API exposes the persistent wardrobe and purchase endpoints")
+require('"wardrobe":"الخزانة والملابس"' in wardrobe_ui and
+        "func _render_character_wardrobe(payload: Dictionary)" in wardrobe_ui and
+        "ApiClient.buy_character_wardrobe_item(item_id)" in wardrobe_ui,
+        "Arabic in-game phone contains a live wardrobe purchase and equip screen")
+print("V98 server-authoritative wardrobe contracts passed.")
