@@ -315,6 +315,16 @@ class CharacterAppearance(Base):
     outfit_json: Mapped[str] = mapped_column(Text, default="{}")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
+class CharacterWardrobeItem(Base):
+    """Server-owned clothing entitlement; clients can equip only rows owned here."""
+    __tablename__ = "character_wardrobe_items"
+    __table_args__ = (UniqueConstraint("account_id", "item_id", name="uq_character_wardrobe_account_item"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
+    item_id: Mapped[str] = mapped_column(String(48), index=True)
+    acquired_at: Mapped[int] = mapped_column(Integer, default=0)
+    source: Mapped[str] = mapped_column(String(16), default="purchase")
+
 class CharacterOnboarding(Base):
     """Server-authoritative first-entry tutorial progress for one server character."""
     __tablename__ = "character_onboarding"
@@ -816,6 +826,7 @@ class FactionVehicleDispatchIn(BaseModel): model_id: str = Field(min_length=2, m
 class BusinessBuyIn(BaseModel): business_id: str = Field(min_length=2, max_length=48)
 class FurnitureIn(BaseModel): item_id: str = Field(min_length=2, max_length=48); x: float = Field(ge=-100, le=100); y: float = Field(ge=-20, le=50); z: float = Field(ge=-100, le=100); rotation: float = Field(default=0, ge=-360, le=360)
 class AppearanceIn(BaseModel): gender: str = Field(pattern="^(male|female)$"); skin_tone: str = Field(pattern="^(light|medium|dark)$"); hair_style: str = Field(pattern="^(short|long|curly|buzz|bald)$"); hair_color: str = Field(pattern="^(black|brown|blonde|red|gray)$"); outfit: dict = Field(default_factory=dict)
+class WardrobePurchaseIn(BaseModel): item_id: str = Field(min_length=2, max_length=48)
 class OnboardingProgressIn(BaseModel): step: int = Field(ge=0, le=7); completed: bool = False
 class VehicleServiceIn(BaseModel): action: str = Field(pattern="^(repair|refuel)$")
 class UseItemIn(BaseModel): item_id: str = Field(min_length=2, max_length=40)
@@ -2534,6 +2545,35 @@ ITEM_CATALOG = {
     "bandage": ("ضماد", 25), "medicine": ("دواء", 80), "pills": ("حبوب", 50), "metal_scrap": ("خردة معدنية", 30),
     "toolbox": ("صندوق أدوات", 120), "bread": ("خبز", 12)
 }
+
+# (Arabic display name, equipped slot, price, collection). Starter pieces match the
+# first-entry creator; premium pieces require a server-side purchase.
+WARDROBE_CATALOG = {
+    "street_jacket": ("سترة حضرية", "top", 0, "starter"),
+    "shirt": ("قميص كلاسيكي", "top", 0, "starter"),
+    "hoodie": ("هودي", "top", 0, "starter"),
+    "dress": ("فستان", "top", 0, "starter"),
+    "trenchcoat": ("معطف طويل", "top", 0, "starter"),
+    "tshirt": ("تي شيرت", "top", 0, "starter"),
+    "denim": ("جينز", "bottom", 0, "starter"),
+    "shorts": ("شورت", "bottom", 0, "starter"),
+    "skirt": ("تنورة", "bottom", 0, "starter"),
+    "sneakers": ("أحذية يومية", "shoes", 0, "starter"),
+    "boots": ("أحذية طويلة", "shoes", 0, "starter"),
+    "cap_basic": ("قبعة يومية", "hat", 0, "starter"),
+    "glasses_basic": ("نظارات شفافة", "accessory", 0, "starter"),
+    "jacket_02": ("سترة جلدية", "top", 450, "urban"),
+    "jeans_01": ("جينز داكن", "bottom", 350, "urban"),
+    "sneakers_03": ("حذاء رياضي فاخر", "shoes", 300, "urban"),
+    "urban_jacket_04": ("سترة حضرية مميزة", "top", 900, "premium"),
+    "cargo_pants_02": ("بنطال تكتيكي مدني", "bottom", 600, "premium"),
+    "sneakers_black_01": ("حذاء أسود فاخر", "shoes", 650, "premium"),
+}
+WARDROBE_STARTER_ITEMS = tuple(item_id for item_id, item in WARDROBE_CATALOG.items() if item[3] == "starter")
+WARDROBE_MORPHOLOGY = {
+    "body_type": {"slim", "average", "athletic", "curvy", "stocky"},
+    "age_group": {"young", "adult", "mature", "senior"},
+}
 FACTION_CATALOG = {"police", "army", "republican_guard", "ems", "government", "mechanic", "taxi", "media", "gang"}
 JOB_REWARDS = {"delivery_driver": (100, 180), "taxi_driver": (90, 160), "mechanic": (120, 220), "trucker": (180, 300), "farmer": (80, 140),
                "quick_delivery": (850, 850), "quick_mechanic": (1100, 1100), "quick_taxi": (700, 700)}
@@ -4011,6 +4051,81 @@ def withdraw_business_income(account:Account=Depends(current_account),db:Session
     return {"success":True,"amount":total,"bank":profile.bank}
 
 
+def _ensure_starter_wardrobe(db: Session, account_id: int) -> None:
+    owned = set(db.scalars(select(CharacterWardrobeItem.item_id).where(
+        CharacterWardrobeItem.account_id == account_id
+    )).all())
+    now = int(time.time())
+    for item_id in WARDROBE_STARTER_ITEMS:
+        if item_id not in owned:
+            db.add(CharacterWardrobeItem(account_id=account_id, item_id=item_id, acquired_at=now, source="starter"))
+    db.flush()
+
+
+def _appearance_leave_authorized(db: Session, account_id: int) -> bool:
+    member = db.get(FactionMembership, account_id)
+    if not member:
+        return True
+    now = int(time.time())
+    _expire_faction_leave(db, account_id, now)
+    active_leave = db.scalar(select(FactionLeave).where(
+        FactionLeave.account_id == account_id, FactionLeave.status == "approved",
+        FactionLeave.starts_at <= now, FactionLeave.ends_at > now
+    ).order_by(FactionLeave.id.desc()).limit(1))
+    return active_leave is not None
+
+
+@app.get("/character/wardrobe/catalog")
+def character_wardrobe_catalog(account: Account = Depends(current_account)):
+    return [{"id": item_id, "name": value[0], "slot": value[1], "price": value[2], "collection": value[3]}
+            for item_id, value in WARDROBE_CATALOG.items()]
+
+
+@app.get("/character/wardrobe")
+def character_wardrobe(account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
+    _ensure_starter_wardrobe(db, account.id)
+    db.commit()
+    rows = db.scalars(select(CharacterWardrobeItem).where(
+        CharacterWardrobeItem.account_id == account.id
+    ).order_by(CharacterWardrobeItem.acquired_at.asc(), CharacterWardrobeItem.item_id.asc())).all()
+    appearance = db.get(CharacterAppearance, account.id)
+    return {
+        "items": [{"item_id": row.item_id, "name": WARDROBE_CATALOG[row.item_id][0],
+                   "slot": WARDROBE_CATALOG[row.item_id][1], "source": row.source} for row in rows],
+        "equipped": json.loads(appearance.outfit_json or "{}") if appearance else {},
+    }
+
+
+@app.post("/character/wardrobe/buy")
+def buy_character_wardrobe_item(data: WardrobePurchaseIn, account: Account = Depends(current_account),
+                                db: Session = Depends(serialized_write_db_dep)):
+    db.scalar(select(Account).where(Account.id == account.id).with_for_update())
+    item = WARDROBE_CATALOG.get(data.item_id)
+    if not item:
+        raise HTTPException(404, "Wardrobe item not found")
+    _ensure_starter_wardrobe(db, account.id)
+    existing = db.scalar(select(CharacterWardrobeItem).where(
+        CharacterWardrobeItem.account_id == account.id,
+        CharacterWardrobeItem.item_id == data.item_id
+    ).with_for_update())
+    if existing:
+        raise HTTPException(409, "Wardrobe item already owned")
+    profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
+    if not profile:
+        raise HTTPException(404, "Profile missing")
+    name, slot, price, _collection = item
+    if profile.cash < price:
+        raise HTTPException(400, "Insufficient cash")
+    profile.cash -= price
+    db.add(CharacterWardrobeItem(account_id=account.id, item_id=data.item_id,
+                                 acquired_at=int(time.time()), source="purchase"))
+    db.add(WalletTransaction(account_id=account.id, amount=-price, kind="wardrobe_buy",
+                             reason=f"wardrobe:{data.item_id}"))
+    db.commit()
+    return {"success": True, "item_id": data.item_id, "name": name, "slot": slot,
+            "price": price, "cash": profile.cash}
+
+
 @app.get("/character/appearance")
 def get_appearance(account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     row=db.get(CharacterAppearance,account.id)
@@ -4018,24 +4133,39 @@ def get_appearance(account:Account=Depends(current_account),db:Session=Depends(d
     return {"gender":row.gender,"skin_tone":row.skin_tone,"hair_style":row.hair_style,"hair_color":row.hair_color,"outfit":json.loads(row.outfit_json or "{}")}
 
 @app.put("/character/appearance")
-def save_appearance(data:AppearanceIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
-    member = db.get(FactionMembership, account.id)
-    if member:
-        now = int(time.time())
-        _expire_faction_leave(db, account.id, now)
-        active_leave = db.scalar(select(FactionLeave).where(
-            FactionLeave.account_id == account.id, FactionLeave.status == "approved",
-            FactionLeave.starts_at <= now, FactionLeave.ends_at > now
-        ).order_by(FactionLeave.id.desc()).limit(1))
-        if not active_leave:
-            raise HTTPException(403, "Civilian appearance changes require approved faction leave")
-    # Only allow known cosmetic slots and short identifiers; client cannot inject arbitrary scene paths.
-    allowed_slots={"top","bottom","shoes","accessory","hat","body_type","age_group"}
-    if any(k not in allowed_slots or not isinstance(v,str) or len(v)>48 for k,v in data.outfit.items()): raise HTTPException(400,"Invalid outfit selection")
+def save_appearance(data:AppearanceIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
+    if not _appearance_leave_authorized(db, account.id):
+        raise HTTPException(403, "Civilian appearance changes require approved faction leave")
+    allowed_slots = {"top", "bottom", "shoes", "accessory", "hat", "body_type", "age_group"}
+    if any(k not in allowed_slots or not isinstance(v, str) or len(v) > 48 for k, v in data.outfit.items()):
+        raise HTTPException(400, "Invalid outfit selection")
+    _ensure_starter_wardrobe(db, account.id)
+    owned_ids = set(db.scalars(select(CharacterWardrobeItem.item_id).where(
+        CharacterWardrobeItem.account_id == account.id
+    )).all())
+    for slot, value in data.outfit.items():
+        if slot in WARDROBE_MORPHOLOGY:
+            if value not in WARDROBE_MORPHOLOGY[slot]:
+                raise HTTPException(400, f"Invalid {slot} selection")
+            continue
+        catalog_item = WARDROBE_CATALOG.get(value)
+        if not catalog_item or catalog_item[1] != slot:
+            raise HTTPException(400, f"Invalid wardrobe item for slot: {slot}")
+        if value not in owned_ids:
+            raise HTTPException(403, f"Wardrobe item is not owned: {value}")
     row=db.get(CharacterAppearance,account.id)
-    if not row: row=CharacterAppearance(account_id=account.id); db.add(row)
-    row.gender=data.gender; row.skin_tone=data.skin_tone; row.hair_style=data.hair_style; row.hair_color=data.hair_color; row.outfit_json=json.dumps(data.outfit); row.updated_at=datetime.now(timezone.utc); db.commit()
-    return {"success":True,"appearance":{ "gender":row.gender,"skin_tone":row.skin_tone,"hair_style":row.hair_style,"hair_color":row.hair_color,"outfit":data.outfit}}
+    if not row:
+        row=CharacterAppearance(account_id=account.id)
+        db.add(row)
+    row.gender=data.gender
+    row.skin_tone=data.skin_tone
+    row.hair_style=data.hair_style
+    row.hair_color=data.hair_color
+    row.outfit_json=json.dumps(data.outfit, ensure_ascii=False)
+    row.updated_at=datetime.now(timezone.utc)
+    db.commit()
+    return {"success":True,"appearance":{"gender":row.gender,"skin_tone":row.skin_tone,
+            "hair_style":row.hair_style,"hair_color":row.hair_color,"outfit":data.outfit}}
 
 @app.get("/onboarding/progress")
 def get_onboarding_progress(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
