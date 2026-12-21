@@ -16,7 +16,7 @@ def test_map_builds_a_connected_astar_graph_from_real_world_roads():
 
 
 def test_map_tap_snaps_destination_to_the_nearest_road_and_builds_route():
-    source = MAP.read_text(encoding="utf-8").read_text(encoding="utf-8")
+    source = MAP.read_text(encoding="utf-8")
     assert "func _set_gps_destination_from_map(" in source
     assert "_road_graph.get_closest_point(requested_position)" in source
     assert "_road_graph.get_point_path(start_id, end_id)" in source
@@ -24,7 +24,7 @@ def test_map_tap_snaps_destination_to_the_nearest_road_and_builds_route():
 
 
 def test_route_is_drawn_over_existing_roads_and_recalculated_as_player_moves():
-    source = MAP.read_text(encoding="utf-8").read_text(encoding="utf-8")
+    source = MAP.read_text(encoding="utf-8")
     assert "GPS_RECALCULATE_DISTANCE := 8.0" in source
     assert "_rebuild_gps_route()" in source
     assert "draw_line(previous_point, route_point, Color(1.0,0.72,0.20,0.98), 3.2, true)" in source
@@ -32,7 +32,7 @@ def test_route_is_drawn_over_existing_roads_and_recalculated_as_player_moves():
 
 
 def test_map_exposes_route_distance_unreachable_state_and_clear_action():
-    source = MAP.read_text(encoding="utf-8").read_text(encoding="utf-8")
+    source = MAP.read_text(encoding="utf-8")
     assert "signal gps_destination_changed(active: bool, destination: Vector3, road_distance_m: float)" in source
     assert "func clear_gps_destination() -> void:" in source
     assert "gps_destination_changed.emit(false, Vector3.ZERO, 0.0)" in source
@@ -41,7 +41,7 @@ def test_map_exposes_route_distance_unreachable_state_and_clear_action():
 
 
 def test_world_to_map_and_map_to_world_use_the_same_world_bounds():
-    source = MAP.read_text(encoding="utf-8").read_text(encoding="utf-8")
+    source = MAP.read_text(encoding="utf-8")
     assert "func _map_to_world(point: Vector2, rect: Rect2) -> Vector3:" in source
     assert "func _world_to_map(position: Vector3, rect: Rect2) -> Vector2:" in source
     assert "WORLD_MIN_X := -4500.0" in source
