@@ -1727,7 +1727,7 @@ func _render_character_wardrobe(payload: Dictionary) -> void:
         title.add_theme_color_override("font_color", INK)
         details.add_child(title)
         var meta := Label.new()
-        meta.text = "%s  •  %s" % [slot, "مملوكة" if is_owned else ("مجانية" if price == 0 else _format_money(price))]
+        meta.text = "%s  •  %s" % [slot, "مملوكة" if is_owned else ("مجانية" if price == 0 else _format_currency(price))]
         meta.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
         meta.add_theme_font_size_override("font_size", 12)
         meta.add_theme_color_override("font_color", GOLD if is_owned else MUTED)
@@ -1800,6 +1800,10 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
         "wardrobe_buy":
             _message("تم شراء القطعة وإضافتها إلى خزانتك.")
             ApiClient.fetch_character_wardrobe()
+        "appearance_save":
+            if _phone_page == "الخزانة والملابس":
+                _message("تم تجهيز القطعة وحفظ المظهر على الخادم.")
+                ApiClient.fetch_character_wardrobe()
         "friends":
             _render_friend_list(payload)
         "blocked_friends":
