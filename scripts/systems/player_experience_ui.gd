@@ -1800,10 +1800,6 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
         "wardrobe_buy":
             _message("تم شراء القطعة وإضافتها إلى خزانتك.")
             ApiClient.fetch_character_wardrobe()
-        "appearance_save":
-            if _phone_page == "الخزانة والملابس":
-                _message("تم تجهيز القطعة وحفظ المظهر على الخادم.")
-                ApiClient.fetch_character_wardrobe()
         "friends":
             _render_friend_list(payload)
         "blocked_friends":
@@ -1937,10 +1933,14 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
                 # Existing characters, including interrupted tutorials, resume at the lobby.
                 _show_player_lobby()
         "appearance_save":
-            _appearance_setup_required = false
-            _active_character_appearance = {"gender":_gender,"skin_tone":_skin,"hair_style":_hair,"hair_color":_hair_color,"outfit":_outfit.duplicate(true)}
-            _active_character_profile["display_name"] = str(_active_character_profile.get("display_name", GameCore.profile.get("name", "شخصيتي")))
-            _show_player_lobby()
+            if _phone_page == "الخزانة والملابس":
+                _message("تم تجهيز القطعة وحفظ المظهر على الخادم.")
+                ApiClient.fetch_character_wardrobe()
+            else:
+                _appearance_setup_required = false
+                _active_character_appearance = {"gender":_gender,"skin_tone":_skin,"hair_style":_hair,"hair_color":_hair_color,"outfit":_outfit.duplicate(true)}
+                _active_character_profile["display_name"] = str(_active_character_profile.get("display_name", GameCore.profile.get("name", "شخصيتي")))
+                _show_player_lobby()
         "v23_training_exam":
             _show_v23_training_exam(payload)
         "v27_faction_roster":
