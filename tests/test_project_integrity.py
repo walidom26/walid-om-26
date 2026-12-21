@@ -820,4 +820,7 @@ wardrobe_factory = (ROOT / "scripts/charactercreator_asset_factory.gd").read_tex
 require('"jacket_02"' in wardrobe_factory and '"urban_jacket_04"' in wardrobe_factory and
         '"jeans_01", "cargo_pants_02"' in wardrobe_factory,
         "purchased clothing identifiers resolve to real skinned CC0 garment assets")
+require("func _tint_garment" in wardrobe_factory and
+        'Color("#47352b")' in wardrobe_factory and 'Color("#24272b")' in wardrobe_factory,
+        "premium clothing variants preserve the skinned mesh and receive distinct PBR material tints")
 print("V98 server-authoritative wardrobe contracts passed.")
