@@ -34,7 +34,7 @@ static func apply_outfit(
 
     var top_ids: Array[String] = []
     match top_choice:
-        "street_jacket", "jacket":
+        "street_jacket", "jacket", "jacket_02":
             top_ids = ["shirt", "jacket"]
         "vest":
             # No vest GLB exists in this CC0 pack; never substitute a jacket
@@ -44,7 +44,7 @@ static func apply_outfit(
             top_ids = ["hoodie"]
         "dress":
             top_ids = ["dress"]
-        "trenchcoat":
+        "trenchcoat", "urban_jacket_04":
             top_ids = ["shirt", "trenchcoat"]
         "tshirt", "t-shirt":
             top_ids = ["tshirt"]
@@ -58,6 +58,8 @@ static func apply_outfit(
                 bottom_id = "shorts"
             "skirt":
                 bottom_id = "skirt"
+            "denim", "jeans_01", "cargo_pants_02":
+                bottom_id = "jeans"
             _:
                 # The imported pack has jeans, shorts and a skirt, but no
                 # cargo or formal trousers. Use the real jeans asset as fallback.
