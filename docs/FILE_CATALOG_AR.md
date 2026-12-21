@@ -2,7 +2,7 @@
 
 هذا الفهرس يحصر جميع الملفات الموجودة حالياً في `docs/` ويصنفها حسب الموضوع. لم تُنقل الملفات أو تُحذف؛ الهدف تسهيل الوصول مع الحفاظ على مراجع Godot والروابط القديمة. تقارير الإصدارات القديمة قد لا تصف الحالة الحالية.
 
-## البدء والبنية (17)
+## البدء والبنية (18)
 
 - [ARCHITECTURE_AR.md](./ARCHITECTURE_AR.md)
 - [ARCHITECTURE_V31_REAL_SERVER_AR.md](./ARCHITECTURE_V31_REAL_SERVER_AR.md)
@@ -20,6 +20,7 @@
 - [REALISM_STANDARD_V98_AR.md](./REALISM_STANDARD_V98_AR.md)
 - [ROADMAP_AR.md](./ROADMAP_AR.md)
 - [ROOT_CLEANUP_AUDIT_AR.md](./ROOT_CLEANUP_AUDIT_AR.md)
+- [ROOT_DOCUMENTS_INDEX_AR.md](./ROOT_DOCUMENTS_INDEX_AR.md)
 - [START_HERE_AR.md](./START_HERE_AR.md)
 
 ## البناء والنشر والجاهزية (19)
@@ -265,4 +266,4 @@
 
 ---
 
-**إجمالي الملفات المفهرسة:** 234. تم إدراج كل ملف مرة واحدة فقط.
+**إجمالي الملفات المفهرسة:** 235. تم إدراج كل ملف مرة واحدة فقط.
