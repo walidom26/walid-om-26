@@ -22,6 +22,8 @@ def test_map_tap_snaps_destination_to_the_nearest_road_and_builds_route():
     assert "GPS_MAX_SNAP_DISTANCE := 250.0" in source
     assert "requested_position.distance_to(snapped_position) > GPS_MAX_SNAP_DISTANCE" in source
     assert "_road_graph.get_point_path(start_id, end_id)" in source
+    assert "GPS_MAX_START_SNAP_DISTANCE := 250.0" in source
+    assert "_player_position.distance_to(_road_graph.get_point_position(start_id)) > GPS_MAX_START_SNAP_DISTANCE" in source
     assert "_gps_route_reachable = true" in source
 
 
