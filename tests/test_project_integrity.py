@@ -810,6 +810,9 @@ wardrobe_main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
 require(len(clothing_venues) == 4 and '"wardrobe_store"' in wardrobe_main and
         "open_wardrobe_app" in wardrobe_ui,
         "four physical clothing shop entrances open the live wardrobe screen")
+require('"appearance_clinic"' in wardrobe_main and '"barber_shop"' in wardrobe_main and
+        "open_appearance_service_app" in wardrobe_ui,
+        "beauty clinic and barber interaction actions open their dedicated service screens")
 wardrobe_factory = (ROOT / "scripts/charactercreator_asset_factory.gd").read_text(encoding="utf-8")
 require('"jacket_02"' in wardrobe_factory and '"urban_jacket_04"' in wardrobe_factory and
         '"jeans_01", "cargo_pants_02"' in wardrobe_factory,
