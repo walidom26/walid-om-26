@@ -431,6 +431,7 @@ func _create_city_entry_markers() -> void:
             continue
         var venue_id := str(record.get("id", ""))
         var role := str(record.get("role", ""))
+        var category := str(record.get("category", ""))
         var title := str(record.get("name_ar", venue_id))
         if venue_id.is_empty() or role.is_empty():
             continue
@@ -442,9 +443,11 @@ func _create_city_entry_markers() -> void:
             color = Color("#42C7FF")
         elif role in ["Police", "Mountain Military", "Republican Guard", "Hospital", "EMS"]:
             color = Color("#54D6A0")
-        var marker := _create_city_marker("CityEntry_" + venue_id, "دخول • " + title,
-            "landmark_entry", entry, {"name":title,"role":role,"position":entry,"venue_id":venue_id},
-            color, "E", false, 4.8)
+        var venue_action := "wardrobe_store" if category == "clothing_shop" else "landmark_entry"
+        var marker_prefix := "تسوق • " if category == "clothing_shop" else "دخول • "
+        var marker := _create_city_marker("CityEntry_" + venue_id, marker_prefix + title,
+            venue_action, entry, {"name":title,"role":role,"position":entry,"venue_id":venue_id,"category":category},
+            color, "E" if category != "clothing_shop" else "W", false, 4.8)
         if is_instance_valid(marker):
             marker.add_to_group("wise_city_entry_markers")
     var civic_entries: Array[Dictionary] = [
@@ -554,6 +557,12 @@ func _build_gang_territory_zones() -> void:
             zone.set("zone_id", StringName("gang_turf_" + key))
 
 func _on_interaction_zone_activated(zone_id: StringName, action_key: StringName, payload: Dictionary) -> void:
+    if action_key == &"wardrobe_store":
+        if is_instance_valid(player_experience_ui):
+            player_experience_ui.call("open_wardrobe_app")
+        else:
+            _set_status("واجهة متجر الملابس غير جاهزة حالياً.")
+        return
     if action_key == &"landmark_entry":
         var target_position: Vector3 = payload.get("position", Vector3.ZERO)
         _request_enter_landmark(str(payload.get("name", "المبنى")), str(payload.get("role", "")), target_position)
