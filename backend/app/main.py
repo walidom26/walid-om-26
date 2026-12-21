@@ -2883,16 +2883,16 @@ async def send_chat_message(data: ChatIn, account: Account = Depends(current_acc
             if destination:
                 await live_world.send(destination[1], event)
         elif channel == "faction":
-            permitted = set(db.scalars(select(FactionMembership.account_id).where(FactionMembership.faction_id == membership.faction_id)).all())
+            permitted = set(db.scalars(select(FactionMembership.account_id).join(Account, Account.id == FactionMembership.account_id).where(FactionMembership.faction_id == membership.faction_id, Account.server_id == account.server_id)).all())
             await live_world.broadcast(room, account.id, event, predicate=lambda aid, _entry: aid in permitted)
         elif channel == "gang":
             permitted = set(db.scalars(text("SELECT m.account_id FROM v24_gang_members m JOIN accounts a ON a.id=m.account_id WHERE m.gang_id=:gid AND m.active=TRUE AND a.server_id=:sid"), {"gid":int(gang["gang_id"]), "sid":account.server_id}).all())
             await live_world.broadcast(room, account.id, event, predicate=lambda aid, _entry: aid in permitted)
         elif channel == "emergency":
-            permitted = set(db.scalars(select(FactionMembership.account_id).where(FactionMembership.faction_id.in_(["police","army","ems","republican_guard"]))).all())
+            permitted = set(db.scalars(select(FactionMembership.account_id).join(Account, Account.id == FactionMembership.account_id).where(FactionMembership.faction_id.in_(["police","army","ems","republican_guard"]), Account.server_id == account.server_id)).all())
             await live_world.broadcast(room, account.id, event, predicate=lambda aid, _entry: aid in permitted)
         elif channel == "staff":
-            permitted = set(db.scalars(select(Account.id).where(Account.role.in_(["helper","moderator","admin","administrator","senior_admin","head_admin","owner"]))).all())
+            permitted = set(db.scalars(select(Account.id).where(Account.server_id == account.server_id, Account.role.in_(["helper","moderator","admin","administrator","senior_admin","head_admin","owner"]))).all())
             await live_world.broadcast(room, account.id, event, predicate=lambda aid, _entry: aid in permitted)
         else:
             await live_world.broadcast_server(account.server_id, event)
