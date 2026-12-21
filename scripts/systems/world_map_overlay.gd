@@ -8,6 +8,7 @@ const MAP_MARGIN := 10.0
 const HEADER_HEIGHT := 23.0
 const GPS_RECALCULATE_DISTANCE := 8.0
 const GPS_ARRIVAL_DISTANCE := 8.0
+const GPS_MAX_SNAP_DISTANCE := 250.0
 
 signal gps_destination_changed(active: bool, destination: Vector3, road_distance_m: float)
 
@@ -166,7 +167,10 @@ func _set_gps_destination_from_map(local_position: Vector2, rect: Rect2) -> void
     var destination_id := _road_graph.get_closest_point(requested_position)
     if destination_id <= 0:
         return
-    _gps_destination = _road_graph.get_point_position(destination_id)
+    var snapped_position := _road_graph.get_point_position(destination_id)
+    if requested_position.distance_to(snapped_position) > GPS_MAX_SNAP_DISTANCE:
+        return
+    _gps_destination = snapped_position
     _gps_active = true
     _last_route_origin = Vector3(INF, INF, INF)
     _rebuild_gps_route()
@@ -180,6 +184,7 @@ func _rebuild_gps_route() -> void:
     _gps_route_reachable = false
     if not _gps_active or _road_graph.get_point_count() <= 0:
         return
+    _last_route_origin = _player_position
     var start_id := _road_graph.get_closest_point(_player_position)
     var end_id := _road_graph.get_closest_point(_gps_destination)
     if start_id <= 0 or end_id <= 0:
