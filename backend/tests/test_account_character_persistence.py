@@ -35,6 +35,23 @@ def test_registration_login_profile_and_character_appearance_persist():
             "shoes": "sneakers_black_01",
         },
     }
+    # A client cannot equip an item merely by guessing an asset identifier.
+    rejected_unowned = client.put(
+        "/character/appearance",
+        json={**appearance_payload, "outfit": {"top": "urban_jacket_04"}},
+        headers=first_headers,
+    )
+    assert rejected_unowned.status_code == 403, rejected_unowned.text
+    for item_id in ("urban_jacket_04", "cargo_pants_02", "sneakers_black_01"):
+        purchase = client.post(
+            "/character/wardrobe/buy", json={"item_id": item_id}, headers=first_headers
+        )
+        assert purchase.status_code == 200, purchase.text
+    duplicate = client.post(
+        "/character/wardrobe/buy", json={"item_id": "urban_jacket_04"}, headers=first_headers
+    )
+    assert duplicate.status_code == 409, duplicate.text
+
     saved = client.put("/character/appearance", json=appearance_payload, headers=first_headers)
     assert saved.status_code == 200, saved.text
     assert saved.json()["appearance"] == appearance_payload
