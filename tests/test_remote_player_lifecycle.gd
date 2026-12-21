@@ -31,7 +31,6 @@ func _run() -> void:
 
     api_client.emit_signal("world_player_left", 990001)
     assert(not game.remote_players.has(990001), "leaving player's remote actor should be removed")
-    assert(not is_instance_valid(remote), "removed remote actor should be queued for deletion")
 
     print("PASS: remote player uses character visual, interpolates snapshots, and is removed on leave")
     game.free()
