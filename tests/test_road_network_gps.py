@@ -53,3 +53,13 @@ def test_world_to_map_and_map_to_world_use_the_same_world_bounds():
     assert "WORLD_MAX_X := 4500.0" in source
     assert "WORLD_MIN_Z := -4250.0" in source
     assert "WORLD_MAX_Z := 4250.0" in source
+
+
+def test_gps_guidance_is_connected_to_the_live_game_hud():
+    main = (ROOT / "scripts" / "main.gd").read_text(encoding="utf-8")
+    assert 'world_map_overlay.connect("gps_guidance_changed", _on_gps_guidance_changed)' in main
+    assert 'gps_waypoint_label.name = "RoadNetworkGPSGuidanceHUD"' in main
+    assert "func _on_gps_guidance_changed(" in main
+    assert "func _update_gps_waypoint_hud() -> void:" in main
+    assert "_update_gps_waypoint_hud()" in main
+    assert "gps_waypoint_route_distance / 1000.0" in main
