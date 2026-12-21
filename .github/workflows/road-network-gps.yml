@@ -1,0 +1,32 @@
+name: Road Network GPS
+
+on:
+  pull_request:
+    paths:
+      - "scripts/systems/world_map_overlay.gd"
+      - "tests/test_road_network_gps.py"
+      - ".github/workflows/road-network-gps.yml"
+      - "docs/CHANGELOG_V97_ROAD_NETWORK_GPS_AR.md"
+  push:
+    branches: [main]
+    paths:
+      - "scripts/systems/world_map_overlay.gd"
+      - "tests/test_road_network_gps.py"
+      - ".github/workflows/road-network-gps.yml"
+      - "docs/CHANGELOG_V97_ROAD_NETWORK_GPS_AR.md"
+
+permissions:
+  contents: read
+
+jobs:
+  gps-source-contract:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pytest
+        run: python -m pip install --disable-pip-version-check pytest
+      - name: Validate road-network GPS contracts
+        run: python -m pytest -q tests/test_road_network_gps.py
