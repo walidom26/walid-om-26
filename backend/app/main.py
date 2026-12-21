@@ -2563,8 +2563,6 @@ WARDROBE_CATALOG = {
     "skirt": ("تنورة", "bottom", 0, "starter"),
     "sneakers": ("أحذية يومية", "shoes", 0, "starter"),
     "boots": ("أحذية طويلة", "shoes", 0, "starter"),
-    "cap_basic": ("قبعة يومية", "hat", 0, "starter"),
-    "glasses_basic": ("نظارات شفافة", "accessory", 0, "starter"),
     "jacket_02": ("سترة جلدية", "top", 450, "urban"),
     "jeans_01": ("جينز داكن", "bottom", 350, "urban"),
     "sneakers_03": ("حذاء رياضي فاخر", "shoes", 300, "urban"),
