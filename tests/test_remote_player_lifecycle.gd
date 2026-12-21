@@ -4,9 +4,8 @@ func _initialize() -> void:
     call_deferred("_run")
 
 func _run() -> void:
-    # Instantiate the real main scene without adding it to the SceneTree.
-    # Adding it would execute the full 76.5 km² world _ready() build, which
-    # this focused remote-player lifecycle test does not need.
+    # Keep this test isolated: adding the main scene to the tree would build
+    # the complete 76.5 km² world and is unrelated to remote-player lifecycle.
     var packed := load("res://scenes/main.tscn") as PackedScene
     assert(packed != null, "main scene should load")
     var game := packed.instantiate()
@@ -14,11 +13,6 @@ func _run() -> void:
 
     var pedestrians := game.find_children("CityPedestrian_*", "CharacterBody3D", true, false)
     assert(pedestrians.is_empty(), "uninitialized main scene must not contain preplaced AI pedestrians")
-
-    var api_client: Node = root.get_node("ApiClient")
-    var on_player_left := Callable(game, "_on_world_player_left")
-    if not api_client.world_player_left.is_connected(on_player_left):
-        api_client.world_player_left.connect(on_player_left)
 
     game.call("_on_live_player_update", 990001, Vector3(3.0, 0.0, 4.0), 0.5)
     var remote_players: Dictionary = game.get("remote_players")
@@ -31,7 +25,9 @@ func _run() -> void:
     assert(remote.global_position.x > 3.0 and remote.global_position.x < 4.0,
         "remote position should interpolate toward the latest snapshot")
 
-    api_client.emit_signal("world_player_left", 990001)
+    # Exercise the actual leave handler directly instead of depending on an
+    # autoload signal in a headless --script SceneTree fixture.
+    game.call("_on_world_player_left", 990001)
     assert(not remote_players.has(990001), "leaving player's remote actor should be removed")
 
     print("PASS: remote player uses character visual, interpolates snapshots, and is removed on leave")
