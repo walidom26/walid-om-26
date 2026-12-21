@@ -12,7 +12,7 @@ config/icon="res://assets/ui/wise_city_app_icon.svg"
 boot_splash/image="res://assets/ui/icon.png"
 boot_splash/fullsize=false
 boot_splash/bg_color=Color(0.025, 0.055, 0.09, 1)
-config/description="WISE CITY RP — Arabic-first original open-world multiplayer roleplay project with persistent accounts, factions, vehicles, city systems and a server-authoritative backend. Original independent project; no OneState assets or source."
+config/description="WISE CITY RP V63 — Arabic-first original open-world multiplayer roleplay project with persistent accounts, factions, vehicles, city systems and a server-authoritative backend. Original independent project; no OneState assets or source."
 run/main_scene="res://scenes/bootstrap.tscn"
 config/features=PackedStringArray("4.7")
 
