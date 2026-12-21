@@ -5953,7 +5953,7 @@ func _update_remote_players(delta: float) -> void:
         if not is_instance_valid(remote):
             remote_players.erase(account_id)
             continue
-        var target: Vector3 = remote.get_meta("remote_target_position", remote.global_position)
+        var target: Vector3 = remote.get_meta("remote_target_position", remote.position)
         var heading := float(remote.get_meta("remote_target_heading", remote.rotation.y))
         var error_distance := remote.position.distance_to(target)
         if error_distance > 18.0:
