@@ -967,6 +967,13 @@ func open_wardrobe_app() -> void:
     _root.visible = true
     _open_phone_app("wardrobe")
 
+func open_appearance_service_app(app_key: String) -> void:
+    if app_key not in ["barber", "beauty_clinic"] or not _is_entered or ApiClient.access_token.is_empty():
+        _message("سجّل الدخول أولاً لاستخدام خدمات المظهر.")
+        return
+    _root.visible = true
+    _open_phone_app(app_key)
+
 func _show_phone() -> void:
     _clear()
     _phone_page = "الرئيسية"
