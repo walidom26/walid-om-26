@@ -277,7 +277,8 @@ assert color_service.status_code == 200 and color_service.json()["price"] == 300
 clinic_service = client.post('/character/appearance/service', headers={"Authorization":"Bearer "+player_token},
                              json={"service_type":"skin_tone","selection":"dark"})
 assert clinic_service.status_code == 200 and clinic_service.json()["price"] == 400, clinic_service.text
-assert client.get('/character/appearance', headers={"Authorization":"Bearer "+player_token}).json()['hair_style'] == 'curly'
+saved_service_appearance = client.get('/character/appearance', headers={"Authorization":"Bearer "+player_token}).json()
+assert saved_service_appearance['hair_style'] == 'short' and saved_service_appearance['hair_color'] == 'blonde' and saved_service_appearance['skin_tone'] == 'dark'
 with SessionLocal() as db:
     player_profile = db.scalar(select(Profile).where(Profile.account_id == player_id)); player_profile.bank = 5000000
     player_profile.cash = 100000
