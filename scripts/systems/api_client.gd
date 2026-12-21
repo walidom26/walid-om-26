@@ -675,6 +675,17 @@ func cancel_auction(listing_id: int) -> Error:
 func fetch_character_appearance() -> Error:
     return _send("appearance_fetch", "/character/appearance", HTTPClient.METHOD_GET, {}, true)
 
+func fetch_character_wardrobe_catalog() -> Error:
+    return _send("wardrobe_catalog", "/character/wardrobe/catalog", HTTPClient.METHOD_GET, {}, true)
+
+func fetch_character_wardrobe() -> Error:
+    return _send("wardrobe_owned", "/character/wardrobe", HTTPClient.METHOD_GET, {}, true)
+
+func buy_character_wardrobe_item(item_id: String) -> Error:
+    if item_id.strip_edges().is_empty() or item_id.length() > 48:
+        return ERR_INVALID_PARAMETER
+    return _send("wardrobe_buy", "/character/wardrobe/buy", HTTPClient.METHOD_POST, {"item_id":item_id}, true)
+
 func save_character_appearance(gender: String, skin_tone: String, hair_style: String, hair_color: String, outfit: Dictionary) -> Error:
     return _send("appearance_save", "/character/appearance", HTTPClient.METHOD_PUT, {"gender":gender,"skin_tone":skin_tone,"hair_style":hair_style,"hair_color":hair_color,"outfit":outfit}, true)
 
