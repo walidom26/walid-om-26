@@ -12,6 +12,7 @@ const GPS_MAX_SNAP_DISTANCE := 250.0
 const GPS_MAX_START_SNAP_DISTANCE := 250.0
 
 signal gps_destination_changed(active: bool, destination: Vector3, road_distance_m: float)
+signal gps_guidance_changed(active: bool, next_position: Vector3, destination: Vector3, road_distance_m: float, reachable: bool)
 
 var _world_roads: Array[Dictionary] = []
 var _world_regions: Array[Dictionary] = []
@@ -126,6 +127,7 @@ func clear_gps_destination() -> void:
     _gps_route_reachable = false
     _last_route_origin = Vector3(INF, INF, INF)
     gps_destination_changed.emit(false, Vector3.ZERO, 0.0)
+    gps_guidance_changed.emit(false, Vector3.ZERO, Vector3.ZERO, 0.0, false)
     queue_redraw()
 
 
@@ -184,16 +186,20 @@ func _rebuild_gps_route() -> void:
     _gps_route_length = 0.0
     _gps_route_reachable = false
     if not _gps_active or _road_graph.get_point_count() <= 0:
+        _emit_gps_guidance()
         return
     _last_route_origin = _player_position
     var start_id := _road_graph.get_closest_point(_player_position)
     var end_id := _road_graph.get_closest_point(_gps_destination)
     if start_id <= 0 or end_id <= 0:
+        _emit_gps_guidance()
         return
     if _player_position.distance_to(_road_graph.get_point_position(start_id)) > GPS_MAX_START_SNAP_DISTANCE:
+        _emit_gps_guidance()
         return
     var path := _road_graph.get_point_path(start_id, end_id)
     if path.is_empty():
+        _emit_gps_guidance()
         return
     for route_position in path:
         _gps_route_points.append(route_position)
@@ -203,6 +209,17 @@ func _rebuild_gps_route() -> void:
     _gps_route_length += path[path.size() - 1].distance_to(_gps_destination)
     _gps_route_reachable = true
     _last_route_origin = _player_position
+    _emit_gps_guidance()
+
+
+func _emit_gps_guidance() -> void:
+    if not _gps_active:
+        gps_guidance_changed.emit(false, Vector3.ZERO, Vector3.ZERO, 0.0, false)
+        return
+    var next_position := _gps_destination
+    if _gps_route_points.size() > 1:
+        next_position = _gps_route_points[1]
+    gps_guidance_changed.emit(true, next_position, _gps_destination, _gps_route_length, _gps_route_reachable)
 
 
 func _map_to_world(point: Vector2, rect: Rect2) -> Vector3:
