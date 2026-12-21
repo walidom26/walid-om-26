@@ -1007,7 +1007,8 @@ func _show_phone() -> void:
         ["↗", "المكالمات", "calls"], ["◇", "سوق اللاعبين", "market"],
         ["▱", "المزادات", "auctions"], ["⚑", "البلاغات", "reports"],
         ["⚙", "الإعدادات", "settings"], ["●", "الإشعارات", "notifications"],
-        ["♜", "الخزانة والملابس", "wardrobe"]
+        ["♜", "الخزانة والملابس", "wardrobe"], ["✂", "الحلاق", "barber"],
+        ["✧", "عيادة التجميل", "beauty_clinic"]
     ]
     for app_data in apps:
         _phone_app_button(str(app_data[0]), str(app_data[1]), str(app_data[2]))
@@ -1020,7 +1021,7 @@ func _show_phone() -> void:
 
 func _open_phone_app(app: String) -> void:
     _clear()
-    var names := {"contacts":"جهات الاتصال","messages":"الرسائل","calls":"المكالمات","emergency":"الطوارئ 911","map":"الخرائط","bank":"البنك","jobs":"الوظائف","factions":"الفصائل","properties":"العقارات","vehicles":"المركبات","civic":"الهوية والتراخيص","market":"سوق اللاعبين","auctions":"المزادات","reports":"البلاغات","settings":"الإعدادات","notifications":"الإشعارات","wardrobe":"الخزانة والملابس"}
+    var names := {"contacts":"جهات الاتصال","messages":"الرسائل","calls":"المكالمات","emergency":"الطوارئ 911","map":"الخرائط","bank":"البنك","jobs":"الوظائف","factions":"الفصائل","properties":"العقارات","vehicles":"المركبات","civic":"الهوية والتراخيص","market":"سوق اللاعبين","auctions":"المزادات","reports":"البلاغات","settings":"الإعدادات","notifications":"الإشعارات","wardrobe":"الخزانة والملابس","barber":"الحلاق","beauty_clinic":"عيادة التجميل"}
     _phone_page = str(names.get(app, "الهاتف"))
     _phone_header(_phone_page, "خدمات آمنة مرتبطة بحسابك في خادم المدينة.")
     match app:
@@ -1028,6 +1029,19 @@ func _open_phone_app(app: String) -> void:
             var wardrobe_error := ApiClient.fetch_character_wardrobe()
             if wardrobe_error != OK:
                 _message("تعذر تحميل الخزانة: " + str(wardrobe_error))
+        "barber":
+            _add_appearance_service_control("hair_style", "اختيار قصة الشعر", [
+                ["قصير — 150", "short"], ["طويل — 250", "long"], ["مجعد — 300", "curly"],
+                ["عسكري — 120", "buzz"], ["حليق — 100", "bald"]
+            ])
+        "beauty_clinic":
+            _add_appearance_service_control("hair_color", "لون الشعر", [
+                ["أسود — 100", "black"], ["بني — 150", "brown"], ["أشقر — 300", "blonde"],
+                ["أحمر — 250", "red"], ["رمادي — 180", "gray"]
+            ])
+            _add_appearance_service_control("skin_tone", "درجة لون البشرة", [
+                ["فاتح — 400", "light"], ["متوسط — 400", "medium"], ["داكن — 400", "dark"]
+            ])
         "contacts":
             _button("الأصدقاء والطلبات الواردة", func():
                 var e := ApiClient.fetch_friends()
@@ -1683,6 +1697,44 @@ func _open_friend_message(account_id: int, display_name: String) -> void:
     _button("العودة إلى الأصدقاء", func(): ApiClient.fetch_friends())
 
 
+func _add_appearance_service_control(service_type: String, title_text: String, choices: Array) -> void:
+    var panel := PanelContainer.new()
+    panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    panel.add_theme_stylebox_override("panel", _phone_panel_style(GOLD))
+    _body.add_child(panel)
+    var stack := VBoxContainer.new()
+    stack.add_theme_constant_override("separation", 8)
+    panel.add_child(stack)
+    var title := Label.new()
+    title.text = title_text
+    title.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+    title.add_theme_color_override("font_color", INK)
+    stack.add_child(title)
+    var select := OptionButton.new()
+    select.custom_minimum_size.y = 44
+    var selected_index := 0
+    var current_value := str(_active_character_appearance.get(service_type, ""))
+    for entry in choices:
+        select.add_item(str(entry[0]))
+        select.set_item_metadata(select.item_count - 1, str(entry[1]))
+        if str(entry[1]) == current_value:
+            selected_index = select.item_count - 1
+    select.select(selected_index)
+    stack.add_child(select)
+    var action := Button.new()
+    action.text = "تأكيد الخدمة والدفع من المحفظة"
+    action.custom_minimum_size.y = 48
+    action.add_theme_stylebox_override("normal", _phone_panel_style(GOLD))
+    action.add_theme_color_override("font_color", INK)
+    action.pressed.connect(func():
+        var selected := str(select.get_item_metadata(select.selected))
+        var request_error := ApiClient.purchase_appearance_service(service_type, selected)
+        if request_error != OK:
+            _message("تعذر طلب الخدمة: " + str(request_error))
+    )
+    stack.add_child(action)
+
+
 func _render_character_wardrobe(payload: Dictionary) -> void:
     var catalog: Array = payload.get("catalog", [])
     var owned_rows: Array = payload.get("items", [])
@@ -1802,6 +1854,14 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
         "wardrobe_buy":
             _message("تم شراء القطعة وإضافتها إلى خزانتك.")
             ApiClient.fetch_character_wardrobe()
+        "appearance_service":
+            _active_character_appearance = payload.get("appearance", {}).duplicate(true)
+            _gender = str(_active_character_appearance.get("gender", _gender))
+            _skin = str(_active_character_appearance.get("skin_tone", _skin))
+            _hair = str(_active_character_appearance.get("hair_style", _hair))
+            _hair_color = str(_active_character_appearance.get("hair_color", _hair_color))
+            appearance_ready.emit(_active_character_appearance.duplicate(true))
+            _message("تم تنفيذ خدمة المظهر وخصم %s من محفظتك." % _format_currency(int(payload.get("price", 0))))
         "friends":
             _render_friend_list(payload)
         "blocked_friends":
@@ -1936,6 +1996,8 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
                 _show_player_lobby()
         "appearance_save":
             if _phone_page == "الخزانة والملابس":
+                _active_character_appearance = payload.get("appearance", {}).duplicate(true)
+                appearance_ready.emit(_active_character_appearance.duplicate(true))
                 _message("تم تجهيز القطعة وحفظ المظهر على الخادم.")
                 ApiClient.fetch_character_wardrobe()
             else:
