@@ -1521,7 +1521,7 @@ func _fetch_nearby_for_quick_action(action_key: String) -> void:
         _set_status("يجب تسجيل الدخول أولاً.")
         return
     pending_quick_action = action_key
-    var request_error := ApiClient.fetch_nearby_players(12.0)
+    var request_error: Error = ApiClient.fetch_nearby_players(12.0)
     if request_error != OK:
         pending_quick_action = ""
         _set_status("تعذر تحميل اللاعبين القريبين: " + error_string(request_error))
@@ -6738,7 +6738,7 @@ func _show_army_roster(payload: Dictionary) -> void:
         for action_name in ["promote", "demote", "reprimand", "expel"]:
             var action_button := Button.new()
             action_button.text = {"promote":"ترقية","demote":"تخفيض","reprimand":"إنذار","expel":"فصل"}[action_name]
-            var captured_action := action_name
+            var captured_action: String = str(action_name)
             action_button.pressed.connect(func():
                 var err: Error = ApiClient.manage_v42_faction_member(captured_action, account_id, "قرار قيادة موثق من لوحة الجيش")
                 if err != OK: _set_status("تعذر تنفيذ الإجراء: " + str(err))
