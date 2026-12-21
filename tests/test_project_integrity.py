@@ -792,6 +792,14 @@ require("_appearance_leave_authorized" in wardrobe_backend and
 require("func fetch_character_wardrobe()" in wardrobe_api and
         "func buy_character_wardrobe_item(item_id: String)" in wardrobe_api,
         "Godot API exposes the persistent wardrobe and purchase endpoints")
+require('"/character/appearance/service"' in wardrobe_backend and
+        "APPEARANCE_SERVICE_CATALOG" in wardrobe_backend and
+        "kind=\"appearance_service\"" in wardrobe_backend,
+        "barber and beauty clinic services use server-side prices and wallet ledger entries")
+require("func purchase_appearance_service(service_type: String, selection: String)" in wardrobe_api and
+        '"barber":"الحلاق"' in wardrobe_ui and '"beauty_clinic":"عيادة التجميل"' in wardrobe_ui and
+        "appearance_ready.emit(_active_character_appearance.duplicate(true))" in wardrobe_ui,
+        "barber and beauty clinic screens charge the wallet and refresh the live player appearance")
 require('"wardrobe":"الخزانة والملابس"' in wardrobe_ui and
         "func _render_character_wardrobe(payload: Dictionary)" in wardrobe_ui and
         "ApiClient.buy_character_wardrobe_item(item_id)" in wardrobe_ui,
