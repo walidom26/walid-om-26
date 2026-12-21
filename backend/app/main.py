@@ -827,6 +827,9 @@ class BusinessBuyIn(BaseModel): business_id: str = Field(min_length=2, max_lengt
 class FurnitureIn(BaseModel): item_id: str = Field(min_length=2, max_length=48); x: float = Field(ge=-100, le=100); y: float = Field(ge=-20, le=50); z: float = Field(ge=-100, le=100); rotation: float = Field(default=0, ge=-360, le=360)
 class AppearanceIn(BaseModel): gender: str = Field(pattern="^(male|female)$"); skin_tone: str = Field(pattern="^(light|medium|dark)$"); hair_style: str = Field(pattern="^(short|long|curly|buzz|bald)$"); hair_color: str = Field(pattern="^(black|brown|blonde|red|gray)$"); outfit: dict = Field(default_factory=dict)
 class WardrobePurchaseIn(BaseModel): item_id: str = Field(min_length=2, max_length=48)
+class AppearanceServiceIn(BaseModel):
+    service_type: str = Field(pattern="^(hair_style|hair_color|skin_tone)$")
+    selection: str = Field(min_length=2, max_length=24)
 class OnboardingProgressIn(BaseModel): step: int = Field(ge=0, le=7); completed: bool = False
 class VehicleServiceIn(BaseModel): action: str = Field(pattern="^(repair|refuel)$")
 class UseItemIn(BaseModel): item_id: str = Field(min_length=2, max_length=40)
@@ -2574,6 +2577,11 @@ WARDROBE_MORPHOLOGY = {
     "body_type": {"slim", "average", "athletic", "curvy", "stocky"},
     "age_group": {"young", "adult", "mature", "senior"},
 }
+APPEARANCE_SERVICE_CATALOG = {
+    "hair_style": {"short": 150, "long": 250, "curly": 300, "buzz": 120, "bald": 100},
+    "hair_color": {"black": 100, "brown": 150, "blonde": 300, "red": 250, "gray": 180},
+    "skin_tone": {"light": 400, "medium": 400, "dark": 400},
+}
 FACTION_CATALOG = {"police", "army", "republican_guard", "ems", "government", "mechanic", "taxi", "media", "gang"}
 JOB_REWARDS = {"delivery_driver": (100, 180), "taxi_driver": (90, 160), "mechanic": (120, 220), "trucker": (180, 300), "farmer": (80, 140),
                "quick_delivery": (850, 850), "quick_mechanic": (1100, 1100), "quick_taxi": (700, 700)}
@@ -4135,6 +4143,46 @@ def buy_character_wardrobe_item(data: WardrobePurchaseIn, account: Account = Dep
     db.commit()
     return {"success": True, "item_id": data.item_id, "name": name, "slot": slot,
             "price": price, "cash": profile.cash}
+
+
+@app.post("/character/appearance/service")
+def purchase_appearance_service(data: AppearanceServiceIn, account: Account = Depends(current_account),
+                                db: Session = Depends(serialized_write_db_dep)):
+    if not _appearance_leave_authorized(db, account.id):
+        raise HTTPException(403, "Appearance services require approved faction leave")
+    service_options = APPEARANCE_SERVICE_CATALOG.get(data.service_type, {})
+    if data.selection not in service_options:
+        raise HTTPException(400, "Appearance service option is unavailable")
+    db.scalar(select(Account).where(Account.id == account.id).with_for_update())
+    profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
+    if not profile:
+        raise HTTPException(404, "Profile missing")
+    appearance = db.get(CharacterAppearance, account.id)
+    if appearance is None:
+        appearance = CharacterAppearance(account_id=account.id)
+        db.add(appearance)
+        db.flush()
+    current_value = getattr(appearance, data.service_type)
+    if current_value == data.selection:
+        raise HTTPException(409, "This appearance option is already selected")
+    price = int(service_options[data.selection])
+    if profile.cash < price:
+        raise HTTPException(400, "Insufficient cash")
+    profile.cash -= price
+    setattr(appearance, data.service_type, data.selection)
+    appearance.updated_at = datetime.now(timezone.utc)
+    db.add(WalletTransaction(account_id=account.id, amount=-price, kind="appearance_service",
+                             reason=f"appearance:{data.service_type}:{data.selection}"))
+    db.commit()
+    return {
+        "success": True, "service_type": data.service_type, "selection": data.selection,
+        "price": price, "cash": profile.cash,
+        "appearance": {
+            "gender": appearance.gender, "skin_tone": appearance.skin_tone,
+            "hair_style": appearance.hair_style, "hair_color": appearance.hair_color,
+            "outfit": json.loads(appearance.outfit_json or "{}"),
+        },
+    }
 
 
 @app.get("/character/appearance")
