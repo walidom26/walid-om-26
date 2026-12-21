@@ -21,6 +21,7 @@ def test_emergency_live_broadcast_is_scoped_to_sender_server():
     )[0]
     assert "join(Account, Account.id == FactionMembership.account_id)" in block
     assert "Account.server_id == account.server_id" in block
+    assert '"medical","ambulance"' in block
 
 
 def test_staff_live_broadcast_is_scoped_to_sender_server():
