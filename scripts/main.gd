@@ -102,6 +102,12 @@ var online_status_label: Label
 var online_jobs_container: VBoxContainer
 var online_job_status_label: Label
 var job_waypoint_label: Label
+var gps_waypoint_label: Label
+var gps_waypoint_active := false
+var gps_waypoint_reachable := false
+var gps_waypoint_next_position := Vector3.ZERO
+var gps_waypoint_destination := Vector3.ZERO
+var gps_waypoint_route_distance := 0.0
 var online_url_input: LineEdit
 var online_email_input: LineEdit
 var online_password_input: LineEdit
@@ -245,6 +251,7 @@ func _ready() -> void:
     world_map_overlay = WORLD_MAP_OVERLAY.new()
     world_map_overlay.name = "WorldMapOverlay"
     world_map_layer.add_child(world_map_overlay)
+    world_map_overlay.connect("gps_guidance_changed", _on_gps_guidance_changed)
     if is_instance_valid(world_expansion):
         var world_summary: Dictionary = world_expansion.call("get_world_summary")
         world_map_overlay.call("set_world_roads", world_summary.get("roads", []))
@@ -1104,6 +1111,16 @@ func _build_hud() -> void:
     job_waypoint_label.add_theme_color_override("font_color", Color("#8fe6ff"))
     job_waypoint_label.visible = false
     root.add_child(job_waypoint_label)
+
+    gps_waypoint_label = Label.new()
+    gps_waypoint_label.name = "RoadNetworkGPSGuidanceHUD"
+    gps_waypoint_label.position = Vector2(20, 162)
+    gps_waypoint_label.custom_minimum_size = Vector2(360, 30)
+    gps_waypoint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    gps_waypoint_label.add_theme_font_size_override("font_size", 13)
+    gps_waypoint_label.add_theme_color_override("font_color", Color("#f0c96a"))
+    gps_waypoint_label.visible = false
+    root.add_child(gps_waypoint_label)
 
     _button(root, "↑", Vector2(82, -184), Vector2(62, 56), "forward")
     _button(root, "↓", Vector2(82, -54), Vector2(62, 56), "back")
@@ -5737,6 +5754,34 @@ func _update_job_waypoint_hud() -> void:
     job_waypoint_label.visible = true
 
 
+func _on_gps_guidance_changed(active: bool, next_position: Vector3, destination: Vector3, road_distance_m: float, reachable: bool) -> void:
+    gps_waypoint_active = active
+    gps_waypoint_next_position = next_position
+    gps_waypoint_destination = destination
+    gps_waypoint_route_distance = road_distance_m
+    gps_waypoint_reachable = reachable
+    _update_gps_waypoint_hud()
+
+
+func _update_gps_waypoint_hud() -> void:
+    if not is_instance_valid(gps_waypoint_label):
+        return
+    if not gps_waypoint_active or not is_instance_valid(player):
+        gps_waypoint_label.visible = false
+        return
+    gps_waypoint_label.visible = true
+    if not gps_waypoint_reachable:
+        gps_waypoint_label.text = "GPS • لا يوجد مسار بري متصل إلى الوجهة"
+        return
+    var moving_actor: Node3D = vehicle if in_vehicle and is_instance_valid(vehicle) else player
+    var distance_to_turn := moving_actor.global_position.distance_to(gps_waypoint_next_position)
+    var direction := _job_waypoint_direction(moving_actor, gps_waypoint_next_position, distance_to_turn)
+    var arrival_text := " • وصلت" if moving_actor.global_position.distance_to(gps_waypoint_destination) <= 8.0 else ""
+    gps_waypoint_label.text = "%s GPS • %.0f م إلى المنعطف • %.1f كم إجمالي%s" % [
+        direction, distance_to_turn, gps_waypoint_route_distance / 1000.0, arrival_text
+    ]
+
+
 func _job_waypoint_direction(actor: Node3D, target_position: Vector3, distance: float) -> String:
     if distance <= 3.0:
         return "✓"
@@ -5758,6 +5803,7 @@ func _job_waypoint_direction(actor: Node3D, target_position: Vector3, distance: 
 
 func _process(delta: float) -> void:
     _update_job_waypoint_hud()
+    _update_gps_waypoint_hud()
     if is_instance_valid(world_map_overlay) and is_instance_valid(player):
         var map_target: Node3D = vehicle if in_vehicle and is_instance_valid(vehicle) else player
         world_map_overlay.call("set_player_state", map_target.global_position, map_target.rotation.y)
