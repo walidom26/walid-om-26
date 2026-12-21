@@ -563,6 +563,18 @@ func _on_interaction_zone_activated(zone_id: StringName, action_key: StringName,
         else:
             _set_status("واجهة متجر الملابس غير جاهزة حالياً.")
         return
+    if action_key == &"appearance_clinic":
+        if is_instance_valid(player_experience_ui):
+            player_experience_ui.call("open_appearance_service_app", "beauty_clinic")
+        else:
+            _set_status("واجهة عيادة التجميل غير جاهزة حالياً.")
+        return
+    if action_key == &"barber_shop":
+        if is_instance_valid(player_experience_ui):
+            player_experience_ui.call("open_appearance_service_app", "barber")
+        else:
+            _set_status("واجهة الحلاق غير جاهزة حالياً.")
+        return
     if action_key == &"landmark_entry":
         var target_position: Vector3 = payload.get("position", Vector3.ZERO)
         _request_enter_landmark(str(payload.get("name", "المبنى")), str(payload.get("role", "")), target_position)
