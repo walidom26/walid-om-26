@@ -265,6 +265,18 @@ assert client.post('/character/wardrobe/buy', headers={"Authorization":"Bearer "
                    json={"item_id":"jacket_02"}).status_code == 409
 assert client.get('/character/wardrobe', headers={"Authorization":"Bearer "+player_token}).status_code == 200
 assert client.put('/character/appearance', headers={"Authorization":"Bearer "+player_token}, json=appearance).status_code == 200
+# Barber and beauty clinic services are priced and debited by the server.
+hair_service = client.post('/character/appearance/service', headers={"Authorization":"Bearer "+player_token},
+                           json={"service_type":"hair_style","selection":"short"})
+assert hair_service.status_code == 200 and hair_service.json()["price"] == 150, hair_service.text
+assert client.post('/character/appearance/service', headers={"Authorization":"Bearer "+player_token},
+                   json={"service_type":"hair_style","selection":"short"}).status_code == 409
+color_service = client.post('/character/appearance/service', headers={"Authorization":"Bearer "+player_token},
+                            json={"service_type":"hair_color","selection":"blonde"})
+assert color_service.status_code == 200 and color_service.json()["price"] == 300, color_service.text
+clinic_service = client.post('/character/appearance/service', headers={"Authorization":"Bearer "+player_token},
+                             json={"service_type":"skin_tone","selection":"dark"})
+assert clinic_service.status_code == 200 and clinic_service.json()["price"] == 400, clinic_service.text
 assert client.get('/character/appearance', headers={"Authorization":"Bearer "+player_token}).json()['hair_style'] == 'curly'
 with SessionLocal() as db:
     player_profile = db.scalar(select(Profile).where(Profile.account_id == player_id)); player_profile.bank = 5000000
