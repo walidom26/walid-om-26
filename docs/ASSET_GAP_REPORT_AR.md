@@ -1,53 +1,55 @@
-# WISE CITY RP — Asset Gap Report (2026-12-03)
+# WISE CITY RP — تقرير فجوات الأصول والتحقق البصري
 
-Scope: recursive Git tree inspection of `asset-production-v1` (6,412 tracked paths, not counting ignored/untracked files). Counts below are structural counts, not proof of visual quality or in-game use. Godot `.import` sidecars are not counted as models.
+آخر تحديث: 2026-12-23
+النطاق: فرع V98 الخاص بالخزانة والمظهر، فوق دفعة الأنظمة V84–V89.
 
-## Verified asset footprint
+> لا يُعد وجود ملف GLB أو نجاح اختبار عقد المصدر دليلاً وحده على جودة الصورة أو نجاح العرض على Android. هذا التقرير يفصل بين الأصول الموجودة، والتكامل البرمجي، وما لم يجتز التحقق الفعلي بعد.
 
-| Category | Observed in repository | Assessment |
-|---|---:|---|
-| GLB files | 682 | Large inventory; still requires visual deduplication, import checks, LOD and mobile profiling |
-| Building models under `assets/models/buildings` | 5 GLB | Insufficient by itself for a varied multi-district city; other building packs exist in user_pack and need a visual/integration audit |
-| City prop models under `assets/models/props` | 22 GLB | Basic street furniture exists; many gameplay-specific props remain to be audited |
-| Character models under `assets/models/characters` | 4 GLB | Includes male/female base rigs and citizen model; not a complete diverse character roster |
-| Civilian people pack | 12 GLB | Useful NPC variety, but does not provide a full clothing customization system |
-| Dedicated clothing folder | 0 files | Missing: clothing/outfit meshes and modular wearable sets |
-| Dedicated animation folder before importer | 0 files | Missing: imported reusable animation library |
-| Interior furniture pack | 26 GLB | A starter set; faction-specific furnishing and complete room sets still need coverage |
-| PBR textures under `assets/textures/pbr` | 12 image maps | Four material families at three maps each; not enough for the whole city |
-| Audio | 4 files | Basic vehicle/world loops only; missing broad UI, footsteps, faction, traffic and environment coverage |
+## الأصول الموجودة والمثبتة في المستودع
 
-## New verified acquisition path
+| الفئة | الموجود الموثق | حالة الاعتماد |
+|---|---|---|
+| الشخصيات | جسم CharacterCreator CC0، هيكل عظمي 53 عظمة، وملفات استيراد موثقة | استيراد وربط يحتاجان اجتياز Godot CI |
+| الملابس | 14 قطعة في كتالوج CharacterCreator؛ تتضمن قطعاً أصلية ومصادر CC0 موثقة | نظام الخزانة والملكية موجود في V98؛ تنوع أزياء الفصائل ما زال غير مكتمل |
+| الشعر | 8 تسريحات موثقة في حزمة الشخصية | يلزم التحقق من كل خيار داخل مشهد اللعب |
+| الأنيميشن | 36 ملف GLB من KinemIQ CC0 (35 حركة + mannequin) مع SHA-256 وملف ترخيص | الاستيراد موجود؛ retargeting وربط حالات RP الكاملة ما زالا بوابة مستقلة |
+| المركبات | أسطول أصلي GLB وكتالوجات/حزم مركبات إضافية موثقة | لا يُحسب alias كمركبة جديدة؛ يلزم تدقيق كل مركبة للداخلية والأبواب والعجلات والتصادم والضرر وLOD |
+| العمارة | مبانٍ رئيسية وواجهات وحدات سكنية ومبانٍ مدنية/خدمية مرخصة | لا تزال تغطية الميناء والقاعدة العسكرية وبعض الأحياء والداخلية ناقصة |
+| PBR | أربع مجموعات موثقة: Asphalt012 وPavingStones138 وConcrete034 وGrass004، بثلاث خرائط لكل مجموعة | أساس جيد، لكنه لا يغطي كل الأسطح المطلوبة |
+| أثاث الشوارع | مصابيح، مطفأة حريق، أحواض نبات، حواجز خرسانية، صناديق خدمات وأصول أخرى | يلزم قياس التكرار والكثافة والأداء على Android |
+| الصوت | ملفات صوت أساسية موجودة | مكتبة الأصوات الشاملة ما زالت ناقصة |
 
-A pinned CC0 GLB animation pack from KinemIQ is now wired into the Android build workflow through `tools/fetch_cc0_animations.py`. The importer:
+## ما أُضيف في V98
 
-- downloads the exact v1.0 GLB archive;
-- verifies its SHA-256 digest before extraction;
-- rejects unsafe archive paths and malformed GLB files;
-- extracts only GLB/GLTF payloads;
-- writes a CC0 licence/provenance file and a per-file SHA-256 manifest.
+- خزانة دائمة مرتبطة بملكية خادمية وشراء بخصم مالي مسجل في WalletTransaction.
+- ربط قطع الملابس المستوردة بهيكل الشخصية الحالي بدلاً من إنشاء هيكل مستقل لكل قطعة.
+- واجهة عربية للخزانة، وربط متاجر الملابس الأربعة، والحلاق وعيادة التجميل.
+- حماية تغيير المظهر لأعضاء الفصائل باشتراط إجازة معتمدة وسارية.
+- اختبارات ملكية القطع، ومنع شراء القطعة مرتين، ومنع تجهيز قطعة غير مملوكة أو من خانة غير مطابقة.
+- هذه الأنظمة لا تعني أن جميع أزياء الشرطة والجيش والحرس والإسعاف والميكانيكي قد أُنتجت أو اعتُمدت بصرياً.
 
-The pack is 35 humanoid animations on one 66-bone skeleton, according to its source README. The animation files are acquired during CI build; they are not yet checked into Git LFS. The manifest deliberately marks gameplay binding as pending until the existing player and NPC rigs are tested against this skeleton.
+## قائمة العمل البصري المتبقية
 
-## Remaining asset work — required before visual sign-off
+1. **أزياء الفصائل والمهن:** إنتاج مجموعات منفصلة واقعية للشرطة، الجيش، الحرس الجمهوري، الإسعاف، الميكانيكي، الأمن والمدنيين؛ مع شعارات WISE CITY RP الأصلية، خامات قماش وخياطة وتجهيزات مناسبة، وربطها بقيود الزي الوظيفي.
+2. **الأنيميشن:** ربط idle/walk/run/sprint/turn/sit، دخول المركبة والخروج منها، الإصلاح والعلاج والتفتيش والتقييد والتحية والرقص بحالات اللعب الفعلية، مع اختبار الهيكل ومنع انزلاق القدمين.
+3. **المركبات:** استكمال مركبات الطوارئ الثقيلة والخدمات، والتحقق من المقصورة والمقاعد والأبواب والأضواء والعجلات والتصادم والتلف وLOD؛ لا تعتمد مركبة بمجرد ظهور جسمها الخارجي.
+4. **المباني والداخلية:** استكمال مباني الميناء والقاعدة العسكرية والمستودعات، والداخلية القابلة للاستخدام للمستشفى ومراكز الفصائل والمعارض والورش والمساكن.
+5. **مواد PBR:** إضافة خرائط متطابقة ومختبرة للأسفلت المتنوع وخطوط الطرق، الأرصفة، الحجر، الجص، الطوب، الزجاج، المعدن المطلي، الكروم، المطاط، الجلد، القماش، الخشب، البلاط والتربة والنباتات.
+6. **المدينة:** إشارات المرور واللوحات ومواقف الحافلات والمقاعد وسلال المهملات وأجهزة الدفع والحواجز ومعدات المتاجر والمكاتب والمستشفى والشرطة والجيش.
+7. **الصوت:** محركات بحسب الفئة، تبديل السرعات، احتكاك الإطارات بحسب السطح، الأبواب، الخطوات، الملابس، الراديو، الصفارات، الواجهات وأجواء الأحياء والداخلية.
+8. **تحسين الهاتف:** ميزانيات خامات وذاكرة، ضغط textures، LOD، مدى ظهور، occlusion وMultiMesh حيث يلائم، وقياس FPS والذاكرة والحرارة على جهاز Android متوسط.
 
-1. **Characters and clothing:** expand diverse realistic civilian and faction character bodies; create modular police, army, Republican Guard, EMS, mechanic and civilian outfits; validate skinning, cloth clipping, materials and shared skeleton compatibility.
-2. **Animation integration:** map idle, walk, run, sprint, turn, stop, sit, enter/exit vehicle, repair, medical treatment, police interaction and faction actions to the actual state machines. Do not claim this complete merely because GLB files were downloaded.
-3. **Buildings and interiors:** unique, non-repeated architecture for residential, commercial, civic, industrial and landmark districts; complete usable interiors for faction HQs, hospital, dealerships, mechanic/taxi and player properties.
-4. **Vehicles:** keep the 35-model core catalogue and 27 user-pack manifest under one deduplicated ownership/visual manifest; verify every vehicle has interior/exterior materials, wheel/door lights, collision, damage states and LODs. Avoid counting aliases as new vehicles.
-5. **PBR:** expand road asphalt/markings, sidewalks, concrete, plaster, brick, glass, painted metal, chrome, rubber, leather, cloth, wood, tiles, terrain and vegetation material sets. Each material must have correctly paired maps and sane roughness/metallic settings.
-6. **Props:** add unique traffic lights/signs, parking meters, benches, bins, barriers, bollards, bus stops, shop fixtures, office equipment, medical/police/army equipment, dealership displays and apartment furnishings.
-7. **Audio:** engine classes, gear shifts, tire surfaces, collisions, doors, footsteps, clothing movement, UI feedback, radio, sirens, hospital/police interiors and district ambience.
-8. **Integration and mobile performance:** every asset must have a licence record, stable resource path, scene/catalogue reference, collision/scale check, texture budget and Android import/runtime test.
+## بوابة قبول كل أصل
 
-## Integration policy
+- مصدر وترخيص قابلان للتحقق، مع حفظ ملف النسبة عند الحاجة.
+- ملف GLB/GLTF سليم وليس Git LFS pointer.
+- مقياس واتجاه صحيحان، وخامات PBR متوافقة، ولا توجد خامات مفقودة.
+- تصادم مناسب واختبار مشهد فعلي، لا مجرد وجود الملف.
+- لا مكعبات بديلة، ولا أشجار بدائية قريبة، ولا تكرار واضح للأصول.
+- اختبار استيراد Godot ثم تشغيل Android وقياس الأداء قبل وضع علامة «معتمد».
 
-- No placeholder cubes, low-poly filler, duplicated buildings renamed as unique assets, or fabricated asset counts.
-- No OneState proprietary assets, maps, logos or source code.
-- Prefer original assets or CC0; accept CC BY only with source and attribution files stored beside the assets.
-- Imported assets are not marked complete until used in a real Godot scene or gameplay flow and tested on Android.
-- The 682 GLB count must not be used as a quality score: geometry, texture, rig, licence, uniqueness, runtime use and mobile performance are separate gates.
+## القرار الحالي
 
-## Current status
+**مرحلة الأصول غير مكتملة بعد.** يوجد أساس حقيقي مرخص للشخصيات والملابس والمركبات والعمارة ومواد PBR، كما توجد أنظمة V98 للخزانة والخدمات. لكن أزياء الفصائل، ربط الأنيميشن الكامل، بعض المركبات والمباني والداخلية، تنوع مواد PBR، الصوت الشامل، والتحقق البصري والأداء على هاتف Android ما زالت أعمالاً مفتوحة.
 
-**ASSET PHASE: INCOMPLETE.** The repository has a substantial starter library and the CC0 animation acquisition pipeline is now prepared, but dedicated clothing, animation state-machine binding, broad PBR coverage, full building/interior coverage, audio breadth and Android visual validation remain open.
+لا يُعلن اكتمال اللعبة أو جاهزية إصدارها اعتماداً على أعداد الملفات أو اختبارات المصدر وحدها.
