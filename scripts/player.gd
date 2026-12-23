@@ -107,6 +107,8 @@ func _physics_process(delta: float) -> void:
 
 
 func _update_footstep_audio(delta: float) -> void:
+    if not is_instance_valid(_footstep_player):
+        return
     var horizontal_speed := Vector2(velocity.x, velocity.z).length()
     if not is_on_floor() or horizontal_speed < 0.9:
         _footstep_timer = 0.0
