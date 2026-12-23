@@ -58,6 +58,8 @@ var _road_records: Array[Dictionary] = []
 var _road_spatial_index: Dictionary = {}
 var _surface_wetness := 0.0
 var _target_surface_wetness := 0.0
+var _dry_asphalt_roughness := 0.95
+var _dry_asphalt_specular := 0.35
 var _region_records: Array[Dictionary] = []
 var _rng := RandomNumberGenerator.new()
 var _lamp_posts: Array[Transform3D] = []
@@ -1044,6 +1046,10 @@ func _setup_materials() -> void:
 	_materials[ASPHALT] = _load_pbr_material_or_fallback(
 		"res://assets/materials/external/polyhaven/asphalt_01.tres",
 		_surface_material("Asphalt012", Color(0.32, 0.34, 0.36), 0.95))
+	var asphalt_material := _materials[ASPHALT] as StandardMaterial3D
+	if asphalt_material:
+		_dry_asphalt_roughness = asphalt_material.roughness
+		_dry_asphalt_specular = asphalt_material.specular
 	_materials[CONCRETE] = _load_pbr_material_or_fallback(
 		"res://assets/materials/external/polyhaven/concrete_tile_facade.tres",
 		_surface_material("Concrete034", Color(0.55, 0.54, 0.50), 0.92))
@@ -1476,6 +1482,15 @@ func _process(delta: float) -> void:
 	# Wet roads accumulate water faster than they dry after the rain stops.
 	var wetting_rate := 0.20 if _target_surface_wetness > _surface_wetness else 0.018
 	_surface_wetness = move_toward(_surface_wetness, _target_surface_wetness, wetting_rate * delta)
+	var asphalt_material := _materials.get(ASPHALT) as StandardMaterial3D
+	if asphalt_material:
+		# A thin water film reduces roughness and adds restrained clearcoat sheen.
+		# No mirror-like fake reflections or opaque blue puddle overlay.
+		asphalt_material.roughness = lerpf(_dry_asphalt_roughness, 0.32, _surface_wetness)
+		asphalt_material.specular = lerpf(_dry_asphalt_specular, 0.72, _surface_wetness)
+		asphalt_material.clearcoat_enabled = _surface_wetness > 0.04
+		asphalt_material.clearcoat = _surface_wetness * 0.58
+		asphalt_material.clearcoat_roughness = lerpf(0.82, 0.24, _surface_wetness)
 
 
 func _register_road_surface(index: int, start: Vector3, finish: Vector3, road_width: float) -> void:
