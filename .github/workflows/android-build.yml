@@ -198,6 +198,8 @@ jobs:
           python3 tests/test_android_export_profile.py
           python3 tests/test_godot_livekit_extension_config.py
           python3 tests/test_content_delivery_pipeline.py
+          python3 tests/test_world_integration.py
+          python3 tests/test_weather_visuals_v276.py
 
       - name: Export Android debug APK
         id: android_export_attempt_1
