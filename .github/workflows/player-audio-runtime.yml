@@ -1,0 +1,40 @@
+name: Player and Asset Audio Runtime Contracts
+
+on:
+  pull_request:
+    paths:
+      - "scripts/player.gd"
+      - "scripts/systems/vehicle_audio.gd"
+      - "tests/test_world_integration.py"
+      - "tests/test_project_integrity.py"
+      - "assets/audio/library/audio_manifest_v56.json"
+      - "assets/audio/library/audio_manifest_v57.json"
+      - "assets/audio/library/audio_manifest_v59.json"
+      - ".github/workflows/player-audio-runtime.yml"
+  push:
+    branches: [main]
+    paths:
+      - "scripts/player.gd"
+      - "scripts/systems/vehicle_audio.gd"
+      - "tests/test_world_integration.py"
+      - "tests/test_project_integrity.py"
+      - "assets/audio/library/audio_manifest_v56.json"
+      - "assets/audio/library/audio_manifest_v57.json"
+      - "assets/audio/library/audio_manifest_v59.json"
+      - ".github/workflows/player-audio-runtime.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  player-audio-and-asset-integrity:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify wardrobe mesh bindings and hydrated GLB payloads
+        run: python3 tests/test_project_integrity.py
+      - name: Verify vehicle ignition and surface-aware footstep audio payloads
+        run: python3 tests/test_world_integration.py
