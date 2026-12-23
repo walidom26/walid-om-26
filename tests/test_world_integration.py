@@ -60,6 +60,7 @@ class WorldIntegrationTests(unittest.TestCase):
     def test_player_footsteps_use_surface_specific_verified_cc0_samples(self):
         player = (ROOT / "scripts/player.gd").read_text(encoding="utf-8")
         self.assertIn('func _update_footstep_audio(delta: float)', player)
+        self.assertIn('if not is_instance_valid(_footstep_player):', player)
         self.assertIn('func _get_footstep_surface() -> String', player)
         self.assertIn('PhysicsRayQueryParameters3D.create', player)
         self.assertIn('is_slippery', player)
