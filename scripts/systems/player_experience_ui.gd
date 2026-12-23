@@ -1795,7 +1795,8 @@ func _render_character_wardrobe(payload: Dictionary) -> void:
         title.add_theme_color_override("font_color", INK)
         details.add_child(title)
         var meta := Label.new()
-        meta.text = "%s  •  %s" % [str(slot_labels.get(slot, slot)), "مملوكة" if is_owned else ("مجانية" if price == 0 else _format_currency(price))]
+        var visual_note := "تنويع لون/خامة" if str(item.get("visual_type", "mesh")) == "material_variant" else "نموذج ثلاثي الأبعاد"
+        meta.text = "%s  •  %s  •  %s" % [str(slot_labels.get(slot, slot)), visual_note, "مملوكة" if is_owned else ("مجانية" if price == 0 else _format_currency(price))]
         meta.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
         meta.add_theme_font_size_override("font_size", 12)
         meta.add_theme_color_override("font_color", GOLD if is_owned else MUTED)
