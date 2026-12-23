@@ -62,6 +62,8 @@ class WorldIntegrationTests(unittest.TestCase):
         self.assertIn('func _update_footstep_audio(delta: float)', player)
         self.assertIn('if not is_instance_valid(_footstep_player):', player)
         self.assertIn('func _get_footstep_surface() -> String', player)
+        self.assertIn('func _surface_from_ancestors(start: Node) -> String', player)
+        self.assertIn('node = node.get_parent()', player)
         self.assertIn('PhysicsRayQueryParameters3D.create', player)
         self.assertIn('is_slippery', player)
         self.assertIn('surface_' + '" + surface', player)
