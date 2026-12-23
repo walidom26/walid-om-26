@@ -20,6 +20,10 @@ on:
     paths:
       - "scripts/player.gd"
       - "scripts/systems/vehicle_audio.gd"
+      - "scripts/systems/weather_visuals.gd"
+      - "scripts/world_expansion.gd"
+      - "scripts/main.gd"
+      - "tests/test_weather_visuals_v276.py"
       - "tests/test_world_integration.py"
       - "tests/test_project_integrity.py"
       - "assets/audio/library/audio_manifest_v56.json"
