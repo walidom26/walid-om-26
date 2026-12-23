@@ -54,6 +54,9 @@ var _shoulder_tool := SurfaceTool.new()
 var _marking_tool := SurfaceTool.new()
 var _road_faces := PackedVector3Array()
 var _road_records: Array[Dictionary] = []
+var _road_spatial_index: Dictionary = {}
+var _surface_wetness := 0.0
+var _target_surface_wetness := 0.0
 var _region_records: Array[Dictionary] = []
 var _rng := RandomNumberGenerator.new()
 var _lamp_posts: Array[Transform3D] = []
@@ -1451,11 +1454,73 @@ func _add_route(label: String, road_type: String, width: float, points: Array) -
 				_add_road_edge_lines(a0, b0, side, route_width * 0.80, "race_edge")
 		_road_records.append({"name": label, "type": road_type, "width": route_width,
 			"from": a, "to": b, "length": length})
+		_register_road_surface(_road_records.size() - 1, a, b, route_width)
+
+
+func set_weather_surface_state(weather: String, intensity: float = 1.0) -> void:
+	var normalized_weather := weather.strip_edges().to_lower()
+	var strength := clampf(intensity, 0.0, 1.0)
+	match normalized_weather:
+		"rain":
+			_target_surface_wetness = 0.76 * strength
+		"storm":
+			_target_surface_wetness = 0.94 * strength
+		"snow":
+			_target_surface_wetness = 0.84 * strength
+		_:
+			_target_surface_wetness = 0.0
+
+
+func _process(delta: float) -> void:
+	# Wet roads accumulate water faster than they dry after the rain stops.
+	var wetting_rate := 0.20 if _target_surface_wetness > _surface_wetness else 0.018
+	_surface_wetness = move_toward(_surface_wetness, _target_surface_wetness, wetting_rate * delta)
+
+
+func _register_road_surface(index: int, start: Vector3, finish: Vector3, road_width: float) -> void:
+	const GRID_SIZE := 256.0
+	var min_x := int(floor(minf(start.x, finish.x) / GRID_SIZE))
+	var max_x := int(floor(maxf(start.x, finish.x) / GRID_SIZE))
+	var min_z := int(floor(minf(start.z, finish.z) / GRID_SIZE))
+	var max_z := int(floor(maxf(start.z, finish.z) / GRID_SIZE))
+	# Expand the segment bounds so wide roads near cell edges remain discoverable.
+	var padding := int(ceil(road_width * 0.5 / GRID_SIZE)) + 1
+	for cell_x in range(min_x - padding, max_x + padding + 1):
+		for cell_z in range(min_z - padding, max_z + padding + 1):
+			var key := str(cell_x) + ":" + str(cell_z)
+			if not _road_spatial_index.has(key):
+				_road_spatial_index[key] = []
+			_road_spatial_index[key].append(index)
+
+
+func _is_on_road_surface(world_position: Vector3) -> bool:
+	const GRID_SIZE := 256.0
+	var cell_x := int(floor(world_position.x / GRID_SIZE))
+	var cell_z := int(floor(world_position.z / GRID_SIZE))
+	var key := str(cell_x) + ":" + str(cell_z)
+	var candidates: Array = _road_spatial_index.get(key, [])
+	var point := Vector2(world_position.x, world_position.z)
+	for index in candidates:
+		if index < 0 or index >= _road_records.size():
+			continue
+		var road: Dictionary = _road_records[index]
+		var start: Vector3 = road.get("from", Vector3.ZERO)
+		var finish: Vector3 = road.get("to", Vector3.ZERO)
+		var a := Vector2(start.x, start.z)
+		var b := Vector2(finish.x, finish.z)
+		var segment := b - a
+		var length_squared := segment.length_squared()
+		if length_squared <= 0.001:
+			continue
+		var t := clampf((point - a).dot(segment) / length_squared, 0.0, 1.0)
+		var nearest := a + segment * t
+		if point.distance_squared_to(nearest) <= pow(float(road.get("width", 8.0)) * 0.5 + 1.0, 2.0):
+			return true
+	return false
 
 
 func is_slippery(world_position: Vector3) -> bool:
-	# Vehicle traction queries are safe for every world instance. Only explicitly
-	# tagged wet/ice/mud/snow regions reduce traction; normal roads remain dry.
+	# Explicit ice/mud/wet zones remain slippery regardless of weather.
 	for region in _region_records:
 		var region_type := str(region.get("type", "")).to_lower()
 		if region_type not in ["slippery", "ice", "mud", "wet", "snow"]:
@@ -1464,7 +1529,9 @@ func is_slippery(world_position: Vector3) -> bool:
 		var extent: Vector3 = region.get("extent", Vector3.ZERO)
 		if absf(world_position.x - center.x) <= extent.x * 0.5 and absf(world_position.z - center.z) <= extent.z * 0.5 and absf(world_position.y - center.y) <= maxf(extent.y, 8.0) * 0.5:
 			return true
-	return false
+	# Weather affects road grip only; dry off-road terrain is not made slippery
+	# simply because rain is active elsewhere in the world.
+	return _surface_wetness >= 0.55 and _is_on_road_surface(world_position)
 
 func _add_route_median(a: Vector3, b: Vector3, length: float) -> void:
 	if not ResourceLoader.exists(ROAD_MEDIAN_PATH):
