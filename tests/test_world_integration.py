@@ -32,3 +32,17 @@ class WorldIntegrationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+    def test_vehicle_lights_are_oriented_and_follow_braking_reverse_and_weather(self):
+        factory = (ROOT / "scripts/vehicle_visual_factory.gd").read_text(encoding="utf-8")
+        vehicle = (ROOT / "scripts/vehicle.gd").read_text(encoding="utf-8")
+        self.assertIn('light.rotation_degrees.y = 0.0', factory)
+        self.assertIn('VehicleHeadlightLeft', factory)
+        self.assertIn('VehicleBrakeGlow', factory)
+        self.assertIn('VehicleReverseLens', factory)
+        self.assertIn('static func set_vehicle_lights', factory)
+        self.assertIn('brake_held or handbrake_held', vehicle)
+        self.assertIn('speed < -0.2', vehicle)
+        self.assertIn('_daylight_factor < 0.32', vehicle)
+        self.assertIn('vehicle.call("set_world_lighting", daylight, world_weather)', (ROOT / "scripts/main.gd").read_text(encoding="utf-8"))
