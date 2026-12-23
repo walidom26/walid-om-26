@@ -6083,6 +6083,8 @@ func _apply_world_state(payload: Dictionary) -> void:
     if is_instance_valid(world_audio):
         world_audio.call("set_world_state", hour, world_weather)
     world_traffic_level = int(state.get("traffic_level", 1))
+    if is_instance_valid(vehicle) and vehicle.has_method("set_world_lighting"):
+        vehicle.call("set_world_lighting", daylight, world_weather)
     if is_instance_valid(world_sun):
         world_sun.light_energy = lerpf(0.16, 1.0, daylight)
         world_sun.rotation_degrees = Vector3(-18.0 - daylight * 52.0, -32.0, 0.0)
