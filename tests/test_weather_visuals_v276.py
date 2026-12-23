@@ -9,7 +9,9 @@ assert '"snow"' in weather
 assert '"fog", "storm"' in weather
 assert 'follow_target.global_position' in weather
 assert 'weather_visuals.configure(player, world_environment)' in main
-assert 'weather_visuals.set_weather(world_weather, bool(touch_settings.get("weather_effects", true)))' in main
+assert 'weather_intensity := clampf(float(state.get("weather_intensity", 1.0))' in main
+assert 'weather_wind_x' in main and 'weather_wind_z' in main
+assert 'weather_visuals.set_weather(world_weather, bool(touch_settings.get("weather_effects", true)), weather_intensity, weather_wind)' in main
 assert 'world_weather = str(state.get("weather", "clear"))' in main
 print('PASS: rain/storm GPU precipitation path exists')
 print('PASS: snow GPU precipitation path exists')
