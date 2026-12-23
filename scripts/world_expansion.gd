@@ -1478,8 +1478,7 @@ func _process(delta: float) -> void:
 
 
 func _register_road_surface(index: int, start: Vector3, finish: Vector3, road_width: float) -> void:
-	const GRID_SIZE := 256.0
-	var min_x := int(floor(minf(start.x, finish.x) / GRID_SIZE))
+	var min_x := int(floor(minf(start.x, finish.x) / ROAD_SURFACE_GRID_SIZE))
 	var max_x := int(floor(maxf(start.x, finish.x) / GRID_SIZE))
 	var min_z := int(floor(minf(start.z, finish.z) / GRID_SIZE))
 	var max_z := int(floor(maxf(start.z, finish.z) / GRID_SIZE))
