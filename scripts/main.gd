@@ -6117,6 +6117,8 @@ func _apply_world_state(payload: Dictionary) -> void:
     )
     if is_instance_valid(weather_visuals):
         weather_visuals.set_weather(world_weather, bool(touch_settings.get("weather_effects", true)), weather_intensity, weather_wind)
+    if is_instance_valid(world_expansion) and world_expansion.has_method("set_weather_surface_state"):
+        world_expansion.call("set_weather_surface_state", world_weather, weather_intensity)
     if is_instance_valid(world_environment):
         var weather_tint := {"clear":Color(0.69,0.74,0.82),"rain":Color(0.42,0.50,0.62),"snow":Color(0.74,0.80,0.88),"fog":Color(0.55,0.60,0.62),"storm":Color(0.25,0.30,0.40)}
         world_environment.environment.ambient_light_color = weather_tint.get(world_weather, Color(0.69,0.74,0.82))
