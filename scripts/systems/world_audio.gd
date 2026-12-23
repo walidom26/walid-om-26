@@ -16,7 +16,6 @@ var _world_hour := 12.0
 var _weather := "clear"
 var _thunder_player: AudioStreamPlayer
 var _thunder_timer := 0.0
-var _was_storm := false
 var _rng := RandomNumberGenerator.new()
 
 func _ready() -> void:
