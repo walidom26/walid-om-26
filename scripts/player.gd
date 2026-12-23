@@ -140,7 +140,21 @@ func _get_footstep_surface() -> String:
     var hit := get_world_3d().direct_space_state.intersect_ray(query)
     var collider: Object = hit.get("collider") if not hit.is_empty() else null
     if collider is Node:
-        var node := collider as Node
+        var resolved_surface := _surface_from_ancestors(collider as Node)
+        if not resolved_surface.is_empty():
+            return resolved_surface
+    if is_instance_valid(_world_expansion) and _world_expansion.has_method("is_slippery"):
+        if bool(_world_expansion.call("is_slippery", global_position)):
+            return "wet"
+    return "default"
+
+
+## Surface tags may live on the StaticBody/parent while the ray hits a child collider.
+func _surface_from_ancestors(start: Node) -> String:
+    var node: Node = start
+    for _depth in range(6):
+        if not is_instance_valid(node):
+            break
         if node.has_meta("surface_type"):
             var tagged := str(node.get_meta("surface_type")).to_lower()
             if tagged in _footstep_streams:
@@ -151,7 +165,5 @@ func _get_footstep_surface() -> String:
         var lower_name := node.name.to_lower()
         if lower_name.contains("asphalt") or lower_name.contains("concrete") or lower_name.contains("road"):
             return "stone"
-    if is_instance_valid(_world_expansion) and _world_expansion.has_method("is_slippery"):
-        if bool(_world_expansion.call("is_slippery", global_position)):
-            return "wet"
-    return "default"
+        node = node.get_parent()
+    return ""
