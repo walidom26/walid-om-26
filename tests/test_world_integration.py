@@ -109,3 +109,17 @@ if __name__ == "__main__":
         self.assertIn('speed < -0.2', vehicle)
         self.assertIn('_daylight_factor < 0.32', vehicle)
         self.assertIn('vehicle.call("set_world_lighting", daylight, world_weather)', (ROOT / "scripts/main.gd").read_text(encoding="utf-8"))
+
+
+    def test_storm_thunder_uses_verified_cc0_audio_and_only_runs_during_storm(self):
+        audio = (ROOT / "scripts/systems/world_audio.gd").read_text(encoding="utf-8")
+        self.assertIn('THUNDER_PATH := "res://assets/audio/library/instrictlogic/foley-weather-environment/thunder-01-866df3e6.ogg"', audio)
+        self.assertIn('if _weather == "storm" and is_instance_valid(_thunder_player):', audio)
+        self.assertIn('_thunder_timer = _rng.randf_range(24.0, 46.0)', audio)
+        self.assertIn('elif _weather != "storm":', audio)
+        manifest = json.loads((ROOT / "assets/audio/library/audio_manifest_v57.json").read_text(encoding="utf-8"))
+        entry = next(item for item in manifest["files"] if item["path"] == "assets/audio/library/instrictlogic/foley-weather-environment/thunder-01-866df3e6.ogg")
+        payload = (ROOT / entry["path"]).read_bytes()
+        self.assertEqual(entry["license"], "CC0-1.0")
+        self.assertEqual(len(payload), entry["bytes"])
+        self.assertEqual(hashlib.sha256(payload).hexdigest(), entry["sha256"])
