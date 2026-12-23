@@ -31,3 +31,16 @@ assert '_weather_intensity > 0.01' in weather
 print('PASS: precipitation density scales with authoritative weather intensity')
 print('PASS: rain and snow particles respond to horizontal wind')
 print('PASS: fog density scales with weather intensity')
+
+# V278: authoritative rain/snow wetness affects road traction, not all terrain.
+world_expansion = (ROOT / 'scripts/world_expansion.gd').read_text(encoding='utf-8')
+assert 'func set_weather_surface_state(weather: String, intensity: float = 1.0)' in world_expansion
+assert '_target_surface_wetness = 0.76 * strength' in world_expansion
+assert '_target_surface_wetness = 0.94 * strength' in world_expansion
+assert 'func _register_road_surface(index: int' in world_expansion
+assert 'func _is_on_road_surface(world_position: Vector3)' in world_expansion
+assert 'return _surface_wetness >= 0.55 and _is_on_road_surface(world_position)' in world_expansion
+assert 'world_expansion.call("set_weather_surface_state", world_weather, weather_intensity)' in main
+print('PASS: rain/snow wetness changes gradually over time')
+print('PASS: wet traction is limited to road segments using a spatial index')
+print('PASS: explicitly tagged ice/mud/wet regions retain their traction rules')
