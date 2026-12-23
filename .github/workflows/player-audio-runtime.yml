@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - "scripts/player.gd"
+      - "scripts/vehicle.gd"
+      - "scripts/vehicle_visual_factory.gd"
       - "scripts/systems/vehicle_audio.gd"
       - "scripts/systems/weather_visuals.gd"
       - "scripts/world_expansion.gd"
