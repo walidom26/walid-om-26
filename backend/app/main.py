@@ -2561,14 +2561,35 @@ WARDROBE_CATALOG = {
     "denim": ("جينز", "bottom", 0, "starter"),
     "shorts": ("شورت", "bottom", 0, "starter"),
     "skirt": ("تنورة", "bottom", 0, "starter"),
-    "sneakers": ("أحذية يومية", "shoes", 0, "starter"),
-    "boots": ("أحذية طويلة", "shoes", 0, "starter"),
-    "jacket_02": ("سترة جلدية", "top", 450, "urban"),
-    "jeans_01": ("جينز داكن", "bottom", 350, "urban"),
-    "sneakers_03": ("حذاء رياضي فاخر", "shoes", 300, "urban"),
-    "urban_jacket_04": ("معطف حضري فاخر", "top", 900, "premium"),
-    "cargo_pants_02": ("جينز حضري فاخر", "bottom", 600, "premium"),
-    "sneakers_black_01": ("حذاء فاخر", "shoes", 650, "premium"),
+    "sneakers": ("حذاء يومي", "shoes", 0, "starter"),
+    "boots": ("حذاء طويل", "shoes", 0, "starter"),
+    # Paid entries below are documented material/color variants of existing meshes,
+    # not falsely represented as newly modelled garment silhouettes.
+    "jacket_02": ("سترة حضرية بنية", "top", 450, "urban"),
+    "jeans_01": ("جينز أزرق داكن", "bottom", 350, "urban"),
+    "sneakers_03": ("حذاء رياضي فاتح", "shoes", 300, "urban"),
+    "urban_jacket_04": ("معطف حضري رمادي", "top", 900, "premium"),
+    "cargo_pants_02": ("جينز زيتي", "bottom", 600, "premium"),
+    "sneakers_black_01": ("حذاء أسود", "shoes", 650, "premium"),
+}
+WARDROBE_ASSET_BINDINGS = {
+    "street_jacket": {"asset": "jacket", "visual_type": "mesh"},
+    "shirt": {"asset": "shirt", "visual_type": "mesh"},
+    "hoodie": {"asset": "hoodie", "visual_type": "mesh"},
+    "dress": {"asset": "dress", "visual_type": "mesh"},
+    "trenchcoat": {"asset": "trenchcoat", "visual_type": "mesh"},
+    "tshirt": {"asset": "tshirt", "visual_type": "mesh"},
+    "denim": {"asset": "jeans", "visual_type": "mesh"},
+    "shorts": {"asset": "shorts", "visual_type": "mesh"},
+    "skirt": {"asset": "skirt", "visual_type": "mesh"},
+    "sneakers": {"asset": "shoes", "visual_type": "mesh"},
+    "boots": {"asset": "boots", "visual_type": "mesh"},
+    "jacket_02": {"asset": "jacket", "visual_type": "material_variant"},
+    "jeans_01": {"asset": "jeans", "visual_type": "material_variant"},
+    "sneakers_03": {"asset": "shoes", "visual_type": "material_variant"},
+    "urban_jacket_04": {"asset": "trenchcoat", "visual_type": "material_variant"},
+    "cargo_pants_02": {"asset": "jeans", "visual_type": "material_variant"},
+    "sneakers_black_01": {"asset": "shoes", "visual_type": "material_variant"},
 }
 WARDROBE_STARTER_ITEMS = tuple(item_id for item_id, item in WARDROBE_CATALOG.items() if item[3] == "starter")
 WARDROBE_MORPHOLOGY = {
@@ -4083,7 +4104,8 @@ def _appearance_leave_authorized(db: Session, account_id: int) -> bool:
 
 @app.get("/character/wardrobe/catalog")
 def character_wardrobe_catalog(account: Account = Depends(current_account)):
-    return [{"id": item_id, "name": value[0], "slot": value[1], "price": value[2], "collection": value[3]}
+    return [{"id": item_id, "name": value[0], "slot": value[1], "price": value[2], "collection": value[3],
+             **WARDROBE_ASSET_BINDINGS[item_id]}
             for item_id, value in WARDROBE_CATALOG.items()]
 
 
@@ -4105,9 +4127,11 @@ def character_wardrobe(account: Account = Depends(current_account), db: Session 
     }
     return {
         "items": [{"item_id": row.item_id, "name": WARDROBE_CATALOG[row.item_id][0],
-                   "slot": WARDROBE_CATALOG[row.item_id][1], "source": row.source} for row in rows],
+                   "slot": WARDROBE_CATALOG[row.item_id][1], "source": row.source,
+                   **WARDROBE_ASSET_BINDINGS[row.item_id]} for row in rows],
         "catalog": [{"id": item_id, "name": value[0], "slot": value[1],
-                     "price": value[2], "collection": value[3]} for item_id, value in WARDROBE_CATALOG.items()],
+                     "price": value[2], "collection": value[3],
+                     **WARDROBE_ASSET_BINDINGS[item_id]} for item_id, value in WARDROBE_CATALOG.items()],
         "equipped": appearance_payload["outfit"],
         "appearance": appearance_payload,
     }
@@ -4140,7 +4164,7 @@ def buy_character_wardrobe_item(data: WardrobePurchaseIn, account: Account = Dep
                              reason=f"wardrobe:{data.item_id}"))
     db.commit()
     return {"success": True, "item_id": data.item_id, "name": name, "slot": slot,
-            "price": price, "cash": profile.cash}
+            "price": price, "cash": profile.cash, **WARDROBE_ASSET_BINDINGS[data.item_id]}
 
 
 @app.post("/character/appearance/service")
