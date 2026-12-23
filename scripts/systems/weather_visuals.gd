@@ -1,7 +1,8 @@
 extends Node3D
 ## WISE CITY RP — world weather presentation layer.
-## Lightweight GPU precipitation that follows the local player/camera.
-## Gameplay weather remains server-authoritative; this script only renders it.
+## Lightweight GPU precipitation follows the local player/camera.
+## Weather type/intensity/wind are inputs from authoritative world state;
+## this script only renders them and never changes gameplay authority.
 
 var follow_target: Node3D
 var world_environment: WorldEnvironment
@@ -11,6 +12,8 @@ var mist_particles: GPUParticles3D
 var _base_fog_density := 0.0
 var _effects_enabled := true
 var _current_weather := "clear"
+var _weather_intensity := 1.0
+var _wind_direction := Vector3.ZERO
 
 func configure(target: Node3D, environment_node: WorldEnvironment) -> void:
 	follow_target = target
@@ -57,27 +60,42 @@ func _make_particles(label: String, count: int, lifetime_seconds: float, extents
 	add_child(particles)
 	return particles
 
-func set_weather(weather: String, effects_enabled: bool = true) -> void:
-	_current_weather = weather.to_lower()
+## Intensity is normalized 0..1. Wind is a horizontal direction/vector supplied
+## by the world weather state; optional defaults preserve existing callers.
+func set_weather(weather: String, effects_enabled: bool = true, intensity: float = 1.0, wind_direction: Vector3 = Vector3.ZERO) -> void:
+	_current_weather = weather.strip_edges().to_lower()
 	_effects_enabled = effects_enabled
-	var rain_on := _effects_enabled and _current_weather in ["rain", "storm"]
-	var snow_on := _effects_enabled and _current_weather == "snow"
-	var mist_on := _effects_enabled and _current_weather in ["fog", "storm"]
+	_weather_intensity = clampf(intensity, 0.0, 1.0)
+	_wind_direction = Vector3(wind_direction.x, 0.0, wind_direction.z).limit_length(1.0)
+	var rain_on := _effects_enabled and _current_weather in ["rain", "storm"] and _weather_intensity > 0.01
+	var snow_on := _effects_enabled and _current_weather == "snow" and _weather_intensity > 0.01
+	var mist_on := _effects_enabled and _current_weather in ["fog", "storm"] and _weather_intensity > 0.01
 	if is_instance_valid(rain_particles):
 		rain_particles.emitting = rain_on
+		rain_particles.amount_ratio = _weather_intensity if rain_on else 0.0
+		var rain_material := rain_particles.process_material as ParticleProcessMaterial
+		if rain_material:
+			rain_material.direction = Vector3(_wind_direction.x * 0.55, -1.0, _wind_direction.z * 0.55).normalized()
+			rain_material.initial_velocity_min = lerpf(18.0, 22.0, _weather_intensity)
+			rain_material.initial_velocity_max = lerpf(24.0, 30.0, _weather_intensity)
 	if is_instance_valid(snow_particles):
 		snow_particles.emitting = snow_on
+		snow_particles.amount_ratio = _weather_intensity if snow_on else 0.0
+		var snow_material := snow_particles.process_material as ParticleProcessMaterial
+		if snow_material:
+			snow_material.direction = Vector3(_wind_direction.x * 0.8, -1.0, _wind_direction.z * 0.8).normalized()
 	if is_instance_valid(mist_particles):
 		mist_particles.emitting = mist_on
+		mist_particles.amount_ratio = _weather_intensity if mist_on else 0.0
 	if is_instance_valid(world_environment) and world_environment.environment:
 		var env := world_environment.environment
-		env.fog_enabled = _effects_enabled and _current_weather in ["fog", "storm"]
+		env.fog_enabled = _effects_enabled and _current_weather in ["fog", "storm"] and _weather_intensity > 0.01
 		match _current_weather:
 			"fog":
-				env.fog_density = 0.028
+				env.fog_density = lerpf(0.006, 0.032, _weather_intensity)
 				env.fog_light_color = Color(0.66, 0.72, 0.75)
 			"storm":
-				env.fog_density = 0.012
+				env.fog_density = lerpf(0.004, 0.014, _weather_intensity)
 				env.fog_light_color = Color(0.40, 0.47, 0.56)
 			_:
 				env.fog_density = _base_fog_density
