@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Static integrity checks; these do not replace importing/running the project in Godot."""
+import ast
 import json
 import re
 from pathlib import Path
@@ -824,3 +825,35 @@ require("func _tint_garment" in wardrobe_factory and
         'Color("#47352b")' in wardrobe_factory and 'Color("#24272b")' in wardrobe_factory,
         "premium clothing variants preserve the skinned mesh and receive distinct PBR material tints")
 print("V98 server-authoritative wardrobe contracts passed.")
+
+# V98.1: every wardrobe offer must resolve to a real, hydrated, licensed garment GLB.
+backend_tree = ast.parse(wardrobe_backend)
+def literal_assignment(tree, name):
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == name for target in node.targets):
+            return ast.literal_eval(node.value)
+    raise SystemExit("FAIL: missing literal assignment " + name)
+wardrobe_catalog = literal_assignment(backend_tree, "WARDROBE_CATALOG")
+wardrobe_bindings = literal_assignment(backend_tree, "WARDROBE_ASSET_BINDINGS")
+clothing_manifest = json.loads((ROOT / "assets/models/clothing/charactercreator_cc0/clothing.json").read_text(encoding="utf-8"))
+clothing_assets = {item["id"]: item for item in clothing_manifest.get("items", [])}
+require(set(wardrobe_catalog) == set(wardrobe_bindings),
+        "every server wardrobe listing has an explicit visual asset binding")
+for wardrobe_id, binding in wardrobe_bindings.items():
+    asset_id = binding["asset"]
+    require(asset_id in clothing_assets,
+            f"wardrobe item {wardrobe_id} resolves to a declared garment mesh")
+    asset = clothing_assets[asset_id]
+    asset_path = ROOT / "assets/models/clothing/charactercreator_cc0" / asset["file"]
+    require(asset_path.is_file(),
+            f"wardrobe mesh payload exists for {wardrobe_id}")
+    payload = asset_path.read_bytes()
+    require(payload.startswith(b"glTF") and len(payload) == int(asset["bytes"]),
+            f"wardrobe mesh is hydrated GLB, not an LFS pointer or truncated file: {wardrobe_id}")
+    require(binding["visual_type"] in {"mesh", "material_variant"},
+            f"wardrobe visual type is explicit for {wardrobe_id}")
+    if binding["visual_type"] == "material_variant":
+        require(wardrobe_catalog[wardrobe_id][3] in {"urban", "premium"},
+                f"material variants are clearly sold as paid color/material variants: {wardrobe_id}")
+require('item.get("visual_type", "mesh")' in wardrobe_ui and "تنويع لون/خامة" in wardrobe_ui,
+        "wardrobe UI discloses color/material variants instead of implying new mesh silhouettes")
