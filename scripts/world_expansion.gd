@@ -1481,10 +1481,10 @@ func _process(delta: float) -> void:
 func _register_road_surface(index: int, start: Vector3, finish: Vector3, road_width: float) -> void:
 	var min_x := int(floor(minf(start.x, finish.x) / ROAD_SURFACE_ROAD_SURFACE_GRID_SIZE))
 	var max_x := int(floor(maxf(start.x, finish.x) / ROAD_SURFACE_GRID_SIZE))
-	var min_z := int(floor(minf(start.z, finish.z) / GRID_SIZE))
-	var max_z := int(floor(maxf(start.z, finish.z) / GRID_SIZE))
+	var min_z := int(floor(minf(start.z, finish.z) / ROAD_SURFACE_GRID_SIZE))
+	var max_z := int(floor(maxf(start.z, finish.z) / ROAD_SURFACE_GRID_SIZE))
 	# Expand the segment bounds so wide roads near cell edges remain discoverable.
-	var padding := int(ceil(road_width * 0.5 / GRID_SIZE)) + 1
+	var padding := int(ceil(road_width * 0.5 / ROAD_SURFACE_GRID_SIZE)) + 1
 	for cell_x in range(min_x - padding, max_x + padding + 1):
 		for cell_z in range(min_z - padding, max_z + padding + 1):
 			var key := str(cell_x) + ":" + str(cell_z)
@@ -1494,8 +1494,8 @@ func _register_road_surface(index: int, start: Vector3, finish: Vector3, road_wi
 
 
 func _is_on_road_surface(world_position: Vector3) -> bool:
-	var cell_x := int(floor(world_position.x / GRID_SIZE))
-	var cell_z := int(floor(world_position.z / GRID_SIZE))
+	var cell_x := int(floor(world_position.x / ROAD_SURFACE_GRID_SIZE))
+	var cell_z := int(floor(world_position.z / ROAD_SURFACE_GRID_SIZE))
 	var key := str(cell_x) + ":" + str(cell_z)
 	var candidates: Array = _road_spatial_index.get(key, [])
 	var point := Vector2(world_position.x, world_position.z)
