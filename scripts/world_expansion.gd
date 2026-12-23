@@ -20,6 +20,7 @@ const INTERACTION_ZONE_CATALOG = preload("res://scripts/systems/interaction_zone
 const CITY_NEIGHBORHOOD_SPACING := 1250.0
 const CITY_NEIGHBORHOOD_COUNT := 5
 const WORLD_SIZE := Vector2(9000.0, 8500.0)
+const ROAD_SURFACE_GRID_SIZE := 256.0
 const MAINLAND_SIZE := Vector2(6800.0, 7000.0)
 const AIRPORT_ISLAND_CENTER := Vector3(4100.0, 0.0, 0.0)
 const AIRPORT_ISLAND_SIZE := Vector2(800.0, 1400.0)
@@ -1478,8 +1479,7 @@ func _process(delta: float) -> void:
 
 
 func _register_road_surface(index: int, start: Vector3, finish: Vector3, road_width: float) -> void:
-	const GRID_SIZE := 256.0
-	var min_x := int(floor(minf(start.x, finish.x) / GRID_SIZE))
+	var min_x := int(floor(minf(start.x, finish.x) / ROAD_SURFACE_GRID_SIZE))
 	var max_x := int(floor(maxf(start.x, finish.x) / GRID_SIZE))
 	var min_z := int(floor(minf(start.z, finish.z) / GRID_SIZE))
 	var max_z := int(floor(maxf(start.z, finish.z) / GRID_SIZE))
