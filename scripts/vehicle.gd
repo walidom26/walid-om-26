@@ -29,6 +29,8 @@ const VehicleVisualFactory = preload("res://scripts/vehicle_visual_factory.gd")
 var _vehicle_audio: Node3D
 var _daylight_factor := 1.0
 var _world_weather := "clear"
+var _daylight_factor := 1.0
+var _world_weather := "clear"
 
 
 func _ready() -> void:
@@ -52,6 +54,16 @@ func configure_vehicle(model: Dictionary, vehicle: Dictionary) -> void:
     fuel_percent = float(vehicle.get("fuel", 100.0))
     health_percent = float(vehicle.get("health", 1000.0)) / 10.0
     odometer_m = float(vehicle.get("odometer", 0.0))
+
+
+func set_world_lighting(daylight_factor: float, weather: String) -> void:
+    _daylight_factor = clampf(daylight_factor, 0.0, 1.0)
+    _world_weather = weather.strip_edges().to_lower()
+
+
+func _update_vehicle_lighting() -> void:
+    var low_visibility := _daylight_factor < 0.32 or _world_weather in ["rain", "storm", "fog", "snow"]
+    VehicleVisualFactory.set_vehicle_lights(self, low_visibility, brake_held or handbrake_held, speed < -0.2)
 
 
 func set_world_lighting(daylight_factor: float, weather: String) -> void:
