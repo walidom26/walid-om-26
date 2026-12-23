@@ -57,5 +57,38 @@ class WorldIntegrationTests(unittest.TestCase):
         self.assertNotIn('flood_warning_siren.ogg', audio)
 
 
+    def test_player_footsteps_use_surface_specific_verified_cc0_samples(self):
+        player = (ROOT / "scripts/player.gd").read_text(encoding="utf-8")
+        self.assertIn('func _update_footstep_audio(delta: float)', player)
+        self.assertIn('func _get_footstep_surface() -> String', player)
+        self.assertIn('PhysicsRayQueryParameters3D.create', player)
+        self.assertIn('is_slippery', player)
+        self.assertIn('surface_' + '" + surface', player)
+        manifest_v56 = json.loads((ROOT / "assets/audio/library/audio_manifest_v56.json").read_text(encoding="utf-8"))
+        manifest_v57 = json.loads((ROOT / "assets/audio/library/audio_manifest_v57.json").read_text(encoding="utf-8"))
+        verified = {item["path"]: item for item in manifest_v56["files"] + manifest_v57["files"] if item.get("license") == "CC0-1.0"}
+        expected = [
+            "assets/audio/library/instrictlogic/foley-weather-environment/footstep-01-d84ee2af.ogg",
+            "assets/audio/library/instrictlogic/foley-weather-environment/footstep-02-e1daeadd.ogg",
+            "assets/audio/library/instrictlogic/foley-weather-environment/footstep-wet-01-678312c7.ogg",
+            "assets/audio/library/instrictlogic/foley-weather-environment/footstep-wet-02-fa9f0b4f.ogg",
+            "assets/audio/library/instrictlogic/foley-weather-environment/footstep-wet-03-3bc2d7e2.ogg",
+            "assets/audio/library/opengameart-v57/oga-footsteps/gravel.ogg",
+            "assets/audio/library/opengameart-v57/oga-footsteps/leaves01.ogg",
+            "assets/audio/library/opengameart-v57/oga-footsteps/leaves02.ogg",
+            "assets/audio/library/opengameart-v57/oga-footsteps/mud02.ogg",
+            "assets/audio/library/opengameart-v57/oga-footsteps/stone01.ogg",
+            "assets/audio/library/opengameart-v57/oga-footsteps/wood01.ogg",
+            "assets/audio/library/opengameart-v57/oga-footsteps/wood02.ogg",
+            "assets/audio/library/opengameart-v57/oga-footsteps/wood03.ogg",
+        ]
+        for relative in expected:
+            self.assertIn(relative, verified)
+            payload = (ROOT / relative).read_bytes()
+            self.assertEqual(len(payload), verified[relative]["bytes"])
+            self.assertEqual(hashlib.sha256(payload).hexdigest(), verified[relative]["sha256"])
+            self.assertGreater(len(payload), 1000)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
