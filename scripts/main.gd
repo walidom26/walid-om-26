@@ -7430,6 +7430,39 @@ func _show_guard_duty_training_window() -> void:
     end.pressed.connect(func(): _guard_request_status("إنهاء الدوام", ApiClient.end_v27_faction_duty())); column.add_child(end)
     var status := Button.new(); status.text = "فحص حالة الدوام"
     status.pressed.connect(func(): _guard_request_status("حالة الدوام", ApiClient.fetch_v27_faction_duty_status())); column.add_child(status)
+    var leave_reason := LineEdit.new()
+    leave_reason.placeholder_text = "سبب الإجازة (5 أحرف على الأقل)"
+    column.add_child(leave_reason)
+    var leave_duration := OptionButton.new()
+    leave_duration.add_item("12 ساعة", 12)
+    leave_duration.add_item("24 ساعة", 24)
+    leave_duration.add_item("3 أيام", 72)
+    leave_duration.select(1)
+    column.add_child(leave_duration)
+    var leave_request := Button.new()
+    leave_request.text = "إرسال طلب إجازة إلى قيادة الحرس"
+    leave_request.pressed.connect(func():
+        if ApiClient.access_token.is_empty():
+            _set_status("طلب الإجازة يتطلب تسجيل الدخول.")
+            return
+        if leave_reason.text.strip_edges().length() < 5:
+            _set_status("اكتب سبباً واضحاً لا يقل عن 5 أحرف.")
+            return
+        var leave_error: Error = ApiClient.request_faction_leave(leave_reason.text.strip_edges(), leave_duration.get_selected_id())
+        if leave_error != OK:
+            _set_status("تعذر إرسال طلب الإجازة: " + str(leave_error))
+        else:
+            _set_status("أُرسل طلب الإجازة إلى قيادة الحرس للمراجعة.")
+    )
+    column.add_child(leave_request)
+    var leave_status := Button.new()
+    leave_status.text = "تحديث حالة الإجازة"
+    leave_status.pressed.connect(func(): _guard_request_status("حالة الإجازة", ApiClient.fetch_faction_leave_status()))
+    column.add_child(leave_status)
+    var pending_leaves := Button.new()
+    pending_leaves.text = "طلبات الإجازة المعلقة للقيادة"
+    pending_leaves.pressed.connect(func(): _guard_request_status("طلبات الإجازة", ApiClient.fetch_pending_faction_leaves()))
+    column.add_child(pending_leaves)
     var roster_button := Button.new()
     roster_button.text = "سجل أعضاء الحرس والتعيينات"
     roster_button.pressed.connect(func():
