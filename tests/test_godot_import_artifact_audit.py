@@ -38,6 +38,7 @@ class GodotImportArtifactAuditTests(unittest.TestCase):
             imported = root / ".godot/imported"
             imported.mkdir(parents=True)
             (root / "assets").mkdir()
+            (root / "assets/body.glb").write_bytes(b"glb")
             (root / "assets/body.glb.import").write_text(
                 '[deps]\ndest_files=["res://.godot/imported/body.glb-abc.scn"]\n',
                 encoding="utf-8",
@@ -52,6 +53,7 @@ class GodotImportArtifactAuditTests(unittest.TestCase):
             imported = root / ".godot/imported"
             imported.mkdir(parents=True)
             (root / "assets").mkdir()
+            (root / "assets/unsafe.png").write_bytes(b"png")
             (root / "assets/unsafe.png.import").write_text(
                 '[deps]\ndest_files=["res://assets/unsafe.png"]\n',
                 encoding="utf-8",
@@ -60,12 +62,28 @@ class GodotImportArtifactAuditTests(unittest.TestCase):
             self.assertEqual(report["failure_count"], 1)
             self.assertIn("outside .godot/imported", report["failures"][0]["error"])
 
+    def test_fails_when_import_sidecar_source_asset_is_missing(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            imported = root / ".godot/imported"
+            imported.mkdir(parents=True)
+            (root / "assets").mkdir()
+            (imported / "orphaned.png-abc.ctex").write_bytes(b"texture")
+            (root / "assets/orphaned.png.import").write_text(
+                '[deps]\\ndest_files=["res://.godot/imported/orphaned.png-abc.ctex"]\\n',
+                encoding="utf-8",
+            )
+            report = MODULE.audit_imports(root, imported)
+            self.assertEqual(report["failure_count"], 1)
+            self.assertIn("source asset is missing", report["failures"][0]["error"])
+
     def test_fails_when_sidecar_has_no_destination_artifact(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             imported = root / ".godot/imported"
             imported.mkdir(parents=True)
             (root / "assets").mkdir()
+            (root / "assets/broken.wav").write_bytes(b"wav")
             (root / "assets/broken.wav.import").write_text("[deps]\ndest_files=[]\n", encoding="utf-8")
             report = MODULE.audit_imports(root, imported)
             self.assertEqual(report["failure_count"], 1)
