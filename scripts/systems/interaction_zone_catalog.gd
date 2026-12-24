@@ -40,7 +40,8 @@ const CATEGORIES := {
         {"id":"bar_stage","title":"المسرح والمايك","action":"bar_stage","permission":"","rank":1},
         {"id":"vehicle_market","title":"معرض السيارات","action":"vehicle_market","permission":"","rank":1},
         {"id":"auction","title":"المزاد","action":"auction","permission":"","rank":1},
-        {"id":"player_trade","title":"التبادل الآمن","action":"player_trade","permission":"","rank":1}
+        {"id":"player_trade","title":"التبادل الآمن","action":"player_trade","permission":"","rank":1},
+        {"id":"barber_shop","title":"صالون الحلاقة","action":"barber_shop","permission":"","rank":1}
     ]}
 }
 
