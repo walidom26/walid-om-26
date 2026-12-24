@@ -24,6 +24,7 @@ var _is_entered := false
 var _current_account_id := 0
 var _active_character_profile: Dictionary = {}
 var _active_character_appearance: Dictionary = {}
+var _wardrobe_save_pending := false
 var _gender := "male"
 var _skin := "medium"
 var _hair := "short"
@@ -1816,6 +1817,7 @@ func _render_character_wardrobe(payload: Dictionary) -> void:
                 var next_outfit: Dictionary = next_appearance.get("outfit", {}).duplicate(true)
                 next_outfit[slot] = item_id
                 next_appearance["outfit"] = next_outfit
+                _wardrobe_save_pending = true
                 var save_error := ApiClient.save_character_appearance(
                     str(next_appearance.get("gender", "male")),
                     str(next_appearance.get("skin_tone", "medium")),
@@ -1824,6 +1826,7 @@ func _render_character_wardrobe(payload: Dictionary) -> void:
                     next_outfit
                 )
                 if save_error != OK:
+                    _wardrobe_save_pending = false
                     _message("تعذر تجهيز القطعة: " + str(save_error))
             )
         else:
@@ -1853,6 +1856,8 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
         return
     if not _root.visible and _is_entered: return
     if not success:
+        if operation == "appearance_save" and _wardrobe_save_pending:
+            _wardrobe_save_pending = false
         var error_detail := str(payload.get("detail", "حدث خطأ غير معروف."))
         if operation in ["register", "login", "profile", "appearance_save", "multiplayer_servers", "characters", "character_create", "character_select", "onboarding_progress", "onboarding_save"]:
             _awaiting_server_selection = false
@@ -2012,14 +2017,15 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
                 # Existing characters, including interrupted tutorials, resume at the lobby.
                 _show_player_lobby()
         "appearance_save":
-            if _phone_page == "الخزانة والملابس":
+            if _wardrobe_save_pending:
+                _wardrobe_save_pending = false
                 _active_character_appearance = payload.get("appearance", {}).duplicate(true)
                 appearance_ready.emit(_active_character_appearance.duplicate(true))
                 _message("تم تجهيز القطعة وحفظ المظهر على الخادم.")
                 ApiClient.fetch_character_wardrobe()
             else:
                 _appearance_setup_required = false
-                _active_character_appearance = {"gender":_gender,"skin_tone":_skin,"hair_style":_hair,"hair_color":_hair_color,"outfit":_outfit.duplicate(true)}
+                _active_character_appearance = {"gender":_gender,"skin_tone":_skin,"hair_style":_hair_color,"hair_color":_hair_color,"outfit":_outfit.duplicate(true)}
                 _active_character_profile["display_name"] = str(_active_character_profile.get("display_name", GameCore.profile.get("name", "شخصيتي")))
                 _show_player_lobby()
         "v23_training_exam":
