@@ -772,3 +772,12 @@ guard_facilities_source = (ROOT / "scripts/republican_guard_facilities.gd").read
 require('wing_name + "CustodyCellBenchLeft"' in guard_facilities_source, "civilian and government custody wings use uniquely named left benches")
 require('wing_name + "CustodyCellBenchRight"' in guard_facilities_source, "civilian and government custody wings use uniquely named right benches")
 require('wing_name + "CustodyCellBench"' not in guard_facilities_source, "legacy duplicate custody bench node name is absent")
+
+# V23 faction globals must be installed before dependent route modules import them.
+backend_main = (ROOT / "backend/app/main.py").read_text(encoding="utf-8")
+faction_catalog = (ROOT / "backend/app/factions_v23.py").read_text(encoding="utf-8")
+v23_install = backend_main.index("_factions_v23.install(app, globals())")
+v29_register = backend_main.index("register_v29(app")
+require("V23_FACTIONS" in faction_catalog, "V23 official faction catalog defines the shared salary and rank data")
+require(v23_install < v29_register, "V23 faction globals are installed before V29 imports V23_FACTIONS")
+require("Base.metadata.create_all(engine)" in backend_main[v23_install:v29_register], "V23 model registration precedes the consolidated database metadata creation")
