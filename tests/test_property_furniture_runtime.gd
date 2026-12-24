@@ -108,7 +108,7 @@ func _run() -> void:
     _expect(int(property.furniture_inventory[0].get("quantity", 0)) == stock_before_preview, "preview must not consume inventory")
     var preview_commit := renderer.confirm_preview()
     _expect(bool(preview_commit.get("ok", false)), "confirming preview should place the owned furniture")
-    _expect(int(property.furniture_inventory[0].get("quantity", 0)) == stock_before_preview - 1, "confirmed preview should consume exactly one inventory unit")
+    _expect(_inventory_quantity(property, "SOFA_TUFTED_LEATHER", "owner") == stock_before_preview - 1, "confirmed preview should consume exactly one inventory unit, including an empty inventory after the last unit")
     _expect(not renderer.is_preview_active(), "successful confirmation should close preview")
     _expect(bool(renderer.begin_preview("SOFA_TUFTED_LEATHER", "living_room").get("ok", false)), "preview should be reusable after confirmation")
     renderer.cancel_preview()
@@ -175,6 +175,15 @@ func _run() -> void:
         quit(1)
 
 var _failures := 0
+
+func _inventory_quantity(property: Dictionary, item_id: String, owner_id: String) -> int:
+    var total := 0
+    var inventory: Variant = property.get("furniture_inventory", [])
+    if inventory is Array:
+        for entry in inventory:
+            if entry is Dictionary and str(entry.get("item_id", "")) == item_id and str(entry.get("owner_id", "owner")) == owner_id:
+                total += maxi(0, int(entry.get("quantity", 0)))
+    return total
 
 func _expect(condition: bool, message: String) -> void:
     if not condition:
