@@ -86,6 +86,6 @@ func _engine_start_stream_for_class(vehicle_class: String) -> AudioStreamWAV:
     var category := "family"
     if vehicle_class in ["bus", "truck", "delivery", "ambulance", "army", "republican_guard"]:
         category = "heavy"
-    elif vehicle_class in ["sports", "sport", "motorcycle"]:
+    elif vehicle_class in ["sports", "sport", "motorcycle", "motorbike", "bike"]:
         category = "sport"
     return _engine_start_streams.get(category) as AudioStreamWAV
