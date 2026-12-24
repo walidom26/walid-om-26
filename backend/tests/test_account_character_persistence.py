@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
-from app.main import app
+from app.main import Account, FactionMembership, Profile, SessionLocal, app
 
 
 def test_registration_login_profile_and_character_appearance_persist():
@@ -134,3 +134,45 @@ def test_barber_and_beauty_services_charge_server_wallet_and_persist():
     assert saved.status_code == 200, saved.text
     assert saved.json()["hair_style"] == "long"
     assert saved.json()["skin_tone"] == "dark"
+
+def test_legacy_faction_profile_without_membership_cannot_bypass_appearance_leave():
+    client = TestClient(app)
+    email = "legacy.guard.appearance@example.test"
+    registration = client.post(
+        "/auth/register",
+        json={
+            "email": email,
+            "password": "WiseCity-Test-Password-2026",
+            "display_name": "LegacyGuard",
+        },
+    )
+    assert registration.status_code == 200, registration.text
+    headers = {"Authorization": f"Bearer {registration.json()['access_token']}"}
+
+    with SessionLocal() as db:
+        account = db.query(Account).filter(Account.email == email).first()
+        assert account is not None
+        profile = db.query(Profile).filter(Profile.account_id == account.id).first()
+        assert profile is not None
+        profile.faction = "police"
+        assert db.query(FactionMembership).filter(
+            FactionMembership.account_id == account.id
+        ).first() is None
+        db.commit()
+
+    appearance = {
+        "gender": "male",
+        "skin_tone": "medium",
+        "hair_style": "short",
+        "hair_color": "black",
+        "outfit": {},
+    }
+    save = client.put("/character/appearance", json=appearance, headers=headers)
+    assert save.status_code == 403, save.text
+
+    service = client.post(
+        "/character/appearance/service",
+        json={"service_type": "hair_style", "selection": "long"},
+        headers=headers,
+    )
+    assert service.status_code == 403, service.text
