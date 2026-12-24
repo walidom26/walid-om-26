@@ -110,7 +110,7 @@ class WorldIntegrationTests(unittest.TestCase):
         self.assertIn('if _weather == "storm" and is_instance_valid(_thunder_player):', audio)
         self.assertIn('_thunder_timer = _rng.randf_range(24.0, 46.0)', audio)
         self.assertIn('elif _weather != "storm":', audio)
-        manifest = json.loads((ROOT / "assets/audio/library/audio_manifest_v57.json").read_text(encoding="utf-8"))
+        manifest = json.loads((ROOT / "assets/audio/library/audio_manifest_v56.json").read_text(encoding="utf-8"))
         entry = next(item for item in manifest["files"] if item["path"] == "assets/audio/library/instrictlogic/foley-weather-environment/thunder-01-866df3e6.ogg")
         payload = (ROOT / entry["path"]).read_bytes()
         self.assertEqual(entry["license"], "CC0-1.0")
