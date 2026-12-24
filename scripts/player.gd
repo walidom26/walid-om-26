@@ -46,6 +46,32 @@ func _ready() -> void:
             load("res://assets/audio/library/opengameart-v57/oga-footsteps/wood01.ogg"),
             load("res://assets/audio/library/opengameart-v57/oga-footsteps/wood02.ogg"),
             load("res://assets/audio/library/opengameart-v57/oga-footsteps/wood03.ogg")
+        ],
+        "concrete": [
+            load("res://assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-concrete-000-39c65348.ogg"),
+            load("res://assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-concrete-001-49f6e2e5.ogg"),
+            load("res://assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-concrete-002-ec46252d.ogg"),
+            load("res://assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-concrete-003-3e49c665.ogg"),
+            load("res://assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-concrete-004-4f8824c0.ogg")
+        ],
+        "grass": [
+            load("res://assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-grass-000-d69fdf5d.ogg"),
+            load("res://assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-grass-001-b6257af3.ogg"),
+            load("res://assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-grass-002-8f4cc9a1.ogg"),
+            load("res://assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-grass-003-9590e418.ogg"),
+            load("res://assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-grass-004-5fe3bf58.ogg")
+        ],
+        "snow": [
+            load("res://assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-snow-000-18369f16.ogg"),
+            load("res://assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-snow-001-a3cbea12.ogg"),
+            load("res://assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-snow-002-38fd9540.ogg"),
+            load("res://assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-snow-003-081e853b.ogg"),
+            load("res://assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-snow-004-1dff9112.ogg")
+        ],
+        "carpet": [
+            load("res://assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-carpet-000-72368f50.ogg"),
+            load("res://assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-carpet-001-85f5bb90.ogg"),
+            load("res://assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-carpet-003-375b9e9f.ogg")
         ]
     }
     _footstep_player = AudioStreamPlayer3D.new()
@@ -159,11 +185,17 @@ func _surface_from_ancestors(start: Node) -> String:
             var tagged := str(node.get_meta("surface_type")).to_lower()
             if tagged in _footstep_streams:
                 return tagged
-        for surface in ["wood", "gravel", "leaves", "mud", "wet", "stone"]:
+        for surface in ["wood", "gravel", "leaves", "mud", "wet", "stone", "grass", "concrete", "snow", "carpet"]:
             if node.is_in_group("surface_" + surface) or node.name.to_lower().contains(surface):
                 return surface
         var lower_name := node.name.to_lower()
-        if lower_name.contains("asphalt") or lower_name.contains("concrete") or lower_name.contains("road"):
-            return "stone"
+        if lower_name.contains("grass") or lower_name.contains("lawn") or lower_name.contains("turf"):
+            return "grass"
+        if lower_name.contains("snow") or lower_name.contains("ice_snow"):
+            return "snow"
+        if lower_name.contains("carpet") or lower_name.contains("rug"):
+            return "carpet"
+        if lower_name.contains("asphalt") or lower_name.contains("concrete") or lower_name.contains("road") or lower_name.contains("pavement"):
+            return "concrete"
         node = node.get_parent()
     return ""
