@@ -868,11 +868,15 @@ func get_world_summary() -> Dictionary:
 	var weapon_shop_count := 0
 	var pharmacy_count := 0
 	var clothing_shop_count := 0
+	var barber_shop_count := 0
+	var beauty_clinic_count := 0
 	for venue in get_tree().get_nodes_in_group("wise_city_commercial_venues"):
 		var venue_id := str(venue.get_meta("venue_id", ""))
 		if venue_id.begins_with("weapon_shop_"): weapon_shop_count += 1
 		if venue_id.begins_with("pharmacy_"): pharmacy_count += 1
 		if venue_id.begins_with("clothing_shop_"): clothing_shop_count += 1
+		if venue_id.begins_with("barber_shop_"): barber_shop_count += 1
+		if venue_id.begins_with("beauty_clinic_"): beauty_clinic_count += 1
 	return {
 		"world_mode": "single_continuous_city",
 		"onestate_capture_points": get_tree().get_nodes_in_group("onestate_capture_points").size(),
@@ -888,6 +892,8 @@ func get_world_summary() -> Dictionary:
 		"weapon_shops": weapon_shop_count,
 		"pharmacies": pharmacy_count,
 		"clothing_shops": clothing_shop_count,
+		"barber_shops": barber_shop_count,
+		"beauty_clinics": beauty_clinic_count,
 		"fuel_stations": get_tree().get_nodes_in_group("wise_city_fuel_stations").size(),
 		"service_garages": get_tree().get_nodes_in_group("wise_city_service_garages").size(),
 		"neighborhoods": CITY_NEIGHBORHOOD_COUNT * CITY_NEIGHBORHOOD_COUNT,
