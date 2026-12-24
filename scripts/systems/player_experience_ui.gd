@@ -2025,7 +2025,7 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
                 ApiClient.fetch_character_wardrobe()
             else:
                 _appearance_setup_required = false
-                _active_character_appearance = {"gender":_gender,"skin_tone":_skin,"hair_style":_hair_color,"hair_color":_hair_color,"outfit":_outfit.duplicate(true)}
+                _active_character_appearance = {"gender":_gender,"skin_tone":_skin,"hair_style":_hair,"hair_color":_hair_color,"outfit":_outfit.duplicate(true)}
                 _active_character_profile["display_name"] = str(_active_character_profile.get("display_name", GameCore.profile.get("name", "شخصيتي")))
                 _show_player_lobby()
         "v23_training_exam":
