@@ -3779,6 +3779,8 @@ def _expire_faction_leave(db: Session, account_id: int, now: int) -> None:
 
 @app.post("/factions/leave/request")
 def faction_leave_request(data: FactionLeaveRequestIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    if data.duration_hours not in {12, 24, 72}:
+        raise HTTPException(422, "Leave duration must be 12, 24, or 72 hours")
     member = db.get(FactionMembership, account.id)
     if not member:
         raise HTTPException(403, "Approved faction membership required")
