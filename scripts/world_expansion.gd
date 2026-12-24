@@ -1049,7 +1049,7 @@ func _setup_materials() -> void:
 	var asphalt_material := _materials[ASPHALT] as StandardMaterial3D
 	if asphalt_material:
 		_dry_asphalt_roughness = asphalt_material.roughness
-		_dry_asphalt_specular = asphalt_material.specular
+		_dry_asphalt_specular = asphalt_material.metallic_specular
 	_materials[CONCRETE] = _load_pbr_material_or_fallback(
 		"res://assets/materials/external/polyhaven/concrete_tile_facade.tres",
 		_surface_material("Concrete034", Color(0.55, 0.54, 0.50), 0.92))
@@ -1487,7 +1487,7 @@ func _process(delta: float) -> void:
 		# A thin water film reduces roughness and adds restrained clearcoat sheen.
 		# No mirror-like fake reflections or opaque blue puddle overlay.
 		asphalt_material.roughness = lerpf(_dry_asphalt_roughness, 0.32, _surface_wetness)
-		asphalt_material.specular = lerpf(_dry_asphalt_specular, 0.72, _surface_wetness)
+		asphalt_material.metallic_specular = lerpf(_dry_asphalt_specular, 0.72, _surface_wetness)
 		asphalt_material.clearcoat_enabled = _surface_wetness > 0.04
 		asphalt_material.clearcoat = _surface_wetness * 0.58
 		asphalt_material.clearcoat_roughness = lerpf(0.82, 0.24, _surface_wetness)
