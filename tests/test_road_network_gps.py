@@ -10,7 +10,7 @@ def test_map_builds_a_connected_astar_graph_from_real_world_roads():
     assert "var _road_graph := AStar3D.new()" in source
     assert "func _get_or_add_road_node(position: Vector3) -> int:" in source
     assert "_road_graph.add_point(point_id, position)" in source
-    assert "_road_graph.connect_points(from_id, to_id, true)" in source
+    assert "_road_graph.connect_points(previous_id, point_id, true)" in source
     assert "record.get(\"from\", Vector3.ZERO)" in source
     assert "record.get(\"to\", Vector3.ZERO)" in source
 
