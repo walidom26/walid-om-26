@@ -9,7 +9,7 @@ import time
 
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 from sqlalchemy.exc import IntegrityError
 
 
@@ -73,6 +73,29 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
 
     def one(db, sql, **params):
         return db.execute(text(sql), params).mappings().first()
+
+    def revoke_hq_sessions(db, gang_id: int, account_id: int, reason: str) -> None:
+        # V85 is installed during application startup. Keep the check so this
+        # governance module remains safe in migration/test environments that
+        # have not installed the optional session tables yet.
+        if not inspect(db.get_bind()).has_table("v85_gang_hq_sessions"):
+            return
+        active = db.execute(text("""SELECT id,hq_no,room_no FROM v85_gang_hq_sessions
+            WHERE gang_id=:gang AND account_id=:target AND status='active'"""),
+            {"gang": gang_id, "target": account_id}).mappings().all()
+        if not active:
+            return
+        now = int(time.time())
+        db.execute(text("""UPDATE v85_gang_hq_sessions SET status='revoked',
+            ended_at=:now,end_reason=:reason
+            WHERE gang_id=:gang AND account_id=:target AND status='active'"""),
+            {"now": now, "reason": reason[:180], "gang": gang_id, "target": account_id})
+        for session in active:
+            db.execute(text("""INSERT INTO v85_gang_hq_access_log
+                (gang_id,account_id,action,hq_no,room_no,reason,created_at)
+                VALUES(:gang,:target,'session_revoked',:hq,:room,:reason,:now)"""),
+                {"gang": gang_id, "target": account_id, "hq": int(session["hq_no"]),
+                 "room": int(session["room_no"]), "reason": reason[:180], "now": now})
 
     def normalize_rank(rank):
         value = str(rank or "member")
@@ -335,6 +358,7 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
             {"gang": actor["gang_id"], "target": data.account_id})
         if changed.rowcount != 1:
             raise HTTPException(409, "Membership changed; retry")
+        revoke_hq_sessions(db, int(actor["gang_id"]), int(data.account_id), "membership_removed")
         db.execute(text("DELETE FROM v73_gang_rank_assignments WHERE account_id=:target AND gang_id=:gang"),
                    {"target": data.account_id, "gang": actor["gang_id"]})
         db.execute(text("""UPDATE v24_gang_invites SET status='cancelled'
@@ -355,6 +379,7 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
             {"gang": actor["gang_id"], "actor": account.id})
         if changed.rowcount != 1:
             raise HTTPException(409, "Membership changed; retry")
+        revoke_hq_sessions(db, int(actor["gang_id"]), int(account.id), "membership_left")
         db.execute(text("DELETE FROM v73_gang_rank_assignments WHERE account_id=:actor AND gang_id=:gang"),
                    {"actor": account.id, "gang": actor["gang_id"]})
         log_action(db, actor["gang_id"], account.id, account.id, "member_left", data.reason,
@@ -387,6 +412,7 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
                 {"gang": actor["gang_id"], "target": data.account_id})
             removed = changed.rowcount == 1
             if removed:
+                revoke_hq_sessions(db, int(actor["gang_id"]), int(data.account_id), "three_active_warnings")
                 db.execute(text("DELETE FROM v73_gang_rank_assignments WHERE account_id=:target AND gang_id=:gang"),
                            {"target": data.account_id, "gang": actor["gang_id"]})
         log_action(db, actor["gang_id"], account.id, data.account_id,
