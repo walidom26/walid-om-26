@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Static integrity checks; these do not replace importing/running the project in Godot."""
+import ast
 import json
 import re
 from pathlib import Path
