@@ -23,8 +23,13 @@ func _build_ui() -> void:
 
     var panel := PanelContainer.new()
     panel.name = "NeedsPanel"
-    panel.position = Vector2(maxf(8.0, get_viewport().get_visible_rect().size.x - 184.0), 76.0)
-    panel.size = Vector2(172.0, 96.0)
+    # Anchor to the safe top-right layout instead of caching the viewport width.
+    # This keeps the HUD in place when Android rotates or resizes the game view.
+    panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+    panel.offset_left = -184.0
+    panel.offset_top = 76.0
+    panel.offset_right = -12.0
+    panel.offset_bottom = 172.0
     panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
     var style := StyleBoxFlat.new()
     style.bg_color = Color(0.025, 0.04, 0.055, 0.78)
