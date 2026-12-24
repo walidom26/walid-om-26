@@ -35,7 +35,7 @@ func _run() -> void:
             _expect(asset_footprint.x > 0.0 and asset_footprint.y > 0.0, "asset footprint dimensions must be positive: " + item_id)
         _expect(int(item.get("price", 0)) > 0, "catalog price must be positive: " + item_id)
         var path := str(item.get("scene", ""))
-        _expect(not path.is_empty() and ResourceLoader.exists(path), "catalog model path should exist: " + path)
+        _expect(not path.is_empty() and FileAccess.file_exists(path), "catalog model source file should exist: " + path)
         # Android CI already imports and audits every project resource.
         # Loading every GLB synchronously here repeats that work and can stall
         # the headless runner while dozens of large scenes import serially.
