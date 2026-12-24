@@ -49,7 +49,7 @@ print('PASS: explicitly tagged ice/mud/wet regions retain their traction rules')
 
 # V279: wet asphalt gets a restrained PBR sheen rather than a flat fake overlay.
 assert 'asphalt_material.roughness = lerpf(_dry_asphalt_roughness, 0.32, _surface_wetness)' in world_expansion
-assert 'asphalt_material.specular = lerpf(_dry_asphalt_specular, 0.72, _surface_wetness)' in world_expansion
+assert 'asphalt_material.metallic_specular = lerpf(_dry_asphalt_specular, 0.72, _surface_wetness)' in world_expansion
 assert 'asphalt_material.clearcoat_enabled = _surface_wetness > 0.04' in world_expansion
 assert 'asphalt_material.clearcoat_roughness = lerpf(0.82, 0.24, _surface_wetness)' in world_expansion
 print('PASS: wet asphalt PBR sheen follows the same gradual road wetness state')
