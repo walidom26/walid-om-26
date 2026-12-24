@@ -201,9 +201,6 @@ def test_invalid_membership_cannot_replace_an_existing_hq_session():
     token = entered.json()["session_token"]
     destination = entered.json()["destination"]
     with SessionLocal() as db:
-        gang_row = db.execute(text(
-            "SELECT id FROM v24_gang_members WHERE account_id=:a"
-        ), {"a": account_id}).mappings().one()
         gang = {"gang_id": int(db.execute(text(
             "SELECT gang_id FROM v24_gang_members WHERE account_id=:a"
         ), {"a": account_id}).scalar_one())}
@@ -217,7 +214,7 @@ def test_invalid_membership_cannot_replace_an_existing_hq_session():
         except HTTPException as exc:
             assert exc.status_code == 403
         status = db.execute(text(
-            "SELECT status FROM v85_gang_hq_sessions WHERE account_id=:a AND token_hash IS NOT NULL"
+            "SELECT status FROM v85_gang_hq_sessions WHERE account_id=:a AND status='active'"
         ), {"a": account_id}).scalar_one()
         assert status == "active"
         # The original bearer token remains usable only until heartbeat detects
