@@ -868,3 +868,5 @@ require(vehicle_source.count("func set_world_lighting(") == 1 and vehicle_source
         "vehicle lighting methods are defined exactly once")
 require(vehicle_factory_source.count("static func _add_rear_lights(") == 1 and vehicle_factory_source.count("_add_rear_lights(vehicle_root, bounds)") == 1,
         "rear light meshes are generated exactly once per vehicle")
+require(wardrobe_backend.count("def _require_law_enforcement(") == 1,
+        "law-enforcement rank authorization has one authoritative implementation")
