@@ -107,7 +107,6 @@ static func apply_model(vehicle_root: Node3D, model_id: String, color_hex: Strin
 			collider.position = bounds.position + bounds.size * 0.5
 		_add_headlights(vehicle_root, bounds)
 		_add_rear_lights(vehicle_root, bounds)
-		_add_rear_lights(vehicle_root, bounds)
 	return true
 
 static func _build_spectral_gt_wheel_rigs(instance: Node3D) -> void:
@@ -250,86 +249,6 @@ static func _resolve_user_pack_path(asset_id: String) -> String:
 			if ResourceLoader.exists(asset_path):
 				return asset_path
 	return ""
-
-
-static func _add_rear_lights(parent: Node3D, bounds: AABB) -> void:
-	for side in [-1.0, 1.0]:
-		var suffix := "Left" if side < 0.0 else "Right"
-		var rear_position := Vector3(
-			bounds.position.x + bounds.size.x * (0.5 + side * 0.30),
-			bounds.position.y + maxf(0.42, bounds.size.y * 0.42),
-			bounds.position.z + bounds.size.z * 0.94
-		)
-		var tail_lens := MeshInstance3D.new()
-		tail_lens.name = "VehicleTailLens" + suffix
-		var tail_mesh := BoxMesh.new()
-		tail_mesh.size = Vector3(0.20, 0.09, 0.035)
-		tail_lens.mesh = tail_mesh
-		tail_lens.position = rear_position
-		var tail_material := StandardMaterial3D.new()
-		tail_material.albedo_color = Color(0.28, 0.025, 0.018)
-		tail_material.emission_enabled = true
-		tail_material.emission = Color(0.45, 0.025, 0.012)
-		tail_material.emission_energy_multiplier = 0.45
-		tail_lens.material_override = tail_material
-		parent.add_child(tail_lens)
-
-		var brake_glow := OmniLight3D.new()
-		brake_glow.name = "VehicleBrakeGlow" + suffix
-		brake_glow.position = rear_position
-		brake_glow.light_color = Color(1.0, 0.035, 0.018)
-		brake_glow.light_energy = 0.9
-		brake_glow.omni_range = 3.2
-		brake_glow.visible = false
-		parent.add_child(brake_glow)
-
-		var brake_lens := MeshInstance3D.new()
-		brake_lens.name = "VehicleBrakeLens" + suffix
-		var brake_mesh := BoxMesh.new()
-		brake_mesh.size = Vector3(0.18, 0.075, 0.04)
-		brake_lens.mesh = brake_mesh
-		brake_lens.position = rear_position + Vector3(0.0, 0.0, 0.025)
-		var brake_material := StandardMaterial3D.new()
-		brake_material.albedo_color = Color(0.72, 0.025, 0.012)
-		brake_material.emission_enabled = true
-		brake_material.emission = Color(1.0, 0.018, 0.008)
-		brake_material.emission_energy_multiplier = 2.2
-		brake_lens.material_override = brake_material
-		brake_lens.visible = false
-		parent.add_child(brake_lens)
-
-		var reverse_lens := MeshInstance3D.new()
-		reverse_lens.name = "VehicleReverseLens" + suffix
-		var reverse_mesh := BoxMesh.new()
-		reverse_mesh.size = Vector3(0.10, 0.055, 0.035)
-		reverse_lens.mesh = reverse_mesh
-		reverse_lens.position = rear_position + Vector3(side * -0.055, -0.01, 0.028)
-		var reverse_material := StandardMaterial3D.new()
-		reverse_material.albedo_color = Color(0.72, 0.78, 0.82)
-		reverse_material.emission_enabled = true
-		reverse_material.emission = Color(0.72, 0.82, 1.0)
-		reverse_material.emission_energy_multiplier = 1.5
-		reverse_lens.material_override = reverse_material
-		reverse_lens.visible = false
-		parent.add_child(reverse_lens)
-
-
-static func set_vehicle_lights(vehicle_root: Node3D, headlights_on: bool, brake_on: bool, reverse_on: bool) -> void:
-	if not is_instance_valid(vehicle_root):
-		return
-	for suffix in ["Left", "Right"]:
-		var headlight := vehicle_root.get_node_or_null("VehicleHeadlight" + suffix) as SpotLight3D
-		if headlight:
-			headlight.visible = headlights_on
-		var brake_glow := vehicle_root.get_node_or_null("VehicleBrakeGlow" + suffix) as OmniLight3D
-		if brake_glow:
-			brake_glow.visible = brake_on
-		var brake_lens := vehicle_root.get_node_or_null("VehicleBrakeLens" + suffix) as MeshInstance3D
-		if brake_lens:
-			brake_lens.visible = brake_on
-		var reverse_lens := vehicle_root.get_node_or_null("VehicleReverseLens" + suffix) as MeshInstance3D
-		if reverse_lens:
-			reverse_lens.visible = reverse_on
 
 
 static func _add_rear_lights(parent: Node3D, bounds: AABB) -> void:
