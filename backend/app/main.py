@@ -5011,28 +5011,6 @@ GUARD_CUSTODY_OPTIONS_MINUTES = tuple(value * GUARD_PUNISHMENT_MULTIPLIER for va
 GUARD_SERIOUS_WANTED_LEVEL = 3
 GUARD_PROTECTED_FACTIONS = {"police", "army", "ems", "medical", "emergency medical services", "government", "republican_guard", "mechanic", "taxi", "media"}
 
-def _require_law_enforcement(account: Account, db: Session, guard_allowed: bool = True) -> FactionMembership:
-    # FactionMembership.account_id is the model primary key.
-    member = db.get(FactionMembership, account.id)
-    if not member or not member.on_duty:
-        raise HTTPException(403, "Active on-duty law-enforcement membership required")
-    faction_id = str(member.faction_id or "").strip().lower()
-    try:
-        rank = int(member.rank or 0)
-    except (TypeError, ValueError):
-        rank = 0
-    thresholds = FACTION_CAPABILITY_THRESHOLDS.get(faction_id, {})
-    police_custody_rank = int(thresholds.get("police.detain", 3))
-    # Guard custody is a fixed constitutional authority threshold (rank 5+).
-    # Keep it explicit so changes to unrelated capability catalogues cannot
-    # silently remove the Guard's legal custody authority.
-    guard_custody_rank = 5
-    if faction_id == "police" and rank >= police_custody_rank:
-        return member
-    if guard_allowed and faction_id == "republican_guard" and rank >= guard_custody_rank:
-        return member
-    raise HTTPException(403, "Your faction rank does not grant custody authority")
-
 def _target_profile(db: Session, target_id: int, server_id: Optional[str] = None) -> tuple[Account, Profile]:
     account_query = select(Account).where(Account.id == target_id)
     if server_id is not None:
