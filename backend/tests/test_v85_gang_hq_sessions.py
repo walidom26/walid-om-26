@@ -9,6 +9,8 @@ os.environ["JWT_SECRET"] = "test-only-v85-gang-hq-session-secret"
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 from app.main import app, SessionLocal
+from app.v85_gang_hq_sessions import issue_v85_hq_session
+from fastapi import HTTPException
 
 client = TestClient(app)
 
@@ -189,3 +191,37 @@ def test_leave_and_rejoin_does_not_revive_previous_hq_session():
         ), {"a": account_id}).mappings().one()
     assert row["status"] == "revoked"
     assert row["end_reason"] == "membership_rejoined"
+
+
+
+def test_invalid_membership_cannot_replace_an_existing_hq_session():
+    account_id, headers = create_gang("invalid-reentry")
+    entered = client.post("/v73/gangs/hq/enter", headers=headers)
+    assert entered.status_code == 200, entered.text
+    token = entered.json()["session_token"]
+    destination = entered.json()["destination"]
+    with SessionLocal() as db:
+        gang_row = db.execute(text(
+            "SELECT id FROM v24_gang_members WHERE account_id=:a"
+        ), {"a": account_id}).mappings().one()
+        gang = {"gang_id": int(db.execute(text(
+            "SELECT gang_id FROM v24_gang_members WHERE account_id=:a"
+        ), {"a": account_id}).scalar_one())}
+        db.execute(text(
+            "UPDATE v24_gang_members SET active=0 WHERE account_id=:a"
+        ), {"a": account_id})
+        db.commit()
+        try:
+            issue_v85_hq_session(db, gang, destination, account_id)
+            assert False, "An inactive member must not receive an HQ session"
+        except HTTPException as exc:
+            assert exc.status_code == 403
+        status = db.execute(text(
+            "SELECT status FROM v85_gang_hq_sessions WHERE account_id=:a AND token_hash IS NOT NULL"
+        ), {"a": account_id}).scalar_one()
+        assert status == "active"
+        # The original bearer token remains usable only until heartbeat detects
+        # the revoked membership; failed re-entry itself must not replace it.
+    heartbeat = client.post("/v85/gangs/hq/heartbeat", headers=headers,
+                            json={"session_token": token})
+    assert heartbeat.status_code == 403
