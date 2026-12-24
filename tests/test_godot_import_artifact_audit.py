@@ -70,7 +70,7 @@ class GodotImportArtifactAuditTests(unittest.TestCase):
             (root / "assets").mkdir()
             (imported / "orphaned.png-abc.ctex").write_bytes(b"texture")
             (root / "assets/orphaned.png.import").write_text(
-                '[deps]\\ndest_files=["res://.godot/imported/orphaned.png-abc.ctex"]\\n',
+                '[deps]\ndest_files=["res://.godot/imported/orphaned.png-abc.ctex"]\n',
                 encoding="utf-8",
             )
             report = MODULE.audit_imports(root, imported)
