@@ -8,6 +8,8 @@ on:
       - "scripts/main.gd"
       - "scripts/systems/survival_needs_hud.gd"
       - "tests/test_survival_needs_hud.py"
+      - "tests/test_vitals_vehicle_runtime_contracts.py"
+      - "scripts/systems/vitals_and_vehicle_system.gd"
       - ".github/workflows/v89-survival-needs-hud.yml"
   push:
     branches: [main]
@@ -15,6 +17,8 @@ on:
       - "scripts/main.gd"
       - "scripts/systems/survival_needs_hud.gd"
       - "tests/test_survival_needs_hud.py"
+      - "tests/test_vitals_vehicle_runtime_contracts.py"
+      - "scripts/systems/vitals_and_vehicle_system.gd"
       - ".github/workflows/v89-survival-needs-hud.yml"
 
 permissions:
@@ -32,5 +36,7 @@ jobs:
         run: python -m pip install --disable-pip-version-check pytest
       - name: Validate V89 server-authoritative needs HUD
         run: python -m pytest -q tests/test_survival_needs_hud.py
+      - name: Validate vitals and vehicle request race regressions
+        run: python -m pytest -q tests/test_vitals_vehicle_runtime_contracts.py
       - name: Validate elapsed decay before food and drink consumption
         run: python -m pytest -q backend/tests/test_v89_needs_decay.py
