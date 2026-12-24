@@ -610,7 +610,7 @@ func fetch_faction_membership() -> Error:
     return _send("faction_membership", "/factions/membership", HTTPClient.METHOD_GET, {}, true)
 
 func request_faction_leave(reason: String, duration_hours: int = 24) -> Error:
-    if reason.strip_edges().length() < 5 or duration_hours < 1 or duration_hours > 336:
+    if reason.strip_edges().length() < 5 or duration_hours not in [12, 24, 72]:
         return ERR_INVALID_PARAMETER
     return _send("faction_leave_request", "/factions/leave/request", HTTPClient.METHOD_POST, {"reason":reason.strip_edges(),"duration_hours":duration_hours}, true)
 
