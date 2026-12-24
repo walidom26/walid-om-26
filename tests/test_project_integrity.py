@@ -782,3 +782,89 @@ require("V23_FACTIONS" in faction_catalog, "V23 official faction catalog defines
 require(v23_install < v29_register, "V23 faction globals are installed before V29 imports V23_FACTIONS")
 metadata_create = backend_main.index("Base.metadata.create_all(engine)", v23_install)
 require(v23_install < metadata_create < v29_register, "V23 faction globals are installed and their models enter metadata before V29 route registration")
+
+# V98: clothing purchases, ownership and live Arabic wardrobe screen.
+wardrobe_backend = (ROOT / "backend/app/main.py").read_text(encoding="utf-8")
+wardrobe_api = (ROOT / "scripts/systems/api_client.gd").read_text(encoding="utf-8")
+wardrobe_ui = (ROOT / "scripts/systems/player_experience_ui.gd").read_text(encoding="utf-8")
+require("class CharacterWardrobeItem(Base)" in wardrobe_backend and
+        'UniqueConstraint("account_id", "item_id", name="uq_character_wardrobe_account_item")' in wardrobe_backend,
+        "wardrobe ownership is persistent and unique per character")
+require('"/character/wardrobe/catalog"' in wardrobe_backend and
+        '"/character/wardrobe/buy"' in wardrobe_backend and
+        "profile.cash -= price" in wardrobe_backend and "WalletTransaction" in wardrobe_backend,
+        "wardrobe catalog and purchases debit the server wallet with a transaction record")
+require("if value not in owned_ids" in wardrobe_backend and "catalog_item[1] != slot" in wardrobe_backend,
+        "appearance API rejects unowned items and slot spoofing")
+require("_appearance_leave_authorized" in wardrobe_backend and
+        "WARDROBE_MORPHOLOGY" in wardrobe_backend,
+        "faction leave authorization and morphology allowlists protect appearance edits")
+require("func fetch_character_wardrobe()" in wardrobe_api and
+        "func buy_character_wardrobe_item(item_id: String)" in wardrobe_api,
+        "Godot API exposes the persistent wardrobe and purchase endpoints")
+require('"/character/appearance/service"' in wardrobe_backend and
+        "APPEARANCE_SERVICE_CATALOG" in wardrobe_backend and
+        "kind=\"appearance_service\"" in wardrobe_backend,
+        "barber and beauty clinic services use server-side prices and wallet ledger entries")
+require("func purchase_appearance_service(service_type: String, selection: String)" in wardrobe_api and
+        '"barber":"الحلاق"' in wardrobe_ui and '"beauty_clinic":"عيادة التجميل"' in wardrobe_ui and
+        "appearance_ready.emit(_active_character_appearance.duplicate(true))" in wardrobe_ui,
+        "barber and beauty clinic screens charge the wallet and refresh the live player appearance")
+require('"wardrobe":"الخزانة والملابس"' in wardrobe_ui and
+        "func _render_character_wardrobe(payload: Dictionary)" in wardrobe_ui and
+        "ApiClient.buy_character_wardrobe_item(item_id)" in wardrobe_ui,
+        "Arabic in-game phone contains a live wardrobe purchase and equip screen")
+city_venue_data = json.loads((ROOT / "data/city_venues_catalog.json").read_text(encoding="utf-8"))
+clothing_venues = [venue for venue in city_venue_data.get("venues", []) if venue.get("category") == "clothing_shop"]
+wardrobe_main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
+require(len(clothing_venues) == 4 and '"wardrobe_store"' in wardrobe_main and
+        "open_wardrobe_app" in wardrobe_ui,
+        "four physical clothing shop entrances open the live wardrobe screen")
+require('"appearance_clinic"' in wardrobe_main and '"barber_shop"' in wardrobe_main and
+        "open_appearance_service_app" in wardrobe_ui,
+        "beauty clinic and barber interaction actions open their dedicated service screens")
+interaction_catalog_source = (ROOT / "scripts/systems/interaction_zone_catalog.gd").read_text(encoding="utf-8")
+require('"id":"barber_shop"' in interaction_catalog_source,
+        "barber shop is registered as a world interaction zone")
+wardrobe_factory = (ROOT / "scripts/charactercreator_asset_factory.gd").read_text(encoding="utf-8")
+require('"jacket_02"' in wardrobe_factory and '"urban_jacket_04"' in wardrobe_factory and
+        '"jeans_01", "cargo_pants_02"' in wardrobe_factory,
+        "purchased clothing identifiers resolve to real skinned CC0 garment assets")
+require("func _tint_garment" in wardrobe_factory and
+        'Color("#47352b")' in wardrobe_factory and 'Color("#24272b")' in wardrobe_factory,
+        "premium clothing variants preserve the skinned mesh and receive distinct PBR material tints")
+print("V98 server-authoritative wardrobe contracts passed.")
+
+# V98.1: every wardrobe offer must resolve to a real, hydrated, licensed garment GLB.
+backend_tree = ast.parse(wardrobe_backend)
+def literal_assignment(tree, name):
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == name for target in node.targets):
+            return ast.literal_eval(node.value)
+    raise SystemExit("FAIL: missing literal assignment " + name)
+wardrobe_catalog = literal_assignment(backend_tree, "WARDROBE_CATALOG")
+wardrobe_bindings = literal_assignment(backend_tree, "WARDROBE_ASSET_BINDINGS")
+clothing_manifest = json.loads((ROOT / "assets/models/clothing/charactercreator_cc0/clothing.json").read_text(encoding="utf-8"))
+clothing_assets = {item["id"]: item for item in clothing_manifest.get("items", [])}
+require(set(wardrobe_catalog) == set(wardrobe_bindings),
+        "every server wardrobe listing has an explicit visual asset binding")
+for wardrobe_id, binding in wardrobe_bindings.items():
+    asset_id = binding["asset"]
+    require(asset_id in clothing_assets,
+            f"wardrobe item {wardrobe_id} resolves to a declared garment mesh")
+    asset = clothing_assets[asset_id]
+    asset_path = ROOT / "assets/models/clothing/charactercreator_cc0" / asset["file"]
+    require(asset_path.is_file(),
+            f"wardrobe mesh payload exists for {wardrobe_id}")
+    payload = asset_path.read_bytes()
+    require(payload.startswith(b"glTF") and len(payload) == int(asset["bytes"]),
+            f"wardrobe mesh is hydrated GLB, not an LFS pointer or truncated file: {wardrobe_id}")
+    require(binding["visual_type"] in {"mesh", "material_variant"},
+            f"wardrobe visual type is explicit for {wardrobe_id}")
+    if binding["visual_type"] == "material_variant":
+        require(wardrobe_catalog[wardrobe_id][3] in {"urban", "premium"},
+                f"material variants are clearly sold as paid color/material variants: {wardrobe_id}")
+require('item.get("visual_type", "mesh")' in wardrobe_ui and "تنويع لون/خامة" in wardrobe_ui,
+        "wardrobe UI discloses color/material variants instead of implying new mesh silhouettes")
+
+
