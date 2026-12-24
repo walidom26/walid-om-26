@@ -223,7 +223,6 @@
     "curated_models_missing_import_sidecars": 45
   },
   "production_blockers": [
-    "محفظة الذهب المستقلة غير منفذة بعد؛ لا يوجد رصيد ذهب موثوق أو سجل معاملات ذهب مستقل.",
     "لا توجد مكتبة ملابس/معدات مستقلة مؤكدة الارتباط بهيكل الشخصية.",
     "يلزم تدقيق ترخيص ومصدر كل ملف صوتي قبل اعتماده للإصدار الإنتاجي.",
     "عدد ملفات المركبات لا يثبت واقعيتها أو اكتمال التصادم والمقاعد والأبواب؛ يلزم فحص بصري وتشغيلي داخل Godot.",
@@ -239,7 +238,7 @@
     "android_apk_and_device": "NOT RUN in this audit",
     "multiplayer_load_and_authority": "NOT VERIFIED in this audit",
     "economy_currency_consistency": "PASS",
-    "gold_wallet": "NOT IMPLEMENTED"
+    "gold_wallet": "PASS"
   },
   "release_decision": "NOT_PRODUCTION_READY",
   "economy": {
@@ -249,7 +248,7 @@
       "data/vehicles_catalog.json": "USD",
       "data/roleplay_catalog_v12.json": "USD"
     },
-    "gold_wallet": "NOT_IMPLEMENTED"
+    "gold_wallet": "IMPLEMENTED"
   },
   "import_readiness": {
     "missing_import_sidecar_count": 45,
