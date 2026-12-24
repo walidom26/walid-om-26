@@ -1151,6 +1151,30 @@
         0,
         1076
       ]
+    },
+    {
+      "id": "barber_shop_01",
+      "name_ar": "صالون الحلاقة الفاخر",
+      "role": "Barber Shop",
+      "district": "وسط المدينة",
+      "position": [190, 0, -190],
+      "category": "barber_shop",
+      "models": [],
+      "features": ["قصات شعر احترافية", "خدمات حلاقة", "ألوان شعر"],
+      "building_position": [190, 0, -190],
+      "entry_position": [190, 0, -174]
+    },
+    {
+      "id": "beauty_clinic_01",
+      "name_ar": "عيادة التجميل",
+      "role": "Beauty Clinic",
+      "district": "المنطقة الطبية",
+      "position": [190, 0, -1362],
+      "category": "beauty_clinic",
+      "models": [],
+      "features": ["تغيير لون البشرة", "استشارات المظهر", "خدمات تجميل"],
+      "building_position": [190, 0, -1362],
+      "entry_position": [190, 0, -1346]
     }
   ]
 }
