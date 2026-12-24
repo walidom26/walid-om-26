@@ -857,3 +857,14 @@ for wardrobe_id, binding in wardrobe_bindings.items():
                 f"material variants are clearly sold as paid color/material variants: {wardrobe_id}")
 require('item.get("visual_type", "mesh")' in wardrobe_ui and "تنويع لون/خامة" in wardrobe_ui,
         "wardrobe UI discloses color/material variants instead of implying new mesh silhouettes")
+
+
+# V98.2: duplicate vehicle lighting declarations must not break GDScript parsing.
+vehicle_source = (ROOT / "scripts/vehicle.gd").read_text(encoding="utf-8")
+vehicle_factory_source = (ROOT / "scripts/vehicle_visual_factory.gd").read_text(encoding="utf-8")
+require(vehicle_source.count("var _daylight_factor := 1.0") == 1 and vehicle_source.count("var _world_weather := \"clear\"") == 1,
+        "vehicle world-lighting state is declared exactly once")
+require(vehicle_source.count("func set_world_lighting(") == 1 and vehicle_source.count("func _update_vehicle_lighting(") == 1,
+        "vehicle lighting methods are defined exactly once")
+require(vehicle_factory_source.count("static func _add_rear_lights(") == 1 and vehicle_factory_source.count("_add_rear_lights(vehicle_root, bounds)") == 1,
+        "rear light meshes are generated exactly once per vehicle")
