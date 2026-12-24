@@ -12,7 +12,7 @@ os.environ["JWT_SECRET"] = "test-only-faction-leave-secret-0000000000000000"
 os.environ["APP_ENV"] = "test"
 
 from fastapi.testclient import TestClient
-from app.main import Account, FactionMembership, SessionLocal, app
+from app.main import Account, CharacterAppearance, FactionLeave, FactionMembership, SessionLocal, app
 
 client = TestClient(app)
 
@@ -53,6 +53,9 @@ def test_leave_request_review_duration_and_faction_isolation():
     set_membership(leader, "republican_guard", 13, False)
     set_membership(member, "republican_guard", 4, False)
     set_membership(other_faction_leader, "army", 13, False)
+    with SessionLocal() as db:
+        db.add(CharacterAppearance(account_id=member["account_id"], outfit_json='{"uniform":"guard_official"}'))
+        db.commit()
 
     # A member cannot request leave while still on duty.
     with SessionLocal() as db:
@@ -70,6 +73,13 @@ def test_leave_request_review_duration_and_faction_isolation():
         row = db.get(FactionMembership, member["account_id"])
         row.on_duty = False
         db.commit()
+
+    invalid_duration = client.post(
+        "/factions/leave/request",
+        headers=member["headers"],
+        json={"reason": "ظروف عائلية طارئة", "duration_hours": 13},
+    )
+    assert invalid_duration.status_code == 422, invalid_duration.text
 
     request = client.post(
         "/factions/leave/request",
@@ -121,5 +131,24 @@ def test_leave_request_review_duration_and_faction_isolation():
         membership = db.get(FactionMembership, member["account_id"])
         assert membership is not None
         assert membership.on_duty is False
+        appearance = db.get(CharacterAppearance, member["account_id"])
+        assert appearance is not None
+        appearance.outfit_json = '{"uniform":"civilian"}'
+        leave = db.get(FactionLeave, leave_id)
+        assert leave is not None
+        leave.ends_at = int(time.time()) - 1
+        db.commit()
 
-    print("PASS: off-duty request, leader approval, 72h duration, faction isolation, active status, and early-duty lock")
+    expired_status = client.get("/factions/leave", headers=member["headers"])
+    assert expired_status.status_code == 200, expired_status.text
+    assert expired_status.json()["status"] == "ended"
+    assert expired_status.json()["on_leave"] is False
+    with SessionLocal() as db:
+        membership = db.get(FactionMembership, member["account_id"])
+        assert membership is not None
+        assert membership.on_duty is True
+        appearance = db.get(CharacterAppearance, member["account_id"])
+        assert appearance is not None
+        assert appearance.outfit_json == '{"uniform": "guard_official"}'
+
+    print("PASS: approved 12/24/72h leave, faction isolation, early-duty lock, expiry, duty restoration, and uniform restoration")
