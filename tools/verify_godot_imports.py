@@ -19,6 +19,10 @@ def audit_imports(root: Path, imported_dir: Path) -> dict:
     failures = []
     for sidecar in sidecars:
         source = sidecar.with_suffix("")
+        if not source.is_file():
+            failures.append({"sidecar": str(sidecar.relative_to(root)),
+                             "error": "source asset is missing"})
+            continue
         try:
             text = sidecar.read_text(encoding="utf-8")
         except (OSError, UnicodeError) as exc:
