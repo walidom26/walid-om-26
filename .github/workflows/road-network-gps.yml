@@ -6,6 +6,7 @@ on:
       - "scripts/systems/world_map_overlay.gd"
       - "scripts/main.gd"
       - "tests/test_road_network_gps.py"
+      - "backend/app/main.py"
       - ".github/workflows/road-network-gps.yml"
       - "docs/CHANGELOG_V97_ROAD_NETWORK_GPS_AR.md"
   push:
@@ -13,6 +14,7 @@ on:
     paths:
       - "scripts/systems/world_map_overlay.gd"
       - "tests/test_road_network_gps.py"
+      - "backend/app/main.py"
       - ".github/workflows/road-network-gps.yml"
       - "docs/CHANGELOG_V97_ROAD_NETWORK_GPS_AR.md"
 
