@@ -47,8 +47,6 @@ func _ready() -> void:
 
 func set_world_roads(records: Array) -> void:
     _world_roads.clear()
-    _road_graph.clear()
-    _road_node_ids.clear()
     for record in records:
         if not record is Dictionary or not record.has("from") or not record.has("to"):
             continue
@@ -57,13 +55,89 @@ func set_world_roads(records: Array) -> void:
         if road_from.distance_squared_to(road_to) < 1.0:
             continue
         _world_roads.append(record)
-        var from_id := _get_or_add_road_node(road_from)
-        var to_id := _get_or_add_road_node(road_to)
-        if from_id != to_id and not _road_graph.are_points_connected(from_id, to_id):
-            _road_graph.connect_points(from_id, to_id, true)
+    _build_road_graph()
     _last_route_origin = Vector3(INF, INF, INF)
     _rebuild_gps_route()
     queue_redraw()
+
+
+func _build_road_graph() -> void:
+    _road_graph.clear()
+    _road_node_ids.clear()
+    var segments: Array[Dictionary] = []
+    for road in _world_roads:
+        var road_from: Vector3 = road.get("from", Vector3.ZERO)
+        var road_to: Vector3 = road.get("to", Vector3.ZERO)
+        segments.append({
+            "from": road_from,
+            "to": road_to,
+            "points": [
+                {"t": 0.0, "position": road_from},
+                {"t": 1.0, "position": road_to}
+            ]
+        })
+
+    # Split roads at real, same-level intersections so the GPS graph can turn
+    # at city junctions instead of treating every long road as an isolated edge.
+    for first_index in range(segments.size()):
+        var first_from: Vector3 = segments[first_index]["from"]
+        var first_to: Vector3 = segments[first_index]["to"]
+        for second_index in range(first_index + 1, segments.size()):
+            var second_from: Vector3 = segments[second_index]["from"]
+            var second_to: Vector3 = segments[second_index]["to"]
+            var intersection := _road_segment_intersection_xz(
+                first_from, first_to, second_from, second_to)
+            if intersection.is_empty():
+                continue
+            var intersection_position: Vector3 = intersection["position"]
+            var first_points: Array = segments[first_index]["points"]
+            var second_points: Array = segments[second_index]["points"]
+            first_points.append({"t": float(intersection["first_t"]), "position": intersection_position})
+            second_points.append({"t": float(intersection["second_t"]), "position": intersection_position})
+
+    for segment in segments:
+        var points: Array = segment["points"]
+        points.sort_custom(func(left: Dictionary, right: Dictionary) -> bool:
+            return float(left["t"]) < float(right["t"]))
+        var previous_id := 0
+        for point in points:
+            var point_position: Vector3 = point["position"]
+            var point_id := _get_or_add_road_node(point_position)
+            if previous_id > 0 and previous_id != point_id:
+                if not _road_graph.are_points_connected(previous_id, point_id):
+                    _road_graph.connect_points(previous_id, point_id, true)
+            previous_id = point_id
+
+
+func _road_segment_intersection_xz(
+        first_from: Vector3, first_to: Vector3,
+        second_from: Vector3, second_to: Vector3) -> Dictionary:
+    var first_start := Vector2(first_from.x, first_from.z)
+    var first_delta := Vector2(first_to.x - first_from.x, first_to.z - first_from.z)
+    var second_start := Vector2(second_from.x, second_from.z)
+    var second_delta := Vector2(second_to.x - second_from.x, second_to.z - second_from.z)
+    var denominator := first_delta.cross(second_delta)
+    if absf(denominator) <= 0.0001:
+        return {}
+    var offset := second_start - first_start
+    var first_t := offset.cross(second_delta) / denominator
+    var second_t := offset.cross(first_delta) / denominator
+    if first_t < -0.0001 or first_t > 1.0001 or second_t < -0.0001 or second_t > 1.0001:
+        return {}
+    var first_y := lerpf(first_from.y, first_to.y, first_t)
+    var second_y := lerpf(second_from.y, second_to.y, second_t)
+    # Do not connect roads that cross in map view but pass over/under each other.
+    if absf(first_y - second_y) > 2.5:
+        return {}
+    return {
+        "first_t": clampf(first_t, 0.0, 1.0),
+        "second_t": clampf(second_t, 0.0, 1.0),
+        "position": Vector3(
+            lerpf(first_from.x, first_to.x, first_t),
+            (first_y + second_y) * 0.5,
+            lerpf(first_from.z, first_to.z, first_t)
+        )
+    }
 
 
 func _road_node_key(position: Vector3) -> Vector3i:
