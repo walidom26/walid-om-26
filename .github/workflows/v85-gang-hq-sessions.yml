@@ -5,6 +5,8 @@ on:
     paths:
       - "backend/app/v85_gang_hq_sessions.py"
       - "backend/app/v73_gang_headquarters.py"
+      - "backend/app/v80_gang_membership.py"
+      - "backend/tests/test_v80_gang_membership.py"
       - "backend/tests/test_v85_gang_hq_sessions.py"
       - ".github/workflows/v85-gang-hq-sessions.yml"
   push:
@@ -34,5 +36,5 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt pytest
-      - name: Verify HQ session issue, renewal, revocation and audit
-        run: python -m pytest -q tests/test_v85_gang_hq_sessions.py
+      - name: Verify HQ sessions and immediate membership revocation
+        run: python -m pytest -q tests/test_v80_gang_membership.py tests/test_v85_gang_hq_sessions.py
