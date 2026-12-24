@@ -101,5 +101,10 @@ class AndroidBuildWorkflowTests(unittest.TestCase):
         self.assertIn("Publish verified in-app content release", self.workflow)
 
 
+    def test_full_android_validation_is_not_cancelled_by_followup_commits(self):
+        self.assertIn("group: wise-city-ci-v2-${{ github.workflow }}-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}", self.workflow)
+        self.assertIn("cancel-in-progress: false", self.workflow)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
