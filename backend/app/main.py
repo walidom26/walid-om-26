@@ -6226,6 +6226,11 @@ def rp_emergency_history(incident_id: int, account: Account = Depends(current_ac
 from app.v28_civic import register_v28
 register_v28(app, engine, current_account, db_dep, Profile, WalletTransaction, FactionMembership, OwnedVehicle)
 
+# V23 official faction catalog must populate the shared namespace before V29/V40.
+from . import factions_v23 as _factions_v23
+_factions_v23.install(app, globals())
+Base.metadata.create_all(engine)
+
 # V29 server-authoritative identity, vehicle, faction work and property documents.
 from app.documents_v29 import register_v29
 register_v29(app, engine, current_account, db_dep, Profile, FactionMembership,
