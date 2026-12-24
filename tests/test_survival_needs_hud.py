@@ -39,3 +39,9 @@ def test_hud_displays_bounded_hunger_and_thirst_without_client_authority():
     assert "clampi(int(snapshot.get(\"hunger\", 100)), 0, 100)" in HUD
     assert "clampi(int(snapshot.get(\"thirst\", 100)), 0, 100)" in HUD
     assert 'if safe_hunger <= 20 or safe_thirst <= 20:' in HUD
+
+def test_needs_panel_uses_responsive_top_right_anchors_not_cached_viewport_coordinates():
+    assert "panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)" in HUD
+    assert "panel.offset_left = -184.0" in HUD
+    assert "panel.offset_right = -12.0" in HUD
+    assert "panel.position = Vector2(maxf(8.0, get_viewport().get_visible_rect().size.x - 184.0), 76.0)" not in HUD
