@@ -45,3 +45,11 @@ def test_needs_panel_uses_responsive_top_right_anchors_not_cached_viewport_coord
     assert "panel.offset_left = -184.0" in HUD
     assert "panel.offset_right = -12.0" in HUD
     assert "panel.position = Vector2(maxf(8.0, get_viewport().get_visible_rect().size.x - 184.0), 76.0)" not in HUD
+
+
+def test_needs_hud_reserves_top_safe_spacing_and_never_blocks_gameplay_input():
+    assert "root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)" in HUD
+    assert "root.mouse_filter = Control.MOUSE_FILTER_IGNORE" in HUD
+    assert "panel.offset_top = 76.0" in HUD
+    assert "panel.mouse_filter = Control.MOUSE_FILTER_IGNORE" in HUD
+    assert "panel.offset_bottom = 172.0" in HUD
