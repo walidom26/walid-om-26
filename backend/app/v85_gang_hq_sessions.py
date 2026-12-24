@@ -42,6 +42,16 @@ def audit_v85_hq_event(db, gang_id: int | None, account_id: int, action: str,
 def issue_v85_hq_session(db, gang: dict, destination: dict, account_id: int) -> dict:
     if db.get_bind().dialect.name == "postgresql":
         db.execute(text("SELECT id FROM accounts WHERE id=:actor FOR UPDATE"), {"actor": account_id})
+    # Lock and validate membership before touching an existing lease. On PostgreSQL
+    # this serializes entry against a concurrent kick/leave UPDATE of the same row.
+    membership_sql = """SELECT membership_generation FROM v24_gang_members
+        WHERE account_id=:actor AND gang_id=:gang AND active=1"""
+    if db.get_bind().dialect.name == "postgresql":
+        membership_sql += " FOR UPDATE"
+    membership = _one(db, membership_sql, actor=account_id, gang=int(gang["gang_id"]))
+    if not membership:
+        raise HTTPException(403, "Active gang membership required to issue an HQ session")
+
     now = int(time.time())
     # Re-entry replaces any previous lease for this account; no account can hold
     # two active HQ sessions at once, even if two devices race the entrance.
@@ -53,11 +63,6 @@ def issue_v85_hq_session(db, gang: dict, destination: dict, account_id: int) -> 
     for row in old:
         audit_v85_hq_event(db, int(gang["gang_id"]), account_id, "session_replaced",
                            int(row["hq_no"]), int(row["room_no"]), "reentered")
-    membership = _one(db, """SELECT membership_generation FROM v24_gang_members
-        WHERE account_id=:actor AND gang_id=:gang AND active=1""",
-        actor=account_id, gang=int(gang["gang_id"]))
-    if not membership:
-        raise HTTPException(403, "Active gang membership required to issue an HQ session")
     raw_token = secrets.token_urlsafe(36)
     expires = now + SESSION_TTL_SECONDS
     db.execute(text("""INSERT INTO v85_gang_hq_sessions
