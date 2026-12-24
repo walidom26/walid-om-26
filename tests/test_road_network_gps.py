@@ -80,3 +80,12 @@ def test_gps_guidance_is_connected_to_the_live_game_hud():
     assert "func _update_gps_waypoint_hud() -> void:" in main
     assert "_update_gps_waypoint_hud()" in main
     assert "gps_waypoint_route_distance / 1000.0" in main
+
+
+def test_backend_bootstraps_official_faction_catalog_before_dependent_routes():
+    backend = (ROOT / "backend" / "app" / "main.py").read_text(encoding="utf-8")
+    install = backend.index("_factions_v23.install(app, globals())")
+    documents = backend.index("register_v29(app")
+    faction_commands = backend.index("register_v40(app")
+    assert "from . import factions_v23 as _factions_v23" in backend
+    assert install < documents < faction_commands
