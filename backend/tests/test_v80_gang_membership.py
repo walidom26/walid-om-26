@@ -153,6 +153,42 @@ def test_member_removal_immediately_revokes_active_hq_session():
     assert event["reason"] == "membership_removed"
 
 
+def test_voluntary_leave_immediately_revokes_active_hq_session():
+    _, _, _, member_id, member_headers = setup_gang()
+    entered = client.post("/v73/gangs/hq/enter", headers=member_headers)
+    assert entered.status_code == 200, entered.text
+    token = entered.json()["session_token"]
+    left = client.post("/v80/gangs/leave", headers=member_headers,
+        json={"reason": "مغادرة العصابة بطلب شخصي من العضو"})
+    assert left.status_code == 200, left.text
+    heartbeat = client.post("/v85/gangs/hq/heartbeat", headers=member_headers,
+        json={"session_token": token})
+    assert heartbeat.status_code == 404
+    with SessionLocal() as db:
+        status = db.execute(text("SELECT status FROM v85_gang_hq_sessions WHERE account_id=:a"),
+            {"a": member_id}).scalar_one()
+    assert status == "revoked"
+
+
+def test_three_warning_removal_immediately_revokes_active_hq_session():
+    _, _, leader_headers, member_id, member_headers = setup_gang()
+    entered = client.post("/v73/gangs/hq/enter", headers=member_headers)
+    assert entered.status_code == 200, entered.text
+    token = entered.json()["session_token"]
+    for reason in ("ترك الحراسة دون إذن", "إفشاء معلومات العصابة", "تكرار مخالفة التعليمات"):
+        response = client.post("/v80/gangs/members/warnings", headers=leader_headers,
+            json={"account_id": member_id, "reason": reason})
+        assert response.status_code == 200, response.text
+    heartbeat = client.post("/v85/gangs/hq/heartbeat", headers=member_headers,
+        json={"session_token": token})
+    assert heartbeat.status_code == 404
+    with SessionLocal() as db:
+        session = db.execute(text("""SELECT status,end_reason FROM v85_gang_hq_sessions
+            WHERE account_id=:a"""), {"a": member_id}).mappings().one()
+    assert session["status"] == "revoked"
+    assert session["end_reason"] == "three_active_warnings"
+
+
 def test_leader_self_rank_is_blocked_and_deputy_cannot_appoint_deputy():
     gang_id, leader_id, leader_headers, member_id, member_headers = setup_gang()
     self_change = client.post("/v80/gangs/members/rank", headers=leader_headers,
