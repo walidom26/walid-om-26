@@ -987,6 +987,7 @@ jobs:
       - name: Run static integrity and account-server flow contract tests
         run: |
           python tests/test_project_integrity.py
+          python tests/test_production_readiness_audit.py
           python tests/test_account_server_flow_contract.py
           python tests/test_vehicle_assets.py
           python tests/test_visual_realism_contract.py
