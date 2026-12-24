@@ -827,6 +827,11 @@ world_expansion_source = (ROOT / "scripts/world_expansion.gd").read_text(encodin
 require(len(barber_venues) == 1 and len(beauty_venues) == 1 and
         '"barber_shop_01"' in world_expansion_source and '"beauty_clinic_01"' in world_expansion_source,
         "barber salon and beauty clinic have real city venues and 3D building placements")
+require('category == "beauty_clinic"' in wardrobe_main and
+        'category == "barber_shop"' in wardrobe_main and
+        '("appearance_clinic" if category == "beauty_clinic"' in wardrobe_main and
+        '("barber_shop" if category == "barber_shop"' in wardrobe_main,
+        "city map entry markers route the two physical service venues to their dedicated screens")
 require('"barber_shops": barber_shop_count' in world_expansion_source and
         '"beauty_clinics": beauty_clinic_count' in world_expansion_source,
         "world audit reports physical barber and beauty clinic counts")
