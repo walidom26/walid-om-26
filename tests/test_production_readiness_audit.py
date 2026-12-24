@@ -31,7 +31,9 @@ class ProductionAuditTests(unittest.TestCase):
         self.assertEqual(report["import_readiness"]["missing_import_sidecar_count"], report["summary"]["curated_models_missing_import_sidecars"])
         self.assertEqual(report["summary"]["clothing_model_count"], 0)
         self.assertEqual(report["economy"]["canonical_currency"], "USD")
-        self.assertEqual(report["economy"]["gold_wallet"], "NOT_IMPLEMENTED")
+        self.assertEqual(report["economy"]["gold_wallet"], "IMPLEMENTED")
+        self.assertTrue((ROOT / "backend/app/v57_economy_and_race_prizes.py").is_file())
+        self.assertIn("GoldWallet", (ROOT / "backend/app/v57_economy_and_race_prizes.py").read_text(encoding="utf-8"))
         self.assertEqual(report["verified_tests"]["economy_currency_consistency"], "PASS")
         self.assertTrue(any("ترخيص" in item for item in report["production_blockers"]))
         self.assertEqual(
