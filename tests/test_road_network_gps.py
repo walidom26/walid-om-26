@@ -15,6 +15,23 @@ def test_map_builds_a_connected_astar_graph_from_real_world_roads():
     assert "record.get(\"to\", Vector3.ZERO)" in source
 
 
+
+def test_graph_splits_roads_at_same_level_intersections():
+    source = MAP.read_text(encoding="utf-8")
+    assert "func _build_road_graph() -> void:" in source
+    assert "_road_segment_intersection_xz(" in source
+    assert 'first_points.append({"t": float(intersection["first_t"]), "position": intersection_position})' in source
+    assert 'second_points.append({"t": float(intersection["second_t"]), "position": intersection_position})' in source
+    assert 'points.sort_custom(' in source
+    assert "_road_graph.connect_points(previous_id, point_id, true)" in source
+
+
+def test_graph_keeps_grade_separated_roads_disconnected():
+    source = MAP.read_text(encoding="utf-8")
+    assert "if absf(first_y - second_y) > 2.5:" in source
+    assert "Do not connect roads that cross in map view but pass over/under each other." in source
+
+
 def test_map_tap_snaps_destination_to_the_nearest_road_and_builds_route():
     source = MAP.read_text(encoding="utf-8")
     assert "func _set_gps_destination_from_map(" in source
