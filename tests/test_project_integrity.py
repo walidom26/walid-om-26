@@ -803,6 +803,10 @@ require("_appearance_leave_authorized" in wardrobe_backend and
 require("func fetch_character_wardrobe()" in wardrobe_api and
         "func buy_character_wardrobe_item(item_id: String)" in wardrobe_api,
         "Godot API exposes the persistent wardrobe and purchase endpoints")
+require("func save_wardrobe_appearance(" in wardrobe_api and
+        '"wardrobe_appearance_save"' in wardrobe_api and
+        '"wardrobe_appearance_save":' in wardrobe_ui,
+        "wardrobe saves use a distinct asynchronous operation from character creation")
 require('"/character/appearance/service"' in wardrobe_backend and
         "APPEARANCE_SERVICE_CATALOG" in wardrobe_backend and
         "kind=\"appearance_service\"" in wardrobe_backend,
