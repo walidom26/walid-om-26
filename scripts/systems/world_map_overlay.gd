@@ -80,7 +80,9 @@ func _build_road_graph() -> void:
         var b: Vector3 = first["to"]
         for second_index in range(first_index + 1, _world_roads.size()):
             var second: Dictionary = _world_roads[second_index]
-            var crossing := _road_intersection(a, b, second["from"], second["to"])
+            var c: Vector3 = second["from"]
+            var d: Vector3 = second["to"]
+            var crossing := _road_intersection(a, b, c, d)
             if crossing.is_empty():
                 continue
             var crossing_position: Vector3 = crossing["position"]
