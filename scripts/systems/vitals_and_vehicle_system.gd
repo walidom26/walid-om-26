@@ -34,8 +34,12 @@ func _process(delta: float) -> void:
 
 func apply_server_vitals(snapshot: Dictionary) -> void:
     for key in ["hunger","thirst","health"]:
-        if snapshot.has(key):
-            vitals[key] = clampf(float(snapshot[key]), 0.0, VITAL_LIMIT)
+        if not snapshot.has(key) or snapshot[key] == null:
+            continue
+        var raw_value: Variant = snapshot[key]
+        if typeof(raw_value) not in [TYPE_INT, TYPE_FLOAT]:
+            continue
+        vitals[key] = clampf(float(raw_value), 0.0, VITAL_LIMIT)
     _refresh_condition()
     vitals_changed.emit(vitals.duplicate(true))
     _save_local()
@@ -64,6 +68,11 @@ func request_vehicle_action(vehicle_id: String, action: String, value: Variant =
     if not ["lock","unlock","engine_start","engine_stop","refuel","repair"].has(action):
         return ERR_INVALID_PARAMETER
     var current: Dictionary = vehicle_states[vehicle_id]
+    # The API client serializes HTTP requests, but this service keeps only one
+    # pending vehicle correlation. Reject a second mutation instead of applying
+    # the first response to the wrong vehicle.
+    if not _pending_vehicle_id.is_empty() and action in ["lock","unlock","refuel","repair"]:
+        return ERR_BUSY
     if action == "engine_start" and float(current.fuel) <= 0.0:
         vehicle_action_rejected.emit(vehicle_id, "نفد الوقود.")
         return ERR_UNAVAILABLE
@@ -106,10 +115,13 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         ApiClient.fetch_needs()
         return
     if not success:
-        if operation in ["vehicle_lock", "vehicle_service", "use_item"]:
+        if operation in ["vehicle_lock", "vehicle_service"]:
             vehicle_action_rejected.emit(_pending_vehicle_id, str(payload.get("detail", "رفض الخادم الإجراء.")))
             _pending_vehicle_id = ""
             _pending_vehicle_action = ""
+        elif operation == "use_item":
+            # Inventory failures are unrelated to any queued vehicle mutation.
+            vehicle_action_rejected.emit("", str(payload.get("detail", "تعذر استخدام العنصر.")))
         return
     if operation in ["needs", "use_item"]:
         apply_server_vitals(payload)
