@@ -4,6 +4,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
+api = (ROOT / "scripts/systems/api_client.gd").read_text(encoding="utf-8")
 ems = (ROOT / "scripts/systems/ems_hospital.gd").read_text(encoding="utf-8")
 workflow = (ROOT / ".github/workflows/android-build.yml").read_text(encoding="utf-8")
 
@@ -31,6 +32,8 @@ assert "ApiClient.request_faction_leave(server_leave_reason.text.strip_edges(), 
 assert "ApiClient.fetch_faction_leave_status()" in ems_ui
 assert "ApiClient.fetch_pending_faction_leaves()" in ems_ui
 assert "server_leave_reason.text.strip_edges().length() < 5" in ems_ui
+
+assert "duration_hours not in [12, 24, 72]" in api
 
 # Keep the regression check inside the Android/production static-integrity gate.
 assert "python tests/test_faction_leave_ui.py" in workflow
