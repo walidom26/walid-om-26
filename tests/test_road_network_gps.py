@@ -63,3 +63,14 @@ def test_gps_guidance_is_connected_to_the_live_game_hud():
     assert "func _update_gps_waypoint_hud() -> void:" in main
     assert "_update_gps_waypoint_hud()" in main
     assert "gps_waypoint_route_distance / 1000.0" in main
+
+
+def test_road_graph_splits_at_intersections_and_keeps_elevated_bridges_separate():
+    source = MAP.read_text(encoding="utf-8")
+    assert "func _build_road_graph() -> void:" in source
+    assert "var crossing := _road_intersection(a, b, c, d)" in source
+    assert 'split_points[first_index].append({"t": float(crossing["t_a"]), "position": crossing_position})' in source
+    assert 'split_points[second_index].append({"t": float(crossing["t_b"]), "position": crossing_position})' in source
+    assert "func _road_intersection(a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> Dictionary:" in source
+    assert "if absf(first_y - second_y) > 3.0:" in source
+    assert "segment_points.sort_custom" in source
