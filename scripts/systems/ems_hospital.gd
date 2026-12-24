@@ -99,6 +99,42 @@ func _build_ui() -> void:
     _button(box, "تعيين موظف (مدير المستشفى)", _hire)
     _button(box, "ترقية الموظف التالي", _promote)
     _button(box, "منح إجازة / عودة من الإجازة", _leave)
+    var server_leave_reason := LineEdit.new()
+    server_leave_reason.placeholder_text = "سبب الإجازة الخادمية (5 أحرف على الأقل)"
+    box.add_child(server_leave_reason)
+    var server_leave_duration := OptionButton.new()
+    server_leave_duration.add_item("12 ساعة", 12)
+    server_leave_duration.add_item("24 ساعة", 24)
+    server_leave_duration.add_item("3 أيام", 72)
+    server_leave_duration.select(1)
+    box.add_child(server_leave_duration)
+    _button(box, "إرسال طلب إجازة إلى قيادة الإسعاف", func():
+        if ApiClient.access_token.is_empty():
+            _notice("طلب الإجازة الرسمي يتطلب الاتصال بحسابك.")
+            return
+        if server_leave_reason.text.strip_edges().length() < 5:
+            _notice("اكتب سبباً واضحاً لا يقل عن 5 أحرف.")
+            return
+        var leave_error: Error = ApiClient.request_faction_leave(server_leave_reason.text.strip_edges(), server_leave_duration.get_selected_id())
+        if leave_error != OK:
+            _notice("تعذر إرسال طلب الإجازة: %s" % error_string(leave_error))
+        else:
+            _notice("أُرسل طلب الإجازة إلى قيادة الإسعاف للمراجعة.")
+    )
+    _button(box, "تحديث حالة الإجازة", func():
+        if ApiClient.access_token.is_empty():
+            _notice("حالة الإجازة الرسمية تتطلب تسجيل الدخول.")
+            return
+        var status_error: Error = ApiClient.fetch_faction_leave_status()
+        if status_error != OK: _notice("تعذر تحميل حالة الإجازة: %s" % error_string(status_error))
+    )
+    _button(box, "طلبات الإجازة المعلقة للقيادة", func():
+        if ApiClient.access_token.is_empty():
+            _notice("عرض الطلبات المعلقة يتطلب تسجيل الدخول.")
+            return
+        var pending_error: Error = ApiClient.fetch_pending_faction_leaves()
+        if pending_error != OK: _notice("تعذر تحميل الطلبات: %s" % error_string(pending_error))
+    )
     _button(box, "سجل المناوبات والمهام", _show_records)
     _button(box, "إغلاق", _toggle)
 
