@@ -49,7 +49,9 @@ func _process(_delta: float) -> void:
     var speed := absf(float(vehicle.get("speed")))
     var running := bool(vehicle.get("drive_enabled")) and float(vehicle.get("fuel_percent")) > 0.0
     if running and not _was_running:
-        var start_stream := _engine_start_stream_for_class(str(vehicle.get("vehicle_class", "family")))
+        var vehicle_class_value: Variant = vehicle.get("vehicle_class")
+        var vehicle_class := "family" if vehicle_class_value == null or str(vehicle_class_value).is_empty() else str(vehicle_class_value)
+        var start_stream := _engine_start_stream_for_class(vehicle_class)
         if start_stream != null:
             _engine_start.stream = start_stream.duplicate() as AudioStreamWAV
             _engine_start.play()
