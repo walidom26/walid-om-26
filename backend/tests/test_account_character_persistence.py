@@ -81,3 +81,56 @@ def test_registration_login_profile_and_character_appearance_persist():
     assert profile_after.json()["profile"]["display_name"] == "PersistentHero"
     assert appearance_after.status_code == 200, appearance_after.text
     assert appearance_after.json() == appearance_payload
+
+def test_barber_and_beauty_services_charge_server_wallet_and_persist():
+    client = TestClient(app)
+    registration = client.post(
+        "/auth/register",
+        json={
+            "email": "appearance.services@example.test",
+            "password": "WiseCity-Test-Password-2026",
+            "display_name": "AppearanceClient",
+        },
+    )
+    assert registration.status_code == 200, registration.text
+    headers = {"Authorization": f"Bearer {registration.json()['access_token']}"}
+    before = client.get("/me", headers=headers)
+    assert before.status_code == 200, before.text
+    starting_cash = before.json()["profile"]["cash"]
+
+    haircut = client.post(
+        "/character/appearance/service",
+        json={"service_type": "hair_style", "selection": "long"},
+        headers=headers,
+    )
+    assert haircut.status_code == 200, haircut.text
+    assert haircut.json()["price"] == 250
+    assert haircut.json()["cash"] == starting_cash - 250
+    assert haircut.json()["appearance"]["hair_style"] == "long"
+
+    duplicate = client.post(
+        "/character/appearance/service",
+        json={"service_type": "hair_style", "selection": "long"},
+        headers=headers,
+    )
+    assert duplicate.status_code == 409, duplicate.text
+
+    invalid = client.post(
+        "/character/appearance/service",
+        json={"service_type": "hair_color", "selection": "neon"},
+        headers=headers,
+    )
+    assert invalid.status_code == 400, invalid.text
+
+    beauty = client.post(
+        "/character/appearance/service",
+        json={"service_type": "skin_tone", "selection": "dark"},
+        headers=headers,
+    )
+    assert beauty.status_code == 200, beauty.text
+    assert beauty.json()["price"] == 400
+    assert beauty.json()["cash"] == starting_cash - 650
+    saved = client.get("/character/appearance", headers=headers)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["hair_style"] == "long"
+    assert saved.json()["skin_tone"] == "dark"
