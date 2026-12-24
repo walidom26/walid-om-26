@@ -821,6 +821,15 @@ wardrobe_main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
 require(len(clothing_venues) == 4 and '"wardrobe_store"' in wardrobe_main and
         "open_wardrobe_app" in wardrobe_ui,
         "four physical clothing shop entrances open the live wardrobe screen")
+barber_venues = [venue for venue in city_venue_data.get("venues", []) if venue.get("category") == "barber_shop"]
+beauty_venues = [venue for venue in city_venue_data.get("venues", []) if venue.get("category") == "beauty_clinic"]
+world_expansion_source = (ROOT / "scripts/world_expansion.gd").read_text(encoding="utf-8")
+require(len(barber_venues) == 1 and len(beauty_venues) == 1 and
+        '"barber_shop_01"' in world_expansion_source and '"beauty_clinic_01"' in world_expansion_source,
+        "barber salon and beauty clinic have real city venues and 3D building placements")
+require('"barber_shops": barber_shop_count' in world_expansion_source and
+        '"beauty_clinics": beauty_clinic_count' in world_expansion_source,
+        "world audit reports physical barber and beauty clinic counts")
 require('"appearance_clinic"' in wardrobe_main and '"barber_shop"' in wardrobe_main and
         "open_appearance_service_app" in wardrobe_ui,
         "beauty clinic and barber interaction actions open their dedicated service screens")
