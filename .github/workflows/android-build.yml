@@ -198,6 +198,7 @@ jobs:
           python3 tests/test_android_export_profile.py
           python3 tests/test_godot_livekit_extension_config.py
           python3 tests/test_content_delivery_pipeline.py
+          python3 tests/test_godot_import_artifact_audit.py
           python3 tests/test_world_integration.py
           python3 tests/test_weather_visuals_v276.py
 
@@ -448,6 +449,19 @@ jobs:
             }
             echo "Allowlisted Godot diagnostic: both affected assets imported successfully."
           fi
+
+      - name: Verify every Godot import sidecar has a real generated artifact
+        run: |
+          set -euo pipefail
+          python3 tools/verify_godot_imports.py --root . --report build/godot-import-audit.json
+
+      - name: Upload Godot import artifact audit
+        uses: actions/upload-artifact@v4
+        with:
+          name: wise-city-godot-import-audit
+          path: build/godot-import-audit.json
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Verify project loads
         run: |
