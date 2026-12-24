@@ -2323,6 +2323,8 @@ func _create_city_retail_and_fuel_network() -> void:
 		{"id":"clothing_shop_03","name":"متجر الملابس 3","role":"Clothing Store 03","kind":"clothing","asset":"external/cc0_buildings/corner_grocery_store.glb","position":Vector3(1060,0,-190),"scale":0.48},
 		{"id":"weapon_shop_04","name":"متجر الأسلحة والذخيرة 4","role":"Weapon Shop 04","kind":"weapon","asset":"external/cc0_mint/buildings/city-block-corner-building.glb","position":Vector3(2310,0,2310),"scale":0.50},
 		{"id":"clothing_shop_04","name":"متجر الملابس 4","role":"Clothing Store 04","kind":"clothing","asset":"external/cc0_mint/buildings/restaurant-building.glb","position":Vector3(2310,0,-2690),"scale":0.46},
+		{"id":"barber_shop_01","name":"صالون الحلاقة الفاخر","role":"Barber Shop","kind":"barber","asset":"external/cc0_buildings/corner_cafe_building.glb","position":Vector3(190,0,-190),"scale":0.44},
+		{"id":"beauty_clinic_01","name":"عيادة التجميل","role":"Beauty Clinic","kind":"beauty_clinic","asset":"external/cc0_mint/buildings/hotel-building.glb","position":Vector3(190,0,-1362),"scale":0.42},
 	]
 	for shop in shops:
 		var landmark: Node3D = _add_commercial_venue(str(shop["id"]), str(shop["asset"]), shop["position"] as Vector3, float(shop["scale"]))
