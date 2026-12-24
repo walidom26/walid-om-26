@@ -38,6 +38,8 @@ assert 'func set_weather_surface_state(weather: String, intensity: float = 1.0)'
 assert '_target_surface_wetness = 0.76 * strength' in world_expansion
 assert '_target_surface_wetness = 0.94 * strength' in world_expansion
 assert 'func _register_road_surface(index: int' in world_expansion
+assert 'ROAD_SURFACE_ROAD_SURFACE_GRID_SIZE' not in world_expansion
+assert world_expansion.count('const ROAD_SURFACE_GRID_SIZE :=') == 1
 assert 'func _is_on_road_surface(world_position: Vector3)' in world_expansion
 assert 'return _surface_wetness >= 0.55 and _is_on_road_surface(world_position)' in world_expansion
 assert 'world_expansion.call("set_weather_surface_state", world_weather, weather_intensity)' in main
