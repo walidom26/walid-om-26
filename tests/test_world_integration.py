@@ -83,7 +83,31 @@ class WorldIntegrationTests(unittest.TestCase):
             "assets/audio/library/opengameart-v57/oga-footsteps/wood01.ogg",
             "assets/audio/library/opengameart-v57/oga-footsteps/wood02.ogg",
             "assets/audio/library/opengameart-v57/oga-footsteps/wood03.ogg",
+            "assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-concrete-000-39c65348.ogg",
+            "assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-concrete-001-49f6e2e5.ogg",
+            "assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-concrete-002-ec46252d.ogg",
+            "assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-concrete-003-3e49c665.ogg",
+            "assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-concrete-004-4f8824c0.ogg",
+            "assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-grass-000-d69fdf5d.ogg",
+            "assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-grass-001-b6257af3.ogg",
+            "assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-grass-002-8f4cc9a1.ogg",
+            "assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-grass-003-9590e418.ogg",
+            "assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-grass-004-5fe3bf58.ogg",
+            "assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-snow-000-18369f16.ogg",
+            "assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-snow-001-a3cbea12.ogg",
+            "assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-snow-002-38fd9540.ogg",
+            "assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-snow-003-081e853b.ogg",
+            "assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-snow-004-1dff9112.ogg",
+            "assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-carpet-000-72368f50.ogg",
+            "assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-carpet-001-85f5bb90.ogg",
+            "assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-carpet-003-375b9e9f.ogg",
         ]
+        for surface in ["concrete", "grass", "snow", "carpet"]:
+            self.assertIn('"' + surface + '": [', player)
+        self.assertIn('return "grass"', player)
+        self.assertIn('return "snow"', player)
+        self.assertIn('return "carpet"', player)
+        self.assertIn('return "concrete"', player)
         for relative in expected:
             self.assertIn(relative, verified)
             payload = (ROOT / relative).read_bytes()
