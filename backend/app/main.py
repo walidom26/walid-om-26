@@ -4090,7 +4090,13 @@ def _ensure_starter_wardrobe(db: Session, account_id: int) -> None:
 def _appearance_leave_authorized(db: Session, account_id: int) -> bool:
     member = db.get(FactionMembership, account_id)
     if not member:
-        return True
+        # Older accounts may still carry a faction only on Profile. Do not treat
+        # a missing membership row as civilian access when that legacy faction
+        # assignment is present; only an explicitly civilian profile is exempt.
+        profile = db.scalar(select(Profile).where(Profile.account_id == account_id))
+        if profile is None:
+            return False
+        return str(profile.faction or "").strip().lower() in {"civilian", "none", ""}
     now = int(time.time())
     _expire_faction_leave(db, account_id, now)
     active_leave = db.scalar(select(FactionLeave).where(
