@@ -111,6 +111,8 @@ func _operation_title(operation: String) -> String:
         "profile":"جارٍ تحميل ملف اللاعب…",
         "appearance_fetch":"جارٍ تحميل مظهر الشخصية…",
         "appearance_save":"جارٍ حفظ مظهر شخصيتك…",
+        "wardrobe_owned":"جارٍ تحميل خزانة الملابس…", "wardrobe_buy":"جارٍ شراء قطعة الملابس…",
+        "appearance_service":"جارٍ تنفيذ خدمة المظهر…",
         "logout":"جارٍ تسجيل الخروج بأمان…",
         "save_position":"جارٍ حفظ موقعك في المدينة…",
         "friends":"جارٍ تحميل قائمة الأصدقاء…",
