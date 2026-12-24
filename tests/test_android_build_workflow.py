@@ -56,6 +56,7 @@ class AndroidBuildWorkflowTests(unittest.TestCase):
             "tests/test_gradle_maven_mirror.py",
             "tests/test_android_export_profile.py",
             "tests/test_godot_livekit_extension_config.py",
+            "tests/test_godot_import_artifact_audit.py",
         ):
             self.assertIn(f"python3 {test_file}", self.workflow)
 
@@ -93,6 +94,9 @@ class AndroidBuildWorkflowTests(unittest.TestCase):
 
     def test_chunked_in_app_content_pipeline_is_checked_before_export(self):
         self.assertIn("python3 tests/test_content_delivery_pipeline.py", self.workflow)
+        self.assertIn("python3 tests/test_godot_import_artifact_audit.py", self.workflow)
+        self.assertIn("Verify every Godot import sidecar has a real generated artifact", self.workflow)
+        self.assertIn("python3 tools/verify_godot_imports.py --root . --report build/godot-import-audit.json", self.workflow)
         self.assertIn("Create resumable in-app content release chunks and manifest", self.workflow)
         self.assertIn("Publish verified in-app content release", self.workflow)
 
