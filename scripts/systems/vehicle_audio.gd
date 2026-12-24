@@ -29,6 +29,9 @@ func _load_audio(source_path: String) -> AudioStreamWAV:
 func _make_player(player_name: String, stream_value: AudioStream, volume: float, should_loop: bool) -> AudioStreamPlayer3D:
     var player := AudioStreamPlayer3D.new()
     player.name = player_name
+    player.volume_db = volume
+    player.max_distance = 55.0
+    player.unit_size = 8.0
     if stream_value == null:
         add_child(player)
         return player
@@ -36,9 +39,6 @@ func _make_player(player_name: String, stream_value: AudioStream, volume: float,
     if should_loop:
         configured_stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
     player.stream = configured_stream
-    player.volume_db = volume
-    player.max_distance = 55.0
-    player.unit_size = 8.0
     add_child(player)
     return player
 
