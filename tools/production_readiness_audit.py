@@ -80,6 +80,8 @@ def main():
     gold_module_source = gold_module_path.read_text(encoding="utf-8") if gold_module_path.is_file() else ""
     gold_wallet_implemented = all((
         "class GoldWallet(EconomyBase)" in gold_module_source,
+        "from app.v57_economy_and_race_prizes import register_v57_economy" in backend_source,
+        "register_v57_economy(app, engine, SessionLocal, current_account, admin_account, Profile, WalletTransaction)" in backend_source,
         "gold: Mapped[int]" in gold_module_source,
         '@app.get("/v57/wallet")' in gold_module_source,
         '@app.post("/v57/admin/races/city_sprint/award")' in gold_module_source,
