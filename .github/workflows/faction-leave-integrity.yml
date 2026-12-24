@@ -1,0 +1,44 @@
+name: Faction Leave Approval Integrity
+
+on:
+  pull_request:
+    paths:
+      - "backend/app/main.py"
+      - "backend/tests/test_faction_leave_workflow.py"
+      - "backend/requirements-dev.txt"
+      - ".github/workflows/faction-leave-integrity.yml"
+  push:
+    branches: [main, master]
+    paths:
+      - "backend/app/main.py"
+      - "backend/tests/test_faction_leave_workflow.py"
+      - "backend/requirements-dev.txt"
+      - ".github/workflows/faction-leave-integrity.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: faction-leave-integrity-${{ github.event.pull_request.head.sha || github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  faction-leave-contract:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.txt
+      - name: Install backend test dependencies
+        run: python -m pip install -r backend/requirements-dev.txt
+      - name: Run faction leave lifecycle integration test
+        working-directory: backend
+        env:
+          PYTHONPATH: .
+          APP_ENV: test
+          JWT_SECRET: test-only-faction-leave-secret-0000000000000000
+        run: python tests/test_faction_leave_workflow.py
