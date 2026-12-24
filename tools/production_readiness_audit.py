@@ -76,7 +76,17 @@ def main():
     backend_source = BACKEND_MAIN.read_text(encoding="utf-8")
     catalog_currencies = {path: json.loads((ROOT / path).read_text(encoding="utf-8")).get("currency") for path in CURRENCY_CATALOGS}
     canonical_currency_ok = all(value == "USD" for value in catalog_currencies.values()) and '"currency":"USD"' in backend_source.replace(" ", "")
-    gold_wallet_implemented = bool(re.search(r"gold_balance|gold_wallet", backend_source, re.IGNORECASE))
+    gold_module_path = ROOT / "backend/app/v57_economy_and_race_prizes.py"
+    gold_module_source = gold_module_path.read_text(encoding="utf-8") if gold_module_path.is_file() else ""
+    gold_wallet_implemented = all((
+        "class GoldWallet(EconomyBase)" in gold_module_source,
+        "gold: Mapped[int]" in gold_module_source,
+        '@app.get("/v57/wallet")' in gold_module_source,
+        '@app.post("/v57/admin/races/city_sprint/award")' in gold_module_source,
+        'wallet.gold += prize["gold"]' in gold_module_source,
+        "class EconomyLedger(EconomyBase)" in gold_module_source,
+        "reference: Mapped[str]" in gold_module_source,
+    ))
     manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else {}
 
     inventory = {}
