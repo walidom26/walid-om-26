@@ -6,7 +6,7 @@ os.environ["DATABASE_URL"] = "sqlite:///" + str(Path(_tmp.name) / "test.db")
 os.environ["JWT_SECRET"] = "test-only-secret-not-for-production-000000000000"
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from app.main import app, SessionLocal, Account, PlayerState
+from app.main import app, SessionLocal, Account, Profile, PlayerState
 
 client = TestClient(app)
 assert client.get('/health').status_code == 200
@@ -240,8 +240,45 @@ assert client.post('/business/withdraw', headers={"Authorization":"Bearer "+play
 print('PASS: V12.1 faction duty, salary, rank management, property guest access and business income')
 # V12.2: character appearance persistence, garage/service lifecycle and consumable items.
 appearance = {"gender":"male","skin_tone":"medium","hair_style":"curly","hair_color":"brown","outfit":{"top":"jacket_02","bottom":"jeans_01","shoes":"sneakers_03"}}
+# Clothing ownership is server-authoritative: arbitrary/unowned assets cannot be equipped.
+assert client.put('/character/appearance', headers={"Authorization":"Bearer "+player_token},
+                  json={**appearance, "outfit":{"top":"urban_jacket_04"}}).status_code == 403
+# Wrong-slot assets and insufficient balance are rejected without charging the wallet.
+assert client.put('/character/appearance', headers={"Authorization":"Bearer "+player_token},
+                  json={**appearance, "outfit":{"bottom":"jacket_02"}}).status_code == 400
+with SessionLocal() as db:
+    player_profile = db.scalar(select(Profile).where(Profile.account_id == player_id))
+    original_cash = player_profile.cash
+    player_profile.cash = 0
+    db.commit()
+assert client.post('/character/wardrobe/buy', headers={"Authorization":"Bearer "+player_token},
+                   json={"item_id":"jacket_02"}).status_code == 400
+with SessionLocal() as db:
+    player_profile = db.scalar(select(Profile).where(Profile.account_id == player_id))
+    player_profile.cash = original_cash
+    db.commit()
+for wardrobe_id in ("jacket_02", "jeans_01", "sneakers_03"):
+    purchase = client.post('/character/wardrobe/buy', headers={"Authorization":"Bearer "+player_token},
+                           json={"item_id":wardrobe_id})
+    assert purchase.status_code == 200, purchase.text
+assert client.post('/character/wardrobe/buy', headers={"Authorization":"Bearer "+player_token},
+                   json={"item_id":"jacket_02"}).status_code == 409
+assert client.get('/character/wardrobe', headers={"Authorization":"Bearer "+player_token}).status_code == 200
 assert client.put('/character/appearance', headers={"Authorization":"Bearer "+player_token}, json=appearance).status_code == 200
-assert client.get('/character/appearance', headers={"Authorization":"Bearer "+player_token}).json()['hair_style'] == 'curly'
+# Barber and beauty clinic services are priced and debited by the server.
+hair_service = client.post('/character/appearance/service', headers={"Authorization":"Bearer "+player_token},
+                           json={"service_type":"hair_style","selection":"short"})
+assert hair_service.status_code == 200 and hair_service.json()["price"] == 150, hair_service.text
+assert client.post('/character/appearance/service', headers={"Authorization":"Bearer "+player_token},
+                   json={"service_type":"hair_style","selection":"short"}).status_code == 409
+color_service = client.post('/character/appearance/service', headers={"Authorization":"Bearer "+player_token},
+                            json={"service_type":"hair_color","selection":"blonde"})
+assert color_service.status_code == 200 and color_service.json()["price"] == 300, color_service.text
+clinic_service = client.post('/character/appearance/service', headers={"Authorization":"Bearer "+player_token},
+                             json={"service_type":"skin_tone","selection":"dark"})
+assert clinic_service.status_code == 200 and clinic_service.json()["price"] == 400, clinic_service.text
+saved_service_appearance = client.get('/character/appearance', headers={"Authorization":"Bearer "+player_token}).json()
+assert saved_service_appearance['hair_style'] == 'short' and saved_service_appearance['hair_color'] == 'blonde' and saved_service_appearance['skin_tone'] == 'dark'
 with SessionLocal() as db:
     player_profile = db.scalar(select(Profile).where(Profile.account_id == player_id)); player_profile.bank = 5000000
     player_profile.cash = 100000
