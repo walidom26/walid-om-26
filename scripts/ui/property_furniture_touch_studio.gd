@@ -282,14 +282,21 @@ func _try_update_ghost(screen_position: Vector2) -> bool:
 func _commit_placement() -> void:
     if not is_instance_valid(_ghost):
         return
+    # Resolve the autoload at runtime instead of referencing its global symbol.
+    # This keeps the editor script preloadable by isolated headless tests while
+    # preserving the same server-validated GameCore mutation path in-game.
+    var game_core := get_node_or_null("/root/GameCore")
+    if game_core == null:
+        _set_status("تعذر الاتصال بنظام العقارات. أعد فتح الاستوديو وحاول مجدداً.")
+        return
     var room_id := _selected_room_id()
     var local_position := _ghost.position
     var result: Dictionary
     if _mode == "place":
         var item_id := _selected_item_id()
-        result = GameCore.place_property_furniture(_property_id, item_id, room_id, local_position, _rotation_y)
+        result = game_core.call("place_property_furniture", _property_id, item_id, room_id, local_position, _rotation_y)
     else:
-        result = GameCore.move_property_furniture(_property_id, _selected_uid(), room_id, local_position, _rotation_y)
+        result = game_core.call("move_property_furniture", _property_id, _selected_uid(), room_id, local_position, _rotation_y)
     if bool(result.get("ok", false)):
         var rebuilt: Node3D = _root.call("refresh_property_furniture_scene", _property_id) as Node3D
         _renderer = rebuilt
