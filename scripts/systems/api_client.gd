@@ -697,6 +697,9 @@ func purchase_appearance_service(service_type: String, selection: String) -> Err
 func save_character_appearance(gender: String, skin_tone: String, hair_style: String, hair_color: String, outfit: Dictionary) -> Error:
     return _send("appearance_save", "/character/appearance", HTTPClient.METHOD_PUT, {"gender":gender,"skin_tone":skin_tone,"hair_style":hair_style,"hair_color":hair_color,"outfit":outfit}, true)
 
+func save_wardrobe_appearance(gender: String, skin_tone: String, hair_style: String, hair_color: String, outfit: Dictionary) -> Error:
+    return _send("wardrobe_appearance_save", "/character/appearance", HTTPClient.METHOD_PUT, {"gender":gender,"skin_tone":skin_tone,"hair_style":hair_style,"hair_color":hair_color,"outfit":outfit}, true)
+
 func fetch_onboarding_progress() -> Error:
     return _send("onboarding_progress", "/onboarding/progress", HTTPClient.METHOD_GET, {}, true)
 
