@@ -14,8 +14,8 @@ permissions:
 # compete across a queue of superseded commits from the same development branch.
 concurrency:
   group: wise-city-ci-v2-${{ github.workflow }}-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}
-  # Cancel superseded PR builds so a stalled older import cannot block validation of the latest commit.
-  cancel-in-progress: true
+  # Never cancel an active full Android validation; newer commits may queue a replacement run.
+  cancel-in-progress: false
 
 jobs:
   build:
