@@ -450,11 +450,16 @@ func _create_city_entry_markers() -> void:
             color = Color("#42C7FF")
         elif role in ["Police", "Mountain Military", "Republican Guard", "Hospital", "EMS"]:
             color = Color("#54D6A0")
-        var venue_action := "wardrobe_store" if category == "clothing_shop" else "landmark_entry"
-        var marker_prefix := "تسوق • " if category == "clothing_shop" else "دخول • "
+        if category == "beauty_clinic":
+            color = Color("#B89CFF")
+        elif category == "barber_shop":
+            color = Color("#E4B59B")
+        var venue_action := "wardrobe_store" if category == "clothing_shop" else ("appearance_clinic" if category == "beauty_clinic" else ("barber_shop" if category == "barber_shop" else "landmark_entry"))
+        var marker_prefix := "تسوق • " if category == "clothing_shop" else ("تجميل • " if category == "beauty_clinic" else ("حلاقة • " if category == "barber_shop" else "دخول • "))
+        var marker_icon := "W" if category == "clothing_shop" else ("C" if category == "beauty_clinic" else ("B" if category == "barber_shop" else "E"))
         var marker := _create_city_marker("CityEntry_" + venue_id, marker_prefix + title,
             venue_action, entry, {"name":title,"role":role,"position":entry,"venue_id":venue_id,"category":category},
-            color, "E" if category != "clothing_shop" else "W", false, 4.8)
+            color, marker_icon, false, 4.8)
         if is_instance_valid(marker):
             marker.add_to_group("wise_city_entry_markers")
     var civic_entries: Array[Dictionary] = [
