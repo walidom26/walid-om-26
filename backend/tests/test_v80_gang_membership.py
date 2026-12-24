@@ -129,6 +129,30 @@ def test_rank_authority_and_member_removal_are_enforced():
     assert client.get("/v80/gangs/members", headers=member_headers).status_code == 403
 
 
+def test_member_removal_immediately_revokes_active_hq_session():
+    _, _, leader_headers, member_id, member_headers = setup_gang()
+    entered = client.post("/v73/gangs/hq/enter", headers=member_headers)
+    assert entered.status_code == 200, entered.text
+    token = entered.json()["session_token"]
+
+    removed = client.post("/v80/gangs/members/remove", headers=leader_headers,
+        json={"account_id": member_id, "reason": "إزالة العضو بعد مخالفة قواعد العصابة"})
+    assert removed.status_code == 200, removed.text
+
+    heartbeat = client.post("/v85/gangs/hq/heartbeat", headers=member_headers,
+        json={"session_token": token})
+    assert heartbeat.status_code == 404
+    with SessionLocal() as db:
+        session = db.execute(text("""SELECT status,end_reason FROM v85_gang_hq_sessions
+            WHERE account_id=:account"""), {"account": member_id}).mappings().one()
+        event = db.execute(text("""SELECT action,reason FROM v85_gang_hq_access_log
+            WHERE account_id=:account AND action='session_revoked'
+            ORDER BY id DESC LIMIT 1"""), {"account": member_id}).mappings().one()
+    assert session["status"] == "revoked"
+    assert session["end_reason"] == "membership_removed"
+    assert event["reason"] == "membership_removed"
+
+
 def test_leader_self_rank_is_blocked_and_deputy_cannot_appoint_deputy():
     gang_id, leader_id, leader_headers, member_id, member_headers = setup_gang()
     self_change = client.post("/v80/gangs/members/rank", headers=leader_headers,
