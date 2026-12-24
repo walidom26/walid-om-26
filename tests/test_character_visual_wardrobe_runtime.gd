@@ -94,6 +94,30 @@ func _run() -> void:
         _fail("legacy primitive clothing fallback was still spawned over CC0 clothing")
         return
 
+    var premium_appearance := {
+        "gender": "female",
+        "skin_tone": "medium",
+        "hair_style": "long",
+        "hair_color": "black",
+        "outfit": {
+            "top": "urban_jacket_04",
+            "bottom": "cargo_pants_02",
+            "shoes": "sneakers_black_01"
+        }
+    }
+    visual.call("apply_appearance", premium_appearance)
+    await process_frame
+    await process_frame
+    var premium_wardrobe: Dictionary = visual.get("charactercreator_wardrobe")
+    for slot in ["top", "bottom", "shoes"]:
+        var premium_mesh := premium_wardrobe.get(slot) as MeshInstance3D
+        if not _valid_skinned_slot(premium_wardrobe, slot, skeleton):
+            _fail("premium material variant is not a real skinned garment: " + slot)
+            return
+        if not _has_surface_override(premium_mesh):
+            _fail("premium material variant did not apply its distinct PBR tint: " + slot)
+            return
+
     print("[LiveCharacterWardrobeTest] PASS: real CC0 body, dress, boots, long hair, skin tint and walk animation use the live player rig")
     quit(0)
 
@@ -102,6 +126,14 @@ func _valid_skinned_slot(wardrobe: Dictionary, slot: String, skeleton: Skeleton3
     if mesh == null or mesh.mesh == null or mesh.skin == null:
         return false
     return mesh.get_node_or_null(mesh.skeleton) == skeleton
+
+func _has_surface_override(mesh: MeshInstance3D) -> bool:
+    if mesh == null or mesh.mesh == null:
+        return false
+    for surface_index in range(mesh.mesh.get_surface_count()):
+        if mesh.get_surface_override_material(surface_index) != null:
+            return true
+    return false
 
 func _find_meshes(node: Node) -> Array[MeshInstance3D]:
     var result: Array[MeshInstance3D] = []
