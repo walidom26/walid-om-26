@@ -72,11 +72,11 @@ func open_hq() -> void:
 	ApiClient.fetch_v82_fleet_access()
 
 
-func close_hq() -> void:
+func close_hq(revoke_server_session: bool = true) -> void:
 	var was_inside := _inside
 	_inside = false
 	_session_heartbeat_elapsed = 0.0
-	if was_inside and ApiClient.active_gang_hq_session_token.length() >= 32:
+	if revoke_server_session and was_inside and ApiClient.active_gang_hq_session_token.length() >= 32:
 		ApiClient.exit_v85_gang_hq()
 	var world := get_tree().get_first_node_in_group("world_expansion")
 	if is_instance_valid(world) and world.has_method("close_gang_cctv"):
@@ -626,10 +626,13 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 	if not _inside and _activity_id <= 0 and not _activity_pending:
 		return
 	if not success and operation == "v85_gang_hq_heartbeat":
+		var world := get_tree().get_first_node_in_group("world_expansion")
+		if is_instance_valid(world) and world.has_method("handle_gang_hq_session_lost"):
+			world.call("handle_gang_hq_session_lost")
 		_inside = false
 		_session_heartbeat_elapsed = 0.0
 		visible = _activity_id > 0 or _activity_pending
-		_status.text = "انتهت صلاحية جلسة المقر أو تم إلغاؤها. ادخل مجدداً من الباب الرئيسي."
+		_status.text = "انتهت صلاحية جلسة المقر أو تم إلغاؤها. أُعيدت الشخصية إلى المدخل؛ ادخل مجدداً من الباب الرئيسي."
 		return
 	if not success and (operation.begins_with("v73_gang_") or operation.begins_with("v76_gang_") or operation.begins_with("v77_gang_") or operation.begins_with("v79_treasury_") or operation.begins_with("v80_") or operation.begins_with("v81_") or operation.begins_with("v82_") or operation.begins_with("v83_") or operation.begins_with("v85_")):
 		if operation == "v73_gang_activity_start":
