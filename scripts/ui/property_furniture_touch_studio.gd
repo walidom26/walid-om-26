@@ -37,6 +37,9 @@ func configure(game_root: Node, property_id: String, furniture_renderer: Node3D,
     _camera = camera
     layer = 42
     _build_ui()
+    _layout_panel()
+    if not get_viewport().size_changed.is_connected(_layout_panel):
+        get_viewport().size_changed.connect(_layout_panel)
     _refresh_choices()
 
 func _build_ui() -> void:
@@ -48,6 +51,9 @@ func _build_ui() -> void:
     add_child(_panel)
 
     var margin := MarginContainer.new()
+    margin.name = "MarginContainer"
+    margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
     margin.add_theme_constant_override("margin_left", 10)
     margin.add_theme_constant_override("margin_right", 10)
     margin.add_theme_constant_override("margin_top", 10)
