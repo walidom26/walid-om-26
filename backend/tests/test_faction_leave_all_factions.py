@@ -11,7 +11,7 @@ os.environ["JWT_SECRET"] = "test-only-all-faction-leave-secret-000000000000"
 os.environ["APP_ENV"] = "test"
 
 from fastapi.testclient import TestClient
-from app.main import Account, FactionMembership, SessionLocal, app
+from app.main import FactionMembership, SessionLocal, app
 
 client = TestClient(app)
 
@@ -45,44 +45,73 @@ def add_member(character: dict, faction_id: str, rank: int) -> None:
         db.commit()
 
 
-def test_leave_lifecycle_is_available_for_police_army_ems_and_guard():
+def test_leave_lifecycle_is_available_and_isolated_for_all_official_factions():
     factions = ("police", "army", "ems", "republican_guard")
+    members: dict[str, dict] = {}
+    leaders: dict[str, dict] = {}
+    leave_ids: dict[str, int] = {}
+
     for index, faction_id in enumerate(factions):
-        member = make_character(
+        members[faction_id] = make_character(
             f"leave-{faction_id}-member-{index}@test.invalid",
             f"Leave{faction_id.title()}Member",
         )
-        leader = make_character(
+        leaders[faction_id] = make_character(
             f"leave-{faction_id}-leader-{index}@test.invalid",
             f"Leave{faction_id.title()}Leader",
         )
-        add_member(member, faction_id, 2)
-        add_member(leader, faction_id, 14)
+        add_member(members[faction_id], faction_id, 2)
+        add_member(leaders[faction_id], faction_id, 14)
 
+    # Every faction can request and see its own leave request.
+    for faction_id in factions:
         requested = client.post(
             "/factions/leave/request",
-            headers=member["headers"],
+            headers=members[faction_id]["headers"],
             json={"reason": "ظروف شخصية مؤقتة", "duration_hours": 12},
         )
         assert requested.status_code == 200, f"{faction_id}: {requested.text}"
-        leave_id = int(requested.json()["leave_id"])
-
-        pending = client.get("/factions/leave/pending", headers=leader["headers"])
+        leave_ids[faction_id] = int(requested.json()["leave_id"])
+        pending = client.get(
+            "/factions/leave/pending",
+            headers=leaders[faction_id]["headers"],
+        )
         assert pending.status_code == 200, f"{faction_id}: {pending.text}"
-        assert any(int(row["leave_id"]) == leave_id for row in pending.json()["requests"])
+        assert any(
+            int(row["leave_id"]) == leave_ids[faction_id]
+            for row in pending.json()["requests"]
+        )
 
+    # A leader of another faction cannot inspect or approve the request.
+    for index, faction_id in enumerate(factions):
+        other_faction = factions[(index + 1) % len(factions)]
+        cross_review = client.post(
+            f"/factions/leave/{leave_ids[faction_id]}/review",
+            headers=leaders[other_faction]["headers"],
+            json={"decision": "approve"},
+        )
+        assert cross_review.status_code == 404, (
+            f"{faction_id} reviewed by {other_faction}: {cross_review.text}"
+        )
+
+    # The correct faction command can approve and the member receives the right status.
+    for faction_id in factions:
         approved = client.post(
-            f"/factions/leave/{leave_id}/review",
-            headers=leader["headers"],
+            f"/factions/leave/{leave_ids[faction_id]}/review",
+            headers=leaders[faction_id]["headers"],
             json={"decision": "approve"},
         )
         assert approved.status_code == 200, f"{faction_id}: {approved.text}"
         assert approved.json()["status"] == "approved"
         assert approved.json()["ends_at"] - approved.json()["starts_at"] == 12 * 3600
 
-        status = client.get("/factions/leave", headers=member["headers"])
+        status = client.get(
+            "/factions/leave",
+            headers=members[faction_id]["headers"],
+        )
         assert status.status_code == 200, f"{faction_id}: {status.text}"
         assert status.json()["faction_id"] == faction_id
         assert status.json()["on_leave"] is True
 
-    print("PASS: police, army, EMS and Republican Guard all complete the server leave lifecycle")
+    print("PASS: police, army, EMS and Republican Guard complete the server leave lifecycle")
+    print("PASS: cross-faction command cannot review another faction's leave request")
