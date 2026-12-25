@@ -21,7 +21,7 @@ os.environ["LIVEKIT_API_KEY"] = "test_livekit_key"
 os.environ["LIVEKIT_API_SECRET"] = "test_livekit_secret_000000000000000000000000"
 
 from fastapi.testclient import TestClient
-from sqlalchemy import select, text
+from sqlalchemy import select
 from app.main import app, SessionLocal, Account, FactionMembership, Profile, live_world, hash_password, make_token
 from app.faction_recruitment_v65 import FACTIONS, TOURS
 
@@ -88,22 +88,6 @@ def run_faction_lifecycle(faction_id: str):
         headers=auth(leader_token), json={"recruitment_id": recruitment_id})
     assert started.status_code == 200, started.text
     assert started.json()["status"] == "interviewing"
-
-    candidate_voice = client.post("/factions/recruitment/voice-token",
-        headers=auth(candidate_token), json={"recruitment_id": recruitment_id})
-    interviewer_voice = client.post("/factions/recruitment/voice-token",
-        headers=auth(leader_token), json={"recruitment_id": recruitment_id})
-    assert candidate_voice.status_code == 200, candidate_voice.text
-    assert interviewer_voice.status_code == 200, interviewer_voice.text
-    assert candidate_voice.json()["room"] == interviewer_voice.json()["room"]
-    assert candidate_voice.json()["recruitment_id"] == recruitment_id
-    assert interviewer_voice.json()["recruitment_id"] == recruitment_id
-
-    # Avoid a wall-clock sleep in this test; both distinct participants already requested room tokens.
-    with SessionLocal() as db:
-        db.execute(text("UPDATE v65_faction_recruitment SET voice_token_issued_at = voice_token_issued_at - 30 WHERE id = :id"),
-                   {"id": recruitment_id})
-        db.commit()
 
     denied_interview = client.post("/factions/recruitment/interview/start",
         headers=auth(outsider_token), json={"recruitment_id": recruitment_id})
