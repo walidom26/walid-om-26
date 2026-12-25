@@ -706,6 +706,8 @@ for faction_id in ["police", "ems", "army", "republican_guard"]:
     require(f'"{faction_id}"' in recruitment_backend and faction_id in recruitment_test.read_text(encoding="utf-8"), f"recruitment covers {faction_id}")
 require('def _near(account_id: int, point: dict)' in recruitment_backend, "server checks that applicant and interviewer are at faction HQ")
 require('AUTHORITY_RANKS = frozenset({11, 12, 13, 14})' in recruitment_backend and 'int(membership.rank) in AUTHORITY_RANKS' in recruitment_backend, "public leadership ranks 10–13 map to one-based database ranks 11–14")
+require('"rank":max(0, int(membership.rank) - 1)' in backend_source, "faction membership APIs expose public rank zero for the first internal rank")
+require('rank_permissions.append({"rank":rank_index' in backend_source, "faction rank catalogue uses public ranks zero through thirteen")
 require('profile.level or 1) <= 10' in recruitment_backend and 'contract_accepted' in recruitment_backend, "recruitment requires level above 10 and explicit contract acceptance")
 require('status="trainee"' in recruitment_backend and 'TRAINING_REQUIRED_POINTS = 100' in recruitment_backend, "applicants enter trainee training before interview")
 require('/factions/recruitment/training/complete' in recruitment_backend and 'trainee_ready' in recruitment_backend, "server validates training tasks and trainee-ready status")
