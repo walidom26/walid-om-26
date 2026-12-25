@@ -306,3 +306,10 @@ def test_training_run_cannot_cross_hq_visits_or_block_a_fresh_attempt():
         assert old_run["completed_at"] is not None
         assert old_run["score"] == 0
         assert old_run["reward_claimed"] == 1
+
+
+def test_gang_training_ui_does_not_claim_unverified_aim_scoring():
+    dashboard = (ROOT / "scripts/systems/gang_hq_dashboard.gd").read_text(encoding="utf-8")
+    assert "إنهاء الجلسة (نقاط حضور)" in dashboard
+    assert "ليست تقييماً لدقة التصويب" in dashboard
+    assert "تقييم التصويب الفعلي يحتاج ربط أحداث إصابة موثوقة" in dashboard
