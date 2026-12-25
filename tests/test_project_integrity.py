@@ -922,3 +922,8 @@ require("radio_voice_requested = false" in radio_token_failure and "radio_voice_
 require("radio_voice_requested = false" in radio_failure and "radio_voice_mode = false" in radio_failure,
         "failed radio connection resets push-to-talk state")
 print("Voice push-to-talk reconnect and mute-safety contracts passed.")
+
+
+main_voice_failure = voice_source.split("func _on_room_connection_failed", 1)[1].split("func _on_radio_room_disconnected", 1)[0]
+require("var was_world_voice := world_voice_mode" in main_voice_failure and "if was_world_voice:" in main_voice_failure,
+        "failed world voice room reports its error after clearing stale PTT state")
