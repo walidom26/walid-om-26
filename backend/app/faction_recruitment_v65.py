@@ -77,6 +77,7 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
     CharacterAppearance = ctx["CharacterAppearance"]
     current_account = ctx["current_account"]
     db_dep = ctx["db_dep"]
+    write_db_dep = ctx.get("serialized_write_db_dep", db_dep)
     live_world = ctx["live_world"]
     official_uniform_payload = ctx["official_uniform_payload"]
 
@@ -203,7 +204,7 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
         }}
 
     @app.post("/factions/recruitment/sign")
-    def recruitment_sign(data: dict, account=Depends(current_account), db=Depends(db_dep)):
+    def recruitment_sign(data: dict, account=Depends(current_account), db=Depends(write_db_dep)):
         faction_id = str(data.get("faction_id", "")).strip().lower()
         if faction_id not in FACTIONS:
             raise HTTPException(400, "الفصيل غير مدعوم في نظام التوظيف.")
@@ -275,7 +276,7 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
         return {"items": result, "faction_id": membership.faction_id, "rank": max(0, int(membership.rank) - 1)}
 
     @app.post("/factions/recruitment/interview/start")
-    def recruitment_interview_start(data: InterviewStartIn, account=Depends(current_account), db=Depends(db_dep)):
+    def recruitment_interview_start(data: InterviewStartIn, account=Depends(current_account), db=Depends(write_db_dep)):
         interviewer = _membership(db, account.id)
         row = db.get(FactionRecruitment, data.recruitment_id)
         if not row:
@@ -314,7 +315,7 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
         return {"success": True, **_payload(row, db)}
 
     @app.post("/factions/recruitment/training/complete")
-    def recruitment_training_complete(data: TrainingTaskIn, account=Depends(current_account), db=Depends(db_dep)):
+    def recruitment_training_complete(data: TrainingTaskIn, account=Depends(current_account), db=Depends(write_db_dep)):
         row = db.scalar(select(FactionRecruitment).where(FactionRecruitment.account_id == account.id))
         if not row or row.status != "trainee":
             raise HTTPException(409, "لا يوجد تدريب متدرب نشط.")
@@ -350,7 +351,7 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
         return {"success": True, **_payload(row, db), "task": task["label"]}
 
     @app.post("/factions/recruitment/invite/respond")
-    def recruitment_invite_respond(data: InviteResponseIn, account=Depends(current_account), db=Depends(db_dep)):
+    def recruitment_invite_respond(data: InviteResponseIn, account=Depends(current_account), db=Depends(write_db_dep)):
         invite = db.get(FactionRecruitmentInvite, data.invite_id)
         if not invite or invite.account_id != account.id or invite.status != "pending":
             raise HTTPException(404, "دعوة الانضمام غير موجودة أو انتهت صلاحيتها.")
@@ -396,7 +397,7 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
             "permissions": [f"{invite.faction_id}.base_access", "faction.radio", "faction.tasks"]}
 
     @app.post("/factions/recruitment/interview/result")
-    def recruitment_interview_result(data: InterviewResultIn, account=Depends(current_account), db=Depends(db_dep)):
+    def recruitment_interview_result(data: InterviewResultIn, account=Depends(current_account), db=Depends(write_db_dep)):
         row = db.get(FactionRecruitment, data.recruitment_id)
         if not row or row.status != "interviewing" or row.interviewer_id != account.id:
             raise HTTPException(403, "قرار المقابلة من صلاحية المسؤول الذي يجريها فقط.")
