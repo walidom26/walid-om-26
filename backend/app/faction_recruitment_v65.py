@@ -120,8 +120,8 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
     Base.metadata.create_all(engine)
 
     TRAINING_TASKS = {
-        "hq_orientation": {"points": 50, "checkpoint": "reception", "label": "التعرّف على مقر الفصيل"},
-        "basic_training": {"points": 50, "checkpoint": "interview", "label": "التدريب الأساسي"},
+        "hq_orientation": {"points": 50, "checkpoint": "reception", "label": "التعرّف على مقر الفصيل", "location_label": "الاستقبال/البوابة"},
+        "basic_training": {"points": 50, "checkpoint": "interview", "label": "التدريب الأساسي", "location_label": "قاعة المقابلة/العمليات"},
     }
     TRAINING_REQUIRED_POINTS = 100
     TRAINING_UNITS = {"police": "fto", "ems": "ambulance", "army": "training", "republican_guard": "ceremonial"}
@@ -329,7 +329,7 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
         if point is None:
             point = TOURS[row.faction_id].get("reception", TOURS[row.faction_id].get("gate"))
         if not point or not _near(account.id, point):
-            raise HTTPException(409, "أكمل مهمة التدريب في موقعها داخل مقر الفصيل.")
+            raise HTTPException(409, f"اذهب إلى {task['location_label']} لإكمال هذه المهمة.")
         progress = db.scalar(select(FactionTrainingProgress).where(FactionTrainingProgress.recruitment_id == row.id))
         if progress is None:
             raise HTTPException(409, "سجل نقاط التدريب غير موجود.")
