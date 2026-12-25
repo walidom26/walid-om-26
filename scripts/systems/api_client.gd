@@ -1503,10 +1503,11 @@ func settle_v52_race(race_id: int) -> Error:
 func fetch_faction_recruitment_config() -> Error:
     return _send("faction_recruitment_config", "/factions/recruitment/config", HTTPClient.METHOD_GET, {}, false)
 
-func sign_faction_recruitment(faction_id: String) -> Error:
-    if faction_id not in ["police", "ems", "army", "republican_guard"]:
+func sign_faction_recruitment(faction_id: String, contract_accepted: bool = false) -> Error:
+    if faction_id not in ["police", "ems", "army", "republican_guard"] or not contract_accepted:
         return ERR_INVALID_PARAMETER
-    return _send("faction_recruitment_sign", "/factions/recruitment/sign", HTTPClient.METHOD_POST, {"faction_id": faction_id}, true)
+    return _send("faction_recruitment_sign", "/factions/recruitment/sign", HTTPClient.METHOD_POST,
+        {"faction_id": faction_id, "contract_accepted": true}, true)
 
 func fetch_my_faction_recruitment() -> Error:
     return _send("faction_recruitment_me", "/factions/recruitment/me", HTTPClient.METHOD_GET, {}, true)
@@ -1518,6 +1519,18 @@ func start_faction_voice_interview(recruitment_id: int) -> Error:
     if recruitment_id <= 0:
         return ERR_INVALID_PARAMETER
     return _send("faction_interview_start", "/factions/recruitment/interview/start", HTTPClient.METHOD_POST, {"recruitment_id": recruitment_id}, true)
+
+func complete_faction_training_task(task_id: String) -> Error:
+    if task_id not in ["hq_orientation", "basic_training"]:
+        return ERR_INVALID_PARAMETER
+    return _send("faction_training_complete", "/factions/recruitment/training/complete",
+        HTTPClient.METHOD_POST, {"task_id": task_id}, true)
+
+func respond_faction_recruitment_invite(invite_id: int, accepted: bool) -> Error:
+    if invite_id <= 0:
+        return ERR_INVALID_PARAMETER
+    return _send("faction_invite_respond", "/factions/recruitment/invite/respond",
+        HTTPClient.METHOD_POST, {"invite_id": invite_id, "accepted": accepted}, true)
 
 
 func fetch_radio_channels() -> Error:
