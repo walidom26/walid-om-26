@@ -938,7 +938,7 @@ def factions_catalog():
         for rank_index in range(rank_count):
             granted = [cap for cap_index, cap in enumerate(caps)
                        if rank_index + 1 >= max(1, round((cap_index + 1) * rank_count / (len(caps) + 1)))]
-            rank_permissions.append({"rank":rank_index + 1,"rank_name":faction["ranks"][rank_index],"capabilities":granted})
+            rank_permissions.append({"rank":rank_index,"rank_name":faction["ranks"][rank_index],"capabilities":granted})
         result[faction_id] = {**faction,"rank_permissions":rank_permissions}
     return {"factions":result,"notes":["SWAT وحدة تابعة للشرطة وليست فصيلاً مستقلاً.","مصفوفة الرتب والصلاحيات مرجع قابل للتخصيص للواجهة وليست وحدها دليلاً على منح صلاحية فعلية.","يجب فرض كل صلاحية حساسة في الخادم على كل إجراء قبل إطلاق الإنتاج."]}
 
@@ -949,7 +949,7 @@ def faction_my_access(account: Account = Depends(current_account), db: Session =
         return {"member":False,"faction_id":None,"rank":0,"rank_name":None,"capabilities":[]}
     faction = FACTION_REFERENCE_CATALOG.get(membership.faction_id)
     if not faction:
-        return {"member":True,"faction_id":membership.faction_id,"rank":membership.rank,"rank_name":None,"capabilities":[]}
+        return {"member":True,"faction_id":membership.faction_id,"rank":max(0, int(membership.rank) - 1),"rank_name":None,"capabilities":[]}
     idx = max(0, min(membership.rank - 1, len(faction["ranks"]) - 1))
     caps = []
     rank_count = len(faction["ranks"])
@@ -958,7 +958,7 @@ def faction_my_access(account: Account = Depends(current_account), db: Session =
         if membership.rank >= threshold:
             caps.append(cap)
     # Display-only rank matrix; gameplay endpoints still need explicit server checks.
-    return {"member":True,"faction_id":membership.faction_id,"faction_name":faction["name"],"rank":membership.rank,"rank_name":faction["ranks"][idx],"on_duty":membership.on_duty,"capabilities_preview":caps}
+    return {"member":True,"faction_id":membership.faction_id,"faction_name":faction["name"],"rank":max(0, int(membership.rank) - 1),"rank_name":faction["ranks"][idx],"on_duty":membership.on_duty,"capabilities_preview":caps}
 
 # V17: server-enforced faction capabilities. Client catalog data is never trusted.
 # FactionMembership.rank remains one-based internally: public rank 13 is stored as 14.
@@ -1067,7 +1067,7 @@ def faction_capabilities_me(account: Account = Depends(current_account), db: Ses
     membership = db.get(FactionMembership, account.id)
     if not membership:
         return {"member":False,"capabilities":[]}
-    return {"member":True,"faction_id":membership.faction_id,"rank":membership.rank,"on_duty":membership.on_duty,"capabilities":faction_capabilities(membership)}
+    return {"member":True,"faction_id":membership.faction_id,"rank":max(0, int(membership.rank) - 1),"on_duty":membership.on_duty,"capabilities":faction_capabilities(membership)}
 
 @app.post("/factions/authorize")
 def faction_authorize_action(data: FactionActionIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
