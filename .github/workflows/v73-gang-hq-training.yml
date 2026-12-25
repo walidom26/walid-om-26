@@ -16,6 +16,9 @@ on:
       - "backend/app/v73_gang_headquarters.py"
       - "backend/app/v85_gang_hq_sessions.py"
       - "backend/tests/test_v73_gang_headquarters.py"
+      - "scripts/systems/gang_hq_dashboard.gd"
+      - "scripts/world_expansion.gd"
+      - "backend/tests/test_v73_gang_hq_exit_routing.py"
       - ".github/workflows/v73-gang-hq-training.yml"
 
 jobs:
