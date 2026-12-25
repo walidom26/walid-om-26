@@ -121,8 +121,12 @@ func use_supplied_role_model(data: Dictionary) -> void:
     var requested_path := str(data.get("character_model_path", "")).strip_edges()
     var submitted_path := requested_path.begins_with(SUBMITTED_CHARACTER_ROOT + "/")
     var vinish_role_path := requested_path.begins_with(VINISH_ROLE_ROOT) and (requested_path.contains("/soldiers/") or requested_path.contains("/workers_and_jobs/"))
+    var official_role_locked := on_duty and not on_leave and faction in ["police", "army", "republican_guard", "ems"]
+    # Server-provided custom models may decorate civilian profiles, but cannot
+    # replace the mandatory faction model while the member is on duty.
     if (submitted_path or vinish_role_path) and requested_path.ends_with(".glb") and FileAccess.file_exists(requested_path):
-        target_path = requested_path
+        if not official_role_locked or requested_path == target_path:
+            target_path = requested_path
     _set_external_character_model(target_path, faction == "police" and on_duty and not on_leave)
     if target_path == CHARACTER_CREATOR_BODY_PATH and not _saved_appearance_data.is_empty():
         _apply_external_appearance(_saved_appearance_data)
