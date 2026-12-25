@@ -71,8 +71,8 @@ func _build_ui() -> void:
     application_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     column.add_child(application_label)
 
-    training_intro_button = _add_button(column, "مهمة 1: التعرّف على مقر الفصيل", func(): FactionRecruitmentSystem.complete_training_task("hq_orientation"))
-    training_basic_button = _add_button(column, "مهمة 2: التدريب الأساسي", func(): FactionRecruitmentSystem.complete_training_task("basic_training"))
+    training_intro_button = _add_button(column, "مهمة 1: التعرّف على المقر — الاستقبال/البوابة", func(): FactionRecruitmentSystem.complete_training_task("hq_orientation"))
+    training_basic_button = _add_button(column, "مهمة 2: التدريب الأساسي — قاعة المقابلة/العمليات", func(): FactionRecruitmentSystem.complete_training_task("basic_training"))
     training_intro_button.visible = false
     training_basic_button.visible = false
 
