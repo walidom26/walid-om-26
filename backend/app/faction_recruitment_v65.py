@@ -164,7 +164,7 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
     def _payload(row, db) -> dict:
         faction = row.faction_id
         membership = db.get(FactionMembership, row.account_id)
-        progress = db.scalar(select(FactionTrainingProgress).where(FactionTrainingProgress.recruitment_id == row.id))
+        progress = db.scalar(select(FactionTrainingProgress).where(FactionTrainingProgress.recruitment_id == row.id).with_for_update())
         invite = db.scalar(select(FactionRecruitmentInvite).where(FactionRecruitmentInvite.recruitment_id == row.id))
         public_rank = max(0, int(membership.rank) - 1) if membership else 0
         payload = {
@@ -219,7 +219,7 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
             raise HTTPException(403, "الإقصاء الدائم يمنع العودة إلى الحرس الجمهوري.")
         if not _near(account.id, TOURS[faction_id]["reception" if faction_id in ("police", "ems") else ("gate" if faction_id in ("army", "republican_guard") else "reception")]):
             raise HTTPException(409, "اقترب من استقبال مقر الفصيل لتوقيع طلب الانضمام.")
-        row = db.scalar(select(FactionRecruitment).where(FactionRecruitment.account_id == account.id))
+        row = db.scalar(select(FactionRecruitment).where(FactionRecruitment.account_id == account.id).with_for_update())
         if row and row.status not in ("rejected",):
             raise HTTPException(409, "لديك طلب توظيف نشط بالفعل.")
         now = int(time.time())
@@ -278,7 +278,7 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
     @app.post("/factions/recruitment/interview/start")
     def recruitment_interview_start(data: InterviewStartIn, account=Depends(current_account), db=Depends(write_db_dep)):
         interviewer = _membership(db, account.id)
-        row = db.get(FactionRecruitment, data.recruitment_id)
+        row = db.scalar(select(FactionRecruitment).where(FactionRecruitment.id == data.recruitment_id).with_for_update())
         if not row:
             raise HTTPException(404, "طلب التوظيف غير موجود.")
         if not _can_interview(db, interviewer, row.faction_id):
@@ -352,7 +352,7 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
 
     @app.post("/factions/recruitment/invite/respond")
     def recruitment_invite_respond(data: InviteResponseIn, account=Depends(current_account), db=Depends(write_db_dep)):
-        invite = db.get(FactionRecruitmentInvite, data.invite_id)
+        invite = db.scalar(select(FactionRecruitmentInvite).where(FactionRecruitmentInvite.id == data.invite_id).with_for_update())
         if not invite or invite.account_id != account.id or invite.status != "pending":
             raise HTTPException(404, "دعوة الانضمام غير موجودة أو انتهت صلاحيتها.")
         row = db.get(FactionRecruitment, invite.recruitment_id)
