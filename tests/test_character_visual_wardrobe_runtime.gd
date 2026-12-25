@@ -94,6 +94,58 @@ func _run() -> void:
         _fail("legacy primitive clothing fallback was still spawned over CC0 clothing")
         return
 
+    # Imported animation packs use different clip names. Verify that RP states
+    # resolve to real namespaced clips while retaining procedural fallbacks.
+    var resolver_player := AnimationPlayer.new()
+    var resolver_library := AnimationLibrary.new()
+    var resolver_clips := [
+        "idle", "walk", "run", "sit", "repair_vehicle", "aim",
+        "fall", "downed", "wave", "salute", "dance", "clapping",
+        "hands_up", "pointing", "using_phone", "laughing", "kneeling",
+        "handcuffed"
+    ]
+    for clip_name in resolver_clips:
+        resolver_library.add_animation(clip_name, Animation.new())
+    resolver_player.add_animation_library("RP", resolver_library)
+    var animation_state_aliases := {
+        "idle":"RP/idle", "walk":"RP/walk", "run":"RP/run", "sit":"RP/sit",
+        "work":"RP/repair_vehicle", "combat":"RP/aim", "fall":"RP/fall",
+        "down":"RP/downed", "greet":"RP/wave", "salute":"RP/salute",
+        "dance":"RP/dance", "clap":"RP/clapping", "hands_up":"RP/hands_up",
+        "point":"RP/pointing", "phone":"RP/using_phone", "laugh":"RP/laughing",
+        "kneel":"RP/kneeling", "cuffed":"RP/handcuffed"
+    }
+    for state_name in animation_state_aliases:
+        var resolved := str(visual.call("_resolve_external_motion_clip", resolver_player, state_name))
+        if resolved != str(animation_state_aliases[state_name]):
+            _fail("RP animation state did not resolve imported clip " + state_name + ": " + resolved)
+            return
+    resolver_player.free()
+
+    var premium_appearance := {
+        "gender": "female",
+        "skin_tone": "medium",
+        "hair_style": "long",
+        "hair_color": "black",
+        "outfit": {
+            "top": "urban_jacket_04",
+            "bottom": "cargo_pants_02",
+            "shoes": "sneakers_black_01"
+        }
+    }
+    visual.call("apply_appearance", premium_appearance)
+    await process_frame
+    await process_frame
+    var premium_wardrobe: Dictionary = visual.get("charactercreator_wardrobe")
+    for slot in ["top", "bottom", "shoes"]:
+        var premium_mesh := premium_wardrobe.get(slot) as MeshInstance3D
+        if not _valid_skinned_slot(premium_wardrobe, slot, skeleton):
+            _fail("premium material variant is not a real skinned garment: " + slot)
+            return
+        if not _has_surface_override(premium_mesh):
+            _fail("premium material variant did not apply its distinct PBR tint: " + slot)
+            return
+
     print("[LiveCharacterWardrobeTest] PASS: real CC0 body, dress, boots, long hair, skin tint and walk animation use the live player rig")
     quit(0)
 
@@ -102,6 +154,14 @@ func _valid_skinned_slot(wardrobe: Dictionary, slot: String, skeleton: Skeleton3
     if mesh == null or mesh.mesh == null or mesh.skin == null:
         return false
     return mesh.get_node_or_null(mesh.skeleton) == skeleton
+
+func _has_surface_override(mesh: MeshInstance3D) -> bool:
+    if mesh == null or mesh.mesh == null:
+        return false
+    for surface_index in range(mesh.mesh.get_surface_count()):
+        if mesh.get_surface_override_material(surface_index) != null:
+            return true
+    return false
 
 func _find_meshes(node: Node) -> Array[MeshInstance3D]:
     var result: Array[MeshInstance3D] = []

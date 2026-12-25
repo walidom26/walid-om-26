@@ -1,10 +1,8 @@
-"""The recruitment authority labels must match the configured 0–13 faction ladder."""
+"""Public leadership ranks 10–13 map to one-based database ranks 11–14."""
 from app.faction_recruitment_v65 import AUTHORITY_RANKS
 
 
-def test_recruitment_authority_uses_public_ranks_11_through_13_with_one_based_storage():
-    assert AUTHORITY_RANKS == {
-        12: "النائب الثاني",
-        13: "النائب الأول",
-        14: "قائد الفصيل",
-    }
+def test_recruitment_interview_authority_matches_public_rank_ladder():
+    assert AUTHORITY_RANKS == frozenset({11, 12, 13, 14})
+    assert 10 not in AUTHORITY_RANKS
+    assert 15 not in AUTHORITY_RANKS

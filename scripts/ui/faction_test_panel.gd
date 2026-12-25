@@ -38,7 +38,7 @@ func _build_ui() -> void:
         _faction_select.set_item_metadata(_faction_select.item_count - 1, str(item[1]))
     column.add_child(_faction_select)
     _rank_select = OptionButton.new()
-    for rank in range(1, 15):
+    for rank in range(0, 14):
         _rank_select.add_item("الرتبة %d" % rank, rank)
     _rank_select.select(13)
     column.add_child(_rank_select)

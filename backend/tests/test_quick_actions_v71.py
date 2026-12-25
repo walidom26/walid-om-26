@@ -54,15 +54,18 @@ def test_medical_sales_are_two_party_and_settle_inventory_and_cash():
 def test_guard_permanent_exclusion_and_medical_items_remain_authoritative():
     assert 'db.get(GuardPermanentExclusion, account.id)' in BACKEND
     assert 'medical_effects={"medkit":40,"bandage":15,"medicine":25,"pills":10}' in MAIN
-    assert 'if medical.is_down: raise HTTPException(409' in MAIN
+    assert 'if medical.is_down:' in MAIN
+    assert 'raise HTTPException(409,"EMS revival is required before using medicine")' in MAIN
     assert 'medical.health=min(100,medical.health+medical_effects[data.item_id])' in MAIN
 
 
 def test_quick_actions_use_existing_server_fine_and_custody_contracts():
     assert 'ApiClient.issue_v23_police_fine(target_id' in GAME
     assert 'ApiClient.transfer_player_to_custody(target_id' in GAME
-    assert 'data.duration_minutes not in {10, 20, 40}' in MAIN
-    assert 'data.duration_minutes not in {5, 10, 20}' in MAIN
+    assert 'POLICE_CUSTODY_OPTIONS_MINUTES = (5, 10, 20)' in MAIN
+    assert 'GUARD_CUSTODY_OPTIONS_MINUTES = tuple(value * GUARD_PUNISHMENT_MULTIPLIER for value in POLICE_CUSTODY_OPTIONS_MINUTES)' in MAIN
+    assert 'data.duration_minutes not in POLICE_CUSTODY_OPTIONS_MINUTES' in MAIN
+    assert 'data.duration_minutes not in GUARD_CUSTODY_OPTIONS_MINUTES' in MAIN
     assert 'func create_rp_medical_sale' in CLIENT
     assert 'func request_rp_documents' in CLIENT
 

@@ -132,9 +132,14 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
         return db.execute(text(sql), params).mappings().first()
 
     def require_gang(db, account_id):
-        row = one(db, """SELECT g.id AS gang_id,g.name,g.tag,m.rank,m.account_id
-            FROM v24_gang_members m JOIN v24_gangs g ON g.id=m.gang_id
-            WHERE m.account_id=:a AND m.active=1""", a=account_id)
+        row = one(db, """SELECT g.id AS gang_id,g.name,g.tag,m.rank,m.account_id,
+            member_account.server_id AS server_id
+            FROM v24_gang_members m
+            JOIN v24_gangs g ON g.id=m.gang_id
+            JOIN accounts member_account ON member_account.id=m.account_id
+            JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
+            WHERE m.account_id=:a AND m.active=1
+              AND member_account.server_id=gang_owner.server_id""", a=account_id)
         if not row:
             raise HTTPException(403, "Active gang membership required")
         result = dict(row)
@@ -201,8 +206,10 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
         if security and int(security["lockdown"]) == 1:
             raise HTTPException(423, "Gang headquarters is under security lockdown")
         result = payload(db, gang)
+        from app.v85_gang_hq_sessions import issue_v85_hq_session
+        session_payload = issue_v85_hq_session(db, gang, result, account.id)
         db.commit()
-        return {"success": True, "destination": result}
+        return {"success": True, "destination": result, **session_payload}
 
     @app.get("/v73/gangs/hq")
     def v73_hq_state(account=Depends(current_account), db=Depends(db_dep)):
@@ -211,10 +218,11 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
         result["members"] = [dict(x) for x in db.execute(text("""SELECT m.account_id,
             COALESCE(r.rank_key, CASE m.rank WHEN 'officer' THEN 'captain' WHEN 'member' THEN 'recruit' ELSE m.rank END) AS rank,
             m.joined_at FROM v24_gang_members m
+            JOIN accounts member_account ON member_account.id=m.account_id
             LEFT JOIN v73_gang_rank_assignments r ON r.account_id=m.account_id AND r.gang_id=m.gang_id
-            WHERE m.gang_id=:g AND m.active=1
+            WHERE m.gang_id=:g AND m.active=1 AND member_account.server_id=:server
             ORDER BY CASE m.rank WHEN 'leader' THEN 0 WHEN 'deputy' THEN 1 WHEN 'officer' THEN 2 ELSE 3 END"""),
-            {"g": gang["gang_id"]}).mappings().all()]
+            {"g": gang["gang_id"], "server": gang["server_id"]}).mappings().all()]
         db.commit()
         return result
 
@@ -492,10 +500,15 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
 
     @app.get("/v73/gangs/leaderboards")
     def v73_leaderboards(account=Depends(current_account), db=Depends(db_dep)):
-        require_gang(db, account.id)
+        gang = require_gang(db, account.id)
         rows = db.execute(text("""SELECT g.id,g.name,g.tag,e.cash,e.diamonds,e.influence,
-            (SELECT COUNT(*) FROM v24_gang_members m WHERE m.gang_id=g.id AND m.active=1) AS members
-            FROM v24_gangs g LEFT JOIN v73_gang_economy e ON e.gang_id=g.id""")).mappings().all()
+            (SELECT COUNT(*) FROM v24_gang_members m
+                JOIN accounts member_account ON member_account.id=m.account_id
+                WHERE m.gang_id=g.id AND m.active=1 AND member_account.server_id=:server) AS members
+            FROM v24_gangs g
+            JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
+            LEFT JOIN v73_gang_economy e ON e.gang_id=g.id
+            WHERE gang_owner.server_id=:server"""), {"server": gang["server_id"]}).mappings().all()
         data = [dict(x) for x in rows]
         return {"gangs_by_influence": sorted(data, key=lambda x: x["influence"] or 0, reverse=True)[:50],
                 "gangs_by_cash": sorted(data, key=lambda x: x["cash"] or 0, reverse=True)[:50],
@@ -504,16 +517,22 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
 
     @app.get("/v73/gangs/leaderboards/individuals")
     def v73_individual_leaderboards(account=Depends(current_account), db=Depends(db_dep)):
-        require_gang(db, account.id)
-        activity = db.execute(text("""SELECT a.account_id,ac.display_name,
+        gang = require_gang(db, account.id)
+        activity = db.execute(text("""SELECT a.account_id,p.display_name,
             COUNT(*) AS completed_activities,COALESCE(SUM(a.influence_reward),0) AS influence,
             COALESCE(SUM(a.diamond_reward),0) AS diamonds
-            FROM v73_gang_activities a JOIN profiles ac ON ac.account_id=a.account_id
-            WHERE a.status='completed' GROUP BY a.account_id,ac.display_name""")).mappings().all()
-        training = db.execute(text("""SELECT t.account_id,ac.display_name,
+            FROM v73_gang_activities a
+            JOIN accounts member_account ON member_account.id=a.account_id
+            JOIN profiles p ON p.account_id=a.account_id
+            WHERE a.status='completed' AND member_account.server_id=:server
+            GROUP BY a.account_id,p.display_name"""), {"server": gang["server_id"]}).mappings().all()
+        training = db.execute(text("""SELECT t.account_id,p.display_name,
             COUNT(*) AS sessions,COALESCE(SUM(t.score),0) AS attendance_points
-            FROM v73_gang_training t JOIN profiles ac ON ac.account_id=t.account_id
-            WHERE t.completed_at IS NOT NULL GROUP BY t.account_id,ac.display_name""")).mappings().all()
+            FROM v73_gang_training t
+            JOIN accounts member_account ON member_account.id=t.account_id
+            JOIN profiles p ON p.account_id=t.account_id
+            WHERE t.completed_at IS NOT NULL AND member_account.server_id=:server
+            GROUP BY t.account_id,p.display_name"""), {"server": gang["server_id"]}).mappings().all()
         return {"top_activity": sorted([dict(x) for x in activity], key=lambda x:x["completed_activities"], reverse=True)[:50],
                 "top_diamonds": sorted([dict(x) for x in activity], key=lambda x:x["diamonds"], reverse=True)[:50],
                 "top_training": sorted([dict(x) for x in training], key=lambda x:x["attendance_points"], reverse=True)[:50]}

@@ -77,20 +77,22 @@ class AndroidExportProfileTests(unittest.TestCase):
         self.assertIn('"$APKSIGNER" verify --verbose build/reassembled-wise-city-rp.apk', workflow)
         self.assertIn('APKSIGNER="$(find "$ANDROID_HOME/build-tools"', workflow)
 
-
     def test_android_voice_uses_gradle_native_livekit_and_microphone_permissions(self):
         preset = PRESET.read_text(encoding="utf-8")
-        self.assertIn("gradle_build/use_gradle_build=true", preset)
+        launcher = preset.split("[preset.0.options]", 1)[1].split("[preset.1]", 1)[0]
+        content = preset.split("[preset.1.options]", 1)[1]
+        self.assertIn("gradle_build/use_gradle_build=true", launcher)
+        self.assertIn("gradle_build/use_gradle_build=true", content)
         for permission in ["permissions/internet=true", "permissions/access_network_state=true",
                            "permissions/record_audio=true", "permissions/modify_audio_settings=true"]:
-            self.assertIn(permission, preset)
+            self.assertIn(permission, launcher)
         project = (ROOT / "project.godot").read_text(encoding="utf-8")
         self.assertIn("driver/enable_input=true", project)
         self.assertIn("driver/mix_rate=48000", project)
         self.assertIn('default_bus_layout="res://audio/default_bus_layout.tres"', project)
         bus = (ROOT / "audio/default_bus_layout.tres").read_text(encoding="utf-8")
         self.assertIn('bus/1/name = &"Mic"', bus)
-        self.assertIn('AudioEffectCapture_mic', bus)
+        self.assertIn("AudioEffectCapture_mic", bus)
         installer = (ROOT / "tools/fetch_godot_livekit.py").read_text(encoding="utf-8")
         self.assertIn("EXPECTED_SHA256", installer)
         self.assertIn("libgodot-livekit.android.arm64.so", installer)

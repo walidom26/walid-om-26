@@ -12,7 +12,6 @@ var _body: VBoxContainer
 var _status: Label
 var _email: LineEdit
 var _password: LineEdit
-var _display_name: LineEdit
 var _server: LineEdit
 var _server_note: Label
 var _onboarding := false
@@ -86,12 +85,12 @@ func _build_loading_overlay() -> void:
     logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
     logo_stage.add_child(logo)
     _loading_reason = Label.new()
-    _loading_reason.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_CENTER
+    _loading_reason.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     _loading_reason.add_theme_font_size_override("font_size", 21)
     _loading_reason.add_theme_color_override("font_color", GOLD)
     stack.add_child(_loading_reason)
     _loading_detail = Label.new()
-    _loading_detail.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_CENTER
+    _loading_detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     _loading_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     _loading_detail.add_theme_color_override("font_color", MUTED)
     stack.add_child(_loading_detail)
@@ -111,6 +110,8 @@ func _operation_title(operation: String) -> String:
         "profile":"جارٍ تحميل ملف اللاعب…",
         "appearance_fetch":"جارٍ تحميل مظهر الشخصية…",
         "appearance_save":"جارٍ حفظ مظهر شخصيتك…",
+        "wardrobe_owned":"جارٍ تحميل خزانة الملابس…", "wardrobe_buy":"جارٍ شراء قطعة الملابس…",
+        "appearance_service":"جارٍ تنفيذ خدمة المظهر…",
         "logout":"جارٍ تسجيل الخروج بأمان…",
         "save_position":"جارٍ حفظ موقعك في المدينة…",
         "friends":"جارٍ تحميل قائمة الأصدقاء…",
@@ -298,14 +299,14 @@ func _title(text: String, subtitle: String = "") -> void:
     logo_stage.add_child(brand)
     var heading := Label.new()
     heading.text = text
-    heading.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_RIGHT
+    heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
     heading.add_theme_color_override("font_color", INK)
     heading.add_theme_font_size_override("font_size", 28)
     _body.add_child(heading)
     if not subtitle.is_empty():
         var sub := Label.new()
         sub.text = subtitle
-        sub.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_RIGHT
+        sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
         sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
         sub.add_theme_color_override("font_color", MUTED)
         _body.add_child(sub)
@@ -328,7 +329,7 @@ func _field(placeholder: String, secret := false, initial := "") -> LineEdit:
     field.placeholder_text = placeholder
     field.text = initial
     field.secret = secret
-    field.alignment = Control.HORIZONTAL_ALIGNMENT_RIGHT
+    field.alignment = HORIZONTAL_ALIGNMENT_RIGHT
     field.custom_minimum_size.y = 48
     field.add_theme_color_override("font_color", INK)
     field.add_theme_stylebox_override("normal", _field_style())
@@ -379,7 +380,7 @@ func _message(text: String) -> void:
 
 func _status_line() -> void:
     _status = Label.new()
-    _status.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_RIGHT
+    _status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
     _status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     _status.add_theme_color_override("font_color", GOLD)
     _body.add_child(_status)
@@ -390,7 +391,6 @@ func _show_auth() -> void:
     _email = _field("البريد الإلكتروني")
     _email.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_EMAIL_ADDRESS
     _password = _field("كلمة المرور", true)
-    _display_name = _field("اسم مؤقت للتجربة المحلية دون حساب")
     _button("تسجيل الدخول", func():
         if _validate_login():
             _onboarding = false
@@ -407,7 +407,6 @@ func _show_auth() -> void:
             _onboarding = false
             _message("تعذر إنشاء الحساب: " + str(err))
     )
-    _button("دخول محلي لتجربة المدينة دون إنترنت", _enter_local_preview)
     var advanced := VBoxContainer.new()
     advanced.name = "AdvancedServerSettings"
     advanced.visible = false
@@ -420,7 +419,7 @@ func _show_auth() -> void:
     _server = LineEdit.new()
     _server.placeholder_text = "عنوان خادم API — HTTPS"
     _server.text = ApiClient.api_base_url
-    _server.alignment = Control.HORIZONTAL_ALIGNMENT_LEFT
+    _server.alignment = HORIZONTAL_ALIGNMENT_LEFT
     _server.custom_minimum_size.y = 48
     _server.add_theme_stylebox_override("normal", _field_style())
     _server.add_theme_stylebox_override("focus", _field_style(true))
@@ -439,7 +438,7 @@ func _show_auth() -> void:
     health_button.custom_minimum_size.y = 44
     health_button.pressed.connect(func():
         if ApiClient.api_base_url.strip_edges().is_empty():
-            _message("لم يُضبط خادم بعد. يمكنك تجربة المدينة محلياً.")
+            _message("لم يُضبط عنوان الخادم بعد؛ لا يمكن تسجيل الدخول قبل ضبطه.")
             return
         var err := ApiClient.check_server_health()
         if err != OK:
@@ -448,36 +447,13 @@ func _show_auth() -> void:
     advanced.add_child(health_button)
     _server_note = Label.new()
     _server_note.text = "الخادم غير مضبوط على هذا الجهاز." if ApiClient.api_base_url.is_empty() else "عنوان الخادم محفوظ؛ افحص جاهزيته قبل تسجيل الدخول."
-    _server_note.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_RIGHT
+    _server_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
     _server_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     _server_note.add_theme_color_override("font_color", GOLD)
     advanced.add_child(_server_note)
     _status_line()
-    var note := Label.new()
-    note.text = "الدخول المحلي لا ينشئ حساباً ولا يفعّل اللعب الجماعي أو الحفظ السحابي."
-    note.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_RIGHT
-    note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    note.add_theme_color_override("font_color", MUTED)
-    _body.add_child(note)
 
-func _enter_local_preview() -> void:
-    var local_name := _display_name.text.strip_edges() if is_instance_valid(_display_name) else ""
-    if local_name.length() < 3 or local_name.length() > 24:
-        _message("اكتب اسماً من 3 إلى 24 حرفاً للدخول التجريبي.")
-        return
-    # Explicit offline preview only: no server account or multiplayer claim.
-    GameCore.profile["name"] = local_name
-    GameCore.profile["last_spawn"] = [125.0, 0.15, -1125.0]
-    if not GameCore.save_local():
-        _message("تعذر حفظ ملف التجربة على هذا الجهاز.")
-        return
-    _onboarding = false
-    _is_entered = true
-    _root.visible = false
-    appearance_ready.emit({})
-    entered_world.emit()
-
-func _validate_login(needs_name := false) -> bool:
+func _validate_login() -> bool:
     var api_url := ApiClient.api_base_url.strip_edges().to_lower()
     var local_http := api_url.begins_with("http://127.0.0.1") or api_url.begins_with("http://localhost")
     if not api_url.begins_with("https://") and not local_http:
@@ -488,9 +464,6 @@ func _validate_login(needs_name := false) -> bool:
         return false
     if _password.text.length() < 10:
         _message("كلمة المرور يجب أن تكون 10 أحرف على الأقل.")
-        return false
-    if needs_name and (_display_name.text.strip_edges().length() < 3 or _display_name.text.strip_edges().length() > 24):
-        _message("اسم الشخصية يجب أن يكون بين 3 و24 حرفاً.")
         return false
     return true
 
@@ -545,18 +518,18 @@ func _show_server_selection(servers: Array) -> void:
         row.add_child(stack)
         var name_label := Label.new()
         name_label.text = server_name
-        name_label.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_RIGHT
+        name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
         name_label.add_theme_font_size_override("font_size", 19)
         name_label.add_theme_color_override("font_color", GOLD if open else MUTED)
         stack.add_child(name_label)
         var info := Label.new()
         info.text = "الخريطة نفسها في جميع الخوادم" + "  •  " + str(capacity) + " لاعب كحد إعداد"
-        info.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_RIGHT
+        info.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
         info.add_theme_color_override("font_color", MUTED)
         stack.add_child(info)
         var state := Label.new()
         state.text = online_text + "  •  " + state_text
-        state.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_RIGHT
+        state.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
         state.add_theme_color_override("font_color", TEAL if open else GOLD)
         stack.add_child(state)
         var choose := _button("دخول هذا الخادم" if open else "غير متاح حالياً", func():
@@ -628,7 +601,7 @@ func _show_player_lobby() -> void:
     identity.add_child(identity_stack)
     var identity_name := Label.new()
     identity_name.text = player_name
-    identity_name.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_CENTER
+    identity_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     identity_name.add_theme_font_size_override("font_size", 24)
     identity_name.add_theme_color_override("font_color", GOLD)
     identity_stack.add_child(identity_name)
@@ -637,24 +610,24 @@ func _show_player_lobby() -> void:
     var bank := int(_active_character_profile.get("bank", GameCore.profile.get("bank", 0)))
     var stats := Label.new()
     stats.text = "المستوى %d   •   النقد %s$   •   البنك %s$" % [level, str(cash), str(bank)]
-    stats.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_CENTER
+    stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     stats.add_theme_color_override("font_color", INK)
     identity_stack.add_child(stats)
     var faction_name := str(_active_character_profile.get("faction", "مدني"))
     var job_name := str(_active_character_profile.get("job", "بدون وظيفة"))
     var role_label := Label.new()
     role_label.text = "الفصيل: " + faction_name + "   •   الوظيفة: " + job_name
-    role_label.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_CENTER
+    role_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     role_label.add_theme_color_override("font_color", INK)
     _body.add_child(role_label)
     var server_label := Label.new()
     server_label.text = "السيرفر: " + server_id + "  |  شخصية مستقلة محفوظة"
-    server_label.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_CENTER
+    server_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     server_label.add_theme_color_override("font_color", MUTED)
     _body.add_child(server_label)
     var rewards := Label.new()
     rewards.text = "ملف السيرفر والمكافآت والفعاليات الخاصة بشخصيتك"
-    rewards.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_CENTER
+    rewards.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     rewards.add_theme_color_override("font_color", GOLD)
     _body.add_child(rewards)
     _button("بدء اللعبة", _start_selected_character, true)
@@ -699,7 +672,7 @@ func _show_first_entry_tutorial() -> void:
     var description := Label.new()
     description.text = str(step["body"])
     description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    description.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_CENTER
+    description.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     description.custom_minimum_size.y = 110
     description.add_theme_color_override("font_color", INK)
     _body.add_child(description)
@@ -769,7 +742,7 @@ func _option(title: String, options: Array, selected_value: String) -> OptionBut
     _body.add_child(row)
     var label := Label.new()
     label.text = title
-    label.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_RIGHT
+    label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
     label.add_theme_color_override("font_color", MUTED)
     row.add_child(label)
     var select := OptionButton.new()
@@ -818,13 +791,13 @@ func _phone_header(title_text: String, subtitle: String, with_back := true) -> v
     header.add_child(text_stack)
     var title_label := Label.new()
     title_label.text = title_text
-    title_label.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_RIGHT
+    title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
     title_label.add_theme_font_size_override("font_size", 24)
     title_label.add_theme_color_override("font_color", GOLD)
     text_stack.add_child(title_label)
     var subtitle_label := Label.new()
     subtitle_label.text = subtitle
-    subtitle_label.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_RIGHT
+    subtitle_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
     subtitle_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     subtitle_label.add_theme_font_size_override("font_size", 13)
     subtitle_label.add_theme_color_override("font_color", MUTED)
@@ -870,19 +843,19 @@ func _add_wallet_amount(parent: Control, caption: String, amount: String, accent
     card.add_child(stack)
     var caption_label := Label.new()
     caption_label.text = caption
-    caption_label.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_CENTER
+    caption_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     caption_label.add_theme_font_size_override("font_size", 14)
     caption_label.add_theme_color_override("font_color", MUTED)
     stack.add_child(caption_label)
     var amount_label := Label.new()
     amount_label.text = amount
-    amount_label.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_CENTER
+    amount_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     amount_label.add_theme_font_size_override("font_size", 24)
     amount_label.add_theme_color_override("font_color", accent)
     stack.add_child(amount_label)
     var currency_label := Label.new()
     currency_label.text = "USD"
-    currency_label.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_CENTER
+    currency_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     currency_label.add_theme_font_size_override("font_size", 11)
     currency_label.add_theme_color_override("font_color", MUTED)
     stack.add_child(currency_label)
@@ -896,7 +869,7 @@ func _render_phone_ledger(rows: Array) -> void:
     if rows.is_empty():
         var empty := Label.new()
         empty.text = "لا توجد حركات مالية حديثة."
-        empty.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_RIGHT
+        empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
         empty.add_theme_color_override("font_color", MUTED)
         _phone_ledger_box.add_child(empty)
         return
@@ -920,20 +893,20 @@ func _render_phone_ledger(rows: Array) -> void:
         line.add_child(detail)
         var memo_label := Label.new()
         memo_label.text = str(row.get("memo", row.get("kind", "حركة مالية")))
-        memo_label.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_RIGHT
+        memo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
         memo_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
         memo_label.add_theme_color_override("font_color", INK)
         detail.add_child(memo_label)
         var pocket_label := Label.new()
         pocket_label.text = "النقد المحمول" if str(row.get("pocket", "bank")) == "cash" else "الحساب البنكي"
-        pocket_label.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_RIGHT
+        pocket_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
         pocket_label.add_theme_font_size_override("font_size", 11)
         pocket_label.add_theme_color_override("font_color", MUTED)
         detail.add_child(pocket_label)
         var delta := int(row.get("delta", 0))
         var amount := Label.new()
         amount.text = ("+" if delta > 0 else "") + _format_currency(delta)
-        amount.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_LEFT
+        amount.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
         amount.add_theme_font_size_override("font_size", 17)
         amount.add_theme_color_override("font_color", TEAL if delta >= 0 else Color("#ff8b86"))
         line.add_child(amount)
@@ -941,7 +914,7 @@ func _render_phone_ledger(rows: Array) -> void:
     if visible_count == 0:
         var empty_after_filter := Label.new()
         empty_after_filter.text = "لا توجد حركات مالية حديثة."
-        empty_after_filter.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_RIGHT
+        empty_after_filter.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
         empty_after_filter.add_theme_color_override("font_color", MUTED)
         _phone_ledger_box.add_child(empty_after_filter)
 
@@ -960,6 +933,20 @@ func open_social_app(app: String) -> void:
     _root.visible = true
     _open_phone_app(app)
 
+func open_wardrobe_app() -> void:
+    if not _is_entered or ApiClient.access_token.is_empty():
+        _message("تسجيل الدخول مطلوب لاستخدام خزانة الملابس.")
+        return
+    _root.visible = true
+    _open_phone_app("wardrobe")
+
+func open_appearance_service_app(app_key: String) -> void:
+    if app_key not in ["barber", "beauty_clinic"] or not _is_entered or ApiClient.access_token.is_empty():
+        _message("سجّل الدخول أولاً لاستخدام خدمات المظهر.")
+        return
+    _root.visible = true
+    _open_phone_app(app_key)
+
 func _show_phone() -> void:
     _clear()
     _phone_page = "الرئيسية"
@@ -976,19 +963,19 @@ func _show_phone() -> void:
     welcome.add_child(welcome_stack)
     var greeting := Label.new()
     greeting.text = "مرحباً، " + player_name
-    greeting.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_RIGHT
+    greeting.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
     greeting.add_theme_font_size_override("font_size", 21)
     greeting.add_theme_color_override("font_color", INK)
     welcome_stack.add_child(greeting)
     var account_line := Label.new()
     account_line.text = "وضع تجريبي محلي  •  الخدمات السحابية تتطلب تسجيل الدخول" if _current_account_id <= 0 else "حساب %d  •  خادم %s  •  بياناتك محفوظة" % [_current_account_id, ApiClient.selected_server_id.to_upper()]
-    account_line.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_RIGHT
+    account_line.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
     account_line.add_theme_font_size_override("font_size", 12)
     account_line.add_theme_color_override("font_color", MUTED)
     welcome_stack.add_child(account_line)
     var section := Label.new()
     section.text = "خدماتك"
-    section.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_RIGHT
+    section.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
     section.add_theme_font_size_override("font_size", 17)
     section.add_theme_color_override("font_color", GOLD)
     _body.add_child(section)
@@ -1006,7 +993,9 @@ func _show_phone() -> void:
         ["!", "الطوارئ", "emergency"], ["⌕", "الخريطة", "map"],
         ["↗", "المكالمات", "calls"], ["◇", "سوق اللاعبين", "market"],
         ["▱", "المزادات", "auctions"], ["⚑", "البلاغات", "reports"],
-        ["⚙", "الإعدادات", "settings"], ["●", "الإشعارات", "notifications"]
+        ["⚙", "الإعدادات", "settings"], ["●", "الإشعارات", "notifications"],
+        ["♜", "الخزانة والملابس", "wardrobe"], ["✂", "الحلاق", "barber"],
+        ["✧", "عيادة التجميل", "beauty_clinic"]
     ]
     for app_data in apps:
         _phone_app_button(str(app_data[0]), str(app_data[1]), str(app_data[2]))
@@ -1019,10 +1008,27 @@ func _show_phone() -> void:
 
 func _open_phone_app(app: String) -> void:
     _clear()
-    var names := {"contacts":"جهات الاتصال","messages":"الرسائل","calls":"المكالمات","emergency":"الطوارئ 911","map":"الخرائط","bank":"البنك","jobs":"الوظائف","factions":"الفصائل","properties":"العقارات","vehicles":"المركبات","civic":"الهوية والتراخيص","market":"سوق اللاعبين","auctions":"المزادات","reports":"البلاغات","settings":"الإعدادات","notifications":"الإشعارات"}
+    var names := {"contacts":"جهات الاتصال","messages":"الرسائل","calls":"المكالمات","emergency":"الطوارئ 911","map":"الخرائط","bank":"البنك","jobs":"الوظائف","factions":"الفصائل","properties":"العقارات","vehicles":"المركبات","civic":"الهوية والتراخيص","market":"سوق اللاعبين","auctions":"المزادات","reports":"البلاغات","settings":"الإعدادات","notifications":"الإشعارات","wardrobe":"الخزانة والملابس","barber":"الحلاق","beauty_clinic":"عيادة التجميل"}
     _phone_page = str(names.get(app, "الهاتف"))
     _phone_header(_phone_page, "خدمات آمنة مرتبطة بحسابك في خادم المدينة.")
     match app:
+        "wardrobe":
+            var wardrobe_error := ApiClient.fetch_character_wardrobe()
+            if wardrobe_error != OK:
+                _message("تعذر تحميل الخزانة: " + str(wardrobe_error))
+        "barber":
+            _add_appearance_service_control("hair_style", "اختيار قصة الشعر", [
+                ["قصير — 150", "short"], ["طويل — 250", "long"], ["مجعد — 300", "curly"],
+                ["عسكري — 120", "buzz"], ["حليق — 100", "bald"]
+            ])
+        "beauty_clinic":
+            _add_appearance_service_control("hair_color", "لون الشعر", [
+                ["أسود — 100", "black"], ["بني — 150", "brown"], ["أشقر — 300", "blonde"],
+                ["أحمر — 250", "red"], ["رمادي — 180", "gray"]
+            ])
+            _add_appearance_service_control("skin_tone", "درجة لون البشرة", [
+                ["فاتح — 400", "light"], ["متوسط — 400", "medium"], ["داكن — 400", "dark"]
+            ])
         "contacts":
             _button("الأصدقاء والطلبات الواردة", func():
                 var e := ApiClient.fetch_friends()
@@ -1134,7 +1140,7 @@ func _open_phone_app(app: String) -> void:
             _body.add_child(map_card)
             var map_description := Label.new()
             map_description.text = "افتح خريطة المدينة الحية لمشاهدة موقعك والطرق والمناطق الرئيسية."
-            map_description.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_RIGHT
+            map_description.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
             map_description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
             map_description.add_theme_color_override("font_color", INK)
             map_card.add_child(map_description)
@@ -1148,7 +1154,7 @@ func _open_phone_app(app: String) -> void:
             _body.add_child(account_card)
             var account_label := Label.new()
             account_label.text = "رقم الحساب  %d     •     العملة  USD" % _current_account_id
-            account_label.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_CENTER
+            account_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
             account_label.add_theme_color_override("font_color", INK)
             account_card.add_child(account_label)
             var balances := HBoxContainer.new()
@@ -1160,7 +1166,7 @@ func _open_phone_app(app: String) -> void:
             var wallet_status := Label.new()
             wallet_status.name = "WalletDataStatus"
             wallet_status.text = "جارٍ مزامنة الأرصدة الآمنة من الخادم…"
-            wallet_status.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_RIGHT
+            wallet_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
             wallet_status.add_theme_color_override("font_color", MUTED)
             _body.add_child(wallet_status)
             _button("تحديث أرصدة المحفظة", func():
@@ -1173,7 +1179,7 @@ func _open_phone_app(app: String) -> void:
             )
             var ledger_title := Label.new()
             ledger_title.text = "آخر الحركات"
-            ledger_title.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_RIGHT
+            ledger_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
             ledger_title.add_theme_font_size_override("font_size", 17)
             ledger_title.add_theme_color_override("font_color", GOLD)
             _body.add_child(ledger_title)
@@ -1219,7 +1225,7 @@ func _open_phone_app(app: String) -> void:
             , true)
             var transfer_note := Label.new()
             transfer_note.text = "لن يُخصم المبلغ إلا بعد اعتماد التحويل من الخادم. الحد الأعلى للعملية 50,000 USD."
-            transfer_note.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_RIGHT
+            transfer_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
             transfer_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
             transfer_note.add_theme_font_size_override("font_size", 12)
             transfer_note.add_theme_color_override("font_color", MUTED)
@@ -1357,7 +1363,7 @@ func _show_v23_training_exam(payload: Dictionary) -> void:
     for question in payload.get("questions", []):
         var prompt := Label.new()
         prompt.text = str(question.get("prompt", ""))
-        prompt.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_RIGHT
+        prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
         prompt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
         prompt.add_theme_color_override("font_color", INK)
         _body.add_child(prompt)
@@ -1381,7 +1387,7 @@ func _show_v27_faction_roster(payload: Dictionary) -> void:
     var members: Array = payload.get("members", [])
     var summary := Label.new()
     summary.text = "الفصيل: %s  |  عدد الأعضاء: %d" % [faction_id, members.size()]
-    summary.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_RIGHT
+    summary.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
     summary.add_theme_color_override("font_color", GOLD)
     _body.add_child(summary)
     for member_value in members:
@@ -1403,7 +1409,7 @@ func _show_v27_faction_roster(payload: Dictionary) -> void:
         row.add_child(column)
         var heading := Label.new()
         heading.text = "عضو #%d  |  الرتبة %d  |  الوحدة %s  |  %s" % [account_id, int(member.get("rank", 1)), str(member.get("unit_id", "general")), "في الدوام" if bool(member.get("on_duty", false)) else "خارج الدوام"]
-        heading.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_RIGHT
+        heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
         heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
         heading.add_theme_color_override("font_color", INK)
         column.add_child(heading)
@@ -1461,7 +1467,7 @@ func _show_v28_license_exam(payload: Dictionary) -> void:
     for question in payload.get("questions", []):
         var heading := Label.new()
         heading.text = str(question.get("id", "")) + " — " + str(question.get("question", ""))
-        heading.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_RIGHT
+        heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
         heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
         heading.add_theme_color_override("font_color", INK)
         _body.add_child(heading)
@@ -1507,7 +1513,7 @@ func _render_friend_list(payload: Dictionary) -> void:
                 if not request_heading_added:
                     var request_heading := Label.new()
                     request_heading.text = "طلبات الصداقة المعلّقة"
-                    request_heading.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_RIGHT
+                    request_heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
                     request_heading.add_theme_font_size_override("font_size", 16)
                     request_heading.add_theme_color_override("font_color", GOLD)
                     _body.add_child(request_heading)
@@ -1520,7 +1526,7 @@ func _render_friend_list(payload: Dictionary) -> void:
                 request_card.add_child(request_stack)
                 var request_name := Label.new()
                 request_name.text = str(row.get("display_name", "لاعب"))
-                request_name.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_RIGHT
+                request_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
                 request_name.add_theme_color_override("font_color", INK)
                 request_stack.add_child(request_name)
                 var actions := HBoxContainer.new()
@@ -1546,7 +1552,7 @@ func _render_friend_list(payload: Dictionary) -> void:
         if not friend_heading_added:
             var friend_heading := Label.new()
             friend_heading.text = "قائمة الأصدقاء"
-            friend_heading.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_RIGHT
+            friend_heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
             friend_heading.add_theme_font_size_override("font_size", 16)
             friend_heading.add_theme_color_override("font_color", GOLD)
             _body.add_child(friend_heading)
@@ -1575,7 +1581,7 @@ func _render_friend_list(payload: Dictionary) -> void:
         name_line.add_child(online_dot)
         var name_label := Label.new()
         name_label.text = str(row.get("display_name", "لاعب"))
-        name_label.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_RIGHT
+        name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
         name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
         name_label.add_theme_font_size_override("font_size", 17)
         name_label.add_theme_color_override("font_color", INK)
@@ -1583,7 +1589,7 @@ func _render_friend_list(payload: Dictionary) -> void:
         var faction_label := Label.new()
         var gang_name := str(row.get("gang_name", ""))
         faction_label.text = "(" + (gang_name if not gang_name.is_empty() else str(row.get("faction_name", "مدني"))) + ")"
-        faction_label.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_RIGHT
+        faction_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
         faction_label.add_theme_font_size_override("font_size", 13)
         faction_label.add_theme_color_override("font_color", Color("#F59E0B") if not gang_name.is_empty() else Color(str(row.get("faction_color", "#FFFFFF"))))
         identity.add_child(faction_label)
@@ -1616,7 +1622,7 @@ func _render_friend_list(payload: Dictionary) -> void:
         actions.add_child(block_button)
     var summary := Label.new()
     summary.text = "%d صديقاً  •  %d طلباً وارداً" % [friend_count, request_count]
-    summary.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_RIGHT
+    summary.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
     summary.add_theme_color_override("font_color", MUTED)
     _body.add_child(summary)
     _button("تحديث القائمة", func(): ApiClient.fetch_friends(), true)
@@ -1637,7 +1643,7 @@ func _render_blocked_friend_list(payload: Variant) -> void:
     if rows.is_empty():
         var empty := Label.new()
         empty.text = "قائمة الحظر فارغة."
-        empty.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_CENTER
+        empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
         empty.add_theme_color_override("font_color", MUTED)
         _body.add_child(empty)
     for raw in rows:
@@ -1652,7 +1658,7 @@ func _render_blocked_friend_list(payload: Variant) -> void:
         var label := Label.new()
         label.text = str(row.get("display_name", "لاعب محظور"))
         label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-        label.horizontal_alignment = Control.HORIZONTAL_ALIGNMENT_RIGHT
+        label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
         label.add_theme_color_override("font_color", INK)
         line.add_child(label)
         var unblock := Button.new()
@@ -1676,6 +1682,130 @@ func _open_friend_message(account_id: int, display_name: String) -> void:
         _message("تعذر إرسال الرسالة: " + str(e) if e != OK else "أُرسلت الرسالة الخاصة.")
     , true)
     _button("العودة إلى الأصدقاء", func(): ApiClient.fetch_friends())
+
+
+func _add_appearance_service_control(service_type: String, title_text: String, choices: Array) -> void:
+    var panel := PanelContainer.new()
+    panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    panel.add_theme_stylebox_override("panel", _phone_panel_style(GOLD))
+    _body.add_child(panel)
+    var stack := VBoxContainer.new()
+    stack.add_theme_constant_override("separation", 8)
+    panel.add_child(stack)
+    var title := Label.new()
+    title.text = title_text
+    title.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+    title.add_theme_color_override("font_color", INK)
+    stack.add_child(title)
+    var select := OptionButton.new()
+    select.custom_minimum_size.y = 44
+    var selected_index := 0
+    var current_value := str(_active_character_appearance.get(service_type, ""))
+    for entry in choices:
+        select.add_item(str(entry[0]))
+        select.set_item_metadata(select.item_count - 1, str(entry[1]))
+        if str(entry[1]) == current_value:
+            selected_index = select.item_count - 1
+    select.select(selected_index)
+    stack.add_child(select)
+    var action := Button.new()
+    action.text = "تأكيد الخدمة والدفع من المحفظة"
+    action.custom_minimum_size.y = 48
+    action.add_theme_stylebox_override("normal", _phone_panel_style(GOLD))
+    action.add_theme_color_override("font_color", INK)
+    action.pressed.connect(func():
+        var selected := str(select.get_item_metadata(select.selected))
+        var request_error := ApiClient.purchase_appearance_service(service_type, selected)
+        if request_error != OK:
+            _message("تعذر طلب الخدمة: " + str(request_error))
+    )
+    stack.add_child(action)
+
+
+func _render_character_wardrobe(payload: Dictionary) -> void:
+    var catalog: Array = payload.get("catalog", [])
+    var owned_rows: Array = payload.get("items", [])
+    var owned := {}
+    for raw in owned_rows:
+        if raw is Dictionary:
+            owned[str(raw.get("item_id", ""))] = true
+    var appearance: Dictionary = payload.get("appearance", {})
+    var current_outfit: Dictionary = appearance.get("outfit", {})
+    var slot_labels := {"top":"ملابس علوية", "bottom":"ملابس سفلية", "shoes":"أحذية",
+                        "hat":"قبعات", "accessory":"إكسسوارات"}
+    if catalog.is_empty():
+        _message("كتالوج الملابس غير متاح حالياً.")
+        return
+    var summary := Label.new()
+    summary.text = "قطعك المملوكة: %d  •  الأسعار بعملة المدينة" % owned.size()
+    summary.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+    summary.add_theme_color_override("font_color", MUTED)
+    _body.add_child(summary)
+    for raw_item in catalog:
+        if not raw_item is Dictionary:
+            continue
+        var item: Dictionary = raw_item
+        var item_id := str(item.get("id", ""))
+        var item_name := str(item.get("name", item_id))
+        var slot := str(item.get("slot", ""))
+        var price := int(item.get("price", 0))
+        var is_owned := bool(owned.get(item_id, false))
+        var card := PanelContainer.new()
+        card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        card.add_theme_stylebox_override("panel", _phone_panel_style(GOLD if is_owned else TEAL))
+        _body.add_child(card)
+        var row := HBoxContainer.new()
+        row.layout_direction = Control.LAYOUT_DIRECTION_RTL
+        row.add_theme_constant_override("separation", 10)
+        card.add_child(row)
+        var details := VBoxContainer.new()
+        details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        details.add_theme_constant_override("separation", 3)
+        row.add_child(details)
+        var title := Label.new()
+        title.text = item_name
+        title.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+        title.add_theme_color_override("font_color", INK)
+        details.add_child(title)
+        var meta := Label.new()
+        var visual_note := "تنويع لون/خامة" if str(item.get("visual_type", "mesh")) == "material_variant" else "نموذج ثلاثي الأبعاد"
+        meta.text = "%s  •  %s  •  %s" % [str(slot_labels.get(slot, slot)), visual_note, "مملوكة" if is_owned else ("مجانية" if price == 0 else _format_currency(price))]
+        meta.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+        meta.add_theme_font_size_override("font_size", 12)
+        meta.add_theme_color_override("font_color", GOLD if is_owned else MUTED)
+        details.add_child(meta)
+        var action := Button.new()
+        action.custom_minimum_size = Vector2(92, 44)
+        action.add_theme_stylebox_override("normal", _phone_panel_style(GOLD if is_owned else TEAL))
+        action.add_theme_color_override("font_color", INK)
+        if is_owned:
+            action.text = "تجهيز"
+            var equipped := str(current_outfit.get(slot, ""))
+            action.disabled = equipped == item_id
+            action.pressed.connect(func():
+                var next_appearance := appearance.duplicate(true)
+                var next_outfit: Dictionary = next_appearance.get("outfit", {}).duplicate(true)
+                next_outfit[slot] = item_id
+                next_appearance["outfit"] = next_outfit
+                var save_error := ApiClient.save_wardrobe_appearance(
+                    str(next_appearance.get("gender", "male")),
+                    str(next_appearance.get("skin_tone", "medium")),
+                    str(next_appearance.get("hair_style", "short")),
+                    str(next_appearance.get("hair_color", "black")),
+                    next_outfit
+                )
+                if save_error != OK:
+                    _message("تعذر تجهيز القطعة: " + str(save_error))
+            )
+        else:
+            action.text = "شراء"
+            action.disabled = price <= 0
+            action.pressed.connect(func():
+                var buy_error := ApiClient.buy_character_wardrobe_item(item_id)
+                if buy_error != OK:
+                    _message("تعذر شراء القطعة: " + str(buy_error))
+            )
+        row.add_child(action)
 
 
 func _on_request_finished(operation: String, success: bool, payload: Dictionary) -> void:
@@ -1707,6 +1837,19 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             _message("فشل " + operation + ": " + error_detail)
         return
     match operation:
+        "wardrobe_owned":
+            _render_character_wardrobe(payload)
+        "wardrobe_buy":
+            _message("تم شراء القطعة وإضافتها إلى خزانتك.")
+            ApiClient.fetch_character_wardrobe()
+        "appearance_service":
+            _active_character_appearance = payload.get("appearance", {}).duplicate(true)
+            _gender = str(_active_character_appearance.get("gender", _gender))
+            _skin = str(_active_character_appearance.get("skin_tone", _skin))
+            _hair = str(_active_character_appearance.get("hair_style", _hair))
+            _hair_color = str(_active_character_appearance.get("hair_color", _hair_color))
+            appearance_ready.emit(_active_character_appearance.duplicate(true))
+            _message("تم تنفيذ خدمة المظهر وخصم %s من محفظتك." % _format_currency(int(payload.get("price", 0))))
         "friends":
             _render_friend_list(payload)
         "blocked_friends":
@@ -1844,6 +1987,11 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             _active_character_appearance = {"gender":_gender,"skin_tone":_skin,"hair_style":_hair,"hair_color":_hair_color,"outfit":_outfit.duplicate(true)}
             _active_character_profile["display_name"] = str(_active_character_profile.get("display_name", GameCore.profile.get("name", "شخصيتي")))
             _show_player_lobby()
+        "wardrobe_appearance_save":
+            _active_character_appearance = payload.get("appearance", {}).duplicate(true)
+            appearance_ready.emit(_active_character_appearance.duplicate(true))
+            _message("تم تجهيز القطعة وحفظ المظهر على الخادم.")
+            ApiClient.fetch_character_wardrobe()
         "v23_training_exam":
             _show_v23_training_exam(payload)
         "v27_faction_roster":

@@ -56,6 +56,7 @@ class AndroidBuildWorkflowTests(unittest.TestCase):
             "tests/test_gradle_maven_mirror.py",
             "tests/test_android_export_profile.py",
             "tests/test_godot_livekit_extension_config.py",
+            "tests/test_godot_import_artifact_audit.py",
         ):
             self.assertIn(f"python3 {test_file}", self.workflow)
 
@@ -93,8 +94,29 @@ class AndroidBuildWorkflowTests(unittest.TestCase):
 
     def test_chunked_in_app_content_pipeline_is_checked_before_export(self):
         self.assertIn("python3 tests/test_content_delivery_pipeline.py", self.workflow)
+        self.assertIn("python3 tests/test_godot_import_artifact_audit.py", self.workflow)
+        self.assertIn("Verify every Godot import sidecar has a real generated artifact", self.workflow)
+        self.assertIn("python3 tools/verify_godot_imports.py --root . --report build/godot-import-audit.json", self.workflow)
         self.assertIn("Create resumable in-app content release chunks and manifest", self.workflow)
         self.assertIn("Publish verified in-app content release", self.workflow)
+
+
+    def test_full_android_validation_is_not_cancelled_by_followup_commits(self):
+        self.assertIn("group: wise-city-ci-v2-${{ github.workflow }}-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}", self.workflow)
+        self.assertIn("cancel-in-progress: false", self.workflow)
+
+
+    def test_production_auth_has_no_guest_or_offline_entry_bypass(self):
+        auth_ui = (ROOT / "scripts/systems/player_experience_ui.gd").read_text(encoding="utf-8")
+        self.assertIn('"تسجيل الدخول"', auth_ui)
+        self.assertIn('"إنشاء حساب جديد"', auth_ui)
+        for forbidden in (
+            "دخول محلي لتجربة المدينة دون إنترنت",
+            "_enter_local_preview",
+            "اسم مؤقت للتجربة المحلية دون حساب",
+            "GameCore.save_local()",
+        ):
+            self.assertNotIn(forbidden, auth_ui)
 
 
 if __name__ == "__main__":

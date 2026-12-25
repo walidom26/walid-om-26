@@ -29,8 +29,8 @@ func _run() -> void:
     # Global account registration must not ask for or submit a character name.
     _ui.call("_show_auth")
     _set_form(email, password)
-    assert(_find_line_edit(get_tree().root, "اسم مؤقت للتجربة المحلية دون حساب") != null,
-        "auth screen may expose a local-preview-only name field")
+    assert(_find_line_edit(get_tree().root, "اسم مؤقت للتجربة المحلية دون حساب") == null,
+        "global account screen must not request a local-preview or character name")
     _press_button("إنشاء حساب جديد")
     var registration := await _wait_for("register")
     _assert_ok(registration, "global account registration")

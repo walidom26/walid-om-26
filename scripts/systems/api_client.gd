@@ -41,6 +41,7 @@ var active_v22_job_run_id := 0
 var active_v22_job_stage := 0
 var active_v22_job_waypoint: Dictionary = {}
 var active_v27_faction_lease_token := ""
+var active_gang_hq_session_token := ""
 
 func has_authenticated_session() -> bool:
     return not access_token.strip_edges().is_empty()
@@ -109,6 +110,7 @@ func configure_server(url: String) -> bool:
         active_v22_job_run_id = 0
         active_v22_job_stage = 0
         active_v27_faction_lease_token = ""
+        active_gang_hq_session_token = ""
     api_base_url = clean
     _save_config()
     return true
@@ -608,7 +610,7 @@ func fetch_faction_membership() -> Error:
     return _send("faction_membership", "/factions/membership", HTTPClient.METHOD_GET, {}, true)
 
 func request_faction_leave(reason: String, duration_hours: int = 24) -> Error:
-    if reason.strip_edges().length() < 5 or duration_hours < 1 or duration_hours > 336:
+    if reason.strip_edges().length() < 5 or duration_hours not in [12, 24, 72]:
         return ERR_INVALID_PARAMETER
     return _send("faction_leave_request", "/factions/leave/request", HTTPClient.METHOD_POST, {"reason":reason.strip_edges(),"duration_hours":duration_hours}, true)
 
@@ -673,8 +675,30 @@ func cancel_auction(listing_id: int) -> Error:
 func fetch_character_appearance() -> Error:
     return _send("appearance_fetch", "/character/appearance", HTTPClient.METHOD_GET, {}, true)
 
+
+func fetch_character_wardrobe_catalog() -> Error:
+    return _send("wardrobe_catalog", "/character/wardrobe/catalog", HTTPClient.METHOD_GET, {}, true)
+
+func fetch_character_wardrobe() -> Error:
+    return _send("wardrobe_owned", "/character/wardrobe", HTTPClient.METHOD_GET, {}, true)
+
+func buy_character_wardrobe_item(item_id: String) -> Error:
+    if item_id.strip_edges().is_empty() or item_id.length() > 48:
+        return ERR_INVALID_PARAMETER
+    return _send("wardrobe_buy", "/character/wardrobe/buy", HTTPClient.METHOD_POST, {"item_id":item_id}, true)
+
+func purchase_appearance_service(service_type: String, selection: String) -> Error:
+    if service_type not in ["hair_style", "hair_color", "skin_tone"] or selection.strip_edges().is_empty():
+        return ERR_INVALID_PARAMETER
+    return _send("appearance_service", "/character/appearance/service", HTTPClient.METHOD_POST,
+        {"service_type":service_type,"selection":selection}, true)
+
+
 func save_character_appearance(gender: String, skin_tone: String, hair_style: String, hair_color: String, outfit: Dictionary) -> Error:
     return _send("appearance_save", "/character/appearance", HTTPClient.METHOD_PUT, {"gender":gender,"skin_tone":skin_tone,"hair_style":hair_style,"hair_color":hair_color,"outfit":outfit}, true)
+
+func save_wardrobe_appearance(gender: String, skin_tone: String, hair_style: String, hair_color: String, outfit: Dictionary) -> Error:
+    return _send("wardrobe_appearance_save", "/character/appearance", HTTPClient.METHOD_PUT, {"gender":gender,"skin_tone":skin_tone,"hair_style":hair_style,"hair_color":hair_color,"outfit":outfit}, true)
 
 func fetch_onboarding_progress() -> Error:
     return _send("onboarding_progress", "/onboarding/progress", HTTPClient.METHOD_GET, {}, true)
@@ -1077,6 +1101,12 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
         active_v27_faction_lease_token = str(payload.get("lease_token", ""))
     if success and _pending_operation == "v27_faction_vehicle_return":
         active_v27_faction_lease_token = ""
+    if success and _pending_operation == "v73_gang_hq_enter":
+        active_gang_hq_session_token = str(payload.get("session_token", ""))
+    if success and _pending_operation == "v85_gang_hq_exit":
+        active_gang_hq_session_token = ""
+    if not success and _pending_operation == "v85_gang_hq_heartbeat":
+        active_gang_hq_session_token = ""
     if success and _pending_operation == "multiplayer_servers":
         var servers: Array = payload.get("servers", []) if payload.get("servers", []) is Array else []
         multiplayer_servers_received.emit(servers)
@@ -1473,39 +1503,35 @@ func settle_v52_race(race_id: int) -> Error:
 func fetch_faction_recruitment_config() -> Error:
     return _send("faction_recruitment_config", "/factions/recruitment/config", HTTPClient.METHOD_GET, {}, false)
 
-func sign_faction_recruitment(faction_id: String) -> Error:
-    if faction_id not in ["police", "ems", "army", "republican_guard"]:
+func sign_faction_recruitment(faction_id: String, contract_accepted: bool = false) -> Error:
+    if faction_id not in ["police", "ems", "army", "republican_guard"] or not contract_accepted:
         return ERR_INVALID_PARAMETER
-    return _send("faction_recruitment_sign", "/factions/recruitment/sign", HTTPClient.METHOD_POST, {"faction_id": faction_id}, true)
+    return _send("faction_recruitment_sign", "/factions/recruitment/sign", HTTPClient.METHOD_POST,
+        {"faction_id": faction_id, "contract_accepted": true}, true)
 
 func fetch_my_faction_recruitment() -> Error:
     return _send("faction_recruitment_me", "/factions/recruitment/me", HTTPClient.METHOD_GET, {}, true)
 
-func complete_faction_tour_checkpoint(checkpoint_id: String) -> Error:
-    if checkpoint_id.strip_edges().is_empty():
-        return ERR_INVALID_PARAMETER
-    return _send("faction_recruitment_tour", "/factions/recruitment/tour/checkpoint", HTTPClient.METHOD_POST, {"checkpoint_id": checkpoint_id}, true)
-
 func fetch_faction_recruitment_board() -> Error:
     return _send("faction_recruitment_board", "/factions/recruitment/board", HTTPClient.METHOD_GET, {}, true)
-
-func assign_faction_interviewer(account_id: int, active: bool = true) -> Error:
-    if account_id <= 0:
-        return ERR_INVALID_PARAMETER
-    return _send("faction_interviewer_assign", "/factions/recruitment/interviewers", HTTPClient.METHOD_POST, {"account_id": account_id, "active": active}, true)
-
-func fetch_faction_interviewers() -> Error:
-    return _send("faction_interviewers", "/factions/recruitment/interviewers", HTTPClient.METHOD_GET, {}, true)
 
 func start_faction_voice_interview(recruitment_id: int) -> Error:
     if recruitment_id <= 0:
         return ERR_INVALID_PARAMETER
     return _send("faction_interview_start", "/factions/recruitment/interview/start", HTTPClient.METHOD_POST, {"recruitment_id": recruitment_id}, true)
 
-func fetch_faction_interview_voice_token(recruitment_id: int) -> Error:
-    if recruitment_id <= 0:
+func complete_faction_training_task(task_id: String) -> Error:
+    if task_id not in ["hq_orientation", "basic_training"]:
         return ERR_INVALID_PARAMETER
-    return _send("faction_interview_voice_token", "/factions/recruitment/voice-token", HTTPClient.METHOD_POST, {"recruitment_id": recruitment_id}, true)
+    return _send("faction_training_complete", "/factions/recruitment/training/complete",
+        HTTPClient.METHOD_POST, {"task_id": task_id}, true)
+
+func respond_faction_recruitment_invite(invite_id: int, accepted: bool) -> Error:
+    if invite_id <= 0:
+        return ERR_INVALID_PARAMETER
+    return _send("faction_invite_respond", "/factions/recruitment/invite/respond",
+        HTTPClient.METHOD_POST, {"invite_id": invite_id, "accepted": accepted}, true)
+
 
 func fetch_radio_channels() -> Error:
     return _send("radio_channels", "/v67/radio/channels", HTTPClient.METHOD_GET, {}, true)
@@ -1520,21 +1546,10 @@ func fetch_world_voice_token() -> Error:
     return _send("world_voice_token", "/v66/voice/world-token", HTTPClient.METHOD_POST, {}, true)
 
 
-func submit_faction_voice_interview_result(recruitment_id: int, passed: bool, note: String) -> Error:
-    if recruitment_id <= 0 or note.strip_edges().length() > 240:
-        return ERR_INVALID_PARAMETER
-    return _send("faction_interview_result", "/factions/recruitment/interview/result", HTTPClient.METHOD_POST, {"recruitment_id": recruitment_id, "passed": passed, "note": note.strip_edges()}, true)
-
-func send_faction_recruitment_invite(recruitment_id: int) -> Error:
+func submit_faction_voice_interview_result(recruitment_id: int, passed: bool) -> Error:
     if recruitment_id <= 0:
         return ERR_INVALID_PARAMETER
-    return _send("faction_recruitment_invite", "/factions/recruitment/invite", HTTPClient.METHOD_POST, {"recruitment_id": recruitment_id}, true)
-
-func accept_faction_recruitment_invite(recruitment_id: int) -> Error:
-    if recruitment_id <= 0:
-        return ERR_INVALID_PARAMETER
-    return _send("faction_recruitment_accept", "/factions/recruitment/accept", HTTPClient.METHOD_POST, {"recruitment_id": recruitment_id}, true)
-
+    return _send("faction_interview_result", "/factions/recruitment/interview/result", HTTPClient.METHOD_POST, {"recruitment_id": recruitment_id, "passed": passed}, true)
 
 # V51-V57 gameplay API methods for the server-authoritative systems.
 
@@ -2109,3 +2124,93 @@ func fetch_v83_active_driver(vehicle_id: int) -> Error:
     if vehicle_id <= 0: return ERR_INVALID_PARAMETER
     return _send("v83_driver_active", "/v83/gangs/fleet/driver/active?vehicle_id=%d" % vehicle_id,
         HTTPClient.METHOD_GET, {}, true)
+
+
+# V84 gang facilities: owner consent, leadership approval, door permissions and access audit.
+func fetch_v84_gang_facilities() -> Error:
+    return _send("v84_facilities", "/v84/gangs/property-facilities", HTTPClient.METHOD_GET, {}, true)
+
+# V85: short-lived server-issued gang HQ session lifecycle.
+func heartbeat_v85_gang_hq() -> Error:
+    if active_gang_hq_session_token.length() < 32: return ERR_UNAUTHORIZED
+    return _send("v85_gang_hq_heartbeat", "/v85/gangs/hq/heartbeat", HTTPClient.METHOD_POST,
+        {"session_token":active_gang_hq_session_token}, true)
+
+func exit_v85_gang_hq() -> Error:
+    if active_gang_hq_session_token.length() < 32: return ERR_UNAUTHORIZED
+    return _send("v85_gang_hq_exit", "/v85/gangs/hq/exit", HTTPClient.METHOD_POST,
+        {"session_token":active_gang_hq_session_token}, true)
+
+func fetch_v85_gang_hq_audit() -> Error:
+    return _send("v85_gang_hq_audit", "/v85/gangs/hq/audit", HTTPClient.METHOD_GET, {}, true)
+
+
+func fetch_inventory() -> Error:
+    return _send("inventory_list", "/inventory", HTTPClient.METHOD_GET, {}, true)
+
+func fetch_shop_catalog() -> Error:
+    return _send("shop_catalog", "/shop/catalog", HTTPClient.METHOD_GET, {}, false)
+
+func register_v84_gang_facility(property_id: int) -> Error:
+    if property_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v84_facility_register", "/v84/gangs/property-facilities/register", HTTPClient.METHOD_POST,
+        {"property_id":property_id}, true)
+
+func approve_v84_gang_facility(property_id: int, reason: String) -> Error:
+    if property_id <= 0 or reason.strip_edges().length() < 8: return ERR_INVALID_PARAMETER
+    return _send("v84_facility_approve", "/v84/gangs/property-facilities/approve", HTTPClient.METHOD_POST,
+        {"property_id":property_id,"reason":reason.strip_edges()}, true)
+
+func retire_v84_gang_facility(property_id: int, reason: String) -> Error:
+    if property_id <= 0 or reason.strip_edges().length() < 8: return ERR_INVALID_PARAMETER
+    return _send("v84_facility_retire", "/v84/gangs/property-facilities/retire", HTTPClient.METHOD_POST,
+        {"property_id":property_id,"reason":reason.strip_edges()}, true)
+
+func check_v84_facility_access(property_id: int, door_key: String, action: String = "enter") -> Error:
+    if property_id <= 0 or door_key.strip_edges().length() < 2 or not ["enter","exit","interact"].has(action):
+        return ERR_INVALID_PARAMETER
+    return _send("v84_facility_access", "/v84/gangs/property-facilities/access", HTTPClient.METHOD_POST,
+        {"property_id":property_id,"door_key":door_key.strip_edges(),"action":action}, true)
+
+func set_v84_facility_door(property_id: int, door_key: String, locked: bool, reason: String) -> Error:
+    if property_id <= 0 or door_key.strip_edges().length() < 2 or reason.strip_edges().length() < 8:
+        return ERR_INVALID_PARAMETER
+    return _send("v84_facility_door", "/v84/gangs/property-facilities/door", HTTPClient.METHOD_POST,
+        {"property_id":property_id,"door_key":door_key.strip_edges(),"locked":locked,"reason":reason.strip_edges()}, true)
+
+func fetch_v84_facility_logs(property_id: int) -> Error:
+    if property_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v84_facility_logs", "/v84/gangs/property-facilities/logs?property_id=%d" % property_id,
+        HTTPClient.METHOD_GET, {}, true)
+
+
+# V71 mobile RP quick actions: server-authoritative gang, document and EMS requests.
+func invite_rp_gang(target_account_id: int) -> Error:
+    if target_account_id <= 0:
+        return ERR_INVALID_PARAMETER
+    return _send("rp_gang_invite", "/rp/gang-invites", HTTPClient.METHOD_POST,
+        {"target_account_id":target_account_id}, true)
+
+func respond_rp_gang_invite(invite_id: int, accepted: bool) -> Error:
+    if invite_id <= 0:
+        return ERR_INVALID_PARAMETER
+    return _send("rp_gang_invite_respond", "/rp/gang-invites/%d/respond" % invite_id,
+        HTTPClient.METHOD_POST, {"accepted":accepted}, true)
+
+func threaten_rp_player(target_account_id: int, reason: String = "تهديد عصابة") -> Error:
+    if target_account_id <= 0 or reason.strip_edges().length() < 3:
+        return ERR_INVALID_PARAMETER
+    return _send("rp_gang_threat", "/rp/gang-threat", HTTPClient.METHOD_POST,
+        {"target_account_id":target_account_id,"reason":reason.strip_edges()}, true)
+
+func request_rp_documents(target_account_id: int, document_type: String) -> Error:
+    if target_account_id <= 0 or not ["identity","driving_license","weapon_permit"].has(document_type):
+        return ERR_INVALID_PARAMETER
+    return _send("rp_documents_request", "/rp/documents/request", HTTPClient.METHOD_POST,
+        {"target_account_id":target_account_id,"document_type":document_type}, true)
+
+func create_rp_medical_sale(target_account_id: int, item_id: String, quantity: int = 1) -> Error:
+    if target_account_id <= 0 or not ["medkit","bandage","medicine","pills"].has(item_id) or quantity < 1 or quantity > 5:
+        return ERR_INVALID_PARAMETER
+    return _send("rp_medical_sale_create", "/rp/medical-sales", HTTPClient.METHOD_POST,
+        {"target_account_id":target_account_id,"item_id":item_id,"quantity":quantity}, true)

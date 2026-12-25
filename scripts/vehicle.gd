@@ -27,6 +27,8 @@ var _collision_damage_cooldown := 0.0
 const VehicleAudioScript = preload("res://scripts/systems/vehicle_audio.gd")
 const VehicleVisualFactory = preload("res://scripts/vehicle_visual_factory.gd")
 var _vehicle_audio: Node3D
+var _daylight_factor := 1.0
+var _world_weather := "clear"
 
 
 func _ready() -> void:
@@ -52,6 +54,16 @@ func configure_vehicle(model: Dictionary, vehicle: Dictionary) -> void:
     odometer_m = float(vehicle.get("odometer", 0.0))
 
 
+func set_world_lighting(daylight_factor: float, weather: String) -> void:
+    _daylight_factor = clampf(daylight_factor, 0.0, 1.0)
+    _world_weather = weather.strip_edges().to_lower()
+
+
+func _update_vehicle_lighting() -> void:
+    var low_visibility := _daylight_factor < 0.32 or _world_weather in ["rain", "storm", "fog", "snow"]
+    VehicleVisualFactory.set_vehicle_lights(self, low_visibility, brake_held or handbrake_held, speed < -0.2)
+
+
 func speed_kmh() -> int:
     return int(round(absf(speed) * 3.6))
 
@@ -61,6 +73,7 @@ func gear_label() -> String:
 
 
 func _physics_process(delta: float) -> void:
+    _update_vehicle_lighting()
     _collision_damage_cooldown = maxf(0.0, _collision_damage_cooldown - delta)
     var slippery := false
     if is_instance_valid(_world_expansion) and _world_expansion.has_method("is_slippery"):

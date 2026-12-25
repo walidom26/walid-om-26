@@ -20,6 +20,7 @@ const INTERACTION_ZONE_CATALOG = preload("res://scripts/systems/interaction_zone
 const CITY_NEIGHBORHOOD_SPACING := 1250.0
 const CITY_NEIGHBORHOOD_COUNT := 5
 const WORLD_SIZE := Vector2(9000.0, 8500.0)
+const ROAD_SURFACE_GRID_SIZE := 256.0
 const MAINLAND_SIZE := Vector2(6800.0, 7000.0)
 const AIRPORT_ISLAND_CENTER := Vector3(4100.0, 0.0, 0.0)
 const AIRPORT_ISLAND_SIZE := Vector2(800.0, 1400.0)
@@ -54,6 +55,11 @@ var _shoulder_tool := SurfaceTool.new()
 var _marking_tool := SurfaceTool.new()
 var _road_faces := PackedVector3Array()
 var _road_records: Array[Dictionary] = []
+var _road_spatial_index: Dictionary = {}
+var _surface_wetness := 0.0
+var _target_surface_wetness := 0.0
+var _dry_asphalt_roughness := 0.95
+var _dry_asphalt_specular := 0.35
 var _region_records: Array[Dictionary] = []
 var _rng := RandomNumberGenerator.new()
 var _lamp_posts: Array[Transform3D] = []
@@ -862,11 +868,15 @@ func get_world_summary() -> Dictionary:
 	var weapon_shop_count := 0
 	var pharmacy_count := 0
 	var clothing_shop_count := 0
+	var barber_shop_count := 0
+	var beauty_clinic_count := 0
 	for venue in get_tree().get_nodes_in_group("wise_city_commercial_venues"):
 		var venue_id := str(venue.get_meta("venue_id", ""))
 		if venue_id.begins_with("weapon_shop_"): weapon_shop_count += 1
 		if venue_id.begins_with("pharmacy_"): pharmacy_count += 1
 		if venue_id.begins_with("clothing_shop_"): clothing_shop_count += 1
+		if venue_id.begins_with("barber_shop_"): barber_shop_count += 1
+		if venue_id.begins_with("beauty_clinic_"): beauty_clinic_count += 1
 	return {
 		"world_mode": "single_continuous_city",
 		"onestate_capture_points": get_tree().get_nodes_in_group("onestate_capture_points").size(),
@@ -882,6 +892,8 @@ func get_world_summary() -> Dictionary:
 		"weapon_shops": weapon_shop_count,
 		"pharmacies": pharmacy_count,
 		"clothing_shops": clothing_shop_count,
+		"barber_shops": barber_shop_count,
+		"beauty_clinics": beauty_clinic_count,
 		"fuel_stations": get_tree().get_nodes_in_group("wise_city_fuel_stations").size(),
 		"service_garages": get_tree().get_nodes_in_group("wise_city_service_garages").size(),
 		"neighborhoods": CITY_NEIGHBORHOOD_COUNT * CITY_NEIGHBORHOOD_COUNT,
@@ -1040,6 +1052,10 @@ func _setup_materials() -> void:
 	_materials[ASPHALT] = _load_pbr_material_or_fallback(
 		"res://assets/materials/external/polyhaven/asphalt_01.tres",
 		_surface_material("Asphalt012", Color(0.32, 0.34, 0.36), 0.95))
+	var asphalt_material := _materials[ASPHALT] as StandardMaterial3D
+	if asphalt_material:
+		_dry_asphalt_roughness = asphalt_material.roughness
+		_dry_asphalt_specular = asphalt_material.metallic_specular
 	_materials[CONCRETE] = _load_pbr_material_or_fallback(
 		"res://assets/materials/external/polyhaven/concrete_tile_facade.tres",
 		_surface_material("Concrete034", Color(0.55, 0.54, 0.50), 0.92))
@@ -1451,11 +1467,80 @@ func _add_route(label: String, road_type: String, width: float, points: Array) -
 				_add_road_edge_lines(a0, b0, side, route_width * 0.80, "race_edge")
 		_road_records.append({"name": label, "type": road_type, "width": route_width,
 			"from": a, "to": b, "length": length})
+		_register_road_surface(_road_records.size() - 1, a, b, route_width)
+
+
+func set_weather_surface_state(weather: String, intensity: float = 1.0) -> void:
+	var normalized_weather := weather.strip_edges().to_lower()
+	var strength := clampf(intensity, 0.0, 1.0)
+	match normalized_weather:
+		"rain":
+			_target_surface_wetness = 0.76 * strength
+		"storm":
+			_target_surface_wetness = 0.94 * strength
+		"snow":
+			_target_surface_wetness = 0.84 * strength
+		_:
+			_target_surface_wetness = 0.0
+
+
+func _process(delta: float) -> void:
+	# Wet roads accumulate water faster than they dry after the rain stops.
+	var wetting_rate := 0.20 if _target_surface_wetness > _surface_wetness else 0.018
+	_surface_wetness = move_toward(_surface_wetness, _target_surface_wetness, wetting_rate * delta)
+	var asphalt_material := _materials.get(ASPHALT) as StandardMaterial3D
+	if asphalt_material:
+		# A thin water film reduces roughness and adds restrained clearcoat sheen.
+		# No mirror-like fake reflections or opaque blue puddle overlay.
+		asphalt_material.roughness = lerpf(_dry_asphalt_roughness, 0.32, _surface_wetness)
+		asphalt_material.metallic_specular = lerpf(_dry_asphalt_specular, 0.72, _surface_wetness)
+		asphalt_material.clearcoat_enabled = _surface_wetness > 0.04
+		asphalt_material.clearcoat = _surface_wetness * 0.58
+		asphalt_material.clearcoat_roughness = lerpf(0.82, 0.24, _surface_wetness)
+
+
+func _register_road_surface(index: int, start: Vector3, finish: Vector3, road_width: float) -> void:
+	var min_x := int(floor(minf(start.x, finish.x) / ROAD_SURFACE_GRID_SIZE))
+	var max_x := int(floor(maxf(start.x, finish.x) / ROAD_SURFACE_GRID_SIZE))
+	var min_z := int(floor(minf(start.z, finish.z) / ROAD_SURFACE_GRID_SIZE))
+	var max_z := int(floor(maxf(start.z, finish.z) / ROAD_SURFACE_GRID_SIZE))
+	# Expand the segment bounds so wide roads near cell edges remain discoverable.
+	var padding := int(ceil(road_width * 0.5 / ROAD_SURFACE_GRID_SIZE)) + 1
+	for cell_x in range(min_x - padding, max_x + padding + 1):
+		for cell_z in range(min_z - padding, max_z + padding + 1):
+			var key := str(cell_x) + ":" + str(cell_z)
+			if not _road_spatial_index.has(key):
+				_road_spatial_index[key] = []
+			_road_spatial_index[key].append(index)
+
+
+func _is_on_road_surface(world_position: Vector3) -> bool:
+	var cell_x := int(floor(world_position.x / ROAD_SURFACE_GRID_SIZE))
+	var cell_z := int(floor(world_position.z / ROAD_SURFACE_GRID_SIZE))
+	var key := str(cell_x) + ":" + str(cell_z)
+	var candidates: Array = _road_spatial_index.get(key, [])
+	var point := Vector2(world_position.x, world_position.z)
+	for index in candidates:
+		if index < 0 or index >= _road_records.size():
+			continue
+		var road: Dictionary = _road_records[index]
+		var start: Vector3 = road.get("from", Vector3.ZERO)
+		var finish: Vector3 = road.get("to", Vector3.ZERO)
+		var a := Vector2(start.x, start.z)
+		var b := Vector2(finish.x, finish.z)
+		var segment := b - a
+		var length_squared := segment.length_squared()
+		if length_squared <= 0.001:
+			continue
+		var t := clampf((point - a).dot(segment) / length_squared, 0.0, 1.0)
+		var nearest := a + segment * t
+		if point.distance_squared_to(nearest) <= pow(float(road.get("width", 8.0)) * 0.5 + 1.0, 2.0):
+			return true
+	return false
 
 
 func is_slippery(world_position: Vector3) -> bool:
-	# Vehicle traction queries are safe for every world instance. Only explicitly
-	# tagged wet/ice/mud/snow regions reduce traction; normal roads remain dry.
+	# Explicit ice/mud/wet zones remain slippery regardless of weather.
 	for region in _region_records:
 		var region_type := str(region.get("type", "")).to_lower()
 		if region_type not in ["slippery", "ice", "mud", "wet", "snow"]:
@@ -1464,7 +1549,9 @@ func is_slippery(world_position: Vector3) -> bool:
 		var extent: Vector3 = region.get("extent", Vector3.ZERO)
 		if absf(world_position.x - center.x) <= extent.x * 0.5 and absf(world_position.z - center.z) <= extent.z * 0.5 and absf(world_position.y - center.y) <= maxf(extent.y, 8.0) * 0.5:
 			return true
-	return false
+	# Weather affects road grip only; dry off-road terrain is not made slippery
+	# simply because rain is active elsewhere in the world.
+	return _surface_wetness >= 0.55 and _is_on_road_surface(world_position)
 
 func _add_route_median(a: Vector3, b: Vector3, length: float) -> void:
 	if not ResourceLoader.exists(ROAD_MEDIAN_PATH):
@@ -2242,6 +2329,8 @@ func _create_city_retail_and_fuel_network() -> void:
 		{"id":"clothing_shop_03","name":"متجر الملابس 3","role":"Clothing Store 03","kind":"clothing","asset":"external/cc0_buildings/corner_grocery_store.glb","position":Vector3(1060,0,-190),"scale":0.48},
 		{"id":"weapon_shop_04","name":"متجر الأسلحة والذخيرة 4","role":"Weapon Shop 04","kind":"weapon","asset":"external/cc0_mint/buildings/city-block-corner-building.glb","position":Vector3(2310,0,2310),"scale":0.50},
 		{"id":"clothing_shop_04","name":"متجر الملابس 4","role":"Clothing Store 04","kind":"clothing","asset":"external/cc0_mint/buildings/restaurant-building.glb","position":Vector3(2310,0,-2690),"scale":0.46},
+		{"id":"barber_shop_01","name":"صالون الحلاقة الفاخر","role":"Barber Shop","kind":"barber","asset":"external/cc0_buildings/corner_cafe_building.glb","position":Vector3(190,0,-190),"scale":0.44},
+		{"id":"beauty_clinic_01","name":"عيادة التجميل","role":"Beauty Clinic","kind":"beauty_clinic","asset":"external/cc0_mint/buildings/hotel-building.glb","position":Vector3(180,0,-1362),"scale":0.42},
 	]
 	for shop in shops:
 		var landmark: Node3D = _add_commercial_venue(str(shop["id"]), str(shop["asset"]), shop["position"] as Vector3, float(shop["scale"]))

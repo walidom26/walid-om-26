@@ -18,7 +18,7 @@ register = section(api, "func register_account(", "\nfunc ")
 assert '"email":email,"password":password' in register
 assert '{"email":email,"password":password}' in register, "global account request must contain only email and password"
 
-auth_screen = section(ui, "func _show_auth()", "\nfunc _enter_local_preview")
+auth_screen = section(ui, "func _show_auth()", "\nfunc _validate_login")
 assert '"إنشاء حساب جديد"' in auth_screen
 assert "ApiClient.register_account(_email.text.strip_edges(), _password.text)" in auth_screen
 

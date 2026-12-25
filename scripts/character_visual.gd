@@ -121,8 +121,12 @@ func use_supplied_role_model(data: Dictionary) -> void:
     var requested_path := str(data.get("character_model_path", "")).strip_edges()
     var submitted_path := requested_path.begins_with(SUBMITTED_CHARACTER_ROOT + "/")
     var vinish_role_path := requested_path.begins_with(VINISH_ROLE_ROOT) and (requested_path.contains("/soldiers/") or requested_path.contains("/workers_and_jobs/"))
+    var official_role_locked := on_duty and not on_leave and faction in ["police", "army", "republican_guard", "ems"]
+    # Server-provided custom models may decorate civilian profiles, but cannot
+    # replace the mandatory faction model while the member is on duty.
     if (submitted_path or vinish_role_path) and requested_path.ends_with(".glb") and FileAccess.file_exists(requested_path):
-        target_path = requested_path
+        if not official_role_locked or requested_path == target_path:
+            target_path = requested_path
     _set_external_character_model(target_path, faction == "police" and on_duty and not on_leave)
     if target_path == CHARACTER_CREATOR_BODY_PATH and not _saved_appearance_data.is_empty():
         _apply_external_appearance(_saved_appearance_data)
@@ -996,14 +1000,14 @@ func _process(delta: float) -> void:
         var animation_player := find_child("AnimationPlayer", true, false) as AnimationPlayer
         var clip_driven_motion := false
         if animation_player:
-            var desired := animation_state if animation_state in ["walk", "run"] else ""
-            var clip_name := _resolve_external_motion_clip(animation_player, desired) if not desired.is_empty() else ""
+            var desired := animation_state
+            var clip_name := _resolve_external_motion_clip(animation_player, desired)
             if clip_name.is_empty() and desired == "run":
                 clip_name = _resolve_external_motion_clip(animation_player, "walk")
             if not clip_name.is_empty():
                 clip_driven_motion = true
                 if animation_player.current_animation != clip_name:
-                    animation_player.play(clip_name)
+                    animation_player.play(clip_name, 0.18)
                 animation_player.speed_scale = 1.45 if desired == "run" else 1.0
             else:
                 if animation_player.is_playing():
@@ -1069,12 +1073,48 @@ func _process(delta: float) -> void:
         _set_bone_rotation("RightUpperLeg", -0.22)
 
 func _resolve_external_motion_clip(animation_player: AnimationPlayer, desired: String) -> String:
+    if animation_player == null:
+        return ""
     var aliases: Array[String] = []
     match desired:
+        "idle", "stand":
+            aliases = ["idle", "idle_relaxed", "standing_idle", "stand_idle", "breathing_idle"]
         "walk":
-            aliases = ["walk", "walk_forward", "walkforward"]
+            aliases = ["walk", "walk_forward", "walkforward", "walking"]
         "run":
-            aliases = ["run", "run_forward", "run_sprint", "sprint"]
+            aliases = ["run", "run_forward", "run_sprint", "sprint", "running"]
+        "sit":
+            aliases = ["sit", "sitting", "sit_idle", "sitting_idle"]
+        "interact":
+            aliases = ["interact", "interaction", "use_item", "use_object"]
+        "work":
+            aliases = ["work", "working", "repair", "repair_vehicle", "typing"]
+        "combat":
+            aliases = ["combat", "combat_idle", "aim", "aiming", "weapon_idle"]
+        "fall":
+            aliases = ["fall", "falling", "fall_forward"]
+        "down":
+            aliases = ["down", "downed", "lying", "injured_idle"]
+        "greet", "wave":
+            aliases = ["wave", "greet", "greeting", "waving"]
+        "salute":
+            aliases = ["salute", "military_salute"]
+        "dance":
+            aliases = ["dance", "dancing", "dance_idle"]
+        "clap":
+            aliases = ["clap", "clapping", "applause"]
+        "hands_up":
+            aliases = ["hands_up", "handsup", "surrender", "hands_raised"]
+        "point":
+            aliases = ["point", "pointing"]
+        "phone":
+            aliases = ["phone", "using_phone", "mobile_phone", "call_phone"]
+        "laugh":
+            aliases = ["laugh", "laughing"]
+        "kneel":
+            aliases = ["kneel", "kneeling", "knee_idle"]
+        "cuffed":
+            aliases = ["cuffed", "handcuffed", "arrested_idle"]
         _:
             return ""
     for clip in animation_player.get_animation_list():

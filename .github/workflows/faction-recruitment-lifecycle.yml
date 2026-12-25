@@ -1,0 +1,48 @@
+name: Faction Recruitment Lifecycle
+
+on:
+  pull_request:
+    paths:
+      - "backend/app/faction_recruitment_v65.py"
+      - "backend/app/main.py"
+      - "backend/tests/faction_recruitment_v65_test.py"
+      - "backend/tests/test_faction_recruitment_authority_v65.py"
+      - ".github/workflows/faction-recruitment-lifecycle.yml"
+  push:
+    branches: [main]
+    paths:
+      - "backend/app/faction_recruitment_v65.py"
+      - "backend/app/main.py"
+      - "backend/tests/faction_recruitment_v65_test.py"
+      - "backend/tests/test_faction_recruitment_authority_v65.py"
+      - ".github/workflows/faction-recruitment-lifecycle.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  staged-recruitment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      APP_ENV: test
+      PYTHONPATH: .
+      JWT_SECRET: test-only-faction-recruitment-lifecycle-secret-000000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install backend test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pytest
+      - name: Verify level gate, contract, training points, interview, invitation and rank zero
+        run: python tests/faction_recruitment_v65_test.py
+      - name: Verify public leadership rank mapping
+        run: python -m pytest -q tests/test_faction_recruitment_authority_v65.py

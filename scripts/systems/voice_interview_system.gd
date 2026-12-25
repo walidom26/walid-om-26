@@ -63,12 +63,16 @@ func connect_world_voice() -> void:
     world_voice_state_changed.emit("connecting", "جارٍ الاتصال بقناة صوت المدينة...")
     var request_error: Error = ApiClient.fetch_world_voice_token()
     if request_error != OK:
+        world_voice_mode = false
+        world_voice_requested = false
         world_voice_state_changed.emit("error", "تعذر طلب قناة الصوت: " + error_string(request_error))
 
 func set_world_push_to_talk(pressed: bool) -> void:
     world_voice_requested = pressed
     if not world_voice_mode or not voice_connected:
-        if pressed and not world_voice_mode:
+        # A pending token request has no room yet; do not duplicate it. If a
+        # previous room disconnected, a fresh press starts a clean reconnect.
+        if pressed and (not world_voice_mode or _room != null):
             connect_world_voice()
         return
     set_microphone_enabled(pressed)
@@ -93,6 +97,8 @@ func connect_radio_channel(channel_id: String) -> void:
     radio_state_changed.emit("connecting", "جارٍ الاتصال بترددك الخاص...")
     var request_error: Error = ApiClient.fetch_radio_token(clean)
     if request_error != OK:
+        radio_voice_mode = false
+        radio_voice_requested = false
         radio_state_changed.emit("error", "تعذر طلب التردد: " + error_string(request_error))
 
 func set_radio_push_to_talk(pressed: bool) -> void:
@@ -102,6 +108,10 @@ func set_radio_push_to_talk(pressed: bool) -> void:
             connect_radio_channel(active_radio_channel)
         return
     if not radio_voice_connected or _radio_audio_track == null:
+        # Do not open the microphone on a stale/disconnected radio session.
+        # A new press reconnects; release remains a no-op and clears intent.
+        if pressed and _radio_room != null and not active_radio_channel.is_empty():
+            connect_radio_channel(active_radio_channel)
         return
     radio_microphone_enabled = pressed
     _mic_queue.clear()
@@ -146,10 +156,13 @@ func join_interview(recruitment_id: int) -> void:
     if not _livekit_available():
         voice_state_changed.emit("unavailable", "إضافة Godot LiveKit غير موجودة في نسخة اللعبة.")
         return
-    leave_interview()
     active_recruitment_id = recruitment_id
-    voice_state_changed.emit("connecting", "جارٍ طلب رمز غرفة المقابلة...")
-    ApiClient.fetch_faction_interview_voice_token(recruitment_id)
+    if voice_connected and world_voice_mode:
+        voice_state_changed.emit("connected" if microphone_enabled else "muted",
+            "قناة صوت المدينة متصلة؛ المقابلة تستخدم الصوت المكاني المعتاد.")
+        return
+    voice_state_changed.emit("connecting", "جارٍ الاتصال بصوت المدينة لإجراء المقابلة قرب المسؤول...")
+    connect_world_voice()
 
 func set_microphone_enabled(enabled: bool) -> void:
     if not voice_connected or _audio_track == null:
@@ -171,6 +184,11 @@ func set_microphone_enabled(enabled: bool) -> void:
         voice_state_changed.emit("muted", "ميكروفون صوت المدينة مكتوم.")
 
 func leave_interview() -> void:
+    if world_voice_mode:
+        if microphone_enabled:
+            set_microphone_enabled(false)
+        active_recruitment_id = 0
+        return
     if microphone_enabled:
         microphone_enabled = false
         if _audio_track != null and _audio_track.has_method("mute"):
@@ -244,17 +262,24 @@ func _process(delta: float) -> void:
 func _on_api_request_finished(operation: String, success: bool, payload: Dictionary) -> void:
     var is_world_voice := operation == "world_voice_token"
     var is_radio_voice := operation == "radio_token"
-    var is_interview_voice := operation == "faction_interview_voice_token"
-    if not is_world_voice and not is_radio_voice and not is_interview_voice:
+    if not is_world_voice and not is_radio_voice:
         return
     if not success:
         var failure_message := str(payload.get("detail", "تعذر الحصول على رمز الصوت."))
         if is_world_voice:
+            world_voice_mode = false
+            world_voice_requested = false
+            microphone_enabled = false
+            _mic_queue.clear()
+            _refresh_microphone_capture()
             world_voice_state_changed.emit("error", failure_message)
         elif is_radio_voice:
+            radio_voice_mode = false
+            radio_voice_requested = false
+            radio_microphone_enabled = false
+            _mic_queue.clear()
+            _refresh_microphone_capture()
             radio_state_changed.emit("error", failure_message)
-        else:
-            voice_state_changed.emit("error", failure_message)
         return
     if is_radio_voice:
         # Ignore an outdated token response if the player switched channel or left.
@@ -262,14 +287,9 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             return
         _open_radio_room(payload)
         return
-    if is_interview_voice and active_recruitment_id <= 0:
-        return
     world_voice_mode = is_world_voice
     if is_world_voice:
-        active_recruitment_id = 0
         world_voice_state_changed.emit("connecting", "تم إصدار رمز صوت المدينة؛ جارٍ فتح القناة...")
-    else:
-        voice_state_changed.emit("connecting", "تم إصدار رمز المقابلة؛ جارٍ فتح الغرفة...")
     _open_main_room(payload)
 
 func _open_main_room(payload: Dictionary) -> void:
@@ -331,6 +351,7 @@ func _on_room_connected(room: Object) -> void:
     local_participant.call("publish_track", _audio_track, {})
     if world_voice_mode:
         world_voice_state_changed.emit("connected", "صوت المدينة متصل — يعمل بالتزامن مع لاسلكي جهتك.")
+        voice_state_changed.emit("connected", "صوت القرب متصل. تحدث مع المسؤول الموجود بجانبك.")
         if world_voice_requested:
             set_microphone_enabled(true)
     else:
@@ -467,6 +488,9 @@ func _on_room_disconnected(room: Object) -> void:
         return
     voice_connected = false
     microphone_enabled = false
+    if world_voice_mode:
+        world_voice_requested = false
+    _mic_queue.clear()
     _cleanup_remote_audio("main")
     if _audio_track != null and _audio_track.has_method("mute"):
         _audio_track.call("mute")
@@ -480,14 +504,18 @@ func _on_room_disconnected(room: Object) -> void:
 func _on_room_connection_failed(error: String, room: Object) -> void:
     if room != _room:
         return
+    var was_world_voice := world_voice_mode
     voice_connected = false
     microphone_enabled = false
+    world_voice_requested = false
+    world_voice_mode = false
+    _mic_queue.clear()
     _cleanup_remote_audio("main")
     if _audio_track != null and _audio_track.has_method("mute"):
         _audio_track.call("mute")
     _refresh_microphone_capture()
     voice_state_changed.emit("error", "فشل اتصال LiveKit: " + error)
-    if world_voice_mode:
+    if was_world_voice:
         world_voice_state_changed.emit("error", "فشل اتصال صوت المدينة: " + error)
 
 func _on_radio_room_disconnected(room: Object) -> void:
@@ -495,6 +523,9 @@ func _on_radio_room_disconnected(room: Object) -> void:
         return
     radio_voice_connected = false
     radio_microphone_enabled = false
+    radio_voice_requested = false
+    radio_voice_mode = false
+    _mic_queue.clear()
     _cleanup_remote_audio("radio")
     if _radio_audio_track != null and _radio_audio_track.has_method("mute"):
         _radio_audio_track.call("mute")
@@ -508,6 +539,9 @@ func _on_radio_room_connection_failed(error: String, room: Object) -> void:
         return
     radio_voice_connected = false
     radio_microphone_enabled = false
+    radio_voice_requested = false
+    radio_voice_mode = false
+    _mic_queue.clear()
     _cleanup_remote_audio("radio")
     if _radio_audio_track != null and _radio_audio_track.has_method("mute"):
         _radio_audio_track.call("mute")

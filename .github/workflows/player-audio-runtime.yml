@@ -1,0 +1,63 @@
+name: Player and Asset Audio Runtime Contracts
+
+on:
+  pull_request:
+    paths:
+      - "scripts/player.gd"
+      - "scripts/vehicle.gd"
+      - "scripts/vehicle_visual_factory.gd"
+      - "scripts/systems/vehicle_audio.gd"
+      - "scripts/systems/voice_interview_system.gd"
+      - "scripts/ui/faction_recruitment_panel.gd"
+      - "scripts/systems/api_client.gd"
+      - "backend/app/faction_recruitment_v65.py"
+      - "backend/tests/faction_recruitment_v65_test.py"
+      - "scripts/systems/weather_visuals.gd"
+      - "scripts/world_expansion.gd"
+      - "scripts/main.gd"
+      - "tests/test_weather_visuals_v276.py"
+      - "tests/test_world_integration.py"
+      - "backend/app/faction_recruitment_v65.py"
+      - "backend/tests/faction_recruitment_v65_test.py"
+      - "scripts/systems/voice_interview_system.gd"
+      - "scripts/systems/api_client.gd"
+      - "tests/test_project_integrity.py"
+      - "assets/audio/library/audio_manifest_v56.json"
+      - "assets/audio/library/audio_manifest_v57.json"
+      - "assets/audio/library/audio_manifest_v59.json"
+      - ".github/workflows/player-audio-runtime.yml"
+  push:
+    branches: [main]
+    paths:
+      - "scripts/player.gd"
+      - "scripts/systems/vehicle_audio.gd"
+      - "scripts/systems/weather_visuals.gd"
+      - "scripts/world_expansion.gd"
+      - "scripts/main.gd"
+      - "tests/test_weather_visuals_v276.py"
+      - "tests/test_world_integration.py"
+      - "tests/test_project_integrity.py"
+      - "assets/audio/library/audio_manifest_v56.json"
+      - "assets/audio/library/audio_manifest_v57.json"
+      - "assets/audio/library/audio_manifest_v59.json"
+      - ".github/workflows/player-audio-runtime.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  player-audio-and-asset-integrity:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify wardrobe mesh bindings and hydrated GLB payloads
+        run: python3 tests/test_project_integrity.py
+      - name: Verify vehicle ignition and surface-aware footstep audio payloads
+        run: python3 tests/test_world_integration.py
+      - name: Verify synchronized weather visuals and wet-road traction
+        run: python3 tests/test_weather_visuals_v276.py

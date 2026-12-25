@@ -6,14 +6,14 @@ import time, secrets
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import text
+from sqlalchemy import text, inspect
 
 
 def install(engine):
     statements = [
     """CREATE TABLE IF NOT EXISTS v24_gangs (id INTEGER PRIMARY KEY AUTOINCREMENT, name VARCHAR(48) UNIQUE NOT NULL, tag VARCHAR(8) UNIQUE NOT NULL, owner_account_id INTEGER NOT NULL, headquarters_key VARCHAR(48) NOT NULL DEFAULT 'safehouse_1', treasury INTEGER NOT NULL DEFAULT 0, reputation INTEGER NOT NULL DEFAULT 0, level INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL)""",
     """CREATE TABLE IF NOT EXISTS v24_friend_blocks (blocker_id INTEGER NOT NULL, blocked_id INTEGER NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(blocker_id, blocked_id), CHECK(blocker_id <> blocked_id))""",
-    """CREATE TABLE IF NOT EXISTS v24_gang_members (gang_id INTEGER NOT NULL, account_id INTEGER PRIMARY KEY, rank VARCHAR(24) NOT NULL DEFAULT 'member', joined_at INTEGER NOT NULL, active INTEGER NOT NULL DEFAULT 1)""",
+    """CREATE TABLE IF NOT EXISTS v24_gang_members (gang_id INTEGER NOT NULL, account_id INTEGER PRIMARY KEY, rank VARCHAR(24) NOT NULL DEFAULT 'member', joined_at INTEGER NOT NULL, active INTEGER NOT NULL DEFAULT 1, membership_generation INTEGER NOT NULL DEFAULT 1)""",
     """CREATE TABLE IF NOT EXISTS v24_gang_relations (gang_low_id INTEGER NOT NULL, gang_high_id INTEGER NOT NULL, relation VARCHAR(16) NOT NULL CHECK(relation IN ('allied','enemy')), updated_by INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(gang_low_id,gang_high_id), CHECK(gang_low_id < gang_high_id))""",
     """CREATE TABLE IF NOT EXISTS v24_gang_invites (id INTEGER PRIMARY KEY AUTOINCREMENT, gang_id INTEGER NOT NULL, inviter_id INTEGER NOT NULL, invitee_id INTEGER NOT NULL, status VARCHAR(16) NOT NULL DEFAULT 'pending', expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL)""",
     """CREATE TABLE IF NOT EXISTS v24_gang_ledger (id INTEGER PRIMARY KEY AUTOINCREMENT, gang_id INTEGER NOT NULL, account_id INTEGER NOT NULL, delta INTEGER NOT NULL, reason VARCHAR(180) NOT NULL, created_at INTEGER NOT NULL)""",
@@ -33,6 +33,9 @@ def install(engine):
     ]
     with engine.begin() as conn:
         for statement in statements: conn.execute(text(statement))
+        member_columns = {column["name"] for column in inspect(conn).get_columns("v24_gang_members")}
+        if "membership_generation" not in member_columns:
+            conn.execute(text("ALTER TABLE v24_gang_members ADD COLUMN membership_generation INTEGER NOT NULL DEFAULT 1"))
 
 
 def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction, CourtCase, EvidenceRecord, current_account, db_dep, admin_account):

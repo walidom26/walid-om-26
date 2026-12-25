@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Static integrity checks; these do not replace importing/running the project in Godot."""
+import ast
 import json
 import re
 from pathlib import Path
@@ -209,7 +210,8 @@ require('func _create_complete_city()' in world_expansion_source, "continuous me
 require('CITY_NEIGHBORHOOD_COUNT := 5' in world_expansion_source and 'CITY_NEIGHBORHOOD_SPACING := 1250.0' in world_expansion_source, "continuous city has a 5x5 neighborhood layout at 1.25 km spacing")
 require('WORLD_SIZE := Vector2(9000.0, 8500.0)' in world_expansion_source, "continuous world bounds are 9 km by 8.5 km (76.5 km²)")
 require("player.position = Vector3(125.0, 0.15, -1125.0)" in main_source, "player starts in the reserved Civic Center park, not on the road junction")
-require('GameCore.profile["last_spawn"] = [125.0, 0.15, -1125.0]' in (ROOT / "scripts/systems/player_experience_ui.gd").read_text(encoding="utf-8"), "offline preview persists the safe Civic Center park spawn")
+auth_ui_source = (ROOT / "scripts/systems/player_experience_ui.gd").read_text(encoding="utf-8")
+require("func _validate_login() -> bool:" in auth_ui_source and "func _enter_local_preview" not in auth_ui_source and "GameCore.save_local()" not in auth_ui_source, "account entry requires validated credentials and has no local guest bypass")
 require("absf(candidate.x) < 4500.0" in main_source and "absf(candidate.z) < 4250.0" in main_source, "saved player positions are validated against full world bounds rather than a 260 m radius")
 require("if (row + col) % 3 == 0:" in world_expansion_source and "var park_center := center + Vector3(125.0, -0.03, 125.0)" in world_expansion_source, "Civic Center spawn corresponds to a generated neighborhood park")
 require('MAINLAND_SIZE := Vector2(6800.0, 7000.0)' in world_expansion_source, "continuous city mainland is separated from the three offshore landmasses")
@@ -692,35 +694,37 @@ require('GlowingDestinationRing' in main_gd_source and 'DestinationBeacon' in ma
 require('الوظائف المحلية متاحة دون اتصال فقط' in main_gd_source and 'ApiClient.access_token.is_empty()' in main_gd_source, "local-only job rewards cannot be claimed while authenticated online")
 require('وجهة التسليم: %s' in ui_source and 'الوجهة: %s' in ui_source, "contract UI displays destination for active and available jobs")
 
-# V65 four-faction recruitment and voice-interview integrity checks
+# Simple faction recruitment: one HQ application, a real voice conversation, and a direct decision.
 recruitment_backend = (ROOT / "backend/app/faction_recruitment_v65.py").read_text(encoding="utf-8")
 recruitment_client = (ROOT / "scripts/systems/faction_recruitment_system.gd").read_text(encoding="utf-8")
 voice_client = (ROOT / "scripts/systems/voice_interview_system.gd").read_text(encoding="utf-8")
 recruitment_ui = (ROOT / "scripts/ui/faction_recruitment_panel.gd").read_text(encoding="utf-8")
 recruitment_test = ROOT / "backend/tests/faction_recruitment_v65_test.py"
-require(recruitment_test.is_file(), "V65 end-to-end API lifecycle test exists")
-require((ROOT / "docs/FACTION_RECRUITMENT_V65_AR.md").is_file(), "V65 Arabic deployment and voice limitations guide exists")
-require('register_v65(app' in backend_source and 'from app.faction_recruitment_v65 import register_v65' in backend_source, "V65 recruitment routes are registered in FastAPI")
+require(recruitment_test.is_file(), "four-faction recruitment API test exists")
+require('register_v65(app' in backend_source and 'from app.faction_recruitment_v65 import register_v65' in backend_source, "recruitment routes are registered")
 for faction_id in ["police", "ems", "army", "republican_guard"]:
-    require(f'"{faction_id}"' in recruitment_backend and faction_id in recruitment_test.read_text(encoding="utf-8"), f"V65 recruitment lifecycle covers {faction_id}")
-require('live_world.by_account.get(account_id)' in recruitment_backend and 'def _near(account_id: int, point: dict)' in recruitment_backend, "server validates recruitment sign-in and tour checkpoints against live world position")
-require('row.status = "ready_for_interview"' in recruitment_backend and '"passed_voice_interview"' in recruitment_backend, "tour and voice interview statuses are server-authoritative")
-require('int(leader.rank) != 14' in recruitment_backend, "only rank 14 faction leader can appoint interviewers")
-require('int(membership.rank) in (12, 13, 14)' in recruitment_backend, "only ranks 12, 13 and 14 can send official faction invites")
-require('row.account_id not in token_participants or row.interviewer_id not in token_participants' in recruitment_backend, "both applicant and interviewer must request the private interview voice room")
-require('livekit.RoomService/ListParticipants' in recruitment_backend and '"roomAdmin": True' in recruitment_backend, "server confirms both participants are actually connected before accepting interview result")
-require('livekit_access_token(account.id, row.interview_room)' in recruitment_backend, "interview voice tokens are scoped to a private LiveKit room")
-require('FactionMembership(account_id=account.id, faction_id=row.faction_id, rank=1, on_duty=True)' in recruitment_backend, "accepted invitations create an active rank-one faction membership")
-require('func sign_faction_recruitment(' in api_source and 'func accept_faction_recruitment_invite(' in api_source, "Godot API client exposes recruitment sign and invite acceptance")
-require('FactionRecruitmentSystem.update_local_position' in main_gd_source and '_add_recruitment_marker(' in main_gd_source, "HQ recruitment markers and automatic tour progression are wired into live gameplay")
-require('"Mountain Military": offset_y = -300.0' in main_gd_source and '"Republican Guard": offset_y = -450.0' in main_gd_source and '"Hospital": offset_y = -600.0' in main_gd_source, "faction headquarters have unique world coordinates so recruitment cannot be signed from another interior")
-require('"ems": {' in recruitment_backend and '"y": -600.0' in recruitment_backend and '"army": {' in recruitment_backend and '"y": -300.0' in recruitment_backend and '"republican_guard": {' in recruitment_backend and '"y": -450.0' in recruitment_backend, "server tour coordinates match isolated faction interiors")
-require('FactionRecruitmentSystem.outfit_changed.connect(_on_recruitment_outfit_changed)' in main_gd_source and '_refresh_player_uniform()' in main_gd_source, "trainee and rank-one outfits refresh the actual character visual")
-require('ClassDB.class_exists("LiveKitRoom")' in voice_client and 'capture_frame' in voice_client and 'track_subscribed' in voice_client, "voice adapter uses native LiveKit room, microphone publishing and remote audio")
-require('VoiceInterviewSystem.speaking_changed.connect(_on_speaking_changed)' in recruitment_ui and 'if not VoiceInterviewSystem.voice_connected' in recruitment_ui, "voice indicator is wired and passing an interview requires a connected media client")
-require('FactionRecruitmentSystem="*res://scripts/systems/faction_recruitment_system.gd"' in project and 'VoiceInterviewSystem="*res://scripts/systems/voice_interview_system.gd"' in project, "V65 recruitment and voice services are registered as autoloads")
-print("V65 faction recruitment integrity checks passed; native LiveKit media and Android runtime still require device verification.")
-
+    require(f'"{faction_id}"' in recruitment_backend and faction_id in recruitment_test.read_text(encoding="utf-8"), f"recruitment covers {faction_id}")
+require('def _near(account_id: int, point: dict)' in recruitment_backend, "server checks that applicant and interviewer are at faction HQ")
+require('AUTHORITY_RANKS = frozenset({11, 12, 13, 14})' in recruitment_backend and 'int(membership.rank) in AUTHORITY_RANKS' in recruitment_backend, "public leadership ranks 10–13 map to one-based database ranks 11–14")
+require('"rank":max(0, int(membership.rank) - 1)' in backend_source, "faction membership APIs expose public rank zero for the first internal rank")
+require('rank_permissions.append({"rank":rank_index' in backend_source, "faction rank catalogue uses public ranks zero through thirteen")
+require('profile.level or 1) <= 10' in recruitment_backend and 'contract_accepted' in recruitment_backend, "recruitment requires level above 10 and explicit contract acceptance")
+require('status="trainee"' in recruitment_backend and 'TRAINING_REQUIRED_POINTS = 100' in recruitment_backend, "applicants enter trainee training before interview")
+require('/factions/recruitment/training/complete' in recruitment_backend and 'trainee_ready' in recruitment_backend, "server validates training tasks and trainee-ready status")
+require('status="pending"' in recruitment_backend and 'rank=1, on_duty=True' in recruitment_backend and '"rank": 0' in recruitment_backend, "passing interview sends an invite; accepting creates public rank-zero membership")
+join_voice = voice_client[voice_client.index("func join_interview"):voice_client.index("func set_microphone_enabled")]
+require('connect_world_voice()' in join_voice, "interviews use ordinary in-world proximity voice")
+require('/factions/recruitment/voice-token' not in recruitment_backend and '/factions/recruitment/invite/respond' in recruitment_backend, "interviews use city voice and a player-accepted membership invite")
+require('FactionInterviewer' not in recruitment_backend, "no separately appointed interview committee remains")
+require('بدء المقابلة الصوتية' in recruitment_ui and 'نجاح المقابلة وإرسال دعوة الانضمام' in recruitment_ui and 'قبول دعوة الانضمام' in recruitment_ui, "the UI exposes training, voice interview and invite acceptance")
+require('لجنة' not in recruitment_ui and 'اختبار اختيار' not in recruitment_ui, "the UI has no committee or quiz workflow")
+require('FactionRecruitmentSystem.update_local_position' in main_gd_source and '_add_recruitment_marker(' in main_gd_source, "HQ sign-up markers are wired into gameplay")
+uniform_registry = (ROOT / "scripts/systems/faction_uniform_registry.gd").read_text(encoding="utf-8")
+require(uniform_registry.count('"training_ready"') >= 4, "all four factions have a dedicated trainee-ready visual profile")
+require('func open_faction_application' in recruitment_ui and 'ConfirmationDialog' in recruitment_ui, "entrance marker opens named faction contract confirmation")
+require('ClassDB.class_exists("LiveKitRoom")' in voice_client and 'capture_frame' in voice_client and 'track_subscribed' in voice_client, "proximity voice uses the existing city voice transport")
+require('FactionRecruitmentSystem="*res://scripts/systems/faction_recruitment_system.gd"' in project and 'VoiceInterviewSystem="*res://scripts/systems/voice_interview_system.gd"' in project, "recruitment and voice services are registered as autoloads")
+print("Simple four-faction recruitment integrity checks passed; Android voice still requires device verification.")
 
 # Branded Android startup uses the same WISE CITY artwork as the login identity.
 bootstrap_source = (ROOT / "scripts/bootstrap.gd").read_text(encoding="utf-8")
@@ -751,9 +755,9 @@ require("cluster_registry.register, account_id, safe_room, cluster_session_token
 require("cluster_registry.touch," in backend_main_source and 'current.get("cluster_session_token", "")' in backend_main_source, "world heartbeats verify the owning WebSocket session")
 require("cluster_registry.remove, account_id, current.get(\"cluster_session_token\", \"\")" in backend_main_source, "disconnect cleanup cannot remove a replacement session")
 require("_REGISTER_LUA" in cluster_registry_source and "_REMOVE_LUA" in cluster_registry_source and "_TOUCH_LUA" in cluster_registry_source, "Redis session registration, heartbeat and cleanup are atomic")
-require("_livekit_active_audio_identities" in recruitment_backend and 'track.get("name") == "interview_microphone"' in recruitment_backend and 'not bool(track.get("muted", False))' in recruitment_backend, "server requires both interview participants to publish an active unmuted microphone")
-require('int(leader.rank) != 14' in recruitment_backend and 'rank_13_leader_only' in recruitment_backend, "public rank 13 faction commander alone appoints interviewers (stored rank 14)")
-require('int(membership.rank) in (12, 13, 14)' in recruitment_backend, "only public ranks 11–13 may issue official recruitment invitations")
+require('func join_interview(recruitment_id: int)' in voice_client and 'connect_world_voice()' in voice_client, "faction interviews reuse the normal city proximity voice connection")
+require('/factions/recruitment/voice-token' not in recruitment_backend and 'FactionInterviewer' not in recruitment_backend, "no private interview room or appointed interview committee remains")
+require('AUTHORITY_RANKS = frozenset({11, 12, 13, 14})' in recruitment_backend and 'int(membership.rank) in AUTHORITY_RANKS' in recruitment_backend, "public faction leadership ranks 10–13 may conduct interviews")
 require('register_v66_voice(app' in backend_main_source and 'from app.world_voice_v66 import register_v66_voice' in backend_main_source, "city-wide voice token route is registered")
 require('"/v66/voice/world-token"' in world_voice_backend and 'Depends(current_account)' in world_voice_backend, "city-wide voice token requires an authenticated account")
 require('func fetch_world_voice_token()' in radio_api and 'func set_world_push_to_talk(pressed: bool)' in voice_client, "Godot connects to city voice and exposes press-and-hold push-to-talk")
@@ -772,3 +776,156 @@ guard_facilities_source = (ROOT / "scripts/republican_guard_facilities.gd").read
 require('wing_name + "CustodyCellBenchLeft"' in guard_facilities_source, "civilian and government custody wings use uniquely named left benches")
 require('wing_name + "CustodyCellBenchRight"' in guard_facilities_source, "civilian and government custody wings use uniquely named right benches")
 require('wing_name + "CustodyCellBench"' not in guard_facilities_source, "legacy duplicate custody bench node name is absent")
+
+# V23 faction globals must be installed before dependent route modules import them.
+backend_main = (ROOT / "backend/app/main.py").read_text(encoding="utf-8")
+faction_catalog = (ROOT / "backend/app/factions_v23.py").read_text(encoding="utf-8")
+v23_install = backend_main.index("_factions_v23.install(app, globals())")
+v29_register = backend_main.index("register_v29(app")
+require("V23_FACTIONS" in faction_catalog, "V23 official faction catalog defines the shared salary and rank data")
+require(v23_install < v29_register, "V23 faction globals are installed before V29 imports V23_FACTIONS")
+metadata_create = backend_main.index("Base.metadata.create_all(engine)", v23_install)
+require(v23_install < metadata_create < v29_register, "V23 faction globals are installed and their models enter metadata before V29 route registration")
+
+# V98: clothing purchases, ownership and live Arabic wardrobe screen.
+wardrobe_backend = (ROOT / "backend/app/main.py").read_text(encoding="utf-8")
+wardrobe_api = (ROOT / "scripts/systems/api_client.gd").read_text(encoding="utf-8")
+wardrobe_ui = (ROOT / "scripts/systems/player_experience_ui.gd").read_text(encoding="utf-8")
+require("class CharacterWardrobeItem(Base)" in wardrobe_backend and
+        'UniqueConstraint("account_id", "item_id", name="uq_character_wardrobe_account_item")' in wardrobe_backend,
+        "wardrobe ownership is persistent and unique per character")
+require('"/character/wardrobe/catalog"' in wardrobe_backend and
+        '"/character/wardrobe/buy"' in wardrobe_backend and
+        "profile.cash -= price" in wardrobe_backend and "WalletTransaction" in wardrobe_backend,
+        "wardrobe catalog and purchases debit the server wallet with a transaction record")
+require("if value not in owned_ids" in wardrobe_backend and "catalog_item[1] != slot" in wardrobe_backend,
+        "appearance API rejects unowned items and slot spoofing")
+require("_appearance_leave_authorized" in wardrobe_backend and
+        "WARDROBE_MORPHOLOGY" in wardrobe_backend,
+        "faction leave authorization and morphology allowlists protect appearance edits")
+require("func fetch_character_wardrobe()" in wardrobe_api and
+        "func buy_character_wardrobe_item(item_id: String)" in wardrobe_api,
+        "Godot API exposes the persistent wardrobe and purchase endpoints")
+require("func save_wardrobe_appearance(" in wardrobe_api and
+        '"wardrobe_appearance_save"' in wardrobe_api and
+        '"wardrobe_appearance_save":' in wardrobe_ui,
+        "wardrobe saves use a distinct asynchronous operation from character creation")
+require('"/character/appearance/service"' in wardrobe_backend and
+        "APPEARANCE_SERVICE_CATALOG" in wardrobe_backend and
+        "kind=\"appearance_service\"" in wardrobe_backend,
+        "barber and beauty clinic services use server-side prices and wallet ledger entries")
+require("func purchase_appearance_service(service_type: String, selection: String)" in wardrobe_api and
+        '"barber":"الحلاق"' in wardrobe_ui and '"beauty_clinic":"عيادة التجميل"' in wardrobe_ui and
+        "appearance_ready.emit(_active_character_appearance.duplicate(true))" in wardrobe_ui,
+        "barber and beauty clinic screens charge the wallet and refresh the live player appearance")
+require('"wardrobe":"الخزانة والملابس"' in wardrobe_ui and
+        "func _render_character_wardrobe(payload: Dictionary)" in wardrobe_ui and
+        "ApiClient.buy_character_wardrobe_item(item_id)" in wardrobe_ui,
+        "Arabic in-game phone contains a live wardrobe purchase and equip screen")
+city_venue_data = json.loads((ROOT / "data/city_venues_catalog.json").read_text(encoding="utf-8"))
+clothing_venues = [venue for venue in city_venue_data.get("venues", []) if venue.get("category") == "clothing_shop"]
+wardrobe_main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
+require(len(clothing_venues) == 4 and '"wardrobe_store"' in wardrobe_main and
+        "open_wardrobe_app" in wardrobe_ui,
+        "four physical clothing shop entrances open the live wardrobe screen")
+barber_venues = [venue for venue in city_venue_data.get("venues", []) if venue.get("category") == "barber_shop"]
+beauty_venues = [venue for venue in city_venue_data.get("venues", []) if venue.get("category") == "beauty_clinic"]
+world_expansion_source = (ROOT / "scripts/world_expansion.gd").read_text(encoding="utf-8")
+require(len(barber_venues) == 1 and len(beauty_venues) == 1 and
+        '"barber_shop_01"' in world_expansion_source and '"beauty_clinic_01"' in world_expansion_source,
+        "barber salon and beauty clinic have real city venues and 3D building placements")
+require('category == "beauty_clinic"' in wardrobe_main and
+        'category == "barber_shop"' in wardrobe_main and
+        '("appearance_clinic" if category == "beauty_clinic"' in wardrobe_main and
+        '("barber_shop" if category == "barber_shop"' in wardrobe_main,
+        "city map entry markers route the two physical service venues to their dedicated screens")
+require('"barber_shops": barber_shop_count' in world_expansion_source and
+        '"beauty_clinics": beauty_clinic_count' in world_expansion_source,
+        "world audit reports physical barber and beauty clinic counts")
+require('"appearance_clinic"' in wardrobe_main and '"barber_shop"' in wardrobe_main and
+        "open_appearance_service_app" in wardrobe_ui,
+        "beauty clinic and barber interaction actions open their dedicated service screens")
+interaction_catalog_source = (ROOT / "scripts/systems/interaction_zone_catalog.gd").read_text(encoding="utf-8")
+require('"id":"barber_shop"' in interaction_catalog_source,
+        "barber shop is registered as a world interaction zone")
+wardrobe_factory = (ROOT / "scripts/charactercreator_asset_factory.gd").read_text(encoding="utf-8")
+require('"jacket_02"' in wardrobe_factory and '"urban_jacket_04"' in wardrobe_factory and
+        '"jeans_01", "cargo_pants_02"' in wardrobe_factory,
+        "purchased clothing identifiers resolve to real skinned CC0 garment assets")
+require("func _tint_garment" in wardrobe_factory and
+        'Color("#47352b")' in wardrobe_factory and 'Color("#24272b")' in wardrobe_factory,
+        "premium clothing variants preserve the skinned mesh and receive distinct PBR material tints")
+print("V98 server-authoritative wardrobe contracts passed.")
+
+# V98.1: every wardrobe offer must resolve to a real, hydrated, licensed garment GLB.
+backend_tree = ast.parse(wardrobe_backend)
+def literal_assignment(tree, name):
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == name for target in node.targets):
+            return ast.literal_eval(node.value)
+    raise SystemExit("FAIL: missing literal assignment " + name)
+wardrobe_catalog = literal_assignment(backend_tree, "WARDROBE_CATALOG")
+wardrobe_bindings = literal_assignment(backend_tree, "WARDROBE_ASSET_BINDINGS")
+clothing_manifest = json.loads((ROOT / "assets/models/clothing/charactercreator_cc0/clothing.json").read_text(encoding="utf-8"))
+clothing_assets = {item["id"]: item for item in clothing_manifest.get("items", [])}
+require(set(wardrobe_catalog) == set(wardrobe_bindings),
+        "every server wardrobe listing has an explicit visual asset binding")
+for wardrobe_id, binding in wardrobe_bindings.items():
+    asset_id = binding["asset"]
+    require(asset_id in clothing_assets,
+            f"wardrobe item {wardrobe_id} resolves to a declared garment mesh")
+    asset = clothing_assets[asset_id]
+    asset_path = ROOT / "assets/models/clothing/charactercreator_cc0" / asset["file"]
+    require(asset_path.is_file(),
+            f"wardrobe mesh payload exists for {wardrobe_id}")
+    payload = asset_path.read_bytes()
+    require(payload.startswith(b"glTF") and len(payload) == int(asset["bytes"]),
+            f"wardrobe mesh is hydrated GLB, not an LFS pointer or truncated file: {wardrobe_id}")
+    require(binding["visual_type"] in {"mesh", "material_variant"},
+            f"wardrobe visual type is explicit for {wardrobe_id}")
+    if binding["visual_type"] == "material_variant":
+        require(wardrobe_catalog[wardrobe_id][3] in {"urban", "premium"},
+                f"material variants are clearly sold as paid color/material variants: {wardrobe_id}")
+require('item.get("visual_type", "mesh")' in wardrobe_ui and "تنويع لون/خامة" in wardrobe_ui,
+        "wardrobe UI discloses color/material variants instead of implying new mesh silhouettes")
+
+
+
+# Account-only entry: production login must never expose a guest/offline world bypass.
+auth_ui = (ROOT / "scripts/systems/player_experience_ui.gd").read_text(encoding="utf-8")
+require('"تسجيل الدخول"' in auth_ui and '"إنشاء حساب جديد"' in auth_ui,
+        "account login and registration remain available")
+for forbidden_guest_path in [
+    "دخول محلي لتجربة المدينة دون إنترنت",
+    "_enter_local_preview",
+    "اسم مؤقت للتجربة المحلية دون حساب",
+    "GameCore.save_local()",
+]:
+    require(forbidden_guest_path not in auth_ui,
+            f"production account UI has no guest/offline bypass: {forbidden_guest_path}")
+
+
+# Voice push-to-talk must release safely and permit reconnect after dropped LiveKit rooms.
+voice_source = (ROOT / "scripts/systems/voice_interview_system.gd").read_text(encoding="utf-8")
+world_ptt = voice_source.split("func set_world_push_to_talk", 1)[1].split("func connect_radio_channel", 1)[0]
+radio_ptt = voice_source.split("func set_radio_push_to_talk", 1)[1].split("func leave_radio", 1)[0]
+token_failure_block = voice_source.split("if not success:", 1)[1].split("if is_interview_voice:", 1)[0]
+world_token_failure = token_failure_block.split("elif is_radio_voice:", 1)[0]
+radio_token_failure = token_failure_block.split("elif is_radio_voice:", 1)[1]
+radio_failure = voice_source.split("func _on_radio_room_connection_failed", 1)[1]
+require("if pressed and (not world_voice_mode or _room != null)" in world_ptt,
+        "world voice reconnects after disconnect without duplicating an in-flight token request")
+require("if pressed and _radio_room != null and not active_radio_channel.is_empty()" in radio_ptt,
+        "radio push-to-talk reconnects a dropped channel without opening a stale microphone")
+require("world_voice_requested = false" in world_token_failure and "world_voice_mode = false" in world_token_failure,
+        "failed world voice token clears held-to-talk intent")
+require("radio_voice_requested = false" in radio_token_failure and "radio_voice_mode = false" in radio_token_failure,
+        "failed radio voice token clears held-to-talk intent")
+require("radio_voice_requested = false" in radio_failure and "radio_voice_mode = false" in radio_failure,
+        "failed radio connection resets push-to-talk state")
+print("Voice push-to-talk reconnect and mute-safety contracts passed.")
+
+
+main_voice_failure = voice_source.split("func _on_room_connection_failed", 1)[1].split("func _on_radio_room_disconnected", 1)[0]
+require("var was_world_voice := world_voice_mode" in main_voice_failure and "if was_world_voice:" in main_voice_failure,
+        "failed world voice room reports its error after clearing stale PTT state")

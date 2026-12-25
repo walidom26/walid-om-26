@@ -108,7 +108,9 @@ assert c.post(f"/v22/properties/{pid}/rent/{rent.json()['rental_id']}/accept",he
 biz=c.post('/v22/businesses/found',headers=h(a),json={'business_key':'alpha_cafe_v22','name':'مقهى ألفا'}); assert biz.status_code==200,biz.text
 biz_id=biz.json()['business_id']
 assert c.post(f'/v22/businesses/{biz_id}/hire',headers=h(a),json={'account_id':bid,'salary':200,'role':'staff'}).status_code==200
-assert c.post(f'/v22/businesses/{biz_id}/deposit?amount=500',headers=h(a),json={'idempotency_key':'v22-business-deposit-0001'}).status_code==200
+deposit=c.post(f'/v22/businesses/{biz_id}/deposit?amount=500',headers=h(a),json={'idempotency_key':'v22-business-deposit-0001'}); assert deposit.status_code==200,deposit.text
+assert c.post(f'/v22/businesses/{biz_id}/deposit?amount=500',headers=h(a),json={'idempotency_key':'v22-business-deposit-0001'}).json()['duplicate'] is True
+assert c.post(f'/v22/businesses/{biz_id}/deposit?amount=501',headers=h(a),json={'idempotency_key':'v22-business-deposit-0001'}).status_code==409
 pay=c.post(f'/v22/businesses/{biz_id}/payroll',headers=h(a)); assert pay.status_code==200,pay.text
 assert pay.json()['paid']==200
 assert c.post(f'/v22/businesses/{biz_id}/payroll',headers=h(a)).status_code==409

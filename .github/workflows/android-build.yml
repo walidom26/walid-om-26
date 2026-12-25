@@ -2,7 +2,7 @@ name: Build Android APK
 
 on:
   push:
-    branches: [main, master, ai-development, fix/integrated-ci-repair, assets/audio-world-batch-v56]
+    branches: [main, master, ai-development, fix/integrated-ci-repair, assets/audio-world-batch-v56, 'feature/**']
   pull_request:
     branches: [main, master]
   workflow_dispatch:
@@ -13,8 +13,8 @@ permissions:
 # Keep only the newest PR validation active. Large LFS checkouts should not
 # compete across a queue of superseded commits from the same development branch.
 concurrency:
-  group: wise-city-ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}
-  # Let an active full Android validation finish; newer commits may replace the pending run.
+  group: wise-city-ci-v2-${{ github.workflow }}-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}
+  # Never cancel an active full Android validation; newer commits may queue a replacement run.
   cancel-in-progress: false
 
 jobs:
@@ -198,6 +198,9 @@ jobs:
           python3 tests/test_android_export_profile.py
           python3 tests/test_godot_livekit_extension_config.py
           python3 tests/test_content_delivery_pipeline.py
+          python3 tests/test_godot_import_artifact_audit.py
+          python3 tests/test_world_integration.py
+          python3 tests/test_weather_visuals_v276.py
 
       - name: Export Android debug APK
         id: android_export_attempt_1
@@ -447,6 +450,19 @@ jobs:
             echo "Allowlisted Godot diagnostic: both affected assets imported successfully."
           fi
 
+      - name: Verify every Godot import sidecar has a real generated artifact
+        run: |
+          set -euo pipefail
+          python3 tools/verify_godot_imports.py --root . --report build/godot-import-audit.json
+
+      - name: Upload Godot import artifact audit
+        uses: actions/upload-artifact@v4
+        with:
+          name: wise-city-godot-import-audit
+          path: build/godot-import-audit.json
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Verify project loads
         run: |
           set -o pipefail
@@ -501,12 +517,12 @@ jobs:
             exit 1
           fi
           chmod +x "$GODOT_BIN"
-          "$GODOT_BIN" --headless --path . --script tests/test_remote_player_lifecycle.gd 2>&1 | tee /tmp/godot-remote-player-lifecycle.log
+          timeout --signal=TERM --kill-after=10s 120s "$GODOT_BIN" --headless --path . --script tests/test_remote_player_lifecycle.gd 2>&1 | tee /tmp/godot-remote-player-lifecycle.log
           if grep -E '^(ERROR:|SCRIPT ERROR:|Parse Error:|Assertion failed:)' /tmp/godot-remote-player-lifecycle.log; then
             echo "Real-player-only remote lifecycle test failed."
             exit 1
           fi
-          grep -q "PASS: remote player uses character visual" /tmp/godot-remote-player-lifecycle.log
+          grep -q "PASS: remote player applies replicated emotes, interpolates snapshots, and is removed on leave" /tmp/godot-remote-player-lifecycle.log
 
       - name: Verify live global-account, server-slot and returning-player flow
         run: |
@@ -661,13 +677,14 @@ jobs:
           fi
           chmod +x "$GODOT_BIN"
           "$GODOT_BIN" --headless --path . --script tests/test_property_system_runtime.gd 2>&1 | tee /tmp/godot-property-system.log
-          if grep -E '^(ERROR:|SCRIPT ERROR:|Parse Error:|\[PropertySystemTest\])' /tmp/godot-property-system.log; then
+          if grep -E '^(ERROR:|SCRIPT ERROR:|Parse Error:|\[PropertySystemTest\] FAIL)' /tmp/godot-property-system.log; then
             echo "Property domain runtime test failed."
             exit 1
           fi
           grep -q "\[PropertySystemTest\] PASS" /tmp/godot-property-system.log
 
       - name: Verify purchasable property furniture and 3D rendering
+        timeout-minutes: 10
         run: |
           set -o pipefail
           GODOT_BIN="$(find "$HOME/.local/share/godot/godot_executable" -maxdepth 1 -type f -name 'Godot*linux.x86_64' -print -quit)"
@@ -985,9 +1002,12 @@ jobs:
       - name: Run static integrity and account-server flow contract tests
         run: |
           python tests/test_project_integrity.py
+          python tests/test_production_readiness_audit.py
           python tests/test_account_server_flow_contract.py
           python tests/test_vehicle_assets.py
           python tests/test_visual_realism_contract.py
+          python tests/test_faction_leave_ui.py
+          python tests/test_api_dispatch_unique_cases.py
           python tests/test_cc0_asset_fetcher.py
           python tests/test_makehuman_clothing_assets.py
           python tests/test_city_venues.py

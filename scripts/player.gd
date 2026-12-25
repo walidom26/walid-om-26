@@ -17,6 +17,69 @@ var stamina_max := 100.0
 var stamina_drain_per_second := 19.0
 var stamina_regen_per_second := 13.0
 var _sprint_recovery_delay := 0.0
+var _footstep_player: AudioStreamPlayer3D
+var _footstep_timer := 0.0
+var _footstep_index := 0
+var _footstep_streams: Dictionary = {}
+var _world_expansion: Node3D
+
+func _ready() -> void:
+    _world_expansion = get_tree().get_first_node_in_group("world_expansion") as Node3D
+    _footstep_streams = {
+        "default": [
+            load("res://assets/audio/library/instrictlogic/foley-weather-environment/footstep-01-d84ee2af.ogg"),
+            load("res://assets/audio/library/instrictlogic/foley-weather-environment/footstep-02-e1daeadd.ogg")
+        ],
+        "wet": [
+            load("res://assets/audio/library/instrictlogic/foley-weather-environment/footstep-wet-01-678312c7.ogg"),
+            load("res://assets/audio/library/instrictlogic/foley-weather-environment/footstep-wet-02-fa9f0b4f.ogg"),
+            load("res://assets/audio/library/instrictlogic/foley-weather-environment/footstep-wet-03-3bc2d7e2.ogg")
+        ],
+        "gravel": [load("res://assets/audio/library/opengameart-v57/oga-footsteps/gravel.ogg")],
+        "leaves": [
+            load("res://assets/audio/library/opengameart-v57/oga-footsteps/leaves01.ogg"),
+            load("res://assets/audio/library/opengameart-v57/oga-footsteps/leaves02.ogg")
+        ],
+        "mud": [load("res://assets/audio/library/opengameart-v57/oga-footsteps/mud02.ogg")],
+        "stone": [load("res://assets/audio/library/opengameart-v57/oga-footsteps/stone01.ogg")],
+        "wood": [
+            load("res://assets/audio/library/opengameart-v57/oga-footsteps/wood01.ogg"),
+            load("res://assets/audio/library/opengameart-v57/oga-footsteps/wood02.ogg"),
+            load("res://assets/audio/library/opengameart-v57/oga-footsteps/wood03.ogg")
+        ],
+        "concrete": [
+            load("res://assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-concrete-000-39c65348.ogg"),
+            load("res://assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-concrete-001-49f6e2e5.ogg"),
+            load("res://assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-concrete-002-ec46252d.ogg"),
+            load("res://assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-concrete-003-3e49c665.ogg"),
+            load("res://assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-concrete-004-4f8824c0.ogg")
+        ],
+        "grass": [
+            load("res://assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-grass-000-d69fdf5d.ogg"),
+            load("res://assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-grass-001-b6257af3.ogg"),
+            load("res://assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-grass-002-8f4cc9a1.ogg"),
+            load("res://assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-grass-003-9590e418.ogg"),
+            load("res://assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-grass-004-5fe3bf58.ogg")
+        ],
+        "snow": [
+            load("res://assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-snow-000-18369f16.ogg"),
+            load("res://assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-snow-001-a3cbea12.ogg"),
+            load("res://assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-snow-002-38fd9540.ogg"),
+            load("res://assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-snow-003-081e853b.ogg"),
+            load("res://assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-snow-004-1dff9112.ogg")
+        ],
+        "carpet": [
+            load("res://assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-carpet-000-72368f50.ogg"),
+            load("res://assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-carpet-001-85f5bb90.ogg"),
+            load("res://assets/audio/library/instrictlogic/material-impacts-footsteps/footstep-carpet-003-375b9e9f.ogg")
+        ]
+    }
+    _footstep_player = AudioStreamPlayer3D.new()
+    _footstep_player.name = "PlayerFootsteps"
+    _footstep_player.volume_db = -12.0
+    _footstep_player.max_distance = 22.0
+    _footstep_player.unit_size = 5.0
+    add_child(_footstep_player)
 
 func _physics_process(delta: float) -> void:
     var input_vec := mobile_input
@@ -66,3 +129,73 @@ func _physics_process(delta: float) -> void:
     if dir.length() > 0.01:
         rotation.y = lerp_angle(rotation.y, atan2(-dir.x, -dir.z), delta * 8.0)
     move_and_slide()
+    _update_footstep_audio(delta)
+
+
+func _update_footstep_audio(delta: float) -> void:
+    if not is_instance_valid(_footstep_player):
+        return
+    var horizontal_speed := Vector2(velocity.x, velocity.z).length()
+    if not is_on_floor() or horizontal_speed < 0.9:
+        _footstep_timer = 0.0
+        return
+    _footstep_timer -= delta
+    if _footstep_timer > 0.0:
+        return
+    var surface := _get_footstep_surface()
+    var streams: Array = _footstep_streams.get(surface, _footstep_streams.get("default", []))
+    if streams.is_empty():
+        streams = _footstep_streams.get("default", [])
+    if streams.is_empty():
+        return
+    var stream: Variant = streams[_footstep_index % streams.size()]
+    _footstep_index += 1
+    if stream is AudioStream:
+        _footstep_player.stream = stream
+        _footstep_player.pitch_scale = 0.97 if _footstep_index % 2 == 0 else 1.03
+        _footstep_player.play()
+    _footstep_timer = 0.36 if is_sprinting else 0.53
+
+
+func _get_footstep_surface() -> String:
+    var query := PhysicsRayQueryParameters3D.create(
+        global_position + Vector3.UP * 0.45,
+        global_position - Vector3.UP * 1.4
+    )
+    query.exclude = [get_rid()]
+    var hit := get_world_3d().direct_space_state.intersect_ray(query)
+    var collider: Object = hit.get("collider") if not hit.is_empty() else null
+    if collider is Node:
+        var resolved_surface := _surface_from_ancestors(collider as Node)
+        if not resolved_surface.is_empty():
+            return resolved_surface
+    if is_instance_valid(_world_expansion) and _world_expansion.has_method("is_slippery"):
+        if bool(_world_expansion.call("is_slippery", global_position)):
+            return "wet"
+    return "default"
+
+
+## Surface tags may live on the StaticBody/parent while the ray hits a child collider.
+func _surface_from_ancestors(start: Node) -> String:
+    var node: Node = start
+    for _depth in range(6):
+        if not is_instance_valid(node):
+            break
+        if node.has_meta("surface_type"):
+            var tagged := str(node.get_meta("surface_type")).to_lower()
+            if tagged in _footstep_streams:
+                return tagged
+        for surface in ["wood", "gravel", "leaves", "mud", "wet", "stone", "grass", "concrete", "snow", "carpet"]:
+            if node.is_in_group("surface_" + surface) or node.name.to_lower().contains(surface):
+                return surface
+        var lower_name := node.name.to_lower()
+        if lower_name.contains("grass") or lower_name.contains("lawn") or lower_name.contains("turf"):
+            return "grass"
+        if lower_name.contains("snow") or lower_name.contains("ice_snow"):
+            return "snow"
+        if lower_name.contains("carpet") or lower_name.contains("rug"):
+            return "carpet"
+        if lower_name.contains("asphalt") or lower_name.contains("concrete") or lower_name.contains("road") or lower_name.contains("pavement"):
+            return "concrete"
+        node = node.get_parent()
+    return ""

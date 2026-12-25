@@ -9,6 +9,7 @@ var _property_id := ""
 var _renderer: Node3D
 var _camera: Camera3D
 var _panel: PanelContainer
+var _scroll: ScrollContainer
 var _room_picker: OptionButton
 var _inventory_picker: OptionButton
 var _placed_picker: OptionButton
@@ -36,6 +37,9 @@ func configure(game_root: Node, property_id: String, furniture_renderer: Node3D,
     _camera = camera
     layer = 42
     _build_ui()
+    _layout_panel()
+    if not get_viewport().size_changed.is_connected(_layout_panel):
+        get_viewport().size_changed.connect(_layout_panel)
     _refresh_choices()
 
 func _build_ui() -> void:
@@ -47,14 +51,25 @@ func _build_ui() -> void:
     add_child(_panel)
 
     var margin := MarginContainer.new()
+    margin.name = "MarginContainer"
+    margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
     margin.add_theme_constant_override("margin_left", 10)
     margin.add_theme_constant_override("margin_right", 10)
     margin.add_theme_constant_override("margin_top", 10)
     margin.add_theme_constant_override("margin_bottom", 10)
     _panel.add_child(margin)
+    _scroll = ScrollContainer.new()
+    _scroll.name = "FurnitureStudioScroll"
+    _scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    _scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    _scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+    margin.add_child(_scroll)
     var column := VBoxContainer.new()
+    column.name = "FurnitureStudioControls"
+    column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     column.add_theme_constant_override("separation", 7)
-    margin.add_child(column)
+    _scroll.add_child(column)
 
     var header := HBoxContainer.new()
     column.add_child(header)
@@ -142,6 +157,16 @@ func _build_ui() -> void:
     help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     help.add_theme_color_override("font_color", Color("#B8C3D2"))
     column.add_child(help)
+
+func _layout_panel() -> void:
+    if not is_instance_valid(_panel):
+        return
+    var viewport_size := get_viewport().get_visible_rect().size
+    var panel_width := clampf(viewport_size.x - 24.0, 280.0, 360.0)
+    var panel_height := clampf(viewport_size.y - 24.0, 220.0, 390.0)
+    _panel.position = Vector2(maxf(12.0, (viewport_size.x - panel_width) * 0.5), maxf(12.0, (viewport_size.y - panel_height) * 0.5))
+    _panel.size = Vector2(panel_width, panel_height)
+
 
 func _panel_style() -> StyleBoxFlat:
     var style := StyleBoxFlat.new()
@@ -282,14 +307,21 @@ func _try_update_ghost(screen_position: Vector2) -> bool:
 func _commit_placement() -> void:
     if not is_instance_valid(_ghost):
         return
+    # Resolve the autoload at runtime instead of referencing its global symbol.
+    # This keeps the editor script preloadable by isolated headless tests while
+    # preserving the same server-validated GameCore mutation path in-game.
+    var game_core := get_node_or_null("/root/GameCore")
+    if game_core == null:
+        _set_status("تعذر الاتصال بنظام العقارات. أعد فتح الاستوديو وحاول مجدداً.")
+        return
     var room_id := _selected_room_id()
     var local_position := _ghost.position
     var result: Dictionary
     if _mode == "place":
         var item_id := _selected_item_id()
-        result = GameCore.place_property_furniture(_property_id, item_id, room_id, local_position, _rotation_y)
+        result = game_core.call("place_property_furniture", _property_id, item_id, room_id, local_position, _rotation_y)
     else:
-        result = GameCore.move_property_furniture(_property_id, _selected_uid(), room_id, local_position, _rotation_y)
+        result = game_core.call("move_property_furniture", _property_id, _selected_uid(), room_id, local_position, _rotation_y)
     if bool(result.get("ok", false)):
         var rebuilt: Node3D = _root.call("refresh_property_furniture_scene", _property_id) as Node3D
         _renderer = rebuilt

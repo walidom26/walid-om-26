@@ -12,6 +12,7 @@ var _training_id := 0
 var _activity_id := 0
 var _activity_pending := false
 var _inside := false
+var _session_heartbeat_elapsed := 0.0
 var _activity_key := "resources"
 var _activity_objectives: Array = []
 var _current_objective_key := ""
@@ -41,6 +42,15 @@ func _ready() -> void:
 	visible = false
 	ApiClient.request_finished.connect(_on_api_result)
 
+func _process(delta: float) -> void:
+	if not _inside or ApiClient.active_gang_hq_session_token.length() < 32:
+		_session_heartbeat_elapsed = 0.0
+		return
+	_session_heartbeat_elapsed += delta
+	if _session_heartbeat_elapsed >= 45.0:
+		_session_heartbeat_elapsed = 0.0
+		ApiClient.heartbeat_v85_gang_hq()
+
 
 func open_hq() -> void:
 	_inside = true
@@ -63,7 +73,11 @@ func open_hq() -> void:
 
 
 func close_hq() -> void:
+	var was_inside := _inside
 	_inside = false
+	_session_heartbeat_elapsed = 0.0
+	if was_inside and ApiClient.active_gang_hq_session_token.length() >= 32:
+		ApiClient.exit_v85_gang_hq()
 	var world := get_tree().get_first_node_in_group("world_expansion")
 	if is_instance_valid(world) and world.has_method("close_gang_cctv"):
 		world.call("close_gang_cctv")
@@ -285,6 +299,14 @@ func _build_ui() -> void:
 		["إلغاء تصريح الوصول", "fleet_access_revoke"],
 		["إنهاء حجز المركبة", "fleet_release"],
 		["إلغاء قيادة العضو فوراً", "fleet_driver_revoke"],
+		["تحديث مرافق العصابة V84", "facilities_refresh"],
+		["تسجيل عقار بموافقة مالكه", "facility_register"],
+		["اعتماد طلب المرفق", "facility_approve"],
+		["إلغاء تخصيص المرفق", "facility_retire"],
+		["التحقق من دخول الباب", "facility_access"],
+		["قفل الباب المحدد", "facility_lock"],
+		["فتح الباب المحدد", "facility_unlock"],
+		["سجل دخول المقر", "facility_logs"],
 		["عرض السائق الحالي", "fleet_driver_active"]
 	]:
 		var b := _button(spec[0], spec[1])
@@ -293,6 +315,8 @@ func _build_ui() -> void:
 	column.add_child(bottom)
 	var refresh := _button("تحديث", "refresh")
 	bottom.add_child(refresh)
+	var audit := _button("سجل دخول المقر", "audit")
+	bottom.add_child(audit)
 	var leave := _button("مغادرة المقر", "exit")
 	bottom.add_child(leave)
 
@@ -315,6 +339,9 @@ func _button(caption: String, action: String) -> Button:
 
 func _on_action(action: String) -> void:
 	if not _inside and not action in ["activity_objective", "activity_complete"]:
+		return
+	if action == "audit":
+		ApiClient.fetch_v85_gang_hq_audit()
 		return
 	match action:
 		"deposit":
@@ -598,7 +625,13 @@ func _set_activity_waypoint(objective: Dictionary) -> void:
 func _on_api_result(operation: String, success: bool, payload: Dictionary) -> void:
 	if not _inside and _activity_id <= 0 and not _activity_pending:
 		return
-	if not success and (operation.begins_with("v73_gang_") or operation.begins_with("v76_gang_") or operation.begins_with("v77_gang_") or operation.begins_with("v79_treasury_") or operation.begins_with("v80_") or operation.begins_with("v81_") or operation.begins_with("v82_") or operation.begins_with("v83_")):
+	if not success and operation == "v85_gang_hq_heartbeat":
+		_inside = false
+		_session_heartbeat_elapsed = 0.0
+		visible = _activity_id > 0 or _activity_pending
+		_status.text = "انتهت صلاحية جلسة المقر أو تم إلغاؤها. ادخل مجدداً من الباب الرئيسي."
+		return
+	if not success and (operation.begins_with("v73_gang_") or operation.begins_with("v76_gang_") or operation.begins_with("v77_gang_") or operation.begins_with("v79_treasury_") or operation.begins_with("v80_") or operation.begins_with("v81_") or operation.begins_with("v82_") or operation.begins_with("v83_") or operation.begins_with("v85_")):
 		if operation == "v73_gang_activity_start":
 			_activity_pending = false
 			if not _inside:
@@ -946,5 +979,13 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 				visible = false
 		"v73_gang_daily_claim":
 			_status.text = "تم استلام المكافأة اليومية."
+		"v85_gang_hq_audit":
+			var events: Array = payload.get("events", []) if payload.get("events", []) is Array else []
+			var audit_lines: Array[String] = []
+			for event in events.slice(0, 12):
+				audit_lines.append("#%s | %s | لاعب %s | %s" % [
+					str(event.get("id", "—")), str(event.get("action", "—")),
+					str(event.get("account_id", "—")), str(event.get("reason", ""))])
+			_status.text = "سجل أمن المقر V85 | %d حدثاً\n%s" % [events.size(), "\n".join(audit_lines)]
 		"v73_gang_leaderboards", "v73_gang_individual_leaderboards":
 			_status.text = "تم تحديث لوحات الترتيب من بيانات الخادم."

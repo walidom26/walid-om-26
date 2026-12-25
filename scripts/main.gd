@@ -38,6 +38,8 @@ const PROPERTY_FURNITURE_TOUCH_STUDIO = preload("res://scripts/ui/property_furni
 const FACTION_RECRUITMENT_PANEL = preload("res://scripts/ui/faction_recruitment_panel.gd")
 const FACTION_ROSTER_PANEL = preload("res://scripts/ui/faction_roster_panel.gd")
 const RADIO_DASHBOARD_V67 = preload("res://scripts/systems/radio_dashboard_v67.gd")
+const SURVIVAL_NEEDS_HUD = preload("res://scripts/systems/survival_needs_hud.gd")
+const INVENTORY_DASHBOARD = preload("res://scripts/systems/inventory_dashboard.gd")
 const QUICK_ACTION_MENU = preload("res://scripts/systems/quick_action_menu.gd")
 const LUXURY_CHAT_DASHBOARD = preload("res://scripts/systems/luxury_chat_dashboard.gd")
 const GANG_HQ_DASHBOARD = preload("res://scripts/systems/gang_hq_dashboard.gd")
@@ -102,6 +104,12 @@ var online_status_label: Label
 var online_jobs_container: VBoxContainer
 var online_job_status_label: Label
 var job_waypoint_label: Label
+var gps_waypoint_label: Label
+var gps_waypoint_active := false
+var gps_waypoint_reachable := false
+var gps_waypoint_next_position := Vector3.ZERO
+var gps_waypoint_destination := Vector3.ZERO
+var gps_waypoint_route_distance := 0.0
 var online_url_input: LineEdit
 var online_email_input: LineEdit
 var online_password_input: LineEdit
@@ -199,8 +207,11 @@ var gang_threat_overlay: CanvasLayer
 var personal_parking_zone: Area3D
 var active_parking_spawn_position := Vector3.ZERO
 var faction_test_panel: CanvasLayer
+var faction_recruitment_panel: CanvasLayer
 var faction_roster_panel: CanvasLayer
 var radio_dashboard_v67: CanvasLayer
+var survival_needs_hud: CanvasLayer
+var inventory_dashboard: CanvasLayer
 var luxury_chat_dashboard: CanvasLayer
 var gang_hq_dashboard: CanvasLayer
 var gang_invite_inbox: CanvasLayer
@@ -245,6 +256,7 @@ func _ready() -> void:
     world_map_overlay = WORLD_MAP_OVERLAY.new()
     world_map_overlay.name = "WorldMapOverlay"
     world_map_layer.add_child(world_map_overlay)
+    world_map_overlay.connect("gps_guidance_changed", _on_gps_guidance_changed)
     if is_instance_valid(world_expansion):
         var world_summary: Dictionary = world_expansion.call("get_world_summary")
         world_map_overlay.call("set_world_roads", world_summary.get("roads", []))
@@ -252,13 +264,21 @@ func _ready() -> void:
     radio_dashboard_v67 = RADIO_DASHBOARD_V67.new()
     radio_dashboard_v67.name = "FactionGangRadioV67"
     add_child(radio_dashboard_v67)
+    survival_needs_hud = SURVIVAL_NEEDS_HUD.new()
+    survival_needs_hud.name = "SurvivalNeedsHUD"
+    add_child(survival_needs_hud)
+    survival_needs_hud.configure(self)
+    inventory_dashboard = INVENTORY_DASHBOARD.new()
+    inventory_dashboard.name = "InventoryDashboard"
+    add_child(inventory_dashboard)
+    inventory_dashboard.configure(self)
     luxury_chat_dashboard = LUXURY_CHAT_DASHBOARD.new()
     luxury_chat_dashboard.name = "LuxuryChatDashboard"
     add_child(luxury_chat_dashboard)
-    var recruitment_panel := FACTION_RECRUITMENT_PANEL.new()
-    recruitment_panel.name = "FactionRecruitmentPanel"
-    add_child(recruitment_panel)
-    recruitment_panel.call("configure", self)
+    faction_recruitment_panel = FACTION_RECRUITMENT_PANEL.new()
+    faction_recruitment_panel.name = "FactionRecruitmentPanel"
+    add_child(faction_recruitment_panel)
+    faction_recruitment_panel.call("configure", self)
     faction_roster_panel = FACTION_ROSTER_PANEL.new()
     faction_roster_panel.name = "FactionRosterPanel"
     add_child(faction_roster_panel)
@@ -419,6 +439,7 @@ func _create_city_entry_markers() -> void:
             continue
         var venue_id := str(record.get("id", ""))
         var role := str(record.get("role", ""))
+        var category := str(record.get("category", ""))
         var title := str(record.get("name_ar", venue_id))
         if venue_id.is_empty() or role.is_empty():
             continue
@@ -430,9 +451,16 @@ func _create_city_entry_markers() -> void:
             color = Color("#42C7FF")
         elif role in ["Police", "Mountain Military", "Republican Guard", "Hospital", "EMS"]:
             color = Color("#54D6A0")
-        var marker := _create_city_marker("CityEntry_" + venue_id, "دخول • " + title,
-            "landmark_entry", entry, {"name":title,"role":role,"position":entry,"venue_id":venue_id},
-            color, "E", false, 4.8)
+        if category == "beauty_clinic":
+            color = Color("#B89CFF")
+        elif category == "barber_shop":
+            color = Color("#E4B59B")
+        var venue_action := "wardrobe_store" if category == "clothing_shop" else ("appearance_clinic" if category == "beauty_clinic" else ("barber_shop" if category == "barber_shop" else "landmark_entry"))
+        var marker_prefix := "تسوق • " if category == "clothing_shop" else ("تجميل • " if category == "beauty_clinic" else ("حلاقة • " if category == "barber_shop" else "دخول • "))
+        var marker_icon := "W" if category == "clothing_shop" else ("C" if category == "beauty_clinic" else ("B" if category == "barber_shop" else "E"))
+        var marker := _create_city_marker("CityEntry_" + venue_id, marker_prefix + title,
+            venue_action, entry, {"name":title,"role":role,"position":entry,"venue_id":venue_id,"category":category},
+            color, marker_icon, false, 4.8)
         if is_instance_valid(marker):
             marker.add_to_group("wise_city_entry_markers")
     var civic_entries: Array[Dictionary] = [
@@ -542,12 +570,37 @@ func _build_gang_territory_zones() -> void:
             zone.set("zone_id", StringName("gang_turf_" + key))
 
 func _on_interaction_zone_activated(zone_id: StringName, action_key: StringName, payload: Dictionary) -> void:
+    if action_key == &"wardrobe_store":
+        if is_instance_valid(player_experience_ui):
+            player_experience_ui.call("open_wardrobe_app")
+        else:
+            _set_status("واجهة متجر الملابس غير جاهزة حالياً.")
+        return
+    if action_key == &"appearance_clinic":
+        if is_instance_valid(player_experience_ui):
+            player_experience_ui.call("open_appearance_service_app", "beauty_clinic")
+        else:
+            _set_status("واجهة عيادة التجميل غير جاهزة حالياً.")
+        return
+    if action_key == &"barber_shop":
+        if is_instance_valid(player_experience_ui):
+            player_experience_ui.call("open_appearance_service_app", "barber")
+        else:
+            _set_status("واجهة الحلاق غير جاهزة حالياً.")
+        return
     if action_key == &"landmark_entry":
         var target_position: Vector3 = payload.get("position", Vector3.ZERO)
         _request_enter_landmark(str(payload.get("name", "المبنى")), str(payload.get("role", "")), target_position)
         return
     if action_key == &"landmark_exit":
         _exit_interior()
+        return
+    if action_key == &"faction_recruitment":
+        var faction_id := str(payload.get("faction_id", ""))
+        if is_instance_valid(faction_recruitment_panel):
+            faction_recruitment_panel.call("open_faction_application", faction_id)
+        else:
+            _set_status("واجهة الانضمام إلى الفصائل غير جاهزة.")
         return
     if action_key == &"vehicle_showroom":
         if is_instance_valid(vehicle_dealership_dashboard):
@@ -1105,6 +1158,16 @@ func _build_hud() -> void:
     job_waypoint_label.visible = false
     root.add_child(job_waypoint_label)
 
+    gps_waypoint_label = Label.new()
+    gps_waypoint_label.name = "RoadNetworkGPSGuidanceHUD"
+    gps_waypoint_label.position = Vector2(20, 162)
+    gps_waypoint_label.custom_minimum_size = Vector2(360, 30)
+    gps_waypoint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    gps_waypoint_label.add_theme_font_size_override("font_size", 13)
+    gps_waypoint_label.add_theme_color_override("font_color", Color("#f0c96a"))
+    gps_waypoint_label.visible = false
+    root.add_child(gps_waypoint_label)
+
     _button(root, "↑", Vector2(82, -184), Vector2(62, 56), "forward")
     _button(root, "↓", Vector2(82, -54), Vector2(62, 56), "back")
     _button(root, "←", Vector2(18, -119), Vector2(58, 58), "left")
@@ -1509,7 +1572,7 @@ func _fetch_nearby_for_quick_action(action_key: String) -> void:
         _set_status("يجب تسجيل الدخول أولاً.")
         return
     pending_quick_action = action_key
-    var request_error := ApiClient.fetch_nearby_players(12.0)
+    var request_error: Error = ApiClient.fetch_nearby_players(12.0)
     if request_error != OK:
         pending_quick_action = ""
         _set_status("تعذر تحميل اللاعبين القريبين: " + error_string(request_error))
@@ -2449,8 +2512,19 @@ func _apply_saved_appearance(data: Dictionary) -> void:
         visual.call("apply_appearance", data)
     _refresh_player_uniform()
 
-func _on_recruitment_outfit_changed(_uniform: Dictionary) -> void:
-    _refresh_player_uniform()
+func _on_recruitment_outfit_changed(uniform: Dictionary) -> void:
+    if uniform.is_empty():
+        _refresh_player_uniform()
+        return
+    if not is_instance_valid(player):
+        return
+    var visual := player.get_node_or_null("CharacterVisual")
+    if not is_instance_valid(visual):
+        return
+    if visual.has_method("use_supplied_role_model"):
+        visual.call("use_supplied_role_model", uniform)
+    if visual.has_method("apply_official_uniform"):
+        visual.call("apply_official_uniform", uniform)
 
 func _refresh_player_uniform() -> void:
     if not is_instance_valid(player):
@@ -2629,8 +2703,11 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             _set_status("اعتمد الخادم صرف حقيبة إسعاف واحدة. تمت إضافتها إلى مخزونك اليومي.")
         "profile":
             var profile_data: Dictionary = payload.get("profile", {})
-            for key in ["faction", "rank", "police_rank", "unit_id", "police_unit", "leadership_role", "irc_badge"]:
+            for key in ["faction", "rank", "police_rank", "unit_id", "police_unit", "leadership_role", "irc_badge", "level", "xp", "cash", "bank", "job", "wanted", "jail_until", "display_name"]:
                 if profile_data.has(key): GameCore.profile[key] = profile_data[key]
+            if profile_data.has("display_name"):
+                GameCore.profile["name"] = str(profile_data.get("display_name", GameCore.profile.get("name", "Citizen")))
+            GameCore.save_local()
             if not ApiClient.access_token.is_empty():
                 GameCore.profile.police_on_duty = false
             var saved_position: Array = profile_data.get("last_position", [0.0, 0.15, 8.0])
@@ -2668,12 +2745,16 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                 GameCore.profile.leave_ends_at = 0
             var permission_faction := str(payload.get("faction", "")).to_lower() if bool(payload.get("member", false)) else "civilian"
             var permission_rank := maxi(0, int(payload.get("rank", 1)) - 1) if bool(payload.get("member", false)) else 0
+            GameCore.profile["rank"] = permission_rank
+            GameCore.profile["faction_rank"] = permission_rank
             PermissionManager.apply_server_profile({"faction_id":permission_faction,"rank":permission_rank})
             _refresh_player_uniform()
         "v27_faction_roster":
             if pending_faction_command_panel:
                 pending_faction_command_panel = false
                 _show_faction_command_panel(payload)
+            else:
+                _show_army_roster(payload)
         "v40_faction_appoint":
             _set_status("تم حفظ التعيين في سجل الفصيل من الخادم. جارٍ تحديث القائمة...")
             pending_faction_command_panel = true
@@ -2711,11 +2792,18 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             if not v40_member:
                 ApiClient.fetch_rp_gang_profile()
             _refresh_player_uniform()
-        "faction_leave_request": _online_feedback("تم إرسال طلب الإجازة إلى قيادة الفصيل.")
+        "faction_leave_request":
+            _online_feedback("تم إرسال طلب الإجازة إلى قيادة الفصيل.")
+            ApiClient.fetch_faction_leave_status()
         "faction_leave_status":
-            GameCore.profile.police_on_leave = bool(payload.get("on_leave", false))
-            GameCore.profile.leave_ends_at = int(payload.get("ends_at", 0)) if GameCore.profile.police_on_leave else 0
+            var leave_is_active := bool(payload.get("on_leave", false))
+            var leave_faction_id := str(payload.get("faction_id", GameCore.profile.get("faction_id", ""))).to_lower()
+            GameCore.profile.faction_on_leave = leave_is_active
+            if leave_faction_id == "police":
+                GameCore.profile.police_on_leave = leave_is_active
+            GameCore.profile.leave_ends_at = int(payload.get("ends_at", 0)) if leave_is_active else 0
             _refresh_player_uniform()
+            _online_feedback("حالة الإجازة: " + str(payload.get("status", "لا يوجد طلب")) + (" | إجازة سارية" if leave_is_active else ""))
         "faction_leave_pending": _show_faction_leave_pending(payload)
         "faction_leave_review":
             _online_feedback("تم تسجيل قرار قيادة الفصيل بشأن الإجازة.")
@@ -2777,20 +2865,6 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                 GameCore.profile.police_on_duty = bool(payload.get("on_duty", false))
             _refresh_player_uniform()
             _online_feedback("حالة الدوام: " + ("نشط" if bool(payload.get("on_duty", false)) else "منتهٍ") + " | مدة الحضور: " + str(int(payload.get("elapsed_seconds", 0))) + " ثانية.")
-        "faction_leave_request":
-            _online_feedback("تم إرسال طلب الإجازة إلى قيادة الفصيل.")
-            ApiClient.fetch_faction_leave_status()
-        "faction_leave_status":
-            GameCore.profile.faction_on_leave = bool(payload.get("on_leave", false))
-            if str(payload.get("faction_id", GameCore.profile.faction)).to_lower() == "police":
-                GameCore.profile.police_on_leave = bool(payload.get("on_leave", false))
-            GameCore.profile.leave_ends_at = int(payload.get("ends_at", 0)) if bool(payload.get("on_leave", false)) else 0
-            _refresh_player_uniform()
-            _online_feedback("حالة الإجازة: " + str(payload.get("status", "لا يوجد طلب")) + (" | إجازة سارية" if bool(payload.get("on_leave", false)) else ""))
-        "faction_leave_pending": _show_faction_leave_pending(payload)
-        "faction_leave_review":
-            _online_feedback("تم تسجيل قرار القيادة بشأن الإجازة.")
-            ApiClient.fetch_pending_faction_leaves()
         "v27_faction_tasks": _show_police_task_board(payload)
         "v27_faction_task_claim":
             _online_feedback("تم حجز المهمة على الخادم. بعد تنفيذ RP سجّل تقريرها من واجهة المهام.")
@@ -2800,9 +2874,9 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             ApiClient.fetch_v27_faction_tasks()
         "v27_faction_fleet": _show_police_fleet(payload)
         "v27_faction_vehicle_return":
+            _clear_faction_vehicle_after_server_return()
             _online_feedback("تم تسجيل إرجاع مركبة الفصيل وإقفال عهدتها على الخادم.")
             ApiClient.fetch_v27_faction_fleet()
-        "v27_faction_roster": _show_army_roster(payload)
         "v27_faction_rank_update":
             _online_feedback("تم تحديث رتبة العضو بعد تحقق صلاحية القيادة.")
             ApiClient.fetch_v27_faction_roster()
@@ -3066,9 +3140,6 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                 vehicle.global_rotation.y = player.global_rotation.y
                 vehicle.set("drive_enabled", false)
             _online_feedback("تم تسليم " + v27_model_id + " بعهدة V27 للفصيل. اقترب منها واضغط دخول/خروج.")
-        "v27_faction_vehicle_return":
-            _clear_faction_vehicle_after_server_return()
-            _online_feedback("تم تسجيل إعادة مركبة الفصيل وإلغاء عهدتها.")
         "faction_vehicle_return":
             active_faction_lease_token = ""
             vehicle.set("drive_enabled", false)
@@ -3960,38 +4031,38 @@ func _interior_offset_for_role(role: String) -> Vector3:
 func _add_recruitment_marker(faction_id: String, local_position: Vector3, marker_color: Color) -> void:
     if not is_instance_valid(interior_root):
         return
-    var marker := Node3D.new()
-    marker.name = "FactionRecruitmentMarker_" + faction_id
-    marker.position = local_position
-    interior_root.add_child(marker)
-    var ring_mesh := TorusMesh.new()
-    ring_mesh.inner_radius = 0.72
-    ring_mesh.outer_radius = 0.92
-    ring_mesh.rings = 24
-    ring_mesh.ring_segments = 12
-    var ring := MeshInstance3D.new()
-    ring.mesh = ring_mesh
-    var material := StandardMaterial3D.new()
-    material.albedo_color = marker_color
-    material.emission_enabled = true
-    material.emission = marker_color
-    material.emission_energy_multiplier = 2.0
-    ring.material_override = material
-    marker.add_child(ring)
-    var light := OmniLight3D.new()
-    light.position.y = 1.5
-    light.light_color = marker_color
-    light.light_energy = 0.8
-    light.omni_range = 5.0
-    marker.add_child(light)
-    var label := Label3D.new()
-    label.text = "انضمام إلى الفصيل\\nاقترب للتوقيع"
-    label.position.y = 2.1
-    label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-    label.font_size = 32
-    label.outline_size = 6
-    label.modulate = marker_color.lightened(0.35)
-    marker.add_child(label)
+    var faction_names := {
+        "police": "الشرطة",
+        "ems": "الإسعاف",
+        "army": "الجيش",
+        "republican_guard": "الحرس الجمهوري"
+    }
+    var faction_name := str(faction_names.get(faction_id, "الفصيل"))
+    var marker := _create_city_marker(
+        "FactionRecruitmentMarker_" + faction_id,
+        "الانضمام إلى " + faction_name,
+        "faction_recruitment",
+        local_position,
+        {"faction_id": faction_id},
+        marker_color,
+        "E",
+        false,
+        3.8,
+        interior_root
+    )
+    if is_instance_valid(marker):
+        marker.set("minimum_rank", 0)
+        marker.add_to_group("wise_city_faction_recruitment_markers")
+        var label := Label3D.new()
+        label.name = "FactionRecruitmentLabel"
+        label.text = "الانضمام إلى " + faction_name
+        label.position.y = 2.05
+        label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+        label.font_size = 28
+        label.outline_size = 6
+        label.modulate = marker_color.lightened(0.35)
+        label.no_depth_test = true
+        marker.add_child(label)
 
 func _enter_interior(display_name: String, role: String, origin: Vector3) -> void:
     interior_origin = origin
@@ -5348,12 +5419,11 @@ func _show_police_duty_actions() -> void:
     var leave_reason := LineEdit.new()
     leave_reason.placeholder_text = "سبب الإجازة (5 أحرف على الأقل)"
     column.add_child(leave_reason)
-    var leave_duration := SpinBox.new()
-    leave_duration.min_value = 1
-    leave_duration.max_value = 336
-    leave_duration.step = 1
-    leave_duration.value = 24
-    leave_duration.suffix = " ساعة"
+    var leave_duration := OptionButton.new()
+    leave_duration.add_item("12 ساعة", 12)
+    leave_duration.add_item("24 ساعة", 24)
+    leave_duration.add_item("3 أيام", 72)
+    leave_duration.select(1)
     column.add_child(leave_duration)
     var request_leave_button := Button.new()
     request_leave_button.text = "إرسال طلب إجازة للقيادة"
@@ -5361,8 +5431,13 @@ func _show_police_duty_actions() -> void:
         if ApiClient.access_token.is_empty():
             _set_status("طلب الإجازة يتطلب اتصالاً بحسابك.")
             return
-        var request_error: Error = ApiClient.request_faction_leave(leave_reason.text, int(leave_duration.value))
-        if request_error != OK: _set_status("تعذر إرسال طلب الإجازة: " + str(request_error))
+        if leave_reason.text.strip_edges().length() < 5:
+            _set_status("اكتب سبباً واضحاً لا يقل عن 5 أحرف.")
+            return
+        var request_error: Error = ApiClient.request_faction_leave(leave_reason.text.strip_edges(), leave_duration.get_selected_id())
+        if request_error != OK:
+            _set_status("تعذر إرسال طلب الإجازة: " + str(request_error))
+            return
         window.queue_free()
     )
     column.add_child(request_leave_button)
@@ -5737,6 +5812,34 @@ func _update_job_waypoint_hud() -> void:
     job_waypoint_label.visible = true
 
 
+func _on_gps_guidance_changed(active: bool, next_position: Vector3, destination: Vector3, road_distance_m: float, reachable: bool) -> void:
+    gps_waypoint_active = active
+    gps_waypoint_next_position = next_position
+    gps_waypoint_destination = destination
+    gps_waypoint_route_distance = road_distance_m
+    gps_waypoint_reachable = reachable
+    _update_gps_waypoint_hud()
+
+
+func _update_gps_waypoint_hud() -> void:
+    if not is_instance_valid(gps_waypoint_label):
+        return
+    if not gps_waypoint_active or not is_instance_valid(player):
+        gps_waypoint_label.visible = false
+        return
+    gps_waypoint_label.visible = true
+    if not gps_waypoint_reachable:
+        gps_waypoint_label.text = "GPS • لا يوجد مسار بري متصل إلى الوجهة"
+        return
+    var moving_actor: Node3D = vehicle if in_vehicle and is_instance_valid(vehicle) else player
+    var distance_to_turn := moving_actor.global_position.distance_to(gps_waypoint_next_position)
+    var direction := _job_waypoint_direction(moving_actor, gps_waypoint_next_position, distance_to_turn)
+    var arrival_text := " • وصلت" if moving_actor.global_position.distance_to(gps_waypoint_destination) <= 8.0 else ""
+    gps_waypoint_label.text = "%s GPS • %.0f م إلى المنعطف • %.1f كم إجمالي%s" % [
+        direction, distance_to_turn, gps_waypoint_route_distance / 1000.0, arrival_text
+    ]
+
+
 func _job_waypoint_direction(actor: Node3D, target_position: Vector3, distance: float) -> String:
     if distance <= 3.0:
         return "✓"
@@ -5758,6 +5861,7 @@ func _job_waypoint_direction(actor: Node3D, target_position: Vector3, distance: 
 
 func _process(delta: float) -> void:
     _update_job_waypoint_hud()
+    _update_gps_waypoint_hud()
     if is_instance_valid(world_map_overlay) and is_instance_valid(player):
         var map_target: Node3D = vehicle if in_vehicle and is_instance_valid(vehicle) else player
         world_map_overlay.call("set_player_state", map_target.global_position, map_target.rotation.y)
@@ -5861,7 +5965,7 @@ func _on_live_player_update(account_id: int, position: Vector3, heading: float, 
         remote.add_child(character)
         character.call_deferred("set_variant", account_id)
         add_child(remote)
-        remote.global_position = position
+        remote.position = position
         remote.rotation.y = heading
         remote.set_meta("remote_target_position", position)
         remote.set_meta("remote_target_heading", heading)
@@ -5941,14 +6045,14 @@ func _update_remote_players(delta: float) -> void:
         if not is_instance_valid(remote):
             remote_players.erase(account_id)
             continue
-        var target: Vector3 = remote.get_meta("remote_target_position", remote.global_position)
+        var target: Vector3 = remote.get_meta("remote_target_position", remote.position)
         var heading := float(remote.get_meta("remote_target_heading", remote.rotation.y))
-        var error_distance := remote.global_position.distance_to(target)
+        var error_distance := remote.position.distance_to(target)
         if error_distance > 18.0:
-            remote.global_position = target
+            remote.position = target
         else:
             var blend := 1.0 - exp(-delta / 0.10)
-            remote.global_position = remote.global_position.lerp(target, blend)
+            remote.position = remote.position.lerp(target, blend)
         remote.rotation.y = lerp_angle(remote.rotation.y, heading, 1.0 - exp(-delta / 0.10))
         var character := remote.get_node_or_null("CharacterVisual")
         if character and character.has_method("set_motion"):
@@ -5957,10 +6061,10 @@ func _update_remote_players(delta: float) -> void:
             character.call("set_motion", estimated_speed, true)
             if character.has_method("set_animation_state"):
                 var explicit_state := str(remote.get_meta("remote_animation_state", ""))
-                var supported_states := ["idle", "walk", "run", "sit", "stand", "interact", "work", "combat", "fall", "down", "greet", "wave", "salute", "dance", "clap", "hands_up", "point", "phone", "cuffed"]
+                var supported_states := ["idle", "walk", "run", "sit", "stand", "interact", "work", "combat", "fall", "down", "greet", "wave", "salute", "dance", "clap", "hands_up", "point", "phone", "laugh", "kneel", "cuffed"]
                 character.call("set_animation_state", explicit_state if explicit_state in supported_states else ("run" if estimated_speed > 5.4 else ("walk" if estimated_speed > 0.15 else "idle")))
             if character.has_method("set_lod_distance") and is_instance_valid(player):
-                character.call("set_lod_distance", remote.global_position.distance_to(player.global_position))
+                character.call("set_lod_distance", remote.position.distance_to(player.position))
 
 func _on_world_player_left(account_id: int) -> void:
     if account_id <= 0: return
@@ -6071,13 +6175,23 @@ func _apply_world_state(payload: Dictionary) -> void:
     if is_instance_valid(world_audio):
         world_audio.call("set_world_state", hour, world_weather)
     world_traffic_level = int(state.get("traffic_level", 1))
+    if is_instance_valid(vehicle) and vehicle.has_method("set_world_lighting"):
+        vehicle.call("set_world_lighting", daylight, world_weather)
     if is_instance_valid(world_sun):
         world_sun.light_energy = lerpf(0.16, 1.0, daylight)
         world_sun.rotation_degrees = Vector3(-18.0 - daylight * 52.0, -32.0, 0.0)
         world_sun.light_color = Color("#9bb9ff") if daylight < 0.35 else Color("#fff0c2")
     _set_district_night(daylight < 0.32)
+    var weather_intensity := clampf(float(state.get("weather_intensity", 1.0)), 0.0, 1.0)
+    var weather_wind := Vector3(
+        float(state.get("weather_wind_x", 0.0)),
+        0.0,
+        float(state.get("weather_wind_z", 0.0))
+    )
     if is_instance_valid(weather_visuals):
-        weather_visuals.set_weather(world_weather, bool(touch_settings.get("weather_effects", true)))
+        weather_visuals.set_weather(world_weather, bool(touch_settings.get("weather_effects", true)), weather_intensity, weather_wind)
+    if is_instance_valid(world_expansion) and world_expansion.has_method("set_weather_surface_state"):
+        world_expansion.call("set_weather_surface_state", world_weather, weather_intensity)
     if is_instance_valid(world_environment):
         var weather_tint := {"clear":Color(0.69,0.74,0.82),"rain":Color(0.42,0.50,0.62),"snow":Color(0.74,0.80,0.88),"fog":Color(0.55,0.60,0.62),"storm":Color(0.25,0.30,0.40)}
         world_environment.environment.ambient_light_color = weather_tint.get(world_weather, Color(0.69,0.74,0.82))
@@ -6726,7 +6840,7 @@ func _show_army_roster(payload: Dictionary) -> void:
         for action_name in ["promote", "demote", "reprimand", "expel"]:
             var action_button := Button.new()
             action_button.text = {"promote":"ترقية","demote":"تخفيض","reprimand":"إنذار","expel":"فصل"}[action_name]
-            var captured_action := action_name
+            var captured_action: String = str(action_name)
             action_button.pressed.connect(func():
                 var err: Error = ApiClient.manage_v42_faction_member(captured_action, account_id, "قرار قيادة موثق من لوحة الجيش")
                 if err != OK: _set_status("تعذر تنفيذ الإجراء: " + str(err))
@@ -7336,6 +7450,39 @@ func _show_guard_duty_training_window() -> void:
     end.pressed.connect(func(): _guard_request_status("إنهاء الدوام", ApiClient.end_v27_faction_duty())); column.add_child(end)
     var status := Button.new(); status.text = "فحص حالة الدوام"
     status.pressed.connect(func(): _guard_request_status("حالة الدوام", ApiClient.fetch_v27_faction_duty_status())); column.add_child(status)
+    var leave_reason := LineEdit.new()
+    leave_reason.placeholder_text = "سبب الإجازة (5 أحرف على الأقل)"
+    column.add_child(leave_reason)
+    var leave_duration := OptionButton.new()
+    leave_duration.add_item("12 ساعة", 12)
+    leave_duration.add_item("24 ساعة", 24)
+    leave_duration.add_item("3 أيام", 72)
+    leave_duration.select(1)
+    column.add_child(leave_duration)
+    var leave_request := Button.new()
+    leave_request.text = "إرسال طلب إجازة إلى قيادة الحرس"
+    leave_request.pressed.connect(func():
+        if ApiClient.access_token.is_empty():
+            _set_status("طلب الإجازة يتطلب تسجيل الدخول.")
+            return
+        if leave_reason.text.strip_edges().length() < 5:
+            _set_status("اكتب سبباً واضحاً لا يقل عن 5 أحرف.")
+            return
+        var leave_error: Error = ApiClient.request_faction_leave(leave_reason.text.strip_edges(), leave_duration.get_selected_id())
+        if leave_error != OK:
+            _set_status("تعذر إرسال طلب الإجازة: " + str(leave_error))
+        else:
+            _set_status("أُرسل طلب الإجازة إلى قيادة الحرس للمراجعة.")
+    )
+    column.add_child(leave_request)
+    var leave_status := Button.new()
+    leave_status.text = "تحديث حالة الإجازة"
+    leave_status.pressed.connect(func(): _guard_request_status("حالة الإجازة", ApiClient.fetch_faction_leave_status()))
+    column.add_child(leave_status)
+    var pending_leaves := Button.new()
+    pending_leaves.text = "طلبات الإجازة المعلقة للقيادة"
+    pending_leaves.pressed.connect(func(): _guard_request_status("طلبات الإجازة", ApiClient.fetch_pending_faction_leaves()))
+    column.add_child(pending_leaves)
     var roster_button := Button.new()
     roster_button.text = "سجل أعضاء الحرس والتعيينات"
     roster_button.pressed.connect(func():

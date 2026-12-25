@@ -22,7 +22,7 @@
 ## حالة الاقتصاد
 
 - العملة الأساسية الموحدة: USD (الدولار).
-- الذهب: غير منفذ بعد كمحفظة مستقلة ذات رصيد وسجل معاملات.
+- الذهب: محفظة مستقلة خادمية مع سجل معاملات، وتوزيع جوائز السباق يتطلب اعتماداً إدارياً.
 
 ## موانع الإطلاق
 
@@ -40,6 +40,7 @@
 |---|---|
 | asset_inventory | PASS (repository file inventory only; no visual quality claim) |
 | backend_full_suite | NOT VERIFIED in this audit |
+| gold_wallet | PASS |
 | godot_import_and_runtime | NOT RUN in this audit |
 | android_apk_and_device | NOT RUN in this audit |
 | multiplayer_load_and_authority | NOT VERIFIED in this audit |
