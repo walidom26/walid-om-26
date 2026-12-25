@@ -34,3 +34,11 @@ assert dispatch.count('"v27_faction_tasks":') == 1
 print("PASS: API result dispatch has no duplicate keys or shadowed handlers")
 print("PASS: faction roster opens the correct leadership/army view")
 print("PASS: faction vehicle return clears the local vehicle and refreshes the fleet")
+
+
+# V27 faction facilities endpoint must be registered exactly once; duplicate FastAPI
+# decorators silently shadow the intended handler and make the API surface ambiguous.
+v27_source = (ROOT / "backend/app/factions_v27.py").read_text(encoding="utf-8")
+assert v27_source.count('@app.get("/v27/factions/facilities")') == 1, \
+    "V27 faction facilities route is registered more than once"
+print("PASS: V27 faction facilities route is registered exactly once")
