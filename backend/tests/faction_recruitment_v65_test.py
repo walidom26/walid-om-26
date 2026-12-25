@@ -100,6 +100,10 @@ def run_faction_lifecycle(faction_id: str):
     assert passed.json()["status"] == "joined"
     assert passed.json()["rank"] == 1
     assert "faction.radio" in passed.json()["permissions"]
+    applicant_status = client.get("/factions/recruitment/me", headers=auth(candidate_token))
+    assert applicant_status.status_code == 200
+    assert applicant_status.json()["application"]["status"] == "joined"
+    assert applicant_status.json()["application"]["uniform"]["rank"] == 1
 
     with SessionLocal() as db:
         membership = db.get(FactionMembership, candidate_id)
