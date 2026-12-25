@@ -2090,6 +2090,19 @@ func exit_gang_hq(body: Node3D, hq_no: int = -1, room_no: int = -1, revoke_serve
 		if is_instance_valid(dashboard) and dashboard.has_method("close_hq"):
 			dashboard.call("close_hq", false)
 		return
+	# If the room scene was unloaded or corrupted, do not strand the player
+	# after revoking the server lease. Use the known HQ entrance fallback.
+	push_warning("[GangHQ] Room node unavailable; using HQ exit fallback.")
+	if _gang_target_tween != null and _gang_target_tween.is_running():
+		_gang_target_tween.kill()
+	body.set_meta("gang_safe_zone", false)
+	body.set_meta("gang_hq_no", -1)
+	body.set_meta("gang_room_no", -1)
+	body.global_position = _gang_hq_exit_spawns.get(str(hq_no), body.global_position)
+	body.velocity = Vector3.ZERO
+	var fallback_dashboard := get_tree().get_first_node_in_group("gang_hq_dashboard")
+	if is_instance_valid(fallback_dashboard) and fallback_dashboard.has_method("close_hq"):
+		fallback_dashboard.call("close_hq", false)
 
 
 func _create_gang_hq_entry_trigger(hq: Node3D, venue_id: String, hq_position: Vector3) -> void:
