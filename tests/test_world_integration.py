@@ -73,6 +73,8 @@ class WorldIntegrationTests(unittest.TestCase):
         main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
         self.assertIn('"faction_recruitment"', main)
         self.assertIn('"الانضمام إلى " + faction_name', main)
+        self.assertIn('GameCore.profile["rank"] = permission_rank', main)
+        self.assertIn('GameCore.profile["faction_rank"] = permission_rank', main)
     def test_world_ambience_is_attached_to_the_live_main_scene(self):
         main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
         scene = (ROOT / "scenes/main.tscn").read_text(encoding="utf-8")
