@@ -6530,11 +6530,12 @@ _v64_progression = register_v64(app, {
     "db_dep": db_dep,
 })
 
-# V65: server-authoritative four-faction recruitment, voice interview permissions and rank-one onboarding.
+# V65: server-authoritative staged four-faction recruitment, voice interviews and public rank-zero onboarding.
 from app.faction_recruitment_v65 import register_v65
 register_v65(app, {
     "Base": Base, "engine": engine, "Account": Account, "Profile": Profile,
-    "FactionMembership": FactionMembership, "GuardPermanentExclusion": GuardPermanentExclusion,
+    "FactionMembership": FactionMembership, "FactionActionLog": FactionActionLog,
+    "GuardPermanentExclusion": GuardPermanentExclusion,
     "CharacterAppearance": CharacterAppearance, "current_account": current_account,
     "db_dep": db_dep, "live_world": live_world,
     "livekit_access_token": livekit_access_token,
