@@ -28,7 +28,7 @@ func _ready() -> void:
     _build_ui()
     _refresh_leadership_visibility()
     _refresh_timer = Timer.new()
-    _refresh_timer.wait_time = 3.0
+    _refresh_timer.wait_time = 5.0
     _refresh_timer.timeout.connect(_refresh_while_open)
     add_child(_refresh_timer)
     _refresh_timer.start()
