@@ -5421,12 +5421,11 @@ func _show_police_duty_actions() -> void:
     var leave_reason := LineEdit.new()
     leave_reason.placeholder_text = "سبب الإجازة (5 أحرف على الأقل)"
     column.add_child(leave_reason)
-    var leave_duration := SpinBox.new()
-    leave_duration.min_value = 1
-    leave_duration.max_value = 336
-    leave_duration.step = 1
-    leave_duration.value = 24
-    leave_duration.suffix = " ساعة"
+    var leave_duration := OptionButton.new()
+    leave_duration.add_item("12 ساعة", 12)
+    leave_duration.add_item("24 ساعة", 24)
+    leave_duration.add_item("3 أيام", 72)
+    leave_duration.select(1)
     column.add_child(leave_duration)
     var request_leave_button := Button.new()
     request_leave_button.text = "إرسال طلب إجازة للقيادة"
@@ -5434,8 +5433,13 @@ func _show_police_duty_actions() -> void:
         if ApiClient.access_token.is_empty():
             _set_status("طلب الإجازة يتطلب اتصالاً بحسابك.")
             return
-        var request_error: Error = ApiClient.request_faction_leave(leave_reason.text, int(leave_duration.value))
-        if request_error != OK: _set_status("تعذر إرسال طلب الإجازة: " + str(request_error))
+        if leave_reason.text.strip_edges().length() < 5:
+            _set_status("اكتب سبباً واضحاً لا يقل عن 5 أحرف.")
+            return
+        var request_error: Error = ApiClient.request_faction_leave(leave_reason.text.strip_edges(), leave_duration.get_selected_id())
+        if request_error != OK:
+            _set_status("تعذر إرسال طلب الإجازة: " + str(request_error))
+            return
         window.queue_free()
     )
     column.add_child(request_leave_button)
