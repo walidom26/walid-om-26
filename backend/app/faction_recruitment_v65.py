@@ -277,7 +277,7 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
             row.updated_at = now
         else:
             row = FactionRecruitment(account_id=account.id, faction_id=faction_id,
-                status="trainee", tour_progress_json="[]", outfit_key=f"{faction_id}:training:trainee",
+                status="ready_for_interview", tour_progress_json="[]", outfit_key=f"{faction_id}:training:trainee",
                 created_at=now, updated_at=now)
             db.add(row)
         appearance = db.get(CharacterAppearance, account.id)
