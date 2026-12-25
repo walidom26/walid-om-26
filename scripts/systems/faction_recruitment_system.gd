@@ -63,7 +63,7 @@ func update_local_position(world_position: Vector3, interior_role: String, _delt
     var faction_id := str(ROLE_TO_FACTION.get(interior_role, ""))
     available_faction = ""
     can_sign_here = false
-    if faction_id.is_empty() or faction_id not in FACTIONS or not application.is_empty():
+    if faction_id.is_empty() or faction_id not in FACTIONS or (not application.is_empty() and str(application.get("status", "")) != "rejected"):
         return
     var points: Array = faction_config.get("factions", {}).get(faction_id, {}).get("checkpoints", [])
     for point in points:
