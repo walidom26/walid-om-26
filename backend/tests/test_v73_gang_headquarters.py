@@ -50,10 +50,6 @@ def test_training_and_activity_rewards_are_server_timed_and_single_claim():
         backdated = int(time.time()) - 600
         db.execute(__import__("sqlalchemy").text("""UPDATE v73_gang_training
             SET started_at=:t WHERE id=:i"""), {"i": tid, "t": backdated})
-        db.execute(__import__("sqlalchemy").text("""UPDATE v85_gang_hq_sessions
-            SET issued_at=:issued,expires_at=:expires
-            WHERE account_id=:a AND status='active'"""),
-            {"a": account_id, "issued": backdated - 1, "expires": int(time.time()) + 600})
         db.commit()
     done = client.post(f"/v73/gangs/training/{tid}/complete", headers=headers)
     assert done.status_code == 200 and done.json()["influence_earned"] == 10
@@ -292,12 +288,6 @@ def test_training_run_cannot_cross_hq_visits_or_block_a_fresh_attempt():
     first = client.post("/v73/gangs/training/start", headers=headers)
     assert first.status_code == 200, first.text
     old_training_id = first.json()["training_id"]
-
-    with SessionLocal() as db:
-        db.execute(__import__("sqlalchemy").text("""UPDATE v73_gang_training
-            SET started_at=:t WHERE id=:i"""),
-            {"i": old_training_id, "t": int(time.time()) - 60})
-        db.commit()
 
     second_entry = client.post("/v73/gangs/hq/enter", headers=headers)
     assert second_entry.status_code == 200, second_entry.text
