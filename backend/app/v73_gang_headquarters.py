@@ -6,7 +6,7 @@ import math
 from datetime import datetime, timezone
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 from sqlalchemy.exc import IntegrityError
 from app.v78_gang_war_scoring import record_verified_activity
 
@@ -95,6 +95,7 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
         f"""CREATE TABLE IF NOT EXISTS v73_gang_training (
             id {id_column}, gang_id INTEGER NOT NULL,
             account_id INTEGER NOT NULL, started_at INTEGER NOT NULL,
+            hq_session_id INTEGER NOT NULL DEFAULT 0,
             completed_at INTEGER, score INTEGER NOT NULL DEFAULT 0,
             reward_claimed INTEGER NOT NULL DEFAULT 0)""",
         f"""CREATE TABLE IF NOT EXISTS v73_gang_activities (
@@ -122,6 +123,11 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
     with engine.begin() as conn:
         for statement in statements:
             conn.execute(text(statement))
+    with engine.begin() as conn:
+        training_columns = {column["name"] for column in inspect(conn).get_columns("v73_gang_training")}
+        if "hq_session_id" not in training_columns:
+            conn.execute(text("""ALTER TABLE v73_gang_training
+                ADD COLUMN hq_session_id INTEGER NOT NULL DEFAULT 0"""))
     with engine.begin() as conn:
         conn.execute(text("""CREATE UNIQUE INDEX IF NOT EXISTS uq_v73_active_training
             ON v73_gang_training(account_id) WHERE completed_at IS NULL"""))
@@ -277,8 +283,8 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
     def v73_training_start(account=Depends(current_account), db=Depends(db_dep)):
         gang = require_gang(db, account.id)
         hq_session = require_hq_training_session(db, gang, account.id)
-        active = one(db, "SELECT id,started_at FROM v73_gang_training WHERE account_id=:a AND completed_at IS NULL", a=account.id)
-        if active and int(active["started_at"]) < int(hq_session["issued_at"]):
+        active = one(db, "SELECT id,started_at,hq_session_id FROM v73_gang_training WHERE account_id=:a AND completed_at IS NULL", a=account.id)
+        if active and int(active["hq_session_id"]) != int(hq_session["id"]):
             # A training run cannot be carried across HQ visits. Mark the
             # abandoned run as zero-score so it cannot block a fresh attempt.
             db.execute(text("""UPDATE v73_gang_training
@@ -289,8 +295,10 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
         if active:
             raise HTTPException(409, "Training session already active")
         try:
-            result = db.execute(text("""INSERT INTO v73_gang_training(gang_id,account_id,started_at)
-                VALUES(:g,:a,:t) RETURNING id"""), {"g": gang["gang_id"], "a": account.id, "t": int(time.time())}).first()
+            result = db.execute(text("""INSERT INTO v73_gang_training(gang_id,account_id,started_at,hq_session_id)
+                VALUES(:g,:a,:t,:session) RETURNING id"""),
+                {"g": gang["gang_id"], "a": account.id, "t": int(time.time()),
+                 "session": int(hq_session["id"])}).first()
             db.commit()
         except IntegrityError:
             db.rollback()
@@ -307,7 +315,7 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
                   i=training_id, g=gang["gang_id"], a=account.id)
         if not run:
             raise HTTPException(404, "Training session not found")
-        if int(run["started_at"]) < int(hq_session["issued_at"]):
+        if int(run["hq_session_id"]) != int(hq_session["id"]):
             raise HTTPException(409, "Training belongs to an earlier HQ visit; start a new session")
         if run["completed_at"] is not None:
             raise HTTPException(409, "Training reward already processed")
