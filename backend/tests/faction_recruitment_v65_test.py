@@ -91,11 +91,11 @@ def run_faction_lifecycle(faction_id: str):
 
     denied_interview = client.post("/factions/recruitment/interview/start",
         headers=auth(outsider_token), json={"recruitment_id": recruitment_id})
-    assert denied_interview.status_code == 409, "a second interview cannot start while one is active"
+    assert denied_interview.status_code == 403, "ordinary members cannot conduct faction interviews"
 
     passed = client.post("/factions/recruitment/interview/result",
         headers=auth(leader_token),
-        json={"recruitment_id": recruitment_id, "passed": True, "note": "مقابلة صوتية ناجحة"})
+        json={"recruitment_id": recruitment_id, "passed": True})
     assert passed.status_code == 200, passed.text
     assert passed.json()["status"] == "joined"
     assert passed.json()["rank"] == 1
