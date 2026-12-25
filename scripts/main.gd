@@ -2513,6 +2513,9 @@ func _apply_saved_appearance(data: Dictionary) -> void:
     _refresh_player_uniform()
 
 func _on_recruitment_outfit_changed(uniform: Dictionary) -> void:
+    if uniform.is_empty():
+        _refresh_player_uniform()
+        return
     if not is_instance_valid(player):
         return
     var visual := player.get_node_or_null("CharacterVisual")
