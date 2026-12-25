@@ -2001,7 +2001,13 @@ func activate_gang_room(hq_no: int, room_no: int) -> void:
 		if not is_instance_valid(room):
 			continue
 		var active := int(room.get_meta("hq_no", 0)) == hq_no and int(room.get_meta("room_no", 0)) == room_no
+		var was_active := room.visible
 		room.visible = active
+		_set_gang_room_runtime_enabled(room, active)
+		if was_active and not active:
+			var local_player := get_tree().get_first_node_in_group("local_player")
+			if is_instance_valid(local_player):
+				local_player.set_meta("gang_safe_zone", false)
 		if active:
 			if _gang_target_tween != null and _gang_target_tween.is_running():
 				_gang_target_tween.kill()
@@ -2010,6 +2016,23 @@ func activate_gang_room(hq_no: int, room_no: int) -> void:
 				_gang_target_tween = create_tween().set_loops()
 				_gang_target_tween.tween_property(moving_target, "position:x", 4.0, 2.0).from(-4.0)
 				_gang_target_tween.tween_property(moving_target, "position:x", -4.0, 2.0)
+
+
+func _set_gang_room_runtime_enabled(room: Node, enabled: bool) -> void:
+	# Visibility alone does not disable physics bodies or Area3D monitoring.
+	# Keep inactive private rooms completely out of the physics interaction set.
+	for child in room.get_children():
+		_set_gang_room_node_runtime_enabled(child, enabled)
+
+
+func _set_gang_room_node_runtime_enabled(node: Node, enabled: bool) -> void:
+	if node is CollisionShape3D:
+		node.set_deferred("disabled", not enabled)
+	elif node is Area3D:
+		node.set_deferred("monitoring", enabled)
+		node.set_deferred("monitorable", enabled)
+	for child in node.get_children():
+		_set_gang_room_node_runtime_enabled(child, enabled)
 
 
 func _on_gang_safe_zone_body_entered(body: Node3D) -> void:
@@ -2207,6 +2230,7 @@ func _create_gang_room_interior(anchor: Node3D, hq_no: int, room_no: int, center
 	light.light_energy = 1.7
 	light.omni_range = 24.0
 	room.add_child(light)
+	_set_gang_room_runtime_enabled(room, false)
 
 
 func _gang_room_asset(parent: Node3D, asset_path: String, node_name: String, local_position: Vector3, uniform_scale: float) -> void:
