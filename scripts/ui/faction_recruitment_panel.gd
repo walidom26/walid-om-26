@@ -184,9 +184,10 @@ func _on_outfit_changed(uniform: Dictionary) -> void:
 func _on_voice_state_changed(state: String, message: String) -> void:
     if is_instance_valid(mic_button):
         mic_button.disabled = state not in ["connected", "muted"]
+        _mic_enabled = VoiceInterviewSystem.microphone_enabled
         if state in ["disconnected", "error", "unavailable"]:
             _mic_enabled = false
-            mic_button.text = "فتح الميكروفون"
+        mic_button.text = "كتم الميكروفون" if _mic_enabled else "فتح الميكروفون"
     if is_instance_valid(voice_indicator):
         voice_indicator.text = "الصوت: " + state
     if is_instance_valid(status_label) and not message.is_empty():
