@@ -2005,6 +2005,8 @@ func activate_gang_room(hq_no: int, room_no: int) -> void:
 		room.visible = active
 		_set_gang_room_runtime_enabled(room, active)
 		if was_active and not active:
+			if _gang_target_tween != null and _gang_target_tween.is_running():
+				_gang_target_tween.kill()
 			var local_player := get_tree().get_first_node_in_group("local_player")
 			if is_instance_valid(local_player):
 				local_player.set_meta("gang_safe_zone", false)
