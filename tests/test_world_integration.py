@@ -45,6 +45,14 @@ class WorldIntegrationTests(unittest.TestCase):
         self.assertIn('"animation_state":requested_animation', backend, "server must include the validated emote in broadcast snapshots")
         self.assertIn('requested_animation not in allowed_animation', backend, "server must reject unsupported animation labels")
 
+    def test_interview_voice_tokens_are_bound_to_the_active_recruitment(self):
+        voice = (ROOT / "scripts/systems/voice_interview_system.gd").read_text(encoding="utf-8")
+        api = (ROOT / "scripts/systems/api_client.gd").read_text(encoding="utf-8")
+        backend = (ROOT / "backend/app/faction_recruitment_v65.py").read_text(encoding="utf-8")
+        self.assertIn('"recruitment_id": row.id', backend)
+        self.assertIn('int(payload.get("recruitment_id", 0)) != active_recruitment_id', voice)
+        self.assertIn('fetch_faction_interview_voice_token(recruitment_id: int)', api)
+
     def test_world_ambience_is_attached_to_the_live_main_scene(self):
         main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
         scene = (ROOT / "scenes/main.tscn").read_text(encoding="utf-8")
