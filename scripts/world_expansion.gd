@@ -2084,7 +2084,7 @@ func exit_gang_hq(body: Node3D, hq_no: int = -1, room_no: int = -1, revoke_serve
 		body.set_meta("gang_safe_zone", false)
 		body.set_meta("gang_hq_no", -1)
 		body.set_meta("gang_room_no", -1)
-		body.global_position = _gang_hq_exit_spawns.get(str(hq_no), Vector3.ZERO)
+		body.global_position = _gang_hq_exit_spawns.get(str(hq_no), body.global_position)
 		body.velocity = Vector3.ZERO
 		var dashboard := get_tree().get_first_node_in_group("gang_hq_dashboard")
 		if is_instance_valid(dashboard) and dashboard.has_method("close_hq"):
