@@ -537,6 +537,9 @@ func _on_radio_room_connection_failed(error: String, room: Object) -> void:
         return
     radio_voice_connected = false
     radio_microphone_enabled = false
+    radio_voice_requested = false
+    radio_voice_mode = false
+    _mic_queue.clear()
     _cleanup_remote_audio("radio")
     if _radio_audio_track != null and _radio_audio_track.has_method("mute"):
         _radio_audio_track.call("mute")
