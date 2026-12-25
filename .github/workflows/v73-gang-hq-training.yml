@@ -38,4 +38,4 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt pytest
       - name: Verify HQ-bound training, session binding and reward safety
-        run: python -m pytest -q tests/test_v73_gang_headquarters.py
+        run: python -m pytest -q tests/test_v73_gang_headquarters.py tests/test_v73_gang_hq_exit_routing.py
