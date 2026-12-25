@@ -162,7 +162,7 @@ func _refresh_leadership_visibility() -> void:
 func _show_contract(faction_id: String) -> void:
     _pending_faction_id = faction_id
     var profile: Dictionary = GameCore.profile
-    var display_name := str(profile.get("display_name", "اللاعب"))
+    var display_name := str(profile.get("display_name", profile.get("name", "اللاعب")))
     var faction_name := _faction_name(faction_id)
     contract_dialog.dialog_text = "الاسم: %s\nالفصيل: %s\n\nأوافق على الالتزام بتعليمات الفصيل، وإكمال مهام التدريب، واحترام القوانين، وانتظار المقابلة. الموافقة تسجلك كمتدرب فقط ولا تمنحك عضوية الفصيل أو صلاحياته.\n\nهل تقبل العقد؟" % [display_name, faction_name]
     contract_dialog.get_ok_button().text = "أوافق على العقد"
