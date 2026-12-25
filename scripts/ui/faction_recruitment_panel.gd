@@ -159,6 +159,10 @@ func _refresh_while_open() -> void:
             FactionRecruitmentSystem.refresh_board()
 
 func _sign_selected_faction() -> void:
+    var player_level := int(GameCore.profile.get("level", 1))
+    if player_level <= 10:
+        _on_status_changed("الانضمام متاح ابتداءً من المستوى 11.", true)
+        return
     if not FactionRecruitmentSystem.can_sign_here:
         _on_status_changed("توجه إلى علامة الانضمام عند باب مقر الفصيل أولاً.", true)
         return
