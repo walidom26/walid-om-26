@@ -282,7 +282,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             return
         _open_radio_room(payload)
         return
-    if is_interview_voice and active_recruitment_id <= 0:
+    if is_interview_voice and (active_recruitment_id <= 0 or int(payload.get("recruitment_id", 0)) != active_recruitment_id):
         return
     world_voice_mode = is_world_voice
     if is_world_voice:
