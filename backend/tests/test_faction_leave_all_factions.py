@@ -54,11 +54,11 @@ def test_leave_lifecycle_is_available_and_isolated_for_all_official_factions():
     for index, faction_id in enumerate(factions):
         members[faction_id] = make_character(
             f"leave-{faction_id}-member-{index}@test.invalid",
-            f"Leave{faction_id.title()}Member",
+            f"LeaveMem{index}",
         )
         leaders[faction_id] = make_character(
             f"leave-{faction_id}-leader-{index}@test.invalid",
-            f"Leave{faction_id.title()}Leader",
+            f"LeaveLead{index}",
         )
         add_member(members[faction_id], faction_id, 2)
         add_member(leaders[faction_id], faction_id, 14)
