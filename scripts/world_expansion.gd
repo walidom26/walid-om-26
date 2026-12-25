@@ -1993,7 +1993,14 @@ func _create_gang_room_routing_anchors(hq: Node3D, venue_id: String) -> void:
 
 
 func get_gang_room_spawn(hq_no: int, room_no: int) -> Vector3:
-	return _gang_hq_room_spawns.get("%d:%d" % [hq_no, room_no], Vector3.ZERO)
+	if hq_no < 1 or hq_no > 6 or room_no < 1 or room_no > 6:
+		return Vector3.ZERO
+	# A cached coordinate is not enough: the actual private-room node must
+	# exist before the client is allowed to teleport into that instance.
+	for room in get_tree().get_nodes_in_group("gang_private_room_interior"):
+		if is_instance_valid(room) and int(room.get_meta("hq_no", 0)) == hq_no and int(room.get_meta("room_no", 0)) == room_no:
+			return _gang_hq_room_spawns.get("%d:%d" % [hq_no, room_no], Vector3.ZERO)
+	return Vector3.ZERO
 
 
 func activate_gang_room(hq_no: int, room_no: int) -> void:
