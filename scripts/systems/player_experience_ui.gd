@@ -453,14 +453,13 @@ func _show_auth() -> void:
     advanced.add_child(_server_note)
     _status_line()
 
-func _enter_local_preview() -> void:
-    var local_name := _display_name.text.strip_edges() if is_instance_valid(_display_name) else ""
-    if local_name.length() < 3 or local_name.length() > 24:
-        _message("اكتب اسماً من 3 إلى 24 حرفاً للدخول التجريبي.")
-        return
-    # Explicit offline preview only: no server account or multiplayer claim.
-    GameCore.profile["name"] = local_name
-    GameCore.profile["last_spawn"] = [125.0, 0.15, -11il.text.length() > 254:
+func _validate_login() -> bool:
+    var api_url := ApiClient.api_base_url.strip_edges().to_lower()
+    var local_http := api_url.begins_with("http://127.0.0.1") or api_url.begins_with("http://localhost")
+    if not api_url.begins_with("https://") and not local_http:
+        _message("لأمان كلمة المرور، استخدم API عبر HTTPS. HTTP مسموح فقط إلى localhost للتطوير.")
+        return false
+    if not _email.text.contains("@") or _email.text.length() > 254:
         _message("أدخل بريداً إلكترونياً صالحاً.")
         return false
     if _password.text.length() < 10:
