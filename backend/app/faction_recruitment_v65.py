@@ -263,7 +263,7 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
         rows = db.scalars(select(FactionRecruitment).where(
             FactionRecruitment.faction_id == membership.faction_id,
             FactionRecruitment.status.in_(["trainee_ready", "waiting_interview", "interviewing"])
-        ).order_by(FactionRecruitment.created_at.asc()).limit(100)).all()
+        ).order_by(FactionRecruitment.created_at.asc(), FactionRecruitment.id.asc()).limit(100)).all()
         result = []
         for row in rows:
             profile = db.scalar(select(Profile).where(Profile.account_id == row.account_id))
@@ -288,6 +288,15 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
         ).limit(1))
         if active_interview:
             raise HTTPException(409, "هناك مقابلة أخرى جارية؛ انتظر دورك في قائمة المتدربين.")
+        queue_rows = db.scalars(select(FactionRecruitment).where(
+            FactionRecruitment.faction_id == row.faction_id,
+            FactionRecruitment.status.in_(["trainee_ready", "waiting_interview"]),
+            FactionRecruitment.created_at <= row.created_at
+        ).order_by(FactionRecruitment.created_at.asc(), FactionRecruitment.id.asc())).all()
+        first_online = next((queued for queued in queue_rows
+            if _world_position(queued.account_id) is not None), None)
+        if first_online is not None and first_online.id != row.id:
+            raise HTTPException(409, "انتظر دور المتقدم الأسبق في قائمة المقابلات.")
         interview_point = TOURS[row.faction_id].get("interview")
         if interview_point is None:
             interview_point = TOURS[row.faction_id].get("operations")
