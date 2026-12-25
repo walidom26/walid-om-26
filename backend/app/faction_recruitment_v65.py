@@ -165,7 +165,7 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
         faction = row.faction_id
         membership = db.get(FactionMembership, row.account_id)
         progress = db.scalar(select(FactionTrainingProgress).where(FactionTrainingProgress.recruitment_id == row.id).with_for_update())
-        invite = db.scalar(select(FactionRecruitmentInvite).where(FactionRecruitmentInvite.recruitment_id == row.id))
+        invite = db.scalar(select(FactionRecruitmentInvite).where(FactionRecruitmentInvite.recruitment_id == row.id).with_for_update())
         public_rank = max(0, int(membership.rank) - 1) if membership else 0
         payload = {
             "id": row.id,
@@ -355,7 +355,7 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
         invite = db.scalar(select(FactionRecruitmentInvite).where(FactionRecruitmentInvite.id == data.invite_id).with_for_update())
         if not invite or invite.account_id != account.id or invite.status != "pending":
             raise HTTPException(404, "دعوة الانضمام غير موجودة أو انتهت صلاحيتها.")
-        row = db.get(FactionRecruitment, invite.recruitment_id)
+        row = db.scalar(select(FactionRecruitment).where(FactionRecruitment.id == invite.recruitment_id).with_for_update())
         if not row or row.status != "invite_pending":
             raise HTTPException(409, "طلب الانضمام لم يعد صالحاً.")
         now = int(time.time())
