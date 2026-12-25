@@ -19,6 +19,7 @@ FACTION_LABELS = {
     "army": "الجيش",
     "republican_guard": "الحرس الجمهوري",
 }
+AUTHORITY_RANKS = frozenset({10, 11, 12, 13})
 RANK_ONE_UNITS = {
     "police": "patrol",
     "ems": "ambulance",
@@ -134,7 +135,7 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
         return payload
 
     def _can_interview(db, membership, faction_id: str) -> bool:
-        return bool(membership and membership.faction_id == faction_id and int(membership.rank) in (10, 11, 12, 13))
+        return bool(membership and membership.faction_id == faction_id and int(membership.rank) in AUTHORITY_RANKS)
 
     @app.get("/factions/recruitment/config")
     def recruitment_config():
