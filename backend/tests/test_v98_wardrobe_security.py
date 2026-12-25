@@ -33,7 +33,8 @@ def test_wardrobe_purchase_is_owned_slot_bound_and_account_scoped():
     jacket = next(item for item in catalog.json() if item["id"] == "urban_jacket_04")
     assert jacket["slot"] == "top"
     assert jacket["price"] > 0
-    assert jacket["asset"] == "trenchcoat"\n    assert jacket["visual_type"] == "material_variant"
+    assert jacket["asset"] == "trenchcoat"
+    assert jacket["visual_type"] == "material_variant"
 
     before = client.get("/me", headers=owner_headers)
     assert before.status_code == 200, before.text
