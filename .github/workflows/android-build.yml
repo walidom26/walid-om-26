@@ -2,7 +2,7 @@ name: Build Android APK
 
 on:
   push:
-    branches: [main, master, ai-development, fix/integrated-ci-repair, assets/audio-world-batch-v56]
+    branches: [main, master, ai-development, fix/integrated-ci-repair, assets/audio-world-batch-v56, 'feature/**']
   pull_request:
     branches: [main, master]
   workflow_dispatch:
