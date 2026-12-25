@@ -134,6 +134,11 @@ func open_faction_application(faction_id: String) -> void:
     if not faction_id in FactionRecruitmentSystem.FACTIONS:
         return
     panel.visible = true
+    FactionRecruitmentSystem.refresh()
+    var player_level := int(GameCore.profile.get("level", 1))
+    if player_level <= 10:
+        _on_status_changed("الانضمام متاح ابتداءً من المستوى 11. مستواك الحالي: %d." % player_level, true)
+        return
     for index in range(faction_select.get_item_count()):
         if str(faction_select.get_item_metadata(index)) == faction_id:
             faction_select.select(index)
