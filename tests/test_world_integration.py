@@ -69,6 +69,7 @@ class WorldIntegrationTests(unittest.TestCase):
         self.assertIn('FactionRecruitmentSystem.respond_to_invite(true)', panel)
         polling = panel[panel.index("func _refresh_while_open"):panel.index("func _sign_selected_faction")]
         self.assertIn("ApiClient.fetch_my_faction_recruitment()", polling)
+        self.assertIn('application_status in ["trainee", "trainee_ready", "waiting_interview", "interviewing", "invite_pending"]', polling)
         self.assertNotIn("panel.visible and not ApiClient.access_token.is_empty()", polling)
         main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
         self.assertIn('"faction_recruitment"', main)
