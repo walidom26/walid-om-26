@@ -138,6 +138,10 @@ def run_faction_lifecycle(faction_id: str):
     assert accepted.json()["rank"] == 0
     assert accepted.json()["uniform"]["rank"] == 0
     assert "faction.radio" in accepted.json()["permissions"]
+    access = client.get("/factions/my-access", headers=auth(candidate_token))
+    assert access.status_code == 200 and access.json()["rank"] == 0
+    capabilities = client.get("/factions/capabilities", headers=auth(candidate_token))
+    assert capabilities.status_code == 200 and capabilities.json()["rank"] == 0
 
     with SessionLocal() as db:
         membership = db.get(FactionMembership, candidate_id)
