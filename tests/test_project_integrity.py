@@ -887,3 +887,16 @@ require('item.get("visual_type", "mesh")' in wardrobe_ui and "تنويع لون/
         "wardrobe UI discloses color/material variants instead of implying new mesh silhouettes")
 
 
+
+# Account-only entry: production login must never expose a guest/offline world bypass.
+auth_ui = (ROOT / "scripts/systems/player_experience_ui.gd").read_text(encoding="utf-8")
+require('"تسجيل الدخول"' in auth_ui and '"إنشاء حساب جديد"' in auth_ui,
+        "account login and registration remain available")
+for forbidden_guest_path in [
+    "دخول محلي لتجربة المدينة دون إنترنت",
+    "_enter_local_preview",
+    "اسم مؤقت للتجربة المحلية دون حساب",
+    "GameCore.save_local()",
+]:
+    require(forbidden_guest_path not in auth_ui,
+            f"production account UI has no guest/offline bypass: {forbidden_guest_path}")
