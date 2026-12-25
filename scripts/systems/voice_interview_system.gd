@@ -181,6 +181,8 @@ func set_microphone_enabled(enabled: bool) -> void:
 
 func leave_interview() -> void:
     if world_voice_mode:
+        if microphone_enabled:
+            set_microphone_enabled(false)
         active_recruitment_id = 0
         return
     if microphone_enabled:
