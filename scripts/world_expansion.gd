@@ -1997,6 +1997,7 @@ func get_gang_room_spawn(hq_no: int, room_no: int) -> Vector3:
 
 
 func activate_gang_room(hq_no: int, room_no: int) -> void:
+	var local_player := get_tree().get_first_node_in_group("local_player")
 	for room in get_tree().get_nodes_in_group("gang_private_room_interior"):
 		if not is_instance_valid(room):
 			continue
@@ -2007,11 +2008,9 @@ func activate_gang_room(hq_no: int, room_no: int) -> void:
 		if was_active and not active:
 			if _gang_target_tween != null and _gang_target_tween.is_running():
 				_gang_target_tween.kill()
-			var local_player := get_tree().get_first_node_in_group("local_player")
 			if is_instance_valid(local_player):
 				local_player.set_meta("gang_safe_zone", false)
 		if active:
-			var local_player := get_tree().get_first_node_in_group("local_player")
 			if is_instance_valid(local_player):
 				local_player.set_meta("gang_hq_no", hq_no)
 				local_player.set_meta("gang_room_no", room_no)
