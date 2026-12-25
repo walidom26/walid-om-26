@@ -162,7 +162,7 @@ func _on_recruitment_updated(snapshot: Dictionary) -> void:
     ]
     if status == "interviewing":
         var recruitment_id := int(snapshot.get("id", 0))
-        if recruitment_id > 0 and VoiceInterviewSystem.active_recruitment_id != recruitment_id and not VoiceInterviewSystem.voice_connected:
+        if recruitment_id > 0 and VoiceInterviewSystem.active_recruitment_id != recruitment_id:
             VoiceInterviewSystem.join_interview(recruitment_id)
 
 func _on_board_updated(items: Array) -> void:
