@@ -2105,6 +2105,18 @@ func exit_gang_hq(body: Node3D, hq_no: int = -1, room_no: int = -1, revoke_serve
 		fallback_dashboard.call("close_hq", false)
 
 
+func handle_gang_hq_session_lost() -> void:
+	# The heartbeat handler runs after the server has already expired or
+	# revoked the lease. Reuse the stored room identity and do not send a
+	# second exit request with an invalid/expired token.
+	var local_player := get_tree().get_first_node_in_group("local_player")
+	if not is_instance_valid(local_player):
+		return
+	var hq_no := int(local_player.get_meta("gang_hq_no", -1))
+	var room_no := int(local_player.get_meta("gang_room_no", -1))
+	exit_gang_hq(local_player, hq_no, room_no, false)
+
+
 func _create_gang_hq_entry_trigger(hq: Node3D, venue_id: String, hq_position: Vector3) -> void:
 	_gang_room_asset(hq, "res://assets/models/generated/interiors/security_metal_detector.glb", "GangHQMetalDetector", Vector3(0.0,0.0,17.0), 0.9)
 	_gang_room_asset(hq, "res://assets/models/generated/interiors/security_turnstile.glb", "GangHQAccessTurnstile", Vector3(2.2,0.0,17.0), 0.85)
