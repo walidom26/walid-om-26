@@ -232,7 +232,7 @@ func _build_ui() -> void:
 		["المتجر: زي العصابة", "store_outfit"],
 		["شراء الذخيرة", "store_ammo"],
 		["بدء التدريب", "training_start"],
-		["اعتماد الحضور", "training_complete"],
+		["إنهاء الجلسة (نقاط حضور)", "training_complete"],
 		["منطقة الموارد", "activity_resources"],
 		["منطقة التهريب", "activity_smuggling"],
 		["المنطقة الصناعية", "activity_industrial"],
@@ -833,10 +833,10 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 			_status.text = "تم تحديث رتبة العضو وفق صلاحيات القيادة."
 		"v73_gang_training_start":
 			_training_id = int(payload.get("training_id", payload.get("id", 0)))
-			_status.text = "بدأ التدريب. بعد إكمال التمرين اضغط اعتماد التدريب."
+			_status.text = "بدأت جلسة الحضور في المقر. بعد مرور 30 ثانية يمكنك إنهاؤها؛ هذه مكافأة حضور وليست تقييماً لدقة التصويب."
 		"v73_gang_training_complete":
 			_training_id = 0
-			_status.text = "اكتملت جلسة التدريب وتم اعتماد مكافأتها."
+			_status.text = "اكتملت جلسة الحضور وتم اعتماد نقاطها. تقييم التصويب الفعلي يحتاج ربط أحداث إصابة موثوقة من محرك اللعبة."
 		"v73_gang_activity_start":
 			_activity_pending = false
 			_activity_id = int(payload.get("activity_id", payload.get("id", 0)))
