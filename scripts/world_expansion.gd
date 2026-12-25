@@ -2022,27 +2022,29 @@ func _on_gang_safe_zone_body_exited(body: Node3D) -> void:
 		body.set_meta("gang_safe_zone", false)
 
 
-func _on_gang_room_exit_body_entered(body: Node3D, hq_no: int) -> void:
+func _on_gang_room_exit_body_entered(body: Node3D, hq_no: int, room_no: int) -> void:
 	if body.is_in_group("local_player"):
-		exit_gang_hq(body)
+		exit_gang_hq(body, hq_no, room_no)
 
 
-func exit_gang_hq(body: Node3D) -> void:
+func exit_gang_hq(body: Node3D, hq_no: int, room_no: int) -> void:
+	# Resolve the exact server-assigned room. A proximity search can match a
+	# neighbouring room because private room anchors are spaced 48m apart.
 	for room in get_tree().get_nodes_in_group("gang_private_room_interior"):
 		if not is_instance_valid(room):
 			continue
-		if body.global_position.distance_to(room.global_position) <= 40.0:
-			room.visible = false
-			if _gang_target_tween != null and _gang_target_tween.is_running():
-				_gang_target_tween.kill()
-			body.set_meta("gang_safe_zone", false)
-			var hq_no := int(room.get_meta("hq_no", 0))
-			body.global_position = _gang_hq_exit_spawns.get(str(hq_no), Vector3.ZERO)
-			body.velocity = Vector3.ZERO
-			var dashboard := get_tree().get_first_node_in_group("gang_hq_dashboard")
-			if is_instance_valid(dashboard) and dashboard.has_method("close_hq"):
-				dashboard.call("close_hq")
-			return
+		if int(room.get_meta("hq_no", 0)) != hq_no or int(room.get_meta("room_no", 0)) != room_no:
+			continue
+		room.visible = false
+		if _gang_target_tween != null and _gang_target_tween.is_running():
+			_gang_target_tween.kill()
+		body.set_meta("gang_safe_zone", false)
+		body.global_position = _gang_hq_exit_spawns.get(str(hq_no), Vector3.ZERO)
+		body.velocity = Vector3.ZERO
+		var dashboard := get_tree().get_first_node_in_group("gang_hq_dashboard")
+		if is_instance_valid(dashboard) and dashboard.has_method("close_hq"):
+			dashboard.call("close_hq")
+		return
 
 
 func _create_gang_hq_entry_trigger(hq: Node3D, venue_id: String, hq_position: Vector3) -> void:
@@ -2180,7 +2182,7 @@ func _create_gang_room_interior(anchor: Node3D, hq_no: int, room_no: int, center
 	exit_box.size = Vector3(4.0, 2.5, 1.5)
 	exit_shape.shape = exit_box
 	exit_area.add_child(exit_shape)
-	exit_area.body_entered.connect(_on_gang_room_exit_body_entered.bind(hq_no))
+	exit_area.body_entered.connect(_on_gang_room_exit_body_entered.bind(hq_no, room_no))
 	room.add_child(exit_area)
 	var exit_label := Label3D.new()
 	exit_label.text = "خروج"
