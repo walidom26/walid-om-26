@@ -15,6 +15,7 @@ var voice_indicator: Label
 var _voice_connected := false
 var _mic_enabled := false
 var _pending_join_faction := ""
+var _refresh_timer: Timer
 
 func _ready() -> void:
     layer = 44
@@ -26,6 +27,11 @@ func _ready() -> void:
     VoiceInterviewSystem.voice_state_changed.connect(_on_voice_state_changed)
     VoiceInterviewSystem.speaking_changed.connect(_on_speaking_changed)
     _build_ui()
+    _refresh_timer = Timer.new()
+    _refresh_timer.wait_time = 3.0
+    _refresh_timer.timeout.connect(_refresh_while_waiting)
+    add_child(_refresh_timer)
+    _refresh_timer.start()
     if not ApiClient.access_token.is_empty():
         FactionRecruitmentSystem.refresh()
 
@@ -94,7 +100,6 @@ func _build_ui() -> void:
     column.add_child(candidate_select)
 
     _add_button(column, "بدء المقابلة الصوتية (المقابِل)", _start_interview)
-    _add_button(column, "الانضمام إلى مقابلة نشطة (المتقدم)", _join_active_interview)
 
     mic_button = Button.new()
     mic_button.text = "فتح الميكروفون"
@@ -116,7 +121,7 @@ func _build_ui() -> void:
     _add_button(column, "مغادرة غرفة المقابلة", func(): VoiceInterviewSystem.leave_interview())
 
     status_label = Label.new()
-    status_label.text = "المقابلة الصوتية لا تستخدم أسئلة آلية."
+    status_label.text = "مقابلة مباشرة بين لاعبين: المسؤول يسأل والمتقدم يجيب بصوته بحرية."
     status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     column.add_child(status_label)
 
@@ -131,6 +136,10 @@ func _add_button(parent: VBoxContainer, caption: String, callback: Callable) -> 
 func _toggle_panel() -> void:
     panel.visible = not panel.visible
     if panel.visible:
+        FactionRecruitmentSystem.refresh()
+
+func _refresh_while_waiting() -> void:
+    if is_instance_valid(panel) and panel.visible and not ApiClient.access_token.is_empty():
         FactionRecruitmentSystem.refresh()
 
 func _prepare_sign_selected_faction() -> void:
