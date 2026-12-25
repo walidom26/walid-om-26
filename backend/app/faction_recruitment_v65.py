@@ -310,39 +310,21 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
         return {"success": True, **_payload(row, db), "room": row.interview_room,
                 "voice_ready": bool(configured_livekit_public_url())}
 
-    @app.post("/factions/recruitment/voice-token")
-    def recruitment_voice_token(data: RecruitmentActionIn, account=Depends(current_account), db=Depends(db_dep)):
-        row = db.get(FactionRecruitment, data.recruitment_id)
-        if not row or row.status != "interviewing" or not row.interview_room:
-            raise HTTPException(409, "لا توجد مقابلة صوتية نشطة.")
-        if account.id not in (row.account_id, row.interviewer_id):
-            raise HTTPException(403, "هذه القناة الصوتية خاصة بالمتقدم والمقابِل المعيّن فقط.")
-        public_url = configured_livekit_public_url()
-        if not public_url:
-            raise HTTPException(503, "خدمة LiveKit غير مهيأة على الخادم؛ لم يتم فتح قناة صوتية وهمية.")
-        token = livekit_access_token(account.id, row.interview_room)
-        row.voice_token_issued_at = int(time.time())
-        participants = json.loads(row.voice_participants_json or "[]")
-        if account.id not in participants:
-            participants.append(account.id)
-        row.voice_participants_json = json.dumps(participants)
-        db.commit()
-        return {"token": token, "room": row.interview_room, "url": public_url,
-            "recruitment_id": row.id, "transport": "WebRTC", "expires_in": 3600, "voice_provider": "LiveKit"}
-
     @app.post("/factions/recruitment/interview/result")
     def recruitment_interview_result(data: InterviewResultIn, account=Depends(current_account), db=Depends(db_dep)):
         row = db.get(FactionRecruitment, data.recruitment_id)
         if not row or row.status != "interviewing" or row.interviewer_id != account.id:
             raise HTTPException(403, "نتيجة المقابلة من صلاحية المقابِل المعيّن فقط.")
-        token_participants = set(json.loads(row.voice_participants_json or "[]"))
-        if row.account_id not in token_participants or row.interviewer_id not in token_participants:
-            raise HTTPException(409, "يجب أن ينضم المتقدم والمقابِل إلى قناة الصوت قبل تسجيل النتيجة.")
-        active_audio = _livekit_active_audio_identities(row.interview_room, list(token_participants))
-        if not active_audio.get(str(row.account_id), False) or not active_audio.get(str(row.interviewer_id), False):
-            raise HTTPException(409, "يجب أن يكون المتقدم والمقابِل متصلين، مع نشر ميكروفون المقابلة وفتحه فعلياً في LiveKit، قبل اعتماد النتيجة.")
-        if row.voice_token_issued_at <= 0 or int(time.time()) - row.voice_token_issued_at < 20:
-            raise HTTPException(409, "يجب إتمام مدة المقابلة الصوتية قبل تسجيل النتيجة.")
+        membership = _membership(db, account.id)
+        if not _can_interview(db, membership, row.faction_id):
+            raise HTTPException(403, "هذه الصلاحية لمسؤولي الفصيل فقط.")
+        interview_point = TOURS[row.faction_id].get("interview")
+        if interview_point is None:
+            interview_point = TOURS[row.faction_id].get("operations")
+        if interview_point is None:
+            interview_point = TOURS[row.faction_id].get("reception", TOURS[row.faction_id].get("gate"))
+        if not interview_point or not _near(account.id, interview_point) or not _near(row.account_id, interview_point):
+            raise HTTPException(409, "يجب أن يكون المسؤول والمتقدم حاضرين معاً في مقر الفصيل.")
         row.interview_note = ""
         row.updated_at = int(time.time())
         if data.passed:
