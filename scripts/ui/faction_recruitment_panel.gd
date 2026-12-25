@@ -71,13 +71,14 @@ func _build_ui() -> void:
     column.add_child(faction_select)
     _add_button(column, "التقدم للفصيل من مقرّه", _sign_selected_faction)
 
-    candidate_select = OptionButton.new()
-    candidate_select.add_item("المتقدمون للمقابلة")
-    candidate_select.set_item_metadata(0, 0)
-    candidate_select.item_selected.connect(_on_candidate_selected)
-    column.add_child(candidate_select)
-    _add_button(column, "تحديث المتقدمين", FactionRecruitmentSystem.refresh_board)
-    _add_button(column, "بدء المقابلة", _start_interview)
+    if _can_interview_locally():
+        candidate_select = OptionButton.new()
+        candidate_select.add_item("المتقدمون للمقابلة")
+        candidate_select.set_item_metadata(0, 0)
+        candidate_select.item_selected.connect(_on_candidate_selected)
+        column.add_child(candidate_select)
+        _add_button(column, "تحديث المتقدمين", FactionRecruitmentSystem.refresh_board)
+        _add_button(column, "بدء المقابلة", _start_interview)
 
     mic_button = Button.new()
     mic_button.text = "فتح الميكروفون"
@@ -89,8 +90,9 @@ func _build_ui() -> void:
     voice_indicator.text = "الصوت: غير متصل"
     column.add_child(voice_indicator)
 
-    _add_button(column, "قبول المتقدم", func(): _submit_result(true))
-    _add_button(column, "رفض المتقدم", func(): _submit_result(false))
+    if _can_interview_locally():
+        _add_button(column, "قبول المتقدم", func(): _submit_result(true))
+        _add_button(column, "رفض المتقدم", func(): _submit_result(false))
     _add_button(column, "إنهاء المقابلة", VoiceInterviewSystem.leave_interview)
 
     status_label = Label.new()
@@ -110,6 +112,8 @@ func _toggle_panel() -> void:
     panel.visible = not panel.visible
     if panel.visible:
         FactionRecruitmentSystem.refresh()
+        if _can_interview_locally():
+            FactionRecruitmentSystem.refresh_board()
 
 func _refresh_while_open() -> void:
     if is_instance_valid(panel) and panel.visible and not ApiClient.access_token.is_empty():
@@ -119,8 +123,12 @@ func _sign_selected_faction() -> void:
     var faction_id := str(faction_select.get_item_metadata(faction_select.selected))
     FactionRecruitmentSystem.sign_up(faction_id)
 
+func _can_interview_locally() -> bool:
+    var rank := int(GameCore.profile.get("rank", GameCore.profile.get("faction_rank", 0)))
+    return rank >= 10 and rank <= 13
+
 func _selected_id() -> int:
-    if candidate_select.selected < 0:
+    if not is_instance_valid(candidate_select) or candidate_select.selected < 0:
         return 0
     return int(candidate_select.get_item_metadata(candidate_select.selected))
 
