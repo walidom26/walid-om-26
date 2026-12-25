@@ -5,6 +5,7 @@ on:
     paths:
       - "backend/app/main.py"
       - "backend/tests/test_faction_leave_workflow.py"
+      - "backend/tests/test_faction_leave_all_factions.py"
       - "backend/requirements-dev.txt"
       - ".github/workflows/faction-leave-integrity.yml"
   push:
@@ -35,10 +36,12 @@ jobs:
           cache-dependency-path: backend/requirements-dev.txt
       - name: Install backend test dependencies
         run: python -m pip install -r backend/requirements-dev.txt
-      - name: Run faction leave lifecycle integration test
+      - name: Run faction leave lifecycle integration tests
         working-directory: backend
         env:
           PYTHONPATH: .
           APP_ENV: test
           JWT_SECRET: test-only-faction-leave-secret-0000000000000000
-        run: python tests/test_faction_leave_workflow.py
+        run: |
+          python tests/test_faction_leave_workflow.py
+          python -m pytest -q tests/test_faction_leave_all_factions.py
