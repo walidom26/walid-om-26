@@ -2742,6 +2742,8 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                 GameCore.profile.leave_ends_at = 0
             var permission_faction := str(payload.get("faction", "")).to_lower() if bool(payload.get("member", false)) else "civilian"
             var permission_rank := maxi(0, int(payload.get("rank", 1)) - 1) if bool(payload.get("member", false)) else 0
+            GameCore.profile["rank"] = permission_rank
+            GameCore.profile["faction_rank"] = permission_rank
             PermissionManager.apply_server_profile({"faction_id":permission_faction,"rank":permission_rank})
             _refresh_player_uniform()
         "v27_faction_roster":
