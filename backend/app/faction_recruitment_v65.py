@@ -238,11 +238,7 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
     def _can_interview(db, membership, faction_id: str) -> bool:
         if not membership or membership.faction_id != faction_id:
             return False
-        return int(membership.rank) in (12, 13, 14) or db.scalar(select(FactionInterviewer.id).where(
-            FactionInterviewer.faction_id == faction_id,
-            FactionInterviewer.account_id == membership.account_id,
-            FactionInterviewer.active == True,
-        ).limit(1)) is not None
+        return int(membership.rank) in (12, 13, 14)
 
     @app.get("/factions/recruitment/config")
     def recruitment_config():
@@ -272,7 +268,7 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
             raise HTTPException(409, "لديك طلب توظيف نشط بالفعل.")
         now = int(time.time())
         if row:
-            row.faction_id, row.status, row.tour_progress_json = faction_id, "trainee", "[]"
+            row.faction_id, row.status, row.tour_progress_json = faction_id, "ready_for_interview", "[]"
             row.interviewer_id, row.interview_room = None, ""
             row.interview_started_at, row.voice_token_issued_at = 0, 0
             row.voice_participants_json = "[]"
@@ -329,7 +325,7 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
             raise HTTPException(403, "لوحة المتقدمين مخصصة للقيادة ولجنة المقابلات المعينة.")
         rows = db.scalars(select(FactionRecruitment).where(
             FactionRecruitment.faction_id == membership.faction_id,
-            FactionRecruitment.status.in_(["ready_for_interview", "interviewing", "passed_voice_interview", "invited"])
+            FactionRecruitment.status.in_(["ready_for_interview", "interviewing"])
         ).order_by(FactionRecruitment.created_at.asc()).limit(100)).all()
         result = []
         for row in rows:
@@ -419,14 +415,38 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
             raise HTTPException(409, "يجب أن يكون المتقدم والمقابِل متصلين، مع نشر ميكروفون المقابلة وفتحه فعلياً في LiveKit، قبل اعتماد النتيجة.")
         if row.voice_token_issued_at <= 0 or int(time.time()) - row.voice_token_issued_at < 20:
             raise HTTPException(409, "يجب إتمام مدة المقابلة الصوتية قبل تسجيل النتيجة.")
-        row.status = "passed_voice_interview" if data.passed else "ready_for_interview"
-        row.interview_note = data.note.strip()
+        row.interview_note = ""
         row.updated_at = int(time.time())
-        if not data.passed:
-            row.interviewer_id = None
-            row.interview_room = ""
-            row.voice_token_issued_at = 0
+        if data.passed:
+            if db.get(FactionMembership, row.account_id):
+                raise HTTPException(409, "المتقدم عضو بالفعل في فصيل.")
+            if row.faction_id == "republican_guard" and db.get(GuardPermanentExclusion, row.account_id):
+                raise HTTPException(403, "الإقصاء الدائم يمنع الانضمام إلى الحرس الجمهوري.")
+            membership = FactionMembership(account_id=row.account_id, faction_id=row.faction_id, rank=1, on_duty=True)
+            db.add(membership)
+            profile = db.scalar(select(Profile).where(Profile.account_id == row.account_id))
+            if profile:
+                profile.faction = row.faction_id
+            appearance = db.get(CharacterAppearance, row.account_id)
+            if appearance is None:
+                appearance = CharacterAppearance(account_id=row.account_id)
+                db.add(appearance)
+            appearance.outfit_json = json.dumps({"top": f"{row.faction_id}_rank1_top",
+                "bottom": f"{row.faction_id}_rank1_bottom", "shoes": f"{row.faction_id}_service_boots",
+                "accessory": f"{row.faction_id}_rank1_badge"}, ensure_ascii=False)
+            row.status = "joined"
+            row.outfit_key = f"{row.faction_id}:rank_1:{RANK_ONE_UNITS[row.faction_id]}"
+        else:
+            row.status = "rejected"
+        row.interviewer_id = None
+        row.interview_room = ""
+        row.voice_token_issued_at = 0
+        row.voice_participants_json = "[]"
         db.commit()
+        if data.passed:
+            return {"success": True, "status": "joined", "faction_id": row.faction_id,
+                "rank": 1, "outfit_key": row.outfit_key, "uniform": _uniform(row.faction_id, False),
+                "permissions": [f"{row.faction_id}.base_access", "faction.radio", "faction.tasks", "faction.vehicle_rank1"]}
         return {"success": True, **_payload(row, db)}
 
     @app.post("/factions/recruitment/invite")
