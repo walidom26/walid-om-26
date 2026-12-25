@@ -2753,6 +2753,8 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             if pending_faction_command_panel:
                 pending_faction_command_panel = false
                 _show_faction_command_panel(payload)
+            else:
+                _show_army_roster(payload)
         "v40_faction_appoint":
             _set_status("تم حفظ التعيين في سجل الفصيل من الخادم. جارٍ تحديث القائمة...")
             pending_faction_command_panel = true
@@ -2864,7 +2866,6 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             _refresh_player_uniform()
             _online_feedback("حالة الدوام: " + ("نشط" if bool(payload.get("on_duty", false)) else "منتهٍ") + " | مدة الحضور: " + str(int(payload.get("elapsed_seconds", 0))) + " ثانية.")
         "v27_faction_tasks": _show_police_task_board(payload)
-        "v27_faction_tasks": _show_police_task_board(payload)
         "v27_faction_task_claim":
             _online_feedback("تم حجز المهمة على الخادم. بعد تنفيذ RP سجّل تقريرها من واجهة المهام.")
             ApiClient.fetch_v27_faction_tasks()
@@ -2873,9 +2874,9 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             ApiClient.fetch_v27_faction_tasks()
         "v27_faction_fleet": _show_police_fleet(payload)
         "v27_faction_vehicle_return":
+            _clear_faction_vehicle_after_server_return()
             _online_feedback("تم تسجيل إرجاع مركبة الفصيل وإقفال عهدتها على الخادم.")
             ApiClient.fetch_v27_faction_fleet()
-        "v27_faction_roster": _show_army_roster(payload)
         "v27_faction_rank_update":
             _online_feedback("تم تحديث رتبة العضو بعد تحقق صلاحية القيادة.")
             ApiClient.fetch_v27_faction_roster()
@@ -3139,9 +3140,6 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                 vehicle.global_rotation.y = player.global_rotation.y
                 vehicle.set("drive_enabled", false)
             _online_feedback("تم تسليم " + v27_model_id + " بعهدة V27 للفصيل. اقترب منها واضغط دخول/خروج.")
-        "v27_faction_vehicle_return":
-            _clear_faction_vehicle_after_server_return()
-            _online_feedback("تم تسجيل إعادة مركبة الفصيل وإلغاء عهدتها.")
         "faction_vehicle_return":
             active_faction_lease_token = ""
             vehicle.set("drive_enabled", false)
