@@ -404,7 +404,7 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
         row.voice_participants_json = json.dumps(participants)
         db.commit()
         return {"token": token, "room": row.interview_room, "url": public_url,
-            "transport": "WebRTC", "expires_in": 3600, "voice_provider": "LiveKit"}
+            "recruitment_id": row.id, "transport": "WebRTC", "expires_in": 3600, "voice_provider": "LiveKit"}
 
     @app.post("/factions/recruitment/interview/result")
     def recruitment_interview_result(data: InterviewResultIn, account=Depends(current_account), db=Depends(db_dep)):
