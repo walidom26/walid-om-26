@@ -89,6 +89,7 @@ var _gang_hq_entry_pending := false
 var _gang_hq_room_spawns: Dictionary = {}
 var _gang_hq_exit_spawns: Dictionary = {}
 var _gang_target_tween: Tween
+var _gang_hq_heartbeat_timer: Timer
 
 
 func build_world() -> void:
@@ -2006,11 +2007,13 @@ func activate_gang_room(hq_no: int, room_no: int) -> void:
 		room.visible = active
 		_set_gang_room_runtime_enabled(room, active)
 		if was_active and not active:
+			_stop_gang_hq_heartbeat()
 			if _gang_target_tween != null and _gang_target_tween.is_running():
 				_gang_target_tween.kill()
 			if is_instance_valid(local_player):
 				local_player.set_meta("gang_safe_zone", false)
 		if active:
+			_start_gang_hq_heartbeat()
 			if is_instance_valid(local_player):
 				local_player.set_meta("gang_hq_no", hq_no)
 				local_player.set_meta("gang_room_no", room_no)
@@ -2021,6 +2024,38 @@ func activate_gang_room(hq_no: int, room_no: int) -> void:
 				_gang_target_tween = create_tween().set_loops()
 				_gang_target_tween.tween_property(moving_target, "position:x", 4.0, 2.0).from(-4.0)
 				_gang_target_tween.tween_property(moving_target, "position:x", -4.0, 2.0)
+
+
+func _start_gang_hq_heartbeat() -> void:
+	if not is_instance_valid(_gang_hq_heartbeat_timer):
+		_gang_hq_heartbeat_timer = Timer.new()
+		_gang_hq_heartbeat_timer.name = "GangHQSessionHeartbeat"
+		_gang_hq_heartbeat_timer.wait_time = 180.0
+		_gang_hq_heartbeat_timer.one_shot = false
+		_gang_hq_heartbeat_timer.timeout.connect(_on_gang_hq_heartbeat_timeout)
+		add_child(_gang_hq_heartbeat_timer)
+	_gang_hq_heartbeat_timer.start()
+
+
+func _stop_gang_hq_heartbeat() -> void:
+	if is_instance_valid(_gang_hq_heartbeat_timer):
+		_gang_hq_heartbeat_timer.stop()
+
+
+func _on_gang_hq_heartbeat_timeout() -> void:
+	var heartbeat_error: Error = ApiClient.heartbeat_v85_gang_hq()
+	if heartbeat_error != OK:
+		push_warning("[GangHQ] Session heartbeat could not be started: " + str(heartbeat_error))
+
+
+func handle_gang_hq_session_lost() -> void:
+	_stop_gang_hq_heartbeat()
+	var local_player := get_tree().get_first_node_in_group("local_player")
+	if not is_instance_valid(local_player):
+		return
+	var hq_no := int(local_player.get_meta("gang_hq_no", -1))
+	var room_no := int(local_player.get_meta("gang_room_no", -1))
+	exit_gang_hq(local_player, hq_no, room_no, false)
 
 
 func _set_gang_room_runtime_enabled(room: Node, enabled: bool) -> void:
@@ -2055,7 +2090,7 @@ func _on_gang_room_exit_body_entered(body: Node3D, hq_no: int, room_no: int) -> 
 		exit_gang_hq(body, hq_no, room_no)
 
 
-func exit_gang_hq(body: Node3D, hq_no: int = -1, room_no: int = -1) -> void:
+func exit_gang_hq(body: Node3D, hq_no: int = -1, room_no: int = -1, revoke_server_session: bool = true) -> void:
 	# UI exit requests may not carry room parameters; use the room identity
 	# stored at successful entry rather than guessing from world proximity.
 	if hq_no < 1:
@@ -2067,9 +2102,11 @@ func exit_gang_hq(body: Node3D, hq_no: int = -1, room_no: int = -1) -> void:
 		return
 	# Revoke the server-side session as the player leaves. Local exit remains
 	# available even if the request cannot be started; the server expiry is the fallback.
-	var exit_error: Error = ApiClient.exit_v85_gang_hq()
-	if exit_error != OK:
-		push_warning("[GangHQ] Server session exit request could not be started: " + str(exit_error))
+	_stop_gang_hq_heartbeat()
+	if revoke_server_session:
+		var exit_error: Error = ApiClient.exit_v85_gang_hq()
+		if exit_error != OK:
+			push_warning("[GangHQ] Server session exit request could not be started: " + str(exit_error))
 	# Resolve the exact server-assigned room; never guess by proximity.
 	for room in get_tree().get_nodes_in_group("gang_private_room_interior"):
 		if not is_instance_valid(room):
