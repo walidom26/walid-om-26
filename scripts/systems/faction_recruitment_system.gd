@@ -113,10 +113,16 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         "faction_recruitment_me":
             var current_application: Variant = payload.get("application", {})
             application = current_application if current_application is Dictionary else {}
-            if str(application.get("status", "")) == "joined":
+            var current_status := str(application.get("status", ""))
+            if current_status == "joined":
                 _apply_local_faction_state(application)
                 if application.has("uniform") and application.uniform is Dictionary:
                     outfit_changed.emit(application.uniform)
+            elif current_status in ["trainee", "trainee_ready", "waiting_interview", "invite_pending"]:
+                if application.has("uniform") and application.uniform is Dictionary:
+                    outfit_changed.emit(application.uniform)
+            elif current_status == "rejected" or application.is_empty():
+                outfit_changed.emit({})
             recruitment_updated.emit(application)
         "faction_recruitment_sign":
             application = payload
@@ -143,6 +149,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                     outfit_changed.emit(payload.uniform)
                 status_changed.emit("تم قبول الدعوة. انضممت إلى الفصيل برتبة 0.", false)
             else:
+                outfit_changed.emit({})
                 status_changed.emit("تم رفض دعوة الانضمام.", false)
             recruitment_updated.emit(application)
         "faction_interview_start":
@@ -156,6 +163,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             if str(payload.get("status", "")) == "invite_pending":
                 status_changed.emit("نجح المتقدم. أُرسلت له دعوة الانضمام ليقبلها بنفسه.", false)
             else:
+                outfit_changed.emit({})
                 status_changed.emit("لم ينجح المتقدم في المقابلة.", false)
             refresh_board()
 
