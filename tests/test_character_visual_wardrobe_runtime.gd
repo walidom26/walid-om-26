@@ -94,6 +94,34 @@ func _run() -> void:
         _fail("legacy primitive clothing fallback was still spawned over CC0 clothing")
         return
 
+    # Imported animation packs use different clip names. Verify that RP states
+    # resolve to real namespaced clips while retaining procedural fallbacks.
+    var resolver_player := AnimationPlayer.new()
+    var resolver_library := AnimationLibrary.new()
+    var resolver_clips := [
+        "idle", "walk", "run", "sit", "repair_vehicle", "aim",
+        "fall", "downed", "wave", "salute", "dance", "clapping",
+        "hands_up", "pointing", "using_phone", "laughing", "kneeling",
+        "handcuffed"
+    ]
+    for clip_name in resolver_clips:
+        resolver_library.add_animation(clip_name, Animation.new())
+    resolver_player.add_animation_library("RP", resolver_library)
+    var animation_state_aliases := {
+        "idle":"RP/idle", "walk":"RP/walk", "run":"RP/run", "sit":"RP/sit",
+        "work":"RP/repair_vehicle", "combat":"RP/aim", "fall":"RP/fall",
+        "down":"RP/downed", "greet":"RP/wave", "salute":"RP/salute",
+        "dance":"RP/dance", "clap":"RP/clapping", "hands_up":"RP/hands_up",
+        "point":"RP/pointing", "phone":"RP/using_phone", "laugh":"RP/laughing",
+        "kneel":"RP/kneeling", "cuffed":"RP/handcuffed"
+    }
+    for state_name in animation_state_aliases:
+        var resolved := str(visual.call("_resolve_external_motion_clip", resolver_player, state_name))
+        if resolved != str(animation_state_aliases[state_name]):
+            _fail("RP animation state did not resolve imported clip " + state_name + ": " + resolved)
+            return
+    resolver_player.free()
+
     var premium_appearance := {
         "gender": "female",
         "skin_tone": "medium",
