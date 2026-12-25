@@ -40,6 +40,7 @@ def test_switching_away_from_a_private_room_clears_local_safe_zone_state():
 def test_dashboard_exit_uses_stored_room_identity_and_revokes_server_session():
     world = (ROOT / "scripts/world_expansion.gd").read_text(encoding="utf-8")
     main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
+    dashboard = (ROOT / "scripts/systems/gang_hq_dashboard.gd").read_text(encoding="utf-8")
     assert "func exit_gang_hq(body: Node3D, hq_no: int = -1, room_no: int = -1, revoke_server_session: bool = true)" in world
     assert 'body.get_meta("gang_hq_no", -1)' in world
     assert 'body.get_meta("gang_room_no", -1)' in world
@@ -47,6 +48,9 @@ def test_dashboard_exit_uses_stored_room_identity_and_revokes_server_session():
     assert 'world_expansion.call("exit_gang_hq", player)' in main
     assert 'body.set_meta("gang_hq_no", -1)' in world
     assert 'body.set_meta("gang_room_no", -1)' in world
+    assert 'dashboard.call("close_hq", false)' in world
+    assert "func close_hq(revoke_server_session: bool = true)" in dashboard
+    assert "if revoke_server_session and was_inside" in dashboard
 
 
 def test_room_activation_stores_exact_room_identity_on_local_player():
