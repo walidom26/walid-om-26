@@ -296,7 +296,15 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
             FactionRecruitment.faction_id == row.faction_id,
             FactionRecruitment.status.in_(["trainee_ready", "waiting_interview"]),
             FactionRecruitment.created_at <= row.created_at
-        ).order_by(FactionRecruitment.created_at.asc(), FactionRecruitment.id.asc())).all()
+        ).order_by(FactionRecruitment.created_at.asc(), FactionRecruitment.id.asc()).with_for_update()).all()
+        # Re-check after locking the queue so concurrent leaders cannot start two interviews.
+        active_interview = db.scalar(select(FactionRecruitment).where(
+            FactionRecruitment.faction_id == row.faction_id,
+            FactionRecruitment.status == "interviewing",
+            FactionRecruitment.id != row.id
+        ).with_for_update().limit(1))
+        if active_interview:
+            raise HTTPException(409, "هناك مقابلة أخرى جارية؛ انتظر دورك في قائمة المتدربين.")
         first_online = next((queued for queued in queue_rows
             if _world_position(queued.account_id) is not None), None)
         if first_online is not None and first_online.id != row.id:
