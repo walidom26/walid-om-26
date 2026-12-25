@@ -236,7 +236,6 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
                 "checkpoints": [{"id": key, **value} for key, value in TOURS[faction].items()],
             } for faction in FACTIONS
         }, "voice_provider": "LiveKit WebRTC", "voice_configured": bool(configured_livekit_public_url()),
-            "authority_ranks": {str(rank): label for rank, label in AUTHORITY_RANKS.items()},
             "interview": "in_person_voice_with_faction_leadership"}
 
     @app.post("/factions/recruitment/sign")
@@ -284,26 +283,6 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
         if not row:
             return {"application": None, "member": bool(db.get(FactionMembership, account.id))}
         return {"application": _payload(row, db), "member": bool(db.get(FactionMembership, account.id))}
-
-    @app.post("/factions/recruitment/tour/checkpoint")
-    def recruitment_tour_checkpoint(data: TourCheckpointIn, account=Depends(current_account), db=Depends(db_dep)):
-        row = db.scalar(select(FactionRecruitment).where(FactionRecruitment.account_id == account.id))
-        if not row or row.status != "trainee":
-            raise HTTPException(409, "الجولة التعريفية متاحة للمتدرب فقط.")
-        point = TOURS[row.faction_id].get(data.checkpoint_id)
-        if not point:
-            raise HTTPException(404, "نقطة الجولة غير موجودة لهذا الفصيل.")
-        progress = json.loads(row.tour_progress_json or "[]")
-        if data.checkpoint_id not in progress:
-            if not _near(account.id, point):
-                raise HTTPException(409, f"اقترب من نقطة الجولة: {point['name']}.")
-            progress.append(data.checkpoint_id)
-            row.tour_progress_json = json.dumps(progress)
-            row.updated_at = int(time.time())
-            if len(progress) == len(TOURS[row.faction_id]):
-                row.status = "ready_for_interview"
-            db.commit()
-        return {"success": True, **_payload(row, db)}
 
     @app.get("/factions/recruitment/board")
     def recruitment_board(account=Depends(current_account), db=Depends(db_dep)):
