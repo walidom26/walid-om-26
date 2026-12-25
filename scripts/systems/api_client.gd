@@ -1532,10 +1532,6 @@ func start_faction_voice_interview(recruitment_id: int) -> Error:
         return ERR_INVALID_PARAMETER
     return _send("faction_interview_start", "/factions/recruitment/interview/start", HTTPClient.METHOD_POST, {"recruitment_id": recruitment_id}, true)
 
-func fetch_faction_interview_voice_token(recruitment_id: int) -> Error:
-    if recruitment_id <= 0:
-        return ERR_INVALID_PARAMETER
-    return _send("faction_interview_voice_token", "/factions/recruitment/voice-token", HTTPClient.METHOD_POST, {"recruitment_id": recruitment_id}, true)
 
 func fetch_radio_channels() -> Error:
     return _send("radio_channels", "/v67/radio/channels", HTTPClient.METHOD_GET, {}, true)
