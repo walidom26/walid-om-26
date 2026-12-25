@@ -156,10 +156,9 @@ func join_interview(recruitment_id: int) -> void:
     if not _livekit_available():
         voice_state_changed.emit("unavailable", "إضافة Godot LiveKit غير موجودة في نسخة اللعبة.")
         return
-    leave_interview()
     active_recruitment_id = recruitment_id
-    voice_state_changed.emit("connecting", "جارٍ طلب رمز غرفة المقابلة...")
-    ApiClient.fetch_faction_interview_voice_token(recruitment_id)
+    voice_state_changed.emit("connecting", "جارٍ الاتصال بصوت المدينة لإجراء المقابلة قرب المسؤول...")
+    connect_world_voice()
 
 func set_microphone_enabled(enabled: bool) -> void:
     if not voice_connected or _audio_track == null:
@@ -181,6 +180,9 @@ func set_microphone_enabled(enabled: bool) -> void:
         voice_state_changed.emit("muted", "ميكروفون صوت المدينة مكتوم.")
 
 func leave_interview() -> void:
+    if world_voice_mode:
+        active_recruitment_id = 0
+        return
     if microphone_enabled:
         microphone_enabled = false
         if _audio_track != null and _audio_track.has_method("mute"):
@@ -286,7 +288,6 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         return
     world_voice_mode = is_world_voice
     if is_world_voice:
-        active_recruitment_id = 0
         world_voice_state_changed.emit("connecting", "تم إصدار رمز صوت المدينة؛ جارٍ فتح القناة...")
     else:
         voice_state_changed.emit("connecting", "تم إصدار رمز المقابلة؛ جارٍ فتح الغرفة...")
@@ -351,6 +352,7 @@ func _on_room_connected(room: Object) -> void:
     local_participant.call("publish_track", _audio_track, {})
     if world_voice_mode:
         world_voice_state_changed.emit("connected", "صوت المدينة متصل — يعمل بالتزامن مع لاسلكي جهتك.")
+        voice_state_changed.emit("connected", "صوت القرب متصل. تحدث مع المسؤول الموجود بجانبك.")
         if world_voice_requested:
             set_microphone_enabled(true)
     else:
