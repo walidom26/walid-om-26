@@ -6041,7 +6041,7 @@ func _update_remote_players(delta: float) -> void:
             character.call("set_motion", estimated_speed, true)
             if character.has_method("set_animation_state"):
                 var explicit_state := str(remote.get_meta("remote_animation_state", ""))
-                var supported_states := ["idle", "walk", "run", "sit", "stand", "interact", "work", "combat", "fall", "down", "greet", "wave", "salute", "dance", "clap", "hands_up", "point", "phone", "cuffed"]
+                var supported_states := ["idle", "walk", "run", "sit", "stand", "interact", "work", "combat", "fall", "down", "greet", "wave", "salute", "dance", "clap", "hands_up", "point", "phone", "laugh", "kneel", "cuffed"]
                 character.call("set_animation_state", explicit_state if explicit_state in supported_states else ("run" if estimated_speed > 5.4 else ("walk" if estimated_speed > 0.15 else "idle")))
             if character.has_method("set_lod_distance") and is_instance_valid(player):
                 character.call("set_lod_distance", remote.position.distance_to(player.position))
