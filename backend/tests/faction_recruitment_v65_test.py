@@ -119,6 +119,9 @@ def run_faction_lifecycle(faction_id: str):
     waiting_basic = client.post("/factions/recruitment/training/complete", headers=auth(waiting_token),
         json={"task_id": "basic_training"})
     assert waiting_basic.status_code == 200 and waiting_basic.json()["status"] == "trainee_ready"
+    waiting_before_turn = client.post("/factions/recruitment/interview/start",
+        headers=auth(deputy_token), json={"recruitment_id": waiting_recruitment_id})
+    assert waiting_before_turn.status_code == 409, "an online earlier applicant must receive the first interview turn"
 
     started = client.post("/factions/recruitment/interview/start",
         headers=auth(leader_token), json={"recruitment_id": recruitment_id})
