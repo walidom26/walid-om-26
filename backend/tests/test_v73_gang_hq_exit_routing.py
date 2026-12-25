@@ -62,3 +62,21 @@ def test_physical_and_dashboard_exit_disable_room_physics():
     block = source[start:end if end >= 0 else len(source)]
     assert "room.visible = false" in block
     assert "_set_gang_room_runtime_enabled(room, false)" in block
+
+
+def test_gang_hq_session_heartbeat_renews_before_ten_minute_expiry():
+    world = (ROOT / "scripts/world_expansion.gd").read_text(encoding="utf-8")
+    assert 'wait_time = 180.0' in world
+    assert "_gang_hq_heartbeat_timer.timeout.connect(_on_gang_hq_heartbeat_timeout)" in world
+    assert "ApiClient.heartbeat_v85_gang_hq()" in world
+    assert "_start_gang_hq_heartbeat()" in world
+    assert "_stop_gang_hq_heartbeat()" in world
+
+
+def test_expired_gang_hq_session_returns_player_to_main_entrance():
+    world = (ROOT / "scripts/world_expansion.gd").read_text(encoding="utf-8")
+    main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
+    assert "func handle_gang_hq_session_lost()" in world
+    assert "exit_gang_hq(local_player, hq_no, room_no, false)" in world
+    assert 'if operation == "v85_gang_hq_heartbeat":' in main
+    assert 'world_expansion.call("handle_gang_hq_session_lost")' in main
