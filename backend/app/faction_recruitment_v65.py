@@ -57,6 +57,15 @@ class InterviewResultIn(BaseModel):
     passed: bool
 
 
+class InviteResponseIn(BaseModel):
+    invite_id: int = Field(gt=0)
+    accepted: bool
+
+
+class TrainingTaskIn(BaseModel):
+    task_id: str = Field(min_length=1, max_length=40)
+
+
 def register_v65(app: FastAPI, ctx: dict) -> None:
     Base = ctx["Base"]
     engine = ctx["engine"]
@@ -82,7 +91,36 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
         created_at: Mapped[int] = mapped_column(Integer, default=0)
         updated_at: Mapped[int] = mapped_column(Integer, default=0)
 
+    class FactionTrainingProgress(Base):
+        __tablename__ = "v66_faction_training_progress"
+        id: Mapped[int] = mapped_column(Integer, primary_key=True)
+        recruitment_id: Mapped[int] = mapped_column(ForeignKey("v65_faction_recruitment.id"), unique=True, index=True)
+        account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), unique=True, index=True)
+        faction_id: Mapped[str] = mapped_column(String(32), index=True)
+        points: Mapped[int] = mapped_column(Integer, default=0)
+        completed_tasks_json: Mapped[str] = mapped_column(Text, default="[]")
+        updated_at: Mapped[int] = mapped_column(Integer, default=0)
+
+    class FactionRecruitmentInvite(Base):
+        __tablename__ = "v66_faction_recruitment_invites"
+        id: Mapped[int] = mapped_column(Integer, primary_key=True)
+        recruitment_id: Mapped[int] = mapped_column(ForeignKey("v65_faction_recruitment.id"), unique=True, index=True)
+        account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
+        faction_id: Mapped[str] = mapped_column(String(32), index=True)
+        issued_by: Mapped[int] = mapped_column(ForeignKey("accounts.id"))
+        status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
+        created_at: Mapped[int] = mapped_column(Integer, default=0)
+        responded_at: Mapped[int] = mapped_column(Integer, default=0)
+
     Base.metadata.create_all(engine)
+
+    TRAINING_TASKS = {
+        "hq_orientation": {"points": 50, "checkpoint": "reception", "label": "التعرّف على مقر الفصيل"},
+        "basic_training": {"points": 50, "checkpoint": "interview", "label": "التدريب الأساسي"},
+    }
+    TRAINING_REQUIRED_POINTS = 100
+    TRAINING_UNITS = {"police": "fto", "ems": "ambulance", "army": "training", "republican_guard": "ceremonial"}
+    RANK_ZERO_UNITS = {"police": "fto", "ems": "ambulance", "army": "training", "republican_guard": "ceremonial"}
 
     def _membership(db, account_id: int):
         return db.get(FactionMembership, account_id)
@@ -113,25 +151,35 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
         dz = pos["z"] - float(point["z"])
         return dx * dx + dy * dy + dz * dz <= float(point.get("radius", 7.0)) ** 2
 
-    def _uniform(faction_id: str) -> dict:
-        unit = RANK_ONE_UNITS[faction_id]
-        return official_uniform_payload(faction_id, 1, unit,
-            assignment=unit, mission_profile="standard", on_duty=True, on_leave=False)
+    def _uniform(faction_id: str, rank: int = 0, unit: Optional[str] = None, mission: str = "training") -> dict:
+        unit_id = unit or RANK_ZERO_UNITS[faction_id]
+        return official_uniform_payload(faction_id, rank, unit_id,
+            assignment=unit_id, mission_profile=mission, on_duty=True, on_leave=False)
 
     def _payload(row, db) -> dict:
         faction = row.faction_id
         membership = db.get(FactionMembership, row.account_id)
+        progress = db.scalar(select(FactionTrainingProgress).where(FactionTrainingProgress.recruitment_id == row.id))
+        invite = db.scalar(select(FactionRecruitmentInvite).where(FactionRecruitmentInvite.recruitment_id == row.id))
+        public_rank = max(0, int(membership.rank) - 1) if membership else 0
         payload = {
             "id": row.id,
             "faction_id": faction,
             "faction_name": FACTION_LABELS[faction],
             "status": row.status,
             "outfit_key": row.outfit_key,
-            "rank": int(membership.rank) if membership else 0,
+            "rank": public_rank,
+            "training_points": int(progress.points) if progress else 0,
+            "training_required_points": TRAINING_REQUIRED_POINTS,
+            "completed_tasks": json.loads(progress.completed_tasks_json or "[]") if progress else [],
         }
+        if row.status in ("trainee", "trainee_ready", "waiting_interview"):
+            payload["uniform"] = _uniform(faction, 0, TRAINING_UNITS[faction], "training")
+        if invite:
+            payload["invite"] = {"id": invite.id, "status": invite.status, "issued_by": invite.issued_by}
         if membership:
-            payload["unit_id"] = RANK_ONE_UNITS[faction]
-            payload["uniform"] = _uniform(faction)
+            payload["unit_id"] = RANK_ZERO_UNITS[faction]
+            payload["uniform"] = _uniform(faction, public_rank, RANK_ZERO_UNITS[faction], "standard")
         return payload
 
     def _can_interview(db, membership, faction_id: str) -> bool:
@@ -151,6 +199,11 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
         faction_id = str(data.get("faction_id", "")).strip().lower()
         if faction_id not in FACTIONS:
             raise HTTPException(400, "الفصيل غير مدعوم في نظام التوظيف.")
+        profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
+        if not profile or int(profile.level or 1) <= 10:
+            raise HTTPException(403, "يجب أن يكون مستواك أعلى من 10 للانضمام إلى الفصيل.")
+        if not bool(data.get("contract_accepted", False)):
+            raise HTTPException(422, "يجب قراءة عقد الفصيل والموافقة عليه أولاً.")
         if db.get(FactionMembership, account.id):
             raise HTTPException(409, "لا يمكنك التقدم وأنت عضو في فصيل.")
         if faction_id == "republican_guard" and db.get(GuardPermanentExclusion, account.id):
@@ -163,18 +216,37 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
         now = int(time.time())
         if row:
             row.faction_id = faction_id
-            row.status = "ready_for_interview"
+            row.status = "trainee"
             row.interviewer_id = None
-            row.outfit_key = ""
+            row.outfit_key = f"{faction_id}:trainee"
             row.updated_at = now
         else:
             row = FactionRecruitment(account_id=account.id, faction_id=faction_id,
-                status="ready_for_interview", outfit_key="",
+                status="trainee", outfit_key=f"{faction_id}:trainee",
                 created_at=now, updated_at=now)
             db.add(row)
+            db.flush()
+        progress = db.scalar(select(FactionTrainingProgress).where(FactionTrainingProgress.recruitment_id == row.id))
+        if progress is None:
+            progress = FactionTrainingProgress(recruitment_id=row.id, account_id=account.id,
+                faction_id=faction_id, points=0, completed_tasks_json="[]", updated_at=now)
+            db.add(progress)
+        else:
+            progress.points = 0
+            progress.completed_tasks_json = "[]"
+            progress.updated_at = now
+        appearance = db.get(CharacterAppearance, account.id)
+        if appearance is None:
+            appearance = CharacterAppearance(account_id=account.id)
+            db.add(appearance)
+        trainee_uniform = _uniform(faction_id, 0, TRAINING_UNITS[faction_id], "training")
+        appearance.outfit_json = json.dumps({"top": f"{faction_id}_trainee_top",
+            "bottom": f"{faction_id}_trainee_bottom", "shoes": f"{faction_id}_trainee_boots",
+            "accessory": f"{faction_id}_trainee_badge"}, ensure_ascii=False)
         db.commit()
         db.refresh(row)
-        return {"success": True, **_payload(row, db)}
+        return {"success": True, **_payload(row, db), "uniform": trainee_uniform,
+            "contract": {"accepted": True, "version": "faction-trainee-v1"}}
 
     @app.get("/factions/recruitment/me")
     def recruitment_me(account=Depends(current_account), db=Depends(db_dep)):
@@ -190,7 +262,7 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
             raise HTTPException(403, "لوحة المتقدمين مخصصة للقيادة ولجنة المقابلات المعينة.")
         rows = db.scalars(select(FactionRecruitment).where(
             FactionRecruitment.faction_id == membership.faction_id,
-            FactionRecruitment.status.in_(["ready_for_interview", "interviewing"])
+            FactionRecruitment.status.in_(["trainee_ready", "waiting_interview", "interviewing", "invite_pending"])
         ).order_by(FactionRecruitment.created_at.asc()).limit(100)).all()
         result = []
         for row in rows:
@@ -207,8 +279,8 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
             raise HTTPException(404, "طلب التوظيف غير موجود.")
         if not _can_interview(db, interviewer, row.faction_id):
             raise HTTPException(403, "المقابلة متاحة لمسؤولي الفصيل فقط.")
-        if row.status != "ready_for_interview":
-            raise HTTPException(409, "المتقدم غير جاهز للمقابلة.")
+        if row.status not in ("trainee_ready", "waiting_interview"):
+            raise HTTPException(409, "المتقدم لم يكمل نقاط التدريب بعد.")
         interview_point = TOURS[row.faction_id].get("interview")
         if interview_point is None:
             interview_point = TOURS[row.faction_id].get("operations")
@@ -221,6 +293,85 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
         row.updated_at = int(time.time())
         db.commit()
         return {"success": True, **_payload(row, db)}
+
+    @app.post("/factions/recruitment/training/complete")
+    def recruitment_training_complete(data: TrainingTaskIn, account=Depends(current_account), db=Depends(db_dep)):
+        row = db.scalar(select(FactionRecruitment).where(FactionRecruitment.account_id == account.id))
+        if not row or row.status != "trainee":
+            raise HTTPException(409, "لا يوجد تدريب متدرب نشط.")
+        task = TRAINING_TASKS.get(data.task_id)
+        if not task:
+            raise HTTPException(400, "مهمة التدريب غير معروفة.")
+        point_key = task["checkpoint"]
+        point = TOURS[row.faction_id].get(point_key)
+        if point is None and point_key == "interview":
+            point = TOURS[row.faction_id].get("operations")
+        if point is None:
+            point = TOURS[row.faction_id].get("reception", TOURS[row.faction_id].get("gate"))
+        if not point or not _near(account.id, point):
+            raise HTTPException(409, "أكمل مهمة التدريب في موقعها داخل مقر الفصيل.")
+        progress = db.scalar(select(FactionTrainingProgress).where(FactionTrainingProgress.recruitment_id == row.id))
+        if progress is None:
+            raise HTTPException(409, "سجل نقاط التدريب غير موجود.")
+        completed = json.loads(progress.completed_tasks_json or "[]")
+        if data.task_id in completed:
+            raise HTTPException(409, "أنجزت هذه المهمة من قبل.")
+        completed.append(data.task_id)
+        progress.completed_tasks_json = json.dumps(completed)
+        progress.points = min(TRAINING_REQUIRED_POINTS, int(progress.points) + int(task["points"]))
+        progress.updated_at = int(time.time())
+        if progress.points >= TRAINING_REQUIRED_POINTS:
+            row.status = "trainee_ready"
+            row.outfit_key = f"{row.faction_id}:trainee_ready"
+            ready_uniform = _uniform(row.faction_id, 0, TRAINING_UNITS[row.faction_id], "training")
+            ready_uniform["id"] = f"{row.faction_id}:trainee_ready"
+            ready_uniform["name"] = FACTION_LABELS[row.faction_id] + " — متدرب جاهز"
+            db.commit()
+            return {"success": True, **_payload(row, db), "uniform": ready_uniform}
+        db.commit()
+        return {"success": True, **_payload(row, db), "task": task["label"]}
+
+    @app.post("/factions/recruitment/invite/respond")
+    def recruitment_invite_respond(data: InviteResponseIn, account=Depends(current_account), db=Depends(db_dep)):
+        invite = db.get(FactionRecruitmentInvite, data.invite_id)
+        if not invite or invite.account_id != account.id or invite.status != "pending":
+            raise HTTPException(404, "دعوة الانضمام غير موجودة أو انتهت صلاحيتها.")
+        row = db.get(FactionRecruitment, invite.recruitment_id)
+        if not row or row.status != "invite_pending":
+            raise HTTPException(409, "طلب الانضمام لم يعد صالحاً.")
+        now = int(time.time())
+        invite.status = "accepted" if data.accepted else "declined"
+        invite.responded_at = now
+        if not data.accepted:
+            row.status = "rejected"
+            row.updated_at = now
+            db.commit()
+            return {"success": True, **_payload(row, db), "invite_accepted": False}
+        if db.get(FactionMembership, account.id):
+            raise HTTPException(409, "أنت عضو بالفعل في فصيل.")
+        if invite.faction_id == "republican_guard" and db.get(GuardPermanentExclusion, account.id):
+            raise HTTPException(403, "الإقصاء الدائم يمنع الانضمام إلى الحرس الجمهوري.")
+        member = FactionMembership(account_id=account.id, faction_id=invite.faction_id, rank=1, on_duty=True)
+        db.add(member)
+        profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
+        if profile:
+            profile.faction = invite.faction_id
+        unit = RANK_ZERO_UNITS[invite.faction_id]
+        appearance = db.get(CharacterAppearance, account.id)
+        if appearance is None:
+            appearance = CharacterAppearance(account_id=account.id)
+            db.add(appearance)
+        appearance.outfit_json = json.dumps({"top": f"{invite.faction_id}_rank0_top",
+            "bottom": f"{invite.faction_id}_rank0_bottom", "shoes": f"{invite.faction_id}_service_boots",
+            "accessory": f"{invite.faction_id}_rank0_badge"}, ensure_ascii=False)
+        row.status = "joined"
+        row.outfit_key = f"{invite.faction_id}:rank_0:{unit}"
+        row.updated_at = now
+        db.commit()
+        db.refresh(member)
+        return {"success": True, **_payload(row, db), "rank": 0, "unit_id": unit,
+            "uniform": _uniform(invite.faction_id, 0, unit, "standard"),
+            "permissions": [f"{invite.faction_id}.base_access", "faction.radio", "faction.tasks"]}
 
     @app.post("/factions/recruitment/interview/result")
     def recruitment_interview_result(data: InterviewResultIn, account=Depends(current_account), db=Depends(db_dep)):
@@ -239,30 +390,24 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
             raise HTTPException(409, "يجب أن يكون المسؤول والمتقدم حاضرين معاً في مقر الفصيل.")
         row.updated_at = int(time.time())
         if data.passed:
-            if db.get(FactionMembership, row.account_id):
-                raise HTTPException(409, "المتقدم عضو بالفعل في فصيل.")
-            if row.faction_id == "republican_guard" and db.get(GuardPermanentExclusion, row.account_id):
-                raise HTTPException(403, "الإقصاء الدائم يمنع الانضمام إلى الحرس الجمهوري.")
-            membership = FactionMembership(account_id=row.account_id, faction_id=row.faction_id, rank=1, on_duty=True)
-            db.add(membership)
-            profile = db.scalar(select(Profile).where(Profile.account_id == row.account_id))
-            if profile:
-                profile.faction = row.faction_id
-            appearance = db.get(CharacterAppearance, row.account_id)
-            if appearance is None:
-                appearance = CharacterAppearance(account_id=row.account_id)
-                db.add(appearance)
-            appearance.outfit_json = json.dumps({"top": f"{row.faction_id}_rank1_top",
-                "bottom": f"{row.faction_id}_rank1_bottom", "shoes": f"{row.faction_id}_service_boots",
-                "accessory": f"{row.faction_id}_rank1_badge"}, ensure_ascii=False)
-            row.status = "joined"
-            row.outfit_key = f"{row.faction_id}:rank_1:{RANK_ONE_UNITS[row.faction_id]}"
+            invite = db.scalar(select(FactionRecruitmentInvite).where(FactionRecruitmentInvite.recruitment_id == row.id))
+            if invite is None:
+                invite = FactionRecruitmentInvite(recruitment_id=row.id, account_id=row.account_id,
+                    faction_id=row.faction_id, issued_by=account.id, status="pending",
+                    created_at=int(time.time()), responded_at=0)
+                db.add(invite)
+            else:
+                invite.issued_by = account.id
+                invite.status = "pending"
+                invite.created_at = int(time.time())
+                invite.responded_at = 0
+            row.status = "invite_pending"
+            row.outfit_key = f"{row.faction_id}:interview_passed"
         else:
             row.status = "rejected"
-        row.interviewer_id = None
+            row.outfit_key = ""        row.interviewer_id = None
         db.commit()
         if data.passed:
-            return {"success": True, "status": "joined", "faction_id": row.faction_id,
-                "rank": 1, "outfit_key": row.outfit_key, "uniform": _uniform(row.faction_id),
-                "permissions": [f"{row.faction_id}.base_access", "faction.radio", "faction.tasks", "faction.vehicle_rank1"]}
+            return {"success": True, **_payload(row, db),
+                "status": "invite_pending", "invite_sent": True}
         return {"success": True, **_payload(row, db)}
