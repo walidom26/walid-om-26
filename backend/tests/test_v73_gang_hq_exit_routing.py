@@ -141,3 +141,12 @@ def test_room_spawn_requires_matching_live_private_room_node():
     assert 'room.get_meta("hq_no", 0)' in block
     assert 'room.get_meta("room_no", 0)' in block
     assert "return Vector3.ZERO" in block
+
+
+def test_private_room_entry_enables_safe_zone_immediately():
+    source = (ROOT / "scripts/world_expansion.gd").read_text(encoding="utf-8")
+    start = source.index("func activate_gang_room(hq_no: int, room_no: int)")
+    end = source.find("\n\nfunc ", start + 1)
+    block = source[start:end if end >= 0 else len(source)]
+    assert 'local_player.set_meta("gang_safe_zone", true)' in block
+    assert block.index('local_player.set_meta("gang_room_no", room_no)') < block.index('local_player.set_meta("gang_safe_zone", true)')
