@@ -153,10 +153,12 @@ func _toggle_panel() -> void:
             FactionRecruitmentSystem.refresh_board()
 
 func _refresh_while_open() -> void:
-    if is_instance_valid(panel) and panel.visible and not ApiClient.access_token.is_empty():
-        FactionRecruitmentSystem.refresh()
-        if _can_interview_locally():
-            FactionRecruitmentSystem.refresh_board()
+    if ApiClient.access_token.is_empty():
+        return
+    # Keep the applicant's interview/invitation state current even while this panel is closed.
+    ApiClient.fetch_my_faction_recruitment()
+    if is_instance_valid(panel) and panel.visible and _can_interview_locally():
+        FactionRecruitmentSystem.refresh_board()
 
 func _sign_selected_faction() -> void:
     var player_level := int(GameCore.profile.get("level", 1))
