@@ -2790,11 +2790,18 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             if not v40_member:
                 ApiClient.fetch_rp_gang_profile()
             _refresh_player_uniform()
-        "faction_leave_request": _online_feedback("تم إرسال طلب الإجازة إلى قيادة الفصيل.")
+        "faction_leave_request":
+            _online_feedback("تم إرسال طلب الإجازة إلى قيادة الفصيل.")
+            ApiClient.fetch_faction_leave_status()
         "faction_leave_status":
-            GameCore.profile.police_on_leave = bool(payload.get("on_leave", false))
-            GameCore.profile.leave_ends_at = int(payload.get("ends_at", 0)) if GameCore.profile.police_on_leave else 0
+            var leave_is_active := bool(payload.get("on_leave", false))
+            var leave_faction_id := str(payload.get("faction_id", GameCore.profile.get("faction_id", ""))).to_lower()
+            GameCore.profile.faction_on_leave = leave_is_active
+            if leave_faction_id == "police":
+                GameCore.profile.police_on_leave = leave_is_active
+            GameCore.profile.leave_ends_at = int(payload.get("ends_at", 0)) if leave_is_active else 0
             _refresh_player_uniform()
+            _online_feedback("حالة الإجازة: " + str(payload.get("status", "لا يوجد طلب")) + (" | إجازة سارية" if leave_is_active else ""))
         "faction_leave_pending": _show_faction_leave_pending(payload)
         "faction_leave_review":
             _online_feedback("تم تسجيل قرار قيادة الفصيل بشأن الإجازة.")
@@ -2856,20 +2863,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                 GameCore.profile.police_on_duty = bool(payload.get("on_duty", false))
             _refresh_player_uniform()
             _online_feedback("حالة الدوام: " + ("نشط" if bool(payload.get("on_duty", false)) else "منتهٍ") + " | مدة الحضور: " + str(int(payload.get("elapsed_seconds", 0))) + " ثانية.")
-        "faction_leave_request":
-            _online_feedback("تم إرسال طلب الإجازة إلى قيادة الفصيل.")
-            ApiClient.fetch_faction_leave_status()
-        "faction_leave_status":
-            GameCore.profile.faction_on_leave = bool(payload.get("on_leave", false))
-            if str(payload.get("faction_id", GameCore.profile.faction)).to_lower() == "police":
-                GameCore.profile.police_on_leave = bool(payload.get("on_leave", false))
-            GameCore.profile.leave_ends_at = int(payload.get("ends_at", 0)) if bool(payload.get("on_leave", false)) else 0
-            _refresh_player_uniform()
-            _online_feedback("حالة الإجازة: " + str(payload.get("status", "لا يوجد طلب")) + (" | إجازة سارية" if bool(payload.get("on_leave", false)) else ""))
-        "faction_leave_pending": _show_faction_leave_pending(payload)
-        "faction_leave_review":
-            _online_feedback("تم تسجيل قرار القيادة بشأن الإجازة.")
-            ApiClient.fetch_pending_faction_leaves()
+        "v27_faction_tasks": _show_police_task_board(payload)
         "v27_faction_tasks": _show_police_task_board(payload)
         "v27_faction_task_claim":
             _online_feedback("تم حجز المهمة على الخادم. بعد تنفيذ RP سجّل تقريرها من واجهة المهام.")
