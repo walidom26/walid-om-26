@@ -98,3 +98,12 @@ def test_exit_uses_safe_entrance_fallback_if_private_room_node_is_missing():
     assert '_gang_hq_exit_spawns.get(str(hq_no), body.global_position)' in block
     assert 'body.set_meta("gang_hq_no", -1)' in block
     assert 'fallback_dashboard.call("close_hq", false)' in block
+
+
+def test_missing_hq_spawn_never_defaults_exit_to_world_origin():
+    source = (ROOT / "scripts/world_expansion.gd").read_text(encoding="utf-8")
+    start = source.index("func exit_gang_hq(body: Node3D, hq_no: int = -1, room_no: int = -1, revoke_server_session: bool = true)")
+    end = source.find("\n\nfunc ", start + 1)
+    block = source[start:end if end >= 0 else len(source)]
+    assert '_gang_hq_exit_spawns.get(str(hq_no), body.global_position)' in block
+    assert '_gang_hq_exit_spawns.get(str(hq_no), Vector3.ZERO)' not in block
