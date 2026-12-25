@@ -75,6 +75,8 @@ class WorldIntegrationTests(unittest.TestCase):
         self.assertIn('"الانضمام إلى " + faction_name', main)
         self.assertIn('GameCore.profile["rank"] = permission_rank', main)
         self.assertIn('GameCore.profile["faction_rank"] = permission_rank', main)
+        self.assertIn("leadership_container.visible = _can_interview_locally()", panel)
+        self.assertIn("func _refresh_leadership_visibility()", panel)
     def test_world_ambience_is_attached_to_the_live_main_scene(self):
         main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
         scene = (ROOT / "scenes/main.tscn").read_text(encoding="utf-8")
