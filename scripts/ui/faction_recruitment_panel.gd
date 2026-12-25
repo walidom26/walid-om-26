@@ -18,6 +18,7 @@ func _ready() -> void:
     FactionRecruitmentSystem.status_changed.connect(_on_status_changed)
     FactionRecruitmentSystem.outfit_changed.connect(_on_outfit_changed)
     VoiceInterviewSystem.voice_state_changed.connect(_on_voice_state_changed)
+    VoiceInterviewSystem.world_voice_state_changed.connect(_on_voice_state_changed)
     _build_ui()
     _refresh_timer = Timer.new()
     _refresh_timer.wait_time = 3.0
