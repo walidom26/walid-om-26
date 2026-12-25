@@ -2021,6 +2021,9 @@ func activate_gang_room(hq_no: int, room_no: int) -> void:
 			if is_instance_valid(local_player):
 				local_player.set_meta("gang_hq_no", hq_no)
 				local_player.set_meta("gang_room_no", room_no)
+				# Apply protection immediately on entry; do not wait for the
+				# Area3D body_entered signal after the teleport.
+				local_player.set_meta("gang_safe_zone", true)
 			if _gang_target_tween != null and _gang_target_tween.is_running():
 				_gang_target_tween.kill()
 			var moving_target := room.get_node_or_null("TrainingTarget_02")
