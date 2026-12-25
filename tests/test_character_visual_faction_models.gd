@@ -13,7 +13,11 @@ func _run() -> void:
 	root.add_child(visual)
 	await process_frame
 
-	var army_data := {"faction_id":"army", "on_duty":true, "rank":1, "gender":"male"}
+	var civilian_model_path := "res://assets/models/submitted_materials/source_archive/222/New Folder 5/businessman-rigged.glb"
+	if not FileAccess.file_exists(civilian_model_path):
+		_fail("civilian override fixture is missing")
+		return
+	var army_data := {"faction_id":"army", "on_duty":true, "rank":1, "gender":"male", "character_model_path":civilian_model_path}
 	visual.call("use_supplied_role_model", army_data)
 	await process_frame
 	var army_path := str(visual.get("current_external_model_path"))
