@@ -40,3 +40,15 @@ assert "python tests/test_faction_leave_ui.py" in workflow
 print("PASS: Guard and EMS leave requests use server-authoritative 12h/24h/72h durations")
 print("PASS: reasons are validated and members can refresh leave status")
 print("PASS: leadership pending-review access is wired for both faction panels")
+
+# All four official factions share exactly one authoritative leave-result handler.
+assert main.count('        "faction_leave_request":') == 1
+assert main.count('        "faction_leave_status":') == 1
+leave_start = main.index('        "faction_leave_request":')
+leave_end = main.index('        "transfer":', leave_start)
+leave_handler = main[leave_start:leave_end]
+assert 'ApiClient.fetch_faction_leave_status()' in leave_handler
+assert 'GameCore.profile.faction_on_leave = leave_is_active' in leave_handler
+assert 'if leave_faction_id == "police":' in leave_handler
+assert 'GameCore.profile.leave_ends_at = int(payload.get("ends_at", 0)) if leave_is_active else 0' in leave_handler
+print("PASS: leave request refreshes status and the same handler updates police, army, EMS and Republican Guard")
