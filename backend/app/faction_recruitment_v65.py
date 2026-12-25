@@ -19,7 +19,7 @@ FACTION_LABELS = {
     "army": "الجيش",
     "republican_guard": "الحرس الجمهوري",
 }
-AUTHORITY_RANKS = frozenset({10, 11, 12, 13})
+AUTHORITY_RANKS = frozenset({11, 12, 13, 14})  # Public ranks 10–13; database ranks are one-based.
 RANK_ONE_UNITS = {
     "police": "patrol",
     "ems": "ambulance",
@@ -103,6 +103,7 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
 
     class FactionRecruitmentInvite(Base):
         __tablename__ = "v66_faction_recruitment_invites"
+        __table_args__ = (UniqueConstraint("recruitment_id", name="uq_v66_recruitment_invite"),)
         id: Mapped[int] = mapped_column(Integer, primary_key=True)
         recruitment_id: Mapped[int] = mapped_column(ForeignKey("v65_faction_recruitment.id"), unique=True, index=True)
         account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
@@ -262,14 +263,14 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
             raise HTTPException(403, "لوحة المتقدمين مخصصة للقيادة ولجنة المقابلات المعينة.")
         rows = db.scalars(select(FactionRecruitment).where(
             FactionRecruitment.faction_id == membership.faction_id,
-            FactionRecruitment.status.in_(["trainee_ready", "waiting_interview", "interviewing", "invite_pending"])
+            FactionRecruitment.status.in_(["trainee_ready", "waiting_interview", "interviewing"])
         ).order_by(FactionRecruitment.created_at.asc()).limit(100)).all()
         result = []
         for row in rows:
             profile = db.scalar(select(Profile).where(Profile.account_id == row.account_id))
             result.append({**_payload(row, db), "account_id": row.account_id,
                 "display_name": profile.display_name if profile else f"Player {row.account_id}"})
-        return {"items": result, "faction_id": membership.faction_id, "rank": int(membership.rank)}
+        return {"items": result, "faction_id": membership.faction_id, "rank": max(0, int(membership.rank) - 1)}
 
     @app.post("/factions/recruitment/interview/start")
     def recruitment_interview_start(data: InterviewStartIn, account=Depends(current_account), db=Depends(db_dep)):
@@ -405,7 +406,8 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
             row.outfit_key = f"{row.faction_id}:interview_passed"
         else:
             row.status = "rejected"
-            row.outfit_key = ""        row.interviewer_id = None
+            row.outfit_key = ""
+        row.interviewer_id = None
         db.commit()
         if data.passed:
             return {"success": True, **_payload(row, db),
