@@ -1,6 +1,7 @@
 """V73 gang HQ allocation, private routing, activities, store and daily reward tests."""
 import os
 import tempfile
+import time
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
 
@@ -39,12 +40,20 @@ def test_hq_single_door_routes_member_to_private_room_and_room_is_stable():
 
 def test_training_and_activity_rewards_are_server_timed_and_single_claim():
     account_id, headers = create_gang("two")
+    entered = client.post("/v73/gangs/hq/enter", headers=headers)
+    assert entered.status_code == 200, entered.text
     started = client.post("/v73/gangs/training/start", headers=headers)
     tid = started.json()["training_id"]
     too_early = client.post(f"/v73/gangs/training/{tid}/complete", headers=headers)
     assert too_early.status_code == 409
     with SessionLocal() as db:
-        db.execute(__import__("sqlalchemy").text("UPDATE v73_gang_training SET started_at=started_at-600 WHERE id=:i"), {"i": tid})
+        backdated = int(time.time()) - 600
+        db.execute(__import__("sqlalchemy").text("""UPDATE v73_gang_training
+            SET started_at=:t WHERE id=:i"""), {"i": tid, "t": backdated})
+        db.execute(__import__("sqlalchemy").text("""UPDATE v85_gang_hq_sessions
+            SET issued_at=:issued,expires_at=:expires
+            WHERE account_id=:a AND status='active'"""),
+            {"a": account_id, "issued": backdated - 1, "expires": int(time.time()) + 600})
         db.commit()
     done = client.post(f"/v73/gangs/training/{tid}/complete", headers=headers)
     assert done.status_code == 200 and done.json()["influence_earned"] == 10
@@ -262,3 +271,48 @@ def test_vault_deposit_store_purchase_and_direct_withdrawal_is_disabled():
     withdraw = client.post("/v73/gangs/vault/withdraw", headers=headers, json={"amount": 500})
     assert withdraw.status_code == 410, withdraw.text
     assert "V79 treasury request" in withdraw.json()["detail"]
+
+
+def test_training_cannot_be_started_without_a_live_hq_session():
+    _, headers = create_gang("training-door")
+    denied = client.post("/v73/gangs/training/start", headers=headers)
+    assert denied.status_code == 403, denied.text
+    entered = client.post("/v73/gangs/hq/enter", headers=headers)
+    assert entered.status_code == 200, entered.text
+    started = client.post("/v73/gangs/training/start", headers=headers)
+    assert started.status_code == 200, started.text
+    assert started.json()["hq_no"] == entered.json()["destination"]["hq_no"]
+    assert started.json()["room_no"] == entered.json()["destination"]["room_no"]
+
+
+def test_training_run_cannot_cross_hq_visits_or_block_a_fresh_attempt():
+    _, headers = create_gang("training-visit")
+    first_entry = client.post("/v73/gangs/hq/enter", headers=headers)
+    assert first_entry.status_code == 200, first_entry.text
+    first = client.post("/v73/gangs/training/start", headers=headers)
+    assert first.status_code == 200, first.text
+    old_training_id = first.json()["training_id"]
+
+    with SessionLocal() as db:
+        db.execute(__import__("sqlalchemy").text("""UPDATE v73_gang_training
+            SET started_at=:t WHERE id=:i"""),
+            {"i": old_training_id, "t": int(time.time()) - 60})
+        db.commit()
+
+    second_entry = client.post("/v73/gangs/hq/enter", headers=headers)
+    assert second_entry.status_code == 200, second_entry.text
+    stale_completion = client.post(
+        f"/v73/gangs/training/{old_training_id}/complete", headers=headers
+    )
+    assert stale_completion.status_code == 409, stale_completion.text
+
+    fresh = client.post("/v73/gangs/training/start", headers=headers)
+    assert fresh.status_code == 200, fresh.text
+    assert fresh.json()["training_id"] != old_training_id
+    with SessionLocal() as db:
+        old_run = db.execute(__import__("sqlalchemy").text(
+            "SELECT completed_at,score,reward_claimed FROM v73_gang_training WHERE id=:i"
+        ), {"i": old_training_id}).mappings().one()
+        assert old_run["completed_at"] is not None
+        assert old_run["score"] == 0
+        assert old_run["reward_claimed"] == 1
