@@ -139,6 +139,23 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
         return official_uniform_payload(faction_id, 1, unit,
             assignment=unit, mission_profile="standard", on_duty=True, on_leave=False)
 
+    def _payload(row, db) -> dict:
+        faction = row.faction_id
+        membership = db.get(FactionMembership, row.account_id)
+        return {
+            "id": row.id,
+            "faction_id": faction,
+            "faction_name": FACTION_LABELS[faction],
+            "status": row.status,
+            "outfit_key": row.outfit_key,
+            "rank": int(membership.rank) if membership else 0,
+            "unit_id": RANK_ONE_UNITS[faction] if membership else "",
+            "uniform": _uniform(faction) if membership else {},
+        }
+
+    def _can_interview(db, membership, faction_id: str) -> bool:
+        return bool(membership and membership.faction_id == faction_id and int(membership.rank) in (10, 11, 12, 13))
+
     @app.get("/factions/recruitment/config")
     def recruitment_config():
         return {"factions": {
@@ -200,8 +217,7 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
             profile = db.scalar(select(Profile).where(Profile.account_id == row.account_id))
             result.append({**_payload(row, db), "account_id": row.account_id,
                 "display_name": profile.display_name if profile else f"Player {row.account_id}"})
-        return {"items": result, "faction_id": membership.faction_id, "rank": int(membership.rank),
-                "can_invite": _can_manage_invites(membership)}
+        return {"items": result, "faction_id": membership.faction_id, "rank": int(membership.rank)}
 
     @app.post("/factions/recruitment/interview/start")
     def recruitment_interview_start(data: InterviewStartIn, account=Depends(current_account), db=Depends(db_dep)):
@@ -226,8 +242,7 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
         row.interview_started_at = int(time.time())
         row.updated_at = int(time.time())
         db.commit()
-        return {"success": True, **_payload(row, db), "room": row.interview_room,
-                "voice_ready": bool(configured_livekit_public_url())}
+        return {"success": True, **_payload(row, db)}
 
     @app.post("/factions/recruitment/interview/result")
     def recruitment_interview_result(data: InterviewResultIn, account=Depends(current_account), db=Depends(db_dep)):
