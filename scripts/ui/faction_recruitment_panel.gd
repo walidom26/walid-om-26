@@ -113,7 +113,6 @@ func _toggle_panel() -> void:
 func _refresh_while_open() -> void:
     if is_instance_valid(panel) and panel.visible and not ApiClient.access_token.is_empty():
         FactionRecruitmentSystem.refresh()
-        FactionRecruitmentSystem.refresh_board()
 
 func _sign_selected_faction() -> void:
     var faction_id := str(faction_select.get_item_metadata(faction_select.selected))
