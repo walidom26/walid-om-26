@@ -216,6 +216,12 @@ func _on_recruitment_updated(snapshot: Dictionary) -> void:
         _status_ar(status), progress.size(), required.size(), str(snapshot.get("outfit_key", "مدني"))
     ]
 
+    if status == "interviewing":
+        var recruitment_id := int(snapshot.get("id", 0))
+        if recruitment_id > 0 and VoiceInterviewSystem.active_recruitment_id != recruitment_id and not VoiceInterviewSystem.voice_connected:
+            _on_status_changed("المسؤول بدأ المقابلة. جارٍ توصيلك بالصوت المباشر؛ افتح الميكروفون عندما تكون مستعداً.", false)
+            VoiceInterviewSystem.join_interview(recruitment_id)
+
 func _on_interviewers_updated(items: Array) -> void:
     var names := PackedStringArray()
     for item in items:
