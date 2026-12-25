@@ -86,7 +86,7 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
         account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
         faction_id: Mapped[str] = mapped_column(String(32), index=True)
         interviewer_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
-        status: Mapped[str] = mapped_column(String(32), default="ready_for_interview", index=True)
+        status: Mapped[str] = mapped_column(String(32), default="trainee", index=True)
         outfit_key: Mapped[str] = mapped_column(String(96), default="")
         created_at: Mapped[int] = mapped_column(Integer, default=0)
         updated_at: Mapped[int] = mapped_column(Integer, default=0)
