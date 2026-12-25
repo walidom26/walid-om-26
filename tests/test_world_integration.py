@@ -31,6 +31,20 @@ class WorldIntegrationTests(unittest.TestCase):
         self.assertEqual(remote_states, server_states, "remote players must render every server-approved RP animation")
         self.assertTrue({"laugh", "kneel", "down", "hands_up", "cuffed"}.issubset(server_states))
 
+    def test_replicated_emote_traverses_client_websocket_server_and_remote_actor(self):
+        api = (ROOT / "scripts/systems/api_client.gd").read_text(encoding="utf-8")
+        main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
+        backend = (ROOT / "backend/app/main.py").read_text(encoding="utf-8")
+
+        self.assertIn('"animation_state":state', api, "client must send the selected emote with world input")
+        self.assertIn('live_player_update.emit(account_id', api, "client must emit parsed remote player snapshots")
+        self.assertIn('str(parsed.get("animation_state", ""))', api, "client must preserve the server animation hint")
+        self.assertIn('ApiClient.live_player_update.connect(_on_live_player_update)', main)
+        self.assertIn('remote.set_meta("remote_animation_state", animation_state)', main)
+        self.assertIn('character.call("set_animation_state", explicit_state', main)
+        self.assertIn('"animation_state":requested_animation', backend, "server must include the validated emote in broadcast snapshots")
+        self.assertIn('requested_animation not in allowed_animation', backend, "server must reject unsupported animation labels")
+
     def test_world_ambience_is_attached_to_the_live_main_scene(self):
         main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
         scene = (ROOT / "scenes/main.tscn").read_text(encoding="utf-8")
