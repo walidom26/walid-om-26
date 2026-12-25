@@ -79,6 +79,7 @@ def test_existing_dashboard_heartbeat_renews_session_before_ten_minute_expiry():
 def test_expired_gang_hq_session_returns_player_to_main_entrance():
     world = (ROOT / "scripts/world_expansion.gd").read_text(encoding="utf-8")
     dashboard = (ROOT / "scripts/systems/gang_hq_dashboard.gd").read_text(encoding="utf-8")
+    main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
     assert "func handle_gang_hq_session_lost()" in world
     assert "exit_gang_hq(local_player, hq_no, room_no, false)" in world
     assert 'if not success and operation == "v85_gang_hq_heartbeat":' in dashboard
@@ -86,3 +87,14 @@ def test_expired_gang_hq_session_returns_player_to_main_entrance():
     assert "func close_hq(revoke_server_session: bool = true)" in dashboard
     assert 'if operation == "v85_gang_hq_heartbeat":' in main
     assert 'world_expansion.call("handle_gang_hq_session_lost")' not in main
+
+
+def test_exit_uses_safe_entrance_fallback_if_private_room_node_is_missing():
+    source = (ROOT / "scripts/world_expansion.gd").read_text(encoding="utf-8")
+    start = source.index("func exit_gang_hq(body: Node3D, hq_no: int = -1, room_no: int = -1, revoke_server_session: bool = true)")
+    end = source.find("\n\nfunc ", start + 1)
+    block = source[start:end if end >= 0 else len(source)]
+    assert "Room node unavailable; using HQ exit fallback." in block
+    assert '_gang_hq_exit_spawns.get(str(hq_no), body.global_position)' in block
+    assert 'body.set_meta("gang_hq_no", -1)' in block
+    assert 'fallback_dashboard.call("close_hq", false)' in block
