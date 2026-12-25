@@ -113,6 +113,8 @@ def run_faction_lifecycle(faction_id: str):
     assert candidate_voice.status_code == 200, candidate_voice.text
     assert interviewer_voice.status_code == 200, interviewer_voice.text
     assert candidate_voice.json()["room"] == interviewer_voice.json()["room"]
+    assert candidate_voice.json()["recruitment_id"] == recruitment_id
+    assert interviewer_voice.json()["recruitment_id"] == recruitment_id
 
     # Avoid a wall-clock sleep in this test; both distinct participants already requested room tokens.
     with SessionLocal() as db:
