@@ -30,6 +30,7 @@ const PROFILE_STYLE := {
         "traffic":{"base":Color("#172d45"),"gear":Color("#172b3b"),"accent":Color("#e2bd55"),"head":"cap","vest":true},
         "plainclothes":{"base":Color("#29323a"),"gear":Color("#171f27"),"accent":Color("#c6ad70"),"head":"none","vest":false},
         "training":{"base":Color("#24374c"),"gear":Color("#152638"),"accent":Color("#b9c5d0"),"head":"cap","vest":true},
+        "training_ready":{"base":Color("#1b3045"),"gear":Color("#101e2b"),"accent":Color("#e0c16d"),"head":"cap","vest":true},
         "operations":{"base":Color("#172331"),"gear":Color("#0d1722"),"accent":Color("#d0b66c"),"head":"helmet","vest":true}
     },
     "army": {
@@ -38,9 +39,12 @@ const PROFILE_STYLE := {
         "security":{"base":Color("#354a35"),"gear":Color("#1d2d24"),"accent":Color("#c6a95d"),"head":"beret","vest":true},
         "garrison":{"base":Color("#4b5a3b"),"gear":Color("#263326"),"accent":Color("#c2a75a"),"head":"beret","vest":false},
         "training":{"base":Color("#526044"),"gear":Color("#2c382c"),"accent":Color("#bba45e"),"head":"cap","vest":false},
+        "training_ready":{"base":Color("#43543a"),"gear":Color("#202f26"),"accent":Color("#e0c36e"),"head":"helmet","vest":true},
         "logistics":{"base":Color("#6b6042"),"gear":Color("#373629"),"accent":Color("#c2a75a"),"head":"cap","vest":false}
     },
     "republican_guard": {
+        "training":{"base":Color("#35445a"),"gear":Color("#17263a"),"accent":Color("#aab7c7"),"head":"beret","vest":true},
+        "training_ready":{"base":Color("#172b46"),"gear":Color("#0d1a2b"),"accent":Color("#e0c36e"),"head":"beret","vest":true},
         "ceremonial":{"base":Color("#17263e"),"gear":Color("#101a2b"),"accent":Color("#e0c36e"),"head":"beret","vest":false},
         "close_protection":{"base":Color("#202b3b"),"gear":Color("#101923"),"accent":Color("#c7aa5e"),"head":"beret","vest":true},
         "government_protection":{"base":Color("#243652"),"gear":Color("#17243a"),"accent":Color("#d7b75d"),"head":"beret","vest":false},
@@ -50,6 +54,8 @@ const PROFILE_STYLE := {
         "duty":{"base":Color("#243652"),"gear":Color("#17243a"),"accent":Color("#d7b75d"),"head":"beret","vest":false}
     },
     "ems": {
+        "training":{"base":Color("#f0eee7"),"gear":Color("#b72f3b"),"accent":Color("#1677a8"),"head":"cap","vest":false},
+        "training_ready":{"base":Color("#e4e9e8"),"gear":Color("#a52334"),"accent":Color("#d5b45f"),"head":"cap","vest":true},
         "ambulance":{"base":Color("#e5e9e6"),"gear":Color("#b72f3b"),"accent":Color("#1677a8"),"head":"cap","vest":true},
         "emergency":{"base":Color("#f0eee6"),"gear":Color("#c42e3b"),"accent":Color("#1680ae"),"head":"cap","vest":true},
         "triage":{"base":Color("#e8e9e4"),"gear":Color("#a72e38"),"accent":Color("#176f9d"),"head":"cap","vest":false},
