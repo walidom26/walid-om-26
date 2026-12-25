@@ -262,7 +262,7 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
             raise HTTPException(403, "لوحة المتقدمين مخصصة لمسؤولي الفصيل من الرتب 10 إلى 13.")
         rows = db.scalars(select(FactionRecruitment).where(
             FactionRecruitment.faction_id == membership.faction_id,
-            FactionRecruitment.status.in_(["trainee_ready", "waiting_interview", "interviewing"])
+            FactionRecruitment.status.in_(["trainee_ready", "waiting_interview"])
         ).order_by(FactionRecruitment.created_at.asc(), FactionRecruitment.id.asc()).limit(100)).all()
         result = []
         for row in rows:
