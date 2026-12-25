@@ -84,7 +84,8 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
         id: Mapped[int] = mapped_column(Integer, primary_key=True)
         account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
         faction_id: Mapped[str] = mapped_column(String(32), index=True)
-        status: Mapped[str] = mapped_column(String(32), default="trainee", index=True)
+        interviewer_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+        status: Mapped[str] = mapped_column(String(32), default="ready_for_interview", index=True)
         outfit_key: Mapped[str] = mapped_column(String(96), default="")
         created_at: Mapped[int] = mapped_column(Integer, default=0)
         updated_at: Mapped[int] = mapped_column(Integer, default=0)
@@ -169,6 +170,7 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
         if row:
             row.faction_id = faction_id
             row.status = "ready_for_interview"
+            row.interviewer_id = None
             row.outfit_key = ""
             row.updated_at = now
         else:
@@ -241,7 +243,6 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
             interview_point = TOURS[row.faction_id].get("reception", TOURS[row.faction_id].get("gate"))
         if not interview_point or not _near(account.id, interview_point) or not _near(row.account_id, interview_point):
             raise HTTPException(409, "يجب أن يكون المسؤول والمتقدم حاضرين معاً في مقر الفصيل.")
-        row.interview_note = ""
         row.updated_at = int(time.time())
         if data.passed:
             if db.get(FactionMembership, row.account_id):
@@ -264,6 +265,7 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
             row.outfit_key = f"{row.faction_id}:rank_1:{RANK_ONE_UNITS[row.faction_id]}"
         else:
             row.status = "rejected"
+        row.interviewer_id = None
         db.commit()
         if data.passed:
             return {"success": True, "status": "joined", "faction_id": row.faction_id,
