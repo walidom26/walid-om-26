@@ -3,7 +3,6 @@ extends CanvasLayer
 var panel: PanelContainer
 var status_label: Label
 var application_label: Label
-var faction_select: OptionButton
 var candidate_select: OptionButton
 var toggle_button: Button
 var mic_button: Button
@@ -72,13 +71,6 @@ func _build_ui() -> void:
     application_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     column.add_child(application_label)
 
-    faction_select = OptionButton.new()
-    for item in [["الشرطة", "police"], ["الإسعاف", "ems"], ["الجيش", "army"], ["الحرس الجمهوري", "republican_guard"]]:
-        faction_select.add_item(item[0])
-        faction_select.set_item_metadata(faction_select.get_item_count() - 1, item[1])
-    column.add_child(faction_select)
-    _add_button(column, "عرض عقد الانضمام", _sign_selected_faction)
-
     training_intro_button = _add_button(column, "مهمة 1: التعرّف على مقر الفصيل", func(): FactionRecruitmentSystem.complete_training_task("hq_orientation"))
     training_basic_button = _add_button(column, "مهمة 2: التدريب الأساسي", func(): FactionRecruitmentSystem.complete_training_task("basic_training"))
     training_intro_button.visible = false
@@ -142,10 +134,6 @@ func open_faction_application(faction_id: String) -> void:
     if player_level <= 10:
         _on_status_changed("الانضمام متاح ابتداءً من المستوى 11. مستواك الحالي: %d." % player_level, true)
         return
-    for index in range(faction_select.get_item_count()):
-        if str(faction_select.get_item_metadata(index)) == faction_id:
-            faction_select.select(index)
-            break
     _show_contract(faction_id)
 
 func _toggle_panel() -> void:
@@ -168,19 +156,6 @@ func _refresh_while_open() -> void:
 func _refresh_leadership_visibility() -> void:
     if is_instance_valid(leadership_container):
         leadership_container.visible = _can_interview_locally()
-
-func _sign_selected_faction() -> void:
-    var player_level := int(GameCore.profile.get("level", 1))
-    if player_level <= 10:
-        _on_status_changed("الانضمام متاح ابتداءً من المستوى 11.", true)
-        return
-    if not FactionRecruitmentSystem.can_sign_here:
-        _on_status_changed("توجه إلى علامة الانضمام عند باب مقر الفصيل أولاً.", true)
-        return
-    var faction_id := FactionRecruitmentSystem.available_faction
-    if faction_id.is_empty():
-        faction_id = str(faction_select.get_item_metadata(faction_select.selected))
-    _show_contract(faction_id)
 
 func _show_contract(faction_id: String) -> void:
     _pending_faction_id = faction_id
