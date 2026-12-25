@@ -11,7 +11,7 @@ start = main.index("func _on_api_request_finished(")
 end = main.find("\nfunc ", start + 10)
 dispatch = main[start:end if end >= 0 else len(main)]
 
-case_lines = re.findall(r'^        ((?:"[^"]+"\\s*,?\\s*)+):\\s*$', dispatch, flags=re.MULTILINE)
+case_lines = re.findall(r'^        ((?:"[^"]+"\s*,?\s*)+):\s*$', dispatch, flags=re.MULTILINE)
 labels = [label for line in case_lines for label in re.findall(r'"([^"]+)"', line)]
 duplicates = sorted({label for label in labels if labels.count(label) > 1})
 assert not duplicates, f"Duplicate API result handlers shadow later branches: {duplicates}"
