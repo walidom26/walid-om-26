@@ -438,7 +438,7 @@ func _show_auth() -> void:
     health_button.custom_minimum_size.y = 44
     health_button.pressed.connect(func():
         if ApiClient.api_base_url.strip_edges().is_empty():
-            _message("لم يُضبط خادم بعد. يمكنك تجربة المدينة محلياً.")
+            _message("لم يُضبط عنوان الخادم بعد؛ لا يمكن تسجيل الدخول قبل ضبطه.")
             return
         var err := ApiClient.check_server_health()
         if err != OK:
