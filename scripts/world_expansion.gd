@@ -2077,6 +2077,7 @@ func exit_gang_hq(body: Node3D, hq_no: int = -1, room_no: int = -1) -> void:
 		if int(room.get_meta("hq_no", 0)) != hq_no or int(room.get_meta("room_no", 0)) != room_no:
 			continue
 		room.visible = false
+		_set_gang_room_runtime_enabled(room, false)
 		if _gang_target_tween != null and _gang_target_tween.is_running():
 			_gang_target_tween.kill()
 		body.set_meta("gang_safe_zone", false)
