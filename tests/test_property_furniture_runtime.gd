@@ -3,6 +3,7 @@ extends SceneTree
 
 const SYSTEM = preload("res://scripts/systems/property_system.gd")
 const RENDERER = preload("res://scripts/systems/property_furniture_renderer.gd")
+const TOUCH_STUDIO = preload("res://scripts/ui/property_furniture_touch_studio.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -85,6 +86,22 @@ func _run() -> void:
     await process_frame
     _expect(renderer.get_node_or_null("Room_living_room") == living_room, "renderer rebuild must preserve room anchors")
     _expect(renderer.get_visual_count() == 1, "renderer should still instantiate furniture after room rebuild")
+
+    # The real touch studio must build a scrollable control surface so compact
+    # Android landscape screens can reach every furniture action.
+    var touch_camera := Camera3D.new()
+    root.add_child(touch_camera)
+    var touch_studio := TOUCH_STUDIO.new()
+    root.add_child(touch_studio)
+    touch_studio.configure(root, "FURNITURE-HOME", renderer, touch_camera)
+    await process_frame
+    var touch_panel := touch_studio.get_node_or_null("PropertyTouchStudioPanel") as PanelContainer
+    _expect(touch_panel != null, "touch studio should create its premium control panel")
+    _expect(touch_panel != null and touch_panel.get_node_or_null("MarginContainer/FurnitureStudioScroll") is ScrollContainer, "touch studio controls must be scrollable on short screens")
+    _expect(touch_panel != null and touch_panel.size.x <= 360.0, "touch studio panel width must remain phone-friendly")
+    touch_studio.queue_free()
+    touch_camera.queue_free()
+    await process_frame
 
     # Ghost placement must not consume inventory until the user confirms.
     var stock_before_preview := int(property.furniture_inventory[0].get("quantity", 0))
