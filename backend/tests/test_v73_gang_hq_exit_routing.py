@@ -107,3 +107,15 @@ def test_missing_hq_spawn_never_defaults_exit_to_world_origin():
     block = source[start:end if end >= 0 else len(source)]
     assert '_gang_hq_exit_spawns.get(str(hq_no), body.global_position)' in block
     assert '_gang_hq_exit_spawns.get(str(hq_no), Vector3.ZERO)' not in block
+
+
+def test_invalid_local_room_resolution_revokes_issued_hq_session():
+    main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
+    start = main.index('        "v73_gang_hq_enter":')
+    end = main.find('\n        "', start + 1)
+    block = main[start:end if end >= 0 else len(main)]
+    invalid_guard = block.index("room_spawn == Vector3.ZERO")
+    revoke = block.index("ApiClient.exit_v85_gang_hq()")
+    finish = block.index('finish_gang_hq_entry')
+    assert invalid_guard < revoke < finish
+    assert "أُلغيت جلسة الدخول" in block
