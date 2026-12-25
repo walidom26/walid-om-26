@@ -29,20 +29,31 @@ func _run() -> void:
         quit(1)
         return
 
-    game.call("_on_live_player_update", 990001, Vector3(3.0, 0.0, 4.0), 0.5)
+    game.call("_on_live_player_update", 990001, Vector3(3.0, 0.0, 4.0), 0.5, "laugh")
     var remote_players: Dictionary = game.get("remote_players")
     var remote: Node3D = remote_players.get(990001)
     if not _check(is_instance_valid(remote), "remote player should be created"):
         game.free()
         quit(1)
         return
-    if not _check(remote.get_node_or_null("CharacterVisual") != null, "remote should use the project's character visual"):
+    var remote_visual := remote.get_node_or_null("CharacterVisual")
+    if not _check(remote_visual != null, "remote should use the project's character visual"):
         game.free()
         quit(1)
         return
 
-    game.call("_on_live_player_update", 990001, Vector3(4.0, 0.0, 4.0), 1.0)
     game.call("_update_remote_players", 0.05)
+    if not _check(str(remote_visual.get("animation_state")) == "laugh", "remote actor should apply the server-approved laugh emote"):
+        game.free()
+        quit(1)
+        return
+
+    game.call("_on_live_player_update", 990001, Vector3(4.0, 0.0, 4.0), 1.0, "kneel")
+    game.call("_update_remote_players", 0.05)
+    if not _check(str(remote_visual.get("animation_state")) == "kneel", "remote actor should update to the next server-approved kneel emote"):
+        game.free()
+        quit(1)
+        return
     # This fixture deliberately stays outside the SceneTree; use local position
     # rather than global_position, which requires an in-tree node.
     if not _check(remote.position.x > 3.0 and remote.position.x < 4.0,
@@ -59,6 +70,6 @@ func _run() -> void:
         quit(1)
         return
 
-    print("PASS: remote player uses character visual, interpolates snapshots, and is removed on leave")
+    print("PASS: remote player applies replicated emotes, interpolates snapshots, and is removed on leave")
     game.free()
     quit(0)
