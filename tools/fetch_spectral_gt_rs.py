@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import json
 import struct
+import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -102,9 +104,21 @@ def download_payload() -> bytes:
         SOURCE_URL,
         headers={"User-Agent": "WISE-CITY-RP-CC0-asset-import/1.0"},
     )
-    with urllib.request.urlopen(request, timeout=90) as response:
-        data = response.read(SOURCE_SIZE + 1)
-    return data
+    # Upstream may temporarily reject requests when its connection pool is saturated.
+    # Retry transient failures, then retain strict size, hash and GLB validation.
+    for attempt in range(6):
+        try:
+            with urllib.request.urlopen(request, timeout=90) as response:
+                return response.read(SOURCE_SIZE + 1)
+        except urllib.error.HTTPError as error:
+            if error.code not in {408, 429, 500, 502, 503, 504} or attempt == 5:
+                raise
+            time.sleep(min(2 ** attempt, 20))
+        except (urllib.error.URLError, TimeoutError):
+            if attempt == 5:
+                raise
+            time.sleep(min(2 ** attempt, 20))
+    raise RuntimeError("Unable to download pinned Spectral GT RS payload after retries")
 
 
 def write_json(path: Path, payload: dict[str, Any]) -> None:
