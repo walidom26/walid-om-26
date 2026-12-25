@@ -178,8 +178,11 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
             "completed_tasks": json.loads(progress.completed_tasks_json or "[]") if progress else [],
         }
         if row.status in ("trainee", "trainee_ready", "waiting_interview", "invite_pending"):
-            training_style = "training_ready" if row.status in ("trainee_ready", "waiting_interview", "invite_pending") else "training"
-            payload["uniform"] = _uniform(faction, 0, TRAINING_UNITS[faction], training_style)
+            is_ready = row.status in ("trainee_ready", "waiting_interview", "invite_pending")
+            training_style = "training_ready" if is_ready else "training"
+            training_uniform = _uniform(faction, 0, TRAINING_UNITS[faction], training_style)
+            training_uniform["name"] = FACTION_LABELS[faction] + (" — متدرب جاهز" if is_ready else " — متدرب")
+            payload["uniform"] = training_uniform
         if invite:
             payload["invite"] = {"id": invite.id, "status": invite.status, "issued_by": invite.issued_by}
         if membership:
