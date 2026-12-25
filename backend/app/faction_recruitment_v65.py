@@ -281,6 +281,13 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
             raise HTTPException(403, "المقابلة متاحة لمسؤولي الفصيل فقط.")
         if row.status not in ("trainee_ready", "waiting_interview"):
             raise HTTPException(409, "المتقدم لم يكمل نقاط التدريب بعد.")
+        active_interview = db.scalar(select(FactionRecruitment).where(
+            FactionRecruitment.faction_id == row.faction_id,
+            FactionRecruitment.status == "interviewing",
+            FactionRecruitment.id != row.id
+        ).limit(1))
+        if active_interview:
+            raise HTTPException(409, "هناك مقابلة أخرى جارية؛ انتظر دورك في قائمة المتدربين.")
         interview_point = TOURS[row.faction_id].get("interview")
         if interview_point is None:
             interview_point = TOURS[row.faction_id].get("operations")
