@@ -72,6 +72,7 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
     Account = ctx["Account"]
     Profile = ctx["Profile"]
     FactionMembership = ctx["FactionMembership"]
+    FactionActionLog = ctx.get("FactionActionLog")
     GuardPermanentExclusion = ctx["GuardPermanentExclusion"]
     CharacterAppearance = ctx["CharacterAppearance"]
     current_account = ctx["current_account"]
@@ -372,6 +373,10 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
         row.status = "joined"
         row.outfit_key = f"{invite.faction_id}:rank_0:{unit}"
         row.updated_at = now
+        if FactionActionLog is not None:
+            db.add(FactionActionLog(account_id=account.id, faction_id=invite.faction_id,
+                action_key="faction.member.add", target_account_id=account.id,
+                details="from=none;to=0;reason=recruitment_invite_accepted"))
         db.commit()
         db.refresh(member)
         return {"success": True, **_payload(row, db), "rank": 0, "unit_id": unit,
