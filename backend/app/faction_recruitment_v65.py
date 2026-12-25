@@ -236,28 +236,20 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
             raise HTTPException(409, "لديك طلب توظيف نشط بالفعل.")
         now = int(time.time())
         if row:
-            row.faction_id, row.status, row.tour_progress_json = faction_id, "ready_for_interview", "[]"
-            row.interviewer_id, row.interview_room = None, ""
-            row.interview_started_at, row.voice_token_issued_at = 0, 0
-            row.voice_participants_json = "[]"
-            row.interview_note, row.invited_by, row.invited_at = "", None, 0
-            row.outfit_key = f"{faction_id}:training:trainee"
+            row.faction_id = faction_id
+            row.status = "ready_for_interview"
+            row.interviewer_id = None
+            row.interview_started_at = 0
+            row.outfit_key = ""
             row.updated_at = now
         else:
             row = FactionRecruitment(account_id=account.id, faction_id=faction_id,
-                status="ready_for_interview", tour_progress_json="[]", outfit_key=f"{faction_id}:training:trainee",
+                status="ready_for_interview", tour_progress_json="[]", outfit_key="",
                 created_at=now, updated_at=now)
             db.add(row)
-        appearance = db.get(CharacterAppearance, account.id)
-        if appearance is None:
-            appearance = CharacterAppearance(account_id=account.id)
-            db.add(appearance)
-        appearance.outfit_json = json.dumps({"top": f"{faction_id}_trainee_top",
-            "bottom": f"{faction_id}_trainee_bottom", "shoes": f"{faction_id}_service_boots",
-            "accessory": f"{faction_id}_trainee_badge"}, ensure_ascii=False)
         db.commit()
         db.refresh(row)
-        return {"success": True, **_payload(row, db), "uniform": _uniform(faction_id, True)}
+        return {"success": True, **_payload(row, db)}
 
     @app.get("/factions/recruitment/me")
     def recruitment_me(account=Depends(current_account), db=Depends(db_dep)):
