@@ -106,5 +106,18 @@ class AndroidBuildWorkflowTests(unittest.TestCase):
         self.assertIn("cancel-in-progress: false", self.workflow)
 
 
+    def test_production_auth_has_no_guest_or_offline_entry_bypass(self):
+        auth_ui = (ROOT / "scripts/systems/player_experience_ui.gd").read_text(encoding="utf-8")
+        self.assertIn('"تسجيل الدخول"', auth_ui)
+        self.assertIn('"إنشاء حساب جديد"', auth_ui)
+        for forbidden in (
+            "دخول محلي لتجربة المدينة دون إنترنت",
+            "_enter_local_preview",
+            "اسم مؤقت للتجربة المحلية دون حساب",
+            "GameCore.save_local()",
+        ):
+            self.assertNotIn(forbidden, auth_ui)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
