@@ -53,6 +53,18 @@ class WorldIntegrationTests(unittest.TestCase):
         self.assertIn('int(payload.get("recruitment_id", 0)) != active_recruitment_id', voice)
         self.assertIn('fetch_faction_interview_voice_token(recruitment_id: int)', api)
 
+
+    def test_candidate_joins_live_voice_interview_automatically(self):
+        panel = (ROOT / "scripts/ui/faction_recruitment_panel.gd").read_text(encoding="utf-8")
+        voice = (ROOT / "scripts/systems/voice_interview_system.gd").read_text(encoding="utf-8")
+        self.assertIn("_refresh_timer.wait_time = 3.0", panel)
+        self.assertIn("if is_instance_valid(panel) and panel.visible", panel)
+        self.assertIn('if status == "interviewing":', panel)
+        self.assertIn("VoiceInterviewSystem.join_interview(recruitment_id)", panel)
+        self.assertIn("المسؤول بدأ المقابلة", panel)
+        self.assertNotIn("اختبار آلي", panel)
+        self.assertIn("active_recruitment_id = recruitment_id", voice)
+
     def test_world_ambience_is_attached_to_the_live_main_scene(self):
         main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
         scene = (ROOT / "scenes/main.tscn").read_text(encoding="utf-8")
