@@ -98,6 +98,10 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         "faction_recruitment_me":
             var current_application: Variant = payload.get("application", {})
             application = current_application if current_application is Dictionary else {}
+            if str(application.get("status", "")) == "joined":
+                _apply_local_faction_state(application)
+                if application.has("uniform") and application.uniform is Dictionary:
+                    outfit_changed.emit(application.uniform)
             recruitment_updated.emit(application)
         "faction_recruitment_sign":
             application = payload
