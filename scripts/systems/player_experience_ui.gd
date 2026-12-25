@@ -12,7 +12,6 @@ var _body: VBoxContainer
 var _status: Label
 var _email: LineEdit
 var _password: LineEdit
-var _display_name: LineEdit
 var _server: LineEdit
 var _server_note: Label
 var _onboarding := false
@@ -392,7 +391,6 @@ func _show_auth() -> void:
     _email = _field("البريد الإلكتروني")
     _email.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_EMAIL_ADDRESS
     _password = _field("كلمة المرور", true)
-    _display_name = _field("اسم مؤقت للتجربة المحلية دون حساب")
     _button("تسجيل الدخول", func():
         if _validate_login():
             _onboarding = false
@@ -409,7 +407,6 @@ func _show_auth() -> void:
             _onboarding = false
             _message("تعذر إنشاء الحساب: " + str(err))
     )
-    _button("دخول محلي لتجربة المدينة دون إنترنت", _enter_local_preview)
     var advanced := VBoxContainer.new()
     advanced.name = "AdvancedServerSettings"
     advanced.visible = false
@@ -455,12 +452,6 @@ func _show_auth() -> void:
     _server_note.add_theme_color_override("font_color", GOLD)
     advanced.add_child(_server_note)
     _status_line()
-    var note := Label.new()
-    note.text = "الدخول المحلي لا ينشئ حساباً ولا يفعّل اللعب الجماعي أو الحفظ السحابي."
-    note.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-    note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    note.add_theme_color_override("font_color", MUTED)
-    _body.add_child(note)
 
 func _enter_local_preview() -> void:
     var local_name := _display_name.text.strip_edges() if is_instance_valid(_display_name) else ""
@@ -469,30 +460,11 @@ func _enter_local_preview() -> void:
         return
     # Explicit offline preview only: no server account or multiplayer claim.
     GameCore.profile["name"] = local_name
-    GameCore.profile["last_spawn"] = [125.0, 0.15, -1125.0]
-    if not GameCore.save_local():
-        _message("تعذر حفظ ملف التجربة على هذا الجهاز.")
-        return
-    _onboarding = false
-    _is_entered = true
-    _root.visible = false
-    appearance_ready.emit({})
-    entered_world.emit()
-
-func _validate_login(needs_name := false) -> bool:
-    var api_url := ApiClient.api_base_url.strip_edges().to_lower()
-    var local_http := api_url.begins_with("http://127.0.0.1") or api_url.begins_with("http://localhost")
-    if not api_url.begins_with("https://") and not local_http:
-        _message("لأمان كلمة المرور، استخدم API عبر HTTPS. HTTP مسموح فقط إلى localhost للتطوير.")
-        return false
-    if not _email.text.contains("@") or _email.text.length() > 254:
+    GameCore.profile["last_spawn"] = [125.0, 0.15, -11il.text.length() > 254:
         _message("أدخل بريداً إلكترونياً صالحاً.")
         return false
     if _password.text.length() < 10:
         _message("كلمة المرور يجب أن تكون 10 أحرف على الأقل.")
-        return false
-    if needs_name and (_display_name.text.strip_edges().length() < 3 or _display_name.text.strip_edges().length() > 24):
-        _message("اسم الشخصية يجب أن يكون بين 3 و24 حرفاً.")
         return false
     return true
 
