@@ -13,7 +13,7 @@ def test_room_exit_is_bound_to_the_exact_hq_and_room():
 
 def test_room_exit_does_not_guess_room_by_proximity():
     source = (ROOT / "scripts/world_expansion.gd").read_text(encoding="utf-8")
-    start = source.index("func exit_gang_hq(body: Node3D, hq_no: int = -1, room_no: int = -1)")
+    start = source.index("func exit_gang_hq(body: Node3D, hq_no: int = -1, room_no: int = -1, revoke_server_session: bool = true)")
     end = source.find("\n\nfunc ", start + 1)
     block = source[start:end if end >= 0 else len(source)]
     assert 'int(room.get_meta("hq_no", 0)) != hq_no' in block
@@ -40,7 +40,7 @@ def test_switching_away_from_a_private_room_clears_local_safe_zone_state():
 def test_dashboard_exit_uses_stored_room_identity_and_revokes_server_session():
     world = (ROOT / "scripts/world_expansion.gd").read_text(encoding="utf-8")
     main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
-    assert "func exit_gang_hq(body: Node3D, hq_no: int = -1, room_no: int = -1)" in world
+    assert "func exit_gang_hq(body: Node3D, hq_no: int = -1, room_no: int = -1, revoke_server_session: bool = true)" in world
     assert 'body.get_meta("gang_hq_no", -1)' in world
     assert 'body.get_meta("gang_room_no", -1)' in world
     assert "ApiClient.exit_v85_gang_hq()" in world
@@ -57,7 +57,7 @@ def test_room_activation_stores_exact_room_identity_on_local_player():
 
 def test_physical_and_dashboard_exit_disable_room_physics():
     source = (ROOT / "scripts/world_expansion.gd").read_text(encoding="utf-8")
-    start = source.index("func exit_gang_hq(body: Node3D, hq_no: int = -1, room_no: int = -1)")
+    start = source.index("func exit_gang_hq(body: Node3D, hq_no: int = -1, room_no: int = -1, revoke_server_session: bool = true)")
     end = source.find("\n\nfunc ", start + 1)
     block = source[start:end if end >= 0 else len(source)]
     assert "room.visible = false" in block
