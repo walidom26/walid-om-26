@@ -2,12 +2,24 @@ extends SceneTree
 ## Verify faction player visuals use full skinned soldier GLBs, not box uniforms.
 
 const CHARACTER_VISUAL := preload("res://scripts/character_visual.gd")
+const UNIFORM_REGISTRY := preload("res://scripts/systems/faction_uniform_registry.gd")
 const VINISH_ROOT := "res://assets/models/user_pack/vinish_assets/"
 
 func _initialize() -> void:
 	call_deferred("_run")
 
 func _run() -> void:
+	for faction_id in ["police", "army", "republican_guard", "ems"]:
+		for rank in range(14):
+			var uniform := UNIFORM_REGISTRY.resolve({"faction_id":faction_id, "on_duty":true, "rank":rank, "unit_id":"general"})
+			if not bool(uniform.get("official", false)) or int(uniform.get("rank", -1)) != rank or str(uniform.get("rank_title", "")).is_empty():
+				_fail("Official uniform registry does not resolve rank %d for %s" % [rank, faction_id])
+				return
+	var off_duty_uniform := UNIFORM_REGISTRY.resolve({"faction_id":"police", "on_duty":false, "rank":8})
+	if bool(off_duty_uniform.get("official", true)):
+		_fail("Police member off duty still receives an official uniform")
+		return
+
 	var visual := Node3D.new()
 	visual.set_script(CHARACTER_VISUAL)
 	root.add_child(visual)
