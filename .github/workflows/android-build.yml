@@ -1007,6 +1007,7 @@ jobs:
           python tests/test_vehicle_assets.py
           python tests/test_visual_realism_contract.py
           python tests/test_faction_leave_ui.py
+          python tests/test_api_dispatch_unique_cases.py
           python tests/test_cc0_asset_fetcher.py
           python tests/test_makehuman_clothing_assets.py
           python tests/test_city_venues.py
