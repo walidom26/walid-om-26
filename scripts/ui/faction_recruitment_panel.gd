@@ -149,7 +149,7 @@ func _submit_result(passed: bool) -> void:
     if not VoiceInterviewSystem.voice_connected or not VoiceInterviewSystem.microphone_enabled:
         _on_status_changed("اتصل بالمقابلة وافتح الميكروفون أولاً.", true)
         return
-    FactionRecruitmentSystem.submit_interview_result(passed, "")
+    FactionRecruitmentSystem.submit_interview_result(passed)
 
 func _on_recruitment_updated(snapshot: Dictionary) -> void:
     if snapshot.is_empty():
