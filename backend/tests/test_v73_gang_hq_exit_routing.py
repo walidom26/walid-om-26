@@ -64,19 +64,19 @@ def test_physical_and_dashboard_exit_disable_room_physics():
     assert "_set_gang_room_runtime_enabled(room, false)" in block
 
 
-def test_gang_hq_session_heartbeat_renews_before_ten_minute_expiry():
-    world = (ROOT / "scripts/world_expansion.gd").read_text(encoding="utf-8")
-    assert 'wait_time = 180.0' in world
-    assert "_gang_hq_heartbeat_timer.timeout.connect(_on_gang_hq_heartbeat_timeout)" in world
-    assert "ApiClient.heartbeat_v85_gang_hq()" in world
-    assert "_start_gang_hq_heartbeat()" in world
-    assert "_stop_gang_hq_heartbeat()" in world
+def test_existing_dashboard_heartbeat_renews_session_before_ten_minute_expiry():
+    dashboard = (ROOT / "scripts/systems/gang_hq_dashboard.gd").read_text(encoding="utf-8")
+    assert 'if _session_heartbeat_elapsed >= 45.0:' in dashboard
+    assert "ApiClient.heartbeat_v85_gang_hq()" in dashboard
+    assert "SESSION_TTL_SECONDS = 600" in (ROOT / "backend/app/v85_gang_hq_sessions.py").read_text(encoding="utf-8")
+    assert "_gang_hq_heartbeat_timer" not in (ROOT / "scripts/world_expansion.gd").read_text(encoding="utf-8")
 
 
 def test_expired_gang_hq_session_returns_player_to_main_entrance():
     world = (ROOT / "scripts/world_expansion.gd").read_text(encoding="utf-8")
-    main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
+    dashboard = (ROOT / "scripts/systems/gang_hq_dashboard.gd").read_text(encoding="utf-8")
     assert "func handle_gang_hq_session_lost()" in world
     assert "exit_gang_hq(local_player, hq_no, room_no, false)" in world
-    assert 'if operation == "v85_gang_hq_heartbeat":' in main
-    assert 'world_expansion.call("handle_gang_hq_session_lost")' in main
+    assert 'if not success and operation == "v85_gang_hq_heartbeat":' in dashboard
+    assert 'world.call("handle_gang_hq_session_lost")' in dashboard
+    assert "func close_hq(revoke_server_session: bool = true)" in dashboard
