@@ -705,7 +705,7 @@ require('register_v65(app' in backend_source and 'from app.faction_recruitment_v
 for faction_id in ["police", "ems", "army", "republican_guard"]:
     require(f'"{faction_id}"' in recruitment_backend and faction_id in recruitment_test.read_text(encoding="utf-8"), f"recruitment covers {faction_id}")
 require('def _near(account_id: int, point: dict)' in recruitment_backend, "server checks that applicant and interviewer are at faction HQ")
-require('int(membership.rank) in (10, 11, 12, 13)' in recruitment_backend, "existing leadership ranks 10–13 can conduct interviews")
+require('AUTHORITY_RANKS = frozenset({10, 11, 12, 13})' in recruitment_backend and 'int(membership.rank) in AUTHORITY_RANKS' in recruitment_backend, "existing leadership ranks 10–13 can conduct interviews")
 require('FactionMembership(account_id=row.account_id, faction_id=row.faction_id, rank=1, on_duty=True)' in recruitment_backend, "a successful decision directly creates rank-one membership")
 join_voice = voice_client[voice_client.index("func join_interview"):voice_client.index("func set_microphone_enabled")]
 require('connect_world_voice()' in join_voice, "interviews use ordinary in-world proximity voice")
