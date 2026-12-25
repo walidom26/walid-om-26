@@ -2703,8 +2703,11 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             _set_status("اعتمد الخادم صرف حقيبة إسعاف واحدة. تمت إضافتها إلى مخزونك اليومي.")
         "profile":
             var profile_data: Dictionary = payload.get("profile", {})
-            for key in ["faction", "rank", "police_rank", "unit_id", "police_unit", "leadership_role", "irc_badge"]:
+            for key in ["faction", "rank", "police_rank", "unit_id", "police_unit", "leadership_role", "irc_badge", "level", "xp", "cash", "bank", "job", "wanted", "jail_until", "display_name"]:
                 if profile_data.has(key): GameCore.profile[key] = profile_data[key]
+            if profile_data.has("display_name"):
+                GameCore.profile["name"] = str(profile_data.get("display_name", GameCore.profile.get("name", "Citizen")))
+            GameCore.save_local()
             if not ApiClient.access_token.is_empty():
                 GameCore.profile.police_on_duty = false
             var saved_position: Array = profile_data.get("last_position", [0.0, 0.15, 8.0])
