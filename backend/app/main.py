@@ -1081,8 +1081,8 @@ def faction_authorize_action(data: FactionActionIn, account: Account = Depends(c
 @app.get("/factions/actions/log")
 def faction_action_log(account: Account = Depends(current_account), db: Session = Depends(db_dep), limit: int = 50):
     membership = db.get(FactionMembership, account.id)
-    if not membership or membership.rank < 10:
-        raise HTTPException(403, "Faction command access required")
+    if not membership or membership.rank < 11:
+        raise HTTPException(403, "Public faction rank 10 or higher is required")
     rows = db.scalars(select(FactionActionLog).where(FactionActionLog.faction_id==membership.faction_id).order_by(FactionActionLog.id.desc()).limit(max(1,min(limit,100)))).all()
     return [{"id":r.id,"actor_id":r.account_id,"action_key":r.action_key,"target_account_id":r.target_account_id,"details":r.details,"created_at":r.created_at.isoformat()} for r in rows]
 
@@ -4654,7 +4654,7 @@ def faction_vehicle_garage(account:Account=Depends(current_account),db:Session=D
         if member.rank<2: models=[m for m in models if m not in ("police_interceptor","police_traffic_bike")]
     if member.faction_id=="republican_guard":
         if member.rank<2: models=[m for m in models if m not in ("guard_suv","guard_motorcade")]
-        if member.rank<10: models=[m for m in models if m!="guard_armored"]
+        if member.rank<11: models=[m for m in models if m!="guard_armored"]
     if member.faction_id=="ems" and member.rank<2: models=[]
     return {"faction_id":member.faction_id,"vehicles":[{"id":m,**VEHICLE_CATALOG[m]} for m in models]}
 
