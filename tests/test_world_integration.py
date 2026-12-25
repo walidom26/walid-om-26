@@ -51,6 +51,8 @@ class WorldIntegrationTests(unittest.TestCase):
         backend = (ROOT / "backend/app/faction_recruitment_v65.py").read_text(encoding="utf-8")
         join = voice[voice.index("func join_interview"):voice.index("func set_microphone_enabled")]
         self.assertIn("connect_world_voice()", join)
+        self.assertIn("if voice_connected and world_voice_mode:", join)
+        self.assertIn('voice_state_changed.emit("connected" if microphone_enabled else "muted"', join)
         self.assertNotIn("fetch_faction_interview_voice_token", api)
         self.assertNotIn("/factions/recruitment/voice-token", backend)
         self.assertIn("not _near(account.id, interview_point)", backend)
