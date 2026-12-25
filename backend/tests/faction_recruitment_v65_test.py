@@ -14,7 +14,7 @@ os.environ["LIVEKIT_API_SECRET"] = "test_livekit_secret_000000000000000000000000
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from app.main import app, SessionLocal, Account, FactionMembership, Profile, live_world, hash_password, make_token
+from app.main import app, SessionLocal, Account, FactionMembership, FactionActionLog, Profile, live_world, hash_password, make_token
 from app.faction_recruitment_v65 import FACTIONS, TOURS, AUTHORITY_RANKS
 
 client = TestClient(app)
@@ -174,6 +174,11 @@ def run_faction_lifecycle(faction_id: str):
         profile = db.scalar(select(Profile).where(Profile.account_id == candidate_id))
         assert membership and membership.faction_id == faction_id and membership.rank == 1
         assert profile and profile.faction == faction_id
+        action = db.scalar(select(FactionActionLog).where(
+            FactionActionLog.account_id == candidate_id,
+            FactionActionLog.action_key == "faction.member.add"
+        ))
+        assert action and "to=0" in action.details
 
     for account_id in (candidate_id, waiting_id, low_level_id, leader_id, outsider_id, high_rank_id, deputy_id):
         session = live_world.by_account.pop(account_id, None)
