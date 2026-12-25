@@ -1,10 +1,4 @@
-"""End-to-end API lifecycle smoke test for all four faction recruitment paths.
-
-Run from the repository root:
-    python backend/tests/faction_recruitment_v65_test.py
-
-This validates the simple HQ application, leadership interview, proximity checks and direct rank-one acceptance for all four factions.
-"""
+"""Server-authoritative staged recruitment lifecycle for all four factions."""
 import os
 import tempfile
 import uuid
@@ -21,18 +15,18 @@ os.environ["LIVEKIT_API_SECRET"] = "test_livekit_secret_000000000000000000000000
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from app.main import app, SessionLocal, Account, FactionMembership, Profile, live_world, hash_password, make_token
-from app.faction_recruitment_v65 import FACTIONS, TOURS
+from app.faction_recruitment_v65 import FACTIONS, TOURS, AUTHORITY_RANKS
 
 client = TestClient(app)
 
 
-def register(label: str):
+def register(label: str, level: int = 11):
     email = f"{label}-{uuid.uuid4().hex[:10]}@test.invalid"
     with SessionLocal() as db:
         account = Account(email=email, password_hash=hash_password("RecruitmentTest!123"))
         db.add(account)
         db.flush()
-        db.add(Profile(account_id=account.id, display_name=label[:24]))
+        db.add(Profile(account_id=account.id, display_name=label[:24], level=level))
         db.commit()
         account_id = int(account.id)
     return account_id, make_token(account_id)
@@ -53,34 +47,65 @@ def auth(token: str):
 
 def run_faction_lifecycle(faction_id: str):
     candidate_id, candidate_token = register("Candidate")
+    low_level_id, low_level_token = register("LowLevel", level=10)
     leader_id, leader_token = register("Leader")
     outsider_id, outsider_token = register("Junior")
-    high_rank_id, high_rank_token = register("Senior")
+    high_rank_id, high_rank_token = register("TooSenior")
     deputy_id, deputy_token = register("Deputy")
 
     with SessionLocal() as db:
-        db.add(FactionMembership(account_id=leader_id, faction_id=faction_id, rank=13, on_duty=True))
-        db.add(FactionMembership(account_id=outsider_id, faction_id=faction_id, rank=1, on_duty=True))
+        # Database ranks are one-based: public ranks 10–13 are stored as 11–14.
+        db.add(FactionMembership(account_id=leader_id, faction_id=faction_id, rank=14, on_duty=True))
+        db.add(FactionMembership(account_id=outsider_id, faction_id=faction_id, rank=2, on_duty=True))
         db.add(FactionMembership(account_id=high_rank_id, faction_id=faction_id, rank=15, on_duty=True))
-        db.add(FactionMembership(account_id=deputy_id, faction_id=faction_id, rank=12, on_duty=True))
+        db.add(FactionMembership(account_id=deputy_id, faction_id=faction_id, rank=11, on_duty=True))
         db.commit()
 
     reception_id = "reception" if faction_id in ("police", "ems") else "gate"
-    set_position(candidate_id, TOURS[faction_id][reception_id])
+    entrance = TOURS[faction_id][reception_id]
+    set_position(candidate_id, entrance)
+    set_position(low_level_id, entrance)
+    blocked_level = client.post("/factions/recruitment/sign", headers=auth(low_level_token),
+        json={"faction_id": faction_id, "contract_accepted": True})
+    assert blocked_level.status_code == 403, "level 10 must not apply; required level is greater than 10"
+
+    missing_contract = client.post("/factions/recruitment/sign", headers=auth(candidate_token),
+        json={"faction_id": faction_id})
+    assert missing_contract.status_code == 422, "the applicant must explicitly accept the contract"
+
     other_faction = next(item for item in sorted(FACTIONS) if item != faction_id)
     wrong_hq = client.post("/factions/recruitment/sign", headers=auth(candidate_token),
-                           json={"faction_id": other_faction})
+        json={"faction_id": other_faction, "contract_accepted": True})
     assert wrong_hq.status_code == 409, "a player cannot sign another faction's application from this HQ"
+
     signed = client.post("/factions/recruitment/sign", headers=auth(candidate_token),
-                         json={"faction_id": faction_id})
+        json={"faction_id": faction_id, "contract_accepted": True})
     assert signed.status_code == 200, signed.text
     recruitment_id = int(signed.json()["id"])
-    assert signed.json()["status"] == "ready_for_interview"
+    assert signed.json()["status"] == "trainee"
+    assert signed.json()["uniform"]["rank"] == 0
+    with SessionLocal() as db:
+        assert db.get(FactionMembership, candidate_id) is None, "a trainee is not yet a faction member"
+
+    orientation = client.post("/factions/recruitment/training/complete", headers=auth(candidate_token),
+        json={"task_id": "hq_orientation"})
+    assert orientation.status_code == 200, orientation.text
+    assert orientation.json()["training_points"] == 50
+    duplicate = client.post("/factions/recruitment/training/complete", headers=auth(candidate_token),
+        json={"task_id": "hq_orientation"})
+    assert duplicate.status_code == 409, "training points cannot be farmed by repeating a task"
 
     interview_point = TOURS[faction_id].get("interview",
-        TOURS[faction_id].get("operations", TOURS[faction_id][reception_id]))
+        TOURS[faction_id].get("operations", entrance))
     set_position(candidate_id, interview_point)
     set_position(leader_id, interview_point)
+    basic_training = client.post("/factions/recruitment/training/complete", headers=auth(candidate_token),
+        json={"task_id": "basic_training"})
+    assert basic_training.status_code == 200, basic_training.text
+    assert basic_training.json()["status"] == "trainee_ready"
+    assert basic_training.json()["training_points"] == 100
+    assert basic_training.json()["uniform"]["name"].endswith("متدرب جاهز")
+
     started = client.post("/factions/recruitment/interview/start",
         headers=auth(leader_token), json={"recruitment_id": recruitment_id})
     assert started.status_code == 200, started.text
@@ -91,19 +116,28 @@ def run_faction_lifecycle(faction_id: str):
     assert denied_interview.status_code == 403, "ordinary members cannot conduct faction interviews"
     denied_senior = client.post("/factions/recruitment/interview/start",
         headers=auth(high_rank_token), json={"recruitment_id": recruitment_id})
-    assert denied_senior.status_code == 403, "rank 15 is outside faction leadership authority"
+    assert denied_senior.status_code == 403, "public rank 14 is outside leadership authority"
 
     passed = client.post("/factions/recruitment/interview/result",
-        headers=auth(leader_token),
-        json={"recruitment_id": recruitment_id, "passed": True})
+        headers=auth(leader_token), json={"recruitment_id": recruitment_id, "passed": True})
     assert passed.status_code == 200, passed.text
-    assert passed.json()["status"] == "joined"
-    assert passed.json()["rank"] == 1
-    assert "faction.radio" in passed.json()["permissions"]
+    assert passed.json()["status"] == "invite_pending"
+    assert passed.json()["invite_sent"] is True
+    invite_id = int(passed.json()["invite"]["id"])
+    with SessionLocal() as db:
+        assert db.get(FactionMembership, candidate_id) is None, "passing the interview sends an invite but does not auto-join"
+
     applicant_status = client.get("/factions/recruitment/me", headers=auth(candidate_token))
     assert applicant_status.status_code == 200
-    assert applicant_status.json()["application"]["status"] == "joined"
-    assert applicant_status.json()["application"]["uniform"]["rank"] == 1
+    assert applicant_status.json()["application"]["status"] == "invite_pending"
+
+    accepted = client.post("/factions/recruitment/invite/respond", headers=auth(candidate_token),
+        json={"invite_id": invite_id, "accepted": True})
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["status"] == "joined"
+    assert accepted.json()["rank"] == 0
+    assert accepted.json()["uniform"]["rank"] == 0
+    assert "faction.radio" in accepted.json()["permissions"]
 
     with SessionLocal() as db:
         membership = db.get(FactionMembership, candidate_id)
@@ -111,16 +145,17 @@ def run_faction_lifecycle(faction_id: str):
         assert membership and membership.faction_id == faction_id and membership.rank == 1
         assert profile and profile.faction == faction_id
 
-    for account_id in (candidate_id, leader_id, outsider_id, high_rank_id, deputy_id):
+    for account_id in (candidate_id, low_level_id, leader_id, outsider_id, high_rank_id, deputy_id):
         session = live_world.by_account.pop(account_id, None)
         if session:
             room, _ws = session
             live_world.rooms.get(room, {}).pop(account_id, None)
-    print(f"PASS: {faction_id} citizen -> direct voice interview -> leader decision -> rank 1")
+    print(f"PASS: {faction_id} level gate -> contract -> trainee tasks -> interview -> invite -> public rank 0")
 
 
 assert FACTIONS == {"police", "ems", "army", "republican_guard"}
+assert AUTHORITY_RANKS == frozenset({11, 12, 13, 14})
 for faction in sorted(FACTIONS):
     run_faction_lifecycle(faction)
 
-print("PASS: all four faction recruitment lifecycles")
+print("PASS: all four staged faction recruitment lifecycles")
