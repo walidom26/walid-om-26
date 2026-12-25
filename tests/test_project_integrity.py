@@ -694,35 +694,29 @@ require('GlowingDestinationRing' in main_gd_source and 'DestinationBeacon' in ma
 require('الوظائف المحلية متاحة دون اتصال فقط' in main_gd_source and 'ApiClient.access_token.is_empty()' in main_gd_source, "local-only job rewards cannot be claimed while authenticated online")
 require('وجهة التسليم: %s' in ui_source and 'الوجهة: %s' in ui_source, "contract UI displays destination for active and available jobs")
 
-# V65 four-faction recruitment and voice-interview integrity checks
+# Simple faction recruitment: one HQ application, a real voice conversation, and a direct decision.
 recruitment_backend = (ROOT / "backend/app/faction_recruitment_v65.py").read_text(encoding="utf-8")
 recruitment_client = (ROOT / "scripts/systems/faction_recruitment_system.gd").read_text(encoding="utf-8")
 voice_client = (ROOT / "scripts/systems/voice_interview_system.gd").read_text(encoding="utf-8")
 recruitment_ui = (ROOT / "scripts/ui/faction_recruitment_panel.gd").read_text(encoding="utf-8")
 recruitment_test = ROOT / "backend/tests/faction_recruitment_v65_test.py"
-require(recruitment_test.is_file(), "V65 end-to-end API lifecycle test exists")
-require((ROOT / "docs/FACTION_RECRUITMENT_V65_AR.md").is_file(), "V65 Arabic deployment and voice limitations guide exists")
-require('register_v65(app' in backend_source and 'from app.faction_recruitment_v65 import register_v65' in backend_source, "V65 recruitment routes are registered in FastAPI")
+require(recruitment_test.is_file(), "four-faction recruitment API test exists")
+require('register_v65(app' in backend_source and 'from app.faction_recruitment_v65 import register_v65' in backend_source, "recruitment routes are registered")
 for faction_id in ["police", "ems", "army", "republican_guard"]:
-    require(f'"{faction_id}"' in recruitment_backend and faction_id in recruitment_test.read_text(encoding="utf-8"), f"V65 recruitment lifecycle covers {faction_id}")
-require('live_world.by_account.get(account_id)' in recruitment_backend and 'def _near(account_id: int, point: dict)' in recruitment_backend, "server validates recruitment sign-in and tour checkpoints against live world position")
-require('row.status = "ready_for_interview"' in recruitment_backend and '"passed_voice_interview"' in recruitment_backend, "tour and voice interview statuses are server-authoritative")
-require('int(leader.rank) != 14' in recruitment_backend, "only rank 14 faction leader can appoint interviewers")
-require('int(membership.rank) in (12, 13, 14)' in recruitment_backend, "only ranks 12, 13 and 14 can send official faction invites")
-require('row.account_id not in token_participants or row.interviewer_id not in token_participants' in recruitment_backend, "both applicant and interviewer must request the private interview voice room")
-require('livekit.RoomService/ListParticipants' in recruitment_backend and '"roomAdmin": True' in recruitment_backend, "server confirms both participants are actually connected before accepting interview result")
-require('livekit_access_token(account.id, row.interview_room)' in recruitment_backend, "interview voice tokens are scoped to a private LiveKit room")
-require('FactionMembership(account_id=account.id, faction_id=row.faction_id, rank=1, on_duty=True)' in recruitment_backend, "accepted invitations create an active rank-one faction membership")
-require('func sign_faction_recruitment(' in api_source and 'func accept_faction_recruitment_invite(' in api_source, "Godot API client exposes recruitment sign and invite acceptance")
-require('FactionRecruitmentSystem.update_local_position' in main_gd_source and '_add_recruitment_marker(' in main_gd_source, "HQ recruitment markers and automatic tour progression are wired into live gameplay")
-require('"Mountain Military": offset_y = -300.0' in main_gd_source and '"Republican Guard": offset_y = -450.0' in main_gd_source and '"Hospital": offset_y = -600.0' in main_gd_source, "faction headquarters have unique world coordinates so recruitment cannot be signed from another interior")
-require('"ems": {' in recruitment_backend and '"y": -600.0' in recruitment_backend and '"army": {' in recruitment_backend and '"y": -300.0' in recruitment_backend and '"republican_guard": {' in recruitment_backend and '"y": -450.0' in recruitment_backend, "server tour coordinates match isolated faction interiors")
-require('FactionRecruitmentSystem.outfit_changed.connect(_on_recruitment_outfit_changed)' in main_gd_source and '_refresh_player_uniform()' in main_gd_source, "trainee and rank-one outfits refresh the actual character visual")
-require('ClassDB.class_exists("LiveKitRoom")' in voice_client and 'capture_frame' in voice_client and 'track_subscribed' in voice_client, "voice adapter uses native LiveKit room, microphone publishing and remote audio")
-require('VoiceInterviewSystem.speaking_changed.connect(_on_speaking_changed)' in recruitment_ui and 'if not VoiceInterviewSystem.voice_connected' in recruitment_ui, "voice indicator is wired and passing an interview requires a connected media client")
-require('FactionRecruitmentSystem="*res://scripts/systems/faction_recruitment_system.gd"' in project and 'VoiceInterviewSystem="*res://scripts/systems/voice_interview_system.gd"' in project, "V65 recruitment and voice services are registered as autoloads")
-print("V65 faction recruitment integrity checks passed; native LiveKit media and Android runtime still require device verification.")
-
+    require(f'"{faction_id}"' in recruitment_backend and faction_id in recruitment_test.read_text(encoding="utf-8"), f"recruitment covers {faction_id}")
+require('def _near(account_id: int, point: dict)' in recruitment_backend, "server checks that applicant and interviewer are at faction HQ")
+require('int(membership.rank) in (10, 11, 12, 13)' in recruitment_backend, "existing leadership ranks 10–13 can conduct interviews")
+require('FactionMembership(account_id=row.account_id, faction_id=row.faction_id, rank=1, on_duty=True)' in recruitment_backend, "a successful decision directly creates rank-one membership")
+join_voice = voice_client[voice_client.index("func join_interview"):voice_client.index("func set_microphone_enabled")]
+require('connect_world_voice()' in join_voice, "interviews use ordinary in-world proximity voice")
+require('/factions/recruitment/voice-token' not in recruitment_backend and '/factions/recruitment/invite' not in recruitment_backend and '/factions/recruitment/accept' not in recruitment_backend, "no private interview channel or extra invitation steps remain")
+require('FactionInterviewer' not in recruitment_backend, "no separately appointed interview committee remains")
+require('بدء المقابلة' in recruitment_ui and 'قبول المتقدم' in recruitment_ui and 'رفض المتقدم' in recruitment_ui, "the UI exposes direct interview decisions")
+require('لجنة' not in recruitment_ui and 'دعوة' not in recruitment_ui and 'ملاحظة' not in recruitment_ui, "the UI has no added committee, invitation, or note workflow")
+require('FactionRecruitmentSystem.update_local_position' in main_gd_source and '_add_recruitment_marker(' in main_gd_source, "HQ sign-up markers are wired into gameplay")
+require('ClassDB.class_exists("LiveKitRoom")' in voice_client and 'capture_frame' in voice_client and 'track_subscribed' in voice_client, "proximity voice uses the existing city voice transport")
+require('FactionRecruitmentSystem="*res://scripts/systems/faction_recruitment_system.gd"' in project and 'VoiceInterviewSystem="*res://scripts/systems/voice_interview_system.gd"' in project, "recruitment and voice services are registered as autoloads")
+print("Simple four-faction recruitment integrity checks passed; Android voice still requires device verification.")
 
 # Branded Android startup uses the same WISE CITY artwork as the login identity.
 bootstrap_source = (ROOT / "scripts/bootstrap.gd").read_text(encoding="utf-8")
