@@ -119,3 +119,14 @@ def test_invalid_local_room_resolution_revokes_issued_hq_session():
     finish = block.index('finish_gang_hq_entry')
     assert invalid_guard < revoke < finish
     assert "أُلغيت جلسة الدخول" in block
+
+
+def test_hq_exit_clears_local_session_credential_after_queueing_request():
+    api = (ROOT / "scripts/systems/api_client.gd").read_text(encoding="utf-8")
+    start = api.index("func exit_v85_gang_hq()")
+    end = api.find("\n\nfunc ", start + 1)
+    block = api[start:end if end >= 0 else len(api)]
+    assert "var session_token := active_gang_hq_session_token" in block
+    assert '"session_token":session_token' in block
+    assert "if request_error == OK:" in block
+    assert 'active_gang_hq_session_token = ""' in block
