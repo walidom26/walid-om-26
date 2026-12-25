@@ -907,7 +907,9 @@ for forbidden_guest_path in [
 voice_source = (ROOT / "scripts/systems/voice_interview_system.gd").read_text(encoding="utf-8")
 world_ptt = voice_source.split("func set_world_push_to_talk", 1)[1].split("func connect_radio_channel", 1)[0]
 radio_ptt = voice_source.split("func set_radio_push_to_talk", 1)[1].split("func leave_radio", 1)[0]
-world_token_failure = voice_source.split("if not success:", 1)[1].split("if is_radio_voice:", 1)[0]
+token_failure_block = voice_source.split("if not success:", 1)[1].split("if is_interview_voice:", 1)[0]
+world_token_failure = token_failure_block.split("elif is_radio_voice:", 1)[0]
+radio_token_failure = token_failure_block.split("elif is_radio_voice:", 1)[1]
 radio_failure = voice_source.split("func _on_radio_room_connection_failed", 1)[1]
 require("if pressed and (not world_voice_mode or _room != null)" in world_ptt,
         "world voice reconnects after disconnect without duplicating an in-flight token request")
@@ -915,7 +917,7 @@ require("if pressed and _radio_room != null and not active_radio_channel.is_empt
         "radio push-to-talk reconnects a dropped channel without opening a stale microphone")
 require("world_voice_requested = false" in world_token_failure and "world_voice_mode = false" in world_token_failure,
         "failed world voice token clears held-to-talk intent")
-require("radio_voice_requested = false" in world_token_failure and "radio_voice_mode = false" in world_token_failure,
+require("radio_voice_requested = false" in radio_token_failure and "radio_voice_mode = false" in radio_token_failure,
         "failed radio voice token clears held-to-talk intent")
 require("radio_voice_requested = false" in radio_failure and "radio_voice_mode = false" in radio_failure,
         "failed radio connection resets push-to-talk state")
