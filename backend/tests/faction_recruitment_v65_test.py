@@ -62,10 +62,10 @@ def run_faction_lifecycle(faction_id: str):
     deputy_id, deputy_token = register("Deputy")
 
     with SessionLocal() as db:
-        db.add(FactionMembership(account_id=leader_id, faction_id=faction_id, rank=14, on_duty=True))
+        db.add(FactionMembership(account_id=leader_id, faction_id=faction_id, rank=13, on_duty=True))
         db.add(FactionMembership(account_id=outsider_id, faction_id=faction_id, rank=11, on_duty=True))
         db.add(FactionMembership(account_id=high_rank_id, faction_id=faction_id, rank=15, on_duty=True))
-        db.add(FactionMembership(account_id=deputy_id, faction_id=faction_id, rank=13, on_duty=True))
+        db.add(FactionMembership(account_id=deputy_id, faction_id=faction_id, rank=12, on_duty=True))
         db.commit()
 
     reception_id = "reception" if faction_id in ("police", "ems") else "gate"
