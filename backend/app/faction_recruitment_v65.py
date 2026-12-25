@@ -74,7 +74,6 @@ class InterviewStartIn(BaseModel):
 class InterviewResultIn(BaseModel):
     recruitment_id: int = Field(gt=0)
     passed: bool
-    note: str = Field(default="", max_length=240)
 
 
 class RecruitmentActionIn(BaseModel):
@@ -288,10 +287,12 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
     def recruitment_interview_start(data: InterviewStartIn, account=Depends(current_account), db=Depends(db_dep)):
         interviewer = _membership(db, account.id)
         row = db.get(FactionRecruitment, data.recruitment_id)
-        if not row or row.status != "ready_for_interview":
-            raise HTTPException(409, "المتقدم غير جاهز للمقابلة.")
+        if not row:
+            raise HTTPException(404, "طلب التوظيف غير موجود.")
         if not _can_interview(db, interviewer, row.faction_id):
-            raise HTTPException(403, "ليس لديك صلاحية إجراء المقابلة.")
+            raise HTTPException(403, "المقابلة متاحة لمسؤولي الفصيل فقط.")
+        if row.status != "ready_for_interview":
+            raise HTTPException(409, "المتقدم غير جاهز للمقابلة.")
         interview_point = TOURS[row.faction_id].get("interview")
         if interview_point is None:
             interview_point = TOURS[row.faction_id].get("operations")
@@ -312,7 +313,7 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
     def recruitment_interview_result(data: InterviewResultIn, account=Depends(current_account), db=Depends(db_dep)):
         row = db.get(FactionRecruitment, data.recruitment_id)
         if not row or row.status != "interviewing" or row.interviewer_id != account.id:
-            raise HTTPException(403, "نتيجة المقابلة من صلاحية المقابِل المعيّن فقط.")
+            raise HTTPException(403, "قرار المقابلة من صلاحية المسؤول الذي يجريها فقط.")
         membership = _membership(db, account.id)
         if not _can_interview(db, membership, row.faction_id):
             raise HTTPException(403, "هذه الصلاحية لمسؤولي الفصيل فقط.")
