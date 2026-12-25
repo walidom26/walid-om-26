@@ -130,3 +130,14 @@ def test_hq_exit_clears_local_session_credential_after_queueing_request():
     assert '"session_token":session_token' in block
     assert "if request_error == OK:" in block
     assert 'active_gang_hq_session_token = ""' in block
+
+
+def test_room_spawn_requires_matching_live_private_room_node():
+    source = (ROOT / "scripts/world_expansion.gd").read_text(encoding="utf-8")
+    start = source.index("func get_gang_room_spawn(hq_no: int, room_no: int)")
+    end = source.find("\n\nfunc ", start + 1)
+    block = source[start:end if end >= 0 else len(source)]
+    assert 'get_nodes_in_group("gang_private_room_interior")' in block
+    assert 'room.get_meta("hq_no", 0)' in block
+    assert 'room.get_meta("room_no", 0)' in block
+    assert "return Vector3.ZERO" in block
