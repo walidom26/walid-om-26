@@ -9,6 +9,7 @@ var _property_id := ""
 var _renderer: Node3D
 var _camera: Camera3D
 var _panel: PanelContainer
+var _scroll: ScrollContainer
 var _room_picker: OptionButton
 var _inventory_picker: OptionButton
 var _placed_picker: OptionButton
@@ -52,9 +53,17 @@ func _build_ui() -> void:
     margin.add_theme_constant_override("margin_top", 10)
     margin.add_theme_constant_override("margin_bottom", 10)
     _panel.add_child(margin)
+    _scroll = ScrollContainer.new()
+    _scroll.name = "FurnitureStudioScroll"
+    _scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    _scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    _scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+    margin.add_child(_scroll)
     var column := VBoxContainer.new()
+    column.name = "FurnitureStudioControls"
+    column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     column.add_theme_constant_override("separation", 7)
-    margin.add_child(column)
+    _scroll.add_child(column)
 
     var header := HBoxContainer.new()
     column.add_child(header)
@@ -142,6 +151,16 @@ func _build_ui() -> void:
     help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     help.add_theme_color_override("font_color", Color("#B8C3D2"))
     column.add_child(help)
+
+func _layout_panel() -> void:
+    if not is_instance_valid(_panel):
+        return
+    var viewport_size := get_viewport().get_visible_rect().size
+    var panel_width := clampf(viewport_size.x - 24.0, 280.0, 360.0)
+    var panel_height := clampf(viewport_size.y - 24.0, 220.0, 390.0)
+    _panel.position = Vector2(maxf(12.0, (viewport_size.x - panel_width) * 0.5), maxf(12.0, (viewport_size.y - panel_height) * 0.5))
+    _panel.size = Vector2(panel_width, panel_height)
+
 
 func _panel_style() -> StyleBoxFlat:
     var style := StyleBoxFlat.new()
