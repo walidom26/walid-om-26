@@ -301,10 +301,8 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
             raise HTTPException(409, "يجب حضور المتقدم والمقابِل داخل غرفة المقابلات في المقر.")
         row.status = "interviewing"
         row.interviewer_id = account.id
-        row.interview_room = f"faction-interview-{row.id}"
+        row.interview_room = ""
         row.interview_started_at = int(time.time())
-        row.voice_token_issued_at = 0
-        row.voice_participants_json = "[]"
         row.updated_at = int(time.time())
         db.commit()
         return {"success": True, **_payload(row, db), "room": row.interview_room,
@@ -349,9 +347,6 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
         else:
             row.status = "rejected"
         row.interviewer_id = None
-        row.interview_room = ""
-        row.voice_token_issued_at = 0
-        row.voice_participants_json = "[]"
         db.commit()
         if data.passed:
             return {"success": True, "status": "joined", "faction_id": row.faction_id,
