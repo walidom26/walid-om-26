@@ -53,7 +53,9 @@ class WorldIntegrationTests(unittest.TestCase):
         self.assertIn("connect_world_voice()", join)
         self.assertNotIn("fetch_faction_interview_voice_token", api)
         self.assertNotIn("/factions/recruitment/voice-token", backend)
-        self.assertIn("if not _near(account.id, interview_point) or not _near(row.account_id, interview_point)", backend)
+        self.assertIn("not _near(account.id, interview_point)", backend)
+        self.assertIn("not _near(row.account_id, interview_point)", backend)
+        self.assertIn("row.interviewer_id = account.id", backend)
     def test_world_ambience_is_attached_to_the_live_main_scene(self):
         main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
         scene = (ROOT / "scenes/main.tscn").read_text(encoding="utf-8")
