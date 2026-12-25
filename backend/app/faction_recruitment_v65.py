@@ -99,6 +99,8 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
         faction_id: Mapped[str] = mapped_column(String(32), index=True)
         points: Mapped[int] = mapped_column(Integer, default=0)
         completed_tasks_json: Mapped[str] = mapped_column(Text, default="[]")
+        contract_version: Mapped[str] = mapped_column(String(32), default="faction-trainee-v1")
+        contract_accepted_at: Mapped[int] = mapped_column(Integer, default=0)
         updated_at: Mapped[int] = mapped_column(Integer, default=0)
 
     class FactionRecruitmentInvite(Base):
@@ -174,7 +176,7 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
             "training_required_points": TRAINING_REQUIRED_POINTS,
             "completed_tasks": json.loads(progress.completed_tasks_json or "[]") if progress else [],
         }
-        if row.status in ("trainee", "trainee_ready", "waiting_interview"):
+        if row.status in ("trainee", "trainee_ready", "waiting_interview", "invite_pending"):
             payload["uniform"] = _uniform(faction, 0, TRAINING_UNITS[faction], "training")
         if invite:
             payload["invite"] = {"id": invite.id, "status": invite.status, "issued_by": invite.issued_by}
@@ -230,11 +232,13 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
         progress = db.scalar(select(FactionTrainingProgress).where(FactionTrainingProgress.recruitment_id == row.id))
         if progress is None:
             progress = FactionTrainingProgress(recruitment_id=row.id, account_id=account.id,
-                faction_id=faction_id, points=0, completed_tasks_json="[]", updated_at=now)
+                faction_id=faction_id, points=0, completed_tasks_json="[]", contract_version="faction-trainee-v1", contract_accepted_at=now, updated_at=now)
             db.add(progress)
         else:
             progress.points = 0
             progress.completed_tasks_json = "[]"
+            progress.contract_version = "faction-trainee-v1"
+            progress.contract_accepted_at = now
             progress.updated_at = now
         appearance = db.get(CharacterAppearance, account.id)
         if appearance is None:
@@ -260,7 +264,7 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
     def recruitment_board(account=Depends(current_account), db=Depends(db_dep)):
         membership = _membership(db, account.id)
         if not membership or membership.faction_id not in FACTIONS or not _can_interview(db, membership, membership.faction_id):
-            raise HTTPException(403, "لوحة المتقدمين مخصصة للقيادة ولجنة المقابلات المعينة.")
+            raise HTTPException(403, "لوحة المتقدمين مخصصة لمسؤولي الفصيل من الرتب 10 إلى 13.")
         rows = db.scalars(select(FactionRecruitment).where(
             FactionRecruitment.faction_id == membership.faction_id,
             FactionRecruitment.status.in_(["trainee_ready", "waiting_interview", "interviewing"])
