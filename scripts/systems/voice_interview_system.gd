@@ -503,6 +503,7 @@ func _on_room_disconnected(room: Object) -> void:
 func _on_room_connection_failed(error: String, room: Object) -> void:
     if room != _room:
         return
+    var was_world_voice := world_voice_mode
     voice_connected = false
     microphone_enabled = false
     world_voice_requested = false
@@ -513,7 +514,7 @@ func _on_room_connection_failed(error: String, room: Object) -> void:
         _audio_track.call("mute")
     _refresh_microphone_capture()
     voice_state_changed.emit("error", "فشل اتصال LiveKit: " + error)
-    if world_voice_mode:
+    if was_world_voice:
         world_voice_state_changed.emit("error", "فشل اتصال صوت المدينة: " + error)
 
 func _on_radio_room_disconnected(room: Object) -> void:
