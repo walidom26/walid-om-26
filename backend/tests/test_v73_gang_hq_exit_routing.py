@@ -53,3 +53,12 @@ def test_room_activation_stores_exact_room_identity_on_local_player():
     world = (ROOT / "scripts/world_expansion.gd").read_text(encoding="utf-8")
     assert 'local_player.set_meta("gang_hq_no", hq_no)' in world
     assert 'local_player.set_meta("gang_room_no", room_no)' in world
+
+
+def test_physical_and_dashboard_exit_disable_room_physics():
+    source = (ROOT / "scripts/world_expansion.gd").read_text(encoding="utf-8")
+    start = source.index("func exit_gang_hq(body: Node3D, hq_no: int = -1, room_no: int = -1)")
+    end = source.find("\n\nfunc ", start + 1)
+    block = source[start:end if end >= 0 else len(source)]
+    assert "room.visible = false" in block
+    assert "_set_gang_room_runtime_enabled(room, false)" in block
