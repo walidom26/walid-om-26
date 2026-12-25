@@ -9,6 +9,28 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class WorldIntegrationTests(unittest.TestCase):
+
+    def test_animation_states_are_identical_for_local_server_and_remote_players(self):
+        import re
+
+        main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
+        visual = (ROOT / "scripts/character_visual.gd").read_text(encoding="utf-8")
+        backend = (ROOT / "backend/app/main.py").read_text(encoding="utf-8")
+
+        remote_match = re.search(r"var supported_states := \[(.*?)\]", main, re.S)
+        server_match = re.search(r"allowed_animation = \{(.*?)\}", backend, re.S)
+        visual_match = re.search(r'if requested in \[(.*?)\]:', visual, re.S)
+        self.assertIsNotNone(remote_match, "remote-player animation allowlist must exist")
+        self.assertIsNotNone(server_match, "server animation allowlist must exist")
+        self.assertIsNotNone(visual_match, "local character animation allowlist must exist")
+
+        remote_states = set(re.findall(r'"([^"]+)"', remote_match.group(1)))
+        server_states = set(re.findall(r'"([^"]+)"', server_match.group(1)))
+        local_states = set(re.findall(r'"([^"]+)"', visual_match.group(1)))
+        self.assertEqual(local_states, server_states, "server must accept every supported local RP animation and no unknown states")
+        self.assertEqual(remote_states, server_states, "remote players must render every server-approved RP animation")
+        self.assertTrue({"laugh", "kneel", "down", "hands_up", "cuffed"}.issubset(server_states))
+
     def test_world_ambience_is_attached_to_the_live_main_scene(self):
         main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
         scene = (ROOT / "scenes/main.tscn").read_text(encoding="utf-8")
