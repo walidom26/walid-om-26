@@ -129,16 +129,18 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
     def _payload(row, db) -> dict:
         faction = row.faction_id
         membership = db.get(FactionMembership, row.account_id)
-        return {
+        payload = {
             "id": row.id,
             "faction_id": faction,
             "faction_name": FACTION_LABELS[faction],
             "status": row.status,
             "outfit_key": row.outfit_key,
             "rank": int(membership.rank) if membership else 0,
-            "unit_id": RANK_ONE_UNITS[faction] if membership else "",
-            "uniform": _uniform(faction) if membership else {},
         }
+        if membership:
+            payload["unit_id"] = RANK_ONE_UNITS[faction]
+            payload["uniform"] = _uniform(faction)
+        return payload
 
     def _can_interview(db, membership, faction_id: str) -> bool:
         return bool(membership and membership.faction_id == faction_id and int(membership.rank) in (10, 11, 12, 13))
