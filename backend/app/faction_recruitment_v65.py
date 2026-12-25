@@ -126,16 +126,6 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
         created_at: Mapped[int] = mapped_column(Integer, default=0)
         updated_at: Mapped[int] = mapped_column(Integer, default=0)
 
-    class FactionInterviewer(Base):
-        __tablename__ = "v65_faction_interviewers"
-        __table_args__ = (UniqueConstraint("faction_id", "account_id", name="uq_v65_interviewer_faction_account"),)
-        id: Mapped[int] = mapped_column(Integer, primary_key=True)
-        faction_id: Mapped[str] = mapped_column(String(32), index=True)
-        account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
-        appointed_by: Mapped[int] = mapped_column(ForeignKey("accounts.id"))
-        active: Mapped[bool] = mapped_column(default=True, index=True)
-        created_at: Mapped[int] = mapped_column(Integer, default=0)
-
     Base.metadata.create_all(engine)
 
     def _membership(db, account_id: int):
@@ -232,9 +222,6 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
             "rank": int(membership.rank) if membership else 0,
         }
 
-    def _can_manage_invites(membership) -> bool:
-        return bool(membership and membership.faction_id in FACTIONS and int(membership.rank) in (12, 13, 14))
-
     def _can_interview(db, membership, faction_id: str) -> bool:
         if not membership or membership.faction_id != faction_id:
             return False
@@ -250,7 +237,7 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
             } for faction in FACTIONS
         }, "voice_provider": "LiveKit WebRTC", "voice_configured": bool(configured_livekit_public_url()),
             "authority_ranks": {str(rank): label for rank, label in AUTHORITY_RANKS.items()},
-            "interviewer_appointment": "rank_13_leader_only"}
+            "interview": "in_person_voice_with_faction_leadership"}
 
     @app.post("/factions/recruitment/sign")
     def recruitment_sign(data: dict, account=Depends(current_account), db=Depends(db_dep)):
@@ -334,27 +321,6 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
                 "display_name": profile.display_name if profile else f"Player {row.account_id}"})
         return {"items": result, "faction_id": membership.faction_id, "rank": int(membership.rank),
                 "can_invite": _can_manage_invites(membership)}
-
-    @app.post("/factions/recruitment/interviewers")
-    def recruitment_assign_interviewer(data: InterviewerAssignIn, account=Depends(current_account), db=Depends(db_dep)):
-        leader = _membership(db, account.id)
-        if not leader or leader.faction_id not in FACTIONS or int(leader.rank) != 14:
-            raise HTTPException(403, "تعيين لجنة المقابلات من صلاحية قائد الفصيل رتبة 14 فقط.")
-        target = _membership(db, data.account_id)
-        if not target or target.faction_id != leader.faction_id or data.account_id == account.id:
-            raise HTTPException(400, "يجب اختيار عضو آخر من الفصيل نفسه.")
-        row = db.scalar(select(FactionInterviewer).where(
-            FactionInterviewer.faction_id == leader.faction_id,
-            FactionInterviewer.account_id == data.account_id))
-        if row is None:
-            row = FactionInterviewer(faction_id=leader.faction_id, account_id=data.account_id,
-                appointed_by=account.id, active=data.active, created_at=int(time.time()))
-            db.add(row)
-        else:
-            row.active = data.active
-            row.appointed_by = account.id
-        db.commit()
-        return {"success": True, "account_id": data.account_id, "active": row.active}
 
     @app.post("/factions/recruitment/interview/start")
     def recruitment_interview_start(data: InterviewStartIn, account=Depends(current_account), db=Depends(db_dep)):
@@ -448,59 +414,3 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
                 "rank": 1, "outfit_key": row.outfit_key, "uniform": _uniform(row.faction_id, False),
                 "permissions": [f"{row.faction_id}.base_access", "faction.radio", "faction.tasks", "faction.vehicle_rank1"]}
         return {"success": True, **_payload(row, db)}
-
-    @app.post("/factions/recruitment/invite")
-    def recruitment_send_invite(data: RecruitmentActionIn, account=Depends(current_account), db=Depends(db_dep)):
-        leader = _membership(db, account.id)
-        if not _can_manage_invites(leader):
-            raise HTTPException(403, "رفض الإضافة: الدعوة الرسمية حصرية للرتب 11 و12 و13.")
-        row = db.get(FactionRecruitment, data.recruitment_id)
-        if not row or row.faction_id != leader.faction_id or row.status != "passed_voice_interview":
-            raise HTTPException(409, "لا يمكن إرسال الدعوة قبل اجتياز المقابلة الصوتية.")
-        row.status = "invited"
-        row.invited_by = account.id
-        row.invited_at = int(time.time())
-        row.updated_at = int(time.time())
-        db.commit()
-        return {"success": True, "status": row.status, "recruitment_id": row.id,
-                "message": "تم إرسال الدعوة الرسمية. ينتظر قبول المتقدم."}
-
-    @app.post("/factions/recruitment/accept")
-    def recruitment_accept_invite(data: RecruitmentActionIn, account=Depends(current_account), db=Depends(db_dep)):
-        row = db.get(FactionRecruitment, data.recruitment_id)
-        if not row or row.account_id != account.id or row.status != "invited":
-            raise HTTPException(403, "لا توجد دعوة صالحة لهذا الحساب.")
-        if db.get(FactionMembership, account.id):
-            raise HTTPException(409, "الحساب عضو بالفعل في فصيل.")
-        if row.faction_id == "republican_guard" and db.get(GuardPermanentExclusion, account.id):
-            raise HTTPException(403, "الإقصاء الدائم يمنع الانضمام إلى الحرس الجمهوري.")
-        membership = FactionMembership(account_id=account.id, faction_id=row.faction_id, rank=1, on_duty=True)
-        db.add(membership)
-        profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
-        if profile:
-            profile.faction = row.faction_id
-        appearance = db.get(CharacterAppearance, account.id)
-        if appearance is None:
-            appearance = CharacterAppearance(account_id=account.id)
-            db.add(appearance)
-        appearance.outfit_json = json.dumps({"top": f"{row.faction_id}_rank1_top",
-            "bottom": f"{row.faction_id}_rank1_bottom", "shoes": f"{row.faction_id}_service_boots",
-            "accessory": f"{row.faction_id}_rank1_badge"}, ensure_ascii=False)
-        row.status = "joined"
-        row.outfit_key = f"{row.faction_id}:rank_1:{RANK_ONE_UNITS[row.faction_id]}"
-        row.updated_at = int(time.time())
-        db.commit()
-        return {"success": True, "status": "joined", "faction_id": row.faction_id,
-                "rank": 1, "outfit_key": row.outfit_key,
-                "uniform": _uniform(row.faction_id, False),
-                "permissions": [f"{row.faction_id}.base_access", "faction.radio", "faction.tasks", "faction.vehicle_rank1"]}
-
-    @app.get("/factions/recruitment/interviewers")
-    def recruitment_interviewers(account=Depends(current_account), db=Depends(db_dep)):
-        membership = _membership(db, account.id)
-        if not membership or membership.faction_id not in FACTIONS or not _can_interview(db, membership, membership.faction_id):
-            raise HTTPException(403, "لا تملك صلاحية عرض لجنة المقابلات.")
-        rows = db.scalars(select(FactionInterviewer).where(
-            FactionInterviewer.faction_id == membership.faction_id,
-            FactionInterviewer.active == True).order_by(FactionInterviewer.id.asc())).all()
-        return [{"account_id": r.account_id, "appointed_by": r.appointed_by, "active": r.active} for r in rows]
