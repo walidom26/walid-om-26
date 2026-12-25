@@ -718,7 +718,7 @@ require('بدء المقابلة الصوتية' in recruitment_ui and 'نجاح
 require('لجنة' not in recruitment_ui and 'اختبار اختيار' not in recruitment_ui, "the UI has no committee or quiz workflow")
 require('FactionRecruitmentSystem.update_local_position' in main_gd_source and '_add_recruitment_marker(' in main_gd_source, "HQ sign-up markers are wired into gameplay")
 uniform_registry = (ROOT / "scripts/systems/faction_uniform_registry.gd").read_text(encoding="utf-8")
-require(all('"training_ready"' in uniform_registry for _ in [0]), "all faction trainee-ready uniforms have a dedicated visual profile")
+require(uniform_registry.count('"training_ready"') >= 4, "all four factions have a dedicated trainee-ready visual profile")
 require('func open_faction_application' in recruitment_ui and 'ConfirmationDialog' in recruitment_ui, "entrance marker opens named faction contract confirmation")
 require('ClassDB.class_exists("LiveKitRoom")' in voice_client and 'capture_frame' in voice_client and 'track_subscribed' in voice_client, "proximity voice uses the existing city voice transport")
 require('FactionRecruitmentSystem="*res://scripts/systems/faction_recruitment_system.gd"' in project and 'VoiceInterviewSystem="*res://scripts/systems/voice_interview_system.gd"' in project, "recruitment and voice services are registered as autoloads")
