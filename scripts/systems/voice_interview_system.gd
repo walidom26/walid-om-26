@@ -157,6 +157,10 @@ func join_interview(recruitment_id: int) -> void:
         voice_state_changed.emit("unavailable", "إضافة Godot LiveKit غير موجودة في نسخة اللعبة.")
         return
     active_recruitment_id = recruitment_id
+    if voice_connected and world_voice_mode:
+        voice_state_changed.emit("connected" if microphone_enabled else "muted",
+            "قناة صوت المدينة متصلة؛ المقابلة تستخدم الصوت المكاني المعتاد.")
+        return
     voice_state_changed.emit("connecting", "جارٍ الاتصال بصوت المدينة لإجراء المقابلة قرب المسؤول...")
     connect_world_voice()
 
