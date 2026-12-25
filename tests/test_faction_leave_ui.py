@@ -52,3 +52,16 @@ assert 'GameCore.profile.faction_on_leave = leave_is_active' in leave_handler
 assert 'if leave_faction_id == "police":' in leave_handler
 assert 'GameCore.profile.leave_ends_at = int(payload.get("ends_at", 0)) if leave_is_active else 0' in leave_handler
 print("PASS: leave request refreshes status and the same handler updates police, army, EMS and Republican Guard")
+
+# Police leave UI offers only backend-supported durations and validates the reason.
+police_leave_start = main.index("func _show_police_duty_actions()")
+police_leave_end = main.index("func _show_faction_leave_requests", police_leave_start)
+police_leave_ui = main[police_leave_start:police_leave_end]
+assert "var leave_duration := OptionButton.new()" in police_leave_ui
+assert 'leave_duration.add_item("12 ساعة", 12)' in police_leave_ui
+assert 'leave_duration.add_item("24 ساعة", 24)' in police_leave_ui
+assert 'leave_duration.add_item("3 أيام", 72)' in police_leave_ui
+assert "leave_reason.text.strip_edges().length() < 5" in police_leave_ui
+assert "leave_duration.get_selected_id()" in police_leave_ui
+assert "int(leave_duration.value)" not in police_leave_ui
+print("PASS: Police leave UI only submits 12h/24h/72h and rejects empty reasons before closing")
