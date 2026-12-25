@@ -1511,21 +1511,8 @@ func sign_faction_recruitment(faction_id: String) -> Error:
 func fetch_my_faction_recruitment() -> Error:
     return _send("faction_recruitment_me", "/factions/recruitment/me", HTTPClient.METHOD_GET, {}, true)
 
-func complete_faction_tour_checkpoint(checkpoint_id: String) -> Error:
-    if checkpoint_id.strip_edges().is_empty():
-        return ERR_INVALID_PARAMETER
-    return _send("faction_recruitment_tour", "/factions/recruitment/tour/checkpoint", HTTPClient.METHOD_POST, {"checkpoint_id": checkpoint_id}, true)
-
 func fetch_faction_recruitment_board() -> Error:
     return _send("faction_recruitment_board", "/factions/recruitment/board", HTTPClient.METHOD_GET, {}, true)
-
-func assign_faction_interviewer(account_id: int, active: bool = true) -> Error:
-    if account_id <= 0:
-        return ERR_INVALID_PARAMETER
-    return _send("faction_interviewer_assign", "/factions/recruitment/interviewers", HTTPClient.METHOD_POST, {"account_id": account_id, "active": active}, true)
-
-func fetch_faction_interviewers() -> Error:
-    return _send("faction_interviewers", "/factions/recruitment/interviewers", HTTPClient.METHOD_GET, {}, true)
 
 func start_faction_voice_interview(recruitment_id: int) -> Error:
     if recruitment_id <= 0:
@@ -1546,21 +1533,10 @@ func fetch_world_voice_token() -> Error:
     return _send("world_voice_token", "/v66/voice/world-token", HTTPClient.METHOD_POST, {}, true)
 
 
-func submit_faction_voice_interview_result(recruitment_id: int, passed: bool, note: String) -> Error:
-    if recruitment_id <= 0 or note.strip_edges().length() > 240:
-        return ERR_INVALID_PARAMETER
-    return _send("faction_interview_result", "/factions/recruitment/interview/result", HTTPClient.METHOD_POST, {"recruitment_id": recruitment_id, "passed": passed, "note": note.strip_edges()}, true)
-
-func send_faction_recruitment_invite(recruitment_id: int) -> Error:
+func submit_faction_voice_interview_result(recruitment_id: int, passed: bool) -> Error:
     if recruitment_id <= 0:
         return ERR_INVALID_PARAMETER
-    return _send("faction_recruitment_invite", "/factions/recruitment/invite", HTTPClient.METHOD_POST, {"recruitment_id": recruitment_id}, true)
-
-func accept_faction_recruitment_invite(recruitment_id: int) -> Error:
-    if recruitment_id <= 0:
-        return ERR_INVALID_PARAMETER
-    return _send("faction_recruitment_accept", "/factions/recruitment/accept", HTTPClient.METHOD_POST, {"recruitment_id": recruitment_id}, true)
-
+    return _send("faction_interview_result", "/factions/recruitment/interview/result", HTTPClient.METHOD_POST, {"recruitment_id": recruitment_id, "passed": passed}, true)
 
 # V51-V57 gameplay API methods for the server-authoritative systems.
 
