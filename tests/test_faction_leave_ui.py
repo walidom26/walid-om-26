@@ -7,6 +7,7 @@ main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
 api = (ROOT / "scripts/systems/api_client.gd").read_text(encoding="utf-8")
 ems = (ROOT / "scripts/systems/ems_hospital.gd").read_text(encoding="utf-8")
 workflow = (ROOT / ".github/workflows/android-build.yml").read_text(encoding="utf-8")
+leave_workflow = (ROOT / ".github/workflows/faction-leave-integrity.yml").read_text(encoding="utf-8")
 
 # Republican Guard HQ: requests carry a reason and one of the agreed durations.
 guard_start = main.index("func _show_guard_duty_training_window()")
@@ -65,3 +66,7 @@ assert "leave_reason.text.strip_edges().length() < 5" in police_leave_ui
 assert "leave_duration.get_selected_id()" in police_leave_ui
 assert "int(leave_duration.value)" not in police_leave_ui
 print("PASS: Police leave UI only submits 12h/24h/72h and rejects empty reasons before closing")
+
+assert "backend/tests/test_faction_leave_all_factions.py" in leave_workflow
+assert "python -m pytest -q tests/test_faction_leave_all_factions.py" in leave_workflow
+print("PASS: dedicated faction leave workflow runs the four-faction lifecycle regression")
