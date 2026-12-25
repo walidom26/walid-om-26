@@ -33,14 +33,14 @@ func _run() -> void:
 	if int(summary.get("civic_faction_landmarks", 0)) < 3:
 		_fail("civic and faction landmarks were not instantiated")
 		return
-	var gang_hqs := get_tree().get_nodes_in_group("gang_headquarters")
+	var gang_hqs := get_nodes_in_group("gang_headquarters")
 	if int(summary.get("gang_headquarters", 0)) != 6 or gang_hqs.size() != 6:
 		_fail("expected exactly 6 independent gang headquarters")
 		return
-	if get_tree().get_nodes_in_group("gang_private_room_anchor").size() != 36:
+	if get_nodes_in_group("gang_private_room_anchor").size() != 36:
 		_fail("expected 6 private room anchors in each of the 6 gang headquarters")
 		return
-	if get_tree().get_nodes_in_group("gang_headquarters_parking").size() != 6:
+	if get_nodes_in_group("gang_headquarters_parking").size() != 6:
 		_fail("expected private parking at all 6 gang headquarters")
 		return
 	for hq in gang_hqs:
