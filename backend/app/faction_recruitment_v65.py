@@ -65,10 +65,6 @@ class InterviewResultIn(BaseModel):
     passed: bool
 
 
-class RecruitmentActionIn(BaseModel):
-    recruitment_id: int = Field(gt=0)
-
-
 def register_v65(app: FastAPI, ctx: dict) -> None:
     Base = ctx["Base"]
     engine = ctx["engine"]
@@ -80,7 +76,6 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
     current_account = ctx["current_account"]
     db_dep = ctx["db_dep"]
     live_world = ctx["live_world"]
-    configured_livekit_public_url = ctx["configured_livekit_public_url"]
     official_uniform_payload = ctx["official_uniform_payload"]
 
     class FactionRecruitment(Base):
@@ -90,15 +85,6 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
         account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
         faction_id: Mapped[str] = mapped_column(String(32), index=True)
         status: Mapped[str] = mapped_column(String(32), default="trainee", index=True)
-        tour_progress_json: Mapped[str] = mapped_column(Text, default="[]")
-        interviewer_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
-        interview_room: Mapped[str] = mapped_column(String(64), default="")
-        interview_started_at: Mapped[int] = mapped_column(Integer, default=0)
-        voice_token_issued_at: Mapped[int] = mapped_column(Integer, default=0)
-        voice_participants_json: Mapped[str] = mapped_column(Text, default="[]")
-        interview_note: Mapped[str] = mapped_column(String(240), default="")
-        invited_by: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
-        invited_at: Mapped[int] = mapped_column(Integer, default=0)
         outfit_key: Mapped[str] = mapped_column(String(96), default="")
         created_at: Mapped[int] = mapped_column(Integer, default=0)
         updated_at: Mapped[int] = mapped_column(Integer, default=0)
@@ -163,7 +149,7 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
                 "name": FACTION_LABELS[faction],
                 "checkpoints": [{"id": key, **TOURS[faction][key]} for key in (("reception",) if faction in ("police", "ems") else ("gate",))],
             } for faction in FACTIONS
-        }, "voice_configured": bool(configured_livekit_public_url())}
+        }}
 
     @app.post("/factions/recruitment/sign")
     def recruitment_sign(data: dict, account=Depends(current_account), db=Depends(db_dep)):
@@ -183,13 +169,11 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
         if row:
             row.faction_id = faction_id
             row.status = "ready_for_interview"
-            row.interviewer_id = None
-            row.interview_started_at = 0
             row.outfit_key = ""
             row.updated_at = now
         else:
             row = FactionRecruitment(account_id=account.id, faction_id=faction_id,
-                status="ready_for_interview", tour_progress_json="[]", outfit_key="",
+                status="ready_for_interview", outfit_key="",
                 created_at=now, updated_at=now)
             db.add(row)
         db.commit()
@@ -238,8 +222,6 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
             raise HTTPException(409, "يجب حضور المتقدم والمقابِل داخل غرفة المقابلات في المقر.")
         row.status = "interviewing"
         row.interviewer_id = account.id
-        row.interview_room = ""
-        row.interview_started_at = int(time.time())
         row.updated_at = int(time.time())
         db.commit()
         return {"success": True, **_payload(row, db)}
@@ -282,7 +264,6 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
             row.outfit_key = f"{row.faction_id}:rank_1:{RANK_ONE_UNITS[row.faction_id]}"
         else:
             row.status = "rejected"
-        row.interviewer_id = None
         db.commit()
         if data.passed:
             return {"success": True, "status": "joined", "faction_id": row.faction_id,
