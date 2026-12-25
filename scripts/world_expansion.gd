@@ -2011,6 +2011,10 @@ func activate_gang_room(hq_no: int, room_no: int) -> void:
 			if is_instance_valid(local_player):
 				local_player.set_meta("gang_safe_zone", false)
 		if active:
+			var local_player := get_tree().get_first_node_in_group("local_player")
+			if is_instance_valid(local_player):
+				local_player.set_meta("gang_hq_no", hq_no)
+				local_player.set_meta("gang_room_no", room_no)
 			if _gang_target_tween != null and _gang_target_tween.is_running():
 				_gang_target_tween.kill()
 			var moving_target := room.get_node_or_null("TrainingTarget_02")
@@ -2052,9 +2056,22 @@ func _on_gang_room_exit_body_entered(body: Node3D, hq_no: int, room_no: int) -> 
 		exit_gang_hq(body, hq_no, room_no)
 
 
-func exit_gang_hq(body: Node3D, hq_no: int, room_no: int) -> void:
-	# Resolve the exact server-assigned room. A proximity search can match a
-	# neighbouring room because private room anchors are spaced 48m apart.
+func exit_gang_hq(body: Node3D, hq_no: int = -1, room_no: int = -1) -> void:
+	# UI exit requests may not carry room parameters; use the room identity
+	# stored at successful entry rather than guessing from world proximity.
+	if hq_no < 1:
+		hq_no = int(body.get_meta("gang_hq_no", -1))
+	if room_no < 1:
+		room_no = int(body.get_meta("gang_room_no", -1))
+	if hq_no < 1 or hq_no > 6 or room_no < 1 or room_no > 6:
+		push_warning("[GangHQ] Refusing exit without a valid active room identity.")
+		return
+	# Revoke the server-side session as the player leaves. Local exit remains
+	# available even if the request cannot be started; the server expiry is the fallback.
+	var exit_error: Error = ApiClient.exit_v85_gang_hq()
+	if exit_error != OK:
+		push_warning("[GangHQ] Server session exit request could not be started: " + str(exit_error))
+	# Resolve the exact server-assigned room; never guess by proximity.
 	for room in get_tree().get_nodes_in_group("gang_private_room_interior"):
 		if not is_instance_valid(room):
 			continue
@@ -2064,6 +2081,8 @@ func exit_gang_hq(body: Node3D, hq_no: int, room_no: int) -> void:
 		if _gang_target_tween != null and _gang_target_tween.is_running():
 			_gang_target_tween.kill()
 		body.set_meta("gang_safe_zone", false)
+		body.set_meta("gang_hq_no", -1)
+		body.set_meta("gang_room_no", -1)
 		body.global_position = _gang_hq_exit_spawns.get(str(hq_no), Vector3.ZERO)
 		body.velocity = Vector3.ZERO
 		var dashboard := get_tree().get_first_node_in_group("gang_hq_dashboard")
