@@ -207,6 +207,7 @@ var gang_threat_overlay: CanvasLayer
 var personal_parking_zone: Area3D
 var active_parking_spawn_position := Vector3.ZERO
 var faction_test_panel: CanvasLayer
+var faction_recruitment_panel: CanvasLayer
 var faction_roster_panel: CanvasLayer
 var radio_dashboard_v67: CanvasLayer
 var survival_needs_hud: CanvasLayer
@@ -274,10 +275,10 @@ func _ready() -> void:
     luxury_chat_dashboard = LUXURY_CHAT_DASHBOARD.new()
     luxury_chat_dashboard.name = "LuxuryChatDashboard"
     add_child(luxury_chat_dashboard)
-    var recruitment_panel := FACTION_RECRUITMENT_PANEL.new()
-    recruitment_panel.name = "FactionRecruitmentPanel"
-    add_child(recruitment_panel)
-    recruitment_panel.call("configure", self)
+    faction_recruitment_panel = FACTION_RECRUITMENT_PANEL.new()
+    faction_recruitment_panel.name = "FactionRecruitmentPanel"
+    add_child(faction_recruitment_panel)
+    faction_recruitment_panel.call("configure", self)
     faction_roster_panel = FACTION_ROSTER_PANEL.new()
     faction_roster_panel.name = "FactionRosterPanel"
     add_child(faction_roster_panel)
@@ -593,6 +594,13 @@ func _on_interaction_zone_activated(zone_id: StringName, action_key: StringName,
         return
     if action_key == &"landmark_exit":
         _exit_interior()
+        return
+    if action_key == &"faction_recruitment":
+        var faction_id := str(payload.get("faction_id", ""))
+        if is_instance_valid(faction_recruitment_panel):
+            faction_recruitment_panel.call("open_faction_application", faction_id)
+        else:
+            _set_status("واجهة الانضمام إلى الفصائل غير جاهزة.")
         return
     if action_key == &"vehicle_showroom":
         if is_instance_valid(vehicle_dealership_dashboard):
@@ -2504,8 +2512,16 @@ func _apply_saved_appearance(data: Dictionary) -> void:
         visual.call("apply_appearance", data)
     _refresh_player_uniform()
 
-func _on_recruitment_outfit_changed(_uniform: Dictionary) -> void:
-    _refresh_player_uniform()
+func _on_recruitment_outfit_changed(uniform: Dictionary) -> void:
+    if not is_instance_valid(player):
+        return
+    var visual := player.get_node_or_null("CharacterVisual")
+    if not is_instance_valid(visual):
+        return
+    if visual.has_method("use_supplied_role_model"):
+        visual.call("use_supplied_role_model", uniform)
+    if visual.has_method("apply_official_uniform"):
+        visual.call("apply_official_uniform", uniform)
 
 func _refresh_player_uniform() -> void:
     if not is_instance_valid(player):
@@ -4015,38 +4031,27 @@ func _interior_offset_for_role(role: String) -> Vector3:
 func _add_recruitment_marker(faction_id: String, local_position: Vector3, marker_color: Color) -> void:
     if not is_instance_valid(interior_root):
         return
-    var marker := Node3D.new()
-    marker.name = "FactionRecruitmentMarker_" + faction_id
-    marker.position = local_position
-    interior_root.add_child(marker)
-    var ring_mesh := TorusMesh.new()
-    ring_mesh.inner_radius = 0.72
-    ring_mesh.outer_radius = 0.92
-    ring_mesh.rings = 24
-    ring_mesh.ring_segments = 12
-    var ring := MeshInstance3D.new()
-    ring.mesh = ring_mesh
-    var material := StandardMaterial3D.new()
-    material.albedo_color = marker_color
-    material.emission_enabled = true
-    material.emission = marker_color
-    material.emission_energy_multiplier = 2.0
-    ring.material_override = material
-    marker.add_child(ring)
-    var light := OmniLight3D.new()
-    light.position.y = 1.5
-    light.light_color = marker_color
-    light.light_energy = 0.8
-    light.omni_range = 5.0
-    marker.add_child(light)
-    var label := Label3D.new()
-    label.text = "انضمام إلى الفصيل\\nاقترب للتوقيع"
-    label.position.y = 2.1
-    label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-    label.font_size = 32
-    label.outline_size = 6
-    label.modulate = marker_color.lightened(0.35)
-    marker.add_child(label)
+    var faction_names := {
+        "police": "الشرطة",
+        "ems": "الإسعاف",
+        "army": "الجيش",
+        "republican_guard": "الحرس الجمهوري"
+    }
+    var faction_name := str(faction_names.get(faction_id, "الفصيل"))
+    var marker := _create_city_marker(
+        "FactionRecruitmentMarker_" + faction_id,
+        "الانضمام إلى " + faction_name,
+        "faction_recruitment",
+        local_position,
+        {"faction_id": faction_id},
+        marker_color,
+        "E",
+        false,
+        3.8,
+        interior_root
+    )
+    if is_instance_valid(marker):
+        marker.add_to_group("wise_city_faction_recruitment_markers")
 
 func _enter_interior(display_name: String, role: String, origin: Vector3) -> void:
     interior_origin = origin
