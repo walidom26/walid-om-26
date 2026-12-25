@@ -47,6 +47,7 @@ def auth(token: str):
 
 def run_faction_lifecycle(faction_id: str):
     candidate_id, candidate_token = register("Candidate")
+    waiting_id, waiting_token = register("Waiting")
     low_level_id, low_level_token = register("LowLevel", level=10)
     leader_id, leader_token = register("Leader")
     outsider_id, outsider_token = register("Junior")
@@ -64,6 +65,7 @@ def run_faction_lifecycle(faction_id: str):
     reception_id = "reception" if faction_id in ("police", "ems") else "gate"
     entrance = TOURS[faction_id][reception_id]
     set_position(candidate_id, entrance)
+    set_position(waiting_id, entrance)
     set_position(low_level_id, entrance)
     blocked_level = client.post("/factions/recruitment/sign", headers=auth(low_level_token),
         json={"faction_id": faction_id, "contract_accepted": True})
@@ -84,6 +86,10 @@ def run_faction_lifecycle(faction_id: str):
     recruitment_id = int(signed.json()["id"])
     assert signed.json()["status"] == "trainee"
     assert signed.json()["uniform"]["rank"] == 0
+    waiting_signed = client.post("/factions/recruitment/sign", headers=auth(waiting_token),
+        json={"faction_id": faction_id, "contract_accepted": True})
+    assert waiting_signed.status_code == 200, waiting_signed.text
+    waiting_recruitment_id = int(waiting_signed.json()["id"])
     with SessionLocal() as db:
         assert db.get(FactionMembership, candidate_id) is None, "a trainee is not yet a faction member"
 
@@ -94,22 +100,33 @@ def run_faction_lifecycle(faction_id: str):
     duplicate = client.post("/factions/recruitment/training/complete", headers=auth(candidate_token),
         json={"task_id": "hq_orientation"})
     assert duplicate.status_code == 409, "training points cannot be farmed by repeating a task"
+    waiting_orientation = client.post("/factions/recruitment/training/complete", headers=auth(waiting_token),
+        json={"task_id": "hq_orientation"})
+    assert waiting_orientation.status_code == 200, waiting_orientation.text
 
     interview_point = TOURS[faction_id].get("interview",
         TOURS[faction_id].get("operations", entrance))
     set_position(candidate_id, interview_point)
+    set_position(waiting_id, interview_point)
     set_position(leader_id, interview_point)
+    set_position(deputy_id, interview_point)
     basic_training = client.post("/factions/recruitment/training/complete", headers=auth(candidate_token),
         json={"task_id": "basic_training"})
     assert basic_training.status_code == 200, basic_training.text
     assert basic_training.json()["status"] == "trainee_ready"
     assert basic_training.json()["training_points"] == 100
     assert basic_training.json()["uniform"]["name"].endswith("متدرب جاهز")
+    waiting_basic = client.post("/factions/recruitment/training/complete", headers=auth(waiting_token),
+        json={"task_id": "basic_training"})
+    assert waiting_basic.status_code == 200 and waiting_basic.json()["status"] == "trainee_ready"
 
     started = client.post("/factions/recruitment/interview/start",
         headers=auth(leader_token), json={"recruitment_id": recruitment_id})
     assert started.status_code == 200, started.text
     assert started.json()["status"] == "interviewing"
+    waiting_turn = client.post("/factions/recruitment/interview/start",
+        headers=auth(deputy_token), json={"recruitment_id": waiting_recruitment_id})
+    assert waiting_turn.status_code == 409, "only one faction interview can run at a time"
 
     denied_interview = client.post("/factions/recruitment/interview/start",
         headers=auth(outsider_token), json={"recruitment_id": recruitment_id})
@@ -124,6 +141,9 @@ def run_faction_lifecycle(faction_id: str):
     assert passed.json()["status"] == "invite_pending"
     assert passed.json()["invite_sent"] is True
     invite_id = int(passed.json()["invite"]["id"])
+    next_turn = client.post("/factions/recruitment/interview/start",
+        headers=auth(deputy_token), json={"recruitment_id": waiting_recruitment_id})
+    assert next_turn.status_code == 200, "the next trainee may interview after the active interview ends"
     with SessionLocal() as db:
         assert db.get(FactionMembership, candidate_id) is None, "passing the interview sends an invite but does not auto-join"
 
@@ -149,7 +169,7 @@ def run_faction_lifecycle(faction_id: str):
         assert membership and membership.faction_id == faction_id and membership.rank == 1
         assert profile and profile.faction == faction_id
 
-    for account_id in (candidate_id, low_level_id, leader_id, outsider_id, high_rank_id, deputy_id):
+    for account_id in (candidate_id, waiting_id, low_level_id, leader_id, outsider_id, high_rank_id, deputy_id):
         session = live_world.by_account.pop(account_id, None)
         if session:
             room, _ws = session
