@@ -44,7 +44,7 @@ func sign_up(faction_id: String) -> void:
     if not can_sign_here or available_faction != faction_id:
         status_changed.emit("اقترب من استقبال مقر الفصيل قبل التوقيع.", true)
         return
-    ApiClient.sign_faction_recruitment(faction_id)
+    ApiClient.sign_faction_recruitment(faction_id, true)
 
 func refresh_board() -> void:
     ApiClient.fetch_faction_recruitment_board()
@@ -58,6 +58,20 @@ func submit_interview_result(passed: bool) -> void:
         status_changed.emit("اختر متقدماً من لوحة الفصيل.", true)
         return
     ApiClient.submit_faction_voice_interview_result(selected_recruitment_id, passed)
+
+func complete_training_task(task_id: String) -> void:
+    if application.is_empty() or str(application.get("status", "")) != "trainee":
+        status_changed.emit("أنت لست في مرحلة تدريب المتدربين.", true)
+        return
+    ApiClient.complete_faction_training_task(task_id)
+
+func respond_to_invite(accepted: bool) -> void:
+    var invite: Dictionary = application.get("invite", {})
+    var invite_id := int(invite.get("id", 0))
+    if invite_id <= 0 or str(invite.get("status", "")) != "pending":
+        status_changed.emit("لا توجد دعوة انضمام معلّقة.", true)
+        return
+    ApiClient.respond_faction_recruitment_invite(invite_id, accepted)
 
 func update_local_position(world_position: Vector3, interior_role: String, _delta: float) -> void:
     var faction_id := str(ROLE_TO_FACTION.get(interior_role, ""))
@@ -83,7 +97,8 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         return
     if operation not in [
         "faction_recruitment_config", "faction_recruitment_sign", "faction_recruitment_me",
-        "faction_recruitment_board", "faction_interview_start", "faction_interview_result"
+        "faction_recruitment_board", "faction_interview_start", "faction_interview_result",
+        "faction_training_complete", "faction_invite_respond"
     ]:
         return
     if not success:
@@ -106,8 +121,29 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         "faction_recruitment_sign":
             application = payload
             if payload.has("uniform"):
-                _apply_local_faction_state(payload)
                 outfit_changed.emit(payload.uniform)
+            recruitment_updated.emit(application)
+            status_changed.emit("تم قبول العقد. أنت الآن متدرب في " + str(payload.get("faction_name", "")) + ".", false)
+        "faction_training_complete":
+            application = payload
+            if payload.has("uniform"):
+                outfit_changed.emit(payload.uniform)
+            recruitment_updated.emit(application)
+            if str(payload.get("status", "")) == "trainee_ready":
+                status_changed.emit("اكتملت نقاط التدريب. أصبحت متدرباً جاهزاً وتنتظر دور المقابلة.", false)
+            else:
+                status_changed.emit("تم تسجيل المهمة. نقاط التدريب: %s/%s" % [
+                    str(payload.get("training_points", 0)), str(payload.get("training_required_points", 100))
+                ], false)
+        "faction_invite_respond":
+            application = payload
+            if str(payload.get("status", "")) == "joined":
+                _apply_local_faction_state(payload)
+                if payload.has("uniform"):
+                    outfit_changed.emit(payload.uniform)
+                status_changed.emit("تم قبول الدعوة. انضممت إلى الفصيل برتبة 0.", false)
+            else:
+                status_changed.emit("تم رفض دعوة الانضمام.", false)
             recruitment_updated.emit(application)
         "faction_interview_start":
             selected_recruitment_id = int(payload.get("id", selected_recruitment_id))
@@ -115,17 +151,12 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             VoiceInterviewSystem.join_interview(selected_recruitment_id)
         "faction_interview_result":
             VoiceInterviewSystem.leave_interview()
-            if str(payload.get("status", "")) == "joined":
-                application = {"status": "joined", "faction_id": payload.get("faction_id", ""), "rank": 1}
-                _apply_local_faction_state(payload)
-                if payload.has("uniform"):
-                    outfit_changed.emit(payload.uniform)
-                recruitment_updated.emit(application)
-                status_changed.emit("تم قبول المتقدم وأصبح عضواً في الفصيل.", false)
+            application = payload
+            recruitment_updated.emit(application)
+            if str(payload.get("status", "")) == "invite_pending":
+                status_changed.emit("نجح المتقدم. أُرسلت له دعوة الانضمام ليقبلها بنفسه.", false)
             else:
-                application = payload
-                recruitment_updated.emit(application)
-                status_changed.emit("تم رفض طلب الانضمام.", false)
+                status_changed.emit("لم ينجح المتقدم في المقابلة.", false)
             refresh_board()
 
 func _apply_local_faction_state(payload: Dictionary) -> void:
