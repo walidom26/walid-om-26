@@ -53,11 +53,11 @@ func start_interview(recruitment_id: int) -> void:
     selected_recruitment_id = recruitment_id
     ApiClient.start_faction_voice_interview(recruitment_id)
 
-func submit_interview_result(passed: bool, note: String) -> void:
+func submit_interview_result(passed: bool) -> void:
     if selected_recruitment_id <= 0:
         status_changed.emit("اختر متقدماً من لوحة الفصيل.", true)
         return
-    ApiClient.submit_faction_voice_interview_result(selected_recruitment_id, passed, note)
+    ApiClient.submit_faction_voice_interview_result(selected_recruitment_id, passed)
 
 func update_local_position(world_position: Vector3, interior_role: String, _delta: float) -> void:
     var faction_id := str(ROLE_TO_FACTION.get(interior_role, ""))
