@@ -258,8 +258,7 @@ func _process(delta: float) -> void:
 func _on_api_request_finished(operation: String, success: bool, payload: Dictionary) -> void:
     var is_world_voice := operation == "world_voice_token"
     var is_radio_voice := operation == "radio_token"
-    var is_interview_voice := operation == "faction_interview_voice_token"
-    if not is_world_voice and not is_radio_voice and not is_interview_voice:
+    if not is_world_voice and not is_radio_voice:
         return
     if not success:
         var failure_message := str(payload.get("detail", "تعذر الحصول على رمز الصوت."))
@@ -277,8 +276,6 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             _mic_queue.clear()
             _refresh_microphone_capture()
             radio_state_changed.emit("error", failure_message)
-        else:
-            voice_state_changed.emit("error", failure_message)
         return
     if is_radio_voice:
         # Ignore an outdated token response if the player switched channel or left.
@@ -286,13 +283,9 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             return
         _open_radio_room(payload)
         return
-    if is_interview_voice and (active_recruitment_id <= 0 or int(payload.get("recruitment_id", 0)) != active_recruitment_id):
-        return
     world_voice_mode = is_world_voice
     if is_world_voice:
         world_voice_state_changed.emit("connecting", "تم إصدار رمز صوت المدينة؛ جارٍ فتح القناة...")
-    else:
-        voice_state_changed.emit("connecting", "تم إصدار رمز المقابلة؛ جارٍ فتح الغرفة...")
     _open_main_room(payload)
 
 func _open_main_room(payload: Dictionary) -> void:
