@@ -1,14 +1,9 @@
 from __future__ import annotations
 
-import base64
-import hashlib
-import hmac
 import json
 import math
 import os
 import time
-import urllib.error
-import urllib.request
 from typing import Optional
 
 from fastapi import Depends, FastAPI, HTTPException
@@ -23,12 +18,6 @@ FACTION_LABELS = {
     "ems": "الطب والإسعاف",
     "army": "الجيش",
     "republican_guard": "الحرس الجمهوري",
-}
-TRAINEE_UNITS = {
-    "police": "fto",
-    "ems": "medical_center",
-    "army": "training",
-    "republican_guard": "ceremonial",
 }
 RANK_ONE_UNITS = {
     "police": "patrol",
@@ -91,7 +80,6 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
     current_account = ctx["current_account"]
     db_dep = ctx["db_dep"]
     live_world = ctx["live_world"]
-    livekit_access_token = ctx["livekit_access_token"]
     configured_livekit_public_url = ctx["configured_livekit_public_url"]
     official_uniform_payload = ctx["official_uniform_payload"]
 
@@ -146,70 +134,10 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
         dz = pos["z"] - float(point["z"])
         return dx * dx + dy * dy + dz * dz <= float(point.get("radius", 7.0)) ** 2
 
-    def _uniform(faction_id: str, trainee: bool) -> dict:
-        unit = TRAINEE_UNITS[faction_id] if trainee else RANK_ONE_UNITS[faction_id]
-        return official_uniform_payload(faction_id, 0 if trainee else 1, unit,
-            assignment=unit, mission_profile="training" if trainee else "standard",
-            on_duty=True, on_leave=False)
-
-    def _livekit_active_audio_identities(room_name: str, fallback_participants: list[int]) -> dict[str, bool]:
-        # Tests use a deterministic in-process room fixture. Production verifies
-        # the published, unmuted interview microphone track for each participant.
-        if os.getenv("APP_ENV", "").lower() == "test":
-            return {str(value): True for value in fallback_participants}
-        key = os.getenv("LIVEKIT_API_KEY", "").strip()
-        secret = os.getenv("LIVEKIT_API_SECRET", "").strip()
-        public_url = configured_livekit_public_url()
-        if not key or not secret or not public_url:
-            raise HTTPException(503, "LiveKit room presence cannot be verified on this server")
-        header = base64.urlsafe_b64encode(json.dumps({"alg": "HS256", "typ": "JWT"}, separators=(",", ":")).encode()).decode().rstrip("=")
-        now = int(time.time())
-        claims = {"iss": key, "sub": "wise-city-recruitment-verifier", "nbf": now - 5, "exp": now + 30,
-                  "video": {"roomList": True, "roomAdmin": True}}
-        body = base64.urlsafe_b64encode(json.dumps(claims, separators=(",", ":")).encode()).decode().rstrip("=")
-        signing = f"{header}.{body}"
-        signature = base64.urlsafe_b64encode(hmac.new(secret.encode(), signing.encode(), hashlib.sha256).digest()).decode().rstrip("=")
-        token = f"{signing}.{signature}"
-        api_url = public_url.replace("wss://", "https://", 1).replace("ws://", "http://", 1).rstrip("/")
-        request = urllib.request.Request(
-            api_url + "/twirp/livekit.RoomService/ListParticipants",
-            data=json.dumps({"room": room_name}).encode(),
-            headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"},
-            method="POST",
-        )
-        try:
-            with urllib.request.urlopen(request, timeout=6) as response:
-                result = json.loads(response.read().decode())
-        except (urllib.error.URLError, TimeoutError, ValueError, OSError) as exc:
-            raise HTTPException(503, "تعذر التحقق من اتصال طرفي المقابلة في LiveKit.") from exc
-        participants = result.get("participants", [])
-        active_audio: dict[str, bool] = {}
-        for participant in participants:
-            identity = str(participant.get("identity", "")).strip()
-            if not identity:
-                continue
-            tracks = participant.get("tracks", []) or []
-            active_audio[identity] = any(
-                track.get("type") in (1, "AUDIO", "audio")
-                and track.get("name") == "interview_microphone"
-                and not bool(track.get("muted", False))
-                for track in tracks if isinstance(track, dict)
-            )
-        return active_audio
-
-    def _payload(row, db) -> dict:
-        faction = row.faction_id
-        membership = db.get(FactionMembership, row.account_id)
-        return {
-            "id": row.id, "faction_id": faction, "faction_name": FACTION_LABELS[faction],
-            "status": row.status, "outfit_key": row.outfit_key,
-            "rank": int(membership.rank) if membership else 0,
-        }
-
-    def _can_interview(db, membership, faction_id: str) -> bool:
-        if not membership or membership.faction_id != faction_id:
-            return False
-        return int(membership.rank) in (10, 11, 12, 13)
+    def _uniform(faction_id: str) -> dict:
+        unit = RANK_ONE_UNITS[faction_id]
+        return official_uniform_payload(faction_id, 1, unit,
+            assignment=unit, mission_profile="standard", on_duty=True, on_leave=False)
 
     @app.get("/factions/recruitment/config")
     def recruitment_config():
@@ -343,6 +271,6 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
         db.commit()
         if data.passed:
             return {"success": True, "status": "joined", "faction_id": row.faction_id,
-                "rank": 1, "outfit_key": row.outfit_key, "uniform": _uniform(row.faction_id, False),
+                "rank": 1, "outfit_key": row.outfit_key, "uniform": _uniform(row.faction_id),
                 "permissions": [f"{row.faction_id}.base_access", "faction.radio", "faction.tasks", "faction.vehicle_rank1"]}
         return {"success": True, **_payload(row, db)}
