@@ -18,7 +18,6 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 
 FACTIONS = {"police", "ems", "army", "republican_guard"}
-AUTHORITY_RANKS = {12: "النائب الثاني", 13: "النائب الأول", 14: "قائد الفصيل"}
 FACTION_LABELS = {
     "police": "الشرطة",
     "ems": "الطب والإسعاف",
@@ -66,15 +65,6 @@ TOURS = {
         "leadership": {"name": "مكاتب الوحدات والقيادة", "x": 0.0, "y": -441.6, "z": 7.0, "radius": 7.0},
     },
 }
-
-
-class InterviewerAssignIn(BaseModel):
-    account_id: int = Field(gt=0)
-    active: bool = True
-
-
-class TourCheckpointIn(BaseModel):
-    checkpoint_id: str = Field(min_length=2, max_length=32)
 
 
 class InterviewStartIn(BaseModel):
@@ -210,33 +200,26 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
 
     def _payload(row, db) -> dict:
         faction = row.faction_id
-        progress = json.loads(row.tour_progress_json or "[]")
-        points = TOURS[faction]
         membership = db.get(FactionMembership, row.account_id)
         return {
             "id": row.id, "faction_id": faction, "faction_name": FACTION_LABELS[faction],
-            "status": row.status, "tour_progress": progress,
-            "tour_required": list(points.keys()), "tour_complete": len(progress) == len(points),
-            "interviewer_id": row.interviewer_id, "interview_note": row.interview_note,
-            "outfit_key": row.outfit_key,
+            "status": row.status, "outfit_key": row.outfit_key,
             "rank": int(membership.rank) if membership else 0,
         }
 
     def _can_interview(db, membership, faction_id: str) -> bool:
         if not membership or membership.faction_id != faction_id:
             return False
-        return int(membership.rank) in (12, 13, 14)
+        return int(membership.rank) in (10, 11, 12, 13)
 
     @app.get("/factions/recruitment/config")
     def recruitment_config():
         return {"factions": {
             faction: {
                 "name": FACTION_LABELS[faction],
-                "color": {"police": "#0088FF", "ems": "#FF1744", "army": "#00C853", "republican_guard": "#2B303A"}[faction],
-                "checkpoints": [{"id": key, **value} for key, value in TOURS[faction].items()],
+                "checkpoints": [{"id": key, **TOURS[faction][key]} for key in (("reception",) if faction in ("police", "ems") else ("gate",))],
             } for faction in FACTIONS
-        }, "voice_provider": "LiveKit WebRTC", "voice_configured": bool(configured_livekit_public_url()),
-            "interview": "in_person_voice_with_faction_leadership"}
+        }, "voice_configured": bool(configured_livekit_public_url())}
 
     @app.post("/factions/recruitment/sign")
     def recruitment_sign(data: dict, account=Depends(current_account), db=Depends(db_dep)):
