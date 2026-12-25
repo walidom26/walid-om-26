@@ -13,7 +13,7 @@ def test_room_exit_is_bound_to_the_exact_hq_and_room():
 
 def test_room_exit_does_not_guess_room_by_proximity():
     source = (ROOT / "scripts/world_expansion.gd").read_text(encoding="utf-8")
-    start = source.index("func exit_gang_hq(body: Node3D, hq_no: int, room_no: int)")
+    start = source.index("func exit_gang_hq(body: Node3D, hq_no: int = -1, room_no: int = -1)")
     end = source.find("\n\nfunc ", start + 1)
     block = source[start:end if end >= 0 else len(source)]
     assert 'int(room.get_meta("hq_no", 0)) != hq_no' in block
