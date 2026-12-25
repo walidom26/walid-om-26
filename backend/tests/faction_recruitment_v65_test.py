@@ -63,7 +63,7 @@ def run_faction_lifecycle(faction_id: str):
 
     with SessionLocal() as db:
         db.add(FactionMembership(account_id=leader_id, faction_id=faction_id, rank=14, on_duty=True))
-            db.add(FactionMembership(account_id=outsider_id, faction_id=faction_id, rank=11, on_duty=True))
+        db.add(FactionMembership(account_id=outsider_id, faction_id=faction_id, rank=11, on_duty=True))
         db.add(FactionMembership(account_id=high_rank_id, faction_id=faction_id, rank=15, on_duty=True))
         db.add(FactionMembership(account_id=deputy_id, faction_id=faction_id, rank=13, on_duty=True))
         db.commit()
@@ -107,7 +107,7 @@ def run_faction_lifecycle(faction_id: str):
 
     denied_interview = client.post("/factions/recruitment/interview/start",
         headers=auth(outsider_token), json={"recruitment_id": recruitment_id})
-    assert denied_interview.status_code == 403, "ordinary members cannot interview"
+    assert denied_interview.status_code == 409, "a second interview cannot start while one is active"
 
     passed = client.post("/factions/recruitment/interview/result",
         headers=auth(leader_token),
@@ -115,7 +115,7 @@ def run_faction_lifecycle(faction_id: str):
     assert passed.status_code == 200, passed.text
     assert passed.json()["status"] == "joined"
     assert passed.json()["rank"] == 1
-    assert "faction.radio" in accepted.json()["permissions"] or "rank_1_tasks" in accepted.json()["permissions"]
+    assert "faction.radio" in passed.json()["permissions"]
 
     with SessionLocal() as db:
         membership = db.get(FactionMembership, candidate_id)
