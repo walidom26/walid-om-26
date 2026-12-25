@@ -3,9 +3,7 @@
 Run from the repository root:
     python backend/tests/faction_recruitment_v65_test.py
 
-This validates server workflow and signed LiveKit room-token issuance. It does not
-pretend to validate actual microphone/media transport; that needs the native Godot
-LiveKit client and a reachable LiveKit deployment.
+This validates the simple HQ application, leadership interview, proximity checks and direct rank-one acceptance for all four factions.
 """
 import os
 import tempfile
@@ -56,14 +54,13 @@ def auth(token: str):
 def run_faction_lifecycle(faction_id: str):
     candidate_id, candidate_token = register("Candidate")
     leader_id, leader_token = register("Leader")
-    interviewer_id, interviewer_token = leader_id, leader_token
     outsider_id, outsider_token = register("Junior")
     high_rank_id, high_rank_token = register("Senior")
     deputy_id, deputy_token = register("Deputy")
 
     with SessionLocal() as db:
         db.add(FactionMembership(account_id=leader_id, faction_id=faction_id, rank=13, on_duty=True))
-        db.add(FactionMembership(account_id=outsider_id, faction_id=faction_id, rank=11, on_duty=True))
+        db.add(FactionMembership(account_id=outsider_id, faction_id=faction_id, rank=1, on_duty=True))
         db.add(FactionMembership(account_id=high_rank_id, faction_id=faction_id, rank=15, on_duty=True))
         db.add(FactionMembership(account_id=deputy_id, faction_id=faction_id, rank=12, on_duty=True))
         db.commit()
@@ -92,6 +89,9 @@ def run_faction_lifecycle(faction_id: str):
     denied_interview = client.post("/factions/recruitment/interview/start",
         headers=auth(outsider_token), json={"recruitment_id": recruitment_id})
     assert denied_interview.status_code == 403, "ordinary members cannot conduct faction interviews"
+    denied_senior = client.post("/factions/recruitment/interview/start",
+        headers=auth(high_rank_token), json={"recruitment_id": recruitment_id})
+    assert denied_senior.status_code == 403, "rank 15 is outside faction leadership authority"
 
     passed = client.post("/factions/recruitment/interview/result",
         headers=auth(leader_token),
