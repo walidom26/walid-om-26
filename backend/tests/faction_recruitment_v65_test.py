@@ -144,6 +144,9 @@ def run_faction_lifecycle(faction_id: str):
     assert passed.json()["status"] == "invite_pending"
     assert passed.json()["invite_sent"] is True
     invite_id = int(passed.json()["invite"]["id"])
+    stolen_invite = client.post("/factions/recruitment/invite/respond", headers=auth(waiting_token),
+        json={"invite_id": invite_id, "accepted": True})
+    assert stolen_invite.status_code == 404, "only the invited applicant may accept the invite"
     next_turn = client.post("/factions/recruitment/interview/start",
         headers=auth(deputy_token), json={"recruitment_id": waiting_recruitment_id})
     assert next_turn.status_code == 200, "the next trainee may interview after the active interview ends"
