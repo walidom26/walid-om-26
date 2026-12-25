@@ -178,7 +178,8 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
             "completed_tasks": json.loads(progress.completed_tasks_json or "[]") if progress else [],
         }
         if row.status in ("trainee", "trainee_ready", "waiting_interview", "invite_pending"):
-            payload["uniform"] = _uniform(faction, 0, TRAINING_UNITS[faction], "training")
+            training_style = "training_ready" if row.status in ("trainee_ready", "waiting_interview", "invite_pending") else "training"
+            payload["uniform"] = _uniform(faction, 0, TRAINING_UNITS[faction], training_style)
         if invite:
             payload["invite"] = {"id": invite.id, "status": invite.status, "issued_by": invite.issued_by}
         if membership:
@@ -241,14 +242,7 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
             progress.contract_version = "faction-trainee-v1"
             progress.contract_accepted_at = now
             progress.updated_at = now
-        appearance = db.get(CharacterAppearance, account.id)
-        if appearance is None:
-            appearance = CharacterAppearance(account_id=account.id)
-            db.add(appearance)
         trainee_uniform = _uniform(faction_id, 0, TRAINING_UNITS[faction_id], "training")
-        appearance.outfit_json = json.dumps({"top": f"{faction_id}_trainee_top",
-            "bottom": f"{faction_id}_trainee_bottom", "shoes": f"{faction_id}_trainee_boots",
-            "accessory": f"{faction_id}_trainee_badge"}, ensure_ascii=False)
         db.commit()
         db.refresh(row)
         return {"success": True, **_payload(row, db), "uniform": trainee_uniform,
@@ -329,8 +323,7 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
         if progress.points >= TRAINING_REQUIRED_POINTS:
             row.status = "trainee_ready"
             row.outfit_key = f"{row.faction_id}:trainee_ready"
-            ready_uniform = _uniform(row.faction_id, 0, TRAINING_UNITS[row.faction_id], "training")
-            ready_uniform["id"] = f"{row.faction_id}:trainee_ready"
+            ready_uniform = _uniform(row.faction_id, 0, TRAINING_UNITS[row.faction_id], "training_ready")
             ready_uniform["name"] = FACTION_LABELS[row.faction_id] + " — متدرب جاهز"
             db.commit()
             return {"success": True, **_payload(row, db), "uniform": ready_uniform}
