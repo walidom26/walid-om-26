@@ -4051,7 +4051,18 @@ func _add_recruitment_marker(faction_id: String, local_position: Vector3, marker
         interior_root
     )
     if is_instance_valid(marker):
+        marker.set("minimum_rank", 0)
         marker.add_to_group("wise_city_faction_recruitment_markers")
+        var label := Label3D.new()
+        label.name = "FactionRecruitmentLabel"
+        label.text = "الانضمام إلى " + faction_name
+        label.position.y = 2.05
+        label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+        label.font_size = 28
+        label.outline_size = 6
+        label.modulate = marker_color.lightened(0.35)
+        label.no_depth_test = true
+        marker.add_child(label)
 
 func _enter_interior(display_name: String, role: String, origin: Vector3) -> void:
     interior_origin = origin
