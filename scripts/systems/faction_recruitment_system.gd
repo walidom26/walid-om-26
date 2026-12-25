@@ -59,20 +59,22 @@ func submit_interview_result(passed: bool, note: String) -> void:
         return
     ApiClient.submit_faction_voice_interview_result(selected_recruitment_id, passed, note)
 
-func update_local_position(world_position: Vector3, interior_role: String, delta: float) -> void:
-    pass
+func update_local_position(world_position: Vector3, interior_role: String, _delta: float) -> void:
     var faction_id := str(ROLE_TO_FACTION.get(interior_role, ""))
     available_faction = ""
     can_sign_here = false
-    if faction_id.is_empty() or faction_id not in FACTIONS:
+    if faction_id.is_empty() or faction_id not in FACTIONS or not application.is_empty():
         return
     var points: Array = faction_config.get("factions", {}).get(faction_id, {}).get("checkpoints", [])
     for point in points:
+        var checkpoint_id := "reception" if faction_id in ["police", "ems"] else "gate"
+        if str(point.get("id", "")) != checkpoint_id:
+            continue
         var target := Vector3(float(point.get("x", 0.0)), float(point.get("y", 0.0)), float(point.get("z", 0.0)))
-        if str(point.get("id", "")) == ("reception" if faction_id in ["police", "ems"] else "gate"):
-            if world_position.distance_to(target) <= float(point.get("radius", 7.0)):
-                available_faction = faction_id
-                can_sign_here = application.is_empty()
+        if world_position.distance_to(target) <= float(point.get("radius", 7.0)):
+            available_faction = faction_id
+            can_sign_here = true
+            return
 
 func _on_api_request_finished(operation: String, success: bool, payload: Dictionary) -> void:
     if operation in ["login", "register"] and success:
