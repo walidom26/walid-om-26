@@ -12,6 +12,7 @@ var training_intro_button: Button
 var training_basic_button: Button
 var invite_accept_button: Button
 var invite_decline_button: Button
+var leadership_container: VBoxContainer
 var contract_dialog: ConfirmationDialog
 var _pending_faction_id := ""
 var _mic_enabled := false
@@ -26,6 +27,7 @@ func _ready() -> void:
     VoiceInterviewSystem.voice_state_changed.connect(_on_voice_state_changed)
     VoiceInterviewSystem.world_voice_state_changed.connect(_on_voice_state_changed)
     _build_ui()
+    _refresh_leadership_visibility()
     _refresh_timer = Timer.new()
     _refresh_timer.wait_time = 3.0
     _refresh_timer.timeout.connect(_refresh_while_open)
@@ -87,14 +89,18 @@ func _build_ui() -> void:
     invite_accept_button.visible = false
     invite_decline_button.visible = false
 
-    if _can_interview_locally():
-        candidate_select = OptionButton.new()
-        candidate_select.add_item("المتدربون الجاهزون للمقابلة")
-        candidate_select.set_item_metadata(0, 0)
-        candidate_select.item_selected.connect(_on_candidate_selected)
-        column.add_child(candidate_select)
-        _add_button(column, "تحديث قائمة المتدربين", FactionRecruitmentSystem.refresh_board)
-        _add_button(column, "بدء المقابلة الصوتية", _start_interview)
+    leadership_container = VBoxContainer.new()
+    leadership_container.add_theme_constant_override("separation", 6)
+    column.add_child(leadership_container)
+    candidate_select = OptionButton.new()
+    candidate_select.add_item("المتدربون الجاهزون للمقابلة")
+    candidate_select.set_item_metadata(0, 0)
+    candidate_select.item_selected.connect(_on_candidate_selected)
+    leadership_container.add_child(candidate_select)
+    _add_button(leadership_container, "تحديث قائمة المتدربين", FactionRecruitmentSystem.refresh_board)
+    _add_button(leadership_container, "بدء المقابلة الصوتية", _start_interview)
+    _add_button(leadership_container, "نجاح المقابلة وإرسال دعوة الانضمام", func(): _submit_result(true))
+    _add_button(leadership_container, "رفض المتقدم", func(): _submit_result(false))
 
     mic_button = Button.new()
     mic_button.text = "فتح الميكروفون"
@@ -106,9 +112,6 @@ func _build_ui() -> void:
     voice_indicator.text = "الصوت: غير متصل"
     column.add_child(voice_indicator)
 
-    if _can_interview_locally():
-        _add_button(column, "نجاح المقابلة وإرسال دعوة الانضمام", func(): _submit_result(true))
-        _add_button(column, "رفض المتقدم", func(): _submit_result(false))
     _add_button(column, "إنهاء المقابلة", VoiceInterviewSystem.leave_interview)
 
     status_label = Label.new()
@@ -149,16 +152,22 @@ func _toggle_panel() -> void:
     panel.visible = not panel.visible
     if panel.visible:
         FactionRecruitmentSystem.refresh()
+        _refresh_leadership_visibility()
         if _can_interview_locally():
             FactionRecruitmentSystem.refresh_board()
 
 func _refresh_while_open() -> void:
+    _refresh_leadership_visibility()
     if ApiClient.access_token.is_empty():
         return
     # Keep the applicant's interview/invitation state current even while this panel is closed.
     ApiClient.fetch_my_faction_recruitment()
     if is_instance_valid(panel) and panel.visible and _can_interview_locally():
         FactionRecruitmentSystem.refresh_board()
+
+func _refresh_leadership_visibility() -> void:
+    if is_instance_valid(leadership_container):
+        leadership_container.visible = _can_interview_locally()
 
 func _sign_selected_faction() -> void:
     var player_level := int(GameCore.profile.get("level", 1))
