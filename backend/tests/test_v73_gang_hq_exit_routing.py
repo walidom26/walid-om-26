@@ -19,3 +19,19 @@ def test_room_exit_does_not_guess_room_by_proximity():
     assert 'int(room.get_meta("hq_no", 0)) != hq_no' in block
     assert 'int(room.get_meta("room_no", 0)) != room_no' in block
     assert "distance_to(room.global_position)" not in block
+
+
+def test_inactive_private_rooms_disable_physics_and_area_monitoring():
+    source = (ROOT / "scripts/world_expansion.gd").read_text(encoding="utf-8")
+    assert "room.visible = active" in source
+    assert "_set_gang_room_runtime_enabled(room, active)" in source
+    assert 'node.set_deferred("disabled", not enabled)' in source
+    assert 'node.set_deferred("monitoring", enabled)' in source
+    assert 'node.set_deferred("monitorable", enabled)' in source
+    assert "_set_gang_room_runtime_enabled(room, false)" in source
+
+
+def test_switching_away_from_a_private_room_clears_local_safe_zone_state():
+    source = (ROOT / "scripts/world_expansion.gd").read_text(encoding="utf-8")
+    assert "if was_active and not active:" in source
+    assert 'local_player.set_meta("gang_safe_zone", false)' in source
