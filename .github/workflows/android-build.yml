@@ -522,7 +522,7 @@ jobs:
             echo "Real-player-only remote lifecycle test failed."
             exit 1
           fi
-          grep -q "PASS: remote player uses character visual" /tmp/godot-remote-player-lifecycle.log
+          grep -q "PASS: remote player applies replicated emotes, interpolates snapshots, and is removed on leave" /tmp/godot-remote-player-lifecycle.log
 
       - name: Verify live global-account, server-slot and returning-player flow
         run: |
