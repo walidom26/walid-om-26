@@ -2138,8 +2138,14 @@ func heartbeat_v85_gang_hq() -> Error:
 
 func exit_v85_gang_hq() -> Error:
     if active_gang_hq_session_token.length() < 32: return ERR_UNAUTHORIZED
-    return _send("v85_gang_hq_exit", "/v85/gangs/hq/exit", HTTPClient.METHOD_POST,
-        {"session_token":active_gang_hq_session_token}, true)
+    # Snapshot the lease for the request, then clear the local credential as
+    # soon as the exit request is queued so no heartbeat/retry reuses it.
+    var session_token := active_gang_hq_session_token
+    var request_error: Error = _send("v85_gang_hq_exit", "/v85/gangs/hq/exit", HTTPClient.METHOD_POST,
+        {"session_token":session_token}, true)
+    if request_error == OK:
+        active_gang_hq_session_token = ""
+    return request_error
 
 func fetch_v85_gang_hq_audit() -> Error:
     return _send("v85_gang_hq_audit", "/v85/gangs/hq/audit", HTTPClient.METHOD_GET, {}, true)
