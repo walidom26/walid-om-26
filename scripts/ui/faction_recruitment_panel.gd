@@ -148,8 +148,10 @@ func _refresh_while_open() -> void:
     _refresh_leadership_visibility()
     if ApiClient.access_token.is_empty():
         return
-    # Keep the applicant's interview/invitation state current even while this panel is closed.
-    ApiClient.fetch_my_faction_recruitment()
+    var application_status := str(FactionRecruitmentSystem.application.get("status", ""))
+    if application_status in ["trainee", "trainee_ready", "waiting_interview", "interviewing", "invite_pending"]:
+        # Only active applicants are polled in the background; civilians without applications create no polling load.
+        ApiClient.fetch_my_faction_recruitment()
     if is_instance_valid(panel) and panel.visible and _can_interview_locally():
         FactionRecruitmentSystem.refresh_board()
 
