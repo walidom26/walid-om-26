@@ -8,6 +8,7 @@ on:
       - "scripts/vehicle_visual_factory.gd"
       - "scripts/systems/vehicle_audio.gd"
       - "scripts/systems/voice_interview_system.gd"
+      - "scripts/ui/faction_recruitment_panel.gd"
       - "scripts/systems/api_client.gd"
       - "backend/app/faction_recruitment_v65.py"
       - "backend/tests/faction_recruitment_v65_test.py"
