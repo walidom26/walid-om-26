@@ -39,7 +39,7 @@ def rank_thresholds_for_faction(faction_id: str, raw_config: str | None):
         return None
     if any(type(value) is not int or value < 0 for value in values):
         return None
-    if any(values[index] > values[index + 1] for index in range(13)):
+    if any(values[index] >= values[index + 1] for index in range(13)):
         return None
     return values
 
