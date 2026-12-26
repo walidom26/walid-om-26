@@ -31,6 +31,13 @@ assert c.post('/combat/authorize',headers=h(a),json={'target_account_id':bid}).s
 set_server_position(aid,500,500); set_server_position(bid,500,500)
 r=c.post('/combat/authorize',headers=h(a),json={'target_account_id':bid}); assert r.status_code==200,r.text
 assert c.get('/world-zones/me',headers=h(a)).json()['combat_allowed'] is True
+# A target on another game server must never pass the same-zone PvP check.
+with SessionLocal() as db:
+ target_account=db.get(Account,bid); target_account.server_id='server-2'; db.commit()
+set_server_position(bid,500,500)
+assert c.post('/combat/authorize',headers=h(a),json={'target_account_id':bid}).status_code==404
+with SessionLocal() as db:
+ target_account=db.get(Account,bid); target_account.server_id='main'; db.commit()
 # Mixed-zone target is blocked.
 set_server_position(bid,0,0)
 assert c.post('/combat/authorize',headers=h(a),json={'target_account_id':bid}).status_code==403
