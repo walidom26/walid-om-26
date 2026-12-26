@@ -18,14 +18,15 @@ with SessionLocal() as db:
     db.add(FactionMemberUnit(account_id=account.id,unit_id='general'))
     db.commit()
 catalog=client.get('/v27/factions/catalog')
-assert catalog.status_code==200 and len(catalog.json()['factions'])==9
+assert catalog.status_code==200 and len(catalog.json()['factions'])==8
 assert len(catalog.json()['factions']['police']['ranks'])==14
 for faction_id in ('police','army','republican_guard','ems'):
     definition=catalog.json()['factions'][faction_id]
     assert len(definition['ranks'])==14
 assert catalog.json()['swat']['parent']=='police'
 cat=client.get('/v27/factions/facilities')
-assert cat.status_code==200 and set(cat.json()['facilities'])=={'police','army','republican_guard','ems','government','mechanic','taxi','media','gang'}
+assert cat.status_code==200 and set(cat.json()['facilities'])=={'police','army','republican_guard','ems','government','mechanic','taxi','media'}
+assert 'V73' in cat.json()['gang_facility_status']
 access=client.get('/v27/factions/facility/police',headers=h)
 assert access.status_code==200 and access.json()['facility']=='مجمّع قيادة الشرطة'
 rooms={x['id']:x for x in access.json()['rooms']}
@@ -80,15 +81,10 @@ with SessionLocal() as db:
     db.commit()
 assert client.patch('/v27/factions/members/unit',headers=h,json={'account_id':target_account_id,'unit_id':'ufs'}).status_code==200
 assert client.patch('/v27/factions/members/rank',headers=h,json={'account_id':target_account_id,'rank':13}).status_code==403
-# The gang hideout uses the actual V24 gang membership rather than a fake faction membership.
-with SessionLocal() as db:
-    db.execute(text("INSERT INTO v24_gangs(name,tag,owner_account_id,headquarters_key,created_at) VALUES('Test Crew','TST',:aid,'safehouse_1',100)"),{'aid':account.id})
-    gang_id=db.execute(text("SELECT id FROM v24_gangs WHERE tag='TST'")).scalar_one()
-    db.execute(text("INSERT INTO v24_gang_members(gang_id,account_id,rank,joined_at,active) VALUES(:g,:a,'leader',100,1)"),{'g':gang_id,'a':account.id})
-    db.commit()
+# Legacy V27 gang rooms are retired; all gang HQ entry and private-room
+# authorization must use the server-assigned V73/V85 session system.
 gang=client.get('/v27/factions/facility/gang',headers=h)
-assert gang.status_code==200 and gang.json()['membership_source']=='v24_gang_members'
-assert next(x for x in gang.json()['rooms'] if x['id']=='leader_room')['allowed'] is True
+assert gang.status_code==410, gang.text
 with SessionLocal() as db:
     db.execute(text("INSERT INTO v24_court_roles(account_id,role,license_no,active) VALUES(:a,'judge','J-TEST-01',1)"),{'a':account.id})
     db.commit()
