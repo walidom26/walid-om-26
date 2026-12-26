@@ -203,5 +203,27 @@ assert cross_server_calls.status_code == 200 and incident_id not in [x["id"] for
 assert c.post(f"/rp/emergency/incidents/{incident_id}/claim", headers=h(cross_server_medic)).status_code == 404
 assert c.get(f"/rp/emergency/incidents/{incident_id}/history", headers=h(cross_server_medic)).status_code == 404
 
+# Police custody and fines must reject targets on another server before any write.
+fine_count_before = len(c.get("/police/fines", headers=h(target)).json())
+with SessionLocal() as db:
+    target_account = db.get(Account, tid)
+    target_account.server_id = "server-2"
+    db.commit()
+cross_server_fine = c.post("/police/fines", headers=h(police), json={
+    "target_account_id":tid, "reason":"اختبار منع مخالفة عبر السيرفرات", "amount":100
+})
+assert cross_server_fine.status_code == 404, cross_server_fine.text
+cross_server_custody = c.post("/police/custody", headers=h(police), json={
+    "target_account_id":tid, "prison_type":"civilian",
+    "reason":"اختبار منع توقيف عبر السيرفرات", "duration_minutes":5
+})
+assert cross_server_custody.status_code == 404, cross_server_custody.text
+with SessionLocal() as db:
+    target_account = db.get(Account, tid)
+    target_account.server_id = "main"
+    db.commit()
+assert len(c.get("/police/fines", headers=h(target)).json()) == fine_count_before
+assert c.get("/police/custody/status", headers=h(target)).json()["in_custody"] is False
+
 print("PASS V23: rank/duty enforcement, faction uniforms, SWAT qualification/fleet, scored training, Army base/missions/stock and permit-gated fleet, Guard HQ/operations/entry permits and permit-gated armored fleet, EMS patient care/transport, attendance/salary, applications, audit and cross-server emergency isolation")
 os.unlink(dbpath)
