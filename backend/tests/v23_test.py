@@ -4,7 +4,7 @@ os.environ["DATABASE_URL"] = "sqlite:///" + dbpath
 os.environ["JWT_SECRET"] = "test-secret-v23-only"
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from app.main import app, SessionLocal, Account, Profile, FactionMembership, FactionMemberUnit, V23FactionAttendance, Punishment, AdminAudit, live_world
+from app.main import app, SessionLocal, Account, Profile, FactionMembership, FactionMemberUnit, V23FactionAttendance, Punishment, AdminAudit, refresh_socket_restraint, live_world
 c = TestClient(app)
 
 def register(email, name):
@@ -250,6 +250,28 @@ with SessionLocal() as db:
     assert len(release_audits) == 1, len(release_audits)
     assert release_audits[0].actor_account_id == pid
     assert "الإفراج التلقائي" in release_audits[0].reason
+
+# Expired cuffs are closed and audited once, even if another cuff record is active.
+with SessionLocal() as db:
+    db.add(Punishment(
+        target_account_id=tid, actor_account_id=pid, action="cuff",
+        reason="police: اختبار انتهاء الأصفاد",
+        expires_at=int(time.time()) - 1, active=True
+    ))
+    db.commit()
+restraint_session = {}
+assert refresh_socket_restraint(tid, restraint_session) is False
+assert refresh_socket_restraint(tid, restraint_session) is False
+with SessionLocal() as db:
+    expired_cuffs = db.scalars(select(Punishment).where(
+        Punishment.target_account_id == tid, Punishment.action == "cuff"
+    )).all()
+    cuff_audits = db.scalars(select(AdminAudit).where(
+        AdminAudit.target_account_id == tid, AdminAudit.action == "cuff_expired"
+    )).all()
+    assert all(row.active is False for row in expired_cuffs)
+    assert len(cuff_audits) == 1, len(cuff_audits)
+    assert cuff_audits[0].actor_account_id == pid
 
 print("PASS V23: rank/duty enforcement, faction uniforms, SWAT qualification/fleet, scored training, Army base/missions/stock and permit-gated fleet, Guard HQ/operations/entry permits and permit-gated armored fleet, EMS patient care/transport, attendance/salary, applications, audit and cross-server emergency isolation")
 os.unlink(dbpath)
