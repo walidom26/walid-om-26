@@ -4,7 +4,7 @@ os.environ["DATABASE_URL"] = "sqlite:///" + dbpath
 os.environ["JWT_SECRET"] = "test-secret-v23-only"
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from app.main import app, SessionLocal, Account, Profile, FactionMembership, FactionMemberUnit, V23FactionAttendance, live_world
+from app.main import app, SessionLocal, Account, Profile, FactionMembership, FactionMemberUnit, V23FactionAttendance, Punishment, AdminAudit, live_world
 c = TestClient(app)
 
 def register(email, name):
@@ -224,6 +224,32 @@ with SessionLocal() as db:
     db.commit()
 assert len(c.get("/police/fines", headers=h(target)).json()) == fine_count_before
 assert c.get("/police/custody/status", headers=h(target)).json()["in_custody"] is False
+
+# Expired custody releases are audited exactly once, even when status is polled repeatedly.
+with SessionLocal() as db:
+    expired_profile = db.scalar(select(Profile).where(Profile.account_id == tid))
+    expired_profile.jail_until = int(time.time()) - 1
+    db.add(Punishment(
+        target_account_id=tid, actor_account_id=pid, action="jail",
+        reason="facility=police_civilian; اختبار انتهاء العقوبة",
+        expires_at=int(time.time()) - 1, active=True
+    ))
+    db.commit()
+first_release_status = c.get("/police/custody/status", headers=h(target))
+second_release_status = c.get("/police/custody/status", headers=h(target))
+assert first_release_status.status_code == 200 and first_release_status.json()["in_custody"] is False
+assert second_release_status.status_code == 200 and second_release_status.json()["in_custody"] is False
+with SessionLocal() as db:
+    expired_rows = db.scalars(select(Punishment).where(
+        Punishment.target_account_id == tid, Punishment.action == "jail"
+    )).all()
+    release_audits = db.scalars(select(AdminAudit).where(
+        AdminAudit.target_account_id == tid, AdminAudit.action == "custody_expired"
+    )).all()
+    assert all(row.active is False for row in expired_rows)
+    assert len(release_audits) == 1, len(release_audits)
+    assert release_audits[0].actor_account_id == pid
+    assert "الإفراج التلقائي" in release_audits[0].reason
 
 print("PASS V23: rank/duty enforcement, faction uniforms, SWAT qualification/fleet, scored training, Army base/missions/stock and permit-gated fleet, Guard HQ/operations/entry permits and permit-gated armored fleet, EMS patient care/transport, attendance/salary, applications, audit and cross-server emergency isolation")
 os.unlink(dbpath)
