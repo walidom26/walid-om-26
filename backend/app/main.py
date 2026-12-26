@@ -3337,6 +3337,8 @@ def file_case(data:CourtCaseIn,account:Account=Depends(current_account),db:Sessi
 def add_evidence(case_id:int,data:EvidenceIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     case=db.scalar(select(CourtCase).join(Account,Account.id==CourtCase.defendant_id).where(CourtCase.id==case_id,Account.server_id==account.server_id).with_for_update())
     if not case: raise HTTPException(404,"Case not found on this server")
+    if case.status != "pending":
+        raise HTTPException(409,"Evidence is locked after the case decision")
     if account.role not in ("owner","administrator","senior_admin"):
         require_v23_capability(account, db, "police.evidence", "police", unit_id="investigations")
     row=EvidenceRecord(case_id=case_id,submitted_by=account.id,evidence_type=data.evidence_type,description=data.description.strip()); db.add(row); db.commit(); db.refresh(row)
