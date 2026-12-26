@@ -2068,6 +2068,22 @@ def refresh_socket_restraint(account_id: int, session: dict) -> bool:
     if time.monotonic() - float(session.get("restraint_checked_at", 0.0)) < 1.0:
         return bool(session.get("restrained", False))
     with SessionLocal() as db:
+        # Expire stale restraints even when a newer, still-active cuff record exists.
+        expired = db.scalars(select(Punishment).where(
+            Punishment.target_account_id == account_id,
+            Punishment.action == "cuff",
+            Punishment.active == True,
+            Punishment.expires_at <= now,
+        )).all()
+        for item in expired:
+            item.active = False
+            db.add(AdminAudit(
+                actor_account_id=item.actor_account_id,
+                target_account_id=account_id,
+                action="cuff_expired",
+                reason="انتهاء مدة الأصفاد والإفراج التلقائي",
+                duration_seconds=max(0, int(item.expires_at or now) - int(item.created_at.replace(tzinfo=timezone.utc).timestamp()) if item.created_at else 0),
+            ))
         row = db.scalar(select(Punishment).where(
             Punishment.target_account_id == account_id,
             Punishment.action == "cuff",
@@ -2075,17 +2091,8 @@ def refresh_socket_restraint(account_id: int, session: dict) -> bool:
             Punishment.expires_at > now,
         ).order_by(Punishment.id.desc()).limit(1))
         restrained = row is not None
-        if not restrained:
-            expired = db.scalars(select(Punishment).where(
-                Punishment.target_account_id == account_id,
-                Punishment.action == "cuff",
-                Punishment.active == True,
-                Punishment.expires_at <= now,
-            )).all()
-            for item in expired:
-                item.active = False
-            if expired:
-                db.commit()
+        if expired:
+            db.commit()
     session["restraint_checked_at"] = time.monotonic()
     session["restrained"] = restrained
     return restrained
@@ -5216,7 +5223,13 @@ async def police_custody(data: CustodyIn, actor: Account = Depends(current_accou
     cuff = db.scalar(select(Punishment).where(Punishment.target_account_id == target.id, Punishment.action == "cuff", Punishment.active == True, Punishment.expires_at > int(time.time())).order_by(Punishment.id.desc()).limit(1))
     if not cuff:
         raise HTTPException(409, "Target must be handcuffed before custody transfer")
-    if profile.jail_until > now:
+    active_custody = db.scalar(select(Punishment).where(
+        Punishment.target_account_id == target.id,
+        Punishment.action == "jail",
+        Punishment.active == True,
+        Punishment.expires_at > now,
+    ).order_by(Punishment.id.desc()).limit(1))
+    if profile.jail_until > now or active_custody:
         raise HTTPException(409, "Target is already in custody")
     target_membership = db.get(FactionMembership, target.id)
     target_faction = target_membership.faction_id if target_membership else profile.faction.strip().lower()
@@ -5246,7 +5259,10 @@ async def police_custody(data: CustodyIn, actor: Account = Depends(current_accou
             capacity = GUARD_CIVILIAN_JAIL_CAPACITY
             if profile.wanted < GUARD_SERIOUS_WANTED_LEVEL:
                 raise HTTPException(403, "Guard civilian custody requires a serious recorded offense")
-    count = db.scalar(select(func.count(Punishment.id)).where(
+    count = db.scalar(select(func.count(Punishment.id)).join(
+        Account, Account.id == Punishment.target_account_id
+    ).where(
+        Account.server_id == actor.server_id,
         Punishment.action == "jail",
         Punishment.active == True,
         Punishment.expires_at > now,
