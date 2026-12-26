@@ -97,7 +97,8 @@ with SessionLocal() as db:
     junior=db.get(FactionMembership,target_account_id); junior.rank=9
     db.commit()
 assert client.patch('/v27/factions/members/unit',headers=h,json={'account_id':target_account_id,'unit_id':'ufs'}).status_code==200
-assert client.patch('/v27/factions/members/rank',headers=h,json={'account_id':target_account_id,'rank':13}).status_code==403
+# Official police rank changes must use the audited V42 command API.
+assert client.patch('/v27/factions/members/rank',headers=h,json={'account_id':target_account_id,'rank':13}).status_code==410
 # Legacy V27 gang rooms are retired; all gang HQ entry and private-room
 # authorization must use the server-assigned V73/V85 session system.
 gang=client.get('/v27/factions/facility/gang',headers=h)
