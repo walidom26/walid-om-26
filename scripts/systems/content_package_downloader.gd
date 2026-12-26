@@ -181,7 +181,9 @@ func _verify_manifest_signature(manifest: Dictionary) -> bool:
     var unsigned_manifest := manifest.duplicate(true)
     unsigned_manifest.erase("signature")
     if JSON.stringify(_canonical_manifest_value(signed_value)) != JSON.stringify(_canonical_manifest_value(unsigned_manifest)):
-        push_error("Content manifest signed payload does not match the unsigned manifest fields.")
+        # A mismatch is an expected rejection for tampered or stale manifests.
+        # Do not emit ERROR here: callers deliberately probe hostile input and
+        # the downloader must fail closed without treating rejection as a crash.
         return false
     var public_key := CryptoKey.new()
     var public_key_error := public_key.load_from_string(public_key_pem, true)
