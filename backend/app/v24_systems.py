@@ -103,15 +103,15 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
         # V80 uses conditional invitation claims and membership activation.
         raise HTTPException(410, "Use the V80 gang invitation endpoint")
     @router.post("/gangs/treasury/deposit")
-    def deposit(*args, **kwargs):
+    def deposit(data:TreasuryIn,account=Depends(current_account),db=Depends(db_dep)):
         # Retired legacy mutation route: keep a fail-closed migration response.
         raise HTTPException(410, "Use V73 vault deposits; V79 governs all gang treasury withdrawals.")
     @router.post("/gangs/missions")
-    def gang_mission(*args, **kwargs):
+    def gang_mission(data:MissionIn,account=Depends(current_account),db=Depends(db_dep)):
         # Retired legacy mutation route: keep a fail-closed migration response.
         raise HTTPException(410, "Use verified V73 gang activities; legacy instant rewards are disabled.")
     @router.post("/gangs/territory")
-    def territory(*args, **kwargs):
+    def territory(data:TerritoryIn,account=Depends(current_account),db=Depends(db_dep)):
         # Retired legacy mutation route: keep a fail-closed migration response.
         raise HTTPException(410, "Use V77 diplomacy and V78 verified war scoring; legacy territory mutations are disabled.")
     @router.post("/crime/activities")
