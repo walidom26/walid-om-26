@@ -405,12 +405,16 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
         if not court_role: raise HTTPException(403,"عضوية الإدارة أو صفة قضائية فعالة مطلوبة")
         rank={"lawyer":4,"judge":6}.get(court_role["role"],1); unit_id=court_role["role"]; membership_source="v24_court_roles"
       else:
-        if not member or member.faction_id!=faction_id: raise HTTPException(403,"عضوية الفصيل مطلوبة")
-        rank=member.rank
-        unit=db.get(FactionMemberUnit,account.id); unit_id=unit.unit_id if unit else "general"
+        if not member or member.faction_id!=faction_id:
+          # Public reception rooms are visitable by civilians; protected rooms
+          # remain denied because their minimum rank is above the civilian rank.
+          rank=0; unit_id="general"; membership_source="none"
+        else:
+          rank=member.rank
+          unit=db.get(FactionMemberUnit,account.id); unit_id=unit.unit_id if unit else "general"
       rooms=[]
       for room in cfg["rooms"]:
-        allowed=rank>=room["min_rank"] and (not room.get("unit") or room["unit"]==unit_id)
+        allowed=bool(room.get("public",False)) or (rank>=room["min_rank"] and (not room.get("unit") or room["unit"]==unit_id))
         rooms.append({**room,"allowed":bool(allowed)})
       return {"faction_id":faction_id,"facility":cfg["name"],"site":cfg["site"],"rank":rank,"unit_id":unit_id,"membership_source":membership_source,"rooms":rooms}
     @app.get("/v27/factions/fleet")
