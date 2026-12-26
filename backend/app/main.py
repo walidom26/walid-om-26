@@ -3390,12 +3390,20 @@ def court_cases(account:Account=Depends(current_account),db:Session=Depends(db_d
 def decide_case(case_id:int,data:CourtDecisionIn,actor:Account=Depends(admin_account),db:Session=Depends(serialized_write_db_dep)):
     row=db.scalar(select(CourtCase).join(Account,Account.id==CourtCase.defendant_id).where(CourtCase.id==case_id,Account.server_id==actor.server_id).with_for_update())
     if not row or row.status!="pending": raise HTTPException(404,"Pending case not found")
-    row.status=data.decision
+    profile=None
     if data.decision=="guilty":
         profile=db.scalar(select(Profile).where(Profile.account_id==row.defendant_id).with_for_update())
+        if profile is None and (data.fine>0 or data.jail_seconds>0):
+            raise HTTPException(409,"Defendant profile is unavailable; court decision was not applied")
+        if profile is not None and (profile.cash < 0 or profile.bank < 0 or profile.cash + profile.bank < data.fine):
+            raise HTTPException(409,"Insufficient total funds; court fine was not applied")
+    row.status=data.decision
+    if data.decision=="guilty":
         if profile:
-            if profile.cash>=data.fine: profile.cash-=data.fine
-            else: profile.bank=max(0,profile.bank-(data.fine-profile.cash)); profile.cash=0
+            cash_paid=min(profile.cash,data.fine)
+            bank_paid=data.fine-cash_paid
+            profile.cash-=cash_paid
+            profile.bank-=bank_paid
             profile.jail_until=max(profile.jail_until,int(time.time())+data.jail_seconds)
             if data.fine: db.add(WalletTransaction(account_id=row.defendant_id,amount=-data.fine,kind="court_fine",reason=f"Case #{row.id}"))
             if data.jail_seconds>0 and "V23PoliceCustody" in globals():
