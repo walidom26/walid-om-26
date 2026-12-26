@@ -854,13 +854,13 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 			var world := get_tree().get_first_node_in_group("world_expansion")
 			if is_instance_valid(world) and world.has_method("set_gang_training_active"):
 				world.call("set_gang_training_active", _training_id > 0)
-			_status.text = "بدأ التدريب التفاعلي. وجّه منتصف الكاميرا نحو لوحة الهدف واضغط إطلاق تدريبي. النقاط محلية للتجربة فقط؛ مكافأة الخادم الحالية للحضور بعد 30 ثانية."
+			_status.text = "بدأ التدريب التفاعلي. وجّه منتصف الكاميرا نحو لوحة الهدف واضغط إطلاق تدريبي. هذه التجربة ليست تقييماً لدقة التصويب؛ النقاط محلية فقط ومكافأة الخادم الحالية للحضور بعد 30 ثانية."
 		"v73_gang_training_complete":
 			_training_id = 0
 			var world := get_tree().get_first_node_in_group("world_expansion")
 			if is_instance_valid(world) and world.has_method("set_gang_training_active"):
 				world.call("set_gang_training_active", false)
-			_status.text = "اكتملت جلسة الحضور وتم اعتماد مكافأتها. نتائج التصويب المحلية لا تدخل في ترتيب العصابات أو مكافآت الخادم."
+			_status.text = "اكتملت جلسة الحضور وتم اعتماد مكافأتها. تقييم التصويب الفعلي يحتاج ربط أحداث إصابة موثوقة من محرك اللعبة؛ نتائج التصويب المحلية لا تدخل في ترتيب العصابات أو مكافآت الخادم."
 		"v73_gang_activity_start":
 			_activity_pending = false
 			_activity_id = int(payload.get("activity_id", payload.get("id", 0)))
