@@ -6601,8 +6601,9 @@ register_v78_gang_war_scoring(app, engine, current_account, db_dep)
 from app.v79_gang_treasury import register_v79_gang_treasury
 register_v79_gang_treasury(app, engine, current_account, db_dep)
 
-# V24 additive crime, gang, combat and justice systems. Imported after V23 definitions
-# so it can reuse the existing authentication, database session and ORM entities.
+# V24 compatibility layer for crime, combat, justice and gang membership bootstrap.
+# Legacy gang reward/territory/direct-treasury mutation routes are retired (HTTP 410);
+# V73/V77/V78/V79 own current gang activities, war scoring and treasury authority.
 from app.v24_systems import register_v24
 register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction, CourtCase, EvidenceRecord, current_account, db_dep, admin_account)
 Base.metadata.create_all(engine)
