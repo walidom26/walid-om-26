@@ -190,6 +190,7 @@ case = client.post('/court/cases', headers={"Authorization":"Bearer "+player_tok
 assert case.status_code == 200
 assert client.post('/court/cases/1/evidence', headers={"Authorization":"Bearer "+player_token}, json={"evidence_type":"report","description":"Officer incident report number 001"}).status_code == 200
 assert client.patch('/admin/court/cases/1', headers={"Authorization":"Bearer "+owner_token}, json={"decision":"guilty","fine":100,"jail_seconds":60}).status_code == 200
+assert client.post('/court/cases/1/evidence', headers={"Authorization":"Bearer "+player_token}, json={"evidence_type":"report","description":"Late evidence must not alter a decided case"}).status_code == 409
 from app.main import OwnedVehicle, OwnedProperty, Profile
 with SessionLocal() as db:
     player_profile = db.scalar(select(Profile).where(Profile.account_id == player_id)); player_profile.bank = 5000000
