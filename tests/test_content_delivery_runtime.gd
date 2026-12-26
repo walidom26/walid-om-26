@@ -177,6 +177,55 @@ func _run() -> void:
         "payload": Marshalls.raw_to_base64(payload),
         "value": Marshalls.raw_to_base64(signature)
     }
+    # Godot Crypto.sign/verify receive the SHA-256 digest, not the raw payload.
+    # PackedByteArray has no sha256_buffer() method in Godot 4.7; use the
+    # same HashingContext flow as the production manifest verifier.
+    var payload_hash_context := HashingContext.new()
+    if payload_hash_context.start(HashingContext.HASH_SHA256) != OK:
+        push_error("[ContentDeliveryTest] FAIL: could not initialize SHA-256 for RSA interoperability probe")
+        quit(1)
+        return
+    payload_hash_context.update(payload)
+    var payload_digest := payload_hash_context.finish()
+    if payload_digest.size() != 32:
+        push_error("[ContentDeliveryTest] FAIL: RSA interoperability probe produced an invalid SHA-256 digest")
+        quit(1)
+        return
+
+    # Cross-check the engine signer against the loaded public key before testing OpenSSL interoperability.
+    var godot_signature := test_crypto.sign(HashingContext.HASH_SHA256, payload_digest, signing_key)
+    if godot_signature.is_empty() or not test_crypto.verify(HashingContext.HASH_SHA256, payload_digest, godot_signature, public_key_roundtrip):
+        push_error("[ContentDeliveryTest] FAIL: Godot-generated RSA signature did not verify with the exported public key")
+        quit(1)
+        return
+
+    # Independently verify the OpenSSL-produced signature using OpenSSL itself.
+    var verify_public_file := FileAccess.open(public_key_path, FileAccess.WRITE)
+    var verify_payload_file := FileAccess.open(payload_path, FileAccess.WRITE)
+    var verify_signature_file := FileAccess.open(signature_path, FileAccess.WRITE)
+    if verify_public_file == null or verify_payload_file == null or verify_signature_file == null:
+        push_error("[ContentDeliveryTest] FAIL: could not create RSA interoperability probe files")
+        quit(1)
+        return
+    verify_public_file.store_string(public_key_pem)
+    verify_payload_file.store_buffer(payload)
+    verify_signature_file.store_buffer(signature)
+    verify_public_file.close()
+    verify_payload_file.close()
+    verify_signature_file.close()
+    var openssl_verify_output: Array[String] = []
+    var openssl_verify_status := OS.execute("openssl", PackedStringArray([
+        "dgst", "-sha256", "-verify", ProjectSettings.globalize_path(public_key_path),
+        "-signature", ProjectSettings.globalize_path(signature_path), ProjectSettings.globalize_path(payload_path)
+    ]), openssl_verify_output, true)
+    DirAccess.remove_absolute(ProjectSettings.globalize_path(public_key_path))
+    DirAccess.remove_absolute(ProjectSettings.globalize_path(payload_path))
+    DirAccess.remove_absolute(ProjectSettings.globalize_path(signature_path))
+    if openssl_verify_status != 0:
+        push_error("[ContentDeliveryTest] FAIL: OpenSSL could not verify its own RSA signature: " + str(openssl_verify_output))
+        quit(1)
+        return
+
     if not downloader._verify_manifest_signature(signed_probe):
         push_error("[ContentDeliveryTest] FAIL: valid RSA manifest signature was not accepted")
         quit(1)
