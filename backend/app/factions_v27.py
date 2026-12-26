@@ -6,6 +6,7 @@ from sqlalchemy import Table, Column, Integer, String, ForeignKey, select, inser
 from pydantic import BaseModel, Field
 from fastapi import Depends, HTTPException
 from app.faction_service_points_v41 import install_service_point_tables, award_task_points
+from app.faction_progression_v41 import RANKS as CANONICAL_FACTION_RANKS
 
 FACILITIES = {
  "police":{"name":"مجمّع قيادة الشرطة","site":"الحي الحكومي","rooms":[
@@ -256,7 +257,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
     def faction_rank_update(data:RankUpdate,account=Depends(current_account),db=Depends(db_dep)):
       actor=require_command(account,db); target=db.get(FactionMembership,data.account_id)
       if not target or target.faction_id!=actor.faction_id: raise HTTPException(404,"العضو المستهدف ليس من فصيلك")
-      rank_names=V23_FACTIONS.get(actor.faction_id,{}).get("ranks",FACTION_RANKS.get(actor.faction_id,[]))
+      rank_names=CANONICAL_FACTION_RANKS.get(actor.faction_id,V23_FACTIONS.get(actor.faction_id,{}).get("ranks",FACTION_RANKS.get(actor.faction_id,[])))
       max_rank=len(rank_names) if rank_names else 10
       if data.rank>max_rank: raise HTTPException(400,"الرتبة تتجاوز الحد الأعلى للفصيل")
       if target.account_id==account.id or target.rank>=actor.rank or data.rank>=actor.rank: raise HTTPException(403,"لا يمكنك تعديل رتبة مساوية لرتبتك أو أعلى منها")
@@ -382,7 +383,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       catalog={}
       for faction_id,cfg in FACILITIES.items():
         base=V23_FACTIONS.get(faction_id,{})
-        ranks=base.get("ranks",FACTION_RANKS.get(faction_id,[]))
+        ranks=CANONICAL_FACTION_RANKS.get(faction_id,base.get("ranks",FACTION_RANKS.get(faction_id,[])))
         catalog[faction_id]={"name":base.get("name",cfg["name"]),"ranks":ranks,"uniforms":base.get("uniforms",[]),"salary":base.get("salary",[]),"units":base.get("units",sorted({r.get("unit","general") for r in cfg["rooms"]})),"facility":cfg["name"],"rooms":cfg["rooms"]}
       return {"factions":catalog,"swat":{"name":"SWAT","parent":"police","unit_id":"swat","independent_membership":False},"gang_membership":"V24 gang membership and rank records are authoritative","court_roles":"V24 active court roles are authoritative"}
 
