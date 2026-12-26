@@ -2009,7 +2009,7 @@ func activate_gang_room(hq_no: int, room_no: int) -> void:
 		if not is_instance_valid(room):
 			continue
 		var active := int(room.get_meta("hq_no", 0)) == hq_no and int(room.get_meta("room_no", 0)) == room_no
-		var was_active := room.visible
+		var was_active: bool = bool(room.visible)
 		room.visible = active
 		_set_gang_room_runtime_enabled(room, active)
 		if was_active and not active:
