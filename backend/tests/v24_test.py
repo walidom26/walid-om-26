@@ -17,7 +17,7 @@ invite=c.get('/v80/gangs/invites',headers=member).json()['invites'][0]; assert c
 # Legacy V24 instant-reward and direct-treasury mutations must fail closed.
 assert c.post('/v24/gangs/missions',headers=member,json={'mission_key':'controlled_delivery','risk':2}).status_code==410
 assert c.post('/v24/gangs/territory',headers=leader,json={'territory_key':'market_district','action':'attack'}).status_code==410
-assert c.post('/v24/gangs/treasury/deposit',headers=member,json={'amount':100}).status_code==410
+assert c.post('/v24/gangs/treasury/deposit',headers=member,json={'amount':100,'reference':'legacy-deposit-test-001'}).status_code==410
 crime=c.post('/v24/crime/activities',headers=member,json={'activity_key':'vehicle_heist_rp','risk':2}); assert crime.status_code==200 and crime.json()['reward']>0
 assert c.get('/v24/crime/wanted',headers=member).json()['wanted']>0
 assert c.post('/v24/crime/evidence',headers=member,json={'evidence_type':'report','description':'دليل RP مختوم'}).status_code==200
