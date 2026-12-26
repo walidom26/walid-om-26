@@ -8,7 +8,7 @@ os.environ["JWT_SECRET"] = "test-only-police-v32-secret-000000000000"
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from app.main import app, SessionLocal, Account, Profile, FactionMembership, FactionMemberUnit
+from app.main import app, SessionLocal, Account, Profile, FactionMembership, FactionMemberUnit, WalletTransaction, CourtCase
 
 client = TestClient(app)
 
@@ -113,6 +113,36 @@ assert evidence_list.json()[0]["description"] == "إفادة شاهد محفوظ
 assert client.get(f"/court/cases/{case_id}/evidence", headers=citizen_headers).status_code == 200
 outsider_token, outsider_id = register("outsider-v32@test.invalid", "OutsiderV32")
 assert client.get(f"/court/cases/{case_id}/evidence", headers=headers(outsider_token)).status_code == 404
+
+# Court fines are atomic: reject insufficient total cash+bank without changing case or wallet.
+admin_token, admin_id = register("court-admin-v32@test.invalid", "CourtAdminV32")
+with SessionLocal() as db:
+    db.get(Account, admin_id).role = "administrator"
+    defendant_profile = db.scalar(select(Profile).where(Profile.account_id == citizen_id))
+    defendant_profile.cash = 5
+    defendant_profile.bank = 7
+    db.commit()
+court_case = client.post("/court/cases", headers=police_headers, json={"defendant_id": citizen_id, "charge": "اختبار غرامة قضائية", "details": "التحقق من عدم خصم غرامة تتجاوز الرصيد."})
+assert court_case.status_code == 200, court_case.text
+court_case_id = court_case.json()["case_id"]
+rejected_decision = client.patch(f"/admin/court/cases/{court_case_id}", headers=headers(admin_token), json={"decision":"guilty","fine":20,"jail_seconds":0})
+assert rejected_decision.status_code == 409, rejected_decision.text
+with SessionLocal() as db:
+    unchanged_profile = db.scalar(select(Profile).where(Profile.account_id == citizen_id))
+    unchanged_case = db.get(CourtCase, court_case_id)
+    assert (unchanged_profile.cash, unchanged_profile.bank) == (5, 7)
+    assert unchanged_case.status == "pending"
+    assert db.scalar(select(WalletTransaction).where(WalletTransaction.account_id == citizen_id, WalletTransaction.kind == "court_fine")) is None
+    unchanged_profile.cash = 10
+    unchanged_profile.bank = 15
+    db.commit()
+accepted_decision = client.patch(f"/admin/court/cases/{court_case_id}", headers=headers(admin_token), json={"decision":"guilty","fine":20,"jail_seconds":0})
+assert accepted_decision.status_code == 200, accepted_decision.text
+with SessionLocal() as db:
+    paid_profile = db.scalar(select(Profile).where(Profile.account_id == citizen_id))
+    fine_tx = db.scalar(select(WalletTransaction).where(WalletTransaction.account_id == citizen_id, WalletTransaction.kind == "court_fine", WalletTransaction.reason == f"Case #{court_case_id}"))
+    assert (paid_profile.cash, paid_profile.bank) == (0, 5)
+    assert fine_tx is not None and fine_tx.amount == -20
 
 print("PASS V32 police: eligible-task points are one-time/server-scored; points shop/stock/leases and automatic duty return; warrant/surrender/custody/release permissions and persistence; investigation-only cases and evidence")
 _tmp.cleanup()
