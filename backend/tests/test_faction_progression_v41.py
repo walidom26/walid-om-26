@@ -32,7 +32,8 @@ def test_rank_thresholds_require_fourteen_non_decreasing_integers():
     assert rank_thresholds_for_faction("police", "not-json") is None
 
 
-def test_rank_thresholds_reject_wrong_length_booleans_and_decreases():
+def test_rank_thresholds_reject_wrong_length_booleans_decreases_and_duplicates():
     assert rank_thresholds_for_faction("ems", json.dumps({"ems": [0, 100]})) is None
     assert rank_thresholds_for_faction("ems", json.dumps({"ems": [0, True] + [200] * 12})) is None
     assert rank_thresholds_for_faction("ems", json.dumps({"ems": [0, 200, 100] + [300] * 11})) is None
+    assert rank_thresholds_for_faction("ems", json.dumps({"ems": [0, 100, 100] + [200] * 11})) is None
