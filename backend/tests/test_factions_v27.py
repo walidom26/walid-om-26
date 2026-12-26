@@ -57,12 +57,29 @@ with SessionLocal() as db:
     leader=db.get(FactionMembership,account.id); leader.rank=11; leader.on_duty=True
     db.add(FactionMembership(account_id=target_account_id,faction_id='police',rank=1,on_duty=False))
     db.commit()
-assert client.patch('/v27/factions/members/rank',headers=h,json={'account_id':target_account_id,'rank':2}).status_code==403
+# The old V27 arbitrary-rank setter is retired for official factions, even
+# for a high-ranking actor; command mutations must use V42 with a reason.
+assert client.patch('/v27/factions/members/rank',headers=h,json={'account_id':target_account_id,'rank':2}).status_code==410
 with SessionLocal() as db:
     db.get(FactionMembership,account.id).rank=12
     db.commit()
-assert client.patch('/v27/factions/members/rank',headers=h,json={'account_id':target_account_id,'rank':2}).status_code==200
-assert client.patch('/v27/factions/members/rank',headers=h,json={'account_id':target_account_id,'rank':15}).status_code==422
+assert client.patch('/v27/factions/members/rank',headers=h,json={'account_id':target_account_id,'rank':2}).status_code==410
+assert client.post('/v42/factions/members/promote',headers=h,json={
+    'target_account_id':target_account_id,'reason':'Promotion after documented review'
+}).status_code==200
+# Regression: a deputy cannot use the legacy endpoint to push rank 10 to 11.
+with SessionLocal() as db:
+    db.get(FactionMembership,account.id).rank=13
+    db.get(FactionMembership,target_account_id).rank=11
+    db.commit()
+assert client.patch('/v27/factions/members/rank',headers=h,json={'account_id':target_account_id,'rank':12}).status_code==410
+assert client.post('/v42/factions/members/promote',headers=h,json={
+    'target_account_id':target_account_id,'reason':'Deputy limit must be enforced'
+}).status_code==403
+with SessionLocal() as db:
+    db.get(FactionMembership,target_account_id).rank=2
+    db.get(FactionMembership,account.id).rank=12
+    db.commit()
 assert client.patch('/v27/factions/members/unit',headers=h,json={'account_id':target_account_id,'unit_id':'traffic'}).status_code==200
 # Specialist police teams are distinct command assignments with rank-band enforcement.
 with SessionLocal() as db:
