@@ -89,6 +89,10 @@ var _gang_hq_entry_pending := false
 var _gang_hq_room_spawns: Dictionary = {}
 var _gang_hq_exit_spawns: Dictionary = {}
 var _gang_target_tween: Tween
+var _gang_training_last_shot_ms := 0
+var _gang_training_hits := 0
+var _gang_training_misses := 0
+var _gang_training_score := 0
 
 
 func build_world() -> void:
@@ -2033,6 +2037,78 @@ func activate_gang_room(hq_no: int, room_no: int) -> void:
 				_gang_target_tween.tween_property(moving_target, "position:x", -4.0, 2.0)
 
 
+func set_gang_training_active(enabled: bool) -> void:
+	var local_player := get_tree().get_first_node_in_group("local_player")
+	if not is_instance_valid(local_player):
+		return
+	local_player.set_meta("gang_training_active", enabled and bool(local_player.get_meta("gang_safe_zone", false)))
+	if not enabled:
+		_gang_training_last_shot_ms = 0
+		_gang_training_hits = 0
+		_gang_training_misses = 0
+		_gang_training_score = 0
+
+
+func fire_gang_training_shot() -> Dictionary:
+	# This is a local, non-lethal aim-practice simulation. It raycasts against
+	# dedicated target hitboxes and deliberately does not submit score/rewards
+	# to the backend; only a future authoritative weapon-hit pipeline may do that.
+	var local_player := get_tree().get_first_node_in_group("local_player")
+	if not is_instance_valid(local_player) or not bool(local_player.get_meta("gang_safe_zone", false)):
+		return {"ok": false, "reason": "يجب أن تكون داخل غرفة التدريب الخاصة."}
+	if not bool(local_player.get_meta("gang_training_active", false)):
+		return {"ok": false, "reason": "ابدأ جلسة التدريب أولاً."}
+	var now_ms := Time.get_ticks_msec()
+	if now_ms - _gang_training_last_shot_ms < 220:
+		return {"ok": false, "reason": "انتظر لحظة بين الطلقات التدريبية."}
+	_gang_training_last_shot_ms = now_ms
+	var camera := get_viewport().get_camera_3d()
+	if not is_instance_valid(camera):
+		return {"ok": false, "reason": "كاميرا التصويب غير متاحة."}
+	var aim_point := get_viewport().get_visible_rect().size * 0.5
+	var ray_origin := camera.project_ray_origin(aim_point)
+	var ray_end := ray_origin + camera.project_ray_normal(aim_point) * 60.0
+	var query := PhysicsRayQueryParameters3D.create(ray_origin, ray_end, 4)
+	query.collide_with_areas = false
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if hit.is_empty():
+		_gang_training_misses += 1
+		return {"ok": true, "hit": false, "hits": _gang_training_hits, "misses": _gang_training_misses,
+			"score": _gang_training_score}
+	var collider: Object = hit.get("collider")
+	if not collider is StaticBody3D or not collider.is_in_group("gang_training_target_hitbox"):
+		_gang_training_misses += 1
+		return {"ok": true, "hit": false, "hits": _gang_training_hits, "misses": _gang_training_misses,
+			"score": _gang_training_score}
+	var target_root := collider.get_parent() as Node3D
+	if not is_instance_valid(target_root) or not target_root.is_in_group("gang_training_target"):
+		_gang_training_misses += 1
+		return {"ok": true, "hit": false, "hits": _gang_training_hits, "misses": _gang_training_misses,
+			"score": _gang_training_score}
+	var local_hit: Vector3 = target_root.to_local(hit.get("position", Vector3.ZERO))
+	var radius := Vector2(local_hit.x, local_hit.y).length()
+	if radius > 0.9:
+		_gang_training_misses += 1
+		return {"ok": true, "hit": false, "hits": _gang_training_hits, "misses": _gang_training_misses,
+			"score": _gang_training_score}
+	var zone := "outer"
+	var points := 2
+	if radius <= 0.28:
+		zone = "center"
+		points = 10
+	elif radius <= 0.58:
+		zone = "inner"
+		points = 5
+	_gang_training_hits += 1
+	_gang_training_score += points
+	target_root.scale = Vector3.ONE * 1.08
+	var feedback := create_tween()
+	feedback.tween_property(target_root, "scale", Vector3.ONE, 0.14)
+	return {"ok": true, "hit": true, "zone": zone, "points": points,
+		"hits": _gang_training_hits, "misses": _gang_training_misses,
+		"score": _gang_training_score, "target_index": int(target_root.get_meta("target_index", 0))}
+
+
 func _set_gang_room_runtime_enabled(room: Node, enabled: bool) -> void:
 	# Visibility alone does not disable physics bodies or Area3D monitoring.
 	# Keep inactive private rooms completely out of the physics interaction set.
@@ -2092,6 +2168,7 @@ func exit_gang_hq(body: Node3D, hq_no: int = -1, room_no: int = -1, revoke_serve
 		if _gang_target_tween != null and _gang_target_tween.is_running():
 			_gang_target_tween.kill()
 		body.set_meta("gang_safe_zone", false)
+		body.set_meta("gang_training_active", false)
 		body.set_meta("gang_hq_no", -1)
 		body.set_meta("gang_room_no", -1)
 		body.global_position = _gang_hq_exit_spawns.get(str(hq_no), body.global_position)
@@ -2106,6 +2183,7 @@ func exit_gang_hq(body: Node3D, hq_no: int = -1, room_no: int = -1, revoke_serve
 	if _gang_target_tween != null and _gang_target_tween.is_running():
 		_gang_target_tween.kill()
 	body.set_meta("gang_safe_zone", false)
+	body.set_meta("gang_training_active", false)
 	body.set_meta("gang_hq_no", -1)
 	body.set_meta("gang_room_no", -1)
 	body.global_position = _gang_hq_exit_spawns.get(str(hq_no), body.global_position)
@@ -2229,6 +2307,8 @@ func _create_gang_room_interior(anchor: Node3D, hq_no: int, room_no: int, center
 	for target_index in range(3):
 		var target_root := Node3D.new()
 		target_root.name = "TrainingTarget_%02d" % (target_index + 1)
+		target_root.add_to_group("gang_training_target")
+		target_root.set_meta("target_index", target_index + 1)
 		target_root.position = Vector3(float(target_index - 1) * 4.0, 2.7, -8.6)
 		if target_index == 1:
 			target_root.add_to_group("gang_training_moving_target")
@@ -2252,6 +2332,19 @@ func _create_gang_room_interior(anchor: Node3D, hq_no: int, room_no: int, center
 		bullseye.position.z = -0.025
 		bullseye.material_override = target_materials[1]
 		target_root.add_child(bullseye)
+		var hitbox_body := StaticBody3D.new()
+		hitbox_body.name = "TrainingTargetHitbox"
+		hitbox_body.collision_layer = 4
+		hitbox_body.collision_mask = 0
+		hitbox_body.add_to_group("gang_training_target_hitbox")
+		var hitbox_shape := CollisionShape3D.new()
+		var hitbox_cylinder := CylinderShape3D.new()
+		hitbox_cylinder.radius = 0.9
+		hitbox_cylinder.height = 0.18
+		hitbox_shape.shape = hitbox_cylinder
+		hitbox_shape.rotation.x = PI * 0.5
+		hitbox_body.add_child(hitbox_shape)
+		target_root.add_child(hitbox_body)
 	var exit_area := Area3D.new()
 	exit_area.name = "GangRoomExit"
 	exit_area.position = Vector3(0.0, 1.2, 8.6)
