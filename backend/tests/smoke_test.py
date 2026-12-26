@@ -289,9 +289,15 @@ with SessionLocal() as db:
     fresh_vehicle.health = 500; fresh_vehicle.fuel = 20.0
     fresh_vehicle_id = fresh_vehicle.id
     db.commit()
-assert client.patch(f'/vehicles/{fresh_vehicle_id}/garage?stored=false', headers={"Authorization":"Bearer "+player_token}).status_code == 200
-assert client.post(f'/vehicles/{fresh_vehicle_id}/service', headers={"Authorization":"Bearer "+player_token}, json={"action":"repair"}).status_code == 200
-assert client.post(f'/vehicles/{fresh_vehicle_id}/service', headers={"Authorization":"Bearer "+player_token}, json={"action":"refuel"}).status_code == 200
+vehicle_headers = {"Authorization":"Bearer "+player_token}
+assert client.patch(f'/vehicles/{fresh_vehicle_id}/garage?stored=false', headers=vehicle_headers).status_code == 409
+assert client.patch(f'/vehicles/{fresh_vehicle_id}/garage?stored=true', headers=vehicle_headers).status_code == 409
+vehicle_spawn = client.post(f'/vehicles/{fresh_vehicle_id}/spawn', headers=vehicle_headers)
+assert vehicle_spawn.status_code == 200, vehicle_spawn.text
+vehicle_lease = vehicle_spawn.json()["lease_token"]
+assert client.post(f'/vehicles/{fresh_vehicle_id}/service', headers=vehicle_headers, json={"action":"repair"}).status_code == 200
+assert client.post(f'/vehicles/{fresh_vehicle_id}/service', headers=vehicle_headers, json={"action":"refuel"}).status_code == 200
+assert client.post(f'/vehicles/{fresh_vehicle_id}/store', headers=vehicle_headers, json={"lease_token":vehicle_lease}).status_code == 200
 assert client.post('/inventory/use', headers={"Authorization":"Bearer "+player_token}, json={"item_id":"water"}).status_code == 200
 print('PASS: V12.2 appearance save, garage retrieval, vehicle repair/refuel and inventory consumption')
 # V13: licenses, player reports, gang territories and once-per-day rewards.
