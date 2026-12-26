@@ -176,13 +176,17 @@ func _verify_manifest_signature(manifest: Dictionary) -> bool:
         return false
     var signed_value: Variant = JSON.parse_string(payload.get_string_from_utf8())
     if not signed_value is Dictionary:
+        push_error("Content manifest signature payload is not a JSON object.")
         return false
     var unsigned_manifest := manifest.duplicate(true)
     unsigned_manifest.erase("signature")
     if JSON.stringify(_canonical_manifest_value(signed_value)) != JSON.stringify(_canonical_manifest_value(unsigned_manifest)):
+        push_error("Content manifest signed payload does not match the unsigned manifest fields.")
         return false
     var public_key := CryptoKey.new()
-    if public_key.load_from_string(public_key_pem, true) != OK:
+    var public_key_error := public_key.load_from_string(public_key_pem, true)
+    if public_key_error != OK:
+        push_error("Content manifest trusted public key could not be parsed (error %d)." % public_key_error)
         return false
     var hash_context := HashingContext.new()
     if hash_context.start(HashingContext.HASH_SHA256) != OK:
@@ -190,7 +194,10 @@ func _verify_manifest_signature(manifest: Dictionary) -> bool:
     hash_context.update(payload)
     var digest := hash_context.finish()
     var verifier := Crypto.new()
-    return verifier.verify(HashingContext.HASH_SHA256, digest, signature, public_key)
+    var signature_valid := verifier.verify(HashingContext.HASH_SHA256, digest, signature, public_key)
+    if not signature_valid:
+        push_error("Content manifest RSA-SHA256 signature does not match its signed payload.")
+    return signature_valid
 
 func cancel_download() -> void:
     _cancel_requested = true
