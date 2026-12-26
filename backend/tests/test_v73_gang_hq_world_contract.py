@@ -82,3 +82,20 @@ def test_gang_hq_and_leaderboards_are_isolated_per_game_server():
     assert "WHERE gang_owner.server_id=:server" in source
     assert "member_account.server_id=:server" in source
     assert 'def require_gang(db, account_id):' in source
+
+
+
+def test_gang_training_has_interactive_physics_targets_without_client_reward_authority():
+    world = (ROOT / "scripts/world_expansion.gd").read_text(encoding="utf-8")
+    dashboard = (ROOT / "scripts/systems/gang_hq_dashboard.gd").read_text(encoding="utf-8")
+    backend = (ROOT / "backend/app/v73_gang_headquarters.py").read_text(encoding="utf-8")
+    assert "func fire_gang_training_shot() -> Dictionary:" in world
+    assert "PhysicsRayQueryParameters3D.create(ray_origin, ray_end, 4)" in world
+    assert 'hitbox_body.collision_layer = 4' in world
+    assert 'hitbox_body.add_to_group("gang_training_target_hitbox")' in world
+    assert 'local_player.get_meta("gang_training_active", false)' in world
+    assert '"إطلاق تدريبي • تصويب مركزي"' in dashboard
+    assert 'world.call("fire_gang_training_shot")' in dashboard
+    assert "لا تُرسل هذه النقاط للخادم" in dashboard
+    assert "Engine-verified target events are a separate pending integration." in backend
+    assert '"score_type": "attendance"' in backend
