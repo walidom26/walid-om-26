@@ -2075,8 +2075,8 @@ func fire_gang_training_shot() -> Dictionary:
 		_gang_training_misses += 1
 		return {"ok": true, "hit": false, "hits": _gang_training_hits, "misses": _gang_training_misses,
 			"score": _gang_training_score}
-	var collider: Object = hit.get("collider")
-	if not collider is StaticBody3D or not collider.is_in_group("gang_training_target_hitbox"):
+	var collider := hit.get("collider") as Node
+	if not is_instance_valid(collider) or not collider is StaticBody3D or not collider.is_in_group("gang_training_target_hitbox"):
 		_gang_training_misses += 1
 		return {"ok": true, "hit": false, "hits": _gang_training_hits, "misses": _gang_training_misses,
 			"score": _gang_training_score}
@@ -2085,7 +2085,8 @@ func fire_gang_training_shot() -> Dictionary:
 		_gang_training_misses += 1
 		return {"ok": true, "hit": false, "hits": _gang_training_hits, "misses": _gang_training_misses,
 			"score": _gang_training_score}
-	var local_hit: Vector3 = target_root.to_local(hit.get("position", Vector3.ZERO))
+	var hit_position: Vector3 = hit.get("position", Vector3.ZERO)
+	var local_hit: Vector3 = target_root.to_local(hit_position)
 	var radius := Vector2(local_hit.x, local_hit.y).length()
 	if radius > 0.9:
 		_gang_training_misses += 1
