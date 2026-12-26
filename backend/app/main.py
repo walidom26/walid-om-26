@@ -3342,6 +3342,36 @@ def add_evidence(case_id:int,data:EvidenceIn,account:Account=Depends(current_acc
     row=EvidenceRecord(case_id=case_id,submitted_by=account.id,evidence_type=data.evidence_type,description=data.description.strip()); db.add(row); db.commit(); db.refresh(row)
     return {"success":True,"evidence_id":row.id}
 
+@app.get("/court/cases/{case_id}/evidence")
+def court_case_evidence(case_id:int,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+    case=db.scalar(
+        select(CourtCase)
+        .join(Account,Account.id==CourtCase.defendant_id)
+        .where(CourtCase.id==case_id,Account.server_id==account.server_id)
+    )
+    if not case:
+        raise HTTPException(404,"Case not found on this server")
+    member=db.get(FactionMembership,account.id)
+    unit=db.get(FactionMemberUnit,account.id)
+    can_review=bool(member and member.faction_id=="police" and member.rank>=5 and unit and unit.unit_id=="investigations")
+    is_admin=account.role in ("owner","administrator","senior_admin")
+    if not (can_review or is_admin or account.id in (case.defendant_id,case.filed_by)):
+        raise HTTPException(404,"Case not found")
+    rows=db.scalars(
+        select(EvidenceRecord)
+        .where(EvidenceRecord.case_id==case_id)
+        .order_by(EvidenceRecord.created_at.asc(),EvidenceRecord.id.asc())
+        .limit(500)
+    ).all()
+    return [{
+        "id":row.id,
+        "case_id":row.case_id,
+        "submitted_by":row.submitted_by,
+        "evidence_type":row.evidence_type,
+        "description":row.description,
+        "created_at":row.created_at.isoformat() if row.created_at else None,
+    } for row in rows]
+
 @app.get("/court/cases")
 def court_cases(account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     server_account_ids=select(Account.id).where(Account.server_id==account.server_id)
