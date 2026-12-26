@@ -250,6 +250,12 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
 
     @app.patch("/v27/factions/members/rank")
     def faction_rank_update(data:RankUpdate,account=Depends(current_account),db=Depends(db_dep)):
+      actor=get_member(account,db)
+      # V42 is the sole command authority for the four official factions. The
+      # legacy arbitrary-rank setter bypasses V42's one-step promotion limits,
+      # mandatory reason, server-scoped audit and reprimand/expulsion policy.
+      if actor and actor.faction_id in {"police","army","republican_guard","ems"}:
+        raise HTTPException(410,"إدارة رتب الفصائل الرسمية انتقلت إلى نظام القيادة V42")
       actor=require_command(account,db); target=db.get(FactionMembership,data.account_id)
       if not target or target.faction_id!=actor.faction_id: raise HTTPException(404,"العضو المستهدف ليس من فصيلك")
       rank_names=CANONICAL_FACTION_RANKS.get(actor.faction_id,V23_FACTIONS.get(actor.faction_id,{}).get("ranks",FACTION_RANKS.get(actor.faction_id,[])))
