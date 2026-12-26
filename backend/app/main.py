@@ -4298,20 +4298,15 @@ def save_onboarding_progress(data: OnboardingProgressIn, account: Account = Depe
 
 @app.patch("/vehicles/{vehicle_id}/garage")
 def vehicle_garage(vehicle_id:int,stored:bool,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
+    # Retain the old route only to return a clear migration response. It must
+    # never mint a drive lease or clear one without the matching lease token.
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
-    if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
-    active_auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(row.id),AuctionListing.status=="open"))
-    if active_auction: raise HTTPException(409,"Cancel or settle the active vehicle auction before changing garage state")
-    if not stored:
-        now=int(time.time())
-        active_market_listing=db.scalar(select(UsedVehicleListing).where(UsedVehicleListing.vehicle_id==row.id,UsedVehicleListing.status=="open",UsedVehicleListing.expires_at>now))
-        if active_market_listing: raise HTTPException(409,"Cancel the public used-car listing before taking the vehicle out")
-        if not row.stored and row.lease_token and row.lease_until>now: raise HTTPException(409,"Vehicle already has an active driving lease")
-        token=secrets.token_urlsafe(36)
-        row.stored=False; row.locked=False; row.lease_token=token; row.lease_until=now+90; row.last_state_at=now
-        db.commit(); return {"success":True,"stored":False,"plate":row.plate,"lease_token":token,"vehicle_id":row.id,"lease_expires_at":row.lease_until}
-    row.stored=True; row.locked=True; row.lease_token=None; row.lease_until=0; row.last_state_at=0
-    db.commit(); return {"success":True,"stored":row.stored,"plate":row.plate}
+    if not row or row.owner_account_id!=account.id:
+        raise HTTPException(404,"Owned vehicle not found")
+    raise HTTPException(
+        409,
+        "Legacy garage toggle is disabled. Use POST /vehicles/{vehicle_id}/spawn to receive a server lease, then POST /vehicles/{vehicle_id}/store with that lease token."
+    )
 
 @app.post("/vehicles/{vehicle_id}/service")
 def service_vehicle(vehicle_id:int,data:VehicleServiceIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
