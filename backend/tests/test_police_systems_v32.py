@@ -104,6 +104,15 @@ evidence = client.post(f"/court/cases/{case_id}/evidence", headers=police_header
 assert evidence.status_code == 200, evidence.text
 cases = client.get("/court/cases", headers=police_headers)
 assert cases.status_code == 200 and any(row["id"] == case_id for row in cases.json())
+# Evidence review is available to the investigation unit and case parties, with provenance intact.
+evidence_list = client.get(f"/court/cases/{case_id}/evidence", headers=police_headers)
+assert evidence_list.status_code == 200 and len(evidence_list.json()) == 1, evidence_list.text
+assert evidence_list.json()[0]["submitted_by"] == police_id
+assert evidence_list.json()[0]["evidence_type"] == "إفادة"
+assert evidence_list.json()[0]["description"] == "إفادة شاهد محفوظة مع مصدرها."
+assert client.get(f"/court/cases/{case_id}/evidence", headers=citizen_headers).status_code == 200
+outsider_token, outsider_id = register("outsider-v32@test.invalid", "OutsiderV32")
+assert client.get(f"/court/cases/{case_id}/evidence", headers=headers(outsider_token)).status_code == 404
 
 print("PASS V32 police: eligible-task points are one-time/server-scored; points shop/stock/leases and automatic duty return; warrant/surrender/custody/release permissions and persistence; investigation-only cases and evidence")
 _tmp.cleanup()
