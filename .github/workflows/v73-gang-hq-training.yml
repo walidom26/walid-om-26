@@ -1,0 +1,46 @@
+name: V73 Gang HQ Training Integrity
+
+on:
+  pull_request:
+    paths:
+      - "backend/app/v73_gang_headquarters.py"
+      - "backend/app/v85_gang_hq_sessions.py"
+      - "backend/tests/test_v73_gang_headquarters.py"
+      - "scripts/systems/gang_hq_dashboard.gd"
+      - "scripts/systems/api_client.gd"
+      - "scripts/main.gd"
+      - "scripts/world_expansion.gd"
+      - "backend/tests/test_v73_gang_hq_exit_routing.py"
+      - ".github/workflows/v73-gang-hq-training.yml"
+  push:
+    branches: [main]
+    paths:
+      - "backend/app/v73_gang_headquarters.py"
+      - "backend/app/v85_gang_hq_sessions.py"
+      - "backend/tests/test_v73_gang_headquarters.py"
+      - "scripts/systems/gang_hq_dashboard.gd"
+      - "scripts/world_expansion.gd"
+      - "backend/tests/test_v73_gang_hq_exit_routing.py"
+      - ".github/workflows/v73-gang-hq-training.yml"
+
+jobs:
+  gang-hq-training:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      APP_ENV: test
+      PYTHONPATH: .
+      JWT_SECRET: test-only-v73-gang-training-secret-000000000000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install backend test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pytest
+      - name: Verify HQ-bound training, session binding and reward safety
+        run: python -m pytest -q tests/test_v73_gang_headquarters.py tests/test_v73_gang_hq_exit_routing.py

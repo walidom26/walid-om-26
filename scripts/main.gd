@@ -2564,6 +2564,9 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             if is_instance_valid(world_expansion): world_expansion.call("finish_gang_hq_entry")
             _set_status("لا يمكنك دخول مقر العصابة: " + str(payload.get("detail", "تحقق من عضويتك واتصالك")))
             return
+        if operation == "v85_gang_hq_heartbeat":
+            _set_status("انتهت صلاحية جلسة مقر العصابة أو تم سحب العضوية. أُعيدت شخصيتك إلى المدخل.")
+            return
         if operation == "v51_activity_board":
             _set_activity_board_status("تعذر تحميل لوحة الأنشطة: " + str(payload.get("detail", payload)))
         if operation == "faction_membership":
@@ -2655,8 +2658,12 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             if is_instance_valid(world_expansion) and world_expansion.has_method("get_gang_room_spawn"):
                 room_spawn = world_expansion.call("get_gang_room_spawn", hq_no, room_no)
             if hq_no < 1 or hq_no > 6 or room_no < 1 or room_no > 6 or room_spawn == Vector3.ZERO:
+                # The backend has already issued a V85 lease. If this client
+                # cannot resolve the exact local room, revoke that lease now
+                # instead of leaving a phantom active session until TTL expiry.
+                ApiClient.exit_v85_gang_hq()
                 if is_instance_valid(world_expansion): world_expansion.call("finish_gang_hq_entry")
-                _set_status("تعذر تحديد غرفتك الخاصة. لم يتم نقلك إلى موقع غير صالح.")
+                _set_status("تعذر تحديد غرفتك الخاصة. أُلغيت جلسة الدخول ولم يتم نقلك إلى موقع غير صالح.")
                 return
             world_expansion.call("activate_gang_room", hq_no, room_no)
             player.global_position = room_spawn

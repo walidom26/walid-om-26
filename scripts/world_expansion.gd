@@ -1993,16 +1993,37 @@ func _create_gang_room_routing_anchors(hq: Node3D, venue_id: String) -> void:
 
 
 func get_gang_room_spawn(hq_no: int, room_no: int) -> Vector3:
-	return _gang_hq_room_spawns.get("%d:%d" % [hq_no, room_no], Vector3.ZERO)
+	if hq_no < 1 or hq_no > 6 or room_no < 1 or room_no > 6:
+		return Vector3.ZERO
+	# A cached coordinate is not enough: the actual private-room node must
+	# exist before the client is allowed to teleport into that instance.
+	for room in get_tree().get_nodes_in_group("gang_private_room_interior"):
+		if is_instance_valid(room) and int(room.get_meta("hq_no", 0)) == hq_no and int(room.get_meta("room_no", 0)) == room_no:
+			return _gang_hq_room_spawns.get("%d:%d" % [hq_no, room_no], Vector3.ZERO)
+	return Vector3.ZERO
 
 
 func activate_gang_room(hq_no: int, room_no: int) -> void:
+	var local_player := get_tree().get_first_node_in_group("local_player")
 	for room in get_tree().get_nodes_in_group("gang_private_room_interior"):
 		if not is_instance_valid(room):
 			continue
 		var active := int(room.get_meta("hq_no", 0)) == hq_no and int(room.get_meta("room_no", 0)) == room_no
+		var was_active: bool = bool(room.visible)
 		room.visible = active
+		_set_gang_room_runtime_enabled(room, active)
+		if was_active and not active:
+			if _gang_target_tween != null and _gang_target_tween.is_running():
+				_gang_target_tween.kill()
+			if is_instance_valid(local_player):
+				local_player.set_meta("gang_safe_zone", false)
 		if active:
+			if is_instance_valid(local_player):
+				local_player.set_meta("gang_hq_no", hq_no)
+				local_player.set_meta("gang_room_no", room_no)
+				# Apply protection immediately on entry; do not wait for the
+				# Area3D body_entered signal after the teleport.
+				local_player.set_meta("gang_safe_zone", true)
 			if _gang_target_tween != null and _gang_target_tween.is_running():
 				_gang_target_tween.kill()
 			var moving_target := room.get_node_or_null("TrainingTarget_02")
@@ -2010,6 +2031,23 @@ func activate_gang_room(hq_no: int, room_no: int) -> void:
 				_gang_target_tween = create_tween().set_loops()
 				_gang_target_tween.tween_property(moving_target, "position:x", 4.0, 2.0).from(-4.0)
 				_gang_target_tween.tween_property(moving_target, "position:x", -4.0, 2.0)
+
+
+func _set_gang_room_runtime_enabled(room: Node, enabled: bool) -> void:
+	# Visibility alone does not disable physics bodies or Area3D monitoring.
+	# Keep inactive private rooms completely out of the physics interaction set.
+	for child in room.get_children():
+		_set_gang_room_node_runtime_enabled(child, enabled)
+
+
+func _set_gang_room_node_runtime_enabled(node: Node, enabled: bool) -> void:
+	if node is CollisionShape3D:
+		node.set_deferred("disabled", not enabled)
+	elif node is Area3D:
+		node.set_deferred("monitoring", enabled)
+		node.set_deferred("monitorable", enabled)
+	for child in node.get_children():
+		_set_gang_room_node_runtime_enabled(child, enabled)
 
 
 func _on_gang_safe_zone_body_entered(body: Node3D) -> void:
@@ -2022,27 +2060,71 @@ func _on_gang_safe_zone_body_exited(body: Node3D) -> void:
 		body.set_meta("gang_safe_zone", false)
 
 
-func _on_gang_room_exit_body_entered(body: Node3D, hq_no: int) -> void:
+func _on_gang_room_exit_body_entered(body: Node3D, hq_no: int, room_no: int) -> void:
 	if body.is_in_group("local_player"):
-		exit_gang_hq(body)
+		exit_gang_hq(body, hq_no, room_no)
 
 
-func exit_gang_hq(body: Node3D) -> void:
+func exit_gang_hq(body: Node3D, hq_no: int = -1, room_no: int = -1, revoke_server_session: bool = true) -> void:
+	# UI exit requests may not carry room parameters; use the room identity
+	# stored at successful entry rather than guessing from world proximity.
+	if hq_no < 1:
+		hq_no = int(body.get_meta("gang_hq_no", -1))
+	if room_no < 1:
+		room_no = int(body.get_meta("gang_room_no", -1))
+	if hq_no < 1 or hq_no > 6 or room_no < 1 or room_no > 6:
+		push_warning("[GangHQ] Refusing exit without a valid active room identity.")
+		return
+	# Revoke the server-side session as the player leaves. Local exit remains
+	# available even if the request cannot be started; the server expiry is the fallback.
+	if revoke_server_session:
+		var exit_error: Error = ApiClient.exit_v85_gang_hq()
+		if exit_error != OK:
+			push_warning("[GangHQ] Server session exit request could not be started: " + str(exit_error))
+	# Resolve the exact server-assigned room; never guess by proximity.
 	for room in get_tree().get_nodes_in_group("gang_private_room_interior"):
 		if not is_instance_valid(room):
 			continue
-		if body.global_position.distance_to(room.global_position) <= 40.0:
-			room.visible = false
-			if _gang_target_tween != null and _gang_target_tween.is_running():
-				_gang_target_tween.kill()
-			body.set_meta("gang_safe_zone", false)
-			var hq_no := int(room.get_meta("hq_no", 0))
-			body.global_position = _gang_hq_exit_spawns.get(str(hq_no), Vector3.ZERO)
-			body.velocity = Vector3.ZERO
-			var dashboard := get_tree().get_first_node_in_group("gang_hq_dashboard")
-			if is_instance_valid(dashboard) and dashboard.has_method("close_hq"):
-				dashboard.call("close_hq")
-			return
+		if int(room.get_meta("hq_no", 0)) != hq_no or int(room.get_meta("room_no", 0)) != room_no:
+			continue
+		room.visible = false
+		_set_gang_room_runtime_enabled(room, false)
+		if _gang_target_tween != null and _gang_target_tween.is_running():
+			_gang_target_tween.kill()
+		body.set_meta("gang_safe_zone", false)
+		body.set_meta("gang_hq_no", -1)
+		body.set_meta("gang_room_no", -1)
+		body.global_position = _gang_hq_exit_spawns.get(str(hq_no), body.global_position)
+		body.velocity = Vector3.ZERO
+		var dashboard := get_tree().get_first_node_in_group("gang_hq_dashboard")
+		if is_instance_valid(dashboard) and dashboard.has_method("close_hq"):
+			dashboard.call("close_hq", false)
+		return
+	# If the room scene was unloaded or corrupted, do not strand the player
+	# after revoking the server lease. Use the known HQ entrance fallback.
+	push_warning("[GangHQ] Room node unavailable; using HQ exit fallback.")
+	if _gang_target_tween != null and _gang_target_tween.is_running():
+		_gang_target_tween.kill()
+	body.set_meta("gang_safe_zone", false)
+	body.set_meta("gang_hq_no", -1)
+	body.set_meta("gang_room_no", -1)
+	body.global_position = _gang_hq_exit_spawns.get(str(hq_no), body.global_position)
+	body.velocity = Vector3.ZERO
+	var fallback_dashboard := get_tree().get_first_node_in_group("gang_hq_dashboard")
+	if is_instance_valid(fallback_dashboard) and fallback_dashboard.has_method("close_hq"):
+		fallback_dashboard.call("close_hq", false)
+
+
+func handle_gang_hq_session_lost() -> void:
+	# The heartbeat handler runs after the server has already expired or
+	# revoked the lease. Reuse the stored room identity and do not send a
+	# second exit request with an invalid/expired token.
+	var local_player := get_tree().get_first_node_in_group("local_player")
+	if not is_instance_valid(local_player):
+		return
+	var hq_no := int(local_player.get_meta("gang_hq_no", -1))
+	var room_no := int(local_player.get_meta("gang_room_no", -1))
+	exit_gang_hq(local_player, hq_no, room_no, false)
 
 
 func _create_gang_hq_entry_trigger(hq: Node3D, venue_id: String, hq_position: Vector3) -> void:
@@ -2180,7 +2262,7 @@ func _create_gang_room_interior(anchor: Node3D, hq_no: int, room_no: int, center
 	exit_box.size = Vector3(4.0, 2.5, 1.5)
 	exit_shape.shape = exit_box
 	exit_area.add_child(exit_shape)
-	exit_area.body_entered.connect(_on_gang_room_exit_body_entered.bind(hq_no))
+	exit_area.body_entered.connect(_on_gang_room_exit_body_entered.bind(hq_no, room_no))
 	room.add_child(exit_area)
 	var exit_label := Label3D.new()
 	exit_label.text = "خروج"
@@ -2205,6 +2287,7 @@ func _create_gang_room_interior(anchor: Node3D, hq_no: int, room_no: int, center
 	light.light_energy = 1.7
 	light.omni_range = 24.0
 	room.add_child(light)
+	_set_gang_room_runtime_enabled(room, false)
 
 
 func _gang_room_asset(parent: Node3D, asset_path: String, node_name: String, local_position: Vector3, uniform_scale: float) -> void:

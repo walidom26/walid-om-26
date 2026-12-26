@@ -6,7 +6,7 @@ import math
 from datetime import datetime, timezone
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 from sqlalchemy.exc import IntegrityError
 from app.v78_gang_war_scoring import record_verified_activity
 
@@ -95,6 +95,7 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
         f"""CREATE TABLE IF NOT EXISTS v73_gang_training (
             id {id_column}, gang_id INTEGER NOT NULL,
             account_id INTEGER NOT NULL, started_at INTEGER NOT NULL,
+            hq_session_id INTEGER NOT NULL DEFAULT 0,
             completed_at INTEGER, score INTEGER NOT NULL DEFAULT 0,
             reward_claimed INTEGER NOT NULL DEFAULT 0)""",
         f"""CREATE TABLE IF NOT EXISTS v73_gang_activities (
@@ -123,6 +124,11 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
         for statement in statements:
             conn.execute(text(statement))
     with engine.begin() as conn:
+        training_columns = {column["name"] for column in inspect(conn).get_columns("v73_gang_training")}
+        if "hq_session_id" not in training_columns:
+            conn.execute(text("""ALTER TABLE v73_gang_training
+                ADD COLUMN hq_session_id INTEGER NOT NULL DEFAULT 0"""))
+    with engine.begin() as conn:
         conn.execute(text("""CREATE UNIQUE INDEX IF NOT EXISTS uq_v73_active_training
             ON v73_gang_training(account_id) WHERE completed_at IS NULL"""))
         conn.execute(text("""CREATE UNIQUE INDEX IF NOT EXISTS uq_v73_active_activity
@@ -133,7 +139,7 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
 
     def require_gang(db, account_id):
         row = one(db, """SELECT g.id AS gang_id,g.name,g.tag,m.rank,m.account_id,
-            member_account.server_id AS server_id
+            m.membership_generation,member_account.server_id AS server_id
             FROM v24_gang_members m
             JOIN v24_gangs g ON g.id=m.gang_id
             JOIN accounts member_account ON member_account.id=m.account_id
@@ -147,6 +153,22 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
                        a=account_id, g=result["gang_id"])
         result["rank"] = assigned["rank_key"] if assigned else DISPLAY_RANK.get(result["rank"], result["rank"])
         return result
+
+    def require_hq_training_session(db, gang, account_id):
+        # Training is an in-HQ activity, not a remote API reward. The session
+        # must still be active, unexpired and tied to the current membership
+        # generation (leave/rejoin invalidates the previous visit).
+        session = one(db, """SELECT s.id,s.issued_at,s.expires_at,s.hq_no,s.room_no
+            FROM v85_gang_hq_sessions s
+            JOIN v24_gang_members m ON m.account_id=s.account_id AND m.gang_id=s.gang_id
+            WHERE s.account_id=:a AND s.gang_id=:g AND s.status='active'
+              AND s.expires_at>:now AND m.active=1
+              AND s.membership_generation=m.membership_generation
+            ORDER BY s.issued_at DESC LIMIT 1""",
+            a=account_id, g=gang["gang_id"], now=int(time.time()))
+        if not session:
+            raise HTTPException(403, "An active, current gang HQ session is required for training")
+        return dict(session)
 
     def ensure_economy(db, gang_id):
         db.execute(text("""INSERT INTO v73_gang_economy(gang_id,updated_at)
@@ -260,25 +282,41 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
     @app.post("/v73/gangs/training/start")
     def v73_training_start(account=Depends(current_account), db=Depends(db_dep)):
         gang = require_gang(db, account.id)
-        active = one(db, "SELECT id FROM v73_gang_training WHERE account_id=:a AND completed_at IS NULL", a=account.id)
+        hq_session = require_hq_training_session(db, gang, account.id)
+        active = one(db, "SELECT id,started_at,hq_session_id FROM v73_gang_training WHERE account_id=:a AND completed_at IS NULL", a=account.id)
+        if active and int(active["hq_session_id"]) != int(hq_session["id"]):
+            # A training run cannot be carried across HQ visits. Mark the
+            # abandoned run as zero-score so it cannot block a fresh attempt.
+            db.execute(text("""UPDATE v73_gang_training
+                SET completed_at=:now,score=0,reward_claimed=1
+                WHERE id=:id AND completed_at IS NULL AND reward_claimed=0"""),
+                {"now": int(time.time()), "id": int(active["id"])})
+            active = None
         if active:
             raise HTTPException(409, "Training session already active")
         try:
-            result = db.execute(text("""INSERT INTO v73_gang_training(gang_id,account_id,started_at)
-                VALUES(:g,:a,:t) RETURNING id"""), {"g": gang["gang_id"], "a": account.id, "t": int(time.time())}).first()
+            result = db.execute(text("""INSERT INTO v73_gang_training(gang_id,account_id,started_at,hq_session_id)
+                VALUES(:g,:a,:t,:session) RETURNING id"""),
+                {"g": gang["gang_id"], "a": account.id, "t": int(time.time()),
+                 "session": int(hq_session["id"])}).first()
             db.commit()
         except IntegrityError:
             db.rollback()
             raise HTTPException(409, "Training session already active")
-        return {"success": True, "training_id": int(result[0]) if result else 0, "minimum_seconds": 30}
+        return {"success": True, "training_id": int(result[0]) if result else 0,
+                "minimum_seconds": 30, "hq_no": int(hq_session["hq_no"]),
+                "room_no": int(hq_session["room_no"])}
 
     @app.post("/v73/gangs/training/{training_id}/complete")
     def v73_training_complete(training_id: int, account=Depends(current_account), db=Depends(db_dep)):
         gang = require_gang(db, account.id)
+        hq_session = require_hq_training_session(db, gang, account.id)
         run = one(db, "SELECT * FROM v73_gang_training WHERE id=:i AND gang_id=:g AND account_id=:a",
                   i=training_id, g=gang["gang_id"], a=account.id)
         if not run:
             raise HTTPException(404, "Training session not found")
+        if int(run["hq_session_id"]) != int(hq_session["id"]):
+            raise HTTPException(409, "Training belongs to an earlier HQ visit; start a new session")
         if run["completed_at"] is not None:
             raise HTTPException(409, "Training reward already processed")
         now = int(time.time())

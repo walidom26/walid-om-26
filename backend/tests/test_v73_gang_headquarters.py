@@ -1,7 +1,9 @@
 """V73 gang HQ allocation, private routing, activities, store and daily reward tests."""
 import os
 import tempfile
+import time
 from pathlib import Path
+ROOT = Path(__file__).resolve().parents[2]
 from datetime import datetime, timezone, timedelta
 
 _tmp = tempfile.TemporaryDirectory()
@@ -39,12 +41,36 @@ def test_hq_single_door_routes_member_to_private_room_and_room_is_stable():
 
 def test_training_and_activity_rewards_are_server_timed_and_single_claim():
     account_id, headers = create_gang("two")
+    remote_start = client.post("/v73/gangs/training/start", headers=headers)
+    assert remote_start.status_code == 403, remote_start.text
+    entered = client.post("/v73/gangs/hq/enter", headers=headers)
+    assert entered.status_code == 200, entered.text
     started = client.post("/v73/gangs/training/start", headers=headers)
-    tid = started.json()["training_id"]
-    too_early = client.post(f"/v73/gangs/training/{tid}/complete", headers=headers)
+    assert started.status_code == 200, started.text
+    old_tid = started.json()["training_id"]
+    too_early = client.post(f"/v73/gangs/training/{old_tid}/complete", headers=headers)
     assert too_early.status_code == 409
+
+    # Re-entry creates a new server session; a training run cannot be carried
+    # into the new visit and cannot block a fresh attempt.
+    reentered = client.post("/v73/gangs/hq/enter", headers=headers)
+    assert reentered.status_code == 200, reentered.text
+    stale_completion = client.post(f"/v73/gangs/training/{old_tid}/complete", headers=headers)
+    assert stale_completion.status_code == 409, stale_completion.text
+    fresh = client.post("/v73/gangs/training/start", headers=headers)
+    assert fresh.status_code == 200, fresh.text
+    tid = fresh.json()["training_id"]
+    assert tid != old_tid
     with SessionLocal() as db:
-        db.execute(__import__("sqlalchemy").text("UPDATE v73_gang_training SET started_at=started_at-600 WHERE id=:i"), {"i": tid})
+        old_run = db.execute(__import__("sqlalchemy").text(
+            "SELECT completed_at,score,reward_claimed FROM v73_gang_training WHERE id=:i"
+        ), {"i": old_tid}).mappings().one()
+        assert old_run["completed_at"] is not None
+        assert old_run["score"] == 0
+        assert old_run["reward_claimed"] == 1
+        backdated = int(time.time()) - 600
+        db.execute(__import__("sqlalchemy").text("""UPDATE v73_gang_training
+            SET started_at=:t WHERE id=:i"""), {"i": tid, "t": backdated})
         db.commit()
     done = client.post(f"/v73/gangs/training/{tid}/complete", headers=headers)
     assert done.status_code == 200 and done.json()["influence_earned"] == 10
@@ -248,6 +274,12 @@ def test_thirty_seventh_gang_cannot_be_assigned_a_private_room():
         db.commit()
     denied = client.post("/v73/gangs/hq/enter", headers=headers)
     assert denied.status_code == 409
+    # Release synthetic capacity rows so later tests can exercise real HQ entry.
+    with SessionLocal() as db:
+        db.execute(__import__("sqlalchemy").text(
+            "DELETE FROM v73_gang_hq_slots WHERE gang_id>=90000"
+        ))
+        db.commit()
 
 
 def test_vault_deposit_store_purchase_and_direct_withdrawal_is_disabled():
@@ -262,3 +294,10 @@ def test_vault_deposit_store_purchase_and_direct_withdrawal_is_disabled():
     withdraw = client.post("/v73/gangs/vault/withdraw", headers=headers, json={"amount": 500})
     assert withdraw.status_code == 410, withdraw.text
     assert "V79 treasury request" in withdraw.json()["detail"]
+
+
+def test_gang_training_ui_does_not_claim_unverified_aim_scoring():
+    dashboard = (ROOT / "scripts/systems/gang_hq_dashboard.gd").read_text(encoding="utf-8")
+    assert "إنهاء الجلسة (نقاط حضور)" in dashboard
+    assert "ليست تقييماً لدقة التصويب" in dashboard
+    assert "تقييم التصويب الفعلي يحتاج ربط أحداث إصابة موثوقة" in dashboard
