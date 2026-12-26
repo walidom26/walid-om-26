@@ -4848,6 +4848,8 @@ def admin_player_reports(actor:Account=Depends(admin_account), db:Session=Depend
 def review_player_report(report_id:int,data:ReportReviewIn,actor:Account=Depends(admin_account),db:Session=Depends(serialized_write_db_dep)):
     row=db.scalar(select(PlayerReport).join(Account,Account.id==PlayerReport.target_id).where(PlayerReport.id==report_id,Account.server_id==actor.server_id).with_for_update())
     if not row: raise HTTPException(404,"Report not found")
+    if row.status in ("resolved","dismissed"):
+        raise HTTPException(409,"Closed player report cannot be reviewed again")
     row.status=data.status; row.reviewed_by=actor.id
     db.add(AdminAudit(actor_account_id=actor.id,target_account_id=row.target_id,action="report_"+data.status,reason="Player report review")); db.commit()
     return {"success":True,"status":row.status}
