@@ -15,6 +15,7 @@ def make(email, name):
 
 member_token = make('investigator@test.invalid', 'Investigator')
 wrong_unit_token = make('patrol@test.invalid', 'Patrol')
+civilian_token = make('civilian@test.invalid', 'Civilian')
 with SessionLocal() as db:
     a = db.scalar(select(Account).where(Account.email == 'investigator@test.invalid'))
     b = db.scalar(select(Account).where(Account.email == 'patrol@test.invalid'))
@@ -25,9 +26,17 @@ with SessionLocal() as db:
     db.commit()
 ha = {'Authorization': 'Bearer ' + member_token}
 hb = {'Authorization': 'Bearer ' + wrong_unit_token}
-# Public lobby can be visited without faction membership.
+hc = {'Authorization': 'Bearer ' + civilian_token}
+# Public lobby can be visited without faction membership, while protected
+# rooms remain hidden from civilians in the facility access listing.
 r = client.post('/v27/factions/rooms/access', headers=ha, json={'faction_id':'police','room_id':'public_lobby'})
 assert r.status_code == 200 and r.json()['allowed'] is True, r.text
+r = client.get('/v27/factions/facility/police', headers=hc)
+assert r.status_code == 200, r.text
+civilian_rooms = {x['id']: x for x in r.json()['rooms']}
+assert civilian_rooms['public_lobby']['allowed'] is True, r.text
+assert civilian_rooms['chief_office']['allowed'] is False, r.text
+assert r.json()['membership_source'] == 'none'
 # Investigations member with sufficient rank and active duty can enter evidence lab.
 r = client.post('/v27/factions/rooms/access', headers=ha, json={'faction_id':'police','room_id':'investigation_lab'})
 assert r.status_code == 200 and r.json()['allowed'] is True, r.text
