@@ -167,6 +167,15 @@ class FactionLawEnforcementV61Tests(unittest.TestCase):
         self.assertIn('func transfer_player_to_custody(', API)
         self.assertIn('func fetch_custody_status()', API)
 
+    def test_expired_cuffs_are_audited_even_when_a_newer_restraint_is_active(self):
+        refresh = BACKEND[BACKEND.index("def refresh_socket_restraint("):BACKEND.index("def custody_position_for_account(")]
+        self.assertLess(refresh.index('Punishment.expires_at <= now'), refresh.index('Punishment.expires_at > now'))
+        self.assertIn('action="cuff_expired"', refresh)
+        self.assertIn('actor_account_id=item.actor_account_id', refresh)
+        custody = BACKEND[BACKEND.index('@app.post("/police/custody")'):BACKEND.index('@app.get("/police/custody/status")')]
+        self.assertIn('if profile.jail_until > now or active_custody:', custody)
+        self.assertIn('Account.server_id == actor.server_id', custody)
+
 
 if __name__ == "__main__":
     unittest.main()
