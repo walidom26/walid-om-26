@@ -231,10 +231,6 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       if not actor: raise HTTPException(403,"عضوية فصيل مطلوبة")
       rows=db.scalars(select(FactionMembership).where(FactionMembership.faction_id==actor.faction_id).order_by(FactionMembership.rank.desc()).limit(200)).all()
       return {"faction_id":actor.faction_id,"members":[{"account_id":r.account_id,"rank":r.rank,"on_duty":r.on_duty,"unit_id":(db.get(FactionMemberUnit,r.account_id).unit_id if db.get(FactionMemberUnit,r.account_id) else "general")} for r in rows]}
-    @app.get("/v27/factions/facilities")
-    def faction_facilities():
-      # Return the complete authoritative catalogue; protected room access is still checked separately.
-      return {"facilities":FACILITIES,"world_integration":"catalogue_only_until_scene_entry_points_are_connected","gang_membership_note":"العصابات لديها أيضاً نظام عضوية مستقل V24؛ هذا المقر الوصفي لا يستبدل التحقق من عضوية العصابة الفعلية."}
 
     @app.post("/v27/factions/rooms/access")
     def faction_room_access(data:RoomAccessCheck,account=Depends(current_account),db=Depends(db_dep)):
