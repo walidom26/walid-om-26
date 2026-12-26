@@ -35,6 +35,8 @@ bought=client.post('/vehicles/buy',headers=headers(seller_token),json={"item_id"
 assert bought.status_code==200,bought.text
 vehicle_id=bought.json()["vehicle_id"]
 assert len(client.get('/vehicles/mine',headers=headers(seller_token)).json())==1
+assert client.patch(f'/vehicles/{vehicle_id}/garage?stored=false',headers=headers(seller_token)).status_code==409
+assert client.patch(f'/vehicles/{vehicle_id}/garage?stored=true',headers=headers(seller_token)).status_code==409
 assert client.post(f'/vehicles/{vehicle_id}/spawn',headers=headers(outsider_token)).status_code==404
 
 # Server issues a unique drive token and rejects a duplicate spawn or forged movement token.
