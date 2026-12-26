@@ -199,6 +199,7 @@ jobs:
           python3 tests/test_godot_livekit_extension_config.py
           python3 tests/test_content_delivery_pipeline.py
           python3 tests/test_godot_import_artifact_audit.py
+          python3 tests/test_godot_import_log_gate.py
           python3 tests/test_world_integration.py
           python3 tests/test_weather_visuals_v276.py
 
@@ -431,24 +432,12 @@ jobs:
           rm -rf .godot/exported
           rm -f .godot/extension_list.cfg
           "$GODOT_BIN" --headless --recovery-mode --single-threaded-scene --editor --path . --import 2>&1 | tee /tmp/godot-import.log
-          # Godot 4.7.2 can emit this recoverable FileAccessMemory
-          # bounds diagnostic while importing two legacy assets. Keep all
-          # other import errors fatal and require both imported outputs.
-          if grep -E '(ERROR:|SCRIPT ERROR:|Parse Error:|ERR_PARSE_ERROR|Error importing|KHR_mesh_quantization)' /tmp/godot-import.log | grep -Fv 'ERROR: Condition "p_position > length" is true.'; then
-            echo "Godot reported a non-allowlisted resource or script import error."
-            exit 1
-          fi
-          if grep -Fq 'ERROR: Condition "p_position > length" is true.' /tmp/godot-import.log; then
-            compgen -G '.godot/imported/impact-glass-heavy-000-c65954b6.ogg-*.oggvorbisstr' >/dev/null || {
-              echo "Recoverable diagnostic occurred but the affected OGG import is missing."
-              exit 1
-            }
-            compgen -G '.godot/imported/fire_hydrant_aged_diff_1k.jpg-*.astc.ctex' >/dev/null || {
-              echo "Recoverable diagnostic occurred but the affected texture import is missing."
-              exit 1
-            }
-            echo "Allowlisted Godot diagnostic: both affected assets imported successfully."
-          fi
+          # Keep the diagnostic policy in a unit-testable Python gate. Only the
+          # exact known legacy FileAccessMemory message is allowlisted, and only
+          # when both corresponding imported artifacts exist.
+          python3 tools/check_godot_import_log.py \
+            --log /tmp/godot-import.log \
+            --project-root .
 
       - name: Verify every Godot import sidecar has a real generated artifact
         run: |
