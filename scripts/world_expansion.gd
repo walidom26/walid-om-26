@@ -2021,6 +2021,7 @@ func activate_gang_room(hq_no: int, room_no: int) -> void:
 				_gang_target_tween.kill()
 			if is_instance_valid(local_player):
 				local_player.set_meta("gang_safe_zone", false)
+				set_gang_training_active(false)
 		if active:
 			if is_instance_valid(local_player):
 				local_player.set_meta("gang_hq_no", hq_no)
@@ -2135,6 +2136,7 @@ func _on_gang_safe_zone_body_entered(body: Node3D) -> void:
 func _on_gang_safe_zone_body_exited(body: Node3D) -> void:
 	if body.is_in_group("local_player"):
 		body.set_meta("gang_safe_zone", false)
+		set_gang_training_active(false)
 
 
 func _on_gang_room_exit_body_entered(body: Node3D, hq_no: int, room_no: int) -> void:
