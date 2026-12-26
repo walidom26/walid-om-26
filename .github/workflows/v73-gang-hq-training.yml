@@ -12,7 +12,6 @@ on:
       - "scripts/world_expansion.gd"
       - "backend/tests/test_v73_gang_hq_exit_routing.py"
       - "backend/tests/test_v73_gang_hq_world_contract.py"
-      - "backend/tests/test_v73_gang_hq_world_contract.py"
       - ".github/workflows/v73-gang-hq-training.yml"
   push:
     branches: [main]
