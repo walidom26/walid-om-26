@@ -177,9 +177,24 @@ func _run() -> void:
         "payload": Marshalls.raw_to_base64(payload),
         "value": Marshalls.raw_to_base64(signature)
     }
+    # Godot Crypto.sign/verify receive the SHA-256 digest, not the raw payload.
+    # PackedByteArray has no sha256_buffer() method in Godot 4.7; use the
+    # same HashingContext flow as the production manifest verifier.
+    var payload_hash_context := HashingContext.new()
+    if payload_hash_context.start(HashingContext.HASH_SHA256) != OK:
+        push_error("[ContentDeliveryTest] FAIL: could not initialize SHA-256 for RSA interoperability probe")
+        quit(1)
+        return
+    payload_hash_context.update(payload)
+    var payload_digest := payload_hash_context.finish()
+    if payload_digest.size() != 32:
+        push_error("[ContentDeliveryTest] FAIL: RSA interoperability probe produced an invalid SHA-256 digest")
+        quit(1)
+        return
+
     # Cross-check the engine signer against the loaded public key before testing OpenSSL interoperability.
-    var godot_signature := test_crypto.sign(HashingContext.HASH_SHA256, payload.sha256_buffer(), signing_key)
-    if godot_signature.is_empty() or not test_crypto.verify(HashingContext.HASH_SHA256, payload.sha256_buffer(), godot_signature, public_key_roundtrip):
+    var godot_signature := test_crypto.sign(HashingContext.HASH_SHA256, payload_digest, signing_key)
+    if godot_signature.is_empty() or not test_crypto.verify(HashingContext.HASH_SHA256, payload_digest, godot_signature, public_key_roundtrip):
         push_error("[ContentDeliveryTest] FAIL: Godot-generated RSA signature did not verify with the exported public key")
         quit(1)
         return
