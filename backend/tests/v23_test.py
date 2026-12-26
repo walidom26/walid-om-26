@@ -181,5 +181,27 @@ assert c.get("/v23/factions/overview",headers=h(applicant)).json()["faction_id"]
 # All sensitive endpoints reject outsiders independent of any UI visibility.
 assert c.post("/v23/army/missions",headers=h(target),json={"mission_id":"base_security","summary":"محاولة غير مخولة"}).status_code==403
 assert c.get("/v23/factions/records",headers=h(police)).status_code==200
-print("PASS V23: rank/duty enforcement, faction uniforms, SWAT qualification/fleet, scored training, Army base/missions/stock and permit-gated fleet, Guard HQ/operations/entry permits and permit-gated armored fleet, EMS patient care/transport, attendance/salary, applications and audit")
+
+# Emergency dispatch is isolated to the caller's game server.
+cross_server_medic, cross_server_medic_id = register("cross-server-medic-v23@example.com", "CrossServerMedicV23")
+with SessionLocal() as db:
+    cross_account = db.get(Account, cross_server_medic_id)
+    cross_account.server_id = "server-2"
+    cross_profile = db.scalar(select(Profile).where(Profile.account_id == cross_server_medic_id))
+    cross_profile.faction = "ems"
+    db.add(FactionMembership(account_id=cross_server_medic_id, faction_id="ems", rank=4, on_duty=True))
+    db.commit()
+incident_response = c.post("/rp/emergency/incidents", headers=h(target), json={
+    "service":"ems", "category":"medical", "description":"اختبار عزل نداء الإسعاف بين السيرفرات"
+})
+assert incident_response.status_code == 200, incident_response.text
+incident_id = incident_response.json()["incident"]["id"]
+same_server_calls = c.get("/rp/emergency/incidents?service=ems", headers=h(ems))
+assert same_server_calls.status_code == 200 and incident_id in [x["id"] for x in same_server_calls.json()["incidents"]]
+cross_server_calls = c.get("/rp/emergency/incidents?service=ems", headers=h(cross_server_medic))
+assert cross_server_calls.status_code == 200 and incident_id not in [x["id"] for x in cross_server_calls.json()["incidents"]]
+assert c.post(f"/rp/emergency/incidents/{incident_id}/claim", headers=h(cross_server_medic)).status_code == 404
+assert c.get(f"/rp/emergency/incidents/{incident_id}/history", headers=h(cross_server_medic)).status_code == 404
+
+print("PASS V23: rank/duty enforcement, faction uniforms, SWAT qualification/fleet, scored training, Army base/missions/stock and permit-gated fleet, Guard HQ/operations/entry permits and permit-gated armored fleet, EMS patient care/transport, attendance/salary, applications, audit and cross-server emergency isolation")
 os.unlink(dbpath)
