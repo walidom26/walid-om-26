@@ -5313,6 +5313,14 @@ def custody_status(account: Account = Depends(current_account), db: Session = De
     if profile.jail_until <= now:
         if row:
             row.active = False
+            # Persist a single, attributable release audit when a sentence expires.
+            db.add(AdminAudit(
+                actor_account_id=row.actor_account_id,
+                target_account_id=account.id,
+                action="custody_expired",
+                reason="انتهاء مدة التوقيف والإفراج التلقائي",
+                duration_seconds=max(0, int(row.expires_at or now) - int(row.created_at.replace(tzinfo=timezone.utc).timestamp()) if row.created_at else 0),
+            ))
         profile.jail_until = 0
         db.commit()
         return {"in_custody":False,"remaining_seconds":0}
