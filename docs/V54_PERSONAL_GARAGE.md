@@ -8,11 +8,11 @@ V54 adds an Arabic-first personal garage dashboard to the Godot client. It reuse
 - `scripts/main.gd` creates the dashboard at startup.
 - The garage displays each owned vehicle's model, plate, stored/outside state, lock state, health, fuel, upgrade levels and insurance expiry state.
 - The player can request repair or refuelling when the vehicle is already outside the garage, renew insurance, submit an insurance claim, store an outside vehicle, toggle its lock, purchase a selected upgrade, and change its paint colour.
-- The dashboard serializes its own requests and refreshes the vehicle list after successful actions.
+- The dashboard serializes its own requests and refreshes the vehicle list after successful actions. The world controller owns the active lease token and passes it to the store action; the dashboard must never fabricate or clear a lease.
 
 ## Existing server rules reused
 - Repair/refuel: `POST /vehicles/{vehicle_id}/service`; vehicle must be outside the garage; repair/refuel costs are calculated by the server and debited from cash.
-- Store: `PATCH /vehicles/{vehicle_id}/garage?stored=true`.
+- Store: `POST /vehicles/{vehicle_id}/store` with the exact server-issued `lease_token` returned by `POST /vehicles/{vehicle_id}/spawn`. The legacy `PATCH /vehicles/{vehicle_id}/garage` route is intentionally disabled and returns HTTP 409; it cannot mint or revoke a driving lease.
 - Lock: `PATCH /vehicles/{vehicle_id}/lock`.
 - Upgrade: `POST /vehicles/{vehicle_id}/upgrade`; server enforces stored state, maximum level 5, price and bank balance.
 - Insurance: `POST /vehicles/{vehicle_id}/insurance`; server enforces renewal price, stored state, active policy and claim deductible.
