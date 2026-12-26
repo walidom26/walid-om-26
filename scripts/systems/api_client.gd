@@ -708,9 +708,6 @@ func save_onboarding_progress(step: int, completed: bool = false) -> Error:
         return ERR_INVALID_PARAMETER
     return _send("onboarding_save", "/onboarding/progress", HTTPClient.METHOD_PUT, {"step":step,"completed":completed}, true)
 
-func set_vehicle_garage(vehicle_id: int, stored: bool) -> Error:
-    return _send("vehicle_garage", "/vehicles/" + str(vehicle_id) + "/garage?stored=" + str(stored).to_lower(), HTTPClient.METHOD_PATCH, {}, true)
-
 func service_vehicle(vehicle_id: int, action: String) -> Error:
     return _send("vehicle_service", "/vehicles/" + str(vehicle_id) + "/service", HTTPClient.METHOD_POST, {"action":action}, true)
 func fetch_vehicle_catalog() -> Error:
