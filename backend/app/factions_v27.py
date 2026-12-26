@@ -68,12 +68,7 @@ FACILITIES = {
   {"id":"studio","name":"استوديو البث","floor":1,"min_rank":2},
   {"id":"media_archive","name":"أرشيف التسجيلات","floor":2,"min_rank":3},
   {"id":"editor_office","name":"مكتب رئيس التحرير","floor":2,"min_rank":5}]},
- "gang":{"name":"مقر العصابة / المخبأ","site":"مناطق النفوذ والأحياء الصناعية","rooms":[
-  {"id":"safehouse_lobby","name":"مدخل المخبأ","floor":0,"min_rank":1,"public":True},
-  {"id":"crew_room","name":"غرفة أفراد العصابة","floor":0,"min_rank":1},
-  {"id":"garage","name":"مرآب العصابة","floor":0,"min_rank":1},
-  {"id":"planning_room","name":"غرفة التخطيط","floor":1,"min_rank":3},
-  {"id":"leader_room","name":"مكتب قائد العصابة","floor":1,"min_rank":6}]}
+ 
 }
 FLEET = {
  "police_sedan":("police",1,"general",None,"دورية سيدان"),
@@ -389,9 +384,11 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
 
     @app.get("/v27/factions/facilities")
     def facilities_catalog():
-      return {"facilities":FACILITIES,"world_integration":"catalogue_only_until_scene_entry_points_are_connected","gang_membership_note":"العصابات لديها أيضاً نظام عضوية مستقل V24؛ هذا المقر الوصفي لا يستبدل التحقق من عضوية العصابة الفعلية."}
+      return {"facilities":FACILITIES,"world_integration":"catalogue_only_until_scene_entry_points_are_connected","gang_facility_status":"retired; use the V73 server-assigned gang headquarters and private-room session routes"}
     @app.get("/v27/factions/facility/{faction_id}")
     def facility_access(faction_id:str,account=Depends(current_account),db=Depends(db_dep)):
+      if faction_id == "gang":
+        raise HTTPException(410,"مرافق العصابات القديمة أُوقفت؛ استخدم نظام V73 للمقرات الست والغرف الخاصة المخصصة من الخادم")
       cfg=FACILITIES.get(faction_id)
       if not cfg: raise HTTPException(404,"المقر غير موجود")
       member=get_member(account,db)
