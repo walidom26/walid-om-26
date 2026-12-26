@@ -103,17 +103,17 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
         # V80 uses conditional invitation claims and membership activation.
         raise HTTPException(410, "Use the V80 gang invitation endpoint")
     @router.post("/gangs/treasury/deposit")
-    def deposit(data:TreasuryIn,account=Depends(current_account),db=Depends(db_dep)):
-        g=require_gang(db,account.id); p=profile(db,account.id)
-        if p.cash<data.amount: raise HTTPException(400,"Insufficient cash")
-        p.cash-=data.amount; db.execute(text("UPDATE v24_gangs SET treasury=treasury+:n WHERE id=:g"), {'n': data.amount, 'g': g["id"]}); db.execute(text("INSERT INTO v24_gang_ledger(gang_id,account_id,delta,reason,created_at) VALUES(:g,:a,:d,'deposit',:t)"), {'g': g["id"], 'a': account.id, 'd': data.amount, 't': now()}); db.add(WalletTransaction(account_id=account.id,amount=-data.amount,kind="gang_treasury",reason="V24 gang deposit")); audit(db,account.id,"gang.treasury.deposit",g["id"]); db.commit(); return {"treasury":g["treasury"]+data.amount}
+    def deposit(*args, **kwargs):
+        # Retired legacy mutation route: keep a fail-closed migration response.
+        raise HTTPException(410, "Use V73 vault deposits; V79 governs all gang treasury withdrawals.")
     @router.post("/gangs/missions")
-    def gang_mission(data:MissionIn,account=Depends(current_account),db=Depends(db_dep)):
-        g=require_gang(db,account.id); reward=100*data.risk+g["level"]*50; db.execute(text("INSERT INTO v24_gang_missions(gang_id,actor_id,mission_key,risk,reward,created_at) VALUES(:g,:a,:m,:r,:w,:t)"), {'g': g["id"], 'a': account.id, 'm': data.mission_key, 'r': data.risk, 'w': reward, 't': now()}); db.execute(text("UPDATE v24_gangs SET reputation=reputation+:r WHERE id=:g"), {'r': data.risk*10, 'g': g["id"]}); p=profile(db,account.id); p.cash+=reward; db.add(WalletTransaction(account_id=account.id,amount=reward,kind="gang_mission",reason=data.mission_key)); audit(db,account.id,"gang.mission",g["id"],data.mission_key); db.commit(); return {"reward":reward,"risk":data.risk}
+    def gang_mission(*args, **kwargs):
+        # Retired legacy mutation route: keep a fail-closed migration response.
+        raise HTTPException(410, "Use verified V73 gang activities; legacy instant rewards are disabled.")
     @router.post("/gangs/territory")
-    def territory(data:TerritoryIn,account=Depends(current_account),db=Depends(db_dep)):
-        g=require_gang(db,account.id,("leader","deputy","officer")); result="secured" if data.action=="defend" else "contested"; reward=250 if data.action=="defend" else 400
-        db.execute(text("INSERT INTO v24_gang_wars(territory_key,attacker_gang_id,action,result,reward,created_at) VALUES(:k,:g,:a,:r,:w,:t)"), {'k': data.territory_key, 'g': g["id"], 'a': data.action, 'r': result, 'w': reward, 't': now()}); audit(db,account.id,"gang.territory."+data.action,g["id"],data.territory_key); db.commit(); return {"territory_key":data.territory_key,"result":result,"reward":reward}
+    def territory(*args, **kwargs):
+        # Retired legacy mutation route: keep a fail-closed migration response.
+        raise HTTPException(410, "Use V77 diplomacy and V78 verified war scoring; legacy territory mutations are disabled.")
     @router.post("/crime/activities")
     def crime(data:CrimeIn,account=Depends(current_account),db=Depends(db_dep)):
         # Bounded RP risk model: outcome is deterministic enough for tests, never real-world guidance.
