@@ -6746,6 +6746,11 @@ def _rp_incident_payload(row: RpEmergencyIncident) -> dict:
         "created_at": row.created_at, "outcome": row.outcome,
     }
 
+def _rp_require_incident_server(row: RpEmergencyIncident, account: Account, db: Session) -> None:
+    caller = db.get(Account, row.caller_id)
+    if not caller or caller.server_id != account.server_id:
+        raise HTTPException(404, "Emergency incident not found")
+
 def _rp_incident_distance(db: Session, incident: RpEmergencyIncident, account_id: int) -> float:
     x, y, z = _rp_player_position(db, account_id)
     return math.sqrt((x - incident.x) ** 2 + (y - incident.y) ** 2 + (z - incident.z) ** 2)
@@ -6782,7 +6787,8 @@ def rp_list_emergency_incidents(service: str, account: Account = Depends(current
     if service not in _RP_EMERGENCY_FACTIONS:
         raise HTTPException(400, "Unsupported emergency service")
     _rp_emergency_responder(account, db, service)
-    rows = db.scalars(select(RpEmergencyIncident).where(
+    rows = db.scalars(select(RpEmergencyIncident).join(Account, Account.id == RpEmergencyIncident.caller_id).where(
+        Account.server_id == account.server_id,
         RpEmergencyIncident.service == service,
         RpEmergencyIncident.status.in_(["open", "accepted", "enroute", "on_scene", "transporting"])
     ).order_by(RpEmergencyIncident.created_at.asc()).limit(100)).all()
@@ -6793,6 +6799,7 @@ def rp_claim_emergency_incident(incident_id: int, account: Account = Depends(cur
     row = db.get(RpEmergencyIncident, incident_id)
     if not row:
         raise HTTPException(404, "Emergency incident not found")
+    _rp_require_incident_server(row, account, db)
     _rp_emergency_responder(account, db, row.service)
     now = int(time.time())
     claimed = db.execute(update(RpEmergencyIncident).where(
@@ -6813,6 +6820,7 @@ def rp_update_emergency_status(incident_id: int, data: RpEmergencyStatusIn, acco
     row = db.get(RpEmergencyIncident, incident_id)
     if not row:
         raise HTTPException(404, "Emergency incident not found")
+    _rp_require_incident_server(row, account, db)
     if data.status == "cancelled":
         if row.caller_id != account.id or row.status != "open":
             raise HTTPException(403, "Only the caller can cancel an unassigned open incident")
@@ -6890,6 +6898,7 @@ def rp_treat_emergency_patient(incident_id: int, data: RpMedicalCareIn, account:
     row = db.get(RpEmergencyIncident, incident_id)
     if not row:
         raise HTTPException(404, "Emergency incident not found")
+    _rp_require_incident_server(row, account, db)
     if row.service != "ems" or row.status != "on_scene" or row.assigned_to != account.id:
         raise HTTPException(403, "Treatment requires the assigned EMS responder to be on scene")
     member = _rp_emergency_responder(account, db, "ems")
@@ -6954,6 +6963,7 @@ def rp_emergency_history(incident_id: int, account: Account = Depends(current_ac
     row = db.get(RpEmergencyIncident, incident_id)
     if not row:
         raise HTTPException(404, "Emergency incident not found")
+    _rp_require_incident_server(row, account, db)
     if account.id not in (row.caller_id, row.assigned_to) and account.role not in ("owner", "administrator", "senior_admin"):
         raise HTTPException(403, "Incident history is private")
     events = db.scalars(select(RpEmergencyEvent).where(RpEmergencyEvent.incident_id == incident_id).order_by(RpEmergencyEvent.id.asc())).all()
