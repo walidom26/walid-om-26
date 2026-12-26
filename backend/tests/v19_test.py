@@ -45,6 +45,12 @@ assert spawn.status_code==200,spawn.text
 lease=spawn.json()["lease_token"]
 position=spawn.json()["vehicle"]["position"]
 assert len(lease)==48 and spawn.json()["vehicle"]["stored"] is False
+assert client.patch(f'/vehicles/{vehicle_id}/garage?stored=false',headers=headers(seller_token)).status_code==409
+assert client.patch(f'/vehicles/{vehicle_id}/garage?stored=true',headers=headers(seller_token)).status_code==409
+with SessionLocal() as db:
+    leased_vehicle = db.get(OwnedVehicle, vehicle_id)
+    assert leased_vehicle is not None and leased_vehicle.stored is False
+    assert leased_vehicle.lease_token == lease and leased_vehicle.lease_until > int(time.time())
 assert client.post(f'/vehicles/{vehicle_id}/spawn',headers=headers(seller_token)).status_code==409
 assert client.post(f'/vehicles/{vehicle_id}/state',headers=headers(seller_token),json={"lease_token":"x"*48,"x":position["x"],"y":position["y"],"z":position["z"],"heading":0,"speed":0}).status_code==409
 
