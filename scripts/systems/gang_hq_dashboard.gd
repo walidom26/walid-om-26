@@ -79,6 +79,8 @@ func close_hq(revoke_server_session: bool = true) -> void:
 	if revoke_server_session and was_inside and ApiClient.active_gang_hq_session_token.length() >= 32:
 		ApiClient.exit_v85_gang_hq()
 	var world := get_tree().get_first_node_in_group("world_expansion")
+	if is_instance_valid(world) and world.has_method("set_gang_training_active"):
+		world.call("set_gang_training_active", false)
 	if is_instance_valid(world) and world.has_method("close_gang_cctv"):
 		world.call("close_gang_cctv")
 	# Keep only the objective controls alive while a field activity is in progress.
@@ -232,6 +234,7 @@ func _build_ui() -> void:
 		["المتجر: زي العصابة", "store_outfit"],
 		["شراء الذخيرة", "store_ammo"],
 		["بدء التدريب", "training_start"],
+		["إطلاق تدريبي • تصويب مركزي", "training_fire"],
 		["إنهاء الجلسة (نقاط حضور)", "training_complete"],
 		["منطقة الموارد", "activity_resources"],
 		["منطقة التهريب", "activity_smuggling"],
@@ -476,6 +479,21 @@ func _on_action(action: String) -> void:
 			ApiClient.purchase_v73_gang_item("ammo_bundle")
 		"training_start":
 			ApiClient.start_v73_gang_training()
+		"training_fire":
+			if _training_id <= 0:
+				_status.text = "ابدأ جلسة التدريب أولاً."
+			else:
+				var world := get_tree().get_first_node_in_group("world_expansion")
+				if not is_instance_valid(world) or not world.has_method("fire_gang_training_shot"):
+					_status.text = "نظام ميدان التدريب غير متاح حالياً."
+				else:
+					var shot: Dictionary = world.call("fire_gang_training_shot")
+					if not bool(shot.get("ok", false)):
+						_status.text = str(shot.get("reason", "تعذر تنفيذ الطلقة التدريبية."))
+					elif bool(shot.get("hit", false)):
+						_status.text = "إصابة %s: +%d | إصابات: %d | إخفاقات: %d | مجموع محلي: %d — لا تُرسل هذه النقاط للخادم." % [str(shot.get("zone", "outer")), int(shot.get("points", 0)), int(shot.get("hits", 0)), int(shot.get("misses", 0)), int(shot.get("score", 0))]
+					else:
+						_status.text = "لم تصب الهدف | إصابات: %d | إخفاقات: %d | مجموع محلي: %d — لا تُرسل هذه النقاط للخادم." % [int(shot.get("hits", 0)), int(shot.get("misses", 0)), int(shot.get("score", 0))]
 		"training_complete":
 			if _training_id > 0: ApiClient.complete_v73_gang_training(_training_id)
 			else: _status.text = "ابدأ جلسة التدريب أولاً."
@@ -833,10 +851,16 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 			_status.text = "تم تحديث رتبة العضو وفق صلاحيات القيادة."
 		"v73_gang_training_start":
 			_training_id = int(payload.get("training_id", payload.get("id", 0)))
-			_status.text = "بدأت جلسة الحضور في المقر. بعد مرور 30 ثانية يمكنك إنهاؤها؛ هذه مكافأة حضور وليست تقييماً لدقة التصويب."
+			var world := get_tree().get_first_node_in_group("world_expansion")
+			if is_instance_valid(world) and world.has_method("set_gang_training_active"):
+				world.call("set_gang_training_active", _training_id > 0)
+			_status.text = "بدأ التدريب التفاعلي. وجّه منتصف الكاميرا نحو لوحة الهدف واضغط إطلاق تدريبي. هذه التجربة ليست تقييماً لدقة التصويب؛ النقاط محلية فقط ومكافأة الخادم الحالية للحضور بعد 30 ثانية."
 		"v73_gang_training_complete":
 			_training_id = 0
-			_status.text = "اكتملت جلسة الحضور وتم اعتماد نقاطها. تقييم التصويب الفعلي يحتاج ربط أحداث إصابة موثوقة من محرك اللعبة."
+			var world := get_tree().get_first_node_in_group("world_expansion")
+			if is_instance_valid(world) and world.has_method("set_gang_training_active"):
+				world.call("set_gang_training_active", false)
+			_status.text = "اكتملت جلسة الحضور وتم اعتماد مكافأتها. تقييم التصويب الفعلي يحتاج ربط أحداث إصابة موثوقة من محرك اللعبة؛ نتائج التصويب المحلية لا تدخل في ترتيب العصابات أو مكافآت الخادم."
 		"v73_gang_activity_start":
 			_activity_pending = false
 			_activity_id = int(payload.get("activity_id", payload.get("id", 0)))
