@@ -5718,7 +5718,10 @@ def my_world_zone(account: Account = Depends(current_account), db: Session = Dep
 @app.post("/combat/authorize")
 def authorize_pvp(data: CombatAuthorizeIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
     if data.target_account_id == account.id: raise HTTPException(400, "Cannot target yourself")
-    if not db.get(Account, data.target_account_id): raise HTTPException(404, "Target player not found")
+    target_account = db.get(Account, data.target_account_id)
+    if not target_account or target_account.server_id != account.server_id:
+        # Do not disclose accounts or authorize PvP across isolated game servers.
+        raise HTTPException(404, "Target player not found")
     attacker_state = db.get(PlayerState, account.id)
     target_state = db.get(PlayerState, data.target_account_id)
     attacker_zone = _zone_for_position(db, attacker_state)
