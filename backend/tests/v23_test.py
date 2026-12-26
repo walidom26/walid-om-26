@@ -36,6 +36,27 @@ with SessionLocal() as db:
         db.add(FactionMemberUnit(account_id=account_id,unit_id=unit))
     db.commit()
 
+# Admin player-report inbox is scoped to the reported player's game server.
+report_create = c.post("/player-reports", headers=h(police), json={
+    "target_account_id": tid,
+    "category": "rule_break",
+    "description": "اختبار عزل البلاغات الإدارية بين السيرفرات بشكل صحيح"
+})
+assert report_create.status_code == 200, report_create.text
+report_id = report_create.json()["id"]
+admin_reports = c.get("/admin/player-reports", headers=h(admin))
+assert admin_reports.status_code == 200
+assert report_id in [row["id"] for row in admin_reports.json()]
+with SessionLocal() as db:
+    db.get(Account, tid).server_id = "server-2"
+    db.commit()
+cross_server_admin_reports = c.get("/admin/player-reports", headers=h(admin))
+assert cross_server_admin_reports.status_code == 200
+assert report_id not in [row["id"] for row in cross_server_admin_reports.json()]
+with SessionLocal() as db:
+    db.get(Account, tid).server_id = "main"
+    db.commit()
+
 # Official catalogue contains four independently joinable organizations; SWAT inherits police rank/unit.
 catalog=c.get("/v23/factions/catalog").json()
 assert set(catalog["factions"])=={"police","army","republican_guard","ems"}
