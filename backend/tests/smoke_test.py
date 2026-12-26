@@ -311,6 +311,7 @@ report = client.post('/player-reports', headers={"Authorization":"Bearer "+playe
 assert report.status_code == 200
 report_id = report.json()['id']
 assert client.patch(f'/admin/player-reports/{report_id}', headers={"Authorization":"Bearer "+owner_token}, json={"status":"resolved"}).status_code == 200
+assert client.patch(f'/admin/player-reports/{report_id}', headers={"Authorization":"Bearer "+owner_token}, json={"status":"dismissed"}).status_code == 409
 territories = client.get('/gangs/territories')
 assert territories.status_code == 200 and len(territories.json()) >= 4
 territory_id = territories.json()[0]['id']
