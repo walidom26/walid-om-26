@@ -94,6 +94,8 @@ def test_gang_training_has_interactive_physics_targets_without_client_reward_aut
     assert 'hitbox_body.collision_layer = 4' in world
     assert 'hitbox_body.add_to_group("gang_training_target_hitbox")' in world
     assert 'local_player.get_meta("gang_training_active", false)' in world
+    assert 'body.set_meta("gang_safe_zone", false)' in world
+    assert "set_gang_training_active(false)" in world
     assert '"إطلاق تدريبي • تصويب مركزي"' in dashboard
     assert 'world.call("fire_gang_training_shot")' in dashboard
     assert "لا تُرسل هذه النقاط للخادم" in dashboard
