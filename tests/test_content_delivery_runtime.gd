@@ -177,6 +177,11 @@ func _run() -> void:
         "payload": Marshalls.raw_to_base64(payload),
         "value": Marshalls.raw_to_base64(signature)
     }
+    var direct_digest := payload.sha256_buffer()
+    if not test_crypto.verify(HashingContext.HASH_SHA256, direct_digest, signature, public_key_roundtrip):
+        push_error("[ContentDeliveryTest] FAIL: OpenSSL signature cannot be verified directly with Godot Crypto and the exported SPKI key")
+        quit(1)
+        return
     if not downloader._verify_manifest_signature(signed_probe):
         push_error("[ContentDeliveryTest] FAIL: valid RSA manifest signature was not accepted")
         quit(1)
