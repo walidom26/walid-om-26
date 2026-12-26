@@ -4835,8 +4835,14 @@ def create_player_report(data:ReportIn, account:Account=Depends(current_account)
 
 @app.get("/admin/player-reports")
 def admin_player_reports(actor:Account=Depends(admin_account), db:Session=Depends(db_dep)):
-    rows=db.scalars(select(PlayerReport).order_by(PlayerReport.id.desc()).limit(300)).all()
-    return [{"id":r.id,"reporter_id":r.reporter_id,"target_id":r.target_id,"category":r.category,"description":r.description,"status":r.status} for r in rows]
+    rows=db.scalars(
+        select(PlayerReport)
+        .join(Account,Account.id==PlayerReport.target_id)
+        .where(Account.server_id==actor.server_id)
+        .order_by(PlayerReport.id.desc())
+        .limit(300)
+    ).all()
+    return [{"id":r.id,"reporter_id":r.reporter_id,"target_id":r.target_id,"category":r.category,"description":r.description,"status":r.status,"reviewed_by":r.reviewed_by,"created_at":r.created_at.isoformat() if r.created_at else None} for r in rows]
 
 @app.patch("/admin/player-reports/{report_id}")
 def review_player_report(report_id:int,data:ReportReviewIn,actor:Account=Depends(admin_account),db:Session=Depends(serialized_write_db_dep)):
