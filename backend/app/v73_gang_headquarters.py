@@ -110,8 +110,8 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
         """CREATE TABLE IF NOT EXISTS v73_gang_daily_claims (
             gang_id INTEGER PRIMARY KEY, claimed_at INTEGER NOT NULL,
             cash INTEGER NOT NULL, diamonds INTEGER NOT NULL, influence INTEGER NOT NULL)""",
-        """CREATE TABLE IF NOT EXISTS v73_gang_vault_deposit_requests (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, account_id INTEGER NOT NULL,
+        f"""CREATE TABLE IF NOT EXISTS v73_gang_vault_deposit_requests (
+            id {id_column}, account_id INTEGER NOT NULL,
             gang_id INTEGER NOT NULL, request_id VARCHAR(64) NOT NULL,
             amount INTEGER NOT NULL, personal_cash INTEGER, gang_cash INTEGER,
             created_at INTEGER NOT NULL, UNIQUE(account_id, request_id))""",
