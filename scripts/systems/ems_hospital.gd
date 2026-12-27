@@ -174,25 +174,18 @@ func _request_help() -> void:
     _notice("تم إرسال نداء الطوارئ" + (" إلى خادم الإسعاف المشترك." if not ApiClient.access_token.is_empty() else " إلى لوحة البلاغات المحلية.") + " موقعك محفوظ.")
 
 func _apply_job() -> void:
-    var n := name_input.text.strip_edges() if name_input else ""
-    if n.is_empty(): n = "اللاعب"
-    if not ApiClient.access_token.is_empty():
-        var faction := str(GameCore.profile.get("faction","")).to_lower()
-        if faction in ["ems","emergency medical services"]:
-            _notice("أنت عضو في هيئة الإسعاف بالفعل. يتم تحميل رتبتك من الخادم.")
-            ApiClient.fetch_faction_membership()
-            return
-        var application_error: Error = ApiClient.apply_to_faction("ems", false)
-        if application_error != OK: _notice("تعذر إرسال طلب التوظيف: %s" % error_string(application_error))
-        else: _notice("تم إرسال طلب الالتحاق إلى إدارة الفصيل للمراجعة عبر الخادم.")
+    if ApiClient.access_token.is_empty():
+        _notice("يجب تسجيل الدخول أولاً لتقديم طلب الانضمام الرسمي إلى هيئة الإسعاف.")
         return
-    for e in employees:
-        if str(e.get("name")) == n:
-            _notice("طلبك مسجل مسبقاً."); return
-    employees.append({"name":n,"rank":"متدرب إسعاف","status":"موظف","leave":false,"pay":0,"missions":0})
-    current_rank = "متدرب إسعاف"
-    _record("قبول طلب توظيف: " + n); _save_data(); _refresh()
-    _notice("قُبل طلبك كمتدرب إسعاف. تم تسجيله في سجل الموارد البشرية.")
+    var faction := str(GameCore.profile.get("faction", "")).to_lower()
+    if faction in ["ems", "emergency medical services"]:
+        _notice("أنت عضو في هيئة الإسعاف بالفعل. يتم تحميل رتبتك من الخادم.")
+        ApiClient.fetch_faction_membership()
+        return
+    if is_instance_valid(game) and is_instance_valid(game.faction_recruitment_panel):
+        game.faction_recruitment_panel.call("open_faction_application", "ems")
+        return
+    _notice("افتح علامة الانضمام عند مدخل مقر الإسعاف لإكمال العقد والتدريب الرسمي.")
 
 func _toggle_duty() -> void:
     if current_rank == "مواطن":
