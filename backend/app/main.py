@@ -843,7 +843,9 @@ class AppearanceServiceIn(BaseModel):
     service_type: str = Field(pattern="^(hair_style|hair_color|skin_tone)$")
     selection: str = Field(min_length=2, max_length=24)
 class OnboardingProgressIn(BaseModel): step: int = Field(ge=0, le=7); completed: bool = False
-class VehicleServiceIn(BaseModel): action: str = Field(pattern="^(repair|refuel)$")
+class VehicleServiceIn(BaseModel):
+    action: str = Field(pattern="^(repair|refuel)$")
+    request_id: Optional[str] = Field(default=None, min_length=32, max_length=64)
 class UseItemIn(BaseModel): item_id: str = Field(min_length=2, max_length=40)
 class NeedsUpdateIn(BaseModel):
     # Client may report exertion only. Positive restoration must come from server-validated inventory use.
@@ -4421,6 +4423,10 @@ def vehicle_garage(vehicle_id:int,stored:bool,account:Account=Depends(current_ac
 
 @app.post("/vehicles/{vehicle_id}/service")
 def service_vehicle(vehicle_id:int,data:VehicleServiceIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
+    request = begin_vehicle_action_request(db, vehicle_id, account.id, data.request_id, "service",
+        {"action":data.action})
+    if isinstance(request, dict):
+        return request
     # Serialize service requests and lock both owned vehicle and wallet before calculating charges.
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
@@ -4431,7 +4437,11 @@ def service_vehicle(vehicle_id:int,data:VehicleServiceIn,account:Account=Depends
     if not profile: raise HTTPException(404,"Player wallet not found")
     if data.action=="repair":
         cost=max(0,(1000-row.health)*2)
-        if cost<=0: return {"success":True,"cost":0,"health":row.health,"cash":profile.cash}
+        if cost<=0:
+            response={"success":True,"cost":0,"health":row.health,"cash":profile.cash,"fuel":row.fuel,"duplicate":False}
+            finish_vehicle_action_request(db, vehicle_id, account.id, data.request_id.strip().lower() if data.request_id else None, response)
+            db.commit()
+            return response
         if profile.cash<cost: raise HTTPException(400,"Insufficient cash for repair")
         profile.cash-=cost; row.health=1000
     else:
@@ -4446,14 +4456,17 @@ def service_vehicle(vehicle_id:int,data:VehicleServiceIn,account:Account=Depends
         row.fuel = current_fuel
         cost = math.ceil((100.0 - current_fuel) * 15)
         if cost <= 0:
-            if current_fuel != raw_fuel:
-                db.commit()
-            return {"success":True,"cost":0,"fuel":row.fuel,"cash":profile.cash}
+            response={"success":True,"cost":0,"fuel":row.fuel,"health":row.health,"cash":profile.cash,"duplicate":False}
+            finish_vehicle_action_request(db, vehicle_id, account.id, data.request_id.strip().lower() if data.request_id else None, response)
+            db.commit()
+            return response
         if profile.cash<cost: raise HTTPException(400,"Insufficient cash for refuel")
         profile.cash-=cost; row.fuel=100.0
     db.add(WalletTransaction(account_id=account.id,amount=-cost,kind="vehicle_service",reason=data.action))
+    response={"success":True,"cost":cost,"cash":profile.cash,"health":row.health,"fuel":row.fuel,"duplicate":False}
+    finish_vehicle_action_request(db, vehicle_id, account.id, data.request_id.strip().lower() if data.request_id else None, response)
     db.commit()
-    return {"success":True,"cost":cost,"cash":profile.cash,"health":row.health,"fuel":row.fuel}
+    return response
 
 # V19: server-issued vehicle leases. Clients never choose owners, fuel, health or odometer values.
 @app.post("/vehicles/{vehicle_id}/spawn")
