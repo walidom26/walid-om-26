@@ -371,7 +371,23 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep):
             raise HTTPException(404, "Active dispatch reservation not found")
         if int(account.id) not in (int(booking["owner_id"]),int(booking["driver_id"])):
             raise HTTPException(403, "Only the owner or assigned driver can release this reservation")
-        fleet_vehicle(db, gang["gang_id"], int(booking["vehicle_id"]), account.server_id, lock=True)
+        # Releasing a reservation must remain possible even if the fleet entry
+        # was withdrawn after handover. Validate the legal vehicle and server scope
+        # directly instead of requiring an active fleet listing.
+        vehicle_lock = " FOR UPDATE OF v,f" if db.get_bind().dialect.name == "postgresql" else ""
+        vehicle = one(db, """SELECT v.id,v.owner_account_id
+            FROM owned_vehicles v
+            JOIN accounts vehicle_owner ON vehicle_owner.id=v.owner_account_id
+            JOIN v81_gang_fleet f ON f.vehicle_id=v.id AND f.gang_id=:gang
+            JOIN v24_gangs g ON g.id=f.gang_id
+            JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
+            WHERE v.id=:vehicle AND vehicle_owner.server_id=:server
+              AND gang_owner.server_id=:server""" + vehicle_lock,
+            gang=gang["gang_id"],vehicle=booking["vehicle_id"],server=account.server_id)
+        if not vehicle:
+            raise HTTPException(404, "Gang vehicle record not found in this server")
+        if int(vehicle["owner_account_id"]) != int(booking["owner_id"]):
+            raise HTTPException(409, "Vehicle legal ownership changed; release requires owner review")
         lock_suffix = " FOR UPDATE" if db.get_bind().dialect.name == "postgresql" else ""
         booking = one(db, """SELECT * FROM v82_gang_fleet_bookings
             WHERE id=:booking AND gang_id=:gang
