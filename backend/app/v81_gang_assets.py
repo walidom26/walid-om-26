@@ -24,6 +24,7 @@ FLEET_MANAGEMENT_RANKS = ("leader", "deputy", "captain")
 class PurchaseIn(BaseModel):
     item_key: str = Field(min_length=2, max_length=40)
     quantity: int = Field(default=1, ge=1, le=10)
+    request_id: str | None = Field(default=None, min_length=32, max_length=64)
 
 
 class TransferIn(BaseModel):
@@ -94,6 +95,11 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
             contributor_id INTEGER NOT NULL, status VARCHAR(16) NOT NULL DEFAULT 'available',
             note VARCHAR(180) NOT NULL DEFAULT '', registered_at INTEGER NOT NULL,
             updated_at INTEGER NOT NULL, withdrawn_at INTEGER)"""))
+        conn.execute(text(f"""CREATE TABLE IF NOT EXISTS v81_purchase_requests (
+            id {id_column}, gang_id INTEGER NOT NULL, actor_id INTEGER NOT NULL,
+            request_id VARCHAR(64) NOT NULL, item_key VARCHAR(40) NOT NULL,
+            quantity INTEGER NOT NULL, response_json TEXT, created_at INTEGER NOT NULL,
+            UNIQUE(gang_id,actor_id,request_id))"""))
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_v81_storage_gang_location ON v81_storage_balances(gang_id,location,item_key)"))
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_v81_movements_gang_time ON v81_asset_movements(gang_id,created_at,id)"))
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_v81_fleet_gang_status ON v81_gang_fleet(gang_id,status,vehicle_id)"))
@@ -210,6 +216,29 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
         item = STORE.get(data.item_key)
         if not item:
             raise HTTPException(404, "Unknown gang store item")
+        request_id = (data.request_id or "").strip().lower()
+        if request_id and (len(request_id) not in (32, 64) or
+                any(ch not in "0123456789abcdef" for ch in request_id)):
+            raise HTTPException(422, "Invalid purchase request_id")
+        if request_id:
+            reserved = db.execute(text("""INSERT INTO v81_purchase_requests
+                (gang_id,actor_id,request_id,item_key,quantity,created_at)
+                VALUES(:gang,:actor,:request,:item,:qty,:now)
+                ON CONFLICT(gang_id,actor_id,request_id) DO NOTHING RETURNING id"""),
+                {"gang": gang["gang_id"], "actor": account.id, "request": request_id,
+                 "item": data.item_key, "qty": data.quantity, "now": int(time.time())}).first()
+            if not reserved:
+                previous = one(db, """SELECT item_key,quantity,response_json FROM v81_purchase_requests
+                    WHERE gang_id=:gang AND actor_id=:actor AND request_id=:request""",
+                    gang=gang["gang_id"], actor=account.id, request=request_id)
+                if not previous or previous["item_key"] != data.item_key or int(previous["quantity"]) != data.quantity:
+                    raise HTTPException(409, "Purchase request_id was already used for a different purchase")
+                if not previous["response_json"]:
+                    raise HTTPException(409, "Purchase request is still processing; refresh the store")
+                import json
+                response = json.loads(previous["response_json"])
+                response["duplicate"] = True
+                return response
         db.execute(text("""INSERT INTO v73_gang_economy
             (gang_id,cash,diamonds,influence,updated_at)
             VALUES(:gang,0,0,0,:now) ON CONFLICT(gang_id) DO NOTHING"""),
@@ -234,9 +263,16 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
                      "now": int(time.time())})
         log(db, gang["gang_id"], account.id, "purchase", data.item_key, data.quantity,
             "شراء من متجر العصابة")
+        response = {"success": True, "item_key": data.item_key, "quantity": data.quantity,
+            "charged": cost, "destination": "vault", "duplicate": False}
+        if request_id:
+            import json
+            db.execute(text("""UPDATE v81_purchase_requests SET response_json=:response
+                WHERE gang_id=:gang AND actor_id=:actor AND request_id=:request"""),
+                {"response": json.dumps(response, ensure_ascii=False, separators=(",", ":")),
+                 "gang": gang["gang_id"], "actor": account.id, "request": request_id})
         db.commit()
-        return {"success": True, "item_key": data.item_key, "quantity": data.quantity,
-            "charged": cost, "destination": "vault"}
+        return response
 
     @app.post("/v81/gangs/storage/transfer")
     def v81_transfer(data: TransferIn, account=Depends(current_account), db=Depends(db_dep)):
