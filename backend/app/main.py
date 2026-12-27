@@ -2891,6 +2891,9 @@ def _chat_row_value(row, key: str):
 async def send_chat_message(data: ChatIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
     channel_aliases = {"admin": "staff", "trade": "buy_sell"}
     channel = channel_aliases.get(data.channel, data.channel)
+    message = message
+    if not message:
+        raise HTTPException(400, "Message cannot be empty")
     allowed_channels = {"general", "faction", "gang", "nearby", "buy_sell", "private", "staff", "emergency"}
     if channel not in allowed_channels: raise HTTPException(400, "Unknown chat channel")
     now = int(time.time())
@@ -2924,7 +2927,7 @@ async def send_chat_message(data: ChatIn, account: Account = Depends(current_acc
             remaining = 30 - int((datetime.now(timezone.utc) - previous_time).total_seconds())
             if remaining > 0:
                 raise HTTPException(429, "Trade chat cooldown: wait " + str(remaining) + " seconds")
-    row = ChatMessage(sender_account_id=account.id, recipient_account_id=data.recipient_account_id, channel=channel, message=data.message.strip())
+    row = ChatMessage(sender_account_id=account.id, recipient_account_id=data.recipient_account_id, channel=channel, message=message)
     db.add(row); db.commit(); db.refresh(row)
     profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
     faction_id = _chat_faction_key(membership.faction_id) if membership else "civilian"
@@ -2936,7 +2939,7 @@ async def send_chat_message(data: ChatIn, account: Account = Depends(current_acc
         "faction_id":faction_id,"faction_tag":faction_tag,"faction_color":faction_color,
         "rank":int(membership.rank) if membership else 0,"is_admin":_chat_is_staff(account, db),
         "gang_name":str(gang["gang_name"]) if gang else "",
-        "message":data.message.strip(),"server_time_ms":int(time.time()*1000)
+        "message":message,"server_time_ms":int(time.time()*1000)
     }
     active_session = live_world.by_account.get(account.id)
     if active_session:
