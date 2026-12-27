@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import time
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -18,6 +19,7 @@ from sqlalchemy.exc import IntegrityError
 class DriverRevokeIn(BaseModel):
     vehicle_id: int = Field(gt=0)
     reason: str = Field(min_length=8, max_length=180)
+    request_id: str | None = Field(default=None, min_length=32, max_length=64)
 
 
 def _one(db, sql, **params):
@@ -231,9 +233,49 @@ def register_v83_gang_vehicle_driving(app, engine, current_account, db_dep):
             ON v83_gang_driver_leases(vehicle_id) WHERE status='active'"""))
         conn.execute(text("""CREATE INDEX IF NOT EXISTS ix_v83_driver_account
             ON v83_gang_driver_leases(driver_id,status,expires_at)"""))
+        conn.execute(text("""CREATE TABLE IF NOT EXISTS v83_driver_revoke_requests (
+            actor_id INTEGER NOT NULL, request_id VARCHAR(64) NOT NULL,
+            payload_hash VARCHAR(64) NOT NULL, response_json TEXT,
+            created_at INTEGER NOT NULL, PRIMARY KEY(actor_id,request_id))"""))
+
+    def begin_revoke_request(db, actor_id, request_id, payload):
+        key = (request_id or "").strip().lower()
+        if not key:
+            return None
+        if len(key) not in (32,64) or any(ch not in "0123456789abcdef" for ch in key):
+            raise HTTPException(422, "Invalid revoke request_id")
+        canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+        inserted = db.execute(text("""INSERT INTO v83_driver_revoke_requests
+            (actor_id,request_id,payload_hash,created_at)
+            VALUES(:actor,:request,:digest,:now)
+            ON CONFLICT(actor_id,request_id) DO NOTHING RETURNING request_id"""),
+            {"actor":actor_id,"request":key,"digest":digest,"now":int(time.time())}).first()
+        if inserted:
+            return key
+        previous = _one(db, """SELECT payload_hash,response_json FROM v83_driver_revoke_requests
+            WHERE actor_id=:actor AND request_id=:request""",actor=actor_id,request=key)
+        if not previous or previous["payload_hash"] != digest:
+            raise HTTPException(409, "Revoke request_id was already used for different data")
+        if not previous["response_json"]:
+            raise HTTPException(409, "Revoke request is still processing; refresh and retry")
+        response = json.loads(previous["response_json"])
+        response["duplicate"] = True
+        return response
+
+    def finish_revoke_request(db, actor_id, request_id, response):
+        if request_id:
+            db.execute(text("""UPDATE v83_driver_revoke_requests SET response_json=:response
+                WHERE actor_id=:actor AND request_id=:request"""),
+                {"response":json.dumps(response,ensure_ascii=False,separators=(",",":")),
+                 "actor":actor_id,"request":request_id})
 
     @app.post("/v83/gangs/fleet/driver/revoke")
     def v83_revoke_driver(data: DriverRevokeIn, account=Depends(current_account), db=Depends(db_dep)):
+        request = begin_revoke_request(db, account.id, data.request_id,
+            {"vehicle_id":data.vehicle_id,"reason":data.reason.strip()})
+        if isinstance(request, dict):
+            return request
         now = int(time.time())
         lock_suffix = " FOR UPDATE OF v,f" if db.get_bind().dialect.name == "postgresql" else ""
         row = db.execute(text("""SELECT v.*,f.gang_id FROM owned_vehicles v
@@ -269,9 +311,11 @@ def register_v83_gang_vehicle_driving(app, engine, current_account, db_dep):
             VALUES(:gang,:actor,:target,'fleet_driver_revoked',:item,1,'fleet','garage',:reason,:now)"""),
             {"gang":lease["gang_id"],"actor":account.id,"target":lease["driver_id"],
              "item":"vehicle:"+str(data.vehicle_id),"reason":data.reason,"now":now})
+        response = {"success":True,"vehicle_id":data.vehicle_id,"driver_id":lease["driver_id"],
+            "status":"revoked","vehicle_stored":True,"duplicate":False}
+        finish_revoke_request(db, account.id, request, response)
         db.commit()
-        return {"success":True,"vehicle_id":data.vehicle_id,"driver_id":lease["driver_id"],
-            "status":"revoked","vehicle_stored":True}
+        return response
 
     @app.get("/v83/gangs/fleet/driver/active")
     def v83_active_driver(vehicle_id: int, account=Depends(current_account), db=Depends(db_dep)):
