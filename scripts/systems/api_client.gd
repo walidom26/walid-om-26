@@ -50,6 +50,7 @@ var _pending_v79_treasury_reason := ""
 var _pending_v81_purchase_request_id := ""
 var _pending_v81_purchase_item_key := ""
 var _pending_v81_purchase_quantity := 0
+var _pending_v81_asset_requests: Dictionary = {}
 
 func has_authenticated_session() -> bool:
     return not access_token.strip_edges().is_empty()
@@ -1069,6 +1070,8 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
         _pending_v81_purchase_request_id = ""
         _pending_v81_purchase_item_key = ""
         _pending_v81_purchase_quantity = 0
+    if success and _pending_operation in ["v81_storage_transfer", "v81_storage_issue", "v81_storage_return", "v81_storage_reclaim"]:
+        _pending_v81_asset_requests.erase(_pending_operation)
     if success and _pending_operation == "profile":
         current_account_id = int(payload.get("account_id", 0))
     if success and _pending_operation in ["login", "register"] and payload.has("access_token"):
@@ -2071,6 +2074,22 @@ func resign_from_faction(reason: String) -> Error:
 func fetch_auction_list() -> Error:
     return _send("auction_list", "/auction/listings", HTTPClient.METHOD_GET, {}, true)
 
+func _send_v81_asset_request(operation: String, route: String, payload: Dictionary) -> Error:
+    var signature := JSON.stringify(payload)
+    var pending: Dictionary = _pending_v81_asset_requests.get(operation, {})
+    if pending.is_empty():
+        pending = {
+            "request_id": Crypto.new().generate_random_bytes(16).hex_encode(),
+            "signature": signature
+        }
+        _pending_v81_asset_requests[operation] = pending
+    elif str(pending.get("signature", "")) != signature:
+        return ERR_BUSY
+    var body := payload.duplicate(true)
+    body["request_id"] = str(pending["request_id"])
+    return _send(operation, route, HTTPClient.METHOD_POST, body, true)
+
+
 # V81 gang assets, location-aware storage custody and contributed fleet.
 func fetch_v81_gang_assets() -> Error:
     return _send("v81_assets", "/v81/gangs/assets", HTTPClient.METHOD_GET, {}, true)
@@ -2083,20 +2102,21 @@ func transfer_v81_storage(item_key: String, quantity: int, source: String, desti
         return ERR_INVALID_PARAMETER
     if not ["vault","armory","garage","field_depot"].has(source) or not ["vault","armory","garage","field_depot"].has(destination):
         return ERR_INVALID_PARAMETER
-    return _send("v81_storage_transfer", "/v81/gangs/storage/transfer", HTTPClient.METHOD_POST,
-        {"item_key":item_key,"quantity":quantity,"source":source,"destination":destination,"reason":reason.strip_edges()}, true)
+    return _send_v81_asset_request("v81_storage_transfer", "/v81/gangs/storage/transfer",
+        {"item_key":item_key.strip_edges(),"quantity":quantity,"source":source,"destination":destination,"reason":reason.strip_edges()})
 
 func issue_v81_storage(item_key: String, quantity: int, account_id: int, location: String, reason: String) -> Error:
     if item_key.strip_edges().is_empty() or quantity < 1 or quantity > 100 or account_id <= 0 or reason.strip_edges().length() < 8:
         return ERR_INVALID_PARAMETER
-    return _send("v81_storage_issue", "/v81/gangs/storage/issue", HTTPClient.METHOD_POST,
-        {"item_key":item_key,"quantity":quantity,"account_id":account_id,"location":location,"reason":reason.strip_edges()}, true)
+    if not ["vault","armory","garage","field_depot"].has(location): return ERR_INVALID_PARAMETER
+    return _send_v81_asset_request("v81_storage_issue", "/v81/gangs/storage/issue",
+        {"item_key":item_key.strip_edges(),"quantity":quantity,"account_id":account_id,"location":location,"reason":reason.strip_edges()})
 
 func return_v81_storage(item_key: String, quantity: int, reason: String) -> Error:
     if item_key.strip_edges().is_empty() or quantity < 1 or quantity > 100 or reason.strip_edges().length() < 8:
         return ERR_INVALID_PARAMETER
-    return _send("v81_storage_return", "/v81/gangs/storage/return", HTTPClient.METHOD_POST,
-        {"item_key":item_key,"quantity":quantity,"reason":reason.strip_edges()}, true)
+    return _send_v81_asset_request("v81_storage_return", "/v81/gangs/storage/return",
+        {"item_key":item_key.strip_edges(),"quantity":quantity,"reason":reason.strip_edges()})
 
 func register_v81_fleet_vehicle(vehicle_id: int, note: String = "") -> Error:
     if vehicle_id <= 0: return ERR_INVALID_PARAMETER
@@ -2117,8 +2137,8 @@ func withdraw_v81_fleet_vehicle(vehicle_id: int, reason: String) -> Error:
 func reclaim_v81_storage(item_key: String, quantity: int, account_id: int, reason: String) -> Error:
     if item_key.strip_edges().is_empty() or quantity < 1 or quantity > 100 or account_id <= 0 or reason.strip_edges().length() < 8:
         return ERR_INVALID_PARAMETER
-    return _send("v81_storage_reclaim", "/v81/gangs/storage/reclaim", HTTPClient.METHOD_POST,
-        {"item_key":item_key,"quantity":quantity,"account_id":account_id,"reason":reason.strip_edges()}, true)
+    return _send_v81_asset_request("v81_storage_reclaim", "/v81/gangs/storage/reclaim",
+        {"item_key":item_key.strip_edges(),"quantity":quantity,"account_id":account_id,"reason":reason.strip_edges()})
 
 
 # V82 gang fleet access grants and dispatch reservations.
