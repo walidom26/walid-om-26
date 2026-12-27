@@ -224,6 +224,27 @@ def test_removed_member_cannot_continue_delegated_drive():
         row=db.get(OwnedVehicle,vehicle_id)
         assert row.stored is True and row.lease_token is None
 
+def test_member_removal_secures_active_booking_when_legacy_lease_row_is_missing():
+    owner_id,owner,driver_id,driver,vehicle_id,booking_id=setup()
+    spawned=client.post(f"/vehicles/{vehicle_id}/spawn",headers=driver,json={})
+    assert spawned.status_code==200,spawned.text
+    with SessionLocal() as db:
+        db.execute(text("DELETE FROM v83_gang_driver_leases WHERE booking_id=:booking"),
+            {"booking":booking_id})
+        db.commit()
+    removed=client.post("/v80/gangs/members/remove",headers=owner,json={
+        "account_id":driver_id,"reason":"إنهاء عضوية سائق لديه حجز قديم"})
+    assert removed.status_code==200,removed.text
+    with SessionLocal() as db:
+        vehicle=db.get(OwnedVehicle,vehicle_id)
+        booking=db.execute(text("SELECT status FROM v82_gang_fleet_bookings WHERE id=:id"),
+            {"id":booking_id}).mappings().one()
+        assert vehicle.owner_account_id==owner_id
+        assert vehicle.stored is True and vehicle.locked is True
+        assert vehicle.lease_token is None and vehicle.lease_until==0
+        assert booking["status"]=="revoked"
+
+
 def test_gang_member_removal_revokes_active_delegated_vehicle_lease():
     owner_id,owner,driver_id,driver,vehicle_id,booking_id=setup()
     spawned=client.post(f"/vehicles/{vehicle_id}/spawn",headers=driver,json={})
