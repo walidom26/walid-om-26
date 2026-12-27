@@ -51,26 +51,40 @@ def test_owner_consent_and_active_member_required():
     assert client.post("/v82/gangs/fleet/access/grant",headers=driver,
         json={"vehicle_id":vehicle_id,"account_id":outsider_id}).status_code == 403
     assert grant(owner,outsider_id,vehicle_id).status_code == 404
-    approved = grant(owner,driver_id,vehicle_id)
+    grant_payload = {"vehicle_id":vehicle_id,"account_id":driver_id,
+        "note":"تصريح قيادة تجريبي","request_id":"a"*32}
+    approved = client.post("/v82/gangs/fleet/access/grant",headers=owner,json=grant_payload)
     assert approved.status_code == 200, approved.text
     assert approved.json()["vehicle_operation_enabled"] is False
+    grant_retry = client.post("/v82/gangs/fleet/access/grant",headers=owner,json=grant_payload)
+    assert grant_retry.status_code == 200 and grant_retry.json()["duplicate"] is True
+    grant_mismatch = client.post("/v82/gangs/fleet/access/grant",headers=owner,
+        json=dict(grant_payload,note="ملاحظة مختلفة"))
+    assert grant_mismatch.status_code == 409
 
 def test_exclusive_booking_handover_and_release():
     _,owner,driver_id,driver,_,_,vehicle_id = setup_gang()
     approved = grant(owner,driver_id,vehicle_id); assert approved.status_code == 200, approved.text
-    booked = client.post("/v82/gangs/fleet/book",headers=driver,json={"vehicle_id":vehicle_id})
+    book_payload = {"vehicle_id":vehicle_id,"request_id":"b"*32}
+    booked = client.post("/v82/gangs/fleet/book",headers=driver,json=book_payload)
     assert booked.status_code == 200, booked.text
     booking_id = booked.json()["booking_id"]
+    book_retry = client.post("/v82/gangs/fleet/book",headers=driver,json=book_payload)
+    assert book_retry.status_code == 200 and book_retry.json()["duplicate"] is True
     assert client.post("/v82/gangs/fleet/book",headers=driver,json={"vehicle_id":vehicle_id}).status_code == 409
     assert client.post("/v82/gangs/fleet/handover-confirm",headers=driver,
         json={"booking_id":booking_id}).status_code == 403
-    confirmed = client.post("/v82/gangs/fleet/handover-confirm",headers=owner,
-        json={"booking_id":booking_id,"reason":"تم تأكيد تسليم التصريح"})
+    handover_payload = {"booking_id":booking_id,"reason":"تم تأكيد تسليم التصريح","request_id":"c"*32}
+    confirmed = client.post("/v82/gangs/fleet/handover-confirm",headers=owner,json=handover_payload)
     assert confirmed.status_code == 200, confirmed.text
     assert confirmed.json()["status"] == "handover_confirmed"
-    released = client.post("/v82/gangs/fleet/release",headers=driver,
-        json={"booking_id":booking_id,"reason":"انتهاء فترة الاستخدام"})
+    handover_retry = client.post("/v82/gangs/fleet/handover-confirm",headers=owner,json=handover_payload)
+    assert handover_retry.status_code == 200 and handover_retry.json()["duplicate"] is True
+    release_payload = {"booking_id":booking_id,"reason":"انتهاء فترة الاستخدام","request_id":"d"*32}
+    released = client.post("/v82/gangs/fleet/release",headers=driver,json=release_payload)
     assert released.status_code == 200 and released.json()["status"] == "released"
+    release_retry = client.post("/v82/gangs/fleet/release",headers=driver,json=release_payload)
+    assert release_retry.status_code == 200 and release_retry.json()["duplicate"] is True
 
 def test_revocation_cancels_reservation_and_blocks_new_booking():
     _,owner,driver_id,driver,_,_,vehicle_id = setup_gang()
@@ -78,9 +92,11 @@ def test_revocation_cancels_reservation_and_blocks_new_booking():
     key_id = approved.json()["key_id"]
     booked = client.post("/v82/gangs/fleet/book",headers=driver,json={"vehicle_id":vehicle_id})
     assert booked.status_code == 200, booked.text
-    revoked = client.post("/v82/gangs/fleet/access/revoke",headers=owner,
-        json={"key_id":key_id,"reason":"انتهاء تصريح العضو المؤقت"})
+    revoke_payload = {"key_id":key_id,"reason":"انتهاء تصريح العضو المؤقت","request_id":"e"*32}
+    revoked = client.post("/v82/gangs/fleet/access/revoke",headers=owner,json=revoke_payload)
     assert revoked.status_code == 200, revoked.text
+    revoke_retry = client.post("/v82/gangs/fleet/access/revoke",headers=owner,json=revoke_payload)
+    assert revoke_retry.status_code == 200 and revoke_retry.json()["duplicate"] is True
     assert client.post("/v82/gangs/fleet/book",headers=driver,json={"vehicle_id":vehicle_id}).status_code == 403
     state = client.get("/v82/gangs/fleet/access",headers=owner).json()
     assert not [x for x in state["bookings"] if x["status"] in ("reserved","handover_confirmed")]
