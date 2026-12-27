@@ -190,6 +190,21 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
             raise HTTPException(404, "Active gang member not found")
         return int(row["account_id"])
 
+    def known_custody_target(db, gang_id, account_id, server_id):
+        # Reclaim must also work after a member is removed from the gang.
+        # Their outstanding custody remains gang property and must not become
+        # permanently stranded; retain strict gang/server identity checks.
+        row = one(db, """SELECT m.account_id FROM v24_gang_members m
+            JOIN accounts target_account ON target_account.id=m.account_id
+            JOIN v24_gangs target_gang ON target_gang.id=m.gang_id
+            JOIN accounts gang_owner ON gang_owner.id=target_gang.owner_account_id
+            WHERE m.gang_id=:gang AND m.account_id=:target
+              AND target_account.server_id=:server AND gang_owner.server_id=:server""",
+            gang=gang_id, target=account_id, server=server_id)
+        if not row:
+            raise HTTPException(404, "Custody holder not found in this gang and server")
+        return int(row["account_id"])
+
     def log(db, gang_id, actor_id, action, item_key, quantity, reason,
             target_id=None, source="", destination=""):
         db.execute(text("""INSERT INTO v81_asset_movements
@@ -413,7 +428,7 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
             return request
         if data.item_key not in STORE:
             raise HTTPException(404, "Unknown gang asset type")
-        active_target(db, gang["gang_id"], data.account_id, account.server_id)
+        known_custody_target(db, gang["gang_id"], data.account_id, account.server_id)
         row = one(db, """SELECT quantity FROM v81_storage_custody
             WHERE gang_id=:gang AND account_id=:target AND item_key=:item""",
             gang=gang["gang_id"], target=data.account_id, item=data.item_key)
