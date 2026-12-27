@@ -78,36 +78,33 @@ def test_phone_messages_cannot_cross_servers():
 
 
 def test_phone_history_and_read_are_hidden_after_sender_moves_servers():
-    client, _, sender_id, sender_headers, local_id, _ = _setup_accounts()
+    client, _, sender_id, sender_headers, _, _ = _setup_accounts()
+    reader_id, reader_headers = _register(client, f"v87-phone-reader-{uuid4().hex[:8]}@example.test")
+    with SessionLocal() as db:
+        db.add(Friendship(requester_id=sender_id, addressee_id=reader_id, status="accepted"))
+        db.commit()
+
     sent = client.post("/phone/messages", headers=sender_headers, json={
-        "recipient_account_id": local_id,
+        "recipient_account_id": reader_id,
         "message": "server-boundary regression",
     })
     assert sent.status_code == 200, sent.text
     message_id = sent.json()["message_id"]
-    local_token, local_headers = _register(client, f"v87-local-reader-{uuid4().hex[:8]}@example.test")
+
+    # Move the sender after delivery. The recipient must no longer see or mark
+    # the old cross-server conversation as read.
     with SessionLocal() as db:
-        # Use the original accepted friend recipient's own session for inbox checks.
-        recipient = db.get(Account, local_id)
-        recipient_token = None
         sender = db.get(Account, sender_id)
+        assert sender is not None
         sender.server_id = "elite"
         db.commit()
-    # Authenticate as the original recipient by creating a token from the app's test auth flow.
-    # Register a separate recipient account and move the persisted message to that account.
-    with SessionLocal() as db:
-        db.query(PhoneMessage).filter(PhoneMessage.id == message_id).update({"recipient_id": local_token})
-        db.add(Friendship(requester_id=local_token, addressee_id=sender_id, status="accepted"))
-        db.commit()
-    with SessionLocal() as db:
-        db.get(Account, local_token).server_id = "main"
-        db.commit()
-    # Sender is now on another server; old private messages must not be visible or markable.
-    inbox = client.get("/phone/messages", headers=local_headers)
-    assert inbox.status_code == 200 and all(row["id"] != message_id for row in inbox.json())
-    read = client.post(f"/phone/messages/{message_id}/read", headers=local_headers)
-    assert read.status_code == 404, read.text
 
+    inbox = client.get("/phone/messages", headers=reader_headers)
+    assert inbox.status_code == 200, inbox.text
+    assert all(row["id"] != message_id for row in inbox.json())
+
+    read = client.post(f"/phone/messages/{message_id}/read", headers=reader_headers)
+    assert read.status_code == 404, read.text
 
 def test_friendship_cannot_be_removed_across_server_boundary():
     client, _, sender_id, sender_headers, local_id, _ = _setup_accounts()
