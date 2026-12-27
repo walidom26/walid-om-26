@@ -224,6 +224,9 @@ def test_fleet_contribution_is_owner_consented_and_withdrawal_is_safe():
     assert registered.json()["legal_owner_id"] == member_id
     registration_retry = client.post("/v81/gangs/fleet/register", headers=member, json=registration_payload)
     assert registration_retry.status_code == 200 and registration_retry.json()["duplicate"] is True
+    registration_key_mismatch = client.post("/v81/gangs/fleet/register", headers=member,
+        json={"vehicle_id":vehicle_id,"note":"ملاحظة مختلفة","request_id":"f"*32})
+    assert registration_key_mismatch.status_code == 409
 
     not_owner = client.post("/v81/gangs/fleet/register", headers=leader,
         json={"vehicle_id": vehicle_id, "note": "محاولة تسجيل مركبة عضو آخر"})
@@ -238,6 +241,10 @@ def test_fleet_contribution_is_owner_consented_and_withdrawal_is_safe():
     assert maintenance.status_code == 200
     maintenance_retry = client.post("/v81/gangs/fleet/status", headers=leader, json=maintenance_payload)
     assert maintenance_retry.status_code == 200 and maintenance_retry.json()["duplicate"] is True
+    status_key_mismatch = client.post("/v81/gangs/fleet/status", headers=leader,
+        json={"vehicle_id":vehicle_id,"status":"available","reason":"إعادة استخدام مفتاح الحالة",
+              "request_id":"1"*32})
+    assert status_key_mismatch.status_code == 409
     available = client.post("/v81/gangs/fleet/status", headers=leader,
         json={"vehicle_id": vehicle_id, "status": "available",
               "reason": "اعتماد المركبة بعد الصيانة", "request_id": "2"*32})
@@ -271,6 +278,9 @@ def test_fleet_contribution_is_owner_consented_and_withdrawal_is_safe():
     assert withdrawn.status_code == 200
     withdrawal_retry = client.post("/v81/gangs/fleet/withdraw", headers=member, json=withdrawal_payload)
     assert withdrawal_retry.status_code == 200 and withdrawal_retry.json()["duplicate"] is True
+    withdrawal_key_mismatch = client.post("/v81/gangs/fleet/withdraw", headers=member,
+        json={"vehicle_id":vehicle_id,"reason":"سبب مختلف لإعادة استخدام المفتاح","request_id":"3"*32})
+    assert withdrawal_key_mismatch.status_code == 409
     fleet = client.get("/v81/gangs/assets", headers=leader).json()["fleet"]
     assert fleet == []
 
