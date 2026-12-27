@@ -1278,7 +1278,16 @@ func _add_city_asset(relative_path: String, position: Vector3, yaw: float = 0.0,
 		(collision_object as CollisionObject3D).collision_mask = 0
 	# Imported building meshes keep their own appearance; the city root supplies
 	# a simple authoritative static blocker so vehicles and pedestrians cannot pass through.
-	if relative_path.begins_with("external/cc0_buildings/") or relative_path.begins_with("external/cc0_mint/buildings/") or relative_path.begins_with("user_pack/new_city_bundle/buildings/"):
+	var is_building_asset := (
+		relative_path.begins_with("external/cc0_buildings/")
+		or relative_path.begins_with("external/cc0_mint/buildings/")
+		or relative_path.begins_with("external/mint_vehicle_towers/glass_towers_and_premium_buildings/")
+		or relative_path.begins_with("user_pack/new_city_bundle/buildings/")
+	)
+	if is_building_asset:
+		anchor.set_meta("asset_license", "CC0-1.0")
+		anchor.set_meta("asset_quality_tier", "premium_realistic_architecture")
+		anchor.add_to_group("wise_city_premium_architecture")
 		var blocker := StaticBody3D.new()
 		blocker.name = "CityBuildingCollision"
 		var blocker_shape := CollisionShape3D.new()
@@ -1288,7 +1297,7 @@ func _add_city_asset(relative_path: String, position: Vector3, yaw: float = 0.0,
 		blocker_shape.position = Vector3(0.0, bounds.size.y * 0.5, 0.0)
 		blocker.add_child(blocker_shape)
 		anchor.add_child(blocker)
-	if relative_path.begins_with("external/cc0_buildings/") or relative_path.begins_with("user_pack/new_city_bundle/buildings/"):
+	if is_building_asset:
 		_building_count += 1
 	return anchor
 
