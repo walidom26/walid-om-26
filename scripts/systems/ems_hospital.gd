@@ -182,7 +182,7 @@ func _apply_job() -> void:
             _notice("أنت عضو في هيئة الإسعاف بالفعل. يتم تحميل رتبتك من الخادم.")
             ApiClient.fetch_faction_membership()
             return
-        var application_error: Error = ApiClient.apply_to_faction("ems","طلب انضمام إلى هيئة الإسعاف والمستشفى")
+        var application_error: Error = ApiClient.apply_to_faction("ems", false)
         if application_error != OK: _notice("تعذر إرسال طلب التوظيف: %s" % error_string(application_error))
         else: _notice("تم إرسال طلب الالتحاق إلى إدارة الفصيل للمراجعة عبر الخادم.")
         return
