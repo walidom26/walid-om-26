@@ -91,7 +91,7 @@ def register_v80_gang_membership(app, engine, current_account, db_dep, write_db_
         conn.execute(text("""CREATE UNIQUE INDEX IF NOT EXISTS uq_v80_pending_gang_invite
             ON v24_gang_invites(gang_id,invitee_id) WHERE status='pending'"""))
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_v80_gang_actions ON v80_gang_member_actions(gang_id,created_at,id)"))
-        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_v80_gang_warnings ON v80_gang_member_warnings(gang_id,target_id,membership_generation,status,id)"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_v80_gang_warnings_generation ON v80_gang_member_warnings(gang_id,target_id,membership_generation,status,id)"))
 
     def one(db, sql, **params):
         return db.execute(text(sql), params).mappings().first()
