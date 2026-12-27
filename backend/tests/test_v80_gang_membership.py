@@ -466,3 +466,35 @@ def test_cross_server_member_cannot_be_managed_or_listed():
     assert rank.status_code == 404
     assert warning.status_code == 404
     assert removal.status_code == 404
+
+def test_warning_history_archives_old_membership_and_paginates():
+    _, _, leader_headers, member_id, member_headers = setup_gang()
+    issued = client.post("/v80/gangs/members/warnings", headers=leader_headers,
+        json={"account_id": member_id, "reason": "تكرار مخالفة تعليمات العصابة"})
+    assert issued.status_code == 200, issued.text
+
+    current = client.get("/v80/gangs/warnings?limit=10&offset=0", headers=leader_headers)
+    assert current.status_code == 200, current.text
+    assert current.json()["total"] == 1
+    warning = current.json()["warnings"][0]
+    assert warning["target_id"] == member_id
+    assert warning["belongs_to_current_membership"] is True
+    assert warning["effective_status"] == "active"
+
+    left = client.post("/v80/gangs/leave", headers=member_headers,
+        json={"reason": "مغادرة العصابة بطلب شخصي"})
+    assert left.status_code == 200, left.text
+
+    archived = client.get("/v80/gangs/warnings?limit=1&offset=0", headers=leader_headers)
+    assert archived.status_code == 200, archived.text
+    assert archived.json()["total"] == 1
+    assert len(archived.json()["warnings"]) == 1
+    warning = archived.json()["warnings"][0]
+    assert warning["belongs_to_current_membership"] is False
+    assert warning["effective_status"] == "archived"
+
+    invalid_page = client.get("/v80/gangs/warnings?limit=1000&offset=-5", headers=leader_headers)
+    assert invalid_page.status_code == 200
+    assert invalid_page.json()["limit"] == 100
+    assert invalid_page.json()["offset"] == 0
+
