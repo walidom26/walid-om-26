@@ -1070,7 +1070,7 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
         _pending_v81_purchase_request_id = ""
         _pending_v81_purchase_item_key = ""
         _pending_v81_purchase_quantity = 0
-    if success and _pending_operation in ["v81_storage_transfer", "v81_storage_issue", "v81_storage_return", "v81_storage_reclaim"]:
+    if success and _pending_operation in ["v81_storage_transfer", "v81_storage_issue", "v81_storage_return", "v81_storage_reclaim", "v81_fleet_register", "v81_fleet_status", "v81_fleet_withdraw"]:
         _pending_v81_asset_requests.erase(_pending_operation)
     if success and _pending_operation == "profile":
         current_account_id = int(payload.get("account_id", 0))
@@ -2120,19 +2120,19 @@ func return_v81_storage(item_key: String, quantity: int, reason: String) -> Erro
 
 func register_v81_fleet_vehicle(vehicle_id: int, note: String = "") -> Error:
     if vehicle_id <= 0: return ERR_INVALID_PARAMETER
-    return _send("v81_fleet_register", "/v81/gangs/fleet/register", HTTPClient.METHOD_POST,
-        {"vehicle_id":vehicle_id,"note":note}, true)
+    return _send_v81_asset_request("v81_fleet_register", "/v81/gangs/fleet/register",
+        {"vehicle_id":vehicle_id,"note":note.strip_edges()})
 
 func set_v81_fleet_status(vehicle_id: int, status: String, reason: String) -> Error:
     if vehicle_id <= 0 or not ["available","maintenance"].has(status) or reason.strip_edges().length() < 8:
         return ERR_INVALID_PARAMETER
-    return _send("v81_fleet_status", "/v81/gangs/fleet/status", HTTPClient.METHOD_POST,
-        {"vehicle_id":vehicle_id,"status":status,"reason":reason.strip_edges()}, true)
+    return _send_v81_asset_request("v81_fleet_status", "/v81/gangs/fleet/status",
+        {"vehicle_id":vehicle_id,"status":status,"reason":reason.strip_edges()})
 
 func withdraw_v81_fleet_vehicle(vehicle_id: int, reason: String) -> Error:
     if vehicle_id <= 0 or reason.strip_edges().length() < 8: return ERR_INVALID_PARAMETER
-    return _send("v81_fleet_withdraw", "/v81/gangs/fleet/withdraw", HTTPClient.METHOD_POST,
-        {"vehicle_id":vehicle_id,"reason":reason.strip_edges()}, true)
+    return _send_v81_asset_request("v81_fleet_withdraw", "/v81/gangs/fleet/withdraw",
+        {"vehicle_id":vehicle_id,"reason":reason.strip_edges()})
 
 func reclaim_v81_storage(item_key: String, quantity: int, account_id: int, reason: String) -> Error:
     if item_key.strip_edges().is_empty() or quantity < 1 or quantity > 100 or account_id <= 0 or reason.strip_edges().length() < 8:
