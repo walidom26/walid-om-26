@@ -472,8 +472,10 @@ def register_v81_gang_assets(app, engine, current_account, db_dep, write_db_dep=
             {"vehicle_id":data.vehicle_id,"note":data.note.strip()})
         if isinstance(request, dict):
             return request
+        vehicle_lock = " FOR UPDATE" if db.get_bind().dialect.name == "postgresql" else ""
         vehicle = one(db, """SELECT id,owner_account_id,model_id,display_name,plate,stored,
-            lease_token,lease_until FROM owned_vehicles WHERE id=:vehicle""", vehicle=data.vehicle_id)
+            lease_token,lease_until FROM owned_vehicles WHERE id=:vehicle""" + vehicle_lock,
+            vehicle=data.vehicle_id)
         if not vehicle or int(vehicle["owner_account_id"]) != int(account.id):
             raise HTTPException(404, "Only the registered vehicle owner can contribute it")
         if not one(db, "SELECT account_id FROM v24_gang_members WHERE account_id=:actor AND gang_id=:gang AND active=1",
