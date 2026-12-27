@@ -58,7 +58,7 @@ def test_zero_cost_service_returns_without_charging():
     assert source.count("if cost<=0:") == 1
     assert source.count("if cost <= 0:") == 1
     assert source.count('"cost":0') == 2
-    assert source.count("finish_vehicle_action_request(") == 2
+    assert source.count("finish_vehicle_action_request(") == 3  # two zero-cost exits plus paid success
     assert source.count("db.add(WalletTransaction") == 1
     assert source.index('if cost<=0:') < source.index("db.add(WalletTransaction")
     assert source.index('if cost <= 0:') < source.index("db.add(WalletTransaction")
