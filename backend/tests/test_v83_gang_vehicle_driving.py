@@ -224,6 +224,48 @@ def test_removed_member_cannot_continue_delegated_drive():
         row=db.get(OwnedVehicle,vehicle_id)
         assert row.stored is True and row.lease_token is None
 
+def test_gang_member_removal_revokes_active_delegated_vehicle_lease():
+    owner_id,owner,driver_id,driver,vehicle_id,booking_id=setup()
+    spawned=client.post(f"/vehicles/{vehicle_id}/spawn",headers=driver,json={})
+    assert spawned.status_code==200,spawned.text
+    removed=client.post("/v80/gangs/members/remove",headers=owner,json={
+        "account_id":driver_id,"reason":"إزالة السائق بعد مخالفة قواعد العصابة"})
+    assert removed.status_code==200,removed.text
+    assert removed.json()["revoked_driver_leases"]==1
+    denied=client.post(f"/vehicles/{vehicle_id}/state",headers=driver,json={
+        "lease_token":spawned.json()["lease_token"],"x":2.0,"y":0.5,"z":1.0,"speed":0})
+    assert denied.status_code==409
+    with SessionLocal() as db:
+        vehicle=db.get(OwnedVehicle,vehicle_id)
+        lease=db.execute(text("SELECT status FROM v83_gang_driver_leases WHERE booking_id=:booking"),
+            {"booking":booking_id}).mappings().one()
+        booking=db.execute(text("SELECT status FROM v82_gang_fleet_bookings WHERE id=:booking"),
+            {"booking":booking_id}).mappings().one()
+        assert vehicle.owner_account_id==owner_id
+        assert vehicle.stored is True and vehicle.locked is True and vehicle.lease_token is None
+        assert lease["status"]=="revoked" and booking["status"]=="revoked"
+
+
+def test_gang_member_voluntary_leave_revokes_active_delegated_vehicle_lease():
+    owner_id,owner,driver_id,driver,vehicle_id,booking_id=setup()
+    spawned=client.post(f"/vehicles/{vehicle_id}/spawn",headers=driver,json={})
+    assert spawned.status_code==200,spawned.text
+    left=client.post("/v80/gangs/leave",headers=driver,json={
+        "reason":"مغادرة العصابة بطلب شخصي من السائق"})
+    assert left.status_code==200,left.text
+    assert left.json()["revoked_driver_leases"]==1
+    denied=client.post(f"/vehicles/{vehicle_id}/state",headers=driver,json={
+        "lease_token":spawned.json()["lease_token"],"x":2.0,"y":0.5,"z":1.0,"speed":0})
+    assert denied.status_code==409
+    with SessionLocal() as db:
+        vehicle=db.get(OwnedVehicle,vehicle_id)
+        lease=db.execute(text("SELECT status FROM v83_gang_driver_leases WHERE booking_id=:booking"),
+            {"booking":booking_id}).mappings().one()
+        assert vehicle.owner_account_id==owner_id
+        assert vehicle.stored is True and vehicle.locked is True and vehicle.lease_token is None
+        assert lease["status"]=="revoked"
+
+
 def test_owner_cannot_be_displaced_and_legal_title_never_changes():
     owner_id,owner,_,driver,vehicle_id,_=setup()
     owner_spawn=client.post(f"/vehicles/{vehicle_id}/spawn",headers=owner,json={})
