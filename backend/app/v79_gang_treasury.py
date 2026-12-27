@@ -18,7 +18,8 @@ class TreasuryDecisionIn(BaseModel):
     request_id: int = Field(gt=0)
 
 
-def register_v79_gang_treasury(app, engine, current_account, db_dep):
+def register_v79_gang_treasury(app, engine, current_account, db_dep, write_db_dep=None):
+    write_db_dep = write_db_dep or db_dep
     id_column = "BIGSERIAL PRIMARY KEY" if engine.dialect.name == "postgresql" else "INTEGER PRIMARY KEY AUTOINCREMENT"
     with engine.begin() as conn:
         conn.execute(text(f"""CREATE TABLE IF NOT EXISTS v79_gang_treasury_requests (
@@ -68,7 +69,7 @@ def register_v79_gang_treasury(app, engine, current_account, db_dep):
 
     @app.post("/v79/gangs/treasury/requests")
     def v79_create_treasury_request(data: TreasuryRequestIn,
-            account=Depends(current_account), db=Depends(db_dep)):
+            account=Depends(current_account), db=Depends(write_db_dep)):
         gang = member(db, account.id)
         reason = data.reason.strip()
         if len(reason) < 8:
@@ -129,7 +130,7 @@ def register_v79_gang_treasury(app, engine, current_account, db_dep):
 
     @app.post("/v79/gangs/treasury/approve")
     def v79_approve_treasury_request(data: TreasuryDecisionIn,
-            account=Depends(current_account), db=Depends(db_dep)):
+            account=Depends(current_account), db=Depends(write_db_dep)):
         gang = member(db, account.id)
         approver(gang)
         request = one(db, """SELECT * FROM v79_gang_treasury_requests
@@ -200,7 +201,7 @@ def register_v79_gang_treasury(app, engine, current_account, db_dep):
 
     @app.post("/v79/gangs/treasury/reject")
     def v79_reject_treasury_request(data: TreasuryDecisionIn,
-            account=Depends(current_account), db=Depends(db_dep)):
+            account=Depends(current_account), db=Depends(write_db_dep)):
         gang = member(db, account.id)
         approver(gang)
         request = one(db, """SELECT * FROM v79_gang_treasury_requests
@@ -225,7 +226,7 @@ def register_v79_gang_treasury(app, engine, current_account, db_dep):
 
     @app.post("/v79/gangs/treasury/cancel")
     def v79_cancel_treasury_request(data: TreasuryDecisionIn,
-            account=Depends(current_account), db=Depends(db_dep)):
+            account=Depends(current_account), db=Depends(write_db_dep)):
         gang = member(db, account.id)
         changed = db.execute(text("""UPDATE v79_gang_treasury_requests
             SET status='cancelled',decided_by=:actor,decided_at=:now
