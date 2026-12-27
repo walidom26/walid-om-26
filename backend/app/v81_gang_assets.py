@@ -62,12 +62,14 @@ class FleetRegisterIn(BaseModel):
     vehicle_id: int = Field(gt=0)
     note: str = Field(default="", max_length=180)
 
+    request_id: str | None = Field(default=None, min_length=32, max_length=64)
 
 class FleetStatusIn(BaseModel):
     vehicle_id: int = Field(gt=0)
     status: str = Field(pattern="^(available|maintenance)$")
     reason: str = Field(min_length=8, max_length=180)
 
+    request_id: str | None = Field(default=None, min_length=32, max_length=64)
 
 class FleetWithdrawIn(BaseModel):
     vehicle_id: int = Field(gt=0)
@@ -449,6 +451,10 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
     @app.post("/v81/gangs/fleet/register")
     def v81_fleet_register(data: FleetRegisterIn, account=Depends(current_account), db=Depends(db_dep)):
         gang = gang_for(db, account.id, account.server_id)
+        request = begin_asset_request(db, gang["gang_id"], account.id, data.request_id, "fleet_register",
+            {"vehicle_id":data.vehicle_id,"note":data.note.strip()})
+        if isinstance(request, dict):
+            return request
         vehicle = one(db, """SELECT id,owner_account_id,model_id,display_name,plate,stored,
             lease_token,lease_until FROM owned_vehicles WHERE id=:vehicle""", vehicle=data.vehicle_id)
         if not vehicle or int(vehicle["owner_account_id"]) != int(account.id):
@@ -470,15 +476,21 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
             raise HTTPException(409, "Vehicle is already registered in a gang fleet")
         log(db, gang["gang_id"], account.id, "fleet_contribution", "vehicle:" + str(data.vehicle_id),
             1, data.note or "إضافة مركبة إلى أسطول العصابة")
-        db.commit()
-        return {"success": True, "fleet_asset_id": int(created), "vehicle_id": data.vehicle_id,
+        response = {"success": True, "fleet_asset_id": int(created), "vehicle_id": data.vehicle_id,
             "status": "available", "legal_owner_id": account.id,
-            "ownership_note": "Vehicle legal ownership remains with its contributor"}
+            "ownership_note": "Vehicle legal ownership remains with its contributor", "duplicate": False}
+        finish_asset_request(db, gang["gang_id"], account.id, request, response)
+        db.commit()
+        return response
 
     @app.post("/v81/gangs/fleet/status")
     def v81_fleet_status(data: FleetStatusIn, account=Depends(current_account), db=Depends(db_dep)):
         gang = gang_for(db, account.id, account.server_id)
         require_rank(gang, FLEET_MANAGEMENT_RANKS)
+        request = begin_asset_request(db, gang["gang_id"], account.id, data.request_id, "fleet_status",
+            {"vehicle_id":data.vehicle_id,"status":data.status,"reason":data.reason.strip()})
+        if isinstance(request, dict):
+            return request
         lock_suffix = " FOR UPDATE OF f,v" if db.get_bind().dialect.name == "postgresql" else ""
         row = one(db, """SELECT f.*,v.stored,v.lease_token,v.lease_until FROM v81_gang_fleet f
             JOIN owned_vehicles v ON v.id=f.vehicle_id
@@ -507,12 +519,18 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
             raise HTTPException(409, "Fleet status changed; refresh and retry")
         log(db, gang["gang_id"], account.id, "fleet_status", "vehicle:" + str(data.vehicle_id),
             1, data.reason, source=str(row["status"]), destination=data.status)
+        response = {"success": True, "vehicle_id": data.vehicle_id, "status": data.status, "duplicate": False}
+        finish_asset_request(db, gang["gang_id"], account.id, request, response)
         db.commit()
-        return {"success": True, "vehicle_id": data.vehicle_id, "status": data.status}
+        return response
 
     @app.post("/v81/gangs/fleet/withdraw")
     def v81_fleet_withdraw(data: FleetWithdrawIn, account=Depends(current_account), db=Depends(db_dep)):
         gang = gang_for(db, account.id, account.server_id)
+        request = begin_asset_request(db, gang["gang_id"], account.id, data.request_id, "fleet_withdraw",
+            {"vehicle_id":data.vehicle_id,"reason":data.reason.strip()})
+        if isinstance(request, dict):
+            return request
         lock_suffix = " FOR UPDATE OF f,v" if db.get_bind().dialect.name == "postgresql" else ""
         row = one(db, """SELECT f.*,v.owner_account_id,v.stored,v.lease_token,v.lease_until
             FROM v81_gang_fleet f JOIN owned_vehicles v ON v.id=f.vehicle_id
@@ -542,6 +560,8 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
             raise HTTPException(409, "Fleet withdrawal already processed; refresh and retry")
         log(db, gang["gang_id"], account.id, "fleet_withdrawal", "vehicle:" + str(data.vehicle_id),
             1, data.reason, source=str(row["status"]), destination="withdrawn")
+        response = {"success": True, "vehicle_id": data.vehicle_id, "status": "withdrawn",
+            "legal_owner_id": account.id, "duplicate": False}
+        finish_asset_request(db, gang["gang_id"], account.id, request, response)
         db.commit()
-        return {"success": True, "vehicle_id": data.vehicle_id, "status": "withdrawn",
-            "legal_owner_id": account.id}
+        return response
