@@ -141,6 +141,27 @@ def test_unauthorized_approval_insufficient_funds_and_cancel():
     assert found["status"] == "cancelled"
 
 
+def test_treasury_request_creation_is_idempotent_across_retries():
+    gang_id, _, _, member_id, member_headers = setup_gang()
+    request_key = "b" * 32
+    payload = {"amount": 12500, "reason": "شراء معدات صيانة للمقر", "request_key": request_key}
+    first = client.post("/v79/gangs/treasury/requests", headers=member_headers, json=payload)
+    assert first.status_code == 200, first.text
+    assert first.json()["duplicate"] is False
+    retry = client.post("/v79/gangs/treasury/requests", headers=member_headers, json=payload)
+    assert retry.status_code == 200, retry.text
+    assert retry.json()["duplicate"] is True
+    assert retry.json()["request_id"] == first.json()["request_id"]
+    mismatch = client.post("/v79/gangs/treasury/requests", headers=member_headers,
+        json={"amount": 13000, "reason": payload["reason"], "request_key": request_key})
+    assert mismatch.status_code == 409
+    with SessionLocal() as db:
+        count = db.execute(text("""SELECT COUNT(*) FROM v79_gang_treasury_requests
+            WHERE gang_id=:g AND requester_id=:a AND request_key=:k"""),
+            {"g": gang_id, "a": member_id, "k": request_key}).scalar_one()
+    assert int(count) == 1
+
+
 def test_request_reason_and_amount_are_validated():
     _, _, _, _, member_headers = setup_gang()
     bad_amount = client.post("/v79/gangs/treasury/requests", headers=member_headers,
