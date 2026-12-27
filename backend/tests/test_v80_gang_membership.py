@@ -298,7 +298,8 @@ def test_old_disciplinary_warnings_do_not_carry_into_rejoined_membership():
 
     roster = client.get("/v80/gangs/members", headers=leader_headers)
     assert roster.status_code == 200, roster.text
-    assert any(row["account_id"] == member_id for row in roster.json()["members"])
+    rejoined_row = next(row for row in roster.json()["members"] if row["account_id"] == member_id)
+    assert rejoined_row["active_warnings"] == 1
     with SessionLocal() as db:
         history = db.execute(text("""SELECT membership_generation,status
             FROM v80_gang_member_warnings
