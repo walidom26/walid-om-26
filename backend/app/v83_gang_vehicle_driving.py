@@ -280,7 +280,7 @@ def register_v83_gang_vehicle_driving(app, engine, current_account, db_dep, writ
         now = int(time.time())
         lock_suffix = " FOR UPDATE OF v,f" if db.get_bind().dialect.name == "postgresql" else ""
         row = db.execute(text("""SELECT v.*,f.gang_id FROM owned_vehicles v
-            JOIN v81_gang_fleet f ON f.vehicle_id=v.id AND f.withdrawn_at IS NULL
+            JOIN v81_gang_fleet f ON f.vehicle_id=v.id
             JOIN accounts owner_account ON owner_account.id=v.owner_account_id
             JOIN v24_gangs g ON g.id=f.gang_id
             JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
