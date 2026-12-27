@@ -813,6 +813,7 @@ class VehicleSpawnIn(BaseModel):
     x: Optional[float] = Field(default=None, ge=-10000, le=10000)
     y: Optional[float] = Field(default=None, ge=-1000, le=10000)
     z: Optional[float] = Field(default=None, ge=-10000, le=10000)
+    request_id: Optional[str] = Field(default=None, min_length=32, max_length=64)
 class VehicleDamageIn(BaseModel):
     lease_token: str = Field(min_length=32, max_length=64)
     damage: int = Field(gt=0, le=100)
@@ -4459,6 +4460,15 @@ def service_vehicle(vehicle_id:int,data:VehicleServiceIn,account:Account=Depends
 def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row: raise HTTPException(404,"Owned vehicle not found")
+    spawn_request = begin_vehicle_action_request(db, vehicle_id, account.id,
+        data.request_id if data is not None else None, "spawn",
+        {"x":data.x if data is not None else None,"y":data.y if data is not None else None,
+         "z":data.z if data is not None else None,"server_id":int(account.server_id)})
+    if isinstance(spawn_request, dict):
+        spawn_request["lease_token"] = hmac.new(JWT_SECRET.encode("utf-8"),
+            f"vehicle-spawn:{account.server_id}:{account.id}:{vehicle_id}:{data.request_id.strip().lower()}".encode("utf-8"),
+            hashlib.sha256).hexdigest()[:48]
+        return spawn_request
     now=int(time.time())
     is_owner = int(row.owner_account_id) == int(account.id)
     booking = None
@@ -4496,13 +4506,23 @@ def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,accoun
         row.world_x=data.x; row.world_y=data.y; row.world_z=data.z; row.world_heading=saved_position.heading
     elif saved_position:
         row.world_x=saved_position.x+3.0; row.world_y=saved_position.y; row.world_z=saved_position.z; row.world_heading=saved_position.heading
-    row.stored=False; row.locked=False; row.lease_token=secrets.token_hex(24); row.lease_until=now+90; row.last_state_at=now
+    if data is not None and data.request_id:
+        row.lease_token=hmac.new(JWT_SECRET.encode("utf-8"),
+            f"vehicle-spawn:{account.server_id}:{account.id}:{vehicle_id}:{data.request_id.strip().lower()}".encode("utf-8"),
+            hashlib.sha256).hexdigest()[:48]
+    else:
+        row.lease_token=secrets.token_hex(24)
+    row.stored=False; row.locked=False; row.lease_until=now+90; row.last_state_at=now
     if booking:
         activate_shared_vehicle_lease(db, booking, row, account.id, row.lease_token, now, account.server_id)
-    db.commit()
-    return {"success":True,"vehicle":vehicle_payload(row),"lease_token":row.lease_token,
+    response={"success":True,"vehicle":vehicle_payload(row),
         "lease_expires_at":row.lease_until,"model":VEHICLE_CATALOG.get(row.model_id,{}),
-        "shared_driver":not is_owner,"legal_owner_account_id":row.owner_account_id}
+        "shared_driver":not is_owner,"legal_owner_account_id":row.owner_account_id,"duplicate":False}
+    finish_vehicle_action_request(db, vehicle_id, account.id,
+        data.request_id if data is not None else None, response)
+    db.commit()
+    response["lease_token"]=row.lease_token
+    return response
 
 @app.post("/vehicles/{vehicle_id}/state")
 def save_owned_vehicle_state(vehicle_id:int,data:VehicleStateIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
