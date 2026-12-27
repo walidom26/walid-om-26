@@ -8,7 +8,7 @@ os.environ["DATABASE_URL"] = "sqlite:///" + str(Path(_tmp.name) / "v83_shared_dr
 os.environ["JWT_SECRET"] = "test-only-v83-shared-driving-secret"
 from fastapi.testclient import TestClient
 from sqlalchemy import text
-from app.main import app, SessionLocal, OwnedVehicle
+from app.main import app, SessionLocal, OwnedVehicle, Profile
 import app.main as main_module
 main_module._AUTH_WINDOWS["/auth/register"] = (100, 3600)
 client = TestClient(app)
@@ -295,3 +295,32 @@ def test_vehicle_spawn_retries_recover_same_lease_without_storing_plain_token():
             {"vehicle": vehicle_id, "actor": driver_id, "request": "e" * 32}).mappings().first()
         assert saved is not None
         assert first_token not in (saved["response_json"] or "")
+
+
+
+def test_vehicle_repair_payment_is_idempotent_across_retries():
+    owner_id, owner, _, _, vehicle_id, _ = setup()
+    spawned = client.post(f"/vehicles/{vehicle_id}/spawn", headers=owner, json={})
+    assert spawned.status_code == 200, spawned.text
+    with SessionLocal() as db:
+        row = db.get(OwnedVehicle, vehicle_id)
+        row.health = 700
+        profile = db.get(Profile, owner_id)
+        cash_before = profile.cash
+        db.commit()
+    payload = {"action": "repair", "request_id": "f" * 32}
+    first = client.post(f"/vehicles/{vehicle_id}/service", headers=owner, json=payload)
+    assert first.status_code == 200, first.text
+    assert first.json()["cost"] == 600 and first.json()["health"] == 1000
+    retry = client.post(f"/vehicles/{vehicle_id}/service", headers=owner, json=payload)
+    assert retry.status_code == 200 and retry.json()["duplicate"] is True
+    assert retry.json()["cost"] == first.json()["cost"]
+    mismatch = client.post(f"/vehicles/{vehicle_id}/service", headers=owner,
+        json={"action": "refuel", "request_id": "f" * 32})
+    assert mismatch.status_code == 409
+    with SessionLocal() as db:
+        assert db.get(Profile, owner_id).cash == cash_before - 600
+        assert db.get(OwnedVehicle, vehicle_id).health == 1000
+        count = db.execute(text("""SELECT COUNT(*) FROM wallet_transactions
+            WHERE account_id=:actor AND kind='vehicle_service'"""), {"actor": owner_id}).scalar_one()
+        assert count == 1
