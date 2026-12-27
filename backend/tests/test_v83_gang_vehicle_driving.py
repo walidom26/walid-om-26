@@ -275,7 +275,7 @@ def test_shared_driver_lease_is_server_scoped_but_owner_can_revoke_after_migrati
 
 def test_vehicle_spawn_retries_recover_same_lease_without_storing_plain_token():
     _, _, driver_id, driver, vehicle_id, _ = setup()
-    payload = {"x": 0.0, "y": 0.15, "z": -1330.0, "request_id": "e" * 32}
+    payload = {"request_id": "e" * 32}
     first = client.post(f"/vehicles/{vehicle_id}/spawn", headers=driver, json=payload)
     assert first.status_code == 200, first.text
     first_token = first.json()["lease_token"]
