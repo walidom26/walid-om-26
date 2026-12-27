@@ -2814,8 +2814,11 @@ def review_faction_application(application_id: int, data: FactionReviewIn, actor
     row = db.scalar(select(FactionApplication).join(Account, Account.id == FactionApplication.account_id).where(
         FactionApplication.id == application_id, Account.server_id == actor.server_id
     ).with_for_update())
-    if not row or row.status != "pending": raise HTTPException(404, "Pending application not found on this server")
-    row.status, row.reviewed_by = data.status, actor.id
+    if not row:
+        raise HTTPException(404, "Pending application not found on this server")
+    # Preserve historical pending rows for audit, but never allow one-click
+    # approval to bypass the V65 trainee/interview/invite lifecycle.
+    raise HTTPException(410, "Legacy direct faction approval is retired; use the staged recruitment board")
     db.scalar(select(Account).where(Account.id == row.account_id).with_for_update())
     if data.status == "approved":
         if row.faction_id == "republican_guard":
