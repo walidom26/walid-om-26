@@ -1596,7 +1596,11 @@ func fetch_v73_gang_hq() -> Error:
 
 func deposit_v73_gang_vault(amount: int) -> Error:
     if amount <= 0: return ERR_INVALID_PARAMETER
-    return _send("v73_gang_vault_deposit", "/v73/gangs/vault/deposit", HTTPClient.METHOD_POST, {"amount":amount}, true)
+    # Stable per-call token lets the server safely replay this exact deposit
+    # if the HTTP request is retried without applying the debit twice.
+    var request_id := Crypto.new().generate_random_bytes(16).hex_encode()
+    return _send("v73_gang_vault_deposit", "/v73/gangs/vault/deposit", HTTPClient.METHOD_POST,
+        {"amount":amount,"request_id":request_id}, true)
 
 func withdraw_v73_gang_vault(amount: int) -> Error:
     if amount <= 0: return ERR_INVALID_PARAMETER
