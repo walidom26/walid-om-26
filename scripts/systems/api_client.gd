@@ -198,8 +198,10 @@ func police_transfer_to_custody(target_account_id: int, prison_type: String, rea
     if target_account_id <= 0 or not prison_type in ["civilian","government"] or reason.strip_edges().length() < 5 or duration_minutes < 1: return ERR_INVALID_PARAMETER
     return _send("police_custody", "/police/custody", HTTPClient.METHOD_POST, {"target_account_id":target_account_id,"prison_type":prison_type,"reason":reason.strip_edges(),"duration_minutes":duration_minutes}, true)
 
-func apply_to_faction(faction_id: String, note: String = "") -> Error:
-    return _send("faction_apply", "/factions/apply", HTTPClient.METHOD_POST, {"faction_id":faction_id,"note":note}, true)
+func apply_to_faction(faction_id: String, _note: String = "") -> Error:
+    # Compatibility wrapper: all new applications must use the server-validated
+    # HQ checkpoint, level gate and explicit trainee contract.
+    return sign_faction_recruitment(faction_id, true)
 
 func fetch_admin_faction_applications() -> Error:
     return _send("admin_faction_applications", "/admin/faction-applications", HTTPClient.METHOD_GET, {}, true)
