@@ -165,3 +165,17 @@ def test_leader_cannot_approve_own_treasury_request():
     listing = client.get("/v79/gangs/treasury/requests", headers=leader_headers)
     item = next(x for x in listing.json()["requests"] if x["id"] == request.json()["request_id"])
     assert item["status"] == "pending"
+
+
+def test_treasury_membership_is_rejected_when_account_moves_to_another_server():
+    _, _, _, member_id, member_headers = setup_gang()
+    with SessionLocal() as db:
+        account = db.get(__import__("app.main", fromlist=["Account"]).Account, member_id)
+        account.server_id = "server-2"
+        db.commit()
+
+    listing = client.get("/v79/gangs/treasury/requests", headers=member_headers)
+    request = client.post("/v79/gangs/treasury/requests", headers=member_headers,
+        json={"amount": 10000, "reason": "تجهيز غرفة الاجتماعات"})
+    assert listing.status_code == 403
+    assert request.status_code == 403
