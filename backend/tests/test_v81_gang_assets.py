@@ -110,7 +110,7 @@ def test_treasury_purchase_storage_transfer_issue_return_and_reclaim():
 
 
 def test_store_purchase_retry_is_idempotent_and_key_cannot_change_purchase():
-    gang_id, _, leader_id, leader, _, _ = setup_gang()
+    gang_id, leader_id, leader, _, _ = setup_gang()
     request_id = "c" * 32
     payload = {"item_key": "ammo_bundle", "quantity": 3, "request_id": request_id}
     first = client.post("/v81/gangs/store/purchase", headers=leader, json=payload)
