@@ -14,7 +14,7 @@ os.environ["LIVEKIT_API_SECRET"] = "test_livekit_secret_000000000000000000000000
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from app.main import app, SessionLocal, Account, FactionMembership, FactionActionLog, Profile, live_world, hash_password, make_token
+from app.main import app, SessionLocal, Account, FactionMembership, FactionActionLog, FactionApplication, Profile, live_world, hash_password, make_token
 from app.faction_recruitment_v65 import FACTIONS, TOURS, AUTHORITY_RANKS
 
 client = TestClient(app)
@@ -194,3 +194,38 @@ for faction in sorted(FACTIONS):
     run_faction_lifecycle(faction)
 
 print("PASS: all four staged faction recruitment lifecycles")
+
+
+def test_legacy_direct_application_and_approval_cannot_bypass_v65():
+    applicant_id, applicant_token = register("LegacyApplicant", level=11)
+    admin_id, admin_token = register("LegacyAdmin", level=11)
+    with SessionLocal() as db:
+        admin = db.get(Account, admin_id)
+        admin.role = "administrator"
+        legacy = FactionApplication(
+            account_id=applicant_id,
+            faction_id="police",
+            note="historical pending request",
+            status="pending",
+        )
+        db.add(legacy)
+        db.commit()
+        legacy_id = legacy.id
+
+    legacy_apply = client.post("/factions/apply", headers=auth(applicant_token), json={
+        "faction_id": "police",
+        "note": "must use the staged lifecycle",
+    })
+    assert legacy_apply.status_code == 410, legacy_apply.text
+
+    direct_approval = client.patch(
+        f"/admin/faction-applications/{legacy_id}",
+        headers=auth(admin_token),
+        json={"status": "approved"},
+    )
+    assert direct_approval.status_code == 410, direct_approval.text
+
+    with SessionLocal() as db:
+        assert db.get(FactionMembership, applicant_id) is None
+        preserved = db.get(FactionApplication, legacy_id)
+        assert preserved is not None and preserved.status == "pending"
