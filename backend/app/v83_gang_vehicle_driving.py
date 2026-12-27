@@ -211,7 +211,9 @@ def close_shared_vehicle_lease(db, row, booking_id: int, status: str, reason: st
         released_at=:now,release_reason=:reason WHERE id=:booking AND status='active_driving'"""),
         {"booking_status":"revoked" if status=="revoked" else ("expired" if status=="expired" else "released"),
          "now":now,"reason":reason[:180],"booking":booking_id})
-    if row is not None and not row.stored:
+    if row is not None:
+        # A stale lease can coexist with stored=True in legacy or partially
+        # recovered rows. Always clear every driving credential/state field.
         row.stored = True
         row.locked = True
         row.lease_token = None
