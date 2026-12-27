@@ -236,6 +236,8 @@ def register_v83_gang_vehicle_driving(app, engine, current_account, db_dep, writ
             ON v83_gang_driver_leases(vehicle_id) WHERE status='active'"""))
         conn.execute(text("""CREATE INDEX IF NOT EXISTS ix_v83_driver_account
             ON v83_gang_driver_leases(driver_id,status,expires_at)"""))
+        conn.execute(text("""CREATE INDEX IF NOT EXISTS ix_v83_gang_member_revocation
+            ON v83_gang_driver_leases(gang_id,driver_id,status,id)"""))
         conn.execute(text("""CREATE TABLE IF NOT EXISTS v83_driver_revoke_requests (
             actor_id INTEGER NOT NULL, request_id VARCHAR(64) NOT NULL,
             payload_hash VARCHAR(64) NOT NULL, response_json TEXT,
