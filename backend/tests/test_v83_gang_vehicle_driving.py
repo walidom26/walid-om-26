@@ -133,6 +133,25 @@ def test_active_driver_lookup_expires_and_secures_stale_vehicle_lease():
         assert lease["status"]=="expired"
         assert booking["status"]=="expired"
 
+def test_expired_lease_clears_stale_token_even_if_vehicle_already_marked_stored():
+    _,owner,_,driver,vehicle_id,booking_id=setup()
+    spawned=client.post(f"/vehicles/{vehicle_id}/spawn",headers=driver,json={})
+    assert spawned.status_code==200,spawned.text
+    with SessionLocal() as db:
+        db.execute(text("""UPDATE v83_gang_driver_leases SET expires_at=:expired
+            WHERE booking_id=:booking AND status='active'"""),
+            {"expired":int(time.time())-1,"booking":booking_id})
+        db.execute(text("""UPDATE owned_vehicles SET stored=1,lease_until=:expired
+            WHERE id=:vehicle"""),{"expired":int(time.time())-1,"vehicle":vehicle_id})
+        db.commit()
+    expired=client.get(f"/v83/gangs/fleet/driver/active?vehicle_id={vehicle_id}",headers=owner)
+    assert expired.status_code==409,expired.text
+    with SessionLocal() as db:
+        vehicle=db.get(OwnedVehicle,vehicle_id)
+        assert vehicle.stored is True and vehicle.locked is True
+        assert vehicle.lease_token is None and vehicle.lease_until==0
+        assert vehicle.last_state_at==0
+
 def test_vehicle_state_and_collision_reports_are_idempotent():
     _,_,_,driver,vehicle_id,_=setup()
     spawned=client.post(f"/vehicles/{vehicle_id}/spawn",headers=driver,json={})
