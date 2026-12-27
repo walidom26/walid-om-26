@@ -52,6 +52,7 @@ var _pending_v81_purchase_item_key := ""
 var _pending_v81_purchase_quantity := 0
 var _pending_v81_asset_requests: Dictionary = {}
 var _pending_v82_fleet_requests: Dictionary = {}
+var _pending_v83_revoke_requests: Dictionary = {}
 
 func has_authenticated_session() -> bool:
     return not access_token.strip_edges().is_empty()
@@ -1075,6 +1076,8 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
         _pending_v81_asset_requests.erase(_pending_operation)
     if success and _pending_operation in ["v82_fleet_access_grant", "v82_fleet_access_revoke", "v82_fleet_book", "v82_fleet_handover", "v82_fleet_release"]:
         _pending_v82_fleet_requests.erase(_pending_operation)
+    if success and _pending_operation == "v83_driver_revoke":
+        _pending_v83_revoke_requests.erase(_pending_operation)
     if success and _pending_operation == "profile":
         current_account_id = int(payload.get("account_id", 0))
     if success and _pending_operation in ["login", "register"] and payload.has("access_token"):
@@ -2195,12 +2198,28 @@ func release_v82_fleet_booking(booking_id: int, reason: String = "") -> Error:
         {"booking_id":booking_id,"reason":reason.strip_edges()})
 
 
+func _send_v83_revoke_request(operation: String, route: String, payload: Dictionary) -> Error:
+    var signature := JSON.stringify(payload)
+    var pending: Dictionary = _pending_v83_revoke_requests.get(operation, {})
+    if pending.is_empty():
+        pending = {
+            "request_id": Crypto.new().generate_random_bytes(16).hex_encode(),
+            "signature": signature
+        }
+        _pending_v83_revoke_requests[operation] = pending
+    elif str(pending.get("signature", "")) != signature:
+        return ERR_BUSY
+    var body := payload.duplicate(true)
+    body["request_id"] = str(pending["request_id"])
+    return _send(operation, route, HTTPClient.METHOD_POST, body, true)
+
+
 # V83 shared gang vehicle driving lease; owner-only financial/title routes remain unchanged.
 func revoke_v83_shared_driver(vehicle_id: int, reason: String) -> Error:
     if vehicle_id <= 0 or reason.strip_edges().length() < 8:
         return ERR_INVALID_PARAMETER
-    return _send("v83_driver_revoke", "/v83/gangs/fleet/driver/revoke", HTTPClient.METHOD_POST,
-        {"vehicle_id":vehicle_id,"reason":reason.strip_edges()}, true)
+    return _send_v83_revoke_request("v83_driver_revoke", "/v83/gangs/fleet/driver/revoke",
+        {"vehicle_id":vehicle_id,"reason":reason.strip_edges()})
 
 func fetch_v83_active_driver(vehicle_id: int) -> Error:
     if vehicle_id <= 0: return ERR_INVALID_PARAMETER
