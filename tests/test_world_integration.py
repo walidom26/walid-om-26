@@ -63,7 +63,7 @@ class WorldIntegrationTests(unittest.TestCase):
         self.assertNotIn("and not VoiceInterviewSystem.voice_connected:", panel)
         self.assertIn('"status": "invite_pending"', backend)
         self.assertIn('"rank": 0', backend)
-        self.assertIn('profile.level or 1) <= 10', backend)
+        self.assertIn('profile.level or 1) < 10', backend)
         self.assertIn('"contract_accepted"', backend)
         self.assertIn('FactionRecruitmentSystem.complete_training_task', panel)
         self.assertIn('FactionRecruitmentSystem.respond_to_invite(true)', panel)
