@@ -155,6 +155,33 @@ def test_release_remains_available_after_vehicle_is_withdrawn_from_fleet():
     assert status == "released"
 
 
+def test_release_secures_active_driving_booking_when_lease_row_is_missing():
+    owner_id,owner,driver_id,driver,_,_,vehicle_id = setup_gang()
+    approved = grant(owner,driver_id,vehicle_id)
+    assert approved.status_code == 200, approved.text
+    booked = client.post("/v82/gangs/fleet/book",headers=driver,json={"vehicle_id":vehicle_id})
+    assert booked.status_code == 200, booked.text
+    booking_id = int(booked.json()["booking_id"])
+    confirmed = client.post("/v82/gangs/fleet/handover-confirm",headers=owner,
+        json={"booking_id":booking_id,"reason":"تأكيد التسليم"})
+    assert confirmed.status_code == 200, confirmed.text
+    with SessionLocal() as db:
+        db.execute(text("""UPDATE v82_gang_fleet_bookings SET status='active_driving'
+            WHERE id=:id"""), {"id":booking_id})
+        db.execute(text("""UPDATE owned_vehicles SET stored=0,locked=0,
+            lease_token='orphaned-legacy-lease',lease_until=:expires WHERE id=:id"""),
+            {"expires":int(time.time())+90,"id":vehicle_id})
+        db.commit()
+    released = client.post("/v82/gangs/fleet/release",headers=driver,
+        json={"booking_id":booking_id,"reason":"تنظيف حجز قديم","request_id":"8"*32})
+    assert released.status_code == 200, released.text
+    with SessionLocal() as db:
+        vehicle = db.execute(text("""SELECT stored,locked,lease_token,lease_until
+            FROM owned_vehicles WHERE id=:id"""), {"id":vehicle_id}).mappings().one()
+    assert bool(vehicle["stored"]) is True and bool(vehicle["locked"]) is True
+    assert vehicle["lease_token"] is None and int(vehicle["lease_until"] or 0) == 0
+
+
 def test_revocation_cancels_reservation_and_blocks_new_booking():
     _,owner,driver_id,driver,_,_,vehicle_id = setup_gang()
     approved = grant(owner,driver_id,vehicle_id); assert approved.status_code == 200, approved.text
