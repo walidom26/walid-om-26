@@ -32,9 +32,14 @@ def register_v79_gang_treasury(app, engine, current_account, db_dep):
         return db.execute(text(sql), params).mappings().first()
 
     def member(db, account_id):
-        row = one(db, """SELECT g.id AS gang_id,g.name,m.rank,m.account_id
-            FROM v24_gang_members m JOIN v24_gangs g ON g.id=m.gang_id
-            WHERE m.account_id=:a AND m.active=1""", a=account_id)
+        row = one(db, """SELECT g.id AS gang_id,g.name,m.rank,m.account_id,
+            member_account.server_id AS server_id
+            FROM v24_gang_members m
+            JOIN v24_gangs g ON g.id=m.gang_id
+            JOIN accounts member_account ON member_account.id=m.account_id
+            JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
+            WHERE m.account_id=:a AND m.active=1
+              AND member_account.server_id=gang_owner.server_id""", a=account_id)
         if not row:
             raise HTTPException(403, "Active gang membership required")
         assigned = one(db, """SELECT rank_key FROM v73_gang_rank_assignments
