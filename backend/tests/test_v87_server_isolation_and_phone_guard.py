@@ -203,3 +203,66 @@ def test_admin_player_directory_detail_and_teleport_are_server_scoped():
             AdminAudit.target_account_id == remote_id,
             AdminAudit.action == "teleport",
         ).count() == 0
+
+
+def test_admin_moderation_faction_and_records_are_server_scoped():
+    from app.main import (
+        AdminAudit, FactionApplication, FactionMembership, PlayerLicense, Punishment,
+    )
+
+    client = TestClient(app)
+    prefix = "v87-staff-" + uuid4().hex[:10]
+    admin_id, admin_headers = _register(client, f"{prefix}-admin@example.test")
+    remote_id, _ = _register(client, f"{prefix}-remote@example.test")
+    with SessionLocal() as db:
+        admin = db.get(Account, admin_id)
+        remote = db.get(Account, remote_id)
+        assert admin is not None and remote is not None
+        admin.role = "administrator"
+        remote.server_id = "elite"
+        db.add(FactionMembership(account_id=remote_id, faction_id="police", rank=6))
+        application = FactionApplication(account_id=remote_id, faction_id="ems", note="remote application")
+        db.add(application)
+        db.add(PlayerLicense(account_id=remote_id, license_type="driver"))
+        db.add(AdminAudit(
+            actor_account_id=remote_id,
+            target_account_id=remote_id,
+            action="remote_only",
+            reason="must not leak",
+        ))
+        db.commit()
+        application_id = application.id
+
+    action = client.post("/admin/actions", headers=admin_headers, json={
+        "target_account_id": remote_id,
+        "action": "warn",
+        "reason": "cross-server action must fail",
+        "duration_seconds": 0,
+    })
+    assert action.status_code == 404, action.text
+
+    members = client.get("/admin/factions/members?faction_id=police", headers=admin_headers)
+    assert members.status_code == 200, members.text
+    assert all(row["account_id"] != remote_id for row in members.json()["members"])
+
+    applications = client.get("/admin/faction-applications", headers=admin_headers)
+    assert applications.status_code == 200, applications.text
+    assert all(row["account_id"] != remote_id for row in applications.json())
+    review = client.patch(f"/admin/faction-applications/{application_id}", headers=admin_headers, json={
+        "status": "approved",
+    })
+    assert review.status_code == 404, review.text
+
+    licenses = client.get("/admin/licenses", headers=admin_headers)
+    assert licenses.status_code == 200, licenses.text
+    assert all(row["account_id"] != remote_id for row in licenses.json())
+
+    audit = client.get("/admin/audit", headers=admin_headers)
+    assert audit.status_code == 200, audit.text
+    assert all(row["action"] != "remote_only" for row in audit.json())
+
+    with SessionLocal() as db:
+        assert db.query(Punishment).filter(
+            Punishment.target_account_id == remote_id,
+            Punishment.action == "warn",
+        ).count() == 0
