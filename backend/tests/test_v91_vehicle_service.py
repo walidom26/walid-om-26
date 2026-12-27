@@ -53,8 +53,15 @@ def test_service_debits_once_and_records_a_wallet_transaction():
 
 def test_zero_cost_service_returns_without_charging():
     source = source_for("service_vehicle")
-    assert 'if cost<=0: return {"success":True,"cost":0' in source
+    # Repair and refuel have separate zero-cost exits so each can persist its
+    # idempotent response without creating a debit transaction.
+    assert source.count("if cost<=0:") == 1
+    assert source.count("if cost <= 0:") == 1
+    assert source.count('"cost":0') == 2
+    assert source.count("finish_vehicle_action_request(") == 2
     assert source.count("db.add(WalletTransaction") == 1
+    assert source.index('if cost<=0:') < source.index("db.add(WalletTransaction")
+    assert source.index('if cost <= 0:') < source.index("db.add(WalletTransaction")
 
 
 def test_partial_refuel_rounds_up_and_normalizes_out_of_range_fuel():
