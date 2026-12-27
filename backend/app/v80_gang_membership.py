@@ -117,14 +117,23 @@ def register_v80_gang_membership(app, engine, current_account, db_dep, write_db_
                 SET status='revoked',ended_at=:now,end_reason=:reason
                 WHERE id=:id AND status='active'"""),
                 {"now": now, "reason": reason[:180], "id": lease["id"]})
-            db.execute(text("""UPDATE v82_gang_fleet_bookings
-                SET status='revoked',released_at=:now,release_reason=:reason
-                WHERE id=:booking AND status='active_driving'"""),
-                {"now": now, "reason": reason[:180], "booking": lease["booking_id"]})
             db.execute(text("""UPDATE owned_vehicles SET stored=1,locked=1,
                 lease_token=NULL,lease_until=0,last_state_at=0
                 WHERE id=:vehicle AND owner_account_id=:owner"""),
                 {"vehicle": lease["vehicle_id"], "owner": lease["owner_id"]})
+        # Revoke every grant, not only a currently driven lease. Otherwise a
+        # removed member could rejoin later and reuse an old owner-issued key.
+        db.execute(text("""UPDATE v82_gang_vehicle_keys
+            SET status='revoked',revoked_at=:now
+            WHERE gang_id=:gang AND grantee_id=:target AND status='active'"""),
+            {"now": now, "gang": gang_id, "target": account_id})
+        # Invalidate pending reservations and handovers as well as active
+        # driving bookings, including legacy rows without a matching lease.
+        db.execute(text("""UPDATE v82_gang_fleet_bookings
+            SET status='revoked',released_at=:now,release_reason=:reason
+            WHERE gang_id=:gang AND driver_id=:target
+              AND status IN ('reserved','handover_confirmed','active_driving')"""),
+            {"now": now, "reason": reason[:180], "gang": gang_id, "target": account_id})
         return len(leases)
 
     def normalize_rank(rank):
