@@ -87,11 +87,13 @@ def register_v79_gang_treasury(app, engine, current_account, db_dep):
                  "generation": gang["membership_generation"],
                  "amount": data.amount, "reason": reason, "now": now, "key": request_key}).scalar_one_or_none()
             if created is None:
-                previous = one(db, """SELECT id,gang_id,amount,reason,status
+                previous = one(db, """SELECT id,gang_id,amount,reason,status,
+                    requester_membership_generation
                     FROM v79_gang_treasury_requests
                     WHERE requester_id=:actor AND request_key=:key""",
                     actor=account.id, key=request_key)
                 if (not previous or int(previous["gang_id"]) != int(gang["gang_id"]) or
+                        int(previous["requester_membership_generation"]) != int(gang["membership_generation"]) or
                         int(previous["amount"]) != data.amount or previous["reason"] != reason):
                     raise HTTPException(409, "Treasury request key was already used for a different request")
                 db.commit()
