@@ -27,7 +27,8 @@ V80 adds a server-authoritative lifecycle for gang invitations, membership, rank
 ## Discipline
 - Leader/deputy may issue a reasoned warning to a lower-rank member.
 - Three active warnings automatically deactivate membership and remove its V73 rank assignment.
-- Only the leader can clear an active warning; the clear operation records a reason and timestamp.
+- Only the leader can clear an active warning from the member's exact current membership generation; attempts to clear a warning from a departed or replaced membership are rejected. The clear operation records a reason and timestamp.
+- Warning history is paginated and retained across membership generations. A warning from a prior membership is presented as archived and cannot be cleared or counted toward a later membership's three-warning threshold.
 - Removals, rank changes, invites, declines, warnings and departures are recorded in V80 action history.
 
 ## Endpoints
