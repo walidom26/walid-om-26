@@ -77,7 +77,8 @@ class FleetWithdrawIn(BaseModel):
     request_id: str | None = Field(default=None, min_length=32, max_length=64)
 
 
-def register_v81_gang_assets(app, engine, current_account, db_dep):
+def register_v81_gang_assets(app, engine, current_account, db_dep, write_db_dep=None):
+    write_db_dep = write_db_dep or db_dep
     id_column = "BIGSERIAL PRIMARY KEY" if engine.dialect.name == "postgresql" else "INTEGER PRIMARY KEY AUTOINCREMENT"
     with engine.begin() as conn:
         conn.execute(text(f"""CREATE TABLE IF NOT EXISTS v81_storage_balances (
@@ -269,7 +270,7 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
                 "diamonds": v["diamonds"], "influence": v["influence"]} for k,v in STORE.items()}}
 
     @app.post("/v81/gangs/store/purchase")
-    def v81_purchase(data: PurchaseIn, account=Depends(current_account), db=Depends(db_dep)):
+    def v81_purchase(data: PurchaseIn, account=Depends(current_account), db=Depends(write_db_dep)):
         gang = gang_for(db, account.id, account.server_id)
         require_rank(gang, LEADERSHIP_RANKS)
         item = STORE.get(data.item_key)
@@ -334,7 +335,7 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
         return response
 
     @app.post("/v81/gangs/storage/transfer")
-    def v81_transfer(data: TransferIn, account=Depends(current_account), db=Depends(db_dep)):
+    def v81_transfer(data: TransferIn, account=Depends(current_account), db=Depends(write_db_dep)):
         gang = gang_for(db, account.id, account.server_id)
         require_rank(gang, LEADERSHIP_RANKS)
         request = begin_asset_request(db, gang["gang_id"], account.id, data.request_id, "transfer",
@@ -357,7 +358,7 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
         return response
 
     @app.post("/v81/gangs/storage/issue")
-    def v81_issue(data: IssueIn, account=Depends(current_account), db=Depends(db_dep)):
+    def v81_issue(data: IssueIn, account=Depends(current_account), db=Depends(write_db_dep)):
         gang = gang_for(db, account.id, account.server_id)
         require_rank(gang, LEADERSHIP_RANKS)
         request = begin_asset_request(db, gang["gang_id"], account.id, data.request_id, "issue",
@@ -386,7 +387,7 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
         return response
 
     @app.post("/v81/gangs/storage/return")
-    def v81_return(data: ReturnIn, account=Depends(current_account), db=Depends(db_dep)):
+    def v81_return(data: ReturnIn, account=Depends(current_account), db=Depends(write_db_dep)):
         gang = gang_for(db, account.id, account.server_id)
         request = begin_asset_request(db, gang["gang_id"], account.id, data.request_id, "return",
             {"item_key":data.item_key,"quantity":data.quantity,"reason":data.reason.strip()})
@@ -418,7 +419,7 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
         return response
 
     @app.post("/v81/gangs/storage/reclaim")
-    def v81_reclaim(data: ReclaimIn, account=Depends(current_account), db=Depends(db_dep)):
+    def v81_reclaim(data: ReclaimIn, account=Depends(current_account), db=Depends(write_db_dep)):
         gang = gang_for(db, account.id, account.server_id)
         require_rank(gang, ("leader", "deputy"))
         request = begin_asset_request(db, gang["gang_id"], account.id, data.request_id, "reclaim",
@@ -465,7 +466,7 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
         return {"version": "V81", "events": [dict(x) for x in rows]}
 
     @app.post("/v81/gangs/fleet/register")
-    def v81_fleet_register(data: FleetRegisterIn, account=Depends(current_account), db=Depends(db_dep)):
+    def v81_fleet_register(data: FleetRegisterIn, account=Depends(current_account), db=Depends(write_db_dep)):
         gang = gang_for(db, account.id, account.server_id)
         request = begin_asset_request(db, gang["gang_id"], account.id, data.request_id, "fleet_register",
             {"vehicle_id":data.vehicle_id,"note":data.note.strip()})
@@ -500,7 +501,7 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
         return response
 
     @app.post("/v81/gangs/fleet/status")
-    def v81_fleet_status(data: FleetStatusIn, account=Depends(current_account), db=Depends(db_dep)):
+    def v81_fleet_status(data: FleetStatusIn, account=Depends(current_account), db=Depends(write_db_dep)):
         gang = gang_for(db, account.id, account.server_id)
         require_rank(gang, FLEET_MANAGEMENT_RANKS)
         request = begin_asset_request(db, gang["gang_id"], account.id, data.request_id, "fleet_status",
@@ -541,7 +542,7 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
         return response
 
     @app.post("/v81/gangs/fleet/withdraw")
-    def v81_fleet_withdraw(data: FleetWithdrawIn, account=Depends(current_account), db=Depends(db_dep)):
+    def v81_fleet_withdraw(data: FleetWithdrawIn, account=Depends(current_account), db=Depends(write_db_dep)):
         gang = gang_for(db, account.id, account.server_id)
         request = begin_asset_request(db, gang["gang_id"], account.id, data.request_id, "fleet_withdraw",
             {"vehicle_id":data.vehicle_id,"reason":data.reason.strip()})
