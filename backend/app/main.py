@@ -5540,7 +5540,7 @@ def release_impounded_vehicle(impound_id: int, account: Account = Depends(curren
 @app.get("/admin/players")
 def admin_players(search: str = "", limit: int = 50, actor: Account = Depends(admin_account), db: Session = Depends(db_dep)):
     safe_limit = max(1, min(limit, 100))
-    query = select(Account).order_by(Account.id.desc())
+    query = select(Account).where(Account.server_id == actor.server_id).order_by(Account.id.desc())
     if search.strip():
         term = "%" + search.strip().lower()[:64] + "%"
         query = query.where(or_(Account.email.ilike(term), Account.id.in_(select(Profile.account_id).where(Profile.display_name.ilike(term)))))
@@ -5557,8 +5557,8 @@ def admin_players(search: str = "", limit: int = 50, actor: Account = Depends(ad
 
 @app.get("/admin/players/{target_account_id}")
 def admin_player_detail(target_account_id: int, actor: Account = Depends(admin_account), db: Session = Depends(db_dep)):
-    target = db.get(Account, target_account_id)
-    if not target: raise HTTPException(404, "Player not found")
+    target = db.scalar(select(Account).where(Account.id == target_account_id, Account.server_id == actor.server_id))
+    if not target: raise HTTPException(404, "Player not found on this server")
     profile = db.scalar(select(Profile).where(Profile.account_id == target.id))
     state = db.get(PlayerState, target.id)
     punishments = db.scalars(select(Punishment).where(Punishment.target_account_id == target.id).order_by(Punishment.id.desc()).limit(20)).all()
@@ -5570,8 +5570,8 @@ def admin_player_detail(target_account_id: int, actor: Account = Depends(admin_a
 
 @app.post("/admin/players/teleport")
 async def admin_teleport(data: AdminTeleportIn, actor: Account = Depends(admin_account), db: Session = Depends(db_dep)):
-    target = db.get(Account, data.target_account_id)
-    if not target: raise HTTPException(404, "Player not found")
+    target = db.scalar(select(Account).where(Account.id == data.target_account_id, Account.server_id == actor.server_id))
+    if not target: raise HTTPException(404, "Player not found on this server")
     state = db.get(PlayerState, target.id)
     if state is None:
         state = PlayerState(account_id=target.id,x=data.x,y=data.y,z=data.z)
