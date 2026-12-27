@@ -209,8 +209,8 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
         if faction_id not in FACTIONS:
             raise HTTPException(400, "الفصيل غير مدعوم في نظام التوظيف.")
         profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
-        if not profile or int(profile.level or 1) <= 10:
-            raise HTTPException(403, "يجب أن يكون مستواك أعلى من 10 للانضمام إلى الفصيل.")
+        if not profile or int(profile.level or 1) < 10:
+            raise HTTPException(403, "يجب أن يكون مستواك 10 على الأقل للانضمام إلى الفصيل.")
         if not bool(data.get("contract_accepted", False)):
             raise HTTPException(422, "يجب قراءة عقد الفصيل والموافقة عليه أولاً.")
         if db.get(FactionMembership, account.id):
