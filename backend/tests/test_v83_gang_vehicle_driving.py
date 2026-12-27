@@ -87,6 +87,43 @@ def test_owner_can_revoke_active_driver_lease_immediately():
     assert client.post(f"/vehicles/{vehicle_id}/state",headers=driver,
         json={"lease_token":spawned.json()["lease_token"],"x":4.0,"y":0.55,"z":1.0,"speed":0}).status_code==409
 
+def test_vehicle_state_and_collision_reports_are_idempotent():
+    _,_,_,driver,vehicle_id,_=setup()
+    spawned=client.post(f"/vehicles/{vehicle_id}/spawn",headers=driver,json={})
+    assert spawned.status_code==200,spawned.text
+    token=spawned.json()["lease_token"]
+    pos=spawned.json()["vehicle"]["position"]
+    state_payload={"lease_token":token,"x":pos["x"]+0.5,"y":pos["y"],"z":pos["z"],
+        "heading":pos["heading"],"speed":0,"request_id":"a"*32}
+    first=client.post(f"/vehicles/{vehicle_id}/state",headers=driver,json=state_payload)
+    assert first.status_code==200,first.text
+    with SessionLocal() as db:
+        after_first=db.get(OwnedVehicle,vehicle_id)
+        first_odometer=after_first.odometer
+        first_fuel=after_first.fuel
+    retry=client.post(f"/vehicles/{vehicle_id}/state",headers=driver,json=state_payload)
+    assert retry.status_code==200 and retry.json()["duplicate"] is True
+    with SessionLocal() as db:
+        after_retry=db.get(OwnedVehicle,vehicle_id)
+        assert after_retry.odometer==first_odometer
+        assert after_retry.fuel==first_fuel
+    mismatch=client.post(f"/vehicles/{vehicle_id}/state",headers=driver,
+        json=dict(state_payload,x=state_payload["x"]+0.1))
+    assert mismatch.status_code==409
+
+    damage_payload={"lease_token":token,"damage":2,"impact_speed":20,"request_id":"b"*32}
+    damaged=client.post(f"/vehicles/{vehicle_id}/damage",headers=driver,json=damage_payload)
+    assert damaged.status_code==200,damaged.text
+    with SessionLocal() as db:
+        first_health=db.get(OwnedVehicle,vehicle_id).health
+    damage_retry=client.post(f"/vehicles/{vehicle_id}/damage",headers=driver,json=damage_payload)
+    assert damage_retry.status_code==200 and damage_retry.json()["duplicate"] is True
+    with SessionLocal() as db:
+        assert db.get(OwnedVehicle,vehicle_id).health==first_health
+    damage_mismatch=client.post(f"/vehicles/{vehicle_id}/damage",headers=driver,
+        json=dict(damage_payload,damage=3))
+    assert damage_mismatch.status_code==409
+
 def test_removed_member_cannot_continue_delegated_drive():
     _,_,driver_id,driver,vehicle_id,_=setup()
     spawned=client.post(f"/vehicles/{vehicle_id}/spawn",headers=driver,json={})
