@@ -498,3 +498,31 @@ def test_warning_history_archives_old_membership_and_paginates():
     assert invalid_page.json()["limit"] == 100
     assert invalid_page.json()["offset"] == 0
 
+
+
+
+def test_archived_warning_cannot_be_cleared_after_member_leaves():
+    _, _, leader_headers, member_id, member_headers = setup_gang()
+    issued = client.post("/v80/gangs/members/warnings", headers=leader_headers,
+        json={"account_id": member_id, "reason": "مخالفة قواعد الانضباط داخل العصابة"})
+    assert issued.status_code == 200, issued.text
+    warning_id = issued.json()["warning_id"]
+
+    left = client.post("/v80/gangs/leave", headers=member_headers,
+        json={"reason": "مغادرة العصابة بطلب شخصي"})
+    assert left.status_code == 200, left.text
+
+    clear = client.post("/v80/gangs/members/warnings/clear", headers=leader_headers,
+        json={"warning_id": warning_id, "reason": "محاولة تعديل سجل عضوية منتهية"})
+    assert clear.status_code == 409, clear.text
+
+    with SessionLocal() as db:
+        status = db.execute(text("""SELECT status FROM v80_gang_member_warnings
+            WHERE id=:id"""), {"id": warning_id}).scalar_one()
+    assert status == "active"
+
+    history = client.get("/v80/gangs/warnings?limit=10&offset=0", headers=leader_headers)
+    assert history.status_code == 200, history.text
+    archived = next(item for item in history.json()["warnings"] if item["id"] == warning_id)
+    assert archived["effective_status"] == "archived"
+    assert archived["status"] == "active"
