@@ -74,6 +74,7 @@ class FleetStatusIn(BaseModel):
 class FleetWithdrawIn(BaseModel):
     vehicle_id: int = Field(gt=0)
     reason: str = Field(min_length=8, max_length=180)
+    request_id: str | None = Field(default=None, min_length=32, max_length=64)
 
 
 def register_v81_gang_assets(app, engine, current_account, db_dep):
