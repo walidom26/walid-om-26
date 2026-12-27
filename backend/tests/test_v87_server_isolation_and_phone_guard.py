@@ -77,6 +77,54 @@ def test_phone_messages_cannot_cross_servers():
     assert response.status_code == 404, response.text
 
 
+def test_phone_history_and_read_are_hidden_after_sender_moves_servers():
+    client, _, sender_id, sender_headers, local_id, _ = _setup_accounts()
+    sent = client.post("/phone/messages", headers=sender_headers, json={
+        "recipient_account_id": local_id,
+        "message": "server-boundary regression",
+    })
+    assert sent.status_code == 200, sent.text
+    message_id = sent.json()["message_id"]
+    local_token, local_headers = _register(client, f"v87-local-reader-{uuid4().hex[:8]}@example.test")
+    with SessionLocal() as db:
+        # Use the original accepted friend recipient's own session for inbox checks.
+        recipient = db.get(Account, local_id)
+        recipient_token = None
+        sender = db.get(Account, sender_id)
+        sender.server_id = "elite"
+        db.commit()
+    # Authenticate as the original recipient by creating a token from the app's test auth flow.
+    # Register a separate recipient account and move the persisted message to that account.
+    with SessionLocal() as db:
+        db.query(PhoneMessage).filter(PhoneMessage.id == message_id).update({"recipient_id": local_token})
+        db.add(Friendship(requester_id=local_token, addressee_id=sender_id, status="accepted"))
+        db.commit()
+    with SessionLocal() as db:
+        db.get(Account, local_token).server_id = "main"
+        db.commit()
+    # Sender is now on another server; old private messages must not be visible or markable.
+    inbox = client.get("/phone/messages", headers=local_headers)
+    assert inbox.status_code == 200 and all(row["id"] != message_id for row in inbox.json())
+    read = client.post(f"/phone/messages/{message_id}/read", headers=local_headers)
+    assert read.status_code == 404, read.text
+
+
+def test_friendship_cannot_be_removed_across_server_boundary():
+    client, _, sender_id, sender_headers, local_id, _ = _setup_accounts()
+    with SessionLocal() as db:
+        relationship = db.query(Friendship).filter(
+            Friendship.requester_id == sender_id,
+            Friendship.addressee_id == local_id,
+        ).one()
+        relationship_id = relationship.id
+        db.get(Account, local_id).server_id = "elite"
+        db.commit()
+    response = client.delete(f"/friends/{relationship_id}", headers=sender_headers)
+    assert response.status_code == 404, response.text
+    with SessionLocal() as db:
+        assert db.get(Friendship, relationship_id) is not None
+
+
 def test_whitespace_only_phone_message_is_rejected_and_not_saved():
     client, _, sender_id, headers, local_id, _ = _setup_accounts()
     response = client.post("/phone/messages", headers=headers, json={
