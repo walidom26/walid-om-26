@@ -42,6 +42,8 @@ var active_v22_job_stage := 0
 var active_v22_job_waypoint: Dictionary = {}
 var active_v27_faction_lease_token := ""
 var active_gang_hq_session_token := ""
+var _pending_gang_vault_deposit_request_id := ""
+var _pending_gang_vault_deposit_amount := 0
 
 func has_authenticated_session() -> bool:
     return not access_token.strip_edges().is_empty()
@@ -1050,6 +1052,9 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
             parsed = response_json.data
     var payload: Dictionary = parsed if parsed is Dictionary else ({"items":parsed} if parsed is Array else {"detail":"Invalid server response"})
     var success := result == HTTPRequest.RESULT_SUCCESS and response_code >= 200 and response_code < 300
+    if success and _pending_operation == "v73_gang_vault_deposit":
+        _pending_gang_vault_deposit_request_id = ""
+        _pending_gang_vault_deposit_amount = 0
     if success and _pending_operation == "profile":
         current_account_id = int(payload.get("account_id", 0))
     if success and _pending_operation in ["login", "register"] and payload.has("access_token"):
@@ -1596,11 +1601,14 @@ func fetch_v73_gang_hq() -> Error:
 
 func deposit_v73_gang_vault(amount: int) -> Error:
     if amount <= 0: return ERR_INVALID_PARAMETER
-    # Stable per-call token lets the server safely replay this exact deposit
-    # if the HTTP request is retried without applying the debit twice.
-    var request_id := Crypto.new().generate_random_bytes(16).hex_encode()
+    # Reuse the same token after a timeout/error so a player retry cannot debit twice.
+    if not _pending_gang_vault_deposit_request_id.is_empty():
+        if _pending_gang_vault_deposit_amount != amount: return ERR_BUSY
+    else:
+        _pending_gang_vault_deposit_request_id = Crypto.new().generate_random_bytes(16).hex_encode()
+        _pending_gang_vault_deposit_amount = amount
     return _send("v73_gang_vault_deposit", "/v73/gangs/vault/deposit", HTTPClient.METHOD_POST,
-        {"amount":amount,"request_id":request_id}, true)
+        {"amount":amount,"request_id":_pending_gang_vault_deposit_request_id}, true)
 
 func withdraw_v73_gang_vault(amount: int) -> Error:
     if amount <= 0: return ERR_INVALID_PARAMETER
