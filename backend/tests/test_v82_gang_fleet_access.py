@@ -225,6 +225,34 @@ def test_revoke_secures_active_vehicle_when_legacy_driver_lease_row_is_missing()
         assert vehicle.lease_token is None and vehicle.lease_until == 0
         assert booking["status"] == "revoked"
 
+def test_owner_can_revoke_active_driver_after_vehicle_is_withdrawn_from_fleet():
+    _,owner,driver_id,driver,_,_,vehicle_id = setup_gang()
+    approved = grant(owner,driver_id,vehicle_id)
+    assert approved.status_code == 200, approved.text
+    key_id = approved.json()["key_id"]
+    booked = client.post("/v82/gangs/fleet/book",headers=driver,json={"vehicle_id":vehicle_id})
+    assert booked.status_code == 200, booked.text
+    booking_id = booked.json()["booking_id"]
+    confirmed = client.post("/v82/gangs/fleet/handover-confirm",headers=owner,
+        json={"booking_id":booking_id,"reason":"تأكيد التسليم"})
+    assert confirmed.status_code == 200, confirmed.text
+    spawned = client.post(f"/vehicles/{vehicle_id}/spawn",headers=driver,json={})
+    assert spawned.status_code == 200, spawned.text
+    with SessionLocal() as db:
+        db.execute(text("""UPDATE v81_gang_fleet SET withdrawn_at=:now,status='withdrawn'
+            WHERE vehicle_id=:vehicle"""),{"now":int(time.time()),"vehicle":vehicle_id})
+        db.commit()
+    revoked = client.post("/v82/gangs/fleet/access/revoke",headers=owner,
+        json={"key_id":key_id,"reason":"إلغاء التفويض بعد سحب المركبة من الأسطول"})
+    assert revoked.status_code == 200, revoked.text
+    with SessionLocal() as db:
+        vehicle = db.get(OwnedVehicle,vehicle_id)
+        booking = db.execute(text("SELECT status FROM v82_gang_fleet_bookings WHERE id=:id"),
+            {"id":booking_id}).mappings().first()
+        assert vehicle.stored is True and vehicle.locked is True
+        assert vehicle.lease_token is None and vehicle.lease_until == 0
+        assert booking["status"] == "revoked"
+
 def test_unstored_or_currently_leased_vehicle_blocks_booking():
     _,owner,driver_id,driver,_,_,vehicle_id = setup_gang()
     assert grant(owner,driver_id,vehicle_id).status_code == 200
