@@ -141,6 +141,56 @@ def test_store_purchase_retry_is_idempotent_and_key_cannot_change_purchase():
     assert int(ledger) == 1
 
 
+def test_storage_movements_are_idempotent_across_network_retries():
+    gang_id, _, leader, member_id, member = setup_gang()
+    bought = client.post("/v81/gangs/store/purchase", headers=leader,
+        json={"item_key":"ammo_bundle","quantity":6})
+    assert bought.status_code == 200, bought.text
+
+    transfer = {"item_key":"ammo_bundle","quantity":4,"source":"vault",
+        "destination":"armory","reason":"نقل ذخيرة للمخزن الداخلي","request_id":"a"*32}
+    first_transfer = client.post("/v81/gangs/storage/transfer", headers=leader, json=transfer)
+    retry_transfer = client.post("/v81/gangs/storage/transfer", headers=leader, json=transfer)
+    assert first_transfer.status_code == 200, first_transfer.text
+    assert retry_transfer.status_code == 200 and retry_transfer.json()["duplicate"] is True
+    changed_transfer = dict(transfer, quantity=3)
+    assert client.post("/v81/gangs/storage/transfer", headers=leader,
+        json=changed_transfer).status_code == 409
+
+    issue = {"item_key":"ammo_bundle","quantity":2,"account_id":member_id,
+        "location":"armory","reason":"تسليم عهدة للمهمة الميدانية","request_id":"b"*32}
+    first_issue = client.post("/v81/gangs/storage/issue", headers=leader, json=issue)
+    retry_issue = client.post("/v81/gangs/storage/issue", headers=leader, json=issue)
+    assert first_issue.status_code == 200, first_issue.text
+    assert retry_issue.status_code == 200 and retry_issue.json()["duplicate"] is True
+
+    returned = {"item_key":"ammo_bundle","quantity":1,
+        "reason":"إرجاع ذخيرة غير مستعملة","request_id":"d"*32}
+    first_return = client.post("/v81/gangs/storage/return", headers=member, json=returned)
+    retry_return = client.post("/v81/gangs/storage/return", headers=member, json=returned)
+    assert first_return.status_code == 200, first_return.text
+    assert retry_return.status_code == 200 and retry_return.json()["duplicate"] is True
+
+    reclaim = {"account_id":member_id,"item_key":"ammo_bundle","quantity":1,
+        "reason":"استرجاع عهدة بعد نهاية المهمة","request_id":"e"*32}
+    first_reclaim = client.post("/v81/gangs/storage/reclaim", headers=leader, json=reclaim)
+    retry_reclaim = client.post("/v81/gangs/storage/reclaim", headers=leader, json=reclaim)
+    assert first_reclaim.status_code == 200, first_reclaim.text
+    assert retry_reclaim.status_code == 200 and retry_reclaim.json()["duplicate"] is True
+
+    assets = client.get("/v81/gangs/assets", headers=leader).json()
+    stock = {(x["item_key"],x["location"]):x["quantity"] for x in assets["storage"]}
+    assert stock[("ammo_bundle","vault")] == 3
+    assert stock[("ammo_bundle","armory")] == 2
+    assert not [x for x in assets["custody"] if x["account_id"] == member_id]
+    events = client.get("/v81/gangs/assets/movements", headers=leader).json()["events"]
+    assert len([x for x in events if x["item_key"] == "ammo_bundle"]) == 5
+    with SessionLocal() as db:
+        requests = db.execute(text("""SELECT COUNT(*) FROM v81_asset_requests
+            WHERE gang_id=:gang"""), {"gang":gang_id}).scalar_one()
+    assert int(requests) == 4
+
+
 def test_stock_underflow_and_rank_permissions_are_denied():
     _, _, leader, _, member = setup_gang()
     bought = client.post("/v81/gangs/store/purchase", headers=leader,
