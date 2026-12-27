@@ -143,7 +143,7 @@ class FactionLawEnforcementV61Tests(unittest.TestCase):
         self.assertIn('Republican Guard permanent dismissal: re-entry is prohibited', BACKEND)
         self.assertIn('db.delete(target)', BACKEND)
         self.assertIn('db.get(GuardPermanentExclusion, account.id)', RECRUITMENT)
-        self.assertIn('db.get(GuardPermanentExclusion, invite.account_id)', RECRUITMENT)
+        self.assertIn('invite.faction_id == "republican_guard" and db.get(GuardPermanentExclusion, account.id)', RECRUITMENT)
         self.assertIn('if active_ban:', BACKEND)
         self.assertIn('or_(Punishment.expires_at == 0, Punishment.expires_at > now)', BACKEND)
 
