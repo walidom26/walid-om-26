@@ -762,6 +762,8 @@ func _create_city_neighborhood(center: Vector3, neighborhood_name: String, row: 
 func _create_neighborhood_buildings(center: Vector3, neighborhood_name: String, row: int, col: int) -> void:
 	# Only use models hydrated by checksum-pinned CI intake. The former 25-entry
 	# list included 17 Git LFS pointer files (132 bytes), which silently left empty lots.
+	# Twenty checksum-verified CC0 exteriors: ten Mint city models and ten premium/CC0 models.
+	# University interiors/exteriors are intentionally excluded from the city plan.
 	var tower_assets := [
 		"external/cc0_mint/buildings/modern-office-skyscraper.glb",
 		"external/cc0_mint/buildings/art-deco-skyscraper.glb",
@@ -772,9 +774,20 @@ func _create_neighborhood_buildings(center: Vector3, neighborhood_name: String, 
 		"external/cc0_mint/buildings/restaurant-building.glb",
 		"external/cc0_mint/buildings/shopping-mall-building.glb",
 		"external/mint_vehicle_towers/glass_towers_and_premium_buildings/glass-skyscraper-tower.glb",
-		"external/mint_vehicle_towers/glass_towers_and_premium_buildings/glass-office-building.glb"
+		"external/mint_vehicle_towers/glass_towers_and_premium_buildings/glass-office-building.glb",
+		"external/cc0_buildings/mint/modern_apartment_building.glb",
+		"external/cc0_buildings/mint/modern_commercial_building.glb",
+		"external/cc0_buildings/mint/modern_library_building.glb",
+		"external/cc0_buildings/mint/city_hall_building.glb",
+		"external/cc0_buildings/mint/modern_coffee_shop.glb",
+		"external/cc0_buildings/mint/modern_shopping_mall.glb",
+		"external/cc0_buildings/mint/modern_office_building.glb",
+		"external/cc0_buildings/mint/natural_history_museum.glb",
+		"external/cc0_buildings/mint/parliament_building.glb",
+		"external/cc0_buildings/mint/modern_library_building.glb"
 	]
 	var used_asset_paths: Array[String] = []
+	var used_asset_by_lot: Dictionary = {}
 	var is_core := row == 2 and col == 2
 	var is_waterfront := row == 0 or row == 4
 	var is_port := row == 2 and col <= 1
@@ -786,15 +799,32 @@ func _create_neighborhood_buildings(center: Vector3, neighborhood_name: String, 
 			if _is_reserved_city_lot(lot):
 				continue
 			var pick := posmod(row * 97 + col * 43 + lot_row * 7 + lot_col * 11, tower_assets.size())
-			# Avoid repeating the same exterior within one neighborhood.
+			var left_key := "%d:%d" % [lot_row, lot_col - 1]
+			var above_key := "%d:%d" % [lot_row - 1, lot_col]
+			var left_asset := str(used_asset_by_lot.get(left_key, ""))
+			var above_asset := str(used_asset_by_lot.get(above_key, ""))
+			var selected_asset_path := ""
+			var varied_fallback := ""
+			# Prefer a never-used model; after the 20-model pool is exhausted, avoid
+			# repeating the facade directly beside or above the current building.
 			for offset in range(tower_assets.size()):
 				var candidate_index := posmod(pick + offset, tower_assets.size())
 				var candidate_path := str(tower_assets[candidate_index])
+				if candidate_path == left_asset or candidate_path == above_asset:
+					continue
+				if varied_fallback.is_empty():
+					varied_fallback = candidate_path
 				if not used_asset_paths.has(candidate_path):
 					pick = candidate_index
+					selected_asset_path = candidate_path
 					break
-			var selected_asset_path := str(tower_assets[pick])
-			used_asset_paths.append(selected_asset_path)
+			if selected_asset_path.is_empty():
+				selected_asset_path = varied_fallback
+			if selected_asset_path.is_empty():
+				selected_asset_path = str(tower_assets[pick])
+			if not used_asset_paths.has(selected_asset_path):
+				used_asset_paths.append(selected_asset_path)
+			used_asset_by_lot["%d:%d" % [lot_row, lot_col]] = selected_asset_path
 			var scale_value := 0.56
 			if is_core:
 				scale_value = 0.82 if (lot_row + lot_col) % 3 == 0 else 0.68
@@ -810,6 +840,8 @@ func _create_neighborhood_buildings(center: Vector3, neighborhood_name: String, 
 				building.add_to_group("wise_metro_buildings")
 				building.set_meta("land_use", "central_business" if is_core else ("waterfront" if is_waterfront else ("port_industrial" if is_port else "mixed_urban")))
 				building.set_meta("neighborhood", neighborhood_name)
+				building.set_meta("lot_row", lot_row)
+				building.set_meta("lot_col", lot_col)
 			if lot_col < 4:
 				_add_box(CONCRETE, Vector3(lot.x + 27.0, -0.02, lot.z + 25.0), Vector3(3.0, 0.12, 42.0))
 	if is_core:
