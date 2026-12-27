@@ -92,6 +92,45 @@ def test_exclusive_booking_handover_and_release():
         json=dict(release_payload, reason="سبب مختلف لإنهاء الحجز"))
     assert release_mismatch.status_code == 409
 
+def test_driver_can_release_active_lease_without_being_vehicle_owner():
+    owner_id,owner,driver_id,driver,_,_,vehicle_id = setup_gang()
+    approved = grant(owner,driver_id,vehicle_id)
+    assert approved.status_code == 200, approved.text
+    key_id = int(approved.json()["key_id"])
+    booked = client.post("/v82/gangs/fleet/book",headers=driver,json={"vehicle_id":vehicle_id})
+    assert booked.status_code == 200, booked.text
+    booking_id = int(booked.json()["booking_id"])
+    confirmed = client.post("/v82/gangs/fleet/handover-confirm",headers=owner,
+        json={"booking_id":booking_id,"reason":"تأكيد تسليم المركبة"})
+    assert confirmed.status_code == 200, confirmed.text
+    now = int(time.time())
+    with SessionLocal() as db:
+        gang_id = int(db.execute(text("SELECT gang_id FROM v82_gang_fleet_bookings WHERE id=:id"),
+            {"id":booking_id}).scalar_one())
+        db.execute(text("""UPDATE v82_gang_fleet_bookings SET status='active_driving',
+            expires_at=:expires WHERE id=:id"""), {"expires":now+90,"id":booking_id})
+        db.execute(text("""INSERT INTO v83_gang_driver_leases
+            (booking_id,key_id,gang_id,vehicle_id,owner_id,driver_id,lease_token_hash,
+             status,expires_at,started_at)
+            VALUES(:booking,:key,:gang,:vehicle,:owner,:driver,:token,'active',:expires,:now)"""),
+            {"booking":booking_id,"key":key_id,"gang":gang_id,"vehicle":vehicle_id,
+             "owner":owner_id,"driver":driver_id,"token":"a"*64,"expires":now+90,"now":now})
+        db.execute(text("""UPDATE owned_vehicles SET stored=0,locked=0,lease_token='delegated-test-token',
+            lease_until=:expires WHERE id=:id"""), {"expires":now+90,"id":vehicle_id})
+        db.commit()
+    released = client.post("/v82/gangs/fleet/release",headers=driver,
+        json={"booking_id":booking_id,"reason":"انتهاء استخدام السائق","request_id":"f"*32})
+    assert released.status_code == 200, released.text
+    with SessionLocal() as db:
+        vehicle = db.execute(text("""SELECT owner_account_id,stored,locked,lease_token,lease_until
+            FROM owned_vehicles WHERE id=:id"""), {"id":vehicle_id}).mappings().one()
+        lease = db.execute(text("SELECT status FROM v83_gang_driver_leases WHERE booking_id=:id"),
+            {"id":booking_id}).scalar_one()
+    assert int(vehicle["owner_account_id"]) == owner_id
+    assert bool(vehicle["stored"]) is True and bool(vehicle["locked"]) is True
+    assert vehicle["lease_token"] is None and int(vehicle["lease_until"] or 0) == 0
+    assert lease == "released"
+
 def test_revocation_cancels_reservation_and_blocks_new_booking():
     _,owner,driver_id,driver,_,_,vehicle_id = setup_gang()
     approved = grant(owner,driver_id,vehicle_id); assert approved.status_code == 200, approved.text
