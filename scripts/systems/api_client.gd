@@ -732,7 +732,7 @@ func spawn_owned_vehicle(vehicle_id: int, spawn_position: Vector3 = Vector3.ZERO
     var body: Dictionary = {}
     if spawn_position != Vector3.ZERO:
         body = {"x":spawn_position.x,"y":spawn_position.y,"z":spawn_position.z}
-    return _send("vehicle_spawn", "/vehicles/%d/spawn" % vehicle_id, HTTPClient.METHOD_POST, body, true)
+    return _send_vehicle_action_request("vehicle_spawn", "/vehicles/%d/spawn" % vehicle_id, body)
 func _send_vehicle_action_request(operation: String, route: String, payload: Dictionary) -> Error:
     var signature := JSON.stringify(payload)
     var pending: Dictionary = _pending_vehicle_requests.get(operation, {})
@@ -1098,7 +1098,7 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
         _pending_v82_fleet_requests.erase(_pending_operation)
     if success and _pending_operation == "v83_driver_revoke":
         _pending_v83_revoke_requests.erase(_pending_operation)
-    if success and _pending_operation in ["vehicle_state", "vehicle_damage", "vehicle_store"]:
+    if success and _pending_operation in ["vehicle_spawn", "vehicle_state", "vehicle_damage", "vehicle_store"]:
         _pending_vehicle_requests.erase(_pending_operation)
     if success and _pending_operation == "profile":
         current_account_id = int(payload.get("account_id", 0))
