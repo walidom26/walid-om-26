@@ -556,6 +556,12 @@ class VehicleImpound(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
 Base.metadata.create_all(engine)
+with engine.begin() as _vehicle_req_conn:
+    _vehicle_req_conn.execute(text("""CREATE TABLE IF NOT EXISTS vehicle_action_requests (
+        vehicle_id INTEGER NOT NULL, actor_id INTEGER NOT NULL, request_id VARCHAR(64) NOT NULL,
+        action VARCHAR(24) NOT NULL, payload_hash VARCHAR(64) NOT NULL,
+        response_json TEXT, created_at INTEGER NOT NULL,
+        PRIMARY KEY(vehicle_id,actor_id,request_id))"""))
 # Existing characters predate the first-entry guide; mark them as already onboarded.
 # New characters are explicitly initialized as incomplete in create_character below.
 with SessionLocal() as _onboarding_seed_db:
@@ -799,6 +805,7 @@ class VehicleStateIn(BaseModel):
     x: float = Field(ge=-10000, le=10000); y: float = Field(ge=-1000, le=10000); z: float = Field(ge=-10000, le=10000)
     heading: float = Field(default=0, ge=-3600, le=3600)
     speed: float = Field(default=0, ge=0, le=100)
+    request_id: Optional[str] = Field(default=None, min_length=32, max_length=64)
 class LeaseTokenIn(BaseModel): lease_token: str = Field(min_length=32, max_length=64)
 class VehicleSpawnIn(BaseModel):
     x: Optional[float] = Field(default=None, ge=-10000, le=10000)
@@ -808,6 +815,7 @@ class VehicleDamageIn(BaseModel):
     lease_token: str = Field(min_length=32, max_length=64)
     damage: int = Field(gt=0, le=100)
     impact_speed: float = Field(ge=0, le=100)
+    request_id: Optional[str] = Field(default=None, min_length=32, max_length=64)
 class VehicleLockIn(BaseModel):
     locked: bool
     lease_token: Optional[str] = Field(default=None, min_length=32, max_length=64)
@@ -2557,6 +2565,43 @@ FACTION_FLEET = {
     "mechanic":["mechanic_tow"],
     "taxi":["taxi_minivan"],
 }
+def begin_vehicle_action_request(db, vehicle_id: int, actor_id: int, request_id: Optional[str],
+                                   action: str, payload: dict):
+    key = (request_id or "").strip().lower()
+    if not key:
+        return None
+    if len(key) not in (32, 64) or any(ch not in "0123456789abcdef" for ch in key):
+        raise HTTPException(422, "Invalid vehicle request_id")
+    canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    inserted = db.execute(text("""INSERT INTO vehicle_action_requests
+        (vehicle_id,actor_id,request_id,action,payload_hash,created_at)
+        VALUES(:vehicle,:actor,:request,:action,:digest,:now)
+        ON CONFLICT(vehicle_id,actor_id,request_id) DO NOTHING RETURNING request_id"""),
+        {"vehicle":vehicle_id,"actor":actor_id,"request":key,"action":action,
+         "digest":digest,"now":int(time.time())}).first()
+    if inserted:
+        return key
+    previous = db.execute(text("""SELECT action,payload_hash,response_json
+        FROM vehicle_action_requests WHERE vehicle_id=:vehicle AND actor_id=:actor
+          AND request_id=:request"""),
+        {"vehicle":vehicle_id,"actor":actor_id,"request":key}).mappings().first()
+    if not previous or previous["action"] != action or previous["payload_hash"] != digest:
+        raise HTTPException(409, "Vehicle request_id was already used for different data")
+    if not previous["response_json"]:
+        raise HTTPException(409, "Vehicle request is still processing; refresh and retry")
+    response = json.loads(previous["response_json"])
+    response["duplicate"] = True
+    return response
+
+def finish_vehicle_action_request(db, vehicle_id: int, actor_id: int, request_id: Optional[str], response: dict):
+    if request_id:
+        db.execute(text("""UPDATE vehicle_action_requests SET response_json=:response
+            WHERE vehicle_id=:vehicle AND actor_id=:actor AND request_id=:request"""),
+            {"response":json.dumps(response,ensure_ascii=False,separators=(",",":")),
+             "vehicle":vehicle_id,"actor":actor_id,"request":request_id})
+
+
 def vehicle_payload(v: OwnedVehicle) -> dict:
     return {"id":v.id,"owner_account_id":v.owner_account_id,"model_id":v.model_id,"display_name":v.display_name,"plate":v.plate,"color":v.color,"health":v.health,"fuel":round(v.fuel,2),"odometer":round(v.odometer,2),"stored":v.stored,"locked":v.locked,"wheel_style":v.wheel_style,"engine_level":v.engine_level,"brakes_level":v.brakes_level,"suspension_level":v.suspension_level,"performance_level":v.performance_level,"extras":json.loads(v.extras_json or "[]"),"insurance_until":v.insurance_until,"position":{"x":v.world_x,"y":v.world_y,"z":v.world_z,"heading":v.world_heading}}
 PROPERTY_CATALOG = {
@@ -4458,7 +4503,12 @@ def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,accoun
         "shared_driver":not is_owner,"legal_owner_account_id":row.owner_account_id}
 
 @app.post("/vehicles/{vehicle_id}/state")
-def save_owned_vehicle_state(vehicle_id:int,data:VehicleStateIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+def save_owned_vehicle_state(vehicle_id:int,data:VehicleStateIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
+    request = begin_vehicle_action_request(db, vehicle_id, account.id, data.request_id, "state",
+        {"lease_token_hash":hashlib.sha256(data.lease_token.encode()).hexdigest(),
+         "x":data.x,"y":data.y,"z":data.z,"heading":data.heading,"speed":data.speed})
+    if isinstance(request, dict):
+        return request
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     now=int(time.time())
     if not row: raise HTTPException(404,"Owned vehicle not found")
@@ -4484,11 +4534,18 @@ def save_owned_vehicle_state(vehicle_id:int,data:VehicleStateIn,account:Account=
     if vehicle_actor == "driver":
         refresh_shared_vehicle_lease(db,row,data.lease_token,now)
     _v64_progression["record_vehicle_distance"](db, account.id, distance)
+    response={"success":True,"vehicle_id":row.id,"position":{"x":row.world_x,"y":row.world_y,"z":row.world_z,"heading":row.world_heading},"fuel":round(row.fuel,2),"odometer":round(row.odometer,2),"lease_expires_at":row.lease_until,"duplicate":False}
+    finish_vehicle_action_request(db, vehicle_id, account.id, request, response)
     db.commit()
-    return {"success":True,"vehicle_id":row.id,"position":{"x":row.world_x,"y":row.world_y,"z":row.world_z,"heading":row.world_heading},"fuel":round(row.fuel,2),"odometer":round(row.odometer,2),"lease_expires_at":row.lease_until}
+    return response
 
 @app.post("/vehicles/{vehicle_id}/damage")
-def report_vehicle_collision(vehicle_id:int,data:VehicleDamageIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+def report_vehicle_collision(vehicle_id:int,data:VehicleDamageIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
+    request = begin_vehicle_action_request(db, vehicle_id, account.id, data.request_id, "damage",
+        {"lease_token_hash":hashlib.sha256(data.lease_token.encode()).hexdigest(),
+         "damage":data.damage,"impact_speed":data.impact_speed})
+    if isinstance(request, dict):
+        return request
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     now=int(time.time())
     if not row: raise HTTPException(404,"Owned vehicle not found")
@@ -4504,7 +4561,10 @@ def report_vehicle_collision(vehicle_id:int,data:VehicleDamageIn,account:Account
     row.health=max(0,row.health-data.damage*10); row.last_state_at=now; row.lease_until=now+90
     if vehicle_actor == "driver":
         refresh_shared_vehicle_lease(db,row,data.lease_token,now)
-    db.commit(); return {"success":True,"health":row.health,"damage":data.damage,"lease_expires_at":row.lease_until}
+    response={"success":True,"health":row.health,"damage":data.damage,"lease_expires_at":row.lease_until,"duplicate":False}
+    finish_vehicle_action_request(db, vehicle_id, account.id, request, response)
+    db.commit()
+    return response
 
 @app.post("/vehicles/{vehicle_id}/store")
 def store_owned_vehicle(vehicle_id:int,data:LeaseTokenIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
