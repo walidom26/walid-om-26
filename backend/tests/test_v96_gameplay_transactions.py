@@ -3,7 +3,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "backend" / "app" / "main.py"
+V65_SOURCE = ROOT / "backend" / "app" / "faction_recruitment_v65.py"
 TEXT = SOURCE.read_text(encoding="utf-8")
+V65_TEXT = V65_SOURCE.read_text(encoding="utf-8")
 
 
 def source_for(name: str) -> str:
@@ -52,16 +54,24 @@ def test_property_ownership_is_scoped_to_the_active_game_server():
     assert "Property already owned on this server" in source
 
 
-def test_faction_application_and_review_are_serialized():
+def test_legacy_faction_application_bypasses_are_retired_and_v65_writes_are_locked():
     apply = source_for("faction_apply")
     review = source_for("review_faction_application")
+    sign = V65_TEXT[V65_TEXT.index("def recruitment_sign("):V65_TEXT.index("@app.get(\"/factions/recruitment/me\")")]
+    interview_result = V65_TEXT[V65_TEXT.index("def recruitment_interview_result("):]
     assert "Depends(serialized_write_db_dep)" in apply
-    assert "FactionMembership.account_id == account.id).with_for_update()" in apply
-    assert 'FactionApplication.status == "pending").with_for_update()' in apply
+    assert "raise HTTPException(410" in apply
+    assert "/factions/recruitment/sign" in apply
     assert "Depends(serialized_write_db_dep)" in review
     assert "FactionApplication.id == application_id" in review
     assert "Account.server_id == actor.server_id" in review
-    assert "select(Account).where(Account.id == row.account_id).with_for_update()" in review
+    assert ".with_for_update()" in review
+    assert "raise HTTPException(410" in review
+    assert "db=Depends(write_db_dep)" in sign
+    assert "select(Account).where(Account.id == account.id).with_for_update()" in sign
+    assert "FactionRecruitment.account_id == account.id).with_for_update()" in sign
+    assert "db=Depends(write_db_dep)" in interview_result
+    assert "FactionRecruitment.id == data.recruitment_id).with_for_update()" in interview_result
 
 
 def test_dispatch_claims_are_locked_and_calls_never_cross_servers():
