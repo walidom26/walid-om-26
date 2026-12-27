@@ -219,7 +219,8 @@ def close_shared_vehicle_lease(db, row, booking_id: int, status: str, reason: st
         row.last_state_at = 0
 
 
-def register_v83_gang_vehicle_driving(app, engine, current_account, db_dep):
+def register_v83_gang_vehicle_driving(app, engine, current_account, db_dep, write_db_dep=None):
+    write_db_dep = write_db_dep or db_dep
     id_column = "BIGSERIAL PRIMARY KEY" if engine.dialect.name == "postgresql" else "INTEGER PRIMARY KEY AUTOINCREMENT"
     with engine.begin() as conn:
         conn.execute(text(f"""CREATE TABLE IF NOT EXISTS v83_gang_driver_leases (
@@ -271,7 +272,7 @@ def register_v83_gang_vehicle_driving(app, engine, current_account, db_dep):
                  "actor":actor_id,"request":request_id})
 
     @app.post("/v83/gangs/fleet/driver/revoke")
-    def v83_revoke_driver(data: DriverRevokeIn, account=Depends(current_account), db=Depends(db_dep)):
+    def v83_revoke_driver(data: DriverRevokeIn, account=Depends(current_account), db=Depends(write_db_dep)):
         request = begin_revoke_request(db, account.id, data.request_id,
             {"vehicle_id":data.vehicle_id,"reason":data.reason.strip()})
         if isinstance(request, dict):
