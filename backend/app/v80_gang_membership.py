@@ -574,12 +574,26 @@ def register_v80_gang_membership(app, engine, current_account, db_dep, write_db_
             id=data.warning_id, gang=actor["gang_id"])
         if not warning:
             raise HTTPException(404, "Active warning not found")
+        # A warning is actionable only inside the exact membership generation
+        # in which it was issued. Old warnings remain visible in history but
+        # cannot be edited after the member leaves or rejoins.
+        current_membership = one(db, """SELECT membership_generation FROM v24_gang_members
+            WHERE gang_id=:gang AND account_id=:target AND active=1""",
+            gang=actor["gang_id"], target=warning["target_id"])
+        if (not current_membership
+                or int(current_membership["membership_generation"]) != int(warning["membership_generation"])):
+            raise HTTPException(409, "Archived warning cannot be cleared; membership has changed")
         changed = db.execute(text("""UPDATE v80_gang_member_warnings
             SET status='cleared',resolved_at=:now
-            WHERE id=:id AND gang_id=:gang AND status='active'"""),
-            {"now": int(time.time()), "id": data.warning_id, "gang": actor["gang_id"]})
+            WHERE id=:id AND gang_id=:gang AND status='active'
+              AND membership_generation=:generation
+              AND EXISTS (SELECT 1 FROM v24_gang_members m
+                  WHERE m.gang_id=:gang AND m.account_id=:target AND m.active=1
+                    AND m.membership_generation=:generation)"""),
+            {"now": int(time.time()), "id": data.warning_id, "gang": actor["gang_id"],
+             "generation": warning["membership_generation"], "target": warning["target_id"]})
         if changed.rowcount != 1:
-            raise HTTPException(409, "Warning was already resolved")
+            raise HTTPException(409, "Warning or membership changed; refresh and retry")
         log_action(db, actor["gang_id"], account.id, int(warning["target_id"]),
                    "warning_cleared", data.reason)
         db.commit()
