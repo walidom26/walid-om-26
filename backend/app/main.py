@@ -806,7 +806,9 @@ class VehicleStateIn(BaseModel):
     heading: float = Field(default=0, ge=-3600, le=3600)
     speed: float = Field(default=0, ge=0, le=100)
     request_id: Optional[str] = Field(default=None, min_length=32, max_length=64)
-class LeaseTokenIn(BaseModel): lease_token: str = Field(min_length=32, max_length=64)
+class LeaseTokenIn(BaseModel):
+    lease_token: str = Field(min_length=32, max_length=64)
+    request_id: Optional[str] = Field(default=None, min_length=32, max_length=64)
 class VehicleSpawnIn(BaseModel):
     x: Optional[float] = Field(default=None, ge=-10000, le=10000)
     y: Optional[float] = Field(default=None, ge=-1000, le=10000)
@@ -4567,7 +4569,11 @@ def report_vehicle_collision(vehicle_id:int,data:VehicleDamageIn,account:Account
     return response
 
 @app.post("/vehicles/{vehicle_id}/store")
-def store_owned_vehicle(vehicle_id:int,data:LeaseTokenIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+def store_owned_vehicle(vehicle_id:int,data:LeaseTokenIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
+    request = begin_vehicle_action_request(db, vehicle_id, account.id, data.request_id, "store",
+        {"lease_token_hash":hashlib.sha256(data.lease_token.encode()).hexdigest()})
+    if isinstance(request, dict):
+        return request
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row: raise HTTPException(404,"Owned vehicle not found")
     vehicle_actor = authorize_vehicle_lease(db,row,account.id,data.lease_token,int(time.time()),account.server_id)
@@ -4583,7 +4589,11 @@ def store_owned_vehicle(vehicle_id:int,data:LeaseTokenIn,account:Account=Depends
         close_shared_vehicle_lease(db,row,int(lease["booking_id"]),"released","driver returned vehicle to garage",int(time.time()))
     else:
         row.stored=True; row.locked=True; row.lease_token=None; row.lease_until=0; row.last_state_at=0
-    db.commit(); return {"success":True,"stored":True,"vehicle":vehicle_payload(row),"shared_driver":vehicle_actor=="driver"}
+    response={"success":True,"stored":True,"vehicle":vehicle_payload(row),
+        "shared_driver":vehicle_actor=="driver","duplicate":False}
+    finish_vehicle_action_request(db, vehicle_id, account.id, request, response)
+    db.commit()
+    return response
 
 @app.patch("/vehicles/{vehicle_id}/lock")
 def set_owned_vehicle_lock(vehicle_id:int,data:VehicleLockIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
