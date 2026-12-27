@@ -7,6 +7,7 @@ BACKEND = (ROOT / "backend" / "app" / "main.py").read_text(encoding="utf-8")
 API = (ROOT / "scripts" / "systems" / "api_client.gd").read_text(encoding="utf-8")
 GUARD = (ROOT / "scripts" / "republican_guard_facilities.gd").read_text(encoding="utf-8")
 V23 = (ROOT / "backend" / "app" / "factions_v23.py").read_text(encoding="utf-8")
+RECRUITMENT = (ROOT / "backend" / "app" / "faction_recruitment_v65.py").read_text(encoding="utf-8")
 
 
 class FactionLawEnforcementV61Tests(unittest.TestCase):
@@ -124,22 +125,24 @@ class FactionLawEnforcementV61Tests(unittest.TestCase):
         self.assertIn('month_key=_guard_month_key(now)', BACKEND)
         self.assertIn('@app.get("/republican-guard/discipline/{target_account_id}")', BACKEND)
 
-    def test_guard_interview_application_is_open_to_civilians(self):
-        apply_start = BACKEND.index('@app.post("/factions/apply")')
-        review_start = BACKEND.index('@app.get("/admin/faction-applications")')
-        apply_route = BACKEND[apply_start:review_start]
-        self.assertIn('if db.get(GuardPermanentExclusion, account.id)', apply_route)
-        self.assertNotIn('applicant_profile.level <= 10', apply_route)
-        self.assertNotIn('FactionCareerRecord.highest_rank >= 5', apply_route)
-        self.assertIn('existing = db.scalar(select(FactionApplication)', apply_route)
-        self.assertIn('status == "pending"', apply_route)
+    def test_faction_recruitment_requires_level_contract_and_hq_checkpoint(self):
+        self.assertIn('@app.post("/factions/recruitment/sign")', RECRUITMENT)
+        self.assertIn('int(profile.level or 1) <= 10', RECRUITMENT)
+        self.assertIn('contract_accepted', RECRUITMENT)
+        self.assertIn('_near(account.id, TOURS[faction_id]', RECRUITMENT)
+        self.assertIn('GuardPermanentExclusion, account.id', RECRUITMENT)
+        self.assertIn('"trainee"', RECRUITMENT)
+        self.assertIn('"trainee_ready"', RECRUITMENT)
+        self.assertIn('"invite_pending"', RECRUITMENT)
+        self.assertIn('Legacy direct faction applications are retired', BACKEND)
+        self.assertIn('Legacy direct faction approval is retired', BACKEND)
 
     def test_guard_dismissal_is_permanent_and_blocks_reapplication(self):
         self.assertIn('@app.post("/republican-guard/members/{target_account_id}/dismiss")', BACKEND)
         self.assertIn('GuardPermanentExclusion(account_id=target_account_id', BACKEND)
         self.assertIn('Republican Guard permanent dismissal: re-entry is prohibited', BACKEND)
         self.assertIn('db.delete(target)', BACKEND)
-        self.assertIn('if db.get(GuardPermanentExclusion, row.account_id)', BACKEND)
+        self.assertIn('if db.get(GuardPermanentExclusion, row.account_id)', RECRUITMENT)
         self.assertIn('if active_ban:', BACKEND)
         self.assertIn('or_(Punishment.expires_at == 0, Punishment.expires_at > now)', BACKEND)
 
