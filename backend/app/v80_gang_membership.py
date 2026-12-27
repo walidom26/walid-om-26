@@ -239,7 +239,7 @@ def register_v80_gang_membership(app, engine, current_account, db_dep, write_db_
                     "three_active_warnings": "automatic_removal"}}
 
     @app.post("/v80/gangs/invites")
-    def v80_invite(data: InviteIn, account=Depends(current_account), db=Depends(db_dep)):
+    def v80_invite(data: InviteIn, account=Depends(current_account), db=Depends(write_db_dep)):
         gang = actor_gang(db, account.id)
         leadership(gang)
         if active_member_count(db, gang["gang_id"], account.server_id) >= 25:
@@ -288,7 +288,7 @@ def register_v80_gang_membership(app, engine, current_account, db_dep, write_db_
         return {"version": "V80", "invites": [dict(row) for row in rows]}
 
     @app.post("/v80/gangs/invites/accept")
-    def v80_accept_invite(data: InviteDecisionIn, account=Depends(current_account), db=Depends(db_dep)):
+    def v80_accept_invite(data: InviteDecisionIn, account=Depends(current_account), db=Depends(write_db_dep)):
         if one(db, "SELECT 1 FROM v24_gang_members WHERE account_id=:actor AND active=1", actor=account.id):
             raise HTTPException(409, "Already in a gang")
         now = int(time.time())
@@ -338,7 +338,7 @@ def register_v80_gang_membership(app, engine, current_account, db_dep, write_db_
                 "member_count": member_count + 1, "member_limit": 25}
 
     @app.post("/v80/gangs/invites/decline")
-    def v80_decline_invite(data: InviteDecisionIn, account=Depends(current_account), db=Depends(db_dep)):
+    def v80_decline_invite(data: InviteDecisionIn, account=Depends(current_account), db=Depends(write_db_dep)):
         changed = db.execute(text("""UPDATE v24_gang_invites SET status='declined'
             WHERE id=:id AND invitee_id=:actor AND status='pending' AND expires_at>:now
               AND gang_id IN (
@@ -357,7 +357,7 @@ def register_v80_gang_membership(app, engine, current_account, db_dep, write_db_
         return {"success": True, "status": "declined"}
 
     @app.post("/v80/gangs/members/rank")
-    def v80_change_rank(data: RankIn, account=Depends(current_account), db=Depends(db_dep)):
+    def v80_change_rank(data: RankIn, account=Depends(current_account), db=Depends(write_db_dep)):
         actor = actor_gang(db, account.id)
         leadership(actor)
         if data.account_id == account.id:
@@ -467,7 +467,7 @@ def register_v80_gang_membership(app, engine, current_account, db_dep, write_db_
                 "member_removed": removed, "revoked_driver_leases": revoked_leases if removed else 0}
 
     @app.post("/v80/gangs/members/warnings/clear")
-    def v80_clear_warning(data: WarningClearIn, account=Depends(current_account), db=Depends(db_dep)):
+    def v80_clear_warning(data: WarningClearIn, account=Depends(current_account), db=Depends(write_db_dep)):
         actor = actor_gang(db, account.id)
         if actor["rank"] != "leader":
             raise HTTPException(403, "Only the gang leader can clear a disciplinary warning")
