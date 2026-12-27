@@ -132,8 +132,8 @@ func open_faction_application(faction_id: String) -> void:
     panel.visible = true
     FactionRecruitmentSystem.refresh()
     var player_level := int(GameCore.profile.get("level", 1))
-    if player_level <= 10:
-        _on_status_changed("الانضمام متاح ابتداءً من المستوى 11. مستواك الحالي: %d." % player_level, true)
+    if player_level < 10:
+        _on_status_changed("الانضمام متاح ابتداءً من المستوى 10. مستواك الحالي: %d." % player_level, true)
         return
     _show_contract(faction_id)
 
