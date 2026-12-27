@@ -31,6 +31,7 @@ class BookingIn(BaseModel):
 class BookingActionIn(BaseModel):
     booking_id: int = Field(gt=0)
     reason: str = Field(default="", max_length=180)
+    request_id: str | None = Field(default=None, min_length=32, max_length=64)
 
 def register_v82_gang_fleet_access(app, engine, current_account, db_dep):
     id_column = "BIGSERIAL PRIMARY KEY" if engine.dialect.name == "postgresql" else "INTEGER PRIMARY KEY AUTOINCREMENT"
