@@ -1192,8 +1192,9 @@ def list_guard_vehicle_permits(account: Account = Depends(current_account), db: 
 
 @app.post("/admin/factions/unit")
 def admin_set_faction_unit(data: FactionUnitIn, actor: Account = Depends(admin_account), db: Session = Depends(db_dep)):
+    target = db.scalar(select(Account).where(Account.id == data.account_id, Account.server_id == actor.server_id))
     member = db.get(FactionMembership, data.account_id)
-    if not member: raise HTTPException(404,"Faction member not found")
+    if not target or not member: raise HTTPException(404,"Faction member not found on this server")
     valid_units = {"police":{"patrol","traffic","investigations","swat"},"army":{"infantry","training","base_security","logistics","operations"},"republican_guard":GUARD_UNITS,"ems":{"ambulance","emergency","triage","medical_center","transport"}}
     if member.faction_id in valid_units and data.unit_id not in valid_units[member.faction_id]: raise HTTPException(400,"Invalid unit for this faction")
     row = db.get(FactionMemberUnit,data.account_id)
@@ -1204,7 +1205,9 @@ def admin_set_faction_unit(data: FactionUnitIn, actor: Account = Depends(admin_a
 
 @app.get("/admin/factions/members")
 def admin_faction_members(faction_id: str, actor: Account = Depends(admin_account), db: Session = Depends(db_dep)):
-    rows = db.scalars(select(FactionMembership).where(FactionMembership.faction_id==faction_id).order_by(FactionMembership.rank.desc()).limit(200)).all()
+    rows = db.scalars(select(FactionMembership).join(Account, Account.id == FactionMembership.account_id).where(
+        FactionMembership.faction_id == faction_id, Account.server_id == actor.server_id
+    ).order_by(FactionMembership.rank.desc()).limit(200)).all()
     output=[]
     for row in rows:
         profile=db.scalar(select(Profile).where(Profile.account_id==row.account_id)); unit=db.get(FactionMemberUnit,row.account_id)
@@ -1434,7 +1437,13 @@ async def admin_action(data: AdminActionIn, actor: Account = Depends(admin_accou
     allowed = {"warn", "mute", "voice_mute", "unmute", "voice_unmute", "jail", "kick", "ban", "unban"}
     if data.action not in allowed: raise HTTPException(400, "Unsupported action")
     if data.target_account_id == actor.id: raise HTTPException(400, "Cannot target own account")
-    if data.target_account_id is not None and not db.get(Account, data.target_account_id): raise HTTPException(404, "Target not found")
+    target_account = None
+    if data.target_account_id is not None:
+        target_account = db.scalar(select(Account).where(
+            Account.id == data.target_account_id, Account.server_id == actor.server_id
+        ))
+        if not target_account:
+            raise HTTPException(404, "Target not found on this server")
     if data.target_account_id is not None:
         expires = int(time.time()) + data.duration_seconds if data.duration_seconds else 0
         if data.action in {"warn", "mute", "voice_mute", "unmute", "voice_unmute", "jail", "ban", "unban"}:
@@ -1493,7 +1502,11 @@ async def admin_action(data: AdminActionIn, actor: Account = Depends(admin_accou
 
 @app.get("/admin/audit")
 def admin_audit(limit: int = 100, actor: Account = Depends(admin_account), db: Session = Depends(db_dep)):
-    rows = db.scalars(select(AdminAudit).order_by(AdminAudit.id.desc()).limit(max(1,min(limit,500)))).all()
+    server_account_ids = select(Account.id).where(Account.server_id == actor.server_id)
+    rows = db.scalars(select(AdminAudit).join(Account, Account.id == AdminAudit.actor_account_id).where(
+        Account.server_id == actor.server_id,
+        or_(AdminAudit.target_account_id.is_(None), AdminAudit.target_account_id.in_(server_account_ids))
+    ).order_by(AdminAudit.id.desc()).limit(max(1,min(limit,500)))).all()
     return [{"id":r.id,"actor":r.actor_account_id,"target":r.target_account_id,"action":r.action,"reason":r.reason,"duration_seconds":r.duration_seconds,"created_at":r.created_at.isoformat()} for r in rows]
 
 
@@ -2804,13 +2817,17 @@ def faction_apply(data: FactionApplyIn, account: Account = Depends(current_accou
 
 @app.get("/admin/faction-applications")
 def faction_applications(actor: Account = Depends(admin_account), db: Session = Depends(db_dep)):
-    rows = db.scalars(select(FactionApplication).where(FactionApplication.status == "pending").order_by(FactionApplication.id.asc()).limit(100)).all()
+    rows = db.scalars(select(FactionApplication).join(Account, Account.id == FactionApplication.account_id).where(
+        FactionApplication.status == "pending", Account.server_id == actor.server_id
+    ).order_by(FactionApplication.id.asc()).limit(100)).all()
     return [{"id":r.id,"account_id":r.account_id,"faction_id":r.faction_id,"note":r.note} for r in rows]
 
 @app.patch("/admin/faction-applications/{application_id}")
 def review_faction_application(application_id: int, data: FactionReviewIn, actor: Account = Depends(admin_account), db: Session = Depends(serialized_write_db_dep)):
-    row = db.scalar(select(FactionApplication).where(FactionApplication.id == application_id).with_for_update())
-    if not row or row.status != "pending": raise HTTPException(404, "Pending application not found")
+    row = db.scalar(select(FactionApplication).join(Account, Account.id == FactionApplication.account_id).where(
+        FactionApplication.id == application_id, Account.server_id == actor.server_id
+    ).with_for_update())
+    if not row or row.status != "pending": raise HTTPException(404, "Pending application not found on this server")
     row.status, row.reviewed_by = data.status, actor.id
     db.scalar(select(Account).where(Account.id == row.account_id).with_for_update())
     if data.status == "approved":
@@ -4829,7 +4846,9 @@ def request_license(data: LicenseRequestIn, account: Account = Depends(current_a
 
 @app.get("/admin/licenses")
 def admin_licenses(actor: Account = Depends(admin_account), db: Session = Depends(db_dep)):
-    rows = db.scalars(select(PlayerLicense).order_by(PlayerLicense.id.desc()).limit(300)).all()
+    rows = db.scalars(select(PlayerLicense).join(Account, Account.id == PlayerLicense.account_id).where(
+        Account.server_id == actor.server_id
+    ).order_by(PlayerLicense.id.desc()).limit(300)).all()
     return [{"id":r.id,"account_id":r.account_id,"type":r.license_type,"status":r.status} for r in rows]
 
 @app.patch("/admin/licenses/{license_id}")
@@ -5473,7 +5492,9 @@ def pay_fine(fine_id: int, account: Account = Depends(current_account), db: Sess
 
 @app.post("/admin/vehicles/impound")
 def impound_vehicle(data: ImpoundIn, actor: Account = Depends(admin_account), db: Session = Depends(serialized_write_db_dep)):
-    vehicle = db.scalar(select(OwnedVehicle).where(OwnedVehicle.id == data.vehicle_id).with_for_update())
+    vehicle = db.scalar(select(OwnedVehicle).join(Account, Account.id == OwnedVehicle.owner_account_id).where(
+        OwnedVehicle.id == data.vehicle_id, Account.server_id == actor.server_id
+    ).with_for_update())
     if not vehicle:
         raise HTTPException(404, "Vehicle not found")
     existing = db.scalar(select(VehicleImpound).where(VehicleImpound.vehicle_id == vehicle.id).with_for_update())
@@ -5828,7 +5849,11 @@ def authorize_pvp(data: CombatAuthorizeIn, account: Account = Depends(current_ac
 
 @app.get("/admin/world-zones/security-log")
 def admin_zone_security_log(limit: int = 100, actor: Account = Depends(admin_account), db: Session = Depends(db_dep)):
-    rows = db.scalars(select(ZoneSecurityLog).order_by(ZoneSecurityLog.id.desc()).limit(max(1,min(limit,500)))).all()
+    server_account_ids = select(Account.id).where(Account.server_id == actor.server_id)
+    rows = db.scalars(select(ZoneSecurityLog).join(Account, Account.id == ZoneSecurityLog.actor_account_id).where(
+        Account.server_id == actor.server_id,
+        or_(ZoneSecurityLog.target_account_id.is_(None), ZoneSecurityLog.target_account_id.in_(server_account_ids))
+    ).order_by(ZoneSecurityLog.id.desc()).limit(max(1,min(limit,500)))).all()
     return [{"id":r.id,"actor":r.actor_account_id,"target":r.target_account_id,"zone_id":r.zone_id,
              "action":r.action,"decision":r.decision,"reason":r.reason,"created_at":r.created_at.isoformat()} for r in rows]
 # V22 cumulative economy, civic jobs, property rentals, businesses, and auditable money.
