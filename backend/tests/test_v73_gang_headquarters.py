@@ -282,6 +282,31 @@ def test_thirty_seventh_gang_cannot_be_assigned_a_private_room():
         db.commit()
 
 
+def test_vault_deposit_retries_are_idempotent_and_cannot_reuse_key_with_new_amount():
+    account_id, headers = create_gang("idempotent-vault")
+    request_id = "a" * 32
+    first = client.post("/v73/gangs/vault/deposit", headers=headers,
+                        json={"amount": 1200, "request_id": request_id})
+    assert first.status_code == 200, first.text
+    assert first.json()["duplicate"] is False
+    retry = client.post("/v73/gangs/vault/deposit", headers=headers,
+                        json={"amount": 1200, "request_id": request_id})
+    assert retry.status_code == 200, retry.text
+    assert retry.json()["duplicate"] is True
+    assert retry.json()["personal_cash"] == first.json()["personal_cash"]
+    assert retry.json()["gang_cash"] == first.json()["gang_cash"]
+    mismatch = client.post("/v73/gangs/vault/deposit", headers=headers,
+                           json={"amount": 1100, "request_id": request_id})
+    assert mismatch.status_code == 409
+    with SessionLocal() as db:
+        ledger_count = db.execute(__import__("sqlalchemy").text("""SELECT COUNT(*) FROM v73_gang_ledger
+            WHERE account_id=:a AND reason='vault_deposit'"""), {"a": account_id}).scalar_one()
+        request_count = db.execute(__import__("sqlalchemy").text("""SELECT COUNT(*) FROM v73_gang_vault_deposit_requests
+            WHERE account_id=:a AND request_id=:r"""), {"a": account_id, "r": request_id}).scalar_one()
+    assert ledger_count == 1
+    assert request_count == 1
+
+
 def test_vault_deposit_store_purchase_and_direct_withdrawal_is_disabled():
     _, headers = create_gang("wallet")
     deposit = client.post("/v73/gangs/vault/deposit", headers=headers, json={"amount": 2000})
