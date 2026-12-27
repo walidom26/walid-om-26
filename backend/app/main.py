@@ -2891,7 +2891,7 @@ def _chat_row_value(row, key: str):
 async def send_chat_message(data: ChatIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
     channel_aliases = {"admin": "staff", "trade": "buy_sell"}
     channel = channel_aliases.get(data.channel, data.channel)
-    message = message
+    message = data.message.strip()
     if not message:
         raise HTTPException(400, "Message cannot be empty")
     allowed_channels = {"general", "faction", "gang", "nearby", "buy_sell", "private", "staff", "emergency"}
