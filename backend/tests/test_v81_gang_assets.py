@@ -333,3 +333,40 @@ def test_cross_server_member_assets_and_fleet_are_isolated():
     assert issue.status_code == 404
     assert reclaim.status_code == 404
     assert status.status_code == 404
+
+
+def test_leader_can_reclaim_outstanding_custody_after_member_is_removed():
+    gang_id, leader_id, leader, member_id, _member = setup_gang()
+    purchased = client.post("/v81/gangs/store/purchase", headers=leader,
+        json={"item_key":"ammo_bundle","quantity":3})
+    assert purchased.status_code == 200, purchased.text
+    issued = client.post("/v81/gangs/storage/issue", headers=leader, json={
+        "item_key":"ammo_bundle","quantity":2,"account_id":member_id,
+        "location":"vault","reason":"تسليم عهدة قبل انتهاء العضوية"
+    })
+    assert issued.status_code == 200, issued.text
+    with SessionLocal() as db:
+        db.execute(text("""UPDATE v24_gang_members SET active=0
+            WHERE gang_id=:gang AND account_id=:member"""),
+            {"gang":gang_id,"member":member_id})
+        db.commit()
+
+    reclaimed = client.post("/v81/gangs/storage/reclaim", headers=leader, json={
+        "account_id":member_id,"item_key":"ammo_bundle","quantity":2,
+        "reason":"استرجاع عهدة بعد إخراج العضو","request_id":"f"*32
+    })
+    assert reclaimed.status_code == 200, reclaimed.text
+    retry = client.post("/v81/gangs/storage/reclaim", headers=leader, json={
+        "account_id":member_id,"item_key":"ammo_bundle","quantity":2,
+        "reason":"استرجاع عهدة بعد إخراج العضو","request_id":"f"*32
+    })
+    assert retry.status_code == 200 and retry.json()["duplicate"] is True
+    with SessionLocal() as db:
+        custody = db.execute(text("""SELECT quantity FROM v81_storage_custody
+            WHERE gang_id=:gang AND account_id=:member AND item_key='ammo_bundle'"""),
+            {"gang":gang_id,"member":member_id}).scalar_one()
+        vault = db.execute(text("""SELECT quantity FROM v81_storage_balances
+            WHERE gang_id=:gang AND item_key='ammo_bundle' AND location='vault'"""),
+            {"gang":gang_id}).scalar_one()
+    assert int(custody) == 0
+    assert int(vault) == 3
