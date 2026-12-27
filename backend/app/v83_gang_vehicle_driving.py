@@ -319,10 +319,13 @@ def register_v83_gang_vehicle_driving(app, engine, current_account, db_dep, writ
         return response
 
     @app.get("/v83/gangs/fleet/driver/active")
-    def v83_active_driver(vehicle_id: int, account=Depends(current_account), db=Depends(db_dep)):
+    def v83_active_driver(vehicle_id: int, account=Depends(current_account), db=Depends(write_db_dep)):
         row = _one(db, """SELECT l.vehicle_id,l.driver_id,l.owner_id,l.started_at,l.expires_at,
-            l.status,b.status AS booking_status FROM v83_gang_driver_leases l
+            l.booking_id,l.status,b.status AS booking_status,
+            v.stored,v.locked,v.lease_token,v.lease_until,v.last_state_at
+            FROM v83_gang_driver_leases l
             JOIN v82_gang_fleet_bookings b ON b.id=l.booking_id
+            JOIN owned_vehicles v ON v.id=l.vehicle_id
             LEFT JOIN v24_gang_members m ON m.gang_id=l.gang_id AND m.account_id=l.driver_id
             JOIN accounts owner_account ON owner_account.id=l.owner_id
             JOIN accounts driver_account ON driver_account.id=l.driver_id
@@ -336,6 +339,15 @@ def register_v83_gang_vehicle_driving(app, engine, current_account, db_dep, writ
             vehicle=vehicle_id,actor=account.id,server=account.server_id)
         if not row:
             raise HTTPException(404, "No active delegated driver lease")
-        if int(row["expires_at"]) <= int(time.time()):
-            raise HTTPException(409, "Delegated driver lease expired; owner must revoke or the driver must return the vehicle")
-        return dict(row)
+        now = int(time.time())
+        if int(row["expires_at"]) <= now or int(row["lease_until"]) <= now:
+            from types import SimpleNamespace
+            vehicle = SimpleNamespace(id=vehicle_id,stored=bool(row["stored"]),
+                locked=bool(row["locked"]),lease_token=row["lease_token"],
+                lease_until=row["lease_until"],last_state_at=row["last_state_at"])
+            close_shared_vehicle_lease(db,vehicle,int(row["booking_id"]),"expired",
+                "delegated driving lease expired during active-status check",now)
+            db.commit()
+            raise HTTPException(409, "Delegated driving lease expired; vehicle secured automatically")
+        return {key:value for key,value in dict(row).items()
+            if key not in ("stored","locked","lease_token","lease_until","last_state_at","booking_id")}
