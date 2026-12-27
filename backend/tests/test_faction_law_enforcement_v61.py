@@ -127,7 +127,7 @@ class FactionLawEnforcementV61Tests(unittest.TestCase):
 
     def test_faction_recruitment_requires_level_contract_and_hq_checkpoint(self):
         self.assertIn('@app.post("/factions/recruitment/sign")', RECRUITMENT)
-        self.assertIn('int(profile.level or 1) <= 10', RECRUITMENT)
+        self.assertIn('int(profile.level or 1) < 10', RECRUITMENT)
         self.assertIn('contract_accepted', RECRUITMENT)
         self.assertIn('_near(account.id, TOURS[faction_id]', RECRUITMENT)
         self.assertIn('GuardPermanentExclusion, account.id', RECRUITMENT)
