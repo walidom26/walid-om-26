@@ -17,3 +17,24 @@ def test_world_root_no_longer_generates_legacy_box_district_map():
     assert "build_world" in city_builder
     assert 'Vector3(560, 0.8, 560)' not in city_builder
     assert "_build_outer_districts()" not in city_builder
+
+
+def test_current_gang_hq_layout_is_six_buildings_for_36_gangs():
+    world = Path("scripts/world_expansion.gd").read_text(encoding="utf-8")
+    builder = world.split("func _create_six_gang_headquarters() -> void:", 1)[1].split(
+        "func _create_gang_room_routing_anchors", 1
+    )[0]
+    assert builder.count('"id":"gang_hq_') == 6
+    assert 'hq.set_meta("gang_capacity", 6)' in builder
+    assert 'hq.set_meta("private_room_count", 6)' in builder
+    assert "for room_no in range(1, 7)" in world
+
+    membership = Path("backend/app/v80_gang_membership.py").read_text(encoding="utf-8")
+    assert '"member_limit": 25' in membership
+
+    layout = Path("docs/V53_76_5KM2_WORLD_LAYOUT_AR.md").read_text(encoding="utf-8")
+    assert "ستة" in layout or "six" in layout.lower()
+    assert "36" in layout
+    assert "25" in layout
+    assert "exactly ten unique gang HQs" not in layout
+    assert "gang_hq_10" not in layout
