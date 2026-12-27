@@ -65,13 +65,21 @@ with SessionLocal() as db:
     profile.bank = 500000
     db.commit()
 assert client.post('/jobs/complete', headers={"Authorization":"Bearer "+player_token}, json={"run_id":run.id}).status_code == 200
-assert client.post('/factions/apply', headers={"Authorization":"Bearer "+player_token}, json={"faction_id":"police","note":"I want to join"}).status_code == 200
-apps = client.get('/admin/faction-applications', headers={"Authorization":"Bearer "+owner_token})
-assert apps.status_code == 200 and len(apps.json()) == 1
-assert client.patch('/admin/faction-applications/1', headers={"Authorization":"Bearer "+owner_token}, json={"status":"approved"}).status_code == 200
+# Legacy one-click approval is disabled. Seed a member fixture for the
+# downstream faction duty/shop smoke checks; V65 recruitment is tested separately.
+assert client.post('/factions/apply', headers={"Authorization":"Bearer "+player_token}, json={"faction_id":"police","note":"I want to join"}).status_code == 410
 from app.main import FactionMembership
 with SessionLocal() as db:
-    police_member=db.get(FactionMembership,player_id); police_member.rank=5; police_member.on_duty=True; db.commit()
+    police_member = db.get(FactionMembership, player_id)
+    if police_member is None:
+        police_member = FactionMembership(account_id=player_id, faction_id="police", rank=6, on_duty=True)
+        db.add(police_member)
+    else:
+        police_member.rank = 6
+        police_member.on_duty = True
+    profile = db.scalar(select(Profile).where(Profile.account_id == player_id))
+    profile.faction = "police"
+    db.commit()
 assert client.get('/shop/catalog').status_code == 200
 assert client.post('/shop/buy', headers={"Authorization":"Bearer "+player_token}, json={"item_id":"water"}).status_code == 200
 assert client.get('/inventory', headers={"Authorization":"Bearer "+player_token}).json()[0]['quantity'] == 1
@@ -190,6 +198,7 @@ case = client.post('/court/cases', headers={"Authorization":"Bearer "+player_tok
 assert case.status_code == 200
 assert client.post('/court/cases/1/evidence', headers={"Authorization":"Bearer "+player_token}, json={"evidence_type":"report","description":"Officer incident report number 001"}).status_code == 200
 assert client.patch('/admin/court/cases/1', headers={"Authorization":"Bearer "+owner_token}, json={"decision":"guilty","fine":100,"jail_seconds":60}).status_code == 200
+assert client.post('/court/cases/1/evidence', headers={"Authorization":"Bearer "+player_token}, json={"evidence_type":"report","description":"Late evidence must not alter a decided case"}).status_code == 409
 from app.main import OwnedVehicle, OwnedProperty, Profile
 with SessionLocal() as db:
     player_profile = db.scalar(select(Profile).where(Profile.account_id == player_id)); player_profile.bank = 5000000
@@ -310,6 +319,7 @@ report = client.post('/player-reports', headers={"Authorization":"Bearer "+playe
 assert report.status_code == 200
 report_id = report.json()['id']
 assert client.patch(f'/admin/player-reports/{report_id}', headers={"Authorization":"Bearer "+owner_token}, json={"status":"resolved"}).status_code == 200
+assert client.patch(f'/admin/player-reports/{report_id}', headers={"Authorization":"Bearer "+owner_token}, json={"status":"dismissed"}).status_code == 409
 territories = client.get('/gangs/territories')
 assert territories.status_code == 200 and len(territories.json()) >= 4
 territory_id = territories.json()[0]['id']

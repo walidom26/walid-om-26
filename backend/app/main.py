@@ -1192,8 +1192,9 @@ def list_guard_vehicle_permits(account: Account = Depends(current_account), db: 
 
 @app.post("/admin/factions/unit")
 def admin_set_faction_unit(data: FactionUnitIn, actor: Account = Depends(admin_account), db: Session = Depends(db_dep)):
+    target = db.scalar(select(Account).where(Account.id == data.account_id, Account.server_id == actor.server_id))
     member = db.get(FactionMembership, data.account_id)
-    if not member: raise HTTPException(404,"Faction member not found")
+    if not target or not member: raise HTTPException(404,"Faction member not found on this server")
     valid_units = {"police":{"patrol","traffic","investigations","swat"},"army":{"infantry","training","base_security","logistics","operations"},"republican_guard":GUARD_UNITS,"ems":{"ambulance","emergency","triage","medical_center","transport"}}
     if member.faction_id in valid_units and data.unit_id not in valid_units[member.faction_id]: raise HTTPException(400,"Invalid unit for this faction")
     row = db.get(FactionMemberUnit,data.account_id)
@@ -1204,7 +1205,9 @@ def admin_set_faction_unit(data: FactionUnitIn, actor: Account = Depends(admin_a
 
 @app.get("/admin/factions/members")
 def admin_faction_members(faction_id: str, actor: Account = Depends(admin_account), db: Session = Depends(db_dep)):
-    rows = db.scalars(select(FactionMembership).where(FactionMembership.faction_id==faction_id).order_by(FactionMembership.rank.desc()).limit(200)).all()
+    rows = db.scalars(select(FactionMembership).join(Account, Account.id == FactionMembership.account_id).where(
+        FactionMembership.faction_id == faction_id, Account.server_id == actor.server_id
+    ).order_by(FactionMembership.rank.desc()).limit(200)).all()
     output=[]
     for row in rows:
         profile=db.scalar(select(Profile).where(Profile.account_id==row.account_id)); unit=db.get(FactionMemberUnit,row.account_id)
@@ -1430,21 +1433,27 @@ def transfer(data: TransferIn, account: Account = Depends(current_account), db: 
     db.commit()
     return {"success":True,"transferred":data.amount,"new_bank_balance":sender.bank}
 @app.post("/admin/actions")
-async def admin_action(data: AdminActionIn, actor: Account = Depends(admin_account), db: Session = Depends(db_dep)):
+async def admin_action(data: AdminActionIn, actor: Account = Depends(admin_account), db: Session = Depends(serialized_write_db_dep)):
     allowed = {"warn", "mute", "voice_mute", "unmute", "voice_unmute", "jail", "kick", "ban", "unban"}
     if data.action not in allowed: raise HTTPException(400, "Unsupported action")
     if data.target_account_id == actor.id: raise HTTPException(400, "Cannot target own account")
-    if data.target_account_id is not None and not db.get(Account, data.target_account_id): raise HTTPException(404, "Target not found")
+    target_account = None
+    if data.target_account_id is not None:
+        target_account = db.scalar(select(Account).where(
+            Account.id == data.target_account_id, Account.server_id == actor.server_id
+        ).with_for_update())
+        if not target_account:
+            raise HTTPException(404, "Target not found on this server")
     if data.target_account_id is not None:
         expires = int(time.time()) + data.duration_seconds if data.duration_seconds else 0
         if data.action in {"warn", "mute", "voice_mute", "unmute", "voice_unmute", "jail", "ban", "unban"}:
             if data.action in {"unban", "unmute", "voice_unmute"}:
                 punishment_type = "ban" if data.action == "unban" else "voice_mute" if data.action == "voice_unmute" else "mute"
-                for item in db.scalars(select(Punishment).where(Punishment.target_account_id == data.target_account_id, Punishment.action == punishment_type, Punishment.active == True)).all():
+                for item in db.scalars(select(Punishment).where(Punishment.target_account_id == data.target_account_id, Punishment.action == punishment_type, Punishment.active == True).with_for_update()).all():
                     item.active = False
             else:
                 db.add(Punishment(target_account_id=data.target_account_id, actor_account_id=actor.id, action=data.action, reason=data.reason.strip(), expires_at=expires))
-            target_profile = db.scalar(select(Profile).where(Profile.account_id == data.target_account_id))
+            target_profile = db.scalar(select(Profile).where(Profile.account_id == data.target_account_id).with_for_update())
             if target_profile and data.action == "jail": target_profile.jail_until = expires or int(time.time()) + 3600
         elif data.action == "kick":
             pass  # The live session is closed below when the player is connected.
@@ -1493,7 +1502,11 @@ async def admin_action(data: AdminActionIn, actor: Account = Depends(admin_accou
 
 @app.get("/admin/audit")
 def admin_audit(limit: int = 100, actor: Account = Depends(admin_account), db: Session = Depends(db_dep)):
-    rows = db.scalars(select(AdminAudit).order_by(AdminAudit.id.desc()).limit(max(1,min(limit,500)))).all()
+    server_account_ids = select(Account.id).where(Account.server_id == actor.server_id)
+    rows = db.scalars(select(AdminAudit).join(Account, Account.id == AdminAudit.actor_account_id).where(
+        Account.server_id == actor.server_id,
+        or_(AdminAudit.target_account_id.is_(None), AdminAudit.target_account_id.in_(server_account_ids))
+    ).order_by(AdminAudit.id.desc()).limit(max(1,min(limit,500)))).all()
     return [{"id":r.id,"actor":r.actor_account_id,"target":r.target_account_id,"action":r.action,"reason":r.reason,"duration_seconds":r.duration_seconds,"created_at":r.created_at.isoformat()} for r in rows]
 
 
@@ -2068,6 +2081,22 @@ def refresh_socket_restraint(account_id: int, session: dict) -> bool:
     if time.monotonic() - float(session.get("restraint_checked_at", 0.0)) < 1.0:
         return bool(session.get("restrained", False))
     with SessionLocal() as db:
+        # Expire stale restraints even when a newer, still-active cuff record exists.
+        expired = db.scalars(select(Punishment).where(
+            Punishment.target_account_id == account_id,
+            Punishment.action == "cuff",
+            Punishment.active == True,
+            Punishment.expires_at <= now,
+        )).all()
+        for item in expired:
+            item.active = False
+            db.add(AdminAudit(
+                actor_account_id=item.actor_account_id,
+                target_account_id=account_id,
+                action="cuff_expired",
+                reason="انتهاء مدة الأصفاد والإفراج التلقائي",
+                duration_seconds=max(0, int(item.expires_at or now) - int(item.created_at.replace(tzinfo=timezone.utc).timestamp()) if item.created_at else 0),
+            ))
         row = db.scalar(select(Punishment).where(
             Punishment.target_account_id == account_id,
             Punishment.action == "cuff",
@@ -2075,17 +2104,8 @@ def refresh_socket_restraint(account_id: int, session: dict) -> bool:
             Punishment.expires_at > now,
         ).order_by(Punishment.id.desc()).limit(1))
         restrained = row is not None
-        if not restrained:
-            expired = db.scalars(select(Punishment).where(
-                Punishment.target_account_id == account_id,
-                Punishment.action == "cuff",
-                Punishment.active == True,
-                Punishment.expires_at <= now,
-            )).all()
-            for item in expired:
-                item.active = False
-            if expired:
-                db.commit()
+        if expired:
+            db.commit()
     session["restraint_checked_at"] = time.monotonic()
     session["restrained"] = restrained
     return restrained
@@ -2776,35 +2796,29 @@ def shop_buy(data: PurchaseIn, account: Account = Depends(current_account), db: 
 
 @app.post("/factions/apply")
 def faction_apply(data: FactionApplyIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
-    db.scalar(select(Account).where(Account.id == account.id).with_for_update())
-    if data.faction_id not in FACTION_CATALOG: raise HTTPException(400, "Faction is not open for applications")
-    if data.faction_id == "republican_guard":
-        if db.get(GuardPermanentExclusion, account.id):
-            raise HTTPException(403, "Republican Guard permanent dismissal: re-entry is prohibited")
-    permanent_record = db.scalar(select(FactionActionLog).where(
-        FactionActionLog.target_account_id == account.id,
-        FactionActionLog.faction_id == data.faction_id,
-        FactionActionLog.action_key == "faction.member.permanent_expel"
-    ))
-    if permanent_record:
-        raise HTTPException(403, "Permanent expulsion from this faction: re-entry is prohibited")
-    if db.scalar(select(FactionMembership).where(FactionMembership.account_id == account.id).with_for_update()): raise HTTPException(409, "You are already a member of a faction")
-    existing = db.scalar(select(FactionApplication).where(FactionApplication.account_id == account.id, FactionApplication.status == "pending").with_for_update())
-    if existing: raise HTTPException(409, "You already have a pending application")
-    app_row = FactionApplication(account_id=account.id, faction_id=data.faction_id, note=data.note.strip())
-    db.add(app_row); db.commit(); db.refresh(app_row)
-    return {"success":True,"application_id":app_row.id,"status":app_row.status}
+    # V65 owns recruitment now: level gate, signed contract, physical HQ checkpoint,
+    # trainee tasks, leadership interview and explicit invite acceptance.
+    raise HTTPException(410, "Legacy direct faction applications are retired; use /factions/recruitment/sign at the faction HQ")
+
+
 
 @app.get("/admin/faction-applications")
 def faction_applications(actor: Account = Depends(admin_account), db: Session = Depends(db_dep)):
-    rows = db.scalars(select(FactionApplication).where(FactionApplication.status == "pending").order_by(FactionApplication.id.asc()).limit(100)).all()
+    rows = db.scalars(select(FactionApplication).join(Account, Account.id == FactionApplication.account_id).where(
+        FactionApplication.status == "pending", Account.server_id == actor.server_id
+    ).order_by(FactionApplication.id.asc()).limit(100)).all()
     return [{"id":r.id,"account_id":r.account_id,"faction_id":r.faction_id,"note":r.note} for r in rows]
 
 @app.patch("/admin/faction-applications/{application_id}")
 def review_faction_application(application_id: int, data: FactionReviewIn, actor: Account = Depends(admin_account), db: Session = Depends(serialized_write_db_dep)):
-    row = db.scalar(select(FactionApplication).where(FactionApplication.id == application_id).with_for_update())
-    if not row or row.status != "pending": raise HTTPException(404, "Pending application not found")
-    row.status, row.reviewed_by = data.status, actor.id
+    row = db.scalar(select(FactionApplication).join(Account, Account.id == FactionApplication.account_id).where(
+        FactionApplication.id == application_id, Account.server_id == actor.server_id
+    ).with_for_update())
+    if not row:
+        raise HTTPException(404, "Pending application not found on this server")
+    # Preserve historical pending rows for audit, but never allow one-click
+    # approval to bypass the V65 trainee/interview/invite lifecycle.
+    raise HTTPException(410, "Legacy direct faction approval is retired; use the staged recruitment board")
     db.scalar(select(Account).where(Account.id == row.account_id).with_for_update())
     if data.status == "approved":
         if row.faction_id == "republican_guard":
@@ -2884,6 +2898,9 @@ def _chat_row_value(row, key: str):
 async def send_chat_message(data: ChatIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
     channel_aliases = {"admin": "staff", "trade": "buy_sell"}
     channel = channel_aliases.get(data.channel, data.channel)
+    message = data.message.strip()
+    if not message:
+        raise HTTPException(400, "Message cannot be empty")
     allowed_channels = {"general", "faction", "gang", "nearby", "buy_sell", "private", "staff", "emergency"}
     if channel not in allowed_channels: raise HTTPException(400, "Unknown chat channel")
     now = int(time.time())
@@ -2917,7 +2934,7 @@ async def send_chat_message(data: ChatIn, account: Account = Depends(current_acc
             remaining = 30 - int((datetime.now(timezone.utc) - previous_time).total_seconds())
             if remaining > 0:
                 raise HTTPException(429, "Trade chat cooldown: wait " + str(remaining) + " seconds")
-    row = ChatMessage(sender_account_id=account.id, recipient_account_id=data.recipient_account_id, channel=channel, message=data.message.strip())
+    row = ChatMessage(sender_account_id=account.id, recipient_account_id=data.recipient_account_id, channel=channel, message=message)
     db.add(row); db.commit(); db.refresh(row)
     profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
     faction_id = _chat_faction_key(membership.faction_id) if membership else "civilian"
@@ -2929,7 +2946,7 @@ async def send_chat_message(data: ChatIn, account: Account = Depends(current_acc
         "faction_id":faction_id,"faction_tag":faction_tag,"faction_color":faction_color,
         "rank":int(membership.rank) if membership else 0,"is_admin":_chat_is_staff(account, db),
         "gang_name":str(gang["gang_name"]) if gang else "",
-        "message":data.message.strip(),"server_time_ms":int(time.time()*1000)
+        "message":message,"server_time_ms":int(time.time()*1000)
     }
     active_session = live_world.by_account.get(account.id)
     if active_session:
@@ -3244,8 +3261,14 @@ def friend_review(request_id: int, data: FriendReviewIn, account: Account = Depe
 
 @app.delete("/friends/{request_id}")
 def friend_remove(request_id: int, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    row = db.get(Friendship, request_id)
-    if not row or account.id not in (row.requester_id, row.addressee_id):
+    server_account_ids = select(Account.id).where(Account.server_id == account.server_id)
+    row = db.scalar(select(Friendship).where(
+        Friendship.id == request_id,
+        (Friendship.requester_id == account.id) | (Friendship.addressee_id == account.id),
+        Friendship.requester_id.in_(server_account_ids),
+        Friendship.addressee_id.in_(server_account_ids),
+    ))
+    if not row:
         raise HTTPException(404, "Friend relationship not found")
     db.delete(row)
     db.commit()
@@ -3330,10 +3353,42 @@ def file_case(data:CourtCaseIn,account:Account=Depends(current_account),db:Sessi
 def add_evidence(case_id:int,data:EvidenceIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     case=db.scalar(select(CourtCase).join(Account,Account.id==CourtCase.defendant_id).where(CourtCase.id==case_id,Account.server_id==account.server_id).with_for_update())
     if not case: raise HTTPException(404,"Case not found on this server")
+    if case.status != "pending":
+        raise HTTPException(409,"Evidence is locked after the case decision")
     if account.role not in ("owner","administrator","senior_admin"):
         require_v23_capability(account, db, "police.evidence", "police", unit_id="investigations")
     row=EvidenceRecord(case_id=case_id,submitted_by=account.id,evidence_type=data.evidence_type,description=data.description.strip()); db.add(row); db.commit(); db.refresh(row)
     return {"success":True,"evidence_id":row.id}
+
+@app.get("/court/cases/{case_id}/evidence")
+def court_case_evidence(case_id:int,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+    case=db.scalar(
+        select(CourtCase)
+        .join(Account,Account.id==CourtCase.defendant_id)
+        .where(CourtCase.id==case_id,Account.server_id==account.server_id)
+    )
+    if not case:
+        raise HTTPException(404,"Case not found on this server")
+    member=db.get(FactionMembership,account.id)
+    unit=db.get(FactionMemberUnit,account.id)
+    can_review=bool(member and member.faction_id=="police" and member.rank>=5 and unit and unit.unit_id=="investigations")
+    is_admin=account.role in ("owner","administrator","senior_admin")
+    if not (can_review or is_admin or account.id in (case.defendant_id,case.filed_by)):
+        raise HTTPException(404,"Case not found")
+    rows=db.scalars(
+        select(EvidenceRecord)
+        .where(EvidenceRecord.case_id==case_id)
+        .order_by(EvidenceRecord.created_at.asc(),EvidenceRecord.id.asc())
+        .limit(500)
+    ).all()
+    return [{
+        "id":row.id,
+        "case_id":row.case_id,
+        "submitted_by":row.submitted_by,
+        "evidence_type":row.evidence_type,
+        "description":row.description,
+        "created_at":row.created_at.isoformat() if row.created_at else None,
+    } for row in rows]
 
 @app.get("/court/cases")
 def court_cases(account:Account=Depends(current_account),db:Session=Depends(db_dep)):
@@ -3351,12 +3406,20 @@ def court_cases(account:Account=Depends(current_account),db:Session=Depends(db_d
 def decide_case(case_id:int,data:CourtDecisionIn,actor:Account=Depends(admin_account),db:Session=Depends(serialized_write_db_dep)):
     row=db.scalar(select(CourtCase).join(Account,Account.id==CourtCase.defendant_id).where(CourtCase.id==case_id,Account.server_id==actor.server_id).with_for_update())
     if not row or row.status!="pending": raise HTTPException(404,"Pending case not found")
-    row.status=data.decision
+    profile=None
     if data.decision=="guilty":
         profile=db.scalar(select(Profile).where(Profile.account_id==row.defendant_id).with_for_update())
+        if profile is None and (data.fine>0 or data.jail_seconds>0):
+            raise HTTPException(409,"Defendant profile is unavailable; court decision was not applied")
+        if profile is not None and (profile.cash < 0 or profile.bank < 0 or profile.cash + profile.bank < data.fine):
+            raise HTTPException(409,"Insufficient total funds; court fine was not applied")
+    row.status=data.decision
+    if data.decision=="guilty":
         if profile:
-            if profile.cash>=data.fine: profile.cash-=data.fine
-            else: profile.bank=max(0,profile.bank-(data.fine-profile.cash)); profile.cash=0
+            cash_paid=min(profile.cash,data.fine)
+            bank_paid=data.fine-cash_paid
+            profile.cash-=cash_paid
+            profile.bank-=bank_paid
             profile.jail_until=max(profile.jail_until,int(time.time())+data.jail_seconds)
             if data.fine: db.add(WalletTransaction(account_id=row.defendant_id,amount=-data.fine,kind="court_fine",reason=f"Case #{row.id}"))
             if data.jail_seconds>0 and "V23PoliceCustody" in globals():
@@ -4773,7 +4836,9 @@ def request_license(data: LicenseRequestIn, account: Account = Depends(current_a
 
 @app.get("/admin/licenses")
 def admin_licenses(actor: Account = Depends(admin_account), db: Session = Depends(db_dep)):
-    rows = db.scalars(select(PlayerLicense).order_by(PlayerLicense.id.desc()).limit(300)).all()
+    rows = db.scalars(select(PlayerLicense).join(Account, Account.id == PlayerLicense.account_id).where(
+        Account.server_id == actor.server_id
+    ).order_by(PlayerLicense.id.desc()).limit(300)).all()
     return [{"id":r.id,"account_id":r.account_id,"type":r.license_type,"status":r.status} for r in rows]
 
 @app.patch("/admin/licenses/{license_id}")
@@ -4796,13 +4861,21 @@ def create_player_report(data:ReportIn, account:Account=Depends(current_account)
 
 @app.get("/admin/player-reports")
 def admin_player_reports(actor:Account=Depends(admin_account), db:Session=Depends(db_dep)):
-    rows=db.scalars(select(PlayerReport).order_by(PlayerReport.id.desc()).limit(300)).all()
-    return [{"id":r.id,"reporter_id":r.reporter_id,"target_id":r.target_id,"category":r.category,"description":r.description,"status":r.status} for r in rows]
+    rows=db.scalars(
+        select(PlayerReport)
+        .join(Account,Account.id==PlayerReport.target_id)
+        .where(Account.server_id==actor.server_id)
+        .order_by(PlayerReport.id.desc())
+        .limit(300)
+    ).all()
+    return [{"id":r.id,"reporter_id":r.reporter_id,"target_id":r.target_id,"category":r.category,"description":r.description,"status":r.status,"reviewed_by":r.reviewed_by,"created_at":r.created_at.isoformat() if r.created_at else None} for r in rows]
 
 @app.patch("/admin/player-reports/{report_id}")
 def review_player_report(report_id:int,data:ReportReviewIn,actor:Account=Depends(admin_account),db:Session=Depends(serialized_write_db_dep)):
     row=db.scalar(select(PlayerReport).join(Account,Account.id==PlayerReport.target_id).where(PlayerReport.id==report_id,Account.server_id==actor.server_id).with_for_update())
     if not row: raise HTTPException(404,"Report not found")
+    if row.status in ("resolved","dismissed"):
+        raise HTTPException(409,"Closed player report cannot be reviewed again")
     row.status=data.status; row.reviewed_by=actor.id
     db.add(AdminAudit(actor_account_id=actor.id,target_account_id=row.target_id,action="report_"+data.status,reason="Player report review")); db.commit()
     return {"success":True,"status":row.status}
@@ -5216,7 +5289,13 @@ async def police_custody(data: CustodyIn, actor: Account = Depends(current_accou
     cuff = db.scalar(select(Punishment).where(Punishment.target_account_id == target.id, Punishment.action == "cuff", Punishment.active == True, Punishment.expires_at > int(time.time())).order_by(Punishment.id.desc()).limit(1))
     if not cuff:
         raise HTTPException(409, "Target must be handcuffed before custody transfer")
-    if profile.jail_until > now:
+    active_custody = db.scalar(select(Punishment).where(
+        Punishment.target_account_id == target.id,
+        Punishment.action == "jail",
+        Punishment.active == True,
+        Punishment.expires_at > now,
+    ).order_by(Punishment.id.desc()).limit(1))
+    if profile.jail_until > now or active_custody:
         raise HTTPException(409, "Target is already in custody")
     target_membership = db.get(FactionMembership, target.id)
     target_faction = target_membership.faction_id if target_membership else profile.faction.strip().lower()
@@ -5246,7 +5325,10 @@ async def police_custody(data: CustodyIn, actor: Account = Depends(current_accou
             capacity = GUARD_CIVILIAN_JAIL_CAPACITY
             if profile.wanted < GUARD_SERIOUS_WANTED_LEVEL:
                 raise HTTPException(403, "Guard civilian custody requires a serious recorded offense")
-    count = db.scalar(select(func.count(Punishment.id)).where(
+    count = db.scalar(select(func.count(Punishment.id)).join(
+        Account, Account.id == Punishment.target_account_id
+    ).where(
+        Account.server_id == actor.server_id,
         Punishment.action == "jail",
         Punishment.active == True,
         Punishment.expires_at > now,
@@ -5313,6 +5395,14 @@ def custody_status(account: Account = Depends(current_account), db: Session = De
     if profile.jail_until <= now:
         if row:
             row.active = False
+            # Persist a single, attributable release audit when a sentence expires.
+            db.add(AdminAudit(
+                actor_account_id=row.actor_account_id,
+                target_account_id=account.id,
+                action="custody_expired",
+                reason="انتهاء مدة التوقيف والإفراج التلقائي",
+                duration_seconds=max(0, int(row.expires_at or now) - int(row.created_at.replace(tzinfo=timezone.utc).timestamp()) if row.created_at else 0),
+            ))
         profile.jail_until = 0
         db.commit()
         return {"in_custody":False,"remaining_seconds":0}
@@ -5392,7 +5482,9 @@ def pay_fine(fine_id: int, account: Account = Depends(current_account), db: Sess
 
 @app.post("/admin/vehicles/impound")
 def impound_vehicle(data: ImpoundIn, actor: Account = Depends(admin_account), db: Session = Depends(serialized_write_db_dep)):
-    vehicle = db.scalar(select(OwnedVehicle).where(OwnedVehicle.id == data.vehicle_id).with_for_update())
+    vehicle = db.scalar(select(OwnedVehicle).join(Account, Account.id == OwnedVehicle.owner_account_id).where(
+        OwnedVehicle.id == data.vehicle_id, Account.server_id == actor.server_id
+    ).with_for_update())
     if not vehicle:
         raise HTTPException(404, "Vehicle not found")
     existing = db.scalar(select(VehicleImpound).where(VehicleImpound.vehicle_id == vehicle.id).with_for_update())
@@ -5459,7 +5551,7 @@ def release_impounded_vehicle(impound_id: int, account: Account = Depends(curren
 @app.get("/admin/players")
 def admin_players(search: str = "", limit: int = 50, actor: Account = Depends(admin_account), db: Session = Depends(db_dep)):
     safe_limit = max(1, min(limit, 100))
-    query = select(Account).order_by(Account.id.desc())
+    query = select(Account).where(Account.server_id == actor.server_id).order_by(Account.id.desc())
     if search.strip():
         term = "%" + search.strip().lower()[:64] + "%"
         query = query.where(or_(Account.email.ilike(term), Account.id.in_(select(Profile.account_id).where(Profile.display_name.ilike(term)))))
@@ -5476,8 +5568,8 @@ def admin_players(search: str = "", limit: int = 50, actor: Account = Depends(ad
 
 @app.get("/admin/players/{target_account_id}")
 def admin_player_detail(target_account_id: int, actor: Account = Depends(admin_account), db: Session = Depends(db_dep)):
-    target = db.get(Account, target_account_id)
-    if not target: raise HTTPException(404, "Player not found")
+    target = db.scalar(select(Account).where(Account.id == target_account_id, Account.server_id == actor.server_id))
+    if not target: raise HTTPException(404, "Player not found on this server")
     profile = db.scalar(select(Profile).where(Profile.account_id == target.id))
     state = db.get(PlayerState, target.id)
     punishments = db.scalars(select(Punishment).where(Punishment.target_account_id == target.id).order_by(Punishment.id.desc()).limit(20)).all()
@@ -5489,8 +5581,8 @@ def admin_player_detail(target_account_id: int, actor: Account = Depends(admin_a
 
 @app.post("/admin/players/teleport")
 async def admin_teleport(data: AdminTeleportIn, actor: Account = Depends(admin_account), db: Session = Depends(db_dep)):
-    target = db.get(Account, data.target_account_id)
-    if not target: raise HTTPException(404, "Player not found")
+    target = db.scalar(select(Account).where(Account.id == data.target_account_id, Account.server_id == actor.server_id))
+    if not target: raise HTTPException(404, "Player not found on this server")
     state = db.get(PlayerState, target.id)
     if state is None:
         state = PlayerState(account_id=target.id,x=data.x,y=data.y,z=data.z)
@@ -5532,7 +5624,12 @@ def phone_send(data: PhoneMessageIn, account: Account = Depends(current_account)
 
 @app.get("/phone/messages")
 def phone_inbox(unread_only: bool = False, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    query = select(PhoneMessage).where((PhoneMessage.sender_id == account.id) | (PhoneMessage.recipient_id == account.id))
+    server_account_ids = select(Account.id).where(Account.server_id == account.server_id)
+    query = select(PhoneMessage).where(
+        ((PhoneMessage.sender_id == account.id) | (PhoneMessage.recipient_id == account.id)),
+        PhoneMessage.sender_id.in_(server_account_ids),
+        PhoneMessage.recipient_id.in_(server_account_ids),
+    )
     if unread_only: query = query.where(PhoneMessage.recipient_id == account.id, PhoneMessage.read_at.is_(None))
     rows = db.scalars(query.order_by(PhoneMessage.id.desc()).limit(100)).all()
     visible_rows = [
@@ -5544,8 +5641,13 @@ def phone_inbox(unread_only: bool = False, account: Account = Depends(current_ac
 
 @app.post("/phone/messages/{message_id}/read")
 def phone_mark_read(message_id: int, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    row = db.get(PhoneMessage, message_id)
-    if not row or row.recipient_id != account.id: raise HTTPException(404, "Message not found")
+    server_account_ids = select(Account.id).where(Account.server_id == account.server_id)
+    row = db.scalar(select(PhoneMessage).where(
+        PhoneMessage.id == message_id,
+        PhoneMessage.recipient_id == account.id,
+        PhoneMessage.sender_id.in_(server_account_ids),
+    ))
+    if not row: raise HTTPException(404, "Message not found")
     if row.read_at is None: row.read_at = datetime.now(timezone.utc); db.commit()
     return {"success": True, "read": True}
 
@@ -5718,7 +5820,10 @@ def my_world_zone(account: Account = Depends(current_account), db: Session = Dep
 @app.post("/combat/authorize")
 def authorize_pvp(data: CombatAuthorizeIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
     if data.target_account_id == account.id: raise HTTPException(400, "Cannot target yourself")
-    if not db.get(Account, data.target_account_id): raise HTTPException(404, "Target player not found")
+    target_account = db.get(Account, data.target_account_id)
+    if not target_account or target_account.server_id != account.server_id:
+        # Do not disclose accounts or authorize PvP across isolated game servers.
+        raise HTTPException(404, "Target player not found")
     attacker_state = db.get(PlayerState, account.id)
     target_state = db.get(PlayerState, data.target_account_id)
     attacker_zone = _zone_for_position(db, attacker_state)
@@ -5734,7 +5839,11 @@ def authorize_pvp(data: CombatAuthorizeIn, account: Account = Depends(current_ac
 
 @app.get("/admin/world-zones/security-log")
 def admin_zone_security_log(limit: int = 100, actor: Account = Depends(admin_account), db: Session = Depends(db_dep)):
-    rows = db.scalars(select(ZoneSecurityLog).order_by(ZoneSecurityLog.id.desc()).limit(max(1,min(limit,500)))).all()
+    server_account_ids = select(Account.id).where(Account.server_id == actor.server_id)
+    rows = db.scalars(select(ZoneSecurityLog).join(Account, Account.id == ZoneSecurityLog.actor_account_id).where(
+        Account.server_id == actor.server_id,
+        or_(ZoneSecurityLog.target_account_id.is_(None), ZoneSecurityLog.target_account_id.in_(server_account_ids))
+    ).order_by(ZoneSecurityLog.id.desc()).limit(max(1,min(limit,500)))).all()
     return [{"id":r.id,"actor":r.actor_account_id,"target":r.target_account_id,"zone_id":r.zone_id,
              "action":r.action,"decision":r.decision,"reason":r.reason,"created_at":r.created_at.isoformat()} for r in rows]
 # V22 cumulative economy, civic jobs, property rentals, businesses, and auditable money.
@@ -6601,8 +6710,9 @@ register_v78_gang_war_scoring(app, engine, current_account, db_dep)
 from app.v79_gang_treasury import register_v79_gang_treasury
 register_v79_gang_treasury(app, engine, current_account, db_dep)
 
-# V24 additive crime, gang, combat and justice systems. Imported after V23 definitions
-# so it can reuse the existing authentication, database session and ORM entities.
+# V24 compatibility layer for crime, combat, justice and gang membership bootstrap.
+# Legacy gang reward/territory/direct-treasury mutation routes are retired (HTTP 410);
+# V73/V77/V78/V79 own current gang activities, war scoring and treasury authority.
 from app.v24_systems import register_v24
 register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction, CourtCase, EvidenceRecord, current_account, db_dep, admin_account)
 Base.metadata.create_all(engine)
@@ -6742,6 +6852,11 @@ def _rp_incident_payload(row: RpEmergencyIncident) -> dict:
         "created_at": row.created_at, "outcome": row.outcome,
     }
 
+def _rp_require_incident_server(row: RpEmergencyIncident, account: Account, db: Session) -> None:
+    caller = db.get(Account, row.caller_id)
+    if not caller or caller.server_id != account.server_id:
+        raise HTTPException(404, "Emergency incident not found")
+
 def _rp_incident_distance(db: Session, incident: RpEmergencyIncident, account_id: int) -> float:
     x, y, z = _rp_player_position(db, account_id)
     return math.sqrt((x - incident.x) ** 2 + (y - incident.y) ** 2 + (z - incident.z) ** 2)
@@ -6778,7 +6893,8 @@ def rp_list_emergency_incidents(service: str, account: Account = Depends(current
     if service not in _RP_EMERGENCY_FACTIONS:
         raise HTTPException(400, "Unsupported emergency service")
     _rp_emergency_responder(account, db, service)
-    rows = db.scalars(select(RpEmergencyIncident).where(
+    rows = db.scalars(select(RpEmergencyIncident).join(Account, Account.id == RpEmergencyIncident.caller_id).where(
+        Account.server_id == account.server_id,
         RpEmergencyIncident.service == service,
         RpEmergencyIncident.status.in_(["open", "accepted", "enroute", "on_scene", "transporting"])
     ).order_by(RpEmergencyIncident.created_at.asc()).limit(100)).all()
@@ -6789,6 +6905,7 @@ def rp_claim_emergency_incident(incident_id: int, account: Account = Depends(cur
     row = db.get(RpEmergencyIncident, incident_id)
     if not row:
         raise HTTPException(404, "Emergency incident not found")
+    _rp_require_incident_server(row, account, db)
     _rp_emergency_responder(account, db, row.service)
     now = int(time.time())
     claimed = db.execute(update(RpEmergencyIncident).where(
@@ -6809,6 +6926,7 @@ def rp_update_emergency_status(incident_id: int, data: RpEmergencyStatusIn, acco
     row = db.get(RpEmergencyIncident, incident_id)
     if not row:
         raise HTTPException(404, "Emergency incident not found")
+    _rp_require_incident_server(row, account, db)
     if data.status == "cancelled":
         if row.caller_id != account.id or row.status != "open":
             raise HTTPException(403, "Only the caller can cancel an unassigned open incident")
@@ -6886,6 +7004,7 @@ def rp_treat_emergency_patient(incident_id: int, data: RpMedicalCareIn, account:
     row = db.get(RpEmergencyIncident, incident_id)
     if not row:
         raise HTTPException(404, "Emergency incident not found")
+    _rp_require_incident_server(row, account, db)
     if row.service != "ems" or row.status != "on_scene" or row.assigned_to != account.id:
         raise HTTPException(403, "Treatment requires the assigned EMS responder to be on scene")
     member = _rp_emergency_responder(account, db, "ems")
@@ -6950,6 +7069,7 @@ def rp_emergency_history(incident_id: int, account: Account = Depends(current_ac
     row = db.get(RpEmergencyIncident, incident_id)
     if not row:
         raise HTTPException(404, "Emergency incident not found")
+    _rp_require_incident_server(row, account, db)
     if account.id not in (row.caller_id, row.assigned_to) and account.role not in ("owner", "administrator", "senior_admin"):
         raise HTTPException(403, "Incident history is private")
     events = db.scalars(select(RpEmergencyEvent).where(RpEmergencyEvent.incident_id == incident_id).order_by(RpEmergencyEvent.id.asc())).all()

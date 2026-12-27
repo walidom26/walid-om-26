@@ -1236,10 +1236,10 @@ func _open_phone_app(app: String) -> void:
         "factions":
             _button("عرض الرتب والصلاحيات والزي والراتب", func(): ApiClient.fetch_v23_faction_overview(), true)
             _button("عرض كتالوج الفصائل والوحدات", func(): ApiClient.fetch_v23_faction_catalog())
-            _button("طلب الانضمام إلى الشرطة", func(): ApiClient.apply_to_faction("police", "طلب من تطبيق الهاتف"))
-            _button("طلب الانضمام إلى الجيش", func(): ApiClient.apply_to_faction("army", "طلب من تطبيق الهاتف"))
-            _button("طلب الانضمام إلى الحرس الجمهوري", func(): ApiClient.apply_to_faction("republican_guard", "طلب من تطبيق الهاتف"))
-            _button("طلب الانضمام إلى الإسعاف والمستشفى", func(): ApiClient.apply_to_faction("ems", "طلب من تطبيق الهاتف"))
+            _button("التقديم للشرطة — عقد وتدريب ومقابلة", func(): _open_faction_recruitment("police"))
+            _button("التقديم للجيش — عقد وتدريب ومقابلة", func(): _open_faction_recruitment("army"))
+            _button("التقديم للحرس الجمهوري — عقد وتدريب ومقابلة", func(): _open_faction_recruitment("republican_guard"))
+            _button("التقديم للإسعاف — عقد وتدريب ومقابلة", func(): _open_faction_recruitment("ems"))
             _button("SWAT: تأهيل وحدة الشرطة الخاصة", func(): ApiClient.fetch_v23_training_exam("swat_qualification"))
             _button("دورات الشرطة الأساسية والمرور والتحقيق", func():
                 var e := ApiClient.fetch_v23_training_exam("police_basic")
@@ -1251,13 +1251,7 @@ func _open_phone_app(app: String) -> void:
             _button("بدء/إنهاء الدوام وتسجيل الحضور", func(): ApiClient.toggle_faction_duty())
             _button("استلام راتب الفصيل", func(): ApiClient.claim_faction_salary())
             _button("عرض سجل الحضور والمهام", func(): ApiClient.fetch_v23_faction_records())
-            _button("إدارة طلبات الانضمام (للمشرف)", func(): ApiClient.fetch_admin_faction_applications())
-            var application_id := _field("رقم طلب الانضمام للمراجعة")
-            var review_status := _field("اكتب approved أو rejected")
-            _button("قبول/رفض طلب الانضمام", func():
-                var e := ApiClient.review_admin_faction_application(int(application_id.text), review_status.text.strip_edges().to_lower())
-                if e != OK: _message("تعذر مراجعة الطلب: " + str(e))
-            )
+            _button("لوحة المتدربين والمقابلات — قيادة الفصيل", _open_faction_recruitment_board)
             _button("الشرطة: تفتيش لاعب", func(): _submit_faction_action("search"))
             _button("الشرطة: تكبيل لاعب", func(): _submit_faction_action("cuff"))
             _button("الشرطة: فك تكبيل لاعب", func(): _submit_faction_action("uncuff"))
@@ -2001,3 +1995,17 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
         _:
             if _root.visible and _is_entered:
                 _message("نتيجة " + operation + ": " + JSON.stringify(payload))
+
+func _open_faction_recruitment(faction_id: String) -> void:
+    var recruitment_panel := get_tree().get_first_node_in_group("faction_recruitment_panel")
+    if not is_instance_valid(recruitment_panel) or not recruitment_panel.has_method("open_faction_application"):
+        _message("لوحة التوظيف غير جاهزة حالياً. اقترب من باب مقر الفصيل وحاول مجدداً.")
+        return
+    recruitment_panel.call("open_faction_application", faction_id)
+
+func _open_faction_recruitment_board() -> void:
+    var recruitment_panel := get_tree().get_first_node_in_group("faction_recruitment_panel")
+    if not is_instance_valid(recruitment_panel) or not recruitment_panel.has_method("open_leadership_board"):
+        _message("لوحة المقابلات غير جاهزة حالياً.")
+        return
+    recruitment_panel.call("open_leadership_board")

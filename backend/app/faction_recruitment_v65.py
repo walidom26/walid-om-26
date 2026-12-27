@@ -205,12 +205,16 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
 
     @app.post("/factions/recruitment/sign")
     def recruitment_sign(data: dict, account=Depends(current_account), db=Depends(write_db_dep)):
+        # Serialize concurrent applications for the same account before checking membership or active recruitment.
+        locked_account = db.scalar(select(Account).where(Account.id == account.id).with_for_update())
+        if not locked_account:
+            raise HTTPException(401, "الحساب غير متاح.")
         faction_id = str(data.get("faction_id", "")).strip().lower()
         if faction_id not in FACTIONS:
             raise HTTPException(400, "الفصيل غير مدعوم في نظام التوظيف.")
         profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
-        if not profile or int(profile.level or 1) <= 10:
-            raise HTTPException(403, "يجب أن يكون مستواك أعلى من 10 للانضمام إلى الفصيل.")
+        if not profile or int(profile.level or 1) < 10:
+            raise HTTPException(403, "يجب أن يكون مستواك 10 على الأقل للانضمام إلى الفصيل.")
         if not bool(data.get("contract_accepted", False)):
             raise HTTPException(422, "يجب قراءة عقد الفصيل والموافقة عليه أولاً.")
         if db.get(FactionMembership, account.id):
@@ -406,7 +410,7 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
 
     @app.post("/factions/recruitment/interview/result")
     def recruitment_interview_result(data: InterviewResultIn, account=Depends(current_account), db=Depends(write_db_dep)):
-        row = db.get(FactionRecruitment, data.recruitment_id)
+        row = db.scalar(select(FactionRecruitment).where(FactionRecruitment.id == data.recruitment_id).with_for_update())
         if not row or row.status != "interviewing" or row.interviewer_id != account.id:
             raise HTTPException(403, "قرار المقابلة من صلاحية المسؤول الذي يجريها فقط.")
         membership = _membership(db, account.id)

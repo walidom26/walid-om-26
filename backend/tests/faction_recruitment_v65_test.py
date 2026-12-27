@@ -14,7 +14,7 @@ os.environ["LIVEKIT_API_SECRET"] = "test_livekit_secret_000000000000000000000000
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from app.main import app, SessionLocal, Account, FactionMembership, FactionActionLog, Profile, live_world, hash_password, make_token
+from app.main import app, SessionLocal, Account, FactionMembership, FactionActionLog, FactionApplication, Profile, live_world, hash_password, make_token
 from app.faction_recruitment_v65 import FACTIONS, TOURS, AUTHORITY_RANKS
 
 client = TestClient(app)
@@ -48,7 +48,8 @@ def auth(token: str):
 def run_faction_lifecycle(faction_id: str):
     candidate_id, candidate_token = register("Candidate")
     waiting_id, waiting_token = register("Waiting")
-    low_level_id, low_level_token = register("LowLevel", level=10)
+    low_level_id, low_level_token = register("LowLevel", level=9)
+    level_ten_id, level_ten_token = register("LevelTen", level=10)
     leader_id, leader_token = register("Leader")
     outsider_id, outsider_token = register("Junior")
     high_rank_id, high_rank_token = register("TooSenior")
@@ -69,7 +70,12 @@ def run_faction_lifecycle(faction_id: str):
     set_position(low_level_id, entrance)
     blocked_level = client.post("/factions/recruitment/sign", headers=auth(low_level_token),
         json={"faction_id": faction_id, "contract_accepted": True})
-    assert blocked_level.status_code == 403, "level 10 must not apply; required level is greater than 10"
+    assert blocked_level.status_code == 403, "level 9 must not apply; required level is 10 or higher"
+    set_position(level_ten_id, entrance)
+    level_ten_signed = client.post("/factions/recruitment/sign", headers=auth(level_ten_token),
+        json={"faction_id": faction_id, "contract_accepted": True})
+    assert level_ten_signed.status_code == 200, f"level 10 must be eligible for {faction_id}: {level_ten_signed.text}"
+    assert level_ten_signed.json()["status"] == "trainee"
 
     missing_contract = client.post("/factions/recruitment/sign", headers=auth(candidate_token),
         json={"faction_id": faction_id})
@@ -194,3 +200,38 @@ for faction in sorted(FACTIONS):
     run_faction_lifecycle(faction)
 
 print("PASS: all four staged faction recruitment lifecycles")
+
+
+def test_legacy_direct_application_and_approval_cannot_bypass_v65():
+    applicant_id, applicant_token = register("LegacyApplicant", level=11)
+    admin_id, admin_token = register("LegacyAdmin", level=11)
+    with SessionLocal() as db:
+        admin = db.get(Account, admin_id)
+        admin.role = "administrator"
+        legacy = FactionApplication(
+            account_id=applicant_id,
+            faction_id="police",
+            note="historical pending request",
+            status="pending",
+        )
+        db.add(legacy)
+        db.commit()
+        legacy_id = legacy.id
+
+    legacy_apply = client.post("/factions/apply", headers=auth(applicant_token), json={
+        "faction_id": "police",
+        "note": "must use the staged lifecycle",
+    })
+    assert legacy_apply.status_code == 410, legacy_apply.text
+
+    direct_approval = client.patch(
+        f"/admin/faction-applications/{legacy_id}",
+        headers=auth(admin_token),
+        json={"status": "approved"},
+    )
+    assert direct_approval.status_code == 410, direct_approval.text
+
+    with SessionLocal() as db:
+        assert db.get(FactionMembership, applicant_id) is None
+        preserved = db.get(FactionApplication, legacy_id)
+        assert preserved is not None and preserved.status == "pending"

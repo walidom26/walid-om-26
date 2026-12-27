@@ -72,7 +72,9 @@ def test_invalid_legacy_amounts_are_rejected_before_wallet_access_or_debit():
 def test_reimpound_reopens_released_unique_vehicle_record_without_duplicate_insert():
     source = source_for("impound_vehicle")
     assert "Depends(serialized_write_db_dep)" in source
-    assert "OwnedVehicle.id == data.vehicle_id).with_for_update()" in source
+    assert "OwnedVehicle.id == data.vehicle_id, Account.server_id == actor.server_id" in source
+    assert "join(Account, Account.id == OwnedVehicle.owner_account_id)" in source
+    assert ").with_for_update()" in source
     assert "VehicleImpound.vehicle_id == vehicle.id).with_for_update()" in source
     assert "if existing and not existing.released:" in source
     assert "row = existing" in source

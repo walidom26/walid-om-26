@@ -2338,7 +2338,7 @@ func _build_online_panel(root: Control) -> void:
     var faction_button := Button.new()
     faction_button.text = "تقديم طلب انضمام للشرطة"
     faction_button.pressed.connect(func():
-        var err: Error = ApiClient.apply_to_faction("police", "طلب انضمام من داخل اللعبة")
+        var err: Error = ApiClient.apply_to_faction("police", false)
         if err != OK: _online_feedback("تعذر تقديم الطلب أو لديك طلب قيد الانتظار")
     )
     column.add_child(faction_button)
@@ -5152,7 +5152,7 @@ func _interact_police_hq() -> void:
             if ApiClient.access_token.is_empty():
                 _set_status("سجّل الدخول أولاً لإرسال طلب توظيف محفوظ على الخادم.")
             else:
-                var err: Error = ApiClient.apply_to_faction("police", "طلب انضمام من مركز الشرطة")
+                var err: Error = ApiClient.apply_to_faction("police", false)
                 if err != OK: _set_status("تعذر إرسال طلب الشرطة: " + str(err))
         "fines", "citizen_services":
             if ApiClient.access_token.is_empty(): _set_status("خدمة المخالفات تتطلب اتصالاً بحسابك.")

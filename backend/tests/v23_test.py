@@ -4,7 +4,7 @@ os.environ["DATABASE_URL"] = "sqlite:///" + dbpath
 os.environ["JWT_SECRET"] = "test-secret-v23-only"
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from app.main import app, SessionLocal, Account, Profile, FactionMembership, FactionMemberUnit, V23FactionAttendance, live_world
+from app.main import app, SessionLocal, Account, Profile, FactionMembership, FactionMemberUnit, V23FactionAttendance, Punishment, AdminAudit, refresh_socket_restraint, live_world
 c = TestClient(app)
 
 def register(email, name):
@@ -34,6 +34,27 @@ with SessionLocal() as db:
         profile=db.scalar(select(Profile).where(Profile.account_id==account_id)); profile.faction=faction
         db.add(FactionMembership(account_id=account_id,faction_id=faction,rank=rank,on_duty=True))
         db.add(FactionMemberUnit(account_id=account_id,unit_id=unit))
+    db.commit()
+
+# Admin player-report inbox is scoped to the reported player's game server.
+report_create = c.post("/player-reports", headers=h(police), json={
+    "target_account_id": tid,
+    "category": "rule_break",
+    "description": "اختبار عزل البلاغات الإدارية بين السيرفرات بشكل صحيح"
+})
+assert report_create.status_code == 200, report_create.text
+report_id = report_create.json()["id"]
+admin_reports = c.get("/admin/player-reports", headers=h(admin))
+assert admin_reports.status_code == 200
+assert report_id in [row["id"] for row in admin_reports.json()]
+with SessionLocal() as db:
+    db.get(Account, tid).server_id = "server-2"
+    db.commit()
+cross_server_admin_reports = c.get("/admin/player-reports", headers=h(admin))
+assert cross_server_admin_reports.status_code == 200
+assert report_id not in [row["id"] for row in cross_server_admin_reports.json()]
+with SessionLocal() as db:
+    db.get(Account, tid).server_id = "main"
     db.commit()
 
 # Official catalogue contains four independently joinable organizations; SWAT inherits police rank/unit.
@@ -172,14 +193,104 @@ assert c.post("/factions/salary",headers=h(police)).status_code==200
 assert c.post("/factions/duty",headers=h(police)).status_code==200
 assert c.post("/factions/duty",headers=h(police)).status_code==200
 attendance=c.get("/v23/factions/attendance",headers=h(police)); assert attendance.status_code==200 and len(attendance.json())>=1
-# Applications are admin reviewed; SWAT cannot be applied to as a standalone faction.
-assert c.post("/factions/apply",headers=h(applicant),json={"faction_id":"swat","note":"طلب"}).status_code==400
-ap=c.post("/factions/apply",headers=h(applicant),json={"faction_id":"ems","note":"أرغب بالانضمام"}); assert ap.status_code==200,ap.text
-review=c.patch("/admin/faction-applications/"+str(ap.json()["application_id"]),headers=h(admin),json={"status":"approved"})
-assert review.status_code==200,review.text
-assert c.get("/v23/factions/overview",headers=h(applicant)).json()["faction_id"]=="ems"
+# Legacy one-click faction applications are retired; V65 requires HQ signing,
+# trainee tasks, leadership interview and explicit invite acceptance.
+assert c.post("/factions/apply",headers=h(applicant),json={"faction_id":"swat","note":"طلب"}).status_code==410
+assert c.post("/factions/apply",headers=h(applicant),json={"faction_id":"ems","note":"أرغب بالانضمام"}).status_code==410
 # All sensitive endpoints reject outsiders independent of any UI visibility.
 assert c.post("/v23/army/missions",headers=h(target),json={"mission_id":"base_security","summary":"محاولة غير مخولة"}).status_code==403
 assert c.get("/v23/factions/records",headers=h(police)).status_code==200
-print("PASS V23: rank/duty enforcement, faction uniforms, SWAT qualification/fleet, scored training, Army base/missions/stock and permit-gated fleet, Guard HQ/operations/entry permits and permit-gated armored fleet, EMS patient care/transport, attendance/salary, applications and audit")
+
+# Emergency dispatch is isolated to the caller's game server.
+cross_server_medic, cross_server_medic_id = register("cross-server-medic-v23@example.com", "CrossServerMedicV23")
+with SessionLocal() as db:
+    cross_account = db.get(Account, cross_server_medic_id)
+    cross_account.server_id = "server-2"
+    cross_profile = db.scalar(select(Profile).where(Profile.account_id == cross_server_medic_id))
+    cross_profile.faction = "ems"
+    db.add(FactionMembership(account_id=cross_server_medic_id, faction_id="ems", rank=4, on_duty=True))
+    db.commit()
+incident_response = c.post("/rp/emergency/incidents", headers=h(target), json={
+    "service":"ems", "category":"medical", "description":"اختبار عزل نداء الإسعاف بين السيرفرات"
+})
+assert incident_response.status_code == 200, incident_response.text
+incident_id = incident_response.json()["incident"]["id"]
+same_server_calls = c.get("/rp/emergency/incidents?service=ems", headers=h(ems))
+assert same_server_calls.status_code == 200 and incident_id in [x["id"] for x in same_server_calls.json()["incidents"]]
+cross_server_calls = c.get("/rp/emergency/incidents?service=ems", headers=h(cross_server_medic))
+assert cross_server_calls.status_code == 200 and incident_id not in [x["id"] for x in cross_server_calls.json()["incidents"]]
+assert c.post(f"/rp/emergency/incidents/{incident_id}/claim", headers=h(cross_server_medic)).status_code == 404
+assert c.get(f"/rp/emergency/incidents/{incident_id}/history", headers=h(cross_server_medic)).status_code == 404
+
+# Police custody and fines must reject targets on another server before any write.
+fine_count_before = len(c.get("/police/fines", headers=h(target)).json())
+with SessionLocal() as db:
+    target_account = db.get(Account, tid)
+    target_account.server_id = "server-2"
+    db.commit()
+cross_server_fine = c.post("/police/fines", headers=h(police), json={
+    "target_account_id":tid, "reason":"اختبار منع مخالفة عبر السيرفرات", "amount":100
+})
+assert cross_server_fine.status_code == 404, cross_server_fine.text
+cross_server_custody = c.post("/police/custody", headers=h(police), json={
+    "target_account_id":tid, "prison_type":"civilian",
+    "reason":"اختبار منع توقيف عبر السيرفرات", "duration_minutes":5
+})
+assert cross_server_custody.status_code == 404, cross_server_custody.text
+with SessionLocal() as db:
+    target_account = db.get(Account, tid)
+    target_account.server_id = "main"
+    db.commit()
+assert len(c.get("/police/fines", headers=h(target)).json()) == fine_count_before
+assert c.get("/police/custody/status", headers=h(target)).json()["in_custody"] is False
+
+# Expired custody releases are audited exactly once, even when status is polled repeatedly.
+with SessionLocal() as db:
+    expired_profile = db.scalar(select(Profile).where(Profile.account_id == tid))
+    expired_profile.jail_until = int(time.time()) - 1
+    db.add(Punishment(
+        target_account_id=tid, actor_account_id=pid, action="jail",
+        reason="facility=police_civilian; اختبار انتهاء العقوبة",
+        expires_at=int(time.time()) - 1, active=True
+    ))
+    db.commit()
+first_release_status = c.get("/police/custody/status", headers=h(target))
+second_release_status = c.get("/police/custody/status", headers=h(target))
+assert first_release_status.status_code == 200 and first_release_status.json()["in_custody"] is False
+assert second_release_status.status_code == 200 and second_release_status.json()["in_custody"] is False
+with SessionLocal() as db:
+    expired_rows = db.scalars(select(Punishment).where(
+        Punishment.target_account_id == tid, Punishment.action == "jail"
+    )).all()
+    release_audits = db.scalars(select(AdminAudit).where(
+        AdminAudit.target_account_id == tid, AdminAudit.action == "custody_expired"
+    )).all()
+    assert all(row.active is False for row in expired_rows)
+    assert len(release_audits) == 1, len(release_audits)
+    assert release_audits[0].actor_account_id == pid
+    assert "الإفراج التلقائي" in release_audits[0].reason
+
+# Expired cuffs are closed and audited once, even if another cuff record is active.
+with SessionLocal() as db:
+    db.add(Punishment(
+        target_account_id=tid, actor_account_id=pid, action="cuff",
+        reason="police: اختبار انتهاء الأصفاد",
+        expires_at=int(time.time()) - 1, active=True
+    ))
+    db.commit()
+restraint_session = {}
+assert refresh_socket_restraint(tid, restraint_session) is False
+assert refresh_socket_restraint(tid, restraint_session) is False
+with SessionLocal() as db:
+    expired_cuffs = db.scalars(select(Punishment).where(
+        Punishment.target_account_id == tid, Punishment.action == "cuff"
+    )).all()
+    cuff_audits = db.scalars(select(AdminAudit).where(
+        AdminAudit.target_account_id == tid, AdminAudit.action == "cuff_expired"
+    )).all()
+    assert all(row.active is False for row in expired_cuffs)
+    assert len(cuff_audits) == 1, len(cuff_audits)
+    assert cuff_audits[0].actor_account_id == pid
+
+print("PASS V23: rank/duty enforcement, faction uniforms, SWAT qualification/fleet, scored training, Army base/missions/stock and permit-gated fleet, Guard HQ/operations/entry permits and permit-gated armored fleet, EMS patient care/transport, attendance/salary, applications, audit and cross-server emergency isolation")
 os.unlink(dbpath)
