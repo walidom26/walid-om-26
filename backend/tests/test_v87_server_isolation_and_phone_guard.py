@@ -163,3 +163,43 @@ def test_whitespace_only_private_chat_message_is_rejected():
     })
     assert response.status_code == 400, response.text
     assert response.json()["detail"] == "Message cannot be empty"
+
+
+def test_admin_player_directory_detail_and_teleport_are_server_scoped():
+    client = TestClient(app)
+    prefix = "v87-admin-" + uuid4().hex[:10]
+    admin_id, admin_headers = _register(client, f"{prefix}-admin@example.test")
+    local_id, _ = _register(client, f"{prefix}-local@example.test")
+    remote_id, _ = _register(client, f"{prefix}-remote@example.test")
+    with SessionLocal() as db:
+        admin = db.get(Account, admin_id)
+        remote = db.get(Account, remote_id)
+        assert admin is not None and remote is not None
+        admin.role = "administrator"
+        remote.server_id = "elite"
+        db.commit()
+
+    listing = client.get("/admin/players?limit=100", headers=admin_headers)
+    assert listing.status_code == 200, listing.text
+    listed_ids = {row["account_id"] for row in listing.json()}
+    assert admin_id in listed_ids and local_id in listed_ids
+    assert remote_id not in listed_ids
+
+    detail = client.get(f"/admin/players/{remote_id}", headers=admin_headers)
+    assert detail.status_code == 404, detail.text
+
+    teleport = client.post("/admin/players/teleport", headers=admin_headers, json={
+        "target_account_id": remote_id,
+        "x": 120.0,
+        "y": 0.0,
+        "z": 240.0,
+    })
+    assert teleport.status_code == 404, teleport.text
+    with SessionLocal() as db:
+        from app.main import AdminAudit, PlayerState
+        assert db.get(PlayerState, remote_id) is None
+        assert db.query(AdminAudit).filter(
+            AdminAudit.actor_account_id == admin_id,
+            AdminAudit.target_account_id == remote_id,
+            AdminAudit.action == "teleport",
+        ).count() == 0
