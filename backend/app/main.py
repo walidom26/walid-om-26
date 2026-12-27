@@ -4519,7 +4519,7 @@ def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,accoun
         "lease_expires_at":row.lease_until,"model":VEHICLE_CATALOG.get(row.model_id,{}),
         "shared_driver":not is_owner,"legal_owner_account_id":row.owner_account_id,"duplicate":False}
     finish_vehicle_action_request(db, vehicle_id, account.id,
-        data.request_id if data is not None else None, response)
+        data.request_id.strip().lower() if data is not None and data.request_id else None, response)
     db.commit()
     response["lease_token"]=row.lease_token
     return response
