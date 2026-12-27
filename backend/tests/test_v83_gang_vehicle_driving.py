@@ -87,6 +87,28 @@ def test_owner_can_revoke_active_driver_lease_immediately():
     assert client.post(f"/vehicles/{vehicle_id}/state",headers=driver,
         json={"lease_token":spawned.json()["lease_token"],"x":4.0,"y":0.55,"z":1.0,"speed":0}).status_code==409
 
+def test_owner_can_revoke_active_driver_after_fleet_withdrawal():
+    _,owner,_,driver,vehicle_id,_=setup()
+    spawned=client.post(f"/vehicles/{vehicle_id}/spawn",headers=driver,json={})
+    assert spawned.status_code==200,spawned.text
+    with SessionLocal() as db:
+        db.execute(text("""UPDATE v81_gang_fleet SET withdrawn_at=:now
+            WHERE vehicle_id=:vehicle AND withdrawn_at IS NULL"""),
+            {"now":int(time.time()),"vehicle":vehicle_id})
+        db.commit()
+    revoked=client.post("/v83/gangs/fleet/driver/revoke",headers=owner,json={
+        "vehicle_id":vehicle_id,"reason":"سحب المركبة من الأسطول مع إنهاء التفويض",
+        "request_id":"e"*32})
+    assert revoked.status_code==200,revoked.text
+    with SessionLocal() as db:
+        vehicle=db.get(OwnedVehicle,vehicle_id)
+        lease=db.execute(text("""SELECT status FROM v83_gang_driver_leases
+            WHERE vehicle_id=:vehicle ORDER BY id DESC LIMIT 1"""),
+            {"vehicle":vehicle_id}).mappings().first()
+        assert vehicle.stored is True and vehicle.locked is True
+        assert vehicle.lease_token is None and vehicle.lease_until==0
+        assert lease["status"]=="revoked"
+
 def test_vehicle_state_and_collision_reports_are_idempotent():
     _,_,_,driver,vehicle_id,_=setup()
     spawned=client.post(f"/vehicles/{vehicle_id}/spawn",headers=driver,json={})
