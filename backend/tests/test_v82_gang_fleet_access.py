@@ -62,6 +62,62 @@ def test_owner_consent_and_active_member_required():
         json=dict(grant_payload,note="ملاحظة مختلفة"))
     assert grant_mismatch.status_code == 409
 
+def test_contributor_vehicle_consent_survives_leadership_transfer():
+    owner_id,owner,driver_id,driver,_,_,vehicle_id = setup_gang()
+    granted = client.post("/v82/gangs/fleet/access/grant", headers=owner, json={
+        "vehicle_id": vehicle_id, "account_id": driver_id,
+        "note": "تصريح قيادة بموافقة المالك", "request_id": "f"*32
+    })
+    assert granted.status_code == 200, granted.text
+    key_id = int(granted.json()["key_id"])
+
+    transferred = client.post("/v80/gangs/leadership/transfer", headers=owner, json={
+        "account_id": driver_id,
+        "reason": "تسليم القيادة مع بقاء ملكية المركبة لصاحبها"
+    })
+    assert transferred.status_code == 200, transferred.text
+
+    # Leadership alone must not grant legal-owner powers over a contributed car.
+    new_leader_revoke = client.post("/v82/gangs/fleet/access/revoke", headers=driver,
+        json={"key_id": key_id, "reason": "محاولة إلغاء تصريح مركبة عضو آخر",
+              "request_id": "1"*32})
+    assert new_leader_revoke.status_code == 403
+
+    # Existing owner-issued consent remains usable after the leadership change.
+    booked = client.post("/v82/gangs/fleet/book", headers=driver,
+        json={"vehicle_id": vehicle_id, "request_id": "2"*32})
+    assert booked.status_code == 200, booked.text
+    booking_id = int(booked.json()["booking_id"])
+    handover = client.post("/v82/gangs/fleet/handover-confirm", headers=owner,
+        json={"booking_id": booking_id, "reason": "المالك يؤكد تسليم المركبة",
+              "request_id": "3"*32})
+    assert handover.status_code == 200, handover.text
+
+    revoked = client.post("/v82/gangs/fleet/access/revoke", headers=owner,
+        json={"key_id": key_id, "reason": "انتهاء موافقة المالك",
+              "request_id": "4"*32})
+    assert revoked.status_code == 200, revoked.text
+    with SessionLocal() as db:
+        legal_owner = db.execute(text(
+            "SELECT owner_account_id FROM owned_vehicles WHERE id=:vehicle"),
+            {"vehicle": vehicle_id}).scalar_one()
+        key_status = db.execute(text(
+            "SELECT status FROM v82_gang_vehicle_keys WHERE id=:key"),
+            {"key": key_id}).scalar_one()
+        booking_status = db.execute(text(
+            "SELECT status FROM v82_gang_fleet_bookings WHERE id=:booking"),
+            {"booking": booking_id}).scalar_one()
+        vehicle_state = db.execute(text(
+            "SELECT stored,locked,lease_token FROM owned_vehicles WHERE id=:vehicle"),
+            {"vehicle": vehicle_id}).mappings().one()
+    assert legal_owner == owner_id
+    assert key_status == "revoked"
+    assert booking_status == "revoked"
+    assert bool(vehicle_state["stored"]) is True
+    assert bool(vehicle_state["locked"]) is True
+    assert vehicle_state["lease_token"] is None
+
+
 def test_exclusive_booking_handover_and_release():
     _,owner,driver_id,driver,_,_,vehicle_id = setup_gang()
     approved = grant(owner,driver_id,vehicle_id); assert approved.status_code == 200, approved.text
