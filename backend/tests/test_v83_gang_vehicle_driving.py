@@ -76,9 +76,14 @@ def test_owner_can_revoke_active_driver_lease_immediately():
     _,owner,_,driver,vehicle_id,_=setup()
     spawned=client.post(f"/vehicles/{vehicle_id}/spawn",headers=driver,json={})
     assert spawned.status_code==200,spawned.text
-    revoked=client.post("/v83/gangs/fleet/driver/revoke",headers=owner,
-        json={"vehicle_id":vehicle_id,"reason":"إلغاء تفويض السائق فوراً"})
+    revoke_payload={"vehicle_id":vehicle_id,"reason":"إلغاء تفويض السائق فوراً","request_id":"9"*32}
+    revoked=client.post("/v83/gangs/fleet/driver/revoke",headers=owner,json=revoke_payload)
     assert revoked.status_code==200,revoked.text
+    revoke_retry=client.post("/v83/gangs/fleet/driver/revoke",headers=owner,json=revoke_payload)
+    assert revoke_retry.status_code==200 and revoke_retry.json()["duplicate"] is True
+    mismatch=client.post("/v83/gangs/fleet/driver/revoke",headers=owner,
+        json={"vehicle_id":vehicle_id,"reason":"سبب آخر لإعادة استخدام المفتاح","request_id":"9"*32})
+    assert mismatch.status_code==409
     assert client.post(f"/vehicles/{vehicle_id}/state",headers=driver,
         json={"lease_token":spawned.json()["lease_token"],"x":4.0,"y":0.55,"z":1.0,"speed":0}).status_code==409
 
