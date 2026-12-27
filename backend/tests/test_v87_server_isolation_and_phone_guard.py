@@ -21,8 +21,8 @@ def _register(client: TestClient, email: str) -> tuple[int, dict[str, str]]:
 
 
 def _setup_accounts():
-    client = TestClient(app)
     prefix = "v87-" + uuid4().hex[:12]
+    client = TestClient(app, client=(prefix, 50000))
     sender_id, sender_headers = _register(client, f"{prefix}-sender@example.test")
     local_id, _ = _register(client, f"{prefix}-local@example.test")
     remote_id, _ = _register(client, f"{prefix}-remote@example.test")
@@ -166,8 +166,8 @@ def test_whitespace_only_private_chat_message_is_rejected():
 
 
 def test_admin_player_directory_detail_and_teleport_are_server_scoped():
-    client = TestClient(app)
     prefix = "v87-admin-" + uuid4().hex[:10]
+    client = TestClient(app, client=(prefix, 50000))
     admin_id, admin_headers = _register(client, f"{prefix}-admin@example.test")
     local_id, _ = _register(client, f"{prefix}-local@example.test")
     remote_id, _ = _register(client, f"{prefix}-remote@example.test")
@@ -210,8 +210,8 @@ def test_admin_moderation_faction_and_records_are_server_scoped():
         AdminAudit, FactionApplication, FactionMembership, PlayerLicense, Punishment,
     )
 
-    client = TestClient(app)
     prefix = "v87-staff-" + uuid4().hex[:10]
+    client = TestClient(app, client=(prefix, 50000))
     admin_id, admin_headers = _register(client, f"{prefix}-admin@example.test")
     remote_id, _ = _register(client, f"{prefix}-remote@example.test")
     with SessionLocal() as db:
