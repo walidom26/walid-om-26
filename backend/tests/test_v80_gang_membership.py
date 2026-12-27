@@ -261,6 +261,55 @@ def test_leave_and_rejoin_clears_previous_custom_rank():
     assert rejoined["effective_rank"] == "recruit"
 
 
+def test_old_disciplinary_warnings_do_not_carry_into_rejoined_membership():
+    gang_id, _, leader_headers, member_id, member_headers = setup_gang()
+    for reason in ("ترك موقع الحراسة دون إذن", "تكرار مخالفة تعليمات العصابة"):
+        warning = client.post("/v80/gangs/members/warnings", headers=leader_headers,
+            json={"account_id": member_id, "reason": reason})
+        assert warning.status_code == 200, warning.text
+        assert warning.json()["active_warnings"] in (1, 2)
+
+    with SessionLocal() as db:
+        old_generation = db.execute(text("""SELECT membership_generation
+            FROM v24_gang_members WHERE gang_id=:gang AND account_id=:member"""),
+            {"gang": gang_id, "member": member_id}).scalar_one()
+
+    left = client.post("/v80/gangs/leave", headers=member_headers,
+        json={"reason": "مغادرة العصابة وإنهاء العضوية السابقة"})
+    assert left.status_code == 200, left.text
+    invite = client.post("/v80/gangs/invites", headers=leader_headers,
+        json={"account_id": member_id})
+    assert invite.status_code == 200, invite.text
+    accepted = client.post("/v80/gangs/invites/accept", headers=member_headers,
+        json={"invite_id": invite.json()["invite_id"]})
+    assert accepted.status_code == 200, accepted.text
+
+    with SessionLocal() as db:
+        new_generation = db.execute(text("""SELECT membership_generation
+            FROM v24_gang_members WHERE gang_id=:gang AND account_id=:member"""),
+            {"gang": gang_id, "member": member_id}).scalar_one()
+    assert new_generation > old_generation
+
+    fresh_warning = client.post("/v80/gangs/members/warnings", headers=leader_headers,
+        json={"account_id": member_id, "reason": "مخالفة جديدة بعد إعادة الانضمام"})
+    assert fresh_warning.status_code == 200, fresh_warning.text
+    assert fresh_warning.json()["active_warnings"] == 1
+    assert fresh_warning.json()["member_removed"] is False
+
+    roster = client.get("/v80/gangs/members", headers=leader_headers)
+    assert roster.status_code == 200, roster.text
+    assert any(row["account_id"] == member_id for row in roster.json()["members"])
+    with SessionLocal() as db:
+        history = db.execute(text("""SELECT membership_generation,status
+            FROM v80_gang_member_warnings
+            WHERE gang_id=:gang AND target_id=:member
+            ORDER BY id"""), {"gang": gang_id, "member": member_id}).mappings().all()
+    assert len(history) == 3
+    assert history[0]["membership_generation"] == old_generation
+    assert history[1]["membership_generation"] == old_generation
+    assert history[2]["membership_generation"] == new_generation
+
+
 def test_legacy_rank_mutation_is_disabled():
     _, _, leader_headers, member_id, _ = setup_gang()
     response = client.post("/v73/gangs/members/rank", headers=leader_headers,
