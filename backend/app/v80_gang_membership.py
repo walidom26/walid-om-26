@@ -585,6 +585,41 @@ def register_v80_gang_membership(app, engine, current_account, db_dep, write_db_
         db.commit()
         return {"success": True, "warning_id": data.warning_id, "status": "cleared"}
 
+    @app.get("/v80/gangs/warnings")
+    def v80_warning_history(limit: int = 50, offset: int = 0,
+            account=Depends(current_account), db=Depends(db_dep)):
+        actor = actor_gang(db, account.id)
+        safe_limit = max(1, min(100, int(limit)))
+        safe_offset = max(0, min(100000, int(offset)))
+        rows = db.execute(text("""SELECT w.id,w.target_id,w.issued_by,w.reason,w.severity,
+                w.status,w.membership_generation,w.created_at,w.resolved_at,
+                COALESCE(target_profile.display_name,'لاعب') AS target_name,
+                COALESCE(issuer_profile.display_name,'إدارة العصابة') AS issuer_name,
+                CASE WHEN current_member.active=1
+                           AND current_member.membership_generation=w.membership_generation
+                     THEN 1 ELSE 0 END AS belongs_to_current_membership
+            FROM v80_gang_member_warnings w
+            LEFT JOIN profiles target_profile ON target_profile.account_id=w.target_id
+            LEFT JOIN profiles issuer_profile ON issuer_profile.account_id=w.issued_by
+            LEFT JOIN v24_gang_members current_member
+                ON current_member.gang_id=w.gang_id AND current_member.account_id=w.target_id
+            WHERE w.gang_id=:gang
+            ORDER BY w.created_at DESC,w.id DESC
+            LIMIT :limit OFFSET :offset"""),
+            {"gang": actor["gang_id"], "limit": safe_limit, "offset": safe_offset}).mappings().all()
+        total = int(one(db, "SELECT COUNT(*) AS n FROM v80_gang_member_warnings WHERE gang_id=:gang",
+            gang=actor["gang_id"])["n"])
+        events = []
+        for row in rows:
+            item = dict(row)
+            item["belongs_to_current_membership"] = bool(item["belongs_to_current_membership"])
+            item["effective_status"] = (item["status"] if item["belongs_to_current_membership"]
+                else "archived")
+            events.append(item)
+        return {"version": "V80", "gang_id": int(actor["gang_id"]),
+                "total": total, "limit": safe_limit, "offset": safe_offset,
+                "warnings": events}
+
     @app.get("/v80/gangs/audit")
     def v80_audit(limit: int = 50, account=Depends(current_account), db=Depends(db_dep)):
         actor = actor_gang(db, account.id)
