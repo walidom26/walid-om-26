@@ -1433,7 +1433,7 @@ def transfer(data: TransferIn, account: Account = Depends(current_account), db: 
     db.commit()
     return {"success":True,"transferred":data.amount,"new_bank_balance":sender.bank}
 @app.post("/admin/actions")
-async def admin_action(data: AdminActionIn, actor: Account = Depends(admin_account), db: Session = Depends(db_dep)):
+async def admin_action(data: AdminActionIn, actor: Account = Depends(admin_account), db: Session = Depends(serialized_write_db_dep)):
     allowed = {"warn", "mute", "voice_mute", "unmute", "voice_unmute", "jail", "kick", "ban", "unban"}
     if data.action not in allowed: raise HTTPException(400, "Unsupported action")
     if data.target_account_id == actor.id: raise HTTPException(400, "Cannot target own account")
@@ -1441,7 +1441,7 @@ async def admin_action(data: AdminActionIn, actor: Account = Depends(admin_accou
     if data.target_account_id is not None:
         target_account = db.scalar(select(Account).where(
             Account.id == data.target_account_id, Account.server_id == actor.server_id
-        ))
+        ).with_for_update())
         if not target_account:
             raise HTTPException(404, "Target not found on this server")
     if data.target_account_id is not None:
@@ -1449,11 +1449,11 @@ async def admin_action(data: AdminActionIn, actor: Account = Depends(admin_accou
         if data.action in {"warn", "mute", "voice_mute", "unmute", "voice_unmute", "jail", "ban", "unban"}:
             if data.action in {"unban", "unmute", "voice_unmute"}:
                 punishment_type = "ban" if data.action == "unban" else "voice_mute" if data.action == "voice_unmute" else "mute"
-                for item in db.scalars(select(Punishment).where(Punishment.target_account_id == data.target_account_id, Punishment.action == punishment_type, Punishment.active == True)).all():
+                for item in db.scalars(select(Punishment).where(Punishment.target_account_id == data.target_account_id, Punishment.action == punishment_type, Punishment.active == True).with_for_update()).all():
                     item.active = False
             else:
                 db.add(Punishment(target_account_id=data.target_account_id, actor_account_id=actor.id, action=data.action, reason=data.reason.strip(), expires_at=expires))
-            target_profile = db.scalar(select(Profile).where(Profile.account_id == data.target_account_id))
+            target_profile = db.scalar(select(Profile).where(Profile.account_id == data.target_account_id).with_for_update())
             if target_profile and data.action == "jail": target_profile.jail_until = expires or int(time.time()) + 3600
         elif data.action == "kick":
             pass  # The live session is closed below when the player is connected.
