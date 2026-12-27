@@ -89,6 +89,40 @@ def test_member_can_request_but_only_other_leadership_can_pay_once():
     assert "V79 gang treasury withdrawal request" in wallet_rows[0]["reason"]
 
 
+def test_pending_treasury_request_survives_leadership_transfer():
+    gang_id, old_leader_id, old_leader, new_leader_id, new_leader = setup_gang()
+    request = client.post("/v79/gangs/treasury/requests", headers=old_leader,
+        json={"amount": 40000, "reason": "شراء معدات اتصال للفريق"})
+    assert request.status_code == 200, request.text
+
+    transferred = client.post("/v80/gangs/leadership/transfer", headers=old_leader,
+        json={"account_id": new_leader_id,
+              "reason": "تسليم القيادة بعد اتفاق أعضاء العصابة"})
+    assert transferred.status_code == 200, transferred.text
+
+    # New leader can approve an outstanding request from the former leader.
+    paid = client.post("/v79/gangs/treasury/approve", headers=new_leader,
+        json={"request_id": request.json()["request_id"]})
+    assert paid.status_code == 200, paid.text
+    assert paid.json()["treasury_cash"] == 210000
+
+    # The previous leader remains a deputy, but cannot approve their own request.
+    self_approval = client.post("/v79/gangs/treasury/approve", headers=old_leader,
+        json={"request_id": request.json()["request_id"]})
+    assert self_approval.status_code == 403
+
+    with SessionLocal() as db:
+        owner = db.execute(text("SELECT owner_account_id FROM v24_gangs WHERE id=:g"),
+            {"g": gang_id}).scalar_one()
+        former_leader_cash = db.execute(text("SELECT cash FROM profiles WHERE account_id=:a"),
+            {"a": old_leader_id}).scalar_one()
+        treasury = db.execute(text("SELECT cash FROM v73_gang_economy WHERE gang_id=:g"),
+            {"g": gang_id}).scalar_one()
+    assert owner == new_leader_id
+    assert former_leader_cash == 40000
+    assert treasury == 210000
+
+
 def test_unauthorized_approval_insufficient_funds_and_cancel():
     _, _, leader_headers, member_id, member_headers = setup_gang()
     request = client.post("/v79/gangs/treasury/requests", headers=member_headers,
