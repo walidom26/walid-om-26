@@ -9,6 +9,10 @@ V80 adds a server-authoritative lifecycle for gang invitations, membership, rank
 - Only the invited account can accept or decline. Acceptance conditionally claims the pending invitation and activates one membership row.
 - The active member list reports effective V73 rank and active warning count.
 - A leader cannot leave without a separate leadership-transfer flow. Other active members can leave through the audited leave endpoint.
+- Invitation creation/acceptance/decline, rank changes, warning clearance and membership departures/removals use the serialized write dependency to protect roster and warning transitions from concurrent writes.
+- Leave, direct removal and three-warning removal revoke HQ sessions, invalidate all active fleet grants and pending/confirmed/active-driving bookings, secure delegated vehicles, and delete the member's V73 rank assignment before the transaction commits.
+- Rejoining starts with the default recruit/member rank; former custom rank assignments and fleet grants are not restored.
+- Legacy active-driving bookings are also secured when their lease row is missing, preventing an orphaned vehicle from remaining unlocked after membership ends.
 
 ## Authority
 - Leader can manage deputy, captain, coordinator, warrior and recruit records, but cannot modify or remove themselves.
