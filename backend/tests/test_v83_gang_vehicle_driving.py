@@ -245,6 +245,42 @@ def test_member_removal_secures_active_booking_when_legacy_lease_row_is_missing(
         assert booking["status"]=="revoked"
 
 
+def test_three_warning_removal_revokes_vehicle_consent_and_active_lease():
+    owner_id,owner,driver_id,driver,vehicle_id,booking_id=setup()
+    spawned=client.post(f"/vehicles/{vehicle_id}/spawn",headers=driver,json={})
+    assert spawned.status_code==200,spawned.text
+    with SessionLocal() as db:
+        key_id=db.execute(text("""SELECT key_id FROM v83_gang_driver_leases
+            WHERE booking_id=:booking AND status='active'"""),
+            {"booking":booking_id}).scalar_one()
+    final_warning=None
+    for reason in ("ترك موقع الحراسة دون إذن", "إفشاء أسرار العصابة للآخرين",
+                   "تكرار مخالفة تعليمات القيادة والانضباط"):
+        final_warning=client.post("/v80/gangs/members/warnings",headers=owner,json={
+            "account_id":driver_id,"reason":reason})
+        assert final_warning.status_code==200,final_warning.text
+    assert final_warning.json()["member_removed"] is True
+    assert final_warning.json()["revoked_driver_leases"]==1
+    denied=client.post(f"/vehicles/{vehicle_id}/state",headers=driver,json={
+        "lease_token":spawned.json()["lease_token"],"x":8.0,"y":0.5,"z":2.0,"speed":0})
+    assert denied.status_code==409
+    with SessionLocal() as db:
+        vehicle=db.get(OwnedVehicle,vehicle_id)
+        lease=db.execute(text("SELECT status FROM v83_gang_driver_leases WHERE booking_id=:id"),
+            {"id":booking_id}).scalar_one()
+        booking=db.execute(text("SELECT status FROM v82_gang_fleet_bookings WHERE id=:id"),
+            {"id":booking_id}).scalar_one()
+        key=db.execute(text("SELECT status FROM v82_gang_vehicle_keys WHERE id=:id"),
+            {"id":key_id}).scalar_one()
+        membership=db.execute(text("""SELECT active FROM v24_gang_members
+            WHERE account_id=:driver"""),{"driver":driver_id}).scalar_one()
+    assert vehicle.owner_account_id==owner_id
+    assert vehicle.stored is True and vehicle.locked is True
+    assert vehicle.lease_token is None and vehicle.lease_until==0
+    assert lease=="revoked" and booking=="revoked" and key=="revoked"
+    assert membership==0
+
+
 def test_gang_member_removal_revokes_active_delegated_vehicle_lease():
     owner_id,owner,driver_id,driver,vehicle_id,booking_id=setup()
     spawned=client.post(f"/vehicles/{vehicle_id}/spawn",headers=driver,json={})
