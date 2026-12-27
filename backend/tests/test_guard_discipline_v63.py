@@ -30,7 +30,7 @@ from app.faction_recruitment_v65 import TOURS
 
 def place_at_guard_gate(account_id: int) -> None:
     with SessionLocal() as db:
-        profile = db.get(Profile, account_id)
+        profile = db.scalar(select(Profile).where(Profile.account_id == account_id))
         assert profile is not None
         profile.level = 11
         db.commit()
