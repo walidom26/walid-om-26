@@ -121,6 +121,18 @@ def register_v80_gang_membership(app, engine, current_account, db_dep, write_db_
                 lease_token=NULL,lease_until=0,last_state_at=0
                 WHERE id=:vehicle AND owner_account_id=:owner"""),
                 {"vehicle": lease["vehicle_id"], "owner": lease["owner_id"]})
+        # A legacy or partially migrated active booking may have lost its
+        # lease row. Secure its vehicle before revoking the booking anyway.
+        active_bookings = db.execute(text("""SELECT id,vehicle_id,owner_id
+            FROM v82_gang_fleet_bookings
+            WHERE gang_id=:gang AND driver_id=:target AND status='active_driving'
+            ORDER BY id""" + lock_suffix),
+            {"gang": gang_id, "target": account_id}).mappings().all()
+        for booking in active_bookings:
+            db.execute(text("""UPDATE owned_vehicles SET stored=1,locked=1,
+                lease_token=NULL,lease_until=0,last_state_at=0
+                WHERE id=:vehicle AND owner_account_id=:owner"""),
+                {"vehicle": booking["vehicle_id"], "owner": booking["owner_id"]})
         # Revoke every grant, not only a currently driven lease. Otherwise a
         # removed member could rejoin later and reuse an old owner-issued key.
         db.execute(text("""UPDATE v82_gang_vehicle_keys
