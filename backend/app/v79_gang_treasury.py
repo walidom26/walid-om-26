@@ -11,6 +11,7 @@ from sqlalchemy import inspect, text
 class TreasuryRequestIn(BaseModel):
     amount: int = Field(gt=0, le=1_000_000)
     reason: str = Field(min_length=8, max_length=180)
+    request_key: str | None = Field(default=None, min_length=32, max_length=64)
 
 
 class TreasuryDecisionIn(BaseModel):
@@ -31,6 +32,13 @@ def register_v79_gang_treasury(app, engine, current_account, db_dep):
         if "requester_membership_generation" not in columns:
             conn.execute(text("""ALTER TABLE v79_gang_treasury_requests
                 ADD COLUMN requester_membership_generation INTEGER NOT NULL DEFAULT 0"""))
+        if "request_key" not in columns:
+            conn.execute(text("""ALTER TABLE v79_gang_treasury_requests
+                ADD COLUMN request_key VARCHAR(64)"""))
+        conn.execute(text("""CREATE UNIQUE INDEX IF NOT EXISTS
+            ux_v79_treasury_requester_key
+            ON v79_gang_treasury_requests(requester_id,request_key)
+            WHERE request_key IS NOT NULL"""))
 
     def one(db, sql, **params):
         return db.execute(text(sql), params).mappings().first()
@@ -65,16 +73,42 @@ def register_v79_gang_treasury(app, engine, current_account, db_dep):
         reason = data.reason.strip()
         if len(reason) < 8:
             raise HTTPException(422, "Withdrawal reason must contain at least 8 non-space characters")
+        request_key = (data.request_key or "").strip().lower()
+        if request_key and (len(request_key) not in (32, 64) or
+                any(ch not in "0123456789abcdef" for ch in request_key)):
+            raise HTTPException(422, "Invalid treasury request_key")
         now = int(time.time())
-        created = db.execute(text("""INSERT INTO v79_gang_treasury_requests
-            (gang_id,requester_id,requester_membership_generation,amount,reason,status,created_at)
-            VALUES(:gang,:actor,:generation,:amount,:reason,'pending',:now) RETURNING id"""),
-            {"gang": gang["gang_id"], "actor": account.id,
-             "generation": gang["membership_generation"],
-             "amount": data.amount, "reason": reason, "now": now}).scalar_one()
+        if request_key:
+            created = db.execute(text("""INSERT INTO v79_gang_treasury_requests
+                (gang_id,requester_id,requester_membership_generation,amount,reason,status,created_at,request_key)
+                VALUES(:gang,:actor,:generation,:amount,:reason,'pending',:now,:key)
+                ON CONFLICT(requester_id,request_key) DO NOTHING RETURNING id"""),
+                {"gang": gang["gang_id"], "actor": account.id,
+                 "generation": gang["membership_generation"],
+                 "amount": data.amount, "reason": reason, "now": now, "key": request_key}).scalar_one_or_none()
+            if created is None:
+                previous = one(db, """SELECT id,gang_id,amount,reason,status
+                    FROM v79_gang_treasury_requests
+                    WHERE requester_id=:actor AND request_key=:key""",
+                    actor=account.id, key=request_key)
+                if (not previous or int(previous["gang_id"]) != int(gang["gang_id"]) or
+                        int(previous["amount"]) != data.amount or previous["reason"] != reason):
+                    raise HTTPException(409, "Treasury request key was already used for a different request")
+                db.commit()
+                return {"success": True, "request_id": int(previous["id"]),
+                        "status": previous["status"], "amount": int(previous["amount"]),
+                        "reason": previous["reason"], "duplicate": True,
+                        "approval_policy": "leader_or_deputy_other_than_requester"}
+        else:
+            created = db.execute(text("""INSERT INTO v79_gang_treasury_requests
+                (gang_id,requester_id,requester_membership_generation,amount,reason,status,created_at)
+                VALUES(:gang,:actor,:generation,:amount,:reason,'pending',:now) RETURNING id"""),
+                {"gang": gang["gang_id"], "actor": account.id,
+                 "generation": gang["membership_generation"],
+                 "amount": data.amount, "reason": reason, "now": now}).scalar_one()
         db.commit()
         return {"success": True, "request_id": int(created), "status": "pending",
-                "amount": data.amount, "reason": reason,
+                "amount": data.amount, "reason": reason, "duplicate": False,
                 "approval_policy": "leader_or_deputy_other_than_requester"}
 
     @app.get("/v79/gangs/treasury/requests")
