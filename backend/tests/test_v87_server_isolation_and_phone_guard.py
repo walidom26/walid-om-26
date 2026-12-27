@@ -159,7 +159,7 @@ def test_whitespace_only_private_chat_message_is_rejected():
     response = client.post("/chat/messages", headers=headers, json={
         "channel": "private",
         "recipient_account_id": local_id,
-        "message": "   \\n  \\t  ",
+        "message": "   \n  \t  ",
     })
     assert response.status_code == 400, response.text
     assert response.json()["detail"] == "Message cannot be empty"
