@@ -4629,7 +4629,7 @@ def store_owned_vehicle(vehicle_id:int,data:LeaseTokenIn,account:Account=Depends
     return response
 
 @app.patch("/vehicles/{vehicle_id}/lock")
-def set_owned_vehicle_lock(vehicle_id:int,data:VehicleLockIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+def set_owned_vehicle_lock(vehicle_id:int,data:VehicleLockIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row: raise HTTPException(404,"Owned vehicle not found")
     if int(row.owner_account_id) != int(account.id):
@@ -4638,7 +4638,7 @@ def set_owned_vehicle_lock(vehicle_id:int,data:VehicleLockIn,account:Account=Dep
     row.locked=data.locked; db.commit(); return {"success":True,"locked":row.locked}
 
 @app.patch("/vehicles/{vehicle_id}/customize")
-def customize_owned_vehicle(vehicle_id:int,data:VehicleCustomizeIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+def customize_owned_vehicle(vehicle_id:int,data:VehicleCustomizeIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
     if not row.stored: raise HTTPException(409,"Store the vehicle before customization")
@@ -4660,7 +4660,7 @@ def customize_owned_vehicle(vehicle_id:int,data:VehicleCustomizeIn,account:Accou
     db.commit(); return {"success":True,"cost":cost,"bank":profile.bank,"vehicle":vehicle_payload(row)}
 
 @app.post("/vehicles/{vehicle_id}/upgrade")
-def upgrade_owned_vehicle(vehicle_id:int,data:VehicleUpgradeIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+def upgrade_owned_vehicle(vehicle_id:int,data:VehicleUpgradeIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
     if not row.stored: raise HTTPException(409,"Store the vehicle before upgrading")
