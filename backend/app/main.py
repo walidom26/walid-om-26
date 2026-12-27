@@ -6830,13 +6830,13 @@ register_v81_gang_assets(app, engine, current_account, db_dep, serialized_write_
 
 # V82: owner-consented gang fleet access grants and exclusive dispatch reservations.
 from app.v82_gang_fleet_access import register_v82_gang_fleet_access
-register_v82_gang_fleet_access(app, engine, current_account, db_dep)
+register_v82_gang_fleet_access(app, engine, current_account, db_dep, serialized_write_db_dep)
 
 # V83: bind owner-confirmed gang dispatch reservations to the real vehicle lease routes.
 from app.v83_gang_vehicle_driving import register_v83_gang_vehicle_driving
 # Keep the V80 membership -> V81 asset storage -> V82 fleet access -> V83 driving lease dependency order.
 # V83 leases remain server-scoped and must be registered after V82 fleet authorization.
-register_v83_gang_vehicle_driving(app, engine, current_account, db_dep)
+register_v83_gang_vehicle_driving(app, engine, current_account, db_dep, serialized_write_db_dep)
 
 # V82/V83 dispatch and driving lease routes enforce owner consent and selected-server scope.
 
