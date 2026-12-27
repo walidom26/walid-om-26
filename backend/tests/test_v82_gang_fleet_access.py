@@ -131,6 +131,30 @@ def test_driver_can_release_active_lease_without_being_vehicle_owner():
     assert vehicle["lease_token"] is None and int(vehicle["lease_until"] or 0) == 0
     assert lease == "released"
 
+def test_release_remains_available_after_vehicle_is_withdrawn_from_fleet():
+    owner_id,owner,driver_id,driver,_,_,vehicle_id = setup_gang()
+    approved = grant(owner,driver_id,vehicle_id)
+    assert approved.status_code == 200, approved.text
+    booked = client.post("/v82/gangs/fleet/book",headers=driver,json={"vehicle_id":vehicle_id})
+    assert booked.status_code == 200, booked.text
+    booking_id = int(booked.json()["booking_id"])
+    confirmed = client.post("/v82/gangs/fleet/handover-confirm",headers=owner,
+        json={"booking_id":booking_id,"reason":"تأكيد التسليم قبل السحب"})
+    assert confirmed.status_code == 200, confirmed.text
+    with SessionLocal() as db:
+        db.execute(text("""UPDATE v81_gang_fleet SET withdrawn_at=:now,status='withdrawn'
+            WHERE vehicle_id=:vehicle"""), {"now":int(time.time()),"vehicle":vehicle_id})
+        db.commit()
+    released = client.post("/v82/gangs/fleet/release",headers=driver,
+        json={"booking_id":booking_id,"reason":"إلغاء التصريح بعد سحب المركبة","request_id":"9"*32})
+    assert released.status_code == 200, released.text
+    assert released.json()["status"] == "released"
+    with SessionLocal() as db:
+        status = db.execute(text("SELECT status FROM v82_gang_fleet_bookings WHERE id=:id"),
+            {"id":booking_id}).scalar_one()
+    assert status == "released"
+
+
 def test_revocation_cancels_reservation_and_blocks_new_booking():
     _,owner,driver_id,driver,_,_,vehicle_id = setup_gang()
     approved = grant(owner,driver_id,vehicle_id); assert approved.status_code == 200, approved.text
