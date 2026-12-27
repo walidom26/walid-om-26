@@ -179,3 +179,31 @@ def test_treasury_membership_is_rejected_when_account_moves_to_another_server():
         json={"amount": 10000, "reason": "تجهيز غرفة الاجتماعات"})
     assert listing.status_code == 403
     assert request.status_code == 403
+
+
+def test_removed_requester_cannot_receive_a_later_treasury_approval():
+    gang_id, _, leader_headers, member_id, member_headers = setup_gang()
+    request = client.post("/v79/gangs/treasury/requests", headers=member_headers,
+        json={"amount": 40000, "reason": "شراء معدات للمقر الرئيسي"})
+    assert request.status_code == 200, request.text
+    request_id = request.json()["request_id"]
+
+    with SessionLocal() as db:
+        db.execute(text("""UPDATE v24_gang_members SET active=0
+            WHERE gang_id=:gang AND account_id=:member"""),
+            {"gang": gang_id, "member": member_id})
+        db.commit()
+
+    denied = client.post("/v79/gangs/treasury/approve", headers=leader_headers,
+        json={"request_id": request_id})
+    assert denied.status_code == 409
+    with SessionLocal() as db:
+        treasury = db.execute(text("SELECT cash FROM v73_gang_economy WHERE gang_id=:g"),
+            {"g": gang_id}).scalar_one()
+        personal = db.execute(text("SELECT cash FROM profiles WHERE account_id=:a"),
+            {"a": member_id}).scalar_one()
+        state = db.execute(text("SELECT status FROM v79_gang_treasury_requests WHERE id=:id"),
+            {"id": request_id}).scalar_one()
+    assert int(treasury) == 250000
+    assert int(personal) == 0
+    assert state == "pending"
