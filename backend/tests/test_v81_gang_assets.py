@@ -214,6 +214,61 @@ def test_stock_underflow_and_rank_permissions_are_denied():
     assert old_route.status_code == 410
 
 
+def test_gang_assets_and_contributor_vehicle_survive_leadership_transfer():
+    gang_id, old_leader_id, old_leader, new_leader_id, new_leader = setup_gang()
+
+    purchased = client.post("/v81/gangs/store/purchase", headers=old_leader,
+        json={"item_key": "ammo_bundle", "quantity": 4,
+              "request_id": "a"*32})
+    assert purchased.status_code == 200, purchased.text
+    issued = client.post("/v81/gangs/storage/issue", headers=old_leader, json={
+        "item_key": "ammo_bundle", "quantity": 2, "account_id": new_leader_id,
+        "location": "vault", "reason": "تسليم عهدة للقائد الجديد"
+    })
+    assert issued.status_code == 200, issued.text
+
+    vehicle_id = create_vehicle(old_leader_id, "V81LT001")
+    registered = client.post("/v81/gangs/fleet/register", headers=old_leader, json={
+        "vehicle_id": vehicle_id, "note": "مركبة مساهمة محفوظة باسم مالكها",
+        "request_id": "b"*32
+    })
+    assert registered.status_code == 200, registered.text
+
+    transferred = client.post("/v80/gangs/leadership/transfer", headers=old_leader,
+        json={"account_id": new_leader_id,
+              "reason": "تسليم قيادة العصابة وفق اتفاق الأعضاء"})
+    assert transferred.status_code == 200, transferred.text
+
+    assets = client.get("/v81/gangs/assets", headers=new_leader)
+    assert assets.status_code == 200, assets.text
+    snapshot = assets.json()
+    assert snapshot["gang_id"] == gang_id
+    assert snapshot["treasury"]["cash"] == 98000
+    assert any(x["item_key"] == "ammo_bundle" and x["location"] == "vault"
+               and x["quantity"] == 2 for x in snapshot["storage"])
+    assert any(x["account_id"] == new_leader_id and x["item_key"] == "ammo_bundle"
+               and x["quantity"] == 2 for x in snapshot["custody"])
+    assert any(x["vehicle_id"] == vehicle_id and x["contributor_id"] == old_leader_id
+               for x in snapshot["fleet"])
+
+    # The new leader can manage the gang fleet, but cannot take legal title
+    # away from the member who contributed the vehicle.
+    maintenance = client.post("/v81/gangs/fleet/status", headers=new_leader, json={
+        "vehicle_id": vehicle_id, "status": "maintenance",
+        "reason": "فحص المركبة بعد تغيير القيادة", "request_id": "c"*32
+    })
+    assert maintenance.status_code == 200, maintenance.text
+    with SessionLocal() as db:
+        vehicle_owner = db.execute(text(
+            "SELECT owner_account_id FROM owned_vehicles WHERE id=:id"),
+            {"id": vehicle_id}).scalar_one()
+        fleet_status = db.execute(text(
+            "SELECT status FROM v81_gang_fleet WHERE gang_id=:gang AND vehicle_id=:id"),
+            {"gang": gang_id, "id": vehicle_id}).scalar_one()
+    assert vehicle_owner == old_leader_id
+    assert fleet_status == "maintenance"
+
+
 def test_fleet_contribution_is_owner_consented_and_withdrawal_is_safe():
     _, _, leader, member_id, member = setup_gang()
     vehicle_id = create_vehicle(member_id, "V81M001")
