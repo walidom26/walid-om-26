@@ -246,6 +246,31 @@ def test_gang_member_removal_revokes_active_delegated_vehicle_lease():
         assert lease["status"]=="revoked" and booking["status"]=="revoked"
 
 
+def test_rejoining_member_cannot_reuse_old_fleet_grant_or_handover():
+    owner_id,owner,driver_id,driver,vehicle_id,booking_id=setup()
+    with SessionLocal() as db:
+        key_id=db.execute(text("""SELECT id FROM v82_gang_vehicle_keys
+            WHERE vehicle_id=:vehicle AND grantee_id=:driver AND status='active'"""),
+            {"vehicle":vehicle_id,"driver":driver_id}).scalar_one()
+    removed=client.post("/v80/gangs/members/remove",headers=owner,json={
+        "account_id":driver_id,"reason":"إزالة العضو قبل إعادة دعوته"})
+    assert removed.status_code==200,removed.text
+    invite=client.post("/v80/gangs/invites",headers=owner,json={"account_id":driver_id})
+    assert invite.status_code==200,invite.text
+    accepted=client.post("/v80/gangs/invites/accept",headers=driver,
+        json={"invite_id":invite.json()["invite_id"]})
+    assert accepted.status_code==200,accepted.text
+    with SessionLocal() as db:
+        key=db.execute(text("SELECT status FROM v82_gang_vehicle_keys WHERE id=:id"),
+            {"id":key_id}).scalar_one()
+        booking=db.execute(text("SELECT status FROM v82_gang_fleet_bookings WHERE id=:id"),
+            {"id":booking_id}).scalar_one()
+    assert key=="revoked"
+    assert booking=="revoked"
+    denied=client.post(f"/vehicles/{vehicle_id}/spawn",headers=driver,json={})
+    assert denied.status_code in (403,404,409)
+
+
 def test_gang_member_voluntary_leave_revokes_active_delegated_vehicle_lease():
     owner_id,owner,driver_id,driver,vehicle_id,booking_id=setup()
     spawned=client.post(f"/vehicles/{vehicle_id}/spawn",headers=driver,json={})
