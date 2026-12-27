@@ -64,7 +64,23 @@ def register_v80_gang_membership(app, engine, current_account, db_dep, write_db_
             issued_by INTEGER NOT NULL, reason VARCHAR(180) NOT NULL,
             severity VARCHAR(12) NOT NULL DEFAULT 'normal',
             status VARCHAR(12) NOT NULL DEFAULT 'active',
-            created_at INTEGER NOT NULL, resolved_at INTEGER)"""))
+            created_at INTEGER NOT NULL, resolved_at INTEGER,
+            membership_generation INTEGER NOT NULL DEFAULT 0)"""))
+        warning_columns = {column["name"] for column in inspect(conn).get_columns("v80_gang_member_warnings")}
+        if "membership_generation" not in warning_columns:
+            conn.execute(text("""ALTER TABLE v80_gang_member_warnings
+                ADD COLUMN membership_generation INTEGER NOT NULL DEFAULT 0"""))
+        # Attach legacy warnings only to the currently active membership.
+        # Warnings belonging to departed members are archived outside any
+        # future membership generation and can never auto-remove a rejoiner.
+        conn.execute(text("""UPDATE v80_gang_member_warnings
+            SET membership_generation=COALESCE((
+                SELECT m.membership_generation FROM v24_gang_members m
+                WHERE m.gang_id=v80_gang_member_warnings.gang_id
+                  AND m.account_id=v80_gang_member_warnings.target_id
+                  AND m.active=1
+            ),-1)
+            WHERE membership_generation=0"""))
         now = int(time.time())
         conn.execute(text("""UPDATE v24_gang_invites SET status='expired'
             WHERE status='pending' AND expires_at<=:now"""), {"now": now})
@@ -75,7 +91,7 @@ def register_v80_gang_membership(app, engine, current_account, db_dep, write_db_
         conn.execute(text("""CREATE UNIQUE INDEX IF NOT EXISTS uq_v80_pending_gang_invite
             ON v24_gang_invites(gang_id,invitee_id) WHERE status='pending'"""))
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_v80_gang_actions ON v80_gang_member_actions(gang_id,created_at,id)"))
-        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_v80_gang_warnings ON v80_gang_member_warnings(gang_id,target_id,status,id)"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_v80_gang_warnings ON v80_gang_member_warnings(gang_id,target_id,membership_generation,status,id)"))
 
     def one(db, sql, **params):
         return db.execute(text(sql), params).mappings().first()
@@ -185,7 +201,7 @@ def register_v80_gang_membership(app, engine, current_account, db_dep, write_db_
 
     def target_member(db, gang_id, account_id, server_id):
         lock_suffix = " FOR UPDATE" if db.get_bind().dialect.name == "postgresql" else ""
-        row = one(db, """SELECT m.account_id,m.rank FROM v24_gang_members m
+        row = one(db, """SELECT m.account_id,m.rank,m.membership_generation FROM v24_gang_members m
             JOIN accounts target_account ON target_account.id=m.account_id
             WHERE m.gang_id=:gang AND m.account_id=:target AND m.active=1
               AND target_account.server_id=:server""" + lock_suffix,
@@ -196,7 +212,7 @@ def register_v80_gang_membership(app, engine, current_account, db_dep, write_db_
             WHERE account_id=:target AND gang_id=:gang""",
             target=account_id, gang=gang_id)
         rank = normalize_rank(assigned["rank_key"] if assigned else row["rank"])
-        return {"account_id": int(row["account_id"]), "rank": rank}
+        return {"account_id": int(row["account_id"]), "rank": rank, "membership_generation": int(row["membership_generation"] or 0)}
 
     def can_manage(actor, target_rank):
         if actor["rank"] == "leader":
@@ -516,13 +532,16 @@ def register_v80_gang_membership(app, engine, current_account, db_dep, write_db_
             raise HTTPException(403, "Your rank cannot discipline this member")
         now = int(time.time())
         warning_id = db.execute(text("""INSERT INTO v80_gang_member_warnings
-            (gang_id,target_id,issued_by,reason,severity,status,created_at)
-            VALUES(:gang,:target,:actor,:reason,'normal','active',:now) RETURNING id"""),
+            (gang_id,target_id,issued_by,reason,severity,status,created_at,membership_generation)
+            VALUES(:gang,:target,:actor,:reason,'normal','active',:now,:generation) RETURNING id"""),
             {"gang": actor["gang_id"], "target": data.account_id, "actor": account.id,
-             "reason": data.reason.strip(), "now": now}).scalar_one()
+             "reason": data.reason.strip(), "now": now,
+             "generation": target["membership_generation"]}).scalar_one()
         count = int(one(db, """SELECT COUNT(*) AS n FROM v80_gang_member_warnings
-            WHERE gang_id=:gang AND target_id=:target AND status='active'""",
-            gang=actor["gang_id"], target=data.account_id)["n"])
+            WHERE gang_id=:gang AND target_id=:target
+              AND membership_generation=:generation AND status='active'""",
+            gang=actor["gang_id"], target=data.account_id,
+            generation=target["membership_generation"])["n"])
         removed = False
         if count >= 3:
             changed = db.execute(text("""UPDATE v24_gang_members SET active=0,membership_generation=membership_generation+1
