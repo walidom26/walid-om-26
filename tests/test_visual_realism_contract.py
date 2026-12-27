@@ -42,7 +42,7 @@ def test_district_exterior_pool_has_no_duplicate_paths():
 
 def test_every_live_neighborhood_building_asset_is_a_hydrated_glb():
     start = WORLD.index("var tower_assets := [")
-    end = WORLD.index("\\n\\t]", start)
+    end = WORLD.index("\n\t]", start)
     pool = WORLD[start:end]
     paths = re.findall(r'"([^"]+\\.glb)"', pool)
     assert len(paths) == 10
@@ -95,6 +95,7 @@ def test_replacement_models_are_downloaded_by_the_android_ci_asset_intake():
     fetcher = ROOT / "tools" / "fetch_cc0_city_assets.py"
     assert fetcher.is_file()
     assert "python tools/fetch_cc0_city_assets.py" in workflow
+    assert "python tools/fetch_premium_world_assets.py" in workflow
     assert REALISM_DOC.is_file()
 
 
@@ -102,8 +103,9 @@ def test_replacement_models_are_downloaded_by_the_android_ci_asset_intake():
 if __name__ == "__main__":
     test_live_city_uses_checksum_manifested_premium_architecture()
     test_district_exterior_pool_has_no_duplicate_paths()
+    test_every_live_neighborhood_building_asset_is_a_hydrated_glb()
     test_premium_architecture_is_fitted_with_real_scale_and_collision()
     test_city_ground_uses_pbr_asphalt_paving_grass_and_sand_maps()
     test_low_poly_tree_placeholders_are_not_in_the_live_world()
     test_replacement_models_are_downloaded_by_the_android_ci_asset_intake()
-    print("V98_VISUAL_REALISM_CONTRACTS_PASSED checks=5")
+    print("V98_VISUAL_REALISM_CONTRACTS_PASSED checks=6")
