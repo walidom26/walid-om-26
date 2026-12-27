@@ -759,7 +759,8 @@ func report_vehicle_damage(vehicle_id: int, lease_token: String, damage: int, im
         {"lease_token":lease_token,"damage":damage,"impact_speed":impact_speed})
 func store_owned_vehicle(vehicle_id: int, lease_token: String) -> Error:
     if vehicle_id <= 0 or lease_token.length() < 32: return ERR_INVALID_PARAMETER
-    return _send("vehicle_store", "/vehicles/%d/store" % vehicle_id, HTTPClient.METHOD_POST, {"lease_token":lease_token}, true)
+    return _send_vehicle_action_request("vehicle_store", "/vehicles/%d/store" % vehicle_id,
+        {"lease_token":lease_token})
 func customize_owned_vehicle(vehicle_id: int, options: Dictionary) -> Error:
     if vehicle_id <= 0 or options.is_empty(): return ERR_INVALID_PARAMETER
     return _send("vehicle_custom", "/vehicles/%d/customize" % vehicle_id, HTTPClient.METHOD_PATCH, options, true)
@@ -1097,7 +1098,7 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
         _pending_v82_fleet_requests.erase(_pending_operation)
     if success and _pending_operation == "v83_driver_revoke":
         _pending_v83_revoke_requests.erase(_pending_operation)
-    if success and _pending_operation in ["vehicle_state", "vehicle_damage"]:
+    if success and _pending_operation in ["vehicle_state", "vehicle_damage", "vehicle_store"]:
         _pending_vehicle_requests.erase(_pending_operation)
     if success and _pending_operation == "profile":
         current_account_id = int(payload.get("account_id", 0))
