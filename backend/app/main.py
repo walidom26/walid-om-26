@@ -3251,8 +3251,14 @@ def friend_review(request_id: int, data: FriendReviewIn, account: Account = Depe
 
 @app.delete("/friends/{request_id}")
 def friend_remove(request_id: int, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    row = db.get(Friendship, request_id)
-    if not row or account.id not in (row.requester_id, row.addressee_id):
+    server_account_ids = select(Account.id).where(Account.server_id == account.server_id)
+    row = db.scalar(select(Friendship).where(
+        Friendship.id == request_id,
+        (Friendship.requester_id == account.id) | (Friendship.addressee_id == account.id),
+        Friendship.requester_id.in_(server_account_ids),
+        Friendship.addressee_id.in_(server_account_ids),
+    ))
+    if not row:
         raise HTTPException(404, "Friend relationship not found")
     db.delete(row)
     db.commit()
@@ -5604,7 +5610,12 @@ def phone_send(data: PhoneMessageIn, account: Account = Depends(current_account)
 
 @app.get("/phone/messages")
 def phone_inbox(unread_only: bool = False, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    query = select(PhoneMessage).where((PhoneMessage.sender_id == account.id) | (PhoneMessage.recipient_id == account.id))
+    server_account_ids = select(Account.id).where(Account.server_id == account.server_id)
+    query = select(PhoneMessage).where(
+        ((PhoneMessage.sender_id == account.id) | (PhoneMessage.recipient_id == account.id)),
+        PhoneMessage.sender_id.in_(server_account_ids),
+        PhoneMessage.recipient_id.in_(server_account_ids),
+    )
     if unread_only: query = query.where(PhoneMessage.recipient_id == account.id, PhoneMessage.read_at.is_(None))
     rows = db.scalars(query.order_by(PhoneMessage.id.desc()).limit(100)).all()
     visible_rows = [
@@ -5616,8 +5627,13 @@ def phone_inbox(unread_only: bool = False, account: Account = Depends(current_ac
 
 @app.post("/phone/messages/{message_id}/read")
 def phone_mark_read(message_id: int, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    row = db.get(PhoneMessage, message_id)
-    if not row or row.recipient_id != account.id: raise HTTPException(404, "Message not found")
+    server_account_ids = select(Account.id).where(Account.server_id == account.server_id)
+    row = db.scalar(select(PhoneMessage).where(
+        PhoneMessage.id == message_id,
+        PhoneMessage.recipient_id == account.id,
+        PhoneMessage.sender_id.in_(server_account_ids),
+    ))
+    if not row: raise HTTPException(404, "Message not found")
     if row.read_at is None: row.read_at = datetime.now(timezone.utc); db.commit()
     return {"success": True, "read": True}
 
