@@ -193,12 +193,10 @@ assert c.post("/factions/salary",headers=h(police)).status_code==200
 assert c.post("/factions/duty",headers=h(police)).status_code==200
 assert c.post("/factions/duty",headers=h(police)).status_code==200
 attendance=c.get("/v23/factions/attendance",headers=h(police)); assert attendance.status_code==200 and len(attendance.json())>=1
-# Applications are admin reviewed; SWAT cannot be applied to as a standalone faction.
-assert c.post("/factions/apply",headers=h(applicant),json={"faction_id":"swat","note":"طلب"}).status_code==400
-ap=c.post("/factions/apply",headers=h(applicant),json={"faction_id":"ems","note":"أرغب بالانضمام"}); assert ap.status_code==200,ap.text
-review=c.patch("/admin/faction-applications/"+str(ap.json()["application_id"]),headers=h(admin),json={"status":"approved"})
-assert review.status_code==200,review.text
-assert c.get("/v23/factions/overview",headers=h(applicant)).json()["faction_id"]=="ems"
+# Legacy one-click faction applications are retired; V65 requires HQ signing,
+# trainee tasks, leadership interview and explicit invite acceptance.
+assert c.post("/factions/apply",headers=h(applicant),json={"faction_id":"swat","note":"طلب"}).status_code==410
+assert c.post("/factions/apply",headers=h(applicant),json={"faction_id":"ems","note":"أرغب بالانضمام"}).status_code==410
 # All sensitive endpoints reject outsiders independent of any UI visibility.
 assert c.post("/v23/army/missions",headers=h(target),json={"mission_id":"base_security","summary":"محاولة غير مخولة"}).status_code==403
 assert c.get("/v23/factions/records",headers=h(police)).status_code==200
