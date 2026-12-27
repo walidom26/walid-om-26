@@ -109,6 +109,38 @@ def test_treasury_purchase_storage_transfer_issue_return_and_reclaim():
     ]
 
 
+def test_store_purchase_retry_is_idempotent_and_key_cannot_change_purchase():
+    gang_id, _, leader_id, leader, _, _ = setup_gang()
+    request_id = "c" * 32
+    payload = {"item_key": "ammo_bundle", "quantity": 3, "request_id": request_id}
+    first = client.post("/v81/gangs/store/purchase", headers=leader, json=payload)
+    assert first.status_code == 200, first.text
+    assert first.json()["duplicate"] is False
+    retry = client.post("/v81/gangs/store/purchase", headers=leader, json=payload)
+    assert retry.status_code == 200, retry.text
+    assert retry.json()["duplicate"] is True
+    assert retry.json()["charged"] == first.json()["charged"]
+    mismatch = client.post("/v81/gangs/store/purchase", headers=leader,
+        json={"item_key": "ammo_bundle", "quantity": 4, "request_id": request_id})
+    assert mismatch.status_code == 409
+    with SessionLocal() as db:
+        economy = db.execute(text("""SELECT cash FROM v73_gang_economy WHERE gang_id=:gang"""),
+            {"gang": gang_id}).scalar_one()
+        stock = db.execute(text("""SELECT quantity FROM v81_storage_balances
+            WHERE gang_id=:gang AND item_key='ammo_bundle' AND location='vault'"""),
+            {"gang": gang_id}).scalar_one()
+        requests = db.execute(text("""SELECT COUNT(*) FROM v81_purchase_requests
+            WHERE gang_id=:gang AND actor_id=:actor AND request_id=:request"""),
+            {"gang": gang_id, "actor": leader_id, "request": request_id}).scalar_one()
+        ledger = db.execute(text("""SELECT COUNT(*) FROM v73_gang_ledger
+            WHERE gang_id=:gang AND account_id=:actor AND reason='V81 store:ammo_bundle'"""),
+            {"gang": gang_id, "actor": leader_id}).scalar_one()
+    assert int(economy) == 98500
+    assert int(stock) == 3
+    assert int(requests) == 1
+    assert int(ledger) == 1
+
+
 def test_stock_underflow_and_rank_permissions_are_denied():
     _, _, leader, _, member = setup_gang()
     bought = client.post("/v81/gangs/store/purchase", headers=leader,
