@@ -5,6 +5,8 @@ driving lease. Actual spawn/state/lock authorization remains owner-only until th
 core routes are migrated and tested as a separate integration.
 """
 from __future__ import annotations
+import hashlib
+import json
 import time
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -15,13 +17,16 @@ class GrantIn(BaseModel):
     vehicle_id: int = Field(gt=0)
     account_id: int = Field(gt=0)
     note: str = Field(default="", max_length=180)
+    request_id: str | None = Field(default=None, min_length=32, max_length=64)
 
 class KeyActionIn(BaseModel):
     key_id: int = Field(gt=0)
     reason: str = Field(min_length=8, max_length=180)
+    request_id: str | None = Field(default=None, min_length=32, max_length=64)
 
 class BookingIn(BaseModel):
     vehicle_id: int = Field(gt=0)
+    request_id: str | None = Field(default=None, min_length=32, max_length=64)
 
 class BookingActionIn(BaseModel):
     booking_id: int = Field(gt=0)
@@ -48,9 +53,48 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep):
             WHERE status IN ('reserved','handover_confirmed')"""))
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_v82_keys_gang ON v82_gang_vehicle_keys(gang_id,status,vehicle_id)"))
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_v82_bookings_gang ON v82_gang_fleet_bookings(gang_id,status,created_at)"))
+        conn.execute(text("""CREATE TABLE IF NOT EXISTS v82_fleet_requests (
+            gang_id INTEGER NOT NULL, actor_id INTEGER NOT NULL, request_id VARCHAR(64) NOT NULL,
+            action VARCHAR(32) NOT NULL, payload_hash VARCHAR(64) NOT NULL,
+            response_json TEXT, created_at INTEGER NOT NULL,
+            PRIMARY KEY(gang_id,actor_id,request_id))"""))
 
     def one(db, sql, **params):
         return db.execute(text(sql), params).mappings().first()
+
+    def begin_request(db, gang_id, actor_id, request_id, action, payload):
+        key = (request_id or "").strip().lower()
+        if not key:
+            return None
+        if len(key) not in (32, 64) or any(ch not in "0123456789abcdef" for ch in key):
+            raise HTTPException(422, "Invalid fleet request_id")
+        canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+        inserted = db.execute(text("""INSERT INTO v82_fleet_requests
+            (gang_id,actor_id,request_id,action,payload_hash,created_at)
+            VALUES(:gang,:actor,:request,:action,:digest,:now)
+            ON CONFLICT(gang_id,actor_id,request_id) DO NOTHING RETURNING request_id"""),
+            {"gang":gang_id,"actor":actor_id,"request":key,"action":action,
+             "digest":digest,"now":int(time.time())}).first()
+        if inserted:
+            return key
+        previous = one(db, """SELECT action,payload_hash,response_json FROM v82_fleet_requests
+            WHERE gang_id=:gang AND actor_id=:actor AND request_id=:request""",
+            gang=gang_id,actor=actor_id,request=key)
+        if not previous or previous["action"] != action or previous["payload_hash"] != digest:
+            raise HTTPException(409, "Fleet request_id was already used for a different operation")
+        if not previous["response_json"]:
+            raise HTTPException(409, "Fleet request is still processing; refresh and retry")
+        response = json.loads(previous["response_json"])
+        response["duplicate"] = True
+        return response
+
+    def finish_request(db, gang_id, actor_id, request_id, response):
+        if request_id:
+            db.execute(text("""UPDATE v82_fleet_requests SET response_json=:response
+                WHERE gang_id=:gang AND actor_id=:actor AND request_id=:request"""),
+                {"response":json.dumps(response,ensure_ascii=False,separators=(",",":")),
+                 "gang":gang_id,"actor":actor_id,"request":request_id})
 
     def gang_for(db, account_id, server_id):
         row = one(db, """SELECT g.id AS gang_id,m.rank FROM v24_gang_members m
@@ -148,6 +192,10 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep):
     @app.post("/v82/gangs/fleet/access/grant")
     def v82_grant(data: GrantIn, account=Depends(current_account), db=Depends(db_dep)):
         gang = gang_for(db, account.id, account.server_id)
+        request = begin_request(db, gang["gang_id"], account.id, data.request_id, "grant",
+            {"vehicle_id":data.vehicle_id,"account_id":data.account_id,"note":data.note.strip()})
+        if isinstance(request, dict):
+            return request
         row = fleet_vehicle(db, gang["gang_id"], data.vehicle_id, account.server_id, lock=True)
         if int(row["contributor_id"]) != int(account.id) or int(row["owner_account_id"]) != int(account.id):
             raise HTTPException(403, "Only the legal vehicle contributor can grant access")
@@ -168,14 +216,20 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep):
             db.rollback()
             raise HTTPException(409, "An active access grant already exists for this member")
         log(db, gang["gang_id"], account.id, "fleet_access_granted", data.vehicle_id, "منح تصريح وصول للعصابة")
-        db.commit()
-        return {"success":True,"key_id":int(created),"vehicle_id":data.vehicle_id,
+        response = {"success":True,"key_id":int(created),"vehicle_id":data.vehicle_id,
             "owner_id":account.id,"grantee_id":data.account_id,
-            "scope":"gang_dispatch_reservation_only","vehicle_operation_enabled":False}
+            "scope":"gang_dispatch_reservation_only","vehicle_operation_enabled":False,"duplicate":False}
+        finish_request(db, gang["gang_id"], account.id, request, response)
+        db.commit()
+        return response
 
     @app.post("/v82/gangs/fleet/access/revoke")
     def v82_revoke(data: KeyActionIn, account=Depends(current_account), db=Depends(db_dep)):
         gang = gang_for(db, account.id, account.server_id)
+        request = begin_request(db, gang["gang_id"], account.id, data.request_id, "revoke",
+            {"key_id":data.key_id,"reason":data.reason.strip()})
+        if isinstance(request, dict):
+            return request
         key = one(db, """SELECT * FROM v82_gang_vehicle_keys
             WHERE id=:key AND gang_id=:gang AND status='active'""",
             key=data.key_id, gang=gang["gang_id"])
@@ -213,12 +267,18 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep):
             if stored.rowcount != 1:
                 raise HTTPException(409, "Vehicle state changed while revoking shared driving")
         log(db, gang["gang_id"], account.id, "fleet_access_revoked", int(key["vehicle_id"]), data.reason)
+        response = {"success":True,"key_id":data.key_id,"status":"revoked","duplicate":False}
+        finish_request(db, gang["gang_id"], account.id, request, response)
         db.commit()
-        return {"success":True,"key_id":data.key_id,"status":"revoked"}
+        return response
 
     @app.post("/v82/gangs/fleet/book")
     def v82_book(data: BookingIn, account=Depends(current_account), db=Depends(db_dep)):
         gang = gang_for(db, account.id, account.server_id)
+        request = begin_request(db, gang["gang_id"], account.id, data.request_id, "book",
+            {"vehicle_id":data.vehicle_id})
+        if isinstance(request, dict):
+            return request
         now = int(time.time())
         expire_bookings(db, now)
         row = fleet_vehicle(db, gang["gang_id"], data.vehicle_id, account.server_id, lock=True)
@@ -241,13 +301,19 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep):
             db.rollback()
             raise HTTPException(409, "Another member already holds the active dispatch reservation")
         log(db, gang["gang_id"], account.id, "fleet_dispatch_reserved", data.vehicle_id, "حجز تصريح استلام لمدة 15 دقيقة")
+        response = {"success":True,"booking_id":int(created),"vehicle_id":data.vehicle_id,
+            "status":"reserved","expires_at":now+900,"vehicle_operation_enabled":False,"duplicate":False}
+        finish_request(db, gang["gang_id"], account.id, request, response)
         db.commit()
-        return {"success":True,"booking_id":int(created),"vehicle_id":data.vehicle_id,
-            "status":"reserved","expires_at":now+900,"vehicle_operation_enabled":False}
+        return response
 
     @app.post("/v82/gangs/fleet/handover-confirm")
     def v82_handover_confirm(data: BookingActionIn, account=Depends(current_account), db=Depends(db_dep)):
         gang = gang_for(db, account.id, account.server_id)
+        request = begin_request(db, gang["gang_id"], account.id, data.request_id, "handover_confirm",
+            {"booking_id":data.booking_id,"reason":data.reason.strip()})
+        if isinstance(request, dict):
+            return request
         now = int(time.time())
         booking = one(db, "SELECT * FROM v82_gang_fleet_bookings WHERE id=:booking AND gang_id=:gang",
             booking=data.booking_id,gang=gang["gang_id"])
@@ -281,14 +347,21 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep):
             raise HTTPException(409, "Reservation changed or expired before handover confirmation")
         log(db, gang["gang_id"], account.id, "fleet_handover_authorized", int(booking["vehicle_id"]),
             data.reason or "تأكيد تصريح استلام المركبة")
-        db.commit()
-        return {"success":True,"booking_id":data.booking_id,"status":"handover_confirmed",
+        response = {"success":True,"booking_id":data.booking_id,"status":"handover_confirmed",
             "vehicle_operation_enabled":False,
-            "notice":"Owner authorization confirmed. The assigned active gang member can now request a server-validated V83 driving lease."}
+            "notice":"Owner authorization confirmed. The assigned active gang member can now request a server-validated V83 driving lease.",
+            "duplicate":False}
+        finish_request(db, gang["gang_id"], account.id, request, response)
+        db.commit()
+        return response
 
     @app.post("/v82/gangs/fleet/release")
     def v82_release(data: BookingActionIn, account=Depends(current_account), db=Depends(db_dep)):
         gang = gang_for(db, account.id, account.server_id)
+        request = begin_request(db, gang["gang_id"], account.id, data.request_id, "release",
+            {"booking_id":data.booking_id,"reason":data.reason.strip()})
+        if isinstance(request, dict):
+            return request
         booking = one(db, """SELECT * FROM v82_gang_fleet_bookings
             WHERE id=:booking AND gang_id=:gang
             AND status IN ('reserved','handover_confirmed','active_driving')""",
@@ -327,5 +400,9 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep):
                 raise HTTPException(409, "Vehicle ownership or state changed during release")
         log(db, gang["gang_id"], account.id, "fleet_dispatch_released", int(booking["vehicle_id"]),
             data.reason or "إنهاء تصريح الحجز")
+        response = {"success":True,"booking_id":data.booking_id,"status":"released","duplicate":False}
+        finish_request(db, gang["gang_id"], account.id, request, response)
         db.commit()
-        return {"success":True,"booking_id":data.booking_id,"status":"released"}
+        return response
+
+    request_id: str | None = Field(default=None, min_length=32, max_length=64)
