@@ -268,6 +268,19 @@ def test_gang_assets_and_contributor_vehicle_survive_leadership_transfer():
     assert vehicle_owner == old_leader_id
     assert fleet_status == "maintenance"
 
+    new_leader_withdrawal = client.post("/v81/gangs/fleet/withdraw", headers=new_leader,
+        json={"vehicle_id": vehicle_id, "reason": "محاولة سحب مركبة عضو آخر",
+              "request_id": "d"*32})
+    assert new_leader_withdrawal.status_code == 409
+
+    # The contributor retains the right to reclaim their own vehicle after
+    # the leadership change; the gang never becomes its legal owner.
+    contributor_withdrawal = client.post("/v81/gangs/fleet/withdraw", headers=old_leader,
+        json={"vehicle_id": vehicle_id, "reason": "استرجاع المركبة من مساهمة العصابة",
+              "request_id": "e"*32})
+    assert contributor_withdrawal.status_code == 200, contributor_withdrawal.text
+    assert contributor_withdrawal.json()["legal_owner_id"] == old_leader_id
+
 
 def test_fleet_contribution_is_owner_consented_and_withdrawal_is_safe():
     _, _, leader, member_id, member = setup_gang()
