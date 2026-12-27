@@ -442,6 +442,8 @@ def register_v80_gang_membership(app, engine, current_account, db_dep, write_db_
         if not gang_row or int(gang_row["owner_account_id"]) != int(account.id):
             raise HTTPException(409, "Gang leadership changed; refresh and retry")
         target = target_member(db, actor["gang_id"], data.account_id, account.server_id)
+        if target["rank"] == "leader":
+            raise HTTPException(409, "Target already has a leader assignment; reconcile gang leadership first")
         now = int(time.time())
         changed = db.execute(text("""UPDATE v24_gangs SET owner_account_id=:new_owner
             WHERE id=:gang AND owner_account_id=:old_owner"""),
@@ -449,6 +451,14 @@ def register_v80_gang_membership(app, engine, current_account, db_dep, write_db_
              "old_owner": account.id})
         if changed.rowcount != 1:
             raise HTTPException(409, "Leadership transfer was already processed")
+        # Enforce one canonical leader even if a legacy import left stale
+        # leader labels on other active roster rows.
+        db.execute(text("""UPDATE v24_gang_members SET rank='member'
+            WHERE gang_id=:gang AND active=1 AND account_id<>:new_owner AND rank='leader'"""),
+            {"gang": actor["gang_id"], "new_owner": data.account_id})
+        db.execute(text("""UPDATE v73_gang_rank_assignments SET rank_key='member',updated_at=:now
+            WHERE gang_id=:gang AND rank_key='leader' AND account_id<>:new_owner"""),
+            {"gang": actor["gang_id"], "new_owner": data.account_id, "now": now})
         db.execute(text("""UPDATE v24_gang_members SET rank='member'
             WHERE gang_id=:gang AND account_id=:old_owner AND active=1"""),
             {"gang": actor["gang_id"], "old_owner": account.id})
