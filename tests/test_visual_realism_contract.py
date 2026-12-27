@@ -34,10 +34,29 @@ def test_district_exterior_pool_has_no_duplicate_paths():
     end = WORLD.index("\n\t]", start)
     pool = WORLD[start:end]
     paths = re.findall(r'"([^"]+\.glb)"', pool)
-    assert len(paths) >= 20
+    assert len(paths) == 10
     assert len(paths) == len(set(paths))
     assert "used_asset_paths" in WORLD
     assert "not used_asset_paths.has(candidate_path)" in WORLD
+
+
+def test_every_live_neighborhood_building_asset_is_a_hydrated_glb():
+    start = WORLD.index("var tower_assets := [")
+    end = WORLD.index("\\n\\t]", start)
+    pool = WORLD[start:end]
+    paths = re.findall(r'"([^"]+\\.glb)"', pool)
+    assert len(paths) == 10
+    for relative_path in paths:
+        asset = ROOT / "assets" / "models" / relative_path
+        assert asset.is_file(), relative_path
+        payload = asset.read_bytes()
+        assert len(payload) > 1_000_000, f"unhydrated or tiny model: {relative_path}"
+        assert payload.startswith(b"glTF"), f"invalid GLB payload: {relative_path}"
+        version = int.from_bytes(payload[4:8], "little")
+        declared_length = int.from_bytes(payload[8:12], "little")
+        assert version == 2, relative_path
+        assert declared_length == len(payload), relative_path
+
 
 
 def test_premium_architecture_is_fitted_with_real_scale_and_collision():
