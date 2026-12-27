@@ -722,7 +722,9 @@ func save_onboarding_progress(step: int, completed: bool = false) -> Error:
     return _send("onboarding_save", "/onboarding/progress", HTTPClient.METHOD_PUT, {"step":step,"completed":completed}, true)
 
 func service_vehicle(vehicle_id: int, action: String) -> Error:
-    return _send("vehicle_service", "/vehicles/" + str(vehicle_id) + "/service", HTTPClient.METHOD_POST, {"action":action}, true)
+    if vehicle_id <= 0 or action not in ["repair", "refuel"]:
+        return ERR_INVALID_PARAMETER
+    return _send_vehicle_action_request("vehicle_service", "/vehicles/%d/service" % vehicle_id, {"action":action})
 func fetch_vehicle_catalog() -> Error:
     return _send("vehicle_catalog", "/vehicles/catalog", HTTPClient.METHOD_GET, {}, false)
 func fetch_my_vehicles() -> Error:
@@ -1098,7 +1100,7 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
         _pending_v82_fleet_requests.erase(_pending_operation)
     if success and _pending_operation == "v83_driver_revoke":
         _pending_v83_revoke_requests.erase(_pending_operation)
-    if success and _pending_operation in ["vehicle_spawn", "vehicle_state", "vehicle_damage", "vehicle_store"]:
+    if success and _pending_operation in ["vehicle_service", "vehicle_spawn", "vehicle_state", "vehicle_damage", "vehicle_store"]:
         _pending_vehicle_requests.erase(_pending_operation)
     if success and _pending_operation == "profile":
         current_account_id = int(payload.get("account_id", 0))
