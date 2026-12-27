@@ -59,7 +59,8 @@ def test_faction_application_and_review_are_serialized():
     assert "FactionMembership.account_id == account.id).with_for_update()" in apply
     assert 'FactionApplication.status == "pending").with_for_update()' in apply
     assert "Depends(serialized_write_db_dep)" in review
-    assert "FactionApplication.id == application_id).with_for_update()" in review
+    assert "FactionApplication.id == application_id" in review
+    assert "Account.server_id == actor.server_id" in review
     assert "select(Account).where(Account.id == row.account_id).with_for_update()" in review
 
 
