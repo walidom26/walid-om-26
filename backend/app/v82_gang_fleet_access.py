@@ -249,6 +249,8 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep, write_d
         now = int(time.time())
         active_driver = one(db, """SELECT vehicle_id FROM v83_gang_driver_leases
             WHERE key_id=:key AND status='active' LIMIT 1""" + lock_suffix, key=data.key_id)
+        active_booking = one(db, """SELECT vehicle_id FROM v82_gang_fleet_bookings
+            WHERE key_id=:key AND status='active_driving' LIMIT 1""" + lock_suffix, key=data.key_id)
         changed = db.execute(text("""UPDATE v82_gang_vehicle_keys SET status='revoked',revoked_at=:now
             WHERE id=:key AND status='active'"""), {"now":now,"key":data.key_id})
         if changed.rowcount != 1:
@@ -262,10 +264,11 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep, write_d
             release_reason=:reason WHERE key_id=:key
             AND status IN ('reserved','handover_confirmed','active_driving')"""),
             {"now":now,"reason":data.reason.strip(),"key":data.key_id})
-        if active_driver:
+        vehicle_to_secure = active_driver or active_booking
+        if vehicle_to_secure:
             stored = db.execute(text("""UPDATE owned_vehicles SET stored=1,locked=1,lease_token=NULL,
                 lease_until=0,last_state_at=0 WHERE id=:vehicle AND owner_account_id=:owner"""),
-                {"vehicle":active_driver["vehicle_id"],"owner":account.id})
+                {"vehicle":vehicle_to_secure["vehicle_id"],"owner":account.id})
             if stored.rowcount != 1:
                 raise HTTPException(409, "Vehicle state changed while revoking shared driving")
         log(db, gang["gang_id"], account.id, "fleet_access_revoked", int(key["vehicle_id"]), data.reason)
