@@ -228,3 +228,18 @@ def test_removed_requester_cannot_receive_a_later_treasury_approval():
     assert int(treasury) == 250000
     assert int(personal) == 0
     assert state == "pending"
+
+
+def test_treasury_request_key_cannot_replay_after_membership_generation_changes():
+    gang_id, _, _, member_id, member_headers = setup_gang()
+    request_key = "d" * 32
+    payload = {"amount": 9000, "reason": "تجهيز مخزن العصابة", "request_key": request_key}
+    first = client.post("/v79/gangs/treasury/requests", headers=member_headers, json=payload)
+    assert first.status_code == 200, first.text
+    with SessionLocal() as db:
+        db.execute(text("""UPDATE v24_gang_members SET membership_generation=membership_generation+1
+            WHERE gang_id=:gang AND account_id=:member"""),
+            {"gang":gang_id,"member":member_id})
+        db.commit()
+    replay = client.post("/v79/gangs/treasury/requests", headers=member_headers, json=payload)
+    assert replay.status_code == 409
