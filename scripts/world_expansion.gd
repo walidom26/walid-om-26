@@ -784,7 +784,7 @@ func _create_neighborhood_buildings(center: Vector3, neighborhood_name: String, 
 		"external/cc0_buildings/mint/modern_office_building.glb",
 		"external/cc0_buildings/mint/natural_history_museum.glb",
 		"external/cc0_buildings/mint/parliament_building.glb",
-		"external/cc0_buildings/mint/modern_library_building.glb"
+		"external/cc0_mint/buildings/neoclassical-bank-building.glb"
 	]
 	var used_asset_paths: Array[String] = []
 	var used_asset_by_lot: Dictionary = {}
