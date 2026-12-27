@@ -217,10 +217,13 @@ def test_stock_underflow_and_rank_permissions_are_denied():
 def test_fleet_contribution_is_owner_consented_and_withdrawal_is_safe():
     _, _, leader, member_id, member = setup_gang()
     vehicle_id = create_vehicle(member_id, "V81M001")
-    registered = client.post("/v81/gangs/fleet/register", headers=member,
-        json={"vehicle_id": vehicle_id, "note": "مساهمة مركبة للعصابة"})
+    registration_payload = {"vehicle_id": vehicle_id, "note": "مساهمة مركبة للعصابة",
+        "request_id": "f"*32}
+    registered = client.post("/v81/gangs/fleet/register", headers=member, json=registration_payload)
     assert registered.status_code == 200, registered.text
     assert registered.json()["legal_owner_id"] == member_id
+    registration_retry = client.post("/v81/gangs/fleet/register", headers=member, json=registration_payload)
+    assert registration_retry.status_code == 200 and registration_retry.json()["duplicate"] is True
 
     not_owner = client.post("/v81/gangs/fleet/register", headers=leader,
         json={"vehicle_id": vehicle_id, "note": "محاولة تسجيل مركبة عضو آخر"})
@@ -229,13 +232,15 @@ def test_fleet_contribution_is_owner_consented_and_withdrawal_is_safe():
         json={"vehicle_id": vehicle_id, "note": "تسجيل مكرر للمركبة"})
     assert duplicate.status_code == 409
 
-    maintenance = client.post("/v81/gangs/fleet/status", headers=leader,
-        json={"vehicle_id": vehicle_id, "status": "maintenance",
-              "reason": "إدخال المركبة إلى الصيانة الدورية"})
+    maintenance_payload = {"vehicle_id": vehicle_id, "status": "maintenance",
+        "reason": "إدخال المركبة إلى الصيانة الدورية", "request_id": "1"*32}
+    maintenance = client.post("/v81/gangs/fleet/status", headers=leader, json=maintenance_payload)
     assert maintenance.status_code == 200
+    maintenance_retry = client.post("/v81/gangs/fleet/status", headers=leader, json=maintenance_payload)
+    assert maintenance_retry.status_code == 200 and maintenance_retry.json()["duplicate"] is True
     available = client.post("/v81/gangs/fleet/status", headers=leader,
         json={"vehicle_id": vehicle_id, "status": "available",
-              "reason": "اعتماد المركبة بعد الصيانة"})
+              "reason": "اعتماد المركبة بعد الصيانة", "request_id": "2"*32})
     assert available.status_code == 200
 
     with SessionLocal() as db:
@@ -260,9 +265,12 @@ def test_fleet_contribution_is_owner_consented_and_withdrawal_is_safe():
         db.execute(text("UPDATE owned_vehicles SET lease_token=NULL,lease_until=0 WHERE id=:id"),
             {"id": vehicle_id})
         db.commit()
-    withdrawn = client.post("/v81/gangs/fleet/withdraw", headers=member,
-        json={"vehicle_id": vehicle_id, "reason": "انتهاء المساهمة واسترجاع المركبة"})
+    withdrawal_payload = {"vehicle_id": vehicle_id, "reason": "انتهاء المساهمة واسترجاع المركبة",
+        "request_id": "3"*32}
+    withdrawn = client.post("/v81/gangs/fleet/withdraw", headers=member, json=withdrawal_payload)
     assert withdrawn.status_code == 200
+    withdrawal_retry = client.post("/v81/gangs/fleet/withdraw", headers=member, json=withdrawal_payload)
+    assert withdrawal_retry.status_code == 200 and withdrawal_retry.json()["duplicate"] is True
     fleet = client.get("/v81/gangs/assets", headers=leader).json()["fleet"]
     assert fleet == []
 
