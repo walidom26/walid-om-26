@@ -44,7 +44,7 @@ def test_every_live_neighborhood_building_asset_is_a_hydrated_glb():
     start = WORLD.index("var tower_assets := [")
     end = WORLD.index("\n\t]", start)
     pool = WORLD[start:end]
-    paths = re.findall(r'"([^"]+\\.glb)"', pool)
+    paths = re.findall(r'"([^"]+\.glb)"', pool)
     assert len(paths) == 10
     for relative_path in paths:
         asset = ROOT / "assets" / "models" / relative_path
