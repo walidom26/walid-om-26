@@ -124,6 +124,27 @@ def test_vehicle_state_and_collision_reports_are_idempotent():
         json=dict(damage_payload,damage=3))
     assert damage_mismatch.status_code==409
 
+def test_delegated_vehicle_garage_return_is_idempotent():
+    _,_,_,driver,vehicle_id,_=setup()
+    spawned=client.post(f"/vehicles/{vehicle_id}/spawn",headers=driver,json={})
+    assert spawned.status_code==200,spawned.text
+    token=spawned.json()["lease_token"]
+    store_payload={"lease_token":token,"request_id":"c"*32}
+    stored=client.post(f"/vehicles/{vehicle_id}/store",headers=driver,json=store_payload)
+    assert stored.status_code==200,stored.text
+    assert stored.json()["stored"] is True
+    retry=client.post(f"/vehicles/{vehicle_id}/store",headers=driver,json=store_payload)
+    assert retry.status_code==200 and retry.json()["duplicate"] is True
+    mismatch=client.post(f"/vehicles/{vehicle_id}/store",headers=driver,
+        json={"lease_token":"d"*48,"request_id":"c"*32})
+    assert mismatch.status_code==409
+    with SessionLocal() as db:
+        row=db.get(OwnedVehicle,vehicle_id)
+        assert row.stored is True and row.lease_token is None
+        lease=db.execute(text("""SELECT status FROM v83_gang_driver_leases
+            WHERE vehicle_id=:vehicle ORDER BY id DESC LIMIT 1"""),{"vehicle":vehicle_id}).mappings().first()
+        assert lease["status"]=="released"
+
 def test_removed_member_cannot_continue_delegated_drive():
     _,_,driver_id,driver,vehicle_id,_=setup()
     spawned=client.post(f"/vehicles/{vehicle_id}/spawn",headers=driver,json={})
