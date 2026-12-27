@@ -233,6 +233,34 @@ def test_three_active_warnings_remove_member_and_record_audit():
     assert any(row["action"] == "member_removed_three_warnings" for row in audit.json()["events"])
 
 
+def test_leave_and_rejoin_clears_previous_custom_rank():
+    gang_id, _, leader_headers, member_id, member_headers = setup_gang()
+    promoted = client.post("/v80/gangs/members/rank", headers=leader_headers,
+        json={"account_id": member_id, "rank": "captain"})
+    assert promoted.status_code == 200, promoted.text
+
+    left = client.post("/v80/gangs/leave", headers=member_headers,
+        json={"reason": "مغادرة العصابة ثم العودة بعضوية جديدة"})
+    assert left.status_code == 200, left.text
+    with SessionLocal() as db:
+        stale_rank = db.execute(text("""SELECT 1 FROM v73_gang_rank_assignments
+            WHERE account_id=:member AND gang_id=:gang"""),
+            {"member": member_id, "gang": gang_id}).first()
+    assert stale_rank is None
+
+    invite = client.post("/v80/gangs/invites", headers=leader_headers,
+        json={"account_id": member_id})
+    assert invite.status_code == 200, invite.text
+    accepted = client.post("/v80/gangs/invites/accept", headers=member_headers,
+        json={"invite_id": invite.json()["invite_id"]})
+    assert accepted.status_code == 200, accepted.text
+    roster = client.get("/v80/gangs/members", headers=leader_headers)
+    assert roster.status_code == 200, roster.text
+    rejoined = next(row for row in roster.json()["members"]
+                    if row["account_id"] == member_id)
+    assert rejoined["effective_rank"] == "recruit"
+
+
 def test_legacy_rank_mutation_is_disabled():
     _, _, leader_headers, member_id, _ = setup_gang()
     response = client.post("/v73/gangs/members/rank", headers=leader_headers,
