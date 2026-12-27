@@ -80,11 +80,17 @@ def test_exclusive_booking_handover_and_release():
     assert confirmed.json()["status"] == "handover_confirmed"
     handover_retry = client.post("/v82/gangs/fleet/handover-confirm",headers=owner,json=handover_payload)
     assert handover_retry.status_code == 200 and handover_retry.json()["duplicate"] is True
+    handover_mismatch = client.post("/v82/gangs/fleet/handover-confirm",headers=owner,
+        json=dict(handover_payload, reason="سبب مختلف لتأكيد التسليم"))
+    assert handover_mismatch.status_code == 409
     release_payload = {"booking_id":booking_id,"reason":"انتهاء فترة الاستخدام","request_id":"d"*32}
     released = client.post("/v82/gangs/fleet/release",headers=driver,json=release_payload)
     assert released.status_code == 200 and released.json()["status"] == "released"
     release_retry = client.post("/v82/gangs/fleet/release",headers=driver,json=release_payload)
     assert release_retry.status_code == 200 and release_retry.json()["duplicate"] is True
+    release_mismatch = client.post("/v82/gangs/fleet/release",headers=driver,
+        json=dict(release_payload, reason="سبب مختلف لإنهاء الحجز"))
+    assert release_mismatch.status_code == 409
 
 def test_revocation_cancels_reservation_and_blocks_new_booking():
     _,owner,driver_id,driver,_,_,vehicle_id = setup_gang()
