@@ -47,6 +47,9 @@ var _pending_gang_vault_deposit_amount := 0
 var _pending_v79_treasury_request_key := ""
 var _pending_v79_treasury_amount := 0
 var _pending_v79_treasury_reason := ""
+var _pending_v81_purchase_request_id := ""
+var _pending_v81_purchase_item_key := ""
+var _pending_v81_purchase_quantity := 0
 
 func has_authenticated_session() -> bool:
     return not access_token.strip_edges().is_empty()
@@ -1062,6 +1065,10 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
         _pending_v79_treasury_request_key = ""
         _pending_v79_treasury_amount = 0
         _pending_v79_treasury_reason = ""
+    if success and _pending_operation == "v81_store_purchase":
+        _pending_v81_purchase_request_id = ""
+        _pending_v81_purchase_item_key = ""
+        _pending_v81_purchase_quantity = 0
     if success and _pending_operation == "profile":
         current_account_id = int(payload.get("account_id", 0))
     if success and _pending_operation in ["login", "register"] and payload.has("access_token"):
@@ -1622,8 +1629,18 @@ func withdraw_v73_gang_vault(amount: int) -> Error:
     return _send("v73_gang_vault_withdraw", "/v73/gangs/vault/withdraw", HTTPClient.METHOD_POST, {"amount":amount}, true)
 
 func purchase_v73_gang_item(item_key: String, quantity: int = 1) -> Error:
-    if item_key.strip_edges().is_empty() or quantity < 1 or quantity > 10: return ERR_INVALID_PARAMETER
-    return _send("v81_store_purchase", "/v81/gangs/store/purchase", HTTPClient.METHOD_POST, {"item_key":item_key.strip_edges(),"quantity":quantity}, true)
+    var clean_item := item_key.strip_edges()
+    if clean_item.is_empty() or quantity < 1 or quantity > 10: return ERR_INVALID_PARAMETER
+    # Preserve the purchase key until the server confirms it, even after a timeout.
+    if not _pending_v81_purchase_request_id.is_empty():
+        if _pending_v81_purchase_item_key != clean_item or _pending_v81_purchase_quantity != quantity:
+            return ERR_BUSY
+    else:
+        _pending_v81_purchase_request_id = Crypto.new().generate_random_bytes(16).hex_encode()
+        _pending_v81_purchase_item_key = clean_item
+        _pending_v81_purchase_quantity = quantity
+    return _send("v81_store_purchase", "/v81/gangs/store/purchase", HTTPClient.METHOD_POST,
+        {"item_key":clean_item,"quantity":quantity,"request_id":_pending_v81_purchase_request_id}, true)
 
 func start_v73_gang_training() -> Error:
     return _send("v73_gang_training_start", "/v73/gangs/training/start", HTTPClient.METHOD_POST, {}, true)
