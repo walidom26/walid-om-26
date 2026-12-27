@@ -1853,6 +1853,13 @@ func leave_v80_gang(reason: String) -> Error:
     if reason.strip_edges().length() < 8 or reason.strip_edges().length() > 180: return ERR_INVALID_PARAMETER
     return _send("v80_leave", "/v80/gangs/leave", HTTPClient.METHOD_POST, {"reason":reason.strip_edges()}, true)
 
+func transfer_v80_gang_leadership(account_id: int, reason: String) -> Error:
+    if account_id <= 0 or reason.strip_edges().length() < 8 or reason.strip_edges().length() > 180:
+        return ERR_INVALID_PARAMETER
+    return _send("v80_leadership_transfer", "/v80/gangs/leadership/transfer",
+        HTTPClient.METHOD_POST,
+        {"account_id":account_id,"reason":reason.strip_edges()}, true)
+
 func fetch_v80_gang_audit(limit: int = 50) -> Error:
     return _send("v80_audit", "/v80/gangs/audit?limit=" + str(clampi(limit, 1, 100)), HTTPClient.METHOD_GET, {}, true)
 
