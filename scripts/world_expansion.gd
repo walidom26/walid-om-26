@@ -760,6 +760,8 @@ func _create_city_neighborhood(center: Vector3, neighborhood_name: String, row: 
 
 
 func _create_neighborhood_buildings(center: Vector3, neighborhood_name: String, row: int, col: int) -> void:
+	# Only use models hydrated by checksum-pinned CI intake. The former 25-entry
+	# list included 17 Git LFS pointer files (132 bytes), which silently left empty lots.
 	var tower_assets := [
 		"external/cc0_mint/buildings/modern-office-skyscraper.glb",
 		"external/cc0_mint/buildings/art-deco-skyscraper.glb",
@@ -769,23 +771,8 @@ func _create_neighborhood_buildings(center: Vector3, neighborhood_name: String, 
 		"external/cc0_mint/buildings/hotel-building.glb",
 		"external/cc0_mint/buildings/restaurant-building.glb",
 		"external/cc0_mint/buildings/shopping-mall-building.glb",
-		"external/cc0_buildings/mid_rise_office_building.glb",
-		"user_pack/new_city_bundle/buildings/apartment_block.glb",
-		"user_pack/new_city_bundle/buildings/corner_shop_block.glb",
-		"user_pack/new_city_bundle/buildings/workshop_building.glb",
-		"external/cc0_buildings/downtown_storefront_row.glb",
-		"external/cc0_buildings/corner_cafe_building.glb",
-		"external/cc0_buildings/corner_grocery_store.glb",
-		"external/cc0_buildings/public_library_building.glb",
-		"external/cc0_buildings/movie_theater_building.glb",
-		"external/cc0_buildings/modern_school_building.glb",
-		"external/cc0_buildings/supermarket_building.glb",
-		"external/cc0_buildings/concrete_parking_garage.glb",
-		"external/cc0_buildings/industrial_factory_building.glb",
-		"external/cc0_buildings/industrial_metal_warehouse.glb",
-		"external/cc0_buildings/baseball_stadium.glb",
-		"external/cc0_buildings/mint/modern_library_building.glb",
-		"external/cc0_buildings/mint/modern_university_building.glb"
+		"external/mint_vehicle_towers/glass_towers_and_premium_buildings/glass-skyscraper-tower.glb",
+		"external/mint_vehicle_towers/glass_towers_and_premium_buildings/glass-office-building.glb"
 	]
 	var used_asset_paths: Array[String] = []
 	var is_core := row == 2 and col == 2
