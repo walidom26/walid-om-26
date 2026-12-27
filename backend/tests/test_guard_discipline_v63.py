@@ -20,11 +20,28 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select, func
 from app.main import (
     app, SessionLocal, Account, Punishment, GuardDisciplineEvent,
-    GuardPermanentExclusion, FactionApplication,
+    GuardPermanentExclusion, FactionApplication, Profile, live_world,
     _guard_record_discipline_event,
 )
 
 client = TestClient(app)
+from app.faction_recruitment_v65 import TOURS
+
+
+def place_at_guard_gate(account_id: int) -> None:
+    with SessionLocal() as db:
+        profile = db.get(Profile, account_id)
+        assert profile is not None
+        profile.level = 11
+        db.commit()
+    room = f"guard-recruitment-{account_id}"
+    ws = object()
+    gate = TOURS["republican_guard"]["gate"]
+    live_world.by_account[account_id] = (room, ws)
+    live_world.rooms.setdefault(room, {})[account_id] = {
+        "ws": ws,
+        "state": {"x": gate["x"], "y": gate["y"], "z": gate["z"]},
+    }
 
 
 def make(email, display_name):
@@ -48,16 +65,24 @@ def make(email, display_name):
 
 
 applicant = make("guard-applicant@test.invalid", "Applicant")
-response = client.post(
+place_at_guard_gate(applicant["account_id"])
+legacy_response = client.post(
     "/factions/apply",
     headers={"Authorization": "Bearer " + applicant["access_token"]},
-    json={"faction_id": "republican_guard", "note": "أرغب في مقابلة الانضمام"},
+    json={"faction_id": "republican_guard", "note": "legacy bypass"},
+)
+assert legacy_response.status_code == 410, legacy_response.text
+response = client.post(
+    "/factions/recruitment/sign",
+    headers={"Authorization": "Bearer " + applicant["access_token"]},
+    json={"faction_id": "republican_guard", "contract_accepted": True},
 )
 assert response.status_code == 200, response.text
-assert response.json()["status"] == "pending"
+assert response.json()["status"] == "trainee"
 
 admin = make("guard-admin@test.invalid", "Admin")
 excluded = make("guard-excluded@test.invalid", "Excluded")
+place_at_guard_gate(excluded["account_id"])
 with SessionLocal() as db:
     admin_account = db.get(Account, admin["account_id"])
     admin_account.role = "administrator"
@@ -78,9 +103,9 @@ with SessionLocal() as db:
     blocked_application_id = blocked_application.id
 
 excluded_apply = client.post(
-    "/factions/apply",
+    "/factions/recruitment/sign",
     headers={"Authorization": "Bearer " + excluded["access_token"]},
-    json={"faction_id": "republican_guard", "note": "Reapply"},
+    json={"faction_id": "republican_guard", "contract_accepted": True},
 )
 assert excluded_apply.status_code == 403, excluded_apply.text
 excluded_approval = client.patch(
@@ -88,7 +113,7 @@ excluded_approval = client.patch(
     headers={"Authorization": "Bearer " + admin["access_token"]},
     json={"status": "approved"},
 )
-assert excluded_approval.status_code == 403, excluded_approval.text
+assert excluded_approval.status_code == 410, excluded_approval.text
 
 actor = make("guard-officer@test.invalid", "Officer")
 jail_target = make("guard-jail-target@test.invalid", "JailTarget")
@@ -190,4 +215,4 @@ with SessionLocal() as db:
     assert jail_events == 6
     assert fine_events == 6
 
-print("PASS: open interview applications, permanent-exclusion enforcement, 6th jail/fine auto-ban, duplicate-event idempotency, 10-hour ban, and login rejection")
+print("PASS: staged guard recruitment, permanent-exclusion enforcement, retired legacy approval, 6th jail/fine auto-ban, duplicate-event idempotency, 10-hour ban, and login rejection")
