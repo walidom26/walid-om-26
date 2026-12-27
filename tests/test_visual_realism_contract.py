@@ -68,6 +68,11 @@ def test_premium_architecture_is_fitted_with_real_scale_and_collision():
     assert 'anchor.add_to_group("wise_city_premium_architecture")' in WORLD
     assert "visibility_range_end = 2200.0" in WORLD
     assert "VISIBILITY_RANGE_FADE_SELF" in WORLD
+    assert "external/mint_vehicle_towers/glass_towers_and_premium_buildings/" in WORLD
+    assert "var is_building_asset := (" in WORLD
+    assert 'anchor.set_meta("asset_license", "CC0-1.0")' in WORLD
+    assert 'anchor.add_to_group("wise_city_premium_architecture")' in WORLD
+    assert 'blocker.name = "CityBuildingCollision"' in WORLD
 
 
 def test_city_ground_uses_pbr_asphalt_paving_grass_and_sand_maps():
