@@ -333,6 +333,25 @@ def test_leader_can_transfer_leadership_atomically_and_become_deputy():
     assert new_leader_clear.status_code == 200, new_leader_clear.text
 
 
+def test_leadership_transfer_rejects_member_from_another_server():
+    gang_id, leader_id, leader_headers, member_id, _ = setup_gang()
+    with SessionLocal() as db:
+        db.execute(text("UPDATE accounts SET server_id=2 WHERE id=:member"),
+            {"member": member_id})
+        db.commit()
+    response = client.post("/v80/gangs/leadership/transfer", headers=leader_headers,
+        json={"account_id": member_id, "reason": "محاولة نقل القيادة إلى خادم آخر"})
+    assert response.status_code == 404
+    with SessionLocal() as db:
+        owner = db.execute(text("SELECT owner_account_id FROM v24_gangs WHERE id=:gang"),
+            {"gang": gang_id}).scalar_one()
+        old_rank = db.execute(text("""SELECT rank FROM v24_gang_members
+            WHERE gang_id=:gang AND account_id=:leader"""),
+            {"gang": gang_id, "leader": leader_id}).scalar_one()
+    assert owner == leader_id
+    assert old_rank == "leader"
+
+
 def test_leader_cannot_leave_without_transferring_leadership():
     _, _, leader_headers, _, _ = setup_gang()
     response = client.post("/v80/gangs/leave", headers=leader_headers,
