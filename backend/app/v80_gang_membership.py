@@ -45,6 +45,11 @@ class LeaveIn(BaseModel):
     reason: str = Field(min_length=8, max_length=180)
 
 
+class LeadershipTransferIn(BaseModel):
+    account_id: int = Field(gt=0)
+    reason: str = Field(min_length=8, max_length=180)
+
+
 def register_v80_gang_membership(app, engine, current_account, db_dep, write_db_dep=None):
     write_db_dep = write_db_dep or db_dep
     id_column = "BIGSERIAL PRIMARY KEY" if engine.dialect.name == "postgresql" else "INTEGER PRIMARY KEY AUTOINCREMENT"
@@ -420,6 +425,56 @@ def register_v80_gang_membership(app, engine, current_account, db_dep, write_db_
                    previous=target["rank"])
         db.commit()
         return {"success": True, "account_id": data.account_id, "status": "removed", "revoked_driver_leases": revoked_leases}
+
+    @app.post("/v80/gangs/leadership/transfer")
+    def v80_transfer_leadership(data: LeadershipTransferIn,
+            account=Depends(current_account), db=Depends(write_db_dep)):
+        actor = actor_gang(db, account.id)
+        if actor["rank"] != "leader":
+            raise HTTPException(403, "Only the current gang leader can transfer leadership")
+        if data.account_id == account.id:
+            raise HTTPException(400, "Choose another active gang member")
+        # Lock and re-check the canonical gang owner so concurrent transfers
+        # cannot both succeed or leave the owner pointer behind the rank table.
+        lock_suffix = " FOR UPDATE" if db.get_bind().dialect.name == "postgresql" else ""
+        gang_row = one(db, """SELECT id,owner_account_id FROM v24_gangs
+            WHERE id=:gang""" + lock_suffix, gang=actor["gang_id"])
+        if not gang_row or int(gang_row["owner_account_id"]) != int(account.id):
+            raise HTTPException(409, "Gang leadership changed; refresh and retry")
+        target = target_member(db, actor["gang_id"], data.account_id, account.server_id)
+        now = int(time.time())
+        changed = db.execute(text("""UPDATE v24_gangs SET owner_account_id=:new_owner
+            WHERE id=:gang AND owner_account_id=:old_owner"""),
+            {"new_owner": data.account_id, "gang": actor["gang_id"],
+             "old_owner": account.id})
+        if changed.rowcount != 1:
+            raise HTTPException(409, "Leadership transfer was already processed")
+        db.execute(text("""UPDATE v24_gang_members SET rank='member'
+            WHERE gang_id=:gang AND account_id=:old_owner AND active=1"""),
+            {"gang": actor["gang_id"], "old_owner": account.id})
+        db.execute(text("""UPDATE v24_gang_members SET rank='leader'
+            WHERE gang_id=:gang AND account_id=:new_owner AND active=1"""),
+            {"gang": actor["gang_id"], "new_owner": data.account_id})
+        db.execute(text("""INSERT INTO v73_gang_rank_assignments
+            (account_id,gang_id,rank_key,updated_at)
+            VALUES(:old_owner,:gang,'deputy',:now)
+            ON CONFLICT(account_id) DO UPDATE SET gang_id=:gang,
+                rank_key='deputy',updated_at=:now"""),
+            {"old_owner": account.id, "gang": actor["gang_id"], "now": now})
+        db.execute(text("""INSERT INTO v73_gang_rank_assignments
+            (account_id,gang_id,rank_key,updated_at)
+            VALUES(:new_owner,:gang,'leader',:now)
+            ON CONFLICT(account_id) DO UPDATE SET gang_id=:gang,
+                rank_key='leader',updated_at=:now"""),
+            {"new_owner": data.account_id, "gang": actor["gang_id"], "now": now})
+        log_action(db, actor["gang_id"], account.id, data.account_id,
+                   "leadership_transferred", data.reason, previous="leader", new="leader")
+        log_action(db, actor["gang_id"], account.id, account.id,
+                   "former_leader_demoted", data.reason, previous="leader", new="deputy")
+        db.commit()
+        return {"success": True, "gang_id": int(actor["gang_id"]),
+                "previous_leader": int(account.id), "new_leader": int(data.account_id),
+                "previous_leader_rank": "deputy", "new_leader_rank": "leader"}
 
     @app.post("/v80/gangs/leave")
     def v80_leave_gang(data: LeaveIn, account=Depends(current_account), db=Depends(write_db_dep)):
