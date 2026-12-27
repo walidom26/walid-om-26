@@ -276,6 +276,55 @@ def test_legacy_invite_mutations_are_disabled():
     assert accept.status_code == 410
 
 
+def test_leader_can_transfer_leadership_atomically_and_become_deputy():
+    gang_id, leader_id, leader_headers, member_id, member_headers = setup_gang()
+    with SessionLocal() as db:
+        db.execute(text("""UPDATE v24_gang_members SET rank='member'
+            WHERE gang_id=:gang AND account_id=:member"""),
+            {"gang": gang_id, "member": member_id})
+        db.commit()
+
+    transferred = client.post("/v80/gangs/leadership/transfer", headers=leader_headers,
+        json={"account_id": member_id, "reason": "تسليم القيادة للعضو الجديد بعد الاتفاق"})
+    assert transferred.status_code == 200, transferred.text
+    assert transferred.json()["previous_leader_rank"] == "deputy"
+    assert transferred.json()["new_leader_rank"] == "leader"
+
+    with SessionLocal() as db:
+        gang = db.execute(text("SELECT owner_account_id FROM v24_gangs WHERE id=:gang"),
+            {"gang": gang_id}).scalar_one()
+        ranks = db.execute(text("""SELECT account_id,rank FROM v24_gang_members
+            WHERE gang_id=:gang AND active=1"""), {"gang": gang_id}).mappings().all()
+        assigned = db.execute(text("""SELECT account_id,rank_key FROM v73_gang_rank_assignments
+            WHERE gang_id=:gang AND account_id IN (:old,:new)"""),
+            {"gang": gang_id, "old": leader_id, "new": member_id}).mappings().all()
+        actions = db.execute(text("""SELECT action FROM v80_gang_member_actions
+            WHERE gang_id=:gang AND action IN ('leadership_transferred','former_leader_demoted')"""),
+            {"gang": gang_id}).scalars().all()
+    assert gang == member_id
+    assert {row["account_id"]: row["rank"] for row in ranks} == {
+        leader_id: "member", member_id: "leader"}
+    assert {row["account_id"]: row["rank_key"] for row in assigned} == {
+        leader_id: "deputy", member_id: "leader"}
+    assert set(actions) == {"leadership_transferred", "former_leader_demoted"}
+
+    # The new leader can use leader-only governance; the former leader remains
+    # a deputy and is blocked from appointing another deputy.
+    third_id, _ = register("v80-transfer-third@test.invalid", "V80 Transfer Third")
+    with SessionLocal() as db:
+        db.execute(text("""INSERT INTO v24_gang_members
+            (gang_id,account_id,rank,joined_at,active)
+            VALUES(:gang,:target,'member',0,1)"""),
+            {"gang": gang_id, "target": third_id})
+        db.commit()
+    appoint = client.post("/v80/gangs/members/rank", headers=member_headers,
+        json={"account_id": third_id, "rank": "deputy"})
+    assert appoint.status_code == 403
+    old_leader_clear = client.post("/v80/gangs/members/warnings/clear",
+        headers=leader_headers, json={"warning_id": 1, "reason": "محاولة مسح تحذير"})
+    assert old_leader_clear.status_code == 403
+
+
 def test_leader_cannot_leave_without_transferring_leadership():
     _, _, leader_headers, _, _ = setup_gang()
     response = client.post("/v80/gangs/leave", headers=leader_headers,
