@@ -396,7 +396,7 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep):
         if active_driver:
             stored = db.execute(text("""UPDATE owned_vehicles SET stored=1,locked=1,lease_token=NULL,
                 lease_until=0,last_state_at=0 WHERE id=:vehicle AND owner_account_id=:owner"""),
-                {"vehicle":active_driver["vehicle_id"],"owner":account.id})
+                {"vehicle":active_driver["vehicle_id"],"owner":booking["owner_id"]})
             if stored.rowcount != 1:
                 raise HTTPException(409, "Vehicle ownership or state changed during release")
         log(db, gang["gang_id"], account.id, "fleet_dispatch_released", int(booking["vehicle_id"]),
