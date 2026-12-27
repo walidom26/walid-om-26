@@ -151,3 +151,15 @@ def test_concurrent_phone_messages_allow_only_one_within_cooldown():
         saved = db.query(PhoneMessage).filter(PhoneMessage.sender_id == sender_id).all()
         assert len(saved) == 1
         assert saved[0].body in {"Hello from A", "Hello from B"}
+
+
+
+def test_whitespace_only_private_chat_message_is_rejected():
+    client, _, _, headers, local_id, _ = _setup_accounts()
+    response = client.post("/chat/messages", headers=headers, json={
+        "channel": "private",
+        "recipient_account_id": local_id,
+        "message": "   \\n  \\t  ",
+    })
+    assert response.status_code == 400, response.text
+    assert response.json()["detail"] == "Message cannot be empty"
