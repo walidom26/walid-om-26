@@ -18,6 +18,7 @@ var _mic_enabled := false
 var _refresh_timer: Timer
 
 func _ready() -> void:
+    add_to_group("faction_recruitment_panel")
     layer = 44
     FactionRecruitmentSystem.recruitment_updated.connect(_on_recruitment_updated)
     FactionRecruitmentSystem.board_updated.connect(_on_board_updated)
@@ -135,6 +136,15 @@ func open_faction_application(faction_id: String) -> void:
         _on_status_changed("الانضمام متاح ابتداءً من المستوى 11. مستواك الحالي: %d." % player_level, true)
         return
     _show_contract(faction_id)
+
+func open_leadership_board() -> void:
+    panel.visible = true
+    _refresh_leadership_visibility()
+    if not _can_interview_locally():
+        _on_status_changed("لوحة المقابلات مخصصة لقيادة الفصيل من الرتب 10 إلى 13.", true)
+        return
+    FactionRecruitmentSystem.refresh()
+    FactionRecruitmentSystem.refresh_board()
 
 func _toggle_panel() -> void:
     panel.visible = not panel.visible
