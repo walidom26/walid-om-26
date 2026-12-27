@@ -5,7 +5,7 @@ import time
 from datetime import datetime, timezone
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 
 
 class TreasuryRequestIn(BaseModel):
@@ -27,13 +27,17 @@ def register_v79_gang_treasury(app, engine, current_account, db_dep):
             decided_by INTEGER, created_at INTEGER NOT NULL, decided_at INTEGER)"""))
         conn.execute(text("""CREATE INDEX IF NOT EXISTS ix_v79_treasury_gang_status
             ON v79_gang_treasury_requests(gang_id,status,created_at)"""))
+        columns = {column["name"] for column in inspect(conn).get_columns("v79_gang_treasury_requests")}
+        if "requester_membership_generation" not in columns:
+            conn.execute(text("""ALTER TABLE v79_gang_treasury_requests
+                ADD COLUMN requester_membership_generation INTEGER NOT NULL DEFAULT 0"""))
 
     def one(db, sql, **params):
         return db.execute(text(sql), params).mappings().first()
 
     def member(db, account_id):
         row = one(db, """SELECT g.id AS gang_id,g.name,m.rank,m.account_id,
-            member_account.server_id AS server_id
+            m.membership_generation,member_account.server_id AS server_id
             FROM v24_gang_members m
             JOIN v24_gangs g ON g.id=m.gang_id
             JOIN accounts member_account ON member_account.id=m.account_id
@@ -63,9 +67,10 @@ def register_v79_gang_treasury(app, engine, current_account, db_dep):
             raise HTTPException(422, "Withdrawal reason must contain at least 8 non-space characters")
         now = int(time.time())
         created = db.execute(text("""INSERT INTO v79_gang_treasury_requests
-            (gang_id,requester_id,amount,reason,status,created_at)
-            VALUES(:gang,:actor,:amount,:reason,'pending',:now) RETURNING id"""),
+            (gang_id,requester_id,requester_membership_generation,amount,reason,status,created_at)
+            VALUES(:gang,:actor,:generation,:amount,:reason,'pending',:now) RETURNING id"""),
             {"gang": gang["gang_id"], "actor": account.id,
+             "generation": gang["membership_generation"],
              "amount": data.amount, "reason": reason, "now": now}).scalar_one()
         db.commit()
         return {"success": True, "request_id": int(created), "status": "pending",
@@ -97,6 +102,18 @@ def register_v79_gang_treasury(app, engine, current_account, db_dep):
             raise HTTPException(404, "Treasury request not found")
         if int(request["requester_id"]) == int(account.id):
             raise HTTPException(403, "A requester cannot approve their own withdrawal")
+        requester_membership = one(db, """SELECT m.membership_generation
+            FROM v24_gang_members m
+            JOIN accounts requester_account ON requester_account.id=m.account_id
+            JOIN v24_gangs g ON g.id=m.gang_id
+            JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
+            WHERE m.account_id=:requester AND m.gang_id=:gang AND m.active=1
+              AND requester_account.server_id=gang_owner.server_id""",
+            requester=int(request["requester_id"]), gang=gang["gang_id"])
+        if (not requester_membership or
+                int(requester_membership["membership_generation"]) !=
+                int(request["requester_membership_generation"])):
+            raise HTTPException(409, "Requester is no longer an eligible member; cancel and submit a new request")
         if request["status"] != "pending":
             raise HTTPException(409, "Treasury request is no longer pending")
         now = int(time.time())
