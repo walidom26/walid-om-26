@@ -251,7 +251,9 @@ def register_v80_gang_membership(app, engine, current_account, db_dep, write_db_
             COALESCE((SELECT rank_key FROM v73_gang_rank_assignments a
                 WHERE a.account_id=m.account_id AND a.gang_id=m.gang_id),m.rank) AS effective_rank,
             (SELECT COUNT(*) FROM v80_gang_member_warnings w
-                WHERE w.gang_id=m.gang_id AND w.target_id=m.account_id AND w.status='active') AS active_warnings
+                WHERE w.gang_id=m.gang_id AND w.target_id=m.account_id
+                  AND w.membership_generation=m.membership_generation
+                  AND w.status='active') AS active_warnings
             FROM v24_gang_members m
             JOIN accounts member_account ON member_account.id=m.account_id
             LEFT JOIN profiles p ON p.account_id=m.account_id
