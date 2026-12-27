@@ -2796,24 +2796,11 @@ def shop_buy(data: PurchaseIn, account: Account = Depends(current_account), db: 
 
 @app.post("/factions/apply")
 def faction_apply(data: FactionApplyIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
-    db.scalar(select(Account).where(Account.id == account.id).with_for_update())
-    if data.faction_id not in FACTION_CATALOG: raise HTTPException(400, "Faction is not open for applications")
-    if data.faction_id == "republican_guard":
-        if db.get(GuardPermanentExclusion, account.id):
-            raise HTTPException(403, "Republican Guard permanent dismissal: re-entry is prohibited")
-    permanent_record = db.scalar(select(FactionActionLog).where(
-        FactionActionLog.target_account_id == account.id,
-        FactionActionLog.faction_id == data.faction_id,
-        FactionActionLog.action_key == "faction.member.permanent_expel"
-    ))
-    if permanent_record:
-        raise HTTPException(403, "Permanent expulsion from this faction: re-entry is prohibited")
-    if db.scalar(select(FactionMembership).where(FactionMembership.account_id == account.id).with_for_update()): raise HTTPException(409, "You are already a member of a faction")
-    existing = db.scalar(select(FactionApplication).where(FactionApplication.account_id == account.id, FactionApplication.status == "pending").with_for_update())
-    if existing: raise HTTPException(409, "You already have a pending application")
-    app_row = FactionApplication(account_id=account.id, faction_id=data.faction_id, note=data.note.strip())
-    db.add(app_row); db.commit(); db.refresh(app_row)
-    return {"success":True,"application_id":app_row.id,"status":app_row.status}
+    # V65 owns recruitment now: level gate, signed contract, physical HQ checkpoint,
+    # trainee tasks, leadership interview and explicit invite acceptance.
+    raise HTTPException(410, "Legacy direct faction applications are retired; use /factions/recruitment/sign at the faction HQ")
+
+
 
 @app.get("/admin/faction-applications")
 def faction_applications(actor: Account = Depends(admin_account), db: Session = Depends(db_dep)):
