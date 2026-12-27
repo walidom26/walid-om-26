@@ -53,6 +53,7 @@ var _pending_v81_purchase_quantity := 0
 var _pending_v81_asset_requests: Dictionary = {}
 var _pending_v82_fleet_requests: Dictionary = {}
 var _pending_v83_revoke_requests: Dictionary = {}
+var _pending_vehicle_requests: Dictionary = {}
 
 func has_authenticated_session() -> bool:
     return not access_token.strip_edges().is_empty()
@@ -732,12 +733,30 @@ func spawn_owned_vehicle(vehicle_id: int, spawn_position: Vector3 = Vector3.ZERO
     if spawn_position != Vector3.ZERO:
         body = {"x":spawn_position.x,"y":spawn_position.y,"z":spawn_position.z}
     return _send("vehicle_spawn", "/vehicles/%d/spawn" % vehicle_id, HTTPClient.METHOD_POST, body, true)
+func _send_vehicle_action_request(operation: String, route: String, payload: Dictionary) -> Error:
+    var signature := JSON.stringify(payload)
+    var pending: Dictionary = _pending_vehicle_requests.get(operation, {})
+    if pending.is_empty():
+        pending = {
+            "request_id": Crypto.new().generate_random_bytes(16).hex_encode(),
+            "signature": signature
+        }
+        _pending_vehicle_requests[operation] = pending
+    elif str(pending.get("signature", "")) != signature:
+        return ERR_BUSY
+    var body := payload.duplicate(true)
+    body["request_id"] = str(pending["request_id"])
+    return _send(operation, route, HTTPClient.METHOD_POST, body, true)
+
+
 func save_owned_vehicle_state(vehicle_id: int, lease_token: String, position: Vector3, heading: float, speed_mps: float) -> Error:
     if vehicle_id <= 0 or lease_token.length() < 32: return ERR_INVALID_PARAMETER
-    return _send("vehicle_state", "/vehicles/%d/state" % vehicle_id, HTTPClient.METHOD_POST, {"lease_token":lease_token,"x":position.x,"y":position.y,"z":position.z,"heading":heading,"speed":speed_mps}, true)
+    return _send_vehicle_action_request("vehicle_state", "/vehicles/%d/state" % vehicle_id,
+        {"lease_token":lease_token,"x":position.x,"y":position.y,"z":position.z,"heading":heading,"speed":speed_mps})
 func report_vehicle_damage(vehicle_id: int, lease_token: String, damage: int, impact_speed: float) -> Error:
     if vehicle_id <= 0 or lease_token.length() < 32 or damage <= 0: return ERR_INVALID_PARAMETER
-    return _send("vehicle_damage", "/vehicles/%d/damage" % vehicle_id, HTTPClient.METHOD_POST, {"lease_token":lease_token,"damage":damage,"impact_speed":impact_speed}, true)
+    return _send_vehicle_action_request("vehicle_damage", "/vehicles/%d/damage" % vehicle_id,
+        {"lease_token":lease_token,"damage":damage,"impact_speed":impact_speed})
 func store_owned_vehicle(vehicle_id: int, lease_token: String) -> Error:
     if vehicle_id <= 0 or lease_token.length() < 32: return ERR_INVALID_PARAMETER
     return _send("vehicle_store", "/vehicles/%d/store" % vehicle_id, HTTPClient.METHOD_POST, {"lease_token":lease_token}, true)
@@ -1078,6 +1097,8 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
         _pending_v82_fleet_requests.erase(_pending_operation)
     if success and _pending_operation == "v83_driver_revoke":
         _pending_v83_revoke_requests.erase(_pending_operation)
+    if success and _pending_operation in ["vehicle_state", "vehicle_damage"]:
+        _pending_vehicle_requests.erase(_pending_operation)
     if success and _pending_operation == "profile":
         current_account_id = int(payload.get("account_id", 0))
     if success and _pending_operation in ["login", "register"] and payload.has("access_token"):
