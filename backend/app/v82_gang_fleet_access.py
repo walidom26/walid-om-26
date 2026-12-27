@@ -33,7 +33,8 @@ class BookingActionIn(BaseModel):
     reason: str = Field(default="", max_length=180)
     request_id: str | None = Field(default=None, min_length=32, max_length=64)
 
-def register_v82_gang_fleet_access(app, engine, current_account, db_dep):
+def register_v82_gang_fleet_access(app, engine, current_account, db_dep, write_db_dep=None):
+    write_db_dep = write_db_dep or db_dep
     id_column = "BIGSERIAL PRIMARY KEY" if engine.dialect.name == "postgresql" else "INTEGER PRIMARY KEY AUTOINCREMENT"
     with engine.begin() as conn:
         conn.execute(text(f"""CREATE TABLE IF NOT EXISTS v82_gang_vehicle_keys (
@@ -191,7 +192,7 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep):
             "notice":"Owner-issued access and booking records. Shared driving becomes available only after V83 confirms handover and issues a server-side vehicle lease."}
 
     @app.post("/v82/gangs/fleet/access/grant")
-    def v82_grant(data: GrantIn, account=Depends(current_account), db=Depends(db_dep)):
+    def v82_grant(data: GrantIn, account=Depends(current_account), db=Depends(write_db_dep)):
         gang = gang_for(db, account.id, account.server_id)
         request = begin_request(db, gang["gang_id"], account.id, data.request_id, "grant",
             {"vehicle_id":data.vehicle_id,"account_id":data.account_id,"note":data.note.strip()})
@@ -225,7 +226,7 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep):
         return response
 
     @app.post("/v82/gangs/fleet/access/revoke")
-    def v82_revoke(data: KeyActionIn, account=Depends(current_account), db=Depends(db_dep)):
+    def v82_revoke(data: KeyActionIn, account=Depends(current_account), db=Depends(write_db_dep)):
         gang = gang_for(db, account.id, account.server_id)
         request = begin_request(db, gang["gang_id"], account.id, data.request_id, "revoke",
             {"key_id":data.key_id,"reason":data.reason.strip()})
@@ -274,7 +275,7 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep):
         return response
 
     @app.post("/v82/gangs/fleet/book")
-    def v82_book(data: BookingIn, account=Depends(current_account), db=Depends(db_dep)):
+    def v82_book(data: BookingIn, account=Depends(current_account), db=Depends(write_db_dep)):
         gang = gang_for(db, account.id, account.server_id)
         request = begin_request(db, gang["gang_id"], account.id, data.request_id, "book",
             {"vehicle_id":data.vehicle_id})
@@ -309,7 +310,7 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep):
         return response
 
     @app.post("/v82/gangs/fleet/handover-confirm")
-    def v82_handover_confirm(data: BookingActionIn, account=Depends(current_account), db=Depends(db_dep)):
+    def v82_handover_confirm(data: BookingActionIn, account=Depends(current_account), db=Depends(write_db_dep)):
         gang = gang_for(db, account.id, account.server_id)
         request = begin_request(db, gang["gang_id"], account.id, data.request_id, "handover_confirm",
             {"booking_id":data.booking_id,"reason":data.reason.strip()})
@@ -357,7 +358,7 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep):
         return response
 
     @app.post("/v82/gangs/fleet/release")
-    def v82_release(data: BookingActionIn, account=Depends(current_account), db=Depends(db_dep)):
+    def v82_release(data: BookingActionIn, account=Depends(current_account), db=Depends(write_db_dep)):
         gang = gang_for(db, account.id, account.server_id)
         request = begin_request(db, gang["gang_id"], account.id, data.request_id, "release",
             {"booking_id":data.booking_id,"reason":data.reason.strip()})
