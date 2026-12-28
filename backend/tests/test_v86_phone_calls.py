@@ -149,3 +149,21 @@ def test_expired_call_does_not_keep_other_participant_busy(monkeypatch):
                               json={"recipient_account_id": second_id})
     assert replacement.status_code == 200, replacement.text
     assert replacement.json()["status"] == "ringing"
+
+
+
+def test_invitation_cannot_be_accepted_after_caller_disconnects(monkeypatch):
+    _, first, second_id, second = accepted_friends("caller-disconnect")
+    monkeypatch.setattr(live_world, "is_online", lambda account_id: True)
+    created = client.post("/v86/phone-calls", headers=first,
+                          json={"recipient_account_id": second_id})
+    assert created.status_code == 200, created.text
+    call_id = created.json()["call_id"]
+
+    monkeypatch.setattr(live_world, "is_online", lambda account_id: False)
+    answered = client.post(f"/v86/phone-calls/{call_id}/decision", headers=second,
+                           json={"decision": "accept"})
+    assert answered.status_code == 409
+    history = client.get("/v86/phone-calls", headers=second)
+    assert history.status_code == 200
+    assert history.json()["calls"][0]["status"] == "missed"
