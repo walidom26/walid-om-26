@@ -159,3 +159,8 @@ assert 'json.loads(row["document_snapshot"])' in backend
 assert 'item["document"] = _requested_document(' not in backend
 assert 'result["document"] = json.loads(approved_snapshot)' in backend
 print("PASS: V29 approvals persist and later disclose only the exact owner-approved document snapshot")
+
+assert 'inspect(conn).get_columns("v29_document_requests")' in backend
+assert 'snapshot_json = item.pop("document_snapshot", None)' in backend
+assert 'item["document"] = json.loads(snapshot_json)' in backend
+print("PASS: V29 schema migration reuses its active connection and outgoing API omits the raw snapshot storage field")
