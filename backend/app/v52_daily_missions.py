@@ -1,14 +1,15 @@
 """V52 server-verified daily missions, reusing completed civilian job runs."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from sqlalchemy import Integer, String, UniqueConstraint, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, mapped_column
 from fastapi import Depends, HTTPException
 
 
-def register_v52_daily_missions(app, Base, engine, current_account, db_dep, Profile, WalletTransaction, JobRun, civilian_job_catalog):
+def register_v52_daily_missions(app, Base, engine, current_account, db_dep, write_db_dep, Profile, WalletTransaction, JobRun, civilian_job_catalog):
     class DailyMissionClaim(Base):
         __tablename__ = "v52_daily_mission_claims"
         __table_args__ = (UniqueConstraint("account_id", "mission_date", "mission_key", name="uq_v52_daily_mission_claim"),)
@@ -25,10 +26,11 @@ def register_v52_daily_missions(app, Base, engine, current_account, db_dep, Prof
     # Count only real civilian jobs from the server catalog. Racing has its own
     # event lifecycle and must never satisfy a generic daily work mission.
     civilian_job_ids = tuple(key for key in civilian_job_catalog if key not in ("fisher", "street_racer"))
+    game_timezone = ZoneInfo("Africa/Algiers")
 
     @app.get("/v52/daily-missions")
     def v52_daily_missions(account=Depends(current_account), db=Depends(db_dep)):
-        now = datetime.now(timezone.utc)
+        now = datetime.now(game_timezone)
         day_start = int(now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
         date_key = now.strftime("%Y-%m-%d")
         completed = len(db.scalars(select(JobRun.id).where(
@@ -59,7 +61,7 @@ def register_v52_daily_missions(app, Base, engine, current_account, db_dep, Prof
         }
 
     @app.post("/v52/daily-missions/{mission_key}/claim")
-    def v52_claim_daily_mission(mission_key: str, account=Depends(current_account), db=Depends(db_dep)):
+    def v52_claim_daily_mission(mission_key: str, account=Depends(current_account), db=Depends(write_db_dep)):
         if mission_key != "two_civilian_jobs":
             raise HTTPException(404, "Daily mission not found")
         now = datetime.now(timezone.utc)
