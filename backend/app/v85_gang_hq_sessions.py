@@ -44,8 +44,13 @@ def issue_v85_hq_session(db, gang: dict, destination: dict, account_id: int) -> 
         db.execute(text("SELECT id FROM accounts WHERE id=:actor FOR UPDATE"), {"actor": account_id})
     # Lock and validate membership before touching an existing lease. On PostgreSQL
     # this serializes entry against a concurrent kick/leave UPDATE of the same row.
-    membership_sql = """SELECT membership_generation FROM v24_gang_members
-        WHERE account_id=:actor AND gang_id=:gang AND active=1"""
+    membership_sql = """SELECT m.membership_generation
+        FROM v24_gang_members m
+        JOIN v24_gangs g ON g.id=m.gang_id
+        JOIN accounts member_account ON member_account.id=m.account_id
+        JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
+        WHERE m.account_id=:actor AND m.gang_id=:gang AND m.active=1
+          AND member_account.server_id=gang_owner.server_id"""
     if db.get_bind().dialect.name == "postgresql":
         membership_sql += " FOR UPDATE"
     membership = _one(db, membership_sql, actor=account_id, gang=int(gang["gang_id"]))
