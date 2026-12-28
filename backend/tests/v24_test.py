@@ -43,6 +43,13 @@ with SessionLocal() as db:
     db.commit()
 personal_armor=c.post('/v24/combat/armor/equip',headers=target_headers,json={'item_id':'armor_light'})
 assert personal_armor.status_code==200 and personal_armor.json()['protection_percent']==50,personal_armor.text
+unequip=c.delete('/v24/combat/armor',headers=target_headers)
+assert unequip.status_code==200 and unequip.json()['returned_to_inventory'] is True,unequip.text
+with SessionLocal() as db:
+    restored=db.execute(text("SELECT quantity FROM player_inventory WHERE account_id=:a AND item_id='armor_light'"), {"a":target['account_id']}).scalar_one()
+    assert restored==1
+personal_armor=c.post('/v24/combat/armor/equip',headers=target_headers,json={'item_id':'armor_light'})
+assert personal_armor.status_code==200
 
 # Faction combat uses only issued weapon ownership and server-held faction ammunition.
 with SessionLocal() as db:
