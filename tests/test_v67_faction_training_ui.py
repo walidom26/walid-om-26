@@ -5,6 +5,7 @@ MAIN = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
 V23 = (ROOT / "backend/app/factions_v23.py").read_text(encoding="utf-8")
 V27 = (ROOT / "backend/app/factions_v27.py").read_text(encoding="utf-8")
 API = (ROOT / "scripts/systems/api_client.gd").read_text(encoding="utf-8")
+EXPERIENCE = (ROOT / "scripts/systems/player_experience_ui.gd").read_text(encoding="utf-8")
 
 
 def test_army_training_uses_server_exams_not_fixed_local_scores():
@@ -73,3 +74,8 @@ def test_army_operations_dashboard_requires_server_and_submits_real_reports():
     assert 'stage_note.text' in army_window
     assert 'ArmyFactionSystem.complete_mission(' not in army_window
     assert '"v95_army_operation_join":' in MAIN
+
+
+def test_guard_and_ems_milestone_courses_are_reachable_from_the_faction_ui():
+    for course_id in ("guard_operations", "ems_advanced", "ems_emergency", "ems_surgery"):
+        assert f'ApiClient.fetch_v23_training_exam("{course_id}")' in EXPERIENCE
