@@ -3254,14 +3254,15 @@ def abandon_job(data: JobCompleteIn, account: Account = Depends(current_account)
 @app.get("/vehicles/catalog")
 def vehicle_catalog():
     showroom_order = {
-        "economy": 0, "family": 0, "suv": 0, "offroad": 0, "pickup": 0,
-        "electric": 0, "taxi": 0, "luxury": 1, "motorcycle": 2,
-        "sports": 3, "legendary": 4, "delivery": 5, "bus": 5, "truck": 5,
+        "economy": (0, 0), "family": (0, 1), "taxi": (0, 2),
+        "suv": (0, 3), "offroad": (0, 4), "pickup": (0, 5), "electric": (0, 6),
+        "luxury": (1, 0), "motorcycle": (2, 0), "sports": (3, 0),
+        "legendary": (4, 0), "delivery": (5, 0), "bus": (5, 1), "truck": (5, 2),
     }
     ordered = sorted(
         VEHICLE_CATALOG.items(),
         key=lambda pair: (
-            showroom_order.get(pair[1].get("category", ""), 6),
+            showroom_order.get(pair[1].get("category", ""), (6, 0)),
             int(pair[1].get("price", 0)),
             pair[1].get("name", pair[0]),
         ),
@@ -3291,7 +3292,7 @@ def vehicle_showrooms():
     return [
         {
             "id": showroom_id,
-            "vehicles": sorted(vehicles, key=lambda vehicle: (int(vehicle.get("price", 0)), vehicle.get("name", vehicle["id"]))),
+            "vehicles": sorted(vehicles, key=lambda vehicle: (vehicle.get("category", ""), int(vehicle.get("price", 0)), vehicle.get("name", vehicle["id"]))),
         }
         for showroom_id, vehicles in groups.items()
     ]
