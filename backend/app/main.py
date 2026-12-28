@@ -3985,6 +3985,8 @@ def faction_duty(account:Account=Depends(current_account),db:Session=Depends(db_
         raise HTTPException(403, "Cannot return to duty before approved leave ends")
     row.on_duty=not row.on_duty
     if row.on_duty:
+        # A new paid shift starts its own 30-minute clock; off-duty time never accrues.
+        row.last_salary=now
         attendance=V23FactionAttendance(account_id=account.id,faction_id=row.faction_id,started_at=now)
         db.add(attendance)
     else:
@@ -4011,22 +4013,59 @@ def faction_membership(account:Account=Depends(current_account),db:Session=Depen
         "on_leave":on_leave,"leave_status":leave.status if leave else "none",
         "leave_ends_at":leave.ends_at if on_leave else 0}
 
+# Official faction payroll: automatic every 30 minutes of active duty.
+FACTION_PAYROLL_TABLE = {
+    "republican_guard": {
+        "salary": [5000,6500,8800,11600,15000,19400,24500,31000,39000,49000,60500,74000,91000,112000],
+        "xp":     [85,100,120,145,175,210,250,295,345,400,460,525,595,670],
+    },
+    "army": {
+        "salary": [4200,5400,7300,9600,12400,16000,20200,25500,32000,40000,49500,60500,74000,91000],
+        "xp":     [85,100,120,145,175,210,250,295,345,400,460,525,595,670],
+    },
+    "police": {
+        "salary": [3500,4500,6000,7800,10000,12800,16000,20000,25000,31000,38000,46000,56000,68000],
+        "xp":     [85,100,120,145,175,210,250,295,345,400,460,525,595,670],
+    },
+    "ems": {
+        "salary": [2900,3800,5000,6500,8300,10600,13200,16400,20400,25200,30800,37000,44800,54000],
+        "xp":     [85,100,120,145,175,210,250,295,345,400,460,525,595,670],
+    },
+}
+
 @app.post("/factions/salary")
-def faction_salary(account:Account=Depends(current_account),db:Session=Depends(db_dep)):
-    row=db.get(FactionMembership,account.id)
-    if not row or not row.on_duty: raise HTTPException(403,"Go on duty before claiming salary")
+def faction_salary(account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
+    row=db.scalar(select(FactionMembership).where(FactionMembership.account_id==account.id).with_for_update())
+    if not row or not row.on_duty:
+        raise HTTPException(403,"Active faction duty is required for payroll")
+    table=FACTION_PAYROLL_TABLE.get(row.faction_id)
+    if table is None:
+        raise HTTPException(403,"This faction has no official rank payroll")
     now=int(time.time())
-    if now-row.last_salary<3600: raise HTTPException(429,"Faction salary is available once per hour")
-    salary_cfg=V23_FACTIONS.get(row.faction_id)
-    if salary_cfg:
-        bands=salary_cfg["salary"]
-        amount=bands[min(max(0,row.rank-1),len(bands)-1)]
-    else:
-        salary_table={"mechanic":[250,350,500,650,800],"taxi":[200,300,400,500,600]}
-        bands=salary_table.get(row.faction_id,[200,300,400,500,600]); amount=bands[min(row.rank-1,len(bands)-1)]
-    profile=db.scalar(select(Profile).where(Profile.account_id==account.id)); profile.cash+=amount; row.last_salary=now
-    db.add(WalletTransaction(account_id=account.id,amount=amount,kind="faction_salary",reason=row.faction_id)); db.commit()
-    return {"success":True,"amount":amount,"cash":profile.cash,"next_salary_in":3600}
+    # Public ranks are 0..13; legacy membership storage is 1..14.
+    rank_index=max(0,min(13,int(row.rank)-1))
+    if row.last_salary <= 0:
+        row.last_salary=now
+        db.commit()
+        return {"success":True,"paid":False,"next_salary_in":1800,"on_duty":True}
+    elapsed=max(0,now-int(row.last_salary))
+    if elapsed < 1800:
+        return {"success":True,"paid":False,"next_salary_in":1800-elapsed,"on_duty":True}
+    amount=int(table["salary"][rank_index])
+    xp_amount=int(table["xp"][rank_index])
+    profile=db.scalar(select(Profile).where(Profile.account_id==account.id))
+    if profile is None:
+        raise HTTPException(404,"Player profile not found")
+    before_cash=int(profile.cash)
+    before_xp=int(profile.xp)
+    profile.cash=before_cash+amount
+    profile.xp=before_xp+xp_amount
+    row.last_salary=now
+    db.add(WalletTransaction(account_id=account.id,amount=amount,kind="faction_salary",reason=f"{row.faction_id}:rank_{rank_index}:30m"))
+    db.commit()
+    return {"success":True,"paid":True,"faction":row.faction_id,"rank":rank_index,
+        "amount":amount,"xp_awarded":xp_amount,"cash":profile.cash,"xp":profile.xp,
+        "next_salary_in":1800}
 
 @app.patch("/admin/factions/rank")
 def set_faction_rank(data:FactionRankIn,actor:Account=Depends(admin_account),db:Session=Depends(db_dep)):
