@@ -988,3 +988,29 @@ def test_public_and_private_sale_reservations_block_vehicle_spawn_until_cancelle
     assert cancel_offer.status_code==200
     spawned_again=client.post(f"/vehicles/{vehicle_id}/spawn",headers=seller,json={})
     assert spawned_again.status_code==200,spawned_again.text
+
+def test_vehicle_maintenance_rejects_public_and_private_sale_reservations():
+    seller_id,seller,buyer_id,buyer,vehicle_id=setup_market_vehicle()
+    public=client.post("/vehicles/market-listings",headers=seller,json={
+        "vehicle_id":vehicle_id,"price":2600,"duration_hours":24})
+    assert public.status_code==200,public.text
+    upgrade=client.post(f"/vehicles/{vehicle_id}/upgrade",headers=seller,json={
+        "upgrade":"engine","request_id":"1"*32})
+    customize=client.patch(f"/vehicles/{vehicle_id}/customize",headers=seller,json={
+        "color":"#123456","request_id":"2"*32})
+    renew=client.post(f"/vehicles/{vehicle_id}/insurance",headers=seller,json={
+        "action":"renew","request_id":"3"*32})
+    claim=client.post(f"/vehicles/{vehicle_id}/insurance",headers=seller,json={
+        "action":"claim","request_id":"4"*32})
+    assert [upgrade.status_code,customize.status_code,renew.status_code,claim.status_code]==[409,409,409,409]
+    cancelled=client.post(f"/vehicles/market-listings/{public.json()['listing_id']}/cancel",
+        headers=seller,json={})
+    assert cancelled.status_code==200
+    private=client.post(f"/vehicles/{vehicle_id}/sale-offers",headers=seller,json={
+        "buyer_account_id":buyer_id,"price":2600})
+    assert private.status_code==200,private.text
+    blocked_upgrade=client.post(f"/vehicles/{vehicle_id}/upgrade",headers=seller,json={
+        "upgrade":"engine","request_id":"5"*32})
+    blocked_custom=client.patch(f"/vehicles/{vehicle_id}/customize",headers=seller,json={
+        "color":"#654321","request_id":"6"*32})
+    assert blocked_upgrade.status_code==409 and blocked_custom.status_code==409
