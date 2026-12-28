@@ -154,24 +154,22 @@ func _input(event: InputEvent) -> void:
         _toggle()
 
 func _request_help() -> void:
-    if game == null: return
-    if not active_call.is_empty() and str(active_call.get("status")) != "closed":
+    if game == null or not is_instance_valid(game.player): return
+    if ApiClient.access_token.is_empty():
+        _notice("تسجيل الدخول مطلوب لإرسال بلاغ إسعاف حقيقي إلى مركز الطوارئ.")
+        return
+    if not active_call.is_empty() and str(active_call.get("status")) not in ["closed", "resolved", "cancelled"]:
         _notice("لديك بلاغ قائم بالفعل."); return
     var pos: Vector3 = game.player.global_position
-    if not ApiClient.access_token.is_empty():
-        var api_error: Error = ApiClient.create_rp_emergency_incident("ems", "medical", "حالة طبية طارئة — مصاب يحتاج إسعافاً فورياً")
-        if api_error != OK:
-            _notice("تعذر إرسال البلاغ إلى خادم الطوارئ: %s" % error_string(api_error)); return
-    var id := int(Time.get_unix_time_from_system() * 1000)
-    active_call = {"id":id,"caller":"لاعب","type":"إصابة طارئة","position":[pos.x,pos.y,pos.z],"details":"مواطن يطلب إسعافاً فورياً","status":"open","unit":"","created":Time.get_datetime_string_from_system(),"online":not ApiClient.access_token.is_empty(),"online_kind":"rp"}
+    var api_error: Error = ApiClient.create_rp_emergency_incident("ems", "medical", "حالة طبية طارئة — مصاب يحتاج إسعافاً فورياً")
+    if api_error != OK:
+        _notice("تعذر إرسال البلاغ إلى خادم الطوارئ: %s" % error_string(api_error)); return
+    active_call = {"id":0,"caller":"لاعب","type":"إصابة طارئة","position":[pos.x,pos.y,pos.z],"details":"بلاغ قيد اعتماد الخادم","status":"creating","unit":"","created":Time.get_datetime_string_from_system(),"online":true,"online_kind":"rp","create_pending":true}
     calls.append(active_call)
-    _set_call_marker(pos)
-    patient_condition = "حرجة - مصاب واعٍ"
-    patient_hp = 38
     mission_patient = pos
-    _record("استقبال بلاغ طوارئ رقم %s" % id)
+    _record("إرسال بلاغ إسعاف — بانتظار رقم الحالة من الخادم")
     _save_data(); _refresh()
-    _notice("تم إرسال نداء الطوارئ" + (" إلى خادم الإسعاف المشترك." if not ApiClient.access_token.is_empty() else " إلى لوحة البلاغات المحلية.") + " موقعك محفوظ.")
+    _notice("أُرسل طلب البلاغ. انتظر تأكيد مركز الطوارئ قبل استلام الحالة أو علاجها.")
 
 func _apply_job() -> void:
     if ApiClient.access_token.is_empty():
@@ -459,17 +457,26 @@ func handle_api_result(operation: String, success: bool, payload: Dictionary) ->
         if success:
             var incident: Dictionary = payload.get("incident",{})
             online_dispatch_id = int(incident.get("id",0))
-            if not active_call.is_empty():
+            if not active_call.is_empty() and bool(active_call.get("create_pending",false)):
                 active_call["id"] = online_dispatch_id
+                active_call["status"] = str(incident.get("status","open"))
+                active_call["create_pending"] = false
                 active_call["online"] = true
                 active_call["online_kind"] = "rp"
                 var position: Dictionary = incident.get("position",{})
                 active_call["position"] = [float(position.get("x",0)),float(position.get("y",0)),float(position.get("z",0))]
                 mission_patient = Vector3(float(position.get("x",0)),float(position.get("y",0)),float(position.get("z",0)))
                 _set_call_marker(mission_patient)
-            _notice("أُرسل البلاغ الطبي إلى مركز البلاغات المشترك مع موقع اللاعب.")
+                _notice("اعتمد الخادم البلاغ الطبي رقم %d. أصبح متاحاً لمركز الإسعاف." % online_dispatch_id)
+            else:
+                _notice("وصل تأكيد البلاغ لكن لم تعد هناك عملية إنشاء محلية مطابقة.")
         else:
+            if not active_call.is_empty() and bool(active_call.get("create_pending",false)):
+                active_call.clear()
+                mission_stage = ""
+                _set_call_marker(Vector3.ZERO)
             _notice("تعذر إنشاء البلاغ الطبي على الخادم: %s" % payload.get("detail",""))
+        _save_data(); _refresh()
     elif operation == "rp_emergency_list":
         _dispatch_request_pending = false
         if success:
