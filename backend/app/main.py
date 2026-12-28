@@ -3361,6 +3361,7 @@ def vehicle_catalog():
         "available_to_players": (value.get("price", 0) > 0 or value.get("gold_price", 0) > 0)
             and not value.get("faction") and not value.get("job_only")
             and not value.get("mission_only") and not value.get("faction_only")
+            and value.get("category") not in {"taxi", "truck", "bus", "delivery", "commercial", "heavy", "police", "swat", "ambulance", "army", "republican_guard", "mechanic", "fire"}
     } for key, value in ordered]
 
 @app.get("/vehicles/showrooms")
@@ -3399,7 +3400,7 @@ def buy_vehicle(data: PurchaseIn, account: Account = Depends(current_account), d
     if data.item_id not in VEHICLE_CATALOG: raise HTTPException(404, "Vehicle not found")
     item = VEHICLE_CATALOG[data.item_id]
     name, price = item["name"], item["price"]
-    if price <= 0: raise HTTPException(403, "Faction vehicle is not sold to civilians")
+    if price <= 0 or item.get("faction") or item.get("job_only") or item.get("mission_only") or item.get("faction_only") or item.get("category") in {"taxi", "truck", "bus", "delivery", "commercial", "heavy", "police", "swat", "ambulance", "army", "republican_guard", "mechanic", "fire"}: raise HTTPException(403, "Vehicle is not available for civilian purchase")
     profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
     if profile.bank < price: raise HTTPException(400, "Insufficient bank balance")
     profile.bank -= price
