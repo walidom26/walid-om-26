@@ -55,7 +55,7 @@ assert target_response.status_code==200
 target_account_id=target_response.json()['account']['id'] if 'account' in target_response.json() else 2
 with SessionLocal() as db:
     leader=db.get(FactionMembership,account.id); leader.rank=11; leader.on_duty=True
-    db.add(FactionMembership(account_id=target_account_id,faction_id='police',rank=1,on_duty=False))
+    db.add(FactionMembership(account_id=target_account_id,faction_id='police',rank=2,on_duty=False))
     db.commit()
 # The old V27 arbitrary-rank setter is retired for official factions, even
 # for a high-ranking actor; command mutations must use V42 with a reason.
