@@ -55,7 +55,7 @@ class HospitalMedicalSupplyTests(unittest.TestCase):
         self.assertIn('["first_aid", "stabilize", "revive", "medical_kit", "hospital_treatment"].has(treatment)', API)
         self.assertIn('["enroute", "on_scene", "transporting", "resolved", "cancelled"].has(status)', API)
         self.assertIn('"on_scene": "transporting", "transporting": "resolved"', BACKEND)
-        self.assertIn('EMS responder must complete patient handoff at the hospital', BACKEND)
+        self.assertIn("Both EMS responder and patient must be inside the hospital for handoff", BACKEND)
         self.assertIn("def _rp_fresh_player_state(db: Session, account_id: int) -> PlayerState:", BACKEND)
         self.assertIn("def _rp_inside_hospital(state: PlayerState) -> bool:", BACKEND)
         self.assertIn("patient_state = _rp_fresh_player_state(db, row.caller_id)", BACKEND)
