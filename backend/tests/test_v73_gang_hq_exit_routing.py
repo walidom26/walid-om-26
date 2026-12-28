@@ -86,7 +86,7 @@ def test_expired_gang_hq_session_returns_player_to_main_entrance():
     assert 'world.call("handle_gang_hq_session_lost")' in dashboard
     assert "func close_hq(revoke_server_session: bool = true)" in dashboard
     assert 'if operation == "v85_gang_hq_heartbeat":' in main
-    assert 'world_expansion.call("handle_gang_hq_session_lost")' not in main
+    assert 'world_expansion.call("handle_gang_hq_session_lost")' in main
 
 
 def test_exit_uses_safe_entrance_fallback_if_private_room_node_is_missing():
