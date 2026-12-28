@@ -173,11 +173,22 @@ func _render_catalog() -> void:
     # Each showroom opens with affordable stock first; premium models remain
     # visible below, with stable name ordering for equal prices.
     visible_items.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+        var category_order := {
+            "economy": 0, "family": 1, "taxi": 2, "suv": 3, "offroad": 4,
+            "pickup": 5, "electric": 6, "luxury": 7, "motorcycle": 8,
+            "sports": 9, "legendary": 10, "delivery": 11, "bus": 12, "truck": 13
+        }
+        var category_a := str(a.get("category", ""))
+        var category_b := str(b.get("category", ""))
+        var order_a := int(category_order.get(category_a, 99))
+        var order_b := int(category_order.get(category_b, 99))
+        if order_a != order_b:
+            return order_a < order_b
         var price_a := int(a.get("price", 0))
         var price_b := int(b.get("price", 0))
-        if price_a == price_b:
-            return str(a.get("name", "")) < str(b.get("name", ""))
-        return price_a < price_b
+        if price_a != price_b:
+            return price_a < price_b
+        return str(a.get("name", "")) < str(b.get("name", ""))
     )
     var count := 0
     for item in visible_items:
