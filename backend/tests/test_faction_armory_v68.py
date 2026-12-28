@@ -8,6 +8,10 @@ LEGACY = (ROOT / "backend/app/factions_v27.py").read_text(encoding="utf-8")
 CATALOG = (ROOT / "data/weapons_catalog.json").read_text(encoding="utf-8")
 API_CLIENT = (ROOT / "scripts/systems/api_client.gd").read_text(encoding="utf-8")
 ARMORY_UI = (ROOT / "scripts/ui/faction_recruitment_panel.gd").read_text(encoding="utf-8")
+MEDICAL = (ROOT / "backend/app/medical_stockroom_v1.py").read_text(encoding="utf-8")
+GUARD_HQ = (ROOT / "scripts/republican_guard_facilities.gd").read_text(encoding="utf-8")
+POLICE_HQ = (ROOT / "scripts/police_headquarters.gd").read_text(encoding="utf-8")
+ARMY_HQ = (ROOT / "scripts/army_headquarters.gd").read_text(encoding="utf-8")
 
 # One collect-all endpoint; every weapon unlock is cumulative and issued once.
 assert '@app.get("/factions/armory")' in ARMORY
@@ -43,3 +47,20 @@ assert "claim_once_per_membership" in CATALOG
 print("Cumulative faction armory runtime contract checks passed.")
 
 assert '"/factions/armory/collect-all"' in API_CLIENT
+
+# Medical stockroom opens from its spatial action and loads the server snapshot.
+assert 'func fetch_medical_stockroom()' in API_CLIENT
+assert 'func collect_medical_stockroom_item(item_id: String)' in API_CLIENT
+assert '@app.get("/medical/stockroom")' in MEDICAL
+assert '@app.post("/medical/stockroom/collect/{item_id}")' in MEDICAL
+assert 'var stockroom_error := ApiClient.fetch_medical_stockroom()' in ARMORY_UI
+assert 'func open_world_medical_stockroom()' in ARMORY_UI
+assert '"blood_bag"' in MEDICAL and '"treatment_bag"' in MEDICAL
+
+# Police armory remains on ground floor; Guard armory is now a protected ground-floor room.
+assert '"armory", "weapon_shop"' in POLICE_HQ
+assert 'GuardArmoryRearWall' in GUARD_HQ
+assert 'Vector3(10.4,0.08,4.3),"مستودع عتاد الحرس الجمهوري","armory"' in GUARD_HQ
+assert 'Vector3(-10,FLOOR_HEIGHT+0.08,7),"مستودع عتاد الحرس الجمهوري"' not in GUARD_HQ
+# Army stockroom is located inside its dedicated military headquarters.
+assert '"مستودع المعدات والأسلحة"' in ARMY_HQ
