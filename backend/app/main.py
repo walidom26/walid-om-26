@@ -2514,7 +2514,7 @@ async def world_socket(websocket: WebSocket, room: str):
 VEHICLE_CATALOG = {
     "compact_sedan": {
         "name": "WISE Aster S",
-        "price": 28500,
+        "price": 380000,
         "category": "family",
         "seats": 5,
         "max_speed": 42,
@@ -2531,7 +2531,7 @@ VEHICLE_CATALOG = {
     },
     "economy_hatch": {
         "name": "WISE Nova 1.4",
-        "price": 19500,
+        "price": 150000,
         "category": "economy",
         "seats": 5,
         "max_speed": 35,
@@ -2548,7 +2548,7 @@ VEHICLE_CATALOG = {
     },
     "family_sedan": {
         "name": "WISE Meridian",
-        "price": 38000,
+        "price": 520000,
         "category": "family",
         "seats": 5,
         "max_speed": 40,
@@ -2565,7 +2565,7 @@ VEHICLE_CATALOG = {
     },
     "sport_coupe": {
         "name": "WISE Vortex R",
-        "price": 145000,
+        "price": 3000000,
         "category": "sports",
         "seats": 2,
         "max_speed": 62,
@@ -2582,7 +2582,7 @@ VEHICLE_CATALOG = {
     },
     "luxury_sedan": {
         "name": "WISE Sovereign",
-        "price": 220000,
+        "price": 4500000,
         "category": "luxury",
         "seats": 5,
         "max_speed": 55,
@@ -2599,7 +2599,7 @@ VEHICLE_CATALOG = {
     },
     "family_suv": {
         "name": "WISE Atlas 7",
-        "price": 88000,
+        "price": 1300000,
         "category": "suv",
         "seats": 7,
         "max_speed": 43,
@@ -2616,13 +2616,13 @@ VEHICLE_CATALOG = {
     },
     "offroad_4x4": {
         "name": "WISE Nomad 4x4",
-        "price": 95000,
-        "category": "offroad",
+        "price": 1550000,
+        "category": "suv",
         "seats": 5,
         "max_speed": 38,
         "acceleration": 8,
         "fuel_rate": 1.1,
-        "category_ar": "طرق وعرة",
+        "category_ar": "دفع رباعي",
         "manufacturer": "WISE Automotive",
         "tier_ar": "متوسط",
         "top_speed_kmh": 137,
@@ -2633,7 +2633,7 @@ VEHICLE_CATALOG = {
     },
     "pickup": {
         "name": "WISE Ranger X",
-        "price": 62000,
+        "price": 850000,
         "category": "pickup",
         "seats": 5,
         "max_speed": 38,
@@ -2650,7 +2650,7 @@ VEHICLE_CATALOG = {
     },
     "electric_sedan": {
         "name": "WISE Eon GT",
-        "price": 135000,
+        "price": 1800000,
         "category": "electric",
         "seats": 5,
         "max_speed": 48,
@@ -2668,7 +2668,7 @@ VEHICLE_CATALOG = {
     },
     "sport_motorcycle": {
         "name": "WISE Raptor 600",
-        "price": 38000,
+        "price": 300000,
         "category": "motorcycle",
         "seats": 2,
         "max_speed": 58,
@@ -2685,7 +2685,7 @@ VEHICLE_CATALOG = {
     },
     "chopper_motorcycle": {
         "name": "WISE Heritage 900",
-        "price": 65000,
+        "price": 450000,
         "category": "motorcycle",
         "seats": 2,
         "max_speed": 44,
@@ -2702,7 +2702,7 @@ VEHICLE_CATALOG = {
     },
     "scooter_motorcycle": {
         "name": "WISE Metro 125",
-        "price": 12500,
+        "price": 95000,
         "category": "motorcycle",
         "seats": 2,
         "max_speed": 28,
@@ -2719,7 +2719,7 @@ VEHICLE_CATALOG = {
     },
     "moped_motorcycle": {
         "name": "WISE Sprint 50",
-        "price": 16500,
+        "price": 110000,
         "category": "motorcycle",
         "seats": 2,
         "max_speed": 32,
@@ -2736,7 +2736,7 @@ VEHICLE_CATALOG = {
     },
     "enduro_motorcycle": {
         "name": "WISE Terra 450",
-        "price": 72000,
+        "price": 650000,
         "category": "motorcycle",
         "seats": 2,
         "max_speed": 52,
@@ -2753,7 +2753,7 @@ VEHICLE_CATALOG = {
     },
     "luxury_limousine": {
         "name": "WISE Imperial L",
-        "price": 550000,
+        "price": 12000000,
         "category": "luxury",
         "seats": 6,
         "max_speed": 50,
@@ -2770,7 +2770,7 @@ VEHICLE_CATALOG = {
     },
     "grand_tourer": {
         "name": "WISE Grand Tourer GT",
-        "price": 480000,
+        "price": 5500000,
         "category": "sports",
         "seats": 2,
         "max_speed": 68,
@@ -2787,7 +2787,7 @@ VEHICLE_CATALOG = {
     },
     "drag_coupe": {
         "name": "WISE Vortex Drag",
-        "price": 620000,
+        "price": 8000000,
         "category": "sports",
         "seats": 2,
         "max_speed": 76,
@@ -2804,7 +2804,7 @@ VEHICLE_CATALOG = {
     },
     "track_day_coupe": {
         "name": "WISE Apex RS",
-        "price": 690000,
+        "price": 8500000,
         "category": "sports",
         "seats": 2,
         "max_speed": 72,
@@ -2821,7 +2821,7 @@ VEHICLE_CATALOG = {
     },
     "rear_engine_sports_coupe": {
         "name": "WISE Veloce R",
-        "price": 850000,
+        "price": 9500000,
         "category": "sports",
         "seats": 2,
         "max_speed": 74,
@@ -2838,7 +2838,7 @@ VEHICLE_CATALOG = {
     },
     "hypercar": {
         "name": "WISE Hyperion X",
-        "price": 2500000,
+        "price": 20000000,
         "category": "legendary",
         "seats": 2,
         "max_speed": 88,
@@ -2855,7 +2855,7 @@ VEHICLE_CATALOG = {
     },
     "spectral_gt_rs": {
         "name": "Spectral GT RS",
-        "price": 3500000,
+        "price": 50000000,
         "category": "legendary",
         "seats": 2,
         "max_speed": 88,
@@ -2872,8 +2872,11 @@ VEHICLE_CATALOG = {
     },
     "taxi_sedan": {
         "name": "WISE CityCab",
-        "price": 31000,
+        "price": 0,
         "category": "taxi",
+        "faction": "taxi",
+        "job_only": True,
+        "job_id": "taxi_driver",
         "seats": 5,
         "max_speed": 40,
         "acceleration": 8.5,
@@ -2889,7 +2892,7 @@ VEHICLE_CATALOG = {
     },
     "delivery_van": {
         "name": "WISE Cargo Van",
-        "price": 55000,
+        "price": 950000,
         "category": "delivery",
         "seats": 3,
         "max_speed": 34,
@@ -2906,7 +2909,7 @@ VEHICLE_CATALOG = {
     },
     "city_bus": {
         "name": "WISE Transit 28",
-        "price": 320000,
+        "price": 2500000,
         "category": "bus",
         "seats": 28,
         "max_speed": 28,
@@ -2923,8 +2926,10 @@ VEHICLE_CATALOG = {
     },
     "cargo_truck": {
         "name": "WISE Hauler 18T",
-        "price": 360000,
+        "price": 0,
         "category": "truck",
+        "mission_only": True,
+        "mission_type": "freight_transport",
         "seats": 3,
         "max_speed": 32,
         "acceleration": 5,
@@ -3094,7 +3099,7 @@ VEHICLE_CATALOG = {
     },
     "muscle_coupe": {
         "name": "WISE Titan V8",
-        "price": 540000,
+        "price": 6000000,
         "category": "sports",
         "seats": 2,
         "max_speed": 66,
@@ -3139,7 +3144,7 @@ VEHICLE_CATALOG = {
     },
     "pocket_rocket_hatch": {
         "name": "WISE Pulse GT",
-        "price": 165000,
+        "price": 3200000,
         "category": "sports",
         "seats": 5,
         "max_speed": 59,
@@ -3156,7 +3161,7 @@ VEHICLE_CATALOG = {
     },
     "compact_crossover": {
         "name": "WISE Vista Cross",
-        "price": 108000,
+        "price": 1750000,
         "category": "suv",
         "seats": 5,
         "max_speed": 50,
