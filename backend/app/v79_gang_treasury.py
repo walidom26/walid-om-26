@@ -88,7 +88,7 @@ def register_v79_gang_treasury(app, engine, current_account, db_dep, write_db_de
             created = db.execute(text("""INSERT INTO v79_gang_treasury_requests
                 (gang_id,requester_id,requester_membership_generation,amount,reason,status,created_at,request_key)
                 VALUES(:gang,:actor,:generation,:amount,:reason,'pending',:now,:key)
-                ON CONFLICT(requester_id,request_key) DO NOTHING RETURNING id"""),
+                ON CONFLICT(requester_id,request_key) WHERE request_key IS NOT NULL DO NOTHING RETURNING id"""),
                 {"gang": gang["gang_id"], "actor": account.id,
                  "generation": gang["membership_generation"],
                  "amount": data.amount, "reason": reason, "now": now, "key": request_key}).scalar_one_or_none()
