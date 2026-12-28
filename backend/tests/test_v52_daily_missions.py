@@ -34,6 +34,10 @@ def test_daily_mission_requires_server_completed_jobs_and_is_single_claim():
         import time
         now = int(time.time())
         db.add_all([
+            JobRun(account_id=account.id, job_id="police_patrol", started_at=now-90,
+                   completed_at=now, reward=0, status="completed"),
+            JobRun(account_id=account.id, job_id="street_racer", started_at=now-90,
+                   completed_at=now, reward=0, status="completed"),
             JobRun(account_id=account.id, job_id="delivery_driver", started_at=now-90,
                    completed_at=now, reward=70, status="completed"),
             JobRun(account_id=account.id, job_id="taxi_driver", started_at=now-90,
