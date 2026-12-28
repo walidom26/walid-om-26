@@ -33,6 +33,7 @@ static func build_headquarters(root: Node3D, offset: Vector3) -> Array[Dictionar
     _label(root,offset+Vector3(0,FLOOR_HEIGHT+2.7,-11.5),"غرفة عمليات المواكب والحماية",25,Color(0.82,0.92,0.95))
     for i in range(6): _box(root,"GuardOpsDesk",offset+Vector3(-10+(i%3)*10,FLOOR_HEIGHT,-1+(i/3)*5),Vector3(3.5,1,1.2),GUARD,false)
     _label(root,offset+Vector3(10,FLOOR_HEIGHT+2.5,7),"مكاتب الوحدات والتصاريح",21,Color(0.90,0.87,0.72))
+    _label(root,offset+Vector3(-10,FLOOR_HEIGHT+2.5,7),"مستودع عتاد الحرس الجمهوري",21,Color(0.98,0.84,0.48))
     for i in range(5): _box(root,"GuardUnitLocker",offset+Vector3(7+(i%2)*3.5,FLOOR_HEIGHT+1.0,8+(i/2)*2),Vector3(1.8,2,0.55),GUARD,false)
     _label(root,offset+Vector3(0,FLOOR_HEIGHT*2+2.8,-11.4),"قيادة الحرس الجمهوري",27,Color(0.98,0.84,0.48))
     for x in [-10,0,10]: _desk(root,offset+Vector3(x,FLOOR_HEIGHT*2,-4),Color(0.28,0.20,0.12))
@@ -46,6 +47,7 @@ static func build_headquarters(root: Node3D, offset: Vector3) -> Array[Dictionar
     _marker(root,points,offset+Vector3(5.7,0.08,-5.6),"إدارة السجن الحكومي","government_prison")
     _marker(root,points,offset+Vector3(-10,FLOOR_HEIGHT+0.08,7),"عمليات الحماية","missions")
     _marker(root,points,offset+Vector3(10,FLOOR_HEIGHT+0.08,7),"تصاريح المناطق الحساسة","permits")
+    _marker(root,points,offset+Vector3(-10,FLOOR_HEIGHT+0.08,7),"مستودع عتاد الحرس الجمهوري","armory")
     _marker(root,points,offset+Vector3(0,FLOOR_HEIGHT+0.08,-7.5),"السجل والانضباط","records")
     _marker(root,points,offset+Vector3(0,FLOOR_HEIGHT*2+0.08,7),"القيادة والتعيينات","command")
     _marker(root,points,offset+Vector3(16,FLOOR_HEIGHT*2+0.08,0),"المصعد","elevator")
@@ -125,6 +127,8 @@ static func _marker(root:Node3D,points:Array[Dictionary],pos:Vector3,title:Strin
     match action:
         "access", "palace_permit":
             permission_key = "guard_checkpoint"; minimum_rank = 2
+        "armory":
+            permission_key = "guard_site"; minimum_rank = 1
         "vehicles":
             permission_key = "guard_vehicle"; minimum_rank = 3
         "missions":
