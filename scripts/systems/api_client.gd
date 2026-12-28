@@ -1100,7 +1100,7 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
         _pending_v82_fleet_requests.erase(_pending_operation)
     if success and _pending_operation == "v83_driver_revoke":
         _pending_v83_revoke_requests.erase(_pending_operation)
-    if success and _pending_operation in ["vehicle_service", "vehicle_spawn", "vehicle_state", "vehicle_damage", "vehicle_store"]:
+    if success and _pending_operation in ["vehicle_service", "vehicle_spawn", "vehicle_state", "vehicle_damage", "vehicle_store", "vehicle_upgrade", "vehicle_insurance"]:
         _pending_vehicle_requests.erase(_pending_operation)
     if success and _pending_operation == "profile":
         current_account_id = int(payload.get("account_id", 0))
