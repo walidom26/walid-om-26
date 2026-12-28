@@ -16,7 +16,7 @@ V54 adds an Arabic-first personal garage dashboard to the Godot client. It reuse
 - Lock: `PATCH /vehicles/{vehicle_id}/lock`.
 - Upgrade: `POST /vehicles/{vehicle_id}/upgrade`; server enforces stored state, maximum level 5, price and bank balance. Requests carry a retry-stable request ID so network retries cannot buy the same level twice.
 - Insurance: `POST /vehicles/{vehicle_id}/insurance`; server enforces renewal price, stored state, active policy and claim deductible. Requests carry a retry-stable request ID; duplicate renewals/claims return the original result without charging twice. An owner claim revokes any active delegated driver lease before the vehicle is secured.
-- Paint: `PATCH /vehicles/{vehicle_id}/customize`; server validates the HEX colour and charges the bank.
+- Paint: `PATCH /vehicles/{vehicle_id}/customize`; server validates the HEX colour and charges the bank. Customization also carries a retry-stable request ID so duplicate submissions do not charge twice.
 
 ## Limitations / verification
 - This is a client dashboard connected to existing API actions; it is not a new 3D garage building or a physical vehicle workshop.
