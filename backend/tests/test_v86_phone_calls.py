@@ -8,12 +8,17 @@ os.environ["JWT_SECRET"] = "test-only-v86-private-phone-call-secret"
 
 from fastapi.testclient import TestClient
 from sqlalchemy import text
-from app.main import app, SessionLocal, live_world
+from app.main import app, SessionLocal, live_world, _AUTH_HITS, _AUTH_LOCK
 
 client = TestClient(app)
 
 
 def register(email, name):
+    # This file exercises call authorization, not the separate per-IP signup limiter.
+    # Reset only the test client's registration bucket so multiple isolated accounts
+    # can be created in one test process without weakening production rate limits.
+    with _AUTH_LOCK:
+        _AUTH_HITS.pop(("/auth/register", "testclient"), None)
     response = client.post("/auth/register", json={
         "email": email, "password": "StrongPass!123", "display_name": name
     })
