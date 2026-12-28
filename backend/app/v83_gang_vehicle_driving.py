@@ -325,6 +325,7 @@ def register_v83_gang_vehicle_driving(app, engine, current_account, db_dep, writ
 
     @app.get("/v83/gangs/fleet/driver/active")
     def v83_active_driver(vehicle_id: int, account=Depends(current_account), db=Depends(write_db_dep)):
+        lock_suffix = " FOR UPDATE OF l,v" if db.get_bind().dialect.name == "postgresql" else ""
         row = _one(db, """SELECT l.vehicle_id,l.driver_id,l.owner_id,l.started_at,l.expires_at,
             l.booking_id,l.status,b.status AS booking_status,
             v.stored,v.locked,v.lease_token,v.lease_until,v.last_state_at
@@ -340,7 +341,7 @@ def register_v83_gang_vehicle_driving(app, engine, current_account, db_dep, writ
                 AND (l.owner_id=:actor OR l.driver_id=:actor)
                 AND owner_account.server_id=:server AND gang_owner.server_id=:server
                 AND (l.owner_id=:actor OR (l.driver_id=:actor AND m.active=1
-                    AND driver_account.server_id=:server))""",
+                    AND driver_account.server_id=:server))""" + lock_suffix,
             vehicle=vehicle_id,actor=account.id,server=account.server_id)
         if not row:
             raise HTTPException(404, "No active delegated driver lease")
