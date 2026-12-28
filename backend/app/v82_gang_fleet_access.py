@@ -240,29 +240,30 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep, write_d
             raise HTTPException(404, "Active fleet access grant not found")
         if int(key["owner_id"]) != int(account.id):
             raise HTTPException(403, "Only the vehicle owner can revoke this access grant")
-        lock_suffix = " FOR UPDATE OF f,v" if db.get_bind().dialect.name == "postgresql" else ""
+        fleet_lock_suffix = " FOR UPDATE OF f,v" if db.get_bind().dialect.name == "postgresql" else ""
+        row_lock_suffix = " FOR UPDATE" if db.get_bind().dialect.name == "postgresql" else ""
         cleanup_vehicle = one(db, """SELECT f.contributor_id,v.owner_account_id
             FROM v81_gang_fleet f JOIN owned_vehicles v ON v.id=f.vehicle_id
             JOIN accounts vehicle_owner ON vehicle_owner.id=v.owner_account_id
             JOIN v24_gangs g ON g.id=f.gang_id
             JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
             WHERE f.gang_id=:gang AND f.vehicle_id=:vehicle
-              AND vehicle_owner.server_id=:server AND gang_owner.server_id=:server""" + lock_suffix,
+              AND vehicle_owner.server_id=:server AND gang_owner.server_id=:server""" + fleet_lock_suffix,
             gang=gang["gang_id"],vehicle=key["vehicle_id"],server=account.server_id)
         if not cleanup_vehicle:
             raise HTTPException(404, "Contributed vehicle not found in this server")
         if int(cleanup_vehicle["owner_account_id"]) != int(account.id) or int(cleanup_vehicle["contributor_id"]) != int(account.id):
             raise HTTPException(403, "Only the legal vehicle contributor can revoke this access grant")
         key = one(db, """SELECT * FROM v82_gang_vehicle_keys
-            WHERE id=:key AND gang_id=:gang AND status='active'""" + lock_suffix,
+            WHERE id=:key AND gang_id=:gang AND status='active'""" + row_lock_suffix,
             key=data.key_id, gang=gang["gang_id"])
         if not key:
             raise HTTPException(409, "Fleet access grant changed; refresh and retry")
         now = int(time.time())
         active_driver = one(db, """SELECT vehicle_id FROM v83_gang_driver_leases
-            WHERE key_id=:key AND status='active' LIMIT 1""" + lock_suffix, key=data.key_id)
+            WHERE key_id=:key AND status='active' LIMIT 1""" + row_lock_suffix, key=data.key_id)
         active_booking = one(db, """SELECT vehicle_id FROM v82_gang_fleet_bookings
-            WHERE key_id=:key AND status='active_driving' LIMIT 1""" + lock_suffix, key=data.key_id)
+            WHERE key_id=:key AND status='active_driving' LIMIT 1""" + row_lock_suffix, key=data.key_id)
         changed = db.execute(text("""UPDATE v82_gang_vehicle_keys SET status='revoked',revoked_at=:now
             WHERE id=:key AND status='active'"""), {"now":now,"key":data.key_id})
         if changed.rowcount != 1:
