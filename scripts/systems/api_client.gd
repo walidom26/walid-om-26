@@ -1863,6 +1863,15 @@ func transfer_v80_gang_leadership(account_id: int, reason: String) -> Error:
 func fetch_v80_gang_audit(limit: int = 50) -> Error:
     return _send("v80_audit", "/v80/gangs/audit?limit=" + str(clampi(limit, 1, 100)), HTTPClient.METHOD_GET, {}, true)
 
+# Paginated disciplinary history; archived generations remain visible for audit.
+func fetch_v80_gang_warning_history(limit: int = 50, offset: int = 0) -> Error:
+    var safe_limit := clampi(limit, 1, 100)
+    var safe_offset := clampi(offset, 0, 100000)
+    return _send("v80_warning_history",
+        "/v80/gangs/warnings?limit=" + str(safe_limit) + "&offset=" + str(safe_offset),
+        HTTPClient.METHOD_GET, {}, true)
+
+
 
 func fetch_v73_gang_active_activity() -> Error:
     return _send("v73_gang_active_activity", "/v73/gangs/activities/active", HTTPClient.METHOD_GET, {}, true)
