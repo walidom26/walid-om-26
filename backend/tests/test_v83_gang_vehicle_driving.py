@@ -798,6 +798,32 @@ def test_used_vehicle_market_routes_are_documented_and_authenticated():
     assert '"/vehicles/market-listings/%d/cancel"' in api
 
 
+
+def test_used_vehicle_market_hides_cross_server_listing_and_rejects_purchase_without_mutation():
+    seller_id,seller,buyer_id,buyer,vehicle_id=setup_market_vehicle()
+    created=client.post("/vehicles/market-listings",headers=seller,json={
+        "vehicle_id":vehicle_id,"price":2800,"duration_hours":24})
+    assert created.status_code==200,created.text
+    listing_id=created.json()["listing_id"]
+    with SessionLocal() as db:
+        db.execute(text("UPDATE accounts SET server_id='secondary' WHERE id=:id"),
+            {"id":buyer_id})
+        db.commit()
+
+    board=client.get("/vehicles/market-listings",headers=buyer)
+    hidden=client.post(f"/vehicles/market-listings/{listing_id}/buy",headers=buyer,json={})
+    assert board.status_code==200 and all(item["id"]!=listing_id for item in board.json())
+    assert hidden.status_code==404
+    with SessionLocal() as db:
+        vehicle=db.get(OwnedVehicle,vehicle_id)
+        listing=db.execute(text("SELECT status,buyer_id FROM used_vehicle_listings WHERE id=:id"),
+            {"id":listing_id}).mappings().one()
+        seller_wallet=db.get(Profile,seller_id)
+        assert vehicle.owner_account_id==seller_id and vehicle.stored is True
+        assert listing["status"]=="open" and listing["buyer_id"] is None
+        assert int(seller_wallet.bank)==1200
+
+
 def test_used_market_and_auction_reject_impounded_vehicles():
     seller_id,seller,buyer_id,buyer,vehicle_id=setup_market_vehicle()
     with SessionLocal() as db:
