@@ -183,7 +183,7 @@ static func _add_marker(root: Node3D, points: Array[Dictionary], pos: Vector3, t
 		"garage", "return_vehicle":
 			faction_id = "police"; permission_key = "police_vehicle"; minimum_rank = 2
 		"armory", "weapon_shop":
-			faction_id = "police"; permission_key = "police_armory"; minimum_rank = 3
+			faction_id = "police"; permission_key = "police_armory"; minimum_rank = 1
 		"custody":
 			faction_id = "police"; permission_key = "police_custody"; minimum_rank = 4
 		"investigations":
