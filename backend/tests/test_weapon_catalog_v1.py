@@ -18,6 +18,19 @@ assert items["m4"]["price_gold"] == 80
 for item_id in items:
     assert f'"{item_id}"' in BACKEND, f"{item_id} missing from authoritative shop catalog"
 
+ammo = {entry["id"]: entry for entry in CATALOG["ammunition"]}
+assert len(ammo) == 9
+assert [ammo[f"ammo_pistol_{n}"]["price"] for n in (15, 30, 60)] == [1000, 1900, 3600]
+assert [ammo[f"ammo_smg_{n}"]["price"] for n in (30, 60, 120)] == [3000, 5700, 10800]
+assert [ammo[f"ammo_heavy_{n}"]["price"] for n in (30, 60, 120)] == [6000, 11400, 21500]
+armor = {entry["id"]: entry for entry in CATALOG["armor"]}
+assert armor["armor_light"]["protection_percent"] == 50 and armor["armor_light"]["price"] == 10000
+assert armor["armor_medium"]["protection_percent"] == 75 and armor["armor_medium"]["price"] == 18000
+assert armor["armor_tactical_heavy"]["protection_percent"] == 100
+assert armor["armor_tactical_heavy"]["price"] is None
+for item_id in ammo.keys() | armor.keys() - {"armor_tactical_heavy"}:
+    assert f'"{item_id}"' in BACKEND, f"{item_id} missing from authoritative shop catalog"
+
 policy = CATALOG["faction_issue_policy"]
 assert set(policy["factions"]) == {"police", "army", "republican_guard"}
 assert [(entry["rank"], entry["weapon"]) for entry in policy["rank_unlocks"]] == [
