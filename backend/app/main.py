@@ -4864,7 +4864,9 @@ def list_used_vehicle_market(model_id:str="",min_price:int=Query(default=0,ge=0)
         .join(Profile,Profile.account_id==UsedVehicleListing.seller_id)
         .where(UsedVehicleListing.status=="open",UsedVehicleListing.expires_at>now,
             Account.server_id==account.server_id,OwnedVehicle.owner_account_id==UsedVehicleListing.seller_id,
-            OwnedVehicle.stored==True))
+            OwnedVehicle.stored==True,
+            ~select(VehicleImpound.id).where(VehicleImpound.vehicle_id==OwnedVehicle.id,
+                VehicleImpound.released==False).exists()))
     if model_id.strip():
         query=query.where(OwnedVehicle.model_id==model_id.strip()[:48])
     if min_price>0:
