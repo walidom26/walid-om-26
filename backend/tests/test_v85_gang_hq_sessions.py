@@ -8,7 +8,7 @@ os.environ["JWT_SECRET"] = "test-only-v85-gang-hq-session-secret"
 
 from fastapi.testclient import TestClient
 from sqlalchemy import text
-from app.main import app, SessionLocal
+from app.main import app, SessionLocal, _AUTH_HITS, _AUTH_LOCK
 from app.v85_gang_hq_sessions import issue_v85_hq_session
 from fastapi import HTTPException
 
@@ -228,6 +228,11 @@ def test_invalid_membership_cannot_replace_an_existing_hq_session():
 def test_hq_session_membership_rejects_cross_server_gang_owner():
     account_id, headers = create_gang("server-isolation")
     token = client.post("/v73/gangs/hq/enter", headers=headers).json()["session_token"]
+    # This module intentionally exercises the public registration throttle;
+    # clear only its test-client bucket so this isolation test remains independent
+    # of how many earlier tests registered accounts.
+    with _AUTH_LOCK:
+        _AUTH_HITS.pop(("/auth/register", "testclient"), None)
     foreign_owner_id, _ = register("v85-foreign-owner@test.invalid", "Foreign server owner")
     with SessionLocal() as db:
         gang_id = db.execute(text(
