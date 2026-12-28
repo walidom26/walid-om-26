@@ -1,0 +1,312 @@
+{
+  "release": "WEAPONS_V2",
+  "currency": "USD_in_game",
+  "ownership": {
+    "store_purchase": "permanent_personal_property",
+    "faction_issue": "temporary_service_lease"
+  },
+  "store_items": [
+    {
+      "id": "pistol_standard",
+      "name": "مسدس عادي",
+      "category": "pistol",
+      "price": 95000
+    },
+    {
+      "id": "pistol_heavy",
+      "name": "مسدس ثقيل",
+      "category": "pistol",
+      "price": 150000
+    },
+    {
+      "id": "pistol_compact",
+      "name": "مسدس مدمج",
+      "category": "pistol",
+      "price": 185000
+    },
+    {
+      "id": "pistol_tactical",
+      "name": "مسدس تكتيكي",
+      "category": "pistol",
+      "price": 240000
+    },
+    {
+      "id": "pistol_elite",
+      "name": "مسدس نخبة",
+      "category": "pistol",
+      "price": 320000
+    },
+    {
+      "id": "uzi",
+      "name": "Uzi",
+      "category": "smg",
+      "price": 550000
+    },
+    {
+      "id": "smg_advanced",
+      "name": "SMG متطور",
+      "category": "smg",
+      "price": 780000
+    },
+    {
+      "id": "akm",
+      "name": "AKM",
+      "category": "rifle",
+      "price": 1100000,
+      "price_gold": 50,
+      "price_label": "1,100,000$ + 50 ذهب"
+    },
+    {
+      "id": "m4",
+      "name": "M4",
+      "category": "rifle",
+      "price": 1450000,
+      "price_gold": 80,
+      "price_label": "1,450,000$ + 80 ذهب"
+    }
+  ],
+  "faction_issue_policy": {
+    "factions": [
+      "police",
+      "army",
+      "republican_guard"
+    ],
+    "rank_unlocks": [
+      {
+        "rank": 1,
+        "weapon": "taser",
+        "price": 0,
+        "ownership": "service_lease"
+      },
+      {
+        "rank": 2,
+        "weapon": "pistol_standard",
+        "price": 0,
+        "ownership": "service_lease"
+      },
+      {
+        "rank": 4,
+        "weapon": "smg_advanced",
+        "price": 0,
+        "ownership": "service_lease"
+      },
+      {
+        "rank": 5,
+        "weapon": "m4",
+        "price": 0,
+        "ownership": "service_lease"
+      },
+      {
+        "rank": 8,
+        "weapon": "akm",
+        "price": 0,
+        "ownership": "service_lease"
+      }
+    ],
+    "revoke_on": [
+      "faction_exit",
+      "dismissal",
+      "resignation"
+    ],
+    "never_delete_personal_store_purchases": true,
+    "armory_refill": {
+      "factions": [
+        "police",
+        "army",
+        "republican_guard"
+      ],
+      "claim_requires": [
+        "active_faction_membership",
+        "on_duty"
+      ],
+      "cooldown_starts_on_successful_issue": true,
+      "cooldown_scope": "per_member_per_equipment_type",
+      "equipment": [
+        {
+          "id": "taser_cartridges",
+          "name": "صواعق Taser",
+          "kind": "ammunition",
+          "weapon": "taser",
+          "quantity": 6,
+          "unit": "cartridges",
+          "cooldown_seconds": 180,
+          "min_rank": 1
+        },
+        {
+          "id": "pistol_ammo",
+          "name": "ذخيرة المسدس",
+          "kind": "ammunition",
+          "weapon_class": "pistol",
+          "quantity": 45,
+          "unit": "rounds",
+          "cooldown_seconds": 300,
+          "min_rank": 2
+        },
+        {
+          "id": "armor_light_20",
+          "name": "درع واقي خفيف",
+          "kind": "armor",
+          "armor_percent": 20,
+          "cooldown_seconds": 360,
+          "min_rank": 3
+        },
+        {
+          "id": "smg_ammo",
+          "name": "ذخيرة الرشاش",
+          "kind": "ammunition",
+          "weapon_class": "smg_uzi",
+          "quantity": 90,
+          "unit": "rounds",
+          "cooldown_seconds": 480,
+          "min_rank": 4
+        },
+        {
+          "id": "m4_ammo",
+          "name": "ذخيرة M4",
+          "kind": "ammunition",
+          "weapon": "m4",
+          "quantity": 90,
+          "unit": "rounds",
+          "cooldown_seconds": 600,
+          "min_rank": 5
+        },
+        {
+          "id": "armor_medium_50",
+          "name": "درع واقي متوسط",
+          "kind": "armor",
+          "armor_percent": 50,
+          "cooldown_seconds": 480,
+          "min_rank": 6
+        },
+        {
+          "id": "armor_heavy_100",
+          "name": "درع واقي ثقيل",
+          "kind": "armor",
+          "armor_percent": 100,
+          "cooldown_seconds": 720,
+          "min_rank": 7
+        },
+        {
+          "id": "akm_ammo",
+          "name": "ذخيرة AKM",
+          "kind": "ammunition",
+          "weapon": "akm",
+          "quantity": 90,
+          "unit": "rounds",
+          "cooldown_seconds": 720,
+          "min_rank": 8
+        }
+      ],
+      "rank_numbering": "public_rank_is_one_based; backend_FactionMembership_rank_is_one_based",
+      "service_ownership": "temporary_faction_issue",
+      "personal_store_inventory": "never_revoke_or_delete",
+      "audit_required": true,
+      "note": "Runtime endpoints persist faction-issued assets and per-item cooldowns. The client armory UI must call POST /factions/armory/collect-all and render GET /factions/armory; gameplay weapon equip, ammo consumption/reload and armor damage absorption still require integration.",
+      "collection_mode": "single_collect_all_button",
+      "weapon_issue": {
+        "claim_once_per_membership": true,
+        "retain_after_rank_up": true,
+        "ownership": "temporary_faction_asset"
+      },
+      "ammunition_storage": {
+        "accumulate_without_cap": true,
+        "persist_until_faction_exit": true,
+        "consumed_ammunition_is_not_refunded": true
+      },
+      "armor_storage": {
+        "accumulate_as_inventory_charges": true,
+        "persist_until_faction_exit": true
+      },
+      "revoke_on_exit": {
+        "remove_all_faction_issued_weapons": true,
+        "remove_all_faction_issued_ammunition": true,
+        "remove_all_faction_issued_armor": true,
+        "remove_all_faction_issued_equipment": true,
+        "never_remove_personal_store_purchases": true
+      },
+      "cumulative_unlocks": "minimum_rank_is_permanent_for_membership; later promotions never remove earlier equipment access"
+    }
+  },
+  "ammunition": [
+    {
+      "id": "ammo_pistol_15",
+      "weapon_class": "pistol",
+      "rounds": 15,
+      "price": 1000
+    },
+    {
+      "id": "ammo_pistol_30",
+      "weapon_class": "pistol",
+      "rounds": 30,
+      "price": 1900
+    },
+    {
+      "id": "ammo_pistol_60",
+      "weapon_class": "pistol",
+      "rounds": 60,
+      "price": 3600
+    },
+    {
+      "id": "ammo_smg_30",
+      "weapon_class": "smg_uzi",
+      "rounds": 30,
+      "price": 3000
+    },
+    {
+      "id": "ammo_smg_60",
+      "weapon_class": "smg_uzi",
+      "rounds": 60,
+      "price": 5700
+    },
+    {
+      "id": "ammo_smg_120",
+      "weapon_class": "smg_uzi",
+      "rounds": 120,
+      "price": 10800
+    },
+    {
+      "id": "ammo_heavy_30",
+      "weapon_class": "akm_m4",
+      "rounds": 30,
+      "price": 6000
+    },
+    {
+      "id": "ammo_heavy_60",
+      "weapon_class": "akm_m4",
+      "rounds": 60,
+      "price": 11400
+    },
+    {
+      "id": "ammo_heavy_120",
+      "weapon_class": "akm_m4",
+      "rounds": 120,
+      "price": 21500
+    }
+  ],
+  "armor": [
+    {
+      "id": "armor_light",
+      "name": "درع خفيف",
+      "protection_percent": 50,
+      "price": 10000
+    },
+    {
+      "id": "armor_medium",
+      "name": "درع متوسط",
+      "protection_percent": 75,
+      "price": 18000
+    },
+    {
+      "id": "armor_tactical_heavy",
+      "name": "درع تكتيكي ثقيل",
+      "protection_percent": 100,
+      "price": null,
+      "availability": "awaiting_price"
+    }
+  ],
+  "armor_policy": {
+    "currency": "USD_in_game",
+    "purchase_ownership": "personal_inventory_item",
+    "note": "Heavy tactical armor price must be supplied before it is sold."
+  }
+}
