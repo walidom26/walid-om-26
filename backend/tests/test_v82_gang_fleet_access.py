@@ -358,3 +358,22 @@ def test_access_keys_cannot_cross_servers_and_owner_can_revoke_them():
     revoked = client.post("/v82/gangs/fleet/access/revoke", headers=owner,
         json={"key_id":key_id,"reason":"driver account moved to another server"})
     assert revoked.status_code == 200, revoked.text
+
+
+def test_postgresql_fleet_mutations_lock_gang_membership_and_authority_first():
+    source = (Path(__file__).resolve().parents[1] / "app/v82_gang_fleet_access.py").read_text(encoding="utf-8")
+    assert 'lock_clause = " FOR UPDATE OF m,g" if lock and db.get_bind().dialect.name == "postgresql" else ""' in source
+    for endpoint in ["v82_grant", "v82_revoke", "v82_book",
+                     "v82_handover_confirm", "v82_release"]:
+        start = source.index("def " + endpoint + "(")
+        end = source.find("\\n    @app.", start + 10)
+        if end < 0:
+            end = len(source)
+        section = source[start:end]
+        assert "gang_for(db, account.id, account.server_id, lock=True)" in section, endpoint
+        vehicle_lock = section.find("fleet_vehicle(")
+        if vehicle_lock >= 0:
+            assert section.index("gang_for(db, account.id, account.server_id, lock=True)") < vehicle_lock
+    read_start = source.index("def v82_access(")
+    read_end = source.find("\\n    @app.", read_start + 10)
+    assert "lock=True" not in source[read_start:read_end]
