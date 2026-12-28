@@ -69,6 +69,9 @@ def register_v68_armory(app, deps):
         if inspect(bind).has_table("v24_faction_loadouts"):
             db.execute(text("DELETE FROM v24_faction_loadouts WHERE account_id=:a AND faction_id=:f"),
                        {"a": account_id, "f": faction_id})
+        if inspect(bind).has_table("v24_armor_state"):
+            db.execute(text("DELETE FROM v24_armor_state WHERE account_id=:a AND source_kind='faction' AND source_faction_id=:f"),
+                       {"a": account_id, "f": faction_id})
 
     def membership_or_403(db, account_id, lock=False):
         statement = select(Membership).where(Membership.account_id == account_id)
