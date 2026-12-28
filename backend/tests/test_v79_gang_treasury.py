@@ -9,7 +9,7 @@ os.environ["JWT_SECRET"] = "test-only-v79-gang-treasury-secret"
 
 from fastapi.testclient import TestClient
 from sqlalchemy import text
-from app.main import app, SessionLocal
+from app.main import app, SessionLocal, _AUTH_HITS, _AUTH_LOCK
 
 client = TestClient(app)
 _case_number = 0
@@ -25,6 +25,9 @@ def register(email, name):
 
 def setup_gang():
     global _case_number
+    # Isolate treasury tests from the shared per-IP authentication throttle.
+    with _AUTH_LOCK:
+        _AUTH_HITS.clear()
     _case_number += 1
     suffix = str(_case_number)
     leader_id, leader_headers = register(f"v79-leader-{suffix}@test.invalid", "V79 Leader")
