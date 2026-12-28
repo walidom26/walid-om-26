@@ -406,6 +406,9 @@ func _on_armory_api_result(operation: String, success: bool, payload: Dictionary
             var collected_id := str(payload.get("item_id", ""))
             if not collected_id.is_empty():
                 medical_stockroom_pending.erase(collected_id)
+            elif not success:
+                # Error payloads may contain only a detail message; release pending UI locks.
+                medical_stockroom_pending.clear()
         if not success:
             var detail := str(payload.get("detail", "هذا المستودع مخصص لأعضاء هيئة الإسعاف المناوبين فقط."))
             _show_armory_access_notice(detail)
