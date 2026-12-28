@@ -2,7 +2,7 @@ import os,tempfile
 fd,path=tempfile.mkstemp(suffix='.db'); os.close(fd)
 os.environ['DATABASE_URL']='sqlite:///'+path; os.environ['JWT_SECRET']='v24-test-secret'
 from fastapi.testclient import TestClient
-from app.main import app,SessionLocal,Account,Profile
+from app.main import app,SessionLocal,Account,Profile,_v68_armory
 from sqlalchemy import text
 c=TestClient(app)
 def reg(email,name):
@@ -35,6 +35,41 @@ assert c.post('/v24/crime/reports',headers=member,json={'target_id':target['acco
 assert c.put('/v24/combat/loadout',headers=member,json={'weapon_id':'sidearm','ammo':2,'reserve_ammo':10}).status_code==200
 fire=c.post('/v24/combat/fire',headers=member,json={'target_id':target['account_id'],'weapon_id':'sidearm','amount':100}); assert fire.status_code==200 and fire.json()['damage']==50 and fire.json()['clamped'] is True
 assert c.post('/v24/combat/reload',headers=member).status_code==200
+
+# Faction combat uses only issued weapon ownership and server-held faction ammunition.
+with SessionLocal() as db:
+    db.execute(text("""INSERT INTO faction_memberships(account_id,faction_id,rank,on_duty,last_salary)
+        VALUES(:a,'police',5,1,0)
+        ON CONFLICT(account_id) DO UPDATE SET faction_id='police',rank=5,on_duty=1"""), {"a":b['account_id']})
+    db.execute(text("""INSERT INTO faction_armory_assets
+        (account_id,faction_id,item_id,asset_kind,quantity,armor_percent,issued_at)
+        VALUES(:a,'police','m4','weapon',1,0,1)"""), {"a":b['account_id']})
+    db.execute(text("""INSERT INTO faction_armory_assets
+        (account_id,faction_id,item_id,asset_kind,quantity,armor_percent,issued_at)
+        VALUES(:a,'police','m4_ammo','ammunition',75,0,1)"""), {"a":b['account_id']})
+    db.commit()
+faction_loadout=c.put('/v24/combat/loadout',headers=member,json={'weapon_id':'m4','ammo':200,'reserve_ammo':1000})
+assert faction_loadout.status_code==200,faction_loadout.text
+assert faction_loadout.json()['ammo']==30 and faction_loadout.json()['reserve_ammo']==45
+with SessionLocal() as db:
+    pool=db.execute(text("SELECT quantity FROM faction_armory_assets WHERE account_id=:a AND faction_id='police' AND item_id='m4_ammo'"), {"a":b['account_id']}).scalar_one()
+    assert pool==45, pool
+faction_fire=c.post('/v24/combat/fire',headers=member,json={'target_id':target['account_id'],'weapon_id':'m4','amount':200})
+assert faction_fire.status_code==200 and faction_fire.json()['damage']==18 and faction_fire.json()['ammo']==29,faction_fire.text
+faction_reload=c.post('/v24/combat/reload',headers=member)
+assert faction_reload.status_code==200 and faction_reload.json()['ammo']==30 and faction_reload.json()['reserve_ammo']==44,faction_reload.text
+with SessionLocal() as db:
+    db.execute(text("UPDATE faction_memberships SET on_duty=0 WHERE account_id=:a"), {"a":b['account_id']})
+    db.commit()
+assert c.post('/v24/combat/fire',headers=member,json={'target_id':target['account_id'],'weapon_id':'m4','amount':1}).status_code==403
+with SessionLocal() as db:
+    db.execute(text("UPDATE faction_memberships SET on_duty=1 WHERE account_id=:a"), {"a":b['account_id']})
+    _v68_armory["revoke_faction_assets"](db,b['account_id'],"police")
+    db.commit()
+    loadout_state=db.execute(text("SELECT weapon_id,ammo,reserve_ammo FROM v24_loadouts WHERE account_id=:a"), {"a":b['account_id']}).mappings().one()
+    assert loadout_state["weapon_id"]=="sidearm" and loadout_state["ammo"]==0 and loadout_state["reserve_ammo"]==0
+    remaining=db.execute(text("SELECT COUNT(*) FROM faction_armory_assets WHERE account_id=:a AND faction_id='police'"), {"a":b['account_id']}).scalar_one()
+    assert remaining==0
 assert c.post('/v24/court/roles',headers=ah,json={'account_id':judge['account_id'],'role':'judge','license_no':'J-V24-1'}).status_code==200
 case=c.post('/v24/court/cases',headers=leader,json={'defendant_id':target['account_id'],'charge':'V24 RP charge','details':'قضية اختبار'}); assert case.status_code==200,case.text
 cid=case.json()['case_id']
