@@ -24,18 +24,41 @@ def install_service_point_tables(metadata, engine):
     return None, ledger
 
 
+SERVICE_POINTS_DAILY_CAP = 240
+SERVICE_POINTS_SOURCE_COOLDOWN_SECONDS = 600
+
+
 def award_task_points(db, balances, ledger, account_id: int, faction_id: str, task_id: int, points: int, source: str) -> int:
-    """Award once per verified source; caller owns the surrounding transaction."""
+    """Award idempotently with a shared daily cap and per-source cooldown."""
     if points <= 0:
         return 0
     existing = db.execute(select(ledger.c.id).where(ledger.c.task_id == task_id)).first()
     if existing:
         return 0
+    now = int(time.time())
+    day_start = now - (now % 86400)
+    recent = db.execute(select(ledger.c.id).where(
+        ledger.c.account_id == account_id,
+        ledger.c.faction_id == faction_id,
+        ledger.c.source == source[:120],
+        ledger.c.created_at >= now - SERVICE_POINTS_SOURCE_COOLDOWN_SECONDS,
+    ).limit(1)).first()
+    if recent:
+        return 0
+    earned_today = int(db.execute(select(func.coalesce(func.sum(ledger.c.points), 0)).where(
+        ledger.c.account_id == account_id,
+        ledger.c.faction_id == faction_id,
+        ledger.c.created_at >= day_start,
+    )).scalar_one() or 0)
+    remaining = max(0, SERVICE_POINTS_DAILY_CAP - earned_today)
+    awarded = min(int(points), remaining)
+    if awarded <= 0:
+        return 0
     db.execute(ledger.insert().values(
         task_id=task_id, account_id=account_id, faction_id=faction_id,
-        points=points, source=source[:120], created_at=int(time.time()),
+        points=awarded, source=source[:120], created_at=now,
     ))
-    return points
+    return awarded
 
 
 def read_service_points(db, balances, ledger, account_id: int, faction_id: str) -> int:
