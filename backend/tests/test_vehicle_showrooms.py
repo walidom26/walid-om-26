@@ -96,7 +96,6 @@ def test_showroom_inventory_is_sorted_from_lowest_to_highest_price():
 
 def test_police_special_vehicles_are_confined_by_rank_and_traffic_unit():
     import ast
-    source = (client.get("/vehicles/catalog").request.url)  # keep TestClient initialized
     from pathlib import Path
     backend_source = Path(__file__).resolve().parents[1].joinpath("app/main.py").read_text(encoding="utf-8")
     tree = ast.parse(backend_source)
