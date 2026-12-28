@@ -3091,10 +3091,55 @@ VEHICLE_CATALOG = {
         "top_speed_kmh": 137,
         "drivetrain": "FWD",
         "powertrain": "محرك خدمة"
+    },
+    "muscle_coupe": {
+        "name": "WISE Titan V8",
+        "price": 540000,
+        "category": "sports",
+        "seats": 2,
+        "max_speed": 66,
+        "acceleration": 14.5,
+        "fuel_rate": 1.55,
+        "category_ar": "رياضية",
+        "manufacturer": "WISE Automotive",
+        "tier_ar": "أداء عالٍ",
+        "top_speed_kmh": 238,
+        "zero_to_100_s": 4.5,
+        "drivetrain": "RWD",
+        "powertrain": "5.0L V8",
+        "fuel_consumption_l_100km": 14.5
+    },
+    "police_interceptor": {
+        "name": "Police Pursuit Interceptor",
+        "price": 0,
+        "category": "police",
+        "faction": "police",
+        "seats": 2,
+        "max_speed": 72,
+        "acceleration": 15,
+        "fuel_rate": 1.55,
+        "category_ar": "شرطة",
+        "top_speed_kmh": 259,
+        "drivetrain": "RWD",
+        "powertrain": "5.0L V8 Police"
+    },
+    "police_traffic_bike": {
+        "name": "Police Traffic Motorcycle",
+        "price": 0,
+        "category": "police",
+        "faction": "police",
+        "seats": 2,
+        "max_speed": 55,
+        "acceleration": 12.5,
+        "fuel_rate": 0.55,
+        "category_ar": "شرطة",
+        "top_speed_kmh": 198,
+        "drivetrain": "Chain drive",
+        "powertrain": "1000cc Police"
     }
 }
 FACTION_FLEET = {
-    "police":["police_sedan","police_suv","swat_van"],
+    "police":["police_sedan","police_suv","police_interceptor","police_traffic_bike","swat_van"],
     "army":["army_transport","army_suv"],
     "republican_guard":["guard_suv","guard_armored"],
     "ems":["ems_van","fire_engine"],
@@ -5273,7 +5318,8 @@ def faction_vehicle_garage(account:Account=Depends(current_account),db:Session=D
     if not models: raise HTTPException(403,"This faction has no vehicle garage")
     if member.faction_id=="police":
         models=[m for m in models if not m.startswith("swat_")]
-        if member.rank<2: models=[m for m in models if m not in ("police_interceptor","police_traffic_bike")]
+        if member.rank<9: models=[m for m in models if m!="police_interceptor"]
+        if member.rank<5: models=[m for m in models if m!="police_traffic_bike"]
     if member.faction_id=="republican_guard":
         if member.rank<2: models=[m for m in models if m not in ("guard_suv","guard_motorcade")]
         if member.rank<11: models=[m for m in models if m!="guard_armored"]
@@ -5294,6 +5340,10 @@ def dispatch_faction_vehicle(data:FactionVehicleDispatchIn,account:Account=Depen
     if member.faction_id=="army" and data.model_id=="army_supply_truck":
         permit=db.scalar(select(FactionVehiclePermit).where(FactionVehiclePermit.account_id==account.id,FactionVehiclePermit.active==True,FactionVehiclePermit.vehicle_class=="transport",or_(FactionVehiclePermit.expires_at==0,FactionVehiclePermit.expires_at>int(time.time()))))
         if not permit: raise HTTPException(403,"Army transport vehicle requires an active permit")
+    if member.faction_id=="police" and data.model_id=="police_interceptor" and member.rank<9:
+        raise HTTPException(403,"Police interceptor requires rank 9 or higher")
+    if member.faction_id=="police" and data.model_id=="police_traffic_bike" and member.rank<5:
+        raise HTTPException(403,"Police traffic motorcycle requires rank 5 or higher")
     if member.faction_id=="police" and data.model_id=="police_traffic_bike":
         unit=db.get(FactionMemberUnit,account.id)
         if not unit or unit.unit_id!="traffic": raise HTTPException(403,"Traffic unit required")
