@@ -58,6 +58,7 @@ with SessionLocal() as db:
     assert personal["weapon_id"]=="sidearm" and personal["ammo"]==11 and personal["reserve_ammo"]==0
 faction_fire=c.post('/v24/combat/fire',headers=member,json={'target_id':target['account_id'],'weapon_id':'m4','amount':200})
 assert faction_fire.status_code==200 and faction_fire.json()['damage']==18 and faction_fire.json()['ammo']==29,faction_fire.text
+assert faction_fire.json()['target_health']==32 and faction_fire.json()['target_is_down'] is False,faction_fire.json()
 faction_reload=c.post('/v24/combat/reload',headers=member)
 assert faction_reload.status_code==200 and faction_reload.json()['ammo']==30 and faction_reload.json()['reserve_ammo']==44,faction_reload.text
 with SessionLocal() as db:
