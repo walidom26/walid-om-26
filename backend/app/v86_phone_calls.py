@@ -192,9 +192,17 @@ def register_v86_phone_calls(app, engine, current_account, db_dep,
             db.commit()
             raise HTTPException(409, "Phone call invitation has expired")
         if data.decision == "accept":
-            if friend_is_blocked(db, account.id, int(row["caller_id"])) or not friend_is_accepted(
-                    db, account.id, int(row["caller_id"])):
+            caller_id = int(row["caller_id"])
+            if friend_is_blocked(db, account.id, caller_id) or not friend_is_accepted(
+                    db, account.id, caller_id):
                 raise HTTPException(403, "Friendship is no longer eligible for calls")
+            if not live_world.is_online(caller_id):
+                db.execute(text("""UPDATE v86_phone_calls SET status='missed',ended_at=:now,
+                    ended_by=:actor,end_reason='caller_offline'
+                    WHERE id=:id AND status='ringing'"""),
+                    {"now": now, "actor": account.id, "id": call_id})
+                db.commit()
+                raise HTTPException(409, "Caller disconnected before the call was answered")
             db.execute(text("""UPDATE v86_phone_calls SET status='accepted',accepted_at=:now
                 WHERE id=:id AND status='ringing'"""), {"now": now, "id": call_id})
             result_status = "accepted"
