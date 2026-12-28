@@ -971,7 +971,7 @@ def faction_my_access(account: Account = Depends(current_account), db: Session =
 FACTION_CAPABILITY_THRESHOLDS = {
     "police": {"police.base_access":1,"faction.radio":1,"faction.tasks":1,"faction.vehicle_rank1":1,"dispatch.respond":2,"traffic.issue_fine":2,"police.detain":3,"police.investigate":5,"police.manage":12,"swat.deploy":7},
     "army": {"army.base_access":1,"faction.radio":1,"faction.tasks":1,"faction.vehicle_rank1":1,"army.vehicle_access":2,"army.training":3,"army.command":11},
-    "ems": {"ems.base_access":1,"faction.radio":1,"faction.tasks":1,"faction.vehicle_rank1":1,"ems.dispatch":2,"ems.treat":1,"ems.revive":4,"ems.manage":8},
+    "ems": {"ems.base_access":1,"faction.radio":1,"faction.tasks":1,"faction.vehicle_rank1":1,"ems.blood_sales":1,"ems.treat":3,"ems.pharmacy_sales":5,"ems.dispatch":6,"ems.revive":6,"ems.manage":8},
     "republican_guard": {"guard.base_access":1,"faction.radio":1,"faction.tasks":1,"faction.vehicle_rank1":1,"guard.checkpoint":2,"guard.protect_person":3,"guard.convoy":4,"guard.armory":5,"guard.detain":5,"guard.vehicle_light":2,"guard.vehicle_heavy":10,"guard.floor_1":2,"guard.floor_2":10,"guard.command":14},
     "gang": {"gang.storage":1,"gang.invite":3,"gang.territory":2,"gang.manage":6},
     "mechanic": {"mechanic.repair":1,"mechanic.tow":2,"mechanic.manage":7},
