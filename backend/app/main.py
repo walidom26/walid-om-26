@@ -4821,7 +4821,7 @@ def browse_used_vehicle_listings(model_id:Optional[str]=Query(default=None,min_l
             OwnedVehicle.lease_token.is_(None),OwnedVehicle.lease_until<=now,
             Account.server_id==account.server_id,
             ~select(VehicleImpound.id).where(VehicleImpound.vehicle_id==OwnedVehicle.id,
-                VehicleImpound.released==False).exists()))
+                VehicleImpound.released.is_(False)).correlate(OwnedVehicle).exists()))
     if model_id:
         query=query.where(OwnedVehicle.model_id==model_id)
     if min_price is not None:
