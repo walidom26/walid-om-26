@@ -350,6 +350,7 @@ func _build_ui() -> void:
 		["اعتماد طلب المرفق", "facility_approve"],
 		["إلغاء تخصيص المرفق", "facility_retire"],
 		["التحقق من دخول الباب", "facility_access"],
+		["الخروج الآمن من الباب", "facility_exit"],
 		["قفل الباب المحدد", "facility_lock"],
 		["فتح الباب المحدد", "facility_unlock"],
 		["سجل دخول المقر", "facility_logs"],
@@ -542,10 +543,11 @@ func _on_action(action: String) -> void:
 			if retire_property > 0 and _asset_reason.text.strip_edges().length() >= 8:
 				ApiClient.retire_v84_gang_facility(retire_property, _asset_reason.text)
 			else: _status.text = "أدخل رقم العقار وسبب إلغاء لا يقل عن 8 أحرف."
-		"facility_access":
+		"facility_access", "facility_exit":
 			var access_property := _read_positive_id(_facility_property_id, "أدخل رقم العقار.")
 			if access_property > 0:
-				ApiClient.check_v84_facility_access(access_property, _facility_door_key.text, "enter")
+				ApiClient.check_v84_facility_access(access_property, _facility_door_key.text,
+					"enter" if action == "facility_access" else "exit")
 		"facility_lock", "facility_unlock":
 			var door_property := _read_positive_id(_facility_property_id, "أدخل رقم العقار.")
 			if door_property > 0 and _asset_reason.text.strip_edges().length() >= 8:
