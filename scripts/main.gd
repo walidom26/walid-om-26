@@ -1541,7 +1541,7 @@ func _on_quick_action_requested(action_key: String) -> void:
             else:
                 var dispatch_error: Error = ApiClient.fetch_dispatch_calls(active_dispatch_service)
                 if dispatch_error != OK: _set_status("تعذر تحميل البلاغات: " + error_string(dispatch_error))
-        "cuff", "uncuff", "fines", "jail", "medical_treat", "medical_revive", "medical_sell_medicine", "medical_sell_pills", "invite_faction", "invite_gang", "gang_threat":
+        "cuff", "uncuff", "fines", "jail", "medical_treat", "medical_revive", "medical_sell_medicine", "medical_sell_pills", "medical_sell_blood", "invite_faction", "invite_gang", "gang_threat":
             _fetch_nearby_for_quick_action(action_key)
         _:
             _set_status("إجراء غير معروف: " + action_key)
@@ -1695,6 +1695,8 @@ func _execute_nearby_quick_action(action_key: String, target_id: int, display_na
             request_error = ApiClient.create_rp_medical_sale(target_id, "medicine", 1)
         "medical_sell_pills":
             request_error = ApiClient.create_rp_medical_sale(target_id, "pills", 1)
+        "medical_sell_blood":
+            request_error = ApiClient.create_rp_medical_sale(target_id, "blood_bag", 1)
     if request_error == OK:
         _set_status("تم إرسال الإجراء إلى الخادم للاعب %s." % display_name)
     else:
