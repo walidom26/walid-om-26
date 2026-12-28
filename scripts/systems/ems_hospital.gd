@@ -358,9 +358,21 @@ func _examine() -> void:
 func _treat_hospital() -> void:
     if not _at_hospital(): _notice("غرفة العمليات والعلاج داخل المستشفى فقط."); return
     if current_rank not in ["طبيب","طبيب مختص","رئيس قسم","مدير طبي"]: _notice("هذه الخدمة تتطلب طبيباً مرخصاً أو أعلى."); return
-    patient_hp = 100; patient_condition = "متعافٍ"
-    _record("علاج بالمستشفى / تدخل جراحي — الحالة مستقرة")
-    _notice("اكتمل العلاج. استقرت الحالة وغادر المريض بعد المراقبة.")
+    if ApiClient.access_token.is_empty():
+        _notice("العلاج الطبي المعتمد يتطلب اتصالاً بالخادم؛ لا يمكن منح تعافٍ محلي غير موثق.")
+        return
+    if active_call.is_empty() or not bool(active_call.get("online",false)) or str(active_call.get("status","")) != "resolved":
+        _notice("يجب تسليم حالة إسعاف معتمدة إلى المستشفى أولاً.")
+        return
+    if treatment_request_pending:
+        _notice("انتظر نتيجة طلب العلاج السابق.")
+        return
+    var treatment_error: Error = ApiClient.treat_rp_emergency_patient(int(active_call.get("id",0)), "hospital_treatment")
+    if treatment_error != OK:
+        _notice("تعذر إرسال العلاج إلى الخادم: %s" % error_string(treatment_error))
+        return
+    treatment_request_pending = true
+    _notice("أُرسل طلب العلاج النهائي. لن تتغير صحة المريض إلا بعد تأكيد الخادم ووجود الطبيب والمريض داخل المستشفى.")
 
 
 func _set_call_marker(world_position: Vector3) -> void:
@@ -547,9 +559,14 @@ func handle_api_result(operation: String, success: bool, payload: Dictionary) ->
         treatment_request_pending = false
         if success:
             patient_hp = int(payload.get("health_after",patient_hp))
-            patient_condition = "تم تسجيل العلاج الطبي على الخادم"
-            _record("أكد الخادم تنفيذ العلاج الطبي وتحديث حالة المصاب")
+            if str(payload.get("treatment","")) == "hospital_treatment":
+                patient_condition = "متعافٍ — علاج المستشفى معتمد خادمياً"
+                _record("اعتمد الخادم العلاج النهائي بالمستشفى؛ الصحة 100%")
+            else:
+                patient_condition = "تم تسجيل العلاج الطبي على الخادم"
+                _record("أكد الخادم تنفيذ العلاج الطبي وتحديث حالة المصاب")
             _save_data(); _refresh()
+            _notice("اعتمد الخادم العلاج الطبي. الصحة الحالية: %d%%." % patient_hp)
         else:
             _notice("رفض الخادم إجراء العلاج: %s. لم تُحدّث حالة المصاب." % payload.get("detail","خطأ غير معروف"))
 
