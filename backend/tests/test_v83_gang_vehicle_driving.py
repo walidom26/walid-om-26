@@ -535,3 +535,61 @@ def test_active_driver_expiry_check_locks_vehicle_and_lease_before_closing():
     assert 'lock_suffix = " FOR UPDATE OF l,v"' in section
     assert '""" + lock_suffix' in section
     assert section.index("lock_suffix") < section.index("close_shared_vehicle_lease")
+
+
+def test_vehicle_service_rejects_corrupt_health_without_charging():
+    for index, invalid_health in enumerate((1201, -1, 450.5), start=1):
+        owner_id, owner, _, _, vehicle_id, _ = setup()
+        spawned = client.post(f"/vehicles/{vehicle_id}/spawn", headers=owner, json={})
+        assert spawned.status_code == 200, spawned.text
+        with SessionLocal() as db:
+            row = db.get(OwnedVehicle, vehicle_id)
+            row.health = invalid_health
+            profile = db.get(Profile, owner_id)
+            cash_before = profile.cash
+            db.commit()
+        rejected = client.post(f"/vehicles/{vehicle_id}/service", headers=owner,
+            json={"action":"repair"})
+        assert rejected.status_code == 409, rejected.text
+        with SessionLocal() as db:
+            assert db.get(Profile, owner_id).cash == cash_before
+            assert db.get(OwnedVehicle, vehicle_id).health == invalid_health
+            count = db.execute(text("""SELECT COUNT(*) FROM wallet_transactions
+                WHERE account_id=:actor AND kind='vehicle_service'"""), {"actor":owner_id}).scalar_one()
+            assert count == 0
+
+
+def test_vehicle_service_rejects_stored_vehicle_before_wallet_mutation():
+    owner_id, owner, _, _, vehicle_id, _ = setup()
+    with SessionLocal() as db:
+        cash_before = db.get(Profile, owner_id).cash
+    rejected = client.post(f"/vehicles/{vehicle_id}/service", headers=owner,
+        json={"action":"refuel"})
+    assert rejected.status_code == 400, rejected.text
+    with SessionLocal() as db:
+        assert db.get(Profile, owner_id).cash == cash_before
+        assert db.get(OwnedVehicle, vehicle_id).fuel == 100.0
+
+
+def test_vehicle_refuel_payment_is_idempotent_and_ledgered_once():
+    owner_id, owner, _, _, vehicle_id, _ = setup()
+    spawned = client.post(f"/vehicles/{vehicle_id}/spawn", headers=owner, json={})
+    assert spawned.status_code == 200, spawned.text
+    with SessionLocal() as db:
+        row = db.get(OwnedVehicle, vehicle_id)
+        row.fuel = 60.0
+        cash_before = db.get(Profile, owner_id).cash
+        db.commit()
+    payload = {"action":"refuel","request_id":"e" * 32}
+    first = client.post(f"/vehicles/{vehicle_id}/service", headers=owner, json=payload)
+    assert first.status_code == 200, first.text
+    assert first.json()["cost"] == 600 and first.json()["fuel"] == 100.0
+    retry = client.post(f"/vehicles/{vehicle_id}/service", headers=owner, json=payload)
+    assert retry.status_code == 200 and retry.json()["duplicate"] is True
+    with SessionLocal() as db:
+        assert db.get(Profile, owner_id).cash == cash_before - 600
+        assert db.get(OwnedVehicle, vehicle_id).fuel == 100.0
+        count = db.execute(text("""SELECT COUNT(*) FROM wallet_transactions
+            WHERE account_id=:actor AND kind='vehicle_service' AND reason='refuel'"""),
+            {"actor":owner_id}).scalar_one()
+        assert count == 1
