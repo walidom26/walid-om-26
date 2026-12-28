@@ -55,5 +55,7 @@ def test_approved_army_operations_report_actual_capped_member_awards():
     root = Path(__file__).resolve().parents[1]
     source = (root / "app" / "factions_v23.py").read_text(encoding="utf-8")
     assert "actual_award = award_task_points(" in source
+    assert "async def v95_army_operation_review" in source
+    assert '"type": "faction_service_points_awarded"' in source
     assert '"points_awarded_by_member":points_awarded_by_member' in source
     assert '"service_points_awarded_total":sum(item["points_awarded"] for item in points_awarded_by_member)' in source
