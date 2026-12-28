@@ -16,6 +16,7 @@ var contract_dialog: ConfirmationDialog
 var _pending_faction_id := ""
 var _mic_enabled := false
 var _refresh_timer: Timer
+var _armory_clock_timer: Timer
 var armory_button: Button
 var armory_container: VBoxContainer
 var armory_status: Label
@@ -36,10 +37,15 @@ func _ready() -> void:
     _build_ui()
     _refresh_leadership_visibility()
     _refresh_timer = Timer.new()
-    _refresh_timer.wait_time = 1.0
+    _refresh_timer.wait_time = 5.0
     _refresh_timer.timeout.connect(_refresh_while_open)
     add_child(_refresh_timer)
     _refresh_timer.start()
+    _armory_clock_timer = Timer.new()
+    _armory_clock_timer.wait_time = 1.0
+    _armory_clock_timer.timeout.connect(_render_armory_countdowns)
+    add_child(_armory_clock_timer)
+    _armory_clock_timer.start()
     if not ApiClient.access_token.is_empty():
         FactionRecruitmentSystem.refresh()
         ApiClient.fetch_faction_membership()
@@ -185,8 +191,6 @@ func _refresh_while_open() -> void:
     _refresh_leadership_visibility()
     if ApiClient.access_token.is_empty():
         return
-    if armory_container.visible:
-        _render_armory_countdowns()
     var application_status := str(FactionRecruitmentSystem.application.get("status", ""))
     if application_status in ["trainee", "trainee_ready", "waiting_interview", "interviewing", "invite_pending"]:
         # Only active applicants are polled in the background; civilians without applications create no polling load.
