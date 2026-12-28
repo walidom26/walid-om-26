@@ -89,6 +89,8 @@ func _build_ui() -> void:
     _button(box, "الوصول للمصاب وتقييم الحالة", _assess)
     _button(box, "إسعاف أولي: استهلاك ضمادة", _first_aid)
     _button(box, "استخدام حقيبة طبية / تثبيت الإصابة", _use_kit)
+    _button(box, "تثبيت مصاب فاقد الوعي — حقيبة علاج", _stabilize_patient)
+    _button(box, "إنعاش مصاب فاقد الوعي — كيس دم", _revive_patient)
     _button(box, "تحميل المصاب ونقله للمستشفى", _load_patient)
     _button(box, "إنهاء المهمة وتسليم الحالة", _complete_mission)
     _button(box, "فحص سريري بالمستشفى", _examine)
@@ -297,6 +299,32 @@ func _use_kit() -> void:
     patient_hp = mini(100,patient_hp+22)
     _record("استخدام حقيبة الإسعاف: ضماد، جبيرة، أكسجين")
     _refresh(); _notice("تم استهلاك حقيبة إسعاف واحدة: تضميد الجرح وتثبيت الإصابة وإعطاء الأكسجين.")
+
+func _stabilize_patient() -> void:
+    _request_ranked_field_treatment("stabilize", 4, "تثبيت المصاب يتطلب حقيبة علاج ورتبة ممرض أو أعلى.")
+
+func _revive_patient() -> void:
+    _request_ranked_field_treatment("revive", 3, "الإنعاش يتطلب كيس دم ورتبة مسعف أول أو أعلى.")
+
+func _request_ranked_field_treatment(treatment: String, minimum_rank: int, denial: String) -> void:
+    if mission_stage != "scene" or not _at_scene():
+        _notice("يجب الوصول إلى المصاب أولاً.")
+        return
+    if RANKS.find(current_rank) + 1 < minimum_rank:
+        _notice(denial)
+        return
+    if not bool(active_call.get("online", false)) or int(active_call.get("id", 0)) <= 0:
+        _notice("هذا الإجراء يتطلب بلاغاً معتمداً واتصالاً بالخادم لحماية المخزون وحالة المصاب.")
+        return
+    if treatment_request_pending:
+        _notice("انتظر اعتماد الإجراء الطبي السابق.")
+        return
+    var treatment_error: Error = ApiClient.treat_rp_emergency_patient(int(active_call.get("id", 0)), treatment)
+    if treatment_error != OK:
+        _notice("تعذر إرسال الإجراء الطبي: %s" % error_string(treatment_error))
+        return
+    treatment_request_pending = true
+    _notice("أُرسل طلب الإجراء. سيتحقق الخادم من حالة المصاب والرتبة وكيس الدم/حقيبة العلاج قبل الاستهلاك.")
 
 func _load_patient() -> void:
     if mission_stage != "scene" or not _at_scene(): _notice("اقترب من المصاب وأكمل التقييم قبل التحميل."); return
