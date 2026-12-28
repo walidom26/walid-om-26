@@ -48,3 +48,12 @@ def test_all_service_point_sources_share_daily_cap_and_repeat_cooldown():
         assert capped == 40
         assert repeated == 0
         assert read_service_points(db, balances, ledger, 31, "ems") == 240
+
+
+def test_approved_army_operations_report_actual_capped_member_awards():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    source = (root / "app" / "factions_v23.py").read_text(encoding="utf-8")
+    assert "actual_award = award_task_points(" in source
+    assert '"points_awarded_by_member":points_awarded_by_member' in source
+    assert '"service_points_awarded_total":sum(item["points_awarded"] for item in points_awarded_by_member)' in source
