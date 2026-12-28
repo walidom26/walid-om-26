@@ -4660,6 +4660,24 @@ def set_owned_vehicle_lock(vehicle_id:int,data:VehicleLockIn,account:Account=Dep
             raise HTTPException(403,"Only the legal owner or current delegated driver can change the vehicle lock")
     row.locked=data.locked; db.commit(); return {"success":True,"locked":row.locked}
 
+def assert_vehicle_maintenance_available(db:Session,row:OwnedVehicle,now:int,allow_active_lease:bool=False):
+    impound=db.scalar(select(VehicleImpound).where(
+        VehicleImpound.vehicle_id==row.id,VehicleImpound.released==False))
+    auction=db.scalar(select(AuctionListing).where(
+        AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(row.id),
+        AuctionListing.status=="open"))
+    listing=db.scalar(select(UsedVehicleListing).where(
+        UsedVehicleListing.vehicle_id==row.id,UsedVehicleListing.status=="open",
+        UsedVehicleListing.expires_at>now))
+    pending=db.scalar(select(VehicleSaleOffer).where(
+        VehicleSaleOffer.vehicle_id==row.id,VehicleSaleOffer.status=="pending",
+        VehicleSaleOffer.expires_at>now))
+    if impound or auction or listing or pending:
+        raise HTTPException(409,"Vehicle maintenance is unavailable while the vehicle is impounded, auction-listed or reserved for sale")
+    if not allow_active_lease and (row.lease_token or row.lease_until>now):
+        raise HTTPException(409,"End the active driving lease before vehicle maintenance")
+
+
 @app.patch("/vehicles/{vehicle_id}/customize")
 def customize_owned_vehicle(vehicle_id:int,data:VehicleCustomizeIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     request = begin_vehicle_action_request(db, vehicle_id, account.id, data.request_id, "customize",
@@ -4668,6 +4686,8 @@ def customize_owned_vehicle(vehicle_id:int,data:VehicleCustomizeIn,account:Accou
         return request
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
+    now=int(time.time())
+    assert_vehicle_maintenance_available(db,row,now)
     if not row.stored: raise HTTPException(409,"Store the vehicle before customization")
     if not any([data.color,data.wheel_style,data.plate,data.extras is not None]): raise HTTPException(400,"No customization selected")
     extras_allowed={"spoiler","roof_rack","bullbar","lightbar","siren","taxi_sign","tow_hook"}
@@ -4697,6 +4717,8 @@ def upgrade_owned_vehicle(vehicle_id:int,data:VehicleUpgradeIn,account:Account=D
         return request
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
+    now=int(time.time())
+    assert_vehicle_maintenance_available(db,row,now)
     if not row.stored: raise HTTPException(409,"Store the vehicle before upgrading")
     fields={"engine":"engine_level","brakes":"brakes_level","suspension":"suspension_level","performance":"performance_level"}
     field=fields[data.upgrade]; level=int(getattr(row,field))
@@ -4719,9 +4741,9 @@ def vehicle_insurance(vehicle_id:int,data:VehicleInsuranceIn,account:Account=Dep
         return request
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
-    active_auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(row.id),AuctionListing.status=="open"))
-    if active_auction: raise HTTPException(409,"Cancel or settle the active vehicle auction before insurance service")
-    profile=db.scalar(select(Profile).where(Profile.account_id==account.id).with_for_update()); now=int(time.time())
+    now=int(time.time())
+    assert_vehicle_maintenance_available(db,row,now,allow_active_lease=(data.action=="claim"))
+    profile=db.scalar(select(Profile).where(Profile.account_id==account.id).with_for_update())
     if data.action=="renew":
         cost=1500
         if not row.stored: raise HTTPException(409,"Store the vehicle before renewing insurance")
