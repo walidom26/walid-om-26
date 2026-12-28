@@ -166,10 +166,21 @@ func _belongs_to_dealership(item: Dictionary) -> bool:
 func _render_catalog() -> void:
     for child in _list.get_children():
         child.queue_free()
-    var count := 0
+    var visible_items: Array = []
     for item in _catalog:
-        if not item is Dictionary or not _belongs_to_dealership(item):
-            continue
+        if item is Dictionary and _belongs_to_dealership(item):
+            visible_items.append(item)
+    # Each showroom opens with affordable stock first; premium models remain
+    # visible below, with stable name ordering for equal prices.
+    visible_items.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+        var price_a := int(a.get("price", 0))
+        var price_b := int(b.get("price", 0))
+        if price_a == price_b:
+            return str(a.get("name", "")) < str(b.get("name", ""))
+        return price_a < price_b
+    )
+    var count := 0
+    for item in visible_items:
         count += 1
         var card := PanelContainer.new()
         _list.add_child(card)
@@ -197,8 +208,24 @@ func _render_catalog() -> void:
         content.add_child(category)
 
         var specs := Label.new()
-        specs.text = "السرعة القصوى: %s | التسارع: %s" % [str(item.get("max_speed", "—")), str(item.get("acceleration", "—"))]
+        specs.text = "السرعة القصوى: %s كم/س | 0–100: %s ث" % [
+            str(item.get("top_speed_kmh", round(float(item.get("max_speed", 0.0)) * 3.6))),
+            str(item.get("zero_to_100_s", "—"))
+        ]
         content.add_child(specs)
+        var drivetrain := Label.new()
+        var powertrain_text := str(item.get("powertrain", ""))
+        var drive_text := str(item.get("drivetrain", ""))
+        var efficiency_text := ""
+        if item.has("fuel_consumption_l_100km"):
+            efficiency_text = " | استهلاك: %s لتر/100كم" % str(item.get("fuel_consumption_l_100km"))
+        elif item.has("energy_consumption_kwh_100km"):
+            efficiency_text = " | طاقة: %s ك.و.س/100كم | مدى: %s كم" % [
+                str(item.get("energy_consumption_kwh_100km")), str(item.get("range_km", "—"))
+            ]
+        drivetrain.text = "%s | %s%s" % [powertrain_text, drive_text, efficiency_text]
+        drivetrain.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+        content.add_child(drivetrain)
 
         var price := Label.new()
         var cost := int(item.get("price", 0))
