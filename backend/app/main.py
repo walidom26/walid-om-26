@@ -3230,6 +3230,10 @@ WARDROBE_CATALOG = {
     "stocky": ("شخصية قوية البنية", "body_type", 1800, "rare"),
     "athletic": ("شخصية رياضية", "body_type", 0, "legendary"),
     "curvy": ("شخصية مميزة", "body_type", 0, "elite"),
+    "adult": ("هيئة بالغة", "age_group", 0, "starter"),
+    "young": ("هيئة شابة", "age_group", 1200, "rare"),
+    "mature": ("هيئة ناضجة", "age_group", 1600, "rare"),
+    "senior": ("هيئة متقدمة", "age_group", 0, "elite"),
 }
 WARDROBE_GOLD_CATALOG = {
     "urban_jacket_04": {"gold": 12, "rarity": "legendary"},
@@ -3237,8 +3241,9 @@ WARDROBE_GOLD_CATALOG = {
     "sneakers_black_01": {"gold": 8, "rarity": "elite"},
     "athletic": {"gold": 15, "rarity": "legendary"},
     "curvy": {"gold": 20, "rarity": "elite"},
+    "senior": {"gold": 10, "rarity": "elite"},
 }
-WARDROBE_STARTER_ITEMS = ("shirt", "denim", "sneakers", "average")
+WARDROBE_STARTER_ITEMS = ("shirt", "denim", "sneakers", "average", "adult")
 WARDROBE_ASSET_BINDINGS = {
     "street_jacket": {"asset": "jacket", "visual_type": "mesh"},
     "shirt": {"asset": "shirt", "visual_type": "mesh"},
@@ -3262,6 +3267,10 @@ WARDROBE_ASSET_BINDINGS = {
     "stocky": {"asset": "character_body", "visual_type": "body_morphology"},
     "athletic": {"asset": "character_body", "visual_type": "body_morphology"},
     "curvy": {"asset": "character_body", "visual_type": "body_morphology"},
+    "adult": {"asset": "character_body", "visual_type": "body_morphology"},
+    "young": {"asset": "character_body", "visual_type": "body_morphology"},
+    "mature": {"asset": "character_body", "visual_type": "body_morphology"},
+    "senior": {"asset": "character_body", "visual_type": "body_morphology"},
 }
 WARDROBE_STARTER_ITEMS = ("shirt", "denim", "sneakers")
 WARDROBE_MORPHOLOGY = {
@@ -4826,10 +4835,24 @@ def _ensure_starter_wardrobe(db: Session, account_id: int) -> None:
     owned = set(db.scalars(select(CharacterWardrobeItem.item_id).where(
         CharacterWardrobeItem.account_id == account_id
     )).all())
+    # Preserve appearance choices made by existing players before the shop tiers
+    # were introduced; only new accounts receive the single starter preset.
+    legacy_ids = set()
+    saved_appearance = db.get(CharacterAppearance, account_id)
+    if saved_appearance:
+        try:
+            saved_outfit = json.loads(saved_appearance.outfit_json or "{}")
+        except (TypeError, ValueError):
+            saved_outfit = {}
+        for slot in ("body_type", "age_group"):
+            legacy_id = str(saved_outfit.get(slot, ""))
+            if legacy_id in WARDROBE_CATALOG and WARDROBE_CATALOG[legacy_id][1] == slot:
+                legacy_ids.add(legacy_id)
     now = int(time.time())
-    for item_id in WARDROBE_STARTER_ITEMS:
+    for item_id in (*WARDROBE_STARTER_ITEMS, *sorted(legacy_ids)):
         if item_id not in owned:
-            db.add(CharacterWardrobeItem(account_id=account_id, item_id=item_id, acquired_at=now, source="starter"))
+            source = "starter" if item_id in WARDROBE_STARTER_ITEMS else "legacy"
+            db.add(CharacterWardrobeItem(account_id=account_id, item_id=item_id, acquired_at=now, source=source))
     db.flush()
 
 
@@ -5029,7 +5052,7 @@ def save_appearance(data:AppearanceIn,account:Account=Depends(current_account),d
         if slot in WARDROBE_MORPHOLOGY:
             if value not in WARDROBE_MORPHOLOGY[slot]:
                 raise HTTPException(400, f"Invalid {slot} selection")
-            if slot == "body_type" and value not in owned_ids:
+            if slot in ("body_type", "age_group") and value not in owned_ids:
                 raise HTTPException(403, f"Character style is not owned: {value}")
             continue
         catalog_item = WARDROBE_CATALOG.get(value)
