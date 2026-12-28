@@ -47,7 +47,8 @@ func _process(delta: float) -> void:
     if on_duty and not ApiClient.access_token.is_empty():
         _dispatch_poll_clock += delta
         var faction := str(GameCore.profile.get("faction", "")).to_lower()
-        if _dispatch_poll_clock >= 8.0 and not _dispatch_request_pending and faction in ["ems", "emergency medical services"]:
+        var public_rank := RANKS.find(current_rank)
+        if _dispatch_poll_clock >= 8.0 and not _dispatch_request_pending and faction in ["ems", "emergency medical services"] and public_rank >= 5:
             _dispatch_poll_clock = 0.0
             _dispatch_request_pending = ApiClient.fetch_rp_emergency_incidents("ems") == OK
 
@@ -209,6 +210,7 @@ func _toggle_duty() -> void:
     _save_data(); _refresh()
 
 func _accept_call() -> void:
+    if RANKS.find(current_rank) < 5: _notice("خدمة الاستجابة للطوارئ واستلام البلاغات تبدأ من الرتبة 5."); return
     if not on_duty: _notice("ابدأ المناوبة قبل استلام البلاغات."); return
     if active_call.is_empty(): _notice("لا توجد بلاغات مفتوحة."); return
     if bool(active_call.get("online",false)) and str(active_call.get("status","")) == "accepted":
@@ -263,6 +265,7 @@ func _at_scene() -> bool:
     return true
 
 func _first_aid() -> void:
+    if RANKS.find(current_rank) < 2: _notice("العلاج الأساسي يبدأ من الرتبة 2."); return
     if mission_stage != "scene" or not _at_scene(): _notice("يجب الوصول إلى المصاب وتقييمه أولاً."); return
     if bool(active_call.get("online",false)):
         if treatment_request_pending: _notice("انتظر تأكيد العلاج السابق من الخادم."); return
@@ -283,6 +286,7 @@ func _first_aid() -> void:
     _notice("استُخدمت إجراءات الإنعاش وإيقاف النزيف. جهّز النقل للمستشفى.")
 
 func _use_kit() -> void:
+    if RANKS.find(current_rank) < 2: _notice("استخدام حقيبة العلاج يبدأ من الرتبة 2."); return
     if mission_stage != "scene" or not _at_scene(): _notice("عدة الإسعاف تُستخدم بجانب المصاب فقط."); return
     if bool(active_call.get("online",false)):
         if treatment_request_pending: _notice("انتظر تأكيد العلاج السابق من الخادم."); return
@@ -301,10 +305,10 @@ func _use_kit() -> void:
     _refresh(); _notice("تم استهلاك حقيبة إسعاف واحدة: تضميد الجرح وتثبيت الإصابة وإعطاء الأكسجين.")
 
 func _stabilize_patient() -> void:
-    _request_ranked_field_treatment("stabilize", 4, "تثبيت المصاب يتطلب حقيبة علاج ورتبة ممرض أو أعلى.")
+    _request_ranked_field_treatment("stabilize", 5, "تثبيت المصاب يتطلب رتبة 4 أو أعلى وحقيبة علاج.")
 
 func _revive_patient() -> void:
-    _request_ranked_field_treatment("revive", 4, "الإنعاش يتطلب كيس دم ورتبة ممرض أو أعلى.")
+    _request_ranked_field_treatment("revive", 6, "الإنعاش المتقدم يتطلب رتبة 5 أو أعلى وكيس دم.")
 
 func _request_ranked_field_treatment(treatment: String, minimum_rank: int, denial: String) -> void:
     if mission_stage != "scene" or not _at_scene():
@@ -388,7 +392,7 @@ func _examine() -> void:
 
 func _treat_hospital() -> void:
     if not _at_hospital(): _notice("غرفة العمليات والعلاج داخل المستشفى فقط."); return
-    if current_rank not in ["طبيب","طبيب مختص","رئيس قسم","مدير طبي"]: _notice("هذه الخدمة تتطلب طبيباً مرخصاً أو أعلى."); return
+    if RANKS.find(current_rank) < 4: _notice("العلاج النهائي بالمستشفى يبدأ من الرتبة 4 الطبية أو أعلى."); return
     if ApiClient.access_token.is_empty():
         _notice("العلاج الطبي المعتمد يتطلب اتصالاً بالخادم؛ لا يمكن منح تعافٍ محلي غير موثق.")
         return
