@@ -389,3 +389,14 @@ def test_revoke_uses_valid_postgresql_lock_targets_for_each_query():
     assert '""" + fleet_lock_suffix' in section
     assert section.count('""" + row_lock_suffix') == 3
     assert '""" + lock_suffix' not in section
+
+
+def test_release_locks_active_driver_lease_before_booking_like_heartbeat():
+    source = (Path(__file__).resolve().parents[1] / "app/v82_gang_fleet_access.py").read_text(encoding="utf-8")
+    start = source.index("def v82_release(")
+    end = source.find("\n    @app.", start + 10)
+    section = source[start:end]
+    lease_lock = section.index('SELECT vehicle_id FROM v83_gang_driver_leases')
+    booking_lock = section.index('SELECT * FROM v82_gang_fleet_bookings', section.index('vehicle_lock'))
+    assert lease_lock < booking_lock
+    assert section.index("FROM owned_vehicles v") < lease_lock
