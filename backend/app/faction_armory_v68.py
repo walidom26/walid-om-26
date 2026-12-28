@@ -169,61 +169,6 @@ def register_v68_armory(app, deps):
                 "granted_supplies": granted_supplies, "cooling_down": skipped,
                 "inventory": snapshot(db, account.id, member.faction_id, member.rank)}
 
-    @app.post("/factions/armory/collect/{item_id}")
-    def faction_armory_collect_one(item_id: str, account=Depends(current_account), db=Depends(write_db_dep)):
-        member = membership_or_403(db, account.id)
-        now = int(time.time())
-        supply = next((x for x in SUPPLIES if x["id"] == item_id), None)
-        if supply is None:
-            weapon = next((x for x in WEAPONS if x["id"] == item_id), None)
-            if weapon is None or member.rank < weapon["rank"]:
-                raise HTTPException(404, "Equipment is not unlocked")
-            existing = db.scalar(select(FactionArmoryAsset).where(
-                FactionArmoryAsset.account_id == account.id,
-                FactionArmoryAsset.faction_id == member.faction_id,
-                FactionArmoryAsset.item_id == item_id
-            ).with_for_update())
-            if existing is not None:
-                raise HTTPException(409, "This faction weapon has already been issued")
-            db.add(FactionArmoryAsset(account_id=account.id, faction_id=member.faction_id,
-                item_id=item_id, asset_kind="weapon", quantity=1, issued_at=now))
-            db.add(ActionLog(account_id=account.id, faction_id=member.faction_id,
-                action_key="faction.armory.collect_one", details=item_id))
-            db.commit()
-            return {"success": True, "item_id": item_id, "inventory": snapshot(db, account.id, member.faction_id, member.rank)}
-        if member.rank < supply["rank"]:
-            raise HTTPException(403, "Equipment is not unlocked at your rank")
-        cooldown = db.scalar(select(FactionArmoryCooldown).where(
-            FactionArmoryCooldown.account_id == account.id,
-            FactionArmoryCooldown.faction_id == member.faction_id,
-            FactionArmoryCooldown.item_id == item_id
-        ).with_for_update())
-        if cooldown is not None and cooldown.ready_at > now:
-            raise HTTPException(429, "This equipment is still cooling down",
-                headers={"Retry-After": str(cooldown.ready_at - now)})
-        asset = db.scalar(select(FactionArmoryAsset).where(
-            FactionArmoryAsset.account_id == account.id,
-            FactionArmoryAsset.faction_id == member.faction_id,
-            FactionArmoryAsset.item_id == item_id
-        ).with_for_update())
-        if asset is None:
-            asset = FactionArmoryAsset(account_id=account.id, faction_id=member.faction_id,
-                item_id=item_id, asset_kind=supply["kind"], quantity=0,
-                armor_percent=supply.get("armor_percent", 0), issued_at=now)
-            db.add(asset)
-        asset.quantity += supply["qty"]
-        asset.issued_at = now
-        if cooldown is None:
-            db.add(FactionArmoryCooldown(account_id=account.id, faction_id=member.faction_id,
-                item_id=item_id, ready_at=now + supply["seconds"]))
-        else:
-            cooldown.ready_at = now + supply["seconds"]
-        db.add(ActionLog(account_id=account.id, faction_id=member.faction_id,
-            action_key="faction.armory.collect_one", details=item_id))
-        db.commit()
-        return {"success": True, "item_id": item_id, "quantity_added": supply["qty"],
-            "inventory": snapshot(db, account.id, member.faction_id, member.rank)}
-
     return {"FactionArmoryAsset": FactionArmoryAsset,
             "FactionArmoryCooldown": FactionArmoryCooldown,
             "revoke_faction_assets": revoke_faction_assets}
