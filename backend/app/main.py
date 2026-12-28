@@ -2719,14 +2719,17 @@ def vehicle_showrooms():
         for key, value in VEHICLE_CATALOG.items()
         if value.get("price", 0) > 0 and not value.get("faction")
     ]
-    # Keep each advertised dealership separate. In particular, sports and
-    # legendary vehicles must never silently fall into the standard showroom.
+    # Match the six physical dealership venues in the Godot world.
+    # Player-to-player used vehicles stay in the separate used-vehicle market.
+    # Heavy/commercial stock must not be mixed into the standard civilian showroom.
+    commercial_categories = {"truck", "bus", "delivery", "commercial", "heavy"}
     groups = {
-        "standard": [v for v in civilian if v["category"] not in {"luxury", "sports", "motorcycle", "legendary"}],
+        "standard": [v for v in civilian if v["category"] not in {"luxury", "sports", "motorcycle", "legendary"} | commercial_categories],
         "luxury": [v for v in civilian if v["category"] == "luxury"],
-        "sports": [v for v in civilian if v["category"] == "sports"],
         "motorcycles": [v for v in civilian if v["category"] == "motorcycle"],
+        "sports": [v for v in civilian if v["category"] == "sports"],
         "legendary": [v for v in civilian if v["category"] == "legendary"],
+        "commercial": [v for v in civilian if v["category"] in commercial_categories],
     }
     return [
         {"id": showroom_id, "vehicles": vehicles}
