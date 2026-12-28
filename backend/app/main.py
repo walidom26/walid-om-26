@@ -4900,7 +4900,7 @@ def buy_used_vehicle_listing(listing_id:int,account:Account=Depends(current_acco
         raise HTTPException(400,"Cannot buy your own vehicle listing")
     seller_account=db.get(Account,listing.seller_id)
     if not seller_account or seller_account.server_id!=account.server_id:
-        raise HTTPException(404,"Listing is not available on this server")
+        raise HTTPException(404,"Used-car listings are limited to the same server")
     vehicle=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==listing.vehicle_id).with_for_update())
     if not vehicle or vehicle.owner_account_id!=listing.seller_id or not vehicle.stored:
         raise HTTPException(409,"Vehicle ownership or storage changed")
