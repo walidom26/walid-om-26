@@ -190,9 +190,12 @@ func _rebuild_actions() -> void:
     _column.add_child(grid)
     for item in ACTIONS[faction]:
         var min_rank := int(item[3])
+        var action_key := str(item[2])
         if rank < min_rank:
             continue
-        var action_key := str(item[2])
+        # Blood-bag sales are a starter EMS responsibility (public ranks 0–1 only).
+        if action_key == "medical_sell_blood" and rank > 1:
+            continue
         var button := Button.new()
         button.text = str(item[0]) + "\n" + str(item[1])
         button.alignment = HORIZONTAL_ALIGNMENT_CENTER
