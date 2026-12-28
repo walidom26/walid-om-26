@@ -50,6 +50,7 @@ const ACTIONS := {
         ["🚨", "بلاغات الإسعاف", "dispatch", 2],
         ["▰", "بيع الدواء", "medical_sell_medicine", 0],
         ["▥", "بيع الحبوب", "medical_sell_pills", 0],
+        ["🩸", "عرض كيس دم", "medical_sell_blood", 0],
         ["♟＋", "دعوة للفصيل الطبي", "invite_faction", 11]
     ]
 }
