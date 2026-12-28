@@ -2,7 +2,7 @@
   "schema": "wise-city-vehicle-assets-v1",
   "coordinate_system": "X width, Y up, front=-Z; metres",
   "license_policy": "Original WISE CITY RP assets plus attributed CC BY 4.0 assets and pinned CC0 1.0 public-domain assets; every external asset retains its source license path.",
-  "count": 39,
+  "count": 41,
   "vehicles": [
     {
       "id": "compact_sedan",
@@ -848,6 +848,40 @@
       "path": "res://assets/models/user_pack/police_vehicles/دراجة نارية الشرطة (من رتبه 5 لفوق)/police-motorcycle.glb",
       "source_license": "res://assets/models/user_pack/police_vehicles/دراجة نارية الشرطة (من رتبه 5 لفوق)/رخصة",
       "license": "Police Motorcycle by vinish.dev; CC BY 4.0."
+    },
+    {
+      "id": "pocket_rocket_hatch",
+      "label_ar": "رياضية — WISE Pulse GT",
+      "class": "sports",
+      "faction": null,
+      "price": 165000,
+      "seats": 5,
+      "max_speed": 59,
+      "top_speed_kmh": 212,
+      "zero_to_100_s": 6.5,
+      "drivetrain": "FWD",
+      "powertrain": "2.0L Turbo",
+      "fuel_consumption_l_100km": 7.9,
+      "path": "res://assets/models/user_pack/vehicles/سيارات 5/pocket-rocket-hatch.glb",
+      "source_license": "res://assets/models/user_pack/vehicles/سيارات 5/رخصة",
+      "license": "Pocket Rocket Hatch by vinish.dev; CC BY 4.0."
+    },
+    {
+      "id": "compact_crossover",
+      "label_ar": "دفع رباعي — WISE Vista Cross",
+      "class": "suv",
+      "faction": null,
+      "price": 108000,
+      "seats": 5,
+      "max_speed": 50,
+      "top_speed_kmh": 180,
+      "zero_to_100_s": 8.6,
+      "drivetrain": "AWD",
+      "powertrain": "1.8L Turbo",
+      "fuel_consumption_l_100km": 7.4,
+      "path": "res://assets/models/user_pack/vehicles/سيارات 6/compact-crossover.glb",
+      "source_license": "res://assets/models/user_pack/vehicles/سيارات 6/رخصة",
+      "license": "Compact Crossover by vinish.dev; CC BY 4.0."
     }
   ],
   "economy_note_ar": "الأسعار بالدولار الافتراضي داخل اللعبة، مرتبة حسب فئة المعرض ومستوى الأداء؛ لا تمثل أسعاراً حقيقية."
