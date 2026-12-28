@@ -240,7 +240,7 @@ func _render_catalog() -> void:
         var price := Label.new()
         var cost := int(item.get("price", 0))
         var gold_cost := int(item.get("gold_price", 0))
-        price.text = ("السعر: %s ذهب 🪙" % _format_money(gold_cost)) if gold_cost > 0 and cost <= 0 else ("السعر: %s$" % _format_money(cost) if cost > 0 else "غير متاحة للبيع المدني")
+        price.text = ("السعر: %s ذهب 🪙" % _format_money(gold_cost)) if gold_cost > 0 and cost <= 0 else ("السعر: %s WSC" % _format_money(cost) if cost > 0 else "غير متاحة للبيع المدني")
         content.add_child(price)
 
         var buy := Button.new()
