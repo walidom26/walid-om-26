@@ -110,3 +110,15 @@ def test_vehicle_action_client_clears_successful_upgrade_and_insurance_request_i
     client = (ROOT / "scripts" / "systems" / "api_client.gd").read_text(encoding="utf-8")
     assert '"vehicle_upgrade", "vehicle_insurance"' in client
     assert 'if success and _pending_operation in ["vehicle_service", "vehicle_spawn", "vehicle_state", "vehicle_damage", "vehicle_store", "vehicle_upgrade", "vehicle_insurance"]:' in client
+
+
+def test_vehicle_customization_is_idempotent_and_keeps_patch_method():
+    source = source_for("customize_owned_vehicle")
+    assert "Depends(serialized_write_db_dep)" in source
+    assert 'begin_vehicle_action_request(db, vehicle_id, account.id, data.request_id, "customize"' in source
+    assert source.count("finish_vehicle_action_request(") == 1
+    assert source.index("finish_vehicle_action_request(") < source.index("db.commit()")
+    client = (ROOT / "scripts" / "systems" / "api_client.gd").read_text(encoding="utf-8")
+    assert 'func _send_vehicle_action_request(operation: String, route: String, payload: Dictionary, method: int = HTTPClient.METHOD_POST)' in client
+    assert 'return _send_vehicle_action_request("vehicle_custom", "/vehicles/%d/customize" % vehicle_id, options, HTTPClient.METHOD_PATCH)' in client
+    assert '"vehicle_custom"]:' in client
