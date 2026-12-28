@@ -144,6 +144,7 @@ class UsedVehicleListing(Base):
     price: Mapped[int] = mapped_column(Integer)
     status: Mapped[str] = mapped_column(String(16), default="open", index=True)
     expires_at: Mapped[int] = mapped_column(Integer, index=True)
+    buyer_id: Mapped[Optional[int]] = mapped_column(ForeignKey("accounts.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
 class FactionVehicleLease(Base):
@@ -556,6 +557,10 @@ class VehicleImpound(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
 Base.metadata.create_all(engine)
+with engine.begin() as _used_market_conn:
+    _used_market_columns = {column["name"] for column in inspect(_used_market_conn).get_columns("used_vehicle_listings")}
+    if "buyer_id" not in _used_market_columns:
+        _used_market_conn.execute(text("ALTER TABLE used_vehicle_listings ADD COLUMN buyer_id INTEGER REFERENCES accounts(id)"))
 with engine.begin() as _vehicle_req_conn:
     _vehicle_req_conn.execute(text("""CREATE TABLE IF NOT EXISTS vehicle_action_requests (
         vehicle_id INTEGER NOT NULL, actor_id INTEGER NOT NULL, request_id VARCHAR(64) NOT NULL,
@@ -4899,9 +4904,7 @@ def buy_used_vehicle_listing(listing_id:int,account:Account=Depends(current_acco
         VehicleSaleOffer.status=="pending",VehicleSaleOffer.expires_at>now))
     if impound or auction or pending:
         raise HTTPException(409,"Vehicle is impounded, auction-listed or has a pending private sale")
-    buyer,seller=(db.scalars(select(Profile).where(Profile.account_id.in_([account.id,listing.seller_id]))
-        .order_by(Profile.account_id.asc()).with_for_update()).all())
-    wallets={int(row.account_id):row for row in buyer}
+    wallets=_lock_auction_profiles(db,[account.id,listing.seller_id])
     buyer_profile=wallets.get(account.id)
     seller_profile=wallets.get(listing.seller_id)
     if not buyer_profile or not seller_profile or buyer_profile.bank<listing.price:
@@ -4945,7 +4948,13 @@ def my_vehicle_sale_offers(account:Account=Depends(current_account),db:Session=D
 def confirm_vehicle_sale_offer(offer_id:int,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     offer=db.scalar(select(VehicleSaleOffer).where(VehicleSaleOffer.id==offer_id).with_for_update())
     now=int(time.time())
-    if not offer or offer.status!="pending" or offer.expires_at<=now: raise HTTPException(404,"Pending sale offer not found")
+    if not offer:
+        raise HTTPException(404,"Sale offer not found")
+    if offer.status=="completed" and account.id in (offer.seller_id,offer.buyer_id):
+        return {"success":True,"offer_id":offer.id,"status":"completed",
+            "seller_confirmed":True,"buyer_confirmed":True,"owner_account_id":offer.buyer_id,"duplicate":True}
+    if offer.status!="pending" or offer.expires_at<=now:
+        raise HTTPException(404,"Pending sale offer not found")
     if account.id==offer.seller_id: offer.seller_confirmed=True
     elif account.id==offer.buyer_id: offer.buyer_confirmed=True
     else: raise HTTPException(403,"Only the named seller and buyer can confirm")
@@ -4958,6 +4967,15 @@ def confirm_vehicle_sale_offer(offer_id:int,account:Account=Depends(current_acco
         seller=db.scalar(select(Profile).where(Profile.account_id==offer.seller_id).with_for_update())
         buyer=db.scalar(select(Profile).where(Profile.account_id==offer.buyer_id).with_for_update())
         if not vehicle or vehicle.owner_account_id!=offer.seller_id or not vehicle.stored: raise HTTPException(409,"Vehicle ownership or storage changed")
+        impound=db.scalar(select(VehicleImpound).where(VehicleImpound.vehicle_id==vehicle.id,VehicleImpound.released==False))
+        auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(vehicle.id),AuctionListing.status=="open"))
+        market_listing=db.scalar(select(UsedVehicleListing).where(UsedVehicleListing.vehicle_id==vehicle.id,
+            UsedVehicleListing.status=="open",UsedVehicleListing.expires_at>now))
+        if impound or auction or market_listing:
+            raise HTTPException(409,"Vehicle became impounded or listed elsewhere before sale completion")
+        wallets=_lock_auction_profiles(db,[offer.seller_id,offer.buyer_id])
+        seller=wallets.get(offer.seller_id)
+        buyer=wallets.get(offer.buyer_id)
         if not seller or not buyer or buyer.bank<offer.price: raise HTTPException(400,"Buyer has insufficient bank balance")
         vehicle.owner_account_id=offer.buyer_id; vehicle.stored=True; vehicle.locked=True; vehicle.lease_token=None; vehicle.lease_until=0
         buyer.bank-=offer.price; seller.bank+=offer.price; offer.status="completed"
