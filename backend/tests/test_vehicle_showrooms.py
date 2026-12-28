@@ -62,7 +62,7 @@ def test_showrooms_contain_only_civilian_purchasable_vehicles():
         or value.get("category") in {"taxi", "truck", "bus", "delivery", "commercial", "heavy"}
     }
     assert not (set(actual_ids) & forbidden)
-    assert "hypercar" in showrooms["legendary"]
+    assert "hypercar" in {v["id"] for v in showrooms["legendary"]}
     assert "spectral_gt_rs" in {v["id"] for v in showrooms["legendary"]}
     assert showrooms["elite_royal"] == []
 
