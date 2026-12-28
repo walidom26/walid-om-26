@@ -44,19 +44,24 @@ def register_v79_gang_treasury(app, engine, current_account, db_dep, write_db_de
     def one(db, sql, **params):
         return db.execute(text(sql), params).mappings().first()
 
-    def member(db, account_id):
-        row = one(db, """SELECT g.id AS gang_id,g.name,m.rank,m.account_id,
+    def member(db, account_id, lock=False):
+        # SQLite writers are serialized by write_db_dep (BEGIN IMMEDIATE).
+        # PostgreSQL additionally locks membership + gang leadership rows so
+        # a concurrent rank/leadership transfer cannot race a treasury decision.
+        lock_clause = " FOR UPDATE OF m,g" if lock and engine.dialect.name == "postgresql" else ""
+        row = one(db, f"""SELECT g.id AS gang_id,g.name,m.rank,m.account_id,
             m.membership_generation,member_account.server_id AS server_id
             FROM v24_gang_members m
             JOIN v24_gangs g ON g.id=m.gang_id
             JOIN accounts member_account ON member_account.id=m.account_id
             JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
             WHERE m.account_id=:a AND m.active=1
-              AND member_account.server_id=gang_owner.server_id""", a=account_id)
+              AND member_account.server_id=gang_owner.server_id{lock_clause}""", a=account_id)
         if not row:
             raise HTTPException(403, "Active gang membership required")
-        assigned = one(db, """SELECT rank_key FROM v73_gang_rank_assignments
-            WHERE account_id=:a AND gang_id=:g""", a=account_id, g=row["gang_id"])
+        assigned = one(db, f"""SELECT rank_key FROM v73_gang_rank_assignments
+            WHERE account_id=:a AND gang_id=:g{(" FOR UPDATE" if lock and engine.dialect.name == "postgresql" else "")}""",
+            a=account_id, g=row["gang_id"])
         result = dict(row)
         result["rank"] = assigned["rank_key"] if assigned else {
             "officer": "captain", "member": "recruit"
@@ -70,7 +75,7 @@ def register_v79_gang_treasury(app, engine, current_account, db_dep, write_db_de
     @app.post("/v79/gangs/treasury/requests")
     def v79_create_treasury_request(data: TreasuryRequestIn,
             account=Depends(current_account), db=Depends(write_db_dep)):
-        gang = member(db, account.id)
+        gang = member(db, account.id, lock=True)
         reason = data.reason.strip()
         if len(reason) < 8:
             raise HTTPException(422, "Withdrawal reason must contain at least 8 non-space characters")
@@ -131,7 +136,7 @@ def register_v79_gang_treasury(app, engine, current_account, db_dep, write_db_de
     @app.post("/v79/gangs/treasury/approve")
     def v79_approve_treasury_request(data: TreasuryDecisionIn,
             account=Depends(current_account), db=Depends(write_db_dep)):
-        gang = member(db, account.id)
+        gang = member(db, account.id, lock=True)
         approver(gang)
         request = one(db, """SELECT * FROM v79_gang_treasury_requests
             WHERE id=:id AND gang_id=:gang""", id=data.request_id, gang=gang["gang_id"])
@@ -202,7 +207,7 @@ def register_v79_gang_treasury(app, engine, current_account, db_dep, write_db_de
     @app.post("/v79/gangs/treasury/reject")
     def v79_reject_treasury_request(data: TreasuryDecisionIn,
             account=Depends(current_account), db=Depends(write_db_dep)):
-        gang = member(db, account.id)
+        gang = member(db, account.id, lock=True)
         approver(gang)
         request = one(db, """SELECT * FROM v79_gang_treasury_requests
             WHERE id=:id AND gang_id=:gang""", id=data.request_id, gang=gang["gang_id"])
@@ -227,7 +232,7 @@ def register_v79_gang_treasury(app, engine, current_account, db_dep, write_db_de
     @app.post("/v79/gangs/treasury/cancel")
     def v79_cancel_treasury_request(data: TreasuryDecisionIn,
             account=Depends(current_account), db=Depends(write_db_dep)):
-        gang = member(db, account.id)
+        gang = member(db, account.id, lock=True)
         changed = db.execute(text("""UPDATE v79_gang_treasury_requests
             SET status='cancelled',decided_by=:actor,decided_at=:now
             WHERE id=:id AND gang_id=:gang AND requester_id=:actor AND status='pending'"""),
