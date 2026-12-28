@@ -5,19 +5,21 @@ import time
 from datetime import datetime, timezone
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 
 
 class TreasuryRequestIn(BaseModel):
     amount: int = Field(gt=0, le=1_000_000)
     reason: str = Field(min_length=8, max_length=180)
+    request_key: str | None = Field(default=None, min_length=32, max_length=64)
 
 
 class TreasuryDecisionIn(BaseModel):
     request_id: int = Field(gt=0)
 
 
-def register_v79_gang_treasury(app, engine, current_account, db_dep):
+def register_v79_gang_treasury(app, engine, current_account, db_dep, write_db_dep=None):
+    write_db_dep = write_db_dep or db_dep
     id_column = "BIGSERIAL PRIMARY KEY" if engine.dialect.name == "postgresql" else "INTEGER PRIMARY KEY AUTOINCREMENT"
     with engine.begin() as conn:
         conn.execute(text(f"""CREATE TABLE IF NOT EXISTS v79_gang_treasury_requests (
@@ -27,18 +29,39 @@ def register_v79_gang_treasury(app, engine, current_account, db_dep):
             decided_by INTEGER, created_at INTEGER NOT NULL, decided_at INTEGER)"""))
         conn.execute(text("""CREATE INDEX IF NOT EXISTS ix_v79_treasury_gang_status
             ON v79_gang_treasury_requests(gang_id,status,created_at)"""))
+        columns = {column["name"] for column in inspect(conn).get_columns("v79_gang_treasury_requests")}
+        if "requester_membership_generation" not in columns:
+            conn.execute(text("""ALTER TABLE v79_gang_treasury_requests
+                ADD COLUMN requester_membership_generation INTEGER NOT NULL DEFAULT 0"""))
+        if "request_key" not in columns:
+            conn.execute(text("""ALTER TABLE v79_gang_treasury_requests
+                ADD COLUMN request_key VARCHAR(64)"""))
+        conn.execute(text("""CREATE UNIQUE INDEX IF NOT EXISTS
+            ux_v79_treasury_requester_key
+            ON v79_gang_treasury_requests(requester_id,request_key)
+            WHERE request_key IS NOT NULL"""))
 
     def one(db, sql, **params):
         return db.execute(text(sql), params).mappings().first()
 
-    def member(db, account_id):
-        row = one(db, """SELECT g.id AS gang_id,g.name,m.rank,m.account_id
-            FROM v24_gang_members m JOIN v24_gangs g ON g.id=m.gang_id
-            WHERE m.account_id=:a AND m.active=1""", a=account_id)
+    def member(db, account_id, lock=False):
+        # SQLite writers are serialized by write_db_dep (BEGIN IMMEDIATE).
+        # PostgreSQL additionally locks membership + gang leadership rows so
+        # a concurrent rank/leadership transfer cannot race a treasury decision.
+        lock_clause = " FOR UPDATE OF m,g" if lock and engine.dialect.name == "postgresql" else ""
+        row = one(db, f"""SELECT g.id AS gang_id,g.name,m.rank,m.account_id,
+            m.membership_generation,member_account.server_id AS server_id
+            FROM v24_gang_members m
+            JOIN v24_gangs g ON g.id=m.gang_id
+            JOIN accounts member_account ON member_account.id=m.account_id
+            JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
+            WHERE m.account_id=:a AND m.active=1
+              AND member_account.server_id=gang_owner.server_id{lock_clause}""", a=account_id)
         if not row:
             raise HTTPException(403, "Active gang membership required")
-        assigned = one(db, """SELECT rank_key FROM v73_gang_rank_assignments
-            WHERE account_id=:a AND gang_id=:g""", a=account_id, g=row["gang_id"])
+        assigned = one(db, f"""SELECT rank_key FROM v73_gang_rank_assignments
+            WHERE account_id=:a AND gang_id=:g{(" FOR UPDATE" if lock and engine.dialect.name == "postgresql" else "")}""",
+            a=account_id, g=row["gang_id"])
         result = dict(row)
         result["rank"] = assigned["rank_key"] if assigned else {
             "officer": "captain", "member": "recruit"
@@ -51,20 +74,49 @@ def register_v79_gang_treasury(app, engine, current_account, db_dep):
 
     @app.post("/v79/gangs/treasury/requests")
     def v79_create_treasury_request(data: TreasuryRequestIn,
-            account=Depends(current_account), db=Depends(db_dep)):
-        gang = member(db, account.id)
+            account=Depends(current_account), db=Depends(write_db_dep)):
+        gang = member(db, account.id, lock=True)
         reason = data.reason.strip()
         if len(reason) < 8:
             raise HTTPException(422, "Withdrawal reason must contain at least 8 non-space characters")
+        request_key = (data.request_key or "").strip().lower()
+        if request_key and (len(request_key) not in (32, 64) or
+                any(ch not in "0123456789abcdef" for ch in request_key)):
+            raise HTTPException(422, "Invalid treasury request_key")
         now = int(time.time())
-        created = db.execute(text("""INSERT INTO v79_gang_treasury_requests
-            (gang_id,requester_id,amount,reason,status,created_at)
-            VALUES(:gang,:actor,:amount,:reason,'pending',:now) RETURNING id"""),
-            {"gang": gang["gang_id"], "actor": account.id,
-             "amount": data.amount, "reason": reason, "now": now}).scalar_one()
+        if request_key:
+            created = db.execute(text("""INSERT INTO v79_gang_treasury_requests
+                (gang_id,requester_id,requester_membership_generation,amount,reason,status,created_at,request_key)
+                VALUES(:gang,:actor,:generation,:amount,:reason,'pending',:now,:key)
+                ON CONFLICT(requester_id,request_key) WHERE request_key IS NOT NULL DO NOTHING RETURNING id"""),
+                {"gang": gang["gang_id"], "actor": account.id,
+                 "generation": gang["membership_generation"],
+                 "amount": data.amount, "reason": reason, "now": now, "key": request_key}).scalar_one_or_none()
+            if created is None:
+                previous = one(db, """SELECT id,gang_id,amount,reason,status,
+                    requester_membership_generation
+                    FROM v79_gang_treasury_requests
+                    WHERE requester_id=:actor AND request_key=:key""",
+                    actor=account.id, key=request_key)
+                if (not previous or int(previous["gang_id"]) != int(gang["gang_id"]) or
+                        int(previous["requester_membership_generation"]) != int(gang["membership_generation"]) or
+                        int(previous["amount"]) != data.amount or previous["reason"] != reason):
+                    raise HTTPException(409, "Treasury request key was already used for a different request")
+                db.commit()
+                return {"success": True, "request_id": int(previous["id"]),
+                        "status": previous["status"], "amount": int(previous["amount"]),
+                        "reason": previous["reason"], "duplicate": True,
+                        "approval_policy": "leader_or_deputy_other_than_requester"}
+        else:
+            created = db.execute(text("""INSERT INTO v79_gang_treasury_requests
+                (gang_id,requester_id,requester_membership_generation,amount,reason,status,created_at)
+                VALUES(:gang,:actor,:generation,:amount,:reason,'pending',:now) RETURNING id"""),
+                {"gang": gang["gang_id"], "actor": account.id,
+                 "generation": gang["membership_generation"],
+                 "amount": data.amount, "reason": reason, "now": now}).scalar_one()
         db.commit()
         return {"success": True, "request_id": int(created), "status": "pending",
-                "amount": data.amount, "reason": reason,
+                "amount": data.amount, "reason": reason, "duplicate": False,
                 "approval_policy": "leader_or_deputy_other_than_requester"}
 
     @app.get("/v79/gangs/treasury/requests")
@@ -83,8 +135,8 @@ def register_v79_gang_treasury(app, engine, current_account, db_dep):
 
     @app.post("/v79/gangs/treasury/approve")
     def v79_approve_treasury_request(data: TreasuryDecisionIn,
-            account=Depends(current_account), db=Depends(db_dep)):
-        gang = member(db, account.id)
+            account=Depends(current_account), db=Depends(write_db_dep)):
+        gang = member(db, account.id, lock=True)
         approver(gang)
         request = one(db, """SELECT * FROM v79_gang_treasury_requests
             WHERE id=:id AND gang_id=:gang""", id=data.request_id, gang=gang["gang_id"])
@@ -92,6 +144,18 @@ def register_v79_gang_treasury(app, engine, current_account, db_dep):
             raise HTTPException(404, "Treasury request not found")
         if int(request["requester_id"]) == int(account.id):
             raise HTTPException(403, "A requester cannot approve their own withdrawal")
+        requester_membership = one(db, """SELECT m.membership_generation
+            FROM v24_gang_members m
+            JOIN accounts requester_account ON requester_account.id=m.account_id
+            JOIN v24_gangs g ON g.id=m.gang_id
+            JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
+            WHERE m.account_id=:requester AND m.gang_id=:gang AND m.active=1
+              AND requester_account.server_id=gang_owner.server_id""",
+            requester=int(request["requester_id"]), gang=gang["gang_id"])
+        if (not requester_membership or
+                int(requester_membership["membership_generation"]) !=
+                int(request["requester_membership_generation"])):
+            raise HTTPException(409, "Requester is no longer an eligible member; cancel and submit a new request")
         if request["status"] != "pending":
             raise HTTPException(409, "Treasury request is no longer pending")
         now = int(time.time())
@@ -142,8 +206,8 @@ def register_v79_gang_treasury(app, engine, current_account, db_dep):
 
     @app.post("/v79/gangs/treasury/reject")
     def v79_reject_treasury_request(data: TreasuryDecisionIn,
-            account=Depends(current_account), db=Depends(db_dep)):
-        gang = member(db, account.id)
+            account=Depends(current_account), db=Depends(write_db_dep)):
+        gang = member(db, account.id, lock=True)
         approver(gang)
         request = one(db, """SELECT * FROM v79_gang_treasury_requests
             WHERE id=:id AND gang_id=:gang""", id=data.request_id, gang=gang["gang_id"])
@@ -167,8 +231,8 @@ def register_v79_gang_treasury(app, engine, current_account, db_dep):
 
     @app.post("/v79/gangs/treasury/cancel")
     def v79_cancel_treasury_request(data: TreasuryDecisionIn,
-            account=Depends(current_account), db=Depends(db_dep)):
-        gang = member(db, account.id)
+            account=Depends(current_account), db=Depends(write_db_dep)):
+        gang = member(db, account.id, lock=True)
         changed = db.execute(text("""UPDATE v79_gang_treasury_requests
             SET status='cancelled',decided_by=:actor,decided_at=:now
             WHERE id=:id AND gang_id=:gang AND requester_id=:actor AND status='pending'"""),

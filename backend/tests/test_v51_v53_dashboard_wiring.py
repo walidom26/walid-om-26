@@ -30,6 +30,10 @@ def test_v52_daily_missions_are_exposed_in_social_dashboard():
     assert 'ApiClient.fetch_v52_daily_missions()' in social
     assert 'ApiClient.claim_v52_daily_mission("two_civilian_jobs")' in social
     assert 'operation.begins_with("v52_")' in social
+    assert "func _render_daily_missions(payload: Dictionary)" in social
+    assert "mission_claim_button.disabled = claimed or not completed" in social
+    assert 'if operation == "v52_daily_missions":' in social
+    assert 'elif operation == "v52_daily_mission_claim":' in social
     assert "func fetch_v52_daily_missions()" in api
     assert "func claim_v52_daily_mission(" in api
 

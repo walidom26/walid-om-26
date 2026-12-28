@@ -15,6 +15,7 @@ Replace unilateral gang-vault payouts with an auditable request-and-approval flo
 - The legacy V73 direct withdrawal endpoint now returns HTTP 410 and directs clients to V79.
 - Request IDs are scoped to the caller's gang; another gang cannot read or approve them.
 - A conditional pending-to-processing update prevents two concurrent approvals from paying twice.
+- Treasury write operations lock the current membership, gang leadership and assigned-rank rows on PostgreSQL; SQLite uses the serialized write transaction.
 - The treasury debit is conditional on sufficient balance.
 - A failed balance or profile update raises an error and rolls back the transaction.
 - The V73 gang ledger records the payout and the approver action.

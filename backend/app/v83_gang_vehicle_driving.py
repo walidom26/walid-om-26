@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import time
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -18,6 +19,7 @@ from sqlalchemy.exc import IntegrityError
 class DriverRevokeIn(BaseModel):
     vehicle_id: int = Field(gt=0)
     reason: str = Field(min_length=8, max_length=180)
+    request_id: str | None = Field(default=None, min_length=32, max_length=64)
 
 
 def _one(db, sql, **params):
@@ -209,7 +211,13 @@ def close_shared_vehicle_lease(db, row, booking_id: int, status: str, reason: st
         released_at=:now,release_reason=:reason WHERE id=:booking AND status='active_driving'"""),
         {"booking_status":"revoked" if status=="revoked" else ("expired" if status=="expired" else "released"),
          "now":now,"reason":reason[:180],"booking":booking_id})
-    if row is not None and not row.stored:
+    if row is not None:
+        # Persist cleanup even when callers pass a lightweight row projection
+        # rather than an ORM instance (active-driver expiry recovery).
+        db.execute(text("""UPDATE owned_vehicles SET stored=1,locked=1,
+            lease_token=NULL,lease_until=0,last_state_at=0 WHERE id=:vehicle"""),
+            {"vehicle": int(row.id)})
+        # Keep an ORM instance synchronized for callers that continue using it.
         row.stored = True
         row.locked = True
         row.lease_token = None
@@ -217,7 +225,8 @@ def close_shared_vehicle_lease(db, row, booking_id: int, status: str, reason: st
         row.last_state_at = 0
 
 
-def register_v83_gang_vehicle_driving(app, engine, current_account, db_dep):
+def register_v83_gang_vehicle_driving(app, engine, current_account, db_dep, write_db_dep=None):
+    write_db_dep = write_db_dep or db_dep
     id_column = "BIGSERIAL PRIMARY KEY" if engine.dialect.name == "postgresql" else "INTEGER PRIMARY KEY AUTOINCREMENT"
     with engine.begin() as conn:
         conn.execute(text(f"""CREATE TABLE IF NOT EXISTS v83_gang_driver_leases (
@@ -231,13 +240,55 @@ def register_v83_gang_vehicle_driving(app, engine, current_account, db_dep):
             ON v83_gang_driver_leases(vehicle_id) WHERE status='active'"""))
         conn.execute(text("""CREATE INDEX IF NOT EXISTS ix_v83_driver_account
             ON v83_gang_driver_leases(driver_id,status,expires_at)"""))
+        conn.execute(text("""CREATE INDEX IF NOT EXISTS ix_v83_gang_member_revocation
+            ON v83_gang_driver_leases(gang_id,driver_id,status,id)"""))
+        conn.execute(text("""CREATE TABLE IF NOT EXISTS v83_driver_revoke_requests (
+            actor_id INTEGER NOT NULL, request_id VARCHAR(64) NOT NULL,
+            payload_hash VARCHAR(64) NOT NULL, response_json TEXT,
+            created_at INTEGER NOT NULL, PRIMARY KEY(actor_id,request_id))"""))
+
+    def begin_revoke_request(db, actor_id, request_id, payload):
+        key = (request_id or "").strip().lower()
+        if not key:
+            return None
+        if len(key) not in (32,64) or any(ch not in "0123456789abcdef" for ch in key):
+            raise HTTPException(422, "Invalid revoke request_id")
+        canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+        inserted = db.execute(text("""INSERT INTO v83_driver_revoke_requests
+            (actor_id,request_id,payload_hash,created_at)
+            VALUES(:actor,:request,:digest,:now)
+            ON CONFLICT(actor_id,request_id) DO NOTHING RETURNING request_id"""),
+            {"actor":actor_id,"request":key,"digest":digest,"now":int(time.time())}).first()
+        if inserted:
+            return key
+        previous = _one(db, """SELECT payload_hash,response_json FROM v83_driver_revoke_requests
+            WHERE actor_id=:actor AND request_id=:request""",actor=actor_id,request=key)
+        if not previous or previous["payload_hash"] != digest:
+            raise HTTPException(409, "Revoke request_id was already used for different data")
+        if not previous["response_json"]:
+            raise HTTPException(409, "Revoke request is still processing; refresh and retry")
+        response = json.loads(previous["response_json"])
+        response["duplicate"] = True
+        return response
+
+    def finish_revoke_request(db, actor_id, request_id, response):
+        if request_id:
+            db.execute(text("""UPDATE v83_driver_revoke_requests SET response_json=:response
+                WHERE actor_id=:actor AND request_id=:request"""),
+                {"response":json.dumps(response,ensure_ascii=False,separators=(",",":")),
+                 "actor":actor_id,"request":request_id})
 
     @app.post("/v83/gangs/fleet/driver/revoke")
-    def v83_revoke_driver(data: DriverRevokeIn, account=Depends(current_account), db=Depends(db_dep)):
+    def v83_revoke_driver(data: DriverRevokeIn, account=Depends(current_account), db=Depends(write_db_dep)):
+        request = begin_revoke_request(db, account.id, data.request_id,
+            {"vehicle_id":data.vehicle_id,"reason":data.reason.strip()})
+        if isinstance(request, dict):
+            return request
         now = int(time.time())
         lock_suffix = " FOR UPDATE OF v,f" if db.get_bind().dialect.name == "postgresql" else ""
         row = db.execute(text("""SELECT v.*,f.gang_id FROM owned_vehicles v
-            JOIN v81_gang_fleet f ON f.vehicle_id=v.id AND f.withdrawn_at IS NULL
+            JOIN v81_gang_fleet f ON f.vehicle_id=v.id
             JOIN accounts owner_account ON owner_account.id=v.owner_account_id
             JOIN v24_gangs g ON g.id=f.gang_id
             JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
@@ -248,8 +299,9 @@ def register_v83_gang_vehicle_driving(app, engine, current_account, db_dep):
             raise HTTPException(404, "Active contributed gang vehicle not found")
         if int(row["owner_account_id"]) != int(account.id):
             raise HTTPException(403, "Only the legal vehicle owner can revoke the delegated driver")
+        lease_lock_suffix = " FOR UPDATE" if db.get_bind().dialect.name == "postgresql" else ""
         lease = _one(db, """SELECT * FROM v83_gang_driver_leases
-            WHERE vehicle_id=:vehicle AND status='active' ORDER BY id DESC LIMIT 1""",
+            WHERE vehicle_id=:vehicle AND status='active' ORDER BY id DESC LIMIT 1""" + lease_lock_suffix,
             vehicle=data.vehicle_id)
         if not lease:
             raise HTTPException(404, "No active delegated driver lease")
@@ -269,15 +321,21 @@ def register_v83_gang_vehicle_driving(app, engine, current_account, db_dep):
             VALUES(:gang,:actor,:target,'fleet_driver_revoked',:item,1,'fleet','garage',:reason,:now)"""),
             {"gang":lease["gang_id"],"actor":account.id,"target":lease["driver_id"],
              "item":"vehicle:"+str(data.vehicle_id),"reason":data.reason,"now":now})
+        response = {"success":True,"vehicle_id":data.vehicle_id,"driver_id":lease["driver_id"],
+            "status":"revoked","vehicle_stored":True,"duplicate":False}
+        finish_revoke_request(db, account.id, request, response)
         db.commit()
-        return {"success":True,"vehicle_id":data.vehicle_id,"driver_id":lease["driver_id"],
-            "status":"revoked","vehicle_stored":True}
+        return response
 
     @app.get("/v83/gangs/fleet/driver/active")
-    def v83_active_driver(vehicle_id: int, account=Depends(current_account), db=Depends(db_dep)):
+    def v83_active_driver(vehicle_id: int, account=Depends(current_account), db=Depends(write_db_dep)):
+        lock_suffix = " FOR UPDATE OF l,v" if db.get_bind().dialect.name == "postgresql" else ""
         row = _one(db, """SELECT l.vehicle_id,l.driver_id,l.owner_id,l.started_at,l.expires_at,
-            l.status,b.status AS booking_status FROM v83_gang_driver_leases l
+            l.booking_id,l.status,b.status AS booking_status,
+            v.stored,v.locked,v.lease_token,v.lease_until,v.last_state_at
+            FROM v83_gang_driver_leases l
             JOIN v82_gang_fleet_bookings b ON b.id=l.booking_id
+            JOIN owned_vehicles v ON v.id=l.vehicle_id
             LEFT JOIN v24_gang_members m ON m.gang_id=l.gang_id AND m.account_id=l.driver_id
             JOIN accounts owner_account ON owner_account.id=l.owner_id
             JOIN accounts driver_account ON driver_account.id=l.driver_id
@@ -287,10 +345,19 @@ def register_v83_gang_vehicle_driving(app, engine, current_account, db_dep):
                 AND (l.owner_id=:actor OR l.driver_id=:actor)
                 AND owner_account.server_id=:server AND gang_owner.server_id=:server
                 AND (l.owner_id=:actor OR (l.driver_id=:actor AND m.active=1
-                    AND driver_account.server_id=:server))""",
+                    AND driver_account.server_id=:server))""" + lock_suffix,
             vehicle=vehicle_id,actor=account.id,server=account.server_id)
         if not row:
             raise HTTPException(404, "No active delegated driver lease")
-        if int(row["expires_at"]) <= int(time.time()):
-            raise HTTPException(409, "Delegated driver lease expired; owner must revoke or the driver must return the vehicle")
-        return dict(row)
+        now = int(time.time())
+        if int(row["expires_at"]) <= now or int(row["lease_until"]) <= now:
+            from types import SimpleNamespace
+            vehicle = SimpleNamespace(id=vehicle_id,stored=bool(row["stored"]),
+                locked=bool(row["locked"]),lease_token=row["lease_token"],
+                lease_until=row["lease_until"],last_state_at=row["last_state_at"])
+            close_shared_vehicle_lease(db,vehicle,int(row["booking_id"]),"expired",
+                "delegated driving lease expired during active-status check",now)
+            db.commit()
+            raise HTTPException(409, "Delegated driving lease expired; vehicle secured automatically")
+        return {key:value for key,value in dict(row).items()
+            if key not in ("stored","locked","lease_token","lease_until","last_state_at","booking_id")}

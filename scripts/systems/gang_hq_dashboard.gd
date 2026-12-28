@@ -34,6 +34,12 @@ var _asset_destination: LineEdit
 var _asset_reason: LineEdit
 var _asset_vehicle_id: LineEdit
 var _fleet_access_record_id: LineEdit
+var _facility_property_id: LineEdit
+var _facility_door_key: LineEdit
+var _warning_history_offset := 0
+var _warning_history_total := 0
+var _warning_history_pending := false
+var _warning_history_display: RichTextLabel
 
 
 func _ready() -> void:
@@ -41,6 +47,16 @@ func _ready() -> void:
 	_build_ui()
 	visible = false
 	ApiClient.request_finished.connect(_on_api_result)
+
+func _request_warning_history(offset: int) -> void:
+	if _warning_history_pending:
+		return
+	_warning_history_pending = true
+	var request_error := ApiClient.fetch_v80_gang_warning_history(30, clampi(offset, 0, 100000))
+	if request_error != OK:
+		_warning_history_pending = false
+		_status.text = "تعذر طلب سجل التحذيرات. حاول مجدداً."
+
 
 func _process(delta: float) -> void:
 	if not _inside or ApiClient.active_gang_hq_session_token.length() < 32:
@@ -67,9 +83,11 @@ func open_hq() -> void:
 	ApiClient.fetch_v79_treasury_requests()
 	ApiClient.fetch_v80_gang_members()
 	ApiClient.fetch_v80_gang_invites()
+	_request_warning_history(0)
 	ApiClient.fetch_v81_gang_assets()
 	ApiClient.fetch_v81_asset_movements()
 	ApiClient.fetch_v82_fleet_access()
+	ApiClient.fetch_v84_gang_facilities()
 
 
 func close_hq(revoke_server_session: bool = true) -> void:
@@ -156,6 +174,16 @@ func _build_ui() -> void:
 	scroll_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll_content.add_theme_constant_override("separation", 5)
 	scroll.add_child(scroll_content)
+	var warning_heading := Label.new()
+	warning_heading.text = "سجل التحذيرات والعقوبات"
+	warning_heading.add_theme_color_override("font_color", Color("#e6c27a"))
+	scroll_content.add_child(warning_heading)
+	_warning_history_display = RichTextLabel.new()
+	_warning_history_display.fit_content = true
+	_warning_history_display.scroll_active = false
+	_warning_history_display.custom_minimum_size = Vector2(0.0, 72.0)
+	_warning_history_display.add_theme_color_override("default_color", Color("#e6eaf0"))
+	scroll_content.add_child(_warning_history_display)
 	var rank_row := HBoxContainer.new()
 	_member_account_id = LineEdit.new()
 	_member_account_id.placeholder_text = "ID العضو / اللاعب"
@@ -224,6 +252,17 @@ func _build_ui() -> void:
 	_fleet_access_record_id = LineEdit.new()
 	_fleet_access_record_id.placeholder_text = "رقم التصريح / الحجز V82"
 	scroll_content.add_child(_fleet_access_record_id)
+	var facility_row := HBoxContainer.new()
+	_facility_property_id = LineEdit.new()
+	_facility_property_id.placeholder_text = "رقم العقار للمرفق V84"
+	_facility_property_id.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	facility_row.add_child(_facility_property_id)
+	_facility_door_key = LineEdit.new()
+	_facility_door_key.placeholder_text = "مفتاح الباب"
+	_facility_door_key.text = "main_gate"
+	_facility_door_key.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	facility_row.add_child(_facility_door_key)
+	scroll_content.add_child(facility_row)
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -283,6 +322,10 @@ func _build_ui() -> void:
 		["إصدار إنذار للعضو", "member_warning"],
 		["إزالة عضو من العصابة", "member_remove"],
 		["سجل إدارة العضوية", "members_audit"],
+		["سجل التحذيرات والعقوبات", "warnings_history"],
+		["التحذيرات الأقدم", "warnings_history_next"],
+		["التحذيرات الأحدث", "warnings_history_previous"],
+		["أحدث التحذيرات", "warnings_history_latest"],
 		["مغادرة العصابة", "member_leave"],
 		["تحديث ممتلكات العصابة V81", "assets_refresh"],
 		["شراء مخزون للخزنة", "asset_purchase"],
@@ -307,6 +350,7 @@ func _build_ui() -> void:
 		["اعتماد طلب المرفق", "facility_approve"],
 		["إلغاء تخصيص المرفق", "facility_retire"],
 		["التحقق من دخول الباب", "facility_access"],
+		["الخروج الآمن من الباب", "facility_exit"],
 		["قفل الباب المحدد", "facility_lock"],
 		["فتح الباب المحدد", "facility_unlock"],
 		["سجل دخول المقر", "facility_logs"],
@@ -405,6 +449,19 @@ func _on_action(action: String) -> void:
 				_status.text = "أدخل رقم الحساب وسبب الإزالة (8 أحرف على الأقل)."
 		"members_audit":
 			ApiClient.fetch_v80_gang_audit()
+		"warnings_history", "warnings_history_latest":
+			_request_warning_history(0)
+		"warnings_history_next":
+			var next_warning_offset := _warning_history_offset + 30
+			if next_warning_offset < _warning_history_total:
+				_request_warning_history(next_warning_offset)
+			else:
+				_status.text = "وصلت إلى نهاية سجل التحذيرات. الإجمالي: %d" % _warning_history_total
+		"warnings_history_previous":
+			if _warning_history_offset >= 30:
+				_request_warning_history(maxi(0, _warning_history_offset - 30))
+			else:
+				_status.text = "أنت في أحدث صفحة من سجل التحذيرات."
 		"assets_refresh":
 			ApiClient.fetch_v81_gang_assets()
 		"asset_purchase":
@@ -471,6 +528,35 @@ func _on_action(action: String) -> void:
 				ApiClient.revoke_v83_shared_driver(revoke_vehicle, _asset_reason.text)
 			else:
 				_status.text = "أدخل رقم المركبة وسبباً لا يقل عن 8 أحرف."
+		"facilities_refresh":
+			ApiClient.fetch_v84_gang_facilities()
+		"facility_register":
+			var register_property := _read_positive_id(_facility_property_id, "أدخل رقم العقار.")
+			if register_property > 0: ApiClient.register_v84_gang_facility(register_property)
+		"facility_approve":
+			var approve_property := _read_positive_id(_facility_property_id, "أدخل رقم العقار.")
+			if approve_property > 0 and _asset_reason.text.strip_edges().length() >= 8:
+				ApiClient.approve_v84_gang_facility(approve_property, _asset_reason.text)
+			else: _status.text = "أدخل رقم العقار وسبب اعتماد لا يقل عن 8 أحرف."
+		"facility_retire":
+			var retire_property := _read_positive_id(_facility_property_id, "أدخل رقم العقار.")
+			if retire_property > 0 and _asset_reason.text.strip_edges().length() >= 8:
+				ApiClient.retire_v84_gang_facility(retire_property, _asset_reason.text)
+			else: _status.text = "أدخل رقم العقار وسبب إلغاء لا يقل عن 8 أحرف."
+		"facility_access", "facility_exit":
+			var access_property := _read_positive_id(_facility_property_id, "أدخل رقم العقار.")
+			if access_property > 0:
+				ApiClient.check_v84_facility_access(access_property, _facility_door_key.text,
+					"enter" if action == "facility_access" else "exit")
+		"facility_lock", "facility_unlock":
+			var door_property := _read_positive_id(_facility_property_id, "أدخل رقم العقار.")
+			if door_property > 0 and _asset_reason.text.strip_edges().length() >= 8:
+				ApiClient.set_v84_facility_door(door_property, _facility_door_key.text,
+					action == "facility_lock", _asset_reason.text)
+			else: _status.text = "أدخل العقار والباب وسبباً لا يقل عن 8 أحرف."
+		"facility_logs":
+			var logs_property := _read_positive_id(_facility_property_id, "أدخل رقم العقار.")
+			if logs_property > 0: ApiClient.fetch_v84_facility_logs(logs_property)
 		"asset_reason_hint":
 			_status.text = "اكتب سبباً واضحاً في خانة سبب العملية قبل النقل أو الصرف أو تغيير حالة المركبة."
 		"store_outfit":
@@ -641,6 +727,10 @@ func _set_activity_waypoint(objective: Dictionary) -> void:
 
 
 func _on_api_result(operation: String, success: bool, payload: Dictionary) -> void:
+	# Always release the history request lock, even if the HQ was closed while
+	# the response was in flight; otherwise reopening the HQ would block paging.
+	if operation == "v80_warning_history":
+		_warning_history_pending = false
 	if not _inside and _activity_id <= 0 and not _activity_pending:
 		return
 	if not success and operation == "v85_gang_hq_heartbeat":
@@ -652,7 +742,7 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 		visible = _activity_id > 0 or _activity_pending
 		_status.text = "انتهت صلاحية جلسة المقر أو تم إلغاؤها. أُعيدت الشخصية إلى المدخل؛ ادخل مجدداً من الباب الرئيسي."
 		return
-	if not success and (operation.begins_with("v73_gang_") or operation.begins_with("v76_gang_") or operation.begins_with("v77_gang_") or operation.begins_with("v79_treasury_") or operation.begins_with("v80_") or operation.begins_with("v81_") or operation.begins_with("v82_") or operation.begins_with("v83_") or operation.begins_with("v85_")):
+	if not success and (operation.begins_with("v73_gang_") or operation.begins_with("v76_gang_") or operation.begins_with("v77_gang_") or operation.begins_with("v79_treasury_") or operation.begins_with("v80_") or operation.begins_with("v81_") or operation.begins_with("v82_") or operation.begins_with("v83_") or operation.begins_with("v84_") or operation.begins_with("v85_")):
 		if operation == "v73_gang_activity_start":
 			_activity_pending = false
 			if not _inside:
@@ -758,6 +848,24 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 			ApiClient.fetch_v80_gang_members()
 		"v80_leave":
 			_status.text = "تمت مغادرة العصابة. أعد تسجيل الدخول لتحديث صلاحيات الجلسة."
+		"v80_warning_history":
+			_warning_history_pending = false
+			var warnings: Array = payload.get("warnings", []) if payload.get("warnings", []) is Array else []
+			_warning_history_total = int(payload.get("total", 0))
+			_warning_history_offset = int(payload.get("offset", _warning_history_offset))
+			var warning_lines: Array[String] = []
+			for warning in warnings:
+				var archived := str(warning.get("effective_status", "")) == "archived"
+				warning_lines.append("#%s | لاعب #%s (%s) | %s | %s | %s" % [
+					str(warning.get("id", "—")), str(warning.get("target_id", "—")),
+					str(warning.get("target_name", "لاعب")),
+					"مؤرشف" if archived else "نشط",
+					str(warning.get("issuer_name", "الإدارة")),
+					str(warning.get("reason", ""))])
+			_warning_history_display.text = "الإجمالي: %s | الصفحة تبدأ من: %s\n%s" % [
+				str(_warning_history_total), str(_warning_history_offset),
+				"\n".join(warning_lines) if not warning_lines.is_empty() else "لا توجد تحذيرات في هذه الصفحة."]
+			_status.text = "تم تحديث سجل التحذيرات والعقوبات."
 		"v80_audit":
 			var events: Array = payload.get("events", []) if payload.get("events", []) is Array else []
 			var audit_lines: Array[String] = []
@@ -1006,6 +1114,39 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 				visible = false
 		"v73_gang_daily_claim":
 			_status.text = "تم استلام المكافأة اليومية."
+		"v84_facilities":
+			var facilities: Array = payload.get("facilities", []) if payload.get("facilities", []) is Array else []
+			var facility_lines: Array[String] = []
+			for item in facilities.slice(0, 6):
+				facility_lines.append("#%s | عقار %s | %s | المالك #%s" % [
+					str(item.get("id", "—")), str(item.get("property_id", "—")),
+					str(item.get("status", "—")), str(item.get("owner_id", "—"))])
+			_status.text = "مرافق العصابة V84 | %d مرفقاً\n%s" % [facilities.size(), "\n".join(facility_lines)]
+		"v84_facility_register":
+			_status.text = "تم تسجيل طلب المرفق للعقار #%s بموافقة المالك. الحالة: %s" % [
+				str(payload.get("property_id", "—")), str(payload.get("status", "pending"))]
+			ApiClient.fetch_v84_gang_facilities()
+		"v84_facility_approve", "v84_facility_retire":
+			_status.text = "تم تحديث حالة المرفق للعقار #%s: %s" % [
+				str(payload.get("property_id", "—")), str(payload.get("status", "—"))]
+			ApiClient.fetch_v84_gang_facilities()
+		"v84_facility_access":
+			_status.text = "دخول الباب: %s | %s" % [
+				"مسموح" if bool(payload.get("allowed", false)) else "مرفوض",
+				str(payload.get("reason", "—"))]
+		"v84_facility_door":
+			_status.text = "تم %s الباب %s للعقار #%s." % [
+				"قفل" if bool(payload.get("locked", false)) else "فتح",
+				str(payload.get("door_key", "—")), str(payload.get("property_id", "—"))]
+		"v84_facility_logs":
+			var facility_events: Array = payload.get("events", []) if payload.get("events", []) is Array else []
+			var facility_event_lines: Array[String] = []
+			for event in facility_events.slice(0, 10):
+				facility_event_lines.append("#%s | لاعب %s | %s | %s" % [
+					str(event.get("id", "—")), str(event.get("account_id", "—")),
+					str(event.get("action", "—")), str(event.get("reason", ""))])
+			_status.text = "سجل دخول المرفق: %d حدثاً\n%s" % [
+				facility_events.size(), "\n".join(facility_event_lines)]
 		"v85_gang_hq_audit":
 			var events: Array = payload.get("events", []) if payload.get("events", []) is Array else []
 			var audit_lines: Array[String] = []

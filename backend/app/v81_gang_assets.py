@@ -6,6 +6,8 @@ are consent-based contributions: legal vehicle ownership remains with the contri
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import time
 
 from fastapi import Depends, HTTPException
@@ -24,6 +26,7 @@ FLEET_MANAGEMENT_RANKS = ("leader", "deputy", "captain")
 class PurchaseIn(BaseModel):
     item_key: str = Field(min_length=2, max_length=40)
     quantity: int = Field(default=1, ge=1, le=10)
+    request_id: str | None = Field(default=None, min_length=32, max_length=64)
 
 
 class TransferIn(BaseModel):
@@ -32,7 +35,7 @@ class TransferIn(BaseModel):
     source: str = Field(pattern="^(vault|armory|garage|field_depot)$")
     destination: str = Field(pattern="^(vault|armory|garage|field_depot)$")
     reason: str = Field(min_length=8, max_length=180)
-
+    request_id: str | None = Field(default=None, min_length=32, max_length=64)
 
 class IssueIn(BaseModel):
     item_key: str = Field(min_length=2, max_length=40)
@@ -40,38 +43,42 @@ class IssueIn(BaseModel):
     account_id: int = Field(gt=0)
     location: str = Field(pattern="^(vault|armory|garage|field_depot)$")
     reason: str = Field(min_length=8, max_length=180)
-
+    request_id: str | None = Field(default=None, min_length=32, max_length=64)
 
 class ReturnIn(BaseModel):
     item_key: str = Field(min_length=2, max_length=40)
     quantity: int = Field(ge=1, le=100)
     reason: str = Field(min_length=8, max_length=180)
-
+    request_id: str | None = Field(default=None, min_length=32, max_length=64)
 
 class ReclaimIn(BaseModel):
     account_id: int = Field(gt=0)
     item_key: str = Field(min_length=2, max_length=40)
     quantity: int = Field(ge=1, le=100)
     reason: str = Field(min_length=8, max_length=180)
-
+    request_id: str | None = Field(default=None, min_length=32, max_length=64)
 
 class FleetRegisterIn(BaseModel):
     vehicle_id: int = Field(gt=0)
     note: str = Field(default="", max_length=180)
 
+    request_id: str | None = Field(default=None, min_length=32, max_length=64)
 
 class FleetStatusIn(BaseModel):
     vehicle_id: int = Field(gt=0)
     status: str = Field(pattern="^(available|maintenance)$")
     reason: str = Field(min_length=8, max_length=180)
 
+    request_id: str | None = Field(default=None, min_length=32, max_length=64)
 
 class FleetWithdrawIn(BaseModel):
     vehicle_id: int = Field(gt=0)
     reason: str = Field(min_length=8, max_length=180)
+    request_id: str | None = Field(default=None, min_length=32, max_length=64)
 
 
-def register_v81_gang_assets(app, engine, current_account, db_dep):
+def register_v81_gang_assets(app, engine, current_account, db_dep, write_db_dep=None):
+    write_db_dep = write_db_dep or db_dep
     id_column = "BIGSERIAL PRIMARY KEY" if engine.dialect.name == "postgresql" else "INTEGER PRIMARY KEY AUTOINCREMENT"
     with engine.begin() as conn:
         conn.execute(text(f"""CREATE TABLE IF NOT EXISTS v81_storage_balances (
@@ -94,6 +101,16 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
             contributor_id INTEGER NOT NULL, status VARCHAR(16) NOT NULL DEFAULT 'available',
             note VARCHAR(180) NOT NULL DEFAULT '', registered_at INTEGER NOT NULL,
             updated_at INTEGER NOT NULL, withdrawn_at INTEGER)"""))
+        conn.execute(text(f"""CREATE TABLE IF NOT EXISTS v81_purchase_requests (
+            id {id_column}, gang_id INTEGER NOT NULL, actor_id INTEGER NOT NULL,
+            request_id VARCHAR(64) NOT NULL, item_key VARCHAR(40) NOT NULL,
+            quantity INTEGER NOT NULL, response_json TEXT, created_at INTEGER NOT NULL,
+            UNIQUE(gang_id,actor_id,request_id))"""))
+        conn.execute(text("""CREATE TABLE IF NOT EXISTS v81_asset_requests (
+            gang_id INTEGER NOT NULL, actor_id INTEGER NOT NULL, request_id VARCHAR(64) NOT NULL,
+            action VARCHAR(32) NOT NULL, payload_hash VARCHAR(64) NOT NULL,
+            response_json TEXT, created_at INTEGER NOT NULL,
+            PRIMARY KEY(gang_id,actor_id,request_id))"""))
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_v81_storage_gang_location ON v81_storage_balances(gang_id,location,item_key)"))
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_v81_movements_gang_time ON v81_asset_movements(gang_id,created_at,id)"))
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_v81_fleet_gang_status ON v81_gang_fleet(gang_id,status,vehicle_id)"))
@@ -108,13 +125,53 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
     def one(db, sql, **params):
         return db.execute(text(sql), params).mappings().first()
 
-    def gang_for(db, account_id, server_id):
-        row = one(db, """SELECT g.id AS gang_id,g.name,m.rank FROM v24_gang_members m
+    def begin_asset_request(db, gang_id, actor_id, request_id, action, payload):
+        key = (request_id or "").strip().lower()
+        if not key:
+            return None
+        if len(key) not in (32, 64) or any(ch not in "0123456789abcdef" for ch in key):
+            raise HTTPException(422, "Invalid asset request_id")
+        canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+        inserted = db.execute(text("""INSERT INTO v81_asset_requests
+            (gang_id,actor_id,request_id,action,payload_hash,created_at)
+            VALUES(:gang,:actor,:request,:action,:digest,:now)
+            ON CONFLICT(gang_id,actor_id,request_id) DO NOTHING RETURNING request_id"""),
+            {"gang": gang_id, "actor": actor_id, "request": key, "action": action,
+             "digest": digest, "now": int(time.time())}).first()
+        if inserted:
+            return key
+        previous = one(db, """SELECT action,payload_hash,response_json FROM v81_asset_requests
+            WHERE gang_id=:gang AND actor_id=:actor AND request_id=:request""",
+            gang=gang_id, actor=actor_id, request=key)
+        if not previous or previous["action"] != action or previous["payload_hash"] != digest:
+            raise HTTPException(409, "Asset request_id was already used for a different operation")
+        if not previous["response_json"]:
+            raise HTTPException(409, "Asset request is still processing; refresh and retry")
+        response = json.loads(previous["response_json"])
+        response["duplicate"] = True
+        return response
+
+    def finish_asset_request(db, gang_id, actor_id, request_id, response):
+        if request_id:
+            db.execute(text("""UPDATE v81_asset_requests SET response_json=:response
+                WHERE gang_id=:gang AND actor_id=:actor AND request_id=:request"""),
+                {"response": json.dumps(response, ensure_ascii=False, separators=(",", ":")),
+                 "gang": gang_id, "actor": actor_id, "request": request_id})
+
+    def gang_for(db, account_id, server_id, lock=False, allow_inactive=False):
+        # Lock authority and membership for the full asset transaction so a
+        # concurrent leave, removal or leadership transfer cannot race it.
+        # Inactive membership is permitted only for the dedicated legal-vehicle
+        # reclaim path; that endpoint separately verifies contributor and title.
+        lock_clause = " FOR UPDATE OF m,g" if lock and db.get_bind().dialect.name == "postgresql" else ""
+        membership_clause = "" if allow_inactive else " AND m.active=1"
+        row = one(db, f"""SELECT g.id AS gang_id,g.name,m.rank FROM v24_gang_members m
             JOIN v24_gangs g ON g.id=m.gang_id
             JOIN accounts actor_account ON actor_account.id=m.account_id
             JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
-            WHERE m.account_id=:actor AND m.active=1
-              AND actor_account.server_id=:server AND gang_owner.server_id=:server""", actor=account_id, server=server_id)
+            WHERE m.account_id=:actor{membership_clause}
+              AND actor_account.server_id=:server AND gang_owner.server_id=:server{lock_clause}""", actor=account_id, server=server_id)
         if not row:
             raise HTTPException(403, "Active gang membership required")
         assigned = one(db, """SELECT rank_key FROM v73_gang_rank_assignments
@@ -138,6 +195,21 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
             gang=gang_id, target=account_id, server=server_id)
         if not row:
             raise HTTPException(404, "Active gang member not found")
+        return int(row["account_id"])
+
+    def known_custody_target(db, gang_id, account_id, server_id):
+        # Reclaim must also work after a member is removed from the gang.
+        # Their outstanding custody remains gang property and must not become
+        # permanently stranded; retain strict gang/server identity checks.
+        row = one(db, """SELECT m.account_id FROM v24_gang_members m
+            JOIN accounts target_account ON target_account.id=m.account_id
+            JOIN v24_gangs target_gang ON target_gang.id=m.gang_id
+            JOIN accounts gang_owner ON gang_owner.id=target_gang.owner_account_id
+            WHERE m.gang_id=:gang AND m.account_id=:target
+              AND target_account.server_id=:server AND gang_owner.server_id=:server""",
+            gang=gang_id, target=account_id, server=server_id)
+        if not row:
+            raise HTTPException(404, "Custody holder not found in this gang and server")
         return int(row["account_id"])
 
     def log(db, gang_id, actor_id, action, item_key, quantity, reason,
@@ -204,12 +276,35 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
                 "diamonds": v["diamonds"], "influence": v["influence"]} for k,v in STORE.items()}}
 
     @app.post("/v81/gangs/store/purchase")
-    def v81_purchase(data: PurchaseIn, account=Depends(current_account), db=Depends(db_dep)):
-        gang = gang_for(db, account.id, account.server_id)
+    def v81_purchase(data: PurchaseIn, account=Depends(current_account), db=Depends(write_db_dep)):
+        gang = gang_for(db, account.id, account.server_id, lock=True)
         require_rank(gang, LEADERSHIP_RANKS)
         item = STORE.get(data.item_key)
         if not item:
             raise HTTPException(404, "Unknown gang store item")
+        request_id = (data.request_id or "").strip().lower()
+        if request_id and (len(request_id) not in (32, 64) or
+                any(ch not in "0123456789abcdef" for ch in request_id)):
+            raise HTTPException(422, "Invalid purchase request_id")
+        if request_id:
+            reserved = db.execute(text("""INSERT INTO v81_purchase_requests
+                (gang_id,actor_id,request_id,item_key,quantity,created_at)
+                VALUES(:gang,:actor,:request,:item,:qty,:now)
+                ON CONFLICT(gang_id,actor_id,request_id) DO NOTHING RETURNING id"""),
+                {"gang": gang["gang_id"], "actor": account.id, "request": request_id,
+                 "item": data.item_key, "qty": data.quantity, "now": int(time.time())}).first()
+            if not reserved:
+                previous = one(db, """SELECT item_key,quantity,response_json FROM v81_purchase_requests
+                    WHERE gang_id=:gang AND actor_id=:actor AND request_id=:request""",
+                    gang=gang["gang_id"], actor=account.id, request=request_id)
+                if not previous or previous["item_key"] != data.item_key or int(previous["quantity"]) != data.quantity:
+                    raise HTTPException(409, "Purchase request_id was already used for a different purchase")
+                if not previous["response_json"]:
+                    raise HTTPException(409, "Purchase request is still processing; refresh the store")
+                import json
+                response = json.loads(previous["response_json"])
+                response["duplicate"] = True
+                return response
         db.execute(text("""INSERT INTO v73_gang_economy
             (gang_id,cash,diamonds,influence,updated_at)
             VALUES(:gang,0,0,0,:now) ON CONFLICT(gang_id) DO NOTHING"""),
@@ -234,14 +329,26 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
                      "now": int(time.time())})
         log(db, gang["gang_id"], account.id, "purchase", data.item_key, data.quantity,
             "شراء من متجر العصابة")
+        response = {"success": True, "item_key": data.item_key, "quantity": data.quantity,
+            "charged": cost, "destination": "vault", "duplicate": False}
+        if request_id:
+            import json
+            db.execute(text("""UPDATE v81_purchase_requests SET response_json=:response
+                WHERE gang_id=:gang AND actor_id=:actor AND request_id=:request"""),
+                {"response": json.dumps(response, ensure_ascii=False, separators=(",", ":")),
+                 "gang": gang["gang_id"], "actor": account.id, "request": request_id})
         db.commit()
-        return {"success": True, "item_key": data.item_key, "quantity": data.quantity,
-            "charged": cost, "destination": "vault"}
+        return response
 
     @app.post("/v81/gangs/storage/transfer")
-    def v81_transfer(data: TransferIn, account=Depends(current_account), db=Depends(db_dep)):
-        gang = gang_for(db, account.id, account.server_id)
+    def v81_transfer(data: TransferIn, account=Depends(current_account), db=Depends(write_db_dep)):
+        gang = gang_for(db, account.id, account.server_id, lock=True)
         require_rank(gang, LEADERSHIP_RANKS)
+        request = begin_asset_request(db, gang["gang_id"], account.id, data.request_id, "transfer",
+            {"item_key":data.item_key,"quantity":data.quantity,"source":data.source,
+             "destination":data.destination,"reason":data.reason.strip()})
+        if isinstance(request, dict):
+            return request
         if data.source == data.destination:
             raise HTTPException(400, "Source and destination must differ")
         if data.item_key not in STORE:
@@ -250,14 +357,21 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
         change_stock(db, gang["gang_id"], data.item_key, data.destination, data.quantity)
         log(db, gang["gang_id"], account.id, "location_transfer", data.item_key,
             data.quantity, data.reason, source=data.source, destination=data.destination)
+        response = {"success": True, "item_key": data.item_key, "quantity": data.quantity,
+            "source": data.source, "destination": data.destination, "duplicate": False}
+        finish_asset_request(db, gang["gang_id"], account.id, request, response)
         db.commit()
-        return {"success": True, "item_key": data.item_key, "quantity": data.quantity,
-            "source": data.source, "destination": data.destination}
+        return response
 
     @app.post("/v81/gangs/storage/issue")
-    def v81_issue(data: IssueIn, account=Depends(current_account), db=Depends(db_dep)):
-        gang = gang_for(db, account.id, account.server_id)
+    def v81_issue(data: IssueIn, account=Depends(current_account), db=Depends(write_db_dep)):
+        gang = gang_for(db, account.id, account.server_id, lock=True)
         require_rank(gang, LEADERSHIP_RANKS)
+        request = begin_asset_request(db, gang["gang_id"], account.id, data.request_id, "issue",
+            {"item_key":data.item_key,"quantity":data.quantity,"account_id":data.account_id,
+             "location":data.location,"reason":data.reason.strip()})
+        if isinstance(request, dict):
+            return request
         target = active_target(db, gang["gang_id"], data.account_id, account.server_id)
         if data.item_key not in STORE:
             raise HTTPException(404, "Unknown gang asset type")
@@ -272,13 +386,19 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
         sync_legacy_inventory(db, gang["gang_id"], data.item_key)
         log(db, gang["gang_id"], account.id, "issued_to_member", data.item_key,
             data.quantity, data.reason, target_id=target, source=data.location, destination="member_custody")
+        response = {"success": True, "account_id": target, "item_key": data.item_key,
+            "quantity_issued": data.quantity, "duplicate": False}
+        finish_asset_request(db, gang["gang_id"], account.id, request, response)
         db.commit()
-        return {"success": True, "account_id": target, "item_key": data.item_key,
-            "quantity_issued": data.quantity}
+        return response
 
     @app.post("/v81/gangs/storage/return")
-    def v81_return(data: ReturnIn, account=Depends(current_account), db=Depends(db_dep)):
-        gang = gang_for(db, account.id, account.server_id)
+    def v81_return(data: ReturnIn, account=Depends(current_account), db=Depends(write_db_dep)):
+        gang = gang_for(db, account.id, account.server_id, lock=True)
+        request = begin_asset_request(db, gang["gang_id"], account.id, data.request_id, "return",
+            {"item_key":data.item_key,"quantity":data.quantity,"reason":data.reason.strip()})
+        if isinstance(request, dict):
+            return request
         row = one(db, """SELECT quantity FROM v81_storage_custody
             WHERE gang_id=:gang AND account_id=:actor AND item_key=:item""",
             gang=gang["gang_id"], actor=account.id, item=data.item_key)
@@ -298,16 +418,24 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
         sync_legacy_inventory(db, gang["gang_id"], data.item_key)
         log(db, gang["gang_id"], account.id, "returned_by_member", data.item_key,
             data.quantity, data.reason, target_id=account.id, source="member_custody", destination="vault")
+        response = {"success": True, "item_key": data.item_key,
+            "quantity_returned": data.quantity, "duplicate": False}
+        finish_asset_request(db, gang["gang_id"], account.id, request, response)
         db.commit()
-        return {"success": True, "item_key": data.item_key, "quantity_returned": data.quantity}
+        return response
 
     @app.post("/v81/gangs/storage/reclaim")
-    def v81_reclaim(data: ReclaimIn, account=Depends(current_account), db=Depends(db_dep)):
-        gang = gang_for(db, account.id, account.server_id)
+    def v81_reclaim(data: ReclaimIn, account=Depends(current_account), db=Depends(write_db_dep)):
+        gang = gang_for(db, account.id, account.server_id, lock=True)
         require_rank(gang, ("leader", "deputy"))
+        request = begin_asset_request(db, gang["gang_id"], account.id, data.request_id, "reclaim",
+            {"account_id":data.account_id,"item_key":data.item_key,"quantity":data.quantity,
+             "reason":data.reason.strip()})
+        if isinstance(request, dict):
+            return request
         if data.item_key not in STORE:
             raise HTTPException(404, "Unknown gang asset type")
-        active_target(db, gang["gang_id"], data.account_id, account.server_id)
+        known_custody_target(db, gang["gang_id"], data.account_id, account.server_id)
         row = one(db, """SELECT quantity FROM v81_storage_custody
             WHERE gang_id=:gang AND account_id=:target AND item_key=:item""",
             gang=gang["gang_id"], target=data.account_id, item=data.item_key)
@@ -328,9 +456,11 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
         log(db, gang["gang_id"], account.id, "custody_reclaimed", data.item_key,
             data.quantity, data.reason, target_id=data.account_id,
             source="member_custody", destination="vault")
+        response = {"success": True, "account_id": data.account_id,
+            "item_key": data.item_key, "quantity_reclaimed": data.quantity, "duplicate": False}
+        finish_asset_request(db, gang["gang_id"], account.id, request, response)
         db.commit()
-        return {"success": True, "account_id": data.account_id,
-            "item_key": data.item_key, "quantity_reclaimed": data.quantity}
+        return response
 
     @app.get("/v81/gangs/assets/movements")
     def v81_movements(limit: int = 50, account=Depends(current_account), db=Depends(db_dep)):
@@ -342,10 +472,16 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
         return {"version": "V81", "events": [dict(x) for x in rows]}
 
     @app.post("/v81/gangs/fleet/register")
-    def v81_fleet_register(data: FleetRegisterIn, account=Depends(current_account), db=Depends(db_dep)):
-        gang = gang_for(db, account.id, account.server_id)
+    def v81_fleet_register(data: FleetRegisterIn, account=Depends(current_account), db=Depends(write_db_dep)):
+        gang = gang_for(db, account.id, account.server_id, lock=True)
+        request = begin_asset_request(db, gang["gang_id"], account.id, data.request_id, "fleet_register",
+            {"vehicle_id":data.vehicle_id,"note":data.note.strip()})
+        if isinstance(request, dict):
+            return request
+        vehicle_lock = " FOR UPDATE" if db.get_bind().dialect.name == "postgresql" else ""
         vehicle = one(db, """SELECT id,owner_account_id,model_id,display_name,plate,stored,
-            lease_token,lease_until FROM owned_vehicles WHERE id=:vehicle""", vehicle=data.vehicle_id)
+            lease_token,lease_until FROM owned_vehicles WHERE id=:vehicle""" + vehicle_lock,
+            vehicle=data.vehicle_id)
         if not vehicle or int(vehicle["owner_account_id"]) != int(account.id):
             raise HTTPException(404, "Only the registered vehicle owner can contribute it")
         if not one(db, "SELECT account_id FROM v24_gang_members WHERE account_id=:actor AND gang_id=:gang AND active=1",
@@ -365,15 +501,21 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
             raise HTTPException(409, "Vehicle is already registered in a gang fleet")
         log(db, gang["gang_id"], account.id, "fleet_contribution", "vehicle:" + str(data.vehicle_id),
             1, data.note or "إضافة مركبة إلى أسطول العصابة")
-        db.commit()
-        return {"success": True, "fleet_asset_id": int(created), "vehicle_id": data.vehicle_id,
+        response = {"success": True, "fleet_asset_id": int(created), "vehicle_id": data.vehicle_id,
             "status": "available", "legal_owner_id": account.id,
-            "ownership_note": "Vehicle legal ownership remains with its contributor"}
+            "ownership_note": "Vehicle legal ownership remains with its contributor", "duplicate": False}
+        finish_asset_request(db, gang["gang_id"], account.id, request, response)
+        db.commit()
+        return response
 
     @app.post("/v81/gangs/fleet/status")
-    def v81_fleet_status(data: FleetStatusIn, account=Depends(current_account), db=Depends(db_dep)):
-        gang = gang_for(db, account.id, account.server_id)
+    def v81_fleet_status(data: FleetStatusIn, account=Depends(current_account), db=Depends(write_db_dep)):
+        gang = gang_for(db, account.id, account.server_id, lock=True)
         require_rank(gang, FLEET_MANAGEMENT_RANKS)
+        request = begin_asset_request(db, gang["gang_id"], account.id, data.request_id, "fleet_status",
+            {"vehicle_id":data.vehicle_id,"status":data.status,"reason":data.reason.strip()})
+        if isinstance(request, dict):
+            return request
         lock_suffix = " FOR UPDATE OF f,v" if db.get_bind().dialect.name == "postgresql" else ""
         row = one(db, """SELECT f.*,v.stored,v.lease_token,v.lease_until FROM v81_gang_fleet f
             JOIN owned_vehicles v ON v.id=f.vehicle_id
@@ -402,25 +544,49 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
             raise HTTPException(409, "Fleet status changed; refresh and retry")
         log(db, gang["gang_id"], account.id, "fleet_status", "vehicle:" + str(data.vehicle_id),
             1, data.reason, source=str(row["status"]), destination=data.status)
+        response = {"success": True, "vehicle_id": data.vehicle_id, "status": data.status, "duplicate": False}
+        finish_asset_request(db, gang["gang_id"], account.id, request, response)
         db.commit()
-        return {"success": True, "vehicle_id": data.vehicle_id, "status": data.status}
+        return response
 
     @app.post("/v81/gangs/fleet/withdraw")
-    def v81_fleet_withdraw(data: FleetWithdrawIn, account=Depends(current_account), db=Depends(db_dep)):
-        gang = gang_for(db, account.id, account.server_id)
+    def v81_fleet_withdraw(data: FleetWithdrawIn, account=Depends(current_account), db=Depends(write_db_dep)):
+        # A contributed vehicle remains the contributor's legal property.
+        # Let its owner reclaim it after leaving the gang, while requiring the
+        # vehicle owner and gang owner to remain on the same game server.
+        # Lock current membership when present. Former members retain a narrow
+        # right to reclaim only their own legally owned contributed vehicle.
+        gang = gang_for(db, account.id, account.server_id, lock=True, allow_inactive=True)
+        fleet_owner = one(db, """SELECT f.gang_id,f.contributor_id,v.owner_account_id
+            FROM v81_gang_fleet f
+            JOIN owned_vehicles v ON v.id=f.vehicle_id
+            JOIN accounts vehicle_owner ON vehicle_owner.id=v.owner_account_id
+            JOIN v24_gangs g ON g.id=f.gang_id
+            JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
+            WHERE f.vehicle_id=:vehicle AND f.contributor_id=:actor
+              AND v.owner_account_id=:actor
+              AND vehicle_owner.server_id=:server
+              AND gang_owner.server_id=:server""" +
+            (" FOR UPDATE OF f,v,g" if db.get_bind().dialect.name == "postgresql" else ""),
+            vehicle=data.vehicle_id, actor=account.id, server=account.server_id)
+        if not fleet_owner:
+            raise HTTPException(404, "Your contributed fleet vehicle was not found on this server")
+        gang_id = int(fleet_owner["gang_id"])
+        request = begin_asset_request(db, gang_id, account.id, data.request_id, "fleet_withdraw",
+            {"vehicle_id":data.vehicle_id,"reason":data.reason.strip()})
+        if isinstance(request, dict):
+            return request
         lock_suffix = " FOR UPDATE OF f,v" if db.get_bind().dialect.name == "postgresql" else ""
         row = one(db, """SELECT f.*,v.owner_account_id,v.stored,v.lease_token,v.lease_until
             FROM v81_gang_fleet f JOIN owned_vehicles v ON v.id=f.vehicle_id
             JOIN accounts vehicle_owner ON vehicle_owner.id=v.owner_account_id
                 AND vehicle_owner.server_id=:server
             WHERE f.gang_id=:gang AND f.vehicle_id=:vehicle AND f.withdrawn_at IS NULL""" + lock_suffix,
-            gang=gang["gang_id"], vehicle=data.vehicle_id, server=account.server_id)
+            gang=gang_id, vehicle=data.vehicle_id, server=account.server_id)
         if not row:
             raise HTTPException(404, "Fleet asset not found")
-        if int(row["contributor_id"]) != int(account.id):
-            require_rank(gang, ("leader", "deputy"))
-        if int(row["owner_account_id"]) != int(account.id):
-            raise HTTPException(409, "Vehicle legal ownership changed; leadership must resolve this contribution")
+        if int(row["contributor_id"]) != int(account.id) or int(row["owner_account_id"]) != int(account.id):
+            raise HTTPException(409, "Only the legal contributor can withdraw this fleet vehicle")
         now = int(time.time())
         if not bool(row["stored"]) or (row["lease_token"] and int(row["lease_until"] or 0) > now):
             raise HTTPException(409, "Vehicle must be returned to storage and lease-free before withdrawal")
@@ -435,8 +601,10 @@ def register_v81_gang_assets(app, engine, current_account, db_dep):
             WHERE id=:id AND withdrawn_at IS NULL"""), {"now": now, "id": row["id"]})
         if changed.rowcount != 1:
             raise HTTPException(409, "Fleet withdrawal already processed; refresh and retry")
-        log(db, gang["gang_id"], account.id, "fleet_withdrawal", "vehicle:" + str(data.vehicle_id),
+        log(db, gang_id, account.id, "fleet_withdrawal", "vehicle:" + str(data.vehicle_id),
             1, data.reason, source=str(row["status"]), destination="withdrawn")
+        response = {"success": True, "vehicle_id": data.vehicle_id, "status": "withdrawn",
+            "legal_owner_id": account.id, "duplicate": False}
+        finish_asset_request(db, gang_id, account.id, request, response)
         db.commit()
-        return {"success": True, "vehicle_id": data.vehicle_id, "status": "withdrawn",
-            "legal_owner_id": account.id}
+        return response

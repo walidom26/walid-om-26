@@ -12,6 +12,8 @@ var group_id_input: LineEdit
 var group_member_input: LineEdit
 var group_action_select: OptionButton
 var event_id_input: LineEdit
+var mission_summary: Label
+var mission_claim_button: Button
 var location_input: LineEdit
 
 const BG := Color("#0b141a")
@@ -56,7 +58,10 @@ func _build() -> void:
     row1.add_child(_button("كتالوج V26", func(): V26WorldService.catalog(), true)); row1.add_child(_button("حالة العالم", func(): V26WorldService.world_state())); row1.add_child(_button("الفعاليات", func(): V26WorldService.events())); row1.add_child(_button("الحوادث", func(): V26WorldService.incidents()))
     var missions_row := HBoxContainer.new(); root.add_child(missions_row)
     missions_row.add_child(_button("المهام اليومية V52", func(): ApiClient.fetch_v52_daily_missions(), true))
-    missions_row.add_child(_button("استلام مكافأة المهمة", func(): ApiClient.claim_v52_daily_mission("two_civilian_jobs")))
+    mission_claim_button = _button("استلام مكافأة المهمة", func(): ApiClient.claim_v52_daily_mission("two_civilian_jobs"))
+    missions_row.add_child(mission_claim_button)
+    mission_summary = _label("لم يتم تحميل تقدم المهام اليومية بعد.", 14, GOLD)
+    root.add_child(mission_summary)
     var card := PanelContainer.new(); card.add_theme_stylebox_override("panel", _style(CARD)); root.add_child(card)
     var social := VBoxContainer.new(); social.add_theme_constant_override("separation", 7); card.add_child(social); social.add_child(_label("العلاقات، الهدايا، المجموعات والراديو", 17, GOLD))
     target_input = _line("رقم حساب الصديق/المستلم"); social.add_child(target_input)
@@ -125,4 +130,25 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
     if not success:
         status_line.text = "رفض/خطأ الخادم: " + str(payload.get("detail", payload)); status_line.add_theme_color_override("font_color", Color("#ff8e8e")); return
     status_line.text = "اكتمل الطلب الحقيقي: " + operation; status_line.add_theme_color_override("font_color", GOLD)
+    if operation == "v52_daily_missions":
+        _render_daily_missions(payload)
+    elif operation == "v52_daily_mission_claim":
+        mission_summary.text = "تم استلام المكافأة: +250$ و +30 XP. جارٍ تحديث التقدم..."
+        ApiClient.fetch_v52_daily_missions()
     output.text = "[right][font_size=18][color=#45d6bd]" + operation + "[/color][/font_size]\n" + str(payload).replace("{", "{\n").replace("}", "\n}").replace(",", ",\n") + "[/right]"
+
+
+func _render_daily_missions(payload: Dictionary) -> void:
+    var missions: Array = payload.get("missions", [])
+    if missions.is_empty():
+        mission_summary.text = "لا توجد مهام يومية متاحة حالياً."
+        mission_claim_button.disabled = true
+        return
+    var mission: Dictionary = missions[0]
+    var progress := int(mission.get("progress", 0))
+    var target := maxi(1, int(mission.get("target", 1)))
+    var reward: Dictionary = mission.get("reward", {})
+    var claimed := bool(mission.get("claimed", false))
+    var completed := bool(mission.get("completed", false))
+    mission_summary.text = str(mission.get("title_ar", "مهمة يومية")) + "\n" + str(mission.get("description_ar", "")) + "\nالتقدم: %d / %d\nالمكافأة: %s$ + %s XP\nالحالة: %s" % [progress, target, str(reward.get("cash", 0)), str(reward.get("xp", 0)), ("تم الاستلام" if claimed else ("جاهزة للاستلام" if completed else "قيد الإنجاز"))]
+    mission_claim_button.disabled = claimed or not completed
