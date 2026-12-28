@@ -951,3 +951,13 @@ def test_used_market_routes_are_unique_and_keep_consistent_vehicle_listing_lock_
     assert "UsedVehicleListing.id==listing_id).with_for_update()" in buy
     assert "OwnedVehicle.id==listing.vehicle_id).with_for_update()" in buy
     assert buy.index("UsedVehicleListing.id==listing_id).with_for_update()") < buy.index("OwnedVehicle.id==listing.vehicle_id).with_for_update()")
+
+
+def test_private_sale_wallets_are_locked_once_in_stable_account_order():
+    source=(Path(__file__).resolve().parents[1]/"app"/"main.py").read_text(encoding="utf-8")
+    start=source.index("def confirm_vehicle_sale_offer(")
+    end=source.index('@app.post("/vehicles/sale-offers/{offer_id}/cancel")',start)
+    confirm=source[start:end]
+    assert "_lock_auction_profiles(db,[offer.seller_id,offer.buyer_id])" in confirm
+    assert "select(Profile).where(Profile.account_id==offer.seller_id).with_for_update()" not in confirm
+    assert "select(Profile).where(Profile.account_id==offer.buyer_id).with_for_update()" not in confirm
