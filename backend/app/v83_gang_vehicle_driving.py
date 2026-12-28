@@ -212,8 +212,12 @@ def close_shared_vehicle_lease(db, row, booking_id: int, status: str, reason: st
         {"booking_status":"revoked" if status=="revoked" else ("expired" if status=="expired" else "released"),
          "now":now,"reason":reason[:180],"booking":booking_id})
     if row is not None:
-        # A stale lease can coexist with stored=True in legacy or partially
-        # recovered rows. Always clear every driving credential/state field.
+        # Persist cleanup even when callers pass a lightweight row projection
+        # rather than an ORM instance (active-driver expiry recovery).
+        db.execute(text("""UPDATE owned_vehicles SET stored=1,locked=1,
+            lease_token=NULL,lease_until=0,last_state_at=0 WHERE id=:vehicle"""),
+            {"vehicle": int(row.id)})
+        # Keep an ORM instance synchronized for callers that continue using it.
         row.stored = True
         row.locked = True
         row.lease_token = None
