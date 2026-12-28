@@ -525,3 +525,13 @@ def test_driver_revoke_locks_vehicle_before_active_lease_row():
     lease_query = section.index('SELECT * FROM v83_gang_driver_leases')
     assert vehicle_lock < lease_lock < lease_query
     assert '""" + lease_lock_suffix' in section
+
+
+def test_active_driver_expiry_check_locks_vehicle_and_lease_before_closing():
+    source = (Path(__file__).resolve().parents[1] / "app/v83_gang_vehicle_driving.py").read_text(encoding="utf-8")
+    start = source.index("def v83_active_driver(")
+    end = source.find("\n    @app.", start + 10)
+    section = source[start:end]
+    assert 'lock_suffix = " FOR UPDATE OF l,v"' in section
+    assert '""" + lock_suffix' in section
+    assert section.index("lock_suffix") < section.index("close_shared_vehicle_lease")
