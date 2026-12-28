@@ -1009,6 +1009,7 @@ def install(app, ns):
         operation.reviewed_by = account.id
         operation.reviewed_at = int(time.time())
         points_per_member = 0
+        points_awarded_by_member = []
         if data.decision == "approve":
             rewards = {
                 "base_security": 40,
@@ -1022,15 +1023,18 @@ def install(app, ns):
                 V23ArmyOperationMember.operation_id == operation.id
             ).order_by(V23ArmyOperationMember.account_id)).all()
             for participant in participants:
-                award_task_points(
+                actual_award = award_task_points(
                     db, service_point_balances, service_point_ledger,
                     participant.account_id, "army",
                     -(10_000_000_000 + operation.id * 1000 + participant.account_id),
                     points_per_member, "army_operation:" + operation.mission_id,
                 )
+                points_awarded_by_member.append({"account_id": participant.account_id, "points_awarded": actual_award})
         record_action(db, commander, account, "army.operation.review." + data.decision, operation.leader_account_id, f"operation={operation.id};note={data.note.strip()};points_per_member={points_per_member}", operation.status)
         db.commit()
-        return {"success":True,"operation_id":operation.id,"status":operation.status,"review_note":operation.review_note,"points_per_member":points_per_member}
+        return {"success":True,"operation_id":operation.id,"status":operation.status,"review_note":operation.review_note,
+                "points_per_member":points_per_member,"points_awarded_by_member":points_awarded_by_member,
+                "service_points_awarded_total":sum(item["points_awarded"] for item in points_awarded_by_member)}
 
     @app.get("/v23/army/armory")
     def v23_armory(account=Depends(current_account), db=Depends(db_dep)):
