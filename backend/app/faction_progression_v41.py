@@ -22,6 +22,15 @@ RANKS = {
 }
 FACTION_NAMES = {"police": "الشرطة", "army": "الجيش", "republican_guard": "الحرس الجمهوري", "ems": "الطب والإسعاف"}
 
+# Cumulative service-point targets for public ranks 0..13.
+# Several varied duties per promotion; leadership remains manual.
+DEFAULT_RANK_THRESHOLDS = {
+    "police": [0, 120, 300, 550, 850, 1200, 1600, 2100, 2700, 3400, 4200, 5100, 6100, 7300],
+    "army": [0, 120, 300, 550, 850, 1200, 1600, 2100, 2700, 3400, 4200, 5100, 6100, 7300],
+    "republican_guard": [0, 120, 300, 550, 850, 1200, 1600, 2100, 2700, 3400, 4200, 5100, 6100, 7300],
+    "ems": [0, 120, 300, 550, 850, 1200, 1600, 2100, 2700, 3400, 4200, 5100, 6100, 7300],
+}
+
 
 def rank_payload(faction_id: str, legacy_rank: int):
     names = RANKS.get(faction_id, [])
@@ -172,14 +181,24 @@ def register_v41(app, ns):
         rank = rank_payload(membership.faction_id, membership.rank)
         names = RANKS[membership.faction_id]
         service_points = read_service_points(db, service_point_balances, service_point_ledger, account.id, membership.faction_id)
+        configured_thresholds = os.getenv("FACTION_RANK_POINT_THRESHOLDS")
+        if not configured_thresholds:
+            configured_thresholds = json.dumps(DEFAULT_RANK_THRESHOLDS)
         faction_thresholds = rank_thresholds_for_faction(
-            membership.faction_id, os.getenv("FACTION_RANK_POINT_THRESHOLDS", "{}")
+            membership.faction_id, configured_thresholds
         )
         thresholds_valid = faction_thresholds is not None
         next_rank_number = rank["rank_number"] + 1
         next_threshold = faction_thresholds[next_rank_number] if thresholds_valid and next_rank_number < 14 else None
         points_remaining = max(0, next_threshold - service_points) if next_threshold is not None else None
         promotion_eligible = bool(next_threshold is not None and service_points >= next_threshold)
+        member_ids = db.scalars(
+            select(FactionMembership.account_id)
+            .join(Account, Account.id == FactionMembership.account_id)
+            .where(FactionMembership.faction_id == membership.faction_id, Account.server_id == account.server_id)
+        ).all()
+        member_count_total = len(member_ids)
+        member_count_online = sum(1 for member_id in member_ids if member_id in live_world.by_account)
         counts = db.execute(
             select(FactionMembership.rank, func.count(FactionMembership.account_id))
             .join(Account, Account.id == FactionMembership.account_id)
@@ -212,4 +231,8 @@ def register_v41(app, ns):
             ],
             "rank_distribution": sorted(distribution, key=lambda item: item["rank_number"]),
             "promotion_policy": "manual_command_approval",
+            "member_count_total": int(member_count_total),
+            "member_count_online": int(member_count_online),
+            "progress_percent": (min(100, int(service_points * 100 / next_threshold)) if next_threshold else 100),
+            "promotion_waiting_for_leadership": promotion_eligible,
         }
