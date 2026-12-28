@@ -201,7 +201,7 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
     class ConfiscateIn(BaseModel): target_id:int=Field(gt=0); item_id:str=Field(min_length=2,max_length=48); quantity:int=Field(gt=0,le=1000); reason:str=Field(min_length=5,max_length=240)
     class LoadoutIn(BaseModel): weapon_id:str=Field(min_length=2,max_length=40); ammo:int=Field(default=12,ge=0,le=200); reserve_ammo:int=Field(default=48,ge=0,le=1000)
     class ArmorEquipIn(BaseModel): item_id:str=Field(min_length=3,max_length=48)
-    class AimIn(BaseModel): target_id:int=Field(gt=0); action:str=Field(pattern="^(aim|fire)$")
+    class AimIn(BaseModel): target_id:int=Field(gt=0); action:str=Field(pattern="^(aim|fire)$"); weapon_id:str=Field(default="sidearm",max_length=40)
     class DamageIn(BaseModel): target_id:int=Field(gt=0); amount:int=Field(gt=0,le=200); weapon_id:str=Field(default="sidearm",max_length=40)
     class ReviveIn(BaseModel): target_id:int=Field(gt=0)
     class RoleIn(BaseModel): account_id:int=Field(gt=0); role:str=Field(pattern="^(judge|lawyer)$"); license_no:str=Field(min_length=3,max_length=48)
@@ -401,7 +401,7 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
         if target.server_id != account.server_id:
             raise HTTPException(404, "Target is not on your game server")
         if data.action == "aim":
-            validate_combat_range(db, account.id, data.target_id, "sidearm")
+            validate_combat_range(db, account.id, data.target_id, data.weapon_id)
             db.execute(text("""INSERT INTO v24_combat_aims(actor_id,target_id,action,aimed_at)
                 VALUES(:a,:t,'aim',:n)
                 ON CONFLICT(actor_id) DO UPDATE SET target_id=:t,action='aim',aimed_at=:n"""),
