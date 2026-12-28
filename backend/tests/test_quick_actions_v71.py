@@ -154,3 +154,11 @@ def test_medical_death_state_and_hospital_respawn_are_server_authoritative():
     assert 'انتظار المسعف' in GAME
     assert 'إنهاء الانتظار والعودة إلى المستشفى' in GAME
     assert 'ApiClient.request_medical_respawn()' in GAME
+
+def test_death_wait_overlay_uses_canvas_and_closes_after_authoritative_ems_revive():
+    assert 'death_choice_layer = CanvasLayer.new()' in GAME
+    assert 'awaiting_ems_revive = true' in GAME
+    assert 'elif awaiting_ems_revive and int(payload.get("health", 0)) > 0:' in GAME
+    assert 'ApiClient.fetch_medical_state() == OK' in GAME
+    ems = (ROOT / "scripts" / "systems" / "ems_hospital.gd").read_text(encoding="utf-8")
+    assert '_request_ranked_field_treatment("revive", 4' in ems
