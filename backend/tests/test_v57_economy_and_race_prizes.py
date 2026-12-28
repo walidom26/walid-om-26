@@ -20,9 +20,9 @@ def test_city_sprint_is_capped_at_100_and_exposes_requested_prizes():
     assert event["capacity"] == 100
     assert event["max_participants"] == 100
     assert event["prizes"] == [
-        {"rank": 1, "cash": 800_000, "gold": 30},
-        {"rank": 2, "cash": 500_000, "gold": 20},
-        {"rank": 3, "cash": 300_000, "gold": 10},
+        {"rank": 1, "cash": 500_000, "gold": 3},
+        {"rank": 2, "cash": 300_000, "gold": 2},
+        {"rank": 3, "cash": 150_000, "gold": 1},
         *[{"rank": rank, "cash": 100_000, "gold": 0} for rank in range(4, 11)],
     ]
 
