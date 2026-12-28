@@ -43,3 +43,9 @@ def test_faction_reload_debits_the_issued_ammo_asset():
     assert "SET quantity=quantity-:q" in reload
     assert "remaining = available - moved" in reload
     assert "reserve_ammo=:r" in reload
+
+def test_faction_asset_revocation_clears_loaded_faction_weapon():
+    armory = (Path(__file__).resolve().parents[1] / "app" / "faction_armory_v68.py").read_text(encoding="utf-8")
+    assert 'inspect(bind).has_table("v24_loadouts")' in armory
+    assert "SET weapon_id='sidearm', ammo=0, reserve_ammo=0" in armory
+    assert "'taser','pistol_standard','smg_advanced','m4','akm'" in armory
