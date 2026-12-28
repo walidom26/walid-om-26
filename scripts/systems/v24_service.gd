@@ -33,6 +33,9 @@ func combat_fire_faction(target_id: int, weapon_id: String) -> Error:
 func combat_loadout(weapon_id: String, ammo := 12, reserve_ammo := 48) -> Error:
     return ApiClient._send("v24_loadout", "/v24/combat/loadout", HTTPClient.METHOD_PUT, {"weapon_id":weapon_id,"ammo":ammo,"reserve_ammo":reserve_ammo}, true)
 func combat_fire(target_id: int, weapon_id := "sidearm", amount := 20) -> Error:
+    var aim_error := combat_aim(target_id)
+    if aim_error != OK:
+        return aim_error
     return ApiClient._send("v24_fire", "/v24/combat/fire", HTTPClient.METHOD_POST, {"target_id":target_id,"weapon_id":weapon_id,"amount":amount}, true)
 func combat_reload() -> Error:
     return ApiClient._send("v24_reload", "/v24/combat/reload", HTTPClient.METHOD_POST, {}, true)
