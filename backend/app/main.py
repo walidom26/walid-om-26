@@ -3226,8 +3226,8 @@ WARDROBE_CATALOG = {
     "sneakers_black_01": ("حذاء أسود", "shoes", 0, "elite"),
     # Character body presets use the existing real character-morphology system.
     "average": ("شخصية متوازنة", "body_type", 0, "starter"),
-    "slim": ("شخصية رشيقة", "body_type", 4500, "rare"),
-    "stocky": ("شخصية قوية البنية", "body_type", 5000, "rare"),
+    "slim": ("شخصية رشيقة", "body_type", 1600, "rare"),
+    "stocky": ("شخصية قوية البنية", "body_type", 1800, "rare"),
     "athletic": ("شخصية رياضية", "body_type", 0, "legendary"),
     "curvy": ("شخصية مميزة", "body_type", 0, "elite"),
 }
