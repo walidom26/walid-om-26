@@ -316,11 +316,23 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
             audit(db,account.id,"combat.loadout",None,"faction:"+data.weapon_id)
             db.commit()
             return {"weapon_id":data.weapon_id,"ammo":loaded,"reserve_ammo":reserve}
-        # Personal/store loadout remains independent from the faction-issued loadout.
-        db.execute(text("INSERT INTO v24_loadouts(account_id,weapon_id,ammo,reserve_ammo,updated_at) VALUES(:a,:w,:m,:r,:t) ON CONFLICT(account_id) DO UPDATE SET weapon_id=:w,ammo=:m,reserve_ammo=:r,updated_at=:t"), {'a': account.id, 'w': data.weapon_id, 'm': data.ammo, 'r': data.reserve_ammo, 't': now()})
-        audit(db,account.id,"combat.loadout",None,data.weapon_id)
+        # Personal loadout cannot be created or refilled with client-supplied ammo.
+        # The one free starter sidearm is provisioned once by the server.
+        if data.weapon_id != "sidearm":
+            raise HTTPException(403, "Personal weapon must be acquired through the verified weapon inventory")
+        current = one(db, "SELECT weapon_id,ammo,reserve_ammo FROM v24_loadouts WHERE account_id=:a", a=account.id)
+        if current:
+            if current["weapon_id"] != data.weapon_id:
+                raise HTTPException(403, "You do not own this personal weapon")
+            return {"weapon_id":current["weapon_id"],"ammo":int(current["ammo"]),
+                    "reserve_ammo":int(current["reserve_ammo"])}
+        starter_ammo, starter_reserve = 12, 48
+        db.execute(text("""INSERT INTO v24_loadouts(account_id,weapon_id,ammo,reserve_ammo,updated_at)
+            VALUES(:a,'sidearm',:m,:r,:t)"""),
+            {"a":account.id,"m":starter_ammo,"r":starter_reserve,"t":now()})
+        audit(db,account.id,"combat.loadout",None,"starter:sidearm")
         db.commit()
-        return {"weapon_id":data.weapon_id,"ammo":data.ammo,"reserve_ammo":data.reserve_ammo}
+        return {"weapon_id":"sidearm","ammo":starter_ammo,"reserve_ammo":starter_reserve}
     @router.post("/combat/armor/equip")
     def equip_armor(data:ArmorEquipIn,account=Depends(current_account),db=Depends(combat_write_db_dep)):
         if one(db, "SELECT account_id FROM v24_armor_state WHERE account_id=:a", a=account.id):
