@@ -36,6 +36,7 @@
       "label_ar": "رياضية",
       "examples": [
         "WISE Vortex R",
+        "WISE Pulse GT",
         "WISE Titan V8",
         "WISE Grand Tourer GT",
         "WISE Apex RS"
@@ -46,7 +47,8 @@
       "id": "suv",
       "label_ar": "دفع رباعي",
       "examples": [
-        "WISE Atlas 7"
+        "WISE Atlas 7",
+        "WISE Vista Cross"
       ],
       "base_price": 88000
     },
