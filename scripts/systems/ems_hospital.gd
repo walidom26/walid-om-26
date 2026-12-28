@@ -87,7 +87,7 @@ func _build_ui() -> void:
     _button(box, "استلام البلاغ وإرسال سيارة إسعاف", _accept_call)
     _button(box, "تحديد موقع البلاغ على الخريطة", _navigate_call)
     _button(box, "الوصول للمصاب وتقييم الحالة", _assess)
-    _button(box, "إسعاف أولي: إنعاش + إيقاف نزيف", _first_aid)
+    _button(box, "إسعاف أولي: استهلاك ضمادة", _first_aid)
     _button(box, "استخدام حقيبة طبية / تثبيت الإصابة", _use_kit)
     _button(box, "تحميل المصاب ونقله للمستشفى", _load_patient)
     _button(box, "إنهاء المهمة وتسليم الحالة", _complete_mission)
@@ -271,8 +271,11 @@ func _first_aid() -> void:
             treatment_request_pending = true
             _notice("جارٍ اعتماد الإسعاف الأولي وتحديث حالة المصاب من الخادم...")
         return
-    patient_hp = mini(100,patient_hp+28)
-    patient_condition = "مستقر بعد الإنعاش الأولي"
+    if not GameCore.use_inventory_item("bandage", 1):
+        _notice("لا توجد ضمادات كافية. استلمها من مستودع الإسعاف أولاً.")
+        return
+    patient_hp = mini(100,patient_hp+20)
+    patient_condition = "مستقر بعد الإسعاف الأولي"
     _record("إنعاش قلبي رئوي، إيقاف نزيف ومراقبة العلامات الحيوية")
     _refresh()
     _notice("استُخدمت إجراءات الإنعاش وإيقاف النزيف. جهّز النقل للمستشفى.")
