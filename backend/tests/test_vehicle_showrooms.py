@@ -122,3 +122,28 @@ def test_police_special_vehicles_are_confined_by_rank_and_traffic_unit():
     assert 'member.rank<9' in backend_source
     assert 'member.rank<5' in backend_source
     assert 'unit.unit_id!="traffic"' in backend_source
+
+
+def test_approved_price_bands_and_job_only_vehicles():
+    expected = {
+        "economy": (150000, 320000), "family": (380000, 750000),
+        "motorcycle": (95000, 650000), "pickup": (700000, 1200000),
+        "delivery": (950000, 4500000), "bus": (950000, 4500000),
+        "suv": (1300000, 2600000), "electric": (1800000, 3500000),
+        "sports": (3000000, 9500000), "luxury": (4500000, 12000000),
+        "legendary": (20000000, 50000000),
+    }
+    public = {key: row for key, row in VEHICLE_CATALOG.items() if row.get("price", 0) > 0 and not row.get("faction")}
+    for vehicle_id, row in public.items():
+        category = row["category"]
+        if category in expected:
+            low, high = expected[category]
+            assert low <= row["price"] <= high, (vehicle_id, row["price"], category)
+    for vehicle_id in ("taxi_sedan", "taxi_minivan"):
+        row = VEHICLE_CATALOG[vehicle_id]
+        assert row["price"] == 0 and row["faction"] == "taxi" and row["job_only"] is True
+    truck = VEHICLE_CATALOG["cargo_truck"]
+    assert truck["price"] == 0 and truck["mission_only"] is True
+    response = client.get("/vehicles/showrooms")
+    listed = {v["id"] for group in response.json() for v in group["vehicles"]}
+    assert not ({"taxi_sedan", "taxi_minivan", "cargo_truck"} & listed)
