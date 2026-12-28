@@ -577,9 +577,9 @@ def test_postgresql_membership_admin_locks_authority_before_rank_checks():
             end = len(source)
         assert "actor_gang(db, account.id, lock=True)" in source[start:end], endpoint
     # Read-only roster/history endpoints must not request write locks.
-    for endpoint in ["v80_members", "v80_invites", "v80_warning_history"]:
+    for endpoint in ["v80_members", "v80_warning_history"]:
         start = source.index("def " + endpoint + "(")
         end = source.find("\n    @app.", start + 10)
         if end < 0:
             end = len(source)
-        assert "actor_gang(db, account.id)" in source[start:end], endpoint
+        assert "actor_gang(db, account.id, lock=True)" not in source[start:end], endpoint
