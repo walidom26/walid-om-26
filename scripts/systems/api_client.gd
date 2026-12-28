@@ -176,6 +176,12 @@ func set_progression_title(achievement_id: String) -> Error:
     if achievement_id.strip_edges().is_empty(): return ERR_INVALID_PARAMETER
     return _send("progression_title", "/me/progression/title", HTTPClient.METHOD_PATCH, {"achievement_id":achievement_id}, true)
 
+func fetch_medical_state() -> Error:
+    return _send("medical_state", "/medical/state", HTTPClient.METHOD_GET, {}, true)
+
+func request_medical_respawn() -> Error:
+    return _send("medical_respawn", "/medical/respawn", HTTPClient.METHOD_POST, {}, true)
+
 func use_inventory_item(item_id: String) -> Error:
     if item_id.strip_edges().is_empty(): return ERR_INVALID_PARAMETER
     return _send("use_item", "/inventory/use", HTTPClient.METHOD_POST, {"item_id":item_id.strip_edges()}, true)
