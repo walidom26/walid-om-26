@@ -3204,26 +3204,33 @@ ITEM_CATALOG = {
     "toolbox": ("صندوق أدوات", 120), "bread": ("خبز", 12)
 }
 WARDROBE_CATALOG = {
-    "street_jacket": ("سترة حضرية", "top", 0, "starter"),
+    # One starter outfit only: one top, one bottom and one pair of shoes.
+    "street_jacket": ("سترة حضرية", "top", 650, "urban"),
     "shirt": ("قميص كلاسيكي", "top", 0, "starter"),
-    "hoodie": ("هودي", "top", 0, "starter"),
-    "dress": ("فستان", "top", 0, "starter"),
-    "trenchcoat": ("معطف طويل", "top", 0, "starter"),
-    "tshirt": ("تي شيرت", "top", 0, "starter"),
+    "hoodie": ("هودي", "top", 850, "urban"),
+    "dress": ("فستان", "top", 1200, "premium"),
+    "trenchcoat": ("معطف طويل", "top", 1800, "premium"),
+    "tshirt": ("تي شيرت", "top", 300, "urban"),
     "denim": ("جينز", "bottom", 0, "starter"),
-    "shorts": ("شورت", "bottom", 0, "starter"),
-    "skirt": ("تنورة", "bottom", 0, "starter"),
+    "shorts": ("شورت", "bottom", 350, "urban"),
+    "skirt": ("تنورة", "bottom", 750, "premium"),
     "sneakers": ("حذاء يومي", "shoes", 0, "starter"),
-    "boots": ("حذاء طويل", "shoes", 0, "starter"),
-    # Paid entries below are documented material/color variants of existing meshes,
-    # not falsely represented as newly modelled garment silhouettes.
-    "jacket_02": ("سترة حضرية بنية", "top", 450, "urban"),
-    "jeans_01": ("جينز أزرق داكن", "bottom", 350, "urban"),
-    "sneakers_03": ("حذاء رياضي فاتح", "shoes", 300, "urban"),
-    "urban_jacket_04": ("معطف حضري رمادي", "top", 900, "premium"),
-    "cargo_pants_02": ("جينز زيتي", "bottom", 600, "premium"),
-    "sneakers_black_01": ("حذاء أسود", "shoes", 650, "premium"),
+    "boots": ("حذاء طويل", "shoes", 900, "premium"),
+    # Existing authored mesh/material variants. Gold-tier items are sold only
+    # through the separate premium-wallet endpoint below.
+    "jacket_02": ("سترة حضرية بنية", "top", 950, "urban"),
+    "jeans_01": ("جينز أزرق داكن", "bottom", 700, "urban"),
+    "sneakers_03": ("حذاء رياضي فاتح", "shoes", 600, "urban"),
+    "urban_jacket_04": ("معطف حضري رمادي", "top", 0, "legendary"),
+    "cargo_pants_02": ("جينز زيتي", "bottom", 0, "legendary"),
+    "sneakers_black_01": ("حذاء أسود", "shoes", 0, "elite"),
 }
+WARDROBE_GOLD_CATALOG = {
+    "urban_jacket_04": {"gold": 12, "rarity": "legendary"},
+    "cargo_pants_02": {"gold": 10, "rarity": "legendary"},
+    "sneakers_black_01": {"gold": 8, "rarity": "elite"},
+}
+WARDROBE_STARTER_ITEMS = ("shirt", "denim", "sneakers")
 WARDROBE_ASSET_BINDINGS = {
     "street_jacket": {"asset": "jacket", "visual_type": "mesh"},
     "shirt": {"asset": "shirt", "visual_type": "mesh"},
@@ -3243,7 +3250,7 @@ WARDROBE_ASSET_BINDINGS = {
     "cargo_pants_02": {"asset": "jeans", "visual_type": "material_variant"},
     "sneakers_black_01": {"asset": "shoes", "visual_type": "material_variant"},
 }
-WARDROBE_STARTER_ITEMS = tuple(item_id for item_id, item in WARDROBE_CATALOG.items() if item[3] == "starter")
+WARDROBE_STARTER_ITEMS = ("shirt", "denim", "sneakers")
 WARDROBE_MORPHOLOGY = {
     "body_type": {"slim", "average", "athletic", "curvy", "stocky"},
     "age_group": {"young", "adult", "mature", "senior"},
@@ -4834,9 +4841,13 @@ def _appearance_leave_authorized(db: Session, account_id: int) -> bool:
 
 @app.get("/character/wardrobe/catalog")
 def character_wardrobe_catalog(account: Account = Depends(current_account)):
-    return [{"id": item_id, "name": value[0], "slot": value[1], "price": value[2], "collection": value[3],
-             **WARDROBE_ASSET_BINDINGS[item_id]}
-            for item_id, value in WARDROBE_CATALOG.items()]
+    return [{
+        "id": item_id, "name": value[0], "slot": value[1],
+        "price": WARDROBE_GOLD_CATALOG[item_id]["gold"] if item_id in WARDROBE_GOLD_CATALOG else value[2],
+        "currency": "GOLD" if item_id in WARDROBE_GOLD_CATALOG else "USD",
+        "rarity": WARDROBE_GOLD_CATALOG[item_id]["rarity"] if item_id in WARDROBE_GOLD_CATALOG else ("common" if value[3] == "starter" else "rare"),
+        "collection": value[3], **WARDROBE_ASSET_BINDINGS[item_id]
+    } for item_id, value in WARDROBE_CATALOG.items()]
 
 
 @app.get("/character/wardrobe")
@@ -4859,9 +4870,13 @@ def character_wardrobe(account: Account = Depends(current_account), db: Session 
         "items": [{"item_id": row.item_id, "name": WARDROBE_CATALOG[row.item_id][0],
                    "slot": WARDROBE_CATALOG[row.item_id][1], "source": row.source,
                    **WARDROBE_ASSET_BINDINGS[row.item_id]} for row in rows],
-        "catalog": [{"id": item_id, "name": value[0], "slot": value[1],
-                     "price": value[2], "collection": value[3],
-                     **WARDROBE_ASSET_BINDINGS[item_id]} for item_id, value in WARDROBE_CATALOG.items()],
+        "catalog": [{
+            "id": item_id, "name": value[0], "slot": value[1],
+            "price": WARDROBE_GOLD_CATALOG[item_id]["gold"] if item_id in WARDROBE_GOLD_CATALOG else value[2],
+            "currency": "GOLD" if item_id in WARDROBE_GOLD_CATALOG else "USD",
+            "rarity": WARDROBE_GOLD_CATALOG[item_id]["rarity"] if item_id in WARDROBE_GOLD_CATALOG else ("common" if value[3] == "starter" else "rare"),
+            "collection": value[3], **WARDROBE_ASSET_BINDINGS[item_id]
+        } for item_id, value in WARDROBE_CATALOG.items()],
         "equipped": appearance_payload["outfit"],
         "appearance": appearance_payload,
     }
@@ -4885,6 +4900,10 @@ def buy_character_wardrobe_item(data: WardrobePurchaseIn, account: Account = Dep
     if not profile:
         raise HTTPException(404, "Profile missing")
     name, slot, price, _collection = item
+    if data.item_id in WARDROBE_GOLD_CATALOG:
+        raise HTTPException(403, "هذا الزي من الفئة الذهبية؛ اشتره بالذهب من المتجر المميز")
+    if price <= 0:
+        raise HTTPException(403, "هذا الزي ليس ضمن قائمة الشراء النقدي")
     if profile.cash < price:
         raise HTTPException(400, "Insufficient cash")
     profile.cash -= price
@@ -4895,6 +4914,45 @@ def buy_character_wardrobe_item(data: WardrobePurchaseIn, account: Account = Dep
     db.commit()
     return {"success": True, "item_id": data.item_id, "name": name, "slot": slot,
             "price": price, "cash": profile.cash, **WARDROBE_ASSET_BINDINGS[data.item_id]}
+
+
+@app.post("/character/wardrobe/buy-gold")
+def buy_character_wardrobe_item_with_gold(data: WardrobePurchaseIn, account: Account = Depends(current_account),
+                                           db: Session = Depends(serialized_write_db_dep)):
+    from app.v57_economy_and_race_prizes import GoldWallet, EconomyLedger
+    db.scalar(select(Account).where(Account.id == account.id).with_for_update())
+    item = WARDROBE_CATALOG.get(data.item_id)
+    premium = WARDROBE_GOLD_CATALOG.get(data.item_id)
+    if not item or not premium:
+        raise HTTPException(403, "هذا الزي غير متاح للشراء بالذهب")
+    _ensure_starter_wardrobe(db, account.id)
+    existing = db.scalar(select(CharacterWardrobeItem).where(
+        CharacterWardrobeItem.account_id == account.id,
+        CharacterWardrobeItem.item_id == data.item_id
+    ).with_for_update())
+    if existing:
+        raise HTTPException(409, "هذا الزي مملوك بالفعل")
+    wallet = db.scalar(select(GoldWallet).where(GoldWallet.account_id == account.id).with_for_update())
+    if wallet is None:
+        wallet = GoldWallet(account_id=account.id, gold=0)
+        db.add(wallet)
+        db.flush()
+    price = int(premium["gold"])
+    if int(wallet.gold) < price:
+        raise HTTPException(400, "رصيد الذهب غير كافٍ")
+    wallet.gold -= price
+    db.add(CharacterWardrobeItem(account_id=account.id, item_id=data.item_id,
+                                 acquired_at=int(time.time()), source="gold_purchase"))
+    db.add(EconomyLedger(
+        account_id=account.id, currency="GOLD", amount=-price,
+        reason=f"wardrobe_gold:{data.item_id}",
+        reference=f"wardrobe:{account.id}:{data.item_id}:{secrets.token_hex(8)}",
+        created_at=int(time.time()),
+    ))
+    db.commit()
+    return {"success": True, "item_id": data.item_id, "name": item[0], "slot": item[1],
+            "price": price, "currency": "GOLD", "gold": int(wallet.gold),
+            "rarity": premium["rarity"], **WARDROBE_ASSET_BINDINGS[data.item_id]}
 
 
 @app.post("/character/appearance/service")
