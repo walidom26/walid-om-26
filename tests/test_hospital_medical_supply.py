@@ -56,7 +56,10 @@ class HospitalMedicalSupplyTests(unittest.TestCase):
         self.assertIn('["enroute", "on_scene", "transporting", "resolved", "cancelled"].has(status)', API)
         self.assertIn('"on_scene": "transporting", "transporting": "resolved"', BACKEND)
         self.assertIn('EMS responder must complete patient handoff at the hospital', BACKEND)
-        self.assertIn("inside_hospital_interior = abs(x) <= 18.0 and -160.0 <= y <= -140.0 and -15.0 <= z <= 15.0", BACKEND)
+        self.assertIn("def _rp_fresh_player_state(db: Session, account_id: int) -> PlayerState:", BACKEND)
+        self.assertIn("def _rp_inside_hospital(state: PlayerState) -> bool:", BACKEND)
+        self.assertIn("patient_state = _rp_fresh_player_state(db, row.caller_id)", BACKEND)
+        self.assertIn("Both EMS responder and patient must be inside the hospital for handoff", BACKEND)
 
     def test_online_mission_reward_waits_for_server_confirmation(self):
         complete_start = EMS.index("func _complete_mission() -> void:")
