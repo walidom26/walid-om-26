@@ -33,6 +33,8 @@ const PREMIUM_MODEL_MAP := {
 	"drag_coupe": "user_drag_coupe",
 	"track_day_coupe": "user_track_day_coupe",
 	"rear_engine_sports_coupe": "user_rear_engine_sports_coupe",
+	"pocket_rocket_hatch": "user_pocket_rocket_hatch",
+	"compact_crossover": "user_compact_crossover",
 	"muscle_coupe": "user_muscle_coupe",
 	"police_interceptor": "user_pursuit_coupe",
 	"police_traffic_bike": "user_police_motorcycle",
