@@ -232,10 +232,17 @@
       "rank_threshold_environment": "FACTION_RANK_POINT_THRESHOLDS",
       "missing_thresholds": "show_points_but_do_not_claim_promotion_eligibility",
       "task_cooldown_seconds": 600,
-      "daily_task_points_cap": 240,
       "daily_cap_scope": "per_account_and_faction_utc_day",
       "task_completion": "claimed_task_reported_and_server_accepted",
-      "rank_promotion": "manual_leadership_only;server_rechecks_points_and_milestone_qualification"
+      "rank_promotion": "manual_leadership_only;server_rechecks_points_and_milestone_qualification",
+      "daily_service_points_cap": 240,
+      "daily_cap_includes": [
+        "task_rewards",
+        "passed_training",
+        "approved_army_operations"
+      ],
+      "repeat_source_cooldown_seconds": 600,
+      "task_evidence": "must_match_a_server_recorded_faction_action_after_claim_time"
     }
   },
   "rules": [
