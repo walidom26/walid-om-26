@@ -23,3 +23,12 @@ V54 adds an Arabic-first personal garage dashboard to the Godot client. It reuse
 - The UI does not fabricate vehicle models or claim that a vehicle has been spawned into the 3D world. Existing spawn/lease and driving systems remain responsible for that flow.
 - The garage panel does not yet expose every customization field (wheel style, plate, accessories), player-to-player vehicle sales, or auction controls.
 - No Godot editor/runtime, Android device, or live backend test was available during this change. The commit is saved, but runtime interaction and visual layout still require device verification.
+
+
+## Used vehicle marketplace and private sale
+- Public used-car market: `POST/GET /vehicles/market-listings`, `POST /vehicles/market-listings/{id}/buy`, and `POST /vehicles/market-listings/{id}/cancel`. Listings are visible only to players on the same server and expose vehicle condition, model and seller display name without account identifiers.
+- A vehicle must be stored, owned by the seller, free of an active driving lease, impound, auction and pending private sale before it can be listed.
+- Purchase locks the listing, vehicle and both wallets in stable account order; ownership, bank transfers, ledger entries and sold state commit together. The winning buyer can safely retry a completed purchase without a second charge.
+- Repeating the same seller listing request returns the existing active listing rather than creating a duplicate. Sellers alone can cancel their open listing.
+- Private two-party sale confirmation now returns the completed result to either participant on a retry, rechecks impound and competing listings at settlement, and locks both wallets in a stable order.
+- Vehicle auctions also reject impounded vehicles and vehicles with an active driving lease.
