@@ -1,5 +1,7 @@
 """Regression checks for the civilian showroom inventory and approved price contract."""
 
+import json
+from pathlib import Path
 from fastapi.testclient import TestClient
 from app.main import VEHICLE_CATALOG, app
 
@@ -121,3 +123,23 @@ def test_police_special_vehicles_are_confined_by_rank_and_traffic_unit():
     assert 'member.rank<9' in backend_source
     assert 'member.rank<5' in backend_source
     assert 'unit.unit_id!="traffic"' in backend_source
+
+
+def test_vehicle_source_catalog_preserves_restricted_classes_without_listing_them_for_sale():
+    source = json.loads((Path(__file__).resolve().parents[2] / "data/vehicles_catalog.json").read_text(encoding="utf-8"))
+    classes = {row["id"]: row for row in source["classes"]}
+    assert len(classes) >= 15
+    assert classes["motorcycle"]["min_price"] == 200000 and classes["motorcycle"]["max_price"] == 1500000
+    assert classes["economy"]["min_price"] == 350000 and classes["economy"]["max_price"] == 750000
+    assert classes["family"]["min_price"] == 850000 and classes["family"]["max_price"] == 1800000
+    assert classes["pickup"]["min_price"] == 1600000 and classes["pickup"]["max_price"] == 3000000
+    assert classes["suv"]["min_price"] == 3000000 and classes["suv"]["max_price"] == 6500000
+    assert classes["electric"]["min_price"] == 4500000 and classes["electric"]["max_price"] == 9000000
+    assert classes["sports"]["min_price"] == 7500000 and classes["sports"]["max_price"] == 22000000
+    assert classes["luxury"]["min_price"] == 12000000 and classes["luxury"]["max_price"] == 30000000
+    assert classes["legendary"]["min_price"] == 45000000 and classes["legendary"]["max_price"] == 120000000
+    assert classes["legendary"]["min_gold_price"] == 1000 and classes["legendary"]["max_gold_price"] == 2500
+    assert classes["elite_royal"]["min_gold_price"] == 3000 and classes["elite_royal"]["max_gold_price"] == 8000
+    for class_id in ("taxi", "bus", "truck", "delivery", "police", "swat", "ambulance", "army", "republican_guard"):
+        assert classes[class_id]["purchasable"] is False
+        assert classes[class_id]["showroom_visible"] is False
