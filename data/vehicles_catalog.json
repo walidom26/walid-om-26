@@ -1,9 +1,9 @@
 {
-  "catalog_version": "7",
+  "catalog_version": "8",
   "currency": "WSC",
   "release": "V63",
-  "note": "WISE CITY RP fictional in-game vehicle catalogue synchronized with 41 manifested GLB models and backend ownership/faction rules.",
-  "note_ar": "كتالوج وايز سيتي يضم 41 طرازاً موثقاً، بما فيها هاتشباك رياضية وكروس أوفر مدمجتان كانتا موجودتين كأصول غير مربوطة.",
+  "note": "WISE CITY RP fictional in-game vehicle catalogue; civilian showroom prices follow the approved WSC price bands. Taxi and freight-truck vehicles are job/mission-only.",
+  "note_ar": "أسعار المعارض المدنية بوحدة WSC حسب السلم المعتمد. مركبات التاكسي والشاحنات الثقيلة مخصصة للوظائف والمهام وليست للبيع الفردي.",
   "classes": [
     {
       "id": "economy",
@@ -11,7 +11,9 @@
       "examples": [
         "WISE Nova 1.4"
       ],
-      "base_price": 19500
+      "base_price": 150000,
+      "min_price": 150000,
+      "max_price": 320000
     },
     {
       "id": "family",
@@ -20,7 +22,9 @@
         "WISE Aster S",
         "WISE Meridian"
       ],
-      "base_price": 28500
+      "base_price": 380000,
+      "min_price": 380000,
+      "max_price": 750000
     },
     {
       "id": "luxury",
@@ -29,7 +33,9 @@
         "WISE Sovereign",
         "WISE Imperial L"
       ],
-      "base_price": 220000
+      "base_price": 4500000,
+      "min_price": 4500000,
+      "max_price": 12000000
     },
     {
       "id": "sports",
@@ -41,7 +47,9 @@
         "WISE Grand Tourer GT",
         "WISE Apex RS"
       ],
-      "base_price": 145000
+      "base_price": 3000000,
+      "min_price": 3000000,
+      "max_price": 9500000
     },
     {
       "id": "suv",
@@ -50,15 +58,9 @@
         "WISE Atlas 7",
         "WISE Vista Cross"
       ],
-      "base_price": 88000
-    },
-    {
-      "id": "offroad",
-      "label_ar": "وعرة",
-      "examples": [
-        "WISE Nomad 4x4"
-      ],
-      "base_price": 95000
+      "base_price": 1300000,
+      "min_price": 1300000,
+      "max_price": 2600000
     },
     {
       "id": "pickup",
@@ -66,7 +68,9 @@
       "examples": [
         "WISE Ranger X"
       ],
-      "base_price": 62000
+      "base_price": 850000,
+      "min_price": 700000,
+      "max_price": 1200000
     },
     {
       "id": "electric",
@@ -74,7 +78,9 @@
       "examples": [
         "WISE Eon GT"
       ],
-      "base_price": 135000
+      "base_price": 1800000,
+      "min_price": 1800000,
+      "max_price": 3500000
     },
     {
       "id": "motorcycle",
@@ -84,7 +90,9 @@
         "WISE Heritage 900",
         "WISE Terra 450"
       ],
-      "base_price": 12500
+      "base_price": 95000,
+      "min_price": 95000,
+      "max_price": 650000
     },
     {
       "id": "taxi",
@@ -92,7 +100,10 @@
       "examples": [
         "WISE CityCab"
       ],
-      "base_price": 31000
+      "base_price": 0,
+      "min_price": 0,
+      "max_price": 0,
+      "job_only": true
     },
     {
       "id": "bus",
@@ -100,7 +111,9 @@
       "examples": [
         "WISE Transit 28"
       ],
-      "base_price": 320000
+      "base_price": 2500000,
+      "min_price": 950000,
+      "max_price": 4500000
     },
     {
       "id": "truck",
@@ -108,7 +121,10 @@
       "examples": [
         "WISE Hauler 18T"
       ],
-      "base_price": 360000
+      "base_price": 0,
+      "min_price": 0,
+      "max_price": 0,
+      "mission_only": true
     },
     {
       "id": "delivery",
@@ -116,7 +132,9 @@
       "examples": [
         "WISE Cargo Van"
       ],
-      "base_price": 55000
+      "base_price": 950000,
+      "min_price": 950000,
+      "max_price": 4500000
     },
     {
       "id": "police",
@@ -167,7 +185,9 @@
         "WISE Hyperion X",
         "Spectral GT RS"
       ],
-      "base_price": 2500000
+      "base_price": 20000000,
+      "min_price": 20000000,
+      "max_price": 50000000
     }
   ],
   "models": [
@@ -175,7 +195,7 @@
       "id": "economy_hatch",
       "label_ar": "اقتصادية — WISE Nova 1.4",
       "class": "economy",
-      "price": 19500,
+      "price": 150000,
       "seats": 5,
       "max_speed_mps": 35,
       "faction": null,
@@ -189,7 +209,7 @@
       "id": "compact_sedan",
       "label_ar": "عائلية — WISE Aster S",
       "class": "family",
-      "price": 28500,
+      "price": 380000,
       "seats": 5,
       "max_speed_mps": 42,
       "faction": null,
@@ -203,7 +223,7 @@
       "id": "family_sedan",
       "label_ar": "عائلية — WISE Meridian",
       "class": "family",
-      "price": 38000,
+      "price": 520000,
       "seats": 5,
       "max_speed_mps": 40,
       "faction": null,
@@ -215,7 +235,7 @@
     },
     {
       "id": "taxi_minivan",
-      "label_ar": "أجرة — City Taxi Van",
+      "label_ar": "مركبة وظيفة التاكسي — City Taxi Van",
       "class": "taxi",
       "price": 0,
       "seats": 7,
@@ -224,27 +244,31 @@
       "max_speed_kmh": 137,
       "zero_to_100_s": null,
       "drivetrain": "FWD",
-      "powertrain": "محرك خدمة"
+      "powertrain": "محرك خدمة",
+      "job_only": true,
+      "job_id": "taxi_driver"
     },
     {
       "id": "taxi_sedan",
-      "label_ar": "أجرة — WISE CityCab",
+      "label_ar": "مركبة وظيفة التاكسي — WISE CityCab",
       "class": "taxi",
-      "price": 31000,
+      "price": 0,
       "seats": 5,
       "max_speed_mps": 40,
-      "faction": null,
+      "faction": "taxi",
       "max_speed_kmh": 144,
       "zero_to_100_s": 10.5,
       "drivetrain": "FWD",
       "powertrain": "1.8L بنزين",
-      "fuel_consumption_l_100km": 7.8
+      "fuel_consumption_l_100km": 7.8,
+      "job_only": true,
+      "job_id": "taxi_driver"
     },
     {
       "id": "family_suv",
       "label_ar": "دفع رباعي — WISE Atlas 7",
       "class": "suv",
-      "price": 88000,
+      "price": 1300000,
       "seats": 7,
       "max_speed_mps": 43,
       "faction": null,
@@ -258,7 +282,7 @@
       "id": "compact_crossover",
       "label_ar": "دفع رباعي — WISE Vista Cross",
       "class": "suv",
-      "price": 108000,
+      "price": 1750000,
       "seats": 5,
       "max_speed_mps": 50,
       "max_speed_kmh": 180,
@@ -270,9 +294,9 @@
     },
     {
       "id": "offroad_4x4",
-      "label_ar": "طرق وعرة — WISE Nomad 4x4",
-      "class": "offroad",
-      "price": 95000,
+      "label_ar": "دفع رباعي — WISE Nomad 4x4",
+      "class": "suv",
+      "price": 1550000,
       "seats": 5,
       "max_speed_mps": 38,
       "faction": null,
@@ -286,7 +310,7 @@
       "id": "pickup",
       "label_ar": "بيك أب — WISE Ranger X",
       "class": "pickup",
-      "price": 62000,
+      "price": 850000,
       "seats": 5,
       "max_speed_mps": 38,
       "faction": null,
@@ -300,7 +324,7 @@
       "id": "electric_sedan",
       "label_ar": "كهربائية — WISE Eon GT",
       "class": "electric",
-      "price": 135000,
+      "price": 1800000,
       "seats": 5,
       "max_speed_mps": 48,
       "faction": null,
@@ -315,7 +339,7 @@
       "id": "luxury_sedan",
       "label_ar": "فاخرة — WISE Sovereign",
       "class": "luxury",
-      "price": 220000,
+      "price": 4500000,
       "seats": 5,
       "max_speed_mps": 55,
       "faction": null,
@@ -329,7 +353,7 @@
       "id": "luxury_limousine",
       "label_ar": "فاخرة — WISE Imperial L",
       "class": "luxury",
-      "price": 550000,
+      "price": 12000000,
       "seats": 6,
       "max_speed_mps": 50,
       "faction": null,
@@ -343,7 +367,7 @@
       "id": "scooter_motorcycle",
       "label_ar": "دراجات نارية — WISE Metro 125",
       "class": "motorcycle",
-      "price": 12500,
+      "price": 95000,
       "seats": 2,
       "max_speed_mps": 28,
       "faction": null,
@@ -357,7 +381,7 @@
       "id": "moped_motorcycle",
       "label_ar": "دراجات نارية — WISE Sprint 50",
       "class": "motorcycle",
-      "price": 16500,
+      "price": 110000,
       "seats": 2,
       "max_speed_mps": 32,
       "faction": null,
@@ -371,7 +395,7 @@
       "id": "sport_motorcycle",
       "label_ar": "دراجات نارية — WISE Raptor 600",
       "class": "motorcycle",
-      "price": 38000,
+      "price": 300000,
       "seats": 2,
       "max_speed_mps": 58,
       "faction": null,
@@ -385,7 +409,7 @@
       "id": "chopper_motorcycle",
       "label_ar": "دراجات نارية — WISE Heritage 900",
       "class": "motorcycle",
-      "price": 65000,
+      "price": 450000,
       "seats": 2,
       "max_speed_mps": 44,
       "faction": null,
@@ -399,7 +423,7 @@
       "id": "enduro_motorcycle",
       "label_ar": "دراجات نارية — WISE Terra 450",
       "class": "motorcycle",
-      "price": 72000,
+      "price": 650000,
       "seats": 2,
       "max_speed_mps": 52,
       "faction": null,
@@ -413,7 +437,7 @@
       "id": "sport_coupe",
       "label_ar": "رياضية — WISE Vortex R",
       "class": "sports",
-      "price": 145000,
+      "price": 3000000,
       "seats": 2,
       "max_speed_mps": 62,
       "faction": null,
@@ -427,7 +451,7 @@
       "id": "pocket_rocket_hatch",
       "label_ar": "رياضية — WISE Pulse GT",
       "class": "sports",
-      "price": 165000,
+      "price": 3200000,
       "seats": 5,
       "max_speed_mps": 59,
       "max_speed_kmh": 212,
@@ -441,7 +465,7 @@
       "id": "grand_tourer",
       "label_ar": "رياضية — WISE Grand Tourer GT",
       "class": "sports",
-      "price": 480000,
+      "price": 5500000,
       "seats": 2,
       "max_speed_mps": 68,
       "faction": null,
@@ -455,7 +479,7 @@
       "id": "muscle_coupe",
       "label_ar": "رياضية — WISE Titan V8",
       "class": "sports",
-      "price": 540000,
+      "price": 6000000,
       "seats": 2,
       "max_speed_mps": 66,
       "max_speed_kmh": 238,
@@ -469,7 +493,7 @@
       "id": "drag_coupe",
       "label_ar": "رياضية — WISE Vortex Drag",
       "class": "sports",
-      "price": 620000,
+      "price": 8000000,
       "seats": 2,
       "max_speed_mps": 76,
       "faction": null,
@@ -483,7 +507,7 @@
       "id": "track_day_coupe",
       "label_ar": "رياضية — WISE Apex RS",
       "class": "sports",
-      "price": 690000,
+      "price": 8500000,
       "seats": 2,
       "max_speed_mps": 72,
       "faction": null,
@@ -497,7 +521,7 @@
       "id": "rear_engine_sports_coupe",
       "label_ar": "رياضية — WISE Veloce R",
       "class": "sports",
-      "price": 850000,
+      "price": 9500000,
       "seats": 2,
       "max_speed_mps": 74,
       "faction": null,
@@ -511,7 +535,7 @@
       "id": "hypercar",
       "label_ar": "أسطورية — WISE Hyperion X",
       "class": "legendary",
-      "price": 2500000,
+      "price": 20000000,
       "seats": 2,
       "max_speed_mps": 88,
       "faction": null,
@@ -525,7 +549,7 @@
       "id": "spectral_gt_rs",
       "label_ar": "أسطورية — Spectral GT RS",
       "class": "legendary",
-      "price": 3500000,
+      "price": 50000000,
       "seats": 2,
       "max_speed_mps": 88,
       "faction": null,
@@ -539,7 +563,7 @@
       "id": "delivery_van",
       "label_ar": "توصيل — WISE Cargo Van",
       "class": "delivery",
-      "price": 55000,
+      "price": 950000,
       "seats": 3,
       "max_speed_mps": 34,
       "faction": null,
@@ -553,7 +577,7 @@
       "id": "city_bus",
       "label_ar": "حافلات — WISE Transit 28",
       "class": "bus",
-      "price": 320000,
+      "price": 2500000,
       "seats": 28,
       "max_speed_mps": 28,
       "faction": null,
@@ -565,9 +589,9 @@
     },
     {
       "id": "cargo_truck",
-      "label_ar": "شاحنات — WISE Hauler 18T",
+      "label_ar": "مهمة نقل بضائع — WISE Hauler 18T",
       "class": "truck",
-      "price": 360000,
+      "price": 0,
       "seats": 3,
       "max_speed_mps": 32,
       "faction": null,
@@ -575,7 +599,9 @@
       "zero_to_100_s": 16.5,
       "drivetrain": "RWD",
       "powertrain": "10.8L ديزل",
-      "fuel_consumption_l_100km": 32
+      "fuel_consumption_l_100km": 32,
+      "mission_only": true,
+      "mission_type": "freight_transport"
     },
     {
       "id": "police_sedan",
