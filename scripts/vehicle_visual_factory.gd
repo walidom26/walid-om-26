@@ -33,6 +33,9 @@ const PREMIUM_MODEL_MAP := {
 	"drag_coupe": "user_drag_coupe",
 	"track_day_coupe": "user_track_day_coupe",
 	"rear_engine_sports_coupe": "user_rear_engine_sports_coupe",
+	"muscle_coupe": "user_muscle_coupe",
+	"police_interceptor": "user_pursuit_coupe",
+	"police_traffic_bike": "user_police_motorcycle",
 	"hypercar": "user_hypercar",
 	"spectral_gt_rs": "user_spectral_gt_rs",
 }
