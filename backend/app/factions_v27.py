@@ -193,7 +193,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       # Legacy civilian organizations and gangs retain their own mission workflow;
       # the strict evidence contract applies to the four official core factions.
       if actor["faction_id"] not in ("police", "army", "republican_guard", "ems"):
-        return True
+        return "legacy"
       claimed_at = int(task["claimed_at"] or task["created_at"])
       cutoff = datetime.fromtimestamp(claimed_at, timezone.utc)
       key = (actor["faction_id"], task["title"])
@@ -206,7 +206,14 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
           record_model.action_key.in_(action_keys),
           record_model.created_at >= cutoff,
         ).limit(1))
-        return bool(found)
+        if found:
+          token = f"v23:{int(found)}"
+          reused = db.scalar(select(record_model.id).where(
+            record_model.action_key == "task.complete",
+            record_model.details.like(f"%evidence={token}%"),
+          ).limit(1))
+          return None if reused else token
+        return None
       action_log = ns.get("FactionActionLog")
       if actor["faction_id"] == "ems" and action_log is not None and task["title"] in ("تنظيم بنك الدم", "جرد الصيدلية"):
         item_filter = action_log.details.like("%blood_bag%") if task["title"] == "تنظيم بنك الدم" else or_(
@@ -218,15 +225,31 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
           action_log.action_key == "ems.stockroom.collect",
           item_filter, action_log.created_at >= cutoff,
         ).limit(1))
-        return bool(found)
+        if found:
+          token = f"action_log:{int(found)}"
+          record_model = ns.get("V23FactionRecord")
+          reused = db.scalar(select(record_model.id).where(
+            record_model.action_key == "task.complete",
+            record_model.details.like(f"%evidence={token}%"),
+          ).limit(1)) if record_model is not None else None
+          return None if reused else token
+        return None
       incident_model = ns.get("RpEmergencyIncident")
       if actor["faction_id"] == "ems" and task["title"] == "استجابة طوارئ" and incident_model is not None:
         found = db.scalar(select(incident_model.id).where(
           incident_model.service == "ems", incident_model.assigned_to == account.id,
           incident_model.status == "resolved", incident_model.resolved_at >= claimed_at,
         ).limit(1))
-        return bool(found)
-      return False
+        if found:
+          token = f"incident:{int(found)}"
+          record_model = ns.get("V23FactionRecord")
+          reused = db.scalar(select(record_model.id).where(
+            record_model.action_key == "task.complete",
+            record_model.details.like(f"%evidence={token}%"),
+          ).limit(1)) if record_model is not None else None
+          return None if reused else token
+        return None
+      return None
     def seed_tasks(db,faction_id):
       now=int(time.time())
       # Release abandoned claims after two hours so the faction board cannot stall.
@@ -438,11 +461,12 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
         db.execute(update(faction_tasks).where(faction_tasks.c.id==data.task_id,faction_tasks.c.status=="claimed").values(status="expired",assigned_account_id=None))
         db.commit()
         raise HTTPException(409, "انتهت مهلة المهمة؛ احجز مهمة جديدة من لوحة الفصيل.")
-      if not verified_task_evidence(db, account, actor, row):
+      evidence_token = verified_task_evidence(db, account, actor, row)
+      if not evidence_token:
         raise HTTPException(409, "لم يسجل الخادم بعد الإجراء العملي المطلوب لهذه المهمة؛ نفّذ العمل من نظام الفصيل ثم أرسل التقرير.")
       completed=db.execute(update(faction_tasks).where(faction_tasks.c.id==data.task_id,faction_tasks.c.status=="claimed",faction_tasks.c.assigned_account_id==account.id).values(status="completed",completed_at=now))
       if completed.rowcount!=1: raise HTTPException(409,"تعذر إتمام المهمة؛ تغيّرت حالتها أو أُغلقت بالفعل")
-      db.add(V23FactionRecord(faction_id=actor["faction_id"],actor_account_id=account.id,target_account_id=None,action_key="task.complete",details=f"task={data.task_id};report={data.report}",status="completed"))
+      db.add(V23FactionRecord(faction_id=actor["faction_id"],actor_account_id=account.id,target_account_id=None,action_key="task.complete",details=f"task={data.task_id};evidence={evidence_token};report={data.report}",status="completed"))
       base_points = TASK_POINT_REWARDS.get((actor["faction_id"], row["title"]), 0)
       # Anti-farming: same task category has a 10-minute cooldown and all official
       # faction duties share a 240-point UTC daily ceiling. The ledger is immutable.
