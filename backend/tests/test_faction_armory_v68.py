@@ -83,6 +83,7 @@ assert 'offset+Vector3(10,FLOOR_HEIGHT+0.08,7.0),"مستودع المعدات","
 assert "def membership_or_403(db, account_id, lock=False):" in ARMORY
 assert "statement = statement.with_for_update()" in ARMORY
 assert "membership_or_403(db, account.id, lock=True)" in ARMORY
+assert ARMORY.count("membership_or_403(db, account.id, lock=True)") == 2
 assert "_armory_collect_pending.size() > 0" in ARMORY_UI
 # Faction armory UI blocks repeated all-at-once and per-item requests while pending.
 assert "_armory_collect_all_pending" in ARMORY_UI
