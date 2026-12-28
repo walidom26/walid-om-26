@@ -688,3 +688,111 @@ def test_vehicle_upgrade_customization_and_insurance_renewal_retry_once():
         assert int(profile.bank)==6000
         assert {row["kind"]:int(row["n"]) for row in counts}=={
             "vehicle_upgrade":1,"vehicle_custom":1,"vehicle_insurance":1}
+
+
+def setup_market_vehicle():
+    global _case
+    _case += 1
+    seller_id,seller=register(f"market-seller-{_case}@test.invalid","Market Seller")
+    buyer_id,buyer=register(f"market-buyer-{_case}@test.invalid","Market Buyer")
+    with SessionLocal() as db:
+        vehicle=OwnedVehicle(owner_account_id=seller_id,model_id="luxury_sedan",
+            display_name="Executive Sedan",plate=f"MK{_case:06d}",stored=True,
+            locked=True,health=850,fuel=72.5,odometer=1250.0,lease_until=0)
+        db.add(vehicle);db.flush();vehicle_id=int(vehicle.id)
+        seller_wallet=db.get(Profile,seller_id);seller_wallet.bank=1200
+        buyer_wallet=db.get(Profile,buyer_id);buyer_wallet.bank=10000
+        db.commit()
+    return seller_id,seller,buyer_id,buyer,vehicle_id
+
+
+def test_used_vehicle_market_lists_filters_and_completes_atomic_idempotent_sale():
+    seller_id,seller,buyer_id,buyer,vehicle_id=setup_market_vehicle()
+    payload={"vehicle_id":vehicle_id,"price":3000,"duration_hours":24}
+    created=client.post("/vehicles/market-listings",headers=seller,json=payload)
+    assert created.status_code==200,created.text
+    listing_id=created.json()["listing_id"]
+    duplicate_create=client.post("/vehicles/market-listings",headers=seller,json=payload)
+    assert duplicate_create.status_code==200 and duplicate_create.json()["listing_id"]==listing_id
+    board=client.get("/vehicles/market-listings?model_id=luxury_sedan&min_price=2500&max_price=3500",
+        headers=buyer)
+    assert board.status_code==200 and len(board.json())==1
+    item=board.json()[0]
+    assert item["id"]==listing_id and item["seller_name"]=="Market Seller"
+    assert item["health"]==850 and item["fuel"]==72.5
+    bought=client.post(f"/vehicles/market-listings/{listing_id}/buy",headers=buyer,json={})
+    assert bought.status_code==200,bought.text
+    retry=client.post(f"/vehicles/market-listings/{listing_id}/buy",headers=buyer,json={})
+    assert retry.status_code==200 and retry.json()["duplicate"] is True
+    with SessionLocal() as db:
+        vehicle=db.get(OwnedVehicle,vehicle_id)
+        seller_wallet=db.get(Profile,seller_id);buyer_wallet=db.get(Profile,buyer_id)
+        listing=db.execute(text("SELECT status,buyer_id FROM used_vehicle_listings WHERE id=:id"),
+            {"id":listing_id}).mappings().one()
+        ledger=db.execute(text("""SELECT kind,COUNT(*) AS n FROM wallet_transactions
+            WHERE account_id IN (:seller,:buyer) AND kind IN ('used_vehicle_buy','used_vehicle_sell')
+            GROUP BY kind"""),{"seller":seller_id,"buyer":buyer_id}).mappings().all()
+        assert vehicle.owner_account_id==buyer_id and vehicle.stored is True and vehicle.locked is True
+        assert vehicle.lease_token is None and vehicle.lease_until==0
+        assert int(seller_wallet.bank)==4200 and int(buyer_wallet.bank)==7000
+        assert listing["status"]=="sold" and listing["buyer_id"]==buyer_id
+        assert {row["kind"]:int(row["n"]) for row in ledger}=={"used_vehicle_buy":1,"used_vehicle_sell":1}
+
+
+def test_used_vehicle_market_enforces_server_scope_and_owner_cancellation():
+    seller_id,seller,buyer_id,buyer,vehicle_id=setup_market_vehicle()
+    created=client.post("/vehicles/market-listings",headers=seller,json={
+        "vehicle_id":vehicle_id,"price":2000,"duration_hours":24})
+    assert created.status_code==200,created.text
+    listing_id=created.json()["listing_id"]
+    with SessionLocal() as db:
+        db.execute(text("UPDATE accounts SET server_id='market-other' WHERE id=:id"),{"id":buyer_id})
+        db.commit()
+    board=client.get("/vehicles/market-listings",headers=buyer)
+    assert board.status_code==200 and board.json()==[]
+    hidden=client.post(f"/vehicles/market-listings/{listing_id}/buy",headers=buyer,json={})
+    assert hidden.status_code==404
+    forbidden=client.post(f"/vehicles/market-listings/{listing_id}/cancel",headers=buyer,json={})
+    assert forbidden.status_code==404
+    cancelled=client.post(f"/vehicles/market-listings/{listing_id}/cancel",headers=seller,json={})
+    assert cancelled.status_code==200 and cancelled.json()["status"]=="cancelled"
+
+
+def test_used_vehicle_market_rejects_private_sale_conflicts_and_expires_old_listings():
+    seller_id,seller,buyer_id,buyer,vehicle_id=setup_market_vehicle()
+    offer=client.post(f"/vehicles/{vehicle_id}/sale-offers",headers=seller,
+        json={"buyer_account_id":buyer_id,"price":2500})
+    assert offer.status_code==200,offer.text
+    conflict=client.post("/vehicles/market-listings",headers=seller,json={
+        "vehicle_id":vehicle_id,"price":2500,"duration_hours":24})
+    assert conflict.status_code==409
+    with SessionLocal() as db:
+        db.execute(text("UPDATE vehicle_sale_offers SET status='cancelled' WHERE id=:id"),
+            {"id":offer.json()["offer_id"]})
+        db.commit()
+    created=client.post("/vehicles/market-listings",headers=seller,json={
+        "vehicle_id":vehicle_id,"price":2500,"duration_hours":24})
+    assert created.status_code==200,created.text
+    listing_id=created.json()["listing_id"]
+    with SessionLocal() as db:
+        db.execute(text("UPDATE used_vehicle_listings SET expires_at=:now WHERE id=:id"),
+            {"now":int(time.time())-1,"id":listing_id})
+        db.commit()
+    expired=client.post(f"/vehicles/market-listings/{listing_id}/buy",headers=buyer,json={})
+    assert expired.status_code==404
+    with SessionLocal() as db:
+        status=db.execute(text("SELECT status FROM used_vehicle_listings WHERE id=:id"),
+            {"id":listing_id}).scalar_one()
+        assert status=="expired"
+
+
+def test_used_vehicle_market_routes_are_documented_and_authenticated():
+    source=(Path(__file__).resolve().parents[1]/"app"/"main.py").read_text(encoding="utf-8")
+    for route in ('@app.post("/vehicles/market-listings")','@app.get("/vehicles/market-listings")',
+        '@app.post("/vehicles/market-listings/{listing_id}/buy")',
+        '@app.post("/vehicles/market-listings/{listing_id}/cancel")'):
+        assert route in source
+    api=(Path(__file__).resolve().parents[2]/"scripts"/"systems"/"api_client.gd").read_text(encoding="utf-8")
+    assert '"/vehicles/market-listings"' in api
+    assert '"/vehicles/market-listings/%d/buy"' in api
+    assert '"/vehicles/market-listings/%d/cancel"' in api
