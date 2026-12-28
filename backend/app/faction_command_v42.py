@@ -163,6 +163,9 @@ def register_v42(app, ns):
 
     def remove_member(db, actor, target, target_account, account, actor_rank, target_rank, action, reason):
         old_faction = target.faction_id
+        revoke_assets = ns.get("revoke_faction_armory_assets")
+        if revoke_assets:
+            revoke_assets(db, target_account.id, old_faction)
         if FactionMemberUnit is not None:
             unit = db.get(FactionMemberUnit, target_account.id)
             if unit:
@@ -349,6 +352,9 @@ def register_v42(app, ns):
                 db.delete(unit)
         if profile:
             profile.faction = "Civilian"
+        revoke_assets = ns.get("revoke_faction_armory_assets")
+        if revoke_assets:
+            revoke_assets(db, account.id, member.faction_id)
         db.delete(member)
         db.add(FactionActionLog(
             account_id=account.id, faction_id=intent["faction_id"],
