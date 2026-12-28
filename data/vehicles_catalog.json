@@ -230,7 +230,8 @@
       "min_price": 45000000,
       "max_price": 120000000,
       "min_gold_price": 1000,
-      "max_gold_price": 2500
+      "max_gold_price": 2500,
+      "tier_ar": "أسطورية"
     },
     {
       "id": "elite_royal",
@@ -243,7 +244,9 @@
       "max_gold_price": 8000,
       "gold_only": true,
       "purchasable": true,
-      "showroom_visible": true
+      "showroom_visible": true,
+      "rank_above": "legendary",
+      "tier_ar": "أعلى من الأسطورية"
     }
   ],
   "models": [
