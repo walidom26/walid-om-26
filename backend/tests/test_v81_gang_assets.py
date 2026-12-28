@@ -438,3 +438,24 @@ def test_leader_can_reclaim_outstanding_custody_after_member_is_removed():
             {"gang":gang_id}).scalar_one()
     assert int(custody) == 0
     assert int(vault) == 3
+
+
+def test_postgresql_asset_mutations_lock_current_gang_membership_and_authority():
+    source = (Path(__file__).resolve().parents[1] / "app/v81_gang_assets.py").read_text(encoding="utf-8")
+    assert 'lock_clause = " FOR UPDATE OF m,g" if lock and db.get_bind().dialect.name == "postgresql" else ""' in source
+    for endpoint in ["v81_purchase", "v81_transfer", "v81_issue", "v81_return",
+                     "v81_reclaim", "v81_fleet_register", "v81_fleet_status",
+                     "v81_fleet_withdraw"]:
+        start = source.index("def " + endpoint + "(")
+        end = source.find("\n    @app.", start + 10)
+        if end < 0:
+            end = len(source)
+        assert "gang_for(db, account.id, account.server_id, lock=True)" in source[start:end], endpoint
+    for endpoint in ["v81_assets", "v81_movements", "v81_fleet_status_list"]:
+        if "def " + endpoint + "(" not in source:
+            continue
+        start = source.index("def " + endpoint + "(")
+        end = source.find("\n    @app.", start + 10)
+        if end < 0:
+            end = len(source)
+        assert "lock=True" not in source[start:end], endpoint
