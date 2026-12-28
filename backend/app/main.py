@@ -4806,6 +4806,8 @@ def use_inventory_item(data:UseItemIn,account:Account=Depends(current_account),d
     db.scalar(select(Account).where(Account.id==account.id).with_for_update())
     effects={"water":(0,35),"soda":(0,25),"sandwich":(30,5),"burger":(40,0),"meal":(50,20)}
     medical_effects={"medkit":40,"bandage":15,"medicine":25,"pills":10,"blood_bag":90}
+    # EMS stockroom item IDs and legacy personal-medkit IDs share the same safe consume path.
+    medical_effects.update({"medical_kit":40})
     if data.item_id not in effects and data.item_id not in medical_effects:
         raise HTTPException(400,"This item cannot be consumed")
     item=db.scalar(select(PlayerItem).where(PlayerItem.account_id==account.id,PlayerItem.item_id==data.item_id).with_for_update())
