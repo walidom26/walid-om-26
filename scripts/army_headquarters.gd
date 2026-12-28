@@ -32,8 +32,22 @@ static func build(root: Node3D, offset: Vector3) -> Array[Dictionary]:
     for i in range(6): _part(root,"TrainingTarget",offset+Vector3(7+(i%3)*2.4,1.1,8+(i/3)*2.0),Vector3(0.8,2.0,0.18),Color(0.64,0.16,0.12),false)
     _label(root, offset+Vector3(-10,FLOOR_HEIGHT+2.7,-10.5), "مركز العمليات", 25, Color(0.80,0.91,0.95))
     for i in range(6): _desk(root,offset+Vector3(-11+(i%3)*11,FLOOR_HEIGHT,-6+(i/3)*5),Color(0.16,0.24,0.22))
-    _label(root, offset+Vector3(10,FLOOR_HEIGHT+2.5,7), "مستودع المعدات والأسلحة", 21, Color(0.90,0.88,0.74))
-    for i in range(6): _part(root,"Locker",offset+Vector3(7+(i%3)*3.0,FLOOR_HEIGHT+1.0,9+(i/3)*2.0),Vector3(1.7,2.0,0.5),DARK,false)
+    # Armory is deliberately on the ground floor beside the vehicle-ready route.
+    # A real collision-backed enclosure keeps the public lobby and training area separate.
+    _part(root,"ArmyArmoryBackWall",offset+Vector3(10,1.9,-10.2),Vector3(8.2,3.8,0.24),DARK,true)
+    _part(root,"ArmyArmoryLeftWall",offset+Vector3(6.0,1.9,-7.1),Vector3(0.24,3.8,6.2),DARK,true)
+    _part(root,"ArmyArmoryRightWall",offset+Vector3(14.0,1.9,-7.1),Vector3(0.24,3.8,6.2),DARK,true)
+    _part(root,"ArmyArmoryFrontLeft",offset+Vector3(7.7,1.9,-4.0),Vector3(3.2,3.8,0.24),DARK,true)
+    _part(root,"ArmyArmoryFrontRight",offset+Vector3(12.3,1.9,-4.0),Vector3(3.2,3.8,0.24),DARK,true)
+    _part(root,"ArmyArmoryDoorHeader",offset+Vector3(10,3.55,-4.0),Vector3(3.2,0.28,0.3),MARK,false)
+    _part(root,"ArmyArmoryDoorFrameLeft",offset+Vector3(8.35,1.9,-4.0),Vector3(0.18,3.8,0.3),MARK,false)
+    _part(root,"ArmyArmoryDoorFrameRight",offset+Vector3(11.65,1.9,-4.0),Vector3(0.18,3.8,0.3),MARK,false)
+    _label(root,offset+Vector3(10,3.25,-4.35),"مستودع المعدات | دخول مصرح",18,Color(0.95,0.82,0.46))
+    for i in range(6):
+        var locker_x := 7.5 + float(i % 3) * 2.5
+        var locker_z := -8.8 + float(i / 3) * 2.0
+        _part(root,"ArmyArmoryLocker_%d" % i,offset+Vector3(locker_x,1.1,locker_z),Vector3(1.7,2.0,0.5),DARK,false)
+        _part(root,"ArmyArmoryLockerHandle_%d" % i,offset+Vector3(locker_x+0.72,1.1,locker_z+0.27),Vector3(0.08,0.55,0.08),MARK,false)
     _label(root, offset+Vector3(0,FLOOR_HEIGHT*2+2.7,-10.8), "مكتب قائد الجيش ونواب القيادة", 25, Color(0.95,0.82,0.46))
     for x in [-10,0,10]: _desk(root,offset+Vector3(x,FLOOR_HEIGHT*2,-4),Color(0.29,0.22,0.14))
     _label(root, offset+Vector3(0,FLOOR_HEIGHT*2+2.3,6), "غرفة الإحاطة والتصاريح", 21, Color(0.90,0.88,0.74))
@@ -43,7 +57,7 @@ static func build(root: Node3D, offset: Vector3) -> Array[Dictionary]:
     _marker(root,points,offset+Vector3(0,0.08,-8.0),"طلب الانضمام والتدريب","training")
     _marker(root,points,offset+Vector3(10,0.08,4.5),"استلام مركبة عسكرية","vehicle")
     _marker(root,points,offset+Vector3(-10,FLOOR_HEIGHT+0.08,7.0),"لوحة المهام والعمليات","missions")
-    _marker(root,points,offset+Vector3(10,FLOOR_HEIGHT+0.08,7.0),"مستودع المعدات","armory")
+    _marker(root,points,offset+Vector3(10,0.08,-3.2),"مستودع المعدات","armory")
     _marker(root,points,offset+Vector3(0,FLOOR_HEIGHT+0.08,-7.5),"سجل الخدمة والانضباط","records")
     _marker(root,points,offset+Vector3(0,FLOOR_HEIGHT*2+0.08,7.0),"مكتب القيادة والتعيينات","leadership")
     _marker(root,points,offset+Vector3(15,FLOOR_HEIGHT*2+0.08,0),"المصعد","elevator")
