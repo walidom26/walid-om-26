@@ -64,6 +64,15 @@ class CityVenueTests(unittest.TestCase):
         self.assertTrue(all(venues[key]["models"] for key in expected if key != "elite_royal_dealership"))
         self.assertEqual(venues["elite_royal_dealership"]["models"], [])
 
+    def test_showroom_stock_matches_catalog_once_and_excludes_restricted_fleets(self):
+        venues = [v for v in self.catalog["venues"] if v["category"] == "vehicle_dealership"]
+        listed = [model_id for venue in venues for model_id in venue["models"]]
+        self.assertEqual(len(listed), len(set(listed)))
+        approved = {row["id"] for row in self.vehicle_catalog["models"] if row.get("available_to_players")}
+        self.assertEqual(set(listed), approved)
+        self.assertFalse({"taxi_sedan", "taxi_minivan", "delivery_van", "city_bus", "cargo_truck"} & set(listed))
+        self.assertEqual(len(venues), 6)
+
     def test_every_showroom_model_is_sellable_by_backend(self):
         tree = ast.parse(self.backend)
         backend_catalog = {}
