@@ -55,7 +55,8 @@ def test_leadership_promotion_requires_cumulative_points_and_milestone_course():
 
 def test_official_task_completion_requires_real_server_action_evidence():
     tasks = (ROOT / "backend/app/factions_v27.py").read_text(encoding="utf-8")
-    assert 'if not verified_task_evidence(db, account, actor, row):' in tasks
+    assert 'evidence_token = verified_task_evidence(db, account, actor, row)' in tasks
+    assert 'evidence={evidence_token}' in tasks
     assert '("ems", "فرز طبي"): ("ems.patient_intake",)' in tasks
     assert '("ems", "مساعدة علاجية"): ("ems.treat",)' in tasks
     assert '("army", "جولة إمداد"): ("army.mission.logistics",)' in tasks
