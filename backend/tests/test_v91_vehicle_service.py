@@ -109,7 +109,7 @@ def test_vehicle_upgrades_are_idempotent_and_client_reuses_request_ids():
 def test_vehicle_action_client_clears_successful_upgrade_and_insurance_request_ids():
     client = (ROOT / "scripts" / "systems" / "api_client.gd").read_text(encoding="utf-8")
     assert '"vehicle_upgrade", "vehicle_insurance"' in client
-    assert 'if success and _pending_operation in ["vehicle_service", "vehicle_spawn", "vehicle_state", "vehicle_damage", "vehicle_store", "vehicle_upgrade", "vehicle_insurance"]:' in client
+    assert 'if success and _pending_operation in ["vehicle_service", "vehicle_spawn", "vehicle_state", "vehicle_damage", "vehicle_store", "vehicle_upgrade", "vehicle_insurance", "vehicle_custom"]:' in client
 
 
 def test_vehicle_customization_is_idempotent_and_keeps_patch_method():
