@@ -9,8 +9,7 @@
       "id": "economy",
       "label_ar": "اقتصادية",
       "examples": [
-        "Hatchback A",
-        "Compact B"
+        "WISE Nova 1.4"
       ],
       "base_price": 19500
     },
@@ -18,8 +17,8 @@
       "id": "family",
       "label_ar": "عائلية",
       "examples": [
-        "Sedan A",
-        "Wagon B"
+        "WISE Aster S",
+        "WISE Meridian"
       ],
       "base_price": 28500
     },
@@ -27,8 +26,8 @@
       "id": "luxury",
       "label_ar": "فاخرة",
       "examples": [
-        "Executive A",
-        "Executive B"
+        "WISE Sovereign",
+        "WISE Imperial L"
       ],
       "base_price": 220000
     },
@@ -36,8 +35,10 @@
       "id": "sports",
       "label_ar": "رياضية",
       "examples": [
-        "Sport A",
-        "Sport B"
+        "WISE Vortex R",
+        "WISE Titan V8",
+        "WISE Grand Tourer GT",
+        "WISE Apex RS"
       ],
       "base_price": 145000
     },
@@ -45,8 +46,7 @@
       "id": "suv",
       "label_ar": "دفع رباعي",
       "examples": [
-        "SUV A",
-        "SUV B"
+        "WISE Atlas 7"
       ],
       "base_price": 88000
     },
@@ -54,8 +54,7 @@
       "id": "offroad",
       "label_ar": "وعرة",
       "examples": [
-        "Trail A",
-        "Trail B"
+        "WISE Nomad 4x4"
       ],
       "base_price": 95000
     },
@@ -63,7 +62,7 @@
       "id": "pickup",
       "label_ar": "شاحنة صغيرة",
       "examples": [
-        "Pickup A"
+        "WISE Ranger X"
       ],
       "base_price": 62000
     },
@@ -71,7 +70,7 @@
       "id": "electric",
       "label_ar": "كهربائية",
       "examples": [
-        "EV A"
+        "WISE Eon GT"
       ],
       "base_price": 135000
     },
@@ -79,7 +78,9 @@
       "id": "motorcycle",
       "label_ar": "دراجة نارية",
       "examples": [
-        "Moto A"
+        "WISE Raptor 600",
+        "WISE Heritage 900",
+        "WISE Terra 450"
       ],
       "base_price": 12500
     },
@@ -87,7 +88,7 @@
       "id": "taxi",
       "label_ar": "أجرة",
       "examples": [
-        "Taxi A"
+        "WISE CityCab"
       ],
       "base_price": 31000
     },
@@ -95,7 +96,7 @@
       "id": "bus",
       "label_ar": "حافلة",
       "examples": [
-        "City Bus"
+        "WISE Transit 28"
       ],
       "base_price": 320000
     },
@@ -103,7 +104,7 @@
       "id": "truck",
       "label_ar": "شاحنة نقل",
       "examples": [
-        "Cargo Truck"
+        "WISE Hauler 18T"
       ],
       "base_price": 360000
     },
@@ -111,7 +112,7 @@
       "id": "delivery",
       "label_ar": "توصيل",
       "examples": [
-        "Delivery Van"
+        "WISE Cargo Van"
       ],
       "base_price": 55000
     },
@@ -119,7 +120,8 @@
       "id": "police",
       "label_ar": "شرطة",
       "examples": [
-        "Police Cruiser"
+        "Police Patrol",
+        "Police Pursuit Interceptor"
       ],
       "base_price": 0
     },
@@ -160,8 +162,8 @@
       "id": "legendary",
       "label_ar": "أسطورية",
       "examples": [
-        "Hypercar X",
-        "Legendary Prototype"
+        "WISE Hyperion X",
+        "Spectral GT RS"
       ],
       "base_price": 2500000
     }
