@@ -78,3 +78,26 @@ def test_godot_fire_helpers_send_aim_before_damage_request():
     service = (Path(__file__).resolve().parents[2] / "scripts" / "systems" / "v24_service.gd").read_text(encoding="utf-8")
     assert service.count("var aim_error := combat_aim(target_id)") == 2
     assert service.count('"/v24/combat/fire"') == 2
+
+def test_armor_equipment_consumes_owned_inventory_and_absorbs_damage():
+    assert "CREATE TABLE IF NOT EXISTS v24_armor_state" in SOURCE
+    assert '"/combat/armor/equip"' in SOURCE
+    assert "SELECT id,quantity FROM player_inventory WHERE account_id=:a AND item_id=:i AND quantity>0" in SOURCE
+    assert "SELECT id,quantity,armor_percent FROM faction_armory_assets" in SOURCE
+    assert "requested_absorption = int(math.ceil(incoming *" in SOURCE
+    assert "UPDATE v24_armor_state SET durability=:d" in SOURCE
+    assert '"armor_absorbed":target_state["armor_absorbed"]' in SOURCE
+
+
+def test_faction_revocation_removes_equipped_faction_armor_only():
+    armory = (Path(__file__).resolve().parents[1] / "app" / "faction_armory_v68.py").read_text(encoding="utf-8")
+    assert "DELETE FROM v24_armor_state WHERE account_id=:a AND source_kind='faction' AND source_faction_id=:f" in armory
+    assert "source_kind='personal'" not in armory
+
+
+def test_aim_and_armor_schema_migrations_exist():
+    root = Path(__file__).resolve().parents[1]
+    for relative in ("sql/v24_tables.sql", "migrations/V24_SQLITE_FROM_V23.sql", "migrations/V24_POSTGRES_FROM_V23.sql"):
+        schema = (root / relative).read_text(encoding="utf-8")
+        assert "v24_combat_aims" in schema
+        assert "v24_armor_state" in schema
