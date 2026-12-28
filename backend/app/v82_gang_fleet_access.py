@@ -98,13 +98,14 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep, write_d
                 {"response":json.dumps(response,ensure_ascii=False,separators=(",",":")),
                  "gang":gang_id,"actor":actor_id,"request":request_id})
 
-    def gang_for(db, account_id, server_id):
+    def gang_for(db, account_id, server_id, lock=False):
+        lock_clause = " FOR UPDATE OF m,g" if lock and db.get_bind().dialect.name == "postgresql" else ""
         row = one(db, """SELECT g.id AS gang_id,m.rank FROM v24_gang_members m
             JOIN v24_gangs g ON g.id=m.gang_id
             JOIN accounts actor_account ON actor_account.id=m.account_id
             JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
             WHERE m.account_id=:actor AND m.active=1
-              AND actor_account.server_id=:server AND gang_owner.server_id=:server""",
+              AND actor_account.server_id=:server AND gang_owner.server_id=:server""" + lock_clause,
             actor=account_id, server=server_id)
         if not row:
             raise HTTPException(403, "Active gang membership required")
@@ -193,7 +194,7 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep, write_d
 
     @app.post("/v82/gangs/fleet/access/grant")
     def v82_grant(data: GrantIn, account=Depends(current_account), db=Depends(write_db_dep)):
-        gang = gang_for(db, account.id, account.server_id)
+        gang = gang_for(db, account.id, account.server_id, lock=True)
         request = begin_request(db, gang["gang_id"], account.id, data.request_id, "grant",
             {"vehicle_id":data.vehicle_id,"account_id":data.account_id,"note":data.note.strip()})
         if isinstance(request, dict):
@@ -227,7 +228,7 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep, write_d
 
     @app.post("/v82/gangs/fleet/access/revoke")
     def v82_revoke(data: KeyActionIn, account=Depends(current_account), db=Depends(write_db_dep)):
-        gang = gang_for(db, account.id, account.server_id)
+        gang = gang_for(db, account.id, account.server_id, lock=True)
         request = begin_request(db, gang["gang_id"], account.id, data.request_id, "revoke",
             {"key_id":data.key_id,"reason":data.reason.strip()})
         if isinstance(request, dict):
@@ -290,7 +291,7 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep, write_d
 
     @app.post("/v82/gangs/fleet/book")
     def v82_book(data: BookingIn, account=Depends(current_account), db=Depends(write_db_dep)):
-        gang = gang_for(db, account.id, account.server_id)
+        gang = gang_for(db, account.id, account.server_id, lock=True)
         request = begin_request(db, gang["gang_id"], account.id, data.request_id, "book",
             {"vehicle_id":data.vehicle_id})
         if isinstance(request, dict):
@@ -325,7 +326,7 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep, write_d
 
     @app.post("/v82/gangs/fleet/handover-confirm")
     def v82_handover_confirm(data: BookingActionIn, account=Depends(current_account), db=Depends(write_db_dep)):
-        gang = gang_for(db, account.id, account.server_id)
+        gang = gang_for(db, account.id, account.server_id, lock=True)
         request = begin_request(db, gang["gang_id"], account.id, data.request_id, "handover_confirm",
             {"booking_id":data.booking_id,"reason":data.reason.strip()})
         if isinstance(request, dict):
@@ -373,7 +374,7 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep, write_d
 
     @app.post("/v82/gangs/fleet/release")
     def v82_release(data: BookingActionIn, account=Depends(current_account), db=Depends(write_db_dep)):
-        gang = gang_for(db, account.id, account.server_id)
+        gang = gang_for(db, account.id, account.server_id, lock=True)
         request = begin_request(db, gang["gang_id"], account.id, data.request_id, "release",
             {"booking_id":data.booking_id,"reason":data.reason.strip()})
         if isinstance(request, dict):
