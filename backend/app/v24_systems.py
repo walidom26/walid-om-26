@@ -27,6 +27,7 @@ def install(engine):
     """CREATE TABLE IF NOT EXISTS v24_loadouts (account_id INTEGER PRIMARY KEY, weapon_id VARCHAR(40) NOT NULL DEFAULT 'sidearm', ammo INTEGER NOT NULL DEFAULT 12, reserve_ammo INTEGER NOT NULL DEFAULT 48, attachments_json TEXT NOT NULL DEFAULT '[]', updated_at INTEGER NOT NULL)""",
     """CREATE TABLE IF NOT EXISTS v24_faction_loadouts (account_id INTEGER NOT NULL, faction_id VARCHAR(32) NOT NULL, weapon_id VARCHAR(40) NOT NULL, ammo INTEGER NOT NULL DEFAULT 0, reserve_ammo INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL, PRIMARY KEY(account_id,faction_id))""",
     """CREATE TABLE IF NOT EXISTS v24_combat_events (id INTEGER PRIMARY KEY AUTOINCREMENT, actor_id INTEGER NOT NULL, target_id INTEGER, action VARCHAR(32) NOT NULL, amount INTEGER NOT NULL DEFAULT 0, reason VARCHAR(240) NOT NULL, created_at INTEGER NOT NULL)""",
+    """CREATE TABLE IF NOT EXISTS v24_combat_aims (actor_id INTEGER PRIMARY KEY, target_id INTEGER NOT NULL, action VARCHAR(8) NOT NULL, aimed_at INTEGER NOT NULL)""",
     """CREATE TABLE IF NOT EXISTS v24_court_roles (account_id INTEGER PRIMARY KEY, role VARCHAR(16) NOT NULL, license_no VARCHAR(48) NOT NULL, active INTEGER NOT NULL DEFAULT 1)""",
     """CREATE TABLE IF NOT EXISTS v24_hearings (id INTEGER PRIMARY KEY AUTOINCREMENT, case_id INTEGER NOT NULL, judge_id INTEGER NOT NULL, lawyer_id INTEGER, scheduled_at INTEGER NOT NULL, status VARCHAR(16) NOT NULL DEFAULT 'scheduled', notes VARCHAR(1000) NOT NULL DEFAULT '')""",
     """CREATE TABLE IF NOT EXISTS v24_sentences (id INTEGER PRIMARY KEY AUTOINCREMENT, case_id INTEGER NOT NULL, judge_id INTEGER NOT NULL, verdict VARCHAR(16) NOT NULL, fine INTEGER NOT NULL DEFAULT 0, jail_seconds INTEGER NOT NULL DEFAULT 0, served_seconds INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)""",
@@ -241,11 +242,27 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
         db.commit()
         return {"weapon_id":data.weapon_id,"ammo":data.ammo,"reserve_ammo":data.reserve_ammo}
     @router.post("/combat/aim")
-    def aim(data:AimIn,account=Depends(current_account),db=Depends(db_dep)):
-        if data.target_id==account.id or not db.get(Account,data.target_id): raise HTTPException(400,"Invalid target")
-        db.add(__import__('app.main',fromlist=['ZoneSecurityLog']).ZoneSecurityLog(actor_account_id=account.id,target_account_id=data.target_id,action="v24_"+data.action,decision="logged",reason="server combat intent")); db.commit(); return {"authorized":True,"action":data.action,"anti_cheat":"server_logged"}
+    def aim(data:AimIn,account=Depends(current_account),db=Depends(combat_write_db_dep)):
+        target = db.get(Account, data.target_id)
+        if data.target_id == account.id or not target:
+            raise HTTPException(400, "Invalid target")
+        if target.server_id != account.server_id:
+            raise HTTPException(404, "Target is not on your game server")
+        if data.action == "aim":
+            db.execute(text("""INSERT INTO v24_combat_aims(actor_id,target_id,action,aimed_at)
+                VALUES(:a,:t,'aim',:n)
+                ON CONFLICT(actor_id) DO UPDATE SET target_id=:t,action='aim',aimed_at=:n"""),
+                {"a":account.id,"t":data.target_id,"n":now()})
+        else:
+            db.execute(text("DELETE FROM v24_combat_aims WHERE actor_id=:a"), {"a":account.id})
+        db.add(__import__('app.main',fromlist=['ZoneSecurityLog']).ZoneSecurityLog(actor_account_id=account.id,target_account_id=data.target_id,action="v24_"+data.action,decision="logged",reason="server combat intent"))
+        db.commit()
+        return {"authorized":True,"action":data.action,"target_id":data.target_id,"anti_cheat":"recent_server_aim_required"}
     @router.post("/combat/fire")
     def fire(data:DamageIn,account=Depends(current_account),db=Depends(combat_write_db_dep)):
+        recent_aim = one(db, "SELECT target_id,aimed_at FROM v24_combat_aims WHERE actor_id=:a", a=account.id)
+        if not recent_aim or int(recent_aim["target_id"]) != data.target_id or now() - int(recent_aim["aimed_at"]) > 5:
+            raise HTTPException(409, "Aim at this target before firing")
         if data.weapon_id in FACTION_WEAPON_AMMO:
             faction_id = faction_weapon_access(db, account.id, data.weapon_id)
             l = one(db, "SELECT * FROM v24_faction_loadouts WHERE account_id=:a AND faction_id=:f", a=account.id, f=faction_id)
@@ -269,6 +286,7 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
             ammo_left = int(l["ammo"]) - 1
             clamped = amount != data.amount
         target_state = apply_combat_damage(db, account, data.target_id, amount)
+        db.execute(text("DELETE FROM v24_combat_aims WHERE actor_id=:a"), {"a":account.id})
         db.execute(text("INSERT INTO v24_combat_events(actor_id,target_id,action,amount,reason,created_at) VALUES(:a,:t,'damage',:n,'server_clamped',:x)"), {'a': account.id, 't': data.target_id, 'n': amount, 'x': now()})
         audit(db,account.id,"combat.fire",data.target_id,data.weapon_id)
         db.commit()
