@@ -109,6 +109,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       Column("returned_at",Integer,nullable=True), extend_existing=True)
     metadata.create_all(engine,tables=[checkouts,faction_tasks])
     service_point_balances, service_point_ledger = install_service_point_tables(metadata, engine)
+    write_db_dep = ns.get("serialized_write_db_dep", db_dep)
     class CheckoutRequest(BaseModel): model_id:str=Field(min_length=3,max_length=48)
     class LeaseReturnRequest(BaseModel): lease_token:str=Field(min_length=32,max_length=64)
     class RankUpdate(BaseModel): account_id:int=Field(gt=0); rank:int=Field(ge=1,le=14)
@@ -144,7 +145,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       "police":[("patrol","دورية ميدانية","نفّذ دورية في أحد أحياء المدينة وسجّل ملاحظاتك.","patrol",1),("traffic","تنظيم المرور","راقب حركة المرور وسجّل المخالفات المؤكدة.","traffic",2),("investigation","متابعة بلاغ","راجع بلاغاً مفتوحاً واجمع إفادة موثقة.","investigations",5)],
       "army":[("perimeter","حراسة المحيط","نفّذ جولة حراسة على محيط القاعدة.","base_security",1),("logistics","جولة إمداد","تحقق من جاهزية الإمدادات وسجّل النواقص.","logistics",2),("training","تدريب الوحدة","أكمل نشاط تدريب معتمد للوحدة.","training",1)],
       "republican_guard":[("route_security","تأمين المسار","افحص نقاط مسار الموكب قبل انطلاقه.","convoy",2),("facility_guard","حماية منشأة","نفّذ جولة حماية في المنشأة المحددة.","general",1)],
-      "ems":[("emergency_shift","استجابة طوارئ","استجب لنداء إسعاف وسجّل نتيجة الحالة.","ambulance",1),("triage","فرز طبي","نفّذ إجراء فرز للحالات في الطوارئ.","triage",1)],
+      "ems":[("blood_bank","تنظيم بنك الدم","تحقق من مخزون بنك الدم وسجّل الوحدات الصالحة.","medical_center",1),("triage","فرز طبي","نفّذ فرزاً موثقاً لحالة في قسم الاستقبال.","triage",3),("clinic_assist","مساعدة علاجية","قدّم إسعافاً أولياً موثقاً لمريض داخل المستشفى.","medical_center",3),("medical_inventory","جرد الصيدلية","راجع الأدوية والكميات وسجّل النواقص في الصيدلية.","medical_center",5),("emergency_shift","استجابة طوارئ","استلم نداءً معتمداً، انتقل للموقع، عالج الحالة وانقلها للمستشفى.","ambulance",6)],
       "government":[("case_review","مراجعة ملف","راجع ملف قضية وتحقق من اكتمال المستندات.","prosecution",2),("citizen_service","خدمة مواطن","أنجز معاملة مواطن وفق الإجراءات.","civil_registry",1)],
       "mechanic":[("roadside_repair","مساعدة طريق","نفّذ طلب صيانة طريق وسجّل قطع الغيار.","towing",1),("diagnostics","تشخيص مركبة","أكمل فحصاً فنياً وسجّل العطل.","diagnostics",2)],
       "taxi":[("passenger_trip","رحلة عميل","أكمل رحلة عميل بأمان.","driver",1),("dispatch_support","دعم التوزيع","ساعد في تنظيم طلبات النقل.","dispatch",1)],
@@ -152,9 +153,16 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       "gang":[("territory_watch","مراقبة النفوذ","سجّل حالة المنطقة ضمن نظام النفوذ.","gang",1),("crew_coordination","تنسيق الأفراد","نسّق نشاطاً داخلياً موثقاً للعصابة.","gang",2)]
     }
     def seed_tasks(db,faction_id):
+      now=int(time.time())
+      # Bring already-seeded open tasks up to current rank policy.
+      for key,title,desc,unit,min_rank in TASKS.get(faction_id,[]):
+        db.execute(update(faction_tasks).where(
+          faction_tasks.c.faction_id==faction_id,
+          faction_tasks.c.title==title,
+          faction_tasks.c.status=="open"
+        ).values(min_rank=min_rank,unit_id=unit,description=desc))
       count=db.execute(select(faction_tasks.c.id).where(faction_tasks.c.faction_id==faction_id,faction_tasks.c.status=="open").limit(1)).first()
       if count: return
-      now=int(time.time())
       for key,title,desc,unit,min_rank in TASKS.get(faction_id,[]):
         db.execute(insert(faction_tasks).values(faction_id=faction_id,title=title,description=desc,unit_id=unit,min_rank=min_rank,status="open",created_at=now))
       db.flush()
@@ -322,7 +330,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
         for r in rows]}
 
     @app.post("/v27/factions/tasks/claim")
-    def faction_task_claim(data:TaskClaim,account=Depends(current_account),db=Depends(db_dep)):
+    def faction_task_claim(data:TaskClaim,account=Depends(current_account),db=Depends(write_db_dep)):
       actor=task_actor(account,db)
       if not actor or not actor["on_duty"]: raise HTTPException(403,"يجب أن تكون عضواً وعلى رأس العمل")
       row=db.execute(select(faction_tasks).where(faction_tasks.c.id==data.task_id).with_for_update()).mappings().first()
@@ -336,7 +344,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       db.commit(); return {"success":True,"task_id":data.task_id,"status":"claimed"}
 
     @app.post("/v27/factions/tasks/complete")
-    def faction_task_complete(data:TaskComplete,account=Depends(current_account),db=Depends(db_dep)):
+    def faction_task_complete(data:TaskComplete,account=Depends(current_account),db=Depends(write_db_dep)):
       actor=task_actor(account,db)
       if not actor or not actor["on_duty"]: raise HTTPException(403,"يجب أن تكون على رأس العمل لإتمام المهمة")
       row=db.execute(select(faction_tasks).where(faction_tasks.c.id==data.task_id).with_for_update()).mappings().first()
@@ -347,22 +355,33 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       if completed.rowcount!=1: raise HTTPException(409,"تعذر إتمام المهمة؛ تغيّرت حالتها أو أُغلقت بالفعل")
       db.add(V23FactionRecord(faction_id=actor["faction_id"],actor_account_id=account.id,target_account_id=None,action_key="task.complete",details=f"task={data.task_id};report={data.report}",status="completed"))
       task_point_awards = {
-        ("police", "دورية ميدانية"): 20,
-        ("police", "تنظيم المرور"): 30,
-        ("police", "متابعة بلاغ"): 40,
-        ("army", "حراسة المحيط"): 20,
-        ("army", "جولة إمداد"): 30,
-        ("army", "تدريب الوحدة"): 25,
-        ("republican_guard", "تأمين المسار"): 30,
-        ("republican_guard", "حماية منشأة"): 25,
-        ("ems", "استجابة طوارئ"): 30,
-        ("ems", "فرز طبي"): 25,
+        ("police", "دورية ميدانية"): 20, ("police", "تنظيم المرور"): 30, ("police", "متابعة بلاغ"): 40,
+        ("army", "حراسة المحيط"): 20, ("army", "جولة إمداد"): 30, ("army", "تدريب الوحدة"): 25,
+        ("republican_guard", "تأمين المسار"): 30, ("republican_guard", "حماية منشأة"): 25,
+        ("ems", "تنظيم بنك الدم"): 15, ("ems", "فرز طبي"): 25, ("ems", "مساعدة علاجية"): 30,
+        ("ems", "جرد الصيدلية"): 25, ("ems", "استجابة طوارئ"): 40,
       }
+      base_points = task_point_awards.get((actor["faction_id"], row["title"]), 0)
+      # Anti-farming: same task category has a 10-minute cooldown and all official
+      # faction duties share a 240-point UTC daily ceiling. The ledger is immutable.
+      day_start = now - (now % 86400)
+      recent_same = db.execute(select(service_point_ledger.c.id).where(
+        service_point_ledger.c.account_id==account.id,
+        service_point_ledger.c.faction_id==actor["faction_id"],
+        service_point_ledger.c.source==row["title"],
+        service_point_ledger.c.created_at>=now-600
+      ).limit(1)).first()
+      today_rows = db.execute(select(service_point_ledger.c.points).where(
+        service_point_ledger.c.account_id==account.id,
+        service_point_ledger.c.faction_id==actor["faction_id"],
+        service_point_ledger.c.created_at>=day_start
+      )).all()
+      points_today = sum(int(entry[0]) for entry in today_rows)
+      daily_remaining = max(0, 240-points_today)
+      eligible_points = 0 if recent_same else min(base_points, daily_remaining)
       awarded_points = award_task_points(
         db, service_point_balances, service_point_ledger,
-        account.id, actor["faction_id"], data.task_id,
-        task_point_awards.get((actor["faction_id"], row["title"]), 0),
-        row["title"],
+        account.id, actor["faction_id"], data.task_id, eligible_points, row["title"],
       )
       # Keep the legacy police equipment-credit wallet in sync without using it
       # as the rank-progression balance (equipment purchases must not erase service).
@@ -379,7 +398,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
             legacy_balance.points += awarded_points
             legacy_balance.updated_at = datetime.now(timezone.utc)
             db.add(legacy_ledger_model(account_id=account.id, task_id=data.task_id, points=awarded_points, source=row["title"]))
-      db.commit(); return {"success":True,"task_id":data.task_id,"status":"completed","completed_at":now,"report_recorded":True,"service_points_awarded":awarded_points,"faction_points_awarded":awarded_points,"police_points_awarded":awarded_points if actor["faction_id"] == "police" else 0}
+      db.commit(); return {"success":True,"task_id":data.task_id,"status":"completed","completed_at":now,"report_recorded":True,"service_points_awarded":awarded_points,"faction_points_awarded":awarded_points,"daily_points_cap":240,"daily_points_remaining":max(0,240-points_today-awarded_points),"repeat_task_cooldown_seconds":600,"police_points_awarded":awarded_points if actor["faction_id"] == "police" else 0}
 
     @app.get("/v27/factions/catalog")
     def v27_faction_catalog():
