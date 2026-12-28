@@ -46,7 +46,7 @@ def register_v52_daily_missions(app, Base, engine, current_account, db_dep, writ
         )) is not None
         return {
             "version": "V52",
-            "date_utc": date_key,
+            "date_local": date_key,
             "missions": [{
                 "id": "two_civilian_jobs",
                 "title_ar": "إنجاز مهمتين مدنيتين",
@@ -64,7 +64,7 @@ def register_v52_daily_missions(app, Base, engine, current_account, db_dep, writ
     def v52_claim_daily_mission(mission_key: str, account=Depends(current_account), db=Depends(write_db_dep)):
         if mission_key != "two_civilian_jobs":
             raise HTTPException(404, "Daily mission not found")
-        now = datetime.now(timezone.utc)
+        now = datetime.now(game_timezone)
         day_start = int(now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
         date_key = now.strftime("%Y-%m-%d")
         completed_ids = db.scalars(select(JobRun.id).where(
