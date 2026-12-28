@@ -182,6 +182,11 @@ class HospitalMedicalSupplyTests(unittest.TestCase):
         self.assertIn('"medical_kit": ("medical_kit", 2)', supply_gate)
         self.assertIn("PlayerItem.account_id == account.id", supply_gate)
         self.assertIn("with_for_update()", supply_gate)
+        endpoint_start = BACKEND.index("def rp_treat_emergency_patient")
+        endpoint_end = BACKEND.index('@app.get("/rp/emergency/incidents/{incident_id}/history")', endpoint_start)
+        endpoint = BACKEND[endpoint_start:endpoint_end]
+        self.assertIn("RpEmergencyIncident.id == incident_id).with_for_update()", endpoint)
+        self.assertIn("MedicalState.account_id == row.caller_id).with_for_update()", endpoint)
         treatment_start = BACKEND.index('if data.treatment == "hospital_treatment":', end)
         treatment_end = BACKEND.index('patient.updated_at = datetime.now(timezone.utc)', treatment_start)
         treatment = BACKEND[treatment_start:treatment_end]
