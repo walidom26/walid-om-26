@@ -5175,12 +5175,17 @@ func _interact_police_hq() -> void:
         "investigations": _request_hq_room_access(action, str(point.room_id), police_hq_floor)
         "swat": _request_hq_room_access(action, str(point.room_id), police_hq_floor)
         "leadership": _request_hq_room_access(action, str(point.room_id), police_hq_floor)
-        "armory", "weapon_shop":
-            police_equipment_view = "shop" if action == "weapon_shop" else "armory"
-            if ApiClient.access_token.is_empty(): _set_status("مخزون وتجهيزات الشرطة يتطلب تسجيل الدخول.")
+        "armory":
+            if is_instance_valid(faction_recruitment_panel):
+                faction_recruitment_panel.call("open_world_armory", "police")
+            else:
+                _set_status("واجهة مستودع الشرطة غير جاهزة حالياً.")
+        "weapon_shop":
+            police_equipment_view = "shop"
+            if ApiClient.access_token.is_empty(): _set_status("متجر الأسلحة يتطلب تسجيل الدخول.")
             else:
                 var equipment_error: Error = ApiClient.fetch_v23_police_equipment_catalog()
-                if equipment_error != OK: _set_status("تعذر تحميل مخزون الشرطة: " + str(equipment_error))
+                if equipment_error != OK: _set_status("تعذر تحميل متجر الشرطة: " + str(equipment_error))
         "training":
             if ApiClient.access_token.is_empty(): _set_status("الاختبار الشرطي محفوظ على الخادم ويتطلب تسجيل الدخول.")
             else:
@@ -6799,7 +6804,11 @@ func _interact_army_hq() -> void:
         "training": _show_army_training_window()
         "vehicle": _show_army_vehicle_window()
         "missions": _show_army_missions_window()
-        "armory": _show_army_armory_window()
+        "armory":
+            if is_instance_valid(faction_recruitment_panel):
+                faction_recruitment_panel.call("open_world_armory", "army")
+            else:
+                _set_status("واجهة مستودع الجيش غير جاهزة حالياً.")
         "records": _show_army_records_window()
         "leadership": _show_army_leadership_window()
         "elevator": _show_army_elevator()
@@ -7261,6 +7270,11 @@ func _interact_guard_site() -> void:
     match action:
         "exit": _exit_interior()
         "access": _show_guard_access_window()
+        "armory":
+            if is_instance_valid(faction_recruitment_panel):
+                faction_recruitment_panel.call("open_world_armory", "republican_guard")
+            else:
+                _set_status("واجهة مستودع الحرس الجمهوري غير جاهزة حالياً.")
         "duty_training": _show_guard_duty_training_window()
         "vehicles": _show_guard_vehicle_window()
         "missions": _show_guard_missions_window()
