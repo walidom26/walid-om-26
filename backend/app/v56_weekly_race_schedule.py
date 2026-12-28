@@ -13,7 +13,7 @@ RACE_WEEKDAYS = (1, 4)  # Tuesday and Friday; Monday=0
 RACE_HOUR = 20
 REGISTRATION_MINUTES = 15
 ROUND_BREAK_MINUTES = 3
-ENTRY_FEE_CASH = 30_000
+ENTRY_FEE_CASH = 10_000
 TOURNAMENT_ROUNDS = [
     {"round": 1, "name": "التصفيات الأولى", "entrants": 100, "qualifiers": 80, "eliminated": 20},
     {"round": 2, "name": "التصفيات الثانية", "entrants": 80, "qualifiers": 50, "eliminated": 30},
@@ -24,9 +24,9 @@ TOURNAMENT_ROUNDS = [
 ]
 FINALIST_REWARD = {"usd": 100_000, "gold": 0}
 PODIUM_REWARDS = {
-    "1": {"usd": 800_000, "gold": 30},
-    "2": {"usd": 500_000, "gold": 20},
-    "3": {"usd": 300_000, "gold": 10},
+    "1": {"usd": 500_000, "gold": 3},
+    "2": {"usd": 300_000, "gold": 2},
+    "3": {"usd": 150_000, "gold": 1},
 }
 
 def next_race_start(now: datetime | None = None) -> datetime:
