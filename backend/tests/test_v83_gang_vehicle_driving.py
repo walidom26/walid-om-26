@@ -871,3 +871,40 @@ def test_used_vehicle_market_hides_listings_after_administrative_impound():
     assert board.status_code==200 and board.json()==[]
     purchase=client.post(f"/vehicles/market-listings/{listing_id}/buy",headers=buyer,json={})
     assert purchase.status_code==409
+
+
+def test_private_vehicle_sale_completion_is_idempotent_for_both_participants():
+    seller_id,seller,buyer_id,buyer,vehicle_id=setup_market_vehicle()
+    offer=client.post(f"/vehicles/{vehicle_id}/sale-offers",headers=seller,
+        json={"buyer_account_id":buyer_id,"price":2500})
+    assert offer.status_code==200,offer.text
+    offer_id=offer.json()["offer_id"]
+    seller_first=client.post(f"/vehicles/sale-offers/{offer_id}/confirm",headers=seller,json={})
+    assert seller_first.status_code==200 and seller_first.json()["status"]=="pending"
+    buyer_first=client.post(f"/vehicles/sale-offers/{offer_id}/confirm",headers=buyer,json={})
+    assert buyer_first.status_code==200 and buyer_first.json()["status"]=="completed"
+    buyer_retry=client.post(f"/vehicles/sale-offers/{offer_id}/confirm",headers=buyer,json={})
+    seller_retry=client.post(f"/vehicles/sale-offers/{offer_id}/confirm",headers=seller,json={})
+    assert buyer_retry.status_code==200 and buyer_retry.json()["duplicate"] is True
+    assert seller_retry.status_code==200 and seller_retry.json()["duplicate"] is True
+    with SessionLocal() as db:
+        vehicle=db.get(OwnedVehicle,vehicle_id)
+        seller_wallet=db.get(Profile,seller_id);buyer_wallet=db.get(Profile,buyer_id)
+        ledger=db.execute(text("""SELECT kind,COUNT(*) AS n FROM wallet_transactions
+            WHERE account_id IN (:seller,:buyer) AND kind IN ('vehicle_sale_buy','vehicle_sale_sell')
+            GROUP BY kind"""),{"seller":seller_id,"buyer":buyer_id}).mappings().all()
+        assert vehicle.owner_account_id==buyer_id and vehicle.stored and vehicle.locked
+        assert int(seller_wallet.bank)==3700 and int(buyer_wallet.bank)==7500
+        assert {row["kind"]:int(row["n"]) for row in ledger}=={
+            "vehicle_sale_buy":1,"vehicle_sale_sell":1}
+
+
+def test_used_market_schema_is_present_in_both_deployment_migrations():
+    root=Path(__file__).resolve().parents[2]
+    sqlite=(root/"backend"/"migrations"/"V19_SQLITE_FROM_V18.sql").read_text(encoding="utf-8")
+    postgres=(root/"backend"/"migrations"/"V19_POSTGRES_FROM_V18.sql").read_text(encoding="utf-8")
+    schema=(root/"backend"/"sql"/"schema_postgresql.sql").read_text(encoding="utf-8")
+    for content in (sqlite,postgres,schema):
+        assert "CREATE TABLE IF NOT EXISTS used_vehicle_listings" in content
+        assert "buyer_id" in content
+        assert "ix_used_vehicle_listings_expires_at" in content
