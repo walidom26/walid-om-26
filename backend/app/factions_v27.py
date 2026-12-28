@@ -168,7 +168,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
           faction_tasks.c.title==title,
           faction_tasks.c.status=="open"
         ).values(min_rank=min_rank,unit_id=unit,description=desc))
-      count=db.execute(select(faction_tasks.c.id).where(faction_tasks.c.faction_id==faction_id,faction_tasks.c.status=="open").limit(1)).first()
+      count=db.execute(select(faction_tasks.c.id).where(faction_tasks.c.faction_id==faction_id,faction_tasks.c.status.in_(["open","claimed"])).limit(1)).first()
       if count: return
       for key,title,desc,unit,min_rank in TASKS.get(faction_id,[]):
         db.execute(insert(faction_tasks).values(faction_id=faction_id,title=title,description=desc,unit_id=unit,min_rank=min_rank,status="open",created_at=now))
