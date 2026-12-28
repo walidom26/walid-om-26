@@ -14,7 +14,7 @@ V82 adds owner-consented access records for contributed gang vehicles, a single 
 - Membership is revalidated at booking and owner confirmation, so removed members cannot use old access records.
 
 ## Critical integration boundary
-V82 is an access-grant and dispatch-reservation ledger only. It does not issue the owned vehicle lease token, change vehicle ownership, spawn a vehicle, enable ignition, unlock doors, or authorize vehicle state, damage, or store routes. Those existing endpoints remain account-owner-only. API responses explicitly return vehicle_operation_enabled=false. Do not expose this as shared driving until the vehicle spawn/state/lock routes are migrated to accept a verified V82 driver lease and pass end-to-end runtime tests.
+V82 remains the access-grant and dispatch-reservation ledger; it does not itself mint the driving token or mutate vehicle title. V83 consumes an owner-confirmed V82 handover and authorizes the existing vehicle spawn/state/damage/store/lock routes through a short-lived delegated lease. V82 reservation and handover responses keep `vehicle_operation_enabled=false` until V83 successfully issues that lease. Servicing, insurance, upgrades, customization, impound release and title/finance actions remain legal-owner-only.
 
 ## API
 - GET /v82/gangs/fleet/access
