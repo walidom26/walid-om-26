@@ -2569,15 +2569,15 @@ ITEM_CATALOG = {
     "bandage": ("ضماد", 25), "medicine": ("دواء", 80), "pills": ("حبوب", 50), "metal_scrap": ("خردة معدنية", 30),
     "toolbox": ("صندوق أدوات", 120), "bread": ("خبز", 12),
     # Personal weapon purchases: PlayerItem rows persist independently of faction service.
-    "pistol_standard": ("مسدس عادي", 18000),
-    "pistol_heavy": ("مسدس ثقيل", 27000),
-    "pistol_compact": ("مسدس مدمج", 32000),
-    "pistol_tactical": ("مسدس تكتيكي", 42000),
-    "pistol_elite": ("مسدس نخبة", 55000),
-    "uzi": ("Uzi", 95000),
-    "smg_advanced": ("SMG متطور", 125000),
-    "akm": ("AKM", 145000),
-    "m4": ("M4", 180000)
+    "pistol_standard": ("مسدس عادي", 95000),
+    "pistol_heavy": ("مسدس ثقيل", 150000),
+    "pistol_compact": ("مسدس مدمج", 185000),
+    "pistol_tactical": ("مسدس تكتيكي", 240000),
+    "pistol_elite": ("مسدس نخبة", 320000),
+    "uzi": ("Uzi", 550000),
+    "smg_advanced": ("SMG متطور", 780000),
+    "akm": ("AKM", 1100000),
+    "m4": ("M4", 1450000)
 }
 WARDROBE_CATALOG = {
     "street_jacket": ("سترة حضرية", "top", 0, "starter"),
