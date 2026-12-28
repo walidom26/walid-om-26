@@ -1685,8 +1685,24 @@ func _render_v86_phone_calls(payload: Dictionary) -> void:
             end_button.pressed.connect(func(): ApiClient.end_v86_phone_call(call_id))
             actions.add_child(end_button)
         if status == "accepted":
+            var audio_button := Button.new()
+            audio_button.text = "اتصال صوتي خاص"
+            audio_button.pressed.connect(func():
+                var token_error := ApiClient.fetch_v86_phone_call_audio_token(call_id)
+                if token_error != OK: _message("تعذر طلب غرفة الصوت: " + str(token_error))
+                else: _message("جارٍ تجهيز اتصال الصوت الخاص...")
+            )
+            actions.add_child(audio_button)
+            var mic_button := Button.new()
+            mic_button.text = "فتح الميكروفون"
+            mic_button.pressed.connect(func(): VoiceInterviewSystem.set_phone_call_microphone(true))
+            actions.add_child(mic_button)
+            var mute_button := Button.new()
+            mute_button.text = "كتم الميكروفون"
+            mute_button.pressed.connect(func(): VoiceInterviewSystem.set_phone_call_microphone(false))
+            actions.add_child(mute_button)
             var audio_note := Label.new()
-            audio_note.text = "تم قبول الإشارة؛ ربط صوت Android المباشر ما زال مطلوباً."
+            audio_note.text = "الصوت الخاص يعمل بعد قبول الطرفين؛ الميكروفون يبقى مكتوماً حتى تفتحه."
             audio_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
             audio_note.add_theme_color_override("font_color", GOLD)
             stack.add_child(audio_note)
@@ -1929,11 +1945,15 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             ApiClient.fetch_v86_phone_calls()
         "v86_phone_calls":
             _render_v86_phone_calls(payload)
-        "v86_phone_call_decision", "v86_phone_call_end":
+        "v86_phone_call_decision":
             _message("تم تحديث حالة المكالمة.")
             ApiClient.fetch_v86_phone_calls()
+        "v86_phone_call_end":
+            VoiceInterviewSystem.leave_phone_call()
+            _message("تم إنهاء المكالمة.")
+            ApiClient.fetch_v86_phone_calls()
         "v86_phone_call_audio_token":
-            _message("تم إصدار صلاحية غرفة الصوت الخاصة. لم يكتمل بعد ربط جلسة الصوت داخل عميل Android.")
+            _message("وصل تصريح الصوت الخاص؛ جارٍ الاتصال بغرفة المكالمة.")
         "register", "login":
             _message("تم التحقق من الحساب. جارٍ تحميل قائمة الخوادم…")
             _awaiting_server_selection = true
