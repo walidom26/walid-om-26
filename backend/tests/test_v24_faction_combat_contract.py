@@ -64,3 +64,17 @@ def test_godot_service_exposes_faction_weapon_actions_without_client_ammo():
     assert "func combat_equip_faction_weapon(weapon_id: String)" in service
     assert '"weapon_id":weapon_id' in service
     assert "func combat_fire_faction(target_id: int, weapon_id: String)" in service
+
+def test_fire_requires_recent_server_recorded_aim_for_same_target():
+    assert "CREATE TABLE IF NOT EXISTS v24_combat_aims" in SOURCE
+    assert "INSERT INTO v24_combat_aims(actor_id,target_id,action,aimed_at)" in SOURCE
+    assert "recent_aim = one(db, \"SELECT target_id,aimed_at FROM v24_combat_aims WHERE actor_id=:a\"" in SOURCE
+    assert 'int(recent_aim["target_id"]) != data.target_id' in SOURCE
+    assert 'now() - int(recent_aim["aimed_at"]) > 5' in SOURCE
+    assert "DELETE FROM v24_combat_aims WHERE actor_id=:a" in SOURCE
+
+
+def test_godot_fire_helpers_send_aim_before_damage_request():
+    service = (Path(__file__).resolve().parents[2] / "scripts" / "systems" / "v24_service.gd").read_text(encoding="utf-8")
+    assert service.count("var aim_error := combat_aim(target_id)") == 2
+    assert service.count('"/v24/combat/fire"') == 2
