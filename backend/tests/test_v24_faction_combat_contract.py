@@ -50,3 +50,17 @@ def test_faction_asset_revocation_clears_loaded_faction_weapon():
     assert 'inspect(bind).has_table("v24_faction_loadouts")' in armory
     assert "DELETE FROM v24_faction_loadouts WHERE account_id=:a AND faction_id=:f" in armory
     assert "personal/store loadouts are untouched" in armory
+
+def test_combat_damage_updates_target_health_and_down_state():
+    assert "def apply_combat_damage(db, actor, target_id, amount):" in SOURCE
+    assert "UPDATE medical_states SET health=:h,is_down=:d" in SOURCE
+    assert "INSERT INTO medical_states(account_id,health,is_down,updated_at)" in SOURCE
+    assert '"target_health":target_state["health"]' in SOURCE
+    assert '"target_is_down":target_state["is_down"]' in SOURCE
+
+
+def test_godot_service_exposes_faction_weapon_actions_without_client_ammo():
+    service = (Path(__file__).resolve().parents[2] / "scripts" / "systems" / "v24_service.gd").read_text(encoding="utf-8")
+    assert "func combat_equip_faction_weapon(weapon_id: String)" in service
+    assert '"weapon_id":weapon_id' in service
+    assert "func combat_fire_faction(target_id: int, weapon_id: String)" in service
