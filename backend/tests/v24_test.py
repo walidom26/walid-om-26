@@ -38,7 +38,8 @@ crime=c.post('/v24/crime/activities',headers=member,json={'activity_key':'vehicl
 assert c.get('/v24/crime/wanted',headers=member).json()['wanted']>0
 assert c.post('/v24/crime/evidence',headers=member,json={'evidence_type':'report','description':'دليل RP مختوم'}).status_code==200
 assert c.post('/v24/crime/reports',headers=member,json={'target_id':target['account_id'],'description':'بلاغ RP متوازن'}).status_code==200
-assert c.put('/v24/combat/loadout',headers=member,json={'weapon_id':'sidearm','ammo':2,'reserve_ammo':10}).status_code==200
+starter_loadout=c.put('/v24/combat/loadout',headers=member,json={'weapon_id':'sidearm','ammo':200,'reserve_ammo':1000}); assert starter_loadout.status_code==200 and starter_loadout.json()['ammo']==12 and starter_loadout.json()['reserve_ammo']==48,starter_loadout.text
+refill_attempt=c.put('/v24/combat/loadout',headers=member,json={'weapon_id':'sidearm','ammo':200,'reserve_ammo':1000}); assert refill_attempt.status_code==200 and refill_attempt.json()['ammo']==12 and refill_attempt.json()['reserve_ammo']==48,refill_attempt.text
 assert c.post('/v24/combat/fire',headers=member,json={'target_id':target['account_id'],'weapon_id':'sidearm','amount':100}).status_code==409
 with SessionLocal() as db:
     db.execute(text("UPDATE player_states SET x=100.0,updated_at=CURRENT_TIMESTAMP WHERE account_id=:a"), {"a":target['account_id']})
