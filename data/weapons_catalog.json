@@ -1,5 +1,5 @@
 {
-  "release": "WEAPONS_V1",
+  "release": "WEAPONS_V2",
   "currency": "USD_in_game",
   "ownership": {
     "store_purchase": "permanent_personal_property",
@@ -10,55 +10,59 @@
       "id": "pistol_standard",
       "name": "مسدس عادي",
       "category": "pistol",
-      "price": 18000
+      "price": 95000
     },
     {
       "id": "pistol_heavy",
       "name": "مسدس ثقيل",
       "category": "pistol",
-      "price": 27000
+      "price": 150000
     },
     {
       "id": "pistol_compact",
       "name": "مسدس مدمج",
       "category": "pistol",
-      "price": 32000
+      "price": 185000
     },
     {
       "id": "pistol_tactical",
       "name": "مسدس تكتيكي",
       "category": "pistol",
-      "price": 42000
+      "price": 240000
     },
     {
       "id": "pistol_elite",
       "name": "مسدس نخبة",
       "category": "pistol",
-      "price": 55000
+      "price": 320000
     },
     {
       "id": "uzi",
       "name": "Uzi",
       "category": "smg",
-      "price": 95000
+      "price": 550000
     },
     {
       "id": "smg_advanced",
       "name": "SMG متطور",
       "category": "smg",
-      "price": 125000
+      "price": 780000
     },
     {
       "id": "akm",
       "name": "AKM",
       "category": "rifle",
-      "price": 145000
+      "price": 1100000,
+      "price_gold": 50,
+      "price_label": "1,100,000$ + 50 ذهب"
     },
     {
       "id": "m4",
       "name": "M4",
       "category": "rifle",
-      "price": 180000
+      "price": 1450000,
+      "price_gold": 80,
+      "price_label": "1,450,000$ + 80 ذهب"
     }
   ],
   "faction_issue_policy": {
