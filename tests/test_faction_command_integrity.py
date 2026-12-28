@@ -46,7 +46,7 @@ def test_leadership_promotion_requires_cumulative_points_and_milestone_course():
     assert "if earned_points < required_points:" in command
     assert "required_course = PROMOTION_QUALIFICATIONS.get" in command
     assert 'training_table.c.passed == True' in command
-    assert 'raise HTTPException(409, f"الترقية تتطلب اجتياز التأهيل: {required_course}")' in command
+    assert 'QUALIFICATION_LABELS.get(required_course, required_course)' in command
     assert '"ems": {2: "ems_first_aid", 4: "ems_advanced", 5: "ems_emergency", 8: "ems_surgery"}' in progression
     assert '"police": {2: "police_basic", 4: "police_traffic", 7: "swat_qualification"}' in progression
     assert '"army": {2: "army_basic", 4: "army_logistics", 7: "army_operations"}' in progression
