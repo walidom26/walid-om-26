@@ -69,6 +69,20 @@ class V52RacingContractTests(unittest.TestCase):
         self.assertIn('v52_join_race(race_id: int, data: RaceJoinIn, account=Depends(current_account), db: Session = Depends(race_write_db_dep))', RACING)
         self.assertIn('v52_settle_race(race_id: int, account=Depends(admin_account), db: Session = Depends(race_write_db_dep))', RACING)
         self.assertIn('v52_race_checkpoint(race_id: int, data: CheckpointIn, account=Depends(current_account), db: Session = Depends(race_write_db_dep))', RACING)
+
+    def test_gold_only_vehicle_purchase_uses_locked_wallet_and_ledger(self):
+        self.assertIn('class GoldVehiclePurchaseIn(BaseModel):', RACING)
+        self.assertIn('@app.post("/vehicles/buy-gold")', RACING)
+        self.assertIn('vehicle_catalog = context["vehicle_catalog"]', RACING)
+        self.assertIn('db.scalar(select(Account).where(Account.id == account.id).with_for_update())', RACING)
+        self.assertIn('if wallet.balance < gold_price:', RACING)
+        self.assertIn('wallet.balance -= gold_price', RACING)
+        self.assertIn('kind="vehicle_purchase"', RACING)
+        self.assertIn('before_balance=before, after_balance=wallet.balance', RACING)
+        self.assertIn('not item.get("gold_only")', RACING)
+        self.assertIn('item.get("mission_only")', RACING)
+        self.assertIn('item.get("faction_only")', RACING)
+
     def test_weekly_race_start_uses_algeria_local_time_and_exact_cutoff(self):
         local = ZoneInfo("Africa/Algiers")
         before = datetime(2026, 12, 11, 19, 30, tzinfo=local).astimezone(timezone.utc)
