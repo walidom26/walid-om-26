@@ -180,3 +180,10 @@ def test_hospital_respawn_recovery_is_server_timed_and_survives_reconnects():
     assert "patient.respawn_started_at = None" in revive
     hospital = MAIN[MAIN.index('if data.treatment == "hospital_treatment":', MAIN.index('def rp_treat_emergency_patient')):MAIN.index('elif data.treatment == "medical_kit":')]
     assert "patient.respawn_started_at = None" in hospital
+
+
+def test_ems_medical_kit_inventory_item_can_be_consumed_by_its_owner():
+    use_route = MAIN[MAIN.index('@app.post("/inventory/use")'):MAIN.index('class LicenseRequestIn')]
+    assert 'medical_effects.update({"medical_kit":40})' in use_route
+    assert 'if medical.is_down:' in use_route
+    assert 'medical.health=min(100,medical.health+medical_effects[data.item_id])' in use_route
