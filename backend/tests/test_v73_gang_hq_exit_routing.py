@@ -150,3 +150,14 @@ def test_private_room_entry_enables_safe_zone_immediately():
     block = source[start:end if end >= 0 else len(source)]
     assert 'local_player.set_meta("gang_safe_zone", true)' in block
     assert block.index('local_player.set_meta("gang_room_no", room_no)') < block.index('local_player.set_meta("gang_safe_zone", true)')
+
+
+
+def test_lost_hq_heartbeat_forces_local_private_room_exit():
+    main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
+    start = main.index('        if operation == "v85_gang_hq_heartbeat":')
+    end = main.find("\n        if operation ==", start + 1)
+    block = main[start:end if end >= 0 else len(main)]
+    assert 'world_expansion.has_method("handle_gang_hq_session_lost")' in block
+    assert 'world_expansion.call("handle_gang_hq_session_lost")' in block
+    assert block.index("handle_gang_hq_session_lost") < block.index("_set_status(")
