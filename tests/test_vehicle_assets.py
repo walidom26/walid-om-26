@@ -10,8 +10,8 @@ class VehicleAssetTests(unittest.TestCase):
     def setUpClass(cls):
         cls.manifest=json.loads((ROOT/'assets/models/vehicles/vehicle_asset_manifest.json').read_text())
         cls.records=cls.manifest['vehicles']
-    def test_exactly_36_models(self):
-        self.assertEqual(self.manifest['count'],36)
+    def test_exactly_39_models(self):
+        self.assertEqual(self.manifest['count'],39)
         self.assertEqual(len(self.records),39)
     def test_unique_ids_and_paths(self):
         ids=[r['id'] for r in self.records]
