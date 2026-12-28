@@ -304,7 +304,7 @@ func _stabilize_patient() -> void:
     _request_ranked_field_treatment("stabilize", 4, "تثبيت المصاب يتطلب حقيبة علاج ورتبة ممرض أو أعلى.")
 
 func _revive_patient() -> void:
-    _request_ranked_field_treatment("revive", 3, "الإنعاش يتطلب كيس دم ورتبة مسعف أول أو أعلى.")
+    _request_ranked_field_treatment("revive", 4, "الإنعاش يتطلب كيس دم ورتبة ممرض أو أعلى.")
 
 func _request_ranked_field_treatment(treatment: String, minimum_rank: int, denial: String) -> void:
     if mission_stage != "scene" or not _at_scene():
