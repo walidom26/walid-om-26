@@ -2565,6 +2565,10 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             _set_status("لا يمكنك دخول مقر العصابة: " + str(payload.get("detail", "تحقق من عضويتك واتصالك")))
             return
         if operation == "v85_gang_hq_heartbeat":
+            # The API client clears the invalid lease token on heartbeat failure.
+            # Eject locally as well so a revoked member cannot remain inside a private room.
+            if is_instance_valid(world_expansion) and world_expansion.has_method("handle_gang_hq_session_lost"):
+                world_expansion.call("handle_gang_hq_session_lost")
             _set_status("انتهت صلاحية جلسة مقر العصابة أو تم سحب العضوية. أُعيدت شخصيتك إلى المدخل.")
             return
         if operation == "v51_activity_board":
