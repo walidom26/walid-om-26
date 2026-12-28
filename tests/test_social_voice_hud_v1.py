@@ -9,6 +9,7 @@ BACKEND = (ROOT / "backend/app/main.py").read_text(encoding="utf-8")
 V24_SCHEMA = (ROOT / "backend/app/v24_systems.py").read_text(encoding="utf-8")
 PHONE = (ROOT / "scripts/systems/player_experience_ui.gd").read_text(encoding="utf-8")
 RADIO = (ROOT / "scripts/systems/radio_dashboard_v67.gd").read_text(encoding="utf-8")
+VOICE = (ROOT / "scripts/systems/voice_interview_system.gd").read_text(encoding="utf-8")
 
 
 class SocialVoiceHudV1Tests(unittest.TestCase):
@@ -44,6 +45,27 @@ class SocialVoiceHudV1Tests(unittest.TestCase):
         self.assertIn('Color("#EF4444")', MAIN)
         self.assertIn('Color("#F59E0B")', MAIN)
         self.assertIn('metadata.get("gang_relation", "neutral")', MAIN)
+
+    def test_private_friend_call_uses_a_separate_livekit_room(self):
+        self.assertIn('operation == "v86_phone_call_audio_token"', VOICE)
+        self.assertIn("func connect_private_phone_call(payload: Dictionary)", VOICE)
+        self.assertIn('Callable(self, "_on_phone_room_connected")', VOICE)
+        self.assertIn('Callable(self, "_on_track_subscribed").bind("phone")', VOICE)
+        self.assertIn('func leave_phone_call()', VOICE)
+        self.assertIn('phone_call_microphone_enabled and phone_call_connected', VOICE)
+
+    def test_private_call_microphone_shares_capture_without_unmuting_city_or_radio(self):
+        self.assertIn('func set_phone_call_microphone(enabled: bool)', VOICE)
+        self.assertIn('_phone_audio_track.call("mute")', VOICE)
+        self.assertIn('_phone_audio_track.call("unmute")', VOICE)
+        self.assertIn('phone_call_microphone_enabled', VOICE)
+
+    def test_accepted_friend_call_ui_exposes_private_audio_controls(self):
+        self.assertIn('ApiClient.fetch_v86_phone_call_audio_token(call_id)', PHONE)
+        self.assertIn('VoiceInterviewSystem.set_phone_call_microphone(true)', PHONE)
+        self.assertIn('VoiceInterviewSystem.set_phone_call_microphone(false)', PHONE)
+        self.assertIn('VoiceInterviewSystem.connect_private_phone_call(payload)', VOICE)
+        self.assertIn('"v86_phone_call_audio_token"', PHONE)
 
     def test_backend_personalizes_friend_and_gang_relation_per_viewer(self):
         self.assertIn("def load_social_context(db: Session, account_id: int)", BACKEND)
