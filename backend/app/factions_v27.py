@@ -152,6 +152,13 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       "media":[("field_report","تقرير ميداني","أعد تقريراً ميدانياً موثقاً.","reporting",1),("studio_bulletin","نشرة إعلامية","جهّز مادة للنشرة داخل الاستوديو.","broadcast",2)],
       "gang":[("territory_watch","مراقبة النفوذ","سجّل حالة المنطقة ضمن نظام النفوذ.","gang",1),("crew_coordination","تنسيق الأفراد","نسّق نشاطاً داخلياً موثقاً للعصابة.","gang",2)]
     }
+    TASK_POINT_REWARDS = {
+      ("police", "دورية ميدانية"):20, ("police", "تنظيم المرور"):30, ("police", "متابعة بلاغ"):40,
+      ("army", "حراسة المحيط"):20, ("army", "جولة إمداد"):30, ("army", "تدريب الوحدة"):25,
+      ("republican_guard", "تأمين المسار"):30, ("republican_guard", "حماية منشأة"):25,
+      ("ems", "تنظيم بنك الدم"):15, ("ems", "فرز طبي"):25, ("ems", "مساعدة علاجية"):30,
+      ("ems", "جرد الصيدلية"):25, ("ems", "استجابة طوارئ"):40,
+    }
     def seed_tasks(db,faction_id):
       now=int(time.time())
       # Bring already-seeded open tasks up to current rank policy.
@@ -324,6 +331,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       rows=db.execute(select(faction_tasks).where(faction_tasks.c.faction_id==actor["faction_id"],faction_tasks.c.status.in_(["open","claimed"])).order_by(faction_tasks.c.id.asc()).limit(50)).mappings().all()
       return {"faction_id":actor["faction_id"],"on_duty":actor["on_duty"],"tasks":[{**dict(r),
         "assigned_to_me":bool(r["assigned_account_id"]==account.id),
+        "service_points_reward":TASK_POINT_REWARDS.get((actor["faction_id"],r["title"]),0),
         "available":bool(actor["on_duty"] and actor["rank"]>=r["min_rank"] and
           (r["unit_id"] in ("general","gang") or unit_id==r["unit_id"] or unit_id=="general" and r["unit_id"] in ("patrol","driver","ambulance")) and
           (r["status"]=="open" or r["assigned_account_id"]==account.id))}
@@ -354,14 +362,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       completed=db.execute(update(faction_tasks).where(faction_tasks.c.id==data.task_id,faction_tasks.c.status=="claimed",faction_tasks.c.assigned_account_id==account.id).values(status="completed",completed_at=now))
       if completed.rowcount!=1: raise HTTPException(409,"تعذر إتمام المهمة؛ تغيّرت حالتها أو أُغلقت بالفعل")
       db.add(V23FactionRecord(faction_id=actor["faction_id"],actor_account_id=account.id,target_account_id=None,action_key="task.complete",details=f"task={data.task_id};report={data.report}",status="completed"))
-      task_point_awards = {
-        ("police", "دورية ميدانية"): 20, ("police", "تنظيم المرور"): 30, ("police", "متابعة بلاغ"): 40,
-        ("army", "حراسة المحيط"): 20, ("army", "جولة إمداد"): 30, ("army", "تدريب الوحدة"): 25,
-        ("republican_guard", "تأمين المسار"): 30, ("republican_guard", "حماية منشأة"): 25,
-        ("ems", "تنظيم بنك الدم"): 15, ("ems", "فرز طبي"): 25, ("ems", "مساعدة علاجية"): 30,
-        ("ems", "جرد الصيدلية"): 25, ("ems", "استجابة طوارئ"): 40,
-      }
-      base_points = task_point_awards.get((actor["faction_id"], row["title"]), 0)
+      base_points = TASK_POINT_REWARDS.get((actor["faction_id"], row["title"]), 0)
       # Anti-farming: same task category has a 10-minute cooldown and all official
       # faction duties share a 240-point UTC daily ceiling. The ledger is immutable.
       day_start = now - (now % 86400)
