@@ -66,6 +66,20 @@ def register_v86_phone_calls(app, engine, current_account, db_dep,
               AND (caller_id=:account OR recipient_id=:account)"""),
             {"now": now, "cutoff": now - CALL_MAX_SECONDS, "account": account_id})
 
+    def expire_stale_calls(db, now: int) -> None:
+        """Release expired ringing/accepted calls for every participant.
+
+        Expiring only the current caller leaves another player's stale ringing
+        row active forever if that player never polls the phone-call list.
+        """
+        db.execute(text("""UPDATE v86_phone_calls SET status='missed',ended_at=:now,
+            end_reason='ring_timeout'
+            WHERE status='ringing' AND expires_at<=:now"""), {"now": now})
+        db.execute(text("""UPDATE v86_phone_calls SET status='ended',ended_at=:now,
+            end_reason='maximum_duration'
+            WHERE status='accepted' AND accepted_at<=:cutoff"""),
+            {"now": now, "cutoff": now - CALL_MAX_SECONDS})
+
     def get_call(db, call_id: int, lock: bool = False):
         suffix = " FOR UPDATE" if lock and db.get_bind().dialect.name == "postgresql" else ""
         return db.execute(text("SELECT * FROM v86_phone_calls WHERE id=:id" + suffix),
@@ -91,6 +105,7 @@ def register_v86_phone_calls(app, engine, current_account, db_dep,
     def v86_create_phone_call(data: PhoneCallInviteIn, background_tasks: BackgroundTasks,
                               account=Depends(current_account), db=Depends(db_dep)):
         now = int(time.time())
+        expire_stale_calls(db, now)
         expire_pending(db, account.id, now)
         if int(data.recipient_account_id) == int(account.id):
             raise HTTPException(400, "You cannot call your own account")
