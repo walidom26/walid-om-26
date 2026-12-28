@@ -519,8 +519,11 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
         {"id":"army_logistics","name":"تأهيل الإمداد والتموين","faction":"army","unit":"logistics"},
         {"id":"guard_security","name":"حراسة المنشآت","faction":"republican_guard","unit":"general"},
         {"id":"guard_convoy","name":"المرافقة والمواكب","faction":"republican_guard","unit":"convoy"},
+        {"id":"guard_operations","name":"عمليات الحرس والتنسيق","faction":"republican_guard","unit":"convoy"},
         {"id":"ems_first_aid","name":"الإسعاف الأولي والفرز","faction":"ems","unit":"ambulance"},
-        {"id":"ems_advanced","name":"تأهيل الطوارئ المتقدم","faction":"ems","unit":"emergency"}
+        {"id":"ems_advanced","name":"تأهيل الطوارئ المتقدم","faction":"ems","unit":"emergency"},
+        {"id":"ems_emergency","name":"تأهيل الاستجابة للطوارئ","faction":"ems","unit":"emergency"},
+        {"id":"ems_surgery","name":"التأهيل الطبي التخصصي","faction":"ems","unit":"medical_center"}
       ]
       return {"courses":courses,"exam_endpoint":"/v23/factions/training/{course_id}","completion_endpoint":"/v23/factions/training/{course_id}/submit","authority":"server_scored_and_persisted","practical_sessions":"not_yet_integrated"}
     @app.get("/v27/factions/animation-catalog")
