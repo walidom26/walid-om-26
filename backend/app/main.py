@@ -3289,7 +3289,10 @@ def vehicle_showrooms():
         "commercial": [v for v in civilian if v["category"] in commercial_categories],
     }
     return [
-        {"id": showroom_id, "vehicles": vehicles}
+        {
+            "id": showroom_id,
+            "vehicles": sorted(vehicles, key=lambda vehicle: (int(vehicle.get("price", 0)), vehicle.get("name", vehicle["id"]))),
+        }
         for showroom_id, vehicles in groups.items()
     ]
 
