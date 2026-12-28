@@ -224,6 +224,9 @@ def test_v24_revive_requires_on_duty_ems_same_server_and_downed_patient():
     assert 'not bool(medic["on_duty"])' in revive
     assert 'target.server_id' in revive and 'account.server_id' in revive
     assert 'if not medical or not bool(medical["is_down"]):' in revive
+    assert 'SELECT account_id,x,y,z,updated_at FROM player_states WHERE account_id IN (:a,:t)' in revive
+    assert '_position_age_seconds(medic_pos["updated_at"]) > 8.0' in revive
+    assert 'math.sqrt(dx * dx + dy * dy + dz * dz) > 5.0' in revive
     assert 'UPDATE medical_states SET health=50,is_down=0' in revive
     assert 'is_staff(db,account.id,"judge")' not in revive
     assert 'gang_for(db,account.id)' not in revive
