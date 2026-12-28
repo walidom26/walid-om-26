@@ -652,3 +652,39 @@ def test_owner_insurance_claim_revokes_active_delegated_driver_once():
         assert vehicle.lease_token is None and vehicle.lease_until==0
         assert lease=="revoked" and booking=="revoked"
         assert int(claims)==1 and int(profile.bank)==9500
+
+
+def test_vehicle_upgrade_customization_and_insurance_renewal_retry_once():
+    _,owner,_,_,vehicle_id,_=setup()
+    with SessionLocal() as db:
+        vehicle=db.get(OwnedVehicle,vehicle_id)
+        vehicle.insurance_until=0
+        profile=db.get(Profile,vehicle.owner_account_id)
+        profile.bank=10000
+        db.commit()
+    upgrade_payload={"upgrade":"engine","request_id":"d"*32}
+    upgrade=client.post(f"/vehicles/{vehicle_id}/upgrade",headers=owner,json=upgrade_payload)
+    upgrade_retry=client.post(f"/vehicles/{vehicle_id}/upgrade",headers=owner,json=upgrade_payload)
+    assert upgrade.status_code==200 and upgrade.json()["level"]==1,upgrade.text
+    assert upgrade_retry.status_code==200 and upgrade_retry.json()["duplicate"] is True
+    custom_payload={"color":"#123ABC","request_id":"e"*32}
+    custom=client.patch(f"/vehicles/{vehicle_id}/customize",headers=owner,json=custom_payload)
+    custom_retry=client.patch(f"/vehicles/{vehicle_id}/customize",headers=owner,json=custom_payload)
+    assert custom.status_code==200 and custom.json()["cost"]==100,custom.text
+    assert custom_retry.status_code==200 and custom_retry.json()["duplicate"] is True
+    insurance_payload={"action":"renew","request_id":"f"*32}
+    renewal=client.post(f"/vehicles/{vehicle_id}/insurance",headers=owner,json=insurance_payload)
+    renewal_retry=client.post(f"/vehicles/{vehicle_id}/insurance",headers=owner,json=insurance_payload)
+    assert renewal.status_code==200 and renewal.json()["cost"]==1500,renewal.text
+    assert renewal_retry.status_code==200 and renewal_retry.json()["duplicate"] is True
+    with SessionLocal() as db:
+        vehicle=db.get(OwnedVehicle,vehicle_id)
+        profile=db.get(Profile,vehicle.owner_account_id)
+        counts=db.execute(text("""SELECT kind,COUNT(*) AS n FROM wallet_transactions
+            WHERE account_id=:owner AND kind IN ('vehicle_upgrade','vehicle_custom','vehicle_insurance')
+            GROUP BY kind"""),{"owner":vehicle.owner_account_id}).mappings().all()
+        assert vehicle.engine_level==1 and vehicle.color=="#123ABC"
+        assert vehicle.insurance_until>int(time.time())
+        assert int(profile.bank)==6000
+        assert {row["kind"]:int(row["n"]) for row in counts}=={
+            "vehicle_upgrade":1,"vehicle_custom":1,"vehicle_insurance":1}
