@@ -3136,6 +3136,40 @@ VEHICLE_CATALOG = {
         "top_speed_kmh": 198,
         "drivetrain": "Chain drive",
         "powertrain": "1000cc Police"
+    },
+    "pocket_rocket_hatch": {
+        "name": "WISE Pulse GT",
+        "price": 165000,
+        "category": "sports",
+        "seats": 5,
+        "max_speed": 59,
+        "acceleration": 12,
+        "fuel_rate": 0.95,
+        "category_ar": "رياضية",
+        "manufacturer": "WISE Automotive",
+        "tier_ar": "أداء عالٍ",
+        "top_speed_kmh": 212,
+        "zero_to_100_s": 6.5,
+        "drivetrain": "FWD",
+        "powertrain": "2.0L Turbo",
+        "fuel_consumption_l_100km": 7.9
+    },
+    "compact_crossover": {
+        "name": "WISE Vista Cross",
+        "price": 108000,
+        "category": "suv",
+        "seats": 5,
+        "max_speed": 50,
+        "acceleration": 9,
+        "fuel_rate": 0.78,
+        "category_ar": "دفع رباعي",
+        "manufacturer": "WISE Automotive",
+        "tier_ar": "متوسط",
+        "top_speed_kmh": 180,
+        "zero_to_100_s": 8.6,
+        "drivetrain": "AWD",
+        "powertrain": "1.8L Turbo",
+        "fuel_consumption_l_100km": 7.4
     }
 }
 FACTION_FLEET = {
