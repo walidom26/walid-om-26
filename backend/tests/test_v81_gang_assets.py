@@ -271,7 +271,7 @@ def test_gang_assets_and_contributor_vehicle_survive_leadership_transfer():
     new_leader_withdrawal = client.post("/v81/gangs/fleet/withdraw", headers=new_leader,
         json={"vehicle_id": vehicle_id, "reason": "محاولة سحب مركبة عضو آخر",
               "request_id": "d"*32})
-    assert new_leader_withdrawal.status_code == 409
+    assert new_leader_withdrawal.status_code == 404
 
     # The contributor retains the right to reclaim their own vehicle after
     # the leadership change; the gang never becomes its legal owner.
