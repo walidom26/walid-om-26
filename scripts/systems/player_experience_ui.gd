@@ -727,7 +727,13 @@ func _show_character() -> void:
     _appearance_controls["skin"] = skin_select
     _appearance_controls["hair"] = hair_select
     _appearance_controls["color"] = color_select
-    _option_outfit("نوع الجسم", "body_type", [["نحيف","slim"],["متوسط","average"],["رياضي","athletic"],["منحنيات","curvy"],["ممتلئ","stocky"]])
+    _option_outfit("هيئة الشخصية المجانية", "body_type", [["متوازنة","average"]])
+    var character_style_note := Label.new()
+    character_style_note.text = "الهيئات الأخرى تُفتح من متجر الملابس والشخصيات مقابل الدولار أو الذهب حسب الندرة."
+    character_style_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+    character_style_note.add_theme_font_size_override("font_size", 12)
+    character_style_note.add_theme_color_override("font_color", MUTED)
+    _body.add_child(character_style_note)
     _option_outfit("الفئة العمرية", "age_group", [["شاب","young"],["بالغ","adult"],["ناضج","mature"],["كبير السن","senior"]])
     _option_outfit("الملابس العلوية", "top", [["سترة حضرية","street_jacket"],["قميص","shirt"],["هودي","hoodie"],["فستان","dress"],["معطف طويل","trenchcoat"],["تي شيرت","tshirt"]])
     _option_outfit("الملابس السفلية", "bottom", [["جينز","denim"],["شورت","shorts"],["تنورة","skirt"]])
@@ -1727,7 +1733,7 @@ func _render_character_wardrobe(payload: Dictionary) -> void:
     var appearance: Dictionary = payload.get("appearance", {})
     var current_outfit: Dictionary = appearance.get("outfit", {})
     var slot_labels := {"top":"ملابس علوية", "bottom":"ملابس سفلية", "shoes":"أحذية",
-                        "hat":"قبعات", "accessory":"إكسسوارات"}
+                        "hat":"قبعات", "accessory":"إكسسوارات", "body_type":"هيئة الشخصية"}
     if catalog.is_empty():
         _message("كتالوج الملابس غير متاح حالياً.")
         return
@@ -1766,7 +1772,8 @@ func _render_character_wardrobe(payload: Dictionary) -> void:
         title.add_theme_color_override("font_color", INK)
         details.add_child(title)
         var meta := Label.new()
-        var visual_note := "تنويع لون/خامة" if str(item.get("visual_type", "mesh")) == "material_variant" else "نموذج ثلاثي الأبعاد"
+        var visual_type := str(item.get("visual_type", "mesh"))
+        var visual_note := "تنويع لون/خامة" if visual_type == "material_variant" else ("تعديل شكل الجسم" if visual_type == "body_morphology" else "نموذج ثلاثي الأبعاد")
         var price_label := "مملوكة" if is_owned else ("مجانية" if price == 0 else ("%s ذهب" % _format_currency(price) if currency == "GOLD" else "%s دولار" % _format_currency(price)))
         meta.text = "%s  •  %s  •  %s  •  %s" % [str(slot_labels.get(slot, slot)), visual_note, str(rarity_labels.get(rarity, "عادي")), price_label]
         meta.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
