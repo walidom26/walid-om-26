@@ -66,7 +66,7 @@ def register_v42(app, ns):
     import os
     from app.faction_service_points_v41 import install_service_point_tables, read_service_points
     service_point_balances, service_point_ledger = install_service_point_tables(Account.metadata, engine)
-    from app.faction_progression_v41 import DEFAULT_RANK_THRESHOLDS, PROMOTION_QUALIFICATIONS, rank_thresholds_for_faction
+    from app.faction_progression_v41 import DEFAULT_RANK_THRESHOLDS, PROMOTION_QUALIFICATIONS, QUALIFICATION_LABELS, rank_thresholds_for_faction
 
     reprimands = Table(
         "faction_member_reprimands", Account.metadata,
@@ -242,7 +242,7 @@ def register_v42(app, ns):
                 ).limit(1)
             ).first())
             if not qualified:
-                raise HTTPException(409, f"الترقية تتطلب اجتياز التأهيل: {required_course}")
+                raise HTTPException(409, f"الترقية تتطلب اجتياز التأهيل: {QUALIFICATION_LABELS.get(required_course, required_course)}")
         target.rank = next_rank + 1
         write_audit(db, account, actor, actor_rank, target_account, target_rank, "faction.member.promote",
                     f"from={target_rank};to={next_rank};points={earned_points}/{required_points};qualification={required_course or 'none'};reason={data.reason.strip()}")
