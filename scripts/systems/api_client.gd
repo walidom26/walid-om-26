@@ -799,6 +799,13 @@ func return_faction_vehicle(lease_token: String) -> Error:
 func issue_medical_supply() -> Error:
     return _send("medical_supply_issue", "/medical/supplies/issue", HTTPClient.METHOD_POST, {}, true)
 
+func fetch_medical_stockroom() -> Error:
+    return _send("medical_stockroom", "/medical/stockroom", HTTPClient.METHOD_GET, {}, true)
+
+func collect_medical_stockroom_item(item_id: String) -> Error:
+    if item_id.strip_edges().is_empty(): return ERR_INVALID_PARAMETER
+    return _send("medical_stockroom_collect", "/medical/stockroom/collect/" + item_id.strip_edges().uri_encode(), HTTPClient.METHOD_POST, {}, true)
+
 func request_driving_license(license_type: String) -> Error:
     return _send("license_request", "/licenses/request", HTTPClient.METHOD_POST, {"license_type":license_type}, true)
 
