@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from sqlalchemy import Table, Column, Integer, String, ForeignKey, select, insert, update, and_, or_, text
 from pydantic import BaseModel, Field
 from fastapi import Depends, HTTPException
-from app.faction_service_points_v41 import install_service_point_tables, award_task_points
+from app.faction_service_points_v41 import install_service_point_tables, award_task_points, SERVICE_POINTS_DAILY_CAP, SERVICE_POINTS_SOURCE_COOLDOWN_SECONDS
 from app.faction_progression_v41 import RANKS as CANONICAL_FACTION_RANKS
 
 FACILITIES = {
@@ -213,6 +213,12 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       return False
     def seed_tasks(db,faction_id):
       now=int(time.time())
+      # Release abandoned claims after two hours so the faction board cannot stall.
+      db.execute(update(faction_tasks).where(
+        faction_tasks.c.faction_id==faction_id,
+        faction_tasks.c.status=="claimed",
+        faction_tasks.c.claimed_at < now-7200,
+      ).values(status="expired",assigned_account_id=None))
       # Bring already-seeded open tasks up to current rank policy.
       for key,title,desc,unit,min_rank in TASKS.get(faction_id,[]):
         db.execute(update(faction_tasks).where(
@@ -411,6 +417,10 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       if not row or row["faction_id"]!=actor["faction_id"]: raise HTTPException(404,"المهمة غير موجودة في فصيلك")
       if row["status"]!="claimed" or row["assigned_account_id"]!=account.id: raise HTTPException(403,"هذه المهمة ليست مسندة إليك")
       now=int(time.time())
+      if int(row["claimed_at"] or now) < now-7200:
+        db.execute(update(faction_tasks).where(faction_tasks.c.id==data.task_id,faction_tasks.c.status=="claimed").values(status="expired",assigned_account_id=None))
+        db.commit()
+        raise HTTPException(409, "انتهت مهلة المهمة؛ احجز مهمة جديدة من لوحة الفصيل.")
       if not verified_task_evidence(db, account, actor, row):
         raise HTTPException(409, "لم يسجل الخادم بعد الإجراء العملي المطلوب لهذه المهمة؛ نفّذ العمل من نظام الفصيل ثم أرسل التقرير.")
       completed=db.execute(update(faction_tasks).where(faction_tasks.c.id==data.task_id,faction_tasks.c.status=="claimed",faction_tasks.c.assigned_account_id==account.id).values(status="completed",completed_at=now))
@@ -424,7 +434,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
         service_point_ledger.c.account_id==account.id,
         service_point_ledger.c.faction_id==actor["faction_id"],
         service_point_ledger.c.source==row["title"],
-        service_point_ledger.c.created_at>=now-600
+        service_point_ledger.c.created_at>=now-SERVICE_POINTS_SOURCE_COOLDOWN_SECONDS
       ).limit(1)).first()
       today_rows = db.execute(select(service_point_ledger.c.points).where(
         service_point_ledger.c.account_id==account.id,
@@ -432,7 +442,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
         service_point_ledger.c.created_at>=day_start
       )).all()
       points_today = sum(int(entry[0]) for entry in today_rows)
-      daily_remaining = max(0, 240-points_today)
+      daily_remaining = max(0, SERVICE_POINTS_DAILY_CAP-points_today)
       eligible_points = 0 if recent_same else min(base_points, daily_remaining)
       awarded_points = award_task_points(
         db, service_point_balances, service_point_ledger,
@@ -453,7 +463,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
             legacy_balance.points += awarded_points
             legacy_balance.updated_at = datetime.now(timezone.utc)
             db.add(legacy_ledger_model(account_id=account.id, task_id=data.task_id, points=awarded_points, source=row["title"]))
-      db.commit(); return {"success":True,"task_id":data.task_id,"status":"completed","completed_at":now,"report_recorded":True,"evidence_verified":True,"service_points_awarded":awarded_points,"faction_points_awarded":awarded_points,"daily_points_cap":240,"daily_points_remaining":max(0,240-points_today-awarded_points),"repeat_task_cooldown_seconds":600,"police_points_awarded":awarded_points if actor["faction_id"] == "police" else 0}
+      db.commit(); return {"success":True,"task_id":data.task_id,"status":"completed","completed_at":now,"report_recorded":True,"evidence_verified":True,"service_points_awarded":awarded_points,"faction_points_awarded":awarded_points,"daily_points_cap":SERVICE_POINTS_DAILY_CAP,"daily_points_remaining":max(0,240-points_today-awarded_points),"repeat_task_cooldown_seconds":SERVICE_POINTS_SOURCE_COOLDOWN_SECONDS,"police_points_awarded":awarded_points if actor["faction_id"] == "police" else 0}
 
     @app.get("/v27/factions/catalog")
     def v27_faction_catalog():
