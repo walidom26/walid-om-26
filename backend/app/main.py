@@ -3272,7 +3272,7 @@ WARDROBE_ASSET_BINDINGS = {
     "mature": {"asset": "character_body", "visual_type": "body_morphology"},
     "senior": {"asset": "character_body", "visual_type": "body_morphology"},
 }
-WARDROBE_STARTER_ITEMS = ("shirt", "denim", "sneakers")
+# WARDROBE_STARTER_ITEMS is defined beside the catalog above.
 WARDROBE_MORPHOLOGY = {
     "body_type": {"slim", "average", "athletic", "curvy", "stocky"},
     "age_group": {"young", "adult", "mature", "senior"},
