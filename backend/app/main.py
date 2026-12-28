@@ -3994,6 +3994,7 @@ def faction_resign(account: Account = Depends(current_account), db: Session = De
             career.highest_rank = member.rank
             career.updated_at = int(time.time())
     old_faction = member.faction_id
+    revoke_faction_armory_assets(db, account.id, old_faction)
     db.delete(member)
     unit = db.get(FactionMemberUnit, account.id)
     if unit: db.delete(unit)
@@ -6695,6 +6696,15 @@ register_v66_voice(app, current_account, livekit_access_token, configured_liveki
 from app.faction_radio_v67 import register_v67_radio
 register_v67_radio(app, current_account, db_dep, FactionMembership, livekit_access_token, configured_livekit_public_url, account_server_id)
 
+
+# V68: persistent cumulative faction armory (service assets are revoked on faction exit).
+from app.faction_armory_v68 import register_v68_armory
+_v68_armory = register_v68_armory(app, {
+    "Base": Base, "engine": engine, "current_account": current_account,
+    "db_dep": db_dep, "serialized_write_db_dep": serialized_write_db_dep,
+    "FactionMembership": FactionMembership, "FactionActionLog": FactionActionLog,
+})
+revoke_faction_armory_assets = _v68_armory["revoke_faction_assets"]
 
 # V56: fixed weekly Friday 20:00 race schedule (+01:00 game clock).
 from app.v56_weekly_race_schedule import register_v56_weekly_race
