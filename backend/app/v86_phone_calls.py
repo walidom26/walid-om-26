@@ -245,9 +245,6 @@ def register_v86_phone_calls(app, engine, current_account, db_dep,
     @app.post("/v86/phone-calls/{call_id}/audio-token")
     def v86_phone_call_audio_token(call_id: int, account=Depends(current_account),
                                    db=Depends(db_dep)):
-        public_url = configured_livekit_public_url()
-        if not public_url:
-            raise HTTPException(503, "Private phone audio service is not configured")
         row = get_call(db, call_id, lock=True)
         if not row or not participant(row, account.id):
             raise HTTPException(404, "Phone call not found")
@@ -263,6 +260,9 @@ def register_v86_phone_calls(app, engine, current_account, db_dep,
         if friend_is_blocked(db, account.id, peer_id) or not friend_is_accepted(
                 db, account.id, peer_id):
             raise HTTPException(403, "Friendship or call permission is no longer valid")
+        public_url = configured_livekit_public_url()
+        if not public_url:
+            raise HTTPException(503, "Private phone audio service is not configured")
         room = _room_name(int(row["id"]), str(row["room_nonce"]))
         token = livekit_access_token(account.id, room)
         return {"success": True, "url": public_url, "room": room, "token": token,
