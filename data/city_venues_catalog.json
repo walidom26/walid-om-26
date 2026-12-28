@@ -5,27 +5,21 @@
   "coordinate_note": "إحداثيات داخل عالم اللعبة وليست إحداثيات GPS حقيقية",
   "venues": [
     {
-      "id": "commercial_dealership",
-      "name_ar": "معرض وايز للمركبات التجارية والثقيلة",
-      "role": "Commercial Dealership",
-      "district": "المنطقة الصناعية واللوجستية",
+      "id": "elite_royal_dealership",
+      "name_ar": "معرض وايز للنخبة الملكية",
+      "role": "Elite Royal Dealership",
+      "district": "الحي الراقي",
       "position": [
         -420,
         0,
         360
       ],
       "category": "vehicle_dealership",
-      "models": [
-        "delivery_van",
-        "city_bus",
-        "cargo_truck"
-      ],
+      "models": [],
       "features": [
-        "فانات التوصيل",
-        "حافلات النقل",
-        "شاحنات البضائع",
-        "معاينة قبل الشراء",
-        "تسليم إلى المرآب"
+        "مركبات نخبة ملكية أعلى من الأسطورية",
+        "الشراء بالذهب فقط",
+        "يفتح المخزون عند إضافة أصول ثلاثية الأبعاد معتمدة"
       ],
       "building_position": [
         -420,
@@ -37,7 +31,7 @@
         0,
         344
       ],
-      "asset": "external/cc0_buildings/industrial_metal_warehouse.glb"
+      "asset": "user_pack/landmarks/قصر/domed-palace.glb"
     },
     {
       "id": "standard_dealership",
@@ -55,8 +49,10 @@
         "economy_hatch",
         "family_sedan",
         "family_suv",
+        "compact_crossover",
         "pickup",
-        "offroad_4x4"
+        "offroad_4x4",
+        "electric_sedan"
       ],
       "features": [
         "معاينة سيارات",
@@ -1157,24 +1153,56 @@
       "name_ar": "صالون الحلاقة الفاخر",
       "role": "Barber Shop",
       "district": "وسط المدينة",
-      "position": [190, 0, -190],
+      "position": [
+        190,
+        0,
+        -190
+      ],
       "category": "barber_shop",
       "models": [],
-      "features": ["قصات شعر احترافية", "خدمات حلاقة", "ألوان شعر"],
-      "building_position": [190, 0, -190],
-      "entry_position": [190, 0, -174]
+      "features": [
+        "قصات شعر احترافية",
+        "خدمات حلاقة",
+        "ألوان شعر"
+      ],
+      "building_position": [
+        190,
+        0,
+        -190
+      ],
+      "entry_position": [
+        190,
+        0,
+        -174
+      ]
     },
     {
       "id": "beauty_clinic_01",
       "name_ar": "عيادة التجميل",
       "role": "Beauty Clinic",
       "district": "المنطقة الطبية",
-      "position": [180, 0, -1362],
+      "position": [
+        180,
+        0,
+        -1362
+      ],
       "category": "beauty_clinic",
       "models": [],
-      "features": ["تغيير لون البشرة", "استشارات المظهر", "خدمات تجميل"],
-      "building_position": [180, 0, -1362],
-      "entry_position": [180, 0, -1346]
+      "features": [
+        "تغيير لون البشرة",
+        "استشارات المظهر",
+        "خدمات تجميل"
+      ],
+      "building_position": [
+        180,
+        0,
+        -1362
+      ],
+      "entry_position": [
+        180,
+        0,
+        -1346
+      ]
     }
   ]
 }
