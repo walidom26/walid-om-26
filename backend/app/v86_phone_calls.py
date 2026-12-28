@@ -53,6 +53,8 @@ def register_v86_phone_calls(app, engine, current_account, db_dep,
             ON v86_phone_calls(caller_id,status,created_at)"""))
         conn.execute(text("""CREATE INDEX IF NOT EXISTS ix_v86_phone_calls_recipient_status
             ON v86_phone_calls(recipient_id,status,created_at)"""))
+        conn.execute(text("""CREATE INDEX IF NOT EXISTS ix_v86_phone_calls_status_expiry
+            ON v86_phone_calls(status,expires_at,accepted_at)"""))
 
     def expire_pending(db, account_id: int, now: int) -> None:
         db.execute(text("""UPDATE v86_phone_calls SET status='missed',ended_at=:now,
