@@ -405,9 +405,19 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
             var threshold_configured := bool(payload.get("thresholds_configured", false))
             var point_text := "نقاط الخدمة: %d" % points
             if threshold_configured and next_rank != null:
-                point_text += " • المتبقي: %d" % int(payload.get("points_remaining", 0))
+                point_text += " / %d • المتبقي: %d • التقدم: %d%%" % [
+                    int(payload.get("next_rank_required_points", 0)),
+                    int(payload.get("points_remaining", 0)),
+                    int(payload.get("progress_percent", 0))
+                ]
+                point_text += "\nأعضاء الفصيل: %d • متصل الآن: %d" % [
+                    int(payload.get("member_count_total", 0)),
+                    int(payload.get("member_count_online", 0))
+                ]
                 if bool(payload.get("promotion_eligible", false)):
-                    point_text += "\nمستوفٍ للنقاط — بانتظار قرار القيادة"
+                    point_text += "\nاكتملت نقاط الرتبة — بانتظار قرار القائد أو النواب"
+            elif next_rank == null:
+                point_text += "\nوصلت إلى أعلى رتبة في السلم."
             elif next_rank != null:
                 point_text += "\nحدود النقاط لم تُضبط بعد على الخادم."
             progression_label.text = "رتبتك: %s ( %d )\n%s\n%s\nالترقية يقررها القائد يدوياً." % [str(payload.get("rank_name", "غير محدد")), rank_no, next_text, point_text]
