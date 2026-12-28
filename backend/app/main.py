@@ -4799,7 +4799,7 @@ def return_faction_vehicle(data:LeaseTokenIn,account:Account=Depends(current_acc
 def use_inventory_item(data:UseItemIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     db.scalar(select(Account).where(Account.id==account.id).with_for_update())
     effects={"water":(0,35),"soda":(0,25),"sandwich":(30,5),"burger":(40,0),"meal":(50,20)}
-    medical_effects={"medkit":40,"bandage":15,"medicine":25,"pills":10}
+    medical_effects={"medkit":40,"bandage":15,"medicine":25,"pills":10,"blood_bag":90}
     if data.item_id not in effects and data.item_id not in medical_effects:
         raise HTTPException(400,"This item cannot be consumed")
     item=db.scalar(select(PlayerItem).where(PlayerItem.account_id==account.id,PlayerItem.item_id==data.item_id).with_for_update())
@@ -7138,7 +7138,7 @@ def rp_treat_emergency_patient(incident_id: int, data: RpMedicalCareIn, account:
     elif data.treatment == "revive":
         if not patient.is_down:
             raise HTTPException(409, "Patient is not unconscious")
-        patient.health = max(35, patient.health)
+        patient.health = 10
         patient.is_down = False
     if supply_item is not None:
         supply_item.quantity -= 1
