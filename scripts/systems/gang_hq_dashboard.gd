@@ -35,6 +35,7 @@ var _asset_reason: LineEdit
 var _asset_vehicle_id: LineEdit
 var _fleet_access_record_id: LineEdit
 var _warning_history_offset := 0
+var _warning_history_total := 0
 
 
 func _ready() -> void:
@@ -414,8 +415,11 @@ func _on_action(action: String) -> void:
 			_warning_history_offset = 0
 			ApiClient.fetch_v80_gang_warning_history(30, _warning_history_offset)
 		"warnings_history_next":
-			_warning_history_offset += 30
-			ApiClient.fetch_v80_gang_warning_history(30, _warning_history_offset)
+			if _warning_history_offset + 30 < _warning_history_total:
+				_warning_history_offset += 30
+				ApiClient.fetch_v80_gang_warning_history(30, _warning_history_offset)
+			else:
+				_status.text = "وصلت إلى نهاية سجل التحذيرات. الإجمالي: %d" % _warning_history_total
 		"assets_refresh":
 			ApiClient.fetch_v81_gang_assets()
 		"asset_purchase":
@@ -771,8 +775,10 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 			_status.text = "تمت مغادرة العصابة. أعد تسجيل الدخول لتحديث صلاحيات الجلسة."
 		"v80_warning_history":
 			var warnings: Array = payload.get("warnings", []) if payload.get("warnings", []) is Array else []
+			_warning_history_total = int(payload.get("total", 0))
+			_warning_history_offset = int(payload.get("offset", _warning_history_offset))
 			var warning_lines: Array[String] = []
-			for warning in warnings.slice(0, 10):
+			for warning in warnings:
 				var archived := str(warning.get("effective_status", "")) == "archived"
 				warning_lines.append("#%s | لاعب #%s (%s) | %s | %s | %s" % [
 					str(warning.get("id", "—")), str(warning.get("target_id", "—")),
