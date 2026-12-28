@@ -64,3 +64,31 @@ def test_showrooms_keep_public_categories_separate():
         for vehicle_id, vehicle in VEHICLE_CATALOG.items()
         if vehicle.get("faction") or vehicle.get("price", 0) <= 0
     )
+
+
+def test_public_catalog_has_balanced_prices_and_physical_specifications():
+    response = client.get("/vehicles/catalog")
+    assert response.status_code == 200, response.text
+    rows = response.json()
+    public = [row for row in rows if row["available_to_players"]]
+    assert public
+    for row in public:
+        assert row["price"] > 0
+        assert row["top_speed_kmh"] == round(row["max_speed"] * 3.6)
+        assert row["zero_to_100_s"] > 0
+        assert row["manufacturer"] == "WISE Automotive"
+        assert row["category_ar"]
+        assert row["powertrain"]
+        assert row["drivetrain"]
+        assert "fuel_consumption_l_100km" in row or "energy_consumption_kwh_100km" in row
+    assert next(row for row in public if row["id"] == "spectral_gt_rs")["price"] > next(
+        row for row in public if row["id"] == "hypercar"
+    )["price"]
+
+
+def test_showroom_inventory_is_sorted_from_lowest_to_highest_price():
+    response = client.get("/vehicles/showrooms")
+    assert response.status_code == 200, response.text
+    for showroom in response.json():
+        prices = [vehicle["price"] for vehicle in showroom["vehicles"]]
+        assert prices == sorted(prices), showroom["id"]
