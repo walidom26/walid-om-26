@@ -2,7 +2,7 @@
   "schema": "wise-city-vehicle-assets-v1",
   "coordinate_system": "X width, Y up, front=-Z; metres",
   "license_policy": "Original WISE CITY RP assets plus attributed CC BY 4.0 assets and pinned CC0 1.0 public-domain assets; every external asset retains its source license path.",
-  "count": 36,
+  "count": 39,
   "vehicles": [
     {
       "id": "compact_sedan",
@@ -801,6 +801,53 @@
       "category_ar": "أسطورية",
       "zero_to_100_s": 2.4,
       "powertrain": "5.2L V10 هايبرد"
+    },
+    {
+      "id": "muscle_coupe",
+      "label_ar": "رياضية — WISE Titan V8",
+      "class": "sports",
+      "faction": null,
+      "price": 540000,
+      "seats": 2,
+      "max_speed": 66,
+      "top_speed_kmh": 238,
+      "zero_to_100_s": 4.5,
+      "drivetrain": "RWD",
+      "powertrain": "5.0L V8",
+      "fuel_consumption_l_100km": 14.5,
+      "path": "res://assets/models/user_pack/luxury_vehicles/سيارت 6/muscle-coupe.glb",
+      "source_license": "res://assets/models/user_pack/luxury_vehicles/سيارت 6/رخصة",
+      "license": "Muscle Coupe by vinish.dev; CC BY 4.0."
+    },
+    {
+      "id": "police_interceptor",
+      "label_ar": "شرطة — سيارة مطاردة خاصة",
+      "class": "police",
+      "faction": "police",
+      "price": 0,
+      "seats": 2,
+      "max_speed": 72,
+      "top_speed_kmh": 259,
+      "drivetrain": "RWD",
+      "powertrain": "5.0L V8 Police",
+      "path": "res://assets/models/user_pack/police_vehicles/السيارات 1( اجعلها لي رتبه 9 لفوق )/pursuit-coupe.glb",
+      "source_license": "res://assets/models/user_pack/police_vehicles/السيارات 1( اجعلها لي رتبه 9 لفوق )/رخصة",
+      "license": "Pursuit Coupe by vinish.dev; CC BY 4.0."
+    },
+    {
+      "id": "police_traffic_bike",
+      "label_ar": "شرطة — دراجة المرور",
+      "class": "police",
+      "faction": "police",
+      "price": 0,
+      "seats": 2,
+      "max_speed": 55,
+      "top_speed_kmh": 198,
+      "drivetrain": "Chain drive",
+      "powertrain": "1000cc Police",
+      "path": "res://assets/models/user_pack/police_vehicles/دراجة نارية الشرطة (من رتبه 5 لفوق)/police-motorcycle.glb",
+      "source_license": "res://assets/models/user_pack/police_vehicles/دراجة نارية الشرطة (من رتبه 5 لفوق)/رخصة",
+      "license": "Police Motorcycle by vinish.dev; CC BY 4.0."
     }
   ],
   "economy_note_ar": "الأسعار بالدولار الافتراضي داخل اللعبة، مرتبة حسب فئة المعرض ومستوى الأداء؛ لا تمثل أسعاراً حقيقية."
