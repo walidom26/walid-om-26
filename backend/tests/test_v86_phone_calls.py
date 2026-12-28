@@ -167,3 +167,16 @@ def test_invitation_cannot_be_accepted_after_caller_disconnects(monkeypatch):
     history = client.get("/v86/phone-calls", headers=second)
     assert history.status_code == 200
     assert history.json()["calls"][0]["status"] == "missed"
+
+
+
+def test_friend_on_another_character_server_cannot_be_called(monkeypatch):
+    _, caller, peer_id, _ = accepted_friends("cross-server")
+    with SessionLocal() as db:
+        db.execute(text("UPDATE accounts SET server_id='future-closed' WHERE id=:id"),
+                   {"id": peer_id})
+        db.commit()
+    monkeypatch.setattr(live_world, "is_online", lambda account_id: True)
+    response = client.post("/v86/phone-calls", headers=caller,
+                           json={"recipient_account_id": peer_id})
+    assert response.status_code == 404
