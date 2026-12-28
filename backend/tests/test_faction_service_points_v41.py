@@ -34,3 +34,17 @@ def test_non_positive_awards_do_not_create_balances_or_ledger_rows():
         db.commit()
         assert read_service_points(db, balances, ledger, 8, "police") == 0
         assert db.query(ledger).count() == 0
+
+
+def test_all_service_point_sources_share_daily_cap_and_repeat_cooldown():
+    engine = create_engine("sqlite:///:memory:")
+    balances, ledger = install_service_point_tables(MetaData(), engine)
+    with Session(engine) as db:
+        first = award_task_points(db, balances, ledger, 31, "ems", 701, 200, "ems_shift")
+        capped = award_task_points(db, balances, ledger, 31, "ems", 702, 100, "medical_course")
+        repeated = award_task_points(db, balances, ledger, 31, "ems", 703, 20, "ems_shift")
+        db.commit()
+        assert first == 200
+        assert capped == 40
+        assert repeated == 0
+        assert read_service_points(db, balances, ledger, 31, "ems") == 240
