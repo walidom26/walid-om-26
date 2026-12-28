@@ -30,9 +30,9 @@ def test_registration_login_profile_and_character_appearance_persist():
         "hair_style": "curly",
         "hair_color": "brown",
         "outfit": {
-            "top": "urban_jacket_04",
-            "bottom": "cargo_pants_02",
-            "shoes": "sneakers_black_01",
+            "top": "jacket_02",
+            "bottom": "jeans_01",
+            "shoes": "sneakers_03",
         },
     }
     # A client cannot equip an item merely by guessing an asset identifier.
