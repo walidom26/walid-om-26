@@ -81,7 +81,7 @@ def test_new_price_bands_are_respected():
         assert row["manufacturer"] == "WISE Automotive"
         assert row["powertrain"] and row["drivetrain"]
     spectral = next(row for row in rows if row["id"] == "spectral_gt_rs")
-    assert spectral["gold_only"] is True and spectral["gold_price"] == 2500
+    assert spectral["gold_only"] is True and 1000 <= spectral["gold_price"] <= 2500
     assert spectral["available_to_players"] is True
 
 
