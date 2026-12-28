@@ -3,6 +3,7 @@ All mutations are account-scoped, transactional and auditable. Raw SQL keeps thi
 module compatible with the V23 SQLAlchemy model registry and both SQLite/PostgreSQL.
 """
 import time, secrets, math
+from datetime import datetime, timezone
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -28,6 +29,7 @@ def install(engine):
     """CREATE TABLE IF NOT EXISTS v24_faction_loadouts (account_id INTEGER NOT NULL, faction_id VARCHAR(32) NOT NULL, weapon_id VARCHAR(40) NOT NULL, ammo INTEGER NOT NULL DEFAULT 0, reserve_ammo INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL, PRIMARY KEY(account_id,faction_id))""",
     """CREATE TABLE IF NOT EXISTS v24_combat_events (id INTEGER PRIMARY KEY AUTOINCREMENT, actor_id INTEGER NOT NULL, target_id INTEGER, action VARCHAR(32) NOT NULL, amount INTEGER NOT NULL DEFAULT 0, reason VARCHAR(240) NOT NULL, created_at INTEGER NOT NULL)""",
     """CREATE TABLE IF NOT EXISTS v24_combat_aims (actor_id INTEGER PRIMARY KEY, target_id INTEGER NOT NULL, action VARCHAR(8) NOT NULL, aimed_at INTEGER NOT NULL)""",
+    """CREATE TABLE IF NOT EXISTS v24_combat_fire_limits (actor_id INTEGER PRIMARY KEY, next_fire_at REAL NOT NULL)""",
     """CREATE TABLE IF NOT EXISTS v24_armor_state (account_id INTEGER PRIMARY KEY, source_kind VARCHAR(16) NOT NULL, source_faction_id VARCHAR(32), item_id VARCHAR(48) NOT NULL, protection_percent INTEGER NOT NULL, durability INTEGER NOT NULL DEFAULT 100, updated_at INTEGER NOT NULL)""",
     """CREATE TABLE IF NOT EXISTS v24_court_roles (account_id INTEGER PRIMARY KEY, role VARCHAR(16) NOT NULL, license_no VARCHAR(48) NOT NULL, active INTEGER NOT NULL DEFAULT 1)""",
     """CREATE TABLE IF NOT EXISTS v24_hearings (id INTEGER PRIMARY KEY AUTOINCREMENT, case_id INTEGER NOT NULL, judge_id INTEGER NOT NULL, lawyer_id INTEGER, scheduled_at INTEGER NOT NULL, status VARCHAR(16) NOT NULL DEFAULT 'scheduled', notes VARCHAR(1000) NOT NULL DEFAULT '')""",
@@ -82,6 +84,62 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
                 (account_id,faction_id,item_id,asset_kind,quantity,armor_percent,issued_at)
                 VALUES (:a,:f,:i,'ammunition',:q,0,:t)"""),
                 {"a": aid, "f": faction_id, "i": item_id, "q": amount, "t": now()})
+    COMBAT_RANGE_METERS = {
+        "taser": 18.0, "pistol_standard": 35.0, "smg_advanced": 48.0,
+        "m4": 95.0, "akm": 80.0, "sidearm": 35.0, "smg": 48.0,
+        "nonlethal": 18.0, "pistol_heavy": 35.0, "pistol_compact": 30.0,
+        "pistol_tactical": 38.0, "pistol_elite": 40.0, "uzi": 32.0,
+    }
+    COMBAT_FIRE_INTERVAL = {
+        "taser": 0.85, "pistol_standard": 0.32, "sidearm": 0.32,
+        "pistol_heavy": 0.36, "pistol_compact": 0.28, "pistol_tactical": 0.30,
+        "pistol_elite": 0.30, "smg": 0.105, "smg_advanced": 0.105,
+        "uzi": 0.09, "m4": 0.115, "akm": 0.14, "nonlethal": 0.85,
+    }
+    def _position_age_seconds(value):
+        if hasattr(value, "timestamp"):
+            stamp = value
+            if stamp.tzinfo is None:
+                stamp = stamp.replace(tzinfo=timezone.utc)
+            return time.time() - stamp.timestamp()
+        try:
+            stamp = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+            if stamp.tzinfo is None:
+                stamp = stamp.replace(tzinfo=timezone.utc)
+            return time.time() - stamp.timestamp()
+        except (TypeError, ValueError, OverflowError):
+            return float("inf")
+    def validate_combat_range(db, actor_id, target_id, weapon_id):
+        rows = many(db, "SELECT account_id,x,y,z,updated_at FROM player_states WHERE account_id IN (:a,:t)",
+                    a=actor_id, t=target_id)
+        positions = {int(row["account_id"]): row for row in rows}
+        actor_pos, target_pos = positions.get(actor_id), positions.get(target_id)
+        if not actor_pos or not target_pos:
+            raise HTTPException(409, "Live player positions are required before combat")
+        if _position_age_seconds(actor_pos["updated_at"]) > 8.0 or _position_age_seconds(target_pos["updated_at"]) > 8.0:
+            raise HTTPException(409, "Player position is stale; synchronize before firing")
+        dx = float(actor_pos["x"]) - float(target_pos["x"])
+        dy = float(actor_pos["y"]) - float(target_pos["y"])
+        dz = float(actor_pos["z"]) - float(target_pos["z"])
+        distance = math.sqrt(dx * dx + dy * dy + dz * dz)
+        limit = COMBAT_RANGE_METERS.get(weapon_id)
+        if limit is None:
+            raise HTTPException(400, "Unknown combat weapon")
+        if distance > limit:
+            raise HTTPException(403, "Target is outside this weapon's effective range")
+        return round(distance, 2)
+    def enforce_combat_fire_rate(db, actor_id, weapon_id):
+        current = time.time()
+        interval = COMBAT_FIRE_INTERVAL.get(weapon_id)
+        if interval is None:
+            raise HTTPException(400, "Unknown combat weapon")
+        result = db.execute(text("""INSERT INTO v24_combat_fire_limits(actor_id,next_fire_at)
+            VALUES(:a,:next)
+            ON CONFLICT(actor_id) DO UPDATE SET next_fire_at=:next
+            WHERE v24_combat_fire_limits.next_fire_at<=:current"""),
+            {"a":actor_id,"next":current+interval,"current":current})
+        if result.rowcount != 1:
+            raise HTTPException(429, "Weapon fire rate limit reached")
     def apply_combat_damage(db, actor, target_id, amount):
         if target_id == actor.id:
             raise HTTPException(400, "You cannot damage yourself")
@@ -343,6 +401,7 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
         if target.server_id != account.server_id:
             raise HTTPException(404, "Target is not on your game server")
         if data.action == "aim":
+            validate_combat_range(db, account.id, data.target_id, "sidearm")
             db.execute(text("""INSERT INTO v24_combat_aims(actor_id,target_id,action,aimed_at)
                 VALUES(:a,:t,'aim',:n)
                 ON CONFLICT(actor_id) DO UPDATE SET target_id=:t,action='aim',aimed_at=:n"""),
@@ -357,6 +416,8 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
         recent_aim = one(db, "SELECT target_id,aimed_at FROM v24_combat_aims WHERE actor_id=:a", a=account.id)
         if not recent_aim or int(recent_aim["target_id"]) != data.target_id or now() - int(recent_aim["aimed_at"]) > 5:
             raise HTTPException(409, "Aim at this target before firing")
+        distance = validate_combat_range(db, account.id, data.target_id, data.weapon_id)
+        enforce_combat_fire_rate(db, account.id, data.weapon_id)
         if data.weapon_id in FACTION_WEAPON_AMMO:
             faction_id = faction_weapon_access(db, account.id, data.weapon_id)
             l = one(db, "SELECT * FROM v24_faction_loadouts WHERE account_id=:a AND faction_id=:f", a=account.id, f=faction_id)
@@ -384,7 +445,7 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
         db.execute(text("INSERT INTO v24_combat_events(actor_id,target_id,action,amount,reason,created_at) VALUES(:a,:t,'damage',:n,'server_clamped',:x)"), {'a': account.id, 't': data.target_id, 'n': amount, 'x': now()})
         audit(db,account.id,"combat.fire",data.target_id,data.weapon_id)
         db.commit()
-        return {"damage":amount,"health_damage":target_state["damage_applied"],"armor_absorbed":target_state["armor_absorbed"],"armor_remaining":target_state["armor_remaining"],"ammo":ammo_left,"target_id":data.target_id,"target_health":target_state["health"],"target_is_down":target_state["is_down"],"clamped":clamped}
+        return {"damage":amount,"health_damage":target_state["damage_applied"],"armor_absorbed":target_state["armor_absorbed"],"armor_remaining":target_state["armor_remaining"],"ammo":ammo_left,"target_id":data.target_id,"target_health":target_state["health"],"target_is_down":target_state["is_down"],"distance_meters":distance,"clamped":clamped}
     @router.post("/combat/reload")
     def reload(account=Depends(current_account),db=Depends(combat_write_db_dep)):
         member = one(db, "SELECT faction_id FROM faction_memberships WHERE account_id=:a", a=account.id)
