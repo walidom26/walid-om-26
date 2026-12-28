@@ -172,5 +172,30 @@ class HospitalMedicalSupplyTests(unittest.TestCase):
         self.assertIn('patient_hp = int(payload.get("health_after",patient_hp))', EMS)
         self.assertIn('"hospital_treatment"].has(treatment)', API)
 
+    def test_online_field_treatments_consume_matching_rank_gated_ems_supplies(self):
+        start = BACKEND.index("required_supply = {", BACKEND.index("def rp_treat_emergency_patient"))
+        end = BACKEND.index("previous_treatment =", start)
+        supply_gate = BACKEND[start:end]
+        self.assertIn('"first_aid": ("bandage", 1)', supply_gate)
+        self.assertIn('"stabilize": ("treatment_bag", 4)', supply_gate)
+        self.assertIn('"revive": ("blood_bag", 3)', supply_gate)
+        self.assertIn('"medical_kit": ("medical_kit", 2)', supply_gate)
+        self.assertIn("PlayerItem.account_id == account.id", supply_gate)
+        self.assertIn("with_for_update()", supply_gate)
+        treatment_start = BACKEND.index('if data.treatment == "hospital_treatment":', end)
+        treatment_end = BACKEND.index('patient.updated_at = datetime.now(timezone.utc)', treatment_start)
+        treatment = BACKEND[treatment_start:treatment_end]
+        self.assertIn("supply_item.quantity -= 1", treatment)
+        self.assertIn("db.delete(supply_item)", treatment)
+
+    def test_offline_first_aid_consumes_bandage_before_health_change(self):
+        start = EMS.index("func _first_aid() -> void:")
+        end = EMS.index("\\nfunc _use_kit()", start)
+        first_aid = EMS[start:end]
+        consume = first_aid.index('GameCore.use_inventory_item("bandage", 1)')
+        heal = first_aid.index("patient_hp = mini(100,patient_hp+20)")
+        self.assertLess(consume, heal)
+        self.assertIn("لا توجد ضمادات كافية", first_aid)
+
 if __name__ == "__main__":
     unittest.main()
