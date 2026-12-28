@@ -11,8 +11,10 @@ assert set(items) == {
     "pistol_standard", "pistol_heavy", "pistol_compact",
     "pistol_tactical", "pistol_elite", "uzi", "smg_advanced", "akm", "m4"
 }
-assert [items[key]["price"] for key in ("pistol_standard", "pistol_heavy", "pistol_compact", "pistol_tactical", "pistol_elite")] == [18000, 27000, 32000, 42000, 55000]
-assert items["uzi"]["price"] < items["smg_advanced"]["price"] < items["akm"]["price"] < items["m4"]["price"]
+assert [items[key]["price"] for key in ("pistol_standard", "pistol_heavy", "pistol_compact", "pistol_tactical", "pistol_elite")] == [95000, 150000, 185000, 240000, 320000]
+assert [items[key]["price"] for key in ("uzi", "smg_advanced", "akm", "m4")] == [550000, 780000, 1100000, 1450000]
+assert items["akm"]["price_gold"] == 50
+assert items["m4"]["price_gold"] == 80
 for item_id in items:
     assert f'"{item_id}"' in BACKEND, f"{item_id} missing from authoritative shop catalog"
 
