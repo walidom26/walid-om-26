@@ -6638,10 +6638,20 @@ from app.faction_progression_v41 import register_v41
 register_v41(app, {"Account": Account, "Profile": Profile, "FactionMembership": FactionMembership,
                     "current_account": current_account, "db_dep": db_dep, "live_world": live_world,
                     "engine": engine})
+# V68: persistent cumulative faction armory (service assets are revoked on faction exit).
+from app.faction_armory_v68 import register_v68_armory
+_v68_armory = register_v68_armory(app, {
+    "Base": Base, "engine": engine, "current_account": current_account,
+    "db_dep": db_dep, "serialized_write_db_dep": serialized_write_db_dep,
+    "FactionMembership": FactionMembership, "FactionActionLog": FactionActionLog,
+})
+revoke_faction_armory_assets = _v68_armory["revoke_faction_assets"]
+
 from app.faction_command_v42 import register_v42
 register_v42(app, {"Account": Account, "Profile": Profile, "FactionMembership": FactionMembership,
                    "FactionMemberUnit": FactionMemberUnit, "FactionActionLog": FactionActionLog,
-                   "FactionLeave": FactionLeave, "current_account": current_account, "db_dep": db_dep, "engine": engine})
+                   "FactionLeave": FactionLeave, "current_account": current_account, "db_dep": db_dep, "engine": engine,
+                   "revoke_faction_armory_assets": revoke_faction_armory_assets})
 
 
 # V50: city challenge registration and server-side run lifecycle.
@@ -6697,15 +6707,6 @@ register_v66_voice(app, current_account, livekit_access_token, configured_liveki
 from app.faction_radio_v67 import register_v67_radio
 register_v67_radio(app, current_account, db_dep, FactionMembership, livekit_access_token, configured_livekit_public_url, account_server_id)
 
-
-# V68: persistent cumulative faction armory (service assets are revoked on faction exit).
-from app.faction_armory_v68 import register_v68_armory
-_v68_armory = register_v68_armory(app, {
-    "Base": Base, "engine": engine, "current_account": current_account,
-    "db_dep": db_dep, "serialized_write_db_dep": serialized_write_db_dep,
-    "FactionMembership": FactionMembership, "FactionActionLog": FactionActionLog,
-})
-revoke_faction_armory_assets = _v68_armory["revoke_faction_assets"]
 
 # V56: fixed weekly Friday 20:00 race schedule (+01:00 game clock).
 from app.v56_weekly_race_schedule import register_v56_weekly_race
