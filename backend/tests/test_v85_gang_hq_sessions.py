@@ -222,3 +222,31 @@ def test_invalid_membership_cannot_replace_an_existing_hq_session():
     heartbeat = client.post("/v85/gangs/hq/heartbeat", headers=headers,
                             json={"session_token": token})
     assert heartbeat.status_code == 403
+
+
+
+def test_hq_session_membership_rejects_cross_server_gang_owner():
+    account_id, headers = create_gang("server-isolation")
+    token = client.post("/v73/gangs/hq/enter", headers=headers).json()["session_token"]
+    foreign_owner_id, _ = register("v85-foreign-owner@test.invalid", "Foreign server owner")
+    with SessionLocal() as db:
+        gang_id = db.execute(text(
+            "SELECT gang_id FROM v24_gang_members WHERE account_id=:a"
+        ), {"a": account_id}).scalar_one()
+        db.execute(text("UPDATE accounts SET server_id=server_id+1 WHERE id=:a"),
+                   {"a": foreign_owner_id})
+        db.execute(text("UPDATE v24_gangs SET owner_account_id=:owner WHERE id=:g"),
+                   {"owner": foreign_owner_id, "g": gang_id})
+        db.commit()
+
+    heartbeat = client.post("/v85/gangs/hq/heartbeat", headers=headers,
+                            json={"session_token": token})
+    assert heartbeat.status_code == 403
+    audit = client.get("/v85/gangs/hq/audit", headers=headers)
+    assert audit.status_code == 403
+    with SessionLocal() as db:
+        row = db.execute(text(
+            "SELECT status,end_reason FROM v85_gang_hq_sessions WHERE account_id=:a"
+        ), {"a": account_id}).mappings().one()
+    assert row["status"] == "revoked"
+    assert row["end_reason"] == "membership_revoked"
