@@ -2293,11 +2293,16 @@ func fetch_v85_gang_hq_audit() -> Error:
 
 
 # V80 gang governance: paginated disciplinary history, including archived membership generations.
-func fetch_v80_gang_warnings(limit: int = 50, offset: int = 0) -> Error:
+func fetch_v80_gang_warning_history(limit: int = 50, offset: int = 0) -> Error:
     if limit < 1 or limit > 100 or offset < 0:
         return ERR_INVALID_PARAMETER
-    return _send("v80_gang_warnings", "/v80/gangs/warnings?limit=%d&offset=%d" % [limit, offset],
+    return _send("v80_warning_history", "/v80/gangs/warnings?limit=%d&offset=%d" % [limit, offset],
         HTTPClient.METHOD_GET, {}, true)
+
+
+# Backward-compatible alias for existing callers.
+func fetch_v80_gang_warnings(limit: int = 50, offset: int = 0) -> Error:
+    return fetch_v80_gang_warning_history(limit, offset)
 
 
 func fetch_inventory() -> Error:
