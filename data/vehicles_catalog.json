@@ -1,9 +1,9 @@
 {
-  "catalog_version": "4",
+  "catalog_version": "5",
   "currency": "USD",
   "release": "V63",
-  "note": "Fictional WISE CITY vehicle catalogue with 36 models, including a high-detail CC0 flagship GT RS asset; other entries retain their documented original and licensed model status.",
-  "note_ar": "كتالوج وايز سيتي يضم الآن 36 طرازاً، مع سيارة GT RS فاخرة عالية التفاصيل بترخيص CC0، إلى جانب سيارات الفصائل والدراجات والمركبات المدنية.",
+  "note": "WISE CITY RP fictional in-game vehicle catalogue; prices and showroom specifications synchronized with the authoritative backend and the 36 manifested 3D models.",
+  "note_ar": "كتالوج مركبات وايز سيتي يضم 36 طرازاً موثقاً بأصول ثلاثية الأبعاد. الأسعار بالدولار الافتراضي داخل اللعبة والمواصفات مرتبطة ببيانات الخادم.",
   "classes": [
     {
       "id": "economy",
@@ -12,7 +12,7 @@
         "Hatchback A",
         "Compact B"
       ],
-      "base_price": 12000
+      "base_price": 19500
     },
     {
       "id": "family",
@@ -21,7 +21,7 @@
         "Sedan A",
         "Wagon B"
       ],
-      "base_price": 24000
+      "base_price": 28500
     },
     {
       "id": "luxury",
@@ -30,7 +30,7 @@
         "Executive A",
         "Executive B"
       ],
-      "base_price": 85000
+      "base_price": 220000
     },
     {
       "id": "sports",
@@ -39,7 +39,7 @@
         "Sport A",
         "Sport B"
       ],
-      "base_price": 125000
+      "base_price": 145000
     },
     {
       "id": "suv",
@@ -48,7 +48,7 @@
         "SUV A",
         "SUV B"
       ],
-      "base_price": 55000
+      "base_price": 88000
     },
     {
       "id": "offroad",
@@ -57,7 +57,7 @@
         "Trail A",
         "Trail B"
       ],
-      "base_price": 46000
+      "base_price": 95000
     },
     {
       "id": "pickup",
@@ -65,7 +65,7 @@
       "examples": [
         "Pickup A"
       ],
-      "base_price": 31000
+      "base_price": 62000
     },
     {
       "id": "electric",
@@ -73,7 +73,7 @@
       "examples": [
         "EV A"
       ],
-      "base_price": 60000
+      "base_price": 135000
     },
     {
       "id": "motorcycle",
@@ -81,7 +81,7 @@
       "examples": [
         "Moto A"
       ],
-      "base_price": 9000
+      "base_price": 12500
     },
     {
       "id": "taxi",
@@ -89,7 +89,7 @@
       "examples": [
         "Taxi A"
       ],
-      "base_price": 18000
+      "base_price": 31000
     },
     {
       "id": "bus",
@@ -97,7 +97,7 @@
       "examples": [
         "City Bus"
       ],
-      "base_price": 90000
+      "base_price": 320000
     },
     {
       "id": "truck",
@@ -105,7 +105,7 @@
       "examples": [
         "Cargo Truck"
       ],
-      "base_price": 110000
+      "base_price": 360000
     },
     {
       "id": "delivery",
@@ -113,7 +113,7 @@
       "examples": [
         "Delivery Van"
       ],
-      "base_price": 28000
+      "base_price": 55000
     },
     {
       "id": "police",
@@ -163,333 +163,503 @@
         "Hypercar X",
         "Legendary Prototype"
       ],
-      "base_price": 650000
+      "base_price": 2500000
     }
   ],
   "models": [
     {
       "id": "compact_sedan",
-      "label_ar": "سيدان وايز",
+      "label_ar": "عائلية — WISE Aster S",
       "class": "family",
-      "price": 18000,
+      "price": 28500,
       "seats": 5,
       "max_speed_mps": 42,
-      "faction": null
+      "faction": null,
+      "max_speed_kmh": 151,
+      "zero_to_100_s": 10.8,
+      "drivetrain": "FWD",
+      "powertrain": "1.6L بنزين",
+      "fuel_consumption_l_100km": 6.8
     },
     {
       "id": "economy_hatch",
-      "label_ar": "هاتشباك وايز",
+      "label_ar": "اقتصادية — WISE Nova 1.4",
       "class": "economy",
-      "price": 12000,
+      "price": 19500,
       "seats": 5,
       "max_speed_mps": 35,
-      "faction": null
+      "faction": null,
+      "max_speed_kmh": 126,
+      "zero_to_100_s": 12.5,
+      "drivetrain": "FWD",
+      "powertrain": "1.2L بنزين",
+      "fuel_consumption_l_100km": 5.2
     },
     {
       "id": "family_sedan",
-      "label_ar": "سيدان عائلية",
+      "label_ar": "عائلية — WISE Meridian",
       "class": "family",
-      "price": 24000,
+      "price": 38000,
       "seats": 5,
       "max_speed_mps": 40,
-      "faction": null
+      "faction": null,
+      "max_speed_kmh": 144,
+      "zero_to_100_s": 10.2,
+      "drivetrain": "FWD",
+      "powertrain": "2.0L بنزين",
+      "fuel_consumption_l_100km": 7.4
     },
     {
       "id": "sport_coupe",
-      "label_ar": "كوبيه رياضية",
+      "label_ar": "رياضية — WISE Vortex R",
       "class": "sports",
-      "price": 68000,
+      "price": 145000,
       "seats": 2,
       "max_speed_mps": 62,
-      "faction": null
+      "faction": null,
+      "max_speed_kmh": 223,
+      "zero_to_100_s": 5.8,
+      "drivetrain": "RWD",
+      "powertrain": "3.0L V6 تيربو",
+      "fuel_consumption_l_100km": 10.8
     },
     {
       "id": "luxury_sedan",
-      "label_ar": "سيدان تنفيذية فاخرة",
+      "label_ar": "فاخرة — WISE Sovereign",
       "class": "luxury",
-      "price": 92000,
+      "price": 220000,
       "seats": 5,
       "max_speed_mps": 55,
-      "faction": null
+      "faction": null,
+      "max_speed_kmh": 198,
+      "zero_to_100_s": 5.6,
+      "drivetrain": "RWD",
+      "powertrain": "3.0L V6 تيربو",
+      "fuel_consumption_l_100km": 11.2
     },
     {
       "id": "family_suv",
-      "label_ar": "دفع رباعي عائلي",
+      "label_ar": "دفع رباعي — WISE Atlas 7",
       "class": "suv",
-      "price": 52000,
+      "price": 88000,
       "seats": 7,
       "max_speed_mps": 43,
-      "faction": null
+      "faction": null,
+      "max_speed_kmh": 155,
+      "zero_to_100_s": 7.8,
+      "drivetrain": "AWD",
+      "powertrain": "3.0L V6",
+      "fuel_consumption_l_100km": 10.4
     },
     {
       "id": "offroad_4x4",
-      "label_ar": "مركبة طرق وعرة",
+      "label_ar": "طرق وعرة — WISE Nomad 4x4",
       "class": "offroad",
-      "price": 46000,
+      "price": 95000,
       "seats": 5,
       "max_speed_mps": 38,
-      "faction": null
+      "faction": null,
+      "max_speed_kmh": 137,
+      "zero_to_100_s": 9.5,
+      "drivetrain": "4WD",
+      "powertrain": "2.8L ديزل تيربو",
+      "fuel_consumption_l_100km": 12.6
     },
     {
       "id": "pickup",
-      "label_ar": "بيك أب",
+      "label_ar": "بيك أب — WISE Ranger X",
       "class": "pickup",
-      "price": 36000,
+      "price": 62000,
       "seats": 5,
       "max_speed_mps": 38,
-      "faction": null
+      "faction": null,
+      "max_speed_kmh": 137,
+      "zero_to_100_s": 8.8,
+      "drivetrain": "4WD",
+      "powertrain": "3.0L ديزل",
+      "fuel_consumption_l_100km": 10.2
     },
     {
       "id": "electric_sedan",
-      "label_ar": "سيدان كهربائية",
+      "label_ar": "كهربائية — WISE Eon GT",
       "class": "electric",
-      "price": 61000,
+      "price": 135000,
       "seats": 5,
       "max_speed_mps": 48,
-      "faction": null
+      "faction": null,
+      "max_speed_kmh": 173,
+      "zero_to_100_s": 5.9,
+      "drivetrain": "RWD",
+      "powertrain": "محرك كهربائي مزدوج",
+      "energy_consumption_kwh_100km": 18.5,
+      "range_km": 430
     },
     {
       "id": "sport_motorcycle",
-      "label_ar": "دراجة رياضية",
+      "label_ar": "دراجات نارية — WISE Raptor 600",
       "class": "motorcycle",
-      "price": 9000,
+      "price": 38000,
       "seats": 2,
       "max_speed_mps": 58,
-      "faction": null
+      "faction": null,
+      "max_speed_kmh": 209,
+      "zero_to_100_s": 4.1,
+      "drivetrain": "Chain drive",
+      "powertrain": "600cc",
+      "fuel_consumption_l_100km": 5.8
     },
     {
       "id": "taxi_sedan",
-      "label_ar": "سيارة أجرة",
+      "label_ar": "أجرة — WISE CityCab",
       "class": "taxi",
-      "price": 22000,
+      "price": 31000,
       "seats": 5,
       "max_speed_mps": 40,
-      "faction": null
+      "faction": null,
+      "max_speed_kmh": 144,
+      "zero_to_100_s": 10.5,
+      "drivetrain": "FWD",
+      "powertrain": "1.8L بنزين",
+      "fuel_consumption_l_100km": 7.8
     },
     {
       "id": "delivery_van",
-      "label_ar": "فان توصيل",
+      "label_ar": "توصيل — WISE Cargo Van",
       "class": "delivery",
-      "price": 29000,
+      "price": 55000,
       "seats": 3,
       "max_speed_mps": 34,
-      "faction": null
+      "faction": null,
+      "max_speed_kmh": 122,
+      "zero_to_100_s": 12.8,
+      "drivetrain": "FWD",
+      "powertrain": "2.2L ديزل",
+      "fuel_consumption_l_100km": 9.2
     },
     {
       "id": "city_bus",
-      "label_ar": "حافلة مدينة",
+      "label_ar": "حافلات — WISE Transit 28",
       "class": "bus",
-      "price": 90000,
+      "price": 320000,
       "seats": 28,
       "max_speed_mps": 28,
-      "faction": null
+      "faction": null,
+      "max_speed_kmh": 101,
+      "zero_to_100_s": 18,
+      "drivetrain": "RWD",
+      "powertrain": "7.7L ديزل",
+      "fuel_consumption_l_100km": 28
     },
     {
       "id": "cargo_truck",
-      "label_ar": "شاحنة بضائع",
+      "label_ar": "شاحنات — WISE Hauler 18T",
       "class": "truck",
-      "price": 110000,
+      "price": 360000,
       "seats": 3,
       "max_speed_mps": 32,
-      "faction": null
+      "faction": null,
+      "max_speed_kmh": 115,
+      "zero_to_100_s": 16.5,
+      "drivetrain": "RWD",
+      "powertrain": "10.8L ديزل",
+      "fuel_consumption_l_100km": 32
     },
     {
       "id": "police_sedan",
-      "label_ar": "دورية شرطة سيدان",
+      "label_ar": "شرطة — Police Patrol",
       "class": "police",
       "price": 0,
       "seats": 5,
       "max_speed_mps": 48,
-      "faction": "police"
+      "faction": "police",
+      "max_speed_kmh": 173,
+      "zero_to_100_s": null,
+      "drivetrain": "4WD",
+      "powertrain": "محرك خدمة"
     },
     {
       "id": "police_suv",
-      "label_ar": "دورية شرطة دفع رباعي",
+      "label_ar": "شرطة — Police SUV",
       "class": "police",
       "price": 0,
       "seats": 5,
       "max_speed_mps": 46,
-      "faction": "police"
+      "faction": "police",
+      "max_speed_kmh": 166,
+      "zero_to_100_s": null,
+      "drivetrain": "4WD",
+      "powertrain": "محرك خدمة"
     },
     {
       "id": "swat_van",
-      "label_ar": "فان تكتيكي SWAT",
+      "label_ar": "قوات خاصة — SWAT Tactical Van",
       "class": "swat",
       "price": 0,
       "seats": 8,
       "max_speed_mps": 39,
-      "faction": "police"
+      "faction": "police",
+      "max_speed_kmh": 140,
+      "zero_to_100_s": null,
+      "drivetrain": "4WD",
+      "powertrain": "محرك خدمة"
     },
     {
       "id": "army_transport",
-      "label_ar": "ناقلة أفراد الجيش",
+      "label_ar": "الجيش — Army Transport",
       "class": "army",
       "price": 0,
       "seats": 12,
       "max_speed_mps": 36,
-      "faction": "army"
+      "faction": "army",
+      "max_speed_kmh": 130,
+      "zero_to_100_s": null,
+      "drivetrain": "4WD",
+      "powertrain": "محرك خدمة"
     },
     {
       "id": "army_suv",
-      "label_ar": "مركبة الجيش الرباعية",
+      "label_ar": "الجيش — Army SUV",
       "class": "army",
       "price": 0,
       "seats": 5,
       "max_speed_mps": 42,
-      "faction": "army"
+      "faction": "army",
+      "max_speed_kmh": 151,
+      "zero_to_100_s": null,
+      "drivetrain": "4WD",
+      "powertrain": "محرك خدمة"
     },
     {
       "id": "guard_suv",
-      "label_ar": "مركبة الحرس الجمهوري",
+      "label_ar": "الحرس الجمهوري — Republican Guard SUV",
       "class": "republican_guard",
       "price": 0,
       "seats": 5,
       "max_speed_mps": 45,
-      "faction": "republican_guard"
+      "faction": "republican_guard",
+      "max_speed_kmh": 162,
+      "zero_to_100_s": null,
+      "drivetrain": "4WD",
+      "powertrain": "محرك خدمة"
     },
     {
       "id": "guard_armored",
-      "label_ar": "ناقلة الحرس المصفحة",
+      "label_ar": "الحرس الجمهوري — Guard Armored Carrier",
       "class": "republican_guard",
       "price": 0,
       "seats": 8,
       "max_speed_mps": 30,
-      "faction": "republican_guard"
+      "faction": "republican_guard",
+      "max_speed_kmh": 108,
+      "zero_to_100_s": null,
+      "drivetrain": "4WD",
+      "powertrain": "محرك خدمة"
     },
     {
       "id": "ems_van",
-      "label_ar": "إسعاف فان",
+      "label_ar": "إسعاف — EMS Ambulance",
       "class": "ambulance",
       "price": 0,
       "seats": 4,
       "max_speed_mps": 43,
-      "faction": "ems"
+      "faction": "ems",
+      "max_speed_kmh": 155,
+      "zero_to_100_s": null,
+      "drivetrain": "4WD",
+      "powertrain": "محرك خدمة"
     },
     {
       "id": "fire_engine",
-      "label_ar": "شاحنة إطفاء",
-      "class": "ambulance",
+      "label_ar": "إطفاء — Fire Engine",
+      "class": "fire",
       "price": 0,
       "seats": 6,
       "max_speed_mps": 31,
-      "faction": "ems"
+      "faction": "ems",
+      "max_speed_kmh": 112,
+      "zero_to_100_s": null,
+      "drivetrain": "4WD",
+      "powertrain": "محرك خدمة"
     },
     {
       "id": "mechanic_tow",
-      "label_ar": "شاحنة سحب الميكانيكي",
-      "class": "delivery",
+      "label_ar": "خدمات الصيانة — Mechanic Tow Truck",
+      "class": "mechanic",
       "price": 0,
       "seats": 3,
       "max_speed_mps": 34,
-      "faction": "mechanic"
+      "faction": "mechanic",
+      "max_speed_kmh": 122,
+      "zero_to_100_s": null,
+      "drivetrain": "4WD",
+      "powertrain": "محرك خدمة"
     },
     {
       "id": "taxi_minivan",
-      "label_ar": "تاكسي عائلي",
+      "label_ar": "أجرة — City Taxi Van",
       "class": "taxi",
       "price": 0,
       "seats": 7,
       "max_speed_mps": 38,
-      "faction": "taxi"
+      "faction": "taxi",
+      "max_speed_kmh": 137,
+      "zero_to_100_s": null,
+      "drivetrain": "FWD",
+      "powertrain": "محرك خدمة"
     },
     {
       "id": "chopper_motorcycle",
-      "label_ar": "دراجة كروزر",
+      "label_ar": "دراجات نارية — WISE Heritage 900",
       "class": "motorcycle",
-      "price": 18000,
+      "price": 65000,
       "seats": 2,
       "max_speed_mps": 44,
-      "faction": null
+      "faction": null,
+      "max_speed_kmh": 158,
+      "zero_to_100_s": 6.8,
+      "drivetrain": "Chain drive",
+      "powertrain": "900cc V-Twin",
+      "fuel_consumption_l_100km": 6.2
     },
     {
       "id": "scooter_motorcycle",
-      "label_ar": "سكوتر مدينة",
+      "label_ar": "دراجات نارية — WISE Metro 125",
       "class": "motorcycle",
-      "price": 4500,
+      "price": 12500,
       "seats": 2,
       "max_speed_mps": 28,
-      "faction": null
+      "faction": null,
+      "max_speed_kmh": 101,
+      "zero_to_100_s": 12,
+      "drivetrain": "Chain drive",
+      "powertrain": "125cc",
+      "fuel_consumption_l_100km": 2.4
     },
     {
       "id": "moped_motorcycle",
-      "label_ar": "دراجة خفيفة",
+      "label_ar": "دراجات نارية — WISE Sprint 50",
       "class": "motorcycle",
-      "price": 6500,
+      "price": 16500,
       "seats": 2,
       "max_speed_mps": 32,
-      "faction": null
+      "faction": null,
+      "max_speed_kmh": 115,
+      "zero_to_100_s": 15,
+      "drivetrain": "Chain drive",
+      "powertrain": "50cc",
+      "fuel_consumption_l_100km": 2
     },
     {
       "id": "enduro_motorcycle",
-      "label_ar": "دراجة إندورو",
+      "label_ar": "دراجات نارية — WISE Terra 450",
       "class": "motorcycle",
-      "price": 22000,
+      "price": 72000,
       "seats": 2,
       "max_speed_mps": 52,
-      "faction": null
+      "faction": null,
+      "max_speed_kmh": 187,
+      "zero_to_100_s": 5.2,
+      "drivetrain": "Chain drive",
+      "powertrain": "450cc",
+      "fuel_consumption_l_100km": 4.8
     },
     {
       "id": "luxury_limousine",
-      "label_ar": "ليموزين فاخرة",
+      "label_ar": "فاخرة — WISE Imperial L",
       "class": "luxury",
-      "price": 280000,
+      "price": 550000,
       "seats": 6,
       "max_speed_mps": 50,
-      "faction": null
+      "faction": null,
+      "max_speed_kmh": 180,
+      "zero_to_100_s": 6.2,
+      "drivetrain": "RWD",
+      "powertrain": "4.0L V8",
+      "fuel_consumption_l_100km": 14.8
     },
     {
       "id": "grand_tourer",
-      "label_ar": "جراند تورر",
+      "label_ar": "رياضية — WISE Grand Tourer GT",
       "class": "sports",
-      "price": 145000,
+      "price": 480000,
       "seats": 2,
       "max_speed_mps": 68,
-      "faction": null
+      "faction": null,
+      "max_speed_kmh": 245,
+      "zero_to_100_s": 4.2,
+      "drivetrain": "RWD",
+      "powertrain": "4.0L V8 تيربو",
+      "fuel_consumption_l_100km": 12.5
     },
     {
       "id": "drag_coupe",
-      "label_ar": "كوبيه دراغ",
+      "label_ar": "رياضية — WISE Vortex Drag",
       "class": "sports",
-      "price": 185000,
+      "price": 620000,
       "seats": 2,
       "max_speed_mps": 76,
-      "faction": null
+      "faction": null,
+      "max_speed_kmh": 274,
+      "zero_to_100_s": 3.1,
+      "drivetrain": "RWD",
+      "powertrain": "6.2L V8 سوبرتشارج",
+      "fuel_consumption_l_100km": 19.5
     },
     {
       "id": "track_day_coupe",
-      "label_ar": "كوبيه حلبات",
+      "label_ar": "رياضية — WISE Apex RS",
       "class": "sports",
-      "price": 210000,
+      "price": 690000,
       "seats": 2,
       "max_speed_mps": 72,
-      "faction": null
+      "faction": null,
+      "max_speed_kmh": 259,
+      "zero_to_100_s": 3.4,
+      "drivetrain": "RWD",
+      "powertrain": "4.0L Flat-6",
+      "fuel_consumption_l_100km": 16.8
     },
     {
       "id": "rear_engine_sports_coupe",
-      "label_ar": "كوبيه بمحرك خلفي",
+      "label_ar": "رياضية — WISE Veloce R",
       "class": "sports",
-      "price": 245000,
+      "price": 850000,
       "seats": 2,
       "max_speed_mps": 74,
-      "faction": null
+      "faction": null,
+      "max_speed_kmh": 266,
+      "zero_to_100_s": 3,
+      "drivetrain": "RWD",
+      "powertrain": "3.8L Flat-6 تيربو",
+      "fuel_consumption_l_100km": 14.5
     },
     {
       "id": "hypercar",
-      "label_ar": "هايبركار أسطورية",
+      "label_ar": "أسطورية — WISE Hyperion X",
       "class": "legendary",
-      "price": 650000,
+      "price": 2500000,
       "seats": 2,
       "max_speed_mps": 88,
-      "faction": null
+      "faction": null,
+      "max_speed_kmh": 317,
+      "zero_to_100_s": 2.5,
+      "drivetrain": "AWD",
+      "powertrain": "6.5L V12 هايبرد",
+      "fuel_consumption_l_100km": 22
     },
     {
       "id": "spectral_gt_rs",
-      "label_ar": "سبكترال GT RS",
+      "label_ar": "أسطورية — Spectral GT RS",
       "class": "legendary",
-      "price": 780000,
+      "price": 3500000,
       "seats": 2,
       "max_speed_mps": 88,
-      "faction": null
+      "faction": null,
+      "max_speed_kmh": 317,
+      "zero_to_100_s": 2.4,
+      "drivetrain": "AWD",
+      "powertrain": "5.2L V10 هايبرد",
+      "fuel_consumption_l_100km": 21
     }
   ],
   "unavailable_ar": [
