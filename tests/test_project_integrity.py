@@ -397,7 +397,7 @@ showroom_contract = {
 }
 all_showroom_models = []
 for role, model_ids in showroom_contract.items():
-    match = re.search(r'(?m)^\\s*"' + re.escape(role) + r'":\\s*\\n\\s*return \\[([^\\]]*)\\]', showroom_block)
+    match = re.search(r'(?m)^\s*"' + re.escape(role) + r'":\s*\n\s*return \[([^\]]*)\]', showroom_block)
     assert match, f"Missing showroom inventory for {role}"
     returned = match.group(1)
     for model_id in model_ids:
