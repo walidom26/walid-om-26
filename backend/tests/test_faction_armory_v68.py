@@ -57,6 +57,12 @@ assert 'var stockroom_error := ApiClient.fetch_medical_stockroom()' in ARMORY_UI
 assert 'func open_world_medical_stockroom()' in ARMORY_UI
 assert '"blood_bag"' in MEDICAL and '"treatment_bag"' in MEDICAL
 
+# Medical collection uses the serialized writer and locks membership before cooldown/stock updates.
+assert "write_db_dep = serialized_write_db_dep or db_dep" in MEDICAL
+assert "db=Depends(write_db_dep)" in MEDICAL
+assert "eligible(db, account.id, lock=True)" in MEDICAL
+assert "FactionActionLog, serialized_write_db_dep)" in MAIN
+
 # Police armory remains on ground floor; Guard armory is now a protected ground-floor room.
 assert '"armory", "weapon_shop"' in POLICE_HQ
 assert 'GuardArmoryRearWall' in GUARD_HQ
