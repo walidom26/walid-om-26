@@ -179,7 +179,46 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
     def cases(account=Depends(current_account),db=Depends(db_dep)): return [dict(x) for x in many(db,"SELECT * FROM v24_offenses WHERE account_id=:a OR filed_by=:a ORDER BY id DESC",a=account.id)]
     @router.put("/combat/loadout")
     def loadout(data:LoadoutIn,account=Depends(current_account),db=Depends(db_dep)):
-        db.execute(text("INSERT INTO v24_loadouts(account_id,weapon_id,ammo,reserve_ammo,updated_at) VALUES(:a,:w,:m,:r,:t) ON CONFLICT(account_id) DO UPDATE SET weapon_id=:w,ammo=:m,reserve_ammo=:r,updated_at=:t"), {'a': account.id, 'w': data.weapon_id, 'm': data.ammo, 'r': data.reserve_ammo, 't': now()}); audit(db,account.id,"combat.loadout",None,data.weapon_id); db.commit(); return {"weapon_id":data.weapon_id,"ammo":data.ammo,"reserve_ammo":data.reserve_ammo}
+        if data.weapon_id in FACTION_WEAPON_AMMO:
+            faction_id = faction_weapon_access(db, account.id, data.weapon_id)
+            current = one(db, "SELECT weapon_id,ammo FROM v24_loadouts WHERE account_id=:a", a=account.id)
+            if current and current["weapon_id"] == data.weapon_id:
+                reserve = one(db, """SELECT quantity FROM faction_armory_assets
+                    WHERE account_id=:a AND faction_id=:f AND item_id=:i AND asset_kind='ammunition'""",
+                    a=account.id, f=faction_id, i=FACTION_WEAPON_AMMO[data.weapon_id][0])
+                return {"weapon_id":data.weapon_id,"ammo":int(current["ammo"]),
+                        "reserve_ammo":int(reserve["quantity"]) if reserve else 0}
+            if current and current["weapon_id"] in FACTION_WEAPON_AMMO:
+                return_faction_magazine(db, account.id, faction_id, current["weapon_id"], int(current["ammo"]))
+            ammo_item, capacity, _damage = FACTION_WEAPON_AMMO[data.weapon_id]
+            pool = one(db, """SELECT id,quantity FROM faction_armory_assets
+                WHERE account_id=:a AND faction_id=:f AND item_id=:i AND asset_kind='ammunition'""",
+                a=account.id, f=faction_id, i=ammo_item)
+            available = int(pool["quantity"]) if pool else 0
+            loaded = min(capacity, available)
+            if loaded:
+                changed = db.execute(text("""UPDATE faction_armory_assets SET quantity=quantity-:q
+                    WHERE id=:id AND quantity>=:q"""), {"q":loaded,"id":pool["id"]})
+                if changed.rowcount != 1:
+                    db.rollback()
+                    raise HTTPException(409, "Faction ammunition changed; refresh your inventory")
+            reserve = available - loaded
+            db.execute(text("""INSERT INTO v24_loadouts(account_id,weapon_id,ammo,reserve_ammo,updated_at)
+                VALUES(:a,:w,:m,:r,:t)
+                ON CONFLICT(account_id) DO UPDATE SET weapon_id=:w,ammo=:m,reserve_ammo=:r,updated_at=:t"""),
+                {"a":account.id,"w":data.weapon_id,"m":loaded,"r":reserve,"t":now()})
+            audit(db,account.id,"combat.loadout",None,"faction:"+data.weapon_id)
+            db.commit()
+            return {"weapon_id":data.weapon_id,"ammo":loaded,"reserve_ammo":reserve}
+        current = one(db, "SELECT weapon_id,ammo FROM v24_loadouts WHERE account_id=:a", a=account.id)
+        if current and current["weapon_id"] in FACTION_WEAPON_AMMO and int(current["ammo"]) > 0:
+            member = one(db, "SELECT faction_id FROM faction_memberships WHERE account_id=:a", a=account.id)
+            if member and member["faction_id"] in FACTION_ARMORY_GROUPS:
+                return_faction_magazine(db, account.id, member["faction_id"], current["weapon_id"], int(current["ammo"]))
+        db.execute(text("INSERT INTO v24_loadouts(account_id,weapon_id,ammo,reserve_ammo,updated_at) VALUES(:a,:w,:m,:r,:t) ON CONFLICT(account_id) DO UPDATE SET weapon_id=:w,ammo=:m,reserve_ammo=:r,updated_at=:t"), {'a': account.id, 'w': data.weapon_id, 'm': data.ammo, 'r': data.reserve_ammo, 't': now()})
+        audit(db,account.id,"combat.loadout",None,data.weapon_id)
+        db.commit()
+        return {"weapon_id":data.weapon_id,"ammo":data.ammo,"reserve_ammo":data.reserve_ammo}
     @router.post("/combat/aim")
     def aim(data:AimIn,account=Depends(current_account),db=Depends(db_dep)):
         if data.target_id==account.id or not db.get(Account,data.target_id): raise HTTPException(400,"Invalid target")
