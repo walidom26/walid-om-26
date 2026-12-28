@@ -11,6 +11,12 @@ def h(t): return {'Authorization':'Bearer '+t}
 a=reg('gang-v24@example.com','GangLeader'); b=reg('gang-member-v24@example.com','GangMember'); target=reg('target-v24@example.com','Target'); judge=reg('judge-v24@example.com','Judge'); admin=reg('admin-v24@example.com','Admin')
 with SessionLocal() as db: db.get(Account,admin['account_id']).role='owner'; db.commit()
 leader=h(a['access_token']); member=h(b['access_token']); target_headers=h(target['access_token']); jh=h(judge['access_token']); ah=h(admin['access_token'])
+with SessionLocal() as db:
+    for account_id, px in ((b['account_id'], 0.0), (target['account_id'], 5.0)):
+        db.execute(text("""INSERT INTO player_states(account_id,x,y,z,heading,updated_at)
+            VALUES(:a,:x,0.0,0.0,0.0,CURRENT_TIMESTAMP)
+            ON CONFLICT(account_id) DO UPDATE SET x=:x,y=0.0,z=0.0,updated_at=CURRENT_TIMESTAMP"""), {"a":account_id,"x":px})
+    db.commit()
 assert c.get('/v24/catalog').status_code==200
 r=c.post('/v24/gangs',headers=leader,json={'name':'Night Watch','tag':'NW','headquarters_key':'safehouse_1'}); assert r.status_code==200,r.text
 inv=c.post('/v80/gangs/invites',headers=leader,json={'account_id':b['account_id']}); assert inv.status_code==200,inv.text
@@ -34,7 +40,7 @@ assert c.post('/v24/crime/evidence',headers=member,json={'evidence_type':'report
 assert c.post('/v24/crime/reports',headers=member,json={'target_id':target['account_id'],'description':'بلاغ RP متوازن'}).status_code==200
 assert c.put('/v24/combat/loadout',headers=member,json={'weapon_id':'sidearm','ammo':2,'reserve_ammo':10}).status_code==200
 assert c.post('/v24/combat/fire',headers=member,json={'target_id':target['account_id'],'weapon_id':'sidearm','amount':100}).status_code==409
-assert c.post('/v24/combat/aim',headers=member,json={'target_id':target['account_id'],'action':'aim'}).status_code==200
+assert c.post('/v24/combat/aim',headers=member,json={'target_id':target['account_id'],'action':'aim','weapon_id':'sidearm'}).status_code==200
 fire=c.post('/v24/combat/fire',headers=member,json={'target_id':target['account_id'],'weapon_id':'sidearm','amount':100}); assert fire.status_code==200 and fire.json()['damage']==50 and fire.json()['clamped'] is True
 assert fire.json()['target_health']==50 and fire.json()['target_is_down'] is False,fire.json()
 assert c.post('/v24/combat/reload',headers=member).status_code==200
@@ -75,7 +81,7 @@ with SessionLocal() as db:
     personal=db.execute(text("SELECT weapon_id,ammo,reserve_ammo FROM v24_loadouts WHERE account_id=:a"), {"a":b['account_id']}).mappings().one()
     assert personal["weapon_id"]=="sidearm" and personal["ammo"]==11 and personal["reserve_ammo"]==0
 assert c.post('/v24/combat/armor/equip',headers=member,json={'item_id':'armor_light_20'}).status_code==200
-assert c.post('/v24/combat/aim',headers=member,json={'target_id':target['account_id'],'action':'aim'}).status_code==200
+assert c.post('/v24/combat/aim',headers=member,json={'target_id':target['account_id'],'action':'aim','weapon_id':'m4'}).status_code==200
 faction_fire=c.post('/v24/combat/fire',headers=member,json={'target_id':target['account_id'],'weapon_id':'m4','amount':200})
 assert faction_fire.status_code==200 and faction_fire.json()['damage']==18 and faction_fire.json()['ammo']==29,faction_fire.text
 assert faction_fire.json()['target_health']==41 and faction_fire.json()['target_is_down'] is False,faction_fire.json()
@@ -88,7 +94,7 @@ assert faction_reload.status_code==200 and faction_reload.json()['ammo']==30 and
 with SessionLocal() as db:
     db.execute(text("UPDATE faction_memberships SET on_duty=0 WHERE account_id=:a"), {"a":b['account_id']})
     db.commit()
-assert c.post('/v24/combat/aim',headers=member,json={'target_id':target['account_id'],'action':'aim'}).status_code==200
+assert c.post('/v24/combat/aim',headers=member,json={'target_id':target['account_id'],'action':'aim','weapon_id':'m4'}).status_code==200
 assert c.post('/v24/combat/fire',headers=member,json={'target_id':target['account_id'],'weapon_id':'m4','amount':1}).status_code==403
 with SessionLocal() as db:
     db.execute(text("UPDATE faction_memberships SET on_duty=1 WHERE account_id=:a"), {"a":b['account_id']})
