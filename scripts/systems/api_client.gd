@@ -1544,6 +1544,35 @@ func fetch_world_voice_token() -> Error:
     return _send("world_voice_token", "/v66/voice/world-token", HTTPClient.METHOD_POST, {}, true)
 
 
+# V86 private phone calls: signaling is server-authoritative and restricted to accepted friends.
+func create_v86_phone_call(recipient_account_id: int) -> Error:
+    if recipient_account_id <= 0:
+        return ERR_INVALID_PARAMETER
+    return _send("v86_phone_call_create", "/v86/phone-calls", HTTPClient.METHOD_POST,
+        {"recipient_account_id": recipient_account_id}, true)
+
+func fetch_v86_phone_calls() -> Error:
+    return _send("v86_phone_calls", "/v86/phone-calls", HTTPClient.METHOD_GET, {}, true)
+
+func decide_v86_phone_call(call_id: int, decision: String) -> Error:
+    if call_id <= 0 or not ["accept", "decline"].has(decision):
+        return ERR_INVALID_PARAMETER
+    return _send("v86_phone_call_decision", "/v86/phone-calls/%d/decision" % call_id,
+        HTTPClient.METHOD_POST, {"decision": decision}, true)
+
+func end_v86_phone_call(call_id: int) -> Error:
+    if call_id <= 0:
+        return ERR_INVALID_PARAMETER
+    return _send("v86_phone_call_end", "/v86/phone-calls/%d/end" % call_id,
+        HTTPClient.METHOD_POST, {}, true)
+
+func fetch_v86_phone_call_audio_token(call_id: int) -> Error:
+    if call_id <= 0:
+        return ERR_INVALID_PARAMETER
+    return _send("v86_phone_call_audio_token", "/v86/phone-calls/%d/audio-token" % call_id,
+        HTTPClient.METHOD_POST, {}, true)
+
+
 func submit_faction_voice_interview_result(recruitment_id: int, passed: bool) -> Error:
     if recruitment_id <= 0:
         return ERR_INVALID_PARAMETER
