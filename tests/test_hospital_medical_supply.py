@@ -202,5 +202,18 @@ class HospitalMedicalSupplyTests(unittest.TestCase):
         self.assertLess(consume, heal)
         self.assertIn("لا توجد ضمادات كافية", first_aid)
 
+    def test_stabilization_and_resuscitation_are_available_as_server_verified_actions(self):
+        self.assertIn('_button(box, "تثبيت مصاب فاقد الوعي — حقيبة علاج", _stabilize_patient)', EMS)
+        self.assertIn('_button(box, "إنعاش مصاب فاقد الوعي — كيس دم", _revive_patient)', EMS)
+        start = EMS.index("func _request_ranked_field_treatment(")
+        end = EMS.index("\\nfunc _load_patient()", start)
+        action = EMS[start:end]
+        self.assertIn("RANKS.find(current_rank) + 1 < minimum_rank", action)
+        self.assertIn('not bool(active_call.get("online", false))', action)
+        self.assertIn('ApiClient.treat_rp_emergency_patient(int(active_call.get("id", 0)), treatment)', action)
+        self.assertIn('treatment_request_pending = true', action)
+        self.assertIn('"stabilize"', API)
+        self.assertIn('"revive"', API)
+
 if __name__ == "__main__":
     unittest.main()
