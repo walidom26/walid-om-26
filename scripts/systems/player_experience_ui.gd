@@ -144,9 +144,13 @@ func _show_loading_message(reason: String, detail: String) -> void:
                 _root.visible = false
     )
 
+func _on_faction_payroll_received(amount: int, xp_amount: int) -> void:
+    status_changed.emit("تم إيداع راتب الفصيل: %s$ و +%s XP" % [amount, xp_amount])
+
 func _ready() -> void:
     layer = 20
     ApiClient.request_started.connect(_on_request_started)
+    ApiClient.faction_payroll_received.connect(_on_faction_payroll_received)
     ApiClient.request_finished.connect(_on_request_finished)
     ApiClient.world_connection_changed.connect(_on_world_connection_changed)
     ContentPackages.manifest_loaded.connect(_on_content_manifest_loaded)
@@ -1249,7 +1253,7 @@ func _open_phone_app(app: String) -> void:
             _button("دورات الحرس: الحراسة والموكب", func(): ApiClient.fetch_v23_training_exam("guard_security"))
             _button("دورات الإسعاف والإنعاش", func(): ApiClient.fetch_v23_training_exam("ems_first_aid"))
             _button("بدء/إنهاء الدوام وتسجيل الحضور", func(): ApiClient.toggle_faction_duty())
-            _button("استلام راتب الفصيل", func(): ApiClient.claim_faction_salary())
+            _label("الراتب وXP: يُصرفان تلقائياً كل 30 دقيقة أثناء الدوام")
             _button("عرض سجل الحضور والمهام", func(): ApiClient.fetch_v23_faction_records())
             _button("لوحة المتدربين والمقابلات — قيادة الفصيل", _open_faction_recruitment_board)
             _button("الشرطة: تفتيش لاعب", func(): _submit_faction_action("search"))
