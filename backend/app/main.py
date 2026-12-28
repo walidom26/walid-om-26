@@ -6658,7 +6658,8 @@ revoke_faction_armory_assets = _v68_armory["revoke_faction_assets"]
 from app.faction_command_v42 import register_v42
 register_v42(app, {"Account": Account, "Profile": Profile, "FactionMembership": FactionMembership,
                    "FactionMemberUnit": FactionMemberUnit, "FactionActionLog": FactionActionLog,
-                   "FactionLeave": FactionLeave, "current_account": current_account, "db_dep": db_dep, "engine": engine,
+                   "FactionLeave": FactionLeave, "current_account": current_account, "db_dep": db_dep,
+                   "serialized_write_db_dep": serialized_write_db_dep, "engine": engine,
                    "revoke_faction_armory_assets": revoke_faction_armory_assets})
 
 
