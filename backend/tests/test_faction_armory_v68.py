@@ -85,6 +85,11 @@ assert "statement = statement.with_for_update()" in ARMORY
 assert "membership_or_403(db, account.id, lock=True)" in ARMORY
 assert ARMORY.count("membership_or_403(db, account.id, lock=True)") == 2
 assert "_armory_collect_pending.size() > 0" in ARMORY_UI
+# Faction armory UI shows server-owned quantities and armor state from the snapshot.
+assert "var assets: Dictionary = {}" in ARMORY_UI
+assert "في عهدتك: %d" in ARMORY_UI
+assert "الدرع: %d%%" in ARMORY_UI
+assert "weapon_quantity" in ARMORY_UI
 # Faction armory UI blocks repeated all-at-once and per-item requests while pending.
 assert "_armory_collect_all_pending" in ARMORY_UI
 assert "_armory_collect_pending" in ARMORY_UI
