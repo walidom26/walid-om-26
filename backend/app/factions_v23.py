@@ -48,7 +48,7 @@ def install(app, ns):
             "name": "الإسعاف والمستشفى", "units": ["ambulance", "emergency", "triage", "medical_center", "transport"],
             "ranks": list(CANONICAL_RANKS["ems"]),
             "salary": [280, 350, 430, 520, 620, 740, 870, 1020, 1200, 1350, 1500, 1650, 1800, 2000],
-            "caps": {"ems.dispatch": 2, "ems.patient_intake": 1, "ems.treat": 2, "ems.transport": 2, "ems.revive": 4, "ems.manage": 8},
+            "caps": {"ems.dispatch": 6, "ems.patient_intake": 1, "ems.treat": 3, "ems.transport": 6, "ems.revive": 6, "ems.manage": 8},
             "facility": {"name": "المستشفى المركزي", "floors": ["الاستقبال والفرز", "غرف الإسعاف الأولي", "غرف العلاج", "الإنعاش والطوارئ", "غرف التنويم", "مركز الإسعاف والمرائب"]},
             "uniforms": ["زي ممرض", "زي مسعف", "زي مسعف أول", "زي فني طبي", "زي طبيب متدرب", "زي طبيب مقيم", "زي طبيب", "زي طبيب أول", "زي أخصائي / جراح", "زي استشاري أول", "زي كبير الجراحين / رئيس قسم", "زي نائب كبير الأطباء الثاني", "زي نائب كبير الأطباء الأول", "زي كبير الأطباء"],
         },
