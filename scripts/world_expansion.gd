@@ -1324,7 +1324,8 @@ func _add_city_asset(relative_path: String, position: Vector3, yaw: float = 0.0,
 		blocker.name = "CityBuildingCollision"
 		var blocker_shape := CollisionShape3D.new()
 		var blocker_box := BoxShape3D.new()
-		blocker_box.size = Vector3(maxf(bounds.size.x, 1.0), maxf(bounds.size.y, 1.0), maxf(bounds.size.z, 1.0))
+		# A minimum 2 m footprint avoids degenerate/near-zero collision axes on imported meshes.
+		blocker_box.size = Vector3(maxf(bounds.size.x, 2.0), maxf(bounds.size.y, 2.0), maxf(bounds.size.z, 2.0))
 		blocker_shape.shape = blocker_box
 		blocker_shape.position = Vector3(0.0, bounds.size.y * 0.5, 0.0)
 		blocker.add_child(blocker_shape)
@@ -1355,8 +1356,8 @@ func _add_mint_city_asset(relative_path: String, position: Vector3, yaw: float,
 	blocker.name = "PremiumBuildingCollision"
 	var collision := CollisionShape3D.new()
 	var box := BoxShape3D.new()
-	box.size = Vector3(maxf(fitted_bounds.x * 0.88, 1.0),
-		maxf(fitted_bounds.y, 1.0), maxf(fitted_bounds.z * 0.88, 1.0))
+	box.size = Vector3(maxf(fitted_bounds.x * 0.88, 2.0),
+		maxf(fitted_bounds.y, 2.0), maxf(fitted_bounds.z * 0.88, 2.0))
 	collision.shape = box
 	collision.position.y = fitted_bounds.y * 0.5
 	blocker.add_child(collision)
