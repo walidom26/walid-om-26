@@ -174,6 +174,10 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
     }
 
     def verified_task_evidence(db, account, actor, task):
+      # Legacy civilian organizations and gangs retain their own mission workflow;
+      # the strict evidence contract applies to the four official core factions.
+      if actor["faction_id"] not in ("police", "army", "republican_guard", "ems"):
+        return True
       claimed_at = int(task["claimed_at"] or task["created_at"])
       cutoff = datetime.fromtimestamp(claimed_at, timezone.utc)
       key = (actor["faction_id"], task["title"])
