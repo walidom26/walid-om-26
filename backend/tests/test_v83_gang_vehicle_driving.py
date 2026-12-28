@@ -796,3 +796,45 @@ def test_used_vehicle_market_routes_are_documented_and_authenticated():
     assert '"/vehicles/market-listings"' in api
     assert '"/vehicles/market-listings/%d/buy"' in api
     assert '"/vehicles/market-listings/%d/cancel"' in api
+
+
+def test_used_market_and_auction_reject_impounded_vehicles():
+    seller_id,seller,buyer_id,buyer,vehicle_id=setup_market_vehicle()
+    with SessionLocal() as db:
+        db.execute(text("""INSERT INTO vehicle_impounds
+            (vehicle_id,owner_account_id,reason,fee,released,created_at)
+            VALUES(:vehicle,:owner,'Administrative hold',500,0,CURRENT_TIMESTAMP)"""),
+            {"vehicle":vehicle_id,"owner":seller_id})
+        db.commit()
+    market=client.post("/vehicles/market-listings",headers=seller,json={
+        "vehicle_id":vehicle_id,"price":2500,"duration_hours":24})
+    assert market.status_code==409,market.text
+    auction=client.post("/auction/listings",headers=seller,json={
+        "item_type":"vehicle","item_id":vehicle_id,"title":"Executive Sedan",
+        "start_price":2000,"buy_now_price":3000,"duration_hours":24})
+    assert auction.status_code==409,auction.text
+
+
+def test_private_vehicle_sale_rechecks_impound_before_transfer_and_is_retry_safe_after_completion():
+    seller_id,seller,buyer_id,buyer,vehicle_id=setup_market_vehicle()
+    offer=client.post(f"/vehicles/{vehicle_id}/sale-offers",headers=seller,
+        json={"buyer_account_id":buyer_id,"price":2500})
+    assert offer.status_code==200,offer.text
+    offer_id=offer.json()["offer_id"]
+    seller_confirm=client.post(f"/vehicles/sale-offers/{offer_id}/confirm",headers=seller,json={})
+    assert seller_confirm.status_code==200 and seller_confirm.json()["status"]=="pending"
+    with SessionLocal() as db:
+        db.execute(text("""INSERT INTO vehicle_impounds
+            (vehicle_id,owner_account_id,reason,fee,released,created_at)
+            VALUES(:vehicle,:owner,'Impound during private sale',500,0,CURRENT_TIMESTAMP)"""),
+            {"vehicle":vehicle_id,"owner":seller_id})
+        db.commit()
+    blocked=client.post(f"/vehicles/sale-offers/{offer_id}/confirm",headers=buyer,json={})
+    assert blocked.status_code==409,blocked.text
+    with SessionLocal() as db:
+        vehicle=db.get(OwnedVehicle,vehicle_id)
+        seller_wallet=db.get(Profile,seller_id);buyer_wallet=db.get(Profile,buyer_id)
+        assert vehicle.owner_account_id==seller_id
+        assert int(seller_wallet.bank)==1200 and int(buyer_wallet.bank)==10000
+        assert db.execute(text("SELECT status FROM vehicle_sale_offers WHERE id=:id"),
+            {"id":offer_id}).scalar_one()=="pending"
