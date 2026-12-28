@@ -305,3 +305,20 @@ def test_facility_owner_moved_to_another_server_suspends_gang_access():
         status = db.execute(text("SELECT status FROM v84_property_gang_facilities WHERE property_id=:id"),
             {"id": property_id}).scalar_one()
     assert status == "suspended"
+
+def test_cross_server_outsider_cannot_suspend_another_servers_facility():
+    _, leader, _, _, outsider_id, outsider, _, property_id = setup_facility()
+    request_and_approve(leader, property_id)
+    with SessionLocal() as db:
+        db.execute(text("UPDATE accounts SET server_id='secondary' WHERE id=:id"), {"id": outsider_id})
+        db.commit()
+    denied = client.post("/v84/gangs/property-facilities/access", headers=outsider, json={
+        "property_id": property_id, "door_key": "main_gate", "action": "enter"
+    })
+    assert denied.status_code == 200, denied.text
+    assert denied.json()["allowed"] is False
+    assert denied.json()["reason"] == "Facility belongs to another server"
+    with SessionLocal() as db:
+        status = db.execute(text("SELECT status FROM v84_property_gang_facilities WHERE property_id=:id"),
+            {"id": property_id}).scalar_one()
+    assert status == "active"
