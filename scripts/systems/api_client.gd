@@ -616,6 +616,11 @@ func fetch_faction_armory() -> Error:
 func collect_all_faction_armory() -> Error:
     return _send("faction_armory_collect_all", "/factions/armory/collect-all", HTTPClient.METHOD_POST, {}, true)
 
+func collect_one_faction_armory_item(item_id: String) -> Error:
+    if item_id.strip_edges().is_empty():
+        return ERR_INVALID_PARAMETER
+    return _send("faction_armory_collect_one", "/factions/armory/collect/" + item_id.uri_encode(), HTTPClient.METHOD_POST, {}, true)
+
 func request_faction_leave(reason: String, duration_hours: int = 24) -> Error:
     if reason.strip_edges().length() < 5 or duration_hours not in [12, 24, 72]:
         return ERR_INVALID_PARAMETER
