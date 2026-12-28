@@ -64,7 +64,7 @@ def test_medical_sales_are_two_party_and_settle_inventory_and_cash():
 
 def test_guard_permanent_exclusion_and_medical_items_remain_authoritative():
     assert 'db.get(GuardPermanentExclusion, account.id)' in BACKEND
-    assert 'medical_effects={"medkit":40,"bandage":15,"medicine":25,"pills":10}' in MAIN
+    assert 'medical_effects={"medkit":40,"medical_kit":40,"bandage":15,"medicine":25,"pills":10,"painkiller":10,"blood_bag":90}' in MAIN
     assert 'if medical.is_down:' in MAIN
     assert 'raise HTTPException(409,"EMS revival is required before using medicine")' in MAIN
     assert 'medical.health=min(100,medical.health+medical_effects[data.item_id])' in MAIN
@@ -161,7 +161,7 @@ def test_death_wait_overlay_uses_canvas_and_closes_after_authoritative_ems_reviv
     assert 'elif awaiting_ems_revive and int(payload.get("health", 0)) > 0:' in GAME
     assert 'ApiClient.fetch_medical_state() == OK' in GAME
     ems = (ROOT / "scripts" / "systems" / "ems_hospital.gd").read_text(encoding="utf-8")
-    assert '_request_ranked_field_treatment("revive", 4' in ems
+    assert '_request_ranked_field_treatment("revive", 6' in ems
 
 
 def test_hospital_respawn_recovery_is_server_timed_and_survives_reconnects():
@@ -184,6 +184,47 @@ def test_hospital_respawn_recovery_is_server_timed_and_survives_reconnects():
 
 def test_ems_medical_kit_inventory_item_can_be_consumed_by_its_owner():
     use_route = MAIN[MAIN.index('@app.post("/inventory/use")'):MAIN.index('class LicenseRequestIn')]
-    assert 'medical_effects.update({"medical_kit":40})' in use_route
+    assert '"medical_kit":40' in use_route
     assert 'if medical.is_down:' in use_route
     assert 'medical.health=min(100,medical.health+medical_effects[data.item_id])' in use_route
+
+
+def test_ems_rank_gates_match_the_requested_public_rank_ladder():
+    assert '"ems": ("ems", 6)' in MAIN
+    responder = MAIN[MAIN.index('def _rp_emergency_responder'):MAIN.index('def _rp_player_position')]
+    assert 'minimum_rank: int | None = None' in responder
+    assert '_rp_emergency_responder(account, db, "ems", minimum_rank=3)' in MAIN
+    assert 'if data.treatment == "revive" and member.rank < 6:' in MAIN
+    assert '("bandage", 3)' in MAIN and '("medical_kit", 3)' in MAIN
+    assert '("treatment_bag", 5)' in MAIN and '("blood_bag", 6)' in MAIN
+    sales = (ROOT / "backend" / "app" / "quick_actions_v71.py").read_text(encoding="utf-8")
+    assert 'int(member.rank or 0) not in (1, 2)' in sales
+    assert 'int(member.rank or 0) < 5' in sales
+    stock = (ROOT / "backend" / "app" / "medical_stockroom_v1.py").read_text(encoding="utf-8")
+    assert '{"id": "blood_bag", "qty": 1, "seconds": 900, "rank": 1' in stock
+    assert '{"id": "bandage", "qty": 5, "seconds": 240, "rank": 3' in stock
+    assert '{"id": "medicine", "qty": 2, "seconds": 420, "rank": 5' in stock
+    assert '{"id": "pills", "qty": 2, "seconds": 480, "rank": 5' in stock
+    menu = (ROOT / "scripts" / "systems" / "quick_action_menu.gd").read_text(encoding="utf-8")
+    assert '["✚", "العلاج", "medical_treat", 2]' in menu
+    assert '["🚨", "بلاغات الإسعاف", "dispatch", 5]' in menu
+    assert 'if action_key == "medical_sell_blood" and rank > 1:' in menu
+    ems_ui = (ROOT / "scripts" / "systems" / "ems_hospital.gd").read_text(encoding="utf-8")
+    assert 'if RANKS.find(current_rank) < 2:' in ems_ui
+    assert 'if RANKS.find(current_rank) < 5:' in ems_ui
+
+
+def test_official_faction_progression_has_balanced_thresholds_and_manual_promotion():
+    progression = (ROOT / "backend" / "app" / "faction_progression_v41.py").read_text(encoding="utf-8")
+    assert '"police": [0, 120, 300, 550, 850, 1200, 1600, 2100, 2700, 3400, 4200, 5100, 6100, 7300]' in progression
+    assert 'configured_thresholds = os.getenv("FACTION_RANK_POINT_THRESHOLDS")' in progression
+    assert '"promotion_policy": "manual_command_approval"' in progression
+    assert '"promotion_waiting_for_leadership": promotion_eligible' in progression
+    assert '"member_count_online": int(member_count_online)' in progression
+
+
+def test_ems_rank_catalog_and_service_points_are_consistent():
+    ems = (ROOT / "scripts" / "systems" / "ems_hospital.gd").read_text(encoding="utf-8")
+    assert 'const RANKS := ["ممرض", "مسعف", "مسعف أول", "فني طبي", "طبيب متدرب"' in ems
+    assert '_request_ranked_field_treatment("stabilize", 5' in ems
+    assert '_request_ranked_field_treatment("revive", 6' in ems
