@@ -3,6 +3,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 ARMORY = (ROOT / "backend/app/faction_armory_v68.py").read_text(encoding="utf-8")
 MAIN = (ROOT / "backend/app/main.py").read_text(encoding="utf-8")
+COMMAND = (ROOT / "backend/app/faction_command_v42.py").read_text(encoding="utf-8")
+LEGACY = (ROOT / "backend/app/factions_v27.py").read_text(encoding="utf-8")
 CATALOG = (ROOT / "data/weapons_catalog.json").read_text(encoding="utf-8")
 
 # One collect-all endpoint; every weapon unlock is cumulative and issued once.
@@ -22,6 +24,8 @@ assert "cooldown_remaining" in ARMORY
 # Service assets are separate from personal shop inventory and revoked on resignation.
 assert "faction_armory_assets" in ARMORY
 assert "revoke_faction_armory_assets(db, account.id, old_faction)" in MAIN
+assert 'ns.get("revoke_faction_armory_assets")' in COMMAND
+assert 'ns.get("revoke_faction_armory_assets")' in LEGACY
 assert "never_remove_personal_store_purchases" in CATALOG
 assert "accumulate_without_cap" in CATALOG
 assert "claim_once_per_membership" in CATALOG
