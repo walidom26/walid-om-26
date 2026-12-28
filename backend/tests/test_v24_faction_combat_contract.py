@@ -101,3 +101,10 @@ def test_aim_and_armor_schema_migrations_exist():
         schema = (root / relative).read_text(encoding="utf-8")
         assert "v24_combat_aims" in schema
         assert "v24_armor_state" in schema
+
+def test_godot_service_exposes_armor_equip_and_status():
+    service = (Path(__file__).resolve().parents[2] / "scripts" / "systems" / "v24_service.gd").read_text(encoding="utf-8")
+    assert 'func combat_equip_armor(item_id: String)' in service
+    assert '"/v24/combat/armor/equip"' in service
+    assert 'func combat_armor_status()' in service
+    assert '"/v24/combat/armor"' in service
