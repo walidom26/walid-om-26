@@ -961,3 +961,30 @@ def test_private_sale_wallets_are_locked_once_in_stable_account_order():
     assert "_lock_auction_profiles(db,[offer.seller_id,offer.buyer_id])" in confirm
     assert "select(Profile).where(Profile.account_id==offer.seller_id).with_for_update()" not in confirm
     assert "select(Profile).where(Profile.account_id==offer.buyer_id).with_for_update()" not in confirm
+
+
+def test_public_and_private_sale_reservations_block_vehicle_spawn_until_cancelled():
+    seller_id,seller,buyer_id,buyer,vehicle_id=setup_market_vehicle()
+    public=client.post("/vehicles/market-listings",headers=seller,json={
+        "vehicle_id":vehicle_id,"price":2400,"duration_hours":24})
+    assert public.status_code==200,public.text
+    blocked_public=client.post(f"/vehicles/{vehicle_id}/spawn",headers=seller,json={})
+    assert blocked_public.status_code==409
+    cancelled=client.post(f"/vehicles/market-listings/{public.json()['listing_id']}/cancel",
+        headers=seller,json={})
+    assert cancelled.status_code==200
+    spawned=client.post(f"/vehicles/{vehicle_id}/spawn",headers=seller,json={})
+    assert spawned.status_code==200,spawned.text
+    stored=client.post(f"/vehicles/{vehicle_id}/store",headers=seller,
+        json={"lease_token":spawned.json()["lease_token"]})
+    assert stored.status_code==200,stored.text
+    private=client.post(f"/vehicles/{vehicle_id}/sale-offers",headers=seller,
+        json={"buyer_account_id":buyer_id,"price":2400})
+    assert private.status_code==200,private.text
+    blocked_private=client.post(f"/vehicles/{vehicle_id}/spawn",headers=seller,json={})
+    assert blocked_private.status_code==409
+    cancel_offer=client.post(f"/vehicles/sale-offers/{private.json()['offer_id']}/cancel",
+        headers=seller,json={})
+    assert cancel_offer.status_code==200
+    spawned_again=client.post(f"/vehicles/{vehicle_id}/spawn",headers=seller,json={})
+    assert spawned_again.status_code==200,spawned_again.text
