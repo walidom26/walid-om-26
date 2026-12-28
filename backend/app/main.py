@@ -7060,6 +7060,51 @@ def issue_ems_medical_supply(account: Account = Depends(current_account), db: Se
     return {"success": True, "item_id": "medical_kit", "quantity": item.quantity, "issue_day": today}
 
 
+@app.get("/medical/state")
+def get_medical_state(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+    state = db.get(MedicalState, account.id)
+    if not state:
+        state = MedicalState(account_id=account.id, health=100, is_down=False)
+        db.add(state)
+        db.commit()
+        db.refresh(state)
+    profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
+    return {"success": True, "health": int(state.health), "is_down": bool(state.is_down),
+            "faction": str(profile.faction if profile else "Civilian")}
+
+
+@app.post("/medical/respawn")
+def respawn_from_hospital(account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
+    state = db.scalar(select(MedicalState).where(MedicalState.account_id == account.id).with_for_update())
+    if not state or not state.is_down or int(state.health) > 0:
+        raise HTTPException(409, "Player is not in a confirmed downed state")
+    # The client cannot choose a spawn location or health value.
+    profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
+    faction = str(profile.faction if profile else "Civilian").strip().lower()
+    faction_clinics = {
+        "police": (0.0, -150.0, 0.0),
+        "army": (0.0, -150.0, 0.0),
+        "republican_guard": (0.0, -150.0, 0.0),
+    }
+    spawn = faction_clinics.get(faction, (0.0, -150.0, 0.0))
+    player_state = db.scalar(select(PlayerState).where(PlayerState.account_id == account.id).with_for_update())
+    if not player_state:
+        player_state = PlayerState(account_id=account.id)
+        db.add(player_state)
+    player_state.x, player_state.y, player_state.z = spawn
+    player_state.heading = 0.0
+    player_state.updated_at = datetime.now(timezone.utc)
+    if profile:
+        profile.last_x, profile.last_y, profile.last_z = spawn
+    state.health = 1
+    state.is_down = False
+    state.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"success": True, "health": 1, "is_down": False,
+            "spawn": {"x": spawn[0], "y": spawn[1], "z": spawn[2]},
+            "faction_clinic": faction in faction_clinics}
+
+
 class RpMedicalCareIn(BaseModel):
     treatment: str = Field(pattern="^(first_aid|stabilize|revive|medical_kit|hospital_treatment)$")
 
