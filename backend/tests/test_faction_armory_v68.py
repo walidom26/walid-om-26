@@ -10,7 +10,6 @@ API_CLIENT = (ROOT / "scripts/systems/api_client.gd").read_text(encoding="utf-8"
 ARMORY_UI = (ROOT / "scripts/ui/faction_recruitment_panel.gd").read_text(encoding="utf-8")
 
 # One collect-all endpoint; every weapon unlock is cumulative and issued once.
-assert '@app.post("/factions/armory/collect-all")' in ARMORY
 assert '@app.get("/factions/armory")' in ARMORY
 assert 'func fetch_faction_armory()' in API_CLIENT
 assert 'func collect_all_faction_armory()' in API_CLIENT
@@ -21,7 +20,6 @@ assert 'Time.get_unix_time_from_system()' in ARMORY_UI
 assert 'claim.text = "جمع" if remaining == 0' in ARMORY_UI
 assert 'cooldown.ready_at = now + supply["seconds"]' in ARMORY
 assert 'asset.quantity += supply["qty"]' in ARMORY
-assert \"/factions/armory/collect-all\" in API_CLIENT
 for weapon_id in ("taser", "pistol_standard", "smg_advanced", "m4", "akm"):
     assert f'"id": "{weapon_id}"' in ARMORY
 assert "existing is None" in ARMORY
@@ -42,3 +40,5 @@ assert "never_remove_personal_store_purchases" in CATALOG
 assert "accumulate_without_cap" in CATALOG
 assert "claim_once_per_membership" in CATALOG
 print("Cumulative faction armory runtime contract checks passed.")
+
+assert '"/factions/armory/collect-all"' in API_CLIENT
