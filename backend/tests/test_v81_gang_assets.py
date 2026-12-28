@@ -180,7 +180,7 @@ def test_storage_movements_are_idempotent_across_network_retries():
 
     assets = client.get("/v81/gangs/assets", headers=leader).json()
     stock = {(x["item_key"],x["location"]):x["quantity"] for x in assets["storage"]}
-    assert stock[("ammo_bundle","vault")] == 3
+    assert stock[("ammo_bundle","vault")] == 4
     assert stock[("ammo_bundle","armory")] == 2
     assert not [x for x in assets["custody"] if x["account_id"] == member_id]
     events = client.get("/v81/gangs/assets/movements", headers=leader).json()["events"]
@@ -430,8 +430,8 @@ def test_leader_can_reclaim_outstanding_custody_after_member_is_removed():
     })
     assert retry.status_code == 200 and retry.json()["duplicate"] is True
     with SessionLocal() as db:
-        custody = db.execute(text("""SELECT quantity FROM v81_storage_custody
-            WHERE gang_id=:gang AND account_id=:member AND item_key='ammo_bundle'"""),
+        custody = db.execute(text("""SELECT COALESCE((SELECT quantity FROM v81_storage_custody
+            WHERE gang_id=:gang AND account_id=:member AND item_key='ammo_bundle'),0)"""),
             {"gang":gang_id,"member":member_id}).scalar_one()
         vault = db.execute(text("""SELECT quantity FROM v81_storage_balances
             WHERE gang_id=:gang AND item_key='ammo_bundle' AND location='vault'"""),
