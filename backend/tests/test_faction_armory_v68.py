@@ -79,6 +79,11 @@ assert "ArmyArmoryFrontLeft" in ARMY_HQ and "ArmyArmoryFrontRight" in ARMY_HQ
 assert 'offset+Vector3(10,0.08,-3.2),"مستودع المعدات","armory"' in ARMY_HQ
 assert 'offset+Vector3(10,FLOOR_HEIGHT+0.08,7.0),"مستودع المعدات","armory"' not in ARMY_HQ
 
+# Faction armory collection serializes against membership changes by locking the member row.
+assert "def membership_or_403(db, account_id, lock=False):" in ARMORY
+assert "statement = statement.with_for_update()" in ARMORY
+assert "membership_or_403(db, account.id, lock=True)" in ARMORY
+assert "_armory_collect_pending.size() > 0" in ARMORY_UI
 # Faction armory UI blocks repeated all-at-once and per-item requests while pending.
 assert "_armory_collect_all_pending" in ARMORY_UI
 assert "_armory_collect_pending" in ARMORY_UI
