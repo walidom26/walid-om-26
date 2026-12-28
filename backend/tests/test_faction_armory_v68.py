@@ -11,6 +11,7 @@ ARMORY_UI = (ROOT / "scripts/ui/faction_recruitment_panel.gd").read_text(encodin
 
 # One collect-all endpoint; every weapon unlock is cumulative and issued once.
 assert '@app.get("/factions/armory")' in ARMORY
+assert '@app.post("/factions/armory/collect-all")' in ARMORY
 assert 'func fetch_faction_armory()' in API_CLIENT
 assert 'func collect_all_faction_armory()' in API_CLIENT
 assert 'func collect_one_faction_armory_item(item_id: String)' in API_CLIENT
