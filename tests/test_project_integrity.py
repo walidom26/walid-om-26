@@ -876,12 +876,20 @@ def literal_assignment(tree, name):
     raise SystemExit("FAIL: missing literal assignment " + name)
 wardrobe_catalog = literal_assignment(backend_tree, "WARDROBE_CATALOG")
 wardrobe_bindings = literal_assignment(backend_tree, "WARDROBE_ASSET_BINDINGS")
+wardrobe_gold_catalog = literal_assignment(backend_tree, "WARDROBE_GOLD_CATALOG")
 clothing_manifest = json.loads((ROOT / "assets/models/clothing/charactercreator_cc0/clothing.json").read_text(encoding="utf-8"))
 clothing_assets = {item["id"]: item for item in clothing_manifest.get("items", [])}
+character_visual_source = (ROOT / "scripts/character_visual.gd").read_text(encoding="utf-8")
 require(set(wardrobe_catalog) == set(wardrobe_bindings),
         "every server wardrobe listing has an explicit visual asset binding")
 for wardrobe_id, binding in wardrobe_bindings.items():
     asset_id = binding["asset"]
+    if binding["visual_type"] == "body_morphology":
+        require(asset_id == "character_body" and wardrobe_catalog[wardrobe_id][1] in {"body_type", "age_group"},
+                f"character preset {wardrobe_id} binds to the live body-morphology system")
+        require(wardrobe_id in character_visual_source,
+                f"character morphology preset is implemented by the live character renderer: {wardrobe_id}")
+        continue
     require(asset_id in clothing_assets,
             f"wardrobe item {wardrobe_id} resolves to a declared garment mesh")
     asset = clothing_assets[asset_id]
@@ -894,8 +902,14 @@ for wardrobe_id, binding in wardrobe_bindings.items():
     require(binding["visual_type"] in {"mesh", "material_variant"},
             f"wardrobe visual type is explicit for {wardrobe_id}")
     if binding["visual_type"] == "material_variant":
-        require(wardrobe_catalog[wardrobe_id][3] in {"urban", "premium"},
-                f"material variants are clearly sold as paid color/material variants: {wardrobe_id}")
+        require(wardrobe_catalog[wardrobe_id][3] in {"urban", "premium", "legendary", "elite"},
+                f"material variants are clearly tiered paid color/material variants: {wardrobe_id}")
+        if wardrobe_catalog[wardrobe_id][3] in {"legendary", "elite"}:
+            require(wardrobe_id in wardrobe_gold_catalog,
+                    f"legendary and elite material variants are Gold-only: {wardrobe_id}")
+require('"/character/wardrobe/buy-gold"' in wardrobe_backend and
+        "func buy_character_wardrobe_item_with_gold(" in wardrobe_api,
+        "Gold-only wardrobe and character presets use a dedicated server purchase route")
 require('item.get("visual_type", "mesh")' in wardrobe_ui and "تنويع لون/خامة" in wardrobe_ui,
         "wardrobe UI discloses color/material variants instead of implying new mesh silhouettes")
 
