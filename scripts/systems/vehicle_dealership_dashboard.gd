@@ -244,7 +244,6 @@ func _render_catalog() -> void:
         content.add_child(price)
 
         var buy := Button.new()
-        var gold_cost := int(item.get("gold_price", 0))
         buy.text = "شراء بالذهب" if gold_cost > 0 and cost <= 0 else "شراء السيارة"
         buy.disabled = (cost <= 0 and gold_cost <= 0) or not bool(item.get("available_to_players", false)) or not _pending_model_id.is_empty()
         var model_id := str(item.get("id", ""))
