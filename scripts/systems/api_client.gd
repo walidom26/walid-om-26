@@ -11,6 +11,8 @@ signal admin_teleport_received(position: Vector3)
 signal world_chat_received(channel: String, account_id: int, message: String, sender_name: String)
 signal world_player_left(account_id: int)
 signal world_protocol_notice(kind: String, payload: Dictionary)
+signal phone_call_invite_received(call_id: int, caller_account_id: int, expires_at: int)
+signal phone_call_status_received(call_id: int, status: String, actor_account_id: int)
 signal multiplayer_servers_received(servers: Array)
 const CONFIG_PATH := "user://wise_city_connection.cfg"
 var api_base_url := ""
@@ -948,6 +950,12 @@ func _process(_delta: float) -> void:
             world_player_left.emit(int(parsed.get("account_id", 0)))
         elif kind == "chat_message":
             world_chat_received.emit(str(parsed.get("channel","general")), int(parsed.get("account_id",0)), str(parsed.get("message","")), str(parsed.get("sender_name","لاعب")))
+        elif kind == "phone_call_invite":
+            phone_call_invite_received.emit(int(parsed.get("call_id", 0)),
+                int(parsed.get("caller_account_id", 0)), int(parsed.get("expires_at", 0)))
+        elif kind == "phone_call_status":
+            phone_call_status_received.emit(int(parsed.get("call_id", 0)),
+                str(parsed.get("status", "")), int(parsed.get("actor_account_id", 0)))
         elif kind in ["restraint_update", "input_rejected"]:
             world_protocol_notice.emit(kind, parsed)
         elif kind == "pong":
