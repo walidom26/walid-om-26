@@ -1,0 +1,29 @@
+import json
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+CATALOG = json.loads((ROOT / "data/weapons_catalog.json").read_text(encoding="utf-8"))
+BACKEND = (ROOT / "backend/app/main.py").read_text(encoding="utf-8")
+
+items = {item["id"]: item for item in CATALOG["store_items"]}
+assert len([item for item in items.values() if item["category"] == "pistol"]) == 5
+assert set(items) == {
+    "pistol_standard", "pistol_heavy", "pistol_compact",
+    "pistol_tactical", "pistol_elite", "uzi", "smg_advanced", "akm", "m4"
+}
+assert [items[key]["price"] for key in ("pistol_standard", "pistol_heavy", "pistol_compact", "pistol_tactical", "pistol_elite")] == [18000, 27000, 32000, 42000, 55000]
+assert items["uzi"]["price"] < items["smg_advanced"]["price"] < items["akm"]["price"] < items["m4"]["price"]
+for item_id in items:
+    assert f'"{item_id}"' in BACKEND, f"{item_id} missing from authoritative shop catalog"
+
+policy = CATALOG["faction_issue_policy"]
+assert set(policy["factions"]) == {"police", "army", "republican_guard"}
+assert [(entry["rank"], entry["weapon"]) for entry in policy["rank_unlocks"]] == [
+    (1, "taser"), (2, "pistol_standard"), (4, "smg_advanced"),
+    (5, "m4"), (8, "akm")
+]
+assert set(policy["revoke_on"]) == {"faction_exit", "dismissal", "resignation"}
+assert policy["never_delete_personal_store_purchases"] is True
+assert CATALOG["ownership"]["store_purchase"] == "permanent_personal_property"
+assert CATALOG["ownership"]["faction_issue"] == "temporary_service_lease"
+print("Weapon catalog policy checks passed.")
