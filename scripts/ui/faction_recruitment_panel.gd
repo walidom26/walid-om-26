@@ -313,6 +313,9 @@ func open_world_medical_stockroom() -> void:
     medical_stockroom_rows = rows
     medical_stockroom_window.close_requested.connect(func(): medical_stockroom_window.queue_free())
     medical_stockroom_window.popup_centered()
+    var stockroom_error := ApiClient.fetch_medical_stockroom()
+    if stockroom_error != OK:
+        _show_armory_access_notice("تعذر تحميل مخزون الصيدلية الطبية: " + error_string(stockroom_error))
 
 func _render_medical_stockroom() -> void:
     if not is_instance_valid(medical_stockroom_rows): return
