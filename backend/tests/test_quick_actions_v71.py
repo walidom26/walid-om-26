@@ -209,6 +209,9 @@ def test_ems_rank_gates_match_the_requested_public_rank_ladder():
     assert '["✚", "العلاج", "medical_treat", 2]' in menu
     assert '["🚨", "بلاغات الإسعاف", "dispatch", 5]' in menu
     assert 'if action_key == "medical_sell_blood" and rank > 1:' in menu
+    assert '"medical_sell_painkiller"' in menu
+    assert '"medical_sell_painkiller"' in GAME
+    assert 'painkiller' in CLIENT
     ems_ui = (ROOT / "scripts" / "systems" / "ems_hospital.gd").read_text(encoding="utf-8")
     assert 'if RANKS.find(current_rank) < 2:' in ems_ui
     assert 'if RANKS.find(current_rank) < 5:' in ems_ui
