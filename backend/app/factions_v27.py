@@ -480,7 +480,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
             legacy_balance.points += awarded_points
             legacy_balance.updated_at = datetime.now(timezone.utc)
             db.add(legacy_ledger_model(account_id=account.id, task_id=data.task_id, points=awarded_points, source=row["title"]))
-      db.commit(); return {"success":True,"task_id":data.task_id,"status":"completed","completed_at":now,"report_recorded":True,"evidence_verified":True,"service_points_awarded":awarded_points,"faction_points_awarded":awarded_points,"daily_points_cap":SERVICE_POINTS_DAILY_CAP,"daily_points_remaining":max(0,240-points_today-awarded_points),"repeat_task_cooldown_seconds":SERVICE_POINTS_SOURCE_COOLDOWN_SECONDS,"police_points_awarded":awarded_points if actor["faction_id"] == "police" else 0}
+      db.commit(); return {"success":True,"task_id":data.task_id,"status":"completed","completed_at":now,"report_recorded":True,"evidence_verified":True,"service_points_awarded":awarded_points,"faction_points_awarded":awarded_points,"daily_points_cap":SERVICE_POINTS_DAILY_CAP,"daily_points_remaining":max(0,SERVICE_POINTS_DAILY_CAP-points_today-awarded_points),"repeat_task_cooldown_seconds":SERVICE_POINTS_SOURCE_COOLDOWN_SECONDS,"police_points_awarded":awarded_points if actor["faction_id"] == "police" else 0}
 
     @app.get("/v27/factions/catalog")
     def v27_faction_catalog():
