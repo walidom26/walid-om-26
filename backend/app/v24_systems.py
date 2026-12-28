@@ -300,6 +300,38 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
     def armor_status(account=Depends(current_account),db=Depends(db_dep)):
         armor = one(db, "SELECT item_id,protection_percent,durability,source_kind FROM v24_armor_state WHERE account_id=:a", a=account.id)
         return {"equipped":bool(armor),"armor":dict(armor) if armor else None}
+    @router.delete("/combat/armor")
+    def unequip_armor(account=Depends(current_account),db=Depends(combat_write_db_dep)):
+        armor = one(db, "SELECT * FROM v24_armor_state WHERE account_id=:a", a=account.id)
+        if not armor:
+            raise HTTPException(404, "No armor is equipped")
+        if armor["source_kind"] == "personal":
+            personal = one(db, "SELECT id FROM player_inventory WHERE account_id=:a AND item_id=:i",
+                           a=account.id, i=armor["item_id"])
+            if personal:
+                db.execute(text("UPDATE player_inventory SET quantity=quantity+1 WHERE id=:id"), {"id":personal["id"]})
+            else:
+                db.execute(text("INSERT INTO player_inventory(account_id,item_id,quantity) VALUES(:a,:i,1)"),
+                           {"a":account.id,"i":armor["item_id"]})
+        elif armor["source_kind"] == "faction":
+            member = one(db, "SELECT faction_id FROM faction_memberships WHERE account_id=:a", a=account.id)
+            if member and member["faction_id"] == armor["source_faction_id"]:
+                existing = one(db, """SELECT id FROM faction_armory_assets
+                    WHERE account_id=:a AND faction_id=:f AND item_id=:i AND asset_kind='armor'""",
+                    a=account.id, f=member["faction_id"], i=armor["item_id"])
+                if existing:
+                    db.execute(text("UPDATE faction_armory_assets SET quantity=quantity+1 WHERE id=:id"),
+                               {"id":existing["id"]})
+                else:
+                    db.execute(text("""INSERT INTO faction_armory_assets
+                        (account_id,faction_id,item_id,asset_kind,quantity,armor_percent,issued_at)
+                        VALUES(:a,:f,:i,'armor',1,:p,:t)"""),
+                        {"a":account.id,"f":member["faction_id"],"i":armor["item_id"],
+                         "p":armor["protection_percent"],"t":now()})
+        db.execute(text("DELETE FROM v24_armor_state WHERE account_id=:a"), {"a":account.id})
+        audit(db,account.id,"combat.armor.unequip",None,armor["item_id"])
+        db.commit()
+        return {"equipped":False,"returned_to_inventory":True,"item_id":armor["item_id"]}
     @router.post("/combat/aim")
     def aim(data:AimIn,account=Depends(current_account),db=Depends(combat_write_db_dep)):
         target = db.get(Account, data.target_id)
