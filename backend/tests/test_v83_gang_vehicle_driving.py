@@ -593,3 +593,29 @@ def test_vehicle_refuel_payment_is_idempotent_and_ledgered_once():
             WHERE account_id=:actor AND kind='vehicle_service' AND reason='refuel'"""),
             {"actor":owner_id}).scalar_one()
         assert count == 1
+
+
+def test_owner_can_service_vehicle_after_delegated_driver_returns_it():
+    owner_id, owner, driver_id, driver, vehicle_id, booking_id = setup()
+    spawned = client.post(f"/vehicles/{vehicle_id}/spawn", headers=driver, json={})
+    assert spawned.status_code == 200, spawned.text
+    returned = client.post(f"/vehicles/{vehicle_id}/store", headers=driver,
+        json={"lease_token":spawned.json()["lease_token"]})
+    assert returned.status_code == 200, returned.text
+    assert returned.json()["stored"] is True
+    # Delegated access never grants maintenance or wallet authority.
+    denied = client.post(f"/vehicles/{vehicle_id}/service", headers=driver,
+        json={"action":"repair"})
+    assert denied.status_code == 404
+    owner_spawn = client.post(f"/vehicles/{vehicle_id}/spawn", headers=owner, json={})
+    assert owner_spawn.status_code == 200, owner_spawn.text
+    with SessionLocal() as db:
+        row = db.get(OwnedVehicle, vehicle_id)
+        row.health = 800
+        db.commit()
+    repaired = client.post(f"/vehicles/{vehicle_id}/service", headers=owner,
+        json={"action":"repair","request_id":"a" * 32})
+    assert repaired.status_code == 200, repaired.text
+    assert repaired.json()["cost"] == 400 and repaired.json()["health"] == 1000
+    with SessionLocal() as db:
+        assert db.get(OwnedVehicle, vehicle_id).owner_account_id == owner_id
