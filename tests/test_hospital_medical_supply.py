@@ -122,5 +122,27 @@ class HospitalMedicalSupplyTests(unittest.TestCase):
         self.assertLess(complete_mission.index("if not _at_hospital():"), complete_mission.index('"resolved"'))
 
 
+    def test_emergency_call_requires_login_and_server_assigned_incident_id(self):
+        start = EMS.index("func _request_help() -> void:")
+        end = EMS.index("\\nfunc _apply_job()", start)
+        request = EMS[start:end]
+        self.assertIn("if ApiClient.access_token.is_empty():", request)
+        self.assertIn('"id":0', request)
+        self.assertIn('"status":"creating"', request)
+        self.assertIn('"create_pending":true', request)
+        self.assertNotIn('Time.get_unix_time_from_system() * 1000', request)
+        self.assertIn('active_call["id"] = online_dispatch_id', EMS)
+        self.assertIn('active_call["create_pending"] = false', EMS)
+
+    def test_failed_incident_creation_cannot_leave_a_fake_local_call(self):
+        start = EMS.index('elif operation == "rp_emergency_create":')
+        end = EMS.index('elif operation == "rp_emergency_list":', start)
+        handler = EMS[start:end]
+        self.assertIn("if success:", handler)
+        self.assertIn("active_call.clear()", handler)
+        self.assertIn('active_call["status"] = str(incident.get("status","open"))', handler)
+        self.assertIn('not bool(active_call.get("create_pending",false))', handler)
+
+
 if __name__ == "__main__":
     unittest.main()
