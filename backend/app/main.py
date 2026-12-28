@@ -4844,6 +4844,8 @@ def _ensure_starter_wardrobe(db: Session, account_id: int) -> None:
             saved_outfit = json.loads(saved_appearance.outfit_json or "{}")
         except (TypeError, ValueError):
             saved_outfit = {}
+        if not isinstance(saved_outfit, dict):
+            saved_outfit = {}
         for slot in ("body_type", "age_group"):
             legacy_id = str(saved_outfit.get(slot, ""))
             if legacy_id in WARDROBE_CATALOG and WARDROBE_CATALOG[legacy_id][1] == slot:
