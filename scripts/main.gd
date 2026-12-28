@@ -5720,7 +5720,15 @@ func _show_police_task_board(payload: Dictionary) -> void:
             evidence_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
             card_column.add_child(evidence_label)
         var requirement := Label.new()
-        requirement.text = "الحد الأدنى: رتبة %d • الوحدة: %s" % [max(0, int(task.get("min_rank", 1)) - 1), str(task.get("unit_id", "general"))]
+        var unit_labels := {
+            "general":"عام", "patrol":"الدوريات", "traffic":"المرور", "investigations":"التحقيقات",
+            "base_security":"أمن القاعدة", "logistics":"الإمداد", "training":"التدريب",
+            "convoy":"المواكب", "medical_center":"المركز الطبي", "triage":"الفرز الطبي", "ambulance":"الإسعاف"
+        }
+        var unit_id := str(task.get("unit_id", "general"))
+        requirement.text = "الحد الأدنى: رتبة %d • الوحدة: %s" % [
+            max(0, int(task.get("min_rank", 1)) - 1), str(unit_labels.get(unit_id, unit_id))
+        ]
         card_column.add_child(requirement)
         var task_button := Button.new()
         task_button.text = "حجز المهمة" if task_status == "open" else "إرسال تقرير الإتمام" if task_status == "claimed" else "مكتملة"
