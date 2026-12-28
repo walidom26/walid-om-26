@@ -101,7 +101,7 @@ def test_busy_participant_cannot_receive_parallel_call(monkeypatch):
                            json={"recipient_account_id": fourth_id})
     assert parallel.status_code == 200
     # The first caller cannot start another call while its previous invitation is active.
-    _, other_headers, other_id, _ = accepted_friends("busy-third")
+    _, _other_caller_headers, other_id, other_headers = accepted_friends("busy-third")
     requested = client.post("/friends/request", headers=first,
                             json={"account_id": other_id})
     assert requested.status_code == 200, requested.text
