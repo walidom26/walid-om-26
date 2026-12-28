@@ -827,7 +827,9 @@ class VehicleCustomizeIn(BaseModel):
     wheel_style: Optional[str] = Field(default=None, pattern=r"^(standard|sport|offroad|luxury|steel)$")
     plate: Optional[str] = Field(default=None, pattern=r"^[A-Z0-9-]{3,10}$")
     extras: Optional[list[str]] = None
-class VehicleUpgradeIn(BaseModel): upgrade: str = Field(pattern=r"^(engine|brakes|suspension|performance)$")
+class VehicleUpgradeIn(BaseModel):
+    upgrade: str = Field(pattern=r"^(engine|brakes|suspension|performance)$")
+    request_id: Optional[str] = Field(default=None, min_length=32, max_length=64)
 class VehicleInsuranceIn(BaseModel):
     action: str = Field(pattern=r"^(renew|claim)$")
     request_id: Optional[str] = Field(default=None, min_length=32, max_length=64)
@@ -4668,6 +4670,10 @@ def customize_owned_vehicle(vehicle_id:int,data:VehicleCustomizeIn,account:Accou
 
 @app.post("/vehicles/{vehicle_id}/upgrade")
 def upgrade_owned_vehicle(vehicle_id:int,data:VehicleUpgradeIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
+    request = begin_vehicle_action_request(db, vehicle_id, account.id, data.request_id, "upgrade",
+        {"upgrade":data.upgrade})
+    if isinstance(request, dict):
+        return request
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
     if not row.stored: raise HTTPException(409,"Store the vehicle before upgrading")
@@ -4679,7 +4685,10 @@ def upgrade_owned_vehicle(vehicle_id:int,data:VehicleUpgradeIn,account:Account=D
     if not profile or profile.bank<cost: raise HTTPException(400,"Insufficient bank balance")
     profile.bank-=cost; setattr(row,field,level+1)
     db.add(WalletTransaction(account_id=account.id,amount=-cost,kind="vehicle_upgrade",reason=f"{data.upgrade};vehicle={vehicle_id};level={level+1}"))
-    db.commit(); return {"success":True,"upgrade":data.upgrade,"level":level+1,"cost":cost,"bank":profile.bank}
+    response={"success":True,"upgrade":data.upgrade,"level":level+1,"cost":cost,"bank":profile.bank,"duplicate":False}
+    finish_vehicle_action_request(db, vehicle_id, account.id, data.request_id.strip().lower() if data.request_id else None, response)
+    db.commit()
+    return response
 
 @app.post("/vehicles/{vehicle_id}/insurance")
 def vehicle_insurance(vehicle_id:int,data:VehicleInsuranceIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
