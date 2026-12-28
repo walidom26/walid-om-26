@@ -125,7 +125,9 @@ var combat_fire_cooldown := 0.0
 var medical_poll_elapsed := 0.0
 var medical_request_pending := false
 var death_choice_panel: PanelContainer
+var death_choice_layer: CanvasLayer
 var death_choice_status: Label
+var awaiting_ems_revive := false
 var ticket_subject_input: LineEdit
 var ticket_message_input: LineEdit
 var chat_message_input: LineEdit
@@ -2643,6 +2645,14 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         "medical_state":
             if bool(payload.get("is_down", false)):
                 _show_death_choice()
+            elif awaiting_ems_revive and int(payload.get("health", 0)) > 0:
+                awaiting_ems_revive = false
+                if is_instance_valid(death_choice_layer): death_choice_layer.queue_free()
+                death_choice_layer = null
+                death_choice_panel = null
+                death_choice_status = null
+                if is_instance_valid(player): player.set_physics_process(true)
+                _set_status("تم إنعاشك بواسطة المسعف. صحتك الحالية %d%%." % int(payload.get("health", 10)))
         "medical_respawn":
             var spawn: Dictionary = payload.get("spawn", {}) if payload.get("spawn", {}) is Dictionary else {}
             if is_instance_valid(player) and spawn.size() == 3:
@@ -2650,9 +2660,11 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                 player.velocity = Vector3.ZERO
                 player.set_physics_process(true)
                 player.visible = true
-            if is_instance_valid(death_choice_panel): death_choice_panel.queue_free()
+            if is_instance_valid(death_choice_layer): death_choice_layer.queue_free()
+            death_choice_layer = null
             death_choice_panel = null
             death_choice_status = null
+            awaiting_ems_revive = false
             _set_status("عدت إلى المستشفى بصحة 1%. استعد علاجك من المستشفى.")
         "v24_fire":
             _set_status("إصابة مسجلة: ضرر %d | صحة الهدف %d | درع امتص %d" % [int(payload.get("damage", 0)), int(payload.get("target_health", 0)), int(payload.get("armor_absorbed", 0))])
@@ -5998,6 +6010,10 @@ func _show_death_choice() -> void:
     if is_instance_valid(player):
         player.velocity = Vector3.ZERO
         player.set_physics_process(false)
+    death_choice_layer = CanvasLayer.new()
+    death_choice_layer.name = "DeathChoiceLayer"
+    death_choice_layer.layer = 120
+    add_child(death_choice_layer)
     death_choice_panel = PanelContainer.new()
     death_choice_panel.name = "DeathChoicePanel"
     death_choice_panel.set_anchors_preset(Control.PRESET_CENTER)
@@ -6034,8 +6050,10 @@ func _show_death_choice() -> void:
     wait_button.text = "انتظار المسعف"
     wait_button.custom_minimum_size.y = 48
     wait_button.pressed.connect(func():
+        awaiting_ems_revive = true
+        medical_poll_elapsed = 2.5
         if is_instance_valid(death_choice_status):
-            death_choice_status.text = "تم اختيار انتظار المسعف. سيبقى جسدك في حالة إغماء."
+            death_choice_status.text = "بانتظار المسعف... ستُغلق النافذة تلقائياً عند اعتماد الإنعاش."
         wait_button.disabled = true
     )
     box.add_child(wait_button)
@@ -6053,12 +6071,12 @@ func _show_death_choice() -> void:
             if is_instance_valid(death_choice_status): death_choice_status.text = "تعذر إرسال الطلب: " + error_string(err)
     )
     box.add_child(hospital_button)
-    add_child(death_choice_panel)
+    death_choice_layer.add_child(death_choice_panel)
 
 
 func _process(delta: float) -> void:
     combat_fire_cooldown = maxf(0.0, combat_fire_cooldown - delta)
-    if not ApiClient.access_token.is_empty() and not medical_request_pending and not is_instance_valid(death_choice_panel):
+    if not ApiClient.access_token.is_empty() and not medical_request_pending and (not is_instance_valid(death_choice_panel) or awaiting_ems_revive):
         medical_poll_elapsed += delta
         if medical_poll_elapsed >= 2.5:
             medical_poll_elapsed = 0.0
