@@ -40,7 +40,7 @@ jobs:
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: gemini-3.8-flash
-          FOCUS: ${{ inputs.focus }}
+          FOCUS: ${{ github.event.inputs.focus || '' }}
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
@@ -50,7 +50,7 @@ jobs:
           set -euo pipefail
           test -n "$GEMINI_API_KEY" || { echo "::error::GEMINI_API_KEY repository secret is missing"; exit 1; }
           cat > /tmp/wise_city_agent.py <<'PY'
-          import json, os, pathlib, subprocess, sys, urllib.request, urllib.error
+          import json, os, pathlib, random, subprocess, sys, time, urllib.request, urllib.error
 
           def run(cmd, check=True):
               p = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -110,13 +110,42 @@ jobs:
               "Content-Type": "application/json",
               "x-goog-api-key": os.environ["GEMINI_API_KEY"]
           }, method="POST")
-          try:
-              with urllib.request.urlopen(req, timeout=180) as response:
-                  result = json.loads(response.read())
-          except urllib.error.HTTPError as e:
-              detail = e.read().decode("utf-8", "replace")[:1500]
-              raise RuntimeError(f"Gemini API returned HTTP {e.code}: {detail}")
-          text = result["candidates"][0]["content"]["parts"][0]["text"].strip()
+          result = None
+          retryable = {429, 500, 502, 503, 504}
+          for attempt in range(5):
+              try:
+                  with urllib.request.urlopen(req, timeout=180) as response:
+                      result = json.loads(response.read())
+                  break
+              except urllib.error.HTTPError as e:
+                  detail = e.read().decode("utf-8", "replace")[:1500]
+                  if e.code not in retryable or attempt == 4:
+                      raise RuntimeError(f"Gemini API returned non-recoverable/final HTTP {e.code}: {detail}")
+                  retry_after = e.headers.get("Retry-After")
+                  try:
+                      delay = min(60, max(1, int(retry_after))) if retry_after else min(60, 5 * (2 ** attempt))
+                  except ValueError:
+                      delay = min(60, 5 * (2 ** attempt))
+                  delay += random.uniform(0, 2)
+                  print(f"Gemini temporary HTTP {e.code}; retry {attempt + 1}/4 after {delay:.1f}s", flush=True)
+                  time.sleep(delay)
+              except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+                  if attempt == 4:
+                      raise RuntimeError(f"Gemini network request failed after 5 attempts: {e}")
+                  delay = min(60, 5 * (2 ** attempt)) + random.uniform(0, 2)
+                  print(f"Gemini transient network error; retry {attempt + 1}/4 after {delay:.1f}s: {e}", flush=True)
+                  time.sleep(delay)
+          if result is None:
+              raise RuntimeError("Gemini returned no response after retries.")
+          candidates = result.get("candidates") or []
+          if not candidates:
+              feedback = result.get("promptFeedback", {})
+              raise RuntimeError(f"Gemini returned no candidate. Feedback: {json.dumps(feedback)[:1200]}")
+          parts = candidates[0].get("content", {}).get("parts", [])
+          text_parts = [part.get("text", "") for part in parts if isinstance(part, dict)]
+          text = "\\n".join(text_parts).strip()
+          if not text:
+              raise RuntimeError("Gemini response contained no text; refusing to create a patch.")
           if text == "NO_SAFE_PATCH":
               print("Gemini found no safe, testable patch in the provided source snapshot.")
               pathlib.Path("/tmp/wise-city-no-patch").touch()
