@@ -293,3 +293,39 @@ def test_treasury_writes_lock_current_membership_and_rank_on_postgresql():
                      "v79_reject_treasury_request", "v79_cancel_treasury_request"]:
         start = source.index("def " + endpoint)
         assert "member(db, account.id, lock=True)" in source[start:start + 700]
+
+
+def test_treasury_approval_rejects_requester_moved_to_another_server():
+    gang_id, _, leader_headers, member_id, member_headers = setup_gang()
+    request = client.post("/v79/gangs/treasury/requests", headers=member_headers,
+        json={"amount": 40000, "reason": "شراء معدات اتصال للمقر"})
+    assert request.status_code == 200, request.text
+    request_id = request.json()["request_id"]
+
+    # A requester cannot receive gang funds after their account leaves the
+    # gang owner's server, even if the historical request remains pending.
+    with SessionLocal() as db:
+        account = db.get(__import__("app.main", fromlist=["Account"]).Account, member_id)
+        account.server_id = "server-2"
+        db.commit()
+
+    denied = client.post("/v79/gangs/treasury/approve", headers=leader_headers,
+        json={"request_id": request_id})
+    assert denied.status_code == 409, denied.text
+    with SessionLocal() as db:
+        treasury = db.execute(text(
+            "SELECT cash FROM v73_gang_economy WHERE gang_id=:g"
+        ), {"g": gang_id}).scalar_one()
+        personal = db.execute(text(
+            "SELECT cash FROM profiles WHERE account_id=:a"
+        ), {"a": member_id}).scalar_one()
+        state = db.execute(text(
+            "SELECT status FROM v79_gang_treasury_requests WHERE id=:id"
+        ), {"id": request_id}).scalar_one()
+        wallet_rows = db.execute(text(
+            "SELECT COUNT(*) FROM wallet_transactions WHERE account_id=:a"
+        ), {"a": member_id}).scalar_one()
+    assert int(treasury) == 250000
+    assert int(personal) == 0
+    assert int(wallet_rows) == 0
+    assert state == "pending"
