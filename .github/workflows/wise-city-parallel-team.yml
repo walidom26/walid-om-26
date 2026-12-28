@@ -99,7 +99,7 @@ jobs:
               chunks.append(chunk); total += len(chunk)
           if not chunks:
               pathlib.Path("/tmp/no-patch").touch()
-              pathlib.Path(os.environ["GITHUB_OUTPUT"]).write_text("created=false\\n", encoding="utf-8")
+              pathlib.Path(os.environ["GITHUB_OUTPUT"]).write_text("created=false\n", encoding="utf-8")
               print("No source files in this specialist's assigned scope; safely skipping.")
               sys.exit(0)
 
@@ -139,7 +139,7 @@ jobs:
           parts = candidates[0].get("content",{}).get("parts",[])
           answer = "\n".join(p.get("text","") for p in parts if isinstance(p,dict)).strip()
           if answer == "NO_SAFE_PATCH":
-              pathlib.Path("/tmp/no-patch").touch(); pathlib.Path(os.environ["GITHUB_OUTPUT"]).write_text("created=false\\n", encoding="utf-8"); sys.exit(0)
+              pathlib.Path("/tmp/no-patch").touch(); pathlib.Path(os.environ["GITHUB_OUTPUT"]).write_text("created=false\n", encoding="utf-8"); sys.exit(0)
           if not answer: raise RuntimeError("Empty specialist response.")
           if answer.startswith("```"):
               answer = answer.split("\n",1)[1]
@@ -153,9 +153,9 @@ jobs:
           if invalid: raise RuntimeError("Out-of-scope files generated: "+", ".join(invalid))
           if not changed:
               pathlib.Path("/tmp/no-patch").touch()
-              pathlib.Path(os.environ["GITHUB_OUTPUT"]).write_text("created=false\\n", encoding="utf-8")
+              pathlib.Path(os.environ["GITHUB_OUTPUT"]).write_text("created=false\n", encoding="utf-8")
           else:
-              pathlib.Path(os.environ["GITHUB_OUTPUT"]).write_text("created=true\\n", encoding="utf-8")
+              pathlib.Path(os.environ["GITHUB_OUTPUT"]).write_text("created=true\n", encoding="utf-8")
           print("Specialist changed: "+", ".join(changed))
           PY
           python /tmp/specialist.py
