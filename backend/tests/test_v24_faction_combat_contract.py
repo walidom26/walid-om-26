@@ -186,3 +186,22 @@ def test_mobile_combat_reload_control_uses_server_endpoint_and_reports_result():
     assert 'V24Service.combat_reload()' in main_script
     assert '"v24_reload":' in main_script
     assert '"/v24/combat/reload"' in service_script
+
+def test_mobile_armor_controls_use_authoritative_inventory_endpoints():
+    main_script = (Path(__file__).resolve().parents[2] / "scripts" / "main.gd").read_text(encoding="utf-8")
+    service_script = (Path(__file__).resolve().parents[2] / "scripts" / "systems" / "v24_service.gd").read_text(encoding="utf-8")
+    assert '"armor_light"' in main_script and '"armor_medium"' in main_script
+    assert '"armor_status"' in main_script and '"armor_unequip"' in main_script
+    assert 'V24Service.combat_equip_armor(item_id)' in main_script
+    assert 'V24Service.combat_armor_status()' in main_script
+    assert 'V24Service.combat_unequip_armor()' in main_script
+    assert '"/v24/combat/armor/equip"' in service_script
+    assert '"/v24/combat/armor"' in service_script
+
+
+def test_armor_ui_displays_server_owned_protection_durability_and_source():
+    main_script = (Path(__file__).resolve().parents[2] / "scripts" / "main.gd").read_text(encoding="utf-8")
+    assert 'armor_state.get("protection_percent", 0)' in main_script
+    assert 'armor_state.get("durability", 0)' in main_script
+    assert 'armor_state.get("source_kind", "")' in main_script
+    assert 'payload.get("returned_to_inventory", false)' in main_script
