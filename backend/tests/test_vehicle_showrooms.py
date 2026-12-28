@@ -86,12 +86,24 @@ def test_public_catalog_has_balanced_prices_and_physical_specifications():
     )["price"]
 
 
-def test_showroom_inventory_is_sorted_from_lowest_to_highest_price():
+def test_showroom_inventory_is_grouped_by_class_and_sorted_by_price():
     response = client.get("/vehicles/showrooms")
     assert response.status_code == 200, response.text
+    category_order = {
+        "economy": 0, "family": 1, "taxi": 2, "suv": 3, "offroad": 4,
+        "pickup": 5, "electric": 6, "luxury": 7, "motorcycle": 8,
+        "sports": 9, "legendary": 10, "delivery": 11, "bus": 12, "truck": 13,
+    }
     for showroom in response.json():
-        prices = [vehicle["price"] for vehicle in showroom["vehicles"]]
-        assert prices == sorted(prices), showroom["id"]
+        vehicles = showroom["vehicles"]
+        categories = [vehicle["category"] for vehicle in vehicles]
+        expected_categories = sorted(categories, key=lambda category: category_order[category])
+        assert categories == expected_categories, showroom["id"]
+        by_category = {}
+        for vehicle in vehicles:
+            by_category.setdefault(vehicle["category"], []).append(vehicle["price"])
+        for category, prices in by_category.items():
+            assert prices == sorted(prices), (showroom["id"], category)
 
 
 def test_police_special_vehicles_are_confined_by_rank_and_traffic_unit():
