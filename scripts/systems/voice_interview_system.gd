@@ -100,7 +100,7 @@ func set_phone_call_microphone(enabled: bool) -> void:
     else:
         if _phone_audio_track.has_method("mute"):
             _phone_audio_track.call("mute")
-        if not microphone_enabled and not radio_microphone_enabled:
+        if not microphone_enabled and not radio_microphone_enabled and not phone_call_microphone_enabled:
             _set_speaking(false)
         _refresh_microphone_capture()
     phone_call_state_changed.emit("talking" if enabled else "connected",
@@ -298,7 +298,7 @@ func _process(delta: float) -> void:
             }).to_utf8_buffer()
             var local_participant: Object = _room.call("get_local_participant")
             local_participant.call("publish_data", position_packet, false, PackedStringArray(), "voice_position")
-    if (microphone_enabled or radio_microphone_enabled) and is_instance_valid(_mic_capture):
+    if (microphone_enabled or radio_microphone_enabled or phone_call_microphone_enabled) and is_instance_valid(_mic_capture):
         var stereo: PackedVector2Array = _mic_capture.get_buffer(FRAME_SAMPLES)
         for sample in stereo:
             _mic_queue.append((sample.x + sample.y) * 0.5)
@@ -463,7 +463,7 @@ func _on_phone_room_disconnected(room: Object) -> void:
     _cleanup_remote_audio("phone")
     if _phone_audio_track != null and _phone_audio_track.has_method("mute"):
         _phone_audio_track.call("mute")
-    if not microphone_enabled and not radio_microphone_enabled:
+    if not microphone_enabled and not radio_microphone_enabled and not phone_call_microphone_enabled:
         _set_speaking(false)
     _refresh_microphone_capture()
     phone_call_state_changed.emit("disconnected", "انقطع اتصال صوت المكالمة.")
