@@ -79,6 +79,11 @@ assert "ArmyArmoryFrontLeft" in ARMY_HQ and "ArmyArmoryFrontRight" in ARMY_HQ
 assert 'offset+Vector3(10,0.08,-3.2),"مستودع المعدات","armory"' in ARMY_HQ
 assert 'offset+Vector3(10,FLOOR_HEIGHT+0.08,7.0),"مستودع المعدات","armory"' not in ARMY_HQ
 
+# Police armory is a collision-backed ground-floor room with a clear framed entrance.
+assert "PoliceArmoryBackWall" in POLICE_HQ
+assert "PoliceArmoryFrontLeft" in POLICE_HQ and "PoliceArmoryFrontRight" in POLICE_HQ
+assert 'offset + Vector3(-10.5, 0.05, 4.8), "استلام الذخيرة والتجهيزات", "armory"' in POLICE_HQ
+
 # Police armory remains on ground floor; Guard armory is now a protected ground-floor room.
 assert '"armory", "weapon_shop"' in POLICE_HQ
 assert 'GuardArmoryRearWall' in GUARD_HQ
