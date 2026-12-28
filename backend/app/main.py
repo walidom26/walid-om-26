@@ -7087,3 +7087,12 @@ register_v84_property_gang_facilities(app, engine, current_account, db_dep)
 # V85 revocable HQ sessions and access audit.
 from app.v85_gang_hq_sessions import register_v85_gang_hq_sessions
 register_v85_gang_hq_sessions(app, engine, current_account, db_dep)
+
+
+# V86: accepted-friend private phone call signaling and per-call LiveKit rooms.
+from app.v86_phone_calls import register_v86_phone_calls
+register_v86_phone_calls(
+    app, engine, current_account, db_dep, friend_is_accepted,
+    friend_is_blocked, live_world, livekit_access_token,
+    configured_livekit_public_url,
+)
