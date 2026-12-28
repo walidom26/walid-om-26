@@ -4763,7 +4763,7 @@ def create_used_vehicle_listing(data:UsedVehicleListingIn,account:Account=Depend
     impound=db.scalar(select(VehicleImpound).where(VehicleImpound.vehicle_id==vehicle.id,VehicleImpound.released==False))
     auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(vehicle.id),AuctionListing.status=="open"))
     pending=db.scalar(select(VehicleSaleOffer).where(VehicleSaleOffer.vehicle_id==vehicle.id,VehicleSaleOffer.status=="pending",VehicleSaleOffer.expires_at>now))
-    active=db.scalar(select(UsedVehicleListing).where(UsedVehicleListing.vehicle_id==vehicle.id,UsedVehicleListing.status=="open",UsedVehicleListing.expires_at>now).with_for_update())
+    active=db.scalar(select(UsedVehicleListing).where(UsedVehicleListing.vehicle_id==vehicle.id,UsedVehicleListing.status=="open",UsedVehicleListing.expires_at>now))
     if impound or auction or pending:
         raise HTTPException(409,"Vehicle is impounded, auction-listed or has a pending private sale")
     if active:
