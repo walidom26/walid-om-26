@@ -902,7 +902,7 @@ for wardrobe_id, binding in wardrobe_bindings.items():
     require(binding["visual_type"] in {"mesh", "material_variant"},
             f"wardrobe visual type is explicit for {wardrobe_id}")
     if binding["visual_type"] == "material_variant":
-        require(wardrobe_catalog[wardrobe_id][3] in {"urban", "premium", "legendary", "elite"},
+        require(wardrobe_catalog[wardrobe_id][3] in {"urban", "premium", "special", "legendary", "elite"},
                 f"material variants are clearly tiered paid color/material variants: {wardrobe_id}")
         if wardrobe_catalog[wardrobe_id][3] in {"legendary", "elite"}:
             require(wardrobe_id in wardrobe_gold_catalog,
