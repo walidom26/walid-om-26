@@ -90,12 +90,14 @@ def register_v86_phone_calls(app, engine, current_account, db_dep,
     def participant(row, account_id: int) -> bool:
         return int(account_id) in (int(row["caller_id"]), int(row["recipient_id"]))
 
-    def serialize(row, account_id: int) -> dict:
+    def serialize(row, account_id: int, peer_display_name: str = "") -> dict:
+        peer_id = int(row["recipient_id"] if int(row["caller_id"]) == int(account_id)
+                      else row["caller_id"])
         return {
             "call_id": int(row["id"]),
             "direction": "outgoing" if int(row["caller_id"]) == int(account_id) else "incoming",
-            "peer_account_id": int(row["recipient_id"] if int(row["caller_id"]) == int(account_id)
-                                    else row["caller_id"]),
+            "peer_account_id": peer_id,
+            "peer_display_name": str(row.get("peer_display_name") or peer_display_name or f"Player {peer_id}"),
             "status": str(row["status"]),
             "created_at": int(row["created_at"]),
             "expires_at": int(row["expires_at"]),
@@ -117,7 +119,8 @@ def register_v86_phone_calls(app, engine, current_account, db_dep,
                        {"key": f"wise_city_phone_call:{account.server_id}:{low_id}:{high_id}"})
             db.execute(text("SELECT id FROM accounts WHERE id IN (:a,:b) ORDER BY id FOR UPDATE"),
                        {"a": low_id, "b": high_id}).all()
-        peer = db.execute(text("SELECT id,server_id FROM accounts WHERE id=:id"),
+        peer = db.execute(text("""SELECT a.id,a.server_id,p.display_name
+            FROM accounts a LEFT JOIN profiles p ON p.account_id=a.id WHERE a.id=:id"""),
                           {"id": data.recipient_account_id}).mappings().first()
         if not peer or str(peer["server_id"]) != str(account.server_id):
             raise HTTPException(404, "Friend is not on this character server")
@@ -163,16 +166,19 @@ def register_v86_phone_calls(app, engine, current_account, db_dep,
             "caller_account_id": int(account.id),
             "expires_at": int(row["expires_at"]),
         })
-        return {"success": True, **serialize(row, account.id)}
+        return {"success": True, **serialize(row, account.id, str(peer["display_name"] or ""))}
 
     @app.get("/v86/phone-calls")
     def v86_phone_calls(account=Depends(current_account), db=Depends(db_dep)):
         now = int(time.time())
         expire_pending(db, account.id, now)
-        rows = db.execute(text("""SELECT * FROM v86_phone_calls
-            WHERE (caller_id=:account OR recipient_id=:account)
-              AND created_at>=:since
-            ORDER BY id DESC LIMIT 50"""),
+        rows = db.execute(text("""SELECT c.*,p.display_name AS peer_display_name
+            FROM v86_phone_calls c
+            LEFT JOIN profiles p ON p.account_id=CASE
+                WHEN c.caller_id=:account THEN c.recipient_id ELSE c.caller_id END
+            WHERE (c.caller_id=:account OR c.recipient_id=:account)
+              AND c.created_at>=:since
+            ORDER BY c.id DESC LIMIT 50"""),
             {"account": account.id, "since": now - 7 * 86400}).mappings().all()
         db.commit()
         return {"calls": [serialize(row, account.id) for row in rows]}
