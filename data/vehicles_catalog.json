@@ -259,7 +259,8 @@
       "zero_to_100_s": 12.5,
       "drivetrain": "FWD",
       "powertrain": "1.2L بنزين",
-      "fuel_consumption_l_100km": 5.2
+      "fuel_consumption_l_100km": 5.2,
+      "available_to_players": true
     },
     {
       "id": "compact_sedan",
@@ -273,7 +274,8 @@
       "zero_to_100_s": 10.8,
       "drivetrain": "FWD",
       "powertrain": "1.6L بنزين",
-      "fuel_consumption_l_100km": 6.8
+      "fuel_consumption_l_100km": 6.8,
+      "available_to_players": true
     },
     {
       "id": "family_sedan",
@@ -287,7 +289,8 @@
       "zero_to_100_s": 10.2,
       "drivetrain": "FWD",
       "powertrain": "2.0L بنزين",
-      "fuel_consumption_l_100km": 7.4
+      "fuel_consumption_l_100km": 7.4,
+      "available_to_players": true
     },
     {
       "id": "taxi_minivan",
@@ -336,7 +339,8 @@
       "zero_to_100_s": 7.8,
       "drivetrain": "AWD",
       "powertrain": "3.0L V6",
-      "fuel_consumption_l_100km": 10.4
+      "fuel_consumption_l_100km": 10.4,
+      "available_to_players": true
     },
     {
       "id": "compact_crossover",
@@ -350,7 +354,8 @@
       "drivetrain": "AWD",
       "powertrain": "1.8L Turbo",
       "fuel_consumption_l_100km": 7.4,
-      "faction": null
+      "faction": null,
+      "available_to_players": true
     },
     {
       "id": "offroad_4x4",
@@ -364,7 +369,8 @@
       "zero_to_100_s": 9.5,
       "drivetrain": "4WD",
       "powertrain": "2.8L ديزل تيربو",
-      "fuel_consumption_l_100km": 12.6
+      "fuel_consumption_l_100km": 12.6,
+      "available_to_players": true
     },
     {
       "id": "pickup",
@@ -378,7 +384,8 @@
       "zero_to_100_s": 8.8,
       "drivetrain": "4WD",
       "powertrain": "3.0L ديزل",
-      "fuel_consumption_l_100km": 10.2
+      "fuel_consumption_l_100km": 10.2,
+      "available_to_players": true
     },
     {
       "id": "electric_sedan",
@@ -393,7 +400,8 @@
       "drivetrain": "RWD",
       "powertrain": "محرك كهربائي مزدوج",
       "energy_consumption_kwh_100km": 18.5,
-      "range_km": 430
+      "range_km": 430,
+      "available_to_players": true
     },
     {
       "id": "luxury_sedan",
@@ -407,7 +415,8 @@
       "zero_to_100_s": 5.6,
       "drivetrain": "RWD",
       "powertrain": "3.0L V6 تيربو",
-      "fuel_consumption_l_100km": 11.2
+      "fuel_consumption_l_100km": 11.2,
+      "available_to_players": true
     },
     {
       "id": "luxury_limousine",
@@ -421,7 +430,8 @@
       "zero_to_100_s": 6.2,
       "drivetrain": "RWD",
       "powertrain": "4.0L V8",
-      "fuel_consumption_l_100km": 14.8
+      "fuel_consumption_l_100km": 14.8,
+      "available_to_players": true
     },
     {
       "id": "scooter_motorcycle",
@@ -435,7 +445,8 @@
       "zero_to_100_s": 12,
       "drivetrain": "Chain drive",
       "powertrain": "125cc",
-      "fuel_consumption_l_100km": 2.4
+      "fuel_consumption_l_100km": 2.4,
+      "available_to_players": true
     },
     {
       "id": "moped_motorcycle",
@@ -449,7 +460,8 @@
       "zero_to_100_s": 15,
       "drivetrain": "Chain drive",
       "powertrain": "50cc",
-      "fuel_consumption_l_100km": 2
+      "fuel_consumption_l_100km": 2,
+      "available_to_players": true
     },
     {
       "id": "sport_motorcycle",
@@ -463,7 +475,8 @@
       "zero_to_100_s": 4.1,
       "drivetrain": "Chain drive",
       "powertrain": "600cc",
-      "fuel_consumption_l_100km": 5.8
+      "fuel_consumption_l_100km": 5.8,
+      "available_to_players": true
     },
     {
       "id": "chopper_motorcycle",
@@ -477,7 +490,8 @@
       "zero_to_100_s": 6.8,
       "drivetrain": "Chain drive",
       "powertrain": "900cc V-Twin",
-      "fuel_consumption_l_100km": 6.2
+      "fuel_consumption_l_100km": 6.2,
+      "available_to_players": true
     },
     {
       "id": "enduro_motorcycle",
@@ -491,7 +505,8 @@
       "zero_to_100_s": 5.2,
       "drivetrain": "Chain drive",
       "powertrain": "450cc",
-      "fuel_consumption_l_100km": 4.8
+      "fuel_consumption_l_100km": 4.8,
+      "available_to_players": true
     },
     {
       "id": "sport_coupe",
@@ -505,7 +520,8 @@
       "zero_to_100_s": 5.8,
       "drivetrain": "RWD",
       "powertrain": "3.0L V6 تيربو",
-      "fuel_consumption_l_100km": 10.8
+      "fuel_consumption_l_100km": 10.8,
+      "available_to_players": true
     },
     {
       "id": "pocket_rocket_hatch",
@@ -519,7 +535,8 @@
       "drivetrain": "FWD",
       "powertrain": "2.0L Turbo",
       "fuel_consumption_l_100km": 7.9,
-      "faction": null
+      "faction": null,
+      "available_to_players": true
     },
     {
       "id": "grand_tourer",
@@ -533,7 +550,8 @@
       "zero_to_100_s": 4.2,
       "drivetrain": "RWD",
       "powertrain": "4.0L V8 تيربو",
-      "fuel_consumption_l_100km": 12.5
+      "fuel_consumption_l_100km": 12.5,
+      "available_to_players": true
     },
     {
       "id": "muscle_coupe",
@@ -547,7 +565,8 @@
       "drivetrain": "RWD",
       "powertrain": "5.0L V8",
       "fuel_consumption_l_100km": 14.5,
-      "faction": null
+      "faction": null,
+      "available_to_players": true
     },
     {
       "id": "drag_coupe",
@@ -561,7 +580,8 @@
       "zero_to_100_s": 3.1,
       "drivetrain": "RWD",
       "powertrain": "6.2L V8 سوبرتشارج",
-      "fuel_consumption_l_100km": 19.5
+      "fuel_consumption_l_100km": 19.5,
+      "available_to_players": true
     },
     {
       "id": "track_day_coupe",
@@ -575,7 +595,8 @@
       "zero_to_100_s": 3.4,
       "drivetrain": "RWD",
       "powertrain": "4.0L Flat-6",
-      "fuel_consumption_l_100km": 16.8
+      "fuel_consumption_l_100km": 16.8,
+      "available_to_players": true
     },
     {
       "id": "rear_engine_sports_coupe",
@@ -589,7 +610,8 @@
       "zero_to_100_s": 3,
       "drivetrain": "RWD",
       "powertrain": "3.8L Flat-6 تيربو",
-      "fuel_consumption_l_100km": 14.5
+      "fuel_consumption_l_100km": 14.5,
+      "available_to_players": true
     },
     {
       "id": "hypercar",
@@ -603,7 +625,8 @@
       "zero_to_100_s": 2.5,
       "drivetrain": "AWD",
       "powertrain": "6.5L V12 هايبرد",
-      "fuel_consumption_l_100km": 22
+      "fuel_consumption_l_100km": 22,
+      "available_to_players": true
     },
     {
       "id": "spectral_gt_rs",
@@ -620,7 +643,8 @@
       "fuel_consumption_l_100km": 21,
       "gold_price": 2500,
       "gold_only": true,
-      "tier_ar": "أندر الأسطورية"
+      "tier_ar": "أندر الأسطورية",
+      "available_to_players": true
     },
     {
       "id": "delivery_van",
