@@ -128,7 +128,7 @@ func open_dealership(dealer_id: String) -> void:
         "motorcycle_dealership": "motorcycles",
         "sports_dealership": "sports",
         "legendary_dealership": "legendary",
-        "commercial_dealership": "elite_royal"
+        "elite_royal_dealership": "elite_royal"
     }
     dealer_id = str(venue_to_dealer.get(dealer_id, dealer_id))
     var valid_ids := ["regular", "luxury", "motorcycles", "sports", "legendary", "elite_royal"]
