@@ -1093,6 +1093,9 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
         global_access_token = global_access_token
         selected_server_id = str(payload.get("server_id", selected_server_id))
         _save_config()
+        _faction_payroll_active = false
+        _faction_payroll_request_pending = false
+        fetch_faction_membership()
     if success and _pending_operation == "progression":
         var progression_stats: Dictionary = payload.get("statistics", {})
         _last_progression_distance_km = int(progression_stats.get("distance_km", 0))
