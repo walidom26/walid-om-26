@@ -46,6 +46,16 @@ static func build(root: Node3D, offset: Vector3) -> Array[Dictionary]:
 		_add_label(root, offset + Vector3(x, 0.10, -11.0), "P-%02d" % (slot + 1), 16, Color(0.74, 0.86, 0.96))
 		if slot < 3:
 			_add_parked_unit(root, offset + Vector3(x, 0.08, -6.0), slot)
+	# Ground-floor police armory: enclosed staff room with collision-backed partitions.
+	_part(root, "PoliceArmoryBackWall", offset + Vector3(-10.5, 1.9, 0.35), Vector3(8.2, 3.8, 0.24), Color(0.075, 0.19, 0.27), true, 0.35)
+	_part(root, "PoliceArmoryLeftWall", offset + Vector3(-14.5, 1.9, 4.35), Vector3(0.24, 3.8, 8.0), Color(0.075, 0.19, 0.27), true, 0.35)
+	_part(root, "PoliceArmoryRightWall", offset + Vector3(-6.5, 1.9, 4.35), Vector3(0.24, 3.8, 8.0), Color(0.075, 0.19, 0.27), true, 0.35)
+	_part(root, "PoliceArmoryFrontLeft", offset + Vector3(-13.4, 1.9, 8.35), Vector3(2.2, 3.8, 0.24), Color(0.075, 0.19, 0.27), true, 0.35)
+	_part(root, "PoliceArmoryFrontRight", offset + Vector3(-7.6, 1.9, 8.35), Vector3(2.2, 3.8, 0.24), Color(0.075, 0.19, 0.27), true, 0.35)
+	_part(root, "PoliceArmoryDoorHeader", offset + Vector3(-10.5, 3.55, 8.35), Vector3(3.4, 0.28, 0.3), Color(0.82, 0.68, 0.36), false, 0.65)
+	_part(root, "PoliceArmoryDoorFrameLeft", offset + Vector3(-12.25, 1.9, 8.35), Vector3(0.16, 3.8, 0.3), Color(0.82, 0.68, 0.36), false, 0.65)
+	_part(root, "PoliceArmoryDoorFrameRight", offset + Vector3(-8.75, 1.9, 8.35), Vector3(0.16, 3.8, 0.3), Color(0.82, 0.68, 0.36), false, 0.65)
+	_add_label(root, offset + Vector3(-10.5, 3.2, 8.0), "مستودع الشرطة | دخول مصرح", 18, Color(0.86, 0.90, 0.93))
 	_furniture_table(root, offset + Vector3(-11.0, 0.0, 1.5), Color(0.18, 0.25, 0.30))
 	_add_label(root, offset + Vector3(-10.0, 2.35, 3.4), "تجهيزات وخزائن الشرطة", 21, Color(0.86, 0.90, 0.93))
 	_furniture_table(root, offset + Vector3(0.0, 0.0, -8.6), Color(0.24, 0.28, 0.31))
