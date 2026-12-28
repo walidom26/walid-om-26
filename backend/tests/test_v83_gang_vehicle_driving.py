@@ -838,3 +838,18 @@ def test_private_vehicle_sale_rechecks_impound_before_transfer_and_is_retry_safe
         assert int(seller_wallet.bank)==1200 and int(buyer_wallet.bank)==10000
         assert db.execute(text("SELECT status FROM vehicle_sale_offers WHERE id=:id"),
             {"id":offer_id}).scalar_one()=="pending"
+
+
+def test_private_and_public_vehicle_sales_reject_stale_active_lease_credentials():
+    seller_id,seller,buyer_id,buyer,vehicle_id=setup_market_vehicle()
+    with SessionLocal() as db:
+        vehicle=db.get(OwnedVehicle,vehicle_id)
+        vehicle.lease_token="a"*48
+        vehicle.lease_until=int(time.time())+60
+        db.commit()
+    public=client.post("/vehicles/market-listings",headers=seller,json={
+        "vehicle_id":vehicle_id,"price":2500,"duration_hours":24})
+    assert public.status_code==409
+    private=client.post(f"/vehicles/{vehicle_id}/sale-offers",headers=seller,
+        json={"buyer_account_id":buyer_id,"price":2500})
+    assert private.status_code==409
