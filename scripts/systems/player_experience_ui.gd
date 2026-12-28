@@ -1063,10 +1063,23 @@ func _open_phone_app(app: String) -> void:
                 if e != OK: _message("تعذر تحميل الرسائل: " + str(e))
             )
         "calls":
+            var peer_id := _field("رقم حساب الصديق المقبول")
+            peer_id.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
+            _button("إرسال طلب مكالمة خاصة", func():
+                if not peer_id.text.is_valid_int() or int(peer_id.text) <= 0:
+                    _message("أدخل رقم حساب صحيحاً.")
+                    return
+                var e := ApiClient.create_v86_phone_call(int(peer_id.text))
+                _message("تعذر بدء المكالمة: " + str(e) if e != OK else "أُرسل طلب الاتصال إلى صديقك. مدة الرنين 45 ثانية.")
+            , true)
+            _button("تحديث المكالمات الواردة والصادرة", func():
+                var e := ApiClient.fetch_v86_phone_calls()
+                if e != OK: _message("تعذر تحميل سجل المكالمات: " + str(e))
+            )
             _button("طلب خدمة طوارئ — يرسل موقعك الحالي", func():
                 var e := ApiClient.create_dispatch_call("police", "طلب مساعدة من الهاتف", get_tree().get_first_node_in_group("player").global_position if get_tree().get_first_node_in_group("player") else Vector3.ZERO)
                 _message("تعذر إرسال البلاغ: " + str(e) if e != OK else "تم إرسال نداء الطوارئ إلى غرفة العمليات.")
-            , true)
+            )
         "emergency":
             _message("مركز الطوارئ الموحد: موقعك يؤخذ من آخر موضع محفوظ على الخادم، ولا يقبل الهاتف إحداثيات مزيفة.")
             var emergency_note := _field("وصف الحالة ومعلومات تساعد فرق الاستجابة")
@@ -1597,8 +1610,12 @@ func _render_friend_list(payload: Dictionary) -> void:
         )
         actions.add_child(message_button)
         var call_button := Button.new()
-        call_button.text = "☎ اتصال قريباً"
-        call_button.disabled = true
+        call_button.text = "☎ اتصال"
+        call_button.disabled = not is_online
+        call_button.pressed.connect(func():
+            var call_error := ApiClient.create_v86_phone_call(int(row.get("account_id", 0)))
+            _message("تعذر بدء المكالمة: " + str(call_error) if call_error != OK else "أُرسل طلب الاتصال إلى " + str(row.get("display_name", "صديق")) + ".")
+        )
         actions.add_child(call_button)
         var remove_button := Button.new()
         remove_button.text = "إزالة"
@@ -1622,6 +1639,59 @@ func _render_friend_list(payload: Dictionary) -> void:
     _button("تحديث القائمة", func(): ApiClient.fetch_friends(), true)
     _button("عرض المحظورين", func(): ApiClient.fetch_blocked_friends())
     _button("العودة إلى الهاتف", func(): _open_phone_app("contacts"))
+
+
+func _render_v86_phone_calls(payload: Dictionary) -> void:
+    _clear()
+    _phone_header("مكالمات الأصدقاء", "طلبات الاتصال الخاصة • إشارات موثوقة من خادم الشخصية")
+    var calls: Array = payload.get("calls", [])
+    if calls.is_empty():
+        var empty := Label.new()
+        empty.text = "لا توجد مكالمات حديثة أو طلبات واردة."
+        empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+        empty.add_theme_color_override("font_color", MUTED)
+        _body.add_child(empty)
+    for raw in calls:
+        if not raw is Dictionary: continue
+        var call: Dictionary = raw
+        var card := PanelContainer.new()
+        card.add_theme_stylebox_override("panel", _phone_panel_style(GOLD if str(call.get("direction", "")) == "incoming" else TEAL))
+        _body.add_child(card)
+        var stack := VBoxContainer.new()
+        card.add_child(stack)
+        var label := Label.new()
+        var direction := "واردة" if str(call.get("direction", "")) == "incoming" else "صادرة"
+        label.text = "مكالمة %s من/إلى الحساب #%d • الحالة: %s" % [direction, int(call.get("peer_account_id", 0)), str(call.get("status", ""))]
+        label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+        label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+        stack.add_child(label)
+        var actions := HBoxContainer.new()
+        actions.layout_direction = Control.LAYOUT_DIRECTION_RTL
+        stack.add_child(actions)
+        var call_id := int(call.get("call_id", 0))
+        var status := str(call.get("status", ""))
+        if status == "ringing" and direction == "واردة":
+            var accept := Button.new()
+            accept.text = "قبول"
+            accept.pressed.connect(func(): ApiClient.decide_v86_phone_call(call_id, "accept"))
+            actions.add_child(accept)
+            var decline := Button.new()
+            decline.text = "رفض"
+            decline.pressed.connect(func(): ApiClient.decide_v86_phone_call(call_id, "decline"))
+            actions.add_child(decline)
+        elif status in ["ringing", "accepted"]:
+            var end_button := Button.new()
+            end_button.text = "إنهاء"
+            end_button.pressed.connect(func(): ApiClient.end_v86_phone_call(call_id))
+            actions.add_child(end_button)
+        if status == "accepted":
+            var audio_note := Label.new()
+            audio_note.text = "تم قبول الإشارة؛ ربط صوت Android المباشر ما زال مطلوباً."
+            audio_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+            audio_note.add_theme_color_override("font_color", GOLD)
+            stack.add_child(audio_note)
+    _button("تحديث المكالمات", func(): ApiClient.fetch_v86_phone_calls(), true)
+    _button("العودة إلى الهاتف", func(): _show_phone())
 
 
 func _render_blocked_friend_list(payload: Variant) -> void:
@@ -1854,6 +1924,16 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
         "friend_unblock":
             _message("تم إلغاء الحظر.")
             ApiClient.fetch_blocked_friends()
+        "v86_phone_call_create":
+            _message("تم إرسال طلب المكالمة. ينتظر قبول الصديق.")
+            ApiClient.fetch_v86_phone_calls()
+        "v86_phone_calls":
+            _render_v86_phone_calls(payload)
+        "v86_phone_call_decision", "v86_phone_call_end":
+            _message("تم تحديث حالة المكالمة.")
+            ApiClient.fetch_v86_phone_calls()
+        "v86_phone_call_audio_token":
+            _message("تم إصدار صلاحية غرفة الصوت الخاصة. لم يكتمل بعد ربط جلسة الصوت داخل عميل Android.")
         "register", "login":
             _message("تم التحقق من الحساب. جارٍ تحميل قائمة الخوادم…")
             _awaiting_server_selection = true
