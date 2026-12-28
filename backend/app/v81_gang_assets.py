@@ -548,8 +548,25 @@ def register_v81_gang_assets(app, engine, current_account, db_dep, write_db_dep=
 
     @app.post("/v81/gangs/fleet/withdraw")
     def v81_fleet_withdraw(data: FleetWithdrawIn, account=Depends(current_account), db=Depends(write_db_dep)):
-        gang = gang_for(db, account.id, account.server_id, lock=True)
-        request = begin_asset_request(db, gang["gang_id"], account.id, data.request_id, "fleet_withdraw",
+        # A contributed vehicle remains the contributor's legal property.
+        # Let its owner reclaim it after leaving the gang, while requiring the
+        # vehicle owner and gang owner to remain on the same game server.
+        fleet_owner = one(db, """SELECT f.gang_id,f.contributor_id,v.owner_account_id
+            FROM v81_gang_fleet f
+            JOIN owned_vehicles v ON v.id=f.vehicle_id
+            JOIN accounts vehicle_owner ON vehicle_owner.id=v.owner_account_id
+            JOIN v24_gangs g ON g.id=f.gang_id
+            JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
+            WHERE f.vehicle_id=:vehicle AND f.contributor_id=:actor
+              AND v.owner_account_id=:actor
+              AND vehicle_owner.server_id=:server
+              AND gang_owner.server_id=:server""" +
+            (" FOR UPDATE OF f,v,g" if db.get_bind().dialect.name == "postgresql" else ""),
+            vehicle=data.vehicle_id, actor=account.id, server=account.server_id)
+        if not fleet_owner:
+            raise HTTPException(404, "Your contributed fleet vehicle was not found on this server")
+        gang_id = int(fleet_owner["gang_id"])
+        request = begin_asset_request(db, gang_id, account.id, data.request_id, "fleet_withdraw",
             {"vehicle_id":data.vehicle_id,"reason":data.reason.strip()})
         if isinstance(request, dict):
             return request
@@ -562,10 +579,8 @@ def register_v81_gang_assets(app, engine, current_account, db_dep, write_db_dep=
             gang=gang["gang_id"], vehicle=data.vehicle_id, server=account.server_id)
         if not row:
             raise HTTPException(404, "Fleet asset not found")
-        if int(row["contributor_id"]) != int(account.id):
-            require_rank(gang, ("leader", "deputy"))
-        if int(row["owner_account_id"]) != int(account.id):
-            raise HTTPException(409, "Vehicle legal ownership changed; leadership must resolve this contribution")
+        if int(row["contributor_id"]) != int(account.id) or int(row["owner_account_id"]) != int(account.id):
+            raise HTTPException(409, "Only the legal contributor can withdraw this fleet vehicle")
         now = int(time.time())
         if not bool(row["stored"]) or (row["lease_token"] and int(row["lease_until"] or 0) > now):
             raise HTTPException(409, "Vehicle must be returned to storage and lease-free before withdrawal")
