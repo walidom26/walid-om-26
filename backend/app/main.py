@@ -3540,6 +3540,11 @@ def auction_create(data:AuctionCreateIn,account:Account=Depends(current_account)
         item=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==data.item_id).with_for_update())
         if not item or item.owner_account_id!=account.id or not item.stored: raise HTTPException(404,"Stored owned vehicle not found")
         now=int(time.time()); ref=str(item.id)
+        if item.lease_token or item.lease_until>now:
+            raise HTTPException(409,"End the active vehicle driving lease before auction listing")
+        impound=db.scalar(select(VehicleImpound).where(VehicleImpound.vehicle_id==item.id,VehicleImpound.released==False))
+        if impound:
+            raise HTTPException(409,"Release the vehicle impound before auction listing")
         active=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==ref,AuctionListing.status=="open"))
         offer=db.scalar(select(VehicleSaleOffer).where(VehicleSaleOffer.vehicle_id==item.id,VehicleSaleOffer.status=="pending",VehicleSaleOffer.expires_at>now))
         market_listing=db.scalar(select(UsedVehicleListing).where(UsedVehicleListing.vehicle_id==item.id,UsedVehicleListing.status=="open",UsedVehicleListing.expires_at>now))
