@@ -929,3 +929,21 @@ print("Voice push-to-talk reconnect and mute-safety contracts passed.")
 main_voice_failure = voice_source.split("func _on_room_connection_failed", 1)[1].split("func _on_radio_room_disconnected", 1)[0]
 require("var was_world_voice := world_voice_mode" in main_voice_failure and "if was_world_voice:" in main_voice_failure,
         "failed world voice room reports its error after clearing stale PTT state")
+
+
+# Taxi dispatch is a job benefit, not a public switch any player can activate.
+taxi_service = (ROOT / "backend/app/v39_services.py").read_text(encoding="utf-8")
+require("def taxi_career_active(account_id: int, db: Session) -> bool:" in taxi_service,
+        "taxi dispatch resolves the authenticated account's active career")
+require('profile.job in ("taxi_driver","Taxi Driver")' in taxi_service,
+        "taxi dispatch accepts only the taxi-driver career identifiers")
+taxi_register = taxi_service.split('def driver_register(', 1)[1].split('@app.post("/v39/taxi/driver/offline")', 1)[0]
+require("if not taxi_career_active(account.id,db):" in taxi_register and "HTTPException(403" in taxi_register,
+        "players without the taxi-driver job cannot activate dispatch")
+taxi_accept = taxi_service.split('def accept_ride(', 1)[1].split('@app.post("/v39/taxi/rides/{ride_id}/start")', 1)[0]
+require("if not taxi_career_active(account.id,db):" in taxi_accept,
+        "players who leave the taxi career cannot accept new passenger rides")
+taxi_list = taxi_service.split('def taxi_rides(', 1)[1].split('@app.get("/v39/taxi/history")', 1)[0]
+require("driver.active=False" in taxi_list,
+        "stale taxi dispatch is disabled when the player changes careers")
+print("Taxi career authorization contracts passed.")
