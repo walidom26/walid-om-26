@@ -958,4 +958,8 @@ require('phone_call_microphone_enabled = false' in phone_voice_source
         and 'phone_call_state_changed.emit("connected"' in phone_voice_source
         and 'phone_call_state_changed.emit("disconnected"' in phone_voice_source,
         "private-call microphone starts muted and exposes connection lifecycle")
+require("phone_call_connecting := false" in phone_voice_source
+        and "phone_call_connecting or phone_call_connected" in phone_voice_source
+        and "phone_call_connecting = false" in phone_voice_source,
+        "duplicate audio-token responses cannot open parallel private call rooms and failure resets connecting state")
 print("V86 private friend call UI/API/LiveKit wiring integrity checks passed.")
