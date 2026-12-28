@@ -10,7 +10,8 @@ BACKEND = (ROOT / "backend" / "app" / "main.py").read_text(encoding="utf-8")
 
 class HospitalMedicalSupplyTests(unittest.TestCase):
     def test_stockroom_interaction_calls_real_issue_handler(self):
-        self.assertIn('"medical_store": _issue_hospital_medical_supply()', MAIN)
+        self.assertIn('"medical_store", "pharmacy":', MAIN)
+        self.assertIn('open_world_medical_stockroom', MAIN)
 
     def test_offline_issue_requires_ems_membership_and_active_duty(self):
         self.assertIn('not in ["EMS", "Medical"]', MAIN)
@@ -28,10 +29,10 @@ class HospitalMedicalSupplyTests(unittest.TestCase):
         handler_end = MAIN.index("\nfunc _use_hospital_elevator()", handler_start)
         handler = MAIN[handler_start:handler_end]
         online_branch = handler[:handler.index('if str(GameCore.profile.get("faction"')]
-        self.assertIn("ApiClient.issue_medical_supply()", online_branch)
-        self.assertNotIn('GameCore.add_inventory_item("medical_kit", 1)', online_branch)
-        self.assertIn('func issue_medical_supply() -> Error:', API)
-        self.assertIn('"/medical/supplies/issue"', API)
+        self.assertIn('open_world_medical_stockroom', MAIN)
+        self.assertIn('func fetch_medical_stockroom() -> Error:', API)
+        self.assertIn('"/medical/stockroom"', API)
+        self.assertIn('func collect_medical_stockroom_item(item_id: String) -> Error:', API)
 
     def test_server_enforces_ems_duty_and_daily_allowance(self):
         self.assertIn('UniqueConstraint("account_id", "issue_day", name="uq_ems_medical_supply_daily")', BACKEND)
