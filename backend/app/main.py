@@ -6764,7 +6764,7 @@ register_v79_gang_treasury(app, engine, current_account, db_dep)
 # Legacy gang reward/territory/direct-treasury mutation routes are retired (HTTP 410);
 # V73/V77/V78/V79 own current gang activities, war scoring and treasury authority.
 from app.v24_systems import register_v24
-register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction, CourtCase, EvidenceRecord, current_account, db_dep, admin_account)
+register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction, CourtCase, EvidenceRecord, current_account, db_dep, admin_account, serialized_write_db_dep)
 Base.metadata.create_all(engine)
 
 # V80: audited gang membership lifecycle, rank governance and discipline.
