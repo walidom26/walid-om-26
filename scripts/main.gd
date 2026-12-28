@@ -5114,14 +5114,17 @@ func _build_hospital_interior(o: Vector3) -> void:
         var required_faction := ""
         var permission_key := ""
         var minimum_rank := 1
-        if action in ["ambulance_bay", "medical_store", "medical_dispatch", "pharmacy"]:
+        if action in ["ambulance_bay", "medical_store", "medical_dispatch", "pharmacy", "surgery", "admin"]:
             required_faction = "ems"
             permission_key = "ems_ambulance" if action == "ambulance_bay" else "ems_duty"
-            minimum_rank = 2 if action == "ambulance_bay" else 1
-        elif action == "admin":
-            required_faction = "ems"
-            permission_key = "ems_duty"
-            minimum_rank = 5
+            if action == "ambulance_bay":
+                minimum_rank = 2
+            elif action == "surgery":
+                minimum_rank = 4
+            elif action == "admin":
+                minimum_rank = 5
+            else:
+                minimum_rank = 1
         INTERACTION_ZONE_CATALOG.make_custom_zone(interior_root, "HospitalInteraction_%s_%d" % [action, i], str(point.get("name", "خدمة طبية")), action, Color("#FF1744"), required_faction, minimum_rank, permission_key, point.get("pos", o), {"faction":"hospital","point_index":i}, "+")
 
 func _update_hospital_prompt() -> void:
