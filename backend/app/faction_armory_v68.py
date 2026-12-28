@@ -64,14 +64,11 @@ def register_v68_armory(app, deps):
     def revoke_faction_assets(db: Session, account_id: int, faction_id: str):
         db.query(FactionArmoryAsset).filter_by(account_id=account_id, faction_id=faction_id).delete(synchronize_session=False)
         db.query(FactionArmoryCooldown).filter_by(account_id=account_id, faction_id=faction_id).delete(synchronize_session=False)
-        # A loaded magazine is faction property too; do not let it survive dismissal or resignation.
+        # Faction magazines live in a separate table so personal/store loadouts are untouched.
         bind = db.get_bind()
-        if inspect(bind).has_table("v24_loadouts"):
-            db.execute(text("""UPDATE v24_loadouts
-                SET weapon_id='sidearm', ammo=0, reserve_ammo=0, updated_at=:t
-                WHERE account_id=:a AND weapon_id IN
-                ('taser','pistol_standard','smg_advanced','m4','akm')"""),
-                {"a": account_id, "t": int(time.time())})
+        if inspect(bind).has_table("v24_faction_loadouts"):
+            db.execute(text("DELETE FROM v24_faction_loadouts WHERE account_id=:a AND faction_id=:f"),
+                       {"a": account_id, "f": faction_id})
 
     def membership_or_403(db, account_id, lock=False):
         statement = select(Membership).where(Membership.account_id == account_id)
