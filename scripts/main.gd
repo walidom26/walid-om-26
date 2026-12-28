@@ -1911,7 +1911,7 @@ func _show_rp_medical_sales(payload: Dictionary) -> void:
         var sale_id := int(sale.get("id", 0))
         if sale_id <= 0: continue
         var item_id := str(sale.get("item_id", "medicine"))
-        var item_name := "حبوب علاجية" if item_id == "pills" else ("حقيبة إسعاف" if item_id == "medkit" else ("ضماد" if item_id == "bandage" else "دواء"))
+        var item_name := "كيس دم" if item_id == "blood_bag" else ("حبوب علاجية" if item_id == "pills" else ("حقيبة إسعاف" if item_id == "medkit" else ("ضماد" if item_id == "bandage" else "دواء")))
         var dialog := ConfirmationDialog.new()
         dialog.title = "عرض بيع من الفصيل الطبي"
         dialog.dialog_text = "عرض: %s × %s\nالسعر الإجمالي: %s WC$\nهل تقبل الشراء؟" % [
