@@ -53,7 +53,7 @@ def test_faction_task_points_are_rate_limited_and_ems_tasks_use_rank_unlocks():
     root = Path(__file__).resolve().parents[1]
     source = (root / "app" / "factions_v27.py").read_text(encoding="utf-8")
     assert 'faction_tasks.c.status.in_(["open","claimed"])' in source
-    assert 'faction_tasks.c.source==row["title"]' in source
+    assert 'service_point_ledger.c.source==row["title"]' in source
     assert 'created_at>=now-600' in source
     assert 'daily_remaining = max(0, 240-points_today)' in source
     assert '("ems", "استجابة طوارئ"):40' in source
