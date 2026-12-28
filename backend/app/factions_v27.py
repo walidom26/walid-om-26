@@ -298,6 +298,8 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
         raise HTTPException(409,"يجب إعادة مركبة الفصيل قبل فصل العضو")
       old_rank=target.rank
       pending=db.execute(update(faction_tasks).where(faction_tasks.c.faction_id==actor.faction_id,faction_tasks.c.assigned_account_id==target.account_id,faction_tasks.c.status=="claimed").values(status="open",assigned_account_id=None,claimed_at=None))
+      revoke_assets = ns.get("revoke_faction_armory_assets")
+      if revoke_assets: revoke_assets(db, target.account_id, target.faction_id)
       unit=db.get(FactionMemberUnit,target.account_id)
       if unit: db.delete(unit)
       db.add(V23FactionRecord(faction_id=actor.faction_id,actor_account_id=account.id,target_account_id=target.account_id,action_key="command.dismiss",details=f"rank={old_rank};reason={data.reason};released_tasks={pending.rowcount or 0}",status="completed"))
