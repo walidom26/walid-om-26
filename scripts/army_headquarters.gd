@@ -75,7 +75,7 @@ static func _marker(root:Node3D,points:Array[Dictionary],pos:Vector3,title:Strin
         "vehicle":
             permission_key = "army_vehicle"; minimum_rank = 2
         "armory":
-            permission_key = "army_armory"; minimum_rank = 3
+            permission_key = "army_armory"; minimum_rank = 1
         "leadership":
             permission_key = "army_command"; minimum_rank = 10
         "missions", "duty", "training", "records", "elevator":
