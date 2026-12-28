@@ -49,6 +49,11 @@ def test_medical_sales_are_two_party_and_settle_inventory_and_cash():
     assert 'seller_profile.cash += total' in BACKEND
     assert 'if row.status != "pending" or row.expires_at <= now:' in BACKEND
     assert 'member = _official_member(account, db, "ems")' in BACKEND
+    assert 'blood_bag' in BACKEND
+    assert '"blood_bag": 350' in BACKEND
+    assert 'func fetch_rp_pending_medical_sales() -> Error:' in CLIENT
+    assert 'func respond_rp_medical_sale(sale_id: int, accepted: bool) -> Error:' in CLIENT
+    assert '"كيس دم" if item_id == "blood_bag"' in GAME
 
 
 def test_guard_permanent_exclusion_and_medical_items_remain_authoritative():
