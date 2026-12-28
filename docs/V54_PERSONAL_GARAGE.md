@@ -32,3 +32,7 @@ V54 adds an Arabic-first personal garage dashboard to the Godot client. It reuse
 - Repeating the same seller listing request returns the existing active listing rather than creating a duplicate. Sellers alone can cancel their open listing.
 - Private two-party sale confirmation now returns the completed result to either participant on a retry, rechecks impound and competing listings at settlement, and locks both wallets in a stable order.
 - Vehicle auctions also reject impounded vehicles and vehicles with an active driving lease.
+
+## Maintenance reservation safety — V100
+
+Vehicle customization, performance upgrades and insurance renewal/claims now share a server-side availability guard. They reject vehicles that are impounded, listed in an active auction, reserved by an active public used-car listing, or held by an unexpired private-sale offer. Upgrade/customization/renewal also reject an active driving lease; an insurance claim may intentionally revoke a delegated driver lease, but cannot bypass a sale or impound reservation. These checks run after locking the owned vehicle and before charging the wallet or mutating vehicle state. Regression coverage exercises both public and private sale reservations.
