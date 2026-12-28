@@ -149,6 +149,8 @@ func _ready() -> void:
     ApiClient.request_started.connect(_on_request_started)
     ApiClient.request_finished.connect(_on_request_finished)
     ApiClient.world_connection_changed.connect(_on_world_connection_changed)
+    ApiClient.phone_call_invite_received.connect(_on_phone_call_invite_received)
+    ApiClient.phone_call_status_received.connect(_on_phone_call_status_received)
     ContentPackages.manifest_loaded.connect(_on_content_manifest_loaded)
     ContentPackages.download_progress.connect(_on_content_download_progress)
     ContentPackages.package_installed.connect(_on_content_package_installed)
@@ -161,6 +163,29 @@ func _ready() -> void:
     else:
         _show_auth()
     call_deferred("_start_content_delivery")
+
+func _on_phone_call_invite_received(call_id: int, caller_account_id: int, expires_at: int) -> void:
+    if call_id <= 0:
+        return
+    var remaining := maxi(0, expires_at - int(Time.get_unix_time_from_system()))
+    _message("📞 مكالمة واردة من الحساب #%d — افتح الهاتف ثم المكالمات لقبولها. تنتهي خلال %d ثانية." % [caller_account_id, remaining])
+    if _phone_page == "المكالمات":
+        ApiClient.fetch_v86_phone_calls()
+
+func _on_phone_call_status_received(call_id: int, status: String, actor_account_id: int) -> void:
+    if call_id <= 0:
+        return
+    match status:
+        "accepted":
+            _message("📞 قبل الصديق المكالمة. يمكنك فتح الهاتف والانضمام للصوت.")
+        "declined":
+            _message("تم رفض مكالمتك من الحساب #%d." % actor_account_id)
+        "ended":
+            if VoiceInterviewSystem.phone_call_id == call_id:
+                VoiceInterviewSystem.leave_phone_call()
+            _message("انتهت المكالمة الخاصة.")
+    if _phone_page == "المكالمات":
+        ApiClient.fetch_v86_phone_calls()
 
 func _start_content_delivery() -> void:
     if ContentPackages.delivery_complete:
