@@ -21,6 +21,7 @@ RANKS = {
     "ems": ["ممرض", "مسعف", "مسعف أول", "فني طبي", "طبيب متدرب", "طبيب مقيم", "طبيب", "طبيب أول", "أخصائي / جراح", "استشاري أول", "كبير الجراحين / رئيس قسم", "نائب كبير الأطباء الثاني", "نائب كبير الأطباء الأول", "كبير الأطباء"],
 }
 FACTION_NAMES = {"police": "الشرطة", "army": "الجيش", "republican_guard": "الحرس الجمهوري", "ems": "الطب والإسعاف"}
+FACTION_XP_REQUIRED = [0,6000,15000,29000,48000,73000,105000,145000,193000,251000,321000,405000,503000,620000]
 
 
 def rank_payload(faction_id: str, legacy_rank: int):
@@ -48,6 +49,7 @@ def register_v41(app, ns):
     Account = ns["Account"]
     Profile = ns["Profile"]
     FactionMembership = ns["FactionMembership"]
+    FactionPayrollProgress = ns.get("FactionPayrollProgress")
     current_account = ns["current_account"]
     db_dep = ns["db_dep"]
     live_world = ns["live_world"]
@@ -179,7 +181,15 @@ def register_v41(app, ns):
         next_rank_number = rank["rank_number"] + 1
         next_threshold = faction_thresholds[next_rank_number] if thresholds_valid and next_rank_number < 14 else None
         points_remaining = max(0, next_threshold - service_points) if next_threshold is not None else None
-        promotion_eligible = bool(next_threshold is not None and service_points >= next_threshold)
+        payroll_progress = db.scalar(select(FactionPayrollProgress).where(
+            FactionPayrollProgress.account_id == account.id,
+            FactionPayrollProgress.faction_id == membership.faction_id,
+        )) if FactionPayrollProgress is not None else None
+        faction_xp = int(payroll_progress.xp) if payroll_progress else 0
+        next_xp_threshold = FACTION_XP_REQUIRED[next_rank_number] if next_rank_number < 14 else None
+        xp_remaining = max(0, next_xp_threshold - faction_xp) if next_xp_threshold is not None else None
+        xp_eligible = bool(next_xp_threshold is not None and faction_xp >= next_xp_threshold)
+        promotion_eligible = bool(next_threshold is not None and service_points >= next_threshold and xp_eligible)
         counts = db.execute(
             select(FactionMembership.rank, func.count(FactionMembership.account_id))
             .join(Account, Account.id == FactionMembership.account_id)
@@ -200,6 +210,10 @@ def register_v41(app, ns):
             "next_rank": ({"rank_number": next_rank_number, "rank_name": names[next_rank_number]} if next_rank_number < len(names) else None),
             "service_points": service_points,
             "next_rank_required_points": next_threshold,
+            "faction_xp": faction_xp,
+            "next_rank_required_xp": next_xp_threshold,
+            "xp_remaining": xp_remaining,
+            "xp_eligible": xp_eligible,
             "points_remaining": points_remaining,
             "promotion_eligible": promotion_eligible,
             "thresholds_configured": bool(thresholds_valid),
@@ -207,6 +221,7 @@ def register_v41(app, ns):
             "rank_catalog": [
                 {"rank_number": i, "rank_name": name,
                  "required_points": faction_thresholds[i] if thresholds_valid else None,
+                 "required_xp": FACTION_XP_REQUIRED[i],
                  "is_current": i == rank["rank_number"], "is_next": i == next_rank_number}
                 for i, name in enumerate(names)
             ],
