@@ -1,6 +1,6 @@
 {
   "catalog_version": "9",
-  "currency": "WSC",
+  "currency": "USD",
   "release": "V63",
   "note": "Civilian showroom stock only. Taxi, commercial, bus, mission and faction fleets are excluded. Rare legendary vehicles and elite royal vehicles use GOLD only.",
   "note_ar": "المعارض للسيارات المدنية القابلة للبيع فقط. التاكسي والتجارية والحافلات ومركبات المهام والفصائل خارج البيع. أندر الأسطورية والنخبة الملكية بالذهب فقط.",
@@ -9,7 +9,8 @@
       "id": "economy",
       "label_ar": "اقتصادية",
       "examples": [
-        "WISE Nova 1.4"
+        "Hatchback A",
+        "Compact B"
       ],
       "base_price": 550000,
       "min_price": 350000,
@@ -19,8 +20,8 @@
       "id": "family",
       "label_ar": "عائلية",
       "examples": [
-        "WISE Aster S",
-        "WISE Meridian"
+        "Sedan A",
+        "Wagon B"
       ],
       "base_price": 1100000,
       "min_price": 850000,
@@ -30,8 +31,8 @@
       "id": "luxury",
       "label_ar": "فاخرة",
       "examples": [
-        "WISE Sovereign",
-        "WISE Imperial L"
+        "Executive A",
+        "Executive B"
       ],
       "base_price": 20000000,
       "min_price": 12000000,
@@ -41,11 +42,8 @@
       "id": "sports",
       "label_ar": "رياضية",
       "examples": [
-        "WISE Vortex R",
-        "WISE Pulse GT",
-        "WISE Titan V8",
-        "WISE Grand Tourer GT",
-        "WISE Apex RS"
+        "Sport A",
+        "Sport B"
       ],
       "base_price": 12000000,
       "min_price": 7500000,
@@ -55,8 +53,19 @@
       "id": "suv",
       "label_ar": "دفع رباعي",
       "examples": [
-        "WISE Atlas 7",
-        "WISE Vista Cross"
+        "SUV A",
+        "SUV B"
+      ],
+      "base_price": 4500000,
+      "min_price": 3000000,
+      "max_price": 6500000
+    },
+    {
+      "id": "offroad",
+      "label_ar": "وعرة",
+      "examples": [
+        "Trail A",
+        "Trail B"
       ],
       "base_price": 4500000,
       "min_price": 3000000,
@@ -64,9 +73,9 @@
     },
     {
       "id": "pickup",
-      "label_ar": "بيك أب",
+      "label_ar": "شاحنة صغيرة",
       "examples": [
-        "WISE Ranger X"
+        "Pickup A"
       ],
       "base_price": 2000000,
       "min_price": 1600000,
@@ -76,7 +85,7 @@
       "id": "electric",
       "label_ar": "كهربائية",
       "examples": [
-        "WISE Eon GT"
+        "EV A"
       ],
       "base_price": 6500000,
       "min_price": 4500000,
@@ -86,20 +95,136 @@
       "id": "motorcycle",
       "label_ar": "دراجة نارية",
       "examples": [
-        "WISE Raptor 600",
-        "WISE Heritage 900",
-        "WISE Terra 450"
+        "Moto A"
       ],
       "base_price": 200000,
       "min_price": 200000,
       "max_price": 1500000
     },
     {
+      "id": "taxi",
+      "label_ar": "أجرة",
+      "examples": [
+        "Taxi A"
+      ],
+      "base_price": 0,
+      "min_price": 0,
+      "max_price": 0,
+      "purchasable": false,
+      "showroom_visible": false,
+      "job_only": true
+    },
+    {
+      "id": "bus",
+      "label_ar": "حافلة",
+      "examples": [
+        "City Bus"
+      ],
+      "base_price": 0,
+      "min_price": 0,
+      "max_price": 0,
+      "purchasable": false,
+      "showroom_visible": false,
+      "mission_only": true
+    },
+    {
+      "id": "truck",
+      "label_ar": "شاحنة نقل",
+      "examples": [
+        "Cargo Truck"
+      ],
+      "base_price": 0,
+      "min_price": 0,
+      "max_price": 0,
+      "purchasable": false,
+      "showroom_visible": false,
+      "mission_only": true
+    },
+    {
+      "id": "delivery",
+      "label_ar": "توصيل",
+      "examples": [
+        "Delivery Van"
+      ],
+      "base_price": 0,
+      "min_price": 0,
+      "max_price": 0,
+      "purchasable": false,
+      "showroom_visible": false,
+      "mission_only": true
+    },
+    {
+      "id": "police",
+      "label_ar": "شرطة",
+      "examples": [
+        "Police Cruiser"
+      ],
+      "base_price": 0,
+      "min_price": 0,
+      "max_price": 0,
+      "purchasable": false,
+      "showroom_visible": false,
+      "faction_only": true
+    },
+    {
+      "id": "swat",
+      "label_ar": "سوات",
+      "examples": [
+        "Tactical SUV"
+      ],
+      "base_price": 0,
+      "min_price": 0,
+      "max_price": 0,
+      "purchasable": false,
+      "showroom_visible": false,
+      "faction_only": true
+    },
+    {
+      "id": "ambulance",
+      "label_ar": "إسعاف",
+      "examples": [
+        "Ambulance"
+      ],
+      "base_price": 0,
+      "min_price": 0,
+      "max_price": 0,
+      "purchasable": false,
+      "showroom_visible": false,
+      "faction_only": true
+    },
+    {
+      "id": "army",
+      "label_ar": "جيش",
+      "examples": [
+        "Army Transport"
+      ],
+      "base_price": 0,
+      "min_price": 0,
+      "max_price": 0,
+      "purchasable": false,
+      "showroom_visible": false,
+      "faction_only": true
+    },
+    {
+      "id": "republican_guard",
+      "label_ar": "الحرس الجمهوري",
+      "examples": [
+        "Guard SUV",
+        "Armored Transport"
+      ],
+      "base_price": 0,
+      "min_price": 0,
+      "max_price": 0,
+      "purchasable": false,
+      "showroom_visible": false,
+      "faction_only": true
+    },
+    {
       "id": "legendary",
       "label_ar": "أسطورية",
       "examples": [
-        "WISE Hyperion X",
-        "Spectral GT RS"
+        "Hypercar X",
+        "Legendary Prototype"
       ],
       "base_price": 65000000,
       "min_price": 45000000,
@@ -112,9 +237,13 @@
       "label_ar": "النخبة الملكية",
       "examples": [],
       "base_price": 0,
+      "min_price": 0,
+      "max_price": 0,
       "min_gold_price": 3000,
       "max_gold_price": 8000,
-      "gold_only": true
+      "gold_only": true,
+      "purchasable": true,
+      "showroom_visible": true
     }
   ],
   "models": [
@@ -722,8 +851,8 @@
     }
   ],
   "unavailable_ar": [
-    "القوارب والطائرات غير مدرجة للبيع حتى تكتمل أنظمة القيادة والطفو والطيران.",
-    "الحافلات والشاحنات ومركبات الطوارئ لها تعريفات وأصول أولية، لكن يلزم تحسين التفاصيل البصرية ومقاعد الركاب قبل وصفها بأنها بمستوى السيارات الفاخرة."
-  ],
-  "currency_label_ar": "دولار اللعبة ($)"
+    "القوارب: لا يوجد حتى الآن ممر مائي قابل للقيادة أو فيزياء طفو/إبحار.",
+    "الطائرات: لا توجد منظومة طيران أو تحكم بالمطار مكتملة.",
+    "الحافلات والشاحنات والإطفاء والسحب: يوجد تعريف كتالوج فقط؛ لا تتوفر نماذج مرئية عالية التفاصيل أو مقاعد ركاب وظيفية لهذه الفئات."
+  ]
 }
