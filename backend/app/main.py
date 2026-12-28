@@ -4814,7 +4814,8 @@ def create_vehicle_sale_offer(vehicle_id:int,data:VehicleSaleOfferIn,account:Acc
     if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
     buyer_account=db.get(Account,data.buyer_account_id)
     if data.buyer_account_id==account.id or not buyer_account or buyer_account.server_id!=account.server_id: raise HTTPException(400,"Buyer must be a different account on the same server")
-    if not row.stored: raise HTTPException(409,"Store the vehicle before sale")
+    if not row.stored or row.lease_token or row.lease_until>int(time.time()):
+        raise HTTPException(409,"Store the vehicle and end every driving lease before sale")
     impound=db.scalar(select(VehicleImpound).where(VehicleImpound.vehicle_id==row.id,VehicleImpound.released==False))
     auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(row.id),AuctionListing.status=="open"))
     pending=db.scalar(select(VehicleSaleOffer).where(VehicleSaleOffer.vehicle_id==row.id,VehicleSaleOffer.status=="pending",VehicleSaleOffer.expires_at>int(time.time())))
@@ -4903,6 +4904,8 @@ def buy_used_vehicle_listing(listing_id:int,account:Account=Depends(current_acco
     vehicle=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==listing.vehicle_id).with_for_update())
     if not vehicle or vehicle.owner_account_id!=listing.seller_id or not vehicle.stored:
         raise HTTPException(409,"Vehicle ownership or storage changed")
+    if vehicle.lease_token or vehicle.lease_until>now:
+        raise HTTPException(409,"Vehicle driving lease is still active")
     impound=db.scalar(select(VehicleImpound).where(VehicleImpound.vehicle_id==vehicle.id,VehicleImpound.released==False))
     auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(vehicle.id),AuctionListing.status=="open"))
     pending=db.scalar(select(VehicleSaleOffer).where(VehicleSaleOffer.vehicle_id==vehicle.id,
@@ -4971,7 +4974,10 @@ def confirm_vehicle_sale_offer(offer_id:int,account:Account=Depends(current_acco
         vehicle=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==offer.vehicle_id).with_for_update())
         seller=db.scalar(select(Profile).where(Profile.account_id==offer.seller_id).with_for_update())
         buyer=db.scalar(select(Profile).where(Profile.account_id==offer.buyer_id).with_for_update())
-        if not vehicle or vehicle.owner_account_id!=offer.seller_id or not vehicle.stored: raise HTTPException(409,"Vehicle ownership or storage changed")
+        if not vehicle or vehicle.owner_account_id!=offer.seller_id or not vehicle.stored:
+            raise HTTPException(409,"Vehicle ownership or storage changed")
+        if vehicle.lease_token or vehicle.lease_until>now:
+            raise HTTPException(409,"Vehicle driving lease is still active")
         impound=db.scalar(select(VehicleImpound).where(VehicleImpound.vehicle_id==vehicle.id,VehicleImpound.released==False))
         auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(vehicle.id),AuctionListing.status=="open"))
         market_listing=db.scalar(select(UsedVehicleListing).where(UsedVehicleListing.vehicle_id==vehicle.id,
