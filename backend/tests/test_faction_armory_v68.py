@@ -79,6 +79,12 @@ assert "ArmyArmoryFrontLeft" in ARMY_HQ and "ArmyArmoryFrontRight" in ARMY_HQ
 assert 'offset+Vector3(10,0.08,-3.2),"مستودع المعدات","armory"' in ARMY_HQ
 assert 'offset+Vector3(10,FLOOR_HEIGHT+0.08,7.0),"مستودع المعدات","armory"' not in ARMY_HQ
 
+# Faction armory UI blocks repeated all-at-once and per-item requests while pending.
+assert "_armory_collect_all_pending" in ARMORY_UI
+assert "_armory_collect_pending" in ARMORY_UI
+assert "جارٍ الجمع..." in ARMORY_UI
+assert "request_error := ApiClient.collect_all_faction_armory()" in ARMORY_UI
+assert "_armory_collect_pending.erase(completed_item)" in ARMORY_UI
 # Police armory is a collision-backed ground-floor room with a clear framed entrance.
 assert "PoliceArmoryBackWall" in POLICE_HQ
 assert "PoliceArmoryFrontLeft" in POLICE_HQ and "PoliceArmoryFrontRight" in POLICE_HQ
