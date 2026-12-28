@@ -18,7 +18,7 @@ class V45VehicleTuningTests(unittest.TestCase):
         cls.main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
         cls.manifest = json.loads((ROOT / "assets/models/vehicles/vehicle_asset_manifest.json").read_text(encoding="utf-8"))
 
-    def test_36_vehicle_models_are_manifested(self):
+    def test_39_vehicle_models_are_manifested(self):
         records = self.manifest["vehicles"]
         self.assertEqual(self.manifest["count"], 39)
         self.assertEqual(len(records), 39)
