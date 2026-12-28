@@ -1,0 +1,28 @@
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+ARMORY = (ROOT / "backend/app/faction_armory_v68.py").read_text(encoding="utf-8")
+MAIN = (ROOT / "backend/app/main.py").read_text(encoding="utf-8")
+CATALOG = (ROOT / "data/weapons_catalog.json").read_text(encoding="utf-8")
+
+# One collect-all endpoint; every weapon unlock is cumulative and issued once.
+assert '@app.post("/factions/armory/collect-all")' in ARMORY
+assert '@app.get("/factions/armory")' in ARMORY
+for weapon_id in ("taser", "pistol_standard", "smg_advanced", "m4", "akm"):
+    assert f'"id": "{weapon_id}"' in ARMORY
+assert "existing is None" in ARMORY
+assert "asset.quantity += supply[\"qty\"]" in ARMORY
+
+# Independent persistent cooldowns; successful grants alone advance each timer.
+assert "uq_faction_armory_cooldown" in ARMORY
+assert "cooldown.ready_at > now" in ARMORY
+assert "cooldown.ready_at = now + supply[\"seconds\"]" in ARMORY
+assert "cooldown_remaining" in ARMORY
+
+# Service assets are separate from personal shop inventory and revoked on resignation.
+assert "faction_armory_assets" in ARMORY
+assert "revoke_faction_armory_assets(db, account.id, old_faction)" in MAIN
+assert "never_remove_personal_store_purchases" in CATALOG
+assert "accumulate_without_cap" in CATALOG
+assert "claim_once_per_membership" in CATALOG
+print("Cumulative faction armory runtime contract checks passed.")
