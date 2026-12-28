@@ -254,10 +254,14 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
         return {"damage":amount,"ammo":ammo_left,"target_id":data.target_id,"clamped":clamped}
     @router.post("/combat/reload")
     def reload(account=Depends(current_account),db=Depends(db_dep)):
-        l=one(db,"SELECT * FROM v24_loadouts WHERE account_id=:a",a=account.id)
-        if not l: raise HTTPException(404,"Loadout not found")
-        if l["weapon_id"] in FACTION_WEAPON_AMMO:
-            faction_id = faction_weapon_access(db, account.id, l["weapon_id"])
+        member = one(db, "SELECT faction_id FROM faction_memberships WHERE account_id=:a", a=account.id)
+        faction_loadout = None
+        if member and member["faction_id"] in FACTION_ARMORY_GROUPS:
+            faction_loadout = one(db, "SELECT * FROM v24_faction_loadouts WHERE account_id=:a AND faction_id=:f",
+                                  a=account.id, f=member["faction_id"])
+        if faction_loadout and faction_loadout["weapon_id"] in FACTION_WEAPON_AMMO:
+            faction_id = faction_weapon_access(db, account.id, faction_loadout["weapon_id"])
+            l = faction_loadout
             ammo_item, cap, _damage = FACTION_WEAPON_AMMO[l["weapon_id"]]
             pool = one(db, """SELECT id,quantity FROM faction_armory_assets
                 WHERE account_id=:a AND faction_id=:f AND item_id=:i AND asset_kind='ammunition'""",
@@ -271,13 +275,17 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
                     db.rollback()
                     raise HTTPException(409, "Faction ammunition changed; retry reload")
             remaining = available - moved
-            db.execute(text("""UPDATE v24_loadouts SET ammo=ammo+:m,reserve_ammo=:r,updated_at=:t
-                WHERE account_id=:a AND weapon_id=:w"""),
-                {"m":moved,"r":remaining,"t":now(),"a":account.id,"w":l["weapon_id"]})
+            db.execute(text("""UPDATE v24_faction_loadouts SET ammo=ammo+:m,reserve_ammo=:r,updated_at=:t
+                WHERE account_id=:a AND faction_id=:f AND weapon_id=:w"""),
+                {"m":moved,"r":remaining,"t":now(),"a":account.id,"f":faction_id,"w":l["weapon_id"]})
             audit(db,account.id,"combat.reload",None,"faction:"+l["weapon_id"])
             db.commit()
             return {"ammo":int(l["ammo"])+moved,"reserve_ammo":remaining,"loaded":moved}
-        cap=30 if l["weapon_id"]=="smg" else 12; need=max(0,cap-l["ammo"]); moved=min(need,l["reserve_ammo"])
+        l=one(db,"SELECT * FROM v24_loadouts WHERE account_id=:a",a=account.id)
+        if not l: raise HTTPException(404,"Loadout not found")
+        cap=30 if l["weapon_id"]=="smg" else 12
+        need=max(0,cap-l["ammo"])
+        moved=min(need,l["reserve_ammo"])
         db.execute(text("UPDATE v24_loadouts SET ammo=ammo+:m,reserve_ammo=reserve_ammo-:m,updated_at=:t WHERE account_id=:a"), {'m': moved, 't': now(), 'a': account.id})
         audit(db,account.id,"combat.reload")
         db.commit()
