@@ -19,16 +19,16 @@ The catalog endpoint `GET /vehicles/catalog` retains service and faction models 
 
 - New `scripts/systems/vehicle_dealership_dashboard.gd` creates a mobile-sized Arabic showroom browser.
 - Six tabs filter the actual server catalog; economy and family vehicles share the `regular` showroom, while the elite royal tab remains empty until approved 3D vehicle assets exist.
-- Vehicle cards show category, seats, max-speed stat, acceleration stat and server-listed USD price.
-- Purchase calls the existing `ApiClient.buy_vehicle(model_id)` / `POST /vehicles/buy` flow.
+- Vehicle cards show category, seats, max speed, acceleration, powertrain, drivetrain and the correct WSC or Gold price.
+- Cash purchases use `ApiClient.buy_vehicle(model_id)` / `POST /vehicles/buy`; Gold-only purchases use `ApiClient.buy_vehicle_with_gold(model_id)` / `POST /vehicles/buy-gold`.
 - Purchase remains server-authoritative: cash-only models use bank balance; rare legendary and elite-royal models use the server-authoritative Gold ledger, and the backend debits bank balance or Gold according to the model catalogue.
-- The UI reports the server-issued vehicle ID, plate and remaining bank balance.
+- The UI reports the server-issued vehicle ID, plate and the remaining balance in the currency used.
 
 ## Boundaries / not yet completed
 
 - The player-to-player used-car market is not yet a public searchable listing board. Existing direct buyer offers require a buyer account ID and bilateral confirmation; a full public market still needs listing publication, browse/search/filter, offer acceptance, expiry/cancellation and concurrency-safe ownership/payment tests.
 
-- Six dealership venue records, exterior building placements and the elite royal palace showroom shell; no vehicle stock is shown until approved models are available are now connected to the world catalog. The showroom interior builder is shared/generated rather than individually art-directed interiors; dedicated display assets, test-drive lanes, vehicle inspection, salesperson-free interaction UX and per-showroom visual polish still need validation.
+- Six dealership venue records and exterior building placements are connected to the world catalog. The sixth location is an elite-royal palace showroom shell; it displays no stock until approved 3D models are available. The showroom interior builder is shared/generated rather than individually art-directed interiors; dedicated display assets, test-drive lanes, vehicle inspection, salesperson-free interaction UX and per-showroom visual polish still need validation.
 - Vehicle catalog specs are game balance values, not measured real-world performance.
-- Existing vehicle purchase endpoint and pricing are retained; this update does not convert bank charges to cash or alter the economy.
+- Cash prices follow the revised WSC bands. Rare legendary vehicles and future elite-royal models use the Gold ledger; all purchases are server-authoritative.
 - No Godot editor/runtime, backend integration or Android device tests have been run for this update. Validate the script in Godot 4.7 and test catalog/purchase against a staging database before release.
