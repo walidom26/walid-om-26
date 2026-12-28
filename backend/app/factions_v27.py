@@ -193,11 +193,14 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
         return bool(found)
       action_log = ns.get("FactionActionLog")
       if actor["faction_id"] == "ems" and action_log is not None and task["title"] in ("تنظيم بنك الدم", "جرد الصيدلية"):
-        item_pattern = "%blood_bag%" if task["title"] == "تنظيم بنك الدم" else "%medicine%"
+        item_filter = action_log.details.like("%blood_bag%") if task["title"] == "تنظيم بنك الدم" else or_(
+          action_log.details.like("%medicine%"), action_log.details.like("%pills%"),
+          action_log.details.like("%painkiller%"),
+        )
         found = db.scalar(select(action_log.id).where(
           action_log.account_id == account.id, action_log.faction_id == "ems",
           action_log.action_key == "ems.stockroom.collect",
-          action_log.details.like(item_pattern), action_log.created_at >= cutoff,
+          item_filter, action_log.created_at >= cutoff,
         ).limit(1))
         return bool(found)
       incident_model = ns.get("RpEmergencyIncident")
