@@ -4026,7 +4026,7 @@ def faction_membership(account:Account=Depends(current_account),db:Session=Depen
         FactionPayrollProgress.faction_id==row.faction_id
     ))
     faction_xp=int(progress.xp) if progress else 0
-    return {"member":True,"faction":row.faction_id,"rank":rank_index,
+    return {"member":True,"faction":row.faction_id,"rank":row.rank,"public_rank":rank_index,
         "unit_id":unit.unit_id if unit else "general","on_duty":row.on_duty,
         "on_leave":on_leave,"leave_status":leave.status if leave else "none",
         "leave_ends_at":leave.ends_at if on_leave else 0,
