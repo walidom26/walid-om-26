@@ -23,6 +23,7 @@ var armory_status: Label
 var armory_rows: VBoxContainer
 var _armory_snapshot: Dictionary = {}
 var _armory_membership: Dictionary = {}
+var _pending_world_armory_faction := ""
 
 func _ready() -> void:
     add_to_group("faction_recruitment_panel")
@@ -254,6 +255,27 @@ func _submit_result(passed: bool) -> void:
     FactionRecruitmentSystem.submit_interview_result(passed)
 
 
+func open_world_armory(expected_faction: String) -> void:
+    # Called only by the physical armory interaction point inside the matching HQ.
+    # Membership is revalidated by the server before any stock is shown or issued.
+    _pending_world_armory_faction = expected_faction
+    panel.visible = true
+    armory_container.visible = false
+    armory_status.text = "جارٍ التحقق من عضويتك وصلاحية المستودع..."
+    if ApiClient.access_token.is_empty():
+        armory_status.text = "يجب تسجيل الدخول والتحقق من عضوية الفصيل لاستخدام هذا المستودع."
+        _show_armory_access_notice(armory_status.text)
+        return
+    ApiClient.fetch_faction_membership()
+
+func _show_armory_access_notice(message: String) -> void:
+    var notice := AcceptDialog.new()
+    notice.title = "صلاحية مستودع الفصيل"
+    notice.dialog_text = message
+    add_child(notice)
+    notice.confirmed.connect(notice.queue_free)
+    notice.popup_centered(Vector2i(440, 180))
+
 func _toggle_armory() -> void:
     if not is_instance_valid(armory_container):
         return
@@ -276,12 +298,27 @@ func _collect_one_armory_item(item_id: String) -> void:
 func _on_armory_api_result(operation: String, success: bool, payload: Dictionary) -> void:
     if operation == "faction_membership":
         _armory_membership = payload
-        var faction := str(payload.get("faction", ""))
+        var faction := str(payload.get("faction", "")).to_lower()
         armory_button.visible = bool(payload.get("member", false)) and faction in ["police", "army", "republican_guard"]
         if armory_button.visible and bool(payload.get("on_duty", false)) == false:
             armory_button.text = "مستودع الفصيل — يجب أن تكون في الخدمة"
         else:
             armory_button.text = "فتح مستودع عتاد الفصيل"
+        if not _pending_world_armory_faction.is_empty():
+            var expected := _pending_world_armory_faction
+            _pending_world_armory_faction = ""
+            if not bool(payload.get("member", false)) or faction != expected:
+                var denied := "هذا المستودع مخصص لأعضاء %s فقط. أنت لست عضواً في هذا الفصيل." % _faction_name(expected)
+                armory_status.text = denied
+                _show_armory_access_notice(denied)
+            elif not bool(payload.get("on_duty", false)):
+                var off_duty := "أنت عضو في %s، لكن يجب أن تكون على رأس الخدمة قبل استخدام المستودع." % _faction_name(expected)
+                armory_status.text = off_duty
+                _show_armory_access_notice(off_duty)
+            else:
+                armory_container.visible = true
+                armory_status.text = "تم التحقق من عضويتك. جارٍ تحميل مستودع %s..." % _faction_name(expected)
+                ApiClient.fetch_faction_armory()
         return
     if operation not in ["faction_armory", "faction_armory_collect_all", "faction_armory_collect_one"]:
         return
