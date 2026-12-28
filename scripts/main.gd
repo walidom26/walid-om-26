@@ -5681,7 +5681,7 @@ func _show_police_task_board(payload: Dictionary) -> void:
     header.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     column.add_child(header)
     var cap := Label.new()
-    cap.text = "نظام نقاط الخدمة: سقف يومي 240 نقطة • تكرار نفس نوع المهمة بعد 10 دقائق"
+    cap.text = "نقاط الخدمة: حد أقصى 240 يومياً • تكرار مصدر المكافأة بعد 10 دقائق • تنتهي المهمة المحجوزة بعد ساعتين"
     cap.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     column.add_child(cap)
     var scroll := ScrollContainer.new()
