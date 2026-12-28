@@ -19,6 +19,7 @@ board=client.get('/v27/factions/tasks',headers=h)
 assert board.status_code==200,board.text
 patrol=next(t for t in board.json()['tasks'] if 'دورية' in t['title'])
 assert patrol['available'] is True,board.json()
+assert patrol['service_points_reward']==20,board.json()
 claim=client.post('/v27/factions/tasks/claim',headers=h,json={'task_id':patrol['id']})
 assert claim.status_code==200,claim.text
 second=client.post('/v27/factions/tasks/claim',headers=h,json={'task_id':patrol['id']})
@@ -26,6 +27,8 @@ assert second.status_code==409,second.text
 complete=client.post('/v27/factions/tasks/complete',headers=h,json={'task_id':patrol['id'],'report':'تمت الدورية وتم تسجيل الملاحظات.'})
 assert complete.status_code==200,complete.text
 assert complete.json()['status']=='completed'
+assert complete.json()['service_points_awarded']==20,complete.json()
+assert complete.json()['daily_points_remaining']==220,complete.json()
 assert client.post('/v27/factions/tasks/complete',headers=h,json={'task_id':patrol['id'],'report':'محاولة إتمام ثانية غير مسموحة.'}).status_code==403
 print('PASS: task board seeds persistent faction jobs; duty/rank/unit gating; atomic single claim; completion by assigned member only; duplicate completion denied')
 # Gang missions use the existing V24 gang-membership authority, not a fabricated faction row.
@@ -43,3 +46,20 @@ gtask=gboard.json()['tasks'][0]
 assert gtask['available'] is True,gboard.json()
 assert client.post('/v27/factions/tasks/claim',headers=gh,json={'task_id':gtask['id']}).status_code==200
 print('PASS: gang task board and claims resolve real active V24 gang membership and leader rank')
+
+
+def test_faction_task_points_are_rate_limited_and_ems_tasks_use_rank_unlocks():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    source = (root / "app" / "factions_v27.py").read_text(encoding="utf-8")
+    assert 'faction_tasks.c.status.in_(["open","claimed"])' in source
+    assert 'faction_tasks.c.source==row["title"]' in source
+    assert 'created_at>=now-600' in source
+    assert 'daily_remaining = max(0, 240-points_today)' in source
+    assert '("ems", "استجابة طوارئ"):40' in source
+    assert '("ems", "مساعدة علاجية"):30' in source
+    assert '("ems", "جرد الصيدلية"):25' in source
+    assert '("ems", "استجابة طوارئ","استجب لنداء معتمد' not in source
+    assert '("ems", "استجابة طوارئ","استلم نداءً معتمداً' in source
+    assert '("ems", "فرز طبي","نفّذ فرزاً موثقاً' in source
+    assert '"service_points_reward":TASK_POINT_REWARDS.get' in source
