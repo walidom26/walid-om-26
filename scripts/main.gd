@@ -3066,6 +3066,12 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             _online_feedback("تم تحديث مخزون الجيش والعهدة على الخادم.")
             ApiClient.fetch_v23_armory()
         "v23_faction_records": _show_army_records(payload)
+        "faction_service_points_awarded":
+            _online_feedback("مكافأة عملية عسكرية: +%d نقطة خدمة • مجموعك الآن: %d" % [
+                int(payload.get("points_awarded", 0)), int(payload.get("service_points", 0))
+            ])
+            ApiClient.fetch_v41_faction_progression()
+            ApiClient.fetch_v41_faction_service_points_ledger(10)
         "v41_faction_service_points_ledger": _show_army_service_points(payload)
         "v23_police_equipment_catalog": _show_police_equipment(payload)
         "v23_police_equipment_purchase":
