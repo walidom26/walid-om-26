@@ -15,7 +15,8 @@ ITEMS = (
 )
 
 
-def register_medical_stockroom(app, Base, engine, current_account, db_dep, FactionMembership, PlayerItem, FactionActionLog):
+def register_medical_stockroom(app, Base, engine, current_account, db_dep, FactionMembership, PlayerItem, FactionActionLog, serialized_write_db_dep=None):
+    write_db_dep = serialized_write_db_dep or db_dep
     class MedicalStockroomCooldown(Base):
         __tablename__ = "medical_stockroom_cooldowns"
         __table_args__ = (UniqueConstraint("account_id", "item_id", name="uq_medical_stockroom_account_item"),)
@@ -26,8 +27,11 @@ def register_medical_stockroom(app, Base, engine, current_account, db_dep, Facti
 
     MedicalStockroomCooldown.__table__.create(bind=engine, checkfirst=True)
 
-    def eligible(db, account_id):
-        member = db.get(FactionMembership, account_id)
+    def eligible(db, account_id, lock=False):
+        member_query = select(FactionMembership).where(FactionMembership.account_id == account_id)
+        if lock:
+            member_query = member_query.with_for_update()
+        member = db.scalar(member_query)
         if not member or member.faction_id != "ems":
             raise HTTPException(403, "هذا المستودع مخصص لأعضاء هيئة الإسعاف فقط.")
         if not member.on_duty:
@@ -61,8 +65,9 @@ def register_medical_stockroom(app, Base, engine, current_account, db_dep, Facti
         return snapshot(db, account.id, member.rank)
 
     @app.post("/medical/stockroom/collect/{item_id}")
-    def medical_stockroom_collect(item_id: str, account=Depends(current_account), db=Depends(db_dep)):
-        member = eligible(db, account.id)
+    def medical_stockroom_collect(item_id: str, account=Depends(current_account), db=Depends(write_db_dep)):
+        # Serialize claims per account before checking cooldowns or creating first-time rows.
+        member = eligible(db, account.id, lock=True)
         item = next((entry for entry in ITEMS if entry["id"] == item_id), None)
         if item is None or member.rank < item["rank"]:
             raise HTTPException(403, "هذا الصنف غير متاح لرتبتك.")
