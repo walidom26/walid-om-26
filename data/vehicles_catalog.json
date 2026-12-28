@@ -1,9 +1,9 @@
 {
-  "catalog_version": "6",
+  "catalog_version": "7",
   "currency": "WSC",
   "release": "V63",
-  "note": "WISE CITY RP fictional in-game vehicle catalogue synchronized with 39 manifested GLB models and backend ownership/faction rules.",
-  "note_ar": "كتالوج وايز سيتي يضم 39 طرازاً موثقاً، بينها سيارة عضلات جديدة ومركبتا مطاردة ومرور للشرطة بصلاحيات رتب محددة.",
+  "note": "WISE CITY RP fictional in-game vehicle catalogue synchronized with 41 manifested GLB models and backend ownership/faction rules.",
+  "note_ar": "كتالوج وايز سيتي يضم 41 طرازاً موثقاً، بما فيها هاتشباك رياضية وكروس أوفر مدمجتان كانتا موجودتين كأصول غير مربوطة.",
   "classes": [
     {
       "id": "economy",
@@ -253,6 +253,20 @@
       "fuel_consumption_l_100km": 10.4
     },
     {
+      "id": "compact_crossover",
+      "label_ar": "دفع رباعي — WISE Vista Cross",
+      "class": "suv",
+      "price": 108000,
+      "seats": 5,
+      "max_speed_mps": 50,
+      "max_speed_kmh": 180,
+      "zero_to_100_s": 8.6,
+      "drivetrain": "AWD",
+      "powertrain": "1.8L Turbo",
+      "fuel_consumption_l_100km": 7.4,
+      "faction": null
+    },
+    {
       "id": "offroad_4x4",
       "label_ar": "طرق وعرة — WISE Nomad 4x4",
       "class": "offroad",
@@ -406,6 +420,20 @@
       "drivetrain": "RWD",
       "powertrain": "3.0L V6 تيربو",
       "fuel_consumption_l_100km": 10.8
+    },
+    {
+      "id": "pocket_rocket_hatch",
+      "label_ar": "رياضية — WISE Pulse GT",
+      "class": "sports",
+      "price": 165000,
+      "seats": 5,
+      "max_speed_mps": 59,
+      "max_speed_kmh": 212,
+      "zero_to_100_s": 6.5,
+      "drivetrain": "FWD",
+      "powertrain": "2.0L Turbo",
+      "fuel_consumption_l_100km": 7.9,
+      "faction": null
     },
     {
       "id": "grand_tourer",
