@@ -108,7 +108,103 @@
       "dismissal",
       "resignation"
     ],
-    "never_delete_personal_store_purchases": true
+    "never_delete_personal_store_purchases": true,
+    "armory_refill": {
+      "factions": [
+        "police",
+        "army",
+        "republican_guard"
+      ],
+      "claim_requires": [
+        "active_faction_membership",
+        "on_duty"
+      ],
+      "cooldown_starts_on_successful_issue": true,
+      "cooldown_scope": "per_member_per_equipment_type",
+      "equipment": [
+        {
+          "id": "taser_cartridges",
+          "name": "صواعق Taser",
+          "kind": "ammunition",
+          "weapon": "taser",
+          "quantity": 6,
+          "unit": "cartridges",
+          "cooldown_seconds": 180,
+          "min_rank": 1
+        },
+        {
+          "id": "pistol_ammo",
+          "name": "ذخيرة المسدس",
+          "kind": "ammunition",
+          "weapon_class": "pistol",
+          "quantity": 45,
+          "unit": "rounds",
+          "cooldown_seconds": 300,
+          "min_rank": 2
+        },
+        {
+          "id": "armor_light_20",
+          "name": "درع واقي خفيف",
+          "kind": "armor",
+          "armor_percent": 20,
+          "cooldown_seconds": 360,
+          "min_rank": 3,
+          "max_rank": 5
+        },
+        {
+          "id": "smg_ammo",
+          "name": "ذخيرة الرشاش",
+          "kind": "ammunition",
+          "weapon_class": "smg_uzi",
+          "quantity": 90,
+          "unit": "rounds",
+          "cooldown_seconds": 480,
+          "min_rank": 4
+        },
+        {
+          "id": "m4_ammo",
+          "name": "ذخيرة M4",
+          "kind": "ammunition",
+          "weapon": "m4",
+          "quantity": 90,
+          "unit": "rounds",
+          "cooldown_seconds": 600,
+          "min_rank": 5
+        },
+        {
+          "id": "armor_medium_50",
+          "name": "درع واقي متوسط",
+          "kind": "armor",
+          "armor_percent": 50,
+          "cooldown_seconds": 480,
+          "min_rank": 6,
+          "max_rank": 6
+        },
+        {
+          "id": "armor_heavy_100",
+          "name": "درع واقي ثقيل",
+          "kind": "armor",
+          "armor_percent": 100,
+          "cooldown_seconds": 720,
+          "min_rank": 7
+        },
+        {
+          "id": "akm_ammo",
+          "name": "ذخيرة AKM",
+          "kind": "ammunition",
+          "weapon": "akm",
+          "quantity": 90,
+          "unit": "rounds",
+          "cooldown_seconds": 720,
+          "min_rank": 8
+        }
+      ],
+      "rank_numbering": "public_rank_is_one_based; backend_FactionMembership_rank_is_one_based",
+      "service_ownership": "temporary_faction_issue",
+      "personal_store_inventory": "never_revoke_or_delete",
+      "audit_required": true,
+      "note": "Authoritative policy specification; server-side claim, cooldown persistence, ammunition consumption, armor application and exit/dismissal revocation still require runtime integration."
+    }
   },
   "ammunition": [
     {
