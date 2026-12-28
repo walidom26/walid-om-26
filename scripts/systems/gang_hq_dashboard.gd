@@ -36,6 +36,7 @@ var _asset_vehicle_id: LineEdit
 var _fleet_access_record_id: LineEdit
 var _warning_history_offset := 0
 var _warning_history_total := 0
+var _warning_history_display: RichTextLabel
 
 
 func _ready() -> void:
@@ -159,6 +160,16 @@ func _build_ui() -> void:
 	scroll_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll_content.add_theme_constant_override("separation", 5)
 	scroll.add_child(scroll_content)
+	var warning_heading := Label.new()
+	warning_heading.text = "سجل التحذيرات والعقوبات"
+	warning_heading.add_theme_color_override("font_color", Color("#e6c27a"))
+	scroll_content.add_child(warning_heading)
+	_warning_history_display = RichTextLabel.new()
+	_warning_history_display.fit_content = true
+	_warning_history_display.scroll_active = false
+	_warning_history_display.custom_minimum_size = Vector2(0.0, 72.0)
+	_warning_history_display.add_theme_color_override("default_color", Color("#e6eaf0"))
+	scroll_content.add_child(_warning_history_display)
 	var rank_row := HBoxContainer.new()
 	_member_account_id = LineEdit.new()
 	_member_account_id.placeholder_text = "ID العضو / اللاعب"
@@ -788,9 +799,10 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 					"مؤرشف" if archived else "نشط",
 					str(warning.get("issuer_name", "الإدارة")),
 					str(warning.get("reason", ""))])
-			_status.text = "سجل التحذيرات V80 | الإجمالي: %s | الصفحة تبدأ من: %s\n%s" % [
-				str(payload.get("total", 0)), str(payload.get("offset", 0)),
+			_warning_history_display.text = "الإجمالي: %s | الصفحة تبدأ من: %s\n%s" % [
+				str(_warning_history_total), str(_warning_history_offset),
 				"\n".join(warning_lines) if not warning_lines.is_empty() else "لا توجد تحذيرات في هذه الصفحة."]
+			_status.text = "تم تحديث سجل التحذيرات والعقوبات."
 		"v80_audit":
 			var events: Array = payload.get("events", []) if payload.get("events", []) is Array else []
 			var audit_lines: Array[String] = []
