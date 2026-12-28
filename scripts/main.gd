@@ -2960,8 +2960,12 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             _online_feedback("تم حجز المهمة على الخادم. بعد تنفيذ RP سجّل تقريرها من واجهة المهام.")
             ApiClient.fetch_v27_faction_tasks()
         "v27_faction_task_complete":
-            _online_feedback("تم حفظ تقرير إتمام المهمة واحتساب نقاط الخدمة للفصيل على الخادم.")
+            var points_awarded := int(payload.get("service_points_awarded", 0))
+            var daily_left := int(payload.get("daily_points_remaining", 0))
+            _online_feedback("تم اعتماد المهمة على الخادم. نقاط الخدمة المكتسبة: +%d | المتبقي من سقف اليوم: %d." % [points_awarded, daily_left])
             ApiClient.fetch_v27_faction_tasks()
+            ApiClient.fetch_v41_faction_progression()
+            ApiClient.fetch_v41_faction_service_points_ledger(10)
         "v27_faction_fleet": _show_police_fleet(payload)
         "v27_faction_vehicle_return":
             _clear_faction_vehicle_after_server_return()
@@ -5651,9 +5655,11 @@ func _show_faction_leave_requests(payload: Dictionary) -> void:
     window.popup_centered()
 
 func _show_police_task_board(payload: Dictionary) -> void:
+    var faction_id := str(payload.get("faction_id", ""))
+    var faction_names := {"police":"الشرطة", "army":"الجيش", "republican_guard":"الحرس الجمهوري", "ems":"الإسعاف والطب"}
     var window := Window.new()
-    window.title = "مهام " + ("الجيش" if str(payload.get("faction_id", "")) == "army" else "الشرطة") + " المحفوظة على الخادم"
-    window.size = Vector2i(480, 520)
+    window.title = "مهام " + str(faction_names.get(faction_id, faction_id)) + " • نقاط الخدمة"
+    window.size = Vector2i(500, 560)
     window.unresizable = false
     add_child(window)
     var column := VBoxContainer.new()
@@ -5661,29 +5667,49 @@ func _show_police_task_board(payload: Dictionary) -> void:
     column.add_theme_constant_override("separation", 8)
     window.add_child(column)
     var header := Label.new()
-    header.text = "احجز مهمة مفتوحة، ثم أرسل تقرير RP لإتمام المهمة المسندة. التحقق والنقاط على الخادم."
+    header.text = "اختر مهمة تناسب رتبتك ووحدتك. احجزها، نفّذ العمل داخل المدينة، ثم ارفع تقرير RP. النقاط تُحتسب من الخادم بعد اعتماد المهمة."
     header.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     column.add_child(header)
+    var cap := Label.new()
+    cap.text = "نظام نقاط الخدمة: سقف يومي 240 نقطة • تكرار نفس نوع المهمة بعد 10 دقائق"
+    cap.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    column.add_child(cap)
     var scroll := ScrollContainer.new()
     scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
     column.add_child(scroll)
     var list := VBoxContainer.new()
     list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    list.add_theme_constant_override("separation", 6)
     scroll.add_child(list)
     var tasks: Array = payload.get("tasks", [])
     if tasks.is_empty():
         var empty := Label.new()
-        empty.text = "لا توجد مهام متاحة حالياً."
+        empty.text = "لا توجد مهام متاحة حالياً. حدّث اللوحة بعد إنهاء المهام المفتوحة."
         list.add_child(empty)
     for task in tasks:
         if not task is Dictionary: continue
         var task_id := int(task.get("id", 0))
         var task_title := str(task.get("title", "مهمة فصيل"))
-        var task_button := Button.new()
+        var reward := int(task.get("service_points_reward", 0))
         var task_status := str(task.get("status", "open"))
-        task_button.text = task_title + (" — حجز المهمة" if task_status == "open" else " — إرسال تقرير الإتمام" if task_status == "claimed" else " — مكتملة")
+        var card := PanelContainer.new()
+        var card_column := VBoxContainer.new()
+        card.add_child(card_column)
+        var task_label := Label.new()
+        task_label.text = "%s  •  +%d نقطة خدمة" % [task_title, reward]
+        task_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+        card_column.add_child(task_label)
+        var description := Label.new()
+        description.text = str(task.get("description", ""))
+        description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+        card_column.add_child(description)
+        var requirement := Label.new()
+        requirement.text = "الحد الأدنى: رتبة %d • الوحدة: %s" % [max(0, int(task.get("min_rank", 1)) - 1), str(task.get("unit_id", "general"))]
+        card_column.add_child(requirement)
+        var task_button := Button.new()
+        task_button.text = "حجز المهمة" if task_status == "open" else "إرسال تقرير الإتمام" if task_status == "claimed" else "مكتملة"
         task_button.disabled = not bool(task.get("available", false)) or not task_status in ["open", "claimed"]
-        task_button.custom_minimum_size.y = 52
+        task_button.custom_minimum_size.y = 44
         var captured_task_id := task_id
         var captured_status := task_status
         task_button.pressed.connect(func():
@@ -5694,7 +5720,8 @@ func _show_police_task_board(payload: Dictionary) -> void:
                 var err: Error = ApiClient.claim_v27_faction_task(captured_task_id)
                 if err != OK: _set_status("تعذر حجز المهمة: " + str(err))
         )
-        list.add_child(task_button)
+        card_column.add_child(task_button)
+        list.add_child(card)
     window.popup_centered()
 
 func _show_police_fines(payload: Dictionary) -> void:
