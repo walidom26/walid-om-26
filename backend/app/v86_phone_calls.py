@@ -60,6 +60,11 @@ def register_v86_phone_calls(app, engine, current_account, db_dep,
             WHERE status='ringing' AND expires_at<=:now
               AND (caller_id=:account OR recipient_id=:account)"""),
             {"now": now, "account": account_id})
+        db.execute(text("""UPDATE v86_phone_calls SET status='ended',ended_at=:now,
+            end_reason='maximum_duration'
+            WHERE status='accepted' AND accepted_at<=:cutoff
+              AND (caller_id=:account OR recipient_id=:account)"""),
+            {"now": now, "cutoff": now - CALL_MAX_SECONDS, "account": account_id})
 
     def get_call(db, call_id: int, lock: bool = False):
         suffix = " FOR UPDATE" if lock and db.get_bind().dialect.name == "postgresql" else ""
