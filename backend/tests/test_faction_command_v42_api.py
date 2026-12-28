@@ -75,6 +75,15 @@ def test_faction_command_v42_api_enforces_hierarchy_reprimands_and_audit():
     ):
         _seed_member(account_id, rank)
 
+    # Seed only the earned service-point balances needed by the two promotion cases.
+    with SessionLocal() as db:
+        ledger = Account.metadata.tables["v41_faction_service_point_ledger"]
+        db.execute(ledger.insert().values(task_id=-target11_id, account_id=target11_id,
+            faction_id="republican_guard", points=6100, source="verified_service", created_at=1900000000))
+        db.execute(ledger.insert().values(task_id=-target9_id, account_id=target9_id,
+            faction_id="republican_guard", points=4200, source="verified_service", created_at=1900000000))
+        db.commit()
+
     # A second configured shard must never be managed through the main-shard roster.
     with SessionLocal() as db:
         db.get(Account, foreign_id).server_id = "elite"
