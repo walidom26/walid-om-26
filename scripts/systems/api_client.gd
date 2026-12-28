@@ -767,8 +767,8 @@ func customize_owned_vehicle(vehicle_id: int, options: Dictionary) -> Error:
     if vehicle_id <= 0 or options.is_empty(): return ERR_INVALID_PARAMETER
     return _send("vehicle_custom", "/vehicles/%d/customize" % vehicle_id, HTTPClient.METHOD_PATCH, options, true)
 func upgrade_owned_vehicle(vehicle_id: int, upgrade: String) -> Error:
-    if vehicle_id <= 0: return ERR_INVALID_PARAMETER
-    return _send("vehicle_upgrade", "/vehicles/%d/upgrade" % vehicle_id, HTTPClient.METHOD_POST, {"upgrade":upgrade}, true)
+    if vehicle_id <= 0 or upgrade not in ["engine", "brakes", "suspension", "performance"]: return ERR_INVALID_PARAMETER
+    return _send_vehicle_action_request("vehicle_upgrade", "/vehicles/%d/upgrade" % vehicle_id, {"upgrade":upgrade})
 func insure_owned_vehicle(vehicle_id: int, action: String) -> Error:
     if vehicle_id <= 0 or action not in ["renew", "claim"]: return ERR_INVALID_PARAMETER
     return _send_vehicle_action_request("vehicle_insurance", "/vehicles/%d/insurance" % vehicle_id, {"action":action})
