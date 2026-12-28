@@ -4515,6 +4515,9 @@ def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,accoun
     if active_auction: raise HTTPException(409,"Cancel or settle the active vehicle auction before driving")
     active_market_listing=db.scalar(select(UsedVehicleListing).where(UsedVehicleListing.vehicle_id==row.id,UsedVehicleListing.status=="open",UsedVehicleListing.expires_at>int(time.time())))
     if active_market_listing: raise HTTPException(409,"Cancel the public used-car listing before driving")
+    pending_sale_offer=db.scalar(select(VehicleSaleOffer).where(VehicleSaleOffer.vehicle_id==row.id,
+        VehicleSaleOffer.status=="pending",VehicleSaleOffer.expires_at>int(time.time())))
+    if pending_sale_offer: raise HTTPException(409,"Cancel the pending private sale before driving")
     impound=db.scalar(select(VehicleImpound).where(VehicleImpound.vehicle_id==row.id,VehicleImpound.released==False))
     if impound: raise HTTPException(403,"Vehicle is impounded")
     if is_owner and not row.stored and row.lease_until>now:
@@ -4773,6 +4776,7 @@ def create_used_vehicle_listing(data:UsedVehicleListingIn,account:Account=Depend
         raise HTTPException(409,"Vehicle already has an active public listing")
     listing=UsedVehicleListing(vehicle_id=vehicle.id,seller_id=account.id,price=data.price,
         status="open",expires_at=now+data.duration_hours*3600)
+    vehicle.locked=True
     db.add(listing)
     db.commit()
     db.refresh(listing)
