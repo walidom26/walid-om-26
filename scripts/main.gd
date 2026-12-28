@@ -3077,7 +3077,15 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             ApiClient.fetch_v23_police_equipment_catalog()
         "v23_police_points": _online_feedback("رصيد نقاط الشرطة: " + str(payload.get("points", 0)))
         "v23_training_exam": _show_faction_training_exam(payload)
-        "v23_training_submit": _online_feedback("نتيجة التدريب: %d/%d — %s" % [int(payload.get("score", 0)), int(payload.get("total", 0)), "اجتياز مسجل على الخادم" if bool(payload.get("passed", false)) else "لم تجتز الاختبار؛ يمكنك المحاولة مرة أخرى"])
+        "v23_training_submit":
+            var training_points := int(payload.get("service_points_awarded", 0))
+            _online_feedback("نتيجة التدريب: %d/%d — %s | نقاط الخدمة: +%d" % [
+                int(payload.get("score", 0)), int(payload.get("total", 0)),
+                "اجتياز مسجل على الخادم" if bool(payload.get("passed", false)) else "لم تجتز الاختبار؛ يمكنك المحاولة مرة أخرى",
+                training_points
+            ])
+            ApiClient.fetch_v41_faction_progression()
+            ApiClient.fetch_v41_faction_service_points_ledger(10)
         "v23_police_custody_self": _show_police_custody_panel(payload, false)
         "v23_police_custody_roster": _show_police_custody_panel(payload, true)
         "v23_police_custody_book":
