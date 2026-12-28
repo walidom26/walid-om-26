@@ -33,15 +33,18 @@ print("Static checks passed. Godot import/runtime and multiplayer tests remain r
 
 for rel in [
     "scripts/systems/account_service.gd",
-    "scripts/systems/phone_service.gd",
     "scripts/systems/vehicle_registry.gd",
     "scripts/systems/court_service.gd",
     "scripts/systems/admin_service.gd",
     "scripts/systems/chat_service.gd",
 ]:
     require((ROOT / rel).is_file(), f"V09 service exists: {rel}")
-for autoload in ["AccountService", "PhoneService", "VehicleRegistry", "CourtService", "AdminService", "ChatService"]:
+for autoload in ["AccountService", "VehicleRegistry", "CourtService", "AdminService", "ChatService"]:
+
     require(f'{autoload}="*res://scripts/systems/' in project, f"{autoload} autoload configured")
+require('PhoneService="*res://scripts/systems/phone_service.gd"' not in project, "unused offline phone prototype is not loaded as a game service")
+phone_api = (ROOT / "scripts/systems/api_client.gd").read_text(encoding="utf-8")
+require("func send_phone_message(" in phone_api and "func fetch_phone_messages(" in phone_api, "phone messaging uses authenticated backend API methods")
 vehicles = json.loads((ROOT / "data/vehicles_catalog.json").read_text(encoding="utf-8"))
 require(vehicles.get("release") == "V63", "vehicle catalogue release is V63")
 require(len(vehicles.get("classes", [])) >= 15, "vehicle catalogue has 15+ classes")
