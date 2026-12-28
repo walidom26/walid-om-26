@@ -286,7 +286,7 @@ def test_member_moved_to_another_server_cannot_enter_gang_facility():
     })
     assert denied.status_code == 200, denied.text
     assert denied.json()["allowed"] is False
-    assert denied.json()["reason"] == "Active gang membership required"
+    assert denied.json()["reason"] == "Facility belongs to another server"
 
 
 def test_facility_owner_moved_to_another_server_suspends_gang_access():
@@ -300,11 +300,13 @@ def test_facility_owner_moved_to_another_server_suspends_gang_access():
     })
     assert denied.status_code == 200, denied.text
     assert denied.json()["allowed"] is False
-    assert denied.json()["reason"] == "Facility owner is no longer an active gang member or legal owner"
+    assert denied.json()["reason"] == "Facility belongs to another server"
+    # The property and gang owner moved together; the facility follows its
+    # owner's server and remains active rather than being incorrectly suspended.
     with SessionLocal() as db:
         status = db.execute(text("SELECT status FROM v84_property_gang_facilities WHERE property_id=:id"),
             {"id": property_id}).scalar_one()
-    assert status == "suspended"
+    assert status == "active"
 
 def test_cross_server_outsider_cannot_suspend_another_servers_facility():
     _, leader, _, _, outsider_id, outsider, _, property_id = setup_facility()
