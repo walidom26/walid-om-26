@@ -277,3 +277,13 @@ def test_treasury_request_key_cannot_replay_after_membership_generation_changes(
         db.commit()
     replay = client.post("/v79/gangs/treasury/requests", headers=member_headers, json=payload)
     assert replay.status_code == 409
+
+
+def test_treasury_writes_lock_current_membership_and_rank_on_postgresql():
+    source = (Path(__file__).resolve().parents[1] / "app/v79_gang_treasury.py").read_text(encoding="utf-8")
+    assert 'lock_clause = " FOR UPDATE OF m,g" if lock and engine.dialect.name == "postgresql" else ""' in source
+    assert 'FOR UPDATE" if lock and engine.dialect.name == "postgresql" else ""' in source
+    for endpoint in ["v79_create_treasury_request", "v79_approve_treasury_request",
+                     "v79_reject_treasury_request", "v79_cancel_treasury_request"]:
+        start = source.index("def " + endpoint)
+        assert "member(db, account.id, lock=True)" in source[start:start + 700]
