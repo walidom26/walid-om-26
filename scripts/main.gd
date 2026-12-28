@@ -1177,6 +1177,7 @@ func _build_hud() -> void:
     _button(root, "جري", Vector2(224, -82), Vector2(76, 58), "run")
     _button(root, "قفز", Vector2(224, -150), Vector2(76, 58), "jump")
     _button(root, "🎯 إطلاق", Vector2(224, -218), Vector2(104, 58), "combat_fire")
+    _button(root, "↻ تلقيم", Vector2(224, -286), Vector2(104, 58), "combat_reload")
     _button(root, "دخول/خروج", Vector2(-154, -82), Vector2(132, 58), "interact")
     _button(root, "فرامل", Vector2(-154, -150), Vector2(132, 58), "brake")
     _button(root, "فرملة يد", Vector2(-154, -218), Vector2(132, 58), "handbrake")
@@ -2559,6 +2560,9 @@ func _on_gang_hq_exit_requested() -> void:
 func _on_api_request_finished(operation: String, success: bool, payload: Dictionary) -> void:
     if is_instance_valid(ems_hospital): ems_hospital.call("handle_api_result", operation, success, payload)
     if not success:
+        if operation in ["v24_fire", "v24_reload", "v24_loadout", "v24_armor_equip", "v24_armor_status", "v24_armor_unequip"]:
+            _set_status("رفض الخادم عملية العتاد: " + str(payload.get("detail", payload)))
+            return
         if operation == "nearby_players":
             pending_quick_action = ""
             _set_status("تعذر تحميل اللاعبين القريبين: " + str(payload.get("detail", payload)))
@@ -2605,6 +2609,14 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         _online_feedback("فشل " + operation + ": " + str(payload.get("detail", payload)))
         return
     match operation:
+        "v24_fire":
+            _set_status("إصابة مسجلة: ضرر %d | صحة الهدف %d | درع امتص %d" % [int(payload.get("damage", 0)), int(payload.get("target_health", 0)), int(payload.get("armor_absorbed", 0))])
+        "v24_reload":
+            _set_status("اكتمل التلقيم: %d / %d طلقة" % [int(payload.get("ammo", 0)), int(payload.get("reserve_ammo", 0))])
+        "v24_armor_equip":
+            _set_status("تم تجهيز الدرع: حماية %d%% | متانة %d%%" % [int(payload.get("protection_percent", 0)), int(payload.get("durability", 0))])
+        "v24_armor_unequip":
+            _set_status("تم نزع الدرع وإرجاعه للمخزون إذا كان ملكاً شخصياً أو ما زالت عهدة الفصيل صالحة.")
         "nearby_players":
             _show_nearby_quick_action_picker(payload)
         "rp_documents_request":
@@ -3721,6 +3733,9 @@ func _action(action: String, pressed: bool) -> void:
         "combat_fire":
             if pressed:
                 _request_combat_fire()
+        "combat_reload":
+            if pressed:
+                _request_combat_reload()
         "voice":
             VoiceInterviewSystem.set_world_push_to_talk(pressed)
             var voice_button: Button = touch_buttons.get("voice")
@@ -6329,6 +6344,8 @@ func _input(event: InputEvent) -> void:
             player.set("jump_requested", true)
         elif event.keycode == KEY_F and get_viewport().gui_get_focus_owner() == null:
             _request_combat_fire()
+        elif event.keycode == KEY_R and get_viewport().gui_get_focus_owner() == null:
+            _request_combat_reload()
         elif event.keycode == KEY_ESCAPE and is_instance_valid(rp_panel):
             rp_panel.visible = false
 
@@ -6364,6 +6381,19 @@ func _find_combat_target() -> int:
             best_depth = depth
             best_account_id = int(account_key)
     return best_account_id
+
+func _request_combat_reload() -> void:
+    if not is_instance_valid(player) or in_vehicle or is_handcuffed:
+        _set_status("لا يمكنك إعادة التلقيم في وضعك الحالي.")
+        return
+    if ApiClient.access_token.is_empty():
+        _set_status("سجّل الدخول أولاً لإعادة التلقيم.")
+        return
+    var request_error: Error = V24Service.combat_reload()
+    if request_error != OK:
+        _set_status("تعذر إرسال طلب التلقيم: " + str(request_error))
+    else:
+        _set_status("جارٍ التحقق من الذخيرة وإعادة التلقيم من الخادم...")
 
 func _request_combat_fire() -> void:
     if combat_fire_cooldown > 0.0:
