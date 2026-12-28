@@ -24,6 +24,9 @@ var armory_rows: VBoxContainer
 var _armory_snapshot: Dictionary = {}
 var _armory_membership: Dictionary = {}
 var _pending_world_armory_faction := ""
+var medical_stockroom_window: Window
+var medical_stockroom_rows: VBoxContainer
+var medical_stockroom_snapshot: Dictionary = {}
 
 func _ready() -> void:
     add_to_group("faction_recruitment_panel")
@@ -276,6 +279,69 @@ func _show_armory_access_notice(message: String) -> void:
     notice.confirmed.connect(notice.queue_free)
     notice.popup_centered(Vector2i(440, 180))
 
+func open_world_medical_stockroom() -> void:
+    if ApiClient.access_token.is_empty():
+        _show_armory_access_notice("مخزن الأدوية والدم ومحافظ العلاج مخصص لأعضاء هيئة الإسعاف المناوبين فقط. سجّل الدخول أولاً.")
+        return
+    if is_instance_valid(medical_stockroom_window):
+        medical_stockroom_window.queue_free()
+    medical_stockroom_window = Window.new()
+    medical_stockroom_window.title = "مستودع المستشفى | الأدوية والدم والعلاج"
+    medical_stockroom_window.size = Vector2i(620, 620)
+    medical_stockroom_window.unresizable = false
+    add_child(medical_stockroom_window)
+    var scroll := ScrollContainer.new()
+    scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    medical_stockroom_window.add_child(scroll)
+    var column := VBoxContainer.new()
+    column.add_theme_constant_override("separation", 8)
+    column.layout_direction = Control.LAYOUT_DIRECTION_RTL
+    scroll.add_child(column)
+    var heading := Label.new()
+    heading.text = "مستودع هيئة الإسعاف — الصرف اليدوي حسب الرتبة"
+    heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    column.add_child(heading)
+    var info := Label.new()
+    info.name = "MedicalStockroomStatus"
+    info.text = "جارٍ التحقق من عضوية هيئة الإسعاف وحالة المناوبة..."
+    info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    column.add_child(info)
+    var rows := VBoxContainer.new()
+    rows.name = "MedicalStockroomRows"
+    rows.add_theme_constant_override("separation", 6)
+    column.add_child(rows)
+    medical_stockroom_rows = rows
+    medical_stockroom_window.close_requested.connect(func(): medical_stockroom_window.queue_free())
+    medical_stockroom_window.popup_centered()
+
+func _render_medical_stockroom() -> void:
+    if not is_instance_valid(medical_stockroom_rows): return
+    for child in medical_stockroom_rows.get_children(): child.queue_free()
+    var now := int(Time.get_unix_time_from_system())
+    for entry_value in medical_stockroom_snapshot.get("items", []):
+        if not entry_value is Dictionary: continue
+        var entry: Dictionary = entry_value
+        if not bool(entry.get("unlocked", false)): continue
+        var item_id := str(entry.get("item_id", ""))
+        var remaining := max(0, int(entry.get("ready_at", 0)) - now)
+        var row := HBoxContainer.new()
+        var label := Label.new()
+        label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        label.text = "%s | في حقيبتك: %d | %s" % [str(entry.get("label", item_id)), int(entry.get("inventory_quantity", 0)), "جاهز للصرف" if remaining == 0 else "متبقي " + _format_armory_time(remaining)]
+        label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+        row.add_child(label)
+        var claim := Button.new()
+        claim.text = "صرف"
+        claim.disabled = remaining > 0
+        claim.custom_minimum_size = Vector2(90, 42)
+        claim.pressed.connect(func():
+            var err := ApiClient.collect_medical_stockroom_item(item_id)
+            if err != OK: _show_armory_access_notice("تعذر إرسال طلب الصرف: " + error_string(err))
+        )
+        row.add_child(claim)
+        _style_armory_claim(claim, remaining == 0)
+        medical_stockroom_rows.add_child(row)
+
 func _toggle_armory() -> void:
     if not is_instance_valid(armory_container):
         return
@@ -319,6 +385,16 @@ func _on_armory_api_result(operation: String, success: bool, payload: Dictionary
                 armory_container.visible = true
                 armory_status.text = "تم التحقق من عضويتك. جارٍ تحميل مستودع %s..." % _faction_name(expected)
                 ApiClient.fetch_faction_armory()
+        return
+    if operation in ["medical_stockroom", "medical_stockroom_collect"]:
+        if not success:
+            var detail := str(payload.get("detail", "هذا المستودع مخصص لأعضاء هيئة الإسعاف المناوبين فقط."))
+            _show_armory_access_notice(detail)
+            return
+        medical_stockroom_snapshot = payload.get("inventory", payload) if payload.get("inventory", payload) is Dictionary else payload
+        var status_label := medical_stockroom_window.find_child("MedicalStockroomStatus", true, false) if is_instance_valid(medical_stockroom_window) else null
+        if is_instance_valid(status_label): status_label.text = "تم التحقق من صلاحياتك. لا يبدأ مؤقت الصنف إلا بعد صرفه بنجاح."
+        _render_medical_stockroom()
         return
     if operation not in ["faction_armory", "faction_armory_collect_all", "faction_armory_collect_one"]:
         return
