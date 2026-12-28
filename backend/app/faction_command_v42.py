@@ -61,6 +61,11 @@ def register_v42(app, ns):
     current_account = ns["current_account"]
     db_dep = ns["db_dep"]
     engine = ns["engine"]
+    import json
+    import os
+    from app.faction_service_points_v41 import install_service_point_tables, read_service_points
+    service_point_balances, service_point_ledger = install_service_point_tables(Account.metadata, engine)
+    from app.faction_progression_v41 import DEFAULT_RANK_THRESHOLDS, PROMOTION_QUALIFICATIONS, rank_thresholds_for_faction
 
     reprimands = Table(
         "faction_member_reprimands", Account.metadata,
@@ -215,11 +220,35 @@ def register_v42(app, ns):
         if target_rank >= 12 or (actor_rank in (11, 12) and target_rank >= 10):
             raise HTTPException(403, "لا يمكن تجاوز حدود الترقية المخصصة لرتبتك")
         next_rank = target_rank + 1
+        configured_thresholds = os.getenv("FACTION_RANK_POINT_THRESHOLDS") or json.dumps(DEFAULT_RANK_THRESHOLDS)
+        thresholds = rank_thresholds_for_faction(actor.faction_id, configured_thresholds)
+        if thresholds is None:
+            raise HTTPException(503, "إعدادات نقاط الترقية غير صالحة؛ أوقف الخادم الترقية الآلية حتى تصحيحها")
+        required_points = int(thresholds[next_rank])
+        earned_points = read_service_points(db, service_point_balances, service_point_ledger,
+                                            target_account.id, actor.faction_id)
+        if earned_points < required_points:
+            raise HTTPException(409, f"نقاط الترقية غير مكتملة: {earned_points}/{required_points}؛ المتبقي {required_points-earned_points}")
+        required_course = PROMOTION_QUALIFICATIONS.get(actor.faction_id, {}).get(next_rank)
+        if required_course:
+            training_table = Account.metadata.tables.get("v23_faction_training")
+            qualified = bool(training_table is not None and db.execute(
+                select(training_table.c.id).where(
+                    training_table.c.account_id == target_account.id,
+                    training_table.c.faction_id == actor.faction_id,
+                    training_table.c.course_id == required_course,
+                    training_table.c.passed == True,
+                ).limit(1)
+            ).first())
+            if not qualified:
+                raise HTTPException(409, f"الترقية تتطلب اجتياز التأهيل: {required_course}")
         target.rank = next_rank + 1
         write_audit(db, account, actor, actor_rank, target_account, target_rank, "faction.member.promote",
-                    f"from={target_rank};to={next_rank};reason={data.reason.strip()}")
+                    f"from={target_rank};to={next_rank};points={earned_points}/{required_points};qualification={required_course or 'none'};reason={data.reason.strip()}")
         db.commit()
-        return {"success": True, "rank_number": next_rank}
+        return {"success": True, "rank_number": next_rank, "service_points": earned_points,
+                "required_points": required_points, "required_qualification": required_course,
+                "message": "تم اعتماد الترقية بعد استيفاء النقاط والتأهيل المطلوبين"}
 
     @app.post("/v42/factions/members/demote")
     def v42_faction_demote(data: FactionCommandAction, account=Depends(current_account), db=Depends(db_dep)):
