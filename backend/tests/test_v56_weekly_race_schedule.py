@@ -19,7 +19,7 @@ def test_tuesday_and_friday_races_use_game_clock_and_one_hundred_player_capacity
     assert tuesday["weekdays"] == ["Tuesday", "Friday"]
     assert friday["capacity"] == 100
     assert tuesday["recurrence"] == friday["recurrence"] == "twice_weekly"
-    assert tuesday["entry_fee"] == friday["entry_fee"] == {"cash": 30_000, "currency": "USD"}
+    assert tuesday["entry_fee"] == friday["entry_fee"] == {"cash": 10_000, "currency": "USD"}
 
 
 def test_live_race_start_gate_accepts_both_tuesday_and_friday():
@@ -60,9 +60,9 @@ def test_round_progression_and_breaks_are_consistent():
 def test_exact_non_stacking_prizes():
     assert FINALIST_REWARD == {"usd": 100_000, "gold": 0}
     assert PODIUM_REWARDS == {
-        "1": {"usd": 800_000, "gold": 30},
-        "2": {"usd": 500_000, "gold": 20},
-        "3": {"usd": 300_000, "gold": 10},
+        "1": {"usd": 500_000, "gold": 3},
+        "2": {"usd": 300_000, "gold": 2},
+        "3": {"usd": 150_000, "gold": 1},
     }
 
 
