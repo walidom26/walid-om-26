@@ -3231,7 +3231,7 @@ WARDROBE_CATALOG = {
     "athletic": ("شخصية رياضية", "body_type", 0, "legendary"),
     "curvy": ("شخصية مميزة", "body_type", 0, "elite"),
     "adult": ("هيئة بالغة", "age_group", 0, "starter"),
-    "young": ("هيئة شابة", "age_group", 1200, "rare"),
+    "young": ("هيئة شابة", "age_group", 800, "rare"),
     "mature": ("هيئة ناضجة", "age_group", 1600, "rare"),
     "senior": ("هيئة متقدمة", "age_group", 0, "elite"),
 }
