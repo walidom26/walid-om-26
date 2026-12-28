@@ -551,6 +551,9 @@ def register_v81_gang_assets(app, engine, current_account, db_dep, write_db_dep=
         # A contributed vehicle remains the contributor's legal property.
         # Let its owner reclaim it after leaving the gang, while requiring the
         # vehicle owner and gang owner to remain on the same game server.
+        # Lock current membership when present. Former members retain a narrow
+        # right to reclaim only their own legally owned contributed vehicle.
+        gang = gang_for(db, account.id, account.server_id, lock=True)
         fleet_owner = one(db, """SELECT f.gang_id,f.contributor_id,v.owner_account_id
             FROM v81_gang_fleet f
             JOIN owned_vehicles v ON v.id=f.vehicle_id
@@ -576,7 +579,7 @@ def register_v81_gang_assets(app, engine, current_account, db_dep, write_db_dep=
             JOIN accounts vehicle_owner ON vehicle_owner.id=v.owner_account_id
                 AND vehicle_owner.server_id=:server
             WHERE f.gang_id=:gang AND f.vehicle_id=:vehicle AND f.withdrawn_at IS NULL""" + lock_suffix,
-            gang=gang["gang_id"], vehicle=data.vehicle_id, server=account.server_id)
+            gang=gang_id, vehicle=data.vehicle_id, server=account.server_id)
         if not row:
             raise HTTPException(404, "Fleet asset not found")
         if int(row["contributor_id"]) != int(account.id) or int(row["owner_account_id"]) != int(account.id):
@@ -595,10 +598,10 @@ def register_v81_gang_assets(app, engine, current_account, db_dep, write_db_dep=
             WHERE id=:id AND withdrawn_at IS NULL"""), {"now": now, "id": row["id"]})
         if changed.rowcount != 1:
             raise HTTPException(409, "Fleet withdrawal already processed; refresh and retry")
-        log(db, gang["gang_id"], account.id, "fleet_withdrawal", "vehicle:" + str(data.vehicle_id),
+        log(db, gang_id, account.id, "fleet_withdrawal", "vehicle:" + str(data.vehicle_id),
             1, data.reason, source=str(row["status"]), destination="withdrawn")
         response = {"success": True, "vehicle_id": data.vehicle_id, "status": "withdrawn",
             "legal_owner_id": account.id, "duplicate": False}
-        finish_asset_request(db, gang["gang_id"], account.id, request, response)
+        finish_asset_request(db, gang_id, account.id, request, response)
         db.commit()
         return response
