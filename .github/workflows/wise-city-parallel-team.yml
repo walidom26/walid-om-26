@@ -23,8 +23,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     strategy:
-      fail-fast: false
-      max-parallel: 8
+      fail-fast: true
+      max-parallel: 1
       matrix:
         include:
           - role: backend
@@ -138,7 +138,9 @@ jobs:
                   break
               except urllib.error.HTTPError as e:
                   detail = e.read().decode("utf-8","replace")[:1200]
-                  if e.code not in {429,500,502,503,504} or attempt == 4: raise RuntimeError(f"Gemini HTTP {e.code}: {detail}")
+                  if e.code == 429:
+                      raise RuntimeError(f"Gemini HTTP 429: quota/rate limit reached; stopping the matrix immediately to protect the remaining daily quota. {detail}")
+                  if e.code not in {500,502,503,504} or attempt == 4: raise RuntimeError(f"Gemini HTTP {e.code}: {detail}")
                   retry = e.headers.get("Retry-After")
                   try: delay = min(60,max(1,int(retry))) if retry else min(60,5*(2**attempt))
                   except ValueError: delay = min(60,5*(2**attempt))
