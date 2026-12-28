@@ -485,6 +485,7 @@ func _on_phone_room_connection_failed(error: String, room: Object) -> void:
     if room != _phone_room:
         return
     phone_call_connected = false
+    phone_call_connecting = false
     phone_call_microphone_enabled = false
     _mic_queue.clear()
     _cleanup_remote_audio("phone")
