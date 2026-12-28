@@ -45,11 +45,11 @@ const ACTIONS := {
     ],
     "ems": [
         ["✦", "التفاعلات", "interactions", 0],
-        ["✚", "العلاج", "medical_treat", 0],
-        ["✚", "الإنعاش", "medical_revive", 4],
-        ["🚨", "بلاغات الإسعاف", "dispatch", 2],
-        ["▰", "بيع الدواء", "medical_sell_medicine", 0],
-        ["▥", "بيع الحبوب", "medical_sell_pills", 0],
+        ["✚", "العلاج", "medical_treat", 2],
+        ["✚", "الإنعاش", "medical_revive", 5],
+        ["🚨", "بلاغات الإسعاف", "dispatch", 5],
+        ["▰", "بيع الدواء", "medical_sell_medicine", 4],
+        ["▥", "بيع الحبوب", "medical_sell_pills", 4],
         ["🩸", "عرض كيس دم", "medical_sell_blood", 0],
         ["♟＋", "دعوة للفصيل الطبي", "invite_faction", 11]
     ]
