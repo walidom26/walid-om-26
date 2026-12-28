@@ -68,6 +68,7 @@ assert "FactionActionLog, serialized_write_db_dep)" in MAIN
 assert 'Hospital_StaffStoreBackWall' in HOSPITAL_WORLD
 assert 'Hospital_PharmacyBackWall' in HOSPITAL_WORLD
 assert '"action":"medical_dispatch","floor":0' in HOSPITAL_WORLD
+assert 'if action in ["ambulance_bay", "medical_store", "medical_dispatch", "pharmacy"]:' in HOSPITAL_WORLD
 assert '"medical_store", "pharmacy", "medical_dispatch"' in HOSPITAL_WORLD
 assert 'medical_stockroom_pending[item_id] = true' in ARMORY_UI
 assert 'claim.text = "جارٍ الصرف..."' in ARMORY_UI
