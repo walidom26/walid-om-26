@@ -4476,7 +4476,7 @@ def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,accoun
     spawn_request = begin_vehicle_action_request(db, vehicle_id, account.id,
         data.request_id if data is not None else None, "spawn",
         {"x":data.x if data is not None else None,"y":data.y if data is not None else None,
-         "z":data.z if data is not None else None,"server_id":int(account.server_id)})
+         "z":data.z if data is not None else None,"server_id":str(account.server_id)})
     if isinstance(spawn_request, dict):
         spawn_request["lease_token"] = hmac.new(JWT_SECRET.encode("utf-8"),
             f"vehicle-spawn:{account.server_id}:{account.id}:{vehicle_id}:{data.request_id.strip().lower()}".encode("utf-8"),
