@@ -3334,10 +3334,19 @@ def vehicle_showrooms():
         "legendary": [v for v in civilian if v["category"] == "legendary"],
         "commercial": [v for v in civilian if v["category"] in commercial_categories],
     }
+    category_order = {
+        "economy": 0, "family": 1, "taxi": 2, "suv": 3, "offroad": 4,
+        "pickup": 5, "electric": 6, "luxury": 7, "motorcycle": 8,
+        "sports": 9, "legendary": 10, "delivery": 11, "bus": 12, "truck": 13,
+    }
     return [
         {
             "id": showroom_id,
-            "vehicles": sorted(vehicles, key=lambda vehicle: (vehicle.get("category", ""), int(vehicle.get("price", 0)), vehicle.get("name", vehicle["id"]))),
+            "vehicles": sorted(vehicles, key=lambda vehicle: (
+                category_order.get(vehicle.get("category", ""), 99),
+                int(vehicle.get("price", 0)),
+                vehicle.get("name", vehicle["id"]),
+            )),
         }
         for showroom_id, vehicles in groups.items()
     ]
