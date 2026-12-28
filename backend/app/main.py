@@ -7130,6 +7130,10 @@ def rp_emergency_history(incident_id: int, account: Account = Depends(current_ac
         "medical_care": [{"treatment": c.treatment, "patient_id": c.patient_id, "medic_id": c.medic_id, "health_before": c.health_before, "health_after": c.health_after, "created_at": c.created_at} for c in care],
     }
 
+# V1 EMS stockroom: server-authoritative medicines, blood and treatment bags.
+from app.medical_stockroom_v1 import register_medical_stockroom
+register_medical_stockroom(app, Base, engine, current_account, db_dep, FactionMembership, PlayerItem, FactionActionLog)
+
 # V84: consent-based gang facility designation, rank-controlled doors and access audit.
 from app.v84_gang_facilities import register_v84_property_gang_facilities
 register_v84_property_gang_facilities(app, engine, current_account, db_dep)
