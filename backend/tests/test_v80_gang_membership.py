@@ -373,7 +373,10 @@ def test_leader_can_transfer_leadership_atomically_and_become_deputy():
     new_leader_appointment = client.post("/v80/gangs/members/rank", headers=member_headers,
         json={"account_id": third_id, "rank": "deputy"})
     assert new_leader_appointment.status_code == 200, new_leader_appointment.text
-    warning = client.post("/v80/gangs/members/warnings", headers=leader_headers,
+    former_leader_warning = client.post("/v80/gangs/members/warnings", headers=leader_headers,
+        json={"account_id": third_id, "reason": "محاولة إصدار إنذار بعد فقدان القيادة"})
+    assert former_leader_warning.status_code == 403
+    warning = client.post("/v80/gangs/members/warnings", headers=member_headers,
         json={"account_id": third_id, "reason": "مخالفة تعليمات العمل الميداني"})
     assert warning.status_code == 200, warning.text
     old_leader_clear = client.post("/v80/gangs/members/warnings/clear",
