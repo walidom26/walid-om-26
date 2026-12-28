@@ -203,7 +203,29 @@
       "service_ownership": "temporary_faction_issue",
       "personal_store_inventory": "never_revoke_or_delete",
       "audit_required": true,
-      "note": "Authoritative policy specification; server-side claim, cooldown persistence, ammunition consumption, armor application and exit/dismissal revocation still require runtime integration."
+      "note": "Runtime endpoints persist faction-issued assets and per-item cooldowns. The client armory UI must call POST /factions/armory/collect-all and render GET /factions/armory; gameplay weapon equip, ammo consumption/reload and armor damage absorption still require integration.",
+      "collection_mode": "single_collect_all_button",
+      "weapon_issue": {
+        "claim_once_per_membership": true,
+        "retain_after_rank_up": true,
+        "ownership": "temporary_faction_asset"
+      },
+      "ammunition_storage": {
+        "accumulate_without_cap": true,
+        "persist_until_faction_exit": true,
+        "consumed_ammunition_is_not_refunded": true
+      },
+      "armor_storage": {
+        "accumulate_as_inventory_charges": true,
+        "persist_until_faction_exit": true
+      },
+      "revoke_on_exit": {
+        "remove_all_faction_issued_weapons": true,
+        "remove_all_faction_issued_ammunition": true,
+        "remove_all_faction_issued_armor": true,
+        "remove_all_faction_issued_equipment": true,
+        "never_remove_personal_store_purchases": true
+      }
     }
   },
   "ammunition": [
