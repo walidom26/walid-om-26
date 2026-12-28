@@ -1686,7 +1686,17 @@ func _render_v86_phone_calls(payload: Dictionary) -> void:
         card.add_child(stack)
         var label := Label.new()
         var direction := "واردة" if str(call.get("direction", "")) == "incoming" else "صادرة"
-        label.text = "مكالمة %s من/إلى الحساب #%d • الحالة: %s" % [direction, int(call.get("peer_account_id", 0)), str(call.get("status", ""))]
+        var peer_id := int(call.get("peer_account_id", 0))
+        var peer_name := str(call.get("peer_display_name", "")).strip_edges()
+        if peer_name.is_empty():
+            peer_name = "لاعب #%d" % peer_id
+        var status_labels := {
+            "ringing": "يرن الآن", "accepted": "تم القبول",
+            "declined": "مرفوضة", "missed": "لم يُرد عليها",
+            "ended": "انتهت", "cancelled": "أُلغيت"
+        }
+        var status_text := str(status_labels.get(str(call.get("status", "")), "غير معروفة"))
+        label.text = "مكالمة %s: %s • %s" % [direction, peer_name, status_text]
         label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
         label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
         stack.add_child(label)
@@ -1710,24 +1720,33 @@ func _render_v86_phone_calls(payload: Dictionary) -> void:
             end_button.pressed.connect(func(): ApiClient.end_v86_phone_call(call_id))
             actions.add_child(end_button)
         if status == "accepted":
-            var audio_button := Button.new()
-            audio_button.text = "اتصال صوتي خاص"
-            audio_button.pressed.connect(func():
-                var token_error := ApiClient.fetch_v86_phone_call_audio_token(call_id)
-                if token_error != OK: _message("تعذر طلب غرفة الصوت: " + str(token_error))
-                else: _message("جارٍ تجهيز اتصال الصوت الخاص...")
-            )
-            actions.add_child(audio_button)
-            var mic_button := Button.new()
-            mic_button.text = "فتح الميكروفون"
-            mic_button.pressed.connect(func(): VoiceInterviewSystem.set_phone_call_microphone(true))
-            actions.add_child(mic_button)
-            var mute_button := Button.new()
-            mute_button.text = "كتم الميكروفون"
-            mute_button.pressed.connect(func(): VoiceInterviewSystem.set_phone_call_microphone(false))
-            actions.add_child(mute_button)
+            var audio_connected := VoiceInterviewSystem.phone_call_connected and VoiceInterviewSystem.phone_call_id == call_id
+            if not audio_connected:
+                var audio_button := Button.new()
+                audio_button.text = "الاتصال بالصوت الخاص"
+                audio_button.pressed.connect(func():
+                    var token_error := ApiClient.fetch_v86_phone_call_audio_token(call_id)
+                    if token_error != OK: _message("تعذر طلب غرفة الصوت: " + str(token_error))
+                    else: _message("جارٍ تجهيز اتصال الصوت الخاص...")
+                )
+                actions.add_child(audio_button)
+            else:
+                var audio_state := Label.new()
+                audio_state.text = "الصوت الخاص متصل"
+                audio_state.add_theme_color_override("font_color", TEAL)
+                stack.add_child(audio_state)
+                if VoiceInterviewSystem.phone_call_microphone_enabled:
+                    var mute_button := Button.new()
+                    mute_button.text = "كتم ميكروفون المكالمة"
+                    mute_button.pressed.connect(func(): VoiceInterviewSystem.set_phone_call_microphone(false))
+                    actions.add_child(mute_button)
+                else:
+                    var mic_button := Button.new()
+                    mic_button.text = "فتح ميكروفون المكالمة"
+                    mic_button.pressed.connect(func(): VoiceInterviewSystem.set_phone_call_microphone(true))
+                    actions.add_child(mic_button)
             var audio_note := Label.new()
-            audio_note.text = "الصوت الخاص يعمل بعد قبول الطرفين؛ الميكروفون يبقى مكتوماً حتى تفتحه."
+            audio_note.text = "الصوت الخاص مستقل عن صوت المدينة واللاسلكي؛ الميكروفون مكتوم افتراضياً."
             audio_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
             audio_note.add_theme_color_override("font_color", GOLD)
             stack.add_child(audio_note)
