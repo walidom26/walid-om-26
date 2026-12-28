@@ -42,7 +42,42 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
     install(engine)
     router = APIRouter(prefix="/v24", tags=["V24 Crime and Justice"])
     now = lambda: int(time.time())
+    # Faction weapons consume only server-issued armory ammunition.
+    FACTION_WEAPON_AMMO = {
+        "taser": ("taser_cartridges", 6, 5),
+        "pistol_standard": ("pistol_ammo", 12, 20),
+        "smg_advanced": ("smg_ammo", 30, 12),
+        "m4": ("m4_ammo", 30, 18),
+        "akm": ("akm_ammo", 30, 20),
+    }
+    FACTION_ARMORY_GROUPS = ("police", "army", "republican_guard")
     def one(db, sql, **p): return db.execute(text(sql), p).mappings().first()
+    def faction_weapon_access(db, aid, weapon_id):
+        member = one(db, "SELECT faction_id,on_duty FROM faction_memberships WHERE account_id=:a", a=aid)
+        if not member or member["faction_id"] not in FACTION_ARMORY_GROUPS or not bool(member["on_duty"]):
+            raise HTTPException(403, "Active on-duty faction membership required")
+        owned = one(db, """SELECT id FROM faction_armory_assets
+            WHERE account_id=:a AND faction_id=:f AND item_id=:w AND asset_kind='weapon' AND quantity>0""",
+            a=aid, f=member["faction_id"], w=weapon_id)
+        if not owned:
+            raise HTTPException(403, "This faction weapon has not been issued to your character")
+        return member["faction_id"]
+    def return_faction_magazine(db, aid, faction_id, weapon_id, amount):
+        ammo_item = FACTION_WEAPON_AMMO.get(weapon_id)
+        if not ammo_item or amount <= 0:
+            return
+        item_id = ammo_item[0]
+        existing = one(db, """SELECT id FROM faction_armory_assets
+            WHERE account_id=:a AND faction_id=:f AND item_id=:i AND asset_kind='ammunition'""",
+            a=aid, f=faction_id, i=item_id)
+        if existing:
+            db.execute(text("UPDATE faction_armory_assets SET quantity=quantity+:q WHERE id=:id"),
+                       {"q": amount, "id": existing["id"]})
+        else:
+            db.execute(text("""INSERT INTO faction_armory_assets
+                (account_id,faction_id,item_id,asset_kind,quantity,armor_percent,issued_at)
+                VALUES (:a,:f,:i,'ammunition',:q,0,:t)"""),
+                {"a": aid, "f": faction_id, "i": item_id, "q": amount, "t": now()})
     def many(db, sql, **p): return db.execute(text(sql), p).mappings().all()
     def audit(db, aid, op, eid=None, payload=""):
         db.execute(text("INSERT INTO v24_audit(account_id,operation,entity_id,payload,created_at) VALUES (:a,:o,:e,:p,:t)"), {"a":aid,"o":op,"e":eid,"p":payload[:1000],"t":now()})
