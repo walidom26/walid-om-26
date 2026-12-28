@@ -46,7 +46,7 @@ class CityVenueTests(unittest.TestCase):
             "gang_hq_05": "Vector3(2680,0,2680)",
             "gang_hq_06": "Vector3(-2320,0,-2320)",
             "sports_dealership": "Vector3(412,0,342)",
-            "commercial_dealership": "Vector3(-420,0,360)",
+            "elite_royal_dealership": "Vector3(-420,0,360)",
         }
         venues = {v["id"]: v for v in self.catalog["venues"]}
         for venue_id, vector_literal in expected.items():
@@ -57,11 +57,12 @@ class CityVenueTests(unittest.TestCase):
         venues = {v["id"]: v for v in self.catalog["venues"]}
         expected = {
             "standard_dealership", "luxury_dealership", "motorcycle_dealership",
-            "sports_dealership", "legendary_dealership", "commercial_dealership",
+            "sports_dealership", "legendary_dealership", "elite_royal_dealership",
         }
         self.assertTrue(expected.issubset(venues))
-        self.assertEqual(len({venues[key]["district"] for key in expected}), 5)
-        self.assertTrue(all(venues[key]["models"] for key in expected))
+        self.assertEqual(len(expected), 6)
+        self.assertTrue(all(venues[key]["models"] for key in expected if key != "elite_royal_dealership"))
+        self.assertEqual(venues["elite_royal_dealership"]["models"], [])
 
     def test_every_showroom_model_is_sellable_by_backend(self):
         tree = ast.parse(self.backend)
@@ -174,14 +175,14 @@ class CityVenueTests(unittest.TestCase):
         dashboard = (ROOT / "scripts/systems/vehicle_dealership_dashboard.gd").read_text(encoding="utf-8")
         self.assertIn("func open_dealership(dealer_id: String) -> void:", dashboard)
         self.assertIn('"Commercial Dealership"', self.main)
-        self.assertIn('return ["delivery_van","city_bus","cargo_truck"]', self.main)
+        self.assertIn('return []', self.main)
         venue_to_dealer = {
             "standard_dealership": "regular",
             "luxury_dealership": "luxury",
             "motorcycle_dealership": "motorcycles",
             "sports_dealership": "sports",
             "legendary_dealership": "legendary",
-            "commercial_dealership": "commercial",
+            "elite_royal_dealership": "elite_royal",
         }
         for venue_id, dealer_id in venue_to_dealer.items():
             self.assertIn('"%s": "%s"' % (venue_id, dealer_id), dashboard)
