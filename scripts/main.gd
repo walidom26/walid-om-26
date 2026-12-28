@@ -5713,6 +5713,12 @@ func _show_police_task_board(payload: Dictionary) -> void:
         description.text = str(task.get("description", ""))
         description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
         card_column.add_child(description)
+        var evidence_hint := str(task.get("evidence_hint", ""))
+        if not evidence_hint.is_empty():
+            var evidence_label := Label.new()
+            evidence_label.text = "الإثبات المطلوب: " + evidence_hint
+            evidence_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+            card_column.add_child(evidence_label)
         var requirement := Label.new()
         requirement.text = "الحد الأدنى: رتبة %d • الوحدة: %s" % [max(0, int(task.get("min_rank", 1)) - 1), str(task.get("unit_id", "general"))]
         card_column.add_child(requirement)
