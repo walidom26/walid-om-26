@@ -139,9 +139,12 @@ def test_new_player_receives_only_one_starter_outfit_and_gold_tiers_are_not_free
     wardrobe = client.get("/character/wardrobe", headers=headers)
     assert wardrobe.status_code == 200, wardrobe.text
     starter_ids = {item["item_id"] for item in wardrobe.json()["items"] if item["source"] == "starter"}
-    assert starter_ids == {"shirt", "denim", "sneakers"}
+    assert starter_ids == {"shirt", "denim", "sneakers", "average"}
     catalog = {item["id"]: item for item in wardrobe.json()["catalog"]}
-    assert catalog["shirt"]["price"] == catalog["denim"]["price"] == catalog["sneakers"]["price"] == 0
+    assert catalog["shirt"]["price"] == catalog["denim"]["price"] == catalog["sneakers"]["price"] == catalog["average"]["price"] == 0
+    assert catalog["average"]["slot"] == "body_type"
+    assert catalog["slim"]["currency"] == "USD" and catalog["slim"]["price"] > 0
+    assert catalog["athletic"]["currency"] == "GOLD" and catalog["athletic"]["rarity"] == "legendary"
     assert catalog["hoodie"]["price"] > 0 and catalog["hoodie"]["currency"] == "USD"
     assert catalog["urban_jacket_04"]["currency"] == "GOLD"
     assert catalog["sneakers_black_01"]["rarity"] == "elite"
