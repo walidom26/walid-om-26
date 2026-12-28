@@ -62,7 +62,9 @@ def test_faction_task_points_are_rate_limited_and_ems_tasks_use_rank_unlocks():
     assert 'service_point_ledger.c.source==row["title"]' in source
     assert 'created_at>=now-SERVICE_POINTS_SOURCE_COOLDOWN_SECONDS' in source
     assert 'daily_remaining = max(0, SERVICE_POINTS_DAILY_CAP-points_today)' in source
-    assert 'if not verified_task_evidence(db, account, actor, row):' in source
+    assert 'evidence_token = verified_task_evidence(db, account, actor, row)' in source
+    assert 'evidence={evidence_token}' in source
+    assert 'record_model.details.like(f"%evidence={token}%")' in source
     assert 'claimed_at < now-7200' in source
     assert 'record_model.action_key.in_(action_keys)' in source
     assert '("ems", "استجابة طوارئ"):40' in source
