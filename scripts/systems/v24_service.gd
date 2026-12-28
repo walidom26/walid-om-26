@@ -27,6 +27,9 @@ func combat_equip_armor(item_id: String) -> Error:
 func combat_armor_status() -> Error:
     return ApiClient._send("v24_armor_status", "/v24/combat/armor", HTTPClient.METHOD_GET, {}, true)
 
+func combat_unequip_armor() -> Error:
+    return ApiClient._send("v24_armor_unequip", "/v24/combat/armor", HTTPClient.METHOD_DELETE, {}, true)
+
 func combat_aim(target_id: int) -> Error:
     return ApiClient._send("v24_aim", "/v24/combat/aim", HTTPClient.METHOD_POST, {"target_id":target_id,"action":"aim"}, true)
 
