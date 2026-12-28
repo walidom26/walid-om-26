@@ -2514,7 +2514,7 @@ async def world_socket(websocket: WebSocket, room: str):
 VEHICLE_CATALOG = {
     "compact_sedan": {
         "name": "WISE Aster S",
-        "price": 380000,
+        "price": 1100000,
         "category": "family",
         "seats": 5,
         "max_speed": 42,
@@ -2531,7 +2531,7 @@ VEHICLE_CATALOG = {
     },
     "economy_hatch": {
         "name": "WISE Nova 1.4",
-        "price": 150000,
+        "price": 550000,
         "category": "economy",
         "seats": 5,
         "max_speed": 35,
@@ -2548,7 +2548,7 @@ VEHICLE_CATALOG = {
     },
     "family_sedan": {
         "name": "WISE Meridian",
-        "price": 520000,
+        "price": 1500000,
         "category": "family",
         "seats": 5,
         "max_speed": 40,
@@ -2565,7 +2565,7 @@ VEHICLE_CATALOG = {
     },
     "sport_coupe": {
         "name": "WISE Vortex R",
-        "price": 3000000,
+        "price": 7500000,
         "category": "sports",
         "seats": 2,
         "max_speed": 62,
@@ -2582,7 +2582,7 @@ VEHICLE_CATALOG = {
     },
     "luxury_sedan": {
         "name": "WISE Sovereign",
-        "price": 4500000,
+        "price": 15000000,
         "category": "luxury",
         "seats": 5,
         "max_speed": 55,
@@ -2599,7 +2599,7 @@ VEHICLE_CATALOG = {
     },
     "family_suv": {
         "name": "WISE Atlas 7",
-        "price": 1300000,
+        "price": 3500000,
         "category": "suv",
         "seats": 7,
         "max_speed": 43,
@@ -2616,7 +2616,7 @@ VEHICLE_CATALOG = {
     },
     "offroad_4x4": {
         "name": "WISE Nomad 4x4",
-        "price": 1550000,
+        "price": 6200000,
         "category": "suv",
         "seats": 5,
         "max_speed": 38,
@@ -2633,7 +2633,7 @@ VEHICLE_CATALOG = {
     },
     "pickup": {
         "name": "WISE Ranger X",
-        "price": 850000,
+        "price": 2000000,
         "category": "pickup",
         "seats": 5,
         "max_speed": 38,
@@ -2650,7 +2650,7 @@ VEHICLE_CATALOG = {
     },
     "electric_sedan": {
         "name": "WISE Eon GT",
-        "price": 1800000,
+        "price": 6500000,
         "category": "electric",
         "seats": 5,
         "max_speed": 48,
@@ -2668,7 +2668,7 @@ VEHICLE_CATALOG = {
     },
     "sport_motorcycle": {
         "name": "WISE Raptor 600",
-        "price": 300000,
+        "price": 600000,
         "category": "motorcycle",
         "seats": 2,
         "max_speed": 58,
@@ -2685,7 +2685,7 @@ VEHICLE_CATALOG = {
     },
     "chopper_motorcycle": {
         "name": "WISE Heritage 900",
-        "price": 450000,
+        "price": 950000,
         "category": "motorcycle",
         "seats": 2,
         "max_speed": 44,
@@ -2702,7 +2702,7 @@ VEHICLE_CATALOG = {
     },
     "scooter_motorcycle": {
         "name": "WISE Metro 125",
-        "price": 95000,
+        "price": 200000,
         "category": "motorcycle",
         "seats": 2,
         "max_speed": 28,
@@ -2719,7 +2719,7 @@ VEHICLE_CATALOG = {
     },
     "moped_motorcycle": {
         "name": "WISE Sprint 50",
-        "price": 110000,
+        "price": 250000,
         "category": "motorcycle",
         "seats": 2,
         "max_speed": 32,
@@ -2736,7 +2736,7 @@ VEHICLE_CATALOG = {
     },
     "enduro_motorcycle": {
         "name": "WISE Terra 450",
-        "price": 650000,
+        "price": 1500000,
         "category": "motorcycle",
         "seats": 2,
         "max_speed": 52,
@@ -2753,7 +2753,7 @@ VEHICLE_CATALOG = {
     },
     "luxury_limousine": {
         "name": "WISE Imperial L",
-        "price": 12000000,
+        "price": 28000000,
         "category": "luxury",
         "seats": 6,
         "max_speed": 50,
@@ -2770,7 +2770,7 @@ VEHICLE_CATALOG = {
     },
     "grand_tourer": {
         "name": "WISE Grand Tourer GT",
-        "price": 5500000,
+        "price": 10000000,
         "category": "sports",
         "seats": 2,
         "max_speed": 68,
@@ -2787,7 +2787,7 @@ VEHICLE_CATALOG = {
     },
     "drag_coupe": {
         "name": "WISE Vortex Drag",
-        "price": 8000000,
+        "price": 18000000,
         "category": "sports",
         "seats": 2,
         "max_speed": 76,
@@ -2804,7 +2804,7 @@ VEHICLE_CATALOG = {
     },
     "track_day_coupe": {
         "name": "WISE Apex RS",
-        "price": 8500000,
+        "price": 20000000,
         "category": "sports",
         "seats": 2,
         "max_speed": 72,
@@ -2821,7 +2821,7 @@ VEHICLE_CATALOG = {
     },
     "rear_engine_sports_coupe": {
         "name": "WISE Veloce R",
-        "price": 9500000,
+        "price": 22000000,
         "category": "sports",
         "seats": 2,
         "max_speed": 74,
@@ -2838,7 +2838,7 @@ VEHICLE_CATALOG = {
     },
     "hypercar": {
         "name": "WISE Hyperion X",
-        "price": 20000000,
+        "price": 65000000,
         "category": "legendary",
         "seats": 2,
         "max_speed": 88,
@@ -2855,7 +2855,9 @@ VEHICLE_CATALOG = {
     },
     "spectral_gt_rs": {
         "name": "Spectral GT RS",
-        "price": 50000000,
+        "price": 0,
+        "gold_price": 2500,
+        "gold_only": True,
         "category": "legendary",
         "seats": 2,
         "max_speed": 88,
@@ -3101,7 +3103,7 @@ VEHICLE_CATALOG = {
     },
     "muscle_coupe": {
         "name": "WISE Titan V8",
-        "price": 6000000,
+        "price": 12000000,
         "category": "sports",
         "seats": 2,
         "max_speed": 66,
@@ -3146,7 +3148,7 @@ VEHICLE_CATALOG = {
     },
     "pocket_rocket_hatch": {
         "name": "WISE Pulse GT",
-        "price": 3200000,
+        "price": 8500000,
         "category": "sports",
         "seats": 5,
         "max_speed": 59,
@@ -3163,7 +3165,7 @@ VEHICLE_CATALOG = {
     },
     "compact_crossover": {
         "name": "WISE Vista Cross",
-        "price": 1750000,
+        "price": 4800000,
         "category": "suv",
         "seats": 5,
         "max_speed": 50,
@@ -3340,10 +3342,9 @@ def abandon_job(data: JobCompleteIn, account: Account = Depends(current_account)
 @app.get("/vehicles/catalog")
 def vehicle_catalog():
     showroom_order = {
-        "economy": (0, 0), "family": (0, 1), "taxi": (0, 2),
-        "suv": (0, 3), "offroad": (0, 4), "pickup": (0, 5), "electric": (0, 6),
-        "luxury": (1, 0), "motorcycle": (2, 0), "sports": (3, 0),
-        "legendary": (4, 0), "delivery": (5, 0), "bus": (5, 1), "truck": (5, 2),
+        "economy": (0, 0), "family": (0, 1), "suv": (0, 2), "pickup": (0, 3),
+        "electric": (0, 4), "luxury": (1, 0), "motorcycle": (2, 0),
+        "sports": (3, 0), "legendary": (4, 0), "elite_royal": (5, 0),
     }
     ordered = sorted(
         VEHICLE_CATALOG.items(),
@@ -3353,42 +3354,40 @@ def vehicle_catalog():
             pair[1].get("name", pair[0]),
         ),
     )
-    return [{"id": key, **value, "available_to_players": value["price"] > 0 and not value.get("faction")} for key, value in ordered]
+    return [{
+        "id": key, **value,
+        "available_to_players": (value.get("price", 0) > 0 or value.get("gold_price", 0) > 0)
+            and not value.get("faction") and not value.get("job_only")
+            and not value.get("mission_only") and not value.get("faction_only")
+    } for key, value in ordered]
 
 @app.get("/vehicles/showrooms")
 def vehicle_showrooms():
-    """Return civilian vehicle inventory grouped by the public showroom locations."""
+    """Return only civilian, purchasable showroom stock; all service fleets stay outside."""
     civilian = [
         {"id": key, **value}
         for key, value in VEHICLE_CATALOG.items()
-        if value.get("price", 0) > 0 and not value.get("faction")
+        if (value.get("price", 0) > 0 or value.get("gold_price", 0) > 0)
+        and not value.get("faction") and not value.get("job_only")
+        and not value.get("mission_only") and not value.get("faction_only")
+        and value.get("category") not in {"taxi", "truck", "bus", "delivery", "commercial", "heavy", "police", "swat", "ambulance", "army", "republican_guard", "mechanic", "fire"}
     ]
-    # Match the six physical dealership venues in the Godot world.
-    # Player-to-player used vehicles stay in the separate used-vehicle market.
-    # Heavy/commercial stock must not be mixed into the standard civilian showroom.
-    commercial_categories = {"truck", "bus", "delivery", "commercial", "heavy"}
     groups = {
-        "standard": [v for v in civilian if v["category"] not in {"luxury", "sports", "motorcycle", "legendary"} | commercial_categories],
+        "standard": [v for v in civilian if v["category"] in {"economy", "family", "suv", "pickup", "electric"}],
         "luxury": [v for v in civilian if v["category"] == "luxury"],
         "motorcycles": [v for v in civilian if v["category"] == "motorcycle"],
         "sports": [v for v in civilian if v["category"] == "sports"],
         "legendary": [v for v in civilian if v["category"] == "legendary"],
-        "commercial": [v for v in civilian if v["category"] in commercial_categories],
+        "elite_royal": [v for v in civilian if v["category"] == "elite_royal"],
     }
-    category_order = {
-        "economy": 0, "family": 1, "taxi": 2, "suv": 3, "offroad": 4,
-        "pickup": 5, "electric": 6, "luxury": 7, "motorcycle": 8,
-        "sports": 9, "legendary": 10, "delivery": 11, "bus": 12, "truck": 13,
-    }
+    category_order = {"economy": 0, "family": 1, "suv": 2, "pickup": 3, "electric": 4, "luxury": 5, "motorcycle": 6, "sports": 7, "legendary": 8, "elite_royal": 9}
     return [
-        {
-            "id": showroom_id,
-            "vehicles": sorted(vehicles, key=lambda vehicle: (
-                category_order.get(vehicle.get("category", ""), 99),
-                int(vehicle.get("price", 0)),
-                vehicle.get("name", vehicle["id"]),
-            )),
-        }
+        {"id": showroom_id, "vehicles": sorted(vehicles, key=lambda vehicle: (
+            category_order.get(vehicle.get("category", ""), 99),
+            int(vehicle.get("price", 0)),
+            int(vehicle.get("gold_price", 0)),
+            vehicle.get("name", vehicle["id"]),
+        ))}
         for showroom_id, vehicles in groups.items()
     ]
 
