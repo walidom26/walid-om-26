@@ -200,6 +200,18 @@ def register_v84_property_gang_facilities(app, engine, current_account, db_dep):
         if not row:
             raise HTTPException(404, "Gang facility not found")
         reason = ""
+        facility_server = one(db, """SELECT owner_account.server_id AS server_id
+            FROM v24_gangs g JOIN accounts owner_account ON owner_account.id=g.owner_account_id
+            WHERE g.id=:gang""", gang=row["gang_id"])
+        # Cross-server requests are denied without suspending a healthy facility.
+        # Only the facility's own server may evaluate its owner's membership.
+        if not facility_server or str(facility_server["server_id"]) != str(account.server_id):
+            allowed = False
+            reason = "Facility belongs to another server"
+            log(db, row, account.id, data.action, data.door_key, allowed, reason)
+            db.commit()
+            return {"allowed": False, "property_id": data.property_id,
+                    "door_key": data.door_key, "reason": reason, "logged": True}
         if data.action == "exit":
             # Exiting remains possible after membership revocation or lockdown,
             # but an arbitrary caller must not use the exit action as an entry bypass.
