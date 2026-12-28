@@ -159,15 +159,18 @@ def register_v81_gang_assets(app, engine, current_account, db_dep, write_db_dep=
                 {"response": json.dumps(response, ensure_ascii=False, separators=(",", ":")),
                  "gang": gang_id, "actor": actor_id, "request": request_id})
 
-    def gang_for(db, account_id, server_id, lock=False):
+    def gang_for(db, account_id, server_id, lock=False, allow_inactive=False):
         # Lock authority and membership for the full asset transaction so a
         # concurrent leave, removal or leadership transfer cannot race it.
+        # Inactive membership is permitted only for the dedicated legal-vehicle
+        # reclaim path; that endpoint separately verifies contributor and title.
         lock_clause = " FOR UPDATE OF m,g" if lock and db.get_bind().dialect.name == "postgresql" else ""
+        membership_clause = "" if allow_inactive else " AND m.active=1"
         row = one(db, f"""SELECT g.id AS gang_id,g.name,m.rank FROM v24_gang_members m
             JOIN v24_gangs g ON g.id=m.gang_id
             JOIN accounts actor_account ON actor_account.id=m.account_id
             JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
-            WHERE m.account_id=:actor AND m.active=1
+            WHERE m.account_id=:actor{membership_clause}
               AND actor_account.server_id=:server AND gang_owner.server_id=:server{lock_clause}""", actor=account_id, server=server_id)
         if not row:
             raise HTTPException(403, "Active gang membership required")
@@ -553,7 +556,7 @@ def register_v81_gang_assets(app, engine, current_account, db_dep, write_db_dep=
         # vehicle owner and gang owner to remain on the same game server.
         # Lock current membership when present. Former members retain a narrow
         # right to reclaim only their own legally owned contributed vehicle.
-        gang = gang_for(db, account.id, account.server_id, lock=True)
+        gang = gang_for(db, account.id, account.server_id, lock=True, allow_inactive=True)
         fleet_owner = one(db, """SELECT f.gang_id,f.contributor_id,v.owner_account_id
             FROM v81_gang_fleet f
             JOIN owned_vehicles v ON v.id=f.vehicle_id
