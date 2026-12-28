@@ -259,7 +259,7 @@ def register_v41(app, ns):
                 {"rank_number": i, "rank_name": name,
                  "required_points": faction_thresholds[i] if thresholds_valid else None,
                  "required_qualification": qualification_map.get(i),
-                 "required_qualification_name": QUALIFICATION_LABELS.get(qualification_map.get(i), "") if qualification_map.get(i) else None,
+                 "required_qualification_name": QUALIFICATION_LABELS.get(qualification_map.get(i), "") if qualification_map.get(i) else "",
                  "qualification_completed": (qualification_map.get(i) in completed_qualifications) if qualification_map.get(i) else True,
                  "is_current": i == rank["rank_number"], "is_next": i == next_rank_number}
                 for i, name in enumerate(names)
@@ -271,7 +271,7 @@ def register_v41(app, ns):
             "progress_percent": (min(100, int(service_points * 100 / next_threshold)) if next_threshold else 100),
             "promotion_waiting_for_leadership": promotion_eligible,
             "next_rank_required_qualification": required_qualification,
-            "next_rank_required_qualification_name": QUALIFICATION_LABELS.get(required_qualification, "") if required_qualification else None,
+            "next_rank_required_qualification_name": QUALIFICATION_LABELS.get(required_qualification, "") if required_qualification else "",
             "next_rank_qualification_completed": (qualification_completed if qualification_required else True),
             "completed_qualifications": sorted(completed_qualifications),
         }
