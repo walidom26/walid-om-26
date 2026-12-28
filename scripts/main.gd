@@ -122,6 +122,10 @@ var combat_selected_weapon_id := "sidearm"
 var pending_combat_weapon_id := ""
 var combat_weapon_menu: PopupMenu
 var combat_fire_cooldown := 0.0
+var medical_poll_elapsed := 0.0
+var medical_request_pending := false
+var death_choice_panel: PanelContainer
+var death_choice_status: Label
 var ticket_subject_input: LineEdit
 var ticket_message_input: LineEdit
 var chat_message_input: LineEdit
@@ -2577,7 +2581,14 @@ func _on_gang_hq_exit_requested() -> void:
 
 func _on_api_request_finished(operation: String, success: bool, payload: Dictionary) -> void:
     if is_instance_valid(ems_hospital): ems_hospital.call("handle_api_result", operation, success, payload)
+    if operation in ["medical_state", "medical_respawn"]:
+        medical_request_pending = false
     if not success:
+        if operation == "medical_state":
+            return
+        if operation == "medical_respawn":
+            if is_instance_valid(death_choice_status): death_choice_status.text = "تعذر العودة: " + str(payload.get("detail", "حاول مجدداً"))
+            return
         if operation in ["v24_fire", "v24_reload", "v24_loadout", "v24_armor_equip", "v24_armor_status", "v24_armor_unequip"]:
             if operation == "v24_loadout":
                 pending_combat_weapon_id = ""
@@ -2629,6 +2640,20 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         _online_feedback("فشل " + operation + ": " + str(payload.get("detail", payload)))
         return
     match operation:
+        "medical_state":
+            if bool(payload.get("is_down", false)):
+                _show_death_choice()
+        "medical_respawn":
+            var spawn: Dictionary = payload.get("spawn", {}) if payload.get("spawn", {}) is Dictionary else {}
+            if is_instance_valid(player) and spawn.size() == 3:
+                player.global_position = Vector3(float(spawn.get("x",0)), float(spawn.get("y",0.25)), float(spawn.get("z",0)))
+                player.velocity = Vector3.ZERO
+                player.set_physics_process(true)
+                player.visible = true
+            if is_instance_valid(death_choice_panel): death_choice_panel.queue_free()
+            death_choice_panel = null
+            death_choice_status = null
+            _set_status("عدت إلى المستشفى بصحة 1%. استعد علاجك من المستشفى.")
         "v24_fire":
             _set_status("إصابة مسجلة: ضرر %d | صحة الهدف %d | درع امتص %d" % [int(payload.get("damage", 0)), int(payload.get("target_health", 0)), int(payload.get("armor_absorbed", 0))])
         "v24_loadout":
@@ -5968,8 +5993,76 @@ func _job_waypoint_direction(actor: Node3D, target_position: Vector3, distance: 
     return "↖" if magnitude < PI * 5.0 / 8.0 else "←"
 
 
+func _show_death_choice() -> void:
+    if is_instance_valid(death_choice_panel): return
+    if is_instance_valid(player):
+        player.velocity = Vector3.ZERO
+        player.set_physics_process(false)
+    death_choice_panel = PanelContainer.new()
+    death_choice_panel.name = "DeathChoicePanel"
+    death_choice_panel.set_anchors_preset(Control.PRESET_CENTER)
+    death_choice_panel.position = Vector2(-190, -145)
+    death_choice_panel.size = Vector2(380, 290)
+    death_choice_panel.custom_minimum_size = Vector2(380, 290)
+    death_choice_panel.z_index = 120
+    var style := StyleBoxFlat.new()
+    style.bg_color = Color("#0F141E")
+    style.border_color = Color("#D4AF37")
+    style.set_border_width_all(2)
+    style.set_corner_radius_all(16)
+    death_choice_panel.add_theme_stylebox_override("panel", style)
+    var box := VBoxContainer.new()
+    box.add_theme_constant_override("separation", 12)
+    death_choice_panel.add_child(box)
+    var title := Label.new()
+    title.text = "أنت فاقد الوعي"
+    title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    title.add_theme_font_size_override("font_size", 23)
+    title.add_theme_color_override("font_color", Color("#D4AF37"))
+    box.add_child(title)
+    var description := Label.new()
+    description.text = "يمكنك انتظار المسعف أو العودة إلى المستشفى."
+    description.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    box.add_child(description)
+    death_choice_status = Label.new()
+    death_choice_status.text = "حالتك الطبية محفوظة على الخادم."
+    death_choice_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    death_choice_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    box.add_child(death_choice_status)
+    var wait_button := Button.new()
+    wait_button.text = "انتظار المسعف"
+    wait_button.custom_minimum_size.y = 48
+    wait_button.pressed.connect(func():
+        if is_instance_valid(death_choice_status):
+            death_choice_status.text = "تم اختيار انتظار المسعف. سيبقى جسدك في حالة إغماء."
+        wait_button.disabled = true
+    )
+    box.add_child(wait_button)
+    var hospital_button := Button.new()
+    hospital_button.text = "إنهاء الانتظار والعودة إلى المستشفى"
+    hospital_button.custom_minimum_size.y = 48
+    hospital_button.pressed.connect(func():
+        hospital_button.disabled = true
+        wait_button.disabled = true
+        if is_instance_valid(death_choice_status): death_choice_status.text = "جارٍ تأكيد العودة من الخادم..."
+        var err := ApiClient.request_medical_respawn()
+        if err != OK:
+            hospital_button.disabled = false
+            wait_button.disabled = false
+            if is_instance_valid(death_choice_status): death_choice_status.text = "تعذر إرسال الطلب: " + error_string(err)
+    )
+    box.add_child(hospital_button)
+    add_child(death_choice_panel)
+
+
 func _process(delta: float) -> void:
     combat_fire_cooldown = maxf(0.0, combat_fire_cooldown - delta)
+    if not ApiClient.access_token.is_empty() and not medical_request_pending and not is_instance_valid(death_choice_panel):
+        medical_poll_elapsed += delta
+        if medical_poll_elapsed >= 2.5:
+            medical_poll_elapsed = 0.0
+            medical_request_pending = ApiClient.fetch_medical_state() == OK
     _update_job_waypoint_hud()
     _update_gps_waypoint_hud()
     if is_instance_valid(world_map_overlay) and is_instance_valid(player):
