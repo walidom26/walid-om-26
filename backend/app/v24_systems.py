@@ -518,6 +518,20 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
             raise HTTPException(404, "Patient not found")
         if getattr(target, "server_id", None) != getattr(account, "server_id", None):
             raise HTTPException(403, "Patient must be on your server")
+        # Require fresh server-recorded positions and physical proximity; matching server IDs alone is insufficient.
+        live_positions = many(db, "SELECT account_id,x,y,z,updated_at FROM player_states WHERE account_id IN (:a,:t)",
+                              a=account.id, t=data.target_id)
+        positions = {int(row["account_id"]): row for row in live_positions}
+        medic_pos, patient_pos = positions.get(account.id), positions.get(data.target_id)
+        if not medic_pos or not patient_pos:
+            raise HTTPException(409, "Live medic and patient positions are required")
+        if _position_age_seconds(medic_pos["updated_at"]) > 8.0 or _position_age_seconds(patient_pos["updated_at"]) > 8.0:
+            raise HTTPException(409, "Medic or patient position is stale")
+        dx = float(medic_pos["x"]) - float(patient_pos["x"])
+        dy = float(medic_pos["y"]) - float(patient_pos["y"])
+        dz = float(medic_pos["z"]) - float(patient_pos["z"])
+        if math.sqrt(dx * dx + dy * dy + dz * dz) > 5.0:
+            raise HTTPException(403, "Medic must be within 5 metres of the patient")
         medical = one(db, "SELECT health,is_down FROM medical_states WHERE account_id=:a", a=data.target_id)
         if not medical or not bool(medical["is_down"]):
             raise HTTPException(409, "Player is not down and does not need revival")
