@@ -182,7 +182,7 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
     def loadout(data:LoadoutIn,account=Depends(current_account),db=Depends(db_dep)):
         if data.weapon_id in FACTION_WEAPON_AMMO:
             faction_id = faction_weapon_access(db, account.id, data.weapon_id)
-            current = one(db, "SELECT weapon_id,ammo FROM v24_loadouts WHERE account_id=:a", a=account.id)
+            current = one(db, "SELECT weapon_id,ammo FROM v24_faction_loadouts WHERE account_id=:a AND faction_id=:f", a=account.id, f=faction_id)
             if current and current["weapon_id"] == data.weapon_id:
                 reserve = one(db, """SELECT quantity FROM faction_armory_assets
                     WHERE account_id=:a AND faction_id=:f AND item_id=:i AND asset_kind='ammunition'""",
@@ -208,22 +208,14 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
                     db.rollback()
                     raise HTTPException(409, "Faction ammunition changed; refresh your inventory")
             reserve = available - loaded
-            db.execute(text("""INSERT INTO v24_loadouts(account_id,weapon_id,ammo,reserve_ammo,updated_at)
-                VALUES(:a,:w,:m,:r,:t)
-                ON CONFLICT(account_id) DO UPDATE SET weapon_id=:w,ammo=:m,reserve_ammo=:r,updated_at=:t"""),
-                {"a":account.id,"w":data.weapon_id,"m":loaded,"r":reserve,"t":now()})
+            db.execute(text("""INSERT INTO v24_faction_loadouts(account_id,faction_id,weapon_id,ammo,reserve_ammo,updated_at)
+                VALUES(:a,:f,:w,:m,:r,:t)
+                ON CONFLICT(account_id,faction_id) DO UPDATE SET weapon_id=:w,ammo=:m,reserve_ammo=:r,updated_at=:t"""),
+                {"a":account.id,"f":faction_id,"w":data.weapon_id,"m":loaded,"r":reserve,"t":now()})
             audit(db,account.id,"combat.loadout",None,"faction:"+data.weapon_id)
             db.commit()
             return {"weapon_id":data.weapon_id,"ammo":loaded,"reserve_ammo":reserve}
-        current = one(db, "SELECT weapon_id,ammo FROM v24_loadouts WHERE account_id=:a", a=account.id)
-        if current and current["weapon_id"] in FACTION_WEAPON_AMMO and int(current["ammo"]) > 0:
-            member = one(db, "SELECT faction_id FROM faction_memberships WHERE account_id=:a", a=account.id)
-            if member and member["faction_id"] in FACTION_ARMORY_GROUPS:
-                old_weapon_owned = one(db, """SELECT id FROM faction_armory_assets
-                    WHERE account_id=:a AND faction_id=:f AND item_id=:w AND asset_kind='weapon' AND quantity>0""",
-                    a=account.id, f=member["faction_id"], w=current["weapon_id"])
-                if old_weapon_owned:
-                    return_faction_magazine(db, account.id, member["faction_id"], current["weapon_id"], int(current["ammo"]))
+        # Personal/store loadout remains independent from the faction-issued loadout.
         db.execute(text("INSERT INTO v24_loadouts(account_id,weapon_id,ammo,reserve_ammo,updated_at) VALUES(:a,:w,:m,:r,:t) ON CONFLICT(account_id) DO UPDATE SET weapon_id=:w,ammo=:m,reserve_ammo=:r,updated_at=:t"), {'a': account.id, 'w': data.weapon_id, 'm': data.ammo, 'r': data.reserve_ammo, 't': now()})
         audit(db,account.id,"combat.loadout",None,data.weapon_id)
         db.commit()
