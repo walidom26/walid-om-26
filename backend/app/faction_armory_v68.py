@@ -89,7 +89,7 @@ def register_v68_armory(app, deps):
             "rank": rank,
             "assets": [{"item_id": x.item_id, "kind": x.asset_kind, "quantity": x.quantity,
                         "armor_percent": x.armor_percent, "issued_at": x.issued_at} for x in assets],
-            "supplies": [{"item_id": x["id"], "unlocked": rank >= x["rank"] and True,
+            "supplies": [{"item_id": x["id"], "unlocked": rank >= x["rank"],
                           "ready": now >= cd.get(x["id"], 0),
                           "ready_at": cd.get(x["id"], 0),
                           "cooldown_remaining": max(0, cd.get(x["id"], 0) - now)} for x in SUPPLIES],
@@ -127,7 +127,7 @@ def register_v68_armory(app, deps):
 
         # Each supply has its own persistent cooldown. Ready supplies are granted even when others are cooling down.
         for supply in SUPPLIES:
-            if member.rank < supply["rank"] or False:
+            if member.rank < supply["rank"]:
                 continue
             cooldown = db.scalar(select(FactionArmoryCooldown).where(
                 FactionArmoryCooldown.account_id == account.id,
