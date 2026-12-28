@@ -18,10 +18,10 @@ class V45VehicleTuningTests(unittest.TestCase):
         cls.main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
         cls.manifest = json.loads((ROOT / "assets/models/vehicles/vehicle_asset_manifest.json").read_text(encoding="utf-8"))
 
-    def test_35_vehicle_models_are_manifested(self):
+    def test_36_vehicle_models_are_manifested(self):
         records = self.manifest["vehicles"]
-        self.assertEqual(self.manifest["count"], 35)
-        self.assertEqual(len(records), 35)
+        self.assertEqual(self.manifest["count"], 36)
+        self.assertEqual(len(records), 36)
         self.assertEqual(len({r["id"] for r in records}), 35)
         for record in records:
             self.assertTrue((ROOT / record["path"].replace("res://", "")).is_file())
@@ -65,6 +65,29 @@ class V45VehicleTuningTests(unittest.TestCase):
             self.assertIn(upgrade, self.main)
         self.assertIn("تزداد كل مستوى", self.main)
         self.assertNotIn("تزداد كل رتبة", self.main)
+
+    def test_vehicle_catalog_publishes_real_units_and_economy_metadata(self):
+        import ast
+        tree = ast.parse(self.backend)
+        catalog = next(node.value for node in tree.body if isinstance(node, ast.Assign)
+                       and any(isinstance(target, ast.Name) and target.id == "VEHICLE_CATALOG" for target in node.targets))
+        vehicles = ast.literal_eval(catalog)
+        for model_id, vehicle in vehicles.items():
+            self.assertGreater(vehicle["top_speed_kmh"], 0, model_id)
+            self.assertEqual(vehicle["top_speed_kmh"], round(vehicle["max_speed"] * 3.6), model_id)
+            self.assertIn("category_ar", vehicle, model_id)
+            if vehicle["price"] > 0:
+                self.assertGreater(vehicle["zero_to_100_s"], 0, model_id)
+                self.assertIn("manufacturer", vehicle, model_id)
+                self.assertTrue("fuel_consumption_l_100km" in vehicle or "energy_consumption_kwh_100km" in vehicle, model_id)
+
+    def test_dealership_stock_is_sorted_and_specs_use_kmh(self):
+        self.assertIn("visible_items.sort_custom", self.main if "visible_items.sort_custom" in self.main else (ROOT / "scripts/systems/vehicle_dealership_dashboard.gd").read_text(encoding="utf-8"))
+        dashboard = (ROOT / "scripts/systems/vehicle_dealership_dashboard.gd").read_text(encoding="utf-8")
+        self.assertIn("top_speed_kmh", dashboard)
+        self.assertIn("zero_to_100_s", dashboard)
+        self.assertIn("fuel_consumption_l_100km", dashboard)
+        self.assertIn("energy_consumption_kwh_100km", dashboard)
 
 
 if __name__ == "__main__":
