@@ -8,7 +8,7 @@ from __future__ import annotations
 import time
 import uuid
 
-from fastapi import Depends, HTTPException
+from fastapi import BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
@@ -88,7 +88,7 @@ def register_v86_phone_calls(app, engine, current_account, db_dep,
         }
 
     @app.post("/v86/phone-calls")
-    def v86_create_phone_call(data: PhoneCallInviteIn,
+    def v86_create_phone_call(data: PhoneCallInviteIn, background_tasks: BackgroundTasks,
                               account=Depends(current_account), db=Depends(db_dep)):
         now = int(time.time())
         expire_pending(db, account.id, now)
@@ -127,6 +127,12 @@ def register_v86_phone_calls(app, engine, current_account, db_dep,
              "now": now, "expires": now + CALL_RING_SECONDS}).scalar_one()
         db.commit()
         row = get_call(db, int(call_id))
+        background_tasks.add_task(live_world.notify_account, int(data.recipient_account_id), {
+            "type": "phone_call_invite",
+            "call_id": int(call_id),
+            "caller_account_id": int(account.id),
+            "expires_at": int(row["expires_at"]),
+        })
         return {"success": True, **serialize(row, account.id)}
 
     @app.get("/v86/phone-calls")
@@ -143,6 +149,7 @@ def register_v86_phone_calls(app, engine, current_account, db_dep,
 
     @app.post("/v86/phone-calls/{call_id}/decision")
     def v86_decide_phone_call(call_id: int, data: PhoneCallDecisionIn,
+                              background_tasks: BackgroundTasks,
                               account=Depends(current_account), db=Depends(db_dep)):
         now = int(time.time())
         row = get_call(db, call_id, lock=True)
@@ -170,11 +177,15 @@ def register_v86_phone_calls(app, engine, current_account, db_dep,
                 {"now": now, "actor": account.id, "id": call_id})
             result_status = "declined"
         db.commit()
+        background_tasks.add_task(live_world.notify_account, int(row["caller_id"]), {
+            "type": "phone_call_status", "call_id": int(call_id),
+            "status": result_status, "actor_account_id": int(account.id),
+        })
         return {"success": True, "call_id": call_id, "status": result_status}
 
     @app.post("/v86/phone-calls/{call_id}/end")
-    def v86_end_phone_call(call_id: int, account=Depends(current_account),
-                           db=Depends(db_dep)):
+    def v86_end_phone_call(call_id: int, background_tasks: BackgroundTasks,
+                           account=Depends(current_account), db=Depends(db_dep)):
         now = int(time.time())
         row = get_call(db, call_id, lock=True)
         if not row or not participant(row, account.id):
@@ -186,6 +197,11 @@ def register_v86_phone_calls(app, engine, current_account, db_dep,
             AND status IN ('ringing','accepted')"""),
             {"now": now, "actor": account.id, "id": call_id})
         db.commit()
+        peer_id = int(row["recipient_id"] if int(row["caller_id"]) == int(account.id) else row["caller_id"])
+        background_tasks.add_task(live_world.notify_account, peer_id, {
+            "type": "phone_call_status", "call_id": int(call_id),
+            "status": "ended", "actor_account_id": int(account.id),
+        })
         return {"success": True, "call_id": call_id, "status": "ended"}
 
     @app.post("/v86/phone-calls/{call_id}/audio-token")
