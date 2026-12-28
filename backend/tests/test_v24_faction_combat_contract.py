@@ -114,3 +114,24 @@ def test_armor_unequip_returns_item_to_its_origin_inventory():
     assert 'UPDATE player_inventory SET quantity=quantity+1' in SOURCE
     assert 'UPDATE faction_armory_assets SET quantity=quantity+1' in SOURCE
     assert '"returned_to_inventory":returned_to_inventory' in SOURCE
+
+def test_combat_requires_fresh_authoritative_positions_and_weapon_range():
+    assert "SELECT account_id,x,y,z,updated_at FROM player_states" in SOURCE
+    assert "_position_age_seconds(actor_pos[\"updated_at\"]) > 8.0" in SOURCE
+    assert "distance > limit" in SOURCE
+    assert '"m4": 95.0' in SOURCE
+    assert '"taser": 18.0' in SOURCE
+
+
+def test_combat_fire_rate_is_server_enforced_atomically():
+    assert "CREATE TABLE IF NOT EXISTS v24_combat_fire_limits" in SOURCE
+    assert "def enforce_combat_fire_rate(db, actor_id, weapon_id):" in SOURCE
+    assert "WHERE v24_combat_fire_limits.next_fire_at<=:current" in SOURCE
+    assert 'HTTPException(429, "Weapon fire rate limit reached")' in SOURCE
+
+
+def test_godot_aim_passes_the_selected_weapon_to_server():
+    service = (Path(__file__).resolve().parents[2] / "scripts" / "systems" / "v24_service.gd").read_text(encoding="utf-8")
+    assert 'func combat_aim(target_id: int, weapon_id := "sidearm")' in service
+    assert '"weapon_id":weapon_id' in service
+    assert 'combat_aim(target_id, weapon_id)' in service
