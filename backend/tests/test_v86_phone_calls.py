@@ -1,5 +1,6 @@
 import os
 import tempfile
+import time
 from pathlib import Path
 
 _tmp = tempfile.TemporaryDirectory()
@@ -100,7 +101,17 @@ def test_busy_participant_cannot_receive_parallel_call(monkeypatch):
                            json={"recipient_account_id": fourth_id})
     assert parallel.status_code == 200
     # The first caller cannot start another call while its previous invitation is active.
-    _, _, other_id, _ = accepted_friends("busy-third")
+    _, other_headers, other_id, _ = accepted_friends("busy-third")
+    requested = client.post("/friends/request", headers=first,
+                            json={"account_id": other_id})
+    assert requested.status_code == 200, requested.text
+    with SessionLocal() as db:
+        request_id = db.execute(text("""SELECT id FROM friendships
+            WHERE requester_id=:a AND addressee_id=:b"""),
+            {"a": 1, "b": other_id}).scalar_one()
+    reviewed = client.patch(f"/friends/{request_id}", headers=other_headers,
+                            json={"decision": "accept"})
+    assert reviewed.status_code == 200, reviewed.text
     duplicate = client.post("/v86/phone-calls", headers=first,
                             json={"recipient_account_id": other_id})
     assert duplicate.status_code == 409
@@ -134,7 +145,7 @@ def test_expired_call_does_not_keep_other_participant_busy(monkeypatch):
                             json={"decision": "accept"})
     assert accepted.status_code == 200, accepted.text
 
-    clock = {"now": 2_000_000_000}
+    clock = {"now": int(time.time())}
     monkeypatch.setattr(phone_calls.time, "time", lambda: clock["now"])
     monkeypatch.setattr(live_world, "is_online", lambda account_id: True)
 
