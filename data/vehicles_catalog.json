@@ -103,7 +103,9 @@
       ],
       "base_price": 65000000,
       "min_price": 45000000,
-      "max_price": 120000000
+      "max_price": 120000000,
+      "min_gold_price": 1000,
+      "max_gold_price": 2500
     },
     {
       "id": "elite_royal",
