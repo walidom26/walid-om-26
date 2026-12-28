@@ -4752,7 +4752,7 @@ func _showroom_models_for_role(role: String) -> Array[String]:
         "Motorcycle Dealership":
             return ["sport_motorcycle","chopper_motorcycle","scooter_motorcycle","moped_motorcycle","enduro_motorcycle"]
         "Sports Dealership":
-            return ["sport_coupe","grand_tourer","drag_coupe","track_day_coupe","rear_engine_sports_coupe"]
+            return ["sport_coupe","pocket_rocket_hatch","grand_tourer","muscle_coupe","drag_coupe","track_day_coupe","rear_engine_sports_coupe"]
         "Legendary Dealership":
             return ["hypercar","spectral_gt_rs"]
         "Elite Royal Dealership":
