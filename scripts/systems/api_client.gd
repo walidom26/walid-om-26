@@ -12,6 +12,7 @@ signal world_chat_received(channel: String, account_id: int, message: String, se
 signal world_player_left(account_id: int)
 signal world_protocol_notice(kind: String, payload: Dictionary)
 signal multiplayer_servers_received(servers: Array)
+signal faction_payroll_received(amount: int, xp_amount: int)
 const CONFIG_PATH := "user://wise_city_connection.cfg"
 var api_base_url := ""
 var access_token := ""
@@ -42,6 +43,9 @@ var active_v22_job_stage := 0
 var active_v22_job_waypoint: Dictionary = {}
 var active_v27_faction_lease_token := ""
 var active_gang_hq_session_token := ""
+var _faction_payroll_active := false
+var _faction_payroll_poll_at := 0.0
+var _faction_payroll_request_pending := false
 
 func has_authenticated_session() -> bool:
     return not access_token.strip_edges().is_empty()
@@ -54,6 +58,8 @@ func _ready() -> void:
     add_child(_http)
     _http.request_completed.connect(_on_request_completed)
     _load_config()
+    if has_authenticated_session():
+        fetch_faction_membership()
 
 func _is_valid_server_url(url: String) -> bool:
     var clean := url.strip_edges().trim_suffix("/")
@@ -655,8 +661,16 @@ func assign_admin_faction_unit(account_id: int, unit_id: String) -> Error:
 func fetch_faction_action_log(limit: int = 50) -> Error:
     return _send("faction_action_log", "/factions/actions/log?limit=" + str(clampi(limit,1,100)), HTTPClient.METHOD_GET, {}, true)
 
+func poll_faction_payroll() -> Error:
+    if _faction_payroll_request_pending or not has_authenticated_session(): return ERR_BUSY
+    _faction_payroll_request_pending = true
+    var result := _send("faction_payroll", "/factions/salary", HTTPClient.METHOD_POST, {}, true)
+    if result != OK: _faction_payroll_request_pending = false
+    return result
+
 func claim_faction_salary() -> Error:
-    return _send("faction_salary", "/factions/salary", HTTPClient.METHOD_POST, {}, true)
+    # Backward-compatible wrapper; the backend only pays when a 30-minute duty block is due.
+    return poll_faction_payroll()
 
 func grant_property_access(property_id: int, account_id: int, access_level: String = "guest") -> Error:
     return _send("property_access_grant", "/properties/" + str(property_id) + "/access", HTTPClient.METHOD_POST, {"account_id":account_id,"access_level":access_level}, true)
@@ -911,6 +925,10 @@ func _set_status_world(value: bool) -> void:
         world_connection_changed.emit(value)
 
 func _process(_delta: float) -> void:
+    var payroll_now := Time.get_ticks_msec()/1000.0
+    if _faction_payroll_active and has_authenticated_session() and not _faction_payroll_request_pending and payroll_now >= _faction_payroll_poll_at:
+        _faction_payroll_poll_at = payroll_now + 30.0
+        poll_faction_payroll()
     if _world_socket == null: return
     _world_socket.poll()
     var state := _world_socket.get_ready_state()
@@ -1052,6 +1070,17 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
     var success := result == HTTPRequest.RESULT_SUCCESS and response_code >= 200 and response_code < 300
     if success and _pending_operation == "profile":
         current_account_id = int(payload.get("account_id", 0))
+    if success and _pending_operation in ["faction_membership", "faction_duty"]:
+        _faction_payroll_active = bool(payload.get("on_duty", false))
+        if not _faction_payroll_active:
+            _faction_payroll_request_pending = false
+    if _pending_operation == "faction_payroll":
+        _faction_payroll_request_pending = false
+        if success:
+            if bool(payload.get("paid", false)):
+                faction_payroll_received.emit(int(payload.get("amount", 0)), int(payload.get("xp_awarded", 0)))
+        elif int(payload.get("http_status", 0)) == 403:
+            _faction_payroll_active = false
     if success and _pending_operation in ["login", "register"] and payload.has("access_token"):
         stop_world_session()
         global_access_token = str(payload.access_token)
