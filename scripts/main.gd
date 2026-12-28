@@ -119,6 +119,8 @@ var admin_reason_input: LineEdit
 var admin_action_select: OptionButton
 var remote_players: Dictionary = {}
 var combat_selected_weapon_id := "sidearm"
+var pending_combat_weapon_id := ""
+var combat_weapon_menu: PopupMenu
 var combat_fire_cooldown := 0.0
 var ticket_subject_input: LineEdit
 var ticket_message_input: LineEdit
@@ -1178,6 +1180,16 @@ func _build_hud() -> void:
     _button(root, "قفز", Vector2(224, -150), Vector2(76, 58), "jump")
     _button(root, "🎯 إطلاق", Vector2(224, -218), Vector2(104, 58), "combat_fire")
     _button(root, "↻ تلقيم", Vector2(224, -286), Vector2(104, 58), "combat_reload")
+    _button(root, "🔫 اختيار السلاح", Vector2(224, -354), Vector2(150, 58), "combat_weapon")
+    combat_weapon_menu = PopupMenu.new()
+    combat_weapon_menu.add_item("المسدس الشخصي", 0)
+    combat_weapon_menu.add_item("Taser — عهدة الفصيل", 1)
+    combat_weapon_menu.add_item("Pistol Standard — عهدة الفصيل", 2)
+    combat_weapon_menu.add_item("SMG Advanced — عهدة الفصيل", 3)
+    combat_weapon_menu.add_item("M4 — عهدة الفصيل", 4)
+    combat_weapon_menu.add_item("AKM — عهدة الفصيل", 5)
+    combat_weapon_menu.id_pressed.connect(_on_combat_weapon_menu_selected)
+    root.add_child(combat_weapon_menu)
     _button(root, "🛡 درع خفيف", Vector2(-320, -82), Vector2(132, 54), "armor_light")
     _button(root, "🛡 درع متوسط", Vector2(-320, -144), Vector2(132, 54), "armor_medium")
     _button(root, "حالة الدرع", Vector2(-320, -206), Vector2(132, 54), "armor_status")
@@ -2565,6 +2577,8 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
     if is_instance_valid(ems_hospital): ems_hospital.call("handle_api_result", operation, success, payload)
     if not success:
         if operation in ["v24_fire", "v24_reload", "v24_loadout", "v24_armor_equip", "v24_armor_status", "v24_armor_unequip"]:
+            if operation == "v24_loadout":
+                pending_combat_weapon_id = ""
             _set_status("رفض الخادم عملية العتاد: " + str(payload.get("detail", payload)))
             return
         if operation == "nearby_players":
@@ -2615,6 +2629,11 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
     match operation:
         "v24_fire":
             _set_status("إصابة مسجلة: ضرر %d | صحة الهدف %d | درع امتص %d" % [int(payload.get("damage", 0)), int(payload.get("target_health", 0)), int(payload.get("armor_absorbed", 0))])
+        "v24_loadout":
+            if not pending_combat_weapon_id.is_empty():
+                combat_selected_weapon_id = pending_combat_weapon_id
+                pending_combat_weapon_id = ""
+            _set_status("السلاح المجهز: %s | المخزن %d | الاحتياطي %d" % [str(payload.get("weapon_id", combat_selected_weapon_id)), int(payload.get("ammo", 0)), int(payload.get("reserve_ammo", 0))])
         "v24_reload":
             _set_status("اكتمل التلقيم: %d / %d طلقة" % [int(payload.get("ammo", 0)), int(payload.get("reserve_ammo", 0))])
         "v24_armor_equip":
@@ -3746,6 +3765,11 @@ func _action(action: String, pressed: bool) -> void:
         "combat_reload":
             if pressed:
                 _request_combat_reload()
+        "combat_weapon":
+            if pressed and is_instance_valid(combat_weapon_menu):
+                var viewport_size := get_viewport().get_visible_rect().size
+                combat_weapon_menu.position = Vector2(maxf(8.0, viewport_size.x - 250.0), maxf(8.0, viewport_size.y - 430.0))
+                combat_weapon_menu.popup()
         "armor_light":
             if pressed:
                 _request_combat_armor("armor_light")
@@ -6437,6 +6461,27 @@ func _request_combat_armor_unequip() -> void:
         _set_status("تعذر إرسال طلب نزع الدرع: " + str(request_error))
     else:
         _set_status("جارٍ إرجاع الدرع إلى المخزون وفق مصدر ملكيته...")
+
+func _on_combat_weapon_menu_selected(item_id: int) -> void:
+    var weapons := ["sidearm", "taser", "pistol_standard", "smg_advanced", "m4", "akm"]
+    if item_id < 0 or item_id >= weapons.size():
+        return
+    _request_combat_weapon_equip(weapons[item_id])
+
+func _request_combat_weapon_equip(weapon_id: String) -> void:
+    if ApiClient.access_token.is_empty():
+        _set_status("سجّل الدخول أولاً لاختيار السلاح.")
+        return
+    if not is_instance_valid(player) or in_vehicle or is_handcuffed:
+        _set_status("أوقف المركبة وفك القيود قبل تبديل السلاح.")
+        return
+    pending_combat_weapon_id = weapon_id
+    var request_error: Error = V24Service.combat_loadout(weapon_id)
+    if request_error != OK:
+        pending_combat_weapon_id = ""
+        _set_status("تعذر إرسال طلب تجهيز السلاح: " + str(request_error))
+    else:
+        _set_status("جارٍ التحقق من ملكية السلاح والذخيرة لدى الخادم...")
 
 func _request_combat_reload() -> void:
     if not is_instance_valid(player) or in_vehicle or is_handcuffed:
