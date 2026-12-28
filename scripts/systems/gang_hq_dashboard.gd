@@ -68,6 +68,7 @@ func open_hq() -> void:
 	ApiClient.fetch_v79_treasury_requests()
 	ApiClient.fetch_v80_gang_members()
 	ApiClient.fetch_v80_gang_invites()
+	ApiClient.fetch_v80_gang_warning_history(30, 0)
 	ApiClient.fetch_v81_gang_assets()
 	ApiClient.fetch_v81_asset_movements()
 	ApiClient.fetch_v82_fleet_access()
