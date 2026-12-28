@@ -8,7 +8,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from fastapi import Depends, HTTPException
 
 
-def register_v52_daily_missions(app, Base, engine, current_account, db_dep, Profile, WalletTransaction, JobRun):
+def register_v52_daily_missions(app, Base, engine, current_account, db_dep, Profile, WalletTransaction, JobRun, civilian_job_catalog):
     class DailyMissionClaim(Base):
         __tablename__ = "v52_daily_mission_claims"
         __table_args__ = (UniqueConstraint("account_id", "mission_date", "mission_key", name="uq_v52_daily_mission_claim"),)
@@ -22,6 +22,9 @@ def register_v52_daily_missions(app, Base, engine, current_account, db_dep, Prof
         claimed_at: Mapped[int] = mapped_column(Integer)
 
     Base.metadata.create_all(engine, tables=[DailyMissionClaim.__table__])
+    # Count only real civilian jobs from the server catalog. Racing has its own
+    # event lifecycle and must never satisfy a generic daily work mission.
+    civilian_job_ids = tuple(key for key in civilian_job_catalog if key not in ("fisher", "street_racer"))
 
     @app.get("/v52/daily-missions")
     def v52_daily_missions(account=Depends(current_account), db=Depends(db_dep)):
@@ -31,6 +34,7 @@ def register_v52_daily_missions(app, Base, engine, current_account, db_dep, Prof
         completed = len(db.scalars(select(JobRun.id).where(
             JobRun.account_id == account.id,
             JobRun.status == "completed",
+            JobRun.job_id.in_(civilian_job_ids),
             JobRun.completed_at >= day_start
         )).all())
         claimed = db.scalar(select(DailyMissionClaim).where(
@@ -64,6 +68,7 @@ def register_v52_daily_missions(app, Base, engine, current_account, db_dep, Prof
         completed_ids = db.scalars(select(JobRun.id).where(
             JobRun.account_id == account.id,
             JobRun.status == "completed",
+            JobRun.job_id.in_(civilian_job_ids),
             JobRun.completed_at >= day_start
         )).all()
         progress = min(len(completed_ids), 2)
