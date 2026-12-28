@@ -22,7 +22,7 @@
         "assets/models/catalog/vehicles/car-park-and-road-vehicle-fleet-delivery-van-f64e48f5.glb",
         "assets/models/catalog/vehicles/car-park-and-road-vehicle-fleet-double-cab-pickup-5198b9ad.glb"
       ],
-      "runtime_mapping": "scripts/vehicle_visual_factory.gd prefers these catalog models for compatible vehicle IDs and falls back to the original 25 models."
+      "runtime_mapping": "scripts/vehicle_visual_factory.gd prefers these catalog models for compatible vehicle IDs and falls back to the manifested WISE vehicle models."
     },
     {
       "source_id": "3dassets:fire-and-emergency-services",
