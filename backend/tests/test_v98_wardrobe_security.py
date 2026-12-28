@@ -186,6 +186,8 @@ def test_gold_wardrobe_purchase_is_atomic_and_premium_only():
         account = db.query(Account).filter(Account.email == email).first()
         db.add(GoldWallet(account_id=account.id, gold=40))
         db.commit()
+    cash_route_before = client.post("/character/wardrobe/buy", json={"item_id": "urban_jacket_04"}, headers=headers)
+    assert cash_route_before.status_code == 403
     purchase = client.post("/character/wardrobe/buy-gold", json={"item_id": "urban_jacket_04"}, headers=headers)
     assert purchase.status_code == 200, purchase.text
     assert purchase.json()["currency"] == "GOLD"
@@ -205,8 +207,6 @@ def test_gold_wardrobe_purchase_is_atomic_and_premium_only():
     assert senior_purchase.json()["gold"] == 3
     duplicate = client.post("/character/wardrobe/buy-gold", json={"item_id": "urban_jacket_04"}, headers=headers)
     assert duplicate.status_code == 409, duplicate.text
-    cash_route = client.post("/character/wardrobe/buy", json={"item_id": "urban_jacket_04"}, headers=headers)
-    assert cash_route.status_code == 403
 
 
 def test_wardrobe_endpoints_require_an_authenticated_account():
