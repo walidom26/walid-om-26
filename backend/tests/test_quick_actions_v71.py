@@ -138,3 +138,19 @@ def test_ems_proximity_rejects_cross_server_accounts_before_room_distance():
     assert "target_account = db.get(Account, target_id)" in factions
     assert "if actor_account.server_id != target_account.server_id:" in factions
     assert factions.count("require_nearby_player(account.id, data.target_account_id, 12.0, db=db)") == 2
+
+def test_medical_death_state_and_hospital_respawn_are_server_authoritative():
+    assert '@app.get("/medical/state")' in MAIN
+    assert '@app.post("/medical/respawn")' in MAIN
+    respawn = MAIN[MAIN.index('def respawn_from_hospital'):MAIN.index('class RpMedicalCareIn')]
+    assert 'with_for_update()' in respawn
+    assert 'if not state or not state.is_down or int(state.health) > 0:' in respawn
+    assert 'state.health = 1' in respawn
+    assert 'state.is_down = False' in respawn
+    assert 'profile.last_x, profile.last_y, profile.last_z = spawn' in respawn
+    assert 'func fetch_medical_state() -> Error:' in CLIENT
+    assert 'func request_medical_respawn() -> Error:' in CLIENT
+    assert 'func _show_death_choice() -> void:' in GAME
+    assert 'انتظار المسعف' in GAME
+    assert 'إنهاء الانتظار والعودة إلى المستشفى' in GAME
+    assert 'ApiClient.request_medical_respawn()' in GAME
