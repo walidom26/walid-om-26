@@ -16,6 +16,12 @@ var contract_dialog: ConfirmationDialog
 var _pending_faction_id := ""
 var _mic_enabled := false
 var _refresh_timer: Timer
+var armory_button: Button
+var armory_container: VBoxContainer
+var armory_status: Label
+var armory_rows: VBoxContainer
+var _armory_snapshot: Dictionary = {}
+var _armory_membership: Dictionary = {}
 
 func _ready() -> void:
     add_to_group("faction_recruitment_panel")
@@ -26,15 +32,17 @@ func _ready() -> void:
     FactionRecruitmentSystem.outfit_changed.connect(_on_outfit_changed)
     VoiceInterviewSystem.voice_state_changed.connect(_on_voice_state_changed)
     VoiceInterviewSystem.world_voice_state_changed.connect(_on_voice_state_changed)
+    ApiClient.request_finished.connect(_on_armory_api_result)
     _build_ui()
     _refresh_leadership_visibility()
     _refresh_timer = Timer.new()
-    _refresh_timer.wait_time = 5.0
+    _refresh_timer.wait_time = 1.0
     _refresh_timer.timeout.connect(_refresh_while_open)
     add_child(_refresh_timer)
     _refresh_timer.start()
     if not ApiClient.access_token.is_empty():
         FactionRecruitmentSystem.refresh()
+        ApiClient.fetch_faction_membership()
 
 func configure(_root: Node3D) -> void:
     pass
@@ -112,6 +120,24 @@ func _build_ui() -> void:
     status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     column.add_child(status_label)
 
+    armory_button = _add_button(column, "فتح مستودع عتاد الفصيل", _toggle_armory)
+    armory_button.visible = false
+    armory_container = VBoxContainer.new()
+    armory_container.add_theme_constant_override("separation", 6)
+    armory_container.visible = false
+    column.add_child(armory_container)
+    var armory_title := Label.new()
+    armory_title.text = "مستودع الفصيل — الاستحقاقات حسب رتبتك"
+    armory_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    armory_container.add_child(armory_title)
+    armory_status = Label.new()
+    armory_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    armory_container.add_child(armory_status)
+    _add_button(armory_container, "جمع كل العتاد الجاهز", _collect_all_armory)
+    armory_rows = VBoxContainer.new()
+    armory_rows.add_theme_constant_override("separation", 4)
+    armory_container.add_child(armory_rows)
+
     contract_dialog = ConfirmationDialog.new()
     contract_dialog.title = "عقد الانضمام إلى الفصيل"
     contract_dialog.confirmed.connect(_confirm_contract)
@@ -150,6 +176,7 @@ func _toggle_panel() -> void:
     panel.visible = not panel.visible
     if panel.visible:
         FactionRecruitmentSystem.refresh()
+        ApiClient.fetch_faction_membership()
         _refresh_leadership_visibility()
         if _can_interview_locally():
             FactionRecruitmentSystem.refresh_board()
@@ -158,6 +185,8 @@ func _refresh_while_open() -> void:
     _refresh_leadership_visibility()
     if ApiClient.access_token.is_empty():
         return
+    if armory_container.visible:
+        _render_armory_countdowns()
     var application_status := str(FactionRecruitmentSystem.application.get("status", ""))
     if application_status in ["trainee", "trainee_ready", "waiting_interview", "interviewing", "invite_pending"]:
         # Only active applicants are polled in the background; civilians without applications create no polling load.
@@ -219,6 +248,159 @@ func _submit_result(passed: bool) -> void:
         _on_status_changed("يجب أن تكون متصلاً بالصوت وميكروفونك مفتوحاً أثناء المقابلة.", true)
         return
     FactionRecruitmentSystem.submit_interview_result(passed)
+
+
+func _toggle_armory() -> void:
+    if not is_instance_valid(armory_container):
+        return
+    armory_container.visible = not armory_container.visible
+    if armory_container.visible:
+        armory_status.text = "جارٍ تحميل مخزون الفصيل..."
+        ApiClient.fetch_faction_armory()
+
+func _collect_all_armory() -> void:
+    armory_status.text = "جارٍ جمع جميع الأنواع الجاهزة..."
+    ApiClient.collect_all_faction_armory()
+
+func _collect_one_armory_item(item_id: String) -> void:
+    armory_status.text = "جارٍ جمع " + _armory_item_name(item_id) + "..."
+    ApiClient.collect_one_faction_armory_item(item_id)
+
+func _on_armory_api_result(operation: String, success: bool, payload: Dictionary) -> void:
+    if operation == "faction_membership":
+        _armory_membership = payload
+        var faction := str(payload.get("faction", ""))
+        armory_button.visible = bool(payload.get("member", false)) and faction in ["police", "army", "republican_guard"]
+        if armory_button.visible and bool(payload.get("on_duty", false)) == false:
+            armory_button.text = "مستودع الفصيل — يجب أن تكون في الخدمة"
+        else:
+            armory_button.text = "فتح مستودع عتاد الفصيل"
+        return
+    if operation not in ["faction_armory", "faction_armory_collect_all", "faction_armory_collect_one"]:
+        return
+    if not success:
+        armory_status.text = str(payload.get("detail", "تعذر تنفيذ طلب المستودع."))
+        if operation == "faction_armory_collect_all" or operation == "faction_armory_collect_one":
+            ApiClient.fetch_faction_armory()
+        return
+    if payload.has("inventory") and payload.inventory is Dictionary:
+        _armory_snapshot = payload.inventory
+    elif operation == "faction_armory":
+        _armory_snapshot = payload
+    armory_status.text = "تم تحديث مخزون عهدة الفصيل. لا يبدأ وقت الانتظار إلا بعد الجمع الناجح."
+    _rebuild_armory_rows()
+
+func _rebuild_armory_rows() -> void:
+    for child in armory_rows.get_children():
+        child.queue_free()
+    var supplies: Array = _armory_snapshot.get("supplies", [])
+    for supply in supplies:
+        if not supply is Dictionary or not bool(supply.get("unlocked", false)):
+            continue
+        var item_id := str(supply.get("item_id", ""))
+        var row := HBoxContainer.new()
+        var label := Label.new()
+        label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+        row.add_child(label)
+        var claim := Button.new()
+        claim.custom_minimum_size = Vector2(84, 40)
+        claim.pressed.connect(_collect_one_armory_item.bind(item_id))
+        row.add_child(claim)
+        armory_rows.add_child(row)
+        row.set_meta("item_id", item_id)
+        row.set_meta("label", label)
+        row.set_meta("button", claim)
+    var weapons: Array = _armory_snapshot.get("weapon_unlocks", [])
+    for weapon in weapons:
+        if not weapon is Dictionary or not bool(weapon.get("unlocked", false)):
+            continue
+        var item_id := str(weapon.get("item_id", ""))
+        var row := HBoxContainer.new()
+        var label := Label.new()
+        label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        row.add_child(label)
+        var claim := Button.new()
+        claim.custom_minimum_size = Vector2(84, 40)
+        claim.pressed.connect(_collect_one_armory_item.bind(item_id))
+        row.add_child(claim)
+        armory_rows.add_child(row)
+        row.set_meta("item_id", item_id)
+        row.set_meta("label", label)
+        row.set_meta("button", claim)
+    _render_armory_countdowns()
+
+func _render_armory_countdowns() -> void:
+    if not is_instance_valid(armory_rows):
+        return
+    var now := int(Time.get_unix_time_from_system())
+    var supplies: Dictionary = {}
+    for item in _armory_snapshot.get("supplies", []):
+        if item is Dictionary:
+            supplies[str(item.get("item_id", ""))] = item
+    var weapons: Dictionary = {}
+    for item in _armory_snapshot.get("weapon_unlocks", []):
+        if item is Dictionary:
+            weapons[str(item.get("item_id", ""))] = item
+    for row in armory_rows.get_children():
+        var item_id := str(row.get_meta("item_id", ""))
+        var label: Label = row.get_meta("label")
+        var claim: Button = row.get_meta("button")
+        if supplies.has(item_id):
+            var item: Dictionary = supplies[item_id]
+            var remaining := max(0, int(item.get("ready_at", 0)) - now)
+            label.text = "%s  |  %s" % [_armory_item_name(item_id), "جاهز للجمع" if remaining == 0 else "متبقي " + _format_armory_time(remaining)]
+            claim.text = "جمع" if remaining == 0 else _format_armory_time(remaining)
+            claim.disabled = remaining > 0 or not bool(_armory_membership.get("on_duty", false))
+            _style_armory_claim(claim, remaining == 0 and bool(_armory_membership.get("on_duty", false)))
+        elif weapons.has(item_id):
+            var item: Dictionary = weapons[item_id]
+            var owned := bool(item.get("owned", false))
+            label.text = _armory_item_name(item_id) + ("  |  تم الاستلام" if owned else "  |  سلاح متاح مرة واحدة")
+            claim.text = "تم" if owned else "جمع"
+            claim.disabled = owned or not bool(_armory_membership.get("on_duty", false))
+            _style_armory_claim(claim, not owned and bool(_armory_membership.get("on_duty", false)))
+
+func _style_armory_claim(button: Button, ready: bool) -> void:
+    var green := Color("#159447") if ready else Color("#4A5360")
+    button.add_theme_color_override("font_color", Color.WHITE)
+    button.add_theme_color_override("font_hover_color", Color.WHITE)
+    button.add_theme_stylebox_override("normal", _armory_button_style(green))
+    button.add_theme_stylebox_override("hover", _armory_button_style(green.lightened(0.12)))
+    button.add_theme_stylebox_override("disabled", _armory_button_style(Color("#333B46")))
+
+func _armory_button_style(color: Color) -> StyleBoxFlat:
+    var style := StyleBoxFlat.new()
+    style.bg_color = color
+    style.corner_radius_top_left = 7
+    style.corner_radius_top_right = 7
+    style.corner_radius_bottom_left = 7
+    style.corner_radius_bottom_right = 7
+    style.content_margin_left = 10
+    style.content_margin_right = 10
+    return style
+
+func _format_armory_time(seconds: int) -> String:
+    var minutes := int(seconds / 60)
+    var secs := seconds % 60
+    return "%02d:%02d" % [minutes, secs]
+
+func _armory_item_name(item_id: String) -> String:
+    return {
+        "taser_cartridges": "طلقات الصاعق ×6",
+        "pistol_ammo": "ذخيرة المسدس ×45",
+        "armor_light_20": "درع خفيف 20%",
+        "smg_ammo": "ذخيرة SMG ×90",
+        "m4_ammo": "ذخيرة M4 ×90",
+        "armor_medium_50": "درع متوسط 50%",
+        "armor_heavy_100": "درع ثقيل 100%",
+        "akm_ammo": "ذخيرة AKM ×90",
+        "taser": "سلاح Taser",
+        "pistol_standard": "مسدس",
+        "smg_advanced": "سلاح SMG",
+        "m4": "بندقية M4",
+        "akm": "بندقية AKM"
+    }.get(item_id, item_id)
 
 func _on_recruitment_updated(snapshot: Dictionary) -> void:
     if snapshot.is_empty():
