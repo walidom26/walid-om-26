@@ -6911,6 +6911,20 @@ def _rp_incident_distance(db: Session, incident: RpEmergencyIncident, account_id
     x, y, z = _rp_player_position(db, account_id)
     return math.sqrt((x - incident.x) ** 2 + (y - incident.y) ** 2 + (z - incident.z) ** 2)
 
+def _rp_fresh_player_state(db: Session, account_id: int) -> PlayerState:
+    state = db.get(PlayerState, account_id)
+    if not state:
+        raise HTTPException(409, "Live player position is required for hospital handoff")
+    updated = state.updated_at
+    if updated.tzinfo is None:
+        updated = updated.replace(tzinfo=timezone.utc)
+    if (datetime.now(timezone.utc) - updated).total_seconds() > 8.0:
+        raise HTTPException(409, "Player position is stale; synchronize before hospital handoff")
+    return state
+
+def _rp_inside_hospital(state: PlayerState) -> bool:
+    return abs(float(state.x)) <= 18.0 and -160.0 <= float(state.y) <= -140.0 and -15.0 <= float(state.z) <= 15.0
+
 @app.post("/rp/emergency/incidents")
 def rp_create_emergency_incident(data: RpEmergencyCreateIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
     now = int(time.time())
@@ -6995,12 +7009,12 @@ def rp_update_emergency_status(incident_id: int, data: RpEmergencyStatusIn, acco
                 raise HTTPException(409, "Responder must be at the incident before transport")
         elif data.status == "resolved":
             if row.service == "ems":
-                x, y, z = _rp_player_position(db, account.id)
-                hospital_distance = math.sqrt((x - 14.0) ** 2 + y ** 2 + (z + 14.0) ** 2)
-                # Hospital interior is isolated below the city at y=-150.
-                inside_hospital_interior = abs(x) <= 18.0 and -160.0 <= y <= -140.0 and -15.0 <= z <= 15.0
-                if row.status != "transporting" or (hospital_distance > 30.0 and not inside_hospital_interior):
-                    raise HTTPException(409, "EMS responder must complete patient handoff at the hospital")
+                medic_state = _rp_fresh_player_state(db, account.id)
+                patient_state = _rp_fresh_player_state(db, row.caller_id)
+                medic_at_hospital = _rp_inside_hospital(medic_state)
+                patient_at_hospital = _rp_inside_hospital(patient_state)
+                if row.status != "transporting" or not medic_at_hospital or not patient_at_hospital:
+                    raise HTTPException(409, "Both EMS responder and patient must be inside the hospital for handoff")
             elif _rp_incident_distance(db, row, account.id) > 45.0:
                 raise HTTPException(409, "Responder must be at the incident location")
     now = int(time.time())
@@ -7061,11 +7075,9 @@ def rp_treat_emergency_patient(incident_id: int, data: RpMedicalCareIn, account:
     if data.treatment == "hospital_treatment":
         if row.status != "resolved":
             raise HTTPException(409, "Hospital treatment is available only after the incident handoff")
-        medic_x, medic_y, medic_z = _rp_player_position(db, account.id)
-        patient_x, patient_y, patient_z = _rp_player_position(db, row.caller_id)
-        def _inside_hospital(px, py, pz):
-            return abs(px) <= 18.0 and -160.0 <= py <= -140.0 and -15.0 <= pz <= 15.0
-        if not _inside_hospital(medic_x, medic_y, medic_z) or not _inside_hospital(patient_x, patient_y, patient_z):
+        medic_state = _rp_fresh_player_state(db, account.id)
+        patient_state = _rp_fresh_player_state(db, row.caller_id)
+        if not _rp_inside_hospital(medic_state) or not _rp_inside_hospital(patient_state):
             raise HTTPException(409, "Both medic and patient must be inside the hospital")
         if member.rank < 4:
             raise HTTPException(403, "Hospital treatment requires EMS rank 4 or higher")
