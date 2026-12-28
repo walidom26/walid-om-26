@@ -215,5 +215,13 @@ class HospitalMedicalSupplyTests(unittest.TestCase):
         self.assertIn('"stabilize"', API)
         self.assertIn('"revive"', API)
 
+    def test_operating_theatre_requires_on_duty_ems_rank_four(self):
+        zone_start = MAIN.index('if action in ["ambulance_bay", "medical_store", "medical_dispatch", "pharmacy", "surgery", "admin"]:')
+        zone_end = MAIN.index('INTERACTION_ZONE_CATALOG.make_custom_zone', zone_start)
+        access_rules = MAIN[zone_start:zone_end]
+        self.assertIn('elif action == "surgery":', access_rules)
+        self.assertIn('minimum_rank = 4', access_rules)
+        self.assertIn('permission_key = "ems_ambulance" if action == "ambulance_bay" else "ems_duty"', access_rules)
+
 if __name__ == "__main__":
     unittest.main()
