@@ -932,3 +932,22 @@ def test_used_vehicle_market_rejects_self_purchase_and_insufficient_funds_withou
         assert int(seller_wallet.bank)==1200 and int(buyer_wallet.bank)==10000
         assert listing["status"]=="open" and listing["buyer_id"] is None
         assert int(ledger)==0
+
+
+def test_used_market_routes_are_unique_and_keep_consistent_vehicle_listing_lock_order():
+    source=(Path(__file__).resolve().parents[1]/"app"/"main.py").read_text(encoding="utf-8")
+    for route in (
+        '@app.post("/vehicles/market-listings")',
+        '@app.get("/vehicles/market-listings")',
+        '@app.post("/vehicles/market-listings/{listing_id}/buy")',
+        '@app.post("/vehicles/market-listings/{listing_id}/cancel")',
+    ):
+        assert source.count(route)==1,route
+    create=source[source.index("def create_used_vehicle_listing("):source.index('@app.get("/vehicles/market-listings")')]
+    buy=source[source.index("def buy_used_vehicle_listing("):source.index('@app.post("/vehicles/market-listings/{listing_id}/cancel")')]
+    assert "OwnedVehicle.id==data.vehicle_id).with_for_update()" in create
+    assert '.where(UsedVehicleListing.vehicle_id==vehicle.id,UsedVehicleListing.status=="open"' in create
+    assert ".with_for_update()" not in create[create.index("active=db.scalar"):create.index("if impound or auction")]
+    assert "UsedVehicleListing.id==listing_id).with_for_update()" in buy
+    assert "OwnedVehicle.id==listing.vehicle_id).with_for_update()" in buy
+    assert buy.index("UsedVehicleListing.id==listing_id).with_for_update()") < buy.index("OwnedVehicle.id==listing.vehicle_id).with_for_update()")
