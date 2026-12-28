@@ -31,6 +31,21 @@ DEFAULT_RANK_THRESHOLDS = {
     "ems": [0, 120, 300, 550, 850, 1200, 1600, 2100, 2700, 3400, 4200, 5100, 6100, 7300],
 }
 
+# Milestone qualifications are earned by passing server-graded faction courses.
+PROMOTION_QUALIFICATIONS = {
+    "police": {2: "police_basic", 4: "police_traffic", 7: "swat_qualification"},
+    "army": {2: "army_basic", 4: "army_logistics", 7: "army_operations"},
+    "republican_guard": {2: "guard_security", 4: "guard_convoy", 7: "guard_operations"},
+    "ems": {2: "ems_first_aid", 4: "ems_advanced", 5: "ems_emergency", 8: "ems_surgery"},
+}
+QUALIFICATION_LABELS = {
+    "police_basic": "أساسيات الشرطة", "police_traffic": "تأهيل المرور", "swat_qualification": "تأهيل SWAT",
+    "army_basic": "التدريب العسكري الأساسي", "army_logistics": "الإمداد والمستودعات", "army_operations": "قيادة العمليات",
+    "guard_security": "حراسة المنشآت", "guard_convoy": "المرافقة والموكب", "guard_operations": "عمليات الحرس",
+    "ems_first_aid": "الإسعاف الأولي والفرز", "ems_advanced": "تأهيل الطوارئ المتقدم",
+    "ems_emergency": "تأهيل الاستجابة للطوارئ", "ems_surgery": "التأهيل الطبي التخصصي",
+}
+
 
 def rank_payload(faction_id: str, legacy_rank: int):
     names = RANKS.get(faction_id, [])
@@ -191,7 +206,24 @@ def register_v41(app, ns):
         next_rank_number = rank["rank_number"] + 1
         next_threshold = faction_thresholds[next_rank_number] if thresholds_valid and next_rank_number < 14 else None
         points_remaining = max(0, next_threshold - service_points) if next_threshold is not None else None
-        promotion_eligible = bool(next_threshold is not None and service_points >= next_threshold)
+        qualification_map = PROMOTION_QUALIFICATIONS.get(membership.faction_id, {})
+        required_qualification = qualification_map.get(next_rank_number)
+        training_table = Account.metadata.tables.get("v23_faction_training")
+        completed_qualifications = set()
+        if training_table is not None:
+            completed_qualifications = set(db.scalars(
+                select(training_table.c.course_id).where(
+                    training_table.c.account_id == account.id,
+                    training_table.c.faction_id == membership.faction_id,
+                    training_table.c.passed == True,
+                )
+            ).all())
+        qualification_required = bool(required_qualification)
+        qualification_completed = bool(required_qualification and required_qualification in completed_qualifications)
+        promotion_eligible = bool(
+            next_threshold is not None and service_points >= next_threshold
+            and (not qualification_required or qualification_completed)
+        )
         member_ids = db.scalars(
             select(FactionMembership.account_id)
             .join(Account, Account.id == FactionMembership.account_id)
@@ -226,6 +258,9 @@ def register_v41(app, ns):
             "rank_catalog": [
                 {"rank_number": i, "rank_name": name,
                  "required_points": faction_thresholds[i] if thresholds_valid else None,
+                 "required_qualification": qualification_map.get(i),
+                 "required_qualification_name": QUALIFICATION_LABELS.get(qualification_map.get(i), "") if qualification_map.get(i) else None,
+                 "qualification_completed": (qualification_map.get(i) in completed_qualifications) if qualification_map.get(i) else True,
                  "is_current": i == rank["rank_number"], "is_next": i == next_rank_number}
                 for i, name in enumerate(names)
             ],
@@ -235,4 +270,8 @@ def register_v41(app, ns):
             "member_count_online": int(member_count_online),
             "progress_percent": (min(100, int(service_points * 100 / next_threshold)) if next_threshold else 100),
             "promotion_waiting_for_leadership": promotion_eligible,
+            "next_rank_required_qualification": required_qualification,
+            "next_rank_required_qualification_name": QUALIFICATION_LABELS.get(required_qualification, "") if required_qualification else None,
+            "next_rank_qualification_completed": (qualification_completed if qualification_required else True),
+            "completed_qualifications": sorted(completed_qualifications),
         }
