@@ -81,3 +81,16 @@ def test_non_finite_or_unreadable_legacy_fuel_is_rejected_before_clamping_or_cha
     assert "if not math.isfinite(raw_fuel):" in source
     assert source.index("if not math.isfinite(raw_fuel):") < source.index("current_fuel = min(100.0, max(0.0, raw_fuel))")
     assert 'Stored vehicle fuel is invalid; request administrator review' in source
+
+
+def test_insurance_actions_are_serialized_idempotent_and_revoke_delegated_leases():
+    source = source_for("vehicle_insurance")
+    assert "Depends(serialized_write_db_dep)" in source
+    assert 'begin_vehicle_action_request(db, vehicle_id, account.id, data.request_id, "insurance"' in source
+    assert source.count("finish_vehicle_action_request(") == 2
+    vehicle_lock = source.index("select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update()")
+    lease_lock = source.index("SELECT booking_id FROM v83_gang_driver_leases")
+    claim_mutation = source.index("profile.bank-=deductible")
+    assert vehicle_lock < lease_lock < claim_mutation
+    assert "status='revoked'" in source
+    assert "status='active_driving'" in source
