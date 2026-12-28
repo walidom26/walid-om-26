@@ -4805,7 +4805,7 @@ def return_faction_vehicle(data:LeaseTokenIn,account:Account=Depends(current_acc
 def use_inventory_item(data:UseItemIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     db.scalar(select(Account).where(Account.id==account.id).with_for_update())
     effects={"water":(0,35),"soda":(0,25),"sandwich":(30,5),"burger":(40,0),"meal":(50,20)}
-    medical_effects={"medkit":40,"bandage":15,"medicine":25,"pills":10,"blood_bag":90}
+    medical_effects={"medkit":40,"medical_kit":40,"bandage":15,"medicine":25,"pills":10,"painkiller":10,"blood_bag":90}
     # EMS stockroom item IDs and legacy personal-medkit IDs share the same safe consume path.
     medical_effects.update({"medical_kit":40})
     if data.item_id not in effects and data.item_id not in medical_effects:
@@ -6880,13 +6880,14 @@ class RpEmergencyStatusIn(BaseModel):
 
 _RP_EMERGENCY_FACTIONS = {
     "police": ("police", 2),
-    "ems": ("ems", 1),
+    "ems": ("ems", 6),
     "mechanic": ("mechanic", 1),
     "security": ("republican_guard", 2),
 }
 
-def _rp_emergency_responder(account: Account, db: Session, service: str) -> FactionMembership:
-    expected, min_rank = _RP_EMERGENCY_FACTIONS[service]
+def _rp_emergency_responder(account: Account, db: Session, service: str, minimum_rank: int | None = None) -> FactionMembership:
+    expected, configured_min_rank = _RP_EMERGENCY_FACTIONS[service]
+    min_rank = configured_min_rank if minimum_rank is None else minimum_rank
     member = db.get(FactionMembership, account.id)
     if not member or member.faction_id != expected or member.rank < min_rank or not member.on_duty:
         raise HTTPException(403, "Responder must be an eligible on-duty member of this service")
@@ -7140,7 +7141,8 @@ def rp_treat_emergency_patient(incident_id: int, data: RpMedicalCareIn, account:
     _rp_require_incident_server(row, account, db)
     if row.service != "ems" or row.assigned_to != account.id:
         raise HTTPException(403, "Treatment requires the assigned EMS responder")
-    member = _rp_emergency_responder(account, db, "ems")
+    # Rank 2 (stored rank 3) begins clinical care; dispatch remains rank 5+.
+    member = _rp_emergency_responder(account, db, "ems", minimum_rank=3)
     if data.treatment == "hospital_treatment":
         if row.status != "resolved":
             raise HTTPException(409, "Hospital treatment is available only after the incident handoff")
@@ -7163,10 +7165,10 @@ def rp_treat_emergency_patient(incident_id: int, data: RpMedicalCareIn, account:
     before = int(patient.health)
     # Every field procedure consumes its matching server-owned EMS supply.
     required_supply = {
-        "first_aid": ("bandage", 1),
-        "stabilize": ("treatment_bag", 4),
-        "revive": ("blood_bag", 3),
-        "medical_kit": ("medical_kit", 2),
+        "first_aid": ("bandage", 3),
+        "stabilize": ("treatment_bag", 5),
+        "revive": ("blood_bag", 6),
+        "medical_kit": ("medical_kit", 3),
     }.get(data.treatment)
     supply_item = None
     if required_supply:
