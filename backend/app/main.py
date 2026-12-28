@@ -2894,8 +2894,9 @@ VEHICLE_CATALOG = {
     },
     "delivery_van": {
         "name": "WISE Cargo Van",
-        "price": 950000,
+        "price": 0,
         "category": "delivery",
+        "mission_only": True,
         "seats": 3,
         "max_speed": 34,
         "acceleration": 7,
@@ -2911,8 +2912,9 @@ VEHICLE_CATALOG = {
     },
     "city_bus": {
         "name": "WISE Transit 28",
-        "price": 2500000,
+        "price": 0,
         "category": "bus",
+        "mission_only": True,
         "seats": 28,
         "max_speed": 28,
         "acceleration": 5.5,
