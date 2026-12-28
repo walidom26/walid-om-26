@@ -16,6 +16,10 @@ client = TestClient(app)
 
 
 def register(email, name):
+    # Keep the shared TestClient throttle bucket isolated between test cases;
+    # authentication throttling is covered by its dedicated test suite.
+    with _AUTH_LOCK:
+        _AUTH_HITS.pop(("/auth/register", "testclient"), None)
     response = client.post("/auth/register", json={
         "email": email, "password": "StrongPass!123", "display_name": name
     })
@@ -228,11 +232,6 @@ def test_invalid_membership_cannot_replace_an_existing_hq_session():
 def test_hq_session_membership_rejects_cross_server_gang_owner():
     account_id, headers = create_gang("server-isolation")
     token = client.post("/v73/gangs/hq/enter", headers=headers).json()["session_token"]
-    # This module intentionally exercises the public registration throttle;
-    # clear only its test-client bucket so this isolation test remains independent
-    # of how many earlier tests registered accounts.
-    with _AUTH_LOCK:
-        _AUTH_HITS.pop(("/auth/register", "testclient"), None)
     foreign_owner_id, _ = register("v85-foreign-owner@test.invalid", "Foreign server owner")
     with SessionLocal() as db:
         gang_id = db.execute(text(
@@ -260,8 +259,6 @@ def test_hq_session_membership_rejects_cross_server_gang_owner():
 
 def test_cross_server_gang_member_cannot_enter_hq():
     account_id, headers = create_gang("entry-server-isolation")
-    with _AUTH_LOCK:
-        _AUTH_HITS.pop(("/auth/register", "testclient"), None)
     foreign_owner_id, _ = register(
         "v85-entry-foreign-owner@test.invalid", "Foreign server owner"
     )
