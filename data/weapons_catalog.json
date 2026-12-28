@@ -1,0 +1,109 @@
+{
+  "release": "WEAPONS_V1",
+  "currency": "USD_in_game",
+  "ownership": {
+    "store_purchase": "permanent_personal_property",
+    "faction_issue": "temporary_service_lease"
+  },
+  "store_items": [
+    {
+      "id": "pistol_standard",
+      "name": "مسدس عادي",
+      "category": "pistol",
+      "price": 18000
+    },
+    {
+      "id": "pistol_heavy",
+      "name": "مسدس ثقيل",
+      "category": "pistol",
+      "price": 27000
+    },
+    {
+      "id": "pistol_compact",
+      "name": "مسدس مدمج",
+      "category": "pistol",
+      "price": 32000
+    },
+    {
+      "id": "pistol_tactical",
+      "name": "مسدس تكتيكي",
+      "category": "pistol",
+      "price": 42000
+    },
+    {
+      "id": "pistol_elite",
+      "name": "مسدس نخبة",
+      "category": "pistol",
+      "price": 55000
+    },
+    {
+      "id": "uzi",
+      "name": "Uzi",
+      "category": "smg",
+      "price": 95000
+    },
+    {
+      "id": "smg_advanced",
+      "name": "SMG متطور",
+      "category": "smg",
+      "price": 125000
+    },
+    {
+      "id": "akm",
+      "name": "AKM",
+      "category": "rifle",
+      "price": 145000
+    },
+    {
+      "id": "m4",
+      "name": "M4",
+      "category": "rifle",
+      "price": 180000
+    }
+  ],
+  "faction_issue_policy": {
+    "factions": [
+      "police",
+      "army",
+      "republican_guard"
+    ],
+    "rank_unlocks": [
+      {
+        "rank": 1,
+        "weapon": "taser",
+        "price": 0,
+        "ownership": "service_lease"
+      },
+      {
+        "rank": 2,
+        "weapon": "pistol_standard",
+        "price": 0,
+        "ownership": "service_lease"
+      },
+      {
+        "rank": 4,
+        "weapon": "smg_advanced",
+        "price": 0,
+        "ownership": "service_lease"
+      },
+      {
+        "rank": 5,
+        "weapon": "m4",
+        "price": 0,
+        "ownership": "service_lease"
+      },
+      {
+        "rank": 8,
+        "weapon": "akm",
+        "price": 0,
+        "ownership": "service_lease"
+      }
+    ],
+    "revoke_on": [
+      "faction_exit",
+      "dismissal",
+      "resignation"
+    ],
+    "never_delete_personal_store_purchases": true
+  }
+}
