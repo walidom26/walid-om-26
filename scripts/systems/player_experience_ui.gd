@@ -1752,7 +1752,7 @@ func _render_character_wardrobe(payload: Dictionary) -> void:
         var price := int(item.get("price", 0))
         var currency := str(item.get("currency", "USD"))
         var rarity := str(item.get("rarity", "common"))
-        var rarity_labels := {"common":"عادي", "rare":"نادر", "legendary":"أسطوري", "elite":"نخبة"}
+        var rarity_labels := {"common":"عادي", "rare":"نادر", "special":"مميز", "legendary":"أسطوري", "elite":"نخبة"}
         var is_owned := bool(owned.get(item_id, false))
         var card := PanelContainer.new()
         card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
