@@ -10,7 +10,7 @@ def install(app, ns):
     """Register V23 models and routes against the established V22 application namespace."""
     globals().update(ns)
     write_db_dep = ns.get("serialized_write_db_dep", db_dep)
-    from app.faction_service_points_v41 import install_service_point_tables, award_task_points
+    from app.faction_service_points_v41 import install_service_point_tables, award_task_points, read_service_points
     service_point_balances, service_point_ledger = install_service_point_tables(Base.metadata, engine)
     from sqlalchemy import Boolean, Column, ForeignKey, Integer, String, Text, DateTime, UniqueConstraint, select, or_
     from sqlalchemy.orm import Mapped, mapped_column
@@ -995,7 +995,7 @@ def install(app, ns):
         return [{"id":r.id,"mission_id":r.mission_id,"leader_account_id":r.leader_account_id,"unit_id":r.unit_id,"report":r.report,"submitted_at":r.submitted_at} for r in rows]
 
     @app.post("/v95/army/operations/{operation_id}/review")
-    def v95_army_operation_review(operation_id:int, data:V95ArmyOperationReview, account=Depends(current_account), db=Depends(write_db_dep)):
+    async def v95_army_operation_review(operation_id:int, data:V95ArmyOperationReview, account=Depends(current_account), db=Depends(write_db_dep)):
         commander = require_v23_capability(account, db, "army.command", "army")
         operation = db.scalar(select(V23ArmyOperation).where(V23ArmyOperation.id == operation_id).with_for_update())
         if not operation or operation.status != "pending_review":
@@ -1032,6 +1032,20 @@ def install(app, ns):
                 points_awarded_by_member.append({"account_id": participant.account_id, "points_awarded": actual_award})
         record_action(db, commander, account, "army.operation.review." + data.decision, operation.leader_account_id, f"operation={operation.id};note={data.note.strip()};points_per_member={points_per_member}", operation.status)
         db.commit()
+        for award in points_awarded_by_member:
+            if int(award["points_awarded"]) <= 0:
+                continue
+            total_points = read_service_points(db, service_point_balances, service_point_ledger, int(award["account_id"]), "army")
+            try:
+                await live_world.notify_account(int(award["account_id"]), {
+                    "type": "faction_service_points_awarded",
+                    "faction_id": "army",
+                    "points_awarded": int(award["points_awarded"]),
+                    "service_points": int(total_points),
+                    "source": "army_operation",
+                })
+            except Exception:
+                pass
         return {"success":True,"operation_id":operation.id,"status":operation.status,"review_note":operation.review_note,
                 "points_per_member":points_per_member,"points_awarded_by_member":points_awarded_by_member,
                 "service_points_awarded_total":sum(item["points_awarded"] for item in points_awarded_by_member)}
