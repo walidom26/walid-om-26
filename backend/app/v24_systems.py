@@ -39,9 +39,10 @@ def install(engine):
             conn.execute(text("ALTER TABLE v24_gang_members ADD COLUMN membership_generation INTEGER NOT NULL DEFAULT 1"))
 
 
-def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction, CourtCase, EvidenceRecord, current_account, db_dep, admin_account):
+def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction, CourtCase, EvidenceRecord, current_account, db_dep, admin_account, serialized_write_db_dep=None):
     install(engine)
     router = APIRouter(prefix="/v24", tags=["V24 Crime and Justice"])
+    combat_write_db_dep = serialized_write_db_dep or db_dep
     now = lambda: int(time.time())
     # Faction weapons consume only server-issued armory ammunition.
     FACTION_WEAPON_AMMO = {
@@ -179,7 +180,7 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
     @router.get("/crime/cases")
     def cases(account=Depends(current_account),db=Depends(db_dep)): return [dict(x) for x in many(db,"SELECT * FROM v24_offenses WHERE account_id=:a OR filed_by=:a ORDER BY id DESC",a=account.id)]
     @router.put("/combat/loadout")
-    def loadout(data:LoadoutIn,account=Depends(current_account),db=Depends(db_dep)):
+    def loadout(data:LoadoutIn,account=Depends(current_account),db=Depends(combat_write_db_dep)):
         if data.weapon_id in FACTION_WEAPON_AMMO:
             faction_id = faction_weapon_access(db, account.id, data.weapon_id)
             current = one(db, "SELECT weapon_id,ammo FROM v24_faction_loadouts WHERE account_id=:a AND faction_id=:f", a=account.id, f=faction_id)
@@ -225,7 +226,7 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
         if data.target_id==account.id or not db.get(Account,data.target_id): raise HTTPException(400,"Invalid target")
         db.add(__import__('app.main',fromlist=['ZoneSecurityLog']).ZoneSecurityLog(actor_account_id=account.id,target_account_id=data.target_id,action="v24_"+data.action,decision="logged",reason="server combat intent")); db.commit(); return {"authorized":True,"action":data.action,"anti_cheat":"server_logged"}
     @router.post("/combat/fire")
-    def fire(data:DamageIn,account=Depends(current_account),db=Depends(db_dep)):
+    def fire(data:DamageIn,account=Depends(current_account),db=Depends(combat_write_db_dep)):
         if data.weapon_id in FACTION_WEAPON_AMMO:
             faction_id = faction_weapon_access(db, account.id, data.weapon_id)
             l = one(db, "SELECT * FROM v24_faction_loadouts WHERE account_id=:a AND faction_id=:f", a=account.id, f=faction_id)
@@ -253,7 +254,7 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
         db.commit()
         return {"damage":amount,"ammo":ammo_left,"target_id":data.target_id,"clamped":clamped}
     @router.post("/combat/reload")
-    def reload(account=Depends(current_account),db=Depends(db_dep)):
+    def reload(account=Depends(current_account),db=Depends(combat_write_db_dep)):
         member = one(db, "SELECT faction_id FROM faction_memberships WHERE account_id=:a", a=account.id)
         faction_loadout = None
         if member and member["faction_id"] in FACTION_ARMORY_GROUPS:
