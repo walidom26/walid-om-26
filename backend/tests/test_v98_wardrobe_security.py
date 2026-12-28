@@ -146,6 +146,8 @@ def test_new_player_receives_only_one_starter_outfit_and_gold_tiers_are_not_free
     assert catalog["adult"]["slot"] == "age_group" and catalog["adult"]["price"] == 0
     assert catalog["young"]["currency"] == "USD" and catalog["young"]["price"] > 0
     assert catalog["senior"]["currency"] == "GOLD" and catalog["senior"]["rarity"] == "elite"
+    assert catalog["dress"]["currency"] == "GOLD" and catalog["dress"]["rarity"] == "special"
+    assert catalog["mature"]["currency"] == "GOLD" and catalog["mature"]["rarity"] == "special"
     assert catalog["slim"]["currency"] == "USD" and catalog["slim"]["price"] > 0
     assert catalog["athletic"]["currency"] == "GOLD" and catalog["athletic"]["rarity"] == "legendary"
     assert catalog["hoodie"]["price"] > 0 and catalog["hoodie"]["currency"] == "USD"
@@ -184,18 +186,18 @@ def test_gold_wardrobe_purchase_is_atomic_and_premium_only():
     headers = register(client, email)
     with SessionLocal() as db:
         account = db.query(Account).filter(Account.email == email).first()
-        db.add(GoldWallet(account_id=account.id, gold=40))
+        db.add(GoldWallet(account_id=account.id, gold=48))
         db.commit()
     cash_route_before = client.post("/character/wardrobe/buy", json={"item_id": "urban_jacket_04"}, headers=headers)
     assert cash_route_before.status_code == 403
     purchase = client.post("/character/wardrobe/buy-gold", json={"item_id": "urban_jacket_04"}, headers=headers)
     assert purchase.status_code == 200, purchase.text
     assert purchase.json()["currency"] == "GOLD"
-    assert purchase.json()["gold"] == 28
+    assert purchase.json()["gold"] == 36
     character_purchase = client.post("/character/wardrobe/buy-gold", json={"item_id": "athletic"}, headers=headers)
     assert character_purchase.status_code == 200, character_purchase.text
     assert character_purchase.json()["rarity"] == "legendary"
-    assert character_purchase.json()["gold"] == 13
+    assert character_purchase.json()["gold"] == 21
     equipped = client.put("/character/appearance", json={
         "gender": "male", "skin_tone": "medium", "hair_style": "short", "hair_color": "black",
         "outfit": {"body_type": "athletic"},
@@ -204,7 +206,11 @@ def test_gold_wardrobe_purchase_is_atomic_and_premium_only():
     senior_purchase = client.post("/character/wardrobe/buy-gold", json={"item_id": "senior"}, headers=headers)
     assert senior_purchase.status_code == 200, senior_purchase.text
     assert senior_purchase.json()["rarity"] == "elite"
-    assert senior_purchase.json()["gold"] == 3
+    assert senior_purchase.json()["gold"] == 11
+    special_purchase = client.post("/character/wardrobe/buy-gold", json={"item_id": "dress"}, headers=headers)
+    assert special_purchase.status_code == 200, special_purchase.text
+    assert special_purchase.json()["rarity"] == "special"
+    assert special_purchase.json()["gold"] == 3
     duplicate = client.post("/character/wardrobe/buy-gold", json={"item_id": "urban_jacket_04"}, headers=headers)
     assert duplicate.status_code == 409, duplicate.text
 
