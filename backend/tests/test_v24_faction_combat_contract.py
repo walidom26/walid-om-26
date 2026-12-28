@@ -32,7 +32,7 @@ def test_faction_loadout_ignores_client_ammo_and_debits_server_pool():
 def test_faction_fire_uses_fixed_damage_and_consumes_one_server_magazine_round():
     fire = SOURCE.split('@router.post("/combat/fire")', 1)[1].split('@router.post("/combat/reload")', 1)[0]
     assert "amount = FACTION_WEAPON_AMMO[data.weapon_id][2]" in fire
-    assert "SET ammo=ammo-1" in fire
+    assert "UPDATE v24_faction_loadouts SET ammo=ammo-1" in fire
     assert "AND ammo>0" in fire
     assert "faction_weapon_access(db, account.id, data.weapon_id)" in fire
 
@@ -42,10 +42,10 @@ def test_faction_reload_debits_the_issued_ammo_asset():
     assert "faction_weapon_access(db, account.id, l[\"weapon_id\"])" in reload
     assert "SET quantity=quantity-:q" in reload
     assert "remaining = available - moved" in reload
-    assert "reserve_ammo=:r" in reload
+    assert "UPDATE v24_faction_loadouts SET ammo=ammo+:m,reserve_ammo=:r" in reload
 
 def test_faction_asset_revocation_clears_loaded_faction_weapon():
     armory = (Path(__file__).resolve().parents[1] / "app" / "faction_armory_v68.py").read_text(encoding="utf-8")
-    assert 'inspect(bind).has_table("v24_loadouts")' in armory
-    assert "SET weapon_id='sidearm', ammo=0, reserve_ammo=0" in armory
-    assert "'taser','pistol_standard','smg_advanced','m4','akm'" in armory
+    assert 'inspect(bind).has_table("v24_faction_loadouts")' in armory
+    assert "DELETE FROM v24_faction_loadouts WHERE account_id=:a AND faction_id=:f" in armory
+    assert "personal/store loadouts are untouched" in armory
