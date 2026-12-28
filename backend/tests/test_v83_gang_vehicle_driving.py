@@ -853,3 +853,21 @@ def test_private_and_public_vehicle_sales_reject_stale_active_lease_credentials(
     private=client.post(f"/vehicles/{vehicle_id}/sale-offers",headers=seller,
         json={"buyer_account_id":buyer_id,"price":2500})
     assert private.status_code==409
+
+
+def test_used_vehicle_market_hides_listings_after_administrative_impound():
+    seller_id,seller,buyer_id,buyer,vehicle_id=setup_market_vehicle()
+    created=client.post("/vehicles/market-listings",headers=seller,json={
+        "vehicle_id":vehicle_id,"price":2500,"duration_hours":24})
+    assert created.status_code==200,created.text
+    listing_id=created.json()["listing_id"]
+    with SessionLocal() as db:
+        db.execute(text("""INSERT INTO vehicle_impounds
+            (vehicle_id,owner_account_id,reason,fee,released,created_at)
+            VALUES(:vehicle,:owner,'Impounded listed car',500,0,CURRENT_TIMESTAMP)"""),
+            {"vehicle":vehicle_id,"owner":seller_id})
+        db.commit()
+    board=client.get("/vehicles/market-listings",headers=buyer)
+    assert board.status_code==200 and board.json()==[]
+    purchase=client.post(f"/vehicles/market-listings/{listing_id}/buy",headers=buyer,json={})
+    assert purchase.status_code==409
