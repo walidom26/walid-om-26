@@ -57,6 +57,7 @@ jobs:
           python-version: "3.12"
 
       - name: Generate isolated specialist patch
+        id: generate
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: gemini-3.8-flash
@@ -98,6 +99,7 @@ jobs:
               chunks.append(chunk); total += len(chunk)
           if not chunks:
               pathlib.Path("/tmp/no-patch").touch()
+              pathlib.Path(os.environ["GITHUB_OUTPUT"]).write_text("created=false\\n", encoding="utf-8")
               print("No source files in this specialist's assigned scope; safely skipping.")
               sys.exit(0)
 
@@ -137,7 +139,7 @@ jobs:
           parts = candidates[0].get("content",{}).get("parts",[])
           answer = "\n".join(p.get("text","") for p in parts if isinstance(p,dict)).strip()
           if answer == "NO_SAFE_PATCH":
-              pathlib.Path("/tmp/no-patch").touch(); sys.exit(0)
+              pathlib.Path("/tmp/no-patch").touch(); pathlib.Path(os.environ["GITHUB_OUTPUT"]).write_text("created=false\\n", encoding="utf-8"); sys.exit(0)
           if not answer: raise RuntimeError("Empty specialist response.")
           if answer.startswith("```"):
               answer = answer.split("\n",1)[1]
@@ -149,13 +151,17 @@ jobs:
           changed = run(["git","diff","--name-only"]).splitlines()
           invalid = [p for p in changed if not any(p.startswith(prefix) for prefix in prefixes)]
           if invalid: raise RuntimeError("Out-of-scope files generated: "+", ".join(invalid))
-          if not changed: pathlib.Path("/tmp/no-patch").touch()
+          if not changed:
+              pathlib.Path("/tmp/no-patch").touch()
+              pathlib.Path(os.environ["GITHUB_OUTPUT"]).write_text("created=false\\n", encoding="utf-8")
+          else:
+              pathlib.Path(os.environ["GITHUB_OUTPUT"]).write_text("created=true\\n", encoding="utf-8")
           print("Specialist changed: "+", ".join(changed))
           PY
           python /tmp/specialist.py
 
       - name: Run relevant regression tests
-        if: hashFiles('backend/tests/**') != '' && matrix.role != 'mobile-ui'
+        if: steps.generate.outputs.created == 'true' && hashFiles('backend/tests/**') != '' && matrix.role != 'mobile-ui'
         run: |
           set -euo pipefail
           python -m pip install --upgrade pip
@@ -165,7 +171,7 @@ jobs:
           (cd backend && python -m pytest -q) || (echo "Regression suite failed"; exit 1)
 
       - name: Publish isolated review PR
-        if: success() && hashFiles('/tmp/no-patch') == '' && steps.generate.outputs.created == 'true'
+        if: success() && steps.generate.outputs.created == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           ROLE: ${{ matrix.role }}
