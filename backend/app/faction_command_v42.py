@@ -60,6 +60,7 @@ def register_v42(app, ns):
     FactionActionLog = ns["FactionActionLog"]
     current_account = ns["current_account"]
     db_dep = ns["db_dep"]
+    write_db_dep = ns.get("serialized_write_db_dep", db_dep)
     engine = ns["engine"]
     import json
     import os
@@ -215,7 +216,7 @@ def register_v42(app, ns):
         return {"success": True, "rank_number": 0, "message": "تمت إضافة اللاعب إلى الفصيل بالرتبة 0"}
 
     @app.post("/v42/factions/members/promote")
-    def v42_faction_promote(data: FactionCommandAction, account=Depends(current_account), db=Depends(db_dep)):
+    def v42_faction_promote(data: FactionCommandAction, account=Depends(current_account), db=Depends(write_db_dep)):
         actor, target, target_account, actor_rank, target_rank = load_command_target(account, data.target_account_id, "promote", db)
         if target_rank >= 12 or (actor_rank in (11, 12) and target_rank >= 10):
             raise HTTPException(403, "لا يمكن تجاوز حدود الترقية المخصصة لرتبتك")
