@@ -414,8 +414,14 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
                     int(payload.get("member_count_total", 0)),
                     int(payload.get("member_count_online", 0))
                 ]
+                var required_qualification := str(payload.get("next_rank_required_qualification_name", ""))
+                if not required_qualification.is_empty():
+                    point_text += "\nالتأهيل المطلوب: %s — %s" % [
+                        required_qualification,
+                        "مكتمل" if bool(payload.get("next_rank_qualification_completed", false)) else "لم تجتز الاختبار بعد"
+                    ]
                 if bool(payload.get("promotion_eligible", false)):
-                    point_text += "\nاكتملت نقاط الرتبة — بانتظار قرار القائد أو النواب"
+                    point_text += "\nاكتملت النقاط والكفاءة — بانتظار قرار القائد أو النواب"
             elif next_rank == null:
                 point_text += "\nوصلت إلى أعلى رتبة في السلم."
             elif next_rank != null:
@@ -432,7 +438,11 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
                 var rank_line := Label.new()
                 var marker := "●" if bool(rank_row.get("is_current", false)) else ("◉" if bool(rank_row.get("is_next", false)) else "○")
                 var required := " — %d نقطة" % int(rank_row.get("required_points", 0)) if rank_row.get("required_points", null) != null else ""
-                rank_line.text = "%s  %02d  %s%s" % [marker, int(rank_row.get("rank_number", 0)), str(rank_row.get("rank_name", "")), required]
+                var qualification_name := str(rank_row.get("required_qualification_name", ""))
+                var qualification_status := ""
+                if not qualification_name.is_empty():
+                    qualification_status = " • تأهيل: %s %s" % [qualification_name, "✓" if bool(rank_row.get("qualification_completed", false)) else "🔒"]
+                rank_line.text = "%s  %02d  %s%s%s" % [marker, int(rank_row.get("rank_number", 0)), str(rank_row.get("rank_name", "")), required, qualification_status]
                 rank_ladder_column.add_child(rank_line)
         else:
             progression_label.text = "تعذر تحميل سلم الرتب: " + str(payload.get("detail", ""))
