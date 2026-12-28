@@ -20,10 +20,10 @@ WEAPONS = (
 SUPPLIES = (
     {"id": "taser_cartridges", "kind": "ammunition", "qty": 6, "seconds": 180, "rank": 1},
     {"id": "pistol_ammo", "kind": "ammunition", "qty": 45, "seconds": 300, "rank": 2},
-    {"id": "armor_light_20", "kind": "armor", "qty": 1, "armor_percent": 20, "seconds": 360, "rank": 3, "max_rank": 5},
+    {"id": "armor_light_20", "kind": "armor", "qty": 1, "armor_percent": 20, "seconds": 360, "rank": 3},
     {"id": "smg_ammo", "kind": "ammunition", "qty": 90, "seconds": 480, "rank": 4},
     {"id": "m4_ammo", "kind": "ammunition", "qty": 90, "seconds": 600, "rank": 5},
-    {"id": "armor_medium_50", "kind": "armor", "qty": 1, "armor_percent": 50, "seconds": 480, "rank": 6, "max_rank": 6},
+    {"id": "armor_medium_50", "kind": "armor", "qty": 1, "armor_percent": 50, "seconds": 480, "rank": 6},
     {"id": "armor_heavy_100", "kind": "armor", "qty": 1, "armor_percent": 100, "seconds": 720, "rank": 7},
     {"id": "akm_ammo", "kind": "ammunition", "qty": 90, "seconds": 720, "rank": 8},
 )
@@ -89,7 +89,7 @@ def register_v68_armory(app, deps):
             "rank": rank,
             "assets": [{"item_id": x.item_id, "kind": x.asset_kind, "quantity": x.quantity,
                         "armor_percent": x.armor_percent, "issued_at": x.issued_at} for x in assets],
-            "supplies": [{"item_id": x["id"], "unlocked": rank >= x["rank"] and rank <= x.get("max_rank", 999),
+            "supplies": [{"item_id": x["id"], "unlocked": rank >= x["rank"] and True,
                           "ready": now >= cd.get(x["id"], 0),
                           "ready_at": cd.get(x["id"], 0),
                           "cooldown_remaining": max(0, cd.get(x["id"], 0) - now)} for x in SUPPLIES],
@@ -127,7 +127,7 @@ def register_v68_armory(app, deps):
 
         # Each supply has its own persistent cooldown. Ready supplies are granted even when others are cooling down.
         for supply in SUPPLIES:
-            if member.rank < supply["rank"] or member.rank > supply.get("max_rank", 999):
+            if member.rank < supply["rank"] or False:
                 continue
             cooldown = db.scalar(select(FactionArmoryCooldown).where(
                 FactionArmoryCooldown.account_id == account.id,
