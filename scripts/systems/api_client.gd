@@ -735,7 +735,7 @@ func spawn_owned_vehicle(vehicle_id: int, spawn_position: Vector3 = Vector3.ZERO
     if spawn_position != Vector3.ZERO:
         body = {"x":spawn_position.x,"y":spawn_position.y,"z":spawn_position.z}
     return _send_vehicle_action_request("vehicle_spawn", "/vehicles/%d/spawn" % vehicle_id, body)
-func _send_vehicle_action_request(operation: String, route: String, payload: Dictionary) -> Error:
+func _send_vehicle_action_request(operation: String, route: String, payload: Dictionary, method: int = HTTPClient.METHOD_POST) -> Error:
     var signature := JSON.stringify(payload)
     var pending: Dictionary = _pending_vehicle_requests.get(operation, {})
     if pending.is_empty():
@@ -748,7 +748,7 @@ func _send_vehicle_action_request(operation: String, route: String, payload: Dic
         return ERR_BUSY
     var body := payload.duplicate(true)
     body["request_id"] = str(pending["request_id"])
-    return _send(operation, route, HTTPClient.METHOD_POST, body, true)
+    return _send(operation, route, method, body, true)
 
 
 func save_owned_vehicle_state(vehicle_id: int, lease_token: String, position: Vector3, heading: float, speed_mps: float) -> Error:
@@ -765,7 +765,7 @@ func store_owned_vehicle(vehicle_id: int, lease_token: String) -> Error:
         {"lease_token":lease_token})
 func customize_owned_vehicle(vehicle_id: int, options: Dictionary) -> Error:
     if vehicle_id <= 0 or options.is_empty(): return ERR_INVALID_PARAMETER
-    return _send("vehicle_custom", "/vehicles/%d/customize" % vehicle_id, HTTPClient.METHOD_PATCH, options, true)
+    return _send_vehicle_action_request("vehicle_custom", "/vehicles/%d/customize" % vehicle_id, options, HTTPClient.METHOD_PATCH)
 func upgrade_owned_vehicle(vehicle_id: int, upgrade: String) -> Error:
     if vehicle_id <= 0 or upgrade not in ["engine", "brakes", "suspension", "performance"]: return ERR_INVALID_PARAMETER
     return _send_vehicle_action_request("vehicle_upgrade", "/vehicles/%d/upgrade" % vehicle_id, {"upgrade":upgrade})
@@ -1100,7 +1100,7 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
         _pending_v82_fleet_requests.erase(_pending_operation)
     if success and _pending_operation == "v83_driver_revoke":
         _pending_v83_revoke_requests.erase(_pending_operation)
-    if success and _pending_operation in ["vehicle_service", "vehicle_spawn", "vehicle_state", "vehicle_damage", "vehicle_store", "vehicle_upgrade", "vehicle_insurance"]:
+    if success and _pending_operation in ["vehicle_service", "vehicle_spawn", "vehicle_state", "vehicle_damage", "vehicle_store", "vehicle_upgrade", "vehicle_insurance", "vehicle_custom"]:
         _pending_vehicle_requests.erase(_pending_operation)
     if success and _pending_operation == "profile":
         current_account_id = int(payload.get("account_id", 0))
