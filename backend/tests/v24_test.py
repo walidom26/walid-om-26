@@ -34,6 +34,7 @@ assert c.post('/v24/crime/evidence',headers=member,json={'evidence_type':'report
 assert c.post('/v24/crime/reports',headers=member,json={'target_id':target['account_id'],'description':'بلاغ RP متوازن'}).status_code==200
 assert c.put('/v24/combat/loadout',headers=member,json={'weapon_id':'sidearm','ammo':2,'reserve_ammo':10}).status_code==200
 fire=c.post('/v24/combat/fire',headers=member,json={'target_id':target['account_id'],'weapon_id':'sidearm','amount':100}); assert fire.status_code==200 and fire.json()['damage']==50 and fire.json()['clamped'] is True
+assert fire.json()['target_health']==50 and fire.json()['target_is_down'] is False,fire.json()
 assert c.post('/v24/combat/reload',headers=member).status_code==200
 
 # Faction combat uses only issued weapon ownership and server-held faction ammunition.
