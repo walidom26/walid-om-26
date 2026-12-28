@@ -47,7 +47,7 @@ func _ready() -> void:
     _refresh_timer.start()
     _armory_clock_timer = Timer.new()
     _armory_clock_timer.wait_time = 1.0
-    _armory_clock_timer.timeout.connect(_render_armory_countdowns)
+    _armory_clock_timer.timeout.connect(_tick_all_stockroom_countdowns)
     add_child(_armory_clock_timer)
     _armory_clock_timer.start()
     if not ApiClient.access_token.is_empty():
@@ -340,6 +340,9 @@ func _render_medical_stockroom() -> void:
         )
         row.add_child(claim)
         _style_armory_claim(claim, remaining == 0)
+        row.set_meta("entry", entry.duplicate(true))
+        row.set_meta("label", label)
+        row.set_meta("claim", claim)
         medical_stockroom_rows.add_child(row)
 
 func _toggle_armory() -> void:
@@ -449,6 +452,23 @@ func _rebuild_armory_rows() -> void:
         row.set_meta("label", label)
         row.set_meta("button", claim)
     _render_armory_countdowns()
+
+func _tick_all_stockroom_countdowns() -> void:
+    _render_armory_countdowns()
+    _render_medical_stockroom_countdowns()
+
+func _render_medical_stockroom_countdowns() -> void:
+    if not is_instance_valid(medical_stockroom_rows): return
+    var now := int(Time.get_unix_time_from_system())
+    for row in medical_stockroom_rows.get_children():
+        var entry: Dictionary = row.get_meta("entry", {})
+        var label: Label = row.get_meta("label")
+        var claim: Button = row.get_meta("claim")
+        var remaining := max(0, int(entry.get("ready_at", 0)) - now)
+        label.text = "%s | في حقيبتك: %d | %s" % [str(entry.get("label", entry.get("item_id", ""))), int(entry.get("inventory_quantity", 0)), "جاهز للصرف" if remaining == 0 else "متبقي " + _format_armory_time(remaining)]
+        claim.disabled = remaining > 0
+        claim.text = "صرف" if remaining == 0 else _format_armory_time(remaining)
+        _style_armory_claim(claim, remaining == 0)
 
 func _render_armory_countdowns() -> void:
     if not is_instance_valid(armory_rows):
