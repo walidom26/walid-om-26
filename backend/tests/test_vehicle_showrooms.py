@@ -9,11 +9,12 @@ client = TestClient(app)
 # Explicit business contract: unknown/new categories must not silently appear
 # in the standard showroom. Faction-only vehicles are never public inventory.
 SHOWROOM_CATEGORIES = {
-    "standard": {"family", "economy", "suv", "offroad", "pickup", "electric", "taxi", "delivery", "bus", "truck"},
+    "standard": {"family", "economy", "suv", "offroad", "pickup", "electric", "taxi"},
     "luxury": {"luxury"},
-    "sports": {"sports"},
     "motorcycles": {"motorcycle"},
+    "sports": {"sports"},
     "legendary": {"legendary"},
+    "commercial": {"truck", "bus", "delivery", "commercial", "heavy"},
 }
 
 
@@ -56,7 +57,8 @@ def test_showrooms_keep_public_categories_separate():
     # Stable examples catch accidental reassignment of premium inventory.
     assert "hypercar" in actual["legendary"]
     assert "sport_coupe" in actual["sports"]
-    assert not (actual["standard"] & (actual["sports"] | actual["legendary"]))
+    assert actual["commercial"]
+    assert not (actual["standard"] & (actual["sports"] | actual["legendary"] | actual["commercial"]))
     assert not any(
         vehicle_id in actual_ids
         for vehicle_id, vehicle in VEHICLE_CATALOG.items()
