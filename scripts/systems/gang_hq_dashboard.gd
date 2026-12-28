@@ -36,6 +36,7 @@ var _asset_vehicle_id: LineEdit
 var _fleet_access_record_id: LineEdit
 var _warning_history_offset := 0
 var _warning_history_total := 0
+var _warning_history_pending := false
 var _warning_history_display: RichTextLabel
 
 
@@ -44,6 +45,16 @@ func _ready() -> void:
 	_build_ui()
 	visible = false
 	ApiClient.request_finished.connect(_on_api_result)
+
+func _request_warning_history(offset: int) -> void:
+	if _warning_history_pending:
+		return
+	_warning_history_pending = true
+	var request_error := ApiClient.fetch_v80_gang_warning_history(30, clampi(offset, 0, 100000))
+	if request_error != OK:
+		_warning_history_pending = false
+		_status.text = "تعذر طلب سجل التحذيرات. حاول مجدداً."
+
 
 func _process(delta: float) -> void:
 	if not _inside or ApiClient.active_gang_hq_session_token.length() < 32:
@@ -70,7 +81,7 @@ func open_hq() -> void:
 	ApiClient.fetch_v79_treasury_requests()
 	ApiClient.fetch_v80_gang_members()
 	ApiClient.fetch_v80_gang_invites()
-	ApiClient.fetch_v80_gang_warning_history(30, 0)
+	_request_warning_history(0)
 	ApiClient.fetch_v81_gang_assets()
 	ApiClient.fetch_v81_asset_movements()
 	ApiClient.fetch_v82_fleet_access()
@@ -299,6 +310,7 @@ func _build_ui() -> void:
 		["سجل إدارة العضوية", "members_audit"],
 		["سجل التحذيرات والعقوبات", "warnings_history"],
 		["التحذيرات الأقدم", "warnings_history_next"],
+		["التحذيرات الأحدث", "warnings_history_previous"],
 		["أحدث التحذيرات", "warnings_history_latest"],
 		["مغادرة العصابة", "member_leave"],
 		["تحديث ممتلكات العصابة V81", "assets_refresh"],
@@ -423,16 +435,18 @@ func _on_action(action: String) -> void:
 		"members_audit":
 			ApiClient.fetch_v80_gang_audit()
 		"warnings_history", "warnings_history_latest":
-			_warning_history_offset = 0
-			ApiClient.fetch_v80_gang_warning_history(30, _warning_history_offset)
+			_request_warning_history(0)
 		"warnings_history_next":
 			var next_warning_offset := _warning_history_offset + 30
 			if next_warning_offset < _warning_history_total:
-				# Commit the visible offset only after the response arrives. A failed
-				# request can then be retried without silently skipping a page.
-				ApiClient.fetch_v80_gang_warning_history(30, next_warning_offset)
+				_request_warning_history(next_warning_offset)
 			else:
 				_status.text = "وصلت إلى نهاية سجل التحذيرات. الإجمالي: %d" % _warning_history_total
+		"warnings_history_previous":
+			if _warning_history_offset >= 30:
+				_request_warning_history(maxi(0, _warning_history_offset - 30))
+			else:
+				_status.text = "أنت في أحدث صفحة من سجل التحذيرات."
 		"assets_refresh":
 			ApiClient.fetch_v81_gang_assets()
 		"asset_purchase":
@@ -680,6 +694,8 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 		visible = _activity_id > 0 or _activity_pending
 		_status.text = "انتهت صلاحية جلسة المقر أو تم إلغاؤها. أُعيدت الشخصية إلى المدخل؛ ادخل مجدداً من الباب الرئيسي."
 		return
+	if operation == "v80_warning_history":
+		_warning_history_pending = false
 	if not success and (operation.begins_with("v73_gang_") or operation.begins_with("v76_gang_") or operation.begins_with("v77_gang_") or operation.begins_with("v79_treasury_") or operation.begins_with("v80_") or operation.begins_with("v81_") or operation.begins_with("v82_") or operation.begins_with("v83_") or operation.begins_with("v85_")):
 		if operation == "v73_gang_activity_start":
 			_activity_pending = false
@@ -787,6 +803,7 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 		"v80_leave":
 			_status.text = "تمت مغادرة العصابة. أعد تسجيل الدخول لتحديث صلاحيات الجلسة."
 		"v80_warning_history":
+			_warning_history_pending = false
 			var warnings: Array = payload.get("warnings", []) if payload.get("warnings", []) is Array else []
 			_warning_history_total = int(payload.get("total", 0))
 			_warning_history_offset = int(payload.get("offset", _warning_history_offset))
