@@ -1107,6 +1107,7 @@ def dismiss_guard_member(target_account_id: int, reason: str = Query(min_length=
         db.add(GuardPermanentExclusion(account_id=target_account_id, reason=reason.strip(),
             dismissed_by=actor.id, created_at=int(time.time())))
     target.on_duty = False
+    revoke_faction_armory_assets(db, target_account_id, target.faction_id)
     db.delete(target)
     unit = db.get(FactionMemberUnit, target_account_id)
     if unit: db.delete(unit)
