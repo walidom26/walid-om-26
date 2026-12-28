@@ -7029,7 +7029,7 @@ def rp_update_emergency_status(incident_id: int, data: RpEmergencyStatusIn, acco
     return {"success": True, "incident": _rp_incident_payload(row)}
 
 @app.post("/medical/supplies/issue")
-def issue_ems_medical_supply(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+def issue_ems_medical_supply(account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
     member = db.get(FactionMembership, account.id)
     if not member or member.faction_id != "ems" or member.rank < 1 or not member.on_duty:
         raise HTTPException(403, "Medical supplies require an on-duty EMS member")
