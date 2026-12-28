@@ -22,6 +22,9 @@ var armory_container: VBoxContainer
 var armory_status: Label
 var armory_rows: VBoxContainer
 var _armory_snapshot: Dictionary = {}
+var _armory_collect_all_pending := false
+var _armory_collect_pending: Dictionary = {}
+var armory_collect_all_button: Button
 var _armory_membership: Dictionary = {}
 var _pending_world_armory_faction := ""
 var medical_stockroom_window: Window
@@ -144,7 +147,7 @@ func _build_ui() -> void:
     armory_status = Label.new()
     armory_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     armory_container.add_child(armory_status)
-    _add_button(armory_container, "جمع كل العتاد الجاهز", _collect_all_armory)
+    armory_collect_all_button = _add_button(armory_container, "جمع كل العتاد الجاهز", _collect_all_armory)
     armory_rows = VBoxContainer.new()
     armory_rows.add_theme_constant_override("separation", 4)
     armory_container.add_child(armory_rows)
@@ -369,12 +372,31 @@ func _toggle_armory() -> void:
         ApiClient.fetch_faction_armory()
 
 func _collect_all_armory() -> void:
+    if _armory_collect_all_pending or not bool(_armory_membership.get("on_duty", false)):
+        return
+    _armory_collect_all_pending = true
+    _render_armory_countdowns()
     armory_status.text = "جارٍ جمع جميع الأنواع الجاهزة..."
-    ApiClient.collect_all_faction_armory()
+    var request_error := ApiClient.collect_all_faction_armory()
+    if request_error != OK:
+        _armory_collect_all_pending = false
+        _render_armory_countdowns()
+        armory_status.text = "تعذر إرسال طلب الجمع: " + error_string(request_error)
 
 func _collect_one_armory_item(item_id: String) -> void:
+    if item_id.is_empty() or bool(_armory_collect_pending.get(item_id, false)) or _armory_collect_all_pending:
+        return
+    if not bool(_armory_membership.get("on_duty", false)):
+        armory_status.text = "يجب أن تكون على رأس الخدمة لجمع العتاد."
+        return
+    _armory_collect_pending[item_id] = true
+    _render_armory_countdowns()
     armory_status.text = "جارٍ جمع " + _armory_item_name(item_id) + "..."
-    ApiClient.collect_one_faction_armory_item(item_id)
+    var request_error := ApiClient.collect_one_faction_armory_item(item_id)
+    if request_error != OK:
+        _armory_collect_pending.erase(item_id)
+        _render_armory_countdowns()
+        armory_status.text = "تعذر إرسال طلب الجمع: " + error_string(request_error)
 
 func _on_armory_api_result(operation: String, success: bool, payload: Dictionary) -> void:
     if operation == "faction_membership":
@@ -422,10 +444,19 @@ func _on_armory_api_result(operation: String, success: bool, payload: Dictionary
         return
     if operation not in ["faction_armory", "faction_armory_collect_all", "faction_armory_collect_one"]:
         return
+    if operation == "faction_armory_collect_all":
+        _armory_collect_all_pending = false
+    elif operation == "faction_armory_collect_one":
+        var completed_item := str(payload.get("item_id", ""))
+        if not completed_item.is_empty():
+            _armory_collect_pending.erase(completed_item)
+        elif not success:
+            _armory_collect_pending.clear()
     if not success:
         armory_status.text = str(payload.get("detail", "تعذر تنفيذ طلب المستودع."))
         if operation == "faction_armory_collect_all" or operation == "faction_armory_collect_one":
             ApiClient.fetch_faction_armory()
+        _render_armory_countdowns()
         return
     if payload.has("inventory") and payload.inventory is Dictionary:
         _armory_snapshot = payload.inventory
@@ -508,22 +539,26 @@ func _render_armory_countdowns() -> void:
         var item_id := str(row.get_meta("item_id", ""))
         var label: Label = row.get_meta("label")
         var claim: Button = row.get_meta("button")
+        var pending := _armory_collect_all_pending or bool(_armory_collect_pending.get(item_id, false))
         if supplies.has(item_id):
             var item: Dictionary = supplies[item_id]
             var remaining := max(0, int(item.get("ready_at", 0)) - now)
             label.text = "%s  |  %s" % [_armory_item_name(item_id), "جاهز للجمع" if remaining == 0 else "متبقي " + _format_armory_time(remaining)]
-            claim.text = "جمع" if remaining == 0 else _format_armory_time(remaining)
-            claim.disabled = remaining > 0 or not bool(_armory_membership.get("on_duty", false))
+            claim.text = "جارٍ الجمع..." if pending else ("جمع" if remaining == 0 else _format_armory_time(remaining))
+            claim.disabled = remaining > 0 or pending or not bool(_armory_membership.get("on_duty", false))
             _style_armory_claim(claim, remaining == 0 and bool(_armory_membership.get("on_duty", false)))
         elif weapons.has(item_id):
             var item: Dictionary = weapons[item_id]
             var owned := bool(item.get("owned", false))
             label.text = _armory_item_name(item_id) + ("  |  تم الاستلام" if owned else "  |  سلاح متاح مرة واحدة")
-            claim.text = "تم" if owned else "جمع"
-            claim.disabled = owned or not bool(_armory_membership.get("on_duty", false))
+            claim.text = "تم" if owned else ("جارٍ الجمع..." if pending else "جمع")
+            claim.disabled = owned or pending or not bool(_armory_membership.get("on_duty", false))
             _style_armory_claim(claim, not owned and bool(_armory_membership.get("on_duty", false)))
 
 func _style_armory_claim(button: Button, ready: bool) -> void:
+    if is_instance_valid(armory_collect_all_button):
+        armory_collect_all_button.disabled = _armory_collect_all_pending or not bool(_armory_membership.get("on_duty", false))
+        armory_collect_all_button.text = "جارٍ جمع العتاد..." if _armory_collect_all_pending else "جمع كل العتاد الجاهز"
     var green := Color("#159447") if ready else Color("#4A5360")
     button.add_theme_color_override("font_color", Color.WHITE)
     button.add_theme_color_override("font_hover_color", Color.WHITE)
