@@ -80,6 +80,25 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
                 (account_id,faction_id,item_id,asset_kind,quantity,armor_percent,issued_at)
                 VALUES (:a,:f,:i,'ammunition',:q,0,:t)"""),
                 {"a": aid, "f": faction_id, "i": item_id, "q": amount, "t": now()})
+    def apply_combat_damage(db, actor, target_id, amount):
+        if target_id == actor.id:
+            raise HTTPException(400, "You cannot damage yourself")
+        target = db.get(Account, target_id)
+        if not target or target.server_id != actor.server_id:
+            raise HTTPException(404, "Target is not on your game server")
+        state = one(db, "SELECT health,is_down FROM medical_states WHERE account_id=:a", a=target_id)
+        health_before = int(state["health"]) if state else 100
+        if state and bool(state["is_down"]):
+            raise HTTPException(409, "Target is already down")
+        health_after = max(0, health_before - int(amount))
+        is_down = health_after == 0
+        if state:
+            db.execute(text("""UPDATE medical_states SET health=:h,is_down=:d,updated_at=CURRENT_TIMESTAMP
+                WHERE account_id=:a"""), {"h":health_after,"d":is_down,"a":target_id})
+        else:
+            db.execute(text("""INSERT INTO medical_states(account_id,health,is_down,updated_at)
+                VALUES(:a,:h,:d,CURRENT_TIMESTAMP)"""), {"a":target_id,"h":health_after,"d":is_down})
+        return {"health":health_after,"is_down":is_down,"damage_applied":health_before-health_after}
     def many(db, sql, **p): return db.execute(text(sql), p).mappings().all()
     def audit(db, aid, op, eid=None, payload=""):
         db.execute(text("INSERT INTO v24_audit(account_id,operation,entity_id,payload,created_at) VALUES (:a,:o,:e,:p,:t)"), {"a":aid,"o":op,"e":eid,"p":payload[:1000],"t":now()})
@@ -249,10 +268,11 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
             db.execute(text("UPDATE v24_loadouts SET ammo=ammo-1,updated_at=:t WHERE account_id=:a"), {'t': now(), 'a': account.id})
             ammo_left = int(l["ammo"]) - 1
             clamped = amount != data.amount
+        target_state = apply_combat_damage(db, account, data.target_id, amount)
         db.execute(text("INSERT INTO v24_combat_events(actor_id,target_id,action,amount,reason,created_at) VALUES(:a,:t,'damage',:n,'server_clamped',:x)"), {'a': account.id, 't': data.target_id, 'n': amount, 'x': now()})
         audit(db,account.id,"combat.fire",data.target_id,data.weapon_id)
         db.commit()
-        return {"damage":amount,"ammo":ammo_left,"target_id":data.target_id,"clamped":clamped}
+        return {"damage":amount,"ammo":ammo_left,"target_id":data.target_id,"target_health":target_state["health"],"target_is_down":target_state["is_down"],"clamped":clamped}
     @router.post("/combat/reload")
     def reload(account=Depends(current_account),db=Depends(combat_write_db_dep)):
         member = one(db, "SELECT faction_id FROM faction_memberships WHERE account_id=:a", a=account.id)
