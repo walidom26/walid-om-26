@@ -2,7 +2,7 @@ extends CanvasLayer
 class_name WiseEmsHospital
 
 const SAVE_PATH := "user://wise_ems_data.json"
-const RANKS := ["متدرب", "مسعف", "مسعف أول", "ممرض", "ممرض أول", "طبيب", "طبيب مختص", "رئيس قسم", "مدير طبي"]
+const RANKS := ["ممرض", "مسعف", "مسعف أول", "فني طبي", "طبيب متدرب", "طبيب مقيم", "طبيب", "طبيب أول", "أخصائي / جراح", "استشاري أول", "كبير الجراحين / رئيس قسم", "نائب كبير الأطباء الثاني", "نائب كبير الأطباء الأول", "كبير الأطباء"]
 const HOSPITAL := Vector3(14, 0, -14)
 const CLINICS := [Vector3(35,0,44), Vector3(-88,0,62), Vector3(110,0,-72), Vector3(-42,0,-28)]
 var game: Node3D
