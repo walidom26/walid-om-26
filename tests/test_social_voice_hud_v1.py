@@ -73,7 +73,7 @@ class SocialVoiceHudV1Tests(unittest.TestCase):
         self.assertIn('ApiClient.fetch_v86_phone_call_audio_token(call_id)', PHONE)
         self.assertIn('VoiceInterviewSystem.set_phone_call_microphone(true)', PHONE)
         self.assertIn('VoiceInterviewSystem.set_phone_call_microphone(false)', PHONE)
-        self.assertIn('VoiceInterviewSystem.connect_private_phone_call(payload)', VOICE)
+        self.assertIn('VoiceInterviewSystem.connect_private_phone_call(payload)', PHONE)
         self.assertIn('"v86_phone_call_audio_token"', PHONE)
 
     def test_backend_personalizes_friend_and_gang_relation_per_viewer(self):
