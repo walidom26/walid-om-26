@@ -54,6 +54,8 @@ assert faction_loadout.json()['ammo']==30 and faction_loadout.json()['reserve_am
 with SessionLocal() as db:
     pool=db.execute(text("SELECT quantity FROM faction_armory_assets WHERE account_id=:a AND faction_id='police' AND item_id='m4_ammo'"), {"a":b['account_id']}).scalar_one()
     assert pool==45, pool
+    personal=db.execute(text("SELECT weapon_id,ammo,reserve_ammo FROM v24_loadouts WHERE account_id=:a"), {"a":b['account_id']}).mappings().one()
+    assert personal["weapon_id"]=="sidearm" and personal["ammo"]==11 and personal["reserve_ammo"]==0
 faction_fire=c.post('/v24/combat/fire',headers=member,json={'target_id':target['account_id'],'weapon_id':'m4','amount':200})
 assert faction_fire.status_code==200 and faction_fire.json()['damage']==18 and faction_fire.json()['ammo']==29,faction_fire.text
 faction_reload=c.post('/v24/combat/reload',headers=member)
@@ -66,8 +68,10 @@ with SessionLocal() as db:
     db.execute(text("UPDATE faction_memberships SET on_duty=1 WHERE account_id=:a"), {"a":b['account_id']})
     _v68_armory["revoke_faction_assets"](db,b['account_id'],"police")
     db.commit()
-    loadout_state=db.execute(text("SELECT weapon_id,ammo,reserve_ammo FROM v24_loadouts WHERE account_id=:a"), {"a":b['account_id']}).mappings().one()
-    assert loadout_state["weapon_id"]=="sidearm" and loadout_state["ammo"]==0 and loadout_state["reserve_ammo"]==0
+    faction_loadout_count=db.execute(text("SELECT COUNT(*) FROM v24_faction_loadouts WHERE account_id=:a AND faction_id='police'"), {"a":b['account_id']}).scalar_one()
+    assert faction_loadout_count==0
+    personal=db.execute(text("SELECT weapon_id,ammo,reserve_ammo FROM v24_loadouts WHERE account_id=:a"), {"a":b['account_id']}).mappings().one()
+    assert personal["weapon_id"]=="sidearm" and personal["ammo"]==11 and personal["reserve_ammo"]==0
     remaining=db.execute(text("SELECT COUNT(*) FROM faction_armory_assets WHERE account_id=:a AND faction_id='police'"), {"a":b['account_id']}).scalar_one()
     assert remaining==0
 assert c.post('/v24/court/roles',headers=ah,json={'account_id':judge['account_id'],'role':'judge','license_no':'J-V24-1'}).status_code==200
