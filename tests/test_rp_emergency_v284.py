@@ -29,8 +29,8 @@ with SessionLocal() as db:
         PlayerState(account_id=caller.id,x=10,y=0,z=20),
         PlayerState(account_id=medic.id,x=100,y=0,z=100),
         PlayerState(account_id=other.id,x=10,y=0,z=20),
-        FactionMembership(account_id=medic.id,faction_id="ems",rank=4,on_duty=True),
-        FactionMembership(account_id=other.id,faction_id="ems",rank=4,on_duty=True),
+        FactionMembership(account_id=medic.id,faction_id="ems",rank=6,on_duty=True),
+        FactionMembership(account_id=other.id,faction_id="ems",rank=6,on_duty=True),
         MedicalState(account_id=caller.id,health=0,is_down=True),
     ])
     db.commit()
