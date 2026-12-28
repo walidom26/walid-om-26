@@ -135,3 +135,13 @@ def test_godot_aim_passes_the_selected_weapon_to_server():
     assert 'func combat_aim(target_id: int, weapon_id := "sidearm")' in service
     assert '"weapon_id":weapon_id' in service
     assert 'combat_aim(target_id, weapon_id)' in service
+
+def test_client_keeps_authoritative_position_fresh_for_combat():
+    main_script = (Path(__file__).resolve().parents[2] / "scripts" / "main.gd").read_text(encoding="utf-8")
+    assert "else 5.0" in main_script
+    assert "if _position_save_elapsed >= position_save_interval" in main_script
+
+
+def test_personal_weapon_fire_aims_with_the_selected_weapon():
+    service = (Path(__file__).resolve().parents[2] / "scripts" / "systems" / "v24_service.gd").read_text(encoding="utf-8")
+    assert "var aim_error := combat_aim(target_id, weapon_id)" in service
