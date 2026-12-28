@@ -23,7 +23,10 @@
       "license": "Original WISE CITY RP procedural asset; generated in-project; no third-party model source.",
       "top_speed_kmh": 151,
       "drivetrain": "FWD",
-      "fuel_consumption_l_100km": 6.8
+      "fuel_consumption_l_100km": 6.8,
+      "category_ar": "عائلية",
+      "zero_to_100_s": 10.8,
+      "powertrain": "1.6L بنزين"
     },
     {
       "id": "economy_hatch",
@@ -44,7 +47,10 @@
       "license": "Original WISE CITY RP procedural asset; generated in-project; no third-party model source.",
       "top_speed_kmh": 126,
       "drivetrain": "FWD",
-      "fuel_consumption_l_100km": 5.2
+      "fuel_consumption_l_100km": 5.2,
+      "category_ar": "اقتصادية",
+      "zero_to_100_s": 12.5,
+      "powertrain": "1.2L بنزين"
     },
     {
       "id": "family_sedan",
@@ -65,7 +71,10 @@
       "license": "Original WISE CITY RP procedural asset; generated in-project; no third-party model source.",
       "top_speed_kmh": 144,
       "drivetrain": "FWD",
-      "fuel_consumption_l_100km": 7.4
+      "fuel_consumption_l_100km": 7.4,
+      "category_ar": "عائلية",
+      "zero_to_100_s": 10.2,
+      "powertrain": "2.0L بنزين"
     },
     {
       "id": "sport_coupe",
@@ -86,7 +95,10 @@
       "license": "Original WISE CITY RP procedural asset; generated in-project; no third-party model source.",
       "top_speed_kmh": 223,
       "drivetrain": "RWD",
-      "fuel_consumption_l_100km": 10.8
+      "fuel_consumption_l_100km": 10.8,
+      "category_ar": "رياضية",
+      "zero_to_100_s": 5.8,
+      "powertrain": "3.0L V6 تيربو"
     },
     {
       "id": "luxury_sedan",
@@ -107,7 +119,10 @@
       "license": "Original WISE CITY RP procedural asset; generated in-project; no third-party model source.",
       "top_speed_kmh": 198,
       "drivetrain": "RWD",
-      "fuel_consumption_l_100km": 11.2
+      "fuel_consumption_l_100km": 11.2,
+      "category_ar": "فاخرة",
+      "zero_to_100_s": 5.6,
+      "powertrain": "3.0L V6 تيربو"
     },
     {
       "id": "family_suv",
@@ -128,7 +143,10 @@
       "license": "Original WISE CITY RP procedural asset; generated in-project; no third-party model source.",
       "top_speed_kmh": 155,
       "drivetrain": "AWD",
-      "fuel_consumption_l_100km": 10.4
+      "fuel_consumption_l_100km": 10.4,
+      "category_ar": "دفع رباعي",
+      "zero_to_100_s": 7.8,
+      "powertrain": "3.0L V6"
     },
     {
       "id": "offroad_4x4",
@@ -149,7 +167,10 @@
       "license": "Original WISE CITY RP procedural asset; generated in-project; no third-party model source.",
       "top_speed_kmh": 137,
       "drivetrain": "4WD",
-      "fuel_consumption_l_100km": 12.6
+      "fuel_consumption_l_100km": 12.6,
+      "category_ar": "طرق وعرة",
+      "zero_to_100_s": 9.5,
+      "powertrain": "2.8L ديزل تيربو"
     },
     {
       "id": "pickup",
@@ -170,7 +191,10 @@
       "license": "Original WISE CITY RP procedural asset; generated in-project; no third-party model source.",
       "top_speed_kmh": 137,
       "drivetrain": "4WD",
-      "fuel_consumption_l_100km": 10.2
+      "fuel_consumption_l_100km": 10.2,
+      "category_ar": "بيك أب",
+      "zero_to_100_s": 8.8,
+      "powertrain": "3.0L ديزل"
     },
     {
       "id": "electric_sedan",
@@ -192,7 +216,10 @@
       "top_speed_kmh": 173,
       "drivetrain": "RWD",
       "energy_consumption_kwh_100km": 18.5,
-      "range_km": 430
+      "range_km": 430,
+      "category_ar": "كهربائية",
+      "zero_to_100_s": 5.9,
+      "powertrain": "محرك كهربائي مزدوج"
     },
     {
       "id": "sport_motorcycle",
@@ -213,7 +240,10 @@
       "license": "Original WISE CITY RP procedural asset; generated in-project; no third-party model source.",
       "top_speed_kmh": 209,
       "drivetrain": "Chain drive",
-      "fuel_consumption_l_100km": 5.8
+      "fuel_consumption_l_100km": 5.8,
+      "category_ar": "دراجات نارية",
+      "zero_to_100_s": 4.1,
+      "powertrain": "600cc"
     },
     {
       "id": "taxi_sedan",
@@ -234,7 +264,10 @@
       "license": "Original WISE CITY RP procedural asset; generated in-project; no third-party model source.",
       "top_speed_kmh": 144,
       "drivetrain": "FWD",
-      "fuel_consumption_l_100km": 7.8
+      "fuel_consumption_l_100km": 7.8,
+      "category_ar": "أجرة",
+      "zero_to_100_s": 10.5,
+      "powertrain": "1.8L بنزين"
     },
     {
       "id": "delivery_van",
@@ -255,7 +288,10 @@
       "license": "Original WISE CITY RP procedural asset; generated in-project; no third-party model source.",
       "top_speed_kmh": 122,
       "drivetrain": "FWD",
-      "fuel_consumption_l_100km": 9.2
+      "fuel_consumption_l_100km": 9.2,
+      "category_ar": "توصيل",
+      "zero_to_100_s": 12.8,
+      "powertrain": "2.2L ديزل"
     },
     {
       "id": "city_bus",
@@ -276,7 +312,10 @@
       "license": "Original WISE CITY RP procedural asset; generated in-project; no third-party model source.",
       "top_speed_kmh": 101,
       "drivetrain": "RWD",
-      "fuel_consumption_l_100km": 28
+      "fuel_consumption_l_100km": 28,
+      "category_ar": "حافلات",
+      "zero_to_100_s": 18,
+      "powertrain": "7.7L ديزل"
     },
     {
       "id": "cargo_truck",
@@ -297,7 +336,10 @@
       "license": "Original WISE CITY RP procedural asset; generated in-project; no third-party model source.",
       "top_speed_kmh": 115,
       "drivetrain": "RWD",
-      "fuel_consumption_l_100km": 32
+      "fuel_consumption_l_100km": 32,
+      "category_ar": "شاحنات",
+      "zero_to_100_s": 16.5,
+      "powertrain": "10.8L ديزل"
     },
     {
       "id": "police_sedan",
@@ -317,7 +359,10 @@
       "faces": 1316,
       "license": "Original WISE CITY RP procedural asset; generated in-project; no third-party model source.",
       "top_speed_kmh": 173,
-      "drivetrain": "4WD"
+      "drivetrain": "4WD",
+      "category_ar": "شرطة",
+      "zero_to_100_s": null,
+      "powertrain": "محرك خدمة"
     },
     {
       "id": "police_suv",
@@ -337,7 +382,10 @@
       "faces": 1316,
       "license": "Original WISE CITY RP procedural asset; generated in-project; no third-party model source.",
       "top_speed_kmh": 166,
-      "drivetrain": "4WD"
+      "drivetrain": "4WD",
+      "category_ar": "شرطة",
+      "zero_to_100_s": null,
+      "powertrain": "محرك خدمة"
     },
     {
       "id": "swat_van",
@@ -357,7 +405,10 @@
       "faces": 1292,
       "license": "Original WISE CITY RP procedural asset; generated in-project; no third-party model source.",
       "top_speed_kmh": 140,
-      "drivetrain": "4WD"
+      "drivetrain": "4WD",
+      "category_ar": "قوات خاصة",
+      "zero_to_100_s": null,
+      "powertrain": "محرك خدمة"
     },
     {
       "id": "army_transport",
@@ -377,7 +428,10 @@
       "faces": 1724,
       "license": "Original WISE CITY RP procedural asset; generated in-project; no third-party model source.",
       "top_speed_kmh": 130,
-      "drivetrain": "4WD"
+      "drivetrain": "4WD",
+      "category_ar": "الجيش",
+      "zero_to_100_s": null,
+      "powertrain": "محرك خدمة"
     },
     {
       "id": "army_suv",
@@ -397,7 +451,10 @@
       "faces": 1280,
       "license": "Original WISE CITY RP procedural asset; generated in-project; no third-party model source.",
       "top_speed_kmh": 151,
-      "drivetrain": "4WD"
+      "drivetrain": "4WD",
+      "category_ar": "الجيش",
+      "zero_to_100_s": null,
+      "powertrain": "محرك خدمة"
     },
     {
       "id": "guard_suv",
@@ -417,7 +474,10 @@
       "faces": 1280,
       "license": "Original WISE CITY RP procedural asset; generated in-project; no third-party model source.",
       "top_speed_kmh": 162,
-      "drivetrain": "4WD"
+      "drivetrain": "4WD",
+      "category_ar": "الحرس الجمهوري",
+      "zero_to_100_s": null,
+      "powertrain": "محرك خدمة"
     },
     {
       "id": "guard_armored",
@@ -437,7 +497,10 @@
       "faces": 1748,
       "license": "Original WISE CITY RP procedural asset; generated in-project; no third-party model source.",
       "top_speed_kmh": 108,
-      "drivetrain": "4WD"
+      "drivetrain": "4WD",
+      "category_ar": "الحرس الجمهوري",
+      "zero_to_100_s": null,
+      "powertrain": "محرك خدمة"
     },
     {
       "id": "ems_van",
@@ -457,7 +520,10 @@
       "faces": 1292,
       "license": "Original WISE CITY RP procedural asset; generated in-project; no third-party model source.",
       "top_speed_kmh": 155,
-      "drivetrain": "4WD"
+      "drivetrain": "4WD",
+      "category_ar": "إسعاف",
+      "zero_to_100_s": null,
+      "powertrain": "محرك خدمة"
     },
     {
       "id": "fire_engine",
@@ -477,7 +543,10 @@
       "faces": 1760,
       "license": "Original WISE CITY RP procedural asset; generated in-project; no third-party model source.",
       "top_speed_kmh": 112,
-      "drivetrain": "4WD"
+      "drivetrain": "4WD",
+      "category_ar": "إطفاء",
+      "zero_to_100_s": null,
+      "powertrain": "محرك خدمة"
     },
     {
       "id": "mechanic_tow",
@@ -497,7 +566,10 @@
       "faces": 1724,
       "license": "Original WISE CITY RP procedural asset; generated in-project; no third-party model source.",
       "top_speed_kmh": 122,
-      "drivetrain": "4WD"
+      "drivetrain": "4WD",
+      "category_ar": "خدمات الصيانة",
+      "zero_to_100_s": null,
+      "powertrain": "محرك خدمة"
     },
     {
       "id": "taxi_minivan",
@@ -517,7 +589,10 @@
       "faces": 1268,
       "license": "Original WISE CITY RP procedural asset; generated in-project; no third-party model source.",
       "top_speed_kmh": 137,
-      "drivetrain": "FWD"
+      "drivetrain": "FWD",
+      "category_ar": "أجرة",
+      "zero_to_100_s": null,
+      "powertrain": "محرك خدمة"
     },
     {
       "id": "chopper_motorcycle",
@@ -532,7 +607,10 @@
       "source_license": "res://assets/models/user_pack/motorcycles/درجة نارية 1/رخصة",
       "top_speed_kmh": 158,
       "drivetrain": "Chain drive",
-      "fuel_consumption_l_100km": 6.2
+      "fuel_consumption_l_100km": 6.2,
+      "category_ar": "دراجات نارية",
+      "zero_to_100_s": 6.8,
+      "powertrain": "900cc V-Twin"
     },
     {
       "id": "scooter_motorcycle",
@@ -547,7 +625,10 @@
       "source_license": "res://assets/models/user_pack/motorcycles/درجة نارية عادية 2/رخصة",
       "top_speed_kmh": 101,
       "drivetrain": "Chain drive",
-      "fuel_consumption_l_100km": 2.4
+      "fuel_consumption_l_100km": 2.4,
+      "category_ar": "دراجات نارية",
+      "zero_to_100_s": 12,
+      "powertrain": "125cc"
     },
     {
       "id": "moped_motorcycle",
@@ -562,7 +643,10 @@
       "source_license": "res://assets/models/user_pack/motorcycles/درجة نارية عادية1/رخصة",
       "top_speed_kmh": 115,
       "drivetrain": "Chain drive",
-      "fuel_consumption_l_100km": 2
+      "fuel_consumption_l_100km": 2,
+      "category_ar": "دراجات نارية",
+      "zero_to_100_s": 15,
+      "powertrain": "50cc"
     },
     {
       "id": "enduro_motorcycle",
@@ -577,7 +661,10 @@
       "source_license": "res://assets/models/user_pack/motorcycles/دراجة نارية/رخصة",
       "top_speed_kmh": 187,
       "drivetrain": "Chain drive",
-      "fuel_consumption_l_100km": 4.8
+      "fuel_consumption_l_100km": 4.8,
+      "category_ar": "دراجات نارية",
+      "zero_to_100_s": 5.2,
+      "powertrain": "450cc"
     },
     {
       "id": "luxury_limousine",
@@ -592,7 +679,10 @@
       "source_license": "res://assets/models/user_pack/luxury_vehicles/سيارت 3/رخصة",
       "top_speed_kmh": 180,
       "drivetrain": "RWD",
-      "fuel_consumption_l_100km": 14.8
+      "fuel_consumption_l_100km": 14.8,
+      "category_ar": "فاخرة",
+      "zero_to_100_s": 6.2,
+      "powertrain": "4.0L V8"
     },
     {
       "id": "grand_tourer",
@@ -607,7 +697,10 @@
       "source_license": "res://assets/models/user_pack/luxury_vehicles/سيارات 5/رخصة",
       "top_speed_kmh": 245,
       "drivetrain": "RWD",
-      "fuel_consumption_l_100km": 12.5
+      "fuel_consumption_l_100km": 12.5,
+      "category_ar": "رياضية",
+      "zero_to_100_s": 4.2,
+      "powertrain": "4.0L V8 تيربو"
     },
     {
       "id": "drag_coupe",
@@ -622,7 +715,10 @@
       "source_license": "res://assets/models/user_pack/luxury_vehicles/سيارات 10/رخصة",
       "top_speed_kmh": 274,
       "drivetrain": "RWD",
-      "fuel_consumption_l_100km": 19.5
+      "fuel_consumption_l_100km": 19.5,
+      "category_ar": "رياضية",
+      "zero_to_100_s": 3.1,
+      "powertrain": "6.2L V8 سوبرتشارج"
     },
     {
       "id": "track_day_coupe",
@@ -637,7 +733,10 @@
       "source_license": "res://assets/models/user_pack/luxury_vehicles/سيارات 11/رخصة",
       "top_speed_kmh": 259,
       "drivetrain": "RWD",
-      "fuel_consumption_l_100km": 16.8
+      "fuel_consumption_l_100km": 16.8,
+      "category_ar": "رياضية",
+      "zero_to_100_s": 3.4,
+      "powertrain": "4.0L Flat-6"
     },
     {
       "id": "rear_engine_sports_coupe",
@@ -652,7 +751,10 @@
       "source_license": "res://assets/models/user_pack/luxury_vehicles/سيارت 4/رخصة",
       "top_speed_kmh": 266,
       "drivetrain": "RWD",
-      "fuel_consumption_l_100km": 14.5
+      "fuel_consumption_l_100km": 14.5,
+      "category_ar": "رياضية",
+      "zero_to_100_s": 3,
+      "powertrain": "3.8L Flat-6 تيربو"
     },
     {
       "id": "hypercar",
@@ -667,7 +769,10 @@
       "source_license": "res://assets/models/user_pack/luxury_vehicles/سيارات 9/رخصة",
       "top_speed_kmh": 317,
       "drivetrain": "AWD",
-      "fuel_consumption_l_100km": 22
+      "fuel_consumption_l_100km": 22,
+      "category_ar": "أسطورية",
+      "zero_to_100_s": 2.5,
+      "powertrain": "6.5L V12 هايبرد"
     },
     {
       "id": "spectral_gt_rs",
@@ -692,7 +797,10 @@
       ],
       "top_speed_kmh": 317,
       "drivetrain": "AWD",
-      "fuel_consumption_l_100km": 21
+      "fuel_consumption_l_100km": 21,
+      "category_ar": "أسطورية",
+      "zero_to_100_s": 2.4,
+      "powertrain": "5.2L V10 هايبرد"
     }
   ],
   "economy_note_ar": "الأسعار بالدولار الافتراضي داخل اللعبة، مرتبة حسب فئة المعرض ومستوى الأداء؛ لا تمثل أسعاراً حقيقية."
