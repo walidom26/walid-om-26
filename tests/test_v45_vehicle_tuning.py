@@ -22,7 +22,7 @@ class V45VehicleTuningTests(unittest.TestCase):
         records = self.manifest["vehicles"]
         self.assertEqual(self.manifest["count"], 36)
         self.assertEqual(len(records), 36)
-        self.assertEqual(len({r["id"] for r in records}), 35)
+        self.assertEqual(len({r["id"] for r in records}), 36)
         for record in records:
             self.assertTrue((ROOT / record["path"].replace("res://", "")).is_file())
 
