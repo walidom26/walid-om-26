@@ -148,3 +148,14 @@ assert 'if not careers:' in backend and 'documents["work_record"] = work_record'
 assert 'لا يوجد سجل خدمة فصائل لهذا اللاعب' in backend
 assert 'if not careers.is_empty():' in ui and 'مدني / لا توجد عضوية نشطة' not in ui
 print("PASS: work record is exposed only for characters with official faction service; civilian/gang-only profiles do not receive an empty work record")
+
+# Approval freezes the exact consented document; later profile/ownership changes
+# must not silently alter what the requester was authorized to receive.
+assert 'document_snapshot TEXT NULL' in backend
+assert 'inspect(engine).get_columns("v29_document_requests")' in backend
+assert 'approved_snapshot = json.dumps(' in backend
+assert 'document_snapshot=:snapshot' in backend
+assert 'json.loads(row["document_snapshot"])' in backend
+assert 'item["document"] = _requested_document(' not in backend
+assert 'result["document"] = json.loads(approved_snapshot)' in backend
+print("PASS: V29 approvals persist and later disclose only the exact owner-approved document snapshot")
