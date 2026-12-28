@@ -7,12 +7,20 @@ COMMAND = (ROOT / "backend/app/faction_command_v42.py").read_text(encoding="utf-
 LEGACY = (ROOT / "backend/app/factions_v27.py").read_text(encoding="utf-8")
 CATALOG = (ROOT / "data/weapons_catalog.json").read_text(encoding="utf-8")
 API_CLIENT = (ROOT / "scripts/systems/api_client.gd").read_text(encoding="utf-8")
+ARMORY_UI = (ROOT / "scripts/ui/faction_recruitment_panel.gd").read_text(encoding="utf-8")
 
 # One collect-all endpoint; every weapon unlock is cumulative and issued once.
 assert '@app.post("/factions/armory/collect-all")' in ARMORY
 assert '@app.get("/factions/armory")' in ARMORY
 assert 'func fetch_faction_armory()' in API_CLIENT
 assert 'func collect_all_faction_armory()' in API_CLIENT
+assert 'func collect_one_faction_armory_item(item_id: String)' in API_CLIENT
+assert '@app.post("/factions/armory/collect/{item_id}")' in ARMORY
+assert '_render_armory_countdowns()' in ARMORY_UI
+assert 'Time.get_unix_time_from_system()' in ARMORY_UI
+assert 'claim.text = "جمع" if remaining == 0' in ARMORY_UI
+assert 'cooldown.ready_at = now + supply["seconds"]' in ARMORY
+assert 'asset.quantity += supply["qty"]' in ARMORY
 assert \"/factions/armory/collect-all\" in API_CLIENT
 for weapon_id in ("taser", "pistol_standard", "smg_advanced", "m4", "akm"):
     assert f'"id": "{weapon_id}"' in ARMORY
