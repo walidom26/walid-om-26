@@ -173,6 +173,22 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       ("ems", "مساعدة علاجية"): ("ems.treat",),
     }
 
+    TASK_EVIDENCE_HINTS = {
+      ("police", "دورية ميدانية"): "سجّل نقطة تفتيش أو تقرير دورية بعد الحجز.",
+      ("police", "تنظيم المرور"): "نفّذ وسجّل حاجز مرور من إجراءات الشرطة.",
+      ("police", "متابعة بلاغ"): "سجّل إجراء متابعة بلاغ في نظام الشرطة.",
+      ("army", "حراسة المحيط"): "أكمل مهمة تأمين القاعدة وسجّلها.",
+      ("army", "جولة إمداد"): "أكمل مهمة لوجستية مع تأكيد التسليم.",
+      ("army", "تدريب الوحدة"): "سجّل تمريناً ميدانياً معتمداً.",
+      ("republican_guard", "تأمين المسار"): "أكمل مهمة موكب أو مرافقة رسمية.",
+      ("republican_guard", "حماية منشأة"): "أكمل مهمة حراسة منشأة.",
+      ("ems", "تنظيم بنك الدم"): "اجمع كيس دم من المستودع الطبي بعد الحجز.",
+      ("ems", "فرز طبي"): "استقبل مريضاً وسجّل فرزه في النظام.",
+      ("ems", "مساعدة علاجية"): "نفّذ علاجاً أولياً موثقاً لمريض قريب.",
+      ("ems", "جرد الصيدلية"): "اجمع دواءً أو حبوباً من المستودع الطبي.",
+      ("ems", "استجابة طوارئ"): "استلم نداءً، استجب له، ثم أغلقه بعد تسليم المريض للمستشفى.",
+    }
+
     def verified_task_evidence(db, account, actor, task):
       # Legacy civilian organizations and gangs retain their own mission workflow;
       # the strict evidence contract applies to the four official core factions.
@@ -390,6 +406,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       return {"faction_id":actor["faction_id"],"on_duty":actor["on_duty"],"tasks":[{**dict(r),
         "assigned_to_me":bool(r["assigned_account_id"]==account.id),
         "service_points_reward":TASK_POINT_REWARDS.get((actor["faction_id"],r["title"]),0),
+        "evidence_hint":TASK_EVIDENCE_HINTS.get((actor["faction_id"],r["title"]),""),
         "available":bool(actor["on_duty"] and actor["rank"]>=r["min_rank"] and
           (r["unit_id"] in ("general","gang") or unit_id==r["unit_id"] or unit_id=="general" and r["unit_id"] in ("patrol","driver","ambulance")) and
           (r["status"]=="open" or r["assigned_account_id"]==account.id))}
