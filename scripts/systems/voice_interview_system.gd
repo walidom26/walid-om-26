@@ -11,6 +11,7 @@ var _phone_audio_source: Object
 var _phone_audio_track: Object
 var phone_call_id := 0
 var phone_call_connected := false
+var phone_call_connecting := false
 var phone_call_microphone_enabled := false
 
 const SAMPLE_RATE := 48000
@@ -57,6 +58,9 @@ func update_local_voice_position(position: Vector3) -> void:
 
 func connect_private_phone_call(payload: Dictionary) -> void:
     var call_id := int(payload.get("call_id", 0))
+    # Duplicate token responses must not create multiple LiveKit rooms for one call.
+    if call_id > 0 and call_id == phone_call_id and (phone_call_connecting or phone_call_connected):
+        return
     var token := str(payload.get("token", ""))
     var url := str(payload.get("url", ""))
     if call_id <= 0 or token.is_empty() or url.is_empty():
@@ -72,9 +76,12 @@ func connect_private_phone_call(payload: Dictionary) -> void:
     if _phone_room != null:
         leave_phone_call()
     phone_call_id = call_id
+    phone_call_connecting = true
     phone_call_state_changed.emit("connecting", "جارٍ الاتصال بغرفة المكالمة الخاصة...")
     _phone_room = ClassDB.instantiate("LiveKitRoom")
     if _phone_room == null:
+        phone_call_connecting = false
+        phone_call_id = 0
         phone_call_state_changed.emit("error", "تعذر إنشاء غرفة المكالمة.")
         return
     _phone_room.connect("connected", Callable(self, "_on_phone_room_connected").bind(_phone_room))
@@ -85,6 +92,9 @@ func connect_private_phone_call(payload: Dictionary) -> void:
     var started: bool = bool(_phone_room.call("connect_to_room", url, token,
         {"auto_subscribe": true, "auto_reconnect": true}))
     if not started:
+        phone_call_connecting = false
+        phone_call_id = 0
+        _phone_room = null
         phone_call_state_changed.emit("error", "تعذر بدء اتصال غرفة المكالمة.")
 
 func set_phone_call_microphone(enabled: bool) -> void:
@@ -117,6 +127,7 @@ func leave_phone_call() -> void:
     _phone_audio_source = null
     _phone_audio_track = null
     phone_call_connected = false
+    phone_call_connecting = false
     phone_call_id = 0
     _refresh_microphone_capture()
     phone_call_state_changed.emit("disconnected", "تم قطع صوت المكالمة الخاصة.")
@@ -450,6 +461,7 @@ func _on_phone_room_connected(room: Object) -> void:
     if _phone_audio_track.has_method("mute"):
         _phone_audio_track.call("mute")
     phone_call_connected = true
+    phone_call_connecting = false
     var local_participant: Object = room.call("get_local_participant")
     local_participant.call("publish_track", _phone_audio_track, {})
     phone_call_state_changed.emit("connected", "اتصلت بغرفة المكالمة الخاصة. الميكروفون مكتوم حتى تفتحه.")
@@ -458,6 +470,7 @@ func _on_phone_room_disconnected(room: Object) -> void:
     if room != _phone_room:
         return
     phone_call_connected = false
+    phone_call_connecting = false
     phone_call_microphone_enabled = false
     _mic_queue.clear()
     _cleanup_remote_audio("phone")
