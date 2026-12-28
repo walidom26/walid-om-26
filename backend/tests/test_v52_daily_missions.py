@@ -37,7 +37,16 @@ def test_daily_mission_requires_server_completed_jobs_and_is_single_claim():
             JobRun(account_id=account.id, job_id="police_patrol", started_at=now-90,
                    completed_at=now, reward=0, status="completed"),
             JobRun(account_id=account.id, job_id="street_racer", started_at=now-90,
-                   completed_at=now, reward=0, status="completed"),
+                   completed_at=now, reward=0, status="completed")
+        ])
+        db.commit()
+
+    # Faction-like and dedicated race runs must not satisfy a civilian-work mission.
+    excluded = client.get("/v52/daily-missions", headers=headers).json()["missions"][0]
+    assert excluded["progress"] == 0 and not excluded["completed"]
+    with SessionLocal() as db:
+        account = db.query(Account).filter_by(email="daily-v52@test.invalid").one()
+        db.add_all([
             JobRun(account_id=account.id, job_id="delivery_driver", started_at=now-90,
                    completed_at=now, reward=70, status="completed"),
             JobRun(account_id=account.id, job_id="taxi_driver", started_at=now-90,
