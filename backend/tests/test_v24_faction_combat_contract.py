@@ -46,6 +46,7 @@ def test_faction_reload_debits_the_issued_ammo_asset():
 
 def test_faction_asset_revocation_clears_loaded_faction_weapon():
     armory = (Path(__file__).resolve().parents[1] / "app" / "faction_armory_v68.py").read_text(encoding="utf-8")
+    assert "CREATE TABLE IF NOT EXISTS v24_faction_loadouts" in SOURCE
     assert 'inspect(bind).has_table("v24_faction_loadouts")' in armory
     assert "DELETE FROM v24_faction_loadouts WHERE account_id=:a AND faction_id=:f" in armory
     assert "personal/store loadouts are untouched" in armory
