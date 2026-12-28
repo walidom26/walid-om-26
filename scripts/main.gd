@@ -1178,6 +1178,10 @@ func _build_hud() -> void:
     _button(root, "قفز", Vector2(224, -150), Vector2(76, 58), "jump")
     _button(root, "🎯 إطلاق", Vector2(224, -218), Vector2(104, 58), "combat_fire")
     _button(root, "↻ تلقيم", Vector2(224, -286), Vector2(104, 58), "combat_reload")
+    _button(root, "🛡 درع خفيف", Vector2(-320, -82), Vector2(132, 54), "armor_light")
+    _button(root, "🛡 درع متوسط", Vector2(-320, -144), Vector2(132, 54), "armor_medium")
+    _button(root, "حالة الدرع", Vector2(-320, -206), Vector2(132, 54), "armor_status")
+    _button(root, "نزع الدرع", Vector2(-320, -268), Vector2(132, 54), "armor_unequip")
     _button(root, "دخول/خروج", Vector2(-154, -82), Vector2(132, 58), "interact")
     _button(root, "فرامل", Vector2(-154, -150), Vector2(132, 58), "brake")
     _button(root, "فرملة يد", Vector2(-154, -218), Vector2(132, 58), "handbrake")
@@ -2614,9 +2618,15 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         "v24_reload":
             _set_status("اكتمل التلقيم: %d / %d طلقة" % [int(payload.get("ammo", 0)), int(payload.get("reserve_ammo", 0))])
         "v24_armor_equip":
-            _set_status("تم تجهيز الدرع: حماية %d%% | متانة %d%%" % [int(payload.get("protection_percent", 0)), int(payload.get("durability", 0))])
+            _set_status("تم تجهيز %s: حماية %d%% | متانة %d%% | المصدر: %s" % [str(payload.get("item_id", "الدرع")), int(payload.get("protection_percent", 0)), int(payload.get("durability", 0)), "شخصي" if str(payload.get("source", "")) == "personal" else "عهدة الفصيل"])
+        "v24_armor_status":
+            var armor_state: Dictionary = payload.get("armor", {}) if payload.get("armor", {}) is Dictionary else {}
+            if bool(payload.get("equipped", false)) and not armor_state.is_empty():
+                _set_status("درع مجهز: %s | حماية %d%% | متانة %d%% | %s" % [str(armor_state.get("item_id", "—")), int(armor_state.get("protection_percent", 0)), int(armor_state.get("durability", 0)), "شخصي" if str(armor_state.get("source_kind", "")) == "personal" else "فصيل"])
+            else:
+                _set_status("لا يوجد درع مجهز حالياً.")
         "v24_armor_unequip":
-            _set_status("تم نزع الدرع وإرجاعه للمخزون إذا كان ملكاً شخصياً أو ما زالت عهدة الفصيل صالحة.")
+            _set_status("تم نزع الدرع. حالة الإرجاع للمخزون: " + ("نعم" if bool(payload.get("returned_to_inventory", false)) else "لا — انتهت عهدة الفصيل أو لم يعد المصدر صالحاً."))
         "nearby_players":
             _show_nearby_quick_action_picker(payload)
         "rp_documents_request":
@@ -3736,6 +3746,18 @@ func _action(action: String, pressed: bool) -> void:
         "combat_reload":
             if pressed:
                 _request_combat_reload()
+        "armor_light":
+            if pressed:
+                _request_combat_armor("armor_light")
+        "armor_medium":
+            if pressed:
+                _request_combat_armor("armor_medium")
+        "armor_status":
+            if pressed:
+                _request_combat_armor_status()
+        "armor_unequip":
+            if pressed:
+                _request_combat_armor_unequip()
         "voice":
             VoiceInterviewSystem.set_world_push_to_talk(pressed)
             var voice_button: Button = touch_buttons.get("voice")
@@ -6381,6 +6403,40 @@ func _find_combat_target() -> int:
             best_depth = depth
             best_account_id = int(account_key)
     return best_account_id
+
+func _request_combat_armor(item_id: String) -> void:
+    if not is_instance_valid(player) or in_vehicle or is_handcuffed:
+        _set_status("لا يمكنك تجهيز الدرع في وضعك الحالي.")
+        return
+    if ApiClient.access_token.is_empty():
+        _set_status("سجّل الدخول أولاً لتجهيز الدرع.")
+        return
+    var request_error: Error = V24Service.combat_equip_armor(item_id)
+    if request_error != OK:
+        _set_status("تعذر إرسال طلب تجهيز الدرع: " + str(request_error))
+    else:
+        _set_status("جارٍ التحقق من ملكية الدرع وتجهيزه...")
+
+func _request_combat_armor_status() -> void:
+    if ApiClient.access_token.is_empty():
+        _set_status("سجّل الدخول أولاً لعرض حالة الدرع.")
+        return
+    var request_error: Error = V24Service.combat_armor_status()
+    if request_error != OK:
+        _set_status("تعذر تحميل حالة الدرع: " + str(request_error))
+
+func _request_combat_armor_unequip() -> void:
+    if not is_instance_valid(player) or in_vehicle or is_handcuffed:
+        _set_status("لا يمكنك نزع الدرع في وضعك الحالي.")
+        return
+    if ApiClient.access_token.is_empty():
+        _set_status("سجّل الدخول أولاً لنزع الدرع.")
+        return
+    var request_error: Error = V24Service.combat_unequip_armor()
+    if request_error != OK:
+        _set_status("تعذر إرسال طلب نزع الدرع: " + str(request_error))
+    else:
+        _set_status("جارٍ إرجاع الدرع إلى المخزون وفق مصدر ملكيته...")
 
 func _request_combat_reload() -> void:
     if not is_instance_valid(player) or in_vehicle or is_handcuffed:
