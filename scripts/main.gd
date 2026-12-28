@@ -1718,7 +1718,7 @@ func _show_quick_fine_dialog(target_id: int, display_name: String) -> void:
     amount.max_value = 100000
     amount.step = 100
     amount.value = 1000
-    amount.suffix = " WC$"
+    amount.suffix = " WSC"
     column.add_child(amount)
     var issue := Button.new()
     issue.text = "تأكيد وإصدار المخالفة"
@@ -4763,11 +4763,11 @@ func _showroom_models_for_role(role: String) -> Array[String]:
 func _showroom_model_label(model_id: String) -> String:
     var labels := {
         "compact_sedan":"سيدان وايز","economy_hatch":"هاتشباك اقتصادية","family_sedan":"سيدان عائلية",
-        "family_suv":"دفع رباعي عائلي","pickup":"بيك أب","offroad_4x4":"طرق وعرة",
+        "family_suv":"دفع رباعي عائلي","compact_crossover":"كروس أوفر دفع رباعي","pickup":"بيك أب","offroad_4x4":"طرق وعرة",
         "luxury_sedan":"سيدان تنفيذية فاخرة","electric_sedan":"سيدان كهربائية","luxury_limousine":"ليموزين فاخرة",
         "sport_motorcycle":"دراجة رياضية","chopper_motorcycle":"دراجة كروزر","scooter_motorcycle":"سكوتر",
         "moped_motorcycle":"دراجة خفيفة","enduro_motorcycle":"دراجة إندورو",
-        "sport_coupe":"كوبيه رياضية","grand_tourer":"جراند تورر","drag_coupe":"كوبيه دراغ",
+        "sport_coupe":"كوبيه رياضية","pocket_rocket_hatch":"هاتشباك رياضية","muscle_coupe":"كوبيه عضلات V8","grand_tourer":"جراند تورر","drag_coupe":"كوبيه دراغ",
         "track_day_coupe":"كوبيه حلبات","rear_engine_sports_coupe":"كوبيه بمحرك خلفي","hypercar":"هايبركار أسطورية","spectral_gt_rs":"Spectral GT RS",
         "taxi_sedan":"سيارة أجرة","delivery_van":"مركبة توصيل وظيفية","city_bus":"حافلة مهام","cargo_truck":"شاحنة مهمة نقل"
     }
@@ -4810,7 +4810,7 @@ func _showroom_model_price(model_id: String) -> int:
 
 func _build_dealership_interior(offset: Vector3, role: String) -> void:
     var model_ids := _showroom_models_for_role(role)
-    INTERACTION_ZONE_CATALOG.make_custom_zone(interior_root, "DealershipInteraction_" + role.replace(" ", "_"), "معرض السيارات • عرض وشراء", "vehicle_market", Color("#FFD600"), "", 1, "", offset + Vector3(0, 0.08, 8.0), {"faction":"commerce","dealership":role}, "WC$ / 🪙")
+    INTERACTION_ZONE_CATALOG.make_custom_zone(interior_root, "DealershipInteraction_" + role.replace(" ", "_"), "معرض السيارات • عرض وشراء", "vehicle_market", Color("#FFD600"), "", 1, "", offset + Vector3(0, 0.08, 8.0), {"faction":"commerce","dealership":role}, "WSC / 🪙")
     _interior_box("ShowroomFloor", offset + Vector3(0,-0.12,0), Vector3(34,0.24,26), Color(0.20,0.22,0.24))
     _interior_box("ShowroomBackWall", offset + Vector3(0,3.4,-13), Vector3(34,6.8,0.25), Color(0.10,0.14,0.18))
     _interior_box("ShowroomLeftWall", offset + Vector3(-17,3.4,0), Vector3(0.25,6.8,26), Color(0.22,0.25,0.27))
