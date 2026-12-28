@@ -150,7 +150,7 @@ func _belongs_to_dealership(item: Dictionary) -> bool:
         "regular":
             # Economy and family vehicles share one civilian showroom.
             # Used vehicles are deliberately excluded: they are sold player-to-player.
-            return price > 0 and not (category in ["luxury", "sports", "motorcycle", "legendary", "elite_royal", "taxi", "truck", "bus", "delivery", "commercial", "heavy"])
+            return price > 0 and not (category in ["luxury", "sports", "motorcycle", "legendary", "elite_royal", "taxi", "truck", "bus", "delivery", "commercial", "heavy", "police", "swat", "ambulance", "army", "republican_guard", "mechanic", "fire"])
         "elite_royal":
             return category == "elite_royal" and int(item.get("gold_price", 0)) > 0
         "luxury":
@@ -160,7 +160,7 @@ func _belongs_to_dealership(item: Dictionary) -> bool:
         "sports":
             return category == "sports" and price > 0
         "legendary":
-            return category == "legendary" and price > 0
+            return category == "legendary" and (price > 0 or int(item.get("gold_price", 0)) > 0)
     return false
 
 func _render_catalog() -> void:
@@ -250,7 +250,7 @@ func _render_catalog() -> void:
         var model_id := str(item.get("id", ""))
         buy.pressed.connect(func(): _buy_vehicle(model_id, gold_cost > 0 and cost <= 0))
         content.add_child(buy)
-    _status.text = "عدد المركبات في هذا المعرض: %d" % count
+    _status.text = ("لا توجد مركبات نخبة ملكية مضافة بعد؛ لن نعرض مركبة قبل توفر أصلها الحقيقي." if count == 0 and _active_dealership == "elite_royal" else "عدد المركبات في هذا المعرض: %d" % count)
 
 func _buy_vehicle(model_id: String, use_gold: bool = false) -> void:
     if model_id.is_empty() or not _pending_model_id.is_empty():
