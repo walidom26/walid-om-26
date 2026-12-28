@@ -219,7 +219,7 @@ func _render_catalog() -> void:
         content.add_child(category)
 
         var specs := Label.new()
-        specs.text = "السرعة القصوى: %s كم/س | 0–100: %s ث" % [
+        specs.text = "السرعة القصوى: %s كم/س | 0–100 تقريباً: %s ث" % [
             str(item.get("top_speed_kmh", round(float(item.get("max_speed", 0.0)) * 3.6))),
             str(item.get("zero_to_100_s", "—"))
         ]
