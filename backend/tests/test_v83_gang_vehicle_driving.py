@@ -908,3 +908,27 @@ def test_used_market_schema_is_present_in_both_deployment_migrations():
         assert "CREATE TABLE IF NOT EXISTS used_vehicle_listings" in content
         assert "buyer_id" in content
         assert "ix_used_vehicle_listings_expires_at" in content
+
+
+def test_used_vehicle_market_rejects_self_purchase_and_insufficient_funds_without_mutation():
+    seller_id,seller,buyer_id,buyer,vehicle_id=setup_market_vehicle()
+    created=client.post("/vehicles/market-listings",headers=seller,json={
+        "vehicle_id":vehicle_id,"price":12000,"duration_hours":24})
+    assert created.status_code==200,created.text
+    listing_id=created.json()["listing_id"]
+    self_buy=client.post(f"/vehicles/market-listings/{listing_id}/buy",headers=seller,json={})
+    assert self_buy.status_code==400
+    insufficient=client.post(f"/vehicles/market-listings/{listing_id}/buy",headers=buyer,json={})
+    assert insufficient.status_code==400
+    with SessionLocal() as db:
+        vehicle=db.get(OwnedVehicle,vehicle_id)
+        seller_wallet=db.get(Profile,seller_id);buyer_wallet=db.get(Profile,buyer_id)
+        listing=db.execute(text("SELECT status,buyer_id FROM used_vehicle_listings WHERE id=:id"),
+            {"id":listing_id}).mappings().one()
+        ledger=db.execute(text("""SELECT COUNT(*) FROM wallet_transactions
+            WHERE account_id IN (:seller,:buyer) AND kind IN ('used_vehicle_buy','used_vehicle_sell')"""),
+            {"seller":seller_id,"buyer":buyer_id}).scalar_one()
+        assert vehicle.owner_account_id==seller_id and vehicle.stored is True
+        assert int(seller_wallet.bank)==1200 and int(buyer_wallet.bank)==10000
+        assert listing["status"]=="open" and listing["buyer_id"] is None
+        assert int(ledger)==0
