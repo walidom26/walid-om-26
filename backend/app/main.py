@@ -349,6 +349,17 @@ class FactionMembership(Base):
     on_duty: Mapped[bool] = mapped_column(default=False)
     last_salary: Mapped[int] = mapped_column(Integer, default=0)
 
+class FactionPayrollProgress(Base):
+    __tablename__ = "faction_payroll_progress"
+    __table_args__ = (UniqueConstraint("account_id", "faction_id", name="uq_faction_payroll_progress"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
+    faction_id: Mapped[str] = mapped_column(String(32), index=True)
+    xp: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[int] = mapped_column(Integer, default=0)
+
+Base.metadata.create_all(engine, tables=[FactionPayrollProgress.__table__])
+
 class FactionActionLog(Base):
     __tablename__ = "faction_action_logs"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -4032,6 +4043,7 @@ FACTION_PAYROLL_TABLE = {
         "xp":     [85,100,120,145,175,210,250,295,345,400,460,525,595,670],
     },
 }
+FACTION_RANK_XP_REQUIRED = [0,6000,15000,29000,48000,73000,105000,145000,193000,251000,321000,405000,503000,620000]
 
 @app.post("/factions/salary")
 def faction_salary(account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
@@ -4056,16 +4068,26 @@ def faction_salary(account:Account=Depends(current_account),db:Session=Depends(s
     profile=db.scalar(select(Profile).where(Profile.account_id==account.id))
     if profile is None:
         raise HTTPException(404,"Player profile not found")
-    before_cash=int(profile.cash)
-    before_xp=int(profile.xp)
-    profile.cash=before_cash+amount
-    profile.xp=before_xp+xp_amount
+    progress=db.scalar(select(FactionPayrollProgress).where(
+        FactionPayrollProgress.account_id==account.id,
+        FactionPayrollProgress.faction_id==row.faction_id
+    ).with_for_update())
+    if progress is None:
+        progress=FactionPayrollProgress(account_id=account.id,faction_id=row.faction_id,xp=0,updated_at=now)
+        db.add(progress)
+        db.flush()
+    progress.xp=int(progress.xp)+xp_amount
+    progress.updated_at=now
     row.last_salary=now
+    profile.cash=int(profile.cash)+amount
     db.add(WalletTransaction(account_id=account.id,amount=amount,kind="faction_salary",reason=f"{row.faction_id}:rank_{rank_index}:30m"))
     db.commit()
+    next_rank_index=min(13,rank_index+1)
     return {"success":True,"paid":True,"faction":row.faction_id,"rank":rank_index,
-        "amount":amount,"xp_awarded":xp_amount,"cash":profile.cash,"xp":profile.xp,
-        "next_salary_in":1800}
+        "amount":amount,"xp_awarded":xp_amount,"faction_xp":progress.xp,
+        "xp_required_for_current_rank":FACTION_RANK_XP_REQUIRED[rank_index],
+        "xp_required_for_next_rank":FACTION_RANK_XP_REQUIRED[next_rank_index],
+        "cash":profile.cash,"next_salary_in":1800}
 
 @app.patch("/admin/factions/rank")
 def set_faction_rank(data:FactionRankIn,actor:Account=Depends(admin_account),db:Session=Depends(db_dep)):
