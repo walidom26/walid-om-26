@@ -84,7 +84,6 @@
       "category": "vehicle_dealership",
       "models": [
         "luxury_sedan",
-        "electric_sedan",
         "luxury_limousine"
       ],
       "features": [
@@ -152,7 +151,9 @@
       "category": "vehicle_dealership",
       "models": [
         "sport_coupe",
+        "pocket_rocket_hatch",
         "grand_tourer",
+        "muscle_coupe",
         "drag_coupe",
         "track_day_coupe",
         "rear_engine_sports_coupe"
@@ -187,8 +188,7 @@
       "category": "vehicle_dealership",
       "models": [
         "hypercar",
-        "sport_coupe",
-        "grand_tourer"
+        "spectral_gt_rs"
       ],
       "features": [
         "هايبركار",
