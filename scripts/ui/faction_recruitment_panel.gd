@@ -27,6 +27,7 @@ var _pending_world_armory_faction := ""
 var medical_stockroom_window: Window
 var medical_stockroom_rows: VBoxContainer
 var medical_stockroom_snapshot: Dictionary = {}
+var medical_stockroom_pending: Dictionary = {}
 
 func _ready() -> void:
     add_to_group("faction_recruitment_panel")
@@ -338,8 +339,16 @@ func _render_medical_stockroom() -> void:
         claim.disabled = remaining > 0
         claim.custom_minimum_size = Vector2(90, 42)
         claim.pressed.connect(func():
+            if bool(medical_stockroom_pending.get(item_id, false)):
+                return
+            medical_stockroom_pending[item_id] = true
+            claim.disabled = true
+            claim.text = "جارٍ الصرف..."
             var err := ApiClient.collect_medical_stockroom_item(item_id)
-            if err != OK: _show_armory_access_notice("تعذر إرسال طلب الصرف: " + error_string(err))
+            if err != OK:
+                medical_stockroom_pending.erase(item_id)
+                _show_armory_access_notice("تعذر إرسال طلب الصرف: " + error_string(err))
+                _render_medical_stockroom_countdowns()
         )
         row.add_child(claim)
         _style_armory_claim(claim, remaining == 0)
@@ -393,9 +402,15 @@ func _on_armory_api_result(operation: String, success: bool, payload: Dictionary
                 ApiClient.fetch_faction_armory()
         return
     if operation in ["medical_stockroom", "medical_stockroom_collect"]:
+        if operation == "medical_stockroom_collect":
+            var collected_id := str(payload.get("item_id", ""))
+            if not collected_id.is_empty():
+                medical_stockroom_pending.erase(collected_id)
         if not success:
             var detail := str(payload.get("detail", "هذا المستودع مخصص لأعضاء هيئة الإسعاف المناوبين فقط."))
             _show_armory_access_notice(detail)
+            if is_instance_valid(medical_stockroom_rows):
+                _render_medical_stockroom_countdowns()
             return
         medical_stockroom_snapshot = payload.get("inventory", payload) if payload.get("inventory", payload) is Dictionary else payload
         var status_label := medical_stockroom_window.find_child("MedicalStockroomStatus", true, false) if is_instance_valid(medical_stockroom_window) else null
@@ -469,9 +484,10 @@ func _render_medical_stockroom_countdowns() -> void:
         var claim: Button = row.get_meta("claim")
         var remaining := max(0, int(entry.get("ready_at", 0)) - now)
         label.text = "%s | في حقيبتك: %d | %s" % [str(entry.get("label", entry.get("item_id", ""))), int(entry.get("inventory_quantity", 0)), "جاهز للصرف" if remaining == 0 else "متبقي " + _format_armory_time(remaining)]
-        claim.disabled = remaining > 0
-        claim.text = "صرف" if remaining == 0 else _format_armory_time(remaining)
-        _style_armory_claim(claim, remaining == 0)
+        var pending := bool(medical_stockroom_pending.get(str(entry.get("item_id", "")), false))
+        claim.disabled = remaining > 0 or pending
+        claim.text = "جارٍ الصرف..." if pending else ("صرف" if remaining == 0 else _format_armory_time(remaining))
+        _style_armory_claim(claim, remaining == 0 and not pending)
 
 func _render_armory_countdowns() -> void:
     if not is_instance_valid(armory_rows):
