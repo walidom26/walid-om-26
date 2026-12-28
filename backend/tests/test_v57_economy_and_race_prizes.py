@@ -46,8 +46,8 @@ def test_new_player_wallet_uses_usd_and_gold_as_separate_balances():
 
 def test_race_prize_contract_has_no_extra_cash_or_gold_for_places_four_to_ten():
     from app.v57_economy_and_race_prizes import RACE_PRIZES
-    assert RACE_PRIZES[1] == {"cash": 800_000, "gold": 30}
-    assert RACE_PRIZES[2] == {"cash": 500_000, "gold": 20}
-    assert RACE_PRIZES[3] == {"cash": 300_000, "gold": 10}
+    assert RACE_PRIZES[1] == {"cash": 500_000, "gold": 3}
+    assert RACE_PRIZES[2] == {"cash": 300_000, "gold": 2}
+    assert RACE_PRIZES[3] == {"cash": 150_000, "gold": 1}
     assert all(RACE_PRIZES[rank] == {"cash": 100_000, "gold": 0} for rank in range(4, 11))
     assert len(RACE_PRIZES) == 10
