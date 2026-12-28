@@ -181,14 +181,18 @@ def register_v80_gang_membership(app, engine, current_account, db_dep, write_db_
             return "warrior"
         return "recruit"
 
-    def actor_gang(db, account_id):
-        row = one(db, """SELECT g.id AS gang_id,g.name,g.tag,m.rank,m.account_id
+    def actor_gang(db, account_id, lock=False):
+        # Serialize every administrative decision against leadership transfers.
+        # SQLite write_db_dep already holds BEGIN IMMEDIATE; PostgreSQL locks
+        # the canonical gang row and actor membership before reading authority.
+        lock_clause = " FOR UPDATE OF m,g" if lock and db.get_bind().dialect.name == "postgresql" else ""
+        row = one(db, f"""SELECT g.id AS gang_id,g.name,g.tag,m.rank,m.account_id
             FROM v24_gang_members m
             JOIN v24_gangs g ON g.id=m.gang_id
             JOIN accounts actor ON actor.id=m.account_id
             JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
             WHERE m.account_id=:account AND m.active=1
-              AND actor.server_id=gang_owner.server_id""", account=account_id)
+              AND actor.server_id=gang_owner.server_id{lock_clause}""", account=account_id)
         if not row:
             raise HTTPException(403, "Active gang membership required")
         assigned = one(db, """SELECT rank_key FROM v73_gang_rank_assignments
@@ -275,7 +279,7 @@ def register_v80_gang_membership(app, engine, current_account, db_dep, write_db_
 
     @app.post("/v80/gangs/invites")
     def v80_invite(data: InviteIn, account=Depends(current_account), db=Depends(write_db_dep)):
-        gang = actor_gang(db, account.id)
+        gang = actor_gang(db, account.id, lock=True)
         leadership(gang)
         if active_member_count(db, gang["gang_id"], account.server_id) >= 25:
             raise HTTPException(409, "Gang is full (maximum 25 active members)")
@@ -393,7 +397,7 @@ def register_v80_gang_membership(app, engine, current_account, db_dep, write_db_
 
     @app.post("/v80/gangs/members/rank")
     def v80_change_rank(data: RankIn, account=Depends(current_account), db=Depends(write_db_dep)):
-        actor = actor_gang(db, account.id)
+        actor = actor_gang(db, account.id, lock=True)
         leadership(actor)
         if data.account_id == account.id:
             raise HTTPException(403, "You cannot change your own rank")
@@ -420,7 +424,7 @@ def register_v80_gang_membership(app, engine, current_account, db_dep, write_db_
 
     @app.post("/v80/gangs/members/remove")
     def v80_remove_member(data: MemberActionIn, account=Depends(current_account), db=Depends(write_db_dep)):
-        actor = actor_gang(db, account.id)
+        actor = actor_gang(db, account.id, lock=True)
         leadership(actor)
         if data.account_id == account.id:
             raise HTTPException(403, "Use the leave endpoint to leave your gang")
@@ -447,7 +451,7 @@ def register_v80_gang_membership(app, engine, current_account, db_dep, write_db_
     @app.post("/v80/gangs/leadership/transfer")
     def v80_transfer_leadership(data: LeadershipTransferIn,
             account=Depends(current_account), db=Depends(write_db_dep)):
-        actor = actor_gang(db, account.id)
+        actor = actor_gang(db, account.id, lock=True)
         if actor["rank"] != "leader":
             raise HTTPException(403, "Only the current gang leader can transfer leadership")
         if data.account_id == account.id:
@@ -506,7 +510,7 @@ def register_v80_gang_membership(app, engine, current_account, db_dep, write_db_
 
     @app.post("/v80/gangs/leave")
     def v80_leave_gang(data: LeaveIn, account=Depends(current_account), db=Depends(write_db_dep)):
-        actor = actor_gang(db, account.id)
+        actor = actor_gang(db, account.id, lock=True)
         if actor["rank"] == "leader":
             raise HTTPException(409, "Gang leader must transfer leadership before leaving")
         changed = db.execute(text("""UPDATE v24_gang_members SET active=0,membership_generation=membership_generation+1
@@ -525,7 +529,7 @@ def register_v80_gang_membership(app, engine, current_account, db_dep, write_db_
 
     @app.post("/v80/gangs/members/warnings")
     def v80_issue_warning(data: MemberActionIn, account=Depends(current_account), db=Depends(write_db_dep)):
-        actor = actor_gang(db, account.id)
+        actor = actor_gang(db, account.id, lock=True)
         leadership(actor)
         if data.account_id == account.id:
             raise HTTPException(403, "You cannot issue a warning to yourself")
@@ -566,7 +570,7 @@ def register_v80_gang_membership(app, engine, current_account, db_dep, write_db_
 
     @app.post("/v80/gangs/members/warnings/clear")
     def v80_clear_warning(data: WarningClearIn, account=Depends(current_account), db=Depends(write_db_dep)):
-        actor = actor_gang(db, account.id)
+        actor = actor_gang(db, account.id, lock=True)
         if actor["rank"] != "leader":
             raise HTTPException(403, "Only the gang leader can clear a disciplinary warning")
         warning = one(db, """SELECT * FROM v80_gang_member_warnings
