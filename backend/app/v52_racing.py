@@ -298,7 +298,7 @@ def register_v52(app, context: dict[str, Any]) -> None:
         if not item:
             raise HTTPException(404, "Vehicle not found")
         gold_price = int(item.get("gold_price", 0))
-        if gold_price <= 0 or not item.get("gold_only") or item.get("faction") or item.get("job_only") or item.get("mission_only"):
+        if gold_price <= 0 or not item.get("gold_only") or item.get("faction") or item.get("job_only") or item.get("mission_only") or item.get("faction_only") or item.get("category") in {"taxi", "truck", "bus", "delivery", "commercial", "heavy", "police", "swat", "ambulance", "army", "republican_guard", "mechanic", "fire"}:
             raise HTTPException(403, "هذه المركبة ليست متاحة للشراء بالذهب")
         wallet = _gold_wallet(db, account.id)
         if wallet.balance < gold_price:
