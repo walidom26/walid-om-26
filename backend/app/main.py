@@ -3224,13 +3224,21 @@ WARDROBE_CATALOG = {
     "urban_jacket_04": ("معطف حضري رمادي", "top", 0, "legendary"),
     "cargo_pants_02": ("جينز زيتي", "bottom", 0, "legendary"),
     "sneakers_black_01": ("حذاء أسود", "shoes", 0, "elite"),
+    # Character body presets use the existing real character-morphology system.
+    "average": ("شخصية متوازنة", "body_type", 0, "starter"),
+    "slim": ("شخصية رشيقة", "body_type", 4500, "rare"),
+    "stocky": ("شخصية قوية البنية", "body_type", 5000, "rare"),
+    "athletic": ("شخصية رياضية", "body_type", 0, "legendary"),
+    "curvy": ("شخصية مميزة", "body_type", 0, "elite"),
 }
 WARDROBE_GOLD_CATALOG = {
     "urban_jacket_04": {"gold": 12, "rarity": "legendary"},
     "cargo_pants_02": {"gold": 10, "rarity": "legendary"},
     "sneakers_black_01": {"gold": 8, "rarity": "elite"},
+    "athletic": {"gold": 15, "rarity": "legendary"},
+    "curvy": {"gold": 20, "rarity": "elite"},
 }
-WARDROBE_STARTER_ITEMS = ("shirt", "denim", "sneakers")
+WARDROBE_STARTER_ITEMS = ("shirt", "denim", "sneakers", "average")
 WARDROBE_ASSET_BINDINGS = {
     "street_jacket": {"asset": "jacket", "visual_type": "mesh"},
     "shirt": {"asset": "shirt", "visual_type": "mesh"},
@@ -3249,6 +3257,11 @@ WARDROBE_ASSET_BINDINGS = {
     "urban_jacket_04": {"asset": "trenchcoat", "visual_type": "material_variant"},
     "cargo_pants_02": {"asset": "jeans", "visual_type": "material_variant"},
     "sneakers_black_01": {"asset": "shoes", "visual_type": "material_variant"},
+    "average": {"asset": "character_body", "visual_type": "body_morphology"},
+    "slim": {"asset": "character_body", "visual_type": "body_morphology"},
+    "stocky": {"asset": "character_body", "visual_type": "body_morphology"},
+    "athletic": {"asset": "character_body", "visual_type": "body_morphology"},
+    "curvy": {"asset": "character_body", "visual_type": "body_morphology"},
 }
 WARDROBE_STARTER_ITEMS = ("shirt", "denim", "sneakers")
 WARDROBE_MORPHOLOGY = {
@@ -4864,7 +4877,7 @@ def character_wardrobe(account: Account = Depends(current_account), db: Session 
         "outfit": json.loads(appearance.outfit_json or "{}"),
     } if appearance else {
         "gender": "male", "skin_tone": "medium", "hair_style": "short",
-        "hair_color": "black", "outfit": {},
+        "hair_color": "black", "outfit": {"body_type": "average"},
     }
     return {
         "items": [{"item_id": row.item_id, "name": WARDROBE_CATALOG[row.item_id][0],
@@ -4998,7 +5011,7 @@ def purchase_appearance_service(data: AppearanceServiceIn, account: Account = De
 @app.get("/character/appearance")
 def get_appearance(account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     row=db.get(CharacterAppearance,account.id)
-    if not row: return {"gender":"male","skin_tone":"medium","hair_style":"short","hair_color":"black","outfit":{}}
+    if not row: return {"gender":"male","skin_tone":"medium","hair_style":"short","hair_color":"black","outfit":{"body_type":"average"}}
     return {"gender":row.gender,"skin_tone":row.skin_tone,"hair_style":row.hair_style,"hair_color":row.hair_color,"outfit":json.loads(row.outfit_json or "{}")}
 
 @app.put("/character/appearance")
@@ -5016,6 +5029,8 @@ def save_appearance(data:AppearanceIn,account:Account=Depends(current_account),d
         if slot in WARDROBE_MORPHOLOGY:
             if value not in WARDROBE_MORPHOLOGY[slot]:
                 raise HTTPException(400, f"Invalid {slot} selection")
+            if slot == "body_type" and value not in owned_ids:
+                raise HTTPException(403, f"Character style is not owned: {value}")
             continue
         catalog_item = WARDROBE_CATALOG.get(value)
         if not catalog_item or catalog_item[1] != slot:
