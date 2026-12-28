@@ -4,6 +4,7 @@ from __future__ import annotations
 import time
 from sqlalchemy import Column, Integer, String, ForeignKey, UniqueConstraint, select
 from fastapi import Depends, HTTPException
+from sqlalchemy.exc import IntegrityError
 
 ITEMS = (
     {"id": "medical_kit", "qty": 1, "seconds": 600, "rank": 2, "label": "حقيبة إسعاف"},
@@ -87,6 +88,11 @@ def register_medical_stockroom(app, Base, engine, current_account, db_dep, Facti
             cooldown.ready_at = now + item["seconds"]
         db.add(FactionActionLog(account_id=account.id, faction_id="ems",
             action_key="ems.stockroom.collect", details=f"{item_id};quantity_added={item['qty']}"))
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError:
+            # A simultaneous claim for the same item must never duplicate stock.
+            db.rollback()
+            raise HTTPException(409, "تم صرف هذا الصنف في طلب متزامن؛ حدّث المستودع وحاول مجدداً.")
         return {"success": True, "item_id": item_id, "quantity_added": item["qty"],
             "inventory": snapshot(db, account.id, member.rank)}
