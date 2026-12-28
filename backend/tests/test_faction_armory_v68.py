@@ -12,6 +12,7 @@ MEDICAL = (ROOT / "backend/app/medical_stockroom_v1.py").read_text(encoding="utf
 GUARD_HQ = (ROOT / "scripts/republican_guard_facilities.gd").read_text(encoding="utf-8")
 POLICE_HQ = (ROOT / "scripts/police_headquarters.gd").read_text(encoding="utf-8")
 ARMY_HQ = (ROOT / "scripts/army_headquarters.gd").read_text(encoding="utf-8")
+HOSPITAL_WORLD = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
 
 # One collect-all endpoint; every weapon unlock is cumulative and issued once.
 assert '@app.get("/factions/armory")' in ARMORY
@@ -62,6 +63,14 @@ assert "write_db_dep = serialized_write_db_dep or db_dep" in MEDICAL
 assert "db=Depends(write_db_dep)" in MEDICAL
 assert "eligible(db, account.id, lock=True)" in MEDICAL
 assert "FactionActionLog, serialized_write_db_dep)" in MAIN
+
+# Hospital has a separated staff pharmacy and a second rapid-supply point by the ambulance bays.
+assert 'Hospital_StaffStoreBackWall' in HOSPITAL_WORLD
+assert 'Hospital_PharmacyBackWall' in HOSPITAL_WORLD
+assert '"action":"medical_dispatch","floor":0' in HOSPITAL_WORLD
+assert '"medical_store", "pharmacy", "medical_dispatch"' in HOSPITAL_WORLD
+assert 'medical_stockroom_pending[item_id] = true' in ARMORY_UI
+assert 'claim.text = "جارٍ الصرف..."' in ARMORY_UI
 
 # Police armory remains on ground floor; Guard armory is now a protected ground-floor room.
 assert '"armory", "weapon_shop"' in POLICE_HQ
