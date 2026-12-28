@@ -71,7 +71,7 @@ def test_public_catalog_has_balanced_prices_and_physical_specifications():
     assert response.status_code == 200, response.text
     rows = response.json()
     public = [row for row in rows if row["available_to_players"]]
-    assert public
+    assert len(public) == 26, "Only civilian showroom vehicles are purchasable; taxi and freight fleets are job-only"
     for row in public:
         assert row["price"] > 0
         assert row["top_speed_kmh"] == round(row["max_speed"] * 3.6)
@@ -147,3 +147,7 @@ def test_approved_price_bands_and_job_only_vehicles():
     response = client.get("/vehicles/showrooms")
     listed = {v["id"] for group in response.json() for v in group["vehicles"]}
     assert not ({"taxi_sedan", "taxi_minivan", "cargo_truck"} & listed)
+    catalogue = {row["id"]: row for row in client.get("/vehicles/catalog").json()}
+    assert not catalogue["taxi_sedan"]["available_to_players"]
+    assert not catalogue["taxi_minivan"]["available_to_players"]
+    assert not catalogue["cargo_truck"]["available_to_players"]
