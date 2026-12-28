@@ -459,3 +459,43 @@ def test_postgresql_asset_mutations_lock_current_gang_membership_and_authority()
         if end < 0:
             end = len(source)
         assert "lock=True" not in source[start:end], endpoint
+
+def test_former_member_can_reclaim_own_contributed_vehicle_after_leaving():
+    gang_id, _, leader, member_id, member = setup_gang()
+    vehicle_id = create_vehicle(member_id, "V81EXIT01")
+    registered = client.post("/v81/gangs/fleet/register", headers=member, json={
+        "vehicle_id": vehicle_id, "note": "مركبة خاصة مساهمة في أسطول العصابة",
+        "request_id": "9"*32
+    })
+    assert registered.status_code == 200, registered.text
+
+    left = client.post("/v80/gangs/leave", headers=member, json={
+        "reason": "مغادرة العصابة واسترجاع الممتلكات الخاصة"
+    })
+    assert left.status_code == 200, left.text
+    assert client.get("/v81/gangs/assets", headers=member).status_code == 403
+
+    reclaimed = client.post("/v81/gangs/fleet/withdraw", headers=member, json={
+        "vehicle_id": vehicle_id, "reason": "استرجاع مركبتي بعد مغادرة العصابة",
+        "request_id": "a"*32
+    })
+    assert reclaimed.status_code == 200, reclaimed.text
+    assert reclaimed.json()["legal_owner_id"] == member_id
+    retry = client.post("/v81/gangs/fleet/withdraw", headers=member, json={
+        "vehicle_id": vehicle_id, "reason": "استرجاع مركبتي بعد مغادرة العصابة",
+        "request_id": "a"*32
+    })
+    assert retry.status_code == 200 and retry.json()["duplicate"] is True
+
+    with SessionLocal() as db:
+        fleet = db.execute(text("""SELECT status,withdrawn_at FROM v81_gang_fleet
+            WHERE gang_id=:gang AND vehicle_id=:vehicle"""),
+            {"gang": gang_id, "vehicle": vehicle_id}).mappings().one()
+        owner = db.execute(text("SELECT owner_account_id FROM owned_vehicles WHERE id=:id"),
+            {"id": vehicle_id}).scalar_one()
+        event = db.execute(text("""SELECT action,actor_id FROM v81_asset_movements
+            WHERE gang_id=:gang AND item_key=:item ORDER BY id DESC LIMIT 1"""),
+            {"gang": gang_id, "item": "vehicle:" + str(vehicle_id)}).mappings().one()
+    assert fleet["status"] == "withdrawn" and fleet["withdrawn_at"] is not None
+    assert owner == member_id
+    assert event["action"] == "fleet_withdrawal" and event["actor_id"] == member_id
