@@ -37,6 +37,7 @@ class HospitalMedicalSupplyTests(unittest.TestCase):
     def test_server_enforces_ems_duty_and_daily_allowance(self):
         self.assertIn('UniqueConstraint("account_id", "issue_day", name="uq_ems_medical_supply_daily")', BACKEND)
         self.assertIn('@app.post("/medical/supplies/issue")', BACKEND)
+        self.assertIn("def issue_ems_medical_supply(account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):", BACKEND)
         self.assertIn('member.faction_id != "ems" or member.rank < 1 or not member.on_duty', BACKEND)
         self.assertIn('Daily medical supply allowance already issued', BACKEND)
         self.assertIn('action_key="ems.medical_supply_issue"', BACKEND)
