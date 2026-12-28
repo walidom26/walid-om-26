@@ -72,3 +72,6 @@ def test_faction_task_points_are_rate_limited_and_ems_tasks_use_rank_unlocks():
     assert '("emergency_shift","استجابة طوارئ","استلم نداءً معتمداً' in source
     assert '("triage","فرز طبي","نفّذ فرزاً موثقاً' in source
     assert '"service_points_reward":TASK_POINT_REWARDS.get' in source
+    assert '"evidence_hint":TASK_EVIDENCE_HINTS.get' in source
+    game = (root / "scripts" / "main.gd").read_text(encoding="utf-8")
+    assert 'الإثبات المطلوب:' in game
