@@ -10,7 +10,7 @@ def reg(email,name):
 def h(t): return {'Authorization':'Bearer '+t}
 a=reg('gang-v24@example.com','GangLeader'); b=reg('gang-member-v24@example.com','GangMember'); target=reg('target-v24@example.com','Target'); judge=reg('judge-v24@example.com','Judge'); admin=reg('admin-v24@example.com','Admin')
 with SessionLocal() as db: db.get(Account,admin['account_id']).role='owner'; db.commit()
-leader=h(a['access_token']); member=h(b['access_token']); jh=h(judge['access_token']); ah=h(admin['access_token'])
+leader=h(a['access_token']); member=h(b['access_token']); target_headers=h(target['access_token']); jh=h(judge['access_token']); ah=h(admin['access_token'])
 assert c.get('/v24/catalog').status_code==200
 r=c.post('/v24/gangs',headers=leader,json={'name':'Night Watch','tag':'NW','headquarters_key':'safehouse_1'}); assert r.status_code==200,r.text
 inv=c.post('/v80/gangs/invites',headers=leader,json={'account_id':b['account_id']}); assert inv.status_code==200,inv.text
@@ -38,6 +38,11 @@ assert c.post('/v24/combat/aim',headers=member,json={'target_id':target['account
 fire=c.post('/v24/combat/fire',headers=member,json={'target_id':target['account_id'],'weapon_id':'sidearm','amount':100}); assert fire.status_code==200 and fire.json()['damage']==50 and fire.json()['clamped'] is True
 assert fire.json()['target_health']==50 and fire.json()['target_is_down'] is False,fire.json()
 assert c.post('/v24/combat/reload',headers=member).status_code==200
+with SessionLocal() as db:
+    db.execute(text("INSERT INTO player_inventory(account_id,item_id,quantity) VALUES(:a,'armor_light',1)"), {"a":target['account_id']})
+    db.commit()
+personal_armor=c.post('/v24/combat/armor/equip',headers=target_headers,json={'item_id':'armor_light'})
+assert personal_armor.status_code==200 and personal_armor.json()['protection_percent']==50,personal_armor.text
 
 # Faction combat uses only issued weapon ownership and server-held faction ammunition.
 with SessionLocal() as db:
@@ -50,6 +55,9 @@ with SessionLocal() as db:
     db.execute(text("""INSERT INTO faction_armory_assets
         (account_id,faction_id,item_id,asset_kind,quantity,armor_percent,issued_at)
         VALUES(:a,'police','m4_ammo','ammunition',75,0,1)"""), {"a":b['account_id']})
+    db.execute(text("""INSERT INTO faction_armory_assets
+        (account_id,faction_id,item_id,asset_kind,quantity,armor_percent,issued_at)
+        VALUES(:a,'police','armor_light_20','armor',1,20,1)"""), {"a":b['account_id']})
     db.commit()
 faction_loadout=c.put('/v24/combat/loadout',headers=member,json={'weapon_id':'m4','ammo':200,'reserve_ammo':1000})
 assert faction_loadout.status_code==200,faction_loadout.text
@@ -59,10 +67,15 @@ with SessionLocal() as db:
     assert pool==45, pool
     personal=db.execute(text("SELECT weapon_id,ammo,reserve_ammo FROM v24_loadouts WHERE account_id=:a"), {"a":b['account_id']}).mappings().one()
     assert personal["weapon_id"]=="sidearm" and personal["ammo"]==11 and personal["reserve_ammo"]==0
+assert c.post('/v24/combat/armor/equip',headers=member,json={'item_id':'armor_light_20'}).status_code==200
 assert c.post('/v24/combat/aim',headers=member,json={'target_id':target['account_id'],'action':'aim'}).status_code==200
 faction_fire=c.post('/v24/combat/fire',headers=member,json={'target_id':target['account_id'],'weapon_id':'m4','amount':200})
 assert faction_fire.status_code==200 and faction_fire.json()['damage']==18 and faction_fire.json()['ammo']==29,faction_fire.text
-assert faction_fire.json()['target_health']==32 and faction_fire.json()['target_is_down'] is False,faction_fire.json()
+assert faction_fire.json()['target_health']==41 and faction_fire.json()['target_is_down'] is False,faction_fire.json()
+assert faction_fire.json()['armor_absorbed']==9 and faction_fire.json()['health_damage']==9,faction_fire.json()
+with SessionLocal() as db:
+    target_armor=db.execute(text("SELECT durability FROM v24_armor_state WHERE account_id=:a"), {"a":target['account_id']}).scalar_one()
+    assert target_armor==91
 faction_reload=c.post('/v24/combat/reload',headers=member)
 assert faction_reload.status_code==200 and faction_reload.json()['ammo']==30 and faction_reload.json()['reserve_ammo']==44,faction_reload.text
 with SessionLocal() as db:
@@ -74,6 +87,8 @@ with SessionLocal() as db:
     db.execute(text("UPDATE faction_memberships SET on_duty=1 WHERE account_id=:a"), {"a":b['account_id']})
     _v68_armory["revoke_faction_assets"](db,b['account_id'],"police")
     db.commit()
+    faction_armor_count=db.execute(text("SELECT COUNT(*) FROM v24_armor_state WHERE account_id=:a AND source_kind='faction'"), {"a":b['account_id']}).scalar_one()
+    assert faction_armor_count==0
     faction_loadout_count=db.execute(text("SELECT COUNT(*) FROM v24_faction_loadouts WHERE account_id=:a AND faction_id='police'"), {"a":b['account_id']}).scalar_one()
     assert faction_loadout_count==0
     personal=db.execute(text("SELECT weapon_id,ammo,reserve_ammo FROM v24_loadouts WHERE account_id=:a"), {"a":b['account_id']}).mappings().one()
