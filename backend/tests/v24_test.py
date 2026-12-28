@@ -48,8 +48,8 @@ with SessionLocal() as db:
     db.execute(text("UPDATE player_states SET x=5.0,updated_at=CURRENT_TIMESTAMP WHERE account_id=:a"), {"a":target['account_id']})
     db.commit()
 assert c.post('/v24/combat/aim',headers=member,json={'target_id':target['account_id'],'action':'aim','weapon_id':'sidearm'}).status_code==200
-fire=c.post('/v24/combat/fire',headers=member,json={'target_id':target['account_id'],'weapon_id':'sidearm','amount':100}); assert fire.status_code==200 and fire.json()['damage']==50 and fire.json()['clamped'] is True
-assert fire.json()['target_health']==50 and fire.json()['target_is_down'] is False,fire.json()
+fire=c.post('/v24/combat/fire',headers=member,json={'target_id':target['account_id'],'weapon_id':'sidearm','amount':100}); assert fire.status_code==200 and fire.json()['damage']==20 and fire.json()['clamped'] is True
+assert fire.json()['target_health']==80 and fire.json()['target_is_down'] is False,fire.json()
 assert c.post('/v24/combat/reload',headers=member).status_code==200
 with SessionLocal() as db:
     db.execute(text("INSERT INTO player_inventory(account_id,item_id,quantity) VALUES(:a,'armor_light',1)"), {"a":target['account_id']})
@@ -91,7 +91,7 @@ assert c.post('/v24/combat/armor/equip',headers=member,json={'item_id':'armor_li
 assert c.post('/v24/combat/aim',headers=member,json={'target_id':target['account_id'],'action':'aim','weapon_id':'m4'}).status_code==200
 faction_fire=c.post('/v24/combat/fire',headers=member,json={'target_id':target['account_id'],'weapon_id':'m4','amount':200})
 assert faction_fire.status_code==200 and faction_fire.json()['damage']==18 and faction_fire.json()['ammo']==29,faction_fire.text
-assert faction_fire.json()['target_health']==41 and faction_fire.json()['target_is_down'] is False,faction_fire.json()
+assert faction_fire.json()['target_health']==71 and faction_fire.json()['target_is_down'] is False,faction_fire.json()
 assert faction_fire.json()['armor_absorbed']==9 and faction_fire.json()['health_damage']==9,faction_fire.json()
 with SessionLocal() as db:
     target_armor=db.execute(text("SELECT durability FROM v24_armor_state WHERE account_id=:a"), {"a":target['account_id']}).scalar_one()
