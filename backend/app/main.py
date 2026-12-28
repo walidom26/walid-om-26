@@ -7065,7 +7065,7 @@ class RpMedicalCareIn(BaseModel):
 
 @app.post("/rp/emergency/incidents/{incident_id}/treat")
 def rp_treat_emergency_patient(incident_id: int, data: RpMedicalCareIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
-    row = db.get(RpEmergencyIncident, incident_id)
+    row = db.scalar(select(RpEmergencyIncident).where(RpEmergencyIncident.id == incident_id).with_for_update())
     if not row:
         raise HTTPException(404, "Emergency incident not found")
     _rp_require_incident_server(row, account, db)
@@ -7088,7 +7088,7 @@ def rp_treat_emergency_patient(incident_id: int, data: RpMedicalCareIn, account:
             raise HTTPException(403, "Advanced resuscitation requires EMS rank 4 or higher")
         if _rp_incident_distance(db, row, account.id) > 20.0:
             raise HTTPException(409, "Medic must be within 20 metres of the patient")
-    patient = db.get(MedicalState, row.caller_id)
+    patient = db.scalar(select(MedicalState).where(MedicalState.account_id == row.caller_id).with_for_update())
     if not patient:
         raise HTTPException(409, "Patient medical state is not initialized; treatment cannot create a healthy patient")
     before = int(patient.health)
