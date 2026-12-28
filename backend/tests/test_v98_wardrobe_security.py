@@ -139,10 +139,13 @@ def test_new_player_receives_only_one_starter_outfit_and_gold_tiers_are_not_free
     wardrobe = client.get("/character/wardrobe", headers=headers)
     assert wardrobe.status_code == 200, wardrobe.text
     starter_ids = {item["item_id"] for item in wardrobe.json()["items"] if item["source"] == "starter"}
-    assert starter_ids == {"shirt", "denim", "sneakers", "average"}
+    assert starter_ids == {"shirt", "denim", "sneakers", "average", "adult"}
     catalog = {item["id"]: item for item in wardrobe.json()["catalog"]}
     assert catalog["shirt"]["price"] == catalog["denim"]["price"] == catalog["sneakers"]["price"] == catalog["average"]["price"] == 0
     assert catalog["average"]["slot"] == "body_type"
+    assert catalog["adult"]["slot"] == "age_group" and catalog["adult"]["price"] == 0
+    assert catalog["young"]["currency"] == "USD" and catalog["young"]["price"] > 0
+    assert catalog["senior"]["currency"] == "GOLD" and catalog["senior"]["rarity"] == "elite"
     assert catalog["slim"]["currency"] == "USD" and catalog["slim"]["price"] > 0
     assert catalog["athletic"]["currency"] == "GOLD" and catalog["athletic"]["rarity"] == "legendary"
     assert catalog["hoodie"]["price"] > 0 and catalog["hoodie"]["currency"] == "USD"
@@ -161,6 +164,18 @@ def test_new_player_receives_only_one_starter_outfit_and_gold_tiers_are_not_free
         "outfit": {"body_type": "slim"},
     }, headers=headers)
     assert equipped_character_style.status_code == 200, equipped_character_style.text
+    locked_age_style = client.put("/character/appearance", json={
+        "gender": "male", "skin_tone": "medium", "hair_style": "short", "hair_color": "black",
+        "outfit": {"age_group": "young"},
+    }, headers=headers)
+    assert locked_age_style.status_code == 403
+    age_purchase = client.post("/character/wardrobe/buy", json={"item_id": "young"}, headers=headers)
+    assert age_purchase.status_code == 200, age_purchase.text
+    age_equipped = client.put("/character/appearance", json={
+        "gender": "male", "skin_tone": "medium", "hair_style": "short", "hair_color": "black",
+        "outfit": {"age_group": "young"},
+    }, headers=headers)
+    assert age_equipped.status_code == 200, age_equipped.text
 
 
 def test_gold_wardrobe_purchase_is_atomic_and_premium_only():
@@ -184,6 +199,10 @@ def test_gold_wardrobe_purchase_is_atomic_and_premium_only():
         "outfit": {"body_type": "athletic"},
     }, headers=headers)
     assert equipped.status_code == 200, equipped.text
+    senior_purchase = client.post("/character/wardrobe/buy-gold", json={"item_id": "senior"}, headers=headers)
+    assert senior_purchase.status_code == 200, senior_purchase.text
+    assert senior_purchase.json()["rarity"] == "elite"
+    assert senior_purchase.json()["gold"] == 3
     duplicate = client.post("/character/wardrobe/buy-gold", json={"item_id": "urban_jacket_04"}, headers=headers)
     assert duplicate.status_code == 409, duplicate.text
     cash_route = client.post("/character/wardrobe/buy", json={"item_id": "urban_jacket_04"}, headers=headers)
