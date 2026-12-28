@@ -94,3 +94,13 @@ def test_insurance_actions_are_serialized_idempotent_and_revoke_delegated_leases
     assert vehicle_lock < lease_lock < claim_mutation
     assert "status='revoked'" in source
     assert "status='active_driving'" in source
+
+
+def test_vehicle_upgrades_are_idempotent_and_client_reuses_request_ids():
+    source = source_for("upgrade_owned_vehicle")
+    assert "Depends(serialized_write_db_dep)" in source
+    assert 'begin_vehicle_action_request(db, vehicle_id, account.id, data.request_id, "upgrade"' in source
+    assert source.count("finish_vehicle_action_request(") == 1
+    assert source.index("finish_vehicle_action_request(") < source.index("db.commit()")
+    client = (ROOT / "scripts" / "systems" / "api_client.gd").read_text(encoding="utf-8")
+    assert 'return _send_vehicle_action_request("vehicle_upgrade", "/vehicles/%d/upgrade" % vehicle_id, {"upgrade":upgrade})' in client
