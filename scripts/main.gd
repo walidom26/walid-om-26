@@ -4808,7 +4808,7 @@ func _showroom_model_price(model_id: String) -> int:
 
 func _build_dealership_interior(offset: Vector3, role: String) -> void:
     var model_ids := _showroom_models_for_role(role)
-    INTERACTION_ZONE_CATALOG.make_custom_zone(interior_root, "DealershipInteraction_" + role.replace(" ", "_"), "معرض السيارات • عرض وشراء", "vehicle_market", Color("#FFD600"), "", 1, "", offset + Vector3(0, 0.08, 8.0), {"faction":"commerce","dealership":role}, "$")
+    INTERACTION_ZONE_CATALOG.make_custom_zone(interior_root, "DealershipInteraction_" + role.replace(" ", "_"), "معرض السيارات • عرض وشراء", "vehicle_market", Color("#FFD600"), "", 1, "", offset + Vector3(0, 0.08, 8.0), {"faction":"commerce","dealership":role}, "WC$ / 🪙")
     _interior_box("ShowroomFloor", offset + Vector3(0,-0.12,0), Vector3(34,0.24,26), Color(0.20,0.22,0.24))
     _interior_box("ShowroomBackWall", offset + Vector3(0,3.4,-13), Vector3(34,6.8,0.25), Color(0.10,0.14,0.18))
     _interior_box("ShowroomLeftWall", offset + Vector3(-17,3.4,0), Vector3(0.25,6.8,26), Color(0.22,0.25,0.27))
@@ -4822,6 +4822,14 @@ func _build_dealership_interior(offset: Vector3, role: String) -> void:
     title.font_size = 42
     title.modulate = Color(0.96,0.82,0.53)
     interior_root.add_child(title)
+    if model_ids.is_empty():
+        var inventory_notice := Label3D.new()
+        inventory_notice.text = "النخبة الملكية\nسيتم فتح المخزون عند اعتماد أصول مركبات حقيقية"
+        inventory_notice.position = offset + Vector3(0,2.0,0)
+        inventory_notice.font_size = 30
+        inventory_notice.modulate = Color(0.96,0.82,0.53)
+        inventory_notice.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+        interior_root.add_child(inventory_notice)
     for index in range(model_ids.size()):
         var model_id := model_ids[index]
         var row := index / 3
@@ -4881,6 +4889,11 @@ func _build_showroom_purchase_panel(role: String, model_ids: Array[String]) -> v
     var vehicle_list := VBoxContainer.new()
     vehicle_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     scroll.add_child(vehicle_list)
+    if model_ids.is_empty():
+        var empty_notice := Label.new()
+        empty_notice.text = "لا توجد مركبات نخبة ملكية معروضة حالياً. ستضاف بعد اعتماد أصولها ثلاثية الأبعاد."
+        empty_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+        vehicle_list.add_child(empty_notice)
     for model_id in model_ids:
         var purchase := Button.new()
         var cash_price := _showroom_model_price(model_id)
