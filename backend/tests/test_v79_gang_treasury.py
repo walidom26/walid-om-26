@@ -94,6 +94,9 @@ def test_member_can_request_but_only_other_leadership_can_pay_once():
 
 def test_pending_treasury_request_survives_leadership_transfer():
     gang_id, old_leader_id, old_leader, new_leader_id, new_leader = setup_gang()
+    with SessionLocal() as db:
+        starting_cash = db.execute(text("SELECT cash FROM profiles WHERE account_id=:a"),
+            {"a": old_leader_id}).scalar_one()
     request = client.post("/v79/gangs/treasury/requests", headers=old_leader,
         json={"amount": 40000, "reason": "شراء معدات اتصال للفريق"})
     assert request.status_code == 200, request.text
@@ -122,7 +125,7 @@ def test_pending_treasury_request_survives_leadership_transfer():
         treasury = db.execute(text("SELECT cash FROM v73_gang_economy WHERE gang_id=:g"),
             {"g": gang_id}).scalar_one()
     assert owner == new_leader_id
-    assert former_leader_cash == 40000
+    assert former_leader_cash == starting_cash + 40000
     assert treasury == 210000
 
 
