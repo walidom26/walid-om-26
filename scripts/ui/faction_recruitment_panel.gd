@@ -372,7 +372,7 @@ func _toggle_armory() -> void:
         ApiClient.fetch_faction_armory()
 
 func _collect_all_armory() -> void:
-    if _armory_collect_all_pending or not bool(_armory_membership.get("on_duty", false)):
+    if _armory_collect_all_pending or _armory_collect_pending.size() > 0 or not bool(_armory_membership.get("on_duty", false)):
         return
     _armory_collect_all_pending = true
     _render_armory_countdowns()
@@ -557,7 +557,7 @@ func _render_armory_countdowns() -> void:
 
 func _style_armory_claim(button: Button, ready: bool) -> void:
     if is_instance_valid(armory_collect_all_button):
-        armory_collect_all_button.disabled = _armory_collect_all_pending or not bool(_armory_membership.get("on_duty", false))
+        armory_collect_all_button.disabled = _armory_collect_all_pending or _armory_collect_pending.size() > 0 or not bool(_armory_membership.get("on_duty", false))
         armory_collect_all_button.text = "جارٍ جمع العتاد..." if _armory_collect_all_pending else "جمع كل العتاد الجاهز"
     var green := Color("#159447") if ready else Color("#4A5360")
     button.add_theme_color_override("font_color", Color.WHITE)
