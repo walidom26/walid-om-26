@@ -89,6 +89,12 @@ def register_v86_phone_calls(app, engine, current_account, db_dep,
         expire_pending(db, account.id, now)
         if int(data.recipient_account_id) == int(account.id):
             raise HTTPException(400, "You cannot call your own account")
+        low_id, high_id = sorted((int(account.id), int(data.recipient_account_id)))
+        if db.get_bind().dialect.name == "postgresql":
+            db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
+                       {"key": f"wise_city_phone_call:{account.server_id}:{low_id}:{high_id}"})
+            db.execute(text("SELECT id FROM accounts WHERE id IN (:a,:b) ORDER BY id FOR UPDATE"),
+                       {"a": low_id, "b": high_id}).all()
         peer = db.execute(text("SELECT id,server_id FROM accounts WHERE id=:id"),
                           {"id": data.recipient_account_id}).mappings().first()
         if not peer or str(peer["server_id"]) != str(account.server_id):
