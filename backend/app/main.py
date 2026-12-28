@@ -7081,12 +7081,9 @@ def respawn_from_hospital(account: Account = Depends(current_account), db: Sessi
     # The client cannot choose a spawn location or health value.
     profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
     faction = str(profile.faction if profile else "Civilian").strip().lower()
-    faction_clinics = {
-        "police": (0.0, -150.0, 0.0),
-        "army": (0.0, -150.0, 0.0),
-        "republican_guard": (0.0, -150.0, 0.0),
-    }
-    spawn = faction_clinics.get(faction, (0.0, -150.0, 0.0))
+    # Faction clinic coordinates are not guessed. Until each built HQ exposes
+    # its authoritative clinic transform, use the verified public hospital.
+    spawn = (0.0, -150.0, 0.0)
     player_state = db.scalar(select(PlayerState).where(PlayerState.account_id == account.id).with_for_update())
     if not player_state:
         player_state = PlayerState(account_id=account.id)
@@ -7102,7 +7099,7 @@ def respawn_from_hospital(account: Account = Depends(current_account), db: Sessi
     db.commit()
     return {"success": True, "health": 1, "is_down": False,
             "spawn": {"x": spawn[0], "y": spawn[1], "z": spawn[2]},
-            "faction_clinic": faction in faction_clinics}
+            "spawn_type": "hospital", "faction": faction}
 
 
 class RpMedicalCareIn(BaseModel):
