@@ -358,8 +358,8 @@ def test_leader_can_transfer_leadership_atomically_and_become_deputy():
         leader_id: "deputy", member_id: "leader"}
     assert set(actions) == {"leadership_transferred", "former_leader_demoted"}
 
-    # The new leader can use leader-only governance; the former leader remains
-    # a deputy and is blocked from appointing another deputy.
+    # The former leader is now a deputy and cannot manage ordinary members
+    # or appoint another deputy. The new leader retains full governance rights.
     third_id, _ = register("v80-transfer-third@test.invalid", "V80 Transfer Third")
     with SessionLocal() as db:
         db.execute(text("""INSERT INTO v24_gang_members
@@ -367,9 +367,12 @@ def test_leader_can_transfer_leadership_atomically_and_become_deputy():
             VALUES(:gang,:target,'member',0,1)"""),
             {"gang": gang_id, "target": third_id})
         db.commit()
-    appoint = client.post("/v80/gangs/members/rank", headers=member_headers,
+    former_leader_attempt = client.post("/v80/gangs/members/rank", headers=leader_headers,
         json={"account_id": third_id, "rank": "deputy"})
-    assert appoint.status_code == 403
+    assert former_leader_attempt.status_code == 403
+    new_leader_appointment = client.post("/v80/gangs/members/rank", headers=member_headers,
+        json={"account_id": third_id, "rank": "deputy"})
+    assert new_leader_appointment.status_code == 200, new_leader_appointment.text
     warning = client.post("/v80/gangs/members/warnings", headers=leader_headers,
         json={"account_id": third_id, "reason": "مخالفة تعليمات العمل الميداني"})
     assert warning.status_code == 200, warning.text
