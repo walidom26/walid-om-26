@@ -4756,79 +4756,6 @@ def vehicle_insurance(vehicle_id:int,data:VehicleInsuranceIn,account:Account=Dep
 def create_used_vehicle_listing(data:UsedVehicleListingIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     now=int(time.time())
     vehicle=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==data.vehicle_id).with_for_update())
-    if not vehicle or vehicle.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
-    if not vehicle.stored: raise HTTPException(409,"Store the vehicle before listing it")
-    impound=db.scalar(select(VehicleImpound).where(VehicleImpound.vehicle_id==vehicle.id,VehicleImpound.released==False))
-    auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(vehicle.id),AuctionListing.status=="open"))
-    offer=db.scalar(select(VehicleSaleOffer).where(VehicleSaleOffer.vehicle_id==vehicle.id,VehicleSaleOffer.status=="pending",VehicleSaleOffer.expires_at>now))
-    active=db.scalar(select(UsedVehicleListing).where(UsedVehicleListing.vehicle_id==vehicle.id,UsedVehicleListing.status=="open",UsedVehicleListing.expires_at>now))
-    if impound or auction or offer or active: raise HTTPException(409,"Vehicle is impounded or already listed, auctioned or offered")
-    listing=UsedVehicleListing(vehicle_id=vehicle.id,seller_id=account.id,price=data.price,expires_at=now+data.duration_hours*3600)
-    vehicle.stored=True; vehicle.locked=True; vehicle.lease_token=None; vehicle.lease_until=0
-    db.add(listing); db.commit(); db.refresh(listing)
-    return {"success":True,"listing_id":listing.id,"status":listing.status,"expires_at":listing.expires_at}
-
-@app.get("/vehicles/market-listings")
-def browse_used_vehicle_listings(model_id:Optional[str]=Query(default=None,min_length=2,max_length=48),min_price:Optional[int]=Query(default=None,ge=1),max_price:Optional[int]=Query(default=None,ge=1),limit:int=Query(default=50,ge=1,le=100),offset:int=Query(default=0,ge=0,le=10000),account:Account=Depends(current_account),db:Session=Depends(db_dep)):
-    if min_price is not None and max_price is not None and min_price>max_price: raise HTTPException(400,"Minimum price exceeds maximum price")
-    now=int(time.time())
-    query=select(UsedVehicleListing,OwnedVehicle,Profile,Account).join(OwnedVehicle,OwnedVehicle.id==UsedVehicleListing.vehicle_id).join(Profile,Profile.account_id==UsedVehicleListing.seller_id).join(Account,Account.id==UsedVehicleListing.seller_id).where(UsedVehicleListing.status=="open",UsedVehicleListing.expires_at>now,OwnedVehicle.stored==True,Account.server_id==account.server_id)
-    if model_id: query=query.where(OwnedVehicle.model_id==model_id)
-    if min_price is not None: query=query.where(UsedVehicleListing.price>=min_price)
-    if max_price is not None: query=query.where(UsedVehicleListing.price<=max_price)
-    rows=db.execute(query.order_by(UsedVehicleListing.created_at.desc(),UsedVehicleListing.id.desc()).offset(offset).limit(limit)).all()
-    return [{"id":listing.id,"vehicle_id":vehicle.id,"seller_name":seller.display_name,"model_id":vehicle.model_id,"display_name":vehicle.display_name,"color":vehicle.color,"health":vehicle.health,"fuel":vehicle.fuel,"odometer":vehicle.odometer,"price":listing.price,"expires_at":listing.expires_at,"created_at":int(listing.created_at.timestamp()) if listing.created_at else 0} for listing,vehicle,seller,_seller_account in rows]
-
-@app.post("/vehicles/market-listings/{listing_id}/buy")
-def buy_used_vehicle_listing(listing_id:int,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
-    now=int(time.time())
-    listing=db.scalar(select(UsedVehicleListing).where(UsedVehicleListing.id==listing_id).with_for_update())
-    if not listing or listing.status!="open" or listing.expires_at<=now: raise HTTPException(404,"Used vehicle listing is no longer available")
-    if listing.seller_id==account.id: raise HTTPException(400,"Cannot buy your own listing")
-    vehicle=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==listing.vehicle_id).with_for_update())
-    seller_account=db.get(Account,listing.seller_id)
-    if not seller_account or seller_account.server_id!=account.server_id: raise HTTPException(409,"Used-car listings are limited to the same server")
-    seller=db.scalar(select(Profile).where(Profile.account_id==listing.seller_id).with_for_update())
-    buyer=db.scalar(select(Profile).where(Profile.account_id==account.id).with_for_update())
-    if not vehicle or vehicle.owner_account_id!=listing.seller_id or not vehicle.stored: raise HTTPException(409,"Vehicle ownership or storage changed")
-    if not seller or not buyer or buyer.bank<listing.price: raise HTTPException(400,"Buyer has insufficient bank balance")
-    impound=db.scalar(select(VehicleImpound).where(VehicleImpound.vehicle_id==vehicle.id,VehicleImpound.released==False))
-    if impound: raise HTTPException(409,"Vehicle became impounded")
-    vehicle.owner_account_id=account.id; vehicle.stored=True; vehicle.locked=True; vehicle.lease_token=None; vehicle.lease_until=0
-    buyer.bank-=listing.price; seller.bank+=listing.price; listing.status="sold"
-    db.add(WalletTransaction(account_id=account.id,amount=-listing.price,kind="used_vehicle_market_buy",reason=f"Used vehicle listing #{listing.id}"))
-    db.add(WalletTransaction(account_id=listing.seller_id,amount=listing.price,kind="used_vehicle_market_sell",reason=f"Used vehicle listing #{listing.id}"))
-    db.commit()
-    return {"success":True,"listing_id":listing.id,"status":listing.status,"vehicle_id":vehicle.id,"owner_account_id":vehicle.owner_account_id,"price":listing.price}
-
-@app.post("/vehicles/market-listings/{listing_id}/cancel")
-def cancel_used_vehicle_listing(listing_id:int,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
-    listing=db.scalar(select(UsedVehicleListing).where(UsedVehicleListing.id==listing_id).with_for_update())
-    if not listing or listing.status!="open" or listing.seller_id!=account.id: raise HTTPException(404,"Active listing not found")
-    listing.status="cancelled"; db.commit()
-    return {"success":True,"listing_id":listing.id,"status":listing.status}
-
-@app.post("/vehicles/{vehicle_id}/sale-offers")
-def create_vehicle_sale_offer(vehicle_id:int,data:VehicleSaleOfferIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
-    row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
-    if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
-    buyer_account=db.get(Account,data.buyer_account_id)
-    if data.buyer_account_id==account.id or not buyer_account or buyer_account.server_id!=account.server_id: raise HTTPException(400,"Buyer must be a different account on the same server")
-    if not row.stored or row.lease_token or row.lease_until>int(time.time()):
-        raise HTTPException(409,"Store the vehicle and end every driving lease before sale")
-    impound=db.scalar(select(VehicleImpound).where(VehicleImpound.vehicle_id==row.id,VehicleImpound.released==False))
-    auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(row.id),AuctionListing.status=="open"))
-    pending=db.scalar(select(VehicleSaleOffer).where(VehicleSaleOffer.vehicle_id==row.id,VehicleSaleOffer.status=="pending",VehicleSaleOffer.expires_at>int(time.time())))
-    market_listing=db.scalar(select(UsedVehicleListing).where(UsedVehicleListing.vehicle_id==row.id,UsedVehicleListing.status=="open",UsedVehicleListing.expires_at>int(time.time())))
-    if impound or auction or pending or market_listing: raise HTTPException(409,"Vehicle is impounded, auction-listed, publicly listed or already has a pending offer")
-    offer=VehicleSaleOffer(vehicle_id=row.id,seller_id=account.id,buyer_id=data.buyer_account_id,price=data.price,expires_at=int(time.time())+86400)
-    db.add(offer); db.commit(); db.refresh(offer)
-    return {"success":True,"offer_id":offer.id,"seller_confirmed":False,"buyer_confirmed":False,"expires_at":offer.expires_at}
-
-@app.post("/vehicles/market-listings")
-def create_used_vehicle_listing(data:UsedVehicleListingIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
-    now=int(time.time())
-    vehicle=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==data.vehicle_id).with_for_update())
     if not vehicle or vehicle.owner_account_id!=account.id:
         raise HTTPException(404,"Owned vehicle not found")
     if not vehicle.stored or vehicle.lease_token or vehicle.lease_until>now:
@@ -4842,64 +4769,66 @@ def create_used_vehicle_listing(data:UsedVehicleListingIn,account:Account=Depend
     if active:
         if active.seller_id==account.id and active.price==data.price:
             db.commit()
-            return {"success":True,"listing_id":active.id,"expires_at":active.expires_at,"duplicate":True}
+            return {"success":True,"listing_id":active.id,"status":"open","expires_at":active.expires_at,"duplicate":True}
         raise HTTPException(409,"Vehicle already has an active public listing")
     listing=UsedVehicleListing(vehicle_id=vehicle.id,seller_id=account.id,price=data.price,
         status="open",expires_at=now+data.duration_hours*3600)
     db.add(listing)
     db.commit()
     db.refresh(listing)
-    return {"success":True,"listing_id":listing.id,"expires_at":listing.expires_at,"duplicate":False}
-
+    return {"success":True,"listing_id":listing.id,"status":listing.status,"expires_at":listing.expires_at,"duplicate":False}
 
 @app.get("/vehicles/market-listings")
-def list_used_vehicle_market(model_id:str="",min_price:int=Query(default=0,ge=0),
-    max_price:int=Query(default=0,ge=0),limit:int=Query(default=50,ge=1,le=100),
-    offset:int=Query(default=0,ge=0,le=10000),account:Account=Depends(current_account),
-    db:Session=Depends(db_dep)):
+def browse_used_vehicle_listings(model_id:Optional[str]=Query(default=None,min_length=2,max_length=48),
+    min_price:Optional[int]=Query(default=None,ge=1),max_price:Optional[int]=Query(default=None,ge=1),
+    limit:int=Query(default=50,ge=1,le=100),offset:int=Query(default=0,ge=0,le=10000),
+    account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+    if min_price is not None and max_price is not None and min_price>max_price:
+        raise HTTPException(400,"Minimum price exceeds maximum price")
     now=int(time.time())
-    query=(select(UsedVehicleListing,OwnedVehicle,Profile)
+    query=(select(UsedVehicleListing,OwnedVehicle,Profile,Account)
         .join(OwnedVehicle,OwnedVehicle.id==UsedVehicleListing.vehicle_id)
-        .join(Account,Account.id==UsedVehicleListing.seller_id)
         .join(Profile,Profile.account_id==UsedVehicleListing.seller_id)
+        .join(Account,Account.id==UsedVehicleListing.seller_id)
         .where(UsedVehicleListing.status=="open",UsedVehicleListing.expires_at>now,
-            Account.server_id==account.server_id,OwnedVehicle.owner_account_id==UsedVehicleListing.seller_id,
-            OwnedVehicle.stored==True,
+            OwnedVehicle.owner_account_id==UsedVehicleListing.seller_id,OwnedVehicle.stored==True,
+            OwnedVehicle.lease_token.is_(None),OwnedVehicle.lease_until<=now,
+            Account.server_id==account.server_id,
             ~select(VehicleImpound.id).where(VehicleImpound.vehicle_id==OwnedVehicle.id,
                 VehicleImpound.released==False).exists()))
-    if model_id.strip():
-        query=query.where(OwnedVehicle.model_id==model_id.strip()[:48])
-    if min_price>0:
+    if model_id:
+        query=query.where(OwnedVehicle.model_id==model_id)
+    if min_price is not None:
         query=query.where(UsedVehicleListing.price>=min_price)
-    if max_price>0:
+    if max_price is not None:
         query=query.where(UsedVehicleListing.price<=max_price)
     rows=db.execute(query.order_by(UsedVehicleListing.created_at.desc(),UsedVehicleListing.id.desc())
         .offset(offset).limit(limit)).all()
-    return [{"id":listing.id,"vehicle_id":vehicle.id,"model_id":vehicle.model_id,
-        "display_name":vehicle.display_name,"color":vehicle.color,"health":vehicle.health,
-        "fuel":round(vehicle.fuel,2),"odometer":round(vehicle.odometer,2),
+    return [{"id":listing.id,"vehicle_id":vehicle.id,"seller_name":profile.display_name,
+        "model_id":vehicle.model_id,"display_name":vehicle.display_name,"color":vehicle.color,
+        "health":vehicle.health,"fuel":round(vehicle.fuel,2),"odometer":round(vehicle.odometer,2),
         "engine_level":vehicle.engine_level,"brakes_level":vehicle.brakes_level,
         "suspension_level":vehicle.suspension_level,"performance_level":vehicle.performance_level,
-        "price":listing.price,"seller_name":profile.display_name,"expires_at":listing.expires_at}
-        for listing,vehicle,profile in rows]
-
+        "price":listing.price,"expires_at":listing.expires_at,
+        "created_at":int(listing.created_at.timestamp()) if listing.created_at else 0}
+        for listing,vehicle,profile,_seller_account in rows]
 
 @app.post("/vehicles/market-listings/{listing_id}/buy")
-def buy_used_vehicle_listing(listing_id:int,account:Account=Depends(current_account),
-    db:Session=Depends(serialized_write_db_dep)):
+def buy_used_vehicle_listing(listing_id:int,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     listing=db.scalar(select(UsedVehicleListing).where(UsedVehicleListing.id==listing_id).with_for_update())
     if not listing:
         raise HTTPException(404,"Used vehicle listing not found")
     if listing.status=="sold" and listing.buyer_id==account.id:
-        return {"success":True,"status":"sold","vehicle_id":listing.vehicle_id,"duplicate":True}
+        return {"success":True,"status":"sold","listing_id":listing.id,
+            "vehicle_id":listing.vehicle_id,"owner_account_id":account.id,"duplicate":True}
     now=int(time.time())
     if listing.status!="open" or listing.expires_at<=now:
         if listing.status=="open" and listing.expires_at<=now:
             listing.status="expired"
             db.commit()
-        raise HTTPException(404,"Used vehicle listing is closed or expired")
+        raise HTTPException(404,"Used vehicle listing is no longer available")
     if listing.seller_id==account.id:
-        raise HTTPException(400,"Cannot buy your own vehicle listing")
+        raise HTTPException(400,"Cannot buy your own listing")
     seller_account=db.get(Account,listing.seller_id)
     if not seller_account or seller_account.server_id!=account.server_id:
         raise HTTPException(404,"Used-car listings are limited to the same server")
@@ -4934,20 +4863,38 @@ def buy_used_vehicle_listing(listing_id:int,account:Account=Depends(current_acco
     db.add(WalletTransaction(account_id=listing.seller_id,amount=listing.price,
         kind="used_vehicle_sell",reason=f"Used vehicle listing #{listing.id}"))
     db.commit()
-    return {"success":True,"status":"sold","vehicle_id":vehicle.id,"price":listing.price,
-        "owner_account_id":account.id,"duplicate":False}
-
+    return {"success":True,"status":"sold","listing_id":listing.id,"vehicle_id":vehicle.id,
+        "owner_account_id":account.id,"price":listing.price,"duplicate":False}
 
 @app.post("/vehicles/market-listings/{listing_id}/cancel")
-def cancel_used_vehicle_listing(listing_id:int,account:Account=Depends(current_account),
-    db:Session=Depends(serialized_write_db_dep)):
+def cancel_used_vehicle_listing(listing_id:int,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     listing=db.scalar(select(UsedVehicleListing).where(UsedVehicleListing.id==listing_id).with_for_update())
-    if not listing or listing.seller_id!=account.id or listing.status!="open":
-        raise HTTPException(404,"Your open used vehicle listing was not found")
+    if not listing:
+        raise HTTPException(404,"Used vehicle listing not found")
+    if listing.status=="cancelled" and listing.seller_id==account.id:
+        return {"success":True,"listing_id":listing.id,"status":"cancelled","duplicate":True}
+    if listing.status!="open" or listing.seller_id!=account.id:
+        raise HTTPException(404,"Active listing not found")
     listing.status="cancelled"
     db.commit()
-    return {"success":True,"status":"cancelled"}
+    return {"success":True,"listing_id":listing.id,"status":"cancelled","duplicate":False}
 
+@app.post("/vehicles/{vehicle_id}/sale-offers")
+def create_vehicle_sale_offer(vehicle_id:int,data:VehicleSaleOfferIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
+    row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
+    if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
+    buyer_account=db.get(Account,data.buyer_account_id)
+    if data.buyer_account_id==account.id or not buyer_account or buyer_account.server_id!=account.server_id: raise HTTPException(400,"Buyer must be a different account on the same server")
+    if not row.stored or row.lease_token or row.lease_until>int(time.time()):
+        raise HTTPException(409,"Store the vehicle and end every driving lease before sale")
+    impound=db.scalar(select(VehicleImpound).where(VehicleImpound.vehicle_id==row.id,VehicleImpound.released==False))
+    auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(row.id),AuctionListing.status=="open"))
+    pending=db.scalar(select(VehicleSaleOffer).where(VehicleSaleOffer.vehicle_id==row.id,VehicleSaleOffer.status=="pending",VehicleSaleOffer.expires_at>int(time.time())))
+    market_listing=db.scalar(select(UsedVehicleListing).where(UsedVehicleListing.vehicle_id==row.id,UsedVehicleListing.status=="open",UsedVehicleListing.expires_at>int(time.time())))
+    if impound or auction or pending or market_listing: raise HTTPException(409,"Vehicle is impounded, auction-listed, publicly listed or already has a pending offer")
+    offer=VehicleSaleOffer(vehicle_id=row.id,seller_id=account.id,buyer_id=data.buyer_account_id,price=data.price,expires_at=int(time.time())+86400)
+    db.add(offer); db.commit(); db.refresh(offer)
+    return {"success":True,"offer_id":offer.id,"seller_confirmed":False,"buyer_confirmed":False,"expires_at":offer.expires_at}
 
 @app.get("/vehicles/sale-offers")
 def my_vehicle_sale_offers(account:Account=Depends(current_account),db:Session=Depends(db_dep)):
