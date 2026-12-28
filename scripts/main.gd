@@ -5056,11 +5056,14 @@ func _interact_hospital() -> void:
     match str(hospital_points[nearest_hospital_point].action):
         "exit", "garage_exit": _exit_interior()
         "ambulance_bay": _set_status("مرآب الإسعاف: منطقة تحميل ونزول سيارات الطوارئ. استخدم مدخل المركبات المخصص.")
-        "medical_store": _issue_hospital_medical_supply()
+        "medical_store", "pharmacy":
+            if is_instance_valid(faction_recruitment_panel):
+                faction_recruitment_panel.call("open_world_medical_stockroom")
+            else:
+                _set_status("واجهة المستودع الطبي غير جاهزة حالياً.")
         "reception": ems_hospital.call("_toggle")
         "triage", "exam", "ward": ems_hospital.call("_examine")
         "surgery": ems_hospital.call("_treat_hospital")
-        "pharmacy": _set_status("الصيدلية: صرف المستلزمات الطبية عبر سجل الحالة.")
         "elevator": _use_hospital_elevator()
         "admin": _set_status("إدارة المستشفى: سجلات المناوبات والموظفين متاحة من لوحة هيئة الإسعاف.")
 
