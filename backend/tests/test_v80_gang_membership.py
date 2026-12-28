@@ -563,3 +563,23 @@ def test_warning_history_uses_stable_order_and_returns_every_page_without_gaps()
     assert len(set(first_ids).intersection(second_ids)) == 0
     assert first.json()["warnings"][0]["created_at"] > first.json()["warnings"][-1]["created_at"]
     assert second.json()["warnings"][0]["created_at"] > second.json()["warnings"][-1]["created_at"]
+
+
+def test_postgresql_membership_admin_locks_authority_before_rank_checks():
+    source = (Path(__file__).resolve().parents[1] / "app/v80_gang_membership.py").read_text(encoding="utf-8")
+    assert 'lock_clause = " FOR UPDATE OF m,g" if lock and db.get_bind().dialect.name == "postgresql" else ""' in source
+    for endpoint in ["v80_invite", "v80_change_rank", "v80_remove_member",
+                     "v80_transfer_leadership", "v80_leave_gang",
+                     "v80_issue_warning", "v80_clear_warning"]:
+        start = source.index("def " + endpoint + "(")
+        end = source.find("\n    @app.", start + 10)
+        if end < 0:
+            end = len(source)
+        assert "actor_gang(db, account.id, lock=True)" in source[start:end], endpoint
+    # Read-only roster/history endpoints must not request write locks.
+    for endpoint in ["v80_members", "v80_invites", "v80_warning_history"]:
+        start = source.index("def " + endpoint + "(")
+        end = source.find("\n    @app.", start + 10)
+        if end < 0:
+            end = len(source)
+        assert "actor_gang(db, account.id)" in source[start:end], endpoint
