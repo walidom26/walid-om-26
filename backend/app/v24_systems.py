@@ -90,6 +90,11 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
         "nonlethal": 18.0, "pistol_heavy": 35.0, "pistol_compact": 30.0,
         "pistol_tactical": 38.0, "pistol_elite": 40.0, "uzi": 32.0,
     }
+    PERSONAL_WEAPON_DAMAGE = {
+        "sidearm": 20, "smg": 12, "nonlethal": 5,
+        "pistol_heavy": 28, "pistol_compact": 16, "pistol_tactical": 22,
+        "pistol_elite": 24, "uzi": 10,
+    }
     COMBAT_FIRE_INTERVAL = {
         "taser": 0.85, "pistol_standard": 0.32, "sidearm": 0.32,
         "pistol_heavy": 0.36, "pistol_compact": 0.28, "pistol_tactical": 0.30,
@@ -433,11 +438,17 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
             ammo_left = int(l["ammo"]) - 1
             clamped = data.amount != amount
         else:
+            amount = PERSONAL_WEAPON_DAMAGE.get(data.weapon_id)
+            if amount is None:
+                raise HTTPException(400, "Unknown or unsupported personal weapon")
             l=one(db,"SELECT * FROM v24_loadouts WHERE account_id=:a",a=account.id)
             if not l or l["weapon_id"]!=data.weapon_id or l["ammo"]<1:
                 raise HTTPException(409,"No authorized ammo or loadout")
-            amount=min(data.amount,50)
-            db.execute(text("UPDATE v24_loadouts SET ammo=ammo-1,updated_at=:t WHERE account_id=:a"), {'t': now(), 'a': account.id})
+            changed = db.execute(text("UPDATE v24_loadouts SET ammo=ammo-1,updated_at=:t WHERE account_id=:a AND weapon_id=:w AND ammo>0"),
+                                 {"t":now(),"a":account.id,"w":data.weapon_id})
+            if changed.rowcount != 1:
+                db.rollback()
+                raise HTTPException(409, "Magazine is empty; reload your weapon")
             ammo_left = int(l["ammo"]) - 1
             clamped = amount != data.amount
         target_state = apply_combat_damage(db, account, data.target_id, amount)
@@ -477,7 +488,7 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
             return {"ammo":int(l["ammo"])+moved,"reserve_ammo":remaining,"loaded":moved}
         l=one(db,"SELECT * FROM v24_loadouts WHERE account_id=:a",a=account.id)
         if not l: raise HTTPException(404,"Loadout not found")
-        cap=30 if l["weapon_id"]=="smg" else 12
+        cap=30 if l["weapon_id"] in ("smg", "uzi") else 12
         need=max(0,cap-l["ammo"])
         moved=min(need,l["reserve_ammo"])
         db.execute(text("UPDATE v24_loadouts SET ammo=ammo+:m,reserve_ammo=reserve_ammo-:m,updated_at=:t WHERE account_id=:a"), {'m': moved, 't': now(), 'a': account.id})
