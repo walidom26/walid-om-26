@@ -619,3 +619,36 @@ def test_owner_can_service_vehicle_after_delegated_driver_returns_it():
     assert repaired.json()["cost"] == 400 and repaired.json()["health"] == 1000
     with SessionLocal() as db:
         assert db.get(OwnedVehicle, vehicle_id).owner_account_id == owner_id
+
+
+def test_owner_insurance_claim_revokes_active_delegated_driver_once():
+    _,owner,_,driver,vehicle_id,booking_id=setup()
+    spawned=client.post(f"/vehicles/{vehicle_id}/spawn",headers=driver,json={})
+    assert spawned.status_code==200,spawned.text
+    with SessionLocal() as db:
+        vehicle=db.get(OwnedVehicle,vehicle_id)
+        vehicle.health=500
+        vehicle.insurance_until=int(time.time())+7*86400
+        profile=db.get(Profile,vehicle.owner_account_id)
+        profile.bank=10000
+        db.commit()
+    payload={"action":"claim","request_id":"c"*32}
+    first=client.post(f"/vehicles/{vehicle_id}/insurance",headers=owner,json=payload)
+    assert first.status_code==200,first.text
+    assert first.json()["health"]==1000 and first.json()["stored"] is True
+    retry=client.post(f"/vehicles/{vehicle_id}/insurance",headers=owner,json=payload)
+    assert retry.status_code==200 and retry.json()["duplicate"] is True
+    with SessionLocal() as db:
+        vehicle=db.get(OwnedVehicle,vehicle_id)
+        lease=db.execute(text("SELECT status FROM v83_gang_driver_leases WHERE booking_id=:booking"),
+            {"booking":booking_id}).scalar_one()
+        booking=db.execute(text("SELECT status FROM v82_gang_fleet_bookings WHERE id=:booking"),
+            {"booking":booking_id}).scalar_one()
+        claims=db.execute(text("""SELECT COUNT(*) FROM wallet_transactions
+            WHERE account_id=:owner AND kind='vehicle_claim'"""),
+            {"owner":vehicle.owner_account_id}).scalar_one()
+        profile=db.get(Profile,vehicle.owner_account_id)
+        assert vehicle.stored is True and vehicle.locked is True
+        assert vehicle.lease_token is None and vehicle.lease_until==0
+        assert lease=="revoked" and booking=="revoked"
+        assert int(claims)==1 and int(profile.bank)==9500
