@@ -251,7 +251,32 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
     def reload(account=Depends(current_account),db=Depends(db_dep)):
         l=one(db,"SELECT * FROM v24_loadouts WHERE account_id=:a",a=account.id)
         if not l: raise HTTPException(404,"Loadout not found")
-        cap=30 if l["weapon_id"]=="smg" else 12; need=max(0,cap-l["ammo"]); moved=min(need,l["reserve_ammo"]); db.execute(text("UPDATE v24_loadouts SET ammo=ammo+:m,reserve_ammo=reserve_ammo-:m,updated_at=:t WHERE account_id=:a"), {'m': moved, 't': now(), 'a': account.id}); audit(db,account.id,"combat.reload"); db.commit(); return {"ammo":l["ammo"]+moved,"reserve_ammo":l["reserve_ammo"]-moved}
+        if l["weapon_id"] in FACTION_WEAPON_AMMO:
+            faction_id = faction_weapon_access(db, account.id, l["weapon_id"])
+            ammo_item, cap, _damage = FACTION_WEAPON_AMMO[l["weapon_id"]]
+            pool = one(db, """SELECT id,quantity FROM faction_armory_assets
+                WHERE account_id=:a AND faction_id=:f AND item_id=:i AND asset_kind='ammunition'""",
+                a=account.id, f=faction_id, i=ammo_item)
+            available = int(pool["quantity"]) if pool else 0
+            moved = min(max(0, cap-int(l["ammo"])), available)
+            if moved:
+                changed = db.execute(text("""UPDATE faction_armory_assets SET quantity=quantity-:q
+                    WHERE id=:id AND quantity>=:q"""), {"q":moved,"id":pool["id"]})
+                if changed.rowcount != 1:
+                    db.rollback()
+                    raise HTTPException(409, "Faction ammunition changed; retry reload")
+            remaining = available - moved
+            db.execute(text("""UPDATE v24_loadouts SET ammo=ammo+:m,reserve_ammo=:r,updated_at=:t
+                WHERE account_id=:a AND weapon_id=:w"""),
+                {"m":moved,"r":remaining,"t":now(),"a":account.id,"w":l["weapon_id"]})
+            audit(db,account.id,"combat.reload",None,"faction:"+l["weapon_id"])
+            db.commit()
+            return {"ammo":int(l["ammo"])+moved,"reserve_ammo":remaining,"loaded":moved}
+        cap=30 if l["weapon_id"]=="smg" else 12; need=max(0,cap-l["ammo"]); moved=min(need,l["reserve_ammo"])
+        db.execute(text("UPDATE v24_loadouts SET ammo=ammo+:m,reserve_ammo=reserve_ammo-:m,updated_at=:t WHERE account_id=:a"), {'m': moved, 't': now(), 'a': account.id})
+        audit(db,account.id,"combat.reload")
+        db.commit()
+        return {"ammo":l["ammo"]+moved,"reserve_ammo":l["reserve_ammo"]-moved}
     @router.post("/combat/revive")
     def revive(data:ReviveIn,account=Depends(current_account),db=Depends(db_dep)):
         if not is_staff(db,account.id,"judge") and not gang_for(db,account.id): raise HTTPException(403,"EMS or authorized staff required")
