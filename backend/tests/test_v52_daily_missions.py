@@ -32,7 +32,11 @@ def test_daily_mission_requires_server_completed_jobs_and_is_single_claim():
     with SessionLocal() as db:
         account = db.query(Account).filter_by(email="daily-v52@test.invalid").one()
         import time
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
         now = int(time.time())
+        day_start = int(datetime.now(ZoneInfo("Africa/Algiers")).replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
+        assert now >= day_start
         db.add_all([
             JobRun(account_id=account.id, job_id="police_patrol", started_at=now-90,
                    completed_at=now, reward=0, status="completed"),
