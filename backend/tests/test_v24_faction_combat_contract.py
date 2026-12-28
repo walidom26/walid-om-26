@@ -108,3 +108,9 @@ def test_godot_service_exposes_armor_equip_and_status():
     assert '"/v24/combat/armor/equip"' in service
     assert 'func combat_armor_status()' in service
     assert '"/v24/combat/armor"' in service
+
+def test_armor_unequip_returns_item_to_its_origin_inventory():
+    assert '@router.delete("/combat/armor")' in SOURCE
+    assert 'UPDATE player_inventory SET quantity=quantity+1' in SOURCE
+    assert 'UPDATE faction_armory_assets SET quantity=quantity+1' in SOURCE
+    assert '"returned_to_inventory":returned_to_inventory' in SOURCE
