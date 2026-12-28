@@ -145,3 +145,20 @@ def test_client_keeps_authoritative_position_fresh_for_combat():
 def test_personal_weapon_fire_aims_with_the_selected_weapon():
     service = (Path(__file__).resolve().parents[2] / "scripts" / "systems" / "v24_service.gd").read_text(encoding="utf-8")
     assert "var aim_error := combat_aim(target_id, weapon_id)" in service
+
+def test_mobile_combat_button_targets_only_visible_network_players():
+    main_script = (Path(__file__).resolve().parents[2] / "scripts" / "main.gd").read_text(encoding="utf-8")
+    assert '"combat_fire"' in main_script
+    assert 'func _find_combat_target() -> int:' in main_script
+    assert 'for account_key in remote_players.keys()' in main_script
+    assert 'PhysicsRayQueryParameters3D.create(origin, target_point)' in main_script
+    assert 'func _request_combat_fire() -> void:' in main_script
+    assert 'V24Service.combat_fire(target_id, combat_selected_weapon_id, 20)' in main_script
+    assert 'event.keycode == KEY_F' in main_script
+
+
+def test_combat_fire_button_respects_restrained_and_vehicle_states():
+    main_script = (Path(__file__).resolve().parents[2] / "scripts" / "main.gd").read_text(encoding="utf-8")
+    assert 'in_vehicle or is_handcuffed' in main_script
+    assert 'combat_fire_cooldown > 0.0' in main_script
+    assert 'combat_fire_cooldown = maxf(0.0, combat_fire_cooldown - delta)' in main_script
