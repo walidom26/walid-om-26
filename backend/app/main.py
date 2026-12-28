@@ -478,6 +478,7 @@ class MedicalState(Base):
     account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), primary_key=True)
     health: Mapped[int] = mapped_column(Integer, default=100)
     is_down: Mapped[bool] = mapped_column(default=False)
+    respawn_started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
 class TrafficFine(Base):
@@ -556,6 +557,11 @@ class VehicleImpound(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
 Base.metadata.create_all(engine)
+# Additive migration for server-timed hospital recovery on existing databases.
+with engine.begin() as _medical_recovery_conn:
+    _medical_columns = {item["name"] for item in inspect(engine).get_columns("medical_states")}
+    if "respawn_started_at" not in _medical_columns:
+        _medical_recovery_conn.execute(text("ALTER TABLE medical_states ADD COLUMN respawn_started_at TIMESTAMP WITH TIME ZONE NULL"))
 # Existing characters predate the first-entry guide; mark them as already onboarded.
 # New characters are explicitly initialized as incomplete in create_character below.
 with SessionLocal() as _onboarding_seed_db:
@@ -7061,15 +7067,33 @@ def issue_ems_medical_supply(account: Account = Depends(current_account), db: Se
 
 
 @app.get("/medical/state")
-def get_medical_state(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    state = db.get(MedicalState, account.id)
+def get_medical_state(account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
+    state = db.scalar(select(MedicalState).where(MedicalState.account_id == account.id).with_for_update())
     if not state:
         state = MedicalState(account_id=account.id, health=100, is_down=False)
         db.add(state)
-        db.commit()
-        db.refresh(state)
+        db.flush()
+    # Recovery is clock-based and server-authoritative: reconnecting or closing
+    # the client never pauses the 60-second hospital recovery window.
+    if state.is_down:
+        health = 0
+    elif state.respawn_started_at is not None:
+        started_at = state.respawn_started_at
+        if started_at.tzinfo is None:
+            started_at = started_at.replace(tzinfo=timezone.utc)
+        elapsed = max(0.0, (datetime.now(timezone.utc) - started_at).total_seconds())
+        health = min(100, 1 + int(elapsed * 99 / 60.0))
+        state.health = health
+        if health >= 100:
+            state.respawn_started_at = None
+        state.updated_at = datetime.now(timezone.utc)
+    else:
+        health = max(0, min(100, int(state.health)))
     profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
-    return {"success": True, "health": int(state.health), "is_down": bool(state.is_down),
+    db.commit()
+    return {"success": True, "health": int(health), "is_down": bool(state.is_down),
+            "recovery_active": state.respawn_started_at is not None,
+            "recovery_seconds_remaining": (max(0, 60 - int((datetime.now(timezone.utc) - (state.respawn_started_at.replace(tzinfo=timezone.utc) if state.respawn_started_at.tzinfo is None else state.respawn_started_at)).total_seconds())) if state.respawn_started_at is not None else 0),
             "faction": str(profile.faction if profile else "Civilian")}
 
 
@@ -7095,6 +7119,7 @@ def respawn_from_hospital(account: Account = Depends(current_account), db: Sessi
         profile.last_x, profile.last_y, profile.last_z = spawn
     state.health = 1
     state.is_down = False
+    state.respawn_started_at = datetime.now(timezone.utc)
     state.updated_at = datetime.now(timezone.utc)
     db.commit()
     return {"success": True, "health": 1, "is_down": False,
@@ -7164,6 +7189,7 @@ def rp_treat_emergency_patient(incident_id: int, data: RpMedicalCareIn, account:
             raise HTTPException(403, "A doctor-level EMS rank is required for unconscious patients")
         patient.health = 100
         patient.is_down = False
+        patient.respawn_started_at = None
     elif data.treatment == "medical_kit":
         if patient.is_down:
             raise HTTPException(409, "Unconscious patient requires stabilization or resuscitation")
@@ -7182,6 +7208,7 @@ def rp_treat_emergency_patient(incident_id: int, data: RpMedicalCareIn, account:
             raise HTTPException(409, "Patient is not unconscious")
         patient.health = 10
         patient.is_down = False
+        patient.respawn_started_at = None
     if supply_item is not None:
         supply_item.quantity -= 1
         if supply_item.quantity <= 0:
