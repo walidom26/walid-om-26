@@ -136,8 +136,15 @@ def register_v39(app, engine, current_account, db_dep, Profile, WalletTransactio
         r=db.get(ServiceOrder,order_id)
         if not r or r.customer_id!=account.id or r.status!="open": raise HTTPException(409,"لا يمكن إلغاء هذا الطلب")
         r.status="cancelled"; db.commit(); return {"success":True}
+    def taxi_career_active(account_id: int, db: Session) -> bool:
+        # Profile is keyed by its own id; always resolve it through account_id.
+        profile=db.scalar(select(Profile).where(Profile.account_id==account_id))
+        return bool(profile and profile.job in ("taxi_driver","Taxi Driver"))
+
     @app.post("/v39/taxi/driver/register")
     def driver_register(account=Depends(current_account),db:Session=Depends(db_dep)):
+        if not taxi_career_active(account.id,db):
+            raise HTTPException(403,"يجب اختيار وظيفة سائق الأجرة أولاً")
         row=db.get(TaxiDriver,account.id)
         if not row: row=TaxiDriver(account_id=account.id); db.add(row)
         row.active=True; db.commit(); return {"registered":True,"active":True,"rating":(row.rating_sum/row.rating_count if row.rating_count else 5.0)}
@@ -155,6 +162,9 @@ def register_v39(app, engine, current_account, db_dep, Profile, WalletTransactio
     @app.get("/v39/taxi/rides")
     def taxi_rides(account=Depends(current_account),db:Session=Depends(db_dep)):
         driver=db.get(TaxiDriver,account.id)
+        if driver and driver.active and not taxi_career_active(account.id,db):
+            driver.active=False
+            db.commit()
         q=select(TaxiRide).where(TaxiRide.status=="open") if driver and driver.active else select(TaxiRide).where(TaxiRide.passenger_id==account.id)
         return {"rides":[{"id":r.id,"passenger_id":r.passenger_id,"driver_id":r.driver_id,"status":r.status,"x":r.start_x,"z":r.start_z,"dest_x":r.dest_x,"dest_z":r.dest_z,"distance":r.distance,"fare":r.fare} for r in db.scalars(q.order_by(TaxiRide.created_at).limit(100)).all()]}
     @app.get("/v39/taxi/history")
@@ -168,6 +178,11 @@ def register_v39(app, engine, current_account, db_dep, Profile, WalletTransactio
     @app.post("/v39/taxi/rides/{ride_id}/accept")
     def accept_ride(ride_id:int,account=Depends(current_account),db:Session=Depends(db_dep)):
         d=db.get(TaxiDriver,account.id)
+        if not taxi_career_active(account.id,db):
+            if d and d.active:
+                d.active=False
+                db.commit()
+            raise HTTPException(403,"وظيفة سائق الأجرة غير نشطة؛ اختر الوظيفة وسجّل من جديد")
         if not d or not d.active: raise HTTPException(403,"سجّل كسائق نشط أولاً")
         busy=db.scalars(select(TaxiRide).where(TaxiRide.driver_id==account.id,TaxiRide.status.in_(["accepted","started"]))).first()
         r=db.get(TaxiRide,ride_id)
