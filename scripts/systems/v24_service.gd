@@ -30,11 +30,13 @@ func combat_armor_status() -> Error:
 func combat_unequip_armor() -> Error:
     return ApiClient._send("v24_armor_unequip", "/v24/combat/armor", HTTPClient.METHOD_DELETE, {}, true)
 
-func combat_aim(target_id: int) -> Error:
-    return ApiClient._send("v24_aim", "/v24/combat/aim", HTTPClient.METHOD_POST, {"target_id":target_id,"action":"aim"}, true)
+func combat_aim(target_id: int, weapon_id := "sidearm") -> Error:
+    if target_id <= 0 or weapon_id.strip_edges().is_empty():
+        return ERR_INVALID_PARAMETER
+    return ApiClient._send("v24_aim", "/v24/combat/aim", HTTPClient.METHOD_POST, {"target_id":target_id,"action":"aim","weapon_id":weapon_id}, true)
 
 func combat_fire_faction(target_id: int, weapon_id: String) -> Error:
-    var aim_error := combat_aim(target_id)
+    var aim_error := combat_aim(target_id, weapon_id)
     if aim_error != OK:
         return aim_error
     return ApiClient._send("v24_fire", "/v24/combat/fire", HTTPClient.METHOD_POST, {"target_id":target_id,"weapon_id":weapon_id,"amount":1}, true)
