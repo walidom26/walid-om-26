@@ -62,5 +62,10 @@ assert '"armory", "weapon_shop"' in POLICE_HQ
 assert 'GuardArmoryRearWall' in GUARD_HQ
 assert 'Vector3(10.4,0.08,4.3),"مستودع عتاد الحرس الجمهوري","armory"' in GUARD_HQ
 assert 'Vector3(-10,FLOOR_HEIGHT+0.08,7),"مستودع عتاد الحرس الجمهوري"' not in GUARD_HQ
+# The Guard motorpool marker must not overlap the ground-floor armory entrance.
+assert 'Vector3(10,0.08,-1.5),"مرآب المواكب","vehicles"' in GUARD_HQ
+assert 'Vector3(10,0.08,4.6),"مرآب المواكب","vehicles"' not in GUARD_HQ
+assert 'GuardArmoryFrontLeftWall' in GUARD_HQ and 'GuardArmoryFrontRightWall' in GUARD_HQ
+
 # Army stockroom is located inside its dedicated military headquarters.
 assert '"مستودع المعدات والأسلحة"' in ARMY_HQ
