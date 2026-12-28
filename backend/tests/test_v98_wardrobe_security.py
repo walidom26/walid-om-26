@@ -8,7 +8,8 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
-from app.main import app
+from app.main import Account, SessionLocal, app
+from app.v57_economy_and_race_prizes import GoldWallet
 
 
 PASSWORD = "WiseCity-Test-Password-2026"
@@ -30,11 +31,14 @@ def test_wardrobe_purchase_is_owned_slot_bound_and_account_scoped():
 
     catalog = client.get("/character/wardrobe/catalog", headers=owner_headers)
     assert catalog.status_code == 200, catalog.text
-    jacket = next(item for item in catalog.json() if item["id"] == "urban_jacket_04")
+    jacket = next(item for item in catalog.json() if item["id"] == "jacket_02")
     assert jacket["slot"] == "top"
-    assert jacket["price"] > 0
-    assert jacket["asset"] == "trenchcoat"
+    assert jacket["price"] > 0 and jacket["currency"] == "USD"
+    assert jacket["rarity"] == "rare"
+    assert jacket["asset"] == "jacket"
     assert jacket["visual_type"] == "material_variant"
+    legendary = next(item for item in catalog.json() if item["id"] == "urban_jacket_04")
+    assert legendary["currency"] == "GOLD" and legendary["rarity"] == "legendary"
 
     before = client.get("/me", headers=owner_headers)
     assert before.status_code == 200, before.text
@@ -42,7 +46,7 @@ def test_wardrobe_purchase_is_owned_slot_bound_and_account_scoped():
 
     purchase = client.post(
         "/character/wardrobe/buy",
-        json={"item_id": "urban_jacket_04"},
+        json={"item_id": "jacket_02"},
         headers=owner_headers,
     )
     assert purchase.status_code == 200, purchase.text
@@ -56,7 +60,7 @@ def test_wardrobe_purchase_is_owned_slot_bound_and_account_scoped():
             "skin_tone": "medium",
             "hair_style": "short",
             "hair_color": "black",
-            "outfit": {"top": "urban_jacket_04"},
+            "outfit": {"top": "jacket_02"},
         },
         headers=other_headers,
     )
@@ -88,7 +92,7 @@ def test_wardrobe_purchase_is_owned_slot_bound_and_account_scoped():
         headers=owner_headers,
     )
     assert equipped.status_code == 200, equipped.text
-    assert equipped.json()["appearance"]["outfit"]["top"] == "urban_jacket_04"
+    assert equipped.json()["appearance"]["outfit"]["top"] == "jacket_02"
 
 
 def test_wardrobe_invalid_and_duplicate_purchases_never_double_debit():
@@ -111,7 +115,7 @@ def test_wardrobe_invalid_and_duplicate_purchases_never_double_debit():
 
     first = client.post(
         "/character/wardrobe/buy",
-        json={"item_id": "urban_jacket_04"},
+        json={"item_id": "jacket_02"},
         headers=headers,
     )
     assert first.status_code == 200, first.text
@@ -127,6 +131,39 @@ def test_wardrobe_invalid_and_duplicate_purchases_never_double_debit():
     after_duplicate = client.get("/me", headers=headers)
     assert after_duplicate.status_code == 200, after_duplicate.text
     assert after_duplicate.json()["profile"]["cash"] == cash_after_first
+
+
+def test_new_player_receives_only_one_starter_outfit_and_gold_tiers_are_not_free():
+    client = TestClient(app)
+    headers = register(client, "v98.wardrobe.starter@example.test")
+    wardrobe = client.get("/character/wardrobe", headers=headers)
+    assert wardrobe.status_code == 200, wardrobe.text
+    starter_ids = {item["item_id"] for item in wardrobe.json()["items"] if item["source"] == "starter"}
+    assert starter_ids == {"shirt", "denim", "sneakers"}
+    catalog = {item["id"]: item for item in wardrobe.json()["catalog"]}
+    assert catalog["shirt"]["price"] == catalog["denim"]["price"] == catalog["sneakers"]["price"] == 0
+    assert catalog["hoodie"]["price"] > 0 and catalog["hoodie"]["currency"] == "USD"
+    assert catalog["urban_jacket_04"]["currency"] == "GOLD"
+    assert catalog["sneakers_black_01"]["rarity"] == "elite"
+    assert client.post("/character/wardrobe/buy", json={"item_id": "urban_jacket_04"}, headers=headers).status_code == 403
+
+
+def test_gold_wardrobe_purchase_is_atomic_and_premium_only():
+    client = TestClient(app)
+    email = "v98.wardrobe.gold@example.test"
+    headers = register(client, email)
+    with SessionLocal() as db:
+        account = db.query(Account).filter(Account.email == email).first()
+        db.add(GoldWallet(account_id=account.id, gold=20))
+        db.commit()
+    purchase = client.post("/character/wardrobe/buy-gold", json={"item_id": "urban_jacket_04"}, headers=headers)
+    assert purchase.status_code == 200, purchase.text
+    assert purchase.json()["currency"] == "GOLD"
+    assert purchase.json()["gold"] == 8
+    duplicate = client.post("/character/wardrobe/buy-gold", json={"item_id": "urban_jacket_04"}, headers=headers)
+    assert duplicate.status_code == 409, duplicate.text
+    cash_route = client.post("/character/wardrobe/buy", json={"item_id": "urban_jacket_04"}, headers=headers)
+    assert cash_route.status_code == 403
 
 
 def test_wardrobe_endpoints_require_an_authenticated_account():
