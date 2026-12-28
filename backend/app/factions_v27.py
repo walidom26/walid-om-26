@@ -178,7 +178,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       cutoff = datetime.fromtimestamp(claimed_at, timezone.utc)
       key = (actor["faction_id"], task["title"])
       action_keys = TASK_EVIDENCE_ACTIONS.get(key, ())
-      record_model = globals().get("V23FactionRecord")
+      record_model = ns.get("V23FactionRecord")
       if action_keys and record_model is not None:
         found = db.scalar(select(record_model.id).where(
           record_model.actor_account_id == account.id,
@@ -187,7 +187,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
           record_model.created_at >= cutoff,
         ).limit(1))
         return bool(found)
-      action_log = globals().get("FactionActionLog")
+      action_log = ns.get("FactionActionLog")
       if actor["faction_id"] == "ems" and action_log is not None and task["title"] in ("تنظيم بنك الدم", "جرد الصيدلية"):
         item_pattern = "%blood_bag%" if task["title"] == "تنظيم بنك الدم" else "%medicine%"
         found = db.scalar(select(action_log.id).where(
@@ -196,7 +196,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
           action_log.details.like(item_pattern), action_log.created_at >= cutoff,
         ).limit(1))
         return bool(found)
-      incident_model = globals().get("RpEmergencyIncident")
+      incident_model = ns.get("RpEmergencyIncident")
       if actor["faction_id"] == "ems" and task["title"] == "استجابة طوارئ" and incident_model is not None:
         found = db.scalar(select(incident_model.id).where(
           incident_model.service == "ems", incident_model.assigned_to == account.id,
