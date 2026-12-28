@@ -295,8 +295,9 @@ def register_v83_gang_vehicle_driving(app, engine, current_account, db_dep, writ
             raise HTTPException(404, "Active contributed gang vehicle not found")
         if int(row["owner_account_id"]) != int(account.id):
             raise HTTPException(403, "Only the legal vehicle owner can revoke the delegated driver")
+        lease_lock_suffix = " FOR UPDATE" if db.get_bind().dialect.name == "postgresql" else ""
         lease = _one(db, """SELECT * FROM v83_gang_driver_leases
-            WHERE vehicle_id=:vehicle AND status='active' ORDER BY id DESC LIMIT 1""",
+            WHERE vehicle_id=:vehicle AND status='active' ORDER BY id DESC LIMIT 1""" + lease_lock_suffix,
             vehicle=data.vehicle_id)
         if not lease:
             raise HTTPException(404, "No active delegated driver lease")
