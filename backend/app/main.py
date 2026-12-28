@@ -4921,8 +4921,6 @@ def confirm_vehicle_sale_offer(offer_id:int,account:Account=Depends(current_acco
         raise HTTPException(409,"Sale offer participants must belong to the same server")
     if offer.seller_confirmed and offer.buyer_confirmed:
         vehicle=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==offer.vehicle_id).with_for_update())
-        seller=db.scalar(select(Profile).where(Profile.account_id==offer.seller_id).with_for_update())
-        buyer=db.scalar(select(Profile).where(Profile.account_id==offer.buyer_id).with_for_update())
         if not vehicle or vehicle.owner_account_id!=offer.seller_id or not vehicle.stored:
             raise HTTPException(409,"Vehicle ownership or storage changed")
         if vehicle.lease_token or vehicle.lease_until>now:
