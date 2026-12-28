@@ -388,37 +388,47 @@ print("V65 car challenge client integration checks passed; server position proof
 main_gd = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
 showroom_block = main_gd.split("func _showroom_models_for_role(role: String) -> Array[String]:", 1)[1].split("\n\nfunc _showroom_model_label", 1)[0]
 showroom_contract = {
-    "Standard Dealership": ["compact_sedan", "economy_hatch", "family_sedan", "family_suv", "pickup", "offroad_4x4", "electric_sedan", "taxi_sedan", "delivery_van", "city_bus", "cargo_truck"],
+    "Standard Dealership": ["compact_sedan", "economy_hatch", "family_sedan", "family_suv", "compact_crossover", "pickup", "offroad_4x4", "electric_sedan"],
     "Luxury Dealership": ["luxury_sedan", "luxury_limousine"],
     "Motorcycle Dealership": ["sport_motorcycle", "chopper_motorcycle", "scooter_motorcycle", "moped_motorcycle", "enduro_motorcycle"],
-    "Sports Dealership": ["sport_coupe", "grand_tourer", "drag_coupe", "track_day_coupe", "rear_engine_sports_coupe"],
+    "Sports Dealership": ["sport_coupe", "pocket_rocket_hatch", "grand_tourer", "muscle_coupe", "drag_coupe", "track_day_coupe", "rear_engine_sports_coupe"],
     "Legendary Dealership": ["hypercar", "spectral_gt_rs"],
+    "Elite Royal Dealership": [],
 }
 all_showroom_models = []
 for role, model_ids in showroom_contract.items():
-    match = re.search(r'(?m)^\s*"' + re.escape(role) + r'":\s*\n\s*return \[([^\]]*)\]', showroom_block)
+    match = re.search(r'(?m)^\\s*"' + re.escape(role) + r'":\\s*\\n\\s*return \\[([^\\]]*)\\]', showroom_block)
     assert match, f"Missing showroom inventory for {role}"
     returned = match.group(1)
     for model_id in model_ids:
         assert f'"{model_id}"' in returned, f"{model_id} missing from {role}"
-    all_showroom_models.extend(re.findall(r'"([^"]+)"', returned))
+    returned_ids = re.findall(r'"([^"]+)"', returned)
+    assert returned_ids == model_ids, f"{role} must show only its approved inventory"
+    all_showroom_models.extend(returned_ids)
     print(f"PASS: {role} dealership inventory is complete")
 assert len(all_showroom_models) == len(set(all_showroom_models)), "A civilian model must not appear in multiple dealership interiors"
 backend_main_source = (ROOT / "backend/app/main.py").read_text(encoding="utf-8")
-vehicle_catalog_block = backend_main_source.split("VEHICLE_CATALOG = {", 1)[1].split("\n}\nFACTION_FLEET", 1)[0]
-backend_public_models = set()
-for vehicle_match in re.finditer(r'(?m)^\s*"([^"]+)":\s*\{"name":.*?"price":(\d+).*?"category":"[^"]+"([^}]*)\}', vehicle_catalog_block):
-    model_id, price_text, trailing_fields = vehicle_match.groups()
-    if int(price_text) > 0 and '"faction"' not in trailing_fields:
-        backend_public_models.add(model_id)
+backend_tree = ast.parse(backend_main_source)
+backend_catalog = {}
+for node in backend_tree.body:
+    if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name) and node.targets[0].id == "VEHICLE_CATALOG":
+        backend_catalog = ast.literal_eval(node.value)
+restricted_categories = {"taxi", "truck", "bus", "delivery", "commercial", "heavy", "police", "swat", "ambulance", "army", "republican_guard", "mechanic", "fire"}
+backend_public_models = {
+    model_id for model_id, row in backend_catalog.items()
+    if (row.get("price", 0) > 0 or row.get("gold_price", 0) > 0)
+    and not row.get("faction") and not row.get("job_only")
+    and not row.get("mission_only") and not row.get("faction_only")
+    and row.get("category") not in restricted_categories
+}
 assert set(all_showroom_models) == backend_public_models, (
     f"Dealership displays must exactly cover backend public vehicles; "
     f"missing={sorted(backend_public_models - set(all_showroom_models))}, "
     f"extra={sorted(set(all_showroom_models) - backend_public_models)}"
 )
-print("PASS: in-world dealership inventories exactly match backend public vehicle catalog")
-assert not ({"police_sedan", "army_transport", "guard_suv", "ems_van", "mechanic_tow"} & set(all_showroom_models)), "Faction fleet vehicles must not appear in civilian showrooms"
-print("PASS: dealership inventories contain no duplicates or faction fleet vehicles")
+print("PASS: in-world dealership inventories exactly match backend civilian cash/Gold vehicle catalog")
+assert not ({"police_sedan", "army_transport", "guard_suv", "ems_van", "mechanic_tow", "taxi_sedan", "taxi_minivan", "delivery_van", "city_bus", "cargo_truck"} & set(all_showroom_models)), "Restricted fleet vehicles must not appear in civilian showrooms"
+print("PASS: dealership inventories contain no restricted fleet vehicles")
 
 # Career selection must not mutate the job contract of an active server shift.
 backend_job_source = backend_main_source.split("def v22_accept_job(", 1)[1].split("\n@app.post(\"/v22/jobs/start\")", 1)[0]
