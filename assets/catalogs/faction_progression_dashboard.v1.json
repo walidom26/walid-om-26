@@ -1,6 +1,6 @@
 {
   "schema": "wise-city-faction-progress-dashboard-v1",
-  "status": "server_api_and_godot_panel_integrated; rank_thresholds_and_device_runtime_validation_pending",
+  "status": "rank_thresholds_and_milestone_qualifications_configured;runtime_validation_pending",
   "placement": {
     "tab": "الفصائل",
     "visibility": "show_active_members_faction_dashboard_only",
@@ -28,7 +28,9 @@
       "next_rank_number",
       "required_points",
       "remaining_points",
-      "promotion_eligibility"
+      "promotion_eligibility",
+      "next_rank_required_qualification",
+      "qualification_completion_status"
     ],
     "progress_bar": {
       "value": "service_points",
@@ -36,7 +38,7 @@
       "clamp": true,
       "show_numeric_values": true,
       "show_percentage": true,
-      "full_state_text": "اكتملت نقاط الرتبة — بانتظار قرار القيادة"
+      "full_state_text": "اكتملت النقاط والكفاءة — بانتظار قرار القائد أو النواب"
     },
     "rank_list": {
       "show_all_ranks": true,
@@ -59,9 +61,12 @@
         "required_points",
         "member_count",
         "is_current",
-        "is_next"
+        "is_next",
+        "required_qualification",
+        "qualification_completed"
       ],
-      "note": "Each rank is a tier/group; member_count may be zero, one, or many. A rank is never an individual player slot."
+      "note": "Each rank is a tier/group; member_count may be zero, one, or many. A rank is never an individual player slot.",
+      "show_qualification_requirements": true
     },
     "refresh": "refresh_from_server",
     "member_roster": {
@@ -109,7 +114,46 @@
     "maximum": 13,
     "zero_based": true,
     "source": "canonical faction rank catalog",
-    "thresholds": "server_configured_per_faction_and_rank"
+    "thresholds": "cumulative_server_defaults_or_valid_json_override",
+    "default_thresholds": [
+      0,
+      120,
+      300,
+      550,
+      850,
+      1200,
+      1600,
+      2100,
+      2700,
+      3400,
+      4200,
+      5100,
+      6100,
+      7300
+    ],
+    "milestone_qualifications": {
+      "police": {
+        "2": "police_basic",
+        "4": "police_traffic",
+        "7": "swat_qualification"
+      },
+      "army": {
+        "2": "army_basic",
+        "4": "army_logistics",
+        "7": "army_operations"
+      },
+      "republican_guard": {
+        "2": "guard_security",
+        "4": "guard_convoy",
+        "7": "guard_operations"
+      },
+      "ems": {
+        "2": "ems_first_aid",
+        "4": "ems_advanced",
+        "5": "ems_emergency",
+        "8": "ems_surgery"
+      }
+    }
   },
   "data_contract": {
     "endpoint": "GET /v41/factions/progression",
@@ -132,7 +176,14 @@
       "members_total",
       "members_online",
       "members_offline",
-      "next_members_cursor"
+      "next_members_cursor",
+      "thresholds_configured",
+      "progress_percent",
+      "next_rank_required_qualification",
+      "next_rank_required_qualification_name",
+      "next_rank_qualification_completed",
+      "completed_qualifications",
+      "promotion_waiting_for_leadership"
     ],
     "rank_entry_fields": [
       "rank",
@@ -140,7 +191,10 @@
       "required_points",
       "member_count",
       "is_current",
-      "is_next"
+      "is_next",
+      "required_qualification",
+      "required_qualification_name",
+      "qualification_completed"
     ],
     "no_membership_behavior": "show faction recruitment view; do not show a fake member dashboard",
     "points_missing_behavior": "show server unavailable/configuration state; never substitute zero as an authoritative balance",
@@ -176,7 +230,12 @@
       "duty_awards": "deferred_until_active_playtime_is_verified_to_prevent_afk_farming",
       "duplicate_award_protection": "unique_source_ledger",
       "rank_threshold_environment": "FACTION_RANK_POINT_THRESHOLDS",
-      "missing_thresholds": "show_points_but_do_not_claim_promotion_eligibility"
+      "missing_thresholds": "show_points_but_do_not_claim_promotion_eligibility",
+      "task_cooldown_seconds": 600,
+      "daily_task_points_cap": 240,
+      "daily_cap_scope": "per_account_and_faction_utc_day",
+      "task_completion": "claimed_task_reported_and_server_accepted",
+      "rank_promotion": "manual_leadership_only;server_rechecks_points_and_milestone_qualification"
     }
   },
   "rules": [
@@ -192,7 +251,10 @@
     "Show a real roster row for every faction member, including each player's display name and current rank; do not substitute rank counts for the roster.",
     "Roster must be server-paginated and searchable, with online status, rank sorting and public profile opening.",
     "Only show members from the current selected character's faction and only public in-game identity fields.",
-    "Every roster row and rank ladder entry must display the faction-specific localized rank_name from the canonical rank catalog."
+    "Every roster row and rank ladder entry must display the faction-specific localized rank_name from the canonical rank catalog.",
+    "A promotion requires both the cumulative point threshold and the milestone course certificate when one is assigned to the target rank.",
+    "Task rewards are visible before claiming; repeated same-category tasks have a 10-minute point cooldown and task awards share a 240-point UTC daily cap.",
+    "Leadership promotion endpoints recheck points and required passed course on the server; a full progress bar never promotes automatically."
   ],
   "rank_catalog": {
     "zero_based": true,
