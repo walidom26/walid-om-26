@@ -162,3 +162,21 @@ def test_death_wait_overlay_uses_canvas_and_closes_after_authoritative_ems_reviv
     assert 'ApiClient.fetch_medical_state() == OK' in GAME
     ems = (ROOT / "scripts" / "systems" / "ems_hospital.gd").read_text(encoding="utf-8")
     assert '_request_ranked_field_treatment("revive", 4' in ems
+
+
+def test_hospital_respawn_recovery_is_server_timed_and_survives_reconnects():
+    medical_model = MAIN[MAIN.index("class MedicalState(Base):"):MAIN.index("class TrafficFine(Base):")]
+    assert "respawn_started_at: Mapped[Optional[datetime]]" in medical_model
+    assert 'ALTER TABLE medical_states ADD COLUMN respawn_started_at TIMESTAMP WITH TIME ZONE NULL' in MAIN
+    state_route = MAIN[MAIN.index('@app.get("/medical/state")'):MAIN.index('@app.post("/medical/respawn")')]
+    assert "Depends(serialized_write_db_dep)" in state_route
+    assert "with_for_update()" in state_route
+    assert "elapsed * 99 / 60.0" in state_route
+    assert "state.health = health" in state_route
+    assert "state.respawn_started_at = None" in state_route
+    respawn = MAIN[MAIN.index('def respawn_from_hospital'):MAIN.index('class RpMedicalCareIn')]
+    assert "state.respawn_started_at = datetime.now(timezone.utc)" in respawn
+    revive = MAIN[MAIN.index('elif data.treatment == "revive"'):MAIN.index('if supply_item is not None:', MAIN.index('elif data.treatment == "revive"'))]
+    assert "patient.respawn_started_at = None" in revive
+    hospital = MAIN[MAIN.index('if data.treatment == "hospital_treatment":', MAIN.index('def rp_treat_emergency_patient')):MAIN.index('elif data.treatment == "medical_kit":')]
+    assert "patient.respawn_started_at = None" in hospital
