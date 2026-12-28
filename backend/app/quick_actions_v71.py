@@ -77,7 +77,7 @@ def install(app, ns):
 
     class MedicalSaleIn(BaseModel):
         target_account_id: int = Field(gt=0)
-        item_id: str = Field(pattern="^(medkit|bandage|medicine|pills|blood_bag)$")
+        item_id: str = Field(pattern="^(medkit|bandage|medicine|pills|painkiller|blood_bag)$")
         quantity: int = Field(default=1, ge=1, le=5)
 
     class InviteIn(BaseModel):
@@ -259,13 +259,18 @@ def install(app, ns):
         await live_world.notify_account(target.id, {"type":"rp_faction_invite_notice","invite_id":row.id,"faction_id":member.faction_id})
         return {"success": True, "invite_id": row.id, "status": row.status, "expires_at": row.expires_at}
 
-    MEDICAL_ITEM_PRICES = {"medkit": 180, "bandage": 25, "medicine": 120, "pills": 90, "blood_bag": 350}
+    MEDICAL_ITEM_PRICES = {"medkit": 180, "bandage": 25, "medicine": 120, "pills": 90, "painkiller": 75, "blood_bag": 350}
 
     @app.post("/rp/medical-sales")
     async def rp_medical_sale_create(data: MedicalSaleIn, account=Depends(current_account), db=Depends(write_db_dep)):
         member = _official_member(account, db, "ems")
-        if "ems.treat" not in faction_capabilities(member):
-            raise HTTPException(403, "رتبتك لا تسمح ببيع المستلزمات الطبية")
+        # Stored ranks are one-based: public ranks 0/1 may sell blood bags;
+        # medicine and treatment supplies unlock at public rank 4 (stored rank 5).
+        if data.item_id == "blood_bag":
+            if int(member.rank or 0) not in (1, 2):
+                raise HTTPException(403, "بيع أكياس الدم متاح للرتبتين 0 و1 فقط")
+        elif int(member.rank or 0) < 5:
+            raise HTTPException(403, "بيع الأدوية والمستلزمات الطبية يبدأ من الرتبة 4")
         target = db.get(Account, data.target_account_id)
         if not target:
             raise HTTPException(404, "المشتري غير موجود")
