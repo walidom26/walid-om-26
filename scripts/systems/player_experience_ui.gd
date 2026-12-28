@@ -1253,7 +1253,12 @@ func _open_phone_app(app: String) -> void:
             _button("دورات الحرس: الحراسة والموكب", func(): ApiClient.fetch_v23_training_exam("guard_security"))
             _button("دورات الإسعاف والإنعاش", func(): ApiClient.fetch_v23_training_exam("ems_first_aid"))
             _button("بدء/إنهاء الدوام وتسجيل الحضور", func(): ApiClient.toggle_faction_duty())
-            _label("الراتب وXP: يُصرفان تلقائياً كل 30 دقيقة أثناء الدوام")
+            var payroll_note := Label.new()
+            payroll_note.text = "الراتب وXP يُصرفان تلقائياً كل 30 دقيقة أثناء الدوام"
+            payroll_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+            payroll_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+            payroll_note.add_theme_color_override("font_color", GOLD)
+            _body.add_child(payroll_note)
             _button("عرض سجل الحضور والمهام", func(): ApiClient.fetch_v23_faction_records())
             _button("لوحة المتدربين والمقابلات — قيادة الفصيل", _open_faction_recruitment_board)
             _button("الشرطة: تفتيش لاعب", func(): _submit_faction_action("search"))
