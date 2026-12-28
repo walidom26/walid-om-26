@@ -5047,7 +5047,7 @@ func _build_hospital_interior(o: Vector3) -> void:
         var required_faction := ""
         var permission_key := ""
         var minimum_rank := 1
-        if action in ["ambulance_bay", "medical_store", "pharmacy"]:
+        if action in ["ambulance_bay", "medical_store", "medical_dispatch", "pharmacy"]:
             required_faction = "ems"
             permission_key = "ems_ambulance" if action == "ambulance_bay" else "ems_duty"
             minimum_rank = 2 if action == "ambulance_bay" else 1
