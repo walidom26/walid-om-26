@@ -118,6 +118,8 @@ var admin_target_input: LineEdit
 var admin_reason_input: LineEdit
 var admin_action_select: OptionButton
 var remote_players: Dictionary = {}
+var combat_selected_weapon_id := "sidearm"
+var combat_fire_cooldown := 0.0
 var ticket_subject_input: LineEdit
 var ticket_message_input: LineEdit
 var chat_message_input: LineEdit
@@ -1174,6 +1176,7 @@ func _build_hud() -> void:
     _button(root, "→", Vector2(150, -119), Vector2(58, 58), "right")
     _button(root, "جري", Vector2(224, -82), Vector2(76, 58), "run")
     _button(root, "قفز", Vector2(224, -150), Vector2(76, 58), "jump")
+    _button(root, "🎯 إطلاق", Vector2(224, -218), Vector2(104, 58), "combat_fire")
     _button(root, "دخول/خروج", Vector2(-154, -82), Vector2(132, 58), "interact")
     _button(root, "فرامل", Vector2(-154, -150), Vector2(132, 58), "brake")
     _button(root, "فرملة يد", Vector2(-154, -218), Vector2(132, 58), "handbrake")
@@ -3715,6 +3718,9 @@ func _action(action: String, pressed: bool) -> void:
         "lights":
             if pressed:
                 _toggle_headlights()
+        "combat_fire":
+            if pressed:
+                _request_combat_fire()
         "voice":
             VoiceInterviewSystem.set_world_push_to_talk(pressed)
             var voice_button: Button = touch_buttons.get("voice")
@@ -5897,6 +5903,7 @@ func _job_waypoint_direction(actor: Node3D, target_position: Vector3, distance: 
 
 
 func _process(delta: float) -> void:
+    combat_fire_cooldown = maxf(0.0, combat_fire_cooldown - delta)
     _update_job_waypoint_hud()
     _update_gps_waypoint_hud()
     if is_instance_valid(world_map_overlay) and is_instance_valid(player):
@@ -6320,8 +6327,63 @@ func _input(event: InputEvent) -> void:
             _toggle_headlights()
         elif event.keycode == KEY_SPACE and get_viewport().gui_get_focus_owner() == null and is_instance_valid(player) and not in_vehicle:
             player.set("jump_requested", true)
+        elif event.keycode == KEY_F and get_viewport().gui_get_focus_owner() == null:
+            _request_combat_fire()
         elif event.keycode == KEY_ESCAPE and is_instance_valid(rp_panel):
             rp_panel.visible = false
+
+func _find_combat_target() -> int:
+    if not is_instance_valid(camera) or not is_instance_valid(player) or in_vehicle:
+        return 0
+    var origin := camera.global_position
+    var forward := -camera.global_transform.basis.z.normalized()
+    var best_account_id := 0
+    var best_depth := INF
+    var space := get_world_3d().direct_space_state
+    for account_key in remote_players.keys():
+        var remote: Node3D = remote_players.get(account_key)
+        if not is_instance_valid(remote):
+            continue
+        var target_point := remote.global_position + Vector3.UP * 1.05
+        var offset := target_point - origin
+        var depth := offset.dot(forward)
+        if depth <= 0.0 or depth > 110.0:
+            continue
+        var perpendicular := (offset - forward * depth).length()
+        if perpendicular > maxf(0.65, depth * 0.018):
+            continue
+        var query := PhysicsRayQueryParameters3D.create(origin, target_point)
+        query.collision_mask = 1
+        query.exclude = [player.get_rid()]
+        var obstruction := space.intersect_ray(query)
+        if not obstruction.is_empty():
+            var obstruction_distance := origin.distance_to(obstruction.position)
+            if obstruction_distance + 0.45 < offset.length():
+                continue
+        if depth < best_depth:
+            best_depth = depth
+            best_account_id = int(account_key)
+    return best_account_id
+
+func _request_combat_fire() -> void:
+    if combat_fire_cooldown > 0.0:
+        return
+    if not is_instance_valid(player) or in_vehicle or is_handcuffed:
+        _set_status("لا يمكنك إطلاق النار في وضعك الحالي.")
+        return
+    if ApiClient.access_token.is_empty():
+        _set_status("سجّل الدخول أولاً لاستخدام القتال.")
+        return
+    var target_id := _find_combat_target()
+    if target_id <= 0:
+        _set_status("وجّه الكاميرا نحو لاعب قريب ومرئي للتصويب.")
+        return
+    combat_fire_cooldown = 0.25
+    var request_error: Error = V24Service.combat_fire(target_id, combat_selected_weapon_id, 20)
+    if request_error != OK:
+        _set_status("تعذر إرسال طلب الإطلاق: " + str(request_error))
+    else:
+        _set_status("تم إرسال طلب الإطلاق إلى الخادم — الهدف #%d" % target_id)
 
 func _rotate_camera(delta_pos: Vector2) -> void:
     if not camera_pivot:
