@@ -34,6 +34,7 @@ var _asset_destination: LineEdit
 var _asset_reason: LineEdit
 var _asset_vehicle_id: LineEdit
 var _fleet_access_record_id: LineEdit
+var _warning_history_offset := 0
 
 
 func _ready() -> void:
@@ -283,6 +284,9 @@ func _build_ui() -> void:
 		["إصدار إنذار للعضو", "member_warning"],
 		["إزالة عضو من العصابة", "member_remove"],
 		["سجل إدارة العضوية", "members_audit"],
+		["سجل التحذيرات والعقوبات", "warnings_history"],
+		["التحذيرات الأقدم", "warnings_history_next"],
+		["أحدث التحذيرات", "warnings_history_latest"],
 		["مغادرة العصابة", "member_leave"],
 		["تحديث ممتلكات العصابة V81", "assets_refresh"],
 		["شراء مخزون للخزنة", "asset_purchase"],
@@ -405,6 +409,12 @@ func _on_action(action: String) -> void:
 				_status.text = "أدخل رقم الحساب وسبب الإزالة (8 أحرف على الأقل)."
 		"members_audit":
 			ApiClient.fetch_v80_gang_audit()
+		"warnings_history", "warnings_history_latest":
+			_warning_history_offset = 0
+			ApiClient.fetch_v80_gang_warning_history(30, _warning_history_offset)
+		"warnings_history_next":
+			_warning_history_offset += 30
+			ApiClient.fetch_v80_gang_warning_history(30, _warning_history_offset)
 		"assets_refresh":
 			ApiClient.fetch_v81_gang_assets()
 		"asset_purchase":
@@ -758,6 +768,20 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
 			ApiClient.fetch_v80_gang_members()
 		"v80_leave":
 			_status.text = "تمت مغادرة العصابة. أعد تسجيل الدخول لتحديث صلاحيات الجلسة."
+		"v80_warning_history":
+			var warnings: Array = payload.get("warnings", []) if payload.get("warnings", []) is Array else []
+			var warning_lines: Array[String] = []
+			for warning in warnings.slice(0, 10):
+				var archived := str(warning.get("effective_status", "")) == "archived"
+				warning_lines.append("#%s | لاعب #%s (%s) | %s | %s | %s" % [
+					str(warning.get("id", "—")), str(warning.get("target_id", "—")),
+					str(warning.get("target_name", "لاعب")),
+					"مؤرشف" if archived else "نشط",
+					str(warning.get("issuer_name", "الإدارة")),
+					str(warning.get("reason", ""))])
+			_status.text = "سجل التحذيرات V80 | الإجمالي: %s | الصفحة تبدأ من: %s\n%s" % [
+				str(payload.get("total", 0)), str(payload.get("offset", 0)),
+				"\n".join(warning_lines) if not warning_lines.is_empty() else "لا توجد تحذيرات في هذه الصفحة."]
 		"v80_audit":
 			var events: Array = payload.get("events", []) if payload.get("events", []) is Array else []
 			var audit_lines: Array[String] = []
