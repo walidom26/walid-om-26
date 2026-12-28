@@ -176,3 +176,13 @@ def test_personal_reload_uses_weapon_magazine_capacity():
     source = (Path(__file__).resolve().parents[1] / "app" / "v24_systems.py").read_text(encoding="utf-8")
     assert 'cap=30 if l["weapon_id"] in ("smg", "uzi") else 12' in source
     assert 'reserve_ammo=reserve_ammo-:m' in source
+
+def test_mobile_combat_reload_control_uses_server_endpoint_and_reports_result():
+    main_script = (Path(__file__).resolve().parents[2] / "scripts" / "main.gd").read_text(encoding="utf-8")
+    service_script = (Path(__file__).resolve().parents[2] / "scripts" / "systems" / "v24_service.gd").read_text(encoding="utf-8")
+    assert '"combat_reload"' in main_script
+    assert 'event.keycode == KEY_R' in main_script
+    assert 'func _request_combat_reload() -> void:' in main_script
+    assert 'V24Service.combat_reload()' in main_script
+    assert '"v24_reload":' in main_script
+    assert '"/v24/combat/reload"' in service_script
