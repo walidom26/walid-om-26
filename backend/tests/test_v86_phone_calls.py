@@ -115,3 +115,37 @@ def test_call_audio_token_is_denied_until_invitation_is_accepted(monkeypatch):
     call_id = created.json()["call_id"]
     denied = client.post(f"/v86/phone-calls/{call_id}/audio-token", headers=first)
     assert denied.status_code == 409
+
+
+
+def test_expired_call_does_not_keep_other_participant_busy(monkeypatch):
+    import app.v86_phone_calls as phone_calls
+
+    first_id, first, second_id, second = accepted_friends("stale-ring")
+    third_id, third, fourth_id, _ = accepted_friends("stale-ring-other")
+    request = client.post("/friends/request", headers=third,
+                          json={"account_id": second_id})
+    assert request.status_code == 200, request.text
+    with SessionLocal() as db:
+        request_id = db.execute(text("""SELECT id FROM friendships
+            WHERE requester_id=:a AND addressee_id=:b"""),
+            {"a": third_id, "b": second_id}).scalar_one()
+    accepted = client.patch(f"/friends/{request_id}", headers=second,
+                            json={"decision": "accept"})
+    assert accepted.status_code == 200, accepted.text
+
+    clock = {"now": 2_000_000_000}
+    monkeypatch.setattr(phone_calls.time, "time", lambda: clock["now"])
+    monkeypatch.setattr(live_world, "is_online", lambda account_id: True)
+
+    stale = client.post("/v86/phone-calls", headers=first,
+                        json={"recipient_account_id": second_id})
+    assert stale.status_code == 200, stale.text
+    clock["now"] += 46
+
+    # The second participant never queried their call list. A different friend
+    # must still be able to call them after the original ring expires.
+    replacement = client.post("/v86/phone-calls", headers=third,
+                              json={"recipient_account_id": second_id})
+    assert replacement.status_code == 200, replacement.text
+    assert replacement.json()["status"] == "ringing"
