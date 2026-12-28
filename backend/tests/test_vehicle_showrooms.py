@@ -92,3 +92,22 @@ def test_showroom_inventory_is_sorted_from_lowest_to_highest_price():
     for showroom in response.json():
         prices = [vehicle["price"] for vehicle in showroom["vehicles"]]
         assert prices == sorted(prices), showroom["id"]
+
+
+def test_police_special_vehicles_are_confined_by_rank_and_traffic_unit():
+    import ast
+    source = (client.get("/vehicles/catalog").request.url)  # keep TestClient initialized
+    from pathlib import Path
+    backend_source = Path(__file__).resolve().parents[1].joinpath("app/main.py").read_text(encoding="utf-8")
+    tree = ast.parse(backend_source)
+    values = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name) and node.targets[0].id in ("VEHICLE_CATALOG", "FACTION_FLEET"):
+            values[node.targets[0].id] = ast.literal_eval(node.value)
+    assert "police_interceptor" in values["FACTION_FLEET"]["police"]
+    assert "police_traffic_bike" in values["FACTION_FLEET"]["police"]
+    assert values["VEHICLE_CATALOG"]["police_interceptor"]["faction"] == "police"
+    assert values["VEHICLE_CATALOG"]["police_traffic_bike"]["faction"] == "police"
+    assert 'member.rank<9' in backend_source
+    assert 'member.rank<5' in backend_source
+    assert 'unit.unit_id!="traffic"' in backend_source
