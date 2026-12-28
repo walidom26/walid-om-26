@@ -205,3 +205,12 @@ def test_armor_ui_displays_server_owned_protection_durability_and_source():
     assert 'armor_state.get("durability", 0)' in main_script
     assert 'armor_state.get("source_kind", "")' in main_script
     assert 'payload.get("returned_to_inventory", false)' in main_script
+
+def test_personal_starter_loadout_ignores_client_ammo_and_cannot_refill():
+    source = (Path(__file__).resolve().parents[1] / "app" / "v24_systems.py").read_text(encoding="utf-8")
+    assert 'if data.weapon_id != "sidearm":' in source
+    assert 'starter_ammo, starter_reserve = 12, 48' in source
+    assert 'current = one(db, "SELECT weapon_id,ammo,reserve_ammo FROM v24_loadouts WHERE account_id=:a"' in source
+    assert 'if current:' in source
+    assert 'if current["weapon_id"] != data.weapon_id:' in source
+    assert "'m': data.ammo" not in source and '"m":data.ammo' not in source
