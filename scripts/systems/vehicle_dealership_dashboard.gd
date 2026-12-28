@@ -288,7 +288,7 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             # appears there without requiring the player to close and reopen it.
             ApiClient.fetch_my_vehicles()
         else:
-            _status.text = "لم تتم عملية الشراء: %s" % str(payload.get("detail", "تحقق من رصيد البنك وحاول مجدداً."))
+            _status.text = "لم تتم عملية الشراء: %s" % str(payload.get("detail", "تحقق من رصيد البنك أو الذهب وحاول مجدداً."))
         _render_catalog()
 
 func _format_money(amount: int) -> String:
