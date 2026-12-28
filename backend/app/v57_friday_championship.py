@@ -5,11 +5,11 @@ from typing import Iterable
 
 ROUND_BREAK_SECONDS = 180
 REGISTRATION_LEAD_SECONDS = 900
-ENTRY_FEE_CASH = 30_000
+ENTRY_FEE_CASH = 10_000
 PODIUM_REWARDS = {
-    1: {"cash": 800_000, "gold": 30},
-    2: {"cash": 500_000, "gold": 20},
-    3: {"cash": 300_000, "gold": 10},
+    1: {"cash": 500_000, "gold": 3},
+    2: {"cash": 300_000, "gold": 2},
+    3: {"cash": 150_000, "gold": 1},
 }
 ROUND_RULES = (
     {"number": 1, "name": "التصفيات الأولى", "entrants": 100, "advance": 80},
