@@ -1733,7 +1733,7 @@ func _render_character_wardrobe(payload: Dictionary) -> void:
     var appearance: Dictionary = payload.get("appearance", {})
     var current_outfit: Dictionary = appearance.get("outfit", {})
     var slot_labels := {"top":"ملابس علوية", "bottom":"ملابس سفلية", "shoes":"أحذية",
-                        "hat":"قبعات", "accessory":"إكسسوارات", "body_type":"هيئة الشخصية"}
+                        "hat":"قبعات", "accessory":"إكسسوارات", "body_type":"هيئة الشخصية", "age_group":"الفئة العمرية"}
     if catalog.is_empty():
         _message("كتالوج الملابس غير متاح حالياً.")
         return
