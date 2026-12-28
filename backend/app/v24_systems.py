@@ -2,7 +2,7 @@
 All mutations are account-scoped, transactional and auditable. Raw SQL keeps this additive
 module compatible with the V23 SQLAlchemy model registry and both SQLite/PostgreSQL.
 """
-import time, secrets
+import time, secrets, math
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -28,6 +28,7 @@ def install(engine):
     """CREATE TABLE IF NOT EXISTS v24_faction_loadouts (account_id INTEGER NOT NULL, faction_id VARCHAR(32) NOT NULL, weapon_id VARCHAR(40) NOT NULL, ammo INTEGER NOT NULL DEFAULT 0, reserve_ammo INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL, PRIMARY KEY(account_id,faction_id))""",
     """CREATE TABLE IF NOT EXISTS v24_combat_events (id INTEGER PRIMARY KEY AUTOINCREMENT, actor_id INTEGER NOT NULL, target_id INTEGER, action VARCHAR(32) NOT NULL, amount INTEGER NOT NULL DEFAULT 0, reason VARCHAR(240) NOT NULL, created_at INTEGER NOT NULL)""",
     """CREATE TABLE IF NOT EXISTS v24_combat_aims (actor_id INTEGER PRIMARY KEY, target_id INTEGER NOT NULL, action VARCHAR(8) NOT NULL, aimed_at INTEGER NOT NULL)""",
+    """CREATE TABLE IF NOT EXISTS v24_armor_state (account_id INTEGER PRIMARY KEY, source_kind VARCHAR(16) NOT NULL, source_faction_id VARCHAR(32), item_id VARCHAR(48) NOT NULL, protection_percent INTEGER NOT NULL, durability INTEGER NOT NULL DEFAULT 100, updated_at INTEGER NOT NULL)""",
     """CREATE TABLE IF NOT EXISTS v24_court_roles (account_id INTEGER PRIMARY KEY, role VARCHAR(16) NOT NULL, license_no VARCHAR(48) NOT NULL, active INTEGER NOT NULL DEFAULT 1)""",
     """CREATE TABLE IF NOT EXISTS v24_hearings (id INTEGER PRIMARY KEY AUTOINCREMENT, case_id INTEGER NOT NULL, judge_id INTEGER NOT NULL, lawyer_id INTEGER, scheduled_at INTEGER NOT NULL, status VARCHAR(16) NOT NULL DEFAULT 'scheduled', notes VARCHAR(1000) NOT NULL DEFAULT '')""",
     """CREATE TABLE IF NOT EXISTS v24_sentences (id INTEGER PRIMARY KEY AUTOINCREMENT, case_id INTEGER NOT NULL, judge_id INTEGER NOT NULL, verdict VARCHAR(16) NOT NULL, fine INTEGER NOT NULL DEFAULT 0, jail_seconds INTEGER NOT NULL DEFAULT 0, served_seconds INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)""",
@@ -91,7 +92,21 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
         health_before = int(state["health"]) if state else 100
         if state and bool(state["is_down"]):
             raise HTTPException(409, "Target is already down")
-        health_after = max(0, health_before - int(amount))
+        armor = one(db, "SELECT * FROM v24_armor_state WHERE account_id=:a", a=target_id)
+        armor_absorbed = 0
+        armor_remaining = 0
+        incoming = int(amount)
+        if armor and int(armor["durability"]) > 0:
+            requested_absorption = int(math.ceil(incoming * max(0, min(100, int(armor["protection_percent"]))) / 100.0))
+            armor_absorbed = min(incoming, requested_absorption, int(armor["durability"]))
+            armor_remaining = max(0, int(armor["durability"]) - armor_absorbed)
+            if armor_remaining:
+                db.execute(text("UPDATE v24_armor_state SET durability=:d,updated_at=:t WHERE account_id=:a"),
+                           {"d":armor_remaining,"t":now(),"a":target_id})
+            else:
+                db.execute(text("DELETE FROM v24_armor_state WHERE account_id=:a"), {"a":target_id})
+        health_damage = max(0, incoming - armor_absorbed)
+        health_after = max(0, health_before - health_damage)
         is_down = health_after == 0
         if state:
             db.execute(text("""UPDATE medical_states SET health=:h,is_down=:d,updated_at=CURRENT_TIMESTAMP
@@ -99,7 +114,8 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
         else:
             db.execute(text("""INSERT INTO medical_states(account_id,health,is_down,updated_at)
                 VALUES(:a,:h,:d,CURRENT_TIMESTAMP)"""), {"a":target_id,"h":health_after,"d":is_down})
-        return {"health":health_after,"is_down":is_down,"damage_applied":health_before-health_after}
+        return {"health":health_after,"is_down":is_down,"damage_applied":health_damage,
+                "armor_absorbed":armor_absorbed,"armor_remaining":armor_remaining}
     def many(db, sql, **p): return db.execute(text(sql), p).mappings().all()
     def audit(db, aid, op, eid=None, payload=""):
         db.execute(text("INSERT INTO v24_audit(account_id,operation,entity_id,payload,created_at) VALUES (:a,:o,:e,:p,:t)"), {"a":aid,"o":op,"e":eid,"p":payload[:1000],"t":now()})
@@ -126,6 +142,7 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
     class OffenseIn(BaseModel): target_id:int=Field(gt=0); category:str=Field(min_length=2,max_length=32); description:str=Field(min_length=5,max_length=500); fine:int=Field(default=0,ge=0,le=1000000)
     class ConfiscateIn(BaseModel): target_id:int=Field(gt=0); item_id:str=Field(min_length=2,max_length=48); quantity:int=Field(gt=0,le=1000); reason:str=Field(min_length=5,max_length=240)
     class LoadoutIn(BaseModel): weapon_id:str=Field(min_length=2,max_length=40); ammo:int=Field(default=12,ge=0,le=200); reserve_ammo:int=Field(default=48,ge=0,le=1000)
+    class ArmorEquipIn(BaseModel): item_id:str=Field(min_length=3,max_length=48)
     class AimIn(BaseModel): target_id:int=Field(gt=0); action:str=Field(pattern="^(aim|fire)$")
     class DamageIn(BaseModel): target_id:int=Field(gt=0); amount:int=Field(gt=0,le=200); weapon_id:str=Field(default="sidearm",max_length=40)
     class ReviveIn(BaseModel): target_id:int=Field(gt=0)
@@ -241,6 +258,48 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
         audit(db,account.id,"combat.loadout",None,data.weapon_id)
         db.commit()
         return {"weapon_id":data.weapon_id,"ammo":data.ammo,"reserve_ammo":data.reserve_ammo}
+    @router.post("/combat/armor/equip")
+    def equip_armor(data:ArmorEquipIn,account=Depends(current_account),db=Depends(combat_write_db_dep)):
+        if one(db, "SELECT account_id FROM v24_armor_state WHERE account_id=:a", a=account.id):
+            raise HTTPException(409, "Remove or exhaust your current armor before equipping another")
+        faction_member = one(db, "SELECT faction_id,on_duty FROM faction_memberships WHERE account_id=:a", a=account.id)
+        faction_asset = None
+        if faction_member and faction_member["faction_id"] in FACTION_ARMORY_GROUPS and bool(faction_member["on_duty"]):
+            faction_asset = one(db, """SELECT id,quantity,armor_percent FROM faction_armory_assets
+                WHERE account_id=:a AND faction_id=:f AND item_id=:i AND asset_kind='armor' AND quantity>0""",
+                a=account.id, f=faction_member["faction_id"], i=data.item_id)
+        if faction_asset:
+            protection = max(1, min(100, int(faction_asset["armor_percent"])))
+            changed = db.execute(text("UPDATE faction_armory_assets SET quantity=quantity-1 WHERE id=:id AND quantity>0"),
+                                 {"id":faction_asset["id"]})
+            if changed.rowcount != 1:
+                db.rollback()
+                raise HTTPException(409, "Faction armor inventory changed; retry")
+            source_kind, faction_id = "faction", faction_member["faction_id"]
+        else:
+            personal_protection = {"armor_light":50,"armor_medium":75}.get(data.item_id)
+            if personal_protection is None:
+                raise HTTPException(404, "Armor item is not available in your inventory")
+            personal = one(db, "SELECT id,quantity FROM player_inventory WHERE account_id=:a AND item_id=:i AND quantity>0",
+                           a=account.id, i=data.item_id)
+            if not personal:
+                raise HTTPException(403, "You do not own this armor")
+            changed = db.execute(text("UPDATE player_inventory SET quantity=quantity-1 WHERE id=:id AND quantity>0"),
+                                 {"id":personal["id"]})
+            if changed.rowcount != 1:
+                db.rollback()
+                raise HTTPException(409, "Personal armor inventory changed; retry")
+            protection, source_kind, faction_id = personal_protection, "personal", None
+        db.execute(text("""INSERT INTO v24_armor_state(account_id,source_kind,source_faction_id,item_id,protection_percent,durability,updated_at)
+            VALUES(:a,:s,:f,:i,:p,100,:t)"""),
+            {"a":account.id,"s":source_kind,"f":faction_id,"i":data.item_id,"p":protection,"t":now()})
+        audit(db,account.id,"combat.armor.equip",None,data.item_id)
+        db.commit()
+        return {"equipped":True,"item_id":data.item_id,"protection_percent":protection,"durability":100,"source":source_kind}
+    @router.get("/combat/armor")
+    def armor_status(account=Depends(current_account),db=Depends(db_dep)):
+        armor = one(db, "SELECT item_id,protection_percent,durability,source_kind FROM v24_armor_state WHERE account_id=:a", a=account.id)
+        return {"equipped":bool(armor),"armor":dict(armor) if armor else None}
     @router.post("/combat/aim")
     def aim(data:AimIn,account=Depends(current_account),db=Depends(combat_write_db_dep)):
         target = db.get(Account, data.target_id)
@@ -290,7 +349,7 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
         db.execute(text("INSERT INTO v24_combat_events(actor_id,target_id,action,amount,reason,created_at) VALUES(:a,:t,'damage',:n,'server_clamped',:x)"), {'a': account.id, 't': data.target_id, 'n': amount, 'x': now()})
         audit(db,account.id,"combat.fire",data.target_id,data.weapon_id)
         db.commit()
-        return {"damage":amount,"ammo":ammo_left,"target_id":data.target_id,"target_health":target_state["health"],"target_is_down":target_state["is_down"],"clamped":clamped}
+        return {"damage":amount,"health_damage":target_state["damage_applied"],"armor_absorbed":target_state["armor_absorbed"],"armor_remaining":target_state["armor_remaining"],"ammo":ammo_left,"target_id":data.target_id,"target_health":target_state["health"],"target_is_down":target_state["is_down"],"clamped":clamped}
     @router.post("/combat/reload")
     def reload(account=Depends(current_account),db=Depends(combat_write_db_dep)):
         member = one(db, "SELECT faction_id FROM faction_memberships WHERE account_id=:a", a=account.id)
