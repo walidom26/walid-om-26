@@ -7,7 +7,7 @@ const DEALERSHIPS := [
     {"id":"motorcycles", "label":"الدراجات"},
     {"id":"sports", "label":"الرياضي"},
     {"id":"legendary", "label":"الأسطوري"},
-    {"id":"commercial", "label":"التجارية والثقيلة"},
+    {"id":"elite_royal", "label":"النخبة الملكية"},
 ]
 
 var _catalog: Array = []
@@ -128,10 +128,10 @@ func open_dealership(dealer_id: String) -> void:
         "motorcycle_dealership": "motorcycles",
         "sports_dealership": "sports",
         "legendary_dealership": "legendary",
-        "commercial_dealership": "commercial"
+        "commercial_dealership": "elite_royal"
     }
     dealer_id = str(venue_to_dealer.get(dealer_id, dealer_id))
-    var valid_ids := ["regular", "luxury", "motorcycles", "sports", "legendary", "commercial"]
+    var valid_ids := ["regular", "luxury", "motorcycles", "sports", "legendary", "elite_royal"]
     if not valid_ids.has(dealer_id):
         dealer_id = "regular"
     _active_dealership = dealer_id
@@ -150,9 +150,9 @@ func _belongs_to_dealership(item: Dictionary) -> bool:
         "regular":
             # Economy and family vehicles share one civilian showroom.
             # Used vehicles are deliberately excluded: they are sold player-to-player.
-            return price > 0 and not (category in ["luxury", "sports", "motorcycle", "legendary", "truck", "bus", "delivery", "commercial", "heavy"])
-        "commercial":
-            return price > 0 and category in ["truck", "bus", "delivery", "commercial", "heavy"]
+            return price > 0 and not (category in ["luxury", "sports", "motorcycle", "legendary", "elite_royal", "taxi", "truck", "bus", "delivery", "commercial", "heavy"])
+        "elite_royal":
+            return category == "elite_royal" and int(item.get("gold_price", 0)) > 0
         "luxury":
             return category == "luxury" and price > 0
         "motorcycles":
@@ -176,7 +176,7 @@ func _render_catalog() -> void:
         var category_order := {
             "economy": 0, "family": 1, "taxi": 2, "suv": 3, "offroad": 4,
             "pickup": 5, "electric": 6, "luxury": 7, "motorcycle": 8,
-            "sports": 9, "legendary": 10, "delivery": 11, "bus": 12, "truck": 13
+            "sports": 9, "legendary": 10, "elite_royal": 11
         }
         var category_a := str(a.get("category", ""))
         var category_b := str(b.get("category", ""))
@@ -211,8 +211,7 @@ func _render_catalog() -> void:
                 "economy": "اقتصادية", "family": "عائلية", "suv": "دفع رباعي",
                 "offroad": "طرق وعرة", "pickup": "بيك أب", "electric": "كهربائية",
                 "luxury": "فاخرة", "sports": "رياضية", "motorcycle": "دراجة نارية",
-                "legendary": "أسطورية", "taxi": "أجرة", "delivery": "توصيل",
-                "bus": "حافلة", "truck": "شاحنة"
+                "legendary": "أسطورية", "elite_royal": "النخبة الملكية"
             }
             category_label = str(category_labels.get(str(item.get("category", "")), "مركبة"))
         category.text = "%s | %s مقاعد" % [category_label, str(item.get("seats", 2))]
@@ -240,23 +239,25 @@ func _render_catalog() -> void:
 
         var price := Label.new()
         var cost := int(item.get("price", 0))
-        price.text = "السعر: %s$" % _format_money(cost) if cost > 0 else "غير متاحة للبيع المدني"
+        var gold_cost := int(item.get("gold_price", 0))
+        price.text = ("السعر: %s ذهب 🪙" % _format_money(gold_cost)) if gold_cost > 0 and cost <= 0 else ("السعر: %s$" % _format_money(cost) if cost > 0 else "غير متاحة للبيع المدني")
         content.add_child(price)
 
         var buy := Button.new()
-        buy.text = "شراء السيارة"
-        buy.disabled = cost <= 0 or not bool(item.get("available_to_players", false)) or not _pending_model_id.is_empty()
+        var gold_cost := int(item.get("gold_price", 0))
+        buy.text = "شراء بالذهب" if gold_cost > 0 and cost <= 0 else "شراء السيارة"
+        buy.disabled = (cost <= 0 and gold_cost <= 0) or not bool(item.get("available_to_players", false)) or not _pending_model_id.is_empty()
         var model_id := str(item.get("id", ""))
-        buy.pressed.connect(func(): _buy_vehicle(model_id))
+        buy.pressed.connect(func(): _buy_vehicle(model_id, gold_cost > 0 and cost <= 0))
         content.add_child(buy)
     _status.text = "عدد المركبات في هذا المعرض: %d" % count
 
-func _buy_vehicle(model_id: String) -> void:
+func _buy_vehicle(model_id: String, use_gold: bool = false) -> void:
     if model_id.is_empty() or not _pending_model_id.is_empty():
         return
     _pending_model_id = model_id
-    _status.text = "جارٍ تنفيذ عملية الشراء والتحقق من رصيد البنك..."
-    var err := ApiClient.buy_vehicle(model_id)
+    _status.text = "جارٍ التحقق من رصيد الذهب..." if use_gold else "جارٍ تنفيذ عملية الشراء والتحقق من رصيد البنك..."
+    var err := ApiClient.buy_vehicle_with_gold(model_id) if use_gold else ApiClient.buy_vehicle(model_id)
     if err != OK:
         _pending_model_id = ""
         _status.text = "تعذر إرسال عملية الشراء. حاول مجدداً."
@@ -272,15 +273,18 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             _render_catalog()
         else:
             _status.text = "فشل تحميل قائمة المعارض من السيرفر."
-    elif operation == "vehicle_buy" and not _pending_model_id.is_empty():
+    elif operation in ["vehicle_buy", "vehicle_buy_gold"] and not _pending_model_id.is_empty():
         var purchased_model := _pending_model_id
         _pending_model_id = ""
         if success:
-            _status.text = "تم شراء المركبة بنجاح. رقمها: %s | اللوحة: %s | رصيد البنك: %s$" % [
-                str(payload.get("vehicle_id", "—")),
-                str(payload.get("plate", "—")),
-                _format_money(int(payload.get("bank", 0)))
-            ]
+            if operation == "vehicle_buy_gold":
+                _status.text = "تم شراء المركبة بالذهب. رقمها: %s | اللوحة: %s | رصيد الذهب: %s 🪙" % [
+                    str(payload.get("vehicle_id", "—")), str(payload.get("plate", "—")), _format_money(int(payload.get("gold", 0)))
+                ]
+            else:
+                _status.text = "تم شراء المركبة بنجاح. رقمها: %s | اللوحة: %s | رصيد البنك: %s$" % [
+                    str(payload.get("vehicle_id", "—")), str(payload.get("plate", "—")), _format_money(int(payload.get("bank", 0)))
+                ]
             # Refresh the server-owned garage immediately so a completed purchase
             # appears there without requiring the player to close and reopen it.
             ApiClient.fetch_my_vehicles()
