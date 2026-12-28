@@ -41,4 +41,22 @@ assert set(policy["revoke_on"]) == {"faction_exit", "dismissal", "resignation"}
 assert policy["never_delete_personal_store_purchases"] is True
 assert CATALOG["ownership"]["store_purchase"] == "permanent_personal_property"
 assert CATALOG["ownership"]["faction_issue"] == "temporary_service_lease"
-print("Weapon catalog policy checks passed.")
+
+armory = policy["armory_refill"]
+assert set(armory["factions"]) == {"police", "army", "republican_guard"}
+assert set(armory["claim_requires"]) == {"active_faction_membership", "on_duty"}
+assert armory["cooldown_starts_on_successful_issue"] is True
+supplies = {entry["id"]: entry for entry in armory["equipment"]}
+assert [(supplies[k]["quantity"], supplies[k]["cooldown_seconds"], supplies[k]["min_rank"]) for k in
+        ("taser_cartridges", "pistol_ammo", "smg_ammo", "m4_ammo", "akm_ammo")] == [
+    (6, 180, 1), (45, 300, 2), (90, 480, 4), (90, 600, 5), (90, 720, 8)
+]
+assert (supplies["armor_light_20"]["armor_percent"], supplies["armor_light_20"]["min_rank"],
+        supplies["armor_light_20"]["max_rank"], supplies["armor_light_20"]["cooldown_seconds"]) == (20, 3, 5, 360)
+assert (supplies["armor_medium_50"]["armor_percent"], supplies["armor_medium_50"]["min_rank"],
+        supplies["armor_medium_50"]["max_rank"], supplies["armor_medium_50"]["cooldown_seconds"]) == (50, 6, 6, 480)
+assert (supplies["armor_heavy_100"]["armor_percent"], supplies["armor_heavy_100"]["min_rank"],
+        supplies["armor_heavy_100"]["cooldown_seconds"]) == (100, 7, 720)
+assert armory["personal_store_inventory"] == "never_revoke_or_delete"
+assert armory["audit_required"] is True
+print("Weapon and faction armory policy checks passed.")
