@@ -828,7 +828,9 @@ class VehicleCustomizeIn(BaseModel):
     plate: Optional[str] = Field(default=None, pattern=r"^[A-Z0-9-]{3,10}$")
     extras: Optional[list[str]] = None
 class VehicleUpgradeIn(BaseModel): upgrade: str = Field(pattern=r"^(engine|brakes|suspension|performance)$")
-class VehicleInsuranceIn(BaseModel): action: str = Field(pattern=r"^(renew|claim)$")
+class VehicleInsuranceIn(BaseModel):
+    action: str = Field(pattern=r"^(renew|claim)$")
+    request_id: Optional[str] = Field(default=None, min_length=32, max_length=64)
 class VehicleSaleOfferIn(BaseModel): buyer_account_id: int = Field(gt=0); price: int = Field(gt=0, le=10000000)
 class UsedVehicleListingIn(BaseModel):
     vehicle_id: int = Field(gt=0)
@@ -4680,7 +4682,11 @@ def upgrade_owned_vehicle(vehicle_id:int,data:VehicleUpgradeIn,account:Account=D
     db.commit(); return {"success":True,"upgrade":data.upgrade,"level":level+1,"cost":cost,"bank":profile.bank}
 
 @app.post("/vehicles/{vehicle_id}/insurance")
-def vehicle_insurance(vehicle_id:int,data:VehicleInsuranceIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+def vehicle_insurance(vehicle_id:int,data:VehicleInsuranceIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
+    request = begin_vehicle_action_request(db, vehicle_id, account.id, data.request_id, "insurance",
+        {"action":data.action})
+    if isinstance(request, dict):
+        return request
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
     active_auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(row.id),AuctionListing.status=="open"))
@@ -4691,15 +4697,33 @@ def vehicle_insurance(vehicle_id:int,data:VehicleInsuranceIn,account:Account=Dep
         if not row.stored: raise HTTPException(409,"Store the vehicle before renewing insurance")
         if not profile or profile.bank<cost: raise HTTPException(400,"Insufficient bank balance")
         profile.bank-=cost; row.insurance_until=max(now,row.insurance_until)+7*86400
-        db.add(WalletTransaction(account_id=account.id,amount=-cost,kind="vehicle_insurance",reason=f"Vehicle #{vehicle_id}")); db.commit()
-        return {"success":True,"insurance_until":row.insurance_until,"bank":profile.bank,"cost":cost}
+        db.add(WalletTransaction(account_id=account.id,amount=-cost,kind="vehicle_insurance",reason=f"Vehicle #{vehicle_id}"))
+        response={"success":True,"insurance_until":row.insurance_until,"bank":profile.bank,"cost":cost,"duplicate":False}
+        finish_vehicle_action_request(db, vehicle_id, account.id, data.request_id.strip().lower() if data.request_id else None, response)
+        db.commit()
+        return response
     if row.insurance_until<=now: raise HTTPException(403,"Vehicle insurance is inactive")
     if row.health>=1000: raise HTTPException(400,"Vehicle does not need an insurance repair")
     deductible=500
     if not profile or profile.bank<deductible: raise HTTPException(400,"Insufficient bank balance for deductible")
-    profile.bank-=deductible; row.health=1000; row.stored=True; row.locked=True; row.lease_token=None; row.lease_until=0
-    db.add(WalletTransaction(account_id=account.id,amount=-deductible,kind="vehicle_claim",reason=f"Vehicle #{vehicle_id}")); db.commit()
-    return {"success":True,"health":row.health,"stored":True,"deductible":deductible,"bank":profile.bank}
+    # Lock and revoke any delegated driver lease before securing the vehicle.
+    lease_lock = " FOR UPDATE" if db.get_bind().dialect.name == "postgresql" else ""
+    active_lease=db.execute(text("SELECT booking_id FROM v83_gang_driver_leases WHERE vehicle_id=:vehicle AND status='active'" + lease_lock),
+        {"vehicle":vehicle_id}).mappings().first()
+    if active_lease:
+        db.execute(text("""UPDATE v83_gang_driver_leases SET status='revoked',ended_at=:now,
+            end_reason='owner completed an insurance claim' WHERE booking_id=:booking AND status='active'"""),
+            {"now":now,"booking":active_lease["booking_id"]})
+        db.execute(text("""UPDATE v82_gang_fleet_bookings SET status='revoked',released_at=:now,
+            release_reason='vehicle secured by owner insurance claim'
+            WHERE id=:booking AND status='active_driving'"""),
+            {"now":now,"booking":active_lease["booking_id"]})
+    profile.bank-=deductible; row.health=1000; row.stored=True; row.locked=True; row.lease_token=None; row.lease_until=0; row.last_state_at=0
+    db.add(WalletTransaction(account_id=account.id,amount=-deductible,kind="vehicle_claim",reason=f"Vehicle #{vehicle_id}"))
+    response={"success":True,"health":row.health,"stored":True,"deductible":deductible,"bank":profile.bank,"duplicate":False}
+    finish_vehicle_action_request(db, vehicle_id, account.id, data.request_id.strip().lower() if data.request_id else None, response)
+    db.commit()
+    return response
 
 @app.post("/vehicles/market-listings")
 def create_used_vehicle_listing(data:UsedVehicleListingIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
