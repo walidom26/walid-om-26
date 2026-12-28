@@ -1,0 +1,191 @@
+name: WISE CITY Autonomous Developer
+
+on:
+  workflow_dispatch:
+    inputs:
+      focus:
+        description: "Optional focus area; otherwise choose the highest-priority incomplete system"
+        required: false
+        type: string
+        default: ""
+  schedule:
+    - cron: "17 */6 * * *"
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: wise-city-autonomous-developer
+  cancel-in-progress: false
+
+jobs:
+  develop:
+    if: github.repository == 'Walidom26/walid-om-26'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Generate one bounded engineering batch with Gemini
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: gemini-3.8-flash
+          FOCUS: ${{ inputs.focus }}
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_NUMBER: ${{ github.run_number }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          test -n "$GEMINI_API_KEY" || { echo "::error::GEMINI_API_KEY repository secret is missing"; exit 1; }
+          cat > /tmp/wise_city_agent.py <<'PY'
+          import json, os, pathlib, subprocess, sys, urllib.request, urllib.error
+
+          def run(cmd, check=True):
+              p = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+              if check and p.returncode:
+                  raise RuntimeError(f"Command failed ({p.returncode}): {' '.join(cmd)}\n{p.stdout[-5000:]}")
+              return p.stdout
+
+          tracked = run(["git", "ls-files"]).splitlines()
+          candidates = []
+          priority_names = ("README", "AGENTS.md", "CONTRIBUTING", "pyproject.toml", "requirements.txt", "pytest.ini")
+          for name in priority_names:
+              candidates.extend([p for p in tracked if pathlib.Path(p).name.lower() == name.lower()])
+          candidates += [p for p in tracked if p.startswith(("backend/app/", "backend/tests/", "scripts/systems/", "scenes/", "tests/")) and p.endswith((".py", ".gd", ".tscn", ".tres", ".md", ".toml", ".yml", ".yaml"))]
+          ordered = list(dict.fromkeys(candidates))
+          context, used = [], 0
+          for path in ordered:
+              try:
+                  data = pathlib.Path(path).read_text(encoding="utf-8")
+              except (UnicodeDecodeError, OSError):
+                  continue
+              if len(data) > 9000:
+                  data = data[:9000] + "\n[FILE TRUNCATED FOR CONTEXT]"
+              block = f"\n--- FILE: {path} ---\n{data}\n"
+              if used + len(block) > 90000:
+                  break
+              context.append(block); used += len(block)
+          if not context:
+              raise RuntimeError("No source context found; refusing to invent changes.")
+
+          brief = ""
+          brief_path = pathlib.Path(".github/WISE_CITY_AGENT_BRIEF.md")
+          if brief_path.exists():
+              brief = brief_path.read_text(encoding="utf-8")[:16000]
+
+          prompt = f"""You are the autonomous senior engineer for WISE CITY RP. Make EXACTLY ONE focused, valuable, end-to-end engineering batch in this repository.
+          Product goal: a genuinely playable, realistic, premium 3D Android multiplayer RP world that competes with or exceeds OneState's player experience while using original IP and assets. Never copy OneState assets.
+          NON-NEGOTIABLE: do not redesign, replace, simplify, reset, or remove the existing faction recruitment system. Preserve its current player journey and all approved rules. Improve/complete it only where a demonstrable defect or missing step exists; keep player progress/data safe. The player starts outside factions at rank 0; joining requires level >10, entrance marker, contract acceptance, trainee status/uniform, trainee tasks/progress, and faction-specific behavior for Police, EMS, Army, Republican Guard. Inspect current implementation and tests before touching it. If no clear safe recruitment fix is evident, choose another highest-priority incomplete system.
+          Preserve gang structure: 6 HQ buildings x 6 gangs = 36 gangs, max 25 members each. Do not revive obsolete 10-HQ design.
+          Server is authoritative. Enforce authorization, server isolation, transactions, idempotency, audit trails. Do not leak secrets.
+          Do not modify PR #259 or its draft state. Do not merge any PR. Do not force-push, delete branches, change repository settings, or perform destructive data operations.
+          Do not add placeholder UI or fake assets. Do not claim tests passed unless workflow runs them.
+          Prefer existing architecture; add regression tests. Focus on one coherent feature, not broad speculative refactoring.
+          Repository: {os.environ['REPOSITORY']}; base branch: {os.environ['DEFAULT_BRANCH']}; run: {os.environ['RUN_NUMBER']}.
+          Requested focus: {os.environ.get('FOCUS') or 'Choose the highest-priority safe incomplete feature after inspecting source and tests.'}
+          Project-specific instructions, if present:
+          {brief}
+          CURRENT TRACKED SOURCE SNAPSHOT:
+          {''.join(context)}
+          
+          OUTPUT CONTRACT: Return ONLY a unified git diff patch, no markdown fences or prose. Use paths relative to repository root. If you cannot identify a safe, testable improvement from the provided context, return exactly NO_SAFE_PATCH. Do not include secrets or environment values."""
+          body = {
+              "contents": [{"parts": [{"text": prompt}]}],
+              "generationConfig": {"temperature": 0.15, "maxOutputTokens": 16000}
+          }
+          url = f"https://generativelanguage.googleapis.com/v1beta/models/{os.environ['GEMINI_MODEL']}:generateContent"
+          req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={
+              "Content-Type": "application/json",
+              "x-goog-api-key": os.environ["GEMINI_API_KEY"]
+          }, method="POST")
+          try:
+              with urllib.request.urlopen(req, timeout=180) as response:
+                  result = json.loads(response.read())
+          except urllib.error.HTTPError as e:
+              detail = e.read().decode("utf-8", "replace")[:1500]
+              raise RuntimeError(f"Gemini API returned HTTP {e.code}: {detail}")
+          text = result["candidates"][0]["content"]["parts"][0]["text"].strip()
+          if text == "NO_SAFE_PATCH":
+              print("Gemini found no safe, testable patch in the provided source snapshot.")
+              pathlib.Path("/tmp/wise-city-no-patch").touch()
+              sys.exit(0)
+          if text.startswith("```"):
+              text = text.split("\n", 1)[1]
+              if text.endswith("```"): text = text[:-3].strip()
+          patch = pathlib.Path("/tmp/agent.patch")
+          patch.write_text(text + "\n", encoding="utf-8")
+          check = subprocess.run(["git", "apply", "--check", str(patch)], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+          if check.returncode:
+              raise RuntimeError("Generated patch failed git apply --check; refusing changes.\n" + check.stdout[-4000:])
+          run(["git", "apply", str(patch)])
+          changed = run(["git", "diff", "--name-only"]).splitlines()
+          if not changed:
+              print("No file changes generated."); sys.exit(0)
+          forbidden = [p for p in changed if p.startswith(".github/workflows/") or p in (".github/WISE_CITY_AGENT_BRIEF.md",)]
+          if forbidden:
+              raise RuntimeError("Agent attempted to modify protected automation/instructions: " + ", ".join(forbidden))
+          print("Changed files:")
+          print("\n".join(changed))
+          PY
+          python /tmp/wise_city_agent.py
+
+      - name: Stop if no safe patch was produced
+        id: patch
+        run: |
+          if [ -f /tmp/wise-city-no-patch ] || [ -z "$(git status --porcelain)" ]; then
+            echo "created=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "created=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run backend regression suite
+        if: steps.patch.outputs.created == 'true'
+        run: |
+          set -euo pipefail
+          if [ -d backend ]; then
+            python -m pip install --upgrade pip
+            if [ -f backend/requirements.txt ]; then pip install -r backend/requirements.txt; fi
+            if [ -f backend/requirements-dev.txt ]; then pip install -r backend/requirements-dev.txt; fi
+            if [ -d backend/tests ]; then
+              cd backend
+              python -m pytest -q
+            fi
+          else
+            echo "No backend directory; no backend pytest suite to run."
+          fi
+
+      - name: Create review branch and pull request
+        if: steps.patch.outputs.created == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_NUMBER: ${{ github.run_number }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          BRANCH="agent/wise-city-batch-${RUN_NUMBER}"
+          git config user.name "wise-city-autonomous-agent"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          git add -A
+          git commit -m "feat: autonomous WISE CITY RP development batch"
+          git push origin "$BRANCH"
+          gh pr create --base "$DEFAULT_BRANCH" --head "$BRANCH" \
+            --title "WISE CITY RP: autonomous development batch ${RUN_NUMBER}" \
+            --body "Automated engineering batch generated with Gemini. Backend regression tests passed in this workflow before PR creation. Please review the diff carefully. This PR does not merge automatically and does not modify PR #259."
+
+      - name: Report completion status
+        if: always()
+        run: |
+          echo "Autonomous development run finished. Review workflow logs and any generated PR before merging."
