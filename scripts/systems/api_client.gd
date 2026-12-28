@@ -770,8 +770,8 @@ func upgrade_owned_vehicle(vehicle_id: int, upgrade: String) -> Error:
     if vehicle_id <= 0: return ERR_INVALID_PARAMETER
     return _send("vehicle_upgrade", "/vehicles/%d/upgrade" % vehicle_id, HTTPClient.METHOD_POST, {"upgrade":upgrade}, true)
 func insure_owned_vehicle(vehicle_id: int, action: String) -> Error:
-    if vehicle_id <= 0: return ERR_INVALID_PARAMETER
-    return _send("vehicle_insurance", "/vehicles/%d/insurance" % vehicle_id, HTTPClient.METHOD_POST, {"action":action}, true)
+    if vehicle_id <= 0 or action not in ["renew", "claim"]: return ERR_INVALID_PARAMETER
+    return _send_vehicle_action_request("vehicle_insurance", "/vehicles/%d/insurance" % vehicle_id, {"action":action})
 func create_vehicle_sale_offer(vehicle_id: int, buyer_account_id: int, price: int) -> Error:
     if vehicle_id <= 0 or buyer_account_id <= 0 or price <= 0: return ERR_INVALID_PARAMETER
     return _send("vehicle_sale_offer", "/vehicles/%d/sale-offers" % vehicle_id, HTTPClient.METHOD_POST, {"buyer_account_id":buyer_account_id,"price":price}, true)
