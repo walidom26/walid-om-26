@@ -508,9 +508,24 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
         db.commit()
         return {"ammo":l["ammo"]+moved,"reserve_ammo":l["reserve_ammo"]-moved}
     @router.post("/combat/revive")
-    def revive(data:ReviveIn,account=Depends(current_account),db=Depends(db_dep)):
-        if not is_staff(db,account.id,"judge") and not gang_for(db,account.id): raise HTTPException(403,"EMS or authorized staff required")
-        db.add(__import__('app.main',fromlist=['MedicalState']).MedicalState(account_id=data.target_id,health=50,is_down=False)); audit(db,account.id,"combat.revive",data.target_id); db.commit(); return {"target_id":data.target_id,"health":50,"is_down":False}
+    def revive(data:ReviveIn,account=Depends(current_account),db=Depends(combat_write_db_dep)):
+        # Revival is an EMS duty action; gang membership or a court role never grants medical authority.
+        medic = one(db, "SELECT faction_id,on_duty FROM faction_memberships WHERE account_id=:a", a=account.id)
+        if not medic or medic["faction_id"] != "ems" or not bool(medic["on_duty"]):
+            raise HTTPException(403, "Active EMS duty required")
+        target = db.get(Account, data.target_id)
+        if not target:
+            raise HTTPException(404, "Patient not found")
+        if getattr(target, "server_id", None) != getattr(account, "server_id", None):
+            raise HTTPException(403, "Patient must be on your server")
+        medical = one(db, "SELECT health,is_down FROM medical_states WHERE account_id=:a", a=data.target_id)
+        if not medical or not bool(medical["is_down"]):
+            raise HTTPException(409, "Player is not down and does not need revival")
+        db.execute(text("""UPDATE medical_states SET health=50,is_down=0,updated_at=CURRENT_TIMESTAMP
+            WHERE account_id=:a AND is_down=1"""), {"a":data.target_id})
+        audit(db,account.id,"combat.revive",data.target_id,"ems")
+        db.commit()
+        return {"target_id":data.target_id,"health":50,"is_down":False}
     @router.post("/court/roles")
     def role(data:RoleIn,actor=Depends(admin_account),db=Depends(db_dep)):
         if not db.get(Account,data.account_id): raise HTTPException(404,"Account not found")
