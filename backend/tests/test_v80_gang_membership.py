@@ -529,3 +529,34 @@ def test_archived_warning_cannot_be_cleared_after_member_leaves():
     archived = next(item for item in history.json()["warnings"] if item["id"] == warning_id)
     assert archived["effective_status"] == "archived"
     assert archived["status"] == "active"
+
+
+
+def test_warning_history_uses_stable_order_and_returns_every_page_without_gaps():
+    gang_id, leader_id, leader_headers, member_id, _ = setup_gang()
+    with SessionLocal() as db:
+        generation = db.execute(text("""SELECT membership_generation
+            FROM v24_gang_members WHERE gang_id=:gang AND account_id=:member AND active=1"""),
+            {"gang": gang_id, "member": member_id}).scalar_one()
+        for index in range(35):
+            db.execute(text("""INSERT INTO v80_gang_member_warnings
+                (gang_id,target_id,issued_by,reason,severity,status,created_at,resolved_at,membership_generation)
+                VALUES(:gang,:target,:issuer,:reason,'normal','active',:created,NULL,:generation)"""),
+                {"gang": gang_id, "target": member_id, "issuer": leader_id,
+                 "reason": f"اختبار ترقيم السجل {index:02d}", "created": 1000 + index,
+                 "generation": generation})
+        db.commit()
+
+    first = client.get("/v80/gangs/warnings?limit=30&offset=0", headers=leader_headers)
+    second = client.get("/v80/gangs/warnings?limit=30&offset=30", headers=leader_headers)
+    assert first.status_code == 200, first.text
+    assert second.status_code == 200, second.text
+    first_ids = [item["id"] for item in first.json()["warnings"]]
+    second_ids = [item["id"] for item in second.json()["warnings"]]
+    assert first.json()["total"] == 35
+    assert second.json()["total"] == 35
+    assert len(first_ids) == 30
+    assert len(second_ids) == 5
+    assert len(set(first_ids).intersection(second_ids)) == 0
+    assert first.json()["warnings"][0]["created_at"] > first.json()["warnings"][-1]["created_at"]
+    assert second.json()["warnings"][0]["created_at"] > second.json()["warnings"][-1]["created_at"]
