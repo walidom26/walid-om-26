@@ -174,7 +174,7 @@ def register_v68_armory(app, deps):
 
     @app.post("/factions/armory/collect/{item_id}")
     def faction_armory_collect_one(item_id: str, account=Depends(current_account), db=Depends(write_db_dep)):
-        member = membership_or_403(db, account.id)
+        member = membership_or_403(db, account.id, lock=True)
         now = int(time.time())
         supply = next((x for x in SUPPLIES if x["id"] == item_id), None)
         if supply is None:
