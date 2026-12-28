@@ -1695,6 +1695,9 @@ class LiveWorld:
         self.metrics = {"accepted": 0, "rejected": 0, "messages_in": 0, "bytes_in": 0, "bytes_out": 0, "fanout_deliveries": 0, "aoi_filtered": 0, "send_timeouts": 0, "persist_queued": 0}
     def room_list(self):
         return [{"room": k, "players": len(v), "capacity": self.MAX_ROOM} for k,v in sorted(self.rooms.items())]
+    def is_online(self, account_id: int) -> bool:
+        """Return true only while the account owns a live world WebSocket."""
+        return int(account_id) in self.by_account
     def can_join(self, room, account_id):
         current = self.by_account.get(account_id)
         if current and current[0] == room: return True
