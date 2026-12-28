@@ -56,6 +56,18 @@ def test_only_accepted_online_same_server_friend_can_be_invited(monkeypatch):
     assert payload["expires_at"] - payload["created_at"] == 45
 
 
+def test_call_history_includes_the_friend_display_name(monkeypatch):
+    first_id, first, second_id, second = accepted_friends("display-name")
+    monkeypatch.setattr(live_world, "is_online", lambda account_id: True)
+    created = client.post("/v86/phone-calls", headers=first,
+                          json={"recipient_account_id": second_id})
+    assert created.status_code == 200, created.text
+    assert created.json()["peer_display_name"] == "V86 recipient"
+    history = client.get("/v86/phone-calls", headers=second)
+    assert history.status_code == 200, history.text
+    assert history.json()["calls"][0]["peer_display_name"] == "V86 caller"
+
+
 def test_non_friend_and_offline_friend_are_rejected(monkeypatch):
     first_id, first = register("v86-caller-nofriend@test.invalid", "Caller")
     peer_id, _ = register("v86-peer-nofriend@test.invalid", "Not a friend")
