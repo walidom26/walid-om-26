@@ -110,6 +110,19 @@ def register_v86_phone_calls(app, engine, current_account, db_dep,
             raise HTTPException(403, "Phone calls are available to accepted friends only")
         if not live_world.is_online(data.recipient_account_id):
             raise HTTPException(409, "Friend is currently offline")
+        recent_invites = int(db.execute(text("""SELECT COUNT(*) FROM v86_phone_calls
+            WHERE caller_id=:caller AND created_at>=:since"""),
+            {"caller": account.id, "since": now - 600}).scalar() or 0)
+        if recent_invites >= 10:
+            raise HTTPException(429, "Too many call invitations. Try again later.")
+        recent_pair = db.execute(text("""SELECT created_at FROM v86_phone_calls
+            WHERE caller_id=:caller AND recipient_id=:recipient
+              AND created_at>=:since
+            ORDER BY id DESC LIMIT 1"""),
+            {"caller": account.id, "recipient": data.recipient_account_id,
+             "since": now - 30}).first()
+        if recent_pair:
+            raise HTTPException(429, "Wait before calling this friend again.")
         active = db.execute(text("""SELECT id FROM v86_phone_calls
             WHERE status IN ('ringing','accepted')
               AND (caller_id=:a OR recipient_id=:a OR caller_id=:b OR recipient_id=:b)
