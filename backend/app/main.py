@@ -7092,6 +7092,24 @@ def rp_treat_emergency_patient(incident_id: int, data: RpMedicalCareIn, account:
     if not patient:
         raise HTTPException(409, "Patient medical state is not initialized; treatment cannot create a healthy patient")
     before = int(patient.health)
+    # Every field procedure consumes its matching server-owned EMS supply.
+    required_supply = {
+        "first_aid": ("bandage", 1),
+        "stabilize": ("treatment_bag", 4),
+        "revive": ("blood_bag", 3),
+        "medical_kit": ("medical_kit", 2),
+    }.get(data.treatment)
+    supply_item = None
+    if required_supply:
+        supply_id, minimum_rank = required_supply
+        if member.rank < minimum_rank:
+            raise HTTPException(403, "This medical procedure is not available at your EMS rank")
+        supply_item = db.scalar(select(PlayerItem).where(
+            PlayerItem.account_id == account.id,
+            PlayerItem.item_id == supply_id
+        ).with_for_update())
+        if not supply_item or supply_item.quantity <= 0:
+            raise HTTPException(409, f"Required EMS supply is missing: {supply_id}")
     previous_treatment = db.scalar(select(RpMedicalCareLog).where(
         RpMedicalCareLog.incident_id == row.id,
         RpMedicalCareLog.patient_id == row.caller_id,
@@ -7105,20 +7123,9 @@ def rp_treat_emergency_patient(incident_id: int, data: RpMedicalCareIn, account:
         patient.health = 100
         patient.is_down = False
     elif data.treatment == "medical_kit":
-        if member.rank < 2:
-            raise HTTPException(403, "Medical kit treatment requires EMS rank 2 or higher")
-        item = db.scalar(select(PlayerItem).where(
-            PlayerItem.account_id == account.id,
-            PlayerItem.item_id == "medical_kit"
-        ).with_for_update())
-        if not item or item.quantity <= 0:
-            raise HTTPException(409, "An issued medical kit is required")
         if patient.is_down:
             raise HTTPException(409, "Unconscious patient requires stabilization or resuscitation")
         patient.health = min(100, patient.health + 22)
-        item.quantity -= 1
-        if item.quantity <= 0:
-            db.delete(item)
     elif data.treatment == "first_aid":
         if patient.is_down:
             raise HTTPException(409, "Unconscious patient requires stabilization or resuscitation")
@@ -7133,6 +7140,10 @@ def rp_treat_emergency_patient(incident_id: int, data: RpMedicalCareIn, account:
             raise HTTPException(409, "Patient is not unconscious")
         patient.health = max(35, patient.health)
         patient.is_down = False
+    if supply_item is not None:
+        supply_item.quantity -= 1
+        if supply_item.quantity <= 0:
+            db.delete(supply_item)
     patient.updated_at = datetime.now(timezone.utc)
     now = int(time.time())
     db.add(RpMedicalCareLog(
