@@ -31,8 +31,8 @@ def test_training_exam_ui_is_faction_neutral():
 def test_training_catalog_matches_authoritative_course_registry():
     course_ids = (
         "police_basic", "police_traffic", "swat_qualification",
-        "army_basic", "army_logistics", "guard_security", "guard_convoy",
-        "ems_first_aid", "ems_advanced",
+        "army_basic", "army_logistics", "guard_security", "guard_convoy", "guard_operations",
+        "ems_first_aid", "ems_advanced", "ems_emergency", "ems_surgery",
     )
     for course_id in course_ids:
         assert f'"{course_id}":' in V23
