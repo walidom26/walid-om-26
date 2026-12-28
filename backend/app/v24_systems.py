@@ -189,7 +189,11 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
                 return {"weapon_id":data.weapon_id,"ammo":int(current["ammo"]),
                         "reserve_ammo":int(reserve["quantity"]) if reserve else 0}
             if current and current["weapon_id"] in FACTION_WEAPON_AMMO:
-                return_faction_magazine(db, account.id, faction_id, current["weapon_id"], int(current["ammo"]))
+                old_weapon_owned = one(db, """SELECT id FROM faction_armory_assets
+                    WHERE account_id=:a AND faction_id=:f AND item_id=:w AND asset_kind='weapon' AND quantity>0""",
+                    a=account.id, f=faction_id, w=current["weapon_id"])
+                if old_weapon_owned:
+                    return_faction_magazine(db, account.id, faction_id, current["weapon_id"], int(current["ammo"]))
             ammo_item, capacity, _damage = FACTION_WEAPON_AMMO[data.weapon_id]
             pool = one(db, """SELECT id,quantity FROM faction_armory_assets
                 WHERE account_id=:a AND faction_id=:f AND item_id=:i AND asset_kind='ammunition'""",
@@ -214,7 +218,11 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
         if current and current["weapon_id"] in FACTION_WEAPON_AMMO and int(current["ammo"]) > 0:
             member = one(db, "SELECT faction_id FROM faction_memberships WHERE account_id=:a", a=account.id)
             if member and member["faction_id"] in FACTION_ARMORY_GROUPS:
-                return_faction_magazine(db, account.id, member["faction_id"], current["weapon_id"], int(current["ammo"]))
+                old_weapon_owned = one(db, """SELECT id FROM faction_armory_assets
+                    WHERE account_id=:a AND faction_id=:f AND item_id=:w AND asset_kind='weapon' AND quantity>0""",
+                    a=account.id, f=member["faction_id"], w=current["weapon_id"])
+                if old_weapon_owned:
+                    return_faction_magazine(db, account.id, member["faction_id"], current["weapon_id"], int(current["ammo"]))
         db.execute(text("INSERT INTO v24_loadouts(account_id,weapon_id,ammo,reserve_ammo,updated_at) VALUES(:a,:w,:m,:r,:t) ON CONFLICT(account_id) DO UPDATE SET weapon_id=:w,ammo=:m,reserve_ammo=:r,updated_at=:t"), {'a': account.id, 'w': data.weapon_id, 'm': data.ammo, 'r': data.reserve_ammo, 't': now()})
         audit(db,account.id,"combat.loadout",None,data.weapon_id)
         db.commit()
