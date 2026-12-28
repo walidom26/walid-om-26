@@ -27,7 +27,7 @@ var _gender := "male"
 var _skin := "medium"
 var _hair := "short"
 var _hair_color := "black"
-var _outfit := {"top":"street_jacket","bottom":"denim","shoes":"sneakers","body_type":"average","age_group":"adult"}
+var _outfit := {"top":"shirt","bottom":"denim","shoes":"sneakers","body_type":"average","age_group":"adult"}
 var _appearance_controls: Dictionary = {}
 var _phone_page := "الرئيسية"
 var _training_controls: Array[OptionButton] = []
@@ -734,10 +734,10 @@ func _show_character() -> void:
     character_style_note.add_theme_font_size_override("font_size", 12)
     character_style_note.add_theme_color_override("font_color", MUTED)
     _body.add_child(character_style_note)
-    _option_outfit("الفئة العمرية", "age_group", [["شاب","young"],["بالغ","adult"],["ناضج","mature"],["كبير السن","senior"]])
-    _option_outfit("الملابس العلوية", "top", [["سترة حضرية","street_jacket"],["قميص","shirt"],["هودي","hoodie"],["فستان","dress"],["معطف طويل","trenchcoat"],["تي شيرت","tshirt"]])
-    _option_outfit("الملابس السفلية", "bottom", [["جينز","denim"],["شورت","shorts"],["تنورة","skirt"]])
-    _option_outfit("الأحذية", "shoes", [["أحذية يومية","sneakers"],["أحذية طويلة","boots"]])
+    _option_outfit("الفئة العمرية", "age_group", [["بالغ","adult"]])
+    _option_outfit("الملابس العلوية المجانية", "top", [["قميص بسيط","shirt"]])
+    _option_outfit("الملابس السفلية المجانية", "bottom", [["جينز بسيط","denim"]])
+    _option_outfit("الحذاء المجاني", "shoes", [["حذاء يومي","sneakers"]])
     _button("حفظ الشخصية والدخول إلى المدينة", func():
         var err := ApiClient.save_character_appearance(_gender, _skin, _hair, _hair_color, _outfit.duplicate(true))
         if err != OK: _message("تعذر حفظ المظهر: " + str(err))
@@ -1738,7 +1738,7 @@ func _render_character_wardrobe(payload: Dictionary) -> void:
         _message("كتالوج الملابس غير متاح حالياً.")
         return
     var summary := Label.new()
-    summary.text = "قطعك المملوكة: %d  •  الأسعار بعملة المدينة" % owned.size()
+    summary.text = "المملوك: %d  •  العادي بالدولار  •  الأسطوري والنخبة بالذهب" % owned.size()
     summary.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
     summary.add_theme_color_override("font_color", MUTED)
     _body.add_child(summary)
