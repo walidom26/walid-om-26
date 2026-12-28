@@ -227,7 +227,26 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
     def fire(data:DamageIn,account=Depends(current_account),db=Depends(db_dep)):
         l=one(db,"SELECT * FROM v24_loadouts WHERE account_id=:a",a=account.id)
         if not l or l["weapon_id"]!=data.weapon_id or l["ammo"]<1: raise HTTPException(409,"No authorized ammo or loadout")
-        lmax=30 if data.weapon_id=="smg" else 12; amount=min(data.amount,50); db.execute(text("UPDATE v24_loadouts SET ammo=ammo-1,updated_at=:t WHERE account_id=:a"), {'t': now(), 'a': account.id}); db.execute(text("INSERT INTO v24_combat_events(actor_id,target_id,action,amount,reason,created_at) VALUES(:a,:t,'damage',:n,'server_clamped',:x)"), {'a': account.id, 't': data.target_id, 'n': amount, 'x': now()}); audit(db,account.id,"combat.fire",data.target_id,data.weapon_id); db.commit(); return {"damage":amount,"ammo":l["ammo"]-1,"target_id":data.target_id,"clamped":amount!=data.amount}
+        if data.weapon_id in FACTION_WEAPON_AMMO:
+            faction_weapon_access(db, account.id, data.weapon_id)
+            amount = FACTION_WEAPON_AMMO[data.weapon_id][2]
+            changed = db.execute(text("""UPDATE v24_loadouts SET ammo=ammo-1,updated_at=:t
+                WHERE account_id=:a AND weapon_id=:w AND ammo>0"""),
+                {"t":now(),"a":account.id,"w":data.weapon_id})
+            if changed.rowcount != 1:
+                db.rollback()
+                raise HTTPException(409, "Magazine is empty; reload your weapon")
+            ammo_left = int(l["ammo"]) - 1
+            clamped = data.amount != amount
+        else:
+            amount=min(data.amount,50)
+            db.execute(text("UPDATE v24_loadouts SET ammo=ammo-1,updated_at=:t WHERE account_id=:a"), {'t': now(), 'a': account.id})
+            ammo_left = int(l["ammo"]) - 1
+            clamped = amount != data.amount
+        db.execute(text("INSERT INTO v24_combat_events(actor_id,target_id,action,amount,reason,created_at) VALUES(:a,:t,'damage',:n,'server_clamped',:x)"), {'a': account.id, 't': data.target_id, 'n': amount, 'x': now()})
+        audit(db,account.id,"combat.fire",data.target_id,data.weapon_id)
+        db.commit()
+        return {"damage":amount,"ammo":ammo_left,"target_id":data.target_id,"clamped":clamped}
     @router.post("/combat/reload")
     def reload(account=Depends(current_account),db=Depends(db_dep)):
         l=one(db,"SELECT * FROM v24_loadouts WHERE account_id=:a",a=account.id)
