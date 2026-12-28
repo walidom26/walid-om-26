@@ -59,7 +59,7 @@ def test_faction_task_points_are_rate_limited_and_ems_tasks_use_rank_unlocks():
     assert '("ems", "استجابة طوارئ"):40' in source
     assert '("ems", "مساعدة علاجية"):30' in source
     assert '("ems", "جرد الصيدلية"):25' in source
-    assert '("ems", "استجابة طوارئ","استجب لنداء معتمد' not in source
-    assert '("ems", "استجابة طوارئ","استلم نداءً معتمداً' in source
-    assert '("ems", "فرز طبي","نفّذ فرزاً موثقاً' in source
+    assert '("emergency_shift","استجابة طوارئ","استجب لنداء معتمد' not in source
+    assert '("emergency_shift","استجابة طوارئ","استلم نداءً معتمداً' in source
+    assert '("triage","فرز طبي","نفّذ فرزاً موثقاً' in source
     assert '"service_points_reward":TASK_POINT_REWARDS.get' in source
