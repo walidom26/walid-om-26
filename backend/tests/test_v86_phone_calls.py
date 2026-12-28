@@ -90,7 +90,7 @@ def test_only_invited_friend_can_accept_and_both_participants_can_end(monkeypatc
 
 
 def test_busy_participant_cannot_receive_parallel_call(monkeypatch):
-    _, first, second_id, _ = accepted_friends("busy-one")
+    first_id, first, second_id, _ = accepted_friends("busy-one")
     _, third, fourth_id, _ = accepted_friends("busy-two")
     # First pair call is ringing; trying to ring either participant again is rejected.
     monkeypatch.setattr(live_world, "is_online", lambda account_id: True)
@@ -108,7 +108,7 @@ def test_busy_participant_cannot_receive_parallel_call(monkeypatch):
     with SessionLocal() as db:
         request_id = db.execute(text("""SELECT id FROM friendships
             WHERE requester_id=:a AND addressee_id=:b"""),
-            {"a": 1, "b": other_id}).scalar_one()
+            {"a": first_id, "b": other_id}).scalar_one()
     reviewed = client.patch(f"/friends/{request_id}", headers=other_headers,
                             json={"decision": "accept"})
     assert reviewed.status_code == 200, reviewed.text
