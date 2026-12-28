@@ -74,7 +74,7 @@ def test_wardrobe_purchase_is_owned_slot_bound_and_account_scoped():
             "skin_tone": "medium",
             "hair_style": "short",
             "hair_color": "black",
-            "outfit": {"shoes": "urban_jacket_04"},
+            "outfit": {"shoes": "jacket_02"},
         },
         headers=owner_headers,
     )
@@ -87,7 +87,7 @@ def test_wardrobe_purchase_is_owned_slot_bound_and_account_scoped():
             "skin_tone": "medium",
             "hair_style": "short",
             "hair_color": "black",
-            "outfit": {"top": "urban_jacket_04"},
+            "outfit": {"top": "jacket_02"},
         },
         headers=owner_headers,
     )
@@ -124,7 +124,7 @@ def test_wardrobe_invalid_and_duplicate_purchases_never_double_debit():
 
     duplicate = client.post(
         "/character/wardrobe/buy",
-        json={"item_id": "urban_jacket_04"},
+        json={"item_id": "jacket_02"},
         headers=headers,
     )
     assert duplicate.status_code == 409, duplicate.text
