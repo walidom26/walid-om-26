@@ -415,9 +415,11 @@ func _on_action(action: String) -> void:
 			_warning_history_offset = 0
 			ApiClient.fetch_v80_gang_warning_history(30, _warning_history_offset)
 		"warnings_history_next":
-			if _warning_history_offset + 30 < _warning_history_total:
-				_warning_history_offset += 30
-				ApiClient.fetch_v80_gang_warning_history(30, _warning_history_offset)
+			var next_warning_offset := _warning_history_offset + 30
+			if next_warning_offset < _warning_history_total:
+				# Commit the visible offset only after the response arrives. A failed
+				# request can then be retried without silently skipping a page.
+				ApiClient.fetch_v80_gang_warning_history(30, next_warning_offset)
 			else:
 				_status.text = "وصلت إلى نهاية سجل التحذيرات. الإجمالي: %d" % _warning_history_total
 		"assets_refresh":
