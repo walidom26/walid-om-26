@@ -29,7 +29,7 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
             created_at INTEGER NOT NULL,
             decided_at INTEGER NOT NULL DEFAULT 0
         )"""))
-        request_columns = {column["name"] for column in inspect(engine).get_columns("v29_document_requests")}
+        request_columns = {column["name"] for column in inspect(conn).get_columns("v29_document_requests")}
         if "document_snapshot" not in request_columns:
             conn.execute(text("ALTER TABLE v29_document_requests ADD COLUMN document_snapshot TEXT NULL"))
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_v29_doc_target_status ON v29_document_requests(target_id,status,created_at)"))
@@ -400,9 +400,10 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
         result = []
         for row in rows:
             item = dict(row)
-            if row["status"] == "approved" and row["document_snapshot"]:
+            snapshot_json = item.pop("document_snapshot", None)
+            if row["status"] == "approved" and snapshot_json:
                 try:
-                    item["document"] = json.loads(row["document_snapshot"])
+                    item["document"] = json.loads(snapshot_json)
                 except (ValueError, TypeError):
                     item["document"] = None
                     item["document_snapshot_error"] = True
