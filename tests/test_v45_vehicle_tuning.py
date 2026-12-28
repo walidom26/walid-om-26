@@ -20,9 +20,9 @@ class V45VehicleTuningTests(unittest.TestCase):
 
     def test_36_vehicle_models_are_manifested(self):
         records = self.manifest["vehicles"]
-        self.assertEqual(self.manifest["count"], 36)
-        self.assertEqual(len(records), 36)
-        self.assertEqual(len({r["id"] for r in records}), 36)
+        self.assertEqual(self.manifest["count"], 39)
+        self.assertEqual(len(records), 39)
+        self.assertEqual(len({r["id"] for r in records}), 39)
         for record in records:
             self.assertTrue((ROOT / record["path"].replace("res://", "")).is_file())
 
