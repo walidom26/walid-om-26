@@ -671,10 +671,10 @@
     },
     {
       "id": "spectral_gt_rs",
-      "label_ar": "أسطورية — Spectral GT RS",
+      "label_ar": "سبكترال GT RS",
       "class": "legendary",
       "faction": null,
-      "price": 3500000,
+      "price": 780000,
       "seats": 2,
       "max_speed": 88,
       "path": "res://assets/models/user_pack/flagship/spectral_gt_rs_game_ready.glb",
