@@ -104,3 +104,9 @@ def test_vehicle_upgrades_are_idempotent_and_client_reuses_request_ids():
     assert source.index("finish_vehicle_action_request(") < source.index("db.commit()")
     client = (ROOT / "scripts" / "systems" / "api_client.gd").read_text(encoding="utf-8")
     assert 'return _send_vehicle_action_request("vehicle_upgrade", "/vehicles/%d/upgrade" % vehicle_id, {"upgrade":upgrade})' in client
+
+
+def test_vehicle_action_client_clears_successful_upgrade_and_insurance_request_ids():
+    client = (ROOT / "scripts" / "systems" / "api_client.gd").read_text(encoding="utf-8")
+    assert '"vehicle_upgrade", "vehicle_insurance"' in client
+    assert 'if success and _pending_operation in ["vehicle_service", "vehicle_spawn", "vehicle_state", "vehicle_damage", "vehicle_store", "vehicle_upgrade", "vehicle_insurance"]:' in client
