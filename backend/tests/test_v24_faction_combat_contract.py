@@ -162,3 +162,17 @@ def test_combat_fire_button_respects_restrained_and_vehicle_states():
     assert 'in_vehicle or is_handcuffed' in main_script
     assert 'combat_fire_cooldown > 0.0' in main_script
     assert 'combat_fire_cooldown = maxf(0.0, combat_fire_cooldown - delta)' in main_script
+
+def test_personal_weapon_damage_is_server_authoritative_and_allowlisted():
+    source = (Path(__file__).resolve().parents[1] / "app" / "v24_systems.py").read_text(encoding="utf-8")
+    assert 'PERSONAL_WEAPON_DAMAGE = {' in source
+    assert 'amount = PERSONAL_WEAPON_DAMAGE.get(data.weapon_id)' in source
+    assert 'raise HTTPException(400, "Unknown or unsupported personal weapon")' in source
+    assert 'amount=min(data.amount,50)' not in source
+    assert 'AND weapon_id=:w AND ammo>0' in source
+
+
+def test_personal_reload_uses_weapon_magazine_capacity():
+    source = (Path(__file__).resolve().parents[1] / "app" / "v24_systems.py").read_text(encoding="utf-8")
+    assert 'cap=30 if l["weapon_id"] in ("smg", "uzi") else 12' in source
+    assert 'reserve_ammo=reserve_ammo-:m' in source
