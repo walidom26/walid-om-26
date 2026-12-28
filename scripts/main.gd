@@ -4926,6 +4926,15 @@ func _build_hospital_interior(o: Vector3) -> void:
     _interior_box("Hospital_GarageBackWall",o+Vector3(0,-2.9,-13),Vector3(32,4.2,0.25),wall)
     _interior_box("Hospital_GarageLeftWall",o+Vector3(-16,-2.9,0),Vector3(0.25,4.2,26),wall)
     _interior_box("Hospital_GarageRightWall",o+Vector3(16,-2.9,0),Vector3(0.25,4.2,26),wall)
+    # Enclosed staff supply room: the marked opening is the only pedestrian access.
+    _interior_box("Hospital_StaffStoreBackWall",o+Vector3(-11.5,-2.9,10.2),Vector3(8.5,4.0,0.22),wall)
+    _interior_box("Hospital_StaffStoreLeftWall",o+Vector3(-15.65,-2.9,6.5),Vector3(0.22,4.0,7.5),wall)
+    _interior_box("Hospital_StaffStoreRightWall",o+Vector3(-7.35,-2.9,6.5),Vector3(0.22,4.0,7.5),wall)
+    _interior_box("Hospital_StaffStoreFrontLeft",o+Vector3(-14.25,-2.9,2.8),Vector3(2.8,4.0,0.22),wall)
+    _interior_box("Hospital_StaffStoreFrontRight",o+Vector3(-8.75,-2.9,2.8),Vector3(2.8,4.0,0.22),wall)
+    _interior_box("Hospital_StaffStoreDoorHeader",o+Vector3(-11.5,-0.95,2.8),Vector3(2.7,0.3,0.3),teal)
+    _interior_box("Hospital_StaffStoreShelfA",o+Vector3(-14.2,-3.8,8.8),Vector3(1.5,2.1,0.55),Color(0.72,0.78,0.76))
+    _interior_box("Hospital_StaffStoreShelfB",o+Vector3(-8.8,-3.8,8.8),Vector3(1.5,2.1,0.55),Color(0.72,0.78,0.76))
     _add_fitted_user_material("hospital/parking_garage",o+Vector3(0,-5.0,0),Vector3(30,4.0,24))
     # Dedicated ambulance bays remain clear of the lift and pedestrian route.
     for bay_x in [-10.0,-3.5,3.5,10.0]:
@@ -4934,6 +4943,10 @@ func _build_hospital_interior(o: Vector3) -> void:
     _interior_collision_box("Hospital_MedicalStoreCounterCollider",o+Vector3(-11.5,-4.35,6.5),Vector3(5.0,1.3,1.2),teal)
     _add_fitted_user_material("hospital/reception_desk",o+Vector3(-11.5,-5.0,6.5),Vector3(5.0,2.6,1.8))
     _interior_box("Hospital_MedicalStoreSign",o+Vector3(-11.5,-1.35,5.2),Vector3(4.5,0.12,0.12),teal)
+    # Rapid issue counter beside the ambulance bays; EMS staff can resupply before dispatch.
+    _interior_collision_box("Hospital_AmbulanceSupplyCounterCollider",o+Vector3(12.8,-4.35,-7.0),Vector3(3.8,1.2,1.0),teal)
+    _add_fitted_user_material("hospital/reception_desk",o+Vector3(12.8,-5.0,-7.0),Vector3(3.8,2.4,1.6))
+    _interior_box("Hospital_AmbulanceSupplySign",o+Vector3(12.8,-3.55,-7.0),Vector3(3.4,0.12,0.12),teal)
     _interior_box("Hospital_LobbyFloor",o+Vector3(0,-0.12,0),Vector3(32,0.24,26),Color(0.63,0.67,0.66))
     _interior_box("Hospital_LobbyCeiling",o+Vector3(0,4.4,0),Vector3(32,0.22,26),white)
     _interior_box("Hospital_BackWall",o+Vector3(0,2.1,-13),Vector3(32,4.2,0.25),wall)
@@ -4963,6 +4976,14 @@ func _build_hospital_interior(o: Vector3) -> void:
     for z in [5.0,9.0]:
         _add_fitted_mint_asset("medical", "adjustable_hospital_bed", o + Vector3(-10.5,0.0,z), Vector3(0.93,1.09,1.88))
         _interior_box("Hospital_WardMonitor",o+Vector3(-8.9,1.45,z-0.8),Vector3(0.6,1,0.22),teal)
+    # Internal pharmacy is a staff-only room, visually separated from public treatment corridors.
+    _interior_box("Hospital_PharmacyBackWall",o+Vector3(-13.5,1.55,12.45),Vector3(5.0,3.1,0.18),wall)
+    _interior_box("Hospital_PharmacyLeftWall",o+Vector3(-15.9,1.55,10.2),Vector3(0.18,3.1,4.5),wall)
+    _interior_box("Hospital_PharmacyRightWall",o+Vector3(-11.1,1.55,10.2),Vector3(0.18,3.1,4.5),wall)
+    _interior_box("Hospital_PharmacyFrontLeft",o+Vector3(-14.9,1.55,7.95),Vector3(2.2,3.1,0.18),wall)
+    _interior_box("Hospital_PharmacyFrontRight",o+Vector3(-12.1,1.55,7.95),Vector3(2.2,3.1,0.18),wall)
+    _interior_box("Hospital_PharmacyDoorHeader",o+Vector3(-13.5,3.15,7.95),Vector3(2.6,0.22,0.22),teal)
+    _interior_box("Hospital_PharmacySign",o+Vector3(-13.5,3.05,7.65),Vector3(3.6,0.12,0.12),teal)
     _interior_box("Hospital_PharmaceuticalCabinet",o+Vector3(-13.5,1.1,10.5),Vector3(2,2.2,0.7),Color(0.74,0.80,0.77))
     _interior_box("Hospital_Elevator",o+Vector3(0,1.5,10.2),Vector3(3.2,3,0.25),blue)
     _interior_box("Hospital_UpperFloor",o+Vector3(0,4.65,0),Vector3(31.5,0.22,25.5),Color(0.66,0.70,0.69))
@@ -5000,7 +5021,8 @@ func _build_hospital_interior(o: Vector3) -> void:
     hospital_points = [
         {"name":"مرآب سيارات الإسعاف","pos":o+Vector3(-3.5,-4.7,-7),"action":"ambulance_bay","floor":0},
         {"name":"مخرج المرآب إلى المدينة","pos":o+Vector3(0,-4.7,11),"action":"garage_exit","floor":0},
-        {"name":"مخزن المستلزمات الطبية","pos":o+Vector3(-11.5,-4.7,6.5),"action":"medical_store","floor":0},
+        {"name":"صيدلية الطوارئ — صرف سريع للطاقم","pos":o+Vector3(12.8,-4.7,-7.0),"action":"medical_dispatch","floor":0},
+        {"name":"مخزن المستلزمات الطبية الداخلي","pos":o+Vector3(-11.5,-4.7,6.5),"action":"medical_store","floor":0},
         {"name":"مصعد المستشفى","pos":o+Vector3(0,-4.7,8),"action":"elevator","floor":0},
         {"name":"مدخل المستشفى / الخروج","pos":o+Vector3(0,0.3,11),"action":"exit","floor":1},
         {"name":"استقبال المستشفى","pos":o+Vector3(0,0.4,-6.5),"action":"reception","floor":1},
@@ -5056,7 +5078,7 @@ func _interact_hospital() -> void:
     match str(hospital_points[nearest_hospital_point].action):
         "exit", "garage_exit": _exit_interior()
         "ambulance_bay": _set_status("مرآب الإسعاف: منطقة تحميل ونزول سيارات الطوارئ. استخدم مدخل المركبات المخصص.")
-        "medical_store", "pharmacy":
+        "medical_store", "pharmacy", "medical_dispatch":
             if is_instance_valid(faction_recruitment_panel):
                 faction_recruitment_panel.call("open_world_medical_stockroom")
             else:
