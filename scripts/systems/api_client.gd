@@ -610,6 +610,12 @@ func toggle_faction_duty() -> Error:
 func fetch_faction_membership() -> Error:
     return _send("faction_membership", "/factions/membership", HTTPClient.METHOD_GET, {}, true)
 
+func fetch_faction_armory() -> Error:
+    return _send("faction_armory", "/factions/armory", HTTPClient.METHOD_GET, {}, true)
+
+func collect_all_faction_armory() -> Error:
+    return _send("faction_armory_collect_all", "/factions/armory/collect-all", HTTPClient.METHOD_POST, {}, true)
+
 func request_faction_leave(reason: String, duration_hours: int = 24) -> Error:
     if reason.strip_edges().length() < 5 or duration_hours not in [12, 24, 72]:
         return ERR_INVALID_PARAMETER
