@@ -64,6 +64,14 @@ with SessionLocal() as db:
     db.get(FactionMembership,account.id).rank=12
     db.commit()
 assert client.patch('/v27/factions/members/rank',headers=h,json={'account_id':target_account_id,'rank':2}).status_code==410
+# Promotion to public rank 2 requires the cumulative 300 service points and police basic qualification.
+with SessionLocal() as db:
+    ledger=Account.metadata.tables['v41_faction_service_point_ledger']
+    db.execute(ledger.insert().values(task_id=-target_account_id,account_id=target_account_id,
+        faction_id='police',points=300,source='verified_service',created_at=1900000000))
+    db.add(V23FactionTraining(account_id=target_account_id,faction_id='police',
+        course_id='police_basic',score=3,passed=True))
+    db.commit()
 assert client.post('/v42/factions/members/promote',headers=h,json={
     'target_account_id':target_account_id,'reason':'Promotion after documented review'
 }).status_code==200
