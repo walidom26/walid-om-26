@@ -34,7 +34,7 @@ def test_district_exterior_pool_has_no_duplicate_paths():
     end = WORLD.index("\n\t]", start)
     pool = WORLD[start:end]
     paths = re.findall(r'"([^"]+\.glb)"', pool)
-    assert len(paths) == 10
+    assert len(paths) == 20
     assert len(paths) == len(set(paths))
     assert "used_asset_paths" in WORLD
     assert "not used_asset_paths.has(candidate_path)" in WORLD
@@ -45,7 +45,7 @@ def test_every_live_neighborhood_building_asset_is_a_hydrated_glb():
     end = WORLD.index("\n\t]", start)
     pool = WORLD[start:end]
     paths = re.findall(r'"([^"]+\.glb)"', pool)
-    assert len(paths) == 10
+    assert len(paths) == 20
     for relative_path in paths:
         asset = ROOT / "assets" / "models" / relative_path
         assert asset.is_file(), relative_path
