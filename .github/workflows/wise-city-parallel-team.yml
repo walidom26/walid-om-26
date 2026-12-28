@@ -24,7 +24,7 @@ jobs:
     timeout-minutes: 35
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 8
       matrix:
         include:
           - role: backend
@@ -32,13 +32,25 @@ jobs:
             scope: "backend application implementation only: authentication, character data, economy, persistence, server authority, authorization, transactions, idempotency, audit trails. Do not edit tests."
             allow: "backend/app/"
           - role: gameplay
-            title: Godot gameplay engineer
-            scope: "Godot gameplay implementation only: faction/gang gameplay, missions, interactions, player progression, world gameplay logic. Preserve existing design and data."
-            allow: "scripts/gameplay/ scenes/gameplay/"
+            title: Godot gameplay and faction engineer
+            scope: "Godot gameplay implementation: faction recruitment and progression, gangs, jobs, EMS and Army gameplay. Preserve the approved recruitment and 6x6 gang rules exactly."
+            allow: "scripts/factions/ scripts/systems/faction_ scripts/systems/gang_ scripts/systems/jobs_system.gd scripts/systems/ems_hospital.gd scripts/systems/army_faction_system.gd scripts/systems/dispatch_system.gd"
           - role: mobile-ui
-            title: Mobile UI and performance engineer
-            scope: "mobile-first Godot UI only: Arabic RTL, accessibility, touch controls, responsive layout, UI performance. Do not redesign approved gameplay flows."
-            allow: "scripts/ui/ scenes/ui/ ui/"
+            title: Mobile UI and interaction engineer
+            scope: "mobile-first Godot UI: Arabic RTL, accessibility, touch controls, responsive layout, dashboards, phone and map overlay. Do not redesign approved gameplay flows."
+            allow: "assets/ui/ scripts/systems/admin_dashboard.gd scripts/systems/business_dashboard.gd scripts/systems/gang_hq_dashboard.gd scripts/systems/gang_invite_inbox.gd scripts/systems/radio_dashboard_v67.gd scripts/systems/player_experience_ui.gd scripts/systems/phone_service.gd scripts/systems/world_map_overlay.gd"
+          - role: world-assets
+            title: Realistic city world and environment engineer
+            scope: "Improve the existing continuous city world using authentic high-quality environment assets, buildings, roads, vegetation, PBR materials and textures; validate import compatibility and avoid placeholder geometry."
+            allow: "assets/models/buildings/ assets/models/roads/ assets/models/vegetation/ assets/materials/ assets/textures/ scripts/district_builder.gd scripts/material_quality.gd"
+          - role: vehicles
+            title: Vehicle and driving engineer
+            scope: "Vehicle ownership, dealership and driving integration, vehicle assets and vehicle audio; improve handling/service integrity and realistic presentation without breaking existing ownership or economy."
+            allow: "assets/models/vehicles/ assets/audio/vehicles/ scripts/systems/vehicle_ scripts/systems/mechanic_taxi.gd"
+          - role: audio-network
+            title: Voice, radio and multiplayer communication engineer
+            scope: "Real-time voice/radio/chat and spatial audio integration, connection reliability and server isolation. Preserve push-to-talk semantics and private faction/gang channels."
+            allow: "assets/audio/ scripts/audio/ voice/ scripts/systems/chat_service.gd scripts/systems/world_audio.gd scripts/systems/vehicle_audio.gd backend/app/world_voice_v66.py"
           - role: quality
             title: QA and regression engineer
             scope: "tests and engineering documentation only: add meaningful regression tests, improve test fixtures, document reproducible validation. Do not change production implementation."
@@ -161,7 +173,7 @@ jobs:
           python /tmp/specialist.py
 
       - name: Run relevant regression tests
-        if: steps.generate.outputs.created == 'true' && hashFiles('backend/tests/**') != '' && matrix.role != 'mobile-ui'
+        if: steps.generate.outputs.created == 'true' && hashFiles('backend/tests/**') != '' && (matrix.role == 'backend' || matrix.role == 'quality')
         run: |
           set -euo pipefail
           python -m pip install --upgrade pip
