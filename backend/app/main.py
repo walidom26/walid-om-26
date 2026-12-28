@@ -7047,26 +7047,38 @@ def issue_ems_medical_supply(account: Account = Depends(current_account), db: Se
 
 
 class RpMedicalCareIn(BaseModel):
-    treatment: str = Field(pattern="^(first_aid|stabilize|revive|medical_kit)$")
+    treatment: str = Field(pattern="^(first_aid|stabilize|revive|medical_kit|hospital_treatment)$")
 
 @app.post("/rp/emergency/incidents/{incident_id}/treat")
-def rp_treat_emergency_patient(incident_id: int, data: RpMedicalCareIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+def rp_treat_emergency_patient(incident_id: int, data: RpMedicalCareIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
     row = db.get(RpEmergencyIncident, incident_id)
     if not row:
         raise HTTPException(404, "Emergency incident not found")
     _rp_require_incident_server(row, account, db)
-    if row.service != "ems" or row.status != "on_scene" or row.assigned_to != account.id:
-        raise HTTPException(403, "Treatment requires the assigned EMS responder to be on scene")
+    if row.service != "ems" or row.assigned_to != account.id:
+        raise HTTPException(403, "Treatment requires the assigned EMS responder")
     member = _rp_emergency_responder(account, db, "ems")
-    if data.treatment == "revive" and member.rank < 4:
-        raise HTTPException(403, "Advanced resuscitation requires EMS rank 4 or higher")
-    if _rp_incident_distance(db, row, account.id) > 20.0:
-        raise HTTPException(409, "Medic must be within 20 metres of the patient")
+    if data.treatment == "hospital_treatment":
+        if row.status != "resolved":
+            raise HTTPException(409, "Hospital treatment is available only after the incident handoff")
+        medic_x, medic_y, medic_z = _rp_player_position(db, account.id)
+        patient_x, patient_y, patient_z = _rp_player_position(db, row.caller_id)
+        def _inside_hospital(px, py, pz):
+            return abs(px) <= 18.0 and -160.0 <= py <= -140.0 and -15.0 <= pz <= 15.0
+        if not _inside_hospital(medic_x, medic_y, medic_z) or not _inside_hospital(patient_x, patient_y, patient_z):
+            raise HTTPException(409, "Both medic and patient must be inside the hospital")
+        if member.rank < 4:
+            raise HTTPException(403, "Hospital treatment requires EMS rank 4 or higher")
+    else:
+        if row.status != "on_scene":
+            raise HTTPException(403, "Field treatment requires the assigned EMS responder to be on scene")
+        if data.treatment == "revive" and member.rank < 4:
+            raise HTTPException(403, "Advanced resuscitation requires EMS rank 4 or higher")
+        if _rp_incident_distance(db, row, account.id) > 20.0:
+            raise HTTPException(409, "Medic must be within 20 metres of the patient")
     patient = db.get(MedicalState, row.caller_id)
     if not patient:
-        patient = MedicalState(account_id=row.caller_id, health=100, is_down=False)
-        db.add(patient)
-        db.flush()
+        raise HTTPException(409, "Patient medical state is not initialized; treatment cannot create a healthy patient")
     before = int(patient.health)
     previous_treatment = db.scalar(select(RpMedicalCareLog).where(
         RpMedicalCareLog.incident_id == row.id,
@@ -7075,7 +7087,12 @@ def rp_treat_emergency_patient(incident_id: int, data: RpMedicalCareIn, account:
     ))
     if previous_treatment:
         raise HTTPException(409, "This treatment has already been recorded for this incident")
-    if data.treatment == "medical_kit":
+    if data.treatment == "hospital_treatment":
+        if patient.is_down and member.rank < 4:
+            raise HTTPException(403, "A doctor-level EMS rank is required for unconscious patients")
+        patient.health = 100
+        patient.is_down = False
+    elif data.treatment == "medical_kit":
         if member.rank < 2:
             raise HTTPException(403, "Medical kit treatment requires EMS rank 2 or higher")
         item = db.scalar(select(PlayerItem).where(
