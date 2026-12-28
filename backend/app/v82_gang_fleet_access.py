@@ -406,15 +406,17 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep, write_d
         if int(vehicle["owner_account_id"]) != int(booking["owner_id"]):
             raise HTTPException(409, "Vehicle legal ownership changed; release requires owner review")
         lock_suffix = " FOR UPDATE" if db.get_bind().dialect.name == "postgresql" else ""
+        now = int(time.time())
+        # Keep the same vehicle -> driver lease -> booking lock order as the
+        # heartbeat path to avoid a release/heartbeat deadlock on PostgreSQL.
+        active_driver = one(db, """SELECT vehicle_id FROM v83_gang_driver_leases
+            WHERE booking_id=:booking AND status='active' LIMIT 1""" + lock_suffix, booking=data.booking_id)
         booking = one(db, """SELECT * FROM v82_gang_fleet_bookings
             WHERE id=:booking AND gang_id=:gang
             AND status IN ('reserved','handover_confirmed','active_driving')""" + lock_suffix,
             booking=data.booking_id,gang=gang["gang_id"])
         if not booking:
             raise HTTPException(409, "Dispatch reservation changed; refresh and retry")
-        now = int(time.time())
-        active_driver = one(db, """SELECT vehicle_id FROM v83_gang_driver_leases
-            WHERE booking_id=:booking AND status='active' LIMIT 1""" + lock_suffix, booking=data.booking_id)
         lease_changed = db.execute(text("""UPDATE v83_gang_driver_leases SET status='released',ended_at=:now,end_reason=:reason
             WHERE booking_id=:booking AND status='active'"""),
             {"now":now,"reason":data.reason.strip() or "released","booking":data.booking_id})
