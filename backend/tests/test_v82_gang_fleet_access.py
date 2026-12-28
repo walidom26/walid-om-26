@@ -377,3 +377,15 @@ def test_postgresql_fleet_mutations_lock_gang_membership_and_authority_first():
     read_start = source.index("def v82_access(")
     read_end = source.find("\n    @app.", read_start + 10)
     assert "lock=True" not in source[read_start:read_end]
+
+
+def test_revoke_uses_valid_postgresql_lock_targets_for_each_query():
+    source = (Path(__file__).resolve().parents[1] / "app/v82_gang_fleet_access.py").read_text(encoding="utf-8")
+    start = source.index("def v82_revoke(")
+    end = source.find("\\n    @app.", start + 10)
+    section = source[start:end]
+    assert 'fleet_lock_suffix = " FOR UPDATE OF f,v"' in section
+    assert 'row_lock_suffix = " FOR UPDATE"' in section
+    assert '""" + fleet_lock_suffix' in section
+    assert section.count('""" + row_lock_suffix') == 3
+    assert '""" + lock_suffix' not in section
