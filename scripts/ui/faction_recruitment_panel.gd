@@ -255,6 +255,9 @@ func _toggle_armory() -> void:
         return
     armory_container.visible = not armory_container.visible
     if armory_container.visible:
+        if not bool(_armory_membership.get("on_duty", false)):
+            armory_status.text = "يجب تفعيل حالة الخدمة أولاً لاستخدام مستودع الفصيل."
+            return
         armory_status.text = "جارٍ تحميل مخزون الفصيل..."
         ApiClient.fetch_faction_armory()
 
