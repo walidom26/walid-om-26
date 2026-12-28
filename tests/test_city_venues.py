@@ -78,6 +78,9 @@ class CityVenueTests(unittest.TestCase):
                     self.assertIn(model_id, backend_catalog, model_id)
                     self.assertIn(model_id, client_ids, model_id)
                     self.assertIn(model_id, manifest_ids, model_id)
+                    row = backend_catalog[model_id]
+                    self.assertTrue(row.get("price", 0) > 0 or row.get("gold_price", 0) > 0, model_id)
+                    self.assertFalse(row.get("faction") or row.get("job_only") or row.get("mission_only"), model_id)
 
     def test_new_premium_models_keep_cc_by_attribution(self):
         records = {r["id"]: r for r in self.asset_manifest["vehicles"]}
@@ -174,7 +177,7 @@ class CityVenueTests(unittest.TestCase):
         self.assertIn("Vector3(2750,0,-4067)", self.main)
         dashboard = (ROOT / "scripts/systems/vehicle_dealership_dashboard.gd").read_text(encoding="utf-8")
         self.assertIn("func open_dealership(dealer_id: String) -> void:", dashboard)
-        self.assertIn('"Commercial Dealership"', self.main)
+        self.assertIn('"Elite Royal Dealership"', self.main)
         self.assertIn('return []', self.main)
         venue_to_dealer = {
             "standard_dealership": "regular",
