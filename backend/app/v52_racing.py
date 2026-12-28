@@ -42,6 +42,7 @@ def register_v52(app, context: dict[str, Any]) -> None:
     current_account = context["current_account"]
     admin_account = context["admin_account"]
     db_dep = context["db_dep"]
+    vehicle_catalog = context["vehicle_catalog"]
 
     def race_write_db_dep():
         """Serialize race/economy writes on SQLite; retain row locks on PostgreSQL."""
@@ -138,6 +139,9 @@ def register_v52(app, context: dict[str, Any]) -> None:
 
     class RaceJoinIn(BaseModel):
         vehicle_id: int = Field(gt=0)
+
+    class GoldVehiclePurchaseIn(BaseModel):
+        item_id: str = Field(min_length=1, max_length=64)
 
     class CheckpointIn(BaseModel):
         checkpoint_key: str = Field(min_length=1, max_length=64)
@@ -285,6 +289,31 @@ def register_v52(app, context: dict[str, Any]) -> None:
     def v52_gold_ledger(limit: int = 100, account=Depends(current_account), db: Session = Depends(db_dep)):
         rows = db.scalars(select(V52GoldLedger).where(V52GoldLedger.account_id == account.id).order_by(V52GoldLedger.id.desc()).limit(max(1, min(limit, 200)))).all()
         return [{"reference": r.reference, "delta": r.delta, "before": r.before_balance, "after": r.after_balance, "kind": r.kind, "memo": r.memo, "created_at": r.created_at.isoformat()} for r in rows]
+
+
+    @app.post("/vehicles/buy-gold")
+    def buy_vehicle_with_gold(data: GoldVehiclePurchaseIn, account=Depends(current_account), db: Session = Depends(race_write_db_dep)):
+        db.scalar(select(Account).where(Account.id == account.id).with_for_update())
+        item = vehicle_catalog.get(data.item_id)
+        if not item:
+            raise HTTPException(404, "Vehicle not found")
+        gold_price = int(item.get("gold_price", 0))
+        if gold_price <= 0 or not item.get("gold_only") or item.get("faction") or item.get("job_only") or item.get("mission_only"):
+            raise HTTPException(403, "هذه المركبة ليست متاحة للشراء بالذهب")
+        wallet = _gold_wallet(db, account.id)
+        if wallet.balance < gold_price:
+            raise HTTPException(400, "رصيد الذهب غير كافٍ")
+        before = wallet.balance
+        wallet.balance -= gold_price
+        plate = "WCS" + uuid.uuid4().hex[:6].upper()
+        vehicle = OwnedVehicle(owner_account_id=account.id, model_id=data.item_id, display_name=item["name"], plate=plate, world_x=4.0, world_y=0.55, world_z=1.0)
+        db.add(vehicle)
+        db.add(V52GoldLedger(reference=uuid.uuid4().hex, account_id=account.id, delta=-gold_price,
+                             before_balance=before, after_balance=wallet.balance, kind="vehicle_purchase",
+                             memo=data.item_id))
+        db.commit()
+        db.refresh(vehicle)
+        return {"success": True, "vehicle_id": vehicle.id, "plate": vehicle.plate, "gold": wallet.balance, "gold_spent": gold_price}
 
     @app.post("/v52/races")
     def v52_create_race(data: RaceCreateIn, account=Depends(admin_account), db: Session = Depends(race_write_db_dep)):
