@@ -2232,7 +2232,15 @@ func request_rp_documents(target_account_id: int, document_type: String) -> Erro
         {"target_account_id":target_account_id,"document_type":document_type}, true)
 
 func create_rp_medical_sale(target_account_id: int, item_id: String, quantity: int = 1) -> Error:
-    if target_account_id <= 0 or not ["medkit","bandage","medicine","pills"].has(item_id) or quantity < 1 or quantity > 5:
+    if target_account_id <= 0 or not ["medkit","bandage","medicine","pills","blood_bag"].has(item_id or quantity < 1 or quantity > 5:
         return ERR_INVALID_PARAMETER
     return _send("rp_medical_sale_create", "/rp/medical-sales", HTTPClient.METHOD_POST,
         {"target_account_id":target_account_id,"item_id":item_id,"quantity":quantity}, true)
+
+
+func fetch_rp_pending_medical_sales() -> Error:
+    return _send("rp_medical_sales_pending", "/rp/medical-sales/pending", HTTPClient.METHOD_GET, {}, true)
+
+func respond_rp_medical_sale(sale_id: int, accepted: bool) -> Error:
+    if sale_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("rp_medical_sale_respond", "/rp/medical-sales/%d/respond" % sale_id, HTTPClient.METHOD_POST, {"accepted":accepted}, true)
