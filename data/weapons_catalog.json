@@ -148,8 +148,7 @@
           "kind": "armor",
           "armor_percent": 20,
           "cooldown_seconds": 360,
-          "min_rank": 3,
-          "max_rank": 5
+          "min_rank": 3
         },
         {
           "id": "smg_ammo",
@@ -177,8 +176,7 @@
           "kind": "armor",
           "armor_percent": 50,
           "cooldown_seconds": 480,
-          "min_rank": 6,
-          "max_rank": 6
+          "min_rank": 6
         },
         {
           "id": "armor_heavy_100",
@@ -225,7 +223,8 @@
         "remove_all_faction_issued_armor": true,
         "remove_all_faction_issued_equipment": true,
         "never_remove_personal_store_purchases": true
-      }
+      },
+      "cumulative_unlocks": "minimum_rank_is_permanent_for_membership; later promotions never remove earlier equipment access"
     }
   },
   "ammunition": [
