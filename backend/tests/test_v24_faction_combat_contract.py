@@ -214,3 +214,16 @@ def test_personal_starter_loadout_ignores_client_ammo_and_cannot_refill():
     assert 'if current:' in source
     assert 'if current["weapon_id"] != data.weapon_id:' in source
     assert "'m': data.ammo" not in source and '"m":data.ammo' not in source
+
+def test_v24_revive_requires_on_duty_ems_same_server_and_downed_patient():
+    source = (Path(__file__).resolve().parents[1] / "app" / "v24_systems.py").read_text(encoding="utf-8")
+    start = source.index('@router.post("/combat/revive")')
+    end = source.index('@router.post("/court/roles")', start)
+    revive = source[start:end]
+    assert 'medic["faction_id"] != "ems"' in revive
+    assert 'not bool(medic["on_duty"])' in revive
+    assert 'target.server_id' in revive and 'account.server_id' in revive
+    assert 'if not medical or not bool(medical["is_down"]):' in revive
+    assert 'UPDATE medical_states SET health=50,is_down=0' in revive
+    assert 'is_staff(db,account.id,"judge")' not in revive
+    assert 'gang_for(db,account.id)' not in revive
