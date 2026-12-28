@@ -2577,7 +2577,32 @@ ITEM_CATALOG = {
     "uzi": ("Uzi", 550000),
     "smg_advanced": ("SMG متطور", 780000),
     "akm": ("AKM", 1100000),
-    "m4": ("M4", 1450000)
+    "m4": ("M4", 1450000),
+    # Ammunition is sold as sealed packs; each inventory unit represents one pack.
+    "ammo_pistol_15": ("ذخيرة مسدسات - 15 طلقة", 1000),
+    "ammo_pistol_30": ("ذخيرة مسدسات - 30 طلقة", 1900),
+    "ammo_pistol_60": ("ذخيرة مسدسات - 60 طلقة", 3600),
+    "ammo_smg_30": ("ذخيرة رشاشات - 30 طلقة", 3000),
+    "ammo_smg_60": ("ذخيرة رشاشات - 60 طلقة", 5700),
+    "ammo_smg_120": ("ذخيرة رشاشات - 120 طلقة", 10800),
+    "ammo_heavy_30": ("ذخيرة أسلحة ثقيلة - 30 طلقة", 6000),
+    "ammo_heavy_60": ("ذخيرة أسلحة ثقيلة - 60 طلقة", 11400),
+    "ammo_heavy_120": ("ذخيرة أسلحة ثقيلة - 120 طلقة", 21500),
+    "armor_light": ("درع خفيف - حماية 50%", 10000),
+    "armor_medium": ("درع متوسط - حماية 75%", 18000)
+}
+SHOP_ITEM_METADATA = {
+    "ammo_pistol_15": {"kind": "ammunition", "weapon_class": "pistol", "rounds": 15},
+    "ammo_pistol_30": {"kind": "ammunition", "weapon_class": "pistol", "rounds": 30},
+    "ammo_pistol_60": {"kind": "ammunition", "weapon_class": "pistol", "rounds": 60},
+    "ammo_smg_30": {"kind": "ammunition", "weapon_class": "smg_uzi", "rounds": 30},
+    "ammo_smg_60": {"kind": "ammunition", "weapon_class": "smg_uzi", "rounds": 60},
+    "ammo_smg_120": {"kind": "ammunition", "weapon_class": "smg_uzi", "rounds": 120},
+    "ammo_heavy_30": {"kind": "ammunition", "weapon_class": "akm_m4", "rounds": 30},
+    "ammo_heavy_60": {"kind": "ammunition", "weapon_class": "akm_m4", "rounds": 60},
+    "ammo_heavy_120": {"kind": "ammunition", "weapon_class": "akm_m4", "rounds": 120},
+    "armor_light": {"kind": "armor", "protection_percent": 50},
+    "armor_medium": {"kind": "armor", "protection_percent": 75}
 }
 WARDROBE_CATALOG = {
     "street_jacket": ("سترة حضرية", "top", 0, "starter"),
@@ -2783,7 +2808,10 @@ def buy_property(data: PurchaseIn, account: Account = Depends(current_account), 
 
 @app.get("/shop/catalog")
 def shop_catalog():
-    return [{"id":key,"name":value[0],"price":value[1]} for key,value in ITEM_CATALOG.items()]
+    return [
+        {"id": key, "name": value[0], "price": value[1], **SHOP_ITEM_METADATA.get(key, {})}
+        for key, value in ITEM_CATALOG.items()
+    ]
 
 @app.get("/inventory")
 def inventory(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
