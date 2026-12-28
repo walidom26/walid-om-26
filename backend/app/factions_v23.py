@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 def install(app, ns):
     """Register V23 models and routes against the established V22 application namespace."""
     globals().update(ns)
+    write_db_dep = ns.get("serialized_write_db_dep", db_dep)
     from app.faction_service_points_v41 import install_service_point_tables, award_task_points
     service_point_balances, service_point_ledger = install_service_point_tables(Base.metadata, engine)
     from sqlalchemy import Boolean, Column, ForeignKey, Integer, String, Text, DateTime, UniqueConstraint, select, or_
@@ -425,7 +426,7 @@ def install(app, ns):
         return {"course_id": course_id, "title": course[1], "pass_score": course[2], "questions": [{"id": str(i + 1), "prompt": q[0], "options": q[1]} for i, q in enumerate(course[3])]}
 
     @app.post("/v23/factions/training/{course_id}/submit")
-    def v23_training_submit(course_id: str, data: V23TrainingSubmit, account=Depends(current_account), db=Depends(db_dep)):
+    def v23_training_submit(course_id: str, data: V23TrainingSubmit, account=Depends(current_account), db=Depends(write_db_dep)):
         course = courses.get(course_id)
         member = membership_for(account, db)
         if not course or not member or member.faction_id != course[0]:
@@ -994,7 +995,7 @@ def install(app, ns):
         return [{"id":r.id,"mission_id":r.mission_id,"leader_account_id":r.leader_account_id,"unit_id":r.unit_id,"report":r.report,"submitted_at":r.submitted_at} for r in rows]
 
     @app.post("/v95/army/operations/{operation_id}/review")
-    def v95_army_operation_review(operation_id:int, data:V95ArmyOperationReview, account=Depends(current_account), db=Depends(db_dep)):
+    def v95_army_operation_review(operation_id:int, data:V95ArmyOperationReview, account=Depends(current_account), db=Depends(write_db_dep)):
         commander = require_v23_capability(account, db, "army.command", "army")
         operation = db.scalar(select(V23ArmyOperation).where(V23ArmyOperation.id == operation_id).with_for_update())
         if not operation or operation.status != "pending_review":
