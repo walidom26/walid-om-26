@@ -144,5 +144,29 @@ class HospitalMedicalSupplyTests(unittest.TestCase):
         self.assertIn('not bool(active_call.get("create_pending",false))', handler)
 
 
+    def test_hospital_treatment_requires_server_approval_and_patient_presence(self):
+        start = BACKEND.index('class RpMedicalCareIn(BaseModel):')
+        end = BACKEND.index('@app.get("/rp/emergency/incidents/{incident_id}/history")', start)
+        endpoint = BACKEND[start:end]
+        self.assertIn('hospital_treatment', endpoint)
+        self.assertIn('Depends(serialized_write_db_dep)', endpoint)
+        self.assertIn('row.status != "resolved"', endpoint)
+        self.assertIn('Both medic and patient must be inside the hospital', endpoint)
+        self.assertIn('patient = db.get(MedicalState, row.caller_id)', endpoint)
+        self.assertIn('Patient medical state is not initialized', endpoint)
+        self.assertIn('patient.health = 100', endpoint)
+        self.assertIn('RpMedicalCareLog(', endpoint)
+
+    def test_hospital_treatment_ui_waits_for_server_response(self):
+        start = EMS.index("func _treat_hospital() -> void:")
+        end = EMS.index("\\n\\nfunc _set_call_marker", start)
+        treatment = EMS[start:end]
+        self.assertIn('ApiClient.treat_rp_emergency_patient(int(active_call.get("id",0)), "hospital_treatment")', treatment)
+        self.assertNotIn('patient_hp = 100', treatment)
+        self.assertIn('treatment_request_pending = true', treatment)
+        self.assertIn('str(payload.get("treatment","")) == "hospital_treatment"', EMS)
+        self.assertIn('patient_hp = int(payload.get("health_after",patient_hp))', EMS)
+        self.assertIn('"hospital_treatment"].has(treatment)', API)
+
 if __name__ == "__main__":
     unittest.main()
