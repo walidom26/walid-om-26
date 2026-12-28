@@ -2014,18 +2014,19 @@ func _build_vehicle_panel(root: Control) -> void:
     title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     column.add_child(title)
     vehicle_model_select = OptionButton.new()
-    var models := [
-        ["سيدان وايز • 18,000","compact_sedan"],["هاتشباك اقتصادية • 12,000","economy_hatch"],
-        ["سيدان عائلية • 24,000","family_sedan"],["كوبيه رياضية • 68,000","sport_coupe"],
-        ["تنفيذية فاخرة • 92,000","luxury_sedan"],["دفع رباعي • 52,000","family_suv"],
-        ["طرق وعرة • 46,000","offroad_4x4"],["بيك أب • 36,000","pickup"],
-        ["كهربائية • 61,000","electric_sedan"],["دراجة رياضية • 9,000","sport_motorcycle"],
-        ["تاكسي • 22,000","taxi_sedan"],["فان توصيل • 29,000","delivery_van"],
-        ["حافلة • 90,000","city_bus"],["شاحنة نقل • 110,000","cargo_truck"]
-    ]
-    for item in models:
-        vehicle_model_select.add_item(str(item[0]))
-        vehicle_model_select.set_item_metadata(vehicle_model_select.item_count - 1, str(item[1]))
+    var catalogue_path := "res://data/vehicles_catalog.json"
+    if FileAccess.file_exists(catalogue_path):
+        var parsed_catalog: Variant = JSON.parse_string(FileAccess.get_file_as_string(catalogue_path))
+        if parsed_catalog is Dictionary:
+            for item in parsed_catalog.get("models", []):
+                if not item is Dictionary or not bool(item.get("available_to_players", false)):
+                    continue
+                var model_id := str(item.get("id", ""))
+                var cash_price := int(item.get("price", 0))
+                var gold_price := int(item.get("gold_price", 0))
+                var price_label := (str(gold_price) + " ذهب 🪙") if gold_price > 0 and cash_price <= 0 else (str(cash_price) + " WC$")
+                vehicle_model_select.add_item(str(item.get("label_ar", model_id)) + " • " + price_label)
+                vehicle_model_select.set_item_metadata(vehicle_model_select.item_count - 1, model_id)
     column.add_child(vehicle_model_select)
     var preview_vehicle_button := Button.new()
     preview_vehicle_button.text = "معاينة شكل المركبة المحددة في العالم"
@@ -2050,11 +2051,12 @@ func _build_vehicle_panel(root: Control) -> void:
     )
     column.add_child(catalog_button)
     var buy_button := Button.new()
-    buy_button.text = "شراء المركبة المحددة من البنك"
+    buy_button.text = "شراء المركبة المحددة • البنك أو الذهب"
     buy_button.pressed.connect(func():
         var model_id := str(vehicle_model_select.get_item_metadata(vehicle_model_select.selected))
-        var err: Error = ApiClient.buy_vehicle(model_id)
-        if err != OK: _online_feedback("تعذر الشراء: سجّل الدخول أو تحقق من رصيد البنك")
+        var use_gold := _showroom_model_gold_price(model_id) > 0 and _showroom_model_price(model_id) <= 0
+        var err: Error = ApiClient.buy_vehicle_with_gold(model_id) if use_gold else ApiClient.buy_vehicle(model_id)
+        if err != OK: _online_feedback("تعذر الشراء: تحقق من رصيد البنك أو الذهب")
     )
     column.add_child(buy_button)
     var mine_button := Button.new()
@@ -5142,7 +5144,7 @@ func _interior_subtitle(role: String) -> String:
         "Police": return "الاستقبال • البلاغات • مكاتب الضباط"
         "Mosque": return "قاعة الصلاة"
         "Hospital": return "الاستقبال • العلاج"
-        "Commercial Dealership": return "فانات التوصيل • الحافلات • شاحنات البضائع"
+        "Elite Royal Dealership": return "النخبة الملكية • الدفع بالذهب فقط • مخزون قيد الإضافة"
         "Theatre": return "المسرح • المقاعد"
         "Auction Hall": return "منصة عرض المركبات"
         "Car Market": return "معرض المركبات"
