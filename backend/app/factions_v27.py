@@ -159,6 +159,51 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       ("ems", "تنظيم بنك الدم"):15, ("ems", "فرز طبي"):25, ("ems", "مساعدة علاجية"):30,
       ("ems", "جرد الصيدلية"):25, ("ems", "استجابة طوارئ"):40,
     }
+
+    TASK_EVIDENCE_ACTIONS = {
+      ("police", "دورية ميدانية"): ("police.checkpoint", "police.report"),
+      ("police", "تنظيم المرور"): ("police.checkpoint",),
+      ("police", "متابعة بلاغ"): ("police.report",),
+      ("army", "حراسة المحيط"): ("army.mission.base_security",),
+      ("army", "جولة إمداد"): ("army.mission.logistics",),
+      ("army", "تدريب الوحدة"): ("army.mission.training_exercise",),
+      ("republican_guard", "تأمين المسار"): ("guard.mission.convoy",),
+      ("republican_guard", "حماية منشأة"): ("guard.mission.building_guard",),
+      ("ems", "فرز طبي"): ("ems.patient_intake",),
+      ("ems", "مساعدة علاجية"): ("ems.treat",),
+    }
+
+    def verified_task_evidence(db, account, actor, task):
+      claimed_at = int(task["claimed_at"] or task["created_at"])
+      cutoff = datetime.fromtimestamp(claimed_at, timezone.utc)
+      key = (actor["faction_id"], task["title"])
+      action_keys = TASK_EVIDENCE_ACTIONS.get(key, ())
+      record_model = globals().get("V23FactionRecord")
+      if action_keys and record_model is not None:
+        found = db.scalar(select(record_model.id).where(
+          record_model.actor_account_id == account.id,
+          record_model.faction_id == actor["faction_id"],
+          record_model.action_key.in_(action_keys),
+          record_model.created_at >= cutoff,
+        ).limit(1))
+        return bool(found)
+      action_log = globals().get("FactionActionLog")
+      if actor["faction_id"] == "ems" and action_log is not None and task["title"] in ("تنظيم بنك الدم", "جرد الصيدلية"):
+        item_pattern = "%blood_bag%" if task["title"] == "تنظيم بنك الدم" else "%medicine%"
+        found = db.scalar(select(action_log.id).where(
+          action_log.account_id == account.id, action_log.faction_id == "ems",
+          action_log.action_key == "ems.stockroom.collect",
+          action_log.details.like(item_pattern), action_log.created_at >= cutoff,
+        ).limit(1))
+        return bool(found)
+      incident_model = globals().get("RpEmergencyIncident")
+      if actor["faction_id"] == "ems" and task["title"] == "استجابة طوارئ" and incident_model is not None:
+        found = db.scalar(select(incident_model.id).where(
+          incident_model.service == "ems", incident_model.assigned_to == account.id,
+          incident_model.status == "resolved", incident_model.resolved_at >= claimed_at,
+        ).limit(1))
+        return bool(found)
+      return False
     def seed_tasks(db,faction_id):
       now=int(time.time())
       # Bring already-seeded open tasks up to current rank policy.
@@ -359,6 +404,8 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       if not row or row["faction_id"]!=actor["faction_id"]: raise HTTPException(404,"المهمة غير موجودة في فصيلك")
       if row["status"]!="claimed" or row["assigned_account_id"]!=account.id: raise HTTPException(403,"هذه المهمة ليست مسندة إليك")
       now=int(time.time())
+      if not verified_task_evidence(db, account, actor, row):
+        raise HTTPException(409, "لم يسجل الخادم بعد الإجراء العملي المطلوب لهذه المهمة؛ نفّذ العمل من نظام الفصيل ثم أرسل التقرير.")
       completed=db.execute(update(faction_tasks).where(faction_tasks.c.id==data.task_id,faction_tasks.c.status=="claimed",faction_tasks.c.assigned_account_id==account.id).values(status="completed",completed_at=now))
       if completed.rowcount!=1: raise HTTPException(409,"تعذر إتمام المهمة؛ تغيّرت حالتها أو أُغلقت بالفعل")
       db.add(V23FactionRecord(faction_id=actor["faction_id"],actor_account_id=account.id,target_account_id=None,action_key="task.complete",details=f"task={data.task_id};report={data.report}",status="completed"))
@@ -399,7 +446,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
             legacy_balance.points += awarded_points
             legacy_balance.updated_at = datetime.now(timezone.utc)
             db.add(legacy_ledger_model(account_id=account.id, task_id=data.task_id, points=awarded_points, source=row["title"]))
-      db.commit(); return {"success":True,"task_id":data.task_id,"status":"completed","completed_at":now,"report_recorded":True,"service_points_awarded":awarded_points,"faction_points_awarded":awarded_points,"daily_points_cap":240,"daily_points_remaining":max(0,240-points_today-awarded_points),"repeat_task_cooldown_seconds":600,"police_points_awarded":awarded_points if actor["faction_id"] == "police" else 0}
+      db.commit(); return {"success":True,"task_id":data.task_id,"status":"completed","completed_at":now,"report_recorded":True,"evidence_verified":True,"service_points_awarded":awarded_points,"faction_points_awarded":awarded_points,"daily_points_cap":240,"daily_points_remaining":max(0,240-points_today-awarded_points),"repeat_task_cooldown_seconds":600,"police_points_awarded":awarded_points if actor["faction_id"] == "police" else 0}
 
     @app.get("/v27/factions/catalog")
     def v27_faction_catalog():
