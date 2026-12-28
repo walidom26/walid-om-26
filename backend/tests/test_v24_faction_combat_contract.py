@@ -227,3 +227,13 @@ def test_v24_revive_requires_on_duty_ems_same_server_and_downed_patient():
     assert 'UPDATE medical_states SET health=50,is_down=0' in revive
     assert 'is_staff(db,account.id,"judge")' not in revive
     assert 'gang_for(db,account.id)' not in revive
+
+def test_mobile_weapon_picker_equips_only_after_server_confirmation():
+    main_script = (Path(__file__).resolve().parents[2] / "scripts" / "main.gd").read_text(encoding="utf-8")
+    service_script = (Path(__file__).resolve().parents[2] / "scripts" / "systems" / "v24_service.gd").read_text(encoding="utf-8")
+    assert '"🔫 اختيار السلاح"' in main_script
+    assert 'combat_weapon_menu.add_item("M4 — عهدة الفصيل", 4)' in main_script
+    assert 'combat_weapon_menu.add_item("AKM — عهدة الفصيل", 5)' in main_script
+    assert 'V24Service.combat_loadout(weapon_id)' in main_script
+    assert 'combat_selected_weapon_id = pending_combat_weapon_id' in main_script
+    assert 'func combat_loadout(weapon_id: String' in service_script
