@@ -513,3 +513,15 @@ def test_vehicle_repair_payment_is_idempotent_across_retries():
         count = db.execute(text("""SELECT COUNT(*) FROM wallet_transactions
             WHERE account_id=:actor AND kind='vehicle_service'"""), {"actor": owner_id}).scalar_one()
         assert count == 1
+
+
+def test_driver_revoke_locks_vehicle_before_active_lease_row():
+    source = (Path(__file__).resolve().parents[1] / "app/v83_gang_vehicle_driving.py").read_text(encoding="utf-8")
+    start = source.index("def v83_revoke_driver(")
+    end = source.find("\n    @app.", start + 10)
+    section = source[start:end]
+    vehicle_lock = section.index('lock_suffix = " FOR UPDATE OF v,f"')
+    lease_lock = section.index('lease_lock_suffix = " FOR UPDATE"')
+    lease_query = section.index('SELECT * FROM v83_gang_driver_leases')
+    assert vehicle_lock < lease_lock < lease_query
+    assert '""" + lease_lock_suffix' in section
