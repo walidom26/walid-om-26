@@ -3088,6 +3088,8 @@ VEHICLE_CATALOG = {
         "price": 0,
         "category": "taxi",
         "faction": "taxi",
+        "job_only": True,
+        "job_id": "taxi_driver",
         "seats": 7,
         "max_speed": 38,
         "acceleration": 7.5,
