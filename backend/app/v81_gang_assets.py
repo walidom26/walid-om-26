@@ -159,13 +159,16 @@ def register_v81_gang_assets(app, engine, current_account, db_dep, write_db_dep=
                 {"response": json.dumps(response, ensure_ascii=False, separators=(",", ":")),
                  "gang": gang_id, "actor": actor_id, "request": request_id})
 
-    def gang_for(db, account_id, server_id):
-        row = one(db, """SELECT g.id AS gang_id,g.name,m.rank FROM v24_gang_members m
+    def gang_for(db, account_id, server_id, lock=False):
+        # Lock authority and membership for the full asset transaction so a
+        # concurrent leave, removal or leadership transfer cannot race it.
+        lock_clause = " FOR UPDATE OF m,g" if lock and db.get_bind().dialect.name == "postgresql" else ""
+        row = one(db, f"""SELECT g.id AS gang_id,g.name,m.rank FROM v24_gang_members m
             JOIN v24_gangs g ON g.id=m.gang_id
             JOIN accounts actor_account ON actor_account.id=m.account_id
             JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
             WHERE m.account_id=:actor AND m.active=1
-              AND actor_account.server_id=:server AND gang_owner.server_id=:server""", actor=account_id, server=server_id)
+              AND actor_account.server_id=:server AND gang_owner.server_id=:server{lock_clause}""", actor=account_id, server=server_id)
         if not row:
             raise HTTPException(403, "Active gang membership required")
         assigned = one(db, """SELECT rank_key FROM v73_gang_rank_assignments
@@ -271,7 +274,7 @@ def register_v81_gang_assets(app, engine, current_account, db_dep, write_db_dep=
 
     @app.post("/v81/gangs/store/purchase")
     def v81_purchase(data: PurchaseIn, account=Depends(current_account), db=Depends(write_db_dep)):
-        gang = gang_for(db, account.id, account.server_id)
+        gang = gang_for(db, account.id, account.server_id, lock=True)
         require_rank(gang, LEADERSHIP_RANKS)
         item = STORE.get(data.item_key)
         if not item:
@@ -336,7 +339,7 @@ def register_v81_gang_assets(app, engine, current_account, db_dep, write_db_dep=
 
     @app.post("/v81/gangs/storage/transfer")
     def v81_transfer(data: TransferIn, account=Depends(current_account), db=Depends(write_db_dep)):
-        gang = gang_for(db, account.id, account.server_id)
+        gang = gang_for(db, account.id, account.server_id, lock=True)
         require_rank(gang, LEADERSHIP_RANKS)
         request = begin_asset_request(db, gang["gang_id"], account.id, data.request_id, "transfer",
             {"item_key":data.item_key,"quantity":data.quantity,"source":data.source,
@@ -359,7 +362,7 @@ def register_v81_gang_assets(app, engine, current_account, db_dep, write_db_dep=
 
     @app.post("/v81/gangs/storage/issue")
     def v81_issue(data: IssueIn, account=Depends(current_account), db=Depends(write_db_dep)):
-        gang = gang_for(db, account.id, account.server_id)
+        gang = gang_for(db, account.id, account.server_id, lock=True)
         require_rank(gang, LEADERSHIP_RANKS)
         request = begin_asset_request(db, gang["gang_id"], account.id, data.request_id, "issue",
             {"item_key":data.item_key,"quantity":data.quantity,"account_id":data.account_id,
@@ -388,7 +391,7 @@ def register_v81_gang_assets(app, engine, current_account, db_dep, write_db_dep=
 
     @app.post("/v81/gangs/storage/return")
     def v81_return(data: ReturnIn, account=Depends(current_account), db=Depends(write_db_dep)):
-        gang = gang_for(db, account.id, account.server_id)
+        gang = gang_for(db, account.id, account.server_id, lock=True)
         request = begin_asset_request(db, gang["gang_id"], account.id, data.request_id, "return",
             {"item_key":data.item_key,"quantity":data.quantity,"reason":data.reason.strip()})
         if isinstance(request, dict):
@@ -420,7 +423,7 @@ def register_v81_gang_assets(app, engine, current_account, db_dep, write_db_dep=
 
     @app.post("/v81/gangs/storage/reclaim")
     def v81_reclaim(data: ReclaimIn, account=Depends(current_account), db=Depends(write_db_dep)):
-        gang = gang_for(db, account.id, account.server_id)
+        gang = gang_for(db, account.id, account.server_id, lock=True)
         require_rank(gang, ("leader", "deputy"))
         request = begin_asset_request(db, gang["gang_id"], account.id, data.request_id, "reclaim",
             {"account_id":data.account_id,"item_key":data.item_key,"quantity":data.quantity,
@@ -467,7 +470,7 @@ def register_v81_gang_assets(app, engine, current_account, db_dep, write_db_dep=
 
     @app.post("/v81/gangs/fleet/register")
     def v81_fleet_register(data: FleetRegisterIn, account=Depends(current_account), db=Depends(write_db_dep)):
-        gang = gang_for(db, account.id, account.server_id)
+        gang = gang_for(db, account.id, account.server_id, lock=True)
         request = begin_asset_request(db, gang["gang_id"], account.id, data.request_id, "fleet_register",
             {"vehicle_id":data.vehicle_id,"note":data.note.strip()})
         if isinstance(request, dict):
@@ -504,7 +507,7 @@ def register_v81_gang_assets(app, engine, current_account, db_dep, write_db_dep=
 
     @app.post("/v81/gangs/fleet/status")
     def v81_fleet_status(data: FleetStatusIn, account=Depends(current_account), db=Depends(write_db_dep)):
-        gang = gang_for(db, account.id, account.server_id)
+        gang = gang_for(db, account.id, account.server_id, lock=True)
         require_rank(gang, FLEET_MANAGEMENT_RANKS)
         request = begin_asset_request(db, gang["gang_id"], account.id, data.request_id, "fleet_status",
             {"vehicle_id":data.vehicle_id,"status":data.status,"reason":data.reason.strip()})
@@ -545,7 +548,7 @@ def register_v81_gang_assets(app, engine, current_account, db_dep, write_db_dep=
 
     @app.post("/v81/gangs/fleet/withdraw")
     def v81_fleet_withdraw(data: FleetWithdrawIn, account=Depends(current_account), db=Depends(write_db_dep)):
-        gang = gang_for(db, account.id, account.server_id)
+        gang = gang_for(db, account.id, account.server_id, lock=True)
         request = begin_asset_request(db, gang["gang_id"], account.id, data.request_id, "fleet_withdraw",
             {"vehicle_id":data.vehicle_id,"reason":data.reason.strip()})
         if isinstance(request, dict):
