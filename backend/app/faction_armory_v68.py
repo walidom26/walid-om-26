@@ -65,8 +65,11 @@ def register_v68_armory(app, deps):
         db.query(FactionArmoryAsset).filter_by(account_id=account_id, faction_id=faction_id).delete(synchronize_session=False)
         db.query(FactionArmoryCooldown).filter_by(account_id=account_id, faction_id=faction_id).delete(synchronize_session=False)
 
-    def membership_or_403(db, account_id):
-        member = db.get(Membership, account_id)
+    def membership_or_403(db, account_id, lock=False):
+        statement = select(Membership).where(Membership.account_id == account_id)
+        if lock:
+            statement = statement.with_for_update()
+        member = db.scalar(statement)
         if not member or member.faction_id not in FACTIONS:
             raise HTTPException(403, "Faction armory is available only to Police, Army and Republican Guard members")
         if not member.on_duty:
@@ -106,7 +109,7 @@ def register_v68_armory(app, deps):
 
     @app.post("/factions/armory/collect-all")
     def faction_armory_collect_all(account=Depends(current_account), db=Depends(write_db_dep)):
-        member = membership_or_403(db, account.id)
+        member = membership_or_403(db, account.id, lock=True)
         now = int(time.time())
         granted_weapons = []
         granted_supplies = []
