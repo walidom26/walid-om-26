@@ -7,11 +7,16 @@ from fastapi import Depends, HTTPException
 from sqlalchemy.exc import IntegrityError
 
 ITEMS = (
-    {"id": "medical_kit", "qty": 1, "seconds": 600, "rank": 2, "label": "حقيبة إسعاف"},
-    {"id": "bandage", "qty": 5, "seconds": 180, "rank": 1, "label": "ضمادات"},
-    {"id": "painkiller", "qty": 3, "seconds": 300, "rank": 2, "label": "مسكنات"},
-    {"id": "blood_bag", "qty": 1, "seconds": 900, "rank": 3, "label": "كيس دم"},
-    {"id": "treatment_bag", "qty": 1, "seconds": 1200, "rank": 4, "label": "محفظة العلاج"},
+    # Stored rank 1 = public rank 0. New EMS recruits can collect blood bags.
+    {"id": "blood_bag", "qty": 1, "seconds": 900, "rank": 1, "label": "كيس دم"},
+    # Public rank 2 starts basic patient care.
+    {"id": "bandage", "qty": 5, "seconds": 240, "rank": 3, "label": "ضمادات"},
+    {"id": "medical_kit", "qty": 1, "seconds": 600, "rank": 3, "label": "حقيبة إسعاف"},
+    # Public rank 4 unlocks pharmacy sales stock.
+    {"id": "painkiller", "qty": 3, "seconds": 300, "rank": 5, "label": "مسكنات"},
+    {"id": "medicine", "qty": 2, "seconds": 420, "rank": 5, "label": "دواء"},
+    {"id": "pills", "qty": 2, "seconds": 480, "rank": 5, "label": "حبوب علاج"},
+    {"id": "treatment_bag", "qty": 1, "seconds": 1200, "rank": 5, "label": "حقيبة علاج"},
 )
 
 
