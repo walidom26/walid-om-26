@@ -5,7 +5,7 @@ os.environ['DATABASE_URL']='sqlite:///'+str(Path(_tmp.name)/'tasks.db')
 os.environ['JWT_SECRET']='test-only-task-secret-000000000000000000000'
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from app.main import app,SessionLocal,Account,FactionMembership,FactionMemberUnit
+from app.main import app,SessionLocal,Account,FactionMembership,FactionMemberUnit,V23FactionRecord
 client=TestClient(app)
 r=client.post('/auth/register',json={'email':'task@test.invalid','password':'TaskPass!123','display_name':'TaskTester'})
 assert r.status_code==200,r.text
@@ -24,10 +24,16 @@ claim=client.post('/v27/factions/tasks/claim',headers=h,json={'task_id':patrol['
 assert claim.status_code==200,claim.text
 second=client.post('/v27/factions/tasks/claim',headers=h,json={'task_id':patrol['id']})
 assert second.status_code==409,second.text
+# A claimed task cannot earn points from a report alone; a real server-side duty record is required.
+with SessionLocal() as db:
+    db.add(V23FactionRecord(faction_id='police',actor_account_id=a.id,target_account_id=None,
+        action_key='police.checkpoint',details='verified patrol checkpoint',status='open'))
+    db.commit()
 complete=client.post('/v27/factions/tasks/complete',headers=h,json={'task_id':patrol['id'],'report':'تمت الدورية وتم تسجيل الملاحظات.'})
 assert complete.status_code==200,complete.text
 assert complete.json()['status']=='completed'
 assert complete.json()['service_points_awarded']==20,complete.json()
+assert complete.json()['evidence_verified'] is True
 assert complete.json()['daily_points_remaining']==220,complete.json()
 assert client.post('/v27/factions/tasks/complete',headers=h,json={'task_id':patrol['id'],'report':'محاولة إتمام ثانية غير مسموحة.'}).status_code==403
 print('PASS: task board seeds persistent faction jobs; duty/rank/unit gating; atomic single claim; completion by assigned member only; duplicate completion denied')
@@ -56,6 +62,8 @@ def test_faction_task_points_are_rate_limited_and_ems_tasks_use_rank_unlocks():
     assert 'service_point_ledger.c.source==row["title"]' in source
     assert 'created_at>=now-600' in source
     assert 'daily_remaining = max(0, 240-points_today)' in source
+    assert 'if not verified_task_evidence(db, account, actor, row):' in source
+    assert 'record_model.action_key.in_(action_keys)' in source
     assert '("ems", "استجابة طوارئ"):40' in source
     assert '("ems", "مساعدة علاجية"):30' in source
     assert '("ems", "جرد الصيدلية"):25' in source
