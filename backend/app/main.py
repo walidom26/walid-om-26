@@ -7082,7 +7082,7 @@ def get_medical_state(account: Account = Depends(current_account), db: Session =
         if started_at.tzinfo is None:
             started_at = started_at.replace(tzinfo=timezone.utc)
         elapsed = max(0.0, (datetime.now(timezone.utc) - started_at).total_seconds())
-        health = min(100, 1 + int(elapsed * 99 / 60.0))
+        health = max(int(state.health), min(100, 1 + int(elapsed * 99 / 60.0)))
         state.health = health
         if health >= 100:
             state.respawn_started_at = None
