@@ -4433,10 +4433,15 @@ def service_vehicle(vehicle_id:int,data:VehicleServiceIn,account:Account=Depends
     active_auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(row.id),AuctionListing.status=="open"))
     if active_auction: raise HTTPException(409,"Cancel or settle the active vehicle auction before service")
     if row.stored: raise HTTPException(400,"Take the vehicle out of the garage first")
+    # Fail closed on corrupt vehicle condition instead of allowing negative,
+    # over-capacity or non-integral health values to distort service pricing.
+    health = row.health
+    if isinstance(health, bool) or not isinstance(health, int) or not 0 <= health <= 1000:
+        raise HTTPException(409, "Vehicle health is outside the supported range; request administrator review")
     profile=db.scalar(select(Profile).where(Profile.account_id==account.id).with_for_update())
     if not profile: raise HTTPException(404,"Player wallet not found")
     if data.action=="repair":
-        cost=max(0,(1000-row.health)*2)
+        cost=(1000-health)*2
         if cost<=0:
             response={"success":True,"cost":0,"health":row.health,"cash":profile.cash,"fuel":row.fuel,"duplicate":False}
             finish_vehicle_action_request(db, vehicle_id, account.id, data.request_id.strip().lower() if data.request_id else None, response)
