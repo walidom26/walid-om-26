@@ -531,6 +531,10 @@ func _render_armory_countdowns() -> void:
     for item in _armory_snapshot.get("supplies", []):
         if item is Dictionary:
             supplies[str(item.get("item_id", ""))] = item
+    var assets: Dictionary = {}
+    for asset in _armory_snapshot.get("assets", []):
+        if asset is Dictionary:
+            assets[str(asset.get("item_id", ""))] = asset
     var weapons: Dictionary = {}
     for item in _armory_snapshot.get("weapon_unlocks", []):
         if item is Dictionary:
@@ -543,14 +547,22 @@ func _render_armory_countdowns() -> void:
         if supplies.has(item_id):
             var item: Dictionary = supplies[item_id]
             var remaining := max(0, int(item.get("ready_at", 0)) - now)
-            label.text = "%s  |  %s" % [_armory_item_name(item_id), "جاهز للجمع" if remaining == 0 else "متبقي " + _format_armory_time(remaining)]
+            var asset: Dictionary = assets.get(item_id, {})
+            var held := int(asset.get("quantity", 0))
+            var status := "جاهز للجمع" if remaining == 0 else "متبقي " + _format_armory_time(remaining)
+            var held_text := "في عهدتك: %d" % held
+            if int(asset.get("armor_percent", 0)) > 0:
+                held_text += " | الدرع: %d%%" % int(asset.get("armor_percent", 0))
+            label.text = "%s  |  %s  |  %s" % [_armory_item_name(item_id), held_text, status]
             claim.text = "جارٍ الجمع..." if pending else ("جمع" if remaining == 0 else _format_armory_time(remaining))
             claim.disabled = remaining > 0 or pending or not bool(_armory_membership.get("on_duty", false))
-            _style_armory_claim(claim, remaining == 0 and bool(_armory_membership.get("on_duty", false)))
+            _style_armory_claim(claim, remaining == 0 and not pending and bool(_armory_membership.get("on_duty", false)))
         elif weapons.has(item_id):
             var item: Dictionary = weapons[item_id]
             var owned := bool(item.get("owned", false))
-            label.text = _armory_item_name(item_id) + ("  |  تم الاستلام" if owned else "  |  سلاح متاح مرة واحدة")
+            var asset: Dictionary = assets.get(item_id, {})
+            var weapon_quantity := int(asset.get("quantity", 1 if owned else 0))
+            label.text = _armory_item_name(item_id) + ("  |  في عهدتك: %d | تم الاستلام" % weapon_quantity if owned else "  |  سلاح متاح مرة واحدة")
             claim.text = "تم" if owned else ("جارٍ الجمع..." if pending else "جمع")
             claim.disabled = owned or pending or not bool(_armory_membership.get("on_duty", false))
             _style_armory_claim(claim, not owned and bool(_armory_membership.get("on_duty", false)))
