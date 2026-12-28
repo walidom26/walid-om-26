@@ -4019,10 +4019,22 @@ def faction_membership(account:Account=Depends(current_account),db:Session=Depen
     leave = db.scalar(select(FactionLeave).where(FactionLeave.account_id == account.id).order_by(FactionLeave.id.desc()).limit(1))
     now = int(time.time())
     on_leave = bool(leave and leave.status == "approved" and leave.starts_at <= now < leave.ends_at)
-    return {"member":True,"faction":row.faction_id,"rank":row.rank,
+    rank_index=max(0,min(13,int(row.rank)-1))
+    payroll=FACTION_PAYROLL_TABLE.get(row.faction_id)
+    progress=db.scalar(select(FactionPayrollProgress).where(
+        FactionPayrollProgress.account_id==account.id,
+        FactionPayrollProgress.faction_id==row.faction_id
+    ))
+    faction_xp=int(progress.xp) if progress else 0
+    return {"member":True,"faction":row.faction_id,"rank":rank_index,
         "unit_id":unit.unit_id if unit else "general","on_duty":row.on_duty,
         "on_leave":on_leave,"leave_status":leave.status if leave else "none",
-        "leave_ends_at":leave.ends_at if on_leave else 0}
+        "leave_ends_at":leave.ends_at if on_leave else 0,
+        "faction_xp":faction_xp,
+        "xp_required_for_current_rank":FACTION_RANK_XP_REQUIRED[rank_index],
+        "xp_required_for_next_rank":FACTION_RANK_XP_REQUIRED[min(13,rank_index+1)],
+        "xp_per_30m":int(payroll["xp"][rank_index]) if payroll else 0,
+        "salary_per_30m":int(payroll["salary"][rank_index]) if payroll else 0}
 
 # Official faction payroll: automatic every 30 minutes of active duty.
 FACTION_PAYROLL_TABLE = {
