@@ -272,11 +272,9 @@ def register_v99_faction_finance(app, ns):
             FactionVehicleLease.id == data.lease_id,
             FactionVehicleLease.account_id == account.id,
             FactionVehicleLease.faction_id == member.faction_id,
-            FactionVehicleLease.active == True,
-            FactionVehicleLease.expires_at > now,
         ).with_for_update())
         if not lease:
-            raise HTTPException(404, "لا توجد مركبة فصيل نشطة مرتبطة بك")
+            raise HTTPException(404, "لا توجد إعارة مركبة مرتبطة بحسابك وفصيلك")
         action_rates = {
             "police": {"refuel": 1800, "repair": 4500},
             "army": {"refuel": 2400, "repair": 6200},
@@ -295,6 +293,8 @@ def register_v99_faction_finance(app, ns):
                 raise HTTPException(409, "مفتاح العملية مستخدم مع بيانات مختلفة")
             return {"success": True, "replayed": True, "action": data.action,
                     "charged": amount, "balance": int(get_treasury(db, account, member.faction_id)["balance"])}
+        if not lease.active or int(lease.expires_at) <= now:
+            raise HTTPException(409, "انتهت صلاحية إعارة المركبة؛ أعد إخراج مركبة من المرآب")
         wallet = get_treasury(db, account, member.faction_id)
         if int(wallet["balance"]) < amount:
             raise HTTPException(409, "رصيد خزينة الفصيل لا يكفي لمصاريف المركبة")
