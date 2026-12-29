@@ -55,3 +55,9 @@ def test_approval_controls_are_hidden_without_decision_permission_and_issue_ack_
     assert 'if can_decide and str(entry.get("status", "")) == "pending":' in PANEL
     assert 'تم الصرف وإضافة %s إلى حقيبتك' in PANEL
     assert "if can_decide and str(entry.get" not in PANEL[PANEL.index("func _on_api_result"):PANEL.index("func _render_stock")]
+
+
+def test_finance_dashboard_displays_server_reported_payroll_expense():
+    assert "var payroll_label: Label" in PANEL
+    assert "رواتب آخر 30 يوماً" in PANEL
+    assert 'payload.get("payroll_expense_30d", 0)' in PANEL
