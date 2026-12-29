@@ -195,11 +195,12 @@ def register_v41(app, ns):
         task_scope = (task_ledger.c.account_id == account.id, task_ledger.c.faction_id == membership.faction_id, task_ledger.c.rank_number == rank["rank_number"]) if task_ledger is not None else ()
         unique_tasks = int(db.scalar(select(func.count(func.distinct(task_ledger.c.task_id))).where(*task_scope)) or 0) if task_ledger is not None else 0
         unique_task_types = int(db.scalar(select(func.count(func.distinct(task_ledger.c.source))).where(*task_scope)) or 0) if task_ledger is not None else 0
-        next_rank_required_tasks = FACTION_TASKS_REQUIRED[rank["rank_number"]] if next_rank_number < 13 else None
-        required_task_types = (3 if rank["rank_number"] >= 6 else 2) if next_rank_number < 13 else None
+        next_rank_required_tasks = FACTION_TASKS_REQUIRED[rank["rank_number"]] if next_rank_number < 14 else None
+        required_task_types = (3 if rank["rank_number"] >= 6 else 2) if next_rank_number < 14 else None
         tasks_remaining = max(0, next_rank_required_tasks - unique_tasks) if next_rank_required_tasks is not None else None
         tasks_eligible = bool(next_rank_required_tasks is not None and unique_tasks >= next_rank_required_tasks and unique_task_types >= required_task_types)
-        promotion_eligible = bool(next_xp_threshold is not None and xp_eligible and tasks_eligible)
+        promotion_eligible = bool(next_rank_number < 13 and next_xp_threshold is not None and xp_eligible and tasks_eligible)
+        succession_required = next_rank_number == 13
         counts = db.execute(
             select(FactionMembership.rank, func.count(FactionMembership.account_id))
             .join(Account, Account.id == FactionMembership.account_id)
@@ -232,6 +233,7 @@ def register_v41(app, ns):
             "tasks_eligible": tasks_eligible,
             "points_remaining": points_remaining,
             "promotion_eligible": promotion_eligible,
+            "succession_required": succession_required,
             "thresholds_configured": bool(thresholds_valid),
             "threshold_configuration": "FACTION_RANK_POINT_THRESHOLDS",
             "rank_catalog": [
