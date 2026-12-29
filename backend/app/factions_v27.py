@@ -405,7 +405,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       review_rank=max(1,management_rank.get(actor["faction_id"],12)-1) if actor["faction_id"]!="gang" else 99
       visible_statuses=["open","claimed"] + (["pending_review"] if actor["rank"]>=review_rank else [])
       rows=db.execute(select(faction_tasks).where(faction_tasks.c.faction_id==actor["faction_id"],faction_tasks.c.status.in_(visible_statuses)).order_by(faction_tasks.c.id.asc()).limit(50)).mappings().all()
-      active_task=db.execute(select(faction_tasks.c.id).where(faction_tasks.c.faction_id==actor["faction_id"],faction_tasks.c.status=="claimed",faction_tasks.c.assigned_account_id==account.id).limit(1)).first()
+      active_task=db.execute(select(faction_tasks.c.id).where(faction_tasks.c.faction_id==actor["faction_id"],faction_tasks.c.status.in_(["claimed","pending_review"]),faction_tasks.c.assigned_account_id==account.id).limit(1)).first()
       has_active_task=active_task is not None
       tasks=[]
       for r in rows:
@@ -433,7 +433,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       sequence=task_sequence_state(db,account.id,actor["faction_id"],actor["rank"])
       if sequence["sequence_length"]>0 and row["title"]!=sequence["required_next"]:
         raise HTTPException(409,detail={"code":"faction_task_out_of_order","message":"هذه ليست المهمة التالية في مسار فصيلك","required_next":sequence["required_next"],"completed":sequence["completed"],"sequence_total":sequence["sequence_length"]})
-      active_task=db.execute(select(faction_tasks.c.id).where(faction_tasks.c.faction_id==actor["faction_id"],faction_tasks.c.status=="claimed",faction_tasks.c.assigned_account_id==account.id).limit(1)).first()
+      active_task=db.execute(select(faction_tasks.c.id).where(faction_tasks.c.faction_id==actor["faction_id"],faction_tasks.c.status.in_(["claimed","pending_review"]),faction_tasks.c.assigned_account_id==account.id).limit(1)).first()
       if active_task: raise HTTPException(409,"أكمل مهمتك الحالية أولاً قبل استلام مهمة أخرى")
       if actor["rank"]<row["min_rank"] or not unit_ok: raise HTTPException(403,"رتبتك أو وحدتك لا تسمح بهذه المهمة")
       result=db.execute(update(faction_tasks).where(faction_tasks.c.id==data.task_id,faction_tasks.c.status=="open").values(status="claimed",assigned_account_id=account.id,claimed_at=int(time.time())))
