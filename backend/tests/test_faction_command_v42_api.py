@@ -124,6 +124,12 @@ def test_faction_command_v42_api_enforces_hierarchy_reprimands_and_audit():
         json={"target_account_id": target0_id, "reason": "Rank nine cannot add"},
     ).status_code == 403
 
+    progression = client.get("/v41/factions/progression", headers=_headers(target11))
+    assert progression.status_code == 200, progression.text
+    assert progression.json()["faction_xp"] == 503000
+    assert progression.json()["unique_tasks_completed"] == 74
+    assert progression.json()["promotion_eligible"] is True
+
     # Rank 13 can promote rank 11 to 12, but cannot promote rank 12 to 13.
     # A commander still cannot bypass XP and unique verified task requirements.
     blocked = client.post(
