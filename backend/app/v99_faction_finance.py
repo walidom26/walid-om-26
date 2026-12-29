@@ -57,6 +57,13 @@ class FundIn(BaseModel):
     reference: str = Field(min_length=6, max_length=80)
 
 
+class FleetExpenseIn(BaseModel):
+    action: str = Field(pattern="^(refuel|repair)$")
+    lease_id: int = Field(gt=0)
+    idempotency_key: str = Field(min_length=16, max_length=96)
+    reason: str = Field(min_length=8, max_length=200)
+
+
 class BusinessContractOfferIn(BaseModel):
     business_id: int = Field(gt=0)
     faction_id: str = Field(pattern="^(police|army|republican_guard|ems)$")
@@ -227,11 +234,23 @@ def register_v99_faction_finance(app, ns):
             WalletTransaction.reason.like(f"{member.faction_id}:rank_%"),
             WalletTransaction.created_at >= payroll_since,
         )).one()
+        fleet_since = int(time.time()) - 30 * 86400
+        fleet_row = db.execute(select(
+            func.coalesce(func.sum(ledger.c.amount), 0),
+            func.count(ledger.c.id),
+        ).where(
+            ledger.c.server_id == account.server_id,
+            ledger.c.faction_id == member.faction_id,
+            ledger.c.event_key.in_(("fleet_refuel", "fleet_repair")),
+            ledger.c.created_at >= fleet_since,
+        )).one()
         return {
             "version": "V99", "faction_id": member.faction_id,
             "balance": int(balance), "pending_requests": int(pending),
             "payroll_expense_30d": int(payroll_row[0] or 0),
             "payroll_payments_30d": int(payroll_row[1] or 0),
+            "fleet_expense_30d": abs(int(fleet_row[0] or 0)),
+            "fleet_service_events_30d": int(fleet_row[1] or 0),
             "can_request": bool(member.on_duty and int(member.rank) - 1 >= 2),
             "can_issue": bool(member.on_duty),
             "inventory": [{
@@ -241,6 +260,59 @@ def register_v99_faction_finance(app, ns):
             } for row in stock],
             "catalog": [{"key": key, **value} for key, value in ITEM_CATALOG.items()],
         }
+
+    @app.post("/v99/factions/fleet/expense")
+    def v99_faction_fleet_expense(data: FleetExpenseIn, account=Depends(current_account),
+                                  db=Depends(write_db_dep)):
+        lock_actor(db, account)
+        member = member_context(account, db, duty=True)
+        FactionVehicleLease = ns["FactionVehicleLease"]
+        now = int(time.time())
+        lease = db.scalar(select(FactionVehicleLease).where(
+            FactionVehicleLease.id == data.lease_id,
+            FactionVehicleLease.account_id == account.id,
+            FactionVehicleLease.faction_id == member.faction_id,
+            FactionVehicleLease.active == True,
+            FactionVehicleLease.expires_at > now,
+        ).with_for_update())
+        if not lease:
+            raise HTTPException(404, "لا توجد مركبة فصيل نشطة مرتبطة بك")
+        action_rates = {
+            "police": {"refuel": 1800, "repair": 4500},
+            "army": {"refuel": 2400, "repair": 6200},
+            "republican_guard": {"refuel": 2600, "repair": 7000},
+            "ems": {"refuel": 1500, "repair": 3800},
+        }
+        amount = action_rates[member.faction_id][data.action]
+        if lease.model_id in ("guard_armored", "army_supply_truck"):
+            amount = int(amount * 1.5)
+        reference = f"fleet-expense:{account.server_id}:{lease.id}:{data.action}:{data.idempotency_key}"
+        previous = db.execute(select(ledger).where(
+            ledger.c.reference == reference
+        )).mappings().first()
+        if previous:
+            if previous["event_key"] != f"fleet_{data.action}" or int(previous["amount"]) != -amount:
+                raise HTTPException(409, "مفتاح العملية مستخدم مع بيانات مختلفة")
+            return {"success": True, "replayed": True, "action": data.action,
+                    "charged": amount, "balance": int(get_treasury(db, account, member.faction_id)["balance"])}
+        wallet = get_treasury(db, account, member.faction_id)
+        if int(wallet["balance"]) < amount:
+            raise HTTPException(409, "رصيد خزينة الفصيل لا يكفي لمصاريف المركبة")
+        db.execute(update(treasury).where(
+            treasury.c.server_id == account.server_id,
+            treasury.c.faction_id == member.faction_id,
+            treasury.c.balance >= amount,
+        ).values(balance=treasury.c.balance - amount, updated_at=now))
+        add_ledger(db, account, member.faction_id, f"fleet_{data.action}", -amount,
+                   lease.model_id, 1, reference, data.reason)
+        db.add(ns["FactionActionLog"](
+            account_id=account.id, faction_id=member.faction_id,
+            action_key=f"fleet.{data.action}", details=f"{lease.model_id}:{amount}",
+        ))
+        db.commit()
+        remaining = int(wallet["balance"]) - amount
+        return {"success": True, "replayed": False, "action": data.action,
+                "charged": amount, "balance": remaining, "lease_id": lease.id}
 
     @app.get("/v99/factions/finance/ledger")
     def v99_finance_ledger(
