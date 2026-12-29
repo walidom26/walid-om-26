@@ -2,7 +2,7 @@
 from __future__ import annotations
 import time, secrets
 from datetime import datetime, timezone
-from sqlalchemy import Table, Column, Integer, String, ForeignKey, select, insert, update, and_, or_, text
+from sqlalchemy import Table, Column, Integer, String, ForeignKey, select, insert, update, and_, or_, text, func
 from pydantic import BaseModel, Field
 from fastapi import Depends, HTTPException
 from app.faction_service_points_v41 import install_service_point_tables, award_task_points
