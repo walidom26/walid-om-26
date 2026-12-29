@@ -9,6 +9,10 @@ from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, Table, fun
 
 
 CORE_FACTIONS = {"police", "army", "republican_guard", "ems"}
+FACTION_XP_REQUIRED = [0,6000,15000,29000,48000,73000,105000,145000,193000,251000,321000,405000,503000,620000]
+# Minimum distinct, server-verified tasks accumulated across the career in this faction.
+FACTION_TASKS_PER_STEP = [0,3,4,4,5,5,6,6,7,7,8,9,10,12]
+FACTION_TASKS_REQUIRED = [sum(FACTION_TASKS_PER_STEP[:rank + 1]) for rank in range(14)]
 
 
 def canonical_rank(legacy_rank: int) -> int:
@@ -56,6 +60,7 @@ def register_v42(app, ns):
     Account = ns["Account"]
     Profile = ns["Profile"]
     FactionMembership = ns["FactionMembership"]
+    FactionPayrollProgress = ns.get("FactionPayrollProgress")
     FactionMemberUnit = ns.get("FactionMemberUnit")
     FactionActionLog = ns["FactionActionLog"]
     current_account = ns["current_account"]
@@ -212,11 +217,46 @@ def register_v42(app, ns):
         if target_rank >= 12 or (actor_rank in (11, 12) and target_rank >= 10):
             raise HTTPException(403, "لا يمكن تجاوز حدود الترقية المخصصة لرتبتك")
         next_rank = target_rank + 1
+        if next_rank >= 13:
+            raise HTTPException(403, "الرتبة 13 تتطلب قرار تعيين قيادي منفصل")
+        progress_model = FactionPayrollProgress
+        if progress_model is None:
+            raise HTTPException(503, "نظام خبرة الفصيل غير متاح حالياً")
+        progress = db.scalar(select(progress_model).where(
+            progress_model.account_id == target_account.id,
+            progress_model.faction_id == actor.faction_id,
+        ).with_for_update())
+        faction_xp = int(progress.xp) if progress else 0
+        required_xp = FACTION_XP_REQUIRED[next_rank]
+        task_ledger = Account.metadata.tables.get("v41_faction_service_point_ledger")
+        if task_ledger is None:
+            raise HTTPException(503, "سجل مهام الفصيل غير متاح حالياً")
+        completed_tasks = int(db.scalar(select(func.count(func.distinct(task_ledger.c.task_id))).where(
+            task_ledger.c.account_id == target_account.id,
+            task_ledger.c.faction_id == actor.faction_id,
+        )) or 0)
+        required_tasks = FACTION_TASKS_REQUIRED[next_rank]
+        if faction_xp < required_xp or completed_tasks < required_tasks:
+            raise HTTPException(409, detail={
+                "code": "faction_promotion_requirements_not_met",
+                "message": "لا يمكن اعتماد الترقية قبل استيفاء خبرة الفصيل والمهام الفريدة المطلوبة",
+                "rank_number": target_rank,
+                "next_rank": next_rank,
+                "faction_xp": faction_xp,
+                "required_xp": required_xp,
+                "xp_remaining": max(0, required_xp - faction_xp),
+                "unique_tasks": completed_tasks,
+                "required_unique_tasks": required_tasks,
+                "tasks_remaining": max(0, required_tasks - completed_tasks),
+            })
         target.rank = next_rank + 1
         write_audit(db, account, actor, actor_rank, target_account, target_rank, "faction.member.promote",
-                    f"from={target_rank};to={next_rank};reason={data.reason.strip()}")
+                    f"from={target_rank};to={next_rank};faction_xp={faction_xp};required_xp={required_xp};"
+                    f"unique_tasks={completed_tasks};required_tasks={required_tasks};reason={data.reason.strip()}")
         db.commit()
-        return {"success": True, "rank_number": next_rank}
+        return {"success": True, "rank_number": next_rank, "faction_xp": faction_xp,
+                "unique_tasks": completed_tasks, "required_xp": required_xp,
+                "required_unique_tasks": required_tasks}
 
     @app.post("/v42/factions/members/demote")
     def v42_faction_demote(data: FactionCommandAction, account=Depends(current_account), db=Depends(db_dep)):
