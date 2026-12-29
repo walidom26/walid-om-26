@@ -60,4 +60,6 @@ def test_approval_controls_are_hidden_without_decision_permission_and_issue_ack_
 def test_finance_dashboard_displays_server_reported_payroll_expense():
     assert "var payroll_label: Label" in PANEL
     assert "رواتب آخر 30 يوماً" in PANEL
+    assert "var payroll_count_label: Label" in PANEL
     assert 'payload.get("payroll_expense_30d", 0)' in PANEL
+    assert 'payload.get("payroll_payments_30d", 0)' in PANEL
