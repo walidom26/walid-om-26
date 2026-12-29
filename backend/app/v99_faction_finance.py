@@ -6,6 +6,7 @@ written to an append-only ledger. No faction receives free starting money.
 from __future__ import annotations
 
 import time
+import secrets
 from fastapi import Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import (
@@ -45,6 +46,7 @@ class IssueIn(BaseModel):
     item_key: str = Field(min_length=3, max_length=48)
     quantity: int = Field(ge=1, le=10)
     reason: str = Field(min_length=5, max_length=200)
+    idempotency_key: str = Field(min_length=16, max_length=96)
 
 
 class FundIn(BaseModel):
@@ -218,6 +220,14 @@ def register_v99_faction_finance(app, ns):
             requests.c.idempotency_key == data.idempotency_key,
         )).mappings().first()
         if existing:
+            same_payload = (
+                existing["item_key"] == data.item_key
+                and int(existing["quantity"]) == data.quantity
+                and int(existing["unit_price"]) == data.unit_price
+                and existing["reason"] == data.reason.strip()
+            )
+            if not same_payload:
+                raise HTTPException(409, "مفتاح الطلب مستخدم مع بيانات مختلفة")
             return {"success": True, "request": dict(existing), "replayed": True}
         row = {
             "server_id": account.server_id, "faction_id": member.faction_id,
@@ -262,11 +272,14 @@ def register_v99_faction_finance(app, ns):
         wallet = get_treasury(db, account, member.faction_id)
         if int(wallet["balance"]) < int(row["total_price"]):
             raise HTTPException(409, "ميزانية الفصيل لا تكفي لهذا الطلب")
-        db.execute(update(treasury).where(
+        debited = db.execute(update(treasury).where(
             treasury.c.server_id == account.server_id,
             treasury.c.faction_id == member.faction_id,
             treasury.c.balance >= row["total_price"],
         ).values(balance=treasury.c.balance - row["total_price"], updated_at=now))
+        if debited.rowcount != 1:
+            db.rollback()
+            raise HTTPException(409, "تغير رصيد الخزينة؛ أعد تحميل الميزانية")
         changed = db.execute(update(requests).where(
             requests.c.id == request_id, requests.c.status == "pending"
         ).values(status="approved", approver_id=account.id, decided_at=now))
@@ -304,6 +317,10 @@ def register_v99_faction_finance(app, ns):
             raise HTTPException(403, "رتبتك لا تسمح باستلام هذا العنصر")
         if data.quantity > int(item["max_issue"]):
             raise HTTPException(400, "الكمية تتجاوز الحد المسموح لكل عملية")
+        reference = f"issue:{account.server_id}:{account.id}:{data.idempotency_key}"
+        previous_issue = db.execute(select(ledger.c.id).where(ledger.c.reference == reference)).first()
+        if previous_issue:
+            return {"success": True, "item_key": data.item_key, "issued": data.quantity, "replayed": True}
         stock = db.execute(select(inventory).where(
             inventory.c.server_id == account.server_id,
             inventory.c.faction_id == member.faction_id,
@@ -318,7 +335,6 @@ def register_v99_faction_finance(app, ns):
         if changed.rowcount != 1:
             db.rollback()
             raise HTTPException(409, "تم سحب الكمية من عضو آخر")
-        reference = f"issue:{account.server_id}:{account.id}:{int(time.time())}:{data.item_key}"
         add_ledger(db, account, member.faction_id, "stock_issued", 0, data.item_key,
                    -data.quantity, reference, data.reason)
         db.commit()
