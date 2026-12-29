@@ -220,6 +220,10 @@ def register_v53_businesses(app, Base, engine, current_account, db_dep, Profile,
         PlayerBusiness.__table__, BusinessEmployee.__table__, BusinessLedger.__table__,
         BusinessInventory.__table__, BusinessSale.__table__
     ])
+    # Expose typed models to later server-authoritative economy integrations.
+    app.state.v53_business_models = {
+        "PlayerBusiness": PlayerBusiness, "BusinessLedger": BusinessLedger,
+    }
 
     # create_all does not add columns or change old uniqueness constraints.
     _migrate_v53_business_schema(engine)
