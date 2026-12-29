@@ -504,6 +504,8 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
     def faction_task_claim(data:TaskClaim,account=Depends(current_account),db=Depends(db_dep)):
       actor=task_actor(account,db)
       if not actor or not actor["on_duty"]: raise HTTPException(403,"يجب أن تكون عضواً وعلى رأس العمل")
+      # Serialize claims per account so simultaneous requests cannot reserve two tasks.
+      db.execute(select(Account.id).where(Account.id==account.id).with_for_update()).first()
       row=db.execute(select(faction_tasks).where(faction_tasks.c.id==data.task_id).with_for_update()).mappings().first()
       if not row or row["faction_id"]!=actor["faction_id"]: raise HTTPException(404,"المهمة غير موجودة في فصيلك")
       unit_id=actor["unit_id"]
