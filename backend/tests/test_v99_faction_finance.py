@@ -94,7 +94,8 @@ def test_procurement_list_limits_low_rank_members_to_their_own_requests():
     start = TEXT.index("def v99_procurement_list(")
     end = TEXT.index('\n    @app.post("/v99/factions/procurement")', start)
     source = TEXT[start:end]
-    assert "minimum_rank=2" in source
+    assert "member_context(account, db)" in source
+    assert "int(member.rank) - 1 < 7" in source
     assert "requests.c.requester_id == account.id" in source
     assert '"can_decide": bool(member.on_duty and int(member.rank) - 1 >= 9)' in source
 
