@@ -358,13 +358,15 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
         unit_ok=(r["unit_id"] in ("general","gang") or unit_id==r["unit_id"] or unit_id=="general" and r["unit_id"] in ("patrol","driver","ambulance"))
         assigned=bool(r["assigned_account_id"]==account.id)
         next_in_order=bool(sequence["sequence_length"]==0 or (sequence["required_next"] and r["title"]==sequence["required_next"]))
-        tasks.append({**dict(r),"assigned_to_me":assigned,"sequence_required":next_in_order,
-          "sequence_number":sequence["completed"]+1 if next_in_order else None,
+        tasks.append({**dict(r),"assigned_to_me":assigned,
+          "sequence_required":bool(sequence["sequence_length"]>0 and next_in_order),
+          "sequence_number":sequence["completed"]+1 if sequence["sequence_length"]>0 and next_in_order else None,
           "points_reward":TASK_POINT_REWARDS.get((actor["faction_id"],r["title"]),0),
           "available":bool(actor["on_duty"] and actor["rank"]>=r["min_rank"] and unit_ok and next_in_order and (assigned or (r["status"]=="open" and not has_active_task)))})
       return {"faction_id":actor["faction_id"],"on_duty":actor["on_duty"],
         "task_sequence":{"rank_number":sequence["rank_number"],"completed":sequence["completed"],
-          "total":sequence["sequence_length"],"next_task":sequence["required_next"],"ordered":True},"tasks":tasks}
+          "total":sequence["sequence_length"],"next_task":sequence["required_next"],
+          "ordered":sequence["sequence_length"]>0},"tasks":tasks}
 
     @app.post("/v27/factions/tasks/claim")
     def faction_task_claim(data:TaskClaim,account=Depends(current_account),db=Depends(db_dep)):
