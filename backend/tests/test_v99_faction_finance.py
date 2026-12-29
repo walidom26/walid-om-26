@@ -97,3 +97,11 @@ def test_procurement_list_limits_low_rank_members_to_their_own_requests():
     assert "minimum_rank=2" in source
     assert "requests.c.requester_id == account.id" in source
     assert '"can_decide": bool(member.on_duty and int(member.rank) - 1 >= 9)' in source
+
+
+def test_overview_exposes_server_authoritative_action_permissions():
+    start = TEXT.index("def v99_finance_overview(")
+    end = TEXT.index('\n    @app.get("/v99/factions/finance/ledger")', start)
+    source = TEXT[start:end]
+    assert '"can_request": bool(member.on_duty and int(member.rank) - 1 >= 2)' in source
+    assert '"can_issue": bool(member.on_duty)' in source
