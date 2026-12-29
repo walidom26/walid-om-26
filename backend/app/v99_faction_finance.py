@@ -318,8 +318,12 @@ def register_v99_faction_finance(app, ns):
         if data.quantity > int(item["max_issue"]):
             raise HTTPException(400, "الكمية تتجاوز الحد المسموح لكل عملية")
         reference = f"issue:{account.server_id}:{account.id}:{data.idempotency_key}"
-        previous_issue = db.execute(select(ledger.c.id).where(ledger.c.reference == reference)).first()
+        previous_issue = db.execute(select(ledger.c.item_key, ledger.c.quantity).where(
+            ledger.c.reference == reference
+        )).first()
         if previous_issue:
+            if previous_issue.item_key != data.item_key or int(previous_issue.quantity) != data.quantity:
+                raise HTTPException(409, "مفتاح الصرف مستخدم مع بيانات مختلفة")
             return {"success": True, "item_key": data.item_key, "issued": data.quantity, "replayed": True}
         stock = db.execute(select(inventory).where(
             inventory.c.server_id == account.server_id,
