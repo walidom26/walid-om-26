@@ -644,12 +644,21 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
     def return_vehicle(data:LeaseReturnRequest,account=Depends(current_account),db=Depends(db_dep)):
       lease=db.scalar(select(FactionVehicleLease).where(FactionVehicleLease.account_id==account.id,FactionVehicleLease.lease_token==data.lease_token,FactionVehicleLease.active==True).with_for_update())
       if not lease: raise HTTPException(404,"عهدة مركبة الفصيل غير موجودة أو انتهت")
-      now=int(time.time()); lease.active=False
+      from app.v57_faction_fleet import live_vehicle_snapshot
+      snapshot=live_vehicle_snapshot(db, metadata, lease)
+      now=int(time.time())
+      returns=metadata.tables.get("v57_fleet_returns")
+      if returns is None: raise HTTPException(503,"Fleet return inspection storage is unavailable")
+      db.execute(insert(returns).values(
+        lease_id=lease.id,account_id=account.id,faction_id=lease.faction_id,model_id=lease.model_id,
+        fuel_percent=snapshot["fuel_percent"],condition=snapshot["condition"],
+        damage_note=snapshot["damage_note"],returned_at=now))
+      lease.active=False
       active=db.execute(select(checkouts).where(and_(checkouts.c.account_id==account.id,checkouts.c.returned_at.is_(None))).order_by(checkouts.c.id.desc())).mappings().first()
       if active: db.execute(update(checkouts).where(checkouts.c.id==active["id"]).values(returned_at=now))
-      db.add(V23FactionRecord(faction_id=lease.faction_id,actor_account_id=account.id,target_account_id=None,action_key="fleet.return",details=lease.model_id,status="returned"))
+      db.add(V23FactionRecord(faction_id=lease.faction_id,actor_account_id=account.id,target_account_id=None,action_key="fleet.return",details=f"{lease.model_id};live_fuel={snapshot['fuel_percent']};health={snapshot['health']}",status="returned"))
       db.commit()
-      return {"success":True,"model_id":lease.model_id,"returned_at":now}
+      return {"success":True,"model_id":lease.model_id,"returned_at":now,"fuel_percent":snapshot["fuel_percent"],"condition":snapshot["condition"],"health":snapshot["health"]}
     @app.post("/v27/factions/duty/toggle")
     def faction_duty_toggle(account=Depends(current_account),db=Depends(db_dep)):
       member=get_member(account,db)
