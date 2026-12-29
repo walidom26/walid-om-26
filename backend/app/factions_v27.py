@@ -116,6 +116,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
     class MemberDismiss(BaseModel): account_id:int=Field(gt=0); reason:str=Field(min_length=5,max_length=300)
     class TaskClaim(BaseModel): task_id:int=Field(gt=0)
     class TaskComplete(BaseModel): task_id:int=Field(gt=0); report:str=Field(min_length=5,max_length=500)
+    class TaskReview(BaseModel): task_id:int=Field(gt=0); decision:str=Field(pattern="^(approve|reject)$"); reason:str=Field(min_length=5,max_length=300)
     class RoomAccessCheck(BaseModel): faction_id:str=Field(min_length=2,max_length=32); room_id:str=Field(min_length=2,max_length=48)
     globals()["CheckoutRequest"] = CheckoutRequest
     globals()["LeaseReturnRequest"] = LeaseReturnRequest
@@ -124,6 +125,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
     globals()["MemberDismiss"] = MemberDismiss
     globals()["TaskClaim"] = TaskClaim
     globals()["TaskComplete"] = TaskComplete
+    globals()["TaskReview"] = TaskReview
     globals()["RoomAccessCheck"] = RoomAccessCheck
     def get_member(account,db): return db.get(FactionMembership,account.id)
     def task_actor(account,db):
@@ -342,6 +344,51 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       db.commit()
       return {"success":True,"account_id":data.account_id,"faction_id":actor.faction_id,"released_tasks":pending.rowcount or 0}
 
+    @app.post("/v27/factions/tasks/review")
+    def faction_task_review(data:TaskReview,account=Depends(current_account),db=Depends(db_dep)):
+      reviewer=task_actor(account,db)
+      if not reviewer or reviewer["faction_id"]=="gang": raise HTTPException(403,"مراجعة مهام الفصائل الرسمية فقط")
+      required_rank=max(1,management_rank.get(reviewer["faction_id"],12)-1)
+      if reviewer["rank"]<required_rank: raise HTTPException(403,"مراجعة المهام تتطلب رتبة قيادية مخولة")
+      row=db.execute(select(faction_tasks).where(faction_tasks.c.id==data.task_id).with_for_update()).mappings().first()
+      if not row or row["faction_id"]!=reviewer["faction_id"]: raise HTTPException(404,"المهمة غير موجودة في فصيلك")
+      if row["status"]!="pending_review" or not row["assigned_account_id"]: raise HTTPException(409,"لا يوجد تقرير ينتظر المراجعة")
+      submitted=db.scalar(select(V23FactionRecord).where(
+        V23FactionRecord.faction_id==reviewer["faction_id"],
+        V23FactionRecord.actor_account_id==row["assigned_account_id"],
+        V23FactionRecord.action_key=="task.complete",
+        V23FactionRecord.details.like(f"task={data.task_id};%"),
+        V23FactionRecord.status=="pending_review",
+      ).order_by(V23FactionRecord.id.desc()).limit(1))
+      if submitted is None: raise HTTPException(409,"تقرير المهمة غير موجود في سجل التدقيق")
+      now=int(time.time())
+      if data.decision=="approve":
+        updated=db.execute(update(faction_tasks).where(faction_tasks.c.id==data.task_id,faction_tasks.c.status=="pending_review").values(status="completed",assigned_account_id=row["assigned_account_id"],completed_at=now))
+        if updated.rowcount!=1: raise HTTPException(409,"سبق أن عولج تقرير المهمة")
+        submitted.status="approved"
+        awarded_points=award_task_points(db,service_point_balances,service_point_ledger,
+          row["assigned_account_id"],reviewer["faction_id"],data.task_id,
+          TASK_POINT_REWARDS.get((reviewer["faction_id"],row["title"]),0),
+          "V103:"+row["title"],rank_number=max(0,min(13,int(row["min_rank"])-1)))
+        if awarded_points and reviewer["faction_id"]=="police":
+          legacy_balance_model=globals().get("V23PolicePointBalance")
+          legacy_ledger_model=globals().get("V23PolicePointLedger")
+          if legacy_balance_model and legacy_ledger_model and db.scalar(select(legacy_ledger_model.id).where(legacy_ledger_model.task_id==data.task_id)) is None:
+            legacy_balance=db.scalar(select(legacy_balance_model).where(legacy_balance_model.account_id==row["assigned_account_id"]).with_for_update())
+            if legacy_balance is None:
+              legacy_balance=legacy_balance_model(account_id=row["assigned_account_id"],points=0); db.add(legacy_balance); db.flush()
+            legacy_balance.points+=awarded_points; legacy_balance.updated_at=datetime.now(timezone.utc)
+            db.add(legacy_ledger_model(account_id=row["assigned_account_id"],task_id=data.task_id,points=awarded_points,source=row["title"]))
+      else:
+        updated=db.execute(update(faction_tasks).where(faction_tasks.c.id==data.task_id,faction_tasks.c.status=="pending_review").values(status="open",assigned_account_id=None,claimed_at=None,completed_at=None))
+        if updated.rowcount!=1: raise HTTPException(409,"سبق أن عولج تقرير المهمة")
+        submitted.status="rejected"
+        awarded_points=0
+      db.add(V23FactionRecord(faction_id=reviewer["faction_id"],actor_account_id=account.id,target_account_id=row["assigned_account_id"],
+        action_key="task.review",details=f"task={data.task_id};decision={data.decision};reason={data.reason.strip()};points={awarded_points}",status=data.decision))
+      db.commit()
+      return {"success":True,"task_id":data.task_id,"decision":data.decision,"status":"completed" if data.decision=="approve" else "open","points_awarded":awarded_points,"reviewed_by":account.id}
+
     @app.get("/v27/factions/tasks")
     def faction_task_board(account=Depends(current_account),db=Depends(db_dep)):
       actor=task_actor(account,db)
@@ -350,7 +397,9 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       sequence=task_sequence_state(db,account.id,actor["faction_id"],actor["rank"])
       db.commit()
       unit_id=actor["unit_id"]
-      rows=db.execute(select(faction_tasks).where(faction_tasks.c.faction_id==actor["faction_id"],faction_tasks.c.status.in_(["open","claimed"])).order_by(faction_tasks.c.id.asc()).limit(50)).mappings().all()
+      review_rank=max(1,management_rank.get(actor["faction_id"],12)-1) if actor["faction_id"]!="gang" else 99
+      visible_statuses=["open","claimed"] + (["pending_review"] if actor["rank"]>=review_rank else [])
+      rows=db.execute(select(faction_tasks).where(faction_tasks.c.faction_id==actor["faction_id"],faction_tasks.c.status.in_(visible_statuses)).order_by(faction_tasks.c.id.asc()).limit(50)).mappings().all()
       active_task=db.execute(select(faction_tasks.c.id).where(faction_tasks.c.faction_id==actor["faction_id"],faction_tasks.c.status=="claimed",faction_tasks.c.assigned_account_id==account.id).limit(1)).first()
       has_active_task=active_task is not None
       tasks=[]
@@ -358,7 +407,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
         unit_ok=(r["unit_id"] in ("general","gang") or unit_id==r["unit_id"] or unit_id=="general" and r["unit_id"] in ("patrol","driver","ambulance"))
         assigned=bool(r["assigned_account_id"]==account.id)
         next_in_order=bool(sequence["sequence_length"]==0 or (sequence["required_next"] and r["title"]==sequence["required_next"]))
-        tasks.append({**dict(r),"assigned_to_me":assigned,
+        tasks.append({**dict(r),"review_available":bool(r["status"]=="pending_review" and actor["rank"]>=review_rank),"assigned_to_me":assigned,
           "sequence_required":bool(sequence["sequence_length"]>0 and next_in_order),
           "sequence_number":sequence["completed"]+1 if sequence["sequence_length"]>0 and next_in_order else None,
           "points_reward":TASK_POINT_REWARDS.get((actor["faction_id"],r["title"]),0),
@@ -398,35 +447,12 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       if sequence["sequence_length"]>0 and row["title"]!=sequence["required_next"]:
         raise HTTPException(409,detail={"code":"faction_task_out_of_order","message":"ترتيب المهام تغيّر؛ أنجز المهمة المطلوبة أولاً","required_next":sequence["required_next"]})
       now=int(time.time())
-      completed=db.execute(update(faction_tasks).where(faction_tasks.c.id==data.task_id,faction_tasks.c.status=="claimed",faction_tasks.c.assigned_account_id==account.id).values(status="completed",completed_at=now))
-      if completed.rowcount!=1: raise HTTPException(409,"تعذر إتمام المهمة؛ تغيّرت حالتها أو أُغلقت بالفعل")
-      db.add(V23FactionRecord(faction_id=actor["faction_id"],actor_account_id=account.id,target_account_id=None,action_key="task.complete",details=f"task={data.task_id};report={data.report}",status="completed"))
-      task_point_awards = TASK_POINT_REWARDS
-      awarded_points = award_task_points(
-        db, service_point_balances, service_point_ledger,
-        account.id, actor["faction_id"], data.task_id,
-        task_point_awards.get((actor["faction_id"], row["title"]), 0),
-        "V103:" + row["title"], rank_number=max(0, min(13, int(actor["rank"]) - 1)),
-      )
-      # Keep the legacy police equipment-credit wallet in sync without using it
-      # as the rank-progression balance (equipment purchases must not erase service).
-      if awarded_points and actor["faction_id"] == "police":
-        legacy_balance_model = globals().get("V23PolicePointBalance")
-        legacy_ledger_model = globals().get("V23PolicePointLedger")
-        if legacy_balance_model and legacy_ledger_model:
-          legacy_entry = db.scalar(select(legacy_ledger_model).where(legacy_ledger_model.task_id == data.task_id))
-          if legacy_entry is None:
-            legacy_balance = db.scalar(select(legacy_balance_model).where(legacy_balance_model.account_id == account.id).with_for_update())
-            if legacy_balance is None:
-              legacy_balance = legacy_balance_model(account_id=account.id, points=0)
-              db.add(legacy_balance); db.flush()
-            legacy_balance.points += awarded_points
-            legacy_balance.updated_at = datetime.now(timezone.utc)
-            db.add(legacy_ledger_model(account_id=account.id, task_id=data.task_id, points=awarded_points, source=row["title"]))
+      completed=db.execute(update(faction_tasks).where(faction_tasks.c.id==data.task_id,faction_tasks.c.status=="claimed",faction_tasks.c.assigned_account_id==account.id).values(status="pending_review",completed_at=now))
+      if completed.rowcount!=1: raise HTTPException(409,"تعذر إرسال المهمة للمراجعة؛ تغيّرت حالتها أو أُغلقت بالفعل")
+      db.add(V23FactionRecord(faction_id=actor["faction_id"],actor_account_id=account.id,target_account_id=None,action_key="task.complete",details=f"task={data.task_id};report={data.report}",status="pending_review"))
       sequence_after=task_sequence_state(db,account.id,actor["faction_id"],actor["rank"])
-      db.commit(); return {"success":True,"task_id":data.task_id,"status":"completed","completed_at":now,"report_recorded":True,
-        "service_points_awarded":awarded_points,"faction_points_awarded":awarded_points,
-        "police_points_awarded":awarded_points if actor["faction_id"] == "police" else 0,
+      db.commit(); return {"success":True,"task_id":data.task_id,"status":"pending_review","completed_at":now,"report_recorded":True,
+        "service_points_awarded":0,"faction_points_awarded":0,"review_required":True,
         "sequence":{"completed":sequence_after["completed"],"total":sequence_after["sequence_length"],
           "next_task":sequence_after["required_next"],"ordered":True}}
 
