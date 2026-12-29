@@ -258,10 +258,10 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
             _render_stock(stock)
         "v99_procurement_list":
             var requests: Array = payload.get("requests", [])
-            _render_requests(requests)
+            _render_requests(requests, bool(payload.get("can_decide", false)))
             var pending := 0
             for entry in requests:
-                if str(entry.get("status", "")) == "pending":
+                if can_decide and str(entry.get("status", "")) == "pending":
                     pending += 1
             pending_label.text = str(pending)
         "v99_finance_ledger":
@@ -308,7 +308,7 @@ func _render_stock(entries: Array) -> void:
         )
         row.add_child(issue)
 
-func _render_requests(entries: Array) -> void:
+func _render_requests(entries: Array, can_decide: bool) -> void:
     for child in request_list.get_children():
         child.queue_free()
     if entries.is_empty():
