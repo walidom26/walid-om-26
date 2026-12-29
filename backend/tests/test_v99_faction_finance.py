@@ -161,3 +161,28 @@ def test_business_supply_contract_uses_escrow_and_independent_delivery_confirmat
     assert 'row["approver_id"] == account.id' in confirm
     assert 'status="paid"' in confirm and 'business.balance += int(row["amount"])' in confirm
     assert "BusinessLedger(" in confirm and "db.commit()" in confirm
+
+
+
+def test_business_contract_offer_retry_replays_same_contract_and_rejects_changed_payload():
+    start = TEXT.index("def v99_business_contract_offer(")
+    end = TEXT.index('\n    @app.get("/v99/business-contracts/mine")', start)
+    source = TEXT[start:end]
+    assert 'previous = db.execute(select(contracts)' in source
+    assert 'contracts.c.idempotency_key == data.idempotency_key' in source
+    assert 'str(previous["title"]) == data.title.strip()' in source
+    assert 'str(previous["details"]) == data.details.strip()' in source
+    assert '"replayed": True' in source
+    assert 'مفتاح العرض مستخدم مع بيانات مختلفة' in source
+
+
+def test_business_contract_mutations_are_serialized_and_actor_locked():
+    for route in (
+        "v99_business_contract_offer", "v99_business_contract_decide",
+        "v99_business_contract_deliver", "v99_business_contract_confirm",
+    ):
+        start = TEXT.index(f"def {route}(")
+        next_route = TEXT.find("\n    @app.", start + 1)
+        source = TEXT[start:next_route if next_route >= 0 else len(TEXT)]
+        assert "Depends(write_db_dep)" in source
+        assert "lock_actor(db, account)" in source
