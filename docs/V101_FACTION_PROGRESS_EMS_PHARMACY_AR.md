@@ -65,7 +65,7 @@ Service points are not a promotion gate. The promotion recommendation checks:
 - the required unique tasks completed at the current rank, including minimum task-source variety;
 - leadership approval under existing rank 13/12/11 authority rules.
 
-Do not auto-promote. At the threshold show: «مستوفٍ للنقاط — بانتظار قرار القيادة». The authorized leader submits the promotion; the server rechecks all conditions and writes an audit record with actor, target, old/new rank, points, requirements, reason and timestamp. Reprimands should affect promotion eligibility through the existing disciplinary policy, not erase earned service points.
+Do not auto-promote. At the threshold show: «مستوفٍ للنقاط — بانتظار قرار القيادة». The authorized leader submits the promotion; the server rechecks all conditions and writes an audit record with actor, target, old/new rank, faction XP, unique task counts, reason and timestamp. Reprimands should affect promotion eligibility through the existing disciplinary policy, not erase earned service points.
 
 ## 5. Public pharmacy purchases — separate from EMS faction stock
 Create a public pharmacy flow distinct from EMS free-issue inventory:
@@ -78,7 +78,7 @@ Create a public pharmacy flow distinct from EMS free-issue inventory:
 7. EMS faction warehouse stock remains free for authorized duty use and is not interchangeable with public pharmacy stock.
 
 ## 6. UI and player feedback
-Use the original WISE CITY RP dark-glass and gold visual identity. The EMS panel shows rank, role unlocks, training locks, current service points, next threshold, points remaining, task quality and a concise promotion checklist. Pharmacy UI uses clear product cards and a simple purchase confirmation, with no misleading disabled items or fake stock.
+Use the original WISE CITY RP dark-glass and gold visual identity. The EMS panel shows rank, role unlocks, training locks, current faction XP, next XP threshold, remaining unique tasks, task quality and a concise promotion checklist. Pharmacy UI uses clear product cards and a simple purchase confirmation, with no misleading disabled items or fake stock.
 
 ## 7. Acceptance checks before marking implemented
 - EMS rank gates match the zero-based table above.
