@@ -404,8 +404,8 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       db.commit()
       unit_id=actor["unit_id"]
       review_rank=max(1,management_rank.get(actor["faction_id"],12)) if actor["faction_id"]!="gang" else 99
-      visible_statuses=["open","claimed"] + (["pending_review"] if actor["rank"]>=review_rank else [])
-      rows=db.execute(select(faction_tasks).where(faction_tasks.c.faction_id==actor["faction_id"],faction_tasks.c.status.in_(visible_statuses)).order_by(faction_tasks.c.id.asc()).limit(50)).mappings().all()
+      visible_statuses=["open","claimed","pending_review"]
+      rows=db.execute(select(faction_tasks).where(faction_tasks.c.faction_id==actor["faction_id"],faction_tasks.c.status.in_(visible_statuses),or_(faction_tasks.c.status!="pending_review",faction_tasks.c.assigned_account_id==account.id,actor["rank"]>=review_rank)).order_by(faction_tasks.c.id.asc()).limit(50)).mappings().all()
       active_task=db.execute(select(faction_tasks.c.id).where(faction_tasks.c.faction_id==actor["faction_id"],faction_tasks.c.status.in_(["claimed","pending_review"]),faction_tasks.c.assigned_account_id==account.id).limit(1)).first()
       has_active_task=active_task is not None
       tasks=[]
