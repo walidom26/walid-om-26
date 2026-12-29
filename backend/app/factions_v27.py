@@ -360,7 +360,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
         db, service_point_balances, service_point_ledger,
         account.id, actor["faction_id"], data.task_id,
         task_point_awards.get((actor["faction_id"], row["title"]), 0),
-        row["title"], rank_number=actor["rank"],
+        row["title"], rank_number=max(0, min(13, int(actor["rank"]) - 1)),
       )
       # Keep the legacy police equipment-credit wallet in sync without using it
       # as the rank-progression balance (equipment purchases must not erase service).
