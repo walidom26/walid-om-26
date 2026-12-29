@@ -333,7 +333,7 @@ def register_v99_faction_finance(app, ns):
         ).where(
             FactionActionLog.faction_id == member.faction_id,
             Account.server_id == account.server_id,
-            FactionActionLog.action_key.in_(("vehicle.dispatch", "vehicle.return")),
+            FactionActionLog.action_key.in_(("vehicle.dispatch", "vehicle.return", "fleet.return", "fleet.checkout_inspection")),
             FactionActionLog.created_at >= since,
         )
         if int(member.rank) - 1 < 9:
