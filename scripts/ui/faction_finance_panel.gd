@@ -205,16 +205,23 @@ func _show_section(section: String) -> void:
     if not is_instance_valid(content):
         return
     for child in content.get_children():
-        if child is VBoxContainer and child in [stock_list, request_list, ledger_list]:
-            child.visible = (child == stock_list and section == "stock") or (child == request_list and section == "requests") or (child == ledger_list and section == "ledger")
-        elif child is HSeparator:
-            child.visible = true
-        elif child is PanelContainer or child is Label:
-            child.visible = section == "stock" or child.text == "المخزون المتاح" if child is Label else section == "requests"
-    # Keep the procurement form visible only on the requests tab.
-    for child in content.get_children():
-        if child is PanelContainer:
+        if child == stock_list:
+            child.visible = section == "stock"
+        elif child == request_list:
             child.visible = section == "requests"
+        elif child == ledger_list:
+            child.visible = section == "ledger"
+        elif child is PanelContainer:
+            child.visible = section == "requests"
+        elif child is Label:
+            child.visible = (child.text == "المخزون المتاح" and section == "stock") or (child.text == "طلب توريد جديد" and section == "requests") or (child.text == "طلبات الشراء" and section == "requests") or (child.text == "آخر الحركات المالية" and section == "ledger")
+        else:
+            child.visible = true
+
+func _decide_request(request_id: int, decision: String) -> void:
+    var err := ApiClient.decide_v99_procurement(request_id, decision, decision_reason)
+    if err != OK:
+        status_label.text = "تعذر إرسال القرار: " + str(err)
 
 func _refresh_all() -> void:
     status_label.text = "جارٍ تحديث الرصيد والمخزون والطلبات والسجل من الخادم..."
@@ -309,14 +316,8 @@ func _render_requests(entries: Array) -> void:
             var actions := HBoxContainer.new()
             box.add_child(actions)
             var request_id := int(entry.get("id", 0))
-            actions.add_child(_button("اعتماد", func():
-                var err := ApiClient.decide_v99_procurement(request_id, "approve", decision_reason)
-                if err != OK: status_label.text = "تعذر الاعتماد: " + str(err)
-            , true))
-            actions.add_child(_button("رفض", func():
-                var err := ApiClient.decide_v99_procurement(request_id, "reject", decision_reason)
-                if err != OK: status_label.text = "تعذر الرفض: " + str(err)
-            ))
+            actions.add_child(_button("اعتماد", _decide_request.bind(request_id, "approve"), true))
+            actions.add_child(_button("رفض", _decide_request.bind(request_id, "reject")))
 
 func _render_ledger(entries: Array) -> void:
     for child in ledger_list.get_children():
