@@ -48,3 +48,10 @@ def test_finance_controls_start_on_stock_and_obey_server_permissions():
     assert 'procurement_submit_button.disabled = not bool(payload.get("can_request", false))' in PANEL
     assert 'stock_issue_enabled = bool(payload.get("can_issue", false))' in PANEL
     assert 'issue.disabled = not stock_issue_enabled' in PANEL
+
+
+def test_approval_controls_are_hidden_without_decision_permission_and_issue_ack_is_clear():
+    assert "var can_decide := bool(payload.get(\"can_decide\", false))" in PANEL
+    assert 'if can_decide and str(entry.get("status", "")) == "pending":' in PANEL
+    assert 'تم الصرف وإضافة %s إلى حقيبتك' in PANEL
+    assert "if can_decide and str(entry.get" not in PANEL[PANEL.index("func _on_api_result"):PANEL.index("func _render_stock")]
