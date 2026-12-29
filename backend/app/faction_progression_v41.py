@@ -152,7 +152,7 @@ def register_v41(app, ns):
         if not membership or membership.faction_id not in RANKS:
             raise HTTPException(403, "عضوية أحد الفصائل الأربعة مطلوبة")
         rows = db.execute(
-            select(service_point_ledger.c.points, service_point_ledger.c.source, service_point_ledger.c.created_at)
+            select(service_point_ledger.c.points, service_point_ledger.c.source, service_point_ledger.c.created_at, service_point_ledger.c.rank_number)
             .where(
                 service_point_ledger.c.account_id == account.id,
                 service_point_ledger.c.faction_id == membership.faction_id,
@@ -163,7 +163,7 @@ def register_v41(app, ns):
         return {
             "faction_id": membership.faction_id,
             "entries": [
-                {"points": int(row["points"]), "source": row["source"], "created_at": int(row["created_at"])}
+                {"points": int(row["points"]), "source": row["source"], "created_at": int(row["created_at"]), "rank_number": int(row["rank_number"])}
                 for row in rows
             ],
         }
