@@ -426,7 +426,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
           if review_record:
             review_submitted_by=review_record.actor_account_id
             review_report=review_record.details.split(";report=",1)[1] if ";report=" in review_record.details else ""
-        tasks.append({**dict(r),"review_available":bool(r["status"]=="pending_review" and actor["rank"]>=review_rank),
+        tasks.append({**dict(r),"review_available":bool(r["status"]=="pending_review" and actor["rank"]>=review_rank and actor["on_duty"]),
           "review_report":review_report,"review_submitted_by":review_submitted_by,"assigned_to_me":assigned,
           "sequence_required":bool(sequence["sequence_length"]>0 and next_in_order),
           "sequence_number":sequence["completed"]+1 if sequence["sequence_length"]>0 and next_in_order else None,
