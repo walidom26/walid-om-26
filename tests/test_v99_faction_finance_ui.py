@@ -94,3 +94,14 @@ def test_business_dashboard_supports_faction_contract_offers_and_delivery_tracki
     assert "func _render_owned_contracts(entries: Array)" in BUSINESS
     assert "func _submit_contract_offer(" in BUSINESS
     assert "republican_guard" in BUSINESS and "ems" in BUSINESS
+
+
+def test_v100_faction_fleet_telemetry_api_and_dashboard_are_connected():
+    assert '"/v100/fleet/telemetry"' in API
+    assert '"/v100/fleet/state"' in API
+    assert '"/v100/fleet/collision"' in API
+    assert "v100_faction_fleet_telemetry" in API
+    assert "v100_faction_fleet_collision" in API
+    assert "ApiClient.v100_faction_fleet_state()" in PANEL
+    assert "v100_fleet_state" in PANEL
+    assert "fuel_percent" in PANEL and "odometer_m" in PANEL
