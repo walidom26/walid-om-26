@@ -154,10 +154,10 @@ def test_business_supply_contract_uses_escrow_and_independent_delivery_confirmat
     assert "data.faction_id" in offer and "data.idempotency_key" in offer
     assert 'status="pending"' in offer
     assert "minimum_rank=9" in decide and "duty=True" in decide
-    assert "treasury.c.balance - row[\\"amount\\"]" in decide
+    assert 'treasury.c.balance - row["amount"]' in decide
     assert 'status="approved"' in decide and '"contract_escrow"' in decide
     assert 'row["business_owner_id"] == account.id' in deliver
     assert 'status="delivered"' in deliver
     assert 'row["approver_id"] == account.id' in confirm
-    assert 'status="paid"' in confirm and "business.balance += int(row[\\"amount\\"])" in confirm
+    assert 'status="paid"' in confirm and 'business.balance += int(row["amount"])' in confirm
     assert "BusinessLedger(" in confirm and "db.commit()" in confirm
