@@ -110,6 +110,8 @@ def test_v100_faction_fleet_telemetry_api_and_dashboard_are_connected():
 def test_main_gameplay_controller_sends_live_faction_vehicle_telemetry_and_collision():
     main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
     assert "active_v100_faction_lease" in main
+    assert '"v27_faction_vehicle_checkout":' in main
+    assert "active_v100_faction_lease = not active_faction_lease_token.is_empty()" in main
     assert "ApiClient.v100_faction_fleet_telemetry(" in main
     assert "ApiClient.v100_faction_fleet_collision(" in main
     assert "vehicle.collision_damage.connect(_on_vehicle_collision_damage)" in main
