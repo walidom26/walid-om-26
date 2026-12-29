@@ -7160,3 +7160,8 @@ register_v84_property_gang_facilities(app, engine, current_account, db_dep)
 # V85 revocable HQ sessions and access audit.
 from app.v85_gang_hq_sessions import register_v85_gang_hq_sessions
 register_v85_gang_hq_sessions(app, engine, current_account, db_dep)
+
+
+# V99: server-scoped faction treasuries, audited procurement and rank-gated stock custody.
+from app.v99_faction_finance import register_v99_faction_finance
+register_v99_faction_finance(app, globals())
