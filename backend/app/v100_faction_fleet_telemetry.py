@@ -136,11 +136,6 @@ def register_v100_fleet_telemetry(app, Base, engine, current_account, db_dep,
         row.odometer_m += distance
         row.fuel_percent = max(0.0, row.fuel_percent - fuel_used)
         row.last_state_at = now
-        db.add(FactionActionLog(
-            account_id=account.id, faction_id=lease.faction_id,
-            action_key="fleet.telemetry",
-            details=f"{lease.model_id}:distance_m={distance:.1f};fuel={row.fuel_percent:.2f}",
-        ))
         db.commit()
         db.refresh(row)
         return {"success": True, "baseline": False, "distance_m": round(distance, 2),
