@@ -2263,6 +2263,20 @@ func create_rp_medical_sale(target_account_id: int, item_id: String, quantity: i
 func fetch_v99_faction_finance() -> Error:
     return _send("v99_finance_overview", "/v99/factions/finance/overview", HTTPClient.METHOD_GET, {}, true)
 
+func charge_v99_faction_fleet_expense(action: String, lease_id: int, reason: String, idempotency_key: String = "") -> Error:
+    if not ["refuel", "repair"].has(action):
+        return ERR_INVALID_PARAMETER
+    var key := idempotency_key
+    if key.is_empty():
+        key = Crypto.new().generate_random_bytes(24).hex_encode()
+    return _send("v99_fleet_expense", "/v99/factions/fleet/expense", HTTPClient.METHOD_POST, {
+        "action":action,
+        "lease_id":lease_id,
+        "reason":reason.strip_edges(),
+        "idempotency_key":key
+    }, true)
+
+
 func fetch_v99_faction_finance_ledger(limit: int = 30, before_id: int = 0) -> Error:
     if limit < 1 or limit > 100 or before_id < 0: return ERR_INVALID_PARAMETER
     return _send("v99_finance_ledger", "/v99/factions/finance/ledger?limit=%d&before_id=%d" % [limit, before_id], HTTPClient.METHOD_GET, {}, true)
