@@ -452,14 +452,21 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       if sequence["sequence_length"]>0 and row["title"]!=sequence["required_next"]:
         raise HTTPException(409,detail={"code":"faction_task_out_of_order","message":"ترتيب المهام تغيّر؛ أنجز المهمة المطلوبة أولاً","required_next":sequence["required_next"]})
       now=int(time.time())
-      completed=db.execute(update(faction_tasks).where(faction_tasks.c.id==data.task_id,faction_tasks.c.status=="claimed",faction_tasks.c.assigned_account_id==account.id).values(status="pending_review",completed_at=now))
+      review_required=actor["faction_id"] in ("police","army","republican_guard","ems")
+      final_status="pending_review" if review_required else "completed"
+      completed=db.execute(update(faction_tasks).where(faction_tasks.c.id==data.task_id,faction_tasks.c.status=="claimed",faction_tasks.c.assigned_account_id==account.id).values(status=final_status,completed_at=now))
       if completed.rowcount!=1: raise HTTPException(409,"تعذر إرسال المهمة للمراجعة؛ تغيّرت حالتها أو أُغلقت بالفعل")
-      db.add(V23FactionRecord(faction_id=actor["faction_id"],actor_account_id=account.id,target_account_id=None,action_key="task.complete",details=f"task={data.task_id};rank={actor['rank']};report={data.report}",status="pending_review"))
+      db.add(V23FactionRecord(faction_id=actor["faction_id"],actor_account_id=account.id,target_account_id=None,action_key="task.complete",details=f"task={data.task_id};rank={actor['rank']};report={data.report}",status="pending_review" if review_required else "completed"))
+      awarded_points=0
+      if not review_required:
+        awarded_points=award_task_points(db,service_point_balances,service_point_ledger,account.id,actor["faction_id"],data.task_id,
+          TASK_POINT_REWARDS.get((actor["faction_id"],row["title"]),0),"V103:"+row["title"],
+          rank_number=max(0,min(13,int(actor["rank"])-1)))
       sequence_after=task_sequence_state(db,account.id,actor["faction_id"],actor["rank"])
-      db.commit(); return {"success":True,"task_id":data.task_id,"status":"pending_review","completed_at":now,"report_recorded":True,
-        "service_points_awarded":0,"faction_points_awarded":0,"review_required":True,
+      db.commit(); return {"success":True,"task_id":data.task_id,"status":final_status,"completed_at":now,"report_recorded":True,
+        "service_points_awarded":awarded_points,"faction_points_awarded":awarded_points,"review_required":review_required,
         "sequence":{"completed":sequence_after["completed"],"total":sequence_after["sequence_length"],
-          "next_task":sequence_after["required_next"],"ordered":True}}
+          "next_task":sequence_after["required_next"],"ordered":sequence_after["sequence_length"]>0}}
 
     @app.get("/v27/factions/catalog")
     def v27_faction_catalog():
