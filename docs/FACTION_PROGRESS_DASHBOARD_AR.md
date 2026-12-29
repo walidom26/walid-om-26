@@ -17,10 +17,10 @@
 تعرض جميع الرتب من 0 إلى 13، مع اسم كل رتبة وحد النقاط المطلوب لها. تميّز الرتبة الحالية والرتبة القادمة، وتظهر الرتب الأعلى مقفلة حتى استيفاء شروطها.
 
 ## مصدر البيانات والأمان
-تعتمد الواجهة على عضوية الشخصية المختارة من الخادم، ولا تثق في فصيل أو نقاط يرسلها العميل. عدد الأعضاء المتصلين يحسب من جلسات السيرفر النشطة، وعدد الأعضاء الكلي من عضويات الفصيل. عند تعذر تحميل النقاط تعرض حالة تعذر الاتصال بدلاً من اختلاق رصيد.
+تعتمد الواجهة على عضوية الشخصية المختارة من الخادم، ولا تثق في فصيل أو نقاط يرسلها العميل. عدد الأعضاء المتصلين يحسب من جلسات السيرفر النشطة، وعدد الأعضاء الكلي من عضويات الفصيل. عند تعذر تحميل XP أو المهام تعرض حالة تعذر الاتصال بدلاً من اختلاق رصيد.
 
 ### عقد API المطلوب
-`GET /v41/factions/progression` يعيد: `faction_id`, `faction_name`, `rank`, `rank_name`, `service_points`, `next_rank`, `next_rank_name`, `next_rank_required_points`, `points_remaining`, `promotion_eligible`, `member_count_total`, `member_count_online`, و`ranks` التي تحتوي لكل رتبة رقمها واسمها وحد نقاطها.
+`GET /v41/factions/progression` يعيد: `faction_id`, `faction_name`, `rank_number`, `rank_name`, `faction_xp`, `next_rank_required_xp`, `xp_remaining`, `unique_tasks_completed`, `next_rank_required_tasks`, `tasks_remaining`, `unique_task_types_completed`, `required_task_types`, `promotion_eligible`، مع `rank_catalog` الذي يعرض XP ومتطلبات المهام لكل رتبة. نقاط الخدمة تظهر كسجل أداء منفصل فقط.
 
 ## متطلبات قبل اعتبارها جاهزة
 - توحيد سجل رتب الفصائل إلى 0–13؛ القوائم الحالية في النظام القديم متفاوتة الطول وتستخدم بعض المسارات ترقيم 1-based.
