@@ -57,6 +57,19 @@ class FundIn(BaseModel):
     reference: str = Field(min_length=6, max_length=80)
 
 
+class BusinessContractOfferIn(BaseModel):
+    business_id: int = Field(gt=0)
+    amount: int = Field(gt=0, le=20_000_000)
+    title: str = Field(min_length=5, max_length=100)
+    details: str = Field(min_length=12, max_length=500)
+    idempotency_key: str = Field(min_length=16, max_length=96)
+
+
+class BusinessContractDecisionIn(BaseModel):
+    decision: str = Field(pattern="^(approve|reject)$")
+    reason: str = Field(min_length=8, max_length=300)
+
+
 def register_v99_faction_finance(app, ns):
     Account = ns["Account"]
     FactionMembership = ns["FactionMembership"]
@@ -119,7 +132,30 @@ def register_v99_faction_finance(app, ns):
         Column("reason", String(300), nullable=False),
         Column("created_at", Integer, nullable=False),
     )
-    metadata.create_all(engine, tables=[treasury, inventory, requests, ledger])
+
+    contracts = Table(
+        "v99_business_faction_contracts", metadata,
+        Column("id", Integer, primary_key=True),
+        Column("server_id", String(40), nullable=False),
+        Column("faction_id", String(32), nullable=False),
+        Column("business_id", Integer, nullable=False),
+        Column("business_owner_id", Integer, nullable=False),
+        Column("requester_id", Integer, nullable=False),
+        Column("approver_id", Integer, nullable=True),
+        Column("confirmer_id", Integer, nullable=True),
+        Column("amount", Integer, nullable=False),
+        Column("title", String(100), nullable=False),
+        Column("details", String(500), nullable=False),
+        Column("reason", String(300), nullable=False, default=""),
+        Column("status", String(16), nullable=False, default="pending"),
+        Column("idempotency_key", String(96), nullable=False),
+        Column("created_at", Integer, nullable=False),
+        Column("updated_at", Integer, nullable=False),
+        UniqueConstraint("server_id", "faction_id", "business_id", "idempotency_key",
+                         name="uq_v99_business_contract_idempotency"),
+    )
+
+    metadata.create_all(engine, tables=[treasury, inventory, requests, ledger, contracts])
 
     def member_context(account, db, *, duty=False, minimum_rank=0):
         member = db.scalar(select(FactionMembership).where(
@@ -420,4 +456,143 @@ def register_v99_faction_finance(app, ns):
                    "", 0, reference, data.reason)
         db.commit()
         return {"success": True, "faction_id": data.faction_id, "credited": data.amount}
+
+    def business_models():
+        models = getattr(app.state, "v53_business_models", None)
+        if not models:
+            raise HTTPException(503, "Business economy is not initialized")
+        return models["PlayerBusiness"], models["BusinessLedger"]
+
+    @app.post("/v99/business-contracts")
+    def v99_business_contract_offer(data: BusinessContractOfferIn,
+                                    account=Depends(current_account),
+                                    db=Depends(write_db_dep)):
+        lock_actor(db, account)
+        PlayerBusiness, _ = business_models()
+        business = db.scalar(select(PlayerBusiness).where(
+            PlayerBusiness.id == data.business_id
+        ).with_for_update())
+        if not business:
+            raise HTTPException(404, "Business not found")
+        if business.owner_account_id != account.id:
+            raise HTTPException(403, "Only the business owner can submit a supply offer")
+        reference = f"business-contract:{account.server_id}:{data.business_id}:{data.idempotency_key}"
+        if db.execute(select(contracts.c.id).where(
+            contracts.c.server_id == account.server_id,
+            contracts.c.business_id == data.business_id,
+            contracts.c.idempotency_key == data.idempotency_key,
+        )).first():
+            raise HTTPException(409, "This contract offer was already submitted")
+        member = db.scalar(select(FactionMembership).where(
+            FactionMembership.faction_id.in_(CORE_FACTIONS),
+            FactionMembership.account_id == account.id,
+        ))
+        # The business owner may offer supplies to a faction they do not belong to;
+        # faction selection is explicit and validated by the request payload.
+        raise HTTPException(400, "Select a target faction in the offer payload")
+
+    @app.get("/v99/factions/business-contracts")
+    def v99_business_contract_list(account=Depends(current_account),
+                                   db=Depends(db_dep)):
+        member = member_context(account, db)
+        rows = db.execute(select(contracts).where(
+            contracts.c.server_id == account.server_id,
+            contracts.c.faction_id == member.faction_id,
+        ).order_by(contracts.c.id.desc()).limit(100)).mappings().all()
+        return {"faction_id": member.faction_id, "contracts": [
+            {key: row[key] for key in ("id", "business_id", "business_owner_id",
+             "amount", "title", "details", "reason", "status", "created_at",
+             "updated_at", "approver_id", "confirmer_id")} for row in rows
+        ]}
+
+    @app.post("/v99/factions/business-contracts/{contract_id}/decide")
+    def v99_business_contract_decide(contract_id: int, data: BusinessContractDecisionIn,
+                                     account=Depends(current_account),
+                                     db=Depends(write_db_dep)):
+        lock_actor(db, account)
+        member = member_context(account, db, duty=True, minimum_rank=9)
+        row = db.execute(select(contracts).where(
+            contracts.c.id == contract_id,
+            contracts.c.server_id == account.server_id,
+            contracts.c.faction_id == member.faction_id,
+        ).with_for_update()).mappings().first()
+        if not row:
+            raise HTTPException(404, "Contract not found")
+        if row["status"] != "pending":
+            raise HTTPException(409, "Contract is no longer pending")
+        if row["business_owner_id"] == account.id:
+            raise HTTPException(403, "Business owner cannot approve their own contract")
+        if data.decision == "reject":
+            db.execute(update(contracts).where(contracts.c.id == contract_id).values(
+                status="rejected", approver_id=account.id, reason=data.reason,
+                updated_at=int(time.time())))
+            db.commit()
+            return {"success": True, "status": "rejected"}
+        treasury_row = get_treasury(db, account, member.faction_id)
+        if int(treasury_row["balance"]) < int(row["amount"]):
+            raise HTTPException(409, "Insufficient faction treasury funds")
+        db.execute(update(treasury).where(treasury.c.id == treasury_row["id"]).values(
+            balance=treasury.c.balance - row["amount"], updated_at=int(time.time())))
+        db.execute(update(contracts).where(contracts.c.id == contract_id).values(
+            status="approved", approver_id=account.id, reason=data.reason,
+            updated_at=int(time.time())))
+        add_ledger(db, account, member.faction_id, "contract_escrow", -int(row["amount"]),
+                   "", 0, f"contract-escrow:{contract_id}", data.reason)
+        db.commit()
+        return {"success": True, "status": "approved", "escrowed": int(row["amount"])}
+
+    @app.post("/v99/business-contracts/{contract_id}/deliver")
+    def v99_business_contract_deliver(contract_id: int, account=Depends(current_account),
+                                      db=Depends(write_db_dep)):
+        lock_actor(db, account)
+        row = db.execute(select(contracts).where(
+            contracts.c.id == contract_id,
+            contracts.c.server_id == account.server_id,
+            contracts.c.business_owner_id == account.id,
+        ).with_for_update()).mappings().first()
+        if not row:
+            raise HTTPException(404, "Contract not found")
+        if row["status"] != "approved":
+            raise HTTPException(409, "Only an approved contract can be marked delivered")
+        db.execute(update(contracts).where(contracts.c.id == contract_id).values(
+            status="delivered", updated_at=int(time.time())))
+        db.commit()
+        return {"success": True, "status": "delivered"}
+
+    @app.post("/v99/factions/business-contracts/{contract_id}/confirm")
+    def v99_business_contract_confirm(contract_id: int, account=Depends(current_account),
+                                      db=Depends(write_db_dep)):
+        lock_actor(db, account)
+        member = member_context(account, db, duty=True, minimum_rank=9)
+        PlayerBusiness, BusinessLedger = business_models()
+        row = db.execute(select(contracts).where(
+            contracts.c.id == contract_id,
+            contracts.c.server_id == account.server_id,
+            contracts.c.faction_id == member.faction_id,
+        ).with_for_update()).mappings().first()
+        if not row:
+            raise HTTPException(404, "Contract not found")
+        if row["status"] != "delivered":
+            raise HTTPException(409, "Contract must be marked delivered before payment")
+        if row["approver_id"] == account.id or row["business_owner_id"] == account.id:
+            raise HTTPException(403, "A different faction officer must confirm delivery")
+        business = db.scalar(select(PlayerBusiness).where(
+            PlayerBusiness.id == row["business_id"],
+            PlayerBusiness.owner_account_id == row["business_owner_id"],
+        ).with_for_update())
+        if not business:
+            raise HTTPException(409, "Contract business no longer exists")
+        business.balance += int(row["amount"])
+        db.add(BusinessLedger(
+            business_id=business.id, actor_account_id=account.id,
+            entry_type="contract", amount=int(row["amount"]),
+            note=f"Faction contract #{contract_id}: {row['title']}"[:180],
+        ))
+        db.execute(update(contracts).where(contracts.c.id == contract_id).values(
+            status="paid", confirmer_id=account.id, updated_at=int(time.time())))
+        add_ledger(db, account, member.faction_id, "contract_paid", 0, "", 0,
+                   f"contract-paid:{contract_id}", f"Paid business #{business.id}")
+        db.commit()
+        return {"success": True, "status": "paid", "business_balance": business.balance,
+                "paid": int(row["amount"])}
 
