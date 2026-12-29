@@ -66,13 +66,31 @@ def register_v57_fleet(app, Base, engine, current_account, db_dep,
     @app.post("/v57/fleet/return")
     def v57_return_fleet(data: FleetInspectionIn, account=Depends(current_account), db=Depends(db_dep)):
         """Close a vehicle lease while preserving its separate check-out inspection."""
+        db.scalar(select(FactionMembership).where(
+            FactionMembership.account_id == account.id
+        ).with_for_update())
         lease = db.scalar(select(FactionVehicleLease).where(
             FactionVehicleLease.lease_token == data.lease_token,
             FactionVehicleLease.account_id == account.id,
-            FactionVehicleLease.active == True
         ).with_for_update())
         if not lease:
-            raise HTTPException(404, "Active faction vehicle lease not found")
+            raise HTTPException(404, "Faction vehicle lease not found")
+        existing_return = db.scalar(select(FleetReturn).where(FleetReturn.lease_id == lease.id))
+        if existing_return:
+            same = (
+                existing_return.fuel_percent == data.fuel_percent
+                and existing_return.condition == data.condition
+                and existing_return.damage_note == data.damage_note.strip()
+            )
+            if not same:
+                raise HTTPException(409, "This lease was already returned with different inspection data")
+            return {"success": True, "replayed": True, "returned": True,
+                    "lease_id": lease.id, "model_id": lease.model_id,
+                    "fuel_percent": existing_return.fuel_percent,
+                    "condition": existing_return.condition, "return_id": existing_return.id,
+                    "returned_at": existing_return.returned_at}
+        if not lease.active:
+            raise HTTPException(409, "Vehicle lease is closed without a return inspection")
         member = db.get(FactionMembership, account.id)
         if not member or member.faction_id != lease.faction_id:
             raise HTTPException(403, "Faction membership does not match this vehicle lease")
@@ -118,6 +136,9 @@ def register_v57_fleet(app, Base, engine, current_account, db_dep,
 
     @app.post("/v57/fleet/inspection")
     def v57_inspect_fleet(data: FleetInspectionIn, account=Depends(current_account), db=Depends(db_dep)):
+        db.scalar(select(FactionMembership).where(
+            FactionMembership.account_id == account.id
+        ).with_for_update())
         lease = db.scalar(select(FactionVehicleLease).where(
             FactionVehicleLease.lease_token == data.lease_token,
             FactionVehicleLease.account_id == account.id,
@@ -130,9 +151,19 @@ def register_v57_fleet(app, Base, engine, current_account, db_dep,
             raise HTTPException(403, "Faction membership does not match this vehicle lease")
         if data.condition in ("minor_damage", "major_damage", "out_of_service") and len(data.damage_note.strip()) < 8:
             raise HTTPException(422, "Describe the vehicle damage (at least 8 characters)")
-        existing = db.scalar(select(FleetInspection.id).where(FleetInspection.lease_id == lease.id))
+        existing = db.scalar(select(FleetInspection).where(FleetInspection.lease_id == lease.id))
         if existing:
-            raise HTTPException(409, "This vehicle lease has already been inspected")
+            same = (
+                existing.fuel_percent == data.fuel_percent
+                and existing.condition == data.condition
+                and existing.damage_note == data.damage_note.strip()
+            )
+            if not same:
+                raise HTTPException(409, "This lease was already inspected with different data")
+            return {"success": True, "replayed": True, "lease_id": lease.id,
+                    "model_id": lease.model_id, "fuel_percent": existing.fuel_percent,
+                    "condition": existing.condition, "inspection_id": existing.id,
+                    "recorded_at": existing.inspected_at}
         row = FleetInspection(lease_id=lease.id, account_id=account.id, faction_id=lease.faction_id,
                               model_id=lease.model_id, fuel_percent=data.fuel_percent,
                               condition=data.condition, damage_note=data.damage_note.strip(),
