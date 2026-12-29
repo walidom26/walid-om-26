@@ -5,6 +5,7 @@ ROOT = Path(__file__).resolve().parents[1]
 API = (ROOT / "scripts/systems/api_client.gd").read_text(encoding="utf-8")
 MAIN = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
 PANEL = (ROOT / "scripts/ui/faction_finance_panel.gd").read_text(encoding="utf-8")
+BUSINESS = (ROOT / "scripts/systems/business_dashboard.gd").read_text(encoding="utf-8")
 
 
 def test_api_client_exposes_all_v99_routes_and_server_authentication():
@@ -84,3 +85,12 @@ def test_finance_panel_renders_contract_workflow_with_rank_gated_actions():
     assert 'state == "delivered"' in PANEL
     assert "ApiClient.decide_v99_business_contract" in PANEL
     assert "ApiClient.confirm_v99_business_contract_delivery" in PANEL
+
+
+def test_business_dashboard_supports_faction_contract_offers_and_delivery_tracking():
+    assert "ApiClient.fetch_v99_my_business_contracts()" in BUSINESS
+    assert "ApiClient.offer_v99_business_contract(" in BUSINESS
+    assert "ApiClient.mark_v99_business_contract_delivered(" in BUSINESS
+    assert "func _render_owned_contracts(entries: Array)" in BUSINESS
+    assert "func _submit_contract_offer(" in BUSINESS
+    assert "republican_guard" in BUSINESS and "ems" in BUSINESS
