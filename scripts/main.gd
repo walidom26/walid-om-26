@@ -5561,10 +5561,13 @@ func _show_police_task_board(payload: Dictionary) -> void:
         var locked_suffix := " — انتظر دورها" if bool(sequence.get("ordered", false)) and not is_next_step else ""
         var reward_points := int(task.get("points_reward", 0))
         var reward_suffix := " • %d نقطة" % reward_points if reward_points > 0 else ""
+        var evidence_required := bool(task.get("evidence_required", false))
+        var evidence_verified := bool(task.get("evidence_verified", false))
         var pending_suffix := " — تقريرك قيد مراجعة القيادة" if bool(task.get("assigned_to_me", false)) else " — بانتظار اعتماد القيادة"
-        var status_suffix := " — حجز المهمة" if task_status == "open" else " — إرسال التقرير" if task_status == "claimed" else pending_suffix if task_status == "pending_review" else " — مكتملة"
+        var claimed_suffix := " — نفّذ الإجراء أولاً" if evidence_required and not evidence_verified else " — إرسال التقرير"
+        var status_suffix := " — حجز المهمة" if task_status == "open" else claimed_suffix if task_status == "claimed" else pending_suffix if task_status == "pending_review" else " — مكتملة"
         task_button.text = step_prefix + task_title + reward_suffix + status_suffix + locked_suffix
-        task_button.disabled = not bool(task.get("available", false)) or not task_status in ["open", "claimed"]
+        task_button.disabled = not bool(task.get("available", false)) or not task_status in ["open", "claimed"] or (task_status == "claimed" and evidence_required and not evidence_verified)
         task_button.custom_minimum_size.y = 52
         var captured_task_id := task_id
         var captured_status := task_status
@@ -5577,14 +5580,14 @@ func _show_police_task_board(payload: Dictionary) -> void:
                 if err != OK: _set_status("تعذر حجز المهمة: " + str(err))
         )
         list.add_child(task_button)
-        if bool(task.get("evidence_required", false)):
+        if evidence_required:
             var evidence_hint := Label.new()
             var evidence_label := str(task.get("evidence_label", "نفّذ الإجراء المطلوب داخل نظام الفصيل"))
             evidence_hint.text = ("✓ تم تسجيل الدليل الخادمي: " if bool(task.get("evidence_verified", false)) else "الدليل المطلوب قبل إرسال التقرير: ") + evidence_label
             evidence_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
             evidence_hint.add_theme_color_override("font_color", Color(0.45, 0.85, 0.65) if bool(task.get("evidence_verified", false)) else Color(0.95, 0.78, 0.42))
             list.add_child(evidence_hint)
-            if task_status == "claimed" and not bool(task.get("evidence_verified", false)):
+            if task_status == "claimed" and not evidence_verified:
                 var action_key := str(task.get("evidence_action", ""))
                 if not action_key.is_empty():
                     var action_button := Button.new()
@@ -5595,6 +5598,7 @@ func _show_police_task_board(payload: Dictionary) -> void:
                     var captured_action := action_key
                     var captured_target_required := bool(task.get("evidence_target_required", false))
                     action_button.pressed.connect(func():
+                        window.queue_free()
                         _show_task_evidence_action_form(captured_faction, captured_action, captured_title, captured_target_required)
                     )
                     list.add_child(action_button)
