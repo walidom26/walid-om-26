@@ -449,7 +449,7 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
                 service_points_history_column.add_child(empty_history)
             for entry in entries:
                 var history_line := Label.new()
-                history_line.text = "+%d نقطة • %s" % [int(entry.get("points", 0)), str(entry.get("source", "نشاط معتمد"))]
+                history_line.text = "+%d نقطة • %s • مرحلة الرتبة %d" % [int(entry.get("points", 0)), str(entry.get("source", "نشاط معتمد")), int(entry.get("rank_number", -1))]
                 service_points_history_column.add_child(history_line)
         else:
             var history_error := Label.new()
