@@ -1,7 +1,7 @@
 # V101 — EMS progression, faction service points and public pharmacy
 
 ## Status and scope
-This document records the next approved gameplay specification. It does not claim that the Godot client, live backend, Android build, or public pharmacy purchase flow is already implemented. Existing V41 server progression remains the source of truth for service-point balances and manual promotions.
+This document records the next approved gameplay specification. It does not claim that the Godot client, live backend, Android build, or public pharmacy purchase flow is already implemented. V41 exposes faction progression. The newer V102 policy uses cumulative faction payroll XP plus unique tasks completed during the current rank stage; service points remain a separate performance ledger and do not gate promotions.
 
 ## 1. Canonical EMS rank permissions (zero-based ranks 0–13)
 - Rank 0: may sell/issue blood bags through the authorized EMS counter and perform basic support tasks.
@@ -16,7 +16,7 @@ This document records the next approved gameplay specification. It does not clai
 
 Rank alone never bypasses medical certification, stock checks, duty status, patient proximity, cooldowns, or server approval. A medicine/blood-bag sale is a player-facing commerce transaction; EMS free-issue stock for faction duties remains a separate inventory and must never be charged to the player.
 
-## 2. Shared cumulative service-point thresholds
+## 2. Legacy service-point reference (not a promotion requirement)
 Use the same moderate progression curve for Police, Army, Republican Guard and EMS. Rank 0 starts at 0 points; points are cumulative and are not spent when promoted.
 
 | Rank | Cumulative points |
@@ -36,7 +36,7 @@ Use the same moderate progression curve for Police, Army, Republican Guard and E
 | 12 | 1,710 |
 | 13 | 2,010 |
 
-These values form the proposed production configuration for `FACTION_RANK_POINT_THRESHOLDS`. The deployment must set the environment variable explicitly with all four faction keys and all 14 values before the UI can claim promotion eligibility. Do not silently fall back to client-side or hardcoded eligibility.
+This historical service-point curve is retained only for performance/economy reference. It is not used to decide promotion eligibility. Use the newer cumulative faction XP thresholds and per-rank-stage unique task counts in `V102_FACTION_TASK_BASED_PROMOTION_AR.md`.
 
 ## 3. Task awards and performance quality
 Award points only after a server-verified task completion. Suggested base awards:
@@ -57,12 +57,12 @@ Examples of faction task families:
 Each task defines its own faction, minimum rank, unit/training requirements, point value, duty requirement, completion evidence and cooldown. Points are awarded by the server, never supplied by the client.
 
 ## 4. Promotion readiness and professional performance
-Points are necessary, not sufficient. A promotion recommendation also checks:
+Service points are not a promotion gate. The promotion recommendation checks:
 - active membership in the same faction and current server;
 - verified duty/task history over a reasonable recent period;
 - required training/certificates for the next rank;
 - acceptable conduct record and no active disqualifying suspension;
-- minimum variety of task families, so one repetitive task cannot carry progression;
+- the required unique tasks completed at the current rank, including minimum task-source variety;
 - leadership approval under existing rank 13/12/11 authority rules.
 
 Do not auto-promote. At the threshold show: «مستوفٍ للنقاط — بانتظار قرار القيادة». The authorized leader submits the promotion; the server rechecks all conditions and writes an audit record with actor, target, old/new rank, points, requirements, reason and timestamp. Reprimands should affect promotion eligibility through the existing disciplinary policy, not erase earned service points.
