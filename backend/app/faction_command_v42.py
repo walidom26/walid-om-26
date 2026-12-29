@@ -12,7 +12,7 @@ CORE_FACTIONS = {"police", "army", "republican_guard", "ems"}
 FACTION_XP_REQUIRED = [0,6000,15000,29000,48000,73000,105000,145000,193000,251000,321000,405000,503000,620000]
 # Minimum distinct, server-verified tasks accumulated across the career in this faction.
 FACTION_TASKS_PER_STEP = [0,3,4,4,5,5,6,6,7,7,8,9,10,12]
-FACTION_TASKS_REQUIRED = [sum(FACTION_TASKS_PER_STEP[:rank + 1]) for rank in range(14)]
+FACTION_TASKS_REQUIRED = FACTION_TASKS_PER_STEP
 
 
 def canonical_rank(legacy_rank: int) -> int:
@@ -234,8 +234,9 @@ def register_v42(app, ns):
         completed_tasks = int(db.scalar(select(func.count(func.distinct(task_ledger.c.task_id))).where(
             task_ledger.c.account_id == target_account.id,
             task_ledger.c.faction_id == actor.faction_id,
+            task_ledger.c.rank_number == target_rank,
         )) or 0)
-        required_tasks = FACTION_TASKS_REQUIRED[next_rank]
+        required_tasks = FACTION_TASKS_REQUIRED[target_rank]
         if faction_xp < required_xp or completed_tasks < required_tasks:
             raise HTTPException(409, detail={
                 "code": "faction_promotion_requirements_not_met",
