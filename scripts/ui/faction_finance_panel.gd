@@ -18,6 +18,7 @@ var status_label: Label
 var stock_list: VBoxContainer
 var request_list: VBoxContainer
 var ledger_list: VBoxContainer
+var contract_list: VBoxContainer
 var item_select: OptionButton
 var quantity_input: SpinBox
 var price_input: SpinBox
@@ -140,6 +141,7 @@ func _build_ui() -> void:
     body.add_child(tabs)
     tabs.add_child(_button("المستودع", func(): _show_section("stock")))
     tabs.add_child(_button("المشتريات", func(): _show_section("requests")))
+    tabs.add_child(_button("عقود التوريد", func(): _show_section("contracts")))
     tabs.add_child(_button("السجل المالي", func(): _show_section("ledger")))
 
     var scroll := ScrollContainer.new()
@@ -206,6 +208,12 @@ func _build_ui() -> void:
     content.add_child(request_list)
 
     content.add_child(HSeparator.new())
+    content.add_child(_section_title("عقود التوريد"))
+    contract_list = VBoxContainer.new()
+    contract_list.add_theme_constant_override("separation", 7)
+    content.add_child(contract_list)
+
+    content.add_child(HSeparator.new())
     content.add_child(_section_title("آخر الحركات المالية"))
     ledger_list = VBoxContainer.new()
     ledger_list.add_theme_constant_override("separation", 5)
@@ -231,10 +239,12 @@ func _show_section(section: String) -> void:
             child.visible = section == "requests"
         elif child == ledger_list:
             child.visible = section == "ledger"
+        elif child == contract_list:
+            child.visible = section == "contracts"
         elif child is PanelContainer:
             child.visible = section == "requests"
         elif child is Label:
-            child.visible = (child.text == "المخزون المتاح" and section == "stock") or (child.text == "طلب توريد جديد" and section == "requests") or (child.text == "طلبات الشراء" and section == "requests") or (child.text == "آخر الحركات المالية" and section == "ledger")
+            child.visible = (child.text == "المخزون المتاح" and section == "stock") or (child.text == "طلب توريد جديد" and section == "requests") or (child.text == "طلبات الشراء" and section == "requests") or (child.text == "عقود التوريد" and section == "contracts") or (child.text == "آخر الحركات المالية" and section == "ledger")
         else:
             child.visible = true
 
@@ -248,6 +258,7 @@ func _refresh_all() -> void:
     ApiClient.fetch_v99_faction_finance()
     ApiClient.fetch_v99_procurement_requests()
     ApiClient.fetch_v99_faction_finance_ledger(20)
+    ApiClient.fetch_v99_business_contracts()
 
 func _submit_procurement() -> void:
     var reason := reason_input.text.strip_edges()
@@ -289,6 +300,11 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
             pending_label.text = str(pending)
         "v99_finance_ledger":
             _render_ledger(payload.get("entries", []))
+        "v99_business_contract_list":
+            _render_business_contracts(payload.get("contracts", []), bool(payload.get("can_decide", false)))
+        "v99_business_contract_decide", "v99_business_contract_confirm":
+            status_label.text = "تم تأكيد مرحلة العقد من الخادم. جارٍ تحديث العقود والخزينة..."
+            _refresh_all()
         "v99_procurement_create":
             procurement_idempotency_key = ""
             reason_input.clear()
@@ -359,6 +375,47 @@ func _render_requests(entries: Array, can_decide: bool) -> void:
             var request_id := int(entry.get("id", 0))
             actions.add_child(_button("اعتماد", _decide_request.bind(request_id, "approve"), true))
             actions.add_child(_button("رفض", _decide_request.bind(request_id, "reject")))
+
+func _decide_business_contract(contract_id: int, decision: String) -> void:
+    var err := ApiClient.decide_v99_business_contract(contract_id, decision,
+        "مراجعة العرض والميزانية ومتطلبات التوريد")
+    if err != OK:
+        status_label.text = "تعذر إرسال قرار العقد: " + str(err)
+
+func _confirm_business_contract(contract_id: int) -> void:
+    var err := ApiClient.confirm_v99_business_contract_delivery(contract_id)
+    if err != OK:
+        status_label.text = "تعذر تأكيد الاستلام: " + str(err)
+
+func _render_business_contracts(entries: Array, can_decide: bool) -> void:
+    for child in contract_list.get_children():
+        child.queue_free()
+    if entries.is_empty():
+        contract_list.add_child(_label("لا توجد عروض توريد للفصيل حالياً.", MUTED))
+        return
+    for entry in entries:
+        var card := PanelContainer.new()
+        card.add_theme_stylebox_override("panel", _panel_style(PANEL))
+        contract_list.add_child(card)
+        var box := VBoxContainer.new()
+        card.add_child(box)
+        box.add_child(_label("#%s • %s • %s $" % [
+            str(entry.get("id", "—")), str(entry.get("title", "عقد توريد")),
+            _format_money(int(entry.get("amount", 0)))
+        ], WHITE, 14))
+        box.add_child(_label("الشركة #%s • الحالة: %s" % [
+            str(entry.get("business_id", "—")), str(entry.get("status", ""))
+        ], GOLD, 12))
+        box.add_child(_label(str(entry.get("details", "")), MUTED, 12))
+        var state := str(entry.get("status", ""))
+        var contract_id := int(entry.get("id", 0))
+        if can_decide and state == "pending":
+            var actions := HBoxContainer.new()
+            box.add_child(actions)
+            actions.add_child(_button("اعتماد وحجز المبلغ", _decide_business_contract.bind(contract_id, "approve"), true))
+            actions.add_child(_button("رفض العرض", _decide_business_contract.bind(contract_id, "reject")))
+        elif can_decide and state == "delivered":
+            box.add_child(_button("تأكيد الاستلام وصرف المبلغ", _confirm_business_contract.bind(contract_id), true))
 
 func _render_ledger(entries: Array) -> void:
     for child in ledger_list.get_children():
