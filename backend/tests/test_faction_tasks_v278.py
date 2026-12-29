@@ -27,7 +27,17 @@ complete=client.post('/v27/factions/tasks/complete',headers=h,json={'task_id':pa
 assert complete.status_code==200,complete.text
 assert complete.json()['status']=='completed'
 assert client.post('/v27/factions/tasks/complete',headers=h,json={'task_id':patrol['id'],'report':'محاولة إتمام ثانية غير مسموحة.'}).status_code==403
-print('PASS: task board seeds persistent faction jobs; duty/rank/unit gating; atomic single claim; completion by assigned member only; duplicate completion denied')
+# Core-faction progression is ordered per account and per rank stage, not a raw task counter.
+next_board=client.get('/v27/factions/tasks',headers=h)
+sequence=next_board.json()['task_sequence']
+assert sequence['ordered'] is True and sequence['completed']==1 and sequence['next_task']=='تنظيم المرور',sequence
+traffic=next(t for t in next_board.json()['tasks'] if t['title']=='تنظيم المرور')
+investigation=next(t for t in next_board.json()['tasks'] if t['title']=='متابعة بلاغ')
+assert traffic['available'] is True and traffic['sequence_required'] is True
+assert investigation['available'] is False and investigation['sequence_required'] is False
+assert client.post('/v27/factions/tasks/claim',headers=h,json={'task_id':investigation['id']}).status_code==409
+assert client.post('/v27/factions/tasks/claim',headers=h,json={'task_id':traffic['id']}).status_code==200
+print('PASS: faction tasks are server-ordered per rank stage; out-of-order claims rejected; task completion unlocks only the next step')
 # Gang missions use the existing V24 gang-membership authority, not a fabricated faction row.
 r2=client.post('/auth/register',json={'email':'gangtask@test.invalid','password':'GangTaskPass!123','display_name':'GangTask'})
 assert r2.status_code==200,r2.text
