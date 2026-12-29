@@ -5584,6 +5584,20 @@ func _show_police_task_board(payload: Dictionary) -> void:
             evidence_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
             evidence_hint.add_theme_color_override("font_color", Color(0.45, 0.85, 0.65) if bool(task.get("evidence_verified", false)) else Color(0.95, 0.78, 0.42))
             list.add_child(evidence_hint)
+            if task_status == "claimed" and not bool(task.get("evidence_verified", false)):
+                var action_key := str(task.get("evidence_action", ""))
+                if not action_key.is_empty():
+                    var action_button := Button.new()
+                    action_button.text = "تنفيذ الإجراء المطلوب للمهمة"
+                    action_button.custom_minimum_size.y = 42
+                    var captured_faction := str(payload.get("faction_id", ""))
+                    var captured_title := task_title
+                    var captured_action := action_key
+                    var captured_target_required := bool(task.get("evidence_target_required", false))
+                    action_button.pressed.connect(func():
+                        _show_task_evidence_action_form(captured_faction, captured_action, captured_title, captured_target_required)
+                    )
+                    list.add_child(action_button)
         if task_status == "pending_review" and bool(task.get("review_available", false)):
             var review_button := Button.new()
             review_button.text = "مراجعة تقرير المهمة • " + task_title
@@ -6827,6 +6841,56 @@ func _show_task_review_form(task_id: int, submitted_report: String) -> void:
         window.queue_free()
     )
     column.add_child(reject)
+    window.popup_centered()
+
+func _show_task_evidence_action_form(faction_id: String, action_key: String, task_title: String, target_required: bool) -> void:
+    var ui := _police_window("تنفيذ إجراء المهمة: " + task_title, Vector2i(500, 390))
+    var window: Window = ui["window"]
+    var column: VBoxContainer = ui["column"]
+    var target := LineEdit.new()
+    target.placeholder_text = "رقم حساب اللاعب القريب" if target_required else "لا يحتاج إلى لاعب مستهدف"
+    target.editable = target_required
+    if target_required:
+        column.add_child(target)
+    var details := TextEdit.new()
+    details.placeholder_text = "تفاصيل الإجراء داخل اللعب (8 أحرف على الأقل)"
+    details.custom_minimum_size.y = 130
+    column.add_child(details)
+    var submit := Button.new()
+    submit.text = "تنفيذ الإجراء وتسجيل الدليل على الخادم"
+    submit.custom_minimum_size.y = 48
+    submit.pressed.connect(func():
+        var target_id := int(target.text.strip_edges()) if target_required else 0
+        if target_required and target_id <= 0:
+            _set_status("أدخل رقم حساب اللاعب المستهدف القريب.")
+            return
+        var note := details.text.strip_edges()
+        if faction_id != "ems" or action_key != "medical_supply_issue":
+            if note.length() < 5:
+                _set_status("أدخل تفاصيل الإجراء قبل الإرسال.")
+                return
+        var err: Error = ERR_INVALID_PARAMETER
+        match faction_id:
+            "police":
+                err = ApiClient.perform_v23_police_action(action_key, target_id, note)
+            "army":
+                err = ApiClient.create_v23_army_mission(action_key, note)
+            "republican_guard":
+                err = ApiClient.create_v23_guard_mission(action_key, target_id, note)
+            "ems":
+                if action_key == "patient_intake":
+                    err = ApiClient.create_v23_ems_intake(target_id, note, "routine")
+                elif action_key == "transport":
+                    err = ApiClient.transport_v23_ems_patient(target_id, note)
+                elif action_key == "medical_supply_issue":
+                    err = ApiClient.issue_medical_supply()
+        if err != OK:
+            _set_status("تعذر تنفيذ إجراء المهمة: " + str(err))
+            return
+        window.queue_free()
+        ApiClient.fetch_v27_faction_tasks()
+    )
+    column.add_child(submit)
     window.popup_centered()
 
 func _show_task_report_form(task_id: int) -> void:
