@@ -45,8 +45,8 @@ def _seed_member(account_id: int, public_rank: int, faction_id: str = "republica
         ))
         # Seed exact eligibility only for the two promotion-path fixtures.
         rank_requirements = {
-            11: (503000, 74),  # public rank 11 -> 12
-            9: (321000, 55),   # public rank 9 -> 10
+            11: (503000, 10),  # public rank 11 -> 12
+            9: (321000, 8),    # public rank 9 -> 10
         }
         if public_rank in rank_requirements:
             required_xp, required_tasks = rank_requirements[public_rank]
@@ -59,7 +59,7 @@ def _seed_member(account_id: int, public_rank: int, faction_id: str = "republica
                 {"task_id": account_id * 1000 + index + 1,
                  "account_id": account_id, "faction_id": faction_id,
                  "points": 10, "source": f"test_unique_task_{index + 1}",
-                 "created_at": index + 1}
+                 "created_at": index + 1, "rank_number": public_rank}
                 for index in range(required_tasks)
             ])
         db.commit()
@@ -127,7 +127,7 @@ def test_faction_command_v42_api_enforces_hierarchy_reprimands_and_audit():
     progression = client.get("/v41/factions/progression", headers=_headers(target11))
     assert progression.status_code == 200, progression.text
     assert progression.json()["faction_xp"] == 503000
-    assert progression.json()["unique_tasks_completed"] == 74
+    assert progression.json()["unique_tasks_completed"] == 10
     assert progression.json()["promotion_eligible"] is True
 
     # Rank 13 can promote rank 11 to 12, but cannot promote rank 12 to 13.
