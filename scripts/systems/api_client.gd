@@ -2277,6 +2277,11 @@ func charge_v99_faction_fleet_expense(action: String, lease_id: int, reason: Str
     }, true)
 
 
+func fetch_v99_faction_fleet_history(limit: int = 50) -> Error:
+    if limit < 1 or limit > 100: return ERR_INVALID_PARAMETER
+    return _send("v99_fleet_history", "/v99/factions/fleet/history?limit=%d" % limit, HTTPClient.METHOD_GET, {}, true)
+
+
 func fetch_v99_faction_finance_ledger(limit: int = 30, before_id: int = 0) -> Error:
     if limit < 1 or limit > 100 or before_id < 0: return ERR_INVALID_PARAMETER
     return _send("v99_finance_ledger", "/v99/factions/finance/ledger?limit=%d&before_id=%d" % [limit, before_id], HTTPClient.METHOD_GET, {}, true)
