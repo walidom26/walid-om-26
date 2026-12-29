@@ -186,3 +186,30 @@ def test_business_contract_mutations_are_serialized_and_actor_locked():
         source = TEXT[start:next_route if next_route >= 0 else len(TEXT)]
         assert "Depends(write_db_dep)" in source
         assert "lock_actor(db, account)" in source
+
+
+def test_faction_fleet_expenses_are_server_priced_audited_and_idempotent():
+    start = TEXT.index("def v99_faction_fleet_expense(")
+    end = TEXT.index('\n    @app.get("/v99/factions/finance/ledger")', start)
+    source = TEXT[start:end]
+    assert "member_context(account, db, duty=True)" in source
+    assert "FactionVehicleLease.account_id == account.id" in source
+    assert "FactionVehicleLease.faction_id == member.faction_id" in source
+    assert "FactionVehicleLease.expires_at > now" in source
+    assert 'action_rates = {' in source
+    assert "data.amount" not in source and "data.price" not in source
+    assert "treasury.c.balance >= amount" in source
+    assert 'f"fleet-expense:' in source
+    assert 'f"fleet_{data.action}"' in source
+    assert "lock_actor(db, account)" in source
+    assert "db.commit()" in source
+
+
+def test_finance_overview_reports_fleet_operating_expenses_without_mutating_treasury():
+    start = TEXT.index("def v99_finance_overview(")
+    end = TEXT.index('\n    @app.get("/v99/factions/finance/ledger")', start)
+    source = TEXT[start:end]
+    assert '"fleet_expense_30d": abs(int(fleet_row[0] or 0))' in source
+    assert '"fleet_service_events_30d": int(fleet_row[1] or 0)' in source
+    assert 'ledger.c.event_key.in_(("fleet_refuel", "fleet_repair"))' in source
+    assert "db.commit()" not in source
