@@ -22,6 +22,8 @@ RANKS = {
 }
 FACTION_NAMES = {"police": "الشرطة", "army": "الجيش", "republican_guard": "الحرس الجمهوري", "ems": "الطب والإسعاف"}
 FACTION_XP_REQUIRED = [0,6000,15000,29000,48000,73000,105000,145000,193000,251000,321000,405000,503000,620000]
+FACTION_TASKS_PER_STEP = [0,3,4,4,5,5,6,6,7,7,8,9,10,12]
+FACTION_TASKS_REQUIRED = [sum(FACTION_TASKS_PER_STEP[:rank + 1]) for rank in range(14)]
 
 
 def rank_payload(faction_id: str, legacy_rank: int):
@@ -189,7 +191,15 @@ def register_v41(app, ns):
         next_xp_threshold = FACTION_XP_REQUIRED[next_rank_number] if next_rank_number < 14 else None
         xp_remaining = max(0, next_xp_threshold - faction_xp) if next_xp_threshold is not None else None
         xp_eligible = bool(next_xp_threshold is not None and faction_xp >= next_xp_threshold)
-        promotion_eligible = bool(next_threshold is not None and service_points >= next_threshold and xp_eligible)
+        task_ledger = Account.metadata.tables.get("v41_faction_service_point_ledger")
+        unique_tasks = int(db.scalar(select(func.count(func.distinct(task_ledger.c.task_id))).where(
+            task_ledger.c.account_id == account.id,
+            task_ledger.c.faction_id == membership.faction_id,
+        )) or 0) if task_ledger is not None else 0
+        next_rank_required_tasks = FACTION_TASKS_REQUIRED[next_rank_number] if next_rank_number < 13 else None
+        tasks_remaining = max(0, next_rank_required_tasks - unique_tasks) if next_rank_required_tasks is not None else None
+        tasks_eligible = bool(next_rank_required_tasks is not None and unique_tasks >= next_rank_required_tasks)
+        promotion_eligible = bool(next_xp_threshold is not None and xp_eligible and tasks_eligible)
         counts = db.execute(
             select(FactionMembership.rank, func.count(FactionMembership.account_id))
             .join(Account, Account.id == FactionMembership.account_id)
@@ -214,6 +224,10 @@ def register_v41(app, ns):
             "next_rank_required_xp": next_xp_threshold,
             "xp_remaining": xp_remaining,
             "xp_eligible": xp_eligible,
+            "unique_tasks_completed": unique_tasks,
+            "next_rank_required_tasks": next_rank_required_tasks,
+            "tasks_remaining": tasks_remaining,
+            "tasks_eligible": tasks_eligible,
             "points_remaining": points_remaining,
             "promotion_eligible": promotion_eligible,
             "thresholds_configured": bool(thresholds_valid),
@@ -222,6 +236,7 @@ def register_v41(app, ns):
                 {"rank_number": i, "rank_name": name,
                  "required_points": faction_thresholds[i] if thresholds_valid else None,
                  "required_xp": FACTION_XP_REQUIRED[i],
+                 "required_unique_tasks": FACTION_TASKS_REQUIRED[i],
                  "is_current": i == rank["rank_number"], "is_next": i == next_rank_number}
                 for i, name in enumerate(names)
             ],
