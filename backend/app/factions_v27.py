@@ -351,6 +351,8 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       db.commit()
       unit_id=actor["unit_id"]
       rows=db.execute(select(faction_tasks).where(faction_tasks.c.faction_id==actor["faction_id"],faction_tasks.c.status.in_(["open","claimed"])).order_by(faction_tasks.c.id.asc()).limit(50)).mappings().all()
+      active_task=db.execute(select(faction_tasks.c.id).where(faction_tasks.c.faction_id==actor["faction_id"],faction_tasks.c.status=="claimed",faction_tasks.c.assigned_account_id==account.id).limit(1)).first()
+      has_active_task=active_task is not None
       tasks=[]
       for r in rows:
         unit_ok=(r["unit_id"] in ("general","gang") or unit_id==r["unit_id"] or unit_id=="general" and r["unit_id"] in ("patrol","driver","ambulance"))
@@ -359,7 +361,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
         tasks.append({**dict(r),"assigned_to_me":assigned,"sequence_required":next_in_order,
           "sequence_number":sequence["completed"]+1 if next_in_order else None,
           "points_reward":TASK_POINT_REWARDS.get((actor["faction_id"],r["title"]),0),
-          "available":bool(actor["on_duty"] and actor["rank"]>=r["min_rank"] and unit_ok and next_in_order and (r["status"]=="open" or assigned))})
+          "available":bool(actor["on_duty"] and actor["rank"]>=r["min_rank"] and unit_ok and next_in_order and (assigned or (r["status"]=="open" and not has_active_task)))})
       return {"faction_id":actor["faction_id"],"on_duty":actor["on_duty"],
         "task_sequence":{"rank_number":sequence["rank_number"],"completed":sequence["completed"],
           "total":sequence["sequence_length"],"next_task":sequence["required_next"],"ordered":True},"tasks":tasks}
