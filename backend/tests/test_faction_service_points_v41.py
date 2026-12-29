@@ -34,3 +34,19 @@ def test_non_positive_awards_do_not_create_balances_or_ledger_rows():
         db.commit()
         assert read_service_points(db, balances, ledger, 8, "police") == 0
         assert db.query(ledger).count() == 0
+
+
+def test_verified_task_records_the_rank_stage_for_promotion():
+    engine = create_engine("sqlite:///:memory:")
+    balances, ledger = install_service_point_tables(MetaData(), engine)
+    with Session(engine) as db:
+        awarded = award_task_points(
+            db, balances, ledger, 21, "police", 7001, 15,
+            "patrol_checkpoint", rank_number=4,
+        )
+        db.commit()
+        row = db.execute(
+            ledger.select().where(ledger.c.task_id == 7001)
+        ).mappings().one()
+        assert awarded == 15
+        assert row["rank_number"] == 4
