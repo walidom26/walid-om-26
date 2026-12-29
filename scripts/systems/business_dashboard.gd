@@ -8,6 +8,8 @@ var _owned: Dictionary = {}
 var _selected_business_id := 0
 var _products_box: VBoxContainer
 var _sales_label: Label
+var _contracts_box: VBoxContainer
+var _contract_offer_key := ""
 var _business_select: OptionButton
 var _nearby_button: Button
 var _player: Node3D
@@ -124,6 +126,12 @@ func _build_ui() -> void:
     _sales_label = Label.new()
     _sales_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     root.add_child(_sales_label)
+    var contracts_title := Label.new()
+    contracts_title.text = "عقود التوريد مع الفصائل"
+    root.add_child(contracts_title)
+    _contracts_box = VBoxContainer.new()
+    _contracts_box.add_theme_constant_override("separation", 5)
+    root.add_child(_contracts_box)
 
 func configure(player: Node3D) -> void:
     _player = player
@@ -175,12 +183,29 @@ func _refresh() -> void:
     _busy = true
     _status.text = "جارٍ تحميل المتاجر..."
     var result: Error = ApiClient.fetch_v53_public_businesses()
+    ApiClient.fetch_v99_my_business_contracts()
     if result != OK:
         _busy = false
         _status.text = "تعذر إرسال الطلب. تحقق من تسجيل الدخول والاتصال."
 
 func _on_request_finished(operation: String, success: bool, payload: Dictionary) -> void:
-    if operation == "v53_public_businesses":
+    if operation == "v99_business_contract_mine":
+        if success:
+            _render_owned_contracts(payload.get("contracts", []))
+        else:
+            _status.text = "تعذر تحميل عقود الشركة: " + str(payload.get("detail", ""))
+    elif operation in ["v99_business_contract_offer", "v99_business_contract_deliver"]:
+        _busy = false
+        if success:
+            if operation == "v99_business_contract_offer":
+                _contract_offer_key = ""
+                _status.text = "تم إرسال عرض التوريد للفصيل للمراجعة."
+            else:
+                _status.text = "تم تسجيل التسليم، بانتظار تأكيد استلام الفصيل."
+            ApiClient.fetch_v99_my_business_contracts()
+        else:
+            _status.text = "لم تكتمل مرحلة العقد: " + str(payload.get("detail", ""))
+    elif operation == "v53_public_businesses":
         if not success:
             _busy = false
             _status.text = "فشل تحميل المتاجر: " + str(payload.get("detail", "خطأ اتصال"))
@@ -252,6 +277,46 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
         _sales_label.text = "تقرير آخر %d عملية  |  إجمالي المبيعات: %d" % [count, total]
         if not lines.is_empty():
             _sales_label.text += "\n" + "\n".join(lines)
+
+func _render_owned_contracts(entries: Array) -> void:
+    for child in _contracts_box.get_children():
+        child.queue_free()
+    if entries.is_empty():
+        var empty := Label.new()
+        empty.text = "لا توجد عقود توريد للشركة بعد."
+        _contracts_box.add_child(empty)
+        return
+    for entry in entries:
+        if not entry is Dictionary:
+            continue
+        var line := VBoxContainer.new()
+        _contracts_box.add_child(line)
+        var heading := Label.new()
+        heading.text = "#%s • %s • %s $" % [
+            str(entry.get("id", "—")), str(entry.get("title", "عقد")),
+            str(entry.get("amount", 0))
+        ]
+        line.add_child(heading)
+        var state := Label.new()
+        state.text = "الفصيل: %s • الحالة: %s" % [
+            str(entry.get("faction_id", "")), str(entry.get("status", ""))
+        ]
+        line.add_child(state)
+        if str(entry.get("status", "")) == "approved":
+            var delivered := Button.new()
+            delivered.text = "تأكيد تسليم التوريد"
+            delivered.pressed.connect(_mark_contract_delivered.bind(int(entry.get("id", 0))))
+            line.add_child(delivered)
+
+func _mark_contract_delivered(contract_id: int) -> void:
+    if _busy:
+        return
+    var result := ApiClient.mark_v99_business_contract_delivered(contract_id)
+    if result == OK:
+        _busy = true
+        _status.text = "جارٍ تسجيل التسليم..."
+    else:
+        _status.text = "تعذر إرسال تأكيد التسليم."
 
 func _is_visible_business(business: Dictionary) -> bool:
     if _filter_location_key.is_empty():
