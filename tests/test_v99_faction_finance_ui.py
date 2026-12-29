@@ -126,3 +126,18 @@ def test_vehicle_controller_cannot_drive_with_empty_fuel_or_destroyed_health():
     vehicle = (ROOT / "scripts/vehicle.gd").read_text(encoding="utf-8")
     assert "fuel_percent <= 0.01 or health_percent <= 0.01" in vehicle
     assert "fuel_percent > 0.01 and health_percent > 0.01" in vehicle
+
+
+def test_v57_live_fleet_inspection_and_return_are_server_derived():
+    fleet = (ROOT / "backend/app/v57_faction_fleet.py").read_text(encoding="utf-8")
+    v27 = (ROOT / "backend/app/factions_v27.py").read_text(encoding="utf-8")
+    api = (ROOT / "scripts/systems/api_client.gd").read_text(encoding="utf-8")
+    assert '"/v57/fleet/inspection-live"' in fleet
+    assert '"/v57/fleet/return-live"' in fleet
+    assert "live_vehicle_snapshot(db, Base.metadata, lease)" in fleet
+    assert 'metadata.tables.get("v100_faction_fleet_telemetry")' in fleet
+    assert '"/v57/fleet/return-live"' in api
+    assert "v57_inspect_faction_vehicle_live" in api
+    assert "live_vehicle_snapshot(db, metadata, lease)" in v27
+    assert 'metadata.tables.get("v57_fleet_returns")' in v27
+    assert "prior=db.execute(select(returns)" in v27
