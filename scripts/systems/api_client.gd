@@ -2257,3 +2257,36 @@ func create_rp_medical_sale(target_account_id: int, item_id: String, quantity: i
         return ERR_INVALID_PARAMETER
     return _send("rp_medical_sale_create", "/rp/medical-sales", HTTPClient.METHOD_POST,
         {"target_account_id":target_account_id,"item_id":item_id,"quantity":quantity}, true)
+
+
+# V99 faction finance: treasury, auditable procurement and rank-gated stock custody.
+func fetch_v99_faction_finance() -> Error:
+    return _send("v99_finance_overview", "/v99/factions/finance/overview", HTTPClient.METHOD_GET, {}, true)
+
+func fetch_v99_faction_finance_ledger(limit: int = 30, before_id: int = 0) -> Error:
+    if limit < 1 or limit > 100 or before_id < 0: return ERR_INVALID_PARAMETER
+    return _send("v99_finance_ledger", "/v99/factions/finance/ledger?limit=%d&before_id=%d" % [limit, before_id], HTTPClient.METHOD_GET, {}, true)
+
+func fetch_v99_procurement_requests() -> Error:
+    return _send("v99_procurement_list", "/v99/factions/procurement", HTTPClient.METHOD_GET, {}, true)
+
+func create_v99_procurement(item_key: String, quantity: int, unit_price: int, reason: String) -> Error:
+    var clean_reason := reason.strip_edges()
+    if item_key.strip_edges().length() < 3 or quantity < 1 or quantity > 100 or unit_price < 1 or unit_price > 5000000 or clean_reason.length() < 8:
+        return ERR_INVALID_PARAMETER
+    var crypto := Crypto.new()
+    var idempotency_key := crypto.generate_random_bytes(24).hex_encode()
+    return _send("v99_procurement_create", "/v99/factions/procurement", HTTPClient.METHOD_POST,
+        {"item_key":item_key.strip_edges(),"quantity":quantity,"unit_price":unit_price,"reason":clean_reason,"idempotency_key":idempotency_key}, true)
+
+func decide_v99_procurement(request_id: int, decision: String, reason: String) -> Error:
+    if request_id <= 0 or not ["approve","reject"].has(decision) or reason.strip_edges().length() < 8:
+        return ERR_INVALID_PARAMETER
+    return _send("v99_procurement_decide", "/v99/factions/procurement/%d/decision" % request_id, HTTPClient.METHOD_POST,
+        {"decision":decision,"reason":reason.strip_edges()}, true)
+
+func issue_v99_faction_stock(item_key: String, quantity: int, reason: String) -> Error:
+    if item_key.strip_edges().length() < 3 or quantity < 1 or quantity > 10 or reason.strip_edges().length() < 5:
+        return ERR_INVALID_PARAMETER
+    return _send("v99_stock_issue", "/v99/factions/stock/issue", HTTPClient.METHOD_POST,
+        {"item_key":item_key.strip_edges(),"quantity":quantity,"reason":reason.strip_edges()}, true)
