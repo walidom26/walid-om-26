@@ -137,6 +137,7 @@ var faction_model_select: OptionButton
 var active_server_vehicle_id := 0
 var active_vehicle_lease_token := ""
 var active_faction_lease_token := ""
+var active_v100_faction_lease := false
 var vehicle_state_elapsed := 0.0
 var world_sync_elapsed := 0.0
 var world_environment: WorldEnvironment
@@ -3127,6 +3128,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         "faction_vehicle_garage": _show_faction_vehicle_garage(payload)
         "faction_vehicle_dispatch":
             active_faction_lease_token = str(payload.get("lease_token", ""))
+            active_v100_faction_lease = not active_faction_lease_token.is_empty()
             var faction_model_id := str(payload.get("model_id", ""))
             if not faction_model_id.is_empty():
                 vehicle.visible = true
@@ -3155,6 +3157,8 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             _online_feedback("تم تسليم " + v27_model_id + " بعهدة V27 للفصيل. اقترب منها واضغط دخول/خروج.")
         "faction_vehicle_return":
             active_faction_lease_token = ""
+            active_v100_faction_lease = false
+            vehicle_state_elapsed = 0.0
             vehicle.set("drive_enabled", false)
             vehicle.set_physics_process(false)
             vehicle.visible = false
@@ -3234,6 +3238,11 @@ func _on_vitals_vehicle_action_requested(vehicle_id: String, action: String, _va
     _set_status("تم تشغيل المحرك." if should_run else "تم إطفاء المحرك.")
 
 func _on_vehicle_collision_damage(amount: int, _remaining_health: float, impact_speed: float) -> void:
+    if active_v100_faction_lease and not active_faction_lease_token.is_empty():
+        var faction_error: Error = ApiClient.v100_faction_fleet_collision(active_faction_lease_token, amount, impact_speed)
+        if faction_error != OK:
+            _online_feedback("تعذر مزامنة ضرر مركبة الفصيل: " + str(faction_error))
+        return
     if active_server_vehicle_id <= 0 or active_vehicle_lease_token.is_empty():
         return
     var err: Error = ApiClient.report_vehicle_damage(active_server_vehicle_id, active_vehicle_lease_token, amount, impact_speed)
@@ -5715,6 +5724,8 @@ func _show_faction_vehicle_garage(payload: Dictionary) -> void:
 
 func _clear_faction_vehicle_after_server_return() -> void:
     active_faction_lease_token = ""
+    active_v100_faction_lease = false
+    vehicle_state_elapsed = 0.0
     ApiClient.active_v27_faction_lease_token = ""
     if is_instance_valid(vehicle):
         vehicle.set("drive_enabled", false)
@@ -5956,7 +5967,15 @@ func _process(delta: float) -> void:
         _position_save_elapsed = 0.0
         var save_target: Node3D = vehicle if in_vehicle else player
         ApiClient.save_player_position(save_target.global_position, save_target.rotation.y)
-    if in_vehicle and active_server_vehicle_id > 0 and not active_vehicle_lease_token.is_empty():
+    if in_vehicle and active_v100_faction_lease and not active_faction_lease_token.is_empty():
+        vehicle_state_elapsed += delta
+        if vehicle_state_elapsed >= 2.0:
+            vehicle_state_elapsed = 0.0
+            var faction_speed := absf(float(vehicle.get("speed")))
+            var telemetry_error: Error = ApiClient.v100_faction_fleet_telemetry(active_faction_lease_token, vehicle.global_position, vehicle.rotation.y, faction_speed)
+            if telemetry_error != OK:
+                _online_feedback("تعذر مزامنة حالة مركبة الفصيل: " + str(telemetry_error))
+    elif in_vehicle and active_server_vehicle_id > 0 and not active_vehicle_lease_token.is_empty():
         vehicle_state_elapsed += delta
         if vehicle_state_elapsed >= 10.0:
             vehicle_state_elapsed = 0.0
