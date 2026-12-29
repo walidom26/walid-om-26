@@ -169,6 +169,41 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       ("ems","استجابة طوارئ"):30, ("ems","فرز طبي"):25, ("ems","نقل مريض"):30, ("ems","تجهيز طبي"):25,
     }
 
+    # A task report is accepted only when a real server-side faction action was recorded
+    # after the task was claimed. Client text alone is never proof of completion.
+    TASK_EVIDENCE_RULES = {
+      ("police","دورية ميدانية"): (("police.report","police.checkpoint"), "سجّل بلاغاً ميدانياً أو نفّذ نقطة تفتيش عبر نظام الشرطة"),
+      ("police","تنظيم المرور"): (("police.checkpoint",), "نفّذ إجراء نقطة تفتيش مرورية من نظام الشرطة"),
+      ("police","متابعة بلاغ"): (("police.investigate","police.evidence"), "نفّذ إجراء تحقيق أو توثيق أدلة من نظام الشرطة"),
+      ("police","نقطة تفتيش"): (("police.checkpoint",), "سجّل نقطة تفتيش من نظام الشرطة"),
+      ("army","حراسة المحيط"): (("army.mission.base_security",), "أكمل عملية تأمين القاعدة من نظام عمليات الجيش"),
+      ("army","جولة إمداد"): (("army.mission.logistics",), "سجّل عملية إمداد عسكرية"),
+      ("army","تدريب الوحدة"): (("army.mission.training_exercise",), "أكمل تمرين الوحدة المعتمد"),
+      ("army","مرافقة إمداد"): (("army.mission.logistics",), "أكمل عملية قافلة الإمداد"),
+      ("republican_guard","حماية منشأة"): (("guard.mission.building_guard",), "سجّل مهمة حماية منشأة من نظام الحرس"),
+      ("republican_guard","تأمين المسار"): (("guard.mission.checkpoint",), "سجّل فحص نقطة على مسار الحماية"),
+      ("republican_guard","مهمة بروتوكول"): (("guard.mission.protect_person",), "سجّل واجب حماية شخصية أو بروتوكول"),
+      ("republican_guard","مرافقة موكب"): (("guard.mission.convoy","guard.mission.escort"), "سجّل مهمة مرافقة موكب"),
+      ("ems","استجابة طوارئ"): (("ems.treat","ems.revive","ems.transport"), "نفّذ إجراء علاج أو إنعاش أو نقل إسعافي"),
+      ("ems","فرز طبي"): (("ems.patient_intake",), "سجّل استقبال وفرز مريض"),
+      ("ems","نقل مريض"): (("ems.transport",), "سجّل تسليم مريض عبر نظام نقل الإسعاف"),
+      ("ems","تجهيز طبي"): (("ems.medical_supply_issue",), "استلم حقيبة الإسعاف من مخزن المستشفى"),
+    }
+
+    def task_evidence(db, account_id, faction_id, title, claimed_at):
+      rule=TASK_EVIDENCE_RULES.get((faction_id,title))
+      if not rule:
+        return {"required":False,"verified":True,"label":"لا يتطلب هذا النوع حدثاً إضافياً"}
+      action_keys,label=rule
+      claimed_time=datetime.fromtimestamp(int(claimed_at or 0),timezone.utc)
+      evidence=db.scalar(select(FactionActionLog.id).where(
+        FactionActionLog.account_id==account_id,
+        FactionActionLog.faction_id==faction_id,
+        FactionActionLog.action_key.in_(action_keys),
+        FactionActionLog.created_at>=claimed_time,
+      ).order_by(FactionActionLog.id.desc()).limit(1))
+      return {"required":True,"verified":evidence is not None,"label":label,"record_id":int(evidence) if evidence else None}
+
     def task_sequence_state(db, account_id, faction_id, legacy_rank):
       sequence=TASK_SEQUENCES.get(faction_id,[])
       rank_number=max(0,min(13,int(legacy_rank or 1)-1))
@@ -426,7 +461,12 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
           if review_record:
             review_submitted_by=review_record.actor_account_id
             review_report=review_record.details.split(";report=",1)[1] if ";report=" in review_record.details else ""
+        evidence=task_evidence(db,account.id,actor["faction_id"],r["title"],r["claimed_at"]) if r["status"]=="claimed" and assigned else TASK_EVIDENCE_RULES.get((actor["faction_id"],r["title"]))
+        evidence_label=evidence["label"] if isinstance(evidence,dict) else evidence[1] if evidence else "لا يتطلب حدثاً إضافياً"
         tasks.append({**dict(r),"review_available":bool(r["status"]=="pending_review" and actor["rank"]>=review_rank and actor["on_duty"]),
+          "evidence_required":bool(evidence["required"] if isinstance(evidence,dict) else evidence is not None),
+          "evidence_verified":bool(evidence["verified"] if isinstance(evidence,dict) else False),
+          "evidence_label":evidence_label,
           "review_report":review_report,"review_submitted_by":review_submitted_by,"assigned_to_me":assigned,
           "sequence_required":bool(sequence["sequence_length"]>0 and next_in_order),
           "sequence_number":sequence["completed"]+1 if sequence["sequence_length"]>0 and next_in_order else None,
@@ -466,6 +506,9 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       sequence=task_sequence_state(db,account.id,actor["faction_id"],actor["rank"])
       if sequence["sequence_length"]>0 and row["title"]!=sequence["required_next"]:
         raise HTTPException(409,detail={"code":"faction_task_out_of_order","message":"ترتيب المهام تغيّر؛ أنجز المهمة المطلوبة أولاً","required_next":sequence["required_next"]})
+      evidence=task_evidence(db,account.id,actor["faction_id"],row["title"],row["claimed_at"])
+      if evidence["required"] and not evidence["verified"]:
+        raise HTTPException(409,detail={"code":"faction_task_evidence_missing","message":"لا يمكن إرسال المهمة دون تنفيذ حدثها الفعلي داخل نظام الفصيل","required_action":evidence["label"]})
       now=int(time.time())
       review_required=actor["faction_id"] in ("police","army","republican_guard","ems")
       final_status="pending_review" if review_required else "completed"
