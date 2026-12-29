@@ -63,3 +63,14 @@ def test_finance_dashboard_displays_server_reported_payroll_expense():
     assert "var payroll_count_label: Label" in PANEL
     assert 'payload.get("payroll_expense_30d", 0)' in PANEL
     assert 'payload.get("payroll_payments_30d", 0)' in PANEL
+
+
+def test_v99_business_contract_api_methods_cover_offer_decide_deliver_and_confirm():
+    for operation in (
+        "fetch_v99_business_contracts", "offer_v99_business_contract",
+        "decide_v99_business_contract", "mark_v99_business_contract_delivered",
+        "confirm_v99_business_contract_delivery",
+    ):
+        assert operation in API
+    assert "/v99/business-contracts" in API
+    assert "/v99/factions/business-contracts" in API
