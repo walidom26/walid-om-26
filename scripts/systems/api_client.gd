@@ -804,7 +804,7 @@ func dispatch_faction_vehicle(model_id: String) -> Error:
     return _send("faction_vehicle_dispatch", "/factions/garage/dispatch", HTTPClient.METHOD_POST, {"model_id":model_id}, true)
 func return_faction_vehicle(lease_token: String) -> Error:
     if lease_token.length() < 32: return ERR_INVALID_PARAMETER
-    return _send("faction_vehicle_return", "/factions/garage/return", HTTPClient.METHOD_POST, {"lease_token":lease_token}, true)
+    return _send("faction_vehicle_return", "/v57/fleet/return-live", HTTPClient.METHOD_POST, {"lease_token":lease_token}, true)
 
 func issue_medical_supply() -> Error:
     return _send("medical_supply_issue", "/medical/supplies/issue", HTTPClient.METHOD_POST, {}, true)
@@ -1980,6 +1980,11 @@ func v57_return_faction_vehicle(lease_token: String, fuel_percent: int, conditio
     if condition in ["minor_damage", "major_damage", "out_of_service"] and damage_note.strip_edges().length() < 8:
         return ERR_INVALID_PARAMETER
     return _send("v57_fleet_return", "/v57/fleet/return", HTTPClient.METHOD_POST, {"lease_token":lease_token,"fuel_percent":fuel_percent,"condition":condition,"damage_note":damage_note}, true)
+
+
+func v57_inspect_faction_vehicle_live(lease_token: String) -> Error:
+    if lease_token.strip_edges().length() < 24: return ERR_INVALID_PARAMETER
+    return _send("v57_fleet_inspection_live", "/v57/fleet/inspection-live", HTTPClient.METHOD_POST, {"lease_token":lease_token}, true)
 
 
 func v57_faction_fleet_history(limit: int = 50) -> Error:
