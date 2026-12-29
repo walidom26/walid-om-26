@@ -25,9 +25,27 @@ second=client.post('/v27/factions/tasks/claim',headers=h,json={'task_id':patrol[
 assert second.status_code==409,second.text
 complete=client.post('/v27/factions/tasks/complete',headers=h,json={'task_id':patrol['id'],'report':'تمت الدورية وتم تسجيل الملاحظات.'})
 assert complete.status_code==200,complete.text
-assert complete.json()['status']=='completed'
+assert complete.json()['status']=='pending_review' and complete.json()['service_points_awarded']==0
 assert client.post('/v27/factions/tasks/complete',headers=h,json={'task_id':patrol['id'],'report':'محاولة إتمام ثانية غير مسموحة.'}).status_code==403
-# Core-faction progression is ordered per account and per rank stage, not a raw task counter.
+# A report alone must not award points or unlock the next step before a leader reviews it.
+pending_board=client.get('/v27/factions/tasks',headers=h)
+assert pending_board.json()['task_sequence']['completed']==0
+assert pending_board.json()['task_sequence']['next_task']=='دورية ميدانية'
+assert client.post('/v27/factions/tasks/claim',headers=h,json={'task_id':patrol['id']}).status_code==409
+reviewer_reg=client.post('/auth/register',json={'email':'taskleader@test.invalid','password':'TaskLeaderPass!123','display_name':'TaskLeader'})
+assert reviewer_reg.status_code==200,reviewer_reg.text
+rh={'Authorization':'Bearer '+reviewer_reg.json()['access_token']}
+with SessionLocal() as db:
+ leader=db.scalar(select(Account).where(Account.email=='taskleader@test.invalid'))
+ db.add(FactionMembership(account_id=leader.id,faction_id='police',rank=12,on_duty=True))
+ db.commit()
+leader_board=client.get('/v27/factions/tasks',headers=rh)
+pending=next(t for t in leader_board.json()['tasks'] if t['id']==patrol['id'])
+assert pending['status']=='pending_review' and pending['review_available'] is True
+assert client.post('/v27/factions/tasks/review',headers=h,json={'task_id':patrol['id'],'decision':'approve','reason':'محاولة اعتماد ذاتي'}).status_code==403
+approved=client.post('/v27/factions/tasks/review',headers=rh,json={'task_id':patrol['id'],'decision':'approve','reason':'تمت مراجعة سجل المهمة والتقرير.'})
+assert approved.status_code==200 and approved.json()['points_awarded']==20,approved.text
+# Only approved reports count toward the ordered rank-stage sequence.
 next_board=client.get('/v27/factions/tasks',headers=h)
 sequence=next_board.json()['task_sequence']
 assert sequence['ordered'] is True and sequence['completed']==1 and sequence['next_task']=='تنظيم المرور',sequence
@@ -38,13 +56,14 @@ assert investigation['available'] is False and investigation['sequence_required'
 assert client.post('/v27/factions/tasks/claim',headers=h,json={'task_id':investigation['id']}).status_code==409
 assert client.post('/v27/factions/tasks/claim',headers=h,json={'task_id':traffic['id']}).status_code==200
 traffic_done=client.post('/v27/factions/tasks/complete',headers=h,json={'task_id':traffic['id'],'report':'تم تنظيم المرور وتوثيق المخالفات.'})
-assert traffic_done.status_code==200,traffic_done.text
+assert traffic_done.status_code==200 and traffic_done.json()['status']=='pending_review',traffic_done.text
+rejected=client.post('/v27/factions/tasks/review',headers=rh,json={'task_id':traffic['id'],'decision':'reject','reason':'التقرير لا يحتوي على تفاصيل كافية.'})
+assert rejected.status_code==200 and rejected.json()['status']=='open',rejected.text
 third_board=client.get('/v27/factions/tasks',headers=h)
 third_sequence=third_board.json()['task_sequence']
-investigation_next=next(t for t in third_board.json()['tasks'] if t['title']=='متابعة بلاغ')
-assert third_sequence['completed']==2 and third_sequence['next_task']=='متابعة بلاغ',third_sequence
-assert investigation_next['available'] is True and investigation_next['sequence_number']==3
-print('PASS: rank-0 member follows the exact three-step police sequence; each completion unlocks only the next verified task')
+assert third_sequence['completed']==1 and third_sequence['next_task']=='تنظيم المرور',third_sequence
+assert any(t['id']==traffic['id'] and t['available'] for t in third_board.json()['tasks'])
+print('PASS: task reports await independent leadership review; only approved reports award points/unlock ordered steps; rejected reports reopen without credit')
 # Gang missions use the existing V24 gang-membership authority, not a fabricated faction row.
 r2=client.post('/auth/register',json={'email':'gangtask@test.invalid','password':'GangTaskPass!123','display_name':'GangTask'})
 assert r2.status_code==200,r2.text
