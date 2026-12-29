@@ -160,6 +160,13 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       "ems":["استجابة طوارئ","فرز طبي","نقل مريض","استجابة طوارئ","تجهيز طبي","فرز طبي","نقل مريض","تجهيز طبي","استجابة طوارئ","نقل مريض","فرز طبي","تجهيز طبي"]
     }
 
+    TASK_POINT_REWARDS = {
+      ("police","دورية ميدانية"):20, ("police","تنظيم المرور"):30, ("police","متابعة بلاغ"):40, ("police","نقطة تفتيش"):35,
+      ("army","حراسة المحيط"):20, ("army","جولة إمداد"):30, ("army","تدريب الوحدة"):25, ("army","مرافقة إمداد"):35,
+      ("republican_guard","حماية منشأة"):25, ("republican_guard","تأمين المسار"):30, ("republican_guard","مهمة بروتوكول"):30, ("republican_guard","مرافقة موكب"):35,
+      ("ems","استجابة طوارئ"):30, ("ems","فرز طبي"):25, ("ems","نقل مريض"):30, ("ems","تجهيز طبي"):25,
+    }
+
     def task_sequence_state(db, account_id, faction_id, legacy_rank):
       sequence=TASK_SEQUENCES.get(faction_id,[])
       rank_number=max(0,min(13,int(legacy_rank or 1)-1))
@@ -351,6 +358,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
         next_in_order=bool(sequence["sequence_length"]==0 or (sequence["required_next"] and r["title"]==sequence["required_next"]))
         tasks.append({**dict(r),"assigned_to_me":assigned,"sequence_required":next_in_order,
           "sequence_number":sequence["completed"]+1 if next_in_order else None,
+          "points_reward":TASK_POINT_REWARDS.get((actor["faction_id"],r["title"]),0),
           "available":bool(actor["on_duty"] and actor["rank"]>=r["min_rank"] and unit_ok and next_in_order and (r["status"]=="open" or assigned))})
       return {"faction_id":actor["faction_id"],"on_duty":actor["on_duty"],
         "task_sequence":{"rank_number":sequence["rank_number"],"completed":sequence["completed"],
@@ -389,24 +397,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       completed=db.execute(update(faction_tasks).where(faction_tasks.c.id==data.task_id,faction_tasks.c.status=="claimed",faction_tasks.c.assigned_account_id==account.id).values(status="completed",completed_at=now))
       if completed.rowcount!=1: raise HTTPException(409,"تعذر إتمام المهمة؛ تغيّرت حالتها أو أُغلقت بالفعل")
       db.add(V23FactionRecord(faction_id=actor["faction_id"],actor_account_id=account.id,target_account_id=None,action_key="task.complete",details=f"task={data.task_id};report={data.report}",status="completed"))
-      task_point_awards = {
-        ("police", "دورية ميدانية"): 20,
-        ("police", "تنظيم المرور"): 30,
-        ("police", "متابعة بلاغ"): 40,
-        ("army", "حراسة المحيط"): 20,
-        ("army", "جولة إمداد"): 30,
-        ("army", "تدريب الوحدة"): 25,
-        ("republican_guard", "تأمين المسار"): 30,
-        ("republican_guard", "حماية منشأة"): 25,
-        ("republican_guard", "مهمة بروتوكول"): 30,
-        ("republican_guard", "مرافقة موكب"): 35,
-        ("ems", "استجابة طوارئ"): 30,
-        ("ems", "فرز طبي"): 25,
-        ("ems", "نقل مريض"): 30,
-        ("ems", "تجهيز طبي"): 25,
-        ("police", "نقطة تفتيش"): 35,
-        ("army", "مرافقة إمداد"): 35,
-      }
+      task_point_awards = TASK_POINT_REWARDS
       awarded_points = award_task_points(
         db, service_point_balances, service_point_ledger,
         account.id, actor["faction_id"], data.task_id,
