@@ -24,6 +24,7 @@ on:
       - "scripts/ui/faction_finance_panel.gd"
       - "scripts/systems/api_client.gd"
       - "scripts/main.gd"
+      - "scripts/vehicle.gd"
       - "tests/test_v99_faction_finance_ui.py"
       - ".github/workflows/consolidated-gameplay-contracts.yml"
 
