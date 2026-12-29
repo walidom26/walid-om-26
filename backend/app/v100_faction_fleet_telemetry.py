@@ -86,10 +86,20 @@ def register_v100_fleet_telemetry(app, Base, engine, current_account, db_dep,
             FleetTelemetryState.lease_id == lease.id
         ).with_for_update())
         if row is None:
+            # Preserve this member's assigned model condition across lease renewals.
+            previous = db.scalar(select(FleetTelemetryState).where(
+                FleetTelemetryState.account_id == account.id,
+                FleetTelemetryState.faction_id == lease.faction_id,
+                FleetTelemetryState.model_id == lease.model_id,
+            ).order_by(FleetTelemetryState.last_state_at.desc()).limit(1))
             row = FleetTelemetryState(
                 lease_id=lease.id, account_id=account.id, faction_id=lease.faction_id,
                 model_id=lease.model_id, x=data.x, y=data.y, z=data.z,
-                heading=data.heading, speed=data.speed, last_state_at=now,
+                heading=data.heading, speed=data.speed,
+                fuel_percent=previous.fuel_percent if previous else 100.0,
+                health=previous.health if previous else 1000,
+                odometer_m=previous.odometer_m if previous else 0.0,
+                last_state_at=now,
             )
             db.add(row)
             try:
