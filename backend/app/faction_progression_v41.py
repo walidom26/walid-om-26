@@ -163,7 +163,7 @@ def register_v41(app, ns):
         return {
             "faction_id": membership.faction_id,
             "entries": [
-                {"points": int(row["points"]), "source": row["source"], "created_at": int(row["created_at"]), "rank_number": int(row["rank_number"])}
+                {"points": int(row["points"]), "source": row["source"][5:] if str(row["source"]).startswith("V103:") else row["source"], "created_at": int(row["created_at"]), "rank_number": int(row["rank_number"])}
                 for row in rows
             ],
         }
@@ -192,7 +192,8 @@ def register_v41(app, ns):
         xp_remaining = max(0, next_xp_threshold - faction_xp) if next_xp_threshold is not None else None
         xp_eligible = bool(next_xp_threshold is not None and faction_xp >= next_xp_threshold)
         task_ledger = Account.metadata.tables.get("v41_faction_service_point_ledger")
-        task_scope = (task_ledger.c.account_id == account.id, task_ledger.c.faction_id == membership.faction_id, task_ledger.c.rank_number == rank["rank_number"]) if task_ledger is not None else ()
+        task_scope = (task_ledger.c.account_id == account.id, task_ledger.c.faction_id == membership.faction_id,
+                      task_ledger.c.rank_number == rank["rank_number"], task_ledger.c.source.like("V103:%")) if task_ledger is not None else ()
         unique_tasks = int(db.scalar(select(func.count(func.distinct(task_ledger.c.task_id))).where(*task_scope)) or 0) if task_ledger is not None else 0
         unique_task_types = int(db.scalar(select(func.count(func.distinct(task_ledger.c.source))).where(*task_scope)) or 0) if task_ledger is not None else 0
         next_rank_required_tasks = FACTION_TASKS_REQUIRED[rank["rank_number"]] if next_rank_number < 14 else None
