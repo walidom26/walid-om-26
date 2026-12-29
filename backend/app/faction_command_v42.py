@@ -231,13 +231,12 @@ def register_v42(app, ns):
         task_ledger = Account.metadata.tables.get("v41_faction_service_point_ledger")
         if task_ledger is None:
             raise HTTPException(503, "سجل مهام الفصيل غير متاح حالياً")
-        completed_tasks = int(db.scalar(select(func.count(func.distinct(task_ledger.c.task_id))).where(
-            task_ledger.c.account_id == target_account.id,
-            task_ledger.c.faction_id == actor.faction_id,
-            task_ledger.c.rank_number == target_rank,
-        )) or 0)
+        task_scope = (task_ledger.c.account_id == target_account.id, task_ledger.c.faction_id == actor.faction_id, task_ledger.c.rank_number == target_rank)
+        completed_tasks = int(db.scalar(select(func.count(func.distinct(task_ledger.c.task_id))).where(*task_scope)) or 0)
+        task_types = int(db.scalar(select(func.count(func.distinct(task_ledger.c.source))).where(*task_scope)) or 0)
         required_tasks = FACTION_TASKS_REQUIRED[target_rank]
-        if faction_xp < required_xp or completed_tasks < required_tasks:
+        required_task_types = 3 if target_rank >= 6 else 2
+        if faction_xp < required_xp or completed_tasks < required_tasks or task_types < required_task_types:
             raise HTTPException(409, detail={
                 "code": "faction_promotion_requirements_not_met",
                 "message": "لا يمكن اعتماد الترقية قبل استيفاء خبرة الفصيل والمهام الفريدة المطلوبة",
@@ -248,16 +247,20 @@ def register_v42(app, ns):
                 "xp_remaining": max(0, required_xp - faction_xp),
                 "unique_tasks": completed_tasks,
                 "required_unique_tasks": required_tasks,
+                "unique_task_types": task_types,
+                "required_task_types": required_task_types,
                 "tasks_remaining": max(0, required_tasks - completed_tasks),
             })
         target.rank = next_rank + 1
         write_audit(db, account, actor, actor_rank, target_account, target_rank, "faction.member.promote",
                     f"from={target_rank};to={next_rank};faction_xp={faction_xp};required_xp={required_xp};"
-                    f"unique_tasks={completed_tasks};required_tasks={required_tasks};reason={data.reason.strip()}")
+                    f"unique_tasks={completed_tasks};required_tasks={required_tasks};task_types={task_types};"
+                    f"required_task_types={required_task_types};reason={data.reason.strip()}")
         db.commit()
         return {"success": True, "rank_number": next_rank, "faction_xp": faction_xp,
-                "unique_tasks": completed_tasks, "required_xp": required_xp,
-                "required_unique_tasks": required_tasks}
+                "unique_tasks": completed_tasks, "unique_task_types": task_types,
+                "required_xp": required_xp, "required_unique_tasks": required_tasks,
+                "required_task_types": required_task_types}
 
     @app.post("/v42/factions/members/demote")
     def v42_faction_demote(data: FactionCommandAction, account=Depends(current_account), db=Depends(db_dep)):
