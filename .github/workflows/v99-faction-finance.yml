@@ -6,6 +6,9 @@ on:
     paths:
       - "backend/app/v99_faction_finance.py"
       - "backend/app/v100_faction_fleet_telemetry.py"
+      - "backend/app/v57_faction_fleet.py"
+      - "backend/app/factions_v27.py"
+      - "backend/tests/test_v57_faction_fleet_live.py"
       - "backend/app/main.py"
       - "backend/tests/test_v99_faction_finance.py"
       - "backend/tests/test_v100_faction_fleet_telemetry.py"
@@ -43,5 +46,5 @@ jobs:
         run: python -m pip install --disable-pip-version-check pytest
       - name: Compile and test faction finance backend and Godot contracts
         run: |
-          python -m py_compile backend/app/main.py backend/app/v99_faction_finance.py backend/app/v100_faction_fleet_telemetry.py
-          python -m pytest -q backend/tests/test_v99_faction_finance.py backend/tests/test_v100_faction_fleet_telemetry.py tests/test_v99_faction_finance_ui.py
+          python -m py_compile backend/app/main.py backend/app/v99_faction_finance.py backend/app/v100_faction_fleet_telemetry.py backend/app/v57_faction_fleet.py backend/app/factions_v27.py
+          python -m pytest -q backend/tests/test_v99_faction_finance.py backend/tests/test_v100_faction_fleet_telemetry.py backend/tests/test_v57_faction_fleet_live.py tests/test_v99_faction_finance_ui.py
