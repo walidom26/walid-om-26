@@ -192,14 +192,13 @@ def register_v41(app, ns):
         xp_remaining = max(0, next_xp_threshold - faction_xp) if next_xp_threshold is not None else None
         xp_eligible = bool(next_xp_threshold is not None and faction_xp >= next_xp_threshold)
         task_ledger = Account.metadata.tables.get("v41_faction_service_point_ledger")
-        unique_tasks = int(db.scalar(select(func.count(func.distinct(task_ledger.c.task_id))).where(
-            task_ledger.c.account_id == account.id,
-            task_ledger.c.faction_id == membership.faction_id,
-            task_ledger.c.rank_number == rank["rank_number"],
-        )) or 0) if task_ledger is not None else 0
+        task_scope = (task_ledger.c.account_id == account.id, task_ledger.c.faction_id == membership.faction_id, task_ledger.c.rank_number == rank["rank_number"]) if task_ledger is not None else ()
+        unique_tasks = int(db.scalar(select(func.count(func.distinct(task_ledger.c.task_id))).where(*task_scope)) or 0) if task_ledger is not None else 0
+        unique_task_types = int(db.scalar(select(func.count(func.distinct(task_ledger.c.source))).where(*task_scope)) or 0) if task_ledger is not None else 0
         next_rank_required_tasks = FACTION_TASKS_REQUIRED[rank["rank_number"]] if next_rank_number < 13 else None
+        required_task_types = (3 if rank["rank_number"] >= 6 else 2) if next_rank_number < 13 else None
         tasks_remaining = max(0, next_rank_required_tasks - unique_tasks) if next_rank_required_tasks is not None else None
-        tasks_eligible = bool(next_rank_required_tasks is not None and unique_tasks >= next_rank_required_tasks)
+        tasks_eligible = bool(next_rank_required_tasks is not None and unique_tasks >= next_rank_required_tasks and unique_task_types >= required_task_types)
         promotion_eligible = bool(next_xp_threshold is not None and xp_eligible and tasks_eligible)
         counts = db.execute(
             select(FactionMembership.rank, func.count(FactionMembership.account_id))
@@ -226,6 +225,8 @@ def register_v41(app, ns):
             "xp_remaining": xp_remaining,
             "xp_eligible": xp_eligible,
             "unique_tasks_completed": unique_tasks,
+            "unique_task_types_completed": unique_task_types,
+            "required_task_types": required_task_types,
             "next_rank_required_tasks": next_rank_required_tasks,
             "tasks_remaining": tasks_remaining,
             "tasks_eligible": tasks_eligible,
