@@ -33,3 +33,10 @@ def test_finance_console_uses_dark_gold_visual_system_and_real_server_data():
     assert "ApiClient.fetch_v99_faction_finance_ledger(20)" in PANEL
     assert "ApiClient.issue_v99_faction_stock" in PANEL
     assert "ApiClient.decide_v99_procurement" in PANEL
+
+
+def test_procurement_and_stock_actions_reuse_stable_request_keys_until_acknowledged():
+    assert "procurement_idempotency_key" in API
+    assert "stock_issue_keys" in PANEL
+    assert "can_decide" in PANEL
+    assert "stock_issue_keys.clear()" in PANEL
