@@ -10,7 +10,7 @@ from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, Table, fun
 
 CORE_FACTIONS = {"police", "army", "republican_guard", "ems"}
 FACTION_XP_REQUIRED = [0,6000,15000,29000,48000,73000,105000,145000,193000,251000,321000,405000,503000,620000]
-# Minimum distinct, server-verified tasks accumulated across the career in this faction.
+# Minimum distinct, server-verified tasks completed during the current rank stage.
 FACTION_TASKS_PER_STEP = [0,3,4,4,5,5,6,6,7,7,8,9,10,12]
 FACTION_TASKS_REQUIRED = FACTION_TASKS_PER_STEP
 
