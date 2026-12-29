@@ -255,3 +255,27 @@ def test_fleet_history_is_server_scoped_rank_limited_and_read_only():
     assert 'db.commit()' not in source
     assert 'vehicle.dispatch' in source and 'vehicle.return' in source
     assert 'fleet_refuel' in source and 'fleet_repair' in source
+
+
+def test_fleet_inspection_and_return_retry_same_payload_without_duplicate_rows():
+    source = (ROOT / "backend" / "app" / "v57_faction_fleet.py").read_text(encoding="utf-8")
+    return_start = source.index('def v57_return_fleet(')
+    history_start = source.index('@app.get("/v57/fleet/history")', return_start)
+    returned = source[return_start:history_start]
+    assert "existing_return = db.scalar(select(FleetReturn)" in returned
+    assert '"replayed": True' in returned
+    assert "different inspection data" in returned
+    inspect_start = source.index('def v57_inspect_fleet(')
+    inspect = source[inspect_start:]
+    assert "existing = db.scalar(select(FleetInspection)" in inspect
+    assert '"replayed": True' in inspect
+    assert "FactionMembership.account_id == account.id" in returned
+    assert "FactionMembership.account_id == account.id" in inspect
+
+
+def test_v99_fleet_register_includes_v57_inspection_and_return_events():
+    start = TEXT.index("def v99_faction_fleet_history(")
+    end = TEXT.index('\n    @app.get("/v99/factions/finance/ledger")', start)
+    source = TEXT[start:end]
+    assert '"fleet.return"' in source
+    assert '"fleet.checkout_inspection"' in source
