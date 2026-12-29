@@ -158,7 +158,11 @@ def register_v99_faction_finance(app, ns):
     @app.get("/v99/factions/finance/overview")
     def v99_finance_overview(account=Depends(current_account), db=Depends(db_dep)):
         member = member_context(account, db)
-        balance = get_treasury(db, account, member.faction_id)["balance"]
+        treasury_row = db.execute(select(treasury.c.balance).where(
+            treasury.c.server_id == account.server_id,
+            treasury.c.faction_id == member.faction_id,
+        )).first()
+        balance = int(treasury_row.balance) if treasury_row else 0
         stock = db.execute(select(inventory).where(
             inventory.c.server_id == account.server_id,
             inventory.c.faction_id == member.faction_id,
@@ -198,12 +202,18 @@ def register_v99_faction_finance(app, ns):
 
     @app.get("/v99/factions/procurement")
     def v99_procurement_list(account=Depends(current_account), db=Depends(db_dep)):
-        member = member_context(account, db, minimum_rank=7)
-        rows = db.execute(select(requests).where(
+        member = member_context(account, db, minimum_rank=2)
+        query = select(requests).where(
             requests.c.server_id == account.server_id,
             requests.c.faction_id == member.faction_id,
-        ).order_by(requests.c.id.desc()).limit(50)).mappings().all()
-        return {"requests": [dict(row) for row in rows]}
+        )
+        if int(member.rank) - 1 < 7:
+            query = query.where(requests.c.requester_id == account.id)
+        rows = db.execute(query.order_by(requests.c.id.desc()).limit(50)).mappings().all()
+        return {
+            "requests": [dict(row) for row in rows],
+            "can_decide": bool(member.on_duty and int(member.rank) - 1 >= 9),
+        }
 
     @app.post("/v99/factions/procurement")
     def v99_procurement_create(data: ProcurementIn, account=Depends(current_account), db=Depends(write_db_dep)):
