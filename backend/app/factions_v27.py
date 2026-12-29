@@ -642,13 +642,17 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       return {"success":True,"model_id":data.model_id,"checked_out_at":now,"unit_id":unit_id,"lease_token":token,"expires_at":now+1800}
     @app.post("/v27/factions/vehicles/return")
     def return_vehicle(data:LeaseReturnRequest,account=Depends(current_account),db=Depends(db_dep)):
-      lease=db.scalar(select(FactionVehicleLease).where(FactionVehicleLease.account_id==account.id,FactionVehicleLease.lease_token==data.lease_token,FactionVehicleLease.active==True).with_for_update())
+      lease=db.scalar(select(FactionVehicleLease).where(FactionVehicleLease.account_id==account.id,FactionVehicleLease.lease_token==data.lease_token).with_for_update())
       if not lease: raise HTTPException(404,"عهدة مركبة الفصيل غير موجودة أو انتهت")
+      returns=metadata.tables.get("v57_fleet_returns")
+      if returns is None: raise HTTPException(503,"Fleet return inspection storage is unavailable")
+      prior=db.execute(select(returns).where(returns.c.lease_id==lease.id)).mappings().first()
+      if prior:
+        return {"success":True,"replayed":True,"model_id":lease.model_id,"returned_at":prior["returned_at"],"fuel_percent":prior["fuel_percent"],"condition":prior["condition"]}
+      if not lease.active: raise HTTPException(409,"عهدة المركبة مغلقة دون سجل فحص مباشر")
       from app.v57_faction_fleet import live_vehicle_snapshot
       snapshot=live_vehicle_snapshot(db, metadata, lease)
       now=int(time.time())
-      returns=metadata.tables.get("v57_fleet_returns")
-      if returns is None: raise HTTPException(503,"Fleet return inspection storage is unavailable")
       db.execute(insert(returns).values(
         lease_id=lease.id,account_id=account.id,faction_id=lease.faction_id,model_id=lease.model_id,
         fuel_percent=snapshot["fuel_percent"],condition=snapshot["condition"],
