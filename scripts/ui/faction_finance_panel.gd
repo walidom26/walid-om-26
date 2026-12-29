@@ -21,6 +21,8 @@ var quantity_input: SpinBox
 var price_input: SpinBox
 var reason_input: LineEdit
 var decision_reason := "مراجعة طلب شراء وفق ميزانية الفصيل"
+var procurement_idempotency_key := ""
+var stock_issue_keys: Dictionary = {}
 
 func _ready() -> void:
     title = "WISE CITY • الإدارة المالية للفصيل"
@@ -235,12 +237,13 @@ func _submit_procurement() -> void:
         status_label.text = "اكتب سبب التوريد بوضوح قبل الإرسال."
         return
     var item_key := str(item_select.get_item_metadata(item_select.selected))
-    var err := ApiClient.create_v99_procurement(item_key, int(quantity_input.value), int(price_input.value), reason)
+    if procurement_idempotency_key.is_empty():
+        procurement_idempotency_key = Crypto.new().generate_random_bytes(24).hex_encode()
+    var err := ApiClient.create_v99_procurement(item_key, int(quantity_input.value), int(price_input.value), reason, procurement_idempotency_key)
     if err != OK:
         status_label.text = "تعذر إرسال الطلب: " + str(err)
     else:
-        status_label.text = "تم إرسال الطلب؛ بانتظار اعتماد مسؤول آخر مخول."
-        reason_input.clear()
+        status_label.text = "أُرسل الطلب للتحقق؛ لا تعِد الضغط حتى يصل تأكيد الخادم."
 
 func _on_api_result(operation: String, success: bool, payload: Dictionary) -> void:
     if not operation.begins_with("v99_"):
@@ -263,8 +266,15 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
             pending_label.text = str(pending)
         "v99_finance_ledger":
             _render_ledger(payload.get("entries", []))
-        "v99_procurement_create", "v99_procurement_decide", "v99_stock_issue":
-            status_label.text = "تم تأكيد العملية من الخادم. جارٍ تحديث البيانات..."
+        "v99_procurement_create":
+            procurement_idempotency_key = ""
+            reason_input.clear()
+            status_label.text = "أكد الخادم تسجيل طلب التوريد. جارٍ تحديث البيانات..."
+            _refresh_all()
+        "v99_procurement_decide", "v99_stock_issue":
+            if operation == "v99_stock_issue":
+                stock_issue_keys.clear()
+            status_label.text = "أكد الخادم العملية. جارٍ تحديث البيانات..."
             _refresh_all()
     if operation in ["v99_finance_overview", "v99_procurement_list", "v99_finance_ledger"]:
         status_label.text = "البيانات محدثة من الخادم • لا تُعرض أرصدة محلية تقديرية."
@@ -287,9 +297,14 @@ func _render_stock(entries: Array) -> void:
         var issue := Button.new()
         issue.text = "صرف 1"
         issue.pressed.connect(func():
-            var err := ApiClient.issue_v99_faction_stock(str(entry.get("item_key", "")), 1, "صرف مستودع معتمد")
+            var item_key := str(entry.get("item_key", ""))
+            if not stock_issue_keys.has(item_key):
+                stock_issue_keys[item_key] = Crypto.new().generate_random_bytes(24).hex_encode()
+            var err := ApiClient.issue_v99_faction_stock(item_key, 1, "صرف مستودع معتمد", str(stock_issue_keys[item_key]))
             if err != OK:
                 status_label.text = "تعذر طلب الصرف: " + str(err)
+            else:
+                status_label.text = "أُرسل طلب الصرف؛ ننتظر تأكيد الخادم."
         )
         row.add_child(issue)
 
