@@ -5561,7 +5561,8 @@ func _show_police_task_board(payload: Dictionary) -> void:
         var locked_suffix := " — انتظر دورها" if bool(sequence.get("ordered", false)) and not is_next_step else ""
         var reward_points := int(task.get("points_reward", 0))
         var reward_suffix := " • %d نقطة" % reward_points if reward_points > 0 else ""
-        var status_suffix := " — حجز المهمة" if task_status == "open" else " — إرسال التقرير" if task_status == "claimed" else " — بانتظار اعتماد القيادة" if task_status == "pending_review" else " — مكتملة"
+        var pending_suffix := " — تقريرك قيد مراجعة القيادة" if bool(task.get("assigned_to_me", false)) else " — بانتظار اعتماد القيادة"
+        var status_suffix := " — حجز المهمة" if task_status == "open" else " — إرسال التقرير" if task_status == "claimed" else pending_suffix if task_status == "pending_review" else " — مكتملة"
         task_button.text = step_prefix + task_title + reward_suffix + status_suffix + locked_suffix
         task_button.disabled = not bool(task.get("available", false)) or not task_status in ["open", "claimed"]
         task_button.custom_minimum_size.y = 52
