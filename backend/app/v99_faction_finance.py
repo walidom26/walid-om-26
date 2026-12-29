@@ -176,6 +176,8 @@ def register_v99_faction_finance(app, ns):
         return {
             "version": "V99", "faction_id": member.faction_id,
             "balance": int(balance), "pending_requests": int(pending),
+            "can_request": bool(member.on_duty and int(member.rank) - 1 >= 2),
+            "can_issue": bool(member.on_duty),
             "inventory": [{
                 "item_key": row["item_key"],
                 "name_ar": ITEM_CATALOG.get(row["item_key"], {}).get("name_ar", row["item_key"]),
@@ -202,7 +204,7 @@ def register_v99_faction_finance(app, ns):
 
     @app.get("/v99/factions/procurement")
     def v99_procurement_list(account=Depends(current_account), db=Depends(db_dep)):
-        member = member_context(account, db, minimum_rank=2)
+        member = member_context(account, db)
         query = select(requests).where(
             requests.c.server_id == account.server_id,
             requests.c.faction_id == member.faction_id,
