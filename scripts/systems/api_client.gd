@@ -2270,14 +2270,18 @@ func fetch_v99_faction_finance_ledger(limit: int = 30, before_id: int = 0) -> Er
 func fetch_v99_procurement_requests() -> Error:
     return _send("v99_procurement_list", "/v99/factions/procurement", HTTPClient.METHOD_GET, {}, true)
 
-func create_v99_procurement(item_key: String, quantity: int, unit_price: int, reason: String) -> Error:
+func create_v99_procurement(item_key: String, quantity: int, unit_price: int, reason: String, idempotency_key: String = "") -> Error:
     var clean_reason := reason.strip_edges()
     if item_key.strip_edges().length() < 3 or quantity < 1 or quantity > 100 or unit_price < 1 or unit_price > 5000000 or clean_reason.length() < 8:
         return ERR_INVALID_PARAMETER
-    var crypto := Crypto.new()
-    var idempotency_key := crypto.generate_random_bytes(24).hex_encode()
+    var request_key := idempotency_key.strip_edges()
+    if request_key.is_empty():
+        var crypto := Crypto.new()
+        request_key = crypto.generate_random_bytes(24).hex_encode()
+    if request_key.length() < 16 or request_key.length() > 96:
+        return ERR_INVALID_PARAMETER
     return _send("v99_procurement_create", "/v99/factions/procurement", HTTPClient.METHOD_POST,
-        {"item_key":item_key.strip_edges(),"quantity":quantity,"unit_price":unit_price,"reason":clean_reason,"idempotency_key":idempotency_key}, true)
+        {"item_key":item_key.strip_edges(),"quantity":quantity,"unit_price":unit_price,"reason":clean_reason,"idempotency_key":request_key}, true)
 
 func decide_v99_procurement(request_id: int, decision: String, reason: String) -> Error:
     if request_id <= 0 or not ["approve","reject"].has(decision) or reason.strip_edges().length() < 8:
@@ -2285,10 +2289,14 @@ func decide_v99_procurement(request_id: int, decision: String, reason: String) -
     return _send("v99_procurement_decide", "/v99/factions/procurement/%d/decision" % request_id, HTTPClient.METHOD_POST,
         {"decision":decision,"reason":reason.strip_edges()}, true)
 
-func issue_v99_faction_stock(item_key: String, quantity: int, reason: String) -> Error:
+func issue_v99_faction_stock(item_key: String, quantity: int, reason: String, idempotency_key: String = "") -> Error:
     if item_key.strip_edges().length() < 3 or quantity < 1 or quantity > 10 or reason.strip_edges().length() < 5:
         return ERR_INVALID_PARAMETER
-    var crypto := Crypto.new()
-    var idempotency_key := crypto.generate_random_bytes(24).hex_encode()
+    var request_key := idempotency_key.strip_edges()
+    if request_key.is_empty():
+        var crypto := Crypto.new()
+        request_key = crypto.generate_random_bytes(24).hex_encode()
+    if request_key.length() < 16 or request_key.length() > 96:
+        return ERR_INVALID_PARAMETER
     return _send("v99_stock_issue", "/v99/factions/stock/issue", HTTPClient.METHOD_POST,
-        {"item_key":item_key.strip_edges(),"quantity":quantity,"reason":reason.strip_edges(),"idempotency_key":idempotency_key}, true)
+        {"item_key":item_key.strip_edges(),"quantity":quantity,"reason":reason.strip_edges(),"idempotency_key":request_key}, true)
