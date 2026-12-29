@@ -176,7 +176,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
         service_point_ledger.c.account_id==account_id,
         service_point_ledger.c.faction_id==faction_id,
         service_point_ledger.c.rank_number==rank_number,
-        service_point_ledger.c.source.in_(set(sequence)),
+        service_point_ledger.c.source.in_({"V103:" + title for title in sequence}),
       )) or 0)
       return {"rank_number":rank_number,"completed":completed,
         "required_next":sequence[completed] if completed<len(sequence) else None,
@@ -404,7 +404,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
         db, service_point_balances, service_point_ledger,
         account.id, actor["faction_id"], data.task_id,
         task_point_awards.get((actor["faction_id"], row["title"]), 0),
-        row["title"], rank_number=max(0, min(13, int(actor["rank"]) - 1)),
+        "V103:" + row["title"], rank_number=max(0, min(13, int(actor["rank"]) - 1)),
       )
       # Keep the legacy police equipment-credit wallet in sync without using it
       # as the rank-progression balance (equipment purchases must not erase service).
