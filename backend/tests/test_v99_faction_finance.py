@@ -127,3 +127,16 @@ def test_stock_issue_delivers_player_inventory_in_same_transaction():
     assert "player_item.quantity += data.quantity" in source
     assert 'item_id=data.item_key' in source
     assert 'db.commit()' in source
+
+
+def test_finance_overview_reports_server_scoped_payroll_expense_for_last_30_days():
+    assert 'WalletTransaction = ns["WalletTransaction"]' in TEXT
+    start = TEXT.index("def v99_finance_overview(")
+    end = TEXT.index('\n    @app.get("/v99/factions/finance/ledger")', start)
+    source = TEXT[start:end]
+    assert "payroll_since = datetime.fromtimestamp(time.time() - 30 * 86400, timezone.utc)" in source
+    assert "WalletTransaction.kind == \"faction_salary\"" in source
+    assert "Account.server_id == account.server_id" in source
+    assert "WalletTransaction.reason.like(f\"{member.faction_id}:rank_%\")" in source
+    assert '"payroll_expense_30d": int(payroll_row[0] or 0)' in source
+    assert '"payroll_payments_30d": int(payroll_row[1] or 0)' in source
