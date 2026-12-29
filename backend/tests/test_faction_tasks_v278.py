@@ -19,6 +19,11 @@ board=client.get('/v27/factions/tasks',headers=h)
 assert board.status_code==200,board.text
 patrol=next(t for t in board.json()['tasks'] if 'دورية' in t['title'])
 assert patrol['available'] is True,board.json()
+# An old action log from before the claim must not satisfy a newly claimed task.
+with SessionLocal() as db:
+ member=db.scalar(select(Account).where(Account.email=='task@test.invalid'))
+ db.add(FactionActionLog(account_id=member.id,faction_id='police',action_key='police.report',details='بلاغ سابق قبل حجز المهمة'))
+ db.commit()
 claim=client.post('/v27/factions/tasks/claim',headers=h,json={'task_id':patrol['id']})
 assert claim.status_code==200,claim.text
 second=client.post('/v27/factions/tasks/claim',headers=h,json={'task_id':patrol['id']})
