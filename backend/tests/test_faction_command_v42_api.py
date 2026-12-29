@@ -132,6 +132,10 @@ def test_faction_command_v42_api_enforces_hierarchy_reprimands_and_audit():
 
     # Rank 13 can promote rank 11 to 12, but cannot promote rank 12 to 13.
     # A commander still cannot bypass XP and unique verified task requirements.
+    rank_zero_progress = client.get("/v41/factions/progression", headers=_headers(target0))
+    assert rank_zero_progress.status_code == 200, rank_zero_progress.text
+    assert rank_zero_progress.json()["next_rank_required_tasks"] == 3
+    assert rank_zero_progress.json()["tasks_remaining"] == 3
     blocked = client.post(
         "/v42/factions/members/promote",
         headers=_headers(commander),
