@@ -105,3 +105,12 @@ def test_v100_faction_fleet_telemetry_api_and_dashboard_are_connected():
     assert "ApiClient.v100_faction_fleet_state()" in PANEL
     assert "v100_fleet_state" in PANEL
     assert "fuel_percent" in PANEL and "odometer_m" in PANEL
+
+
+def test_main_gameplay_controller_sends_live_faction_vehicle_telemetry_and_collision():
+    main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
+    assert "active_v100_faction_lease" in main
+    assert "ApiClient.v100_faction_fleet_telemetry(" in main
+    assert "ApiClient.v100_faction_fleet_collision(" in main
+    assert "vehicle.collision_damage.connect(_on_vehicle_collision_damage)" in main
+    assert "vehicle_state_elapsed >= 2.0" in main
