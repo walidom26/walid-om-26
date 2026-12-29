@@ -130,6 +130,10 @@ def register_v99_faction_finance(app, ns):
             raise HTTPException(403, "يجب تسجيل الحضور قبل تنفيذ العملية")
         return member
 
+    def lock_actor(db, account):
+        # Serialize duplicate submissions by the same account on PostgreSQL as well as SQLite.
+        db.execute(select(Account.id).where(Account.id == account.id).with_for_update()).first()
+
     def get_treasury(db, account, faction_id):
         row = db.execute(select(treasury).where(
             treasury.c.server_id == account.server_id,
@@ -219,6 +223,7 @@ def register_v99_faction_finance(app, ns):
 
     @app.post("/v99/factions/procurement")
     def v99_procurement_create(data: ProcurementIn, account=Depends(current_account), db=Depends(write_db_dep)):
+        lock_actor(db, account)
         member = member_context(account, db, duty=True, minimum_rank=2)
         if data.item_key not in ITEM_CATALOG:
             raise HTTPException(400, "عنصر غير موجود في كتالوج المستودع")
@@ -257,6 +262,7 @@ def register_v99_faction_finance(app, ns):
 
     @app.post("/v99/factions/procurement/{request_id}/decision")
     def v99_procurement_decide(request_id: int, data: DecisionIn, account=Depends(current_account), db=Depends(write_db_dep)):
+        lock_actor(db, account)
         member = member_context(account, db, duty=True, minimum_rank=9)
         row = db.execute(select(requests).where(
             requests.c.id == request_id,
@@ -320,6 +326,7 @@ def register_v99_faction_finance(app, ns):
 
     @app.post("/v99/factions/stock/issue")
     def v99_stock_issue(data: IssueIn, account=Depends(current_account), db=Depends(write_db_dep)):
+        lock_actor(db, account)
         member = member_context(account, db, duty=True)
         item = ITEM_CATALOG.get(data.item_key)
         if not item:
@@ -359,6 +366,7 @@ def register_v99_faction_finance(app, ns):
 
     @app.post("/v99/admin/factions/treasury/fund")
     def v99_treasury_fund(data: FundIn, account=Depends(current_account), db=Depends(write_db_dep)):
+        lock_actor(db, account)
         if account.role not in ADMIN_ROLES:
             raise HTTPException(403, "تمويل خزائن الفصائل متاح للإدارة العليا فقط")
         reference = f"admin-fund:{account.server_id}:{data.reference.strip()}"
