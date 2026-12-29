@@ -498,6 +498,19 @@ def register_v99_faction_finance(app, ns):
         return {"success": True, "contract_id": int(contract_id),
                 "faction_id": data.faction_id, "status": "pending"}
 
+    @app.get("/v99/business-contracts/mine")
+    def v99_business_contract_mine(account=Depends(current_account),
+                                   db=Depends(db_dep)):
+        rows = db.execute(select(contracts).where(
+            contracts.c.server_id == account.server_id,
+            contracts.c.business_owner_id == account.id,
+        ).order_by(contracts.c.id.desc()).limit(100)).mappings().all()
+        return {"contracts": [
+            {key: row[key] for key in ("id", "faction_id", "business_id",
+             "amount", "title", "details", "reason", "status", "created_at",
+             "updated_at", "approver_id", "confirmer_id")} for row in rows
+        ]}
+
     @app.get("/v99/factions/business-contracts")
     def v99_business_contract_list(account=Depends(current_account),
                                    db=Depends(db_dep)):
