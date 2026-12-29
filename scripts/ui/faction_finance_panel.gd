@@ -12,6 +12,7 @@ const RED := Color("#E87979")
 
 var balance_label: Label
 var pending_label: Label
+var payroll_label: Label
 var status_label: Label
 var stock_list: VBoxContainer
 var request_list: VBoxContainer
@@ -122,6 +123,15 @@ func _build_ui() -> void:
     pending_box.add_child(_label("طلبات قيد المراجعة", MUTED, 12))
     pending_label = _label("—", WHITE, 23)
     pending_box.add_child(pending_label)
+    var payroll_card := PanelContainer.new()
+    payroll_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    payroll_card.add_theme_stylebox_override("panel", _panel_style(PANEL_ALT))
+    metrics.add_child(payroll_card)
+    var payroll_box := VBoxContainer.new()
+    payroll_card.add_child(payroll_box)
+    payroll_box.add_child(_label("رواتب آخر 30 يوماً", MUTED, 12))
+    payroll_label = _label("— $", GOLD, 23)
+    payroll_box.add_child(payroll_label)
 
     var tabs := HBoxContainer.new()
     body.add_child(tabs)
@@ -259,6 +269,7 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
     match operation:
         "v99_finance_overview":
             balance_label.text = "%s $" % _format_money(int(payload.get("balance", 0)))
+            payroll_label.text = "%s $" % _format_money(int(payload.get("payroll_expense_30d", 0)))
             procurement_submit_button.disabled = not bool(payload.get("can_request", false))
             stock_issue_enabled = bool(payload.get("can_issue", false))
             var stock: Array = payload.get("inventory", [])
