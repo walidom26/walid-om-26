@@ -148,6 +148,11 @@ def test_faction_command_v42_api_enforces_hierarchy_reprimands_and_audit():
         json={"target_account_id": target11_id, "reason": "Promotion after review"},
     )
     assert promoted.status_code == 200 and promoted.json()["rank_number"] == 12, promoted.text
+    after_promotion = client.get("/v41/factions/progression", headers=_headers(target11))
+    assert after_promotion.status_code == 200, after_promotion.text
+    assert after_promotion.json()["faction_xp"] == 503000
+    assert after_promotion.json()["unique_tasks_completed"] == 0
+    assert after_promotion.json()["next_rank_required_xp"] == 620000
     assert client.post(
         "/v42/factions/members/promote",
         headers=_headers(commander),
