@@ -295,6 +295,13 @@ func complete_v27_faction_task(task_id: int, report: String) -> Error:
     if task_id <= 0 or report.strip_edges().length() < 5: return ERR_INVALID_PARAMETER
     return _send("v27_faction_task_complete", "/v27/factions/tasks/complete", HTTPClient.METHOD_POST, {"task_id":task_id,"report":report.strip_edges()}, true)
 
+func review_v27_faction_task(task_id: int, decision: String, reason: String) -> Error:
+    var clean_reason := reason.strip_edges()
+    if task_id <= 0 or not decision in ["approve", "reject"] or clean_reason.length() < 5:
+        return ERR_INVALID_PARAMETER
+    return _send("v27_faction_task_review", "/v27/factions/tasks/review", HTTPClient.METHOD_POST,
+        {"task_id":task_id,"decision":decision,"reason":clean_reason}, true)
+
 func start_v27_faction_duty() -> Error:
     return _send("v27_faction_duty_start", "/v27/factions/duty/start", HTTPClient.METHOD_POST, {}, true)
 
