@@ -101,10 +101,19 @@ def register_v100_fleet_telemetry(app, Base, engine, current_account, db_dep,
             return {"success": True, "baseline": True, **state_payload(row)}
 
         elapsed = now - row.last_state_at
-        if elapsed <= 0 or elapsed > 90:
-            raise HTTPException(409, "Telemetry interval is stale; request a fresh vehicle lease state")
         dx, dy, dz = data.x - row.x, data.y - row.y, data.z - row.z
         distance = math.sqrt(dx * dx + dy * dy + dz * dz)
+        if elapsed <= 0:
+            if distance > 0.5:
+                raise HTTPException(409, "Telemetry timestamp has not advanced; retry the next server interval")
+            return {"success": True, "replayed": True, **state_payload(row)}
+        if elapsed > 90:
+            # Do not award distance across a disconnected interval; establish a fresh baseline.
+            row.x, row.y, row.z = data.x, data.y, data.z
+            row.heading, row.speed, row.last_state_at = data.heading, data.speed, now
+            db.commit()
+            db.refresh(row)
+            return {"success": True, "baseline_reset": True, "distance_m": 0.0, **state_payload(row)}
         max_distance = min(650.0, max_speed * 1.35 * elapsed + 12.0)
         if distance > max_distance:
             raise HTTPException(409, "Vehicle movement rejected by server validation")
@@ -129,9 +138,14 @@ def register_v100_fleet_telemetry(app, Base, engine, current_account, db_dep,
 
     @app.get("/v100/fleet/state")
     def v100_fleet_state(account=Depends(current_account), db=Depends(db_dep)):
+        member = db.get(FactionMembership, account.id)
+        if not member or not member.on_duty:
+            return {"active": False, "state": None}
         lease = db.scalar(select(FactionVehicleLease).where(
             FactionVehicleLease.account_id == account.id,
+            FactionVehicleLease.faction_id == member.faction_id,
             FactionVehicleLease.active == True,
+            FactionVehicleLease.expires_at > int(time.time()),
         ).order_by(FactionVehicleLease.id.desc()).limit(1))
         if not lease:
             return {"active": False, "state": None}
