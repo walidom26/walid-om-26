@@ -12,7 +12,7 @@ assert r.status_code==200,r.text
 h={'Authorization':'Bearer '+r.json()['access_token']}
 with SessionLocal() as db:
  a=db.scalar(select(Account).where(Account.email=='task@test.invalid'))
- db.add(FactionMembership(account_id=a.id,faction_id='police',rank=6,on_duty=True))
+ db.add(FactionMembership(account_id=a.id,faction_id='police',rank=1,on_duty=True))
  db.add(FactionMemberUnit(account_id=a.id,unit_id='patrol'))
  db.commit()
 board=client.get('/v27/factions/tasks',headers=h)
@@ -37,7 +37,14 @@ assert traffic['available'] is True and traffic['sequence_required'] is True
 assert investigation['available'] is False and investigation['sequence_required'] is False
 assert client.post('/v27/factions/tasks/claim',headers=h,json={'task_id':investigation['id']}).status_code==409
 assert client.post('/v27/factions/tasks/claim',headers=h,json={'task_id':traffic['id']}).status_code==200
-print('PASS: faction tasks are server-ordered per rank stage; out-of-order claims rejected; task completion unlocks only the next step')
+traffic_done=client.post('/v27/factions/tasks/complete',headers=h,json={'task_id':traffic['id'],'report':'تم تنظيم المرور وتوثيق المخالفات.'})
+assert traffic_done.status_code==200,traffic_done.text
+third_board=client.get('/v27/factions/tasks',headers=h)
+third_sequence=third_board.json()['task_sequence']
+investigation_next=next(t for t in third_board.json()['tasks'] if t['title']=='متابعة بلاغ')
+assert third_sequence['completed']==2 and third_sequence['next_task']=='متابعة بلاغ',third_sequence
+assert investigation_next['available'] is True and investigation_next['sequence_number']==3
+print('PASS: rank-0 member follows the exact three-step police sequence; each completion unlocks only the next verified task')
 # Gang missions use the existing V24 gang-membership authority, not a fabricated faction row.
 r2=client.post('/auth/register',json={'email':'gangtask@test.invalid','password':'GangTaskPass!123','display_name':'GangTask'})
 assert r2.status_code==200,r2.text
