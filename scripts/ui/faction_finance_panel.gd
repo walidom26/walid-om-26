@@ -1,0 +1,342 @@
+extends Window
+## Luxury dark-glass faction finance console. All balances and permissions come from the server.
+
+const BG := Color("#0F141E")
+const PANEL := Color("#172131")
+const PANEL_ALT := Color("#1C293A")
+const GOLD := Color("#D4AF37")
+const MUTED := Color("#AAB6C5")
+const WHITE := Color("#F4F6FA")
+const GREEN := Color("#58C995")
+const RED := Color("#E87979")
+
+var balance_label: Label
+var pending_label: Label
+var status_label: Label
+var stock_list: VBoxContainer
+var request_list: VBoxContainer
+var ledger_list: VBoxContainer
+var item_select: OptionButton
+var quantity_input: SpinBox
+var price_input: SpinBox
+var reason_input: LineEdit
+var decision_reason := "مراجعة طلب شراء وفق ميزانية الفصيل"
+
+func _ready() -> void:
+    title = "WISE CITY • الإدارة المالية للفصيل"
+    size = Vector2i(720, 760)
+    min_size = Vector2i(560, 600)
+    _build_ui()
+    if not ApiClient.request_finished.is_connected(_on_api_result):
+        ApiClient.request_finished.connect(_on_api_result)
+    tree_exiting.connect(_disconnect_api)
+    _refresh_all()
+
+func _disconnect_api() -> void:
+    if is_instance_valid(ApiClient) and ApiClient.request_finished.is_connected(_on_api_result):
+        ApiClient.request_finished.disconnect(_on_api_result)
+
+func _panel_style(color: Color = PANEL) -> StyleBoxFlat:
+    var style := StyleBoxFlat.new()
+    style.bg_color = color
+    style.border_color = Color("#35445A")
+    style.set_border_width_all(1)
+    style.set_corner_radius_all(12)
+    style.content_margin_left = 12
+    style.content_margin_right = 12
+    style.content_margin_top = 10
+    style.content_margin_bottom = 10
+    return style
+
+func _label(value: String, color: Color = WHITE, font_size: int = 14) -> Label:
+    var label := Label.new()
+    label.text = value
+    label.add_theme_color_override("font_color", color)
+    label.add_theme_font_size_override("font_size", font_size)
+    label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    return label
+
+func _button(value: String, callback: Callable, primary: bool = false) -> Button:
+    var button := Button.new()
+    button.text = value
+    button.custom_minimum_size.y = 42
+    button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    button.add_theme_color_override("font_color", WHITE)
+    var normal := _panel_style(GOLD.darkened(0.72) if primary else PANEL_ALT)
+    normal.border_color = GOLD if primary else Color("#35445A")
+    button.add_theme_stylebox_override("normal", normal)
+    var hover := _panel_style(Color("#27364A"))
+    hover.border_color = GOLD
+    button.add_theme_stylebox_override("hover", hover)
+    button.pressed.connect(callback)
+    return button
+
+func _build_ui() -> void:
+    var root := PanelContainer.new()
+    root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    root.add_theme_stylebox_override("panel", _panel_style(BG))
+    add_child(root)
+    var margin := MarginContainer.new()
+    margin.add_theme_constant_override("margin_left", 14)
+    margin.add_theme_constant_override("margin_right", 14)
+    margin.add_theme_constant_override("margin_top", 14)
+    margin.add_theme_constant_override("margin_bottom", 14)
+    root.add_child(margin)
+    var body := VBoxContainer.new()
+    body.add_theme_constant_override("separation", 10)
+    margin.add_child(body)
+
+    var header := PanelContainer.new()
+    header.add_theme_stylebox_override("panel", _panel_style(PANEL))
+    body.add_child(header)
+    var header_row := HBoxContainer.new()
+    header.add_child(header_row)
+    var heading := _label("WISE CITY RP\nمركز الخزينة والمستودعات", GOLD, 19)
+    heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    header_row.add_child(heading)
+    header_row.add_child(_button("تحديث", _refresh_all, true))
+
+    var metrics := HBoxContainer.new()
+    body.add_child(metrics)
+    var balance_card := PanelContainer.new()
+    balance_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    balance_card.add_theme_stylebox_override("panel", _panel_style(PANEL_ALT))
+    metrics.add_child(balance_card)
+    var balance_box := VBoxContainer.new()
+    balance_card.add_child(balance_box)
+    balance_box.add_child(_label("رصيد الخزينة", MUTED, 12))
+    balance_label = _label("— $", GOLD, 23)
+    balance_box.add_child(balance_label)
+    var pending_card := PanelContainer.new()
+    pending_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    pending_card.add_theme_stylebox_override("panel", _panel_style(PANEL_ALT))
+    metrics.add_child(pending_card)
+    var pending_box := VBoxContainer.new()
+    pending_card.add_child(pending_box)
+    pending_box.add_child(_label("طلبات قيد المراجعة", MUTED, 12))
+    pending_label = _label("—", WHITE, 23)
+    pending_box.add_child(pending_label)
+
+    var tabs := HBoxContainer.new()
+    body.add_child(tabs)
+    tabs.add_child(_button("المستودع", func(): _show_section("stock")))
+    tabs.add_child(_button("المشتريات", func(): _show_section("requests")))
+    tabs.add_child(_button("السجل المالي", func(): _show_section("ledger")))
+
+    var scroll := ScrollContainer.new()
+    scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+    body.add_child(scroll)
+    var content := VBoxContainer.new()
+    content.name = "FinanceContent"
+    content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    content.add_theme_constant_override("separation", 10)
+    scroll.add_child(content)
+
+    content.add_child(_section_title("المخزون المتاح"))
+    stock_list = VBoxContainer.new()
+    stock_list.add_theme_constant_override("separation", 6)
+    content.add_child(stock_list)
+
+    content.add_child(HSeparator.new())
+    content.add_child(_section_title("طلب توريد جديد"))
+    var form_card := PanelContainer.new()
+    form_card.add_theme_stylebox_override("panel", _panel_style(PANEL))
+    content.add_child(form_card)
+    var form := VBoxContainer.new()
+    form.add_theme_constant_override("separation", 7)
+    form_card.add_child(form)
+    item_select = OptionButton.new()
+    for entry in [
+        ["حقيبة إسعاف", "medical_kit"], ["ضماد طبي", "bandage"],
+        ["أدوية", "medicine"], ["بطارية لاسلكي", "radio_battery"],
+        ["مستلزمات الزي", "uniform_kit"], ["عدة صيانة مركبة", "vehicle_repair_kit"],
+        ["مستلزمات تدريب", "training_supply"]
+    ]:
+        item_select.add_item(str(entry[0]))
+        item_select.set_item_metadata(item_select.item_count - 1, str(entry[1]))
+    form.add_child(_field_label("الصنف"))
+    form.add_child(item_select)
+    var numbers := HBoxContainer.new()
+    form.add_child(numbers)
+    quantity_input = SpinBox.new()
+    quantity_input.min_value = 1
+    quantity_input.max_value = 100
+    quantity_input.value = 1
+    quantity_input.prefix = "الكمية "
+    quantity_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    numbers.add_child(quantity_input)
+    price_input = SpinBox.new()
+    price_input.min_value = 1
+    price_input.max_value = 5000000
+    price_input.step = 100
+    price_input.value = 1000
+    price_input.prefix = "سعر الوحدة $ "
+    price_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    numbers.add_child(price_input)
+    reason_input = LineEdit.new()
+    reason_input.placeholder_text = "سبب التوريد والحاجة التشغيلية (8 أحرف على الأقل)"
+    form.add_child(reason_input)
+    form.add_child(_button("إرسال طلب التوريد للمراجعة", _submit_procurement, true))
+
+    content.add_child(HSeparator.new())
+    content.add_child(_section_title("طلبات الشراء"))
+    request_list = VBoxContainer.new()
+    request_list.add_theme_constant_override("separation", 7)
+    content.add_child(request_list)
+
+    content.add_child(HSeparator.new())
+    content.add_child(_section_title("آخر الحركات المالية"))
+    ledger_list = VBoxContainer.new()
+    ledger_list.add_theme_constant_override("separation", 5)
+    content.add_child(ledger_list)
+
+    status_label = _label("يتم تحميل بيانات الخادم...", MUTED, 12)
+    body.add_child(status_label)
+
+func _section_title(value: String) -> Label:
+    return _label(value, GOLD, 16)
+
+func _field_label(value: String) -> Label:
+    return _label(value, MUTED, 12)
+
+func _show_section(section: String) -> void:
+    var content := find_child("FinanceContent", true, false) as VBoxContainer
+    if not is_instance_valid(content):
+        return
+    for child in content.get_children():
+        if child is VBoxContainer and child in [stock_list, request_list, ledger_list]:
+            child.visible = (child == stock_list and section == "stock") or (child == request_list and section == "requests") or (child == ledger_list and section == "ledger")
+        elif child is HSeparator:
+            child.visible = true
+        elif child is PanelContainer or child is Label:
+            child.visible = section == "stock" or child.text == "المخزون المتاح" if child is Label else section == "requests"
+    # Keep the procurement form visible only on the requests tab.
+    for child in content.get_children():
+        if child is PanelContainer:
+            child.visible = section == "requests"
+
+func _refresh_all() -> void:
+    status_label.text = "جارٍ تحديث الرصيد والمخزون والطلبات والسجل من الخادم..."
+    ApiClient.fetch_v99_faction_finance()
+    ApiClient.fetch_v99_procurement_requests()
+    ApiClient.fetch_v99_faction_finance_ledger(20)
+
+func _submit_procurement() -> void:
+    var reason := reason_input.text.strip_edges()
+    if reason.length() < 8:
+        status_label.text = "اكتب سبب التوريد بوضوح قبل الإرسال."
+        return
+    var item_key := str(item_select.get_item_metadata(item_select.selected))
+    var err := ApiClient.create_v99_procurement(item_key, int(quantity_input.value), int(price_input.value), reason)
+    if err != OK:
+        status_label.text = "تعذر إرسال الطلب: " + str(err)
+    else:
+        status_label.text = "تم إرسال الطلب؛ بانتظار اعتماد مسؤول آخر مخول."
+        reason_input.clear()
+
+func _on_api_result(operation: String, success: bool, payload: Dictionary) -> void:
+    if not operation.begins_with("v99_"):
+        return
+    if not success:
+        status_label.text = "رفض الخادم العملية: " + str(payload.get("detail", "خطأ غير معروف"))
+        return
+    match operation:
+        "v99_finance_overview":
+            balance_label.text = "%s $" % _format_money(int(payload.get("balance", 0)))
+            var stock: Array = payload.get("inventory", [])
+            _render_stock(stock)
+        "v99_procurement_list":
+            var requests: Array = payload.get("requests", [])
+            _render_requests(requests)
+            var pending := 0
+            for entry in requests:
+                if str(entry.get("status", "")) == "pending":
+                    pending += 1
+            pending_label.text = str(pending)
+        "v99_finance_ledger":
+            _render_ledger(payload.get("entries", []))
+        "v99_procurement_create", "v99_procurement_decide", "v99_stock_issue":
+            status_label.text = "تم تأكيد العملية من الخادم. جارٍ تحديث البيانات..."
+            _refresh_all()
+    if operation in ["v99_finance_overview", "v99_procurement_list", "v99_finance_ledger"]:
+        status_label.text = "البيانات محدثة من الخادم • لا تُعرض أرصدة محلية تقديرية."
+
+func _render_stock(entries: Array) -> void:
+    for child in stock_list.get_children():
+        child.queue_free()
+    if entries.is_empty():
+        stock_list.add_child(_label("المستودع فارغ حالياً. ارفع طلب توريد معتمداً لإضافة المخزون.", MUTED))
+        return
+    for entry in entries:
+        var card := PanelContainer.new()
+        card.add_theme_stylebox_override("panel", _panel_style(PANEL_ALT))
+        stock_list.add_child(card)
+        var row := HBoxContainer.new()
+        card.add_child(row)
+        var info := _label("%s\nالكمية: %s" % [str(entry.get("name_ar", entry.get("item_key", "صنف"))), str(entry.get("quantity", 0))], WHITE, 14)
+        info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        row.add_child(info)
+        var issue := Button.new()
+        issue.text = "صرف 1"
+        issue.pressed.connect(func():
+            var err := ApiClient.issue_v99_faction_stock(str(entry.get("item_key", "")), 1, "صرف مستودع معتمد")
+            if err != OK:
+                status_label.text = "تعذر طلب الصرف: " + str(err)
+        )
+        row.add_child(issue)
+
+func _render_requests(entries: Array) -> void:
+    for child in request_list.get_children():
+        child.queue_free()
+    if entries.is_empty():
+        request_list.add_child(_label("لا توجد طلبات توريد مسجلة.", MUTED))
+        return
+    for entry in entries:
+        var card := PanelContainer.new()
+        card.add_theme_stylebox_override("panel", _panel_style(PANEL))
+        request_list.add_child(card)
+        var box := VBoxContainer.new()
+        card.add_child(box)
+        box.add_child(_label("#%s • %s × %s • %s $" % [
+            str(entry.get("id", "—")), str(entry.get("item_key", "")),
+            str(entry.get("quantity", 0)), _format_money(int(entry.get("total_price", 0)))
+        ], WHITE, 13))
+        box.add_child(_label("الحالة: %s • السبب: %s" % [
+            str(entry.get("status", "")), str(entry.get("reason", ""))
+        ], MUTED, 12))
+        if str(entry.get("status", "")) == "pending":
+            var actions := HBoxContainer.new()
+            box.add_child(actions)
+            var request_id := int(entry.get("id", 0))
+            actions.add_child(_button("اعتماد", func():
+                var err := ApiClient.decide_v99_procurement(request_id, "approve", decision_reason)
+                if err != OK: status_label.text = "تعذر الاعتماد: " + str(err)
+            , true))
+            actions.add_child(_button("رفض", func():
+                var err := ApiClient.decide_v99_procurement(request_id, "reject", decision_reason)
+                if err != OK: status_label.text = "تعذر الرفض: " + str(err)
+            ))
+
+func _render_ledger(entries: Array) -> void:
+    for child in ledger_list.get_children():
+        child.queue_free()
+    if entries.is_empty():
+        ledger_list.add_child(_label("لا توجد حركات مالية بعد.", MUTED))
+        return
+    for entry in entries:
+        var amount := int(entry.get("amount", 0))
+        var color := GREEN if amount > 0 else (RED if amount < 0 else MUTED)
+        ledger_list.add_child(_label("#%s • %s • %s%s $" % [
+            str(entry.get("id", "—")), str(entry.get("event_key", "")),
+            "+" if amount > 0 else "", _format_money(amount)
+        ], color, 12))
+
+func _format_money(value: int) -> String:
+    var raw := str(abs(value))
+    var parts := PackedStringArray()
+    while raw.length() > 3:
+        parts.push_front(raw.substr(raw.length() - 3, 3))
+        raw = raw.substr(0, raw.length() - 3)
+    parts.push_front(raw)
+    return ("-" if value < 0 else "") + ",".join(parts)
