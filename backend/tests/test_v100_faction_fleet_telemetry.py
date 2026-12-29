@@ -9,6 +9,7 @@ os.environ["DATABASE_URL"] = "sqlite:///" + str(Path(_tmp.name) / "v100.db")
 os.environ["JWT_SECRET"] = "test-only-v100-fleet-telemetry-secret-000000"
 
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from app.main import app, SessionLocal, FactionMembership, FactionVehicleLease
 from app.v100_faction_fleet_telemetry import register_v100_fleet_telemetry  # noqa: F401
 
