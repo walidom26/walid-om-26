@@ -115,3 +115,15 @@ def test_write_routes_lock_actor_before_membership_and_idempotency_checks():
         source = TEXT[start:next_route if next_route >= 0 else len(TEXT)]
         assert "lock_actor(db, account)" in source
     assert "Account.id == account.id).with_for_update()" in TEXT
+
+
+def test_stock_issue_delivers_player_inventory_in_same_transaction():
+    assert 'PlayerItem = ns["PlayerItem"]' in TEXT
+    start = TEXT.index("def v99_stock_issue(")
+    end = TEXT.index('\n    @app.post("/v99/admin/factions/treasury/fund")', start)
+    source = TEXT[start:end]
+    assert "PlayerItem.account_id == account.id" in source
+    assert "PlayerItem.item_id == data.item_key" in source
+    assert "player_item.quantity += data.quantity" in source
+    assert 'item_id=data.item_key' in source
+    assert 'db.commit()' in source
