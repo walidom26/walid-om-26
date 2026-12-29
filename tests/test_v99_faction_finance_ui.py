@@ -141,3 +141,7 @@ def test_v57_live_fleet_inspection_and_return_are_server_derived():
     assert "live_vehicle_snapshot(db, metadata, lease)" in v27
     assert 'metadata.tables.get("v57_fleet_returns")' in v27
     assert "prior=db.execute(select(returns)" in v27
+
+    main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
+    assert "ApiClient.v57_inspect_faction_vehicle_live(active_faction_lease_token)" in main
+    assert 'bool(payload.get("baseline", false))' in main
