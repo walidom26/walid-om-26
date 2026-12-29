@@ -60,6 +60,7 @@ def register_v99_faction_finance(app, ns):
     Account = ns["Account"]
     FactionMembership = ns["FactionMembership"]
     PlayerItem = ns["PlayerItem"]
+    WalletTransaction = ns["WalletTransaction"]
     current_account = ns["current_account"]
     db_dep = ns["db_dep"]
     write_db_dep = ns.get("serialized_write_db_dep", db_dep)
@@ -178,9 +179,21 @@ def register_v99_faction_finance(app, ns):
             requests.c.faction_id == member.faction_id,
             requests.c.status == "pending",
         )).scalar_one()
+        payroll_since = datetime.fromtimestamp(time.time() - 30 * 86400, timezone.utc)
+        payroll_row = db.execute(select(
+            func.coalesce(func.sum(WalletTransaction.amount), 0),
+            func.count(WalletTransaction.id),
+        ).join(Account, Account.id == WalletTransaction.account_id).where(
+            Account.server_id == account.server_id,
+            WalletTransaction.kind == "faction_salary",
+            WalletTransaction.reason.like(f"{member.faction_id}:rank_%"),
+            WalletTransaction.created_at >= payroll_since,
+        )).one()
         return {
             "version": "V99", "faction_id": member.faction_id,
             "balance": int(balance), "pending_requests": int(pending),
+            "payroll_expense_30d": int(payroll_row[0] or 0),
+            "payroll_payments_30d": int(payroll_row[1] or 0),
             "can_request": bool(member.on_duty and int(member.rank) - 1 >= 2),
             "can_issue": bool(member.on_duty),
             "inventory": [{
