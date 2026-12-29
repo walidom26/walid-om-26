@@ -184,7 +184,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       ("republican_guard","تأمين المسار"): (("guard.mission.checkpoint",), "سجّل فحص نقطة على مسار الحماية"),
       ("republican_guard","مهمة بروتوكول"): (("guard.mission.protect_person",), "سجّل واجب حماية شخصية أو بروتوكول"),
       ("republican_guard","مرافقة موكب"): (("guard.mission.convoy","guard.mission.escort"), "سجّل مهمة مرافقة موكب"),
-      ("ems","استجابة طوارئ"): (("ems.treat","ems.revive","ems.transport"), "نفّذ إجراء علاج أو إنعاش أو نقل إسعافي"),
+      ("ems","استجابة طوارئ"): (("ems.patient_intake","ems.treat","ems.revive","ems.transport"), "استقبل بلاغاً طبياً أو نفّذ علاجاً أو إنعاشاً أو نقلاً إسعافياً"),
       ("ems","فرز طبي"): (("ems.patient_intake",), "سجّل استقبال وفرز مريض"),
       ("ems","نقل مريض"): (("ems.transport",), "سجّل تسليم مريض عبر نظام نقل الإسعاف"),
       ("ems","تجهيز طبي"): (("ems.medical_supply_issue",), "استلم حقيبة الإسعاف من مخزن المستشفى"),
