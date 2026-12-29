@@ -3130,6 +3130,10 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                 vehicle.set("fuel_percent", float(payload.get("fuel_percent", vehicle.get("fuel_percent"))))
                 vehicle.set("health_percent", float(payload.get("health", 1000)) / 10.0)
                 vehicle.set("odometer_m", float(payload.get("odometer_m", vehicle.get("odometer_m"))))
+            if bool(payload.get("baseline", false)) and not active_faction_lease_token.is_empty():
+                var live_inspection_error: Error = ApiClient.v57_inspect_faction_vehicle_live(active_faction_lease_token)
+                if live_inspection_error != OK:
+                    _online_feedback("تعذر حفظ فحص استلام المركبة من القياسات الحية: " + str(live_inspection_error))
         "v100_fleet_collision":
             if is_instance_valid(vehicle):
                 vehicle.set("health_percent", float(payload.get("health", 1000)) / 10.0)
