@@ -120,3 +120,9 @@ def test_main_gameplay_controller_sends_live_faction_vehicle_telemetry_and_colli
     assert 'vehicle.set("health_percent"' in main
     assert "vehicle.collision_damage.connect(_on_vehicle_collision_damage)" in main
     assert "vehicle_state_elapsed >= 2.0" in main
+
+
+def test_vehicle_controller_cannot_drive_with_empty_fuel_or_destroyed_health():
+    vehicle = (ROOT / "scripts/vehicle.gd").read_text(encoding="utf-8")
+    assert "fuel_percent <= 0.01 or health_percent <= 0.01" in vehicle
+    assert "fuel_percent > 0.01 and health_percent > 0.01" in vehicle
