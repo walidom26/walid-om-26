@@ -31,6 +31,7 @@ assert client.post('/v27/factions/tasks/complete',headers=h,json={'task_id':patr
 pending_board=client.get('/v27/factions/tasks',headers=h)
 assert pending_board.json()['task_sequence']['completed']==0
 assert pending_board.json()['task_sequence']['next_task']=='دورية ميدانية'
+assert any(t['id']==patrol['id'] and t['status']=='pending_review' and t['assigned_to_me'] for t in pending_board.json()['tasks'])
 assert client.post('/v27/factions/tasks/claim',headers=h,json={'task_id':patrol['id']}).status_code==409
 reviewer_reg=client.post('/auth/register',json={'email':'taskleader@test.invalid','password':'TaskLeaderPass!123','display_name':'TaskLeader'})
 assert reviewer_reg.status_code==200,reviewer_reg.text
@@ -42,6 +43,7 @@ with SessionLocal() as db:
 leader_board=client.get('/v27/factions/tasks',headers=rh)
 pending=next(t for t in leader_board.json()['tasks'] if t['id']==patrol['id'])
 assert pending['status']=='pending_review' and pending['review_available'] is True
+assert pending['review_report']=='تمت الدورية وتم تسجيل الملاحظات.' and pending['review_submitted_by'] is not None
 assert client.post('/v27/factions/tasks/review',headers=h,json={'task_id':patrol['id'],'decision':'approve','reason':'محاولة اعتماد ذاتي'}).status_code==403
 approved=client.post('/v27/factions/tasks/review',headers=rh,json={'task_id':patrol['id'],'decision':'approve','reason':'تمت مراجعة سجل المهمة والتقرير.'})
 assert approved.status_code==200 and approved.json()['points_awarded']==20,approved.text
