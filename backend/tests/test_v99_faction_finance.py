@@ -47,7 +47,7 @@ def test_stock_issue_enforces_rank_caps_and_available_quantity():
     assert "duty=True" in source
     assert 'public_rank = int(member.rank) - 1' in source
     assert 'data.quantity > int(item["max_issue"])' in source
-    assert "stock[\"quantity\"] < data.quantity" in source
+    assert 'int(stock["quantity"]) < data.quantity' in source
     assert "stock_issued" in source
 
 
@@ -62,5 +62,19 @@ def test_only_admin_can_fund_and_references_are_unique():
 def test_every_mutating_route_uses_serialized_write_dependency():
     for route in ("v99_procurement_create", "v99_procurement_decide", "v99_stock_issue", "v99_treasury_fund"):
         start = TEXT.index(f"def {route}(")
-        source = TEXT[start:TEXT.find("\n    @app.", start + 1) if TEXT.find("\n    @app.", start + 1) >= 0 else len(TEXT)]
+        next_route = TEXT.find("\n    @app.", start + 1)
+        source = TEXT[start:next_route if next_route >= 0 else len(TEXT)]
         assert "Depends(write_db_dep)" in source
+
+
+def test_finance_module_compiles_as_python_source():
+    compile(TEXT, str(SOURCE), "exec")
+
+
+def test_stock_issue_replay_rejects_changed_payload():
+    start = TEXT.index("def v99_stock_issue(")
+    end = TEXT.index('\n    @app.post("/v99/admin/factions/treasury/fund")', start)
+    source = TEXT[start:end]
+    assert "previous_issue.item_key != data.item_key" in source
+    assert "int(previous_issue.quantity) != data.quantity" in source
+    assert "مفتاح الصرف مستخدم مع بيانات مختلفة" in source
