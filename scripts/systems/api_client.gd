@@ -2300,3 +2300,42 @@ func issue_v99_faction_stock(item_key: String, quantity: int, reason: String, id
         return ERR_INVALID_PARAMETER
     return _send("v99_stock_issue", "/v99/factions/stock/issue", HTTPClient.METHOD_POST,
         {"item_key":item_key.strip_edges(),"quantity":quantity,"reason":reason.strip_edges(),"idempotency_key":request_key}, true)
+
+
+# V99 business-to-faction contracts: escrow, delivery and independent receipt confirmation.
+func fetch_v99_business_contracts() -> Error:
+    return _send("v99_business_contract_list", "/v99/factions/business-contracts", HTTPClient.METHOD_GET, {}, true)
+
+func offer_v99_business_contract(business_id: int, faction_id: String, amount: int,
+        title: String, details: String, idempotency_key: String = "") -> Error:
+    var clean_title := title.strip_edges()
+    var clean_details := details.strip_edges()
+    if business_id <= 0 or not ["police","army","republican_guard","ems"].has(faction_id):
+        return ERR_INVALID_PARAMETER
+    if amount <= 0 or amount > 20000000 or clean_title.length() < 5 or clean_details.length() < 12:
+        return ERR_INVALID_PARAMETER
+    var request_key := idempotency_key.strip_edges()
+    if request_key.is_empty():
+        var crypto := Crypto.new()
+        request_key = crypto.generate_random_bytes(24).hex_encode()
+    if request_key.length() < 16 or request_key.length() > 96:
+        return ERR_INVALID_PARAMETER
+    return _send("v99_business_contract_offer", "/v99/business-contracts", HTTPClient.METHOD_POST,
+        {"business_id":business_id,"faction_id":faction_id,"amount":amount,
+         "title":clean_title,"details":clean_details,"idempotency_key":request_key}, true)
+
+func decide_v99_business_contract(contract_id: int, decision: String, reason: String) -> Error:
+    if contract_id <= 0 or not ["approve","reject"].has(decision) or reason.strip_edges().length() < 8:
+        return ERR_INVALID_PARAMETER
+    return _send("v99_business_contract_decide", "/v99/factions/business-contracts/%d/decide" % contract_id,
+        HTTPClient.METHOD_POST, {"decision":decision,"reason":reason.strip_edges()}, true)
+
+func mark_v99_business_contract_delivered(contract_id: int) -> Error:
+    if contract_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v99_business_contract_deliver", "/v99/business-contracts/%d/deliver" % contract_id,
+        HTTPClient.METHOD_POST, {}, true)
+
+func confirm_v99_business_contract_delivery(contract_id: int) -> Error:
+    if contract_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v99_business_contract_confirm", "/v99/factions/business-contracts/%d/confirm" % contract_id,
+        HTTPClient.METHOD_POST, {}, true)
