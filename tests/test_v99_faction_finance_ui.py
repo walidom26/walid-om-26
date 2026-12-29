@@ -40,3 +40,10 @@ def test_procurement_and_stock_actions_reuse_stable_request_keys_until_acknowled
     assert "stock_issue_keys" in PANEL
     assert "can_decide" in PANEL
     assert "stock_issue_keys.clear()" in PANEL
+
+
+def test_finance_controls_start_on_stock_and_obey_server_permissions():
+    assert '_show_section("stock")' in PANEL
+    assert 'procurement_submit_button.disabled = not bool(payload.get("can_request", false))' in PANEL
+    assert 'stock_issue_enabled = bool(payload.get("can_issue", false))' in PANEL
+    assert 'issue.disabled = not stock_issue_enabled' in PANEL
