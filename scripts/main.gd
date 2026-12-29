@@ -2880,7 +2880,10 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             _online_feedback("تم إرسال تقرير المهمة إلى قيادة الفصيل للمراجعة. لا تُضاف النقاط ولا تُفتح الخطوة التالية قبل الاعتماد.")
             ApiClient.fetch_v27_faction_tasks()
         "v27_faction_task_review":
-            _online_feedback("تم حفظ قرار مراجعة المهمة على الخادم.")
+            if str(payload.get("decision", "")) == "approve":
+                _online_feedback("اعتمدت القيادة المهمة وأضيفت %d نقطة خدمة إلى سجل العضو." % int(payload.get("points_awarded", 0)))
+            else:
+                _online_feedback("رُفض التقرير وأُعيدت المهمة للعضو دون نقاط. راجع سبب الرفض.")
             ApiClient.fetch_v27_faction_tasks()
         "v27_faction_fleet": _show_police_fleet(payload)
         "v27_faction_vehicle_return":
