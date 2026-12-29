@@ -74,3 +74,13 @@ def test_v99_business_contract_api_methods_cover_offer_decide_deliver_and_confir
         assert operation in API
     assert "/v99/business-contracts" in API
     assert "/v99/factions/business-contracts" in API
+
+
+def test_finance_panel_renders_contract_workflow_with_rank_gated_actions():
+    assert 'func(): _show_section("contracts")' in PANEL
+    assert "ApiClient.fetch_v99_business_contracts()" in PANEL
+    assert "func _render_business_contracts(entries: Array, can_decide: bool)" in PANEL
+    assert 'state == "pending"' in PANEL
+    assert 'state == "delivered"' in PANEL
+    assert "ApiClient.decide_v99_business_contract" in PANEL
+    assert "ApiClient.confirm_v99_business_contract_delivery" in PANEL
