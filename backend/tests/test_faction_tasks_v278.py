@@ -57,7 +57,15 @@ with SessionLocal() as db:
  leader=db.scalar(select(Account).where(Account.email=='taskleader@test.invalid'))
  db.get(FactionMembership,leader.id).on_duty=True
  db.commit()
+with SessionLocal() as db:
+ member=db.scalar(select(Account).where(Account.email=='task@test.invalid'))
+ db.get(FactionMembership,member.id).rank=12
+ db.commit()
 assert client.post('/v27/factions/tasks/review',headers=h,json={'task_id':patrol['id'],'decision':'approve','reason':'محاولة اعتماد ذاتي'}).status_code==403
+with SessionLocal() as db:
+ member=db.scalar(select(Account).where(Account.email=='task@test.invalid'))
+ db.get(FactionMembership,member.id).rank=1
+ db.commit()
 approved=client.post('/v27/factions/tasks/review',headers=rh,json={'task_id':patrol['id'],'decision':'approve','reason':'تمت مراجعة سجل المهمة والتقرير.'})
 assert approved.status_code==200 and approved.json()['points_awarded']==20,approved.text
 # Only approved reports count toward the ordered rank-stage sequence.
