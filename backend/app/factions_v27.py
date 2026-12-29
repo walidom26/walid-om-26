@@ -348,6 +348,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
     def faction_task_review(data:TaskReview,account=Depends(current_account),db=Depends(db_dep)):
       reviewer=task_actor(account,db)
       if not reviewer or reviewer["faction_id"]=="gang": raise HTTPException(403,"مراجعة مهام الفصائل الرسمية فقط")
+      if not reviewer["on_duty"]: raise HTTPException(403,"يجب أن يكون المراجع على رأس العمل")
       required_rank=max(1,management_rank.get(reviewer["faction_id"],12)-1)
       if reviewer["rank"]<required_rank: raise HTTPException(403,"مراجعة المهام تتطلب رتبة قيادية مخولة")
       row=db.execute(select(faction_tasks).where(faction_tasks.c.id==data.task_id).with_for_update()).mappings().first()
@@ -355,7 +356,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       if row["status"]!="pending_review" or not row["assigned_account_id"]: raise HTTPException(409,"لا يوجد تقرير ينتظر المراجعة")
       if row["assigned_account_id"]==account.id: raise HTTPException(403,"لا يمكنك مراجعة تقرير المهمة الذي أرسلته بنفسك")
       submitter=get_member(type("TaskReviewAccount",(),{"id":row["assigned_account_id"]})(),db)
-      if not submitter or submitter.faction_id!=reviewer["faction_id"]: raise HTTPException(409,"لم تعد عضوية صاحب التقرير صالحة لهذا الفصيل")
+      if data.decision=="approve" and (not submitter or submitter.faction_id!=reviewer["faction_id"]): raise HTTPException(409,"لم تعد عضوية صاحب التقرير صالحة لهذا الفصيل؛ يمكن رفض التقرير لإعادة المهمة")
       submitted=db.scalar(select(V23FactionRecord).where(
         V23FactionRecord.faction_id==reviewer["faction_id"],
         V23FactionRecord.actor_account_id==row["assigned_account_id"],
@@ -412,7 +413,21 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
         unit_ok=(r["unit_id"] in ("general","gang") or unit_id==r["unit_id"] or unit_id=="general" and r["unit_id"] in ("patrol","driver","ambulance"))
         assigned=bool(r["assigned_account_id"]==account.id)
         next_in_order=bool(sequence["sequence_length"]==0 or (sequence["required_next"] and r["title"]==sequence["required_next"]))
-        tasks.append({**dict(r),"review_available":bool(r["status"]=="pending_review" and actor["rank"]>=review_rank),"assigned_to_me":assigned,
+        review_report=""
+        review_submitted_by=None
+        if r["status"]=="pending_review" and actor["rank"]>=review_rank:
+          review_record=db.scalar(select(V23FactionRecord).where(
+            V23FactionRecord.faction_id==actor["faction_id"],
+            V23FactionRecord.actor_account_id==r["assigned_account_id"],
+            V23FactionRecord.action_key=="task.complete",
+            V23FactionRecord.details.like(f"task={r['id']};%"),
+            V23FactionRecord.status=="pending_review",
+          ).order_by(V23FactionRecord.id.desc()).limit(1))
+          if review_record:
+            review_submitted_by=review_record.actor_account_id
+            review_report=review_record.details.split(";report=",1)[1] if ";report=" in review_record.details else ""
+        tasks.append({**dict(r),"review_available":bool(r["status"]=="pending_review" and actor["rank"]>=review_rank),
+          "review_report":review_report,"review_submitted_by":review_submitted_by,"assigned_to_me":assigned,
           "sequence_required":bool(sequence["sequence_length"]>0 and next_in_order),
           "sequence_number":sequence["completed"]+1 if sequence["sequence_length"]>0 and next_in_order else None,
           "points_reward":TASK_POINT_REWARDS.get((actor["faction_id"],r["title"]),0),
