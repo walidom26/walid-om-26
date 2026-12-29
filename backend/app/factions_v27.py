@@ -140,23 +140,53 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
     # Legacy stored rank 12 is public rank 11; all official factions share this leadership threshold.
     management_rank={"police":12,"army":12,"republican_guard":12,"ems":12,"government":8,"mechanic":4,"taxi":4,"media":5}
     allowed_units={"police":{"general","patrol","traffic","investigations","fto","swat","ufs"},"army":{"general","infantry","training","base_security","logistics","operations"},"republican_guard":{"general","personal_protection","government_protection","convoy","ceremonial","operations","heavy_vehicles"},"ems":{"general","ambulance","emergency","triage","medical_center","transport"},"mechanic":{"general","repair","towing","diagnostics"},"taxi":{"general","dispatch","driver"},"media":{"general","reporting","broadcast","editing"},"government":{"general","civil_registry","prosecution","judiciary"}}
+    # Core factions use a shared 12-step, rank-stage task sequence.
+    # Repeating a task type is allowed only at its designated sequence position.
     TASKS = {
-      "police":[("patrol","دورية ميدانية","نفّذ دورية في أحد أحياء المدينة وسجّل ملاحظاتك.","patrol",1),("traffic","تنظيم المرور","راقب حركة المرور وسجّل المخالفات المؤكدة.","traffic",2),("investigation","متابعة بلاغ","راجع بلاغاً مفتوحاً واجمع إفادة موثقة.","investigations",5)],
-      "army":[("perimeter","حراسة المحيط","نفّذ جولة حراسة على محيط القاعدة.","base_security",1),("logistics","جولة إمداد","تحقق من جاهزية الإمدادات وسجّل النواقص.","logistics",2),("training","تدريب الوحدة","أكمل نشاط تدريب معتمد للوحدة.","training",1)],
-      "republican_guard":[("route_security","تأمين المسار","افحص نقاط مسار الموكب قبل انطلاقه.","convoy",2),("facility_guard","حماية منشأة","نفّذ جولة حماية في المنشأة المحددة.","general",1)],
-      "ems":[("emergency_shift","استجابة طوارئ","استجب لنداء إسعاف وسجّل نتيجة الحالة.","ambulance",1),("triage","فرز طبي","نفّذ إجراء فرز للحالات في الطوارئ.","triage",1)],
-      "government":[("case_review","مراجعة ملف","راجع ملف قضية وتحقق من اكتمال المستندات.","prosecution",2),("citizen_service","خدمة مواطن","أنجز معاملة مواطن وفق الإجراءات.","civil_registry",1)],
-      "mechanic":[("roadside_repair","مساعدة طريق","نفّذ طلب صيانة طريق وسجّل قطع الغيار.","towing",1),("diagnostics","تشخيص مركبة","أكمل فحصاً فنياً وسجّل العطل.","diagnostics",2)],
-      "taxi":[("passenger_trip","رحلة عميل","أكمل رحلة عميل بأمان.","driver",1),("dispatch_support","دعم التوزيع","ساعد في تنظيم طلبات النقل.","dispatch",1)],
+      "police":[("patrol","دورية ميدانية","نفّذ دورية موثقة في الحي المحدد.","general",1),("traffic","تنظيم المرور","نظّم حركة المرور وسجّل إجراءً مؤكداً.","general",1),("investigation","متابعة بلاغ","تابع بلاغاً مفتوحاً ووثّق الإفادات.","general",1),("checkpoint","نقطة تفتيش","نفّذ نقطة تفتيش وفق تعليمات القيادة.","patrol",2)],
+      "army":[("perimeter","حراسة المحيط","نفّذ جولة حراسة موثقة حول القاعدة.","general",1),("logistics","جولة إمداد","تحقق من الإمدادات وسجّل النواقص.","general",1),("training","تدريب الوحدة","أكمل تدريباً عملياً معتمداً.","general",1),("convoy","مرافقة إمداد","رافق قافلة إمداد إلى وجهتها.","logistics",2)],
+      "republican_guard":[("facility_guard","حماية منشأة","نفّذ جولة حماية وسجّل نقاط التأمين.","general",1),("route_security","تأمين المسار","افحص مسار الموكب ونقاطه المحددة.","general",1),("ceremonial","مهمة بروتوكول","نفّذ واجباً بروتوكولياً موثقاً.","general",1),("convoy_escort","مرافقة موكب","رافق موكباً رسمياً وفق خطة الحماية.","convoy",2)],
+      "ems":[("emergency_shift","استجابة طوارئ","استجب لنداء إسعاف وسجّل نتيجة الحالة.","general",1),("triage","فرز طبي","نفّذ فرزاً طبياً وسجّل الأولوية.","general",1),("patient_transport","نقل مريض","انقل مريضاً إلى المنشأة المناسبة بأمان.","general",1),("medical_supply","تجهيز طبي","جهّز حقيبة الإسعاف وسجّل النواقص.","ambulance",2)],
+      "government":[("case_review","مراجعة ملف","راجع ملف قضية وتحقق من المستندات.","prosecution",2),("citizen_service","خدمة مواطن","أنجز معاملة مواطن وفق الإجراءات.","civil_registry",1)],
+      "mechanic":[("roadside_repair","مساعدة طريق","نفّذ طلب صيانة وسجّل قطع الغيار.","towing",1),("diagnostics","تشخيص مركبة","أكمل فحصاً فنياً وسجّل العطل.","diagnostics",2)],
+      "taxi":[("passenger_trip","رحلة عميل","أكمل رحلة عميل بأمان.","driver",1),("dispatch_support","دعم التوزيع","نظّم طلبات النقل وسجّل الرحلات.","dispatch",1)],
       "media":[("field_report","تقرير ميداني","أعد تقريراً ميدانياً موثقاً.","reporting",1),("studio_bulletin","نشرة إعلامية","جهّز مادة للنشرة داخل الاستوديو.","broadcast",2)],
       "gang":[("territory_watch","مراقبة النفوذ","سجّل حالة المنطقة ضمن نظام النفوذ.","gang",1),("crew_coordination","تنسيق الأفراد","نسّق نشاطاً داخلياً موثقاً للعصابة.","gang",2)]
     }
+    TASK_SEQUENCES = {
+      "police":["دورية ميدانية","تنظيم المرور","متابعة بلاغ","دورية ميدانية","نقطة تفتيش","تنظيم المرور","متابعة بلاغ","نقطة تفتيش","دورية ميدانية","متابعة بلاغ","تنظيم المرور","نقطة تفتيش"],
+      "army":["حراسة المحيط","جولة إمداد","تدريب الوحدة","حراسة المحيط","مرافقة إمداد","جولة إمداد","تدريب الوحدة","مرافقة إمداد","حراسة المحيط","تدريب الوحدة","جولة إمداد","مرافقة إمداد"],
+      "republican_guard":["حماية منشأة","تأمين المسار","مهمة بروتوكول","حماية منشأة","مرافقة موكب","تأمين المسار","مهمة بروتوكول","مرافقة موكب","حماية منشأة","مهمة بروتوكول","تأمين المسار","مرافقة موكب"],
+      "ems":["استجابة طوارئ","فرز طبي","نقل مريض","استجابة طوارئ","تجهيز طبي","فرز طبي","نقل مريض","تجهيز طبي","استجابة طوارئ","نقل مريض","فرز طبي","تجهيز طبي"]
+    }
+
+    def task_sequence_state(db, account_id, faction_id, legacy_rank):
+      sequence=TASK_SEQUENCES.get(faction_id,[])
+      rank_number=max(0,min(13,int(legacy_rank or 1)-1))
+      if not sequence:
+        return {"rank_number":rank_number,"completed":0,"required_next":None,"sequence_length":0}
+      completed=int(db.scalar(select(func.count()).select_from(service_point_ledger).where(
+        service_point_ledger.c.account_id==account_id,
+        service_point_ledger.c.faction_id==faction_id,
+        service_point_ledger.c.rank_number==rank_number,
+        service_point_ledger.c.source.in_(set(sequence)),
+      )) or 0)
+      return {"rank_number":rank_number,"completed":completed,
+        "required_next":sequence[completed] if completed<len(sequence) else None,
+        "sequence_length":len(sequence)}
+
     def seed_tasks(db,faction_id):
-      count=db.execute(select(faction_tasks.c.id).where(faction_tasks.c.faction_id==faction_id,faction_tasks.c.status=="open").limit(1)).first()
-      if count: return
+      # Keep an open instance per template so one player's claim cannot block
+      # another player's next required step.
       now=int(time.time())
       for key,title,desc,unit,min_rank in TASKS.get(faction_id,[]):
-        db.execute(insert(faction_tasks).values(faction_id=faction_id,title=title,description=desc,unit_id=unit,min_rank=min_rank,status="open",created_at=now))
+        exists=db.execute(select(faction_tasks.c.id).where(
+          faction_tasks.c.faction_id==faction_id,
+          faction_tasks.c.title==title,
+          faction_tasks.c.status=="open",
+        ).limit(1)).first()
+        if not exists:
+          db.execute(insert(faction_tasks).values(faction_id=faction_id,title=title,description=desc,unit_id=unit,min_rank=min_rank,status="open",created_at=now))
       db.flush()
 
     def require_command(account,db):
@@ -309,15 +339,22 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
     def faction_task_board(account=Depends(current_account),db=Depends(db_dep)):
       actor=task_actor(account,db)
       if not actor: raise HTTPException(403,"عضوية فصيل أو عصابة مطلوبة")
-      seed_tasks(db,actor["faction_id"]); db.commit()
+      seed_tasks(db,actor["faction_id"])
+      sequence=task_sequence_state(db,account.id,actor["faction_id"],actor["rank"])
+      db.commit()
       unit_id=actor["unit_id"]
       rows=db.execute(select(faction_tasks).where(faction_tasks.c.faction_id==actor["faction_id"],faction_tasks.c.status.in_(["open","claimed"])).order_by(faction_tasks.c.id.asc()).limit(50)).mappings().all()
-      return {"faction_id":actor["faction_id"],"on_duty":actor["on_duty"],"tasks":[{**dict(r),
-        "assigned_to_me":bool(r["assigned_account_id"]==account.id),
-        "available":bool(actor["on_duty"] and actor["rank"]>=r["min_rank"] and
-          (r["unit_id"] in ("general","gang") or unit_id==r["unit_id"] or unit_id=="general" and r["unit_id"] in ("patrol","driver","ambulance")) and
-          (r["status"]=="open" or r["assigned_account_id"]==account.id))}
-        for r in rows]}
+      tasks=[]
+      for r in rows:
+        unit_ok=(r["unit_id"] in ("general","gang") or unit_id==r["unit_id"] or unit_id=="general" and r["unit_id"] in ("patrol","driver","ambulance"))
+        assigned=bool(r["assigned_account_id"]==account.id)
+        next_in_order=bool(sequence["required_next"] and r["title"]==sequence["required_next"])
+        tasks.append({**dict(r),"assigned_to_me":assigned,"sequence_required":next_in_order,
+          "sequence_number":sequence["completed"]+1 if next_in_order else None,
+          "available":bool(actor["on_duty"] and actor["rank"]>=r["min_rank"] and unit_ok and next_in_order and (r["status"]=="open" or assigned))})
+      return {"faction_id":actor["faction_id"],"on_duty":actor["on_duty"],
+        "task_sequence":{"rank_number":sequence["rank_number"],"completed":sequence["completed"],
+          "total":sequence["sequence_length"],"next_task":sequence["required_next"],"ordered":True},"tasks":tasks}
 
     @app.post("/v27/factions/tasks/claim")
     def faction_task_claim(data:TaskClaim,account=Depends(current_account),db=Depends(db_dep)):
@@ -327,6 +364,11 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       if not row or row["faction_id"]!=actor["faction_id"]: raise HTTPException(404,"المهمة غير موجودة في فصيلك")
       unit_id=actor["unit_id"]
       unit_ok=row["unit_id"] in ("general","gang") or unit_id==row["unit_id"] or unit_id=="general" and row["unit_id"] in ("patrol","driver","ambulance")
+      sequence=task_sequence_state(db,account.id,actor["faction_id"],actor["rank"])
+      if row["title"]!=sequence["required_next"]:
+        raise HTTPException(409,detail={"code":"faction_task_out_of_order","message":"هذه ليست المهمة التالية في مسار فصيلك","required_next":sequence["required_next"],"completed":sequence["completed"],"sequence_total":sequence["sequence_length"]})
+      active_task=db.execute(select(faction_tasks.c.id).where(faction_tasks.c.faction_id==actor["faction_id"],faction_tasks.c.status=="claimed",faction_tasks.c.assigned_account_id==account.id).limit(1)).first()
+      if active_task: raise HTTPException(409,"أكمل مهمتك الحالية أولاً قبل استلام مهمة أخرى")
       if actor["rank"]<row["min_rank"] or not unit_ok: raise HTTPException(403,"رتبتك أو وحدتك لا تسمح بهذه المهمة")
       result=db.execute(update(faction_tasks).where(faction_tasks.c.id==data.task_id,faction_tasks.c.status=="open").values(status="claimed",assigned_account_id=account.id,claimed_at=int(time.time())))
       if result.rowcount!=1: raise HTTPException(409,"المهمة استلمها لاعب آخر أو لم تعد متاحة")
@@ -340,6 +382,9 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       row=db.execute(select(faction_tasks).where(faction_tasks.c.id==data.task_id).with_for_update()).mappings().first()
       if not row or row["faction_id"]!=actor["faction_id"]: raise HTTPException(404,"المهمة غير موجودة في فصيلك")
       if row["status"]!="claimed" or row["assigned_account_id"]!=account.id: raise HTTPException(403,"هذه المهمة ليست مسندة إليك")
+      sequence=task_sequence_state(db,account.id,actor["faction_id"],actor["rank"])
+      if row["title"]!=sequence["required_next"]:
+        raise HTTPException(409,detail={"code":"faction_task_out_of_order","message":"ترتيب المهام تغيّر؛ أنجز المهمة المطلوبة أولاً","required_next":sequence["required_next"]})
       now=int(time.time())
       completed=db.execute(update(faction_tasks).where(faction_tasks.c.id==data.task_id,faction_tasks.c.status=="claimed",faction_tasks.c.assigned_account_id==account.id).values(status="completed",completed_at=now))
       if completed.rowcount!=1: raise HTTPException(409,"تعذر إتمام المهمة؛ تغيّرت حالتها أو أُغلقت بالفعل")
@@ -353,8 +398,14 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
         ("army", "تدريب الوحدة"): 25,
         ("republican_guard", "تأمين المسار"): 30,
         ("republican_guard", "حماية منشأة"): 25,
+        ("republican_guard", "مهمة بروتوكول"): 30,
+        ("republican_guard", "مرافقة موكب"): 35,
         ("ems", "استجابة طوارئ"): 30,
         ("ems", "فرز طبي"): 25,
+        ("ems", "نقل مريض"): 30,
+        ("ems", "تجهيز طبي"): 25,
+        ("police", "نقطة تفتيش"): 35,
+        ("army", "مرافقة إمداد"): 35,
       }
       awarded_points = award_task_points(
         db, service_point_balances, service_point_ledger,
@@ -377,7 +428,12 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
             legacy_balance.points += awarded_points
             legacy_balance.updated_at = datetime.now(timezone.utc)
             db.add(legacy_ledger_model(account_id=account.id, task_id=data.task_id, points=awarded_points, source=row["title"]))
-      db.commit(); return {"success":True,"task_id":data.task_id,"status":"completed","completed_at":now,"report_recorded":True,"service_points_awarded":awarded_points,"faction_points_awarded":awarded_points,"police_points_awarded":awarded_points if actor["faction_id"] == "police" else 0}
+      sequence_after=task_sequence_state(db,account.id,actor["faction_id"],actor["rank"])
+      db.commit(); return {"success":True,"task_id":data.task_id,"status":"completed","completed_at":now,"report_recorded":True,
+        "service_points_awarded":awarded_points,"faction_points_awarded":awarded_points,
+        "police_points_awarded":awarded_points if actor["faction_id"] == "police" else 0,
+        "sequence":{"completed":sequence_after["completed"],"total":sequence_after["sequence_length"],
+          "next_task":sequence_after["required_next"],"ordered":True}}
 
     @app.get("/v27/factions/catalog")
     def v27_faction_catalog():
