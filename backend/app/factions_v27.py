@@ -349,7 +349,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       reviewer=task_actor(account,db)
       if not reviewer or reviewer["faction_id"]=="gang": raise HTTPException(403,"مراجعة مهام الفصائل الرسمية فقط")
       if not reviewer["on_duty"]: raise HTTPException(403,"يجب أن يكون المراجع على رأس العمل")
-      required_rank=max(1,management_rank.get(reviewer["faction_id"],12)-1)
+      required_rank=max(1,management_rank.get(reviewer["faction_id"],12))
       if reviewer["rank"]<required_rank: raise HTTPException(403,"مراجعة المهام تتطلب رتبة قيادية مخولة")
       row=db.execute(select(faction_tasks).where(faction_tasks.c.id==data.task_id).with_for_update()).mappings().first()
       if not row or row["faction_id"]!=reviewer["faction_id"]: raise HTTPException(404,"المهمة غير موجودة في فصيلك")
@@ -403,7 +403,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       sequence=task_sequence_state(db,account.id,actor["faction_id"],actor["rank"])
       db.commit()
       unit_id=actor["unit_id"]
-      review_rank=max(1,management_rank.get(actor["faction_id"],12)-1) if actor["faction_id"]!="gang" else 99
+      review_rank=max(1,management_rank.get(actor["faction_id"],12)) if actor["faction_id"]!="gang" else 99
       visible_statuses=["open","claimed"] + (["pending_review"] if actor["rank"]>=review_rank else [])
       rows=db.execute(select(faction_tasks).where(faction_tasks.c.faction_id==actor["faction_id"],faction_tasks.c.status.in_(visible_statuses)).order_by(faction_tasks.c.id.asc()).limit(50)).mappings().all()
       active_task=db.execute(select(faction_tasks.c.id).where(faction_tasks.c.faction_id==actor["faction_id"],faction_tasks.c.status.in_(["claimed","pending_review"]),faction_tasks.c.assigned_account_id==account.id).limit(1)).first()
