@@ -5314,6 +5314,11 @@ func _show_faction_command_panel(roster: Dictionary) -> void:
     heading.text = "سجل الأعضاء والترقيات والتعيين في الوحدات"
     heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     column.add_child(heading)
+    var finance_button := Button.new()
+    finance_button.text = "الخزينة والمستودعات • الإدارة المالية"
+    finance_button.custom_minimum_size.y = 46
+    finance_button.pressed.connect(_open_faction_finance_panel)
+    column.add_child(finance_button)
     var roster_box := RichTextLabel.new()
     roster_box.bbcode_enabled = false
     roster_box.fit_content = false
@@ -7809,3 +7814,14 @@ func set_capture_mode(enabled: bool) -> void:
         if is_instance_valid(layer):
             layer.visible = true
     _hidden_for_capture.clear()
+
+
+func _open_faction_finance_panel() -> void:
+    var finance_script := load("res://scripts/ui/faction_finance_panel.gd")
+    if finance_script == null:
+        _set_status("تعذر تحميل لوحة الخزينة والمستودعات.")
+        return
+    var finance_window := Window.new()
+    finance_window.set_script(finance_script)
+    add_child(finance_window)
+    finance_window.popup_centered()
