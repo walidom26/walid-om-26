@@ -2306,6 +2306,9 @@ func issue_v99_faction_stock(item_key: String, quantity: int, reason: String, id
 func fetch_v99_business_contracts() -> Error:
     return _send("v99_business_contract_list", "/v99/factions/business-contracts", HTTPClient.METHOD_GET, {}, true)
 
+func fetch_v99_my_business_contracts() -> Error:
+    return _send("v99_business_contract_mine", "/v99/business-contracts/mine", HTTPClient.METHOD_GET, {}, true)
+
 func offer_v99_business_contract(business_id: int, faction_id: String, amount: int,
         title: String, details: String, idempotency_key: String = "") -> Error:
     var clean_title := title.strip_edges()
