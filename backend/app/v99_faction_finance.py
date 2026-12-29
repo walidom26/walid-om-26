@@ -1,0 +1,354 @@
+"""V99 faction treasury, procurement and stock custody.
+
+All mutations are server-authoritative, scoped to the active game server and
+written to an append-only ledger. No faction receives free starting money.
+"""
+from __future__ import annotations
+
+import time
+from fastapi import Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+from sqlalchemy import (
+    Column, Integer, String, Table, UniqueConstraint, and_, select, update,
+    func,
+)
+
+CORE_FACTIONS = {"police", "army", "republican_guard", "ems"}
+ADMIN_ROLES = {"owner", "administrator", "senior_admin"}
+ITEM_CATALOG = {
+    "medical_kit": {"name_ar": "حقيبة إسعاف", "min_rank": 1, "max_issue": 2},
+    "bandage": {"name_ar": "ضماد طبي", "min_rank": 1, "max_issue": 5},
+    "medicine": {"name_ar": "أدوية", "min_rank": 4, "max_issue": 3},
+    "radio_battery": {"name_ar": "بطارية لاسلكي", "min_rank": 1, "max_issue": 2},
+    "uniform_kit": {"name_ar": "مستلزمات الزي", "min_rank": 1, "max_issue": 1},
+    "vehicle_repair_kit": {"name_ar": "عدة صيانة مركبة", "min_rank": 3, "max_issue": 1},
+    "training_supply": {"name_ar": "مستلزمات تدريب", "min_rank": 1, "max_issue": 3},
+}
+MAX_UNIT_PRICE = 5_000_000
+MAX_REQUEST_QUANTITY = 100
+
+
+class ProcurementIn(BaseModel):
+    item_key: str = Field(min_length=3, max_length=48)
+    quantity: int = Field(ge=1, le=MAX_REQUEST_QUANTITY)
+    unit_price: int = Field(ge=1, le=MAX_UNIT_PRICE)
+    reason: str = Field(min_length=8, max_length=300)
+    idempotency_key: str = Field(min_length=16, max_length=96)
+
+
+class DecisionIn(BaseModel):
+    decision: str = Field(pattern="^(approve|reject)$")
+    reason: str = Field(min_length=8, max_length=300)
+
+
+class IssueIn(BaseModel):
+    item_key: str = Field(min_length=3, max_length=48)
+    quantity: int = Field(ge=1, le=10)
+    reason: str = Field(min_length=5, max_length=200)
+
+
+class FundIn(BaseModel):
+    faction_id: str = Field(pattern="^(police|army|republican_guard|ems)$")
+    amount: int = Field(gt=0, le=100_000_000)
+    reason: str = Field(min_length=12, max_length=300)
+    reference: str = Field(min_length=6, max_length=80)
+
+
+def register_v99_faction_finance(app, ns):
+    Account = ns["Account"]
+    FactionMembership = ns["FactionMembership"]
+    current_account = ns["current_account"]
+    db_dep = ns["db_dep"]
+    write_db_dep = ns.get("serialized_write_db_dep", db_dep)
+    engine = ns["engine"]
+    metadata = Account.metadata
+
+    treasury = Table(
+        "v99_faction_treasury", metadata,
+        Column("id", Integer, primary_key=True),
+        Column("server_id", String(40), nullable=False),
+        Column("faction_id", String(32), nullable=False),
+        Column("balance", Integer, nullable=False, default=0),
+        Column("updated_at", Integer, nullable=False),
+        UniqueConstraint("server_id", "faction_id", name="uq_v99_treasury_server_faction"),
+    )
+    inventory = Table(
+        "v99_faction_inventory", metadata,
+        Column("id", Integer, primary_key=True),
+        Column("server_id", String(40), nullable=False),
+        Column("faction_id", String(32), nullable=False),
+        Column("item_key", String(48), nullable=False),
+        Column("quantity", Integer, nullable=False, default=0),
+        Column("updated_at", Integer, nullable=False),
+        UniqueConstraint("server_id", "faction_id", "item_key", name="uq_v99_stock_item"),
+    )
+    requests = Table(
+        "v99_procurement_requests", metadata,
+        Column("id", Integer, primary_key=True),
+        Column("server_id", String(40), nullable=False),
+        Column("faction_id", String(32), nullable=False),
+        Column("requester_id", Integer, nullable=False),
+        Column("approver_id", Integer, nullable=True),
+        Column("item_key", String(48), nullable=False),
+        Column("quantity", Integer, nullable=False),
+        Column("unit_price", Integer, nullable=False),
+        Column("total_price", Integer, nullable=False),
+        Column("reason", String(300), nullable=False),
+        Column("status", String(16), nullable=False, default="pending"),
+        Column("idempotency_key", String(96), nullable=False),
+        Column("created_at", Integer, nullable=False),
+        Column("decided_at", Integer, nullable=False, default=0),
+        UniqueConstraint("server_id", "faction_id", "requester_id", "idempotency_key", name="uq_v99_procurement_idempotency"),
+    )
+    ledger = Table(
+        "v99_faction_finance_ledger", metadata,
+        Column("id", Integer, primary_key=True),
+        Column("server_id", String(40), nullable=False, index=True),
+        Column("faction_id", String(32), nullable=False, index=True),
+        Column("actor_id", Integer, nullable=False, index=True),
+        Column("event_key", String(32), nullable=False),
+        Column("amount", Integer, nullable=False, default=0),
+        Column("item_key", String(48), nullable=False, default=""),
+        Column("quantity", Integer, nullable=False, default=0),
+        Column("reference", String(96), nullable=False, unique=True),
+        Column("reason", String(300), nullable=False),
+        Column("created_at", Integer, nullable=False),
+    )
+    metadata.create_all(engine, tables=[treasury, inventory, requests, ledger])
+
+    def member_context(account, db, *, duty=False, minimum_rank=0):
+        member = db.scalar(select(FactionMembership).where(
+            FactionMembership.account_id == account.id
+        ).with_for_update())
+        if not member or member.faction_id not in CORE_FACTIONS:
+            raise HTTPException(403, "عضوية أحد الفصائل الأربعة مطلوبة")
+        if member.rank - 1 < minimum_rank:
+            raise HTTPException(403, "رتبتك لا تسمح بهذه العملية")
+        if duty and not member.on_duty:
+            raise HTTPException(403, "يجب تسجيل الحضور قبل تنفيذ العملية")
+        return member
+
+    def get_treasury(db, account, faction_id):
+        row = db.execute(select(treasury).where(
+            treasury.c.server_id == account.server_id,
+            treasury.c.faction_id == faction_id,
+        ).with_for_update()).mappings().first()
+        if row:
+            return row
+        now = int(time.time())
+        db.execute(treasury.insert().values(
+            server_id=account.server_id, faction_id=faction_id,
+            balance=0, updated_at=now,
+        ))
+        return db.execute(select(treasury).where(
+            treasury.c.server_id == account.server_id,
+            treasury.c.faction_id == faction_id,
+        ).with_for_update()).mappings().one()
+
+    def add_ledger(db, account, faction_id, event_key, amount, item_key, quantity, reference, reason):
+        db.execute(ledger.insert().values(
+            server_id=account.server_id, faction_id=faction_id,
+            actor_id=account.id, event_key=event_key, amount=amount,
+            item_key=item_key or "", quantity=quantity,
+            reference=reference, reason=reason.strip()[:300], created_at=int(time.time()),
+        ))
+
+    @app.get("/v99/factions/finance/overview")
+    def v99_finance_overview(account=Depends(current_account), db=Depends(db_dep)):
+        member = member_context(account, db)
+        balance = get_treasury(db, account, member.faction_id)["balance"]
+        stock = db.execute(select(inventory).where(
+            inventory.c.server_id == account.server_id,
+            inventory.c.faction_id == member.faction_id,
+            inventory.c.quantity > 0,
+        ).order_by(inventory.c.item_key.asc())).mappings().all()
+        pending = db.execute(select(func.count()).select_from(requests).where(
+            requests.c.server_id == account.server_id,
+            requests.c.faction_id == member.faction_id,
+            requests.c.status == "pending",
+        )).scalar_one()
+        return {
+            "version": "V99", "faction_id": member.faction_id,
+            "balance": int(balance), "pending_requests": int(pending),
+            "inventory": [{
+                "item_key": row["item_key"],
+                "name_ar": ITEM_CATALOG.get(row["item_key"], {}).get("name_ar", row["item_key"]),
+                "quantity": int(row["quantity"]),
+            } for row in stock],
+            "catalog": [{"key": key, **value} for key, value in ITEM_CATALOG.items()],
+        }
+
+    @app.get("/v99/factions/finance/ledger")
+    def v99_finance_ledger(
+        limit: int = Query(default=30, ge=1, le=100),
+        before_id: int = Query(default=0, ge=0),
+        account=Depends(current_account), db=Depends(db_dep),
+    ):
+        member = member_context(account, db)
+        query = select(ledger).where(
+            ledger.c.server_id == account.server_id,
+            ledger.c.faction_id == member.faction_id,
+        )
+        if before_id:
+            query = query.where(ledger.c.id < before_id)
+        rows = db.execute(query.order_by(ledger.c.id.desc()).limit(limit)).mappings().all()
+        return {"entries": [dict(row) for row in rows]}
+
+    @app.get("/v99/factions/procurement")
+    def v99_procurement_list(account=Depends(current_account), db=Depends(db_dep)):
+        member = member_context(account, db, minimum_rank=7)
+        rows = db.execute(select(requests).where(
+            requests.c.server_id == account.server_id,
+            requests.c.faction_id == member.faction_id,
+        ).order_by(requests.c.id.desc()).limit(50)).mappings().all()
+        return {"requests": [dict(row) for row in rows]}
+
+    @app.post("/v99/factions/procurement")
+    def v99_procurement_create(data: ProcurementIn, account=Depends(current_account), db=Depends(write_db_dep)):
+        member = member_context(account, db, duty=True, minimum_rank=2)
+        if data.item_key not in ITEM_CATALOG:
+            raise HTTPException(400, "عنصر غير موجود في كتالوج المستودع")
+        total = data.quantity * data.unit_price
+        if total > 100_000_000:
+            raise HTTPException(400, "قيمة الطلب تتجاوز الحد المسموح")
+        existing = db.execute(select(requests).where(
+            requests.c.server_id == account.server_id,
+            requests.c.faction_id == member.faction_id,
+            requests.c.requester_id == account.id,
+            requests.c.idempotency_key == data.idempotency_key,
+        )).mappings().first()
+        if existing:
+            return {"success": True, "request": dict(existing), "replayed": True}
+        row = {
+            "server_id": account.server_id, "faction_id": member.faction_id,
+            "requester_id": account.id, "approver_id": None,
+            "item_key": data.item_key, "quantity": data.quantity,
+            "unit_price": data.unit_price, "total_price": total,
+            "reason": data.reason.strip(), "status": "pending",
+            "idempotency_key": data.idempotency_key,
+            "created_at": int(time.time()), "decided_at": 0,
+        }
+        result = db.execute(requests.insert().values(**row))
+        db.commit()
+        row["id"] = result.inserted_primary_key[0]
+        return {"success": True, "request": row, "replayed": False}
+
+    @app.post("/v99/factions/procurement/{request_id}/decision")
+    def v99_procurement_decide(request_id: int, data: DecisionIn, account=Depends(current_account), db=Depends(write_db_dep)):
+        member = member_context(account, db, duty=True, minimum_rank=9)
+        row = db.execute(select(requests).where(
+            requests.c.id == request_id,
+            requests.c.server_id == account.server_id,
+            requests.c.faction_id == member.faction_id,
+        ).with_for_update()).mappings().first()
+        if not row:
+            raise HTTPException(404, "طلب الشراء غير موجود")
+        if row["requester_id"] == account.id:
+            raise HTTPException(403, "لا يمكن اعتماد طلب الشراء الذي أنشأته")
+        if row["status"] != "pending":
+            raise HTTPException(409, "تمت معالجة هذا الطلب مسبقاً")
+        now = int(time.time())
+        if data.decision == "reject":
+            db.execute(update(requests).where(
+                requests.c.id == request_id, requests.c.status == "pending"
+            ).values(status="rejected", approver_id=account.id, decided_at=now))
+            add_ledger(db, account, member.faction_id, "procurement_rejected", 0,
+                       row["item_key"], row["quantity"], f"procurement:{request_id}:reject", data.reason)
+            db.commit()
+            return {"success": True, "status": "rejected"}
+        account_row = db.get(Account, row["requester_id"])
+        if not account_row or account_row.server_id != account.server_id:
+            raise HTTPException(404, "صاحب الطلب غير موجود في هذا الخادم")
+        wallet = get_treasury(db, account, member.faction_id)
+        if int(wallet["balance"]) < int(row["total_price"]):
+            raise HTTPException(409, "ميزانية الفصيل لا تكفي لهذا الطلب")
+        db.execute(update(treasury).where(
+            treasury.c.server_id == account.server_id,
+            treasury.c.faction_id == member.faction_id,
+            treasury.c.balance >= row["total_price"],
+        ).values(balance=treasury.c.balance - row["total_price"], updated_at=now))
+        changed = db.execute(update(requests).where(
+            requests.c.id == request_id, requests.c.status == "pending"
+        ).values(status="approved", approver_id=account.id, decided_at=now))
+        if changed.rowcount != 1:
+            db.rollback()
+            raise HTTPException(409, "تمت معالجة الطلب من مسؤول آخر")
+        stock = db.execute(select(inventory).where(
+            inventory.c.server_id == account.server_id,
+            inventory.c.faction_id == member.faction_id,
+            inventory.c.item_key == row["item_key"],
+        ).with_for_update()).mappings().first()
+        if stock:
+            db.execute(update(inventory).where(inventory.c.id == stock["id"]).values(
+                quantity=inventory.c.quantity + row["quantity"], updated_at=now
+            ))
+        else:
+            db.execute(inventory.insert().values(
+                server_id=account.server_id, faction_id=member.faction_id,
+                item_key=row["item_key"], quantity=row["quantity"], updated_at=now,
+            ))
+        add_ledger(db, account, member.faction_id, "procurement_approved",
+                   -int(row["total_price"]), row["item_key"], int(row["quantity"]),
+                   f"procurement:{request_id}:approve", data.reason)
+        db.commit()
+        return {"success": True, "status": "approved", "spent": int(row["total_price"])}
+
+    @app.post("/v99/factions/stock/issue")
+    def v99_stock_issue(data: IssueIn, account=Depends(current_account), db=Depends(write_db_dep)):
+        member = member_context(account, db, duty=True)
+        item = ITEM_CATALOG.get(data.item_key)
+        if not item:
+            raise HTTPException(404, "عنصر غير موجود")
+        public_rank = int(member.rank) - 1
+        if public_rank < int(item["min_rank"]):
+            raise HTTPException(403, "رتبتك لا تسمح باستلام هذا العنصر")
+        if data.quantity > int(item["max_issue"]):
+            raise HTTPException(400, "الكمية تتجاوز الحد المسموح لكل عملية")
+        stock = db.execute(select(inventory).where(
+            inventory.c.server_id == account.server_id,
+            inventory.c.faction_id == member.faction_id,
+            inventory.c.item_key == data.item_key,
+        ).with_for_update()).mappings().first()
+        if not stock or int(stock["quantity"]) < data.quantity:
+            raise HTTPException(409, "المخزون غير كافٍ")
+        now = int(time.time())
+        changed = db.execute(update(inventory).where(
+            inventory.c.id == stock["id"], inventory.c.quantity >= data.quantity
+        ).values(quantity=inventory.c.quantity - data.quantity, updated_at=now))
+        if changed.rowcount != 1:
+            db.rollback()
+            raise HTTPException(409, "تم سحب الكمية من عضو آخر")
+        reference = f"issue:{account.server_id}:{account.id}:{int(time.time())}:{data.item_key}"
+        add_ledger(db, account, member.faction_id, "stock_issued", 0, data.item_key,
+                   -data.quantity, reference, data.reason)
+        db.commit()
+        return {"success": True, "item_key": data.item_key, "issued": data.quantity,
+                "remaining": int(stock["quantity"]) - data.quantity}
+
+    @app.post("/v99/admin/factions/treasury/fund")
+    def v99_treasury_fund(data: FundIn, account=Depends(current_account), db=Depends(write_db_dep)):
+        if account.role not in ADMIN_ROLES:
+            raise HTTPException(403, "تمويل خزائن الفصائل متاح للإدارة العليا فقط")
+        reference = f"admin-fund:{account.server_id}:{data.reference.strip()}"
+        duplicate = db.execute(select(ledger.c.id).where(ledger.c.reference == reference)).first()
+        if duplicate:
+            raise HTTPException(409, "مرجع التمويل مستخدم مسبقاً")
+        now = int(time.time())
+        row = db.execute(select(treasury).where(
+            treasury.c.server_id == account.server_id,
+            treasury.c.faction_id == data.faction_id,
+        ).with_for_update()).mappings().first()
+        if row:
+            db.execute(update(treasury).where(treasury.c.id == row["id"]).values(
+                balance=treasury.c.balance + data.amount, updated_at=now
+            ))
+        else:
+            db.execute(treasury.insert().values(
+                server_id=account.server_id, faction_id=data.faction_id,
+                balance=data.amount, updated_at=now,
+            ))
+        add_ledger(db, account, data.faction_id, "budget_funded", data.amount,
+                   "", 0, reference, data.reason)
+        db.commit()
+        return {"success": True, "faction_id": data.faction_id, "credited": data.amount}
+
