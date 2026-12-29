@@ -5578,9 +5578,10 @@ func _show_police_task_board(payload: Dictionary) -> void:
             review_button.text = "مراجعة تقرير المهمة • " + task_title
             review_button.custom_minimum_size.y = 44
             var review_task_id := task_id
+            var captured_review_report := str(task.get("review_report", ""))
             review_button.pressed.connect(func():
                 window.queue_free()
-                _show_task_review_form(review_task_id, str(task.get("review_report", "")))
+                _show_task_review_form(review_task_id, captured_review_report)
             )
             list.add_child(review_button)
     window.popup_centered()
