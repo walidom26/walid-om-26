@@ -28,12 +28,18 @@ claim=client.post('/v27/factions/tasks/claim',headers=h,json={'task_id':patrol['
 assert claim.status_code==200,claim.text
 second=client.post('/v27/factions/tasks/claim',headers=h,json={'task_id':patrol['id']})
 assert second.status_code==409,second.text
+claimed_board=client.get('/v27/factions/tasks',headers=h)
+claimed_patrol=next(t for t in claimed_board.json()['tasks'] if t['id']==patrol['id'])
+assert claimed_patrol['evidence_required'] is True and claimed_patrol['evidence_verified'] is False
 missing_evidence=client.post('/v27/factions/tasks/complete',headers=h,json={'task_id':patrol['id'],'report':'تقرير بلا أي حدث موثق.'})
 assert missing_evidence.status_code==409 and missing_evidence.json()['detail']['code']=='faction_task_evidence_missing',missing_evidence.text
 with SessionLocal() as db:
  member=db.scalar(select(Account).where(Account.email=='task@test.invalid'))
  db.add(FactionActionLog(account_id=member.id,faction_id='police',action_key='police.report',details='بلاغ ميداني موثق بعد حجز المهمة'))
  db.commit()
+verified_board=client.get('/v27/factions/tasks',headers=h)
+verified_patrol=next(t for t in verified_board.json()['tasks'] if t['id']==patrol['id'])
+assert verified_patrol['evidence_verified'] is True
 complete=client.post('/v27/factions/tasks/complete',headers=h,json={'task_id':patrol['id'],'report':'تمت الدورية وتم تسجيل الملاحظات.'})
 assert complete.status_code==200,complete.text
 assert complete.json()['status']=='pending_review' and complete.json()['service_points_awarded']==0
