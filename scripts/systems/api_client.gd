@@ -2288,5 +2288,7 @@ func decide_v99_procurement(request_id: int, decision: String, reason: String) -
 func issue_v99_faction_stock(item_key: String, quantity: int, reason: String) -> Error:
     if item_key.strip_edges().length() < 3 or quantity < 1 or quantity > 10 or reason.strip_edges().length() < 5:
         return ERR_INVALID_PARAMETER
+    var crypto := Crypto.new()
+    var idempotency_key := crypto.generate_random_bytes(24).hex_encode()
     return _send("v99_stock_issue", "/v99/factions/stock/issue", HTTPClient.METHOD_POST,
-        {"item_key":item_key.strip_edges(),"quantity":quantity,"reason":reason.strip_edges()}, true)
+        {"item_key":item_key.strip_edges(),"quantity":quantity,"reason":reason.strip_edges(),"idempotency_key":idempotency_key}, true)
