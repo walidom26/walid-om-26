@@ -4790,7 +4790,8 @@ def faction_vehicle_garage(account:Account=Depends(current_account),db:Session=D
     return {"faction_id":member.faction_id,"vehicles":[{"id":m,**VEHICLE_CATALOG[m]} for m in models]}
 
 @app.post("/factions/garage/dispatch")
-def dispatch_faction_vehicle(data:FactionVehicleDispatchIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+def dispatch_faction_vehicle(data:FactionVehicleDispatchIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
+    db.scalar(select(Account).where(Account.id==account.id).with_for_update())
     member=db.get(FactionMembership,account.id)
     if not member or not member.on_duty: raise HTTPException(403,"Approved on-duty faction membership required")
     allowed=FACTION_FLEET.get(member.faction_id,[])
@@ -4822,11 +4823,19 @@ def dispatch_faction_vehicle(data:FactionVehicleDispatchIn,account:Account=Depen
     return {"success":True,"lease_id":lease.id,"model_id":lease.model_id,"lease_token":lease.lease_token,"expires_at":lease.expires_at}
 
 @app.post("/factions/garage/return")
-def return_faction_vehicle(data:LeaseTokenIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
-    lease=db.scalar(select(FactionVehicleLease).where(FactionVehicleLease.lease_token==data.lease_token,FactionVehicleLease.account_id==account.id,FactionVehicleLease.active==True).with_for_update())
-    if not lease: raise HTTPException(404,"Active faction fleet lease not found")
-    lease.active=False; db.add(FactionActionLog(account_id=account.id,faction_id=lease.faction_id,action_key="vehicle.return",details=lease.model_id)); db.commit()
-    return {"success":True,"returned":lease.model_id}
+def return_faction_vehicle(data:LeaseTokenIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
+    db.scalar(select(Account).where(Account.id==account.id).with_for_update())
+    lease=db.scalar(select(FactionVehicleLease).where(
+        FactionVehicleLease.lease_token==data.lease_token,
+        FactionVehicleLease.account_id==account.id,
+    ).with_for_update())
+    if not lease: raise HTTPException(404,"Faction fleet lease not found")
+    if not lease.active:
+        return {"success":True,"replayed":True,"returned":lease.model_id}
+    lease.active=False
+    db.add(FactionActionLog(account_id=account.id,faction_id=lease.faction_id,action_key="vehicle.return",details=lease.model_id))
+    db.commit()
+    return {"success":True,"replayed":False,"returned":lease.model_id}
 
 @app.post("/inventory/use")
 def use_inventory_item(data:UseItemIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
