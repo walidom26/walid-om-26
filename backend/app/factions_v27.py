@@ -353,6 +353,9 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       row=db.execute(select(faction_tasks).where(faction_tasks.c.id==data.task_id).with_for_update()).mappings().first()
       if not row or row["faction_id"]!=reviewer["faction_id"]: raise HTTPException(404,"المهمة غير موجودة في فصيلك")
       if row["status"]!="pending_review" or not row["assigned_account_id"]: raise HTTPException(409,"لا يوجد تقرير ينتظر المراجعة")
+      if row["assigned_account_id"]==account.id: raise HTTPException(403,"لا يمكنك مراجعة تقرير المهمة الذي أرسلته بنفسك")
+      submitter=get_member(type("TaskReviewAccount",(),{"id":row["assigned_account_id"]})(),db)
+      if not submitter or submitter.faction_id!=reviewer["faction_id"]: raise HTTPException(409,"لم تعد عضوية صاحب التقرير صالحة لهذا الفصيل")
       submitted=db.scalar(select(V23FactionRecord).where(
         V23FactionRecord.faction_id==reviewer["faction_id"],
         V23FactionRecord.actor_account_id==row["assigned_account_id"],
@@ -366,10 +369,12 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
         updated=db.execute(update(faction_tasks).where(faction_tasks.c.id==data.task_id,faction_tasks.c.status=="pending_review").values(status="completed",assigned_account_id=row["assigned_account_id"],completed_at=now))
         if updated.rowcount!=1: raise HTTPException(409,"سبق أن عولج تقرير المهمة")
         submitted.status="approved"
+        try: completed_rank=int(submitted.details.split(";rank=",1)[1].split(";",1)[0])
+        except (IndexError,ValueError): raise HTTPException(409,"سجل المهمة لا يحتوي على رتبة إتمام موثقة")
         awarded_points=award_task_points(db,service_point_balances,service_point_ledger,
           row["assigned_account_id"],reviewer["faction_id"],data.task_id,
           TASK_POINT_REWARDS.get((reviewer["faction_id"],row["title"]),0),
-          "V103:"+row["title"],rank_number=max(0,min(13,int(row["min_rank"])-1)))
+          "V103:"+row["title"],rank_number=max(0,min(13,completed_rank-1)))
         if awarded_points and reviewer["faction_id"]=="police":
           legacy_balance_model=globals().get("V23PolicePointBalance")
           legacy_ledger_model=globals().get("V23PolicePointLedger")
@@ -449,7 +454,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       now=int(time.time())
       completed=db.execute(update(faction_tasks).where(faction_tasks.c.id==data.task_id,faction_tasks.c.status=="claimed",faction_tasks.c.assigned_account_id==account.id).values(status="pending_review",completed_at=now))
       if completed.rowcount!=1: raise HTTPException(409,"تعذر إرسال المهمة للمراجعة؛ تغيّرت حالتها أو أُغلقت بالفعل")
-      db.add(V23FactionRecord(faction_id=actor["faction_id"],actor_account_id=account.id,target_account_id=None,action_key="task.complete",details=f"task={data.task_id};report={data.report}",status="pending_review"))
+      db.add(V23FactionRecord(faction_id=actor["faction_id"],actor_account_id=account.id,target_account_id=None,action_key="task.complete",details=f"task={data.task_id};rank={actor['rank']};report={data.report}",status="pending_review"))
       sequence_after=task_sequence_state(db,account.id,actor["faction_id"],actor["rank"])
       db.commit(); return {"success":True,"task_id":data.task_id,"status":"pending_review","completed_at":now,"report_recorded":True,
         "service_points_awarded":0,"faction_points_awarded":0,"review_required":True,
