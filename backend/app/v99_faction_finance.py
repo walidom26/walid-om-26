@@ -314,6 +314,70 @@ def register_v99_faction_finance(app, ns):
         return {"success": True, "replayed": False, "action": data.action,
                 "charged": amount, "balance": remaining, "lease_id": lease.id}
 
+    @app.get("/v99/factions/fleet/history")
+    def v99_faction_fleet_history(
+        limit: int = Query(default=50, ge=1, le=100),
+        account=Depends(current_account), db=Depends(db_dep),
+    ):
+        member = member_context(account, db)
+        FactionActionLog = ns["FactionActionLog"]
+        Profile = ns["Profile"]
+        since = datetime.fromtimestamp(time.time() - 30 * 86400, timezone.utc)
+        # Rank 9+ can review the whole faction fleet; other members see only their own activity.
+        action_query = select(
+            FactionActionLog.id, FactionActionLog.account_id,
+            Profile.display_name, FactionActionLog.action_key,
+            FactionActionLog.details, FactionActionLog.created_at,
+        ).join(Account, Account.id == FactionActionLog.account_id).join(
+            Profile, Profile.account_id == FactionActionLog.account_id
+        ).where(
+            FactionActionLog.faction_id == member.faction_id,
+            Account.server_id == account.server_id,
+            FactionActionLog.action_key.in_(("vehicle.dispatch", "vehicle.return")),
+            FactionActionLog.created_at >= since,
+        )
+        if int(member.rank) - 1 < 9:
+            action_query = action_query.where(FactionActionLog.account_id == account.id)
+        action_rows = db.execute(
+            action_query.order_by(FactionActionLog.created_at.desc()).limit(limit)
+        ).all()
+        expense_query = select(
+            ledger.c.id, ledger.c.actor_id, ledger.c.event_key,
+            ledger.c.item_key, ledger.c.amount, ledger.c.reason, ledger.c.created_at,
+        ).where(
+            ledger.c.server_id == account.server_id,
+            ledger.c.faction_id == member.faction_id,
+            ledger.c.event_key.in_(("fleet_refuel", "fleet_repair")),
+            ledger.c.created_at >= int(since.timestamp()),
+        )
+        if int(member.rank) - 1 < 9:
+            expense_query = expense_query.where(ledger.c.actor_id == account.id)
+        expense_rows = db.execute(expense_query.order_by(ledger.c.created_at.desc()).limit(limit)).all()
+        events = []
+        for row in action_rows:
+            events.append({
+                "id": f"action:{row.id}", "account_id": int(row.account_id),
+                "driver": row.display_name, "event": row.action_key,
+                "vehicle": row.details, "amount": 0,
+                "created_at": row.created_at.isoformat() if row.created_at else "",
+            })
+        for row in expense_rows:
+            events.append({
+                "id": f"expense:{row.id}", "account_id": int(row.actor_id),
+                "driver": "", "event": row.event_key,
+                "vehicle": row.item_key, "amount": abs(int(row.amount)),
+                "reason": row.reason,
+                "created_at": datetime.fromtimestamp(int(row.created_at), timezone.utc).isoformat(),
+            })
+        events.sort(key=lambda item: item["created_at"], reverse=True)
+        events = events[:limit]
+        return {
+            "version": "V99", "faction_id": member.faction_id,
+            "scope": "faction" if int(member.rank) - 1 >= 9 else "personal",
+            "period_days": 30, "events": events,
+            "event_count": len(events),
+        }
+
     @app.get("/v99/factions/finance/ledger")
     def v99_finance_ledger(
         limit: int = Query(default=30, ge=1, le=100),
