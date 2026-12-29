@@ -1986,6 +1986,29 @@ func v57_faction_fleet_history(limit: int = 50) -> Error:
     return _send("v57_fleet_history", "/v57/fleet/history?limit=" + str(clampi(limit, 1, 100)), HTTPClient.METHOD_GET, {}, true)
 
 
+# V100 server-authoritative faction vehicle telemetry.
+func v100_faction_fleet_state() -> Error:
+    return _send("v100_fleet_state", "/v100/fleet/state", HTTPClient.METHOD_GET, {}, true)
+
+
+func v100_faction_fleet_telemetry(lease_token: String, position: Vector3, heading: float, speed_mps: float) -> Error:
+    if lease_token.strip_edges().length() < 24 or speed_mps < 0.0 or speed_mps > 100.0:
+        return ERR_INVALID_PARAMETER
+    return _send("v100_fleet_telemetry", "/v100/fleet/telemetry", HTTPClient.METHOD_POST, {
+        "lease_token":lease_token, "x":position.x, "y":position.y, "z":position.z,
+        "heading":heading, "speed":speed_mps
+    }, true)
+
+
+func v100_faction_fleet_collision(lease_token: String, damage: int, impact_speed: float) -> Error:
+    if lease_token.strip_edges().length() < 24 or damage <= 0 or damage > 100 or impact_speed < 8.0 or impact_speed > 100.0:
+        return ERR_INVALID_PARAMETER
+    return _send("v100_fleet_collision", "/v100/fleet/collision", HTTPClient.METHOD_POST, {
+        "lease_token":lease_token, "damage":damage, "impact_speed":impact_speed
+    }, true)
+
+
+
 
 # V53 business storefront: stock, customer purchases, and owner sales reports.
 
