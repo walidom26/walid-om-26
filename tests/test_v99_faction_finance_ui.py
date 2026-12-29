@@ -1,7 +1,7 @@
 """V99 Godot client/UI wiring contracts."""
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 API = (ROOT / "scripts/systems/api_client.gd").read_text(encoding="utf-8")
 MAIN = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
 PANEL = (ROOT / "scripts/ui/faction_finance_panel.gd").read_text(encoding="utf-8")
