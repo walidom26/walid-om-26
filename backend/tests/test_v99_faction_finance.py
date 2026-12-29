@@ -5,6 +5,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "backend" / "app" / "v99_faction_finance.py"
 TEXT = SOURCE.read_text(encoding="utf-8")
+MAIN = (ROOT / "backend" / "app" / "main.py").read_text(encoding="utf-8")
 TREE = ast.parse(TEXT)
 
 
@@ -213,3 +214,29 @@ def test_finance_overview_reports_fleet_operating_expenses_without_mutating_trea
     assert '"fleet_service_events_30d": int(fleet_row[1] or 0)' in source
     assert 'ledger.c.event_key.in_(("fleet_refuel", "fleet_repair"))' in source
     assert "db.commit()" not in source
+
+
+def test_fleet_expense_retry_is_safe_after_vehicle_return_or_lease_expiry():
+    start = TEXT.index("def v99_faction_fleet_expense(")
+    end = TEXT.index('\n    @app.get("/v99/factions/finance/ledger")', start)
+    source = TEXT[start:end]
+    assert "FactionVehicleLease.account_id == account.id" in source
+    assert "FactionVehicleLease.faction_id == member.faction_id" in source
+    assert "if previous:" in source
+    assert source.index("if previous:") < source.index("if not lease.active or int(lease.expires_at) <= now:")
+    assert '"replayed": True' in source
+
+
+def test_faction_vehicle_dispatch_and_return_use_serialized_account_lock():
+    dispatch_start = MAIN.index("def dispatch_faction_vehicle(")
+    dispatch_end = MAIN.index('\n@app.post("/factions/garage/return")', dispatch_start)
+    dispatch = MAIN[dispatch_start:dispatch_end]
+    assert "Depends(serialized_write_db_dep)" in dispatch
+    assert "select(Account).where(Account.id==account.id).with_for_update()" in dispatch
+    return_start = MAIN.index("def return_faction_vehicle(")
+    return_end = MAIN.index('\n@app.post("/inventory/use")', return_start)
+    returned = MAIN[return_start:return_end]
+    assert "Depends(serialized_write_db_dep)" in returned
+    assert "FactionVehicleLease.account_id==account.id" in returned
+    assert '"replayed":True' in returned
+    assert "vehicle.return" in returned
