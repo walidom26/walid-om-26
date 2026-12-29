@@ -17,6 +17,7 @@ with SessionLocal() as db:
  db.commit()
 board=client.get('/v27/factions/tasks',headers=h)
 assert board.status_code==200,board.text
+assert board.json()['task_path_version']=='V104'
 patrol=next(t for t in board.json()['tasks'] if 'دورية' in t['title'])
 assert patrol['available'] is True,board.json()
 # An old action log from before the claim must not satisfy a newly claimed task.
