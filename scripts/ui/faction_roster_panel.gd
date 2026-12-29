@@ -413,7 +413,9 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
             if next_rank != null:
                 progress_text += " • متبقي %s XP" % str(xp_remaining)
                 progress_text += "\nمهام هذه الرتبة: %d / %d • أنواع المهام: %d / %d" % [tasks_done, tasks_required, task_types_done, task_types_required]
-                if bool(payload.get("promotion_eligible", false)):
+                if bool(payload.get("succession_required", false)):
+                    progress_text += "\nالرتبة 13 تتطلب تعييناً قيادياً منفصلاً."
+                elif bool(payload.get("promotion_eligible", false)):
                     progress_text += "\nاكتملت الشروط — بانتظار قرار القيادة."
                 else:
                     progress_text += "\nأكمل XP والمهام المطلوبة لفتح أهلية الترقية."
