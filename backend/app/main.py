@@ -6768,6 +6768,10 @@ register_v56(app, Base, engine, current_account, db_dep, FactionMembership, Fact
 from app.v57_faction_fleet import register_v57_fleet
 register_v57_fleet(app, Base, engine, current_account, db_dep, FactionMembership, FactionVehicleLease, FactionActionLog)
 
+# V100: server-authoritative movement, fuel and collision telemetry for faction fleet leases.
+from app.v100_faction_fleet_telemetry import register_v100_fleet_telemetry
+register_v100_fleet_telemetry(app, Base, engine, current_account, db_dep, FactionMembership, FactionVehicleLease, FactionActionLog, VEHICLE_CATALOG)
+
 # V73: six luxury gang headquarters, 36 private rooms and server-authoritative gang progression.
 from app.v73_gang_headquarters import register_v73_gang_hq
 register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTransaction)
