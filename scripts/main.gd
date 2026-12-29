@@ -5530,7 +5530,7 @@ func _show_police_task_board(payload: Dictionary) -> void:
     var sequence: Dictionary = sequence_value if sequence_value is Dictionary else {}
     if bool(sequence.get("ordered", false)):
         var next_task := str(sequence.get("next_task", "اكتمل مسار هذه الرتبة"))
-        header.text = "مسار الرتبة: %d/%d مهمة مكتملة\nالمهمة التالية: %s\nلا تُفتح المهمة التالية قبل إتمام الحالية. النقاط تُحتسب حسب نوع المهمة." % [int(sequence.get("completed", 0)), int(sequence.get("total", 0)), next_task]
+        header.text = "مسار الرتبة: %d/%d مهمة مكتملة\nالمهمة التالية: %s\nلا تُفتح المهمة التالية قبل اعتماد القيادة. النقاط تُحتسب حسب نوع المهمة بعد المراجعة." % [int(sequence.get("completed", 0)), int(sequence.get("total", 0)), next_task]
     else:
         header.text = "احجز مهمة مفتوحة، ثم أرسل تقرير RP لإتمام المهمة المسندة. التحقق والنقاط على الخادم."
     header.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -6819,7 +6819,7 @@ func _show_task_review_form(task_id: int, submitted_report: String) -> void:
     window.popup_centered()
 
 func _show_task_report_form(task_id: int) -> void:
-    var ui := _police_window("تقرير إتمام مهمة الشرطة", Vector2i(500, 380))
+    var ui := _police_window("تقرير إتمام مهمة الفصيل", Vector2i(500, 380))
     var window: Window = ui["window"]
     var column: VBoxContainer = ui["column"]
     var report := TextEdit.new()
