@@ -3125,6 +3125,14 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         "vehicle_upgrade": _online_feedback("تم تثبيت " + str(payload.get("upgrade", "")) + " للمستوى " + str(payload.get("level", 0)) + " بتكلفة WC$ " + str(payload.get("cost", 0)) + ".")
         "vehicle_insurance": _online_feedback("تم تحديث التأمين/المطالبة: " + str(payload))
         "vehicle_lock": _online_feedback("تم تحديث قفل المركبة على الخادم.")
+        "v100_fleet_telemetry":
+            if is_instance_valid(vehicle):
+                vehicle.set("fuel_percent", float(payload.get("fuel_percent", vehicle.get("fuel_percent"))))
+                vehicle.set("health_percent", float(payload.get("health", 1000)) / 10.0)
+                vehicle.set("odometer_m", float(payload.get("odometer_m", vehicle.get("odometer_m"))))
+        "v100_fleet_collision":
+            if is_instance_valid(vehicle):
+                vehicle.set("health_percent", float(payload.get("health", 1000)) / 10.0)
         "faction_vehicle_garage": _show_faction_vehicle_garage(payload)
         "faction_vehicle_dispatch":
             active_faction_lease_token = str(payload.get("lease_token", ""))
