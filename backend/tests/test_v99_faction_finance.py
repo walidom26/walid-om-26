@@ -111,7 +111,7 @@ def test_overview_exposes_server_authoritative_action_permissions():
 def test_write_routes_lock_actor_before_membership_and_idempotency_checks():
     for route in ("v99_procurement_create", "v99_procurement_decide", "v99_stock_issue", "v99_treasury_fund"):
         start = TEXT.index(f"def {route}(")
-        next_route = TEXT.find("\\n    @app.", start + 1)
+        next_route = TEXT.find('\n    @app.', start + 1)
         source = TEXT[start:next_route if next_route >= 0 else len(TEXT)]
         assert "lock_actor(db, account)" in source
     assert "Account.id == account.id).with_for_update()" in TEXT
