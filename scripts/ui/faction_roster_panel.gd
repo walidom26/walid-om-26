@@ -24,7 +24,7 @@ var leave_review_decision := "approve"
 var resignation_intent_id := 0
 var leave_intent_id := 0
 var _self_flow_busy := false
-var points_progress: ProgressBar
+var faction_xp_progress: ProgressBar
 var rank_ladder_column: VBoxContainer
 var service_points_history_column: VBoxContainer
 var status_label: Label
@@ -104,11 +104,11 @@ func _build_ui() -> void:
     column.add_child(self_actions)
     self_leave_status_button.visible = false
     column.add_child(self_leave_status_button)
-    points_progress = ProgressBar.new()
-    points_progress.custom_minimum_size = Vector2(0, 14)
-    points_progress.show_percentage = false
-    points_progress.visible = false
-    column.add_child(points_progress)
+    faction_xp_progress = ProgressBar.new()
+    faction_xp_progress.custom_minimum_size = Vector2(0, 14)
+    faction_xp_progress.show_percentage = false
+    faction_xp_progress.visible = false
+    column.add_child(faction_xp_progress)
     var ladder_title := Label.new()
     ladder_title.text = "سُلّم الرتب"
     column.add_child(ladder_title)
@@ -401,27 +401,36 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
             var rank_no := int(payload.get("rank_number", -1))
             var next_rank: Variant = payload.get("next_rank", null)
             var next_text := "أعلى رتبة" if next_rank == null else "الرتبة التالية: %s" % str(next_rank.get("rank_name", ""))
-            var points := int(payload.get("service_points", 0))
-            var threshold_configured := bool(payload.get("thresholds_configured", false))
-            var point_text := "نقاط الخدمة: %d" % points
-            if threshold_configured and next_rank != null:
-                point_text += " • المتبقي: %d" % int(payload.get("points_remaining", 0))
+            var faction_xp := int(payload.get("faction_xp", 0))
+            var next_xp := int(payload.get("next_rank_required_xp", 0))
+            var xp_remaining := int(payload.get("xp_remaining", 0))
+            var tasks_done := int(payload.get("unique_tasks_completed", 0))
+            var tasks_required := int(payload.get("next_rank_required_tasks", 0))
+            var tasks_remaining := int(payload.get("tasks_remaining", 0))
+            var task_types_done := int(payload.get("unique_task_types_completed", 0))
+            var task_types_required := int(payload.get("required_task_types", 0))
+            var progress_text := "خبرة الفصيل: %s / %s XP" % [str(faction_xp), str(next_xp)]
+            if next_rank != null:
+                progress_text += " • متبقي %s XP" % str(xp_remaining)
+                progress_text += "\nمهام هذه الرتبة: %d / %d • أنواع المهام: %d / %d" % [tasks_done, tasks_required, task_types_done, task_types_required]
                 if bool(payload.get("promotion_eligible", false)):
-                    point_text += "\nمستوفٍ للنقاط — بانتظار قرار القيادة"
-            elif next_rank != null:
-                point_text += "\nحدود النقاط لم تُضبط بعد على الخادم."
-            progression_label.text = "رتبتك: %s ( %d )\n%s\n%s\nالترقية يقررها القائد يدوياً." % [str(payload.get("rank_name", "غير محدد")), rank_no, next_text, point_text]
-            points_progress.visible = threshold_configured and next_rank != null
-            if points_progress.visible:
-                points_progress.max_value = max(1, int(payload.get("next_rank_required_points", 1)))
-                points_progress.value = min(points, points_progress.max_value)
+                    progress_text += "\nاكتملت الشروط — بانتظار قرار القيادة."
+                else:
+                    progress_text += "\nأكمل XP والمهام المطلوبة لفتح أهلية الترقية."
+            else:
+                progress_text = "أعلى رتبة في السلم القيادي."
+            progression_label.text = "رتبتك: %s ( %d )\n%s\n%s\nالترقية يقررها القائد يدوياً." % [str(payload.get("rank_name", "غير محدد")), rank_no, next_text, progress_text]
+            faction_xp_progress.visible = next_rank != null
+            if faction_xp_progress.visible:
+                faction_xp_progress.max_value = max(1, next_xp)
+                faction_xp_progress.value = min(faction_xp, faction_xp_progress.max_value)
             for child in rank_ladder_column.get_children():
                 child.queue_free()
             var rank_rows: Array = payload.get("rank_catalog", []) if payload.get("rank_catalog", []) is Array else []
             for rank_row in rank_rows:
                 var rank_line := Label.new()
                 var marker := "●" if bool(rank_row.get("is_current", false)) else ("◉" if bool(rank_row.get("is_next", false)) else "○")
-                var required := " — %d نقطة" % int(rank_row.get("required_points", 0)) if rank_row.get("required_points", null) != null else ""
+                var required := " — %s XP • %s مهام" % [str(rank_row.get("required_xp", 0)), str(rank_row.get("required_unique_tasks", 0))] if rank_row.get("required_xp", null) != null else ""
                 rank_line.text = "%s  %02d  %s%s" % [marker, int(rank_row.get("rank_number", 0)), str(rank_row.get("rank_name", "")), required]
                 rank_ladder_column.add_child(rank_line)
         else:
