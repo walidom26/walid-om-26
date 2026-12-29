@@ -477,13 +477,24 @@ def register_v99_faction_finance(app, ns):
             raise HTTPException(404, "Business not found")
         if business.owner_account_id != account.id:
             raise HTTPException(403, "Only the business owner can submit a supply offer")
-        if db.execute(select(contracts.c.id).where(
+        previous = db.execute(select(contracts).where(
             contracts.c.server_id == account.server_id,
             contracts.c.faction_id == data.faction_id,
             contracts.c.business_id == data.business_id,
+            contracts.c.business_owner_id == account.id,
             contracts.c.idempotency_key == data.idempotency_key,
-        )).first():
-            raise HTTPException(409, "This contract offer was already submitted")
+        ).with_for_update()).mappings().first()
+        if previous:
+            same_payload = (
+                int(previous["amount"]) == int(data.amount)
+                and str(previous["title"]) == data.title.strip()
+                and str(previous["details"]) == data.details.strip()
+            )
+            if not same_payload:
+                raise HTTPException(409, "مفتاح العرض مستخدم مع بيانات مختلفة")
+            return {"success": True, "contract_id": int(previous["id"]),
+                    "faction_id": previous["faction_id"],
+                    "status": previous["status"], "replayed": True}
         now = int(time.time())
         result = db.execute(contracts.insert().values(
             server_id=account.server_id, faction_id=data.faction_id,
