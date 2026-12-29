@@ -342,8 +342,13 @@ def register_v99_faction_finance(app, ns):
             action_query.order_by(FactionActionLog.created_at.desc()).limit(limit)
         ).all()
         expense_query = select(
-            ledger.c.id, ledger.c.actor_id, ledger.c.event_key,
-            ledger.c.item_key, ledger.c.amount, ledger.c.reason, ledger.c.created_at,
+            ledger.c.id, ledger.c.actor_id, Profile.display_name,
+            ledger.c.event_key, ledger.c.item_key, ledger.c.amount,
+            ledger.c.reason, ledger.c.created_at,
+        ).select_from(
+            ledger.join(Account, Account.id == ledger.c.actor_id).outerjoin(
+                Profile, Profile.account_id == ledger.c.actor_id
+            )
         ).where(
             ledger.c.server_id == account.server_id,
             ledger.c.faction_id == member.faction_id,
@@ -364,7 +369,7 @@ def register_v99_faction_finance(app, ns):
         for row in expense_rows:
             events.append({
                 "id": f"expense:{row.id}", "account_id": int(row.actor_id),
-                "driver": "", "event": row.event_key,
+                "driver": row.display_name or "عضو الفصيل", "event": row.event_key,
                 "vehicle": row.item_key, "amount": abs(int(row.amount)),
                 "reason": row.reason,
                 "created_at": datetime.fromtimestamp(int(row.created_at), timezone.utc).isoformat(),
