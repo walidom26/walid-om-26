@@ -44,6 +44,19 @@ leader_board=client.get('/v27/factions/tasks',headers=rh)
 pending=next(t for t in leader_board.json()['tasks'] if t['id']==patrol['id'])
 assert pending['status']=='pending_review' and pending['review_available'] is True
 assert pending['review_report']=='تمت الدورية وتم تسجيل الملاحظات.' and pending['review_submitted_by'] is not None
+with SessionLocal() as db:
+ leader=db.scalar(select(Account).where(Account.email=='taskleader@test.invalid'))
+ membership=db.get(FactionMembership,leader.id)
+ membership.on_duty=False
+ db.commit()
+off_duty_board=client.get('/v27/factions/tasks',headers=rh)
+off_duty_pending=next(t for t in off_duty_board.json()['tasks'] if t['id']==patrol['id'])
+assert off_duty_pending['review_available'] is False
+assert client.post('/v27/factions/tasks/review',headers=rh,json={'task_id':patrol['id'],'decision':'approve','reason':'المراجع خارج الدوام'}).status_code==403
+with SessionLocal() as db:
+ leader=db.scalar(select(Account).where(Account.email=='taskleader@test.invalid'))
+ db.get(FactionMembership,leader.id).on_duty=True
+ db.commit()
 assert client.post('/v27/factions/tasks/review',headers=h,json={'task_id':patrol['id'],'decision':'approve','reason':'محاولة اعتماد ذاتي'}).status_code==403
 approved=client.post('/v27/factions/tasks/review',headers=rh,json={'task_id':patrol['id'],'decision':'approve','reason':'تمت مراجعة سجل المهمة والتقرير.'})
 assert approved.status_code==200 and approved.json()['points_awarded']==20,approved.text
