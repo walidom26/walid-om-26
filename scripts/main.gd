@@ -5577,6 +5577,13 @@ func _show_police_task_board(payload: Dictionary) -> void:
                 if err != OK: _set_status("تعذر حجز المهمة: " + str(err))
         )
         list.add_child(task_button)
+        if bool(task.get("evidence_required", false)):
+            var evidence_hint := Label.new()
+            var evidence_label := str(task.get("evidence_label", "نفّذ الإجراء المطلوب داخل نظام الفصيل"))
+            evidence_hint.text = ("✓ تم تسجيل الدليل الخادمي: " if bool(task.get("evidence_verified", false)) else "الدليل المطلوب قبل إرسال التقرير: ") + evidence_label
+            evidence_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+            evidence_hint.add_theme_color_override("font_color", Color(0.45, 0.85, 0.65) if bool(task.get("evidence_verified", false)) else Color(0.95, 0.78, 0.42))
+            list.add_child(evidence_hint)
         if task_status == "pending_review" and bool(task.get("review_available", false)):
             var review_button := Button.new()
             review_button.text = "مراجعة تقرير المهمة • " + task_title
