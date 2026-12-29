@@ -19,6 +19,7 @@ var status_label: Label
 var stock_list: VBoxContainer
 var request_list: VBoxContainer
 var ledger_list: VBoxContainer
+var fleet_history_list: VBoxContainer
 var contract_list: VBoxContainer
 var item_select: OptionButton
 var quantity_input: SpinBox
@@ -146,6 +147,7 @@ func _build_ui() -> void:
     tabs.add_child(_button("المشتريات", func(): _show_section("requests")))
     tabs.add_child(_button("عقود التوريد", func(): _show_section("contracts")))
     tabs.add_child(_button("السجل المالي", func(): _show_section("ledger")))
+    tabs.add_child(_button("سجل الأسطول", func(): _show_section("fleet")))
 
     var scroll := ScrollContainer.new()
     scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -222,6 +224,12 @@ func _build_ui() -> void:
     ledger_list.add_theme_constant_override("separation", 5)
     content.add_child(ledger_list)
 
+    content.add_child(HSeparator.new())
+    content.add_child(_section_title("سجل تشغيل الأسطول • آخر 30 يوماً"))
+    fleet_history_list = VBoxContainer.new()
+    fleet_history_list.add_theme_constant_override("separation", 6)
+    content.add_child(fleet_history_list)
+
     status_label = _label("يتم تحميل بيانات الخادم...", MUTED, 12)
     body.add_child(status_label)
 
@@ -244,10 +252,12 @@ func _show_section(section: String) -> void:
             child.visible = section == "ledger"
         elif child == contract_list:
             child.visible = section == "contracts"
+        elif child == fleet_history_list:
+            child.visible = section == "fleet"
         elif child is PanelContainer:
             child.visible = section == "requests"
         elif child is Label:
-            child.visible = (child.text == "المخزون المتاح" and section == "stock") or (child.text == "طلب توريد جديد" and section == "requests") or (child.text == "طلبات الشراء" and section == "requests") or (child.text == "عقود التوريد" and section == "contracts") or (child.text == "آخر الحركات المالية" and section == "ledger")
+            child.visible = (child.text == "المخزون المتاح" and section == "stock") or (child.text == "طلب توريد جديد" and section == "requests") or (child.text == "طلبات الشراء" and section == "requests") or (child.text == "عقود التوريد" and section == "contracts") or (child.text == "آخر الحركات المالية" and section == "ledger") or (child.text == "سجل تشغيل الأسطول • آخر 30 يوماً" and section == "fleet")
         else:
             child.visible = true
 
@@ -261,6 +271,7 @@ func _refresh_all() -> void:
     ApiClient.fetch_v99_faction_finance()
     ApiClient.fetch_v99_procurement_requests()
     ApiClient.fetch_v99_faction_finance_ledger(20)
+    ApiClient.fetch_v99_faction_fleet_history(50)
     ApiClient.fetch_v99_business_contracts()
 
 func _submit_procurement() -> void:
@@ -304,6 +315,8 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
             pending_label.text = str(pending)
         "v99_finance_ledger":
             _render_ledger(payload.get("entries", []))
+        "v99_fleet_history":
+            _render_fleet_history(payload.get("events", []), str(payload.get("scope", "personal")))
         "v99_business_contract_list":
             _render_business_contracts(payload.get("contracts", []), bool(payload.get("can_decide", false)))
         "v99_business_contract_decide", "v99_business_contract_confirm":
@@ -321,8 +334,41 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
             stock_issue_keys.clear()
             status_label.text = "تم الصرف وإضافة %s إلى حقيبتك. جارٍ تحديث المستودع..." % str(payload.get("issued", 0))
             _refresh_all()
-    if operation in ["v99_finance_overview", "v99_procurement_list", "v99_finance_ledger"]:
+    if operation in ["v99_finance_overview", "v99_procurement_list", "v99_finance_ledger", "v99_fleet_history"]:
         status_label.text = "البيانات محدثة من الخادم • لا تُعرض أرصدة محلية تقديرية."
+
+
+func _render_fleet_history(entries: Array, scope: String) -> void:
+    for child in fleet_history_list.get_children():
+        child.queue_free()
+    fleet_history_list.add_child(_label(
+        "نطاق السجل: " + ("كامل الفصيل • صلاحية إشراف" if scope == "faction" else "نشاطك الشخصي"),
+        MUTED, 12
+    ))
+    if entries.is_empty():
+        fleet_history_list.add_child(_label("لا توجد حركات أسطول مسجلة خلال آخر 30 يوماً.", MUTED))
+        return
+    for entry in entries:
+        var card := PanelContainer.new()
+        card.add_theme_stylebox_override("panel", _panel_style(PANEL_ALT))
+        fleet_history_list.add_child(card)
+        var box := VBoxContainer.new()
+        box.add_theme_constant_override("separation", 3)
+        card.add_child(box)
+        var event_key := str(entry.get("event", ""))
+        var event_name := "إخراج مركبة" if event_key == "vehicle.dispatch" else ("إرجاع مركبة" if event_key == "vehicle.return" else ("تعبئة وقود" if event_key == "fleet_refuel" else "صيانة مركبة"))
+        var vehicle_name := str(entry.get("vehicle", "—"))
+        box.add_child(_label("%s • %s" % [event_name, vehicle_name], GOLD, 14))
+        var driver := str(entry.get("driver", ""))
+        var detail := "السائق: %s • رقم الحساب: %s" % [driver if not driver.is_empty() else "عضو الفصيل", str(entry.get("account_id", 0))]
+        var amount := int(entry.get("amount", 0))
+        if amount > 0:
+            detail += " • التكلفة: %s $" % _format_money(amount)
+        box.add_child(_label(detail, WHITE, 12))
+        var reason := str(entry.get("reason", ""))
+        if not reason.is_empty():
+            box.add_child(_label("السبب: " + reason, MUTED, 11))
+        box.add_child(_label(str(entry.get("created_at", "")), MUTED, 10))
 
 func _render_stock(entries: Array) -> void:
     for child in stock_list.get_children():
