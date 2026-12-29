@@ -5513,7 +5513,8 @@ func _show_faction_leave_requests(payload: Dictionary) -> void:
 
 func _show_police_task_board(payload: Dictionary) -> void:
     var window := Window.new()
-    window.title = "مهام " + ("الجيش" if str(payload.get("faction_id", "")) == "army" else "الشرطة") + " المحفوظة على الخادم"
+    var faction_names := {"police":"الشرطة","army":"الجيش","republican_guard":"الحرس الجمهوري","ems":"الإسعاف"}
+    window.title = "مهام " + str(faction_names.get(str(payload.get("faction_id", "")), "الفصيل")) + " المحفوظة على الخادم"
     window.size = Vector2i(480, 520)
     window.unresizable = false
     add_child(window)
@@ -5552,7 +5553,9 @@ func _show_police_task_board(payload: Dictionary) -> void:
         var is_next_step := bool(task.get("sequence_required", false))
         var step_prefix := ("الخطوة %d • " % step_number) if step_number > 0 else ""
         var locked_suffix := " — انتظر دورها" if bool(sequence.get("ordered", false)) and not is_next_step else ""
-        task_button.text = step_prefix + task_title + (" — حجز المهمة" if task_status == "open" else " — إرسال تقرير الإتمام" if task_status == "claimed" else " — مكتملة") + locked_suffix
+        var reward_points := int(task.get("points_reward", 0))
+        var reward_suffix := " • %d نقطة" % reward_points if reward_points > 0 else ""
+        task_button.text = step_prefix + task_title + reward_suffix + (" — حجز المهمة" if task_status == "open" else " — إرسال تقرير الإتمام" if task_status == "claimed" else " — مكتملة") + locked_suffix
         task_button.disabled = not bool(task.get("available", false)) or not task_status in ["open", "claimed"]
         task_button.custom_minimum_size.y = 52
         var captured_task_id := task_id
