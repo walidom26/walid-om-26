@@ -3143,6 +3143,8 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             _online_feedback("تم تسليم " + faction_model_id + " بعهدة الفصيل. اقترب من المركبة واضغط دخول/خروج للقيادة.")
         "v27_faction_vehicle_checkout":
             active_faction_lease_token = str(payload.get("lease_token", ""))
+            active_v100_faction_lease = not active_faction_lease_token.is_empty()
+            vehicle_state_elapsed = 0.0
             var v27_model_id := str(payload.get("model_id", ""))
             if not v27_model_id.is_empty():
                 vehicle.visible = true
