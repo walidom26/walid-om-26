@@ -12,7 +12,7 @@ os.environ["JWT_SECRET"] = "test-only-faction-v42-api-secret-000000000000"
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from app.main import app, SessionLocal, Account, Profile, FactionMembership, FactionActionLog
+from app.main import app, SessionLocal, Account, Profile, FactionMembership, FactionActionLog, FactionPayrollProgress
 
 client = TestClient(app)
 
@@ -43,6 +43,25 @@ def _seed_member(account_id: int, public_rank: int, faction_id: str = "republica
             rank=public_rank + 1,
             on_duty=True,
         ))
+        # Seed exact eligibility only for the two promotion-path fixtures.
+        rank_requirements = {
+            11: (503000, 74),  # public rank 11 -> 12
+            9: (321000, 55),   # public rank 9 -> 10
+        }
+        if public_rank in rank_requirements:
+            required_xp, required_tasks = rank_requirements[public_rank]
+            db.add(FactionPayrollProgress(
+                account_id=account_id, faction_id=faction_id,
+                xp=required_xp, updated_at=1,
+            ))
+            ledger = Account.metadata.tables["v41_faction_service_point_ledger"]
+            db.execute(ledger.insert(), [
+                {"task_id": account_id * 1000 + index + 1,
+                 "account_id": account_id, "faction_id": faction_id,
+                 "points": 10, "source": f"test_unique_task_{index + 1}",
+                 "created_at": index + 1}
+                for index in range(required_tasks)
+            ])
         db.commit()
 
 
@@ -106,6 +125,17 @@ def test_faction_command_v42_api_enforces_hierarchy_reprimands_and_audit():
     ).status_code == 403
 
     # Rank 13 can promote rank 11 to 12, but cannot promote rank 12 to 13.
+    # A commander still cannot bypass XP and unique verified task requirements.
+    blocked = client.post(
+        "/v42/factions/members/promote",
+        headers=_headers(commander),
+        json={"target_account_id": target0_id, "reason": "Must meet progression requirements"},
+    )
+    assert blocked.status_code == 409, blocked.text
+    assert blocked.json()["detail"]["code"] == "faction_promotion_requirements_not_met"
+    assert blocked.json()["detail"]["xp_remaining"] > 0
+    assert blocked.json()["detail"]["tasks_remaining"] > 0
+
     promoted = client.post(
         "/v42/factions/members/promote",
         headers=_headers(commander),
