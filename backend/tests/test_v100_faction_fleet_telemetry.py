@@ -119,3 +119,19 @@ def test_faction_collision_updates_authoritative_health_and_requires_baseline():
     damaged = client.post("/v100/fleet/collision", headers=headers, json=collision)
     assert damaged.status_code == 200, damaged.text
     assert damaged.json()["health"] == 800
+
+    # A fresh lease for the same member/model must not restore a damaged vehicle to factory condition.
+    with SessionLocal() as db:
+        lease = db.scalar(select(FactionVehicleLease).where(FactionVehicleLease.lease_token == token))
+        lease.active = False
+        next_token = "v100-faction-lease-token-312345678901234567"
+        db.add(FactionVehicleLease(
+            account_id=account_id, faction_id="police", model_id="police_sedan",
+            lease_token=next_token, active=True, expires_at=int(time.time()) + 1800
+        ))
+        db.commit()
+    next_baseline = client.post("/v100/fleet/telemetry", headers=headers, json={
+        "lease_token": next_token, "x": 4, "y": 0, "z": 0, "speed": 0
+    })
+    assert next_baseline.status_code == 200, next_baseline.text
+    assert next_baseline.json()["health"] == 800
