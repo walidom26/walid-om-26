@@ -432,7 +432,7 @@ def install(app, ns):
         if passed and member.faction_id in ("police", "army", "republican_guard", "ems"):
             training_points_awarded = award_task_points(
                 db, service_point_balances, service_point_ledger,
-                account.id, member.faction_id, -row.id, 50, "training:" + course_id,
+                account.id, member.faction_id, -(row.id * 100 + max(0, min(13, int(member.rank) - 1)) + 1), 50, "training:" + course_id,
                 rank_number=max(0, min(13, int(member.rank) - 1)),
             )
         db.commit()
