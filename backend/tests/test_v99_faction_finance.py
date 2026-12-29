@@ -1,0 +1,66 @@
+"""V99 faction finance integrity and permission contracts."""
+import ast
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+SOURCE = ROOT / "backend" / "app" / "v99_faction_finance.py"
+TEXT = SOURCE.read_text(encoding="utf-8")
+TREE = ast.parse(TEXT)
+
+
+def function(name):
+    found = [node for node in TREE.body if isinstance(node, ast.FunctionDef) and node.name == name]
+    assert len(found) == 1
+    return found[0]
+
+
+def test_finance_is_server_scoped_and_starts_with_no_free_faction_balance():
+    assert 'Column("server_id", String(40), nullable=False)' in TEXT
+    assert 'balance=0, updated_at=now' in TEXT
+    assert 'UniqueConstraint("server_id", "faction_id"' in TEXT
+    assert 'CORE_FACTIONS = {"police", "army", "republican_guard", "ems"}' in TEXT
+
+
+def test_procurement_requires_duty_and_idempotency_key():
+    assert 'idempotency_key: str = Field(min_length=16, max_length=96)' in TEXT
+    assert 'member_context(account, db, duty=True, minimum_rank=2)' in TEXT
+    assert 'requests.c.idempotency_key == data.idempotency_key' in TEXT
+    assert '"replayed": True' in TEXT
+
+
+def test_purchase_approval_is_separated_from_requester_and_requires_rank_nine():
+    start = TEXT.index("def v99_procurement_decide(")
+    end = TEXT.index('\n    @app.post("/v99/factions/stock/issue")', start)
+    source = TEXT[start:end]
+    assert "duty=True, minimum_rank=9" in source
+    assert 'row["requester_id"] == account.id' in source
+    assert "لا يمكن اعتماد طلب الشراء الذي أنشأته" in source
+    assert "row[\"status\"] != \"pending\"" in source
+    assert "balance >= row[\"total_price\"]" in source
+    assert 'f"procurement:{request_id}:approve"' in source
+
+
+def test_stock_issue_enforces_rank_caps_and_available_quantity():
+    start = TEXT.index("def v99_stock_issue(")
+    end = TEXT.index('\n    @app.post("/v99/admin/factions/treasury/fund")', start)
+    source = TEXT[start:end]
+    assert "duty=True" in source
+    assert 'public_rank = int(member.rank) - 1' in source
+    assert 'data.quantity > int(item["max_issue"])' in source
+    assert "stock[\"quantity\"] < data.quantity" in source
+    assert "stock_issued" in source
+
+
+def test_only_admin_can_fund_and_references_are_unique():
+    start = TEXT.index("def v99_treasury_fund(")
+    source = TEXT[start:]
+    assert "account.role not in ADMIN_ROLES" in source
+    assert "admin-fund:" in source
+    assert "مرجع التمويل مستخدم مسبقاً" in source
+
+
+def test_every_mutating_route_uses_serialized_write_dependency():
+    for route in ("v99_procurement_create", "v99_procurement_decide", "v99_stock_issue", "v99_treasury_fund"):
+        start = TEXT.index(f"def {route}(")
+        source = TEXT[start:TEXT.find("\n    @app.", start + 1) if TEXT.find("\n    @app.", start + 1) >= 0 else len(TEXT)]
+        assert "Depends(write_db_dep)" in source
