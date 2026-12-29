@@ -348,7 +348,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       for r in rows:
         unit_ok=(r["unit_id"] in ("general","gang") or unit_id==r["unit_id"] or unit_id=="general" and r["unit_id"] in ("patrol","driver","ambulance"))
         assigned=bool(r["assigned_account_id"]==account.id)
-        next_in_order=bool(sequence["required_next"] and r["title"]==sequence["required_next"])
+        next_in_order=bool(sequence["sequence_length"]==0 or (sequence["required_next"] and r["title"]==sequence["required_next"]))
         tasks.append({**dict(r),"assigned_to_me":assigned,"sequence_required":next_in_order,
           "sequence_number":sequence["completed"]+1 if next_in_order else None,
           "available":bool(actor["on_duty"] and actor["rank"]>=r["min_rank"] and unit_ok and next_in_order and (r["status"]=="open" or assigned))})
@@ -365,7 +365,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       unit_id=actor["unit_id"]
       unit_ok=row["unit_id"] in ("general","gang") or unit_id==row["unit_id"] or unit_id=="general" and row["unit_id"] in ("patrol","driver","ambulance")
       sequence=task_sequence_state(db,account.id,actor["faction_id"],actor["rank"])
-      if row["title"]!=sequence["required_next"]:
+      if sequence["sequence_length"]>0 and row["title"]!=sequence["required_next"]:
         raise HTTPException(409,detail={"code":"faction_task_out_of_order","message":"هذه ليست المهمة التالية في مسار فصيلك","required_next":sequence["required_next"],"completed":sequence["completed"],"sequence_total":sequence["sequence_length"]})
       active_task=db.execute(select(faction_tasks.c.id).where(faction_tasks.c.faction_id==actor["faction_id"],faction_tasks.c.status=="claimed",faction_tasks.c.assigned_account_id==account.id).limit(1)).first()
       if active_task: raise HTTPException(409,"أكمل مهمتك الحالية أولاً قبل استلام مهمة أخرى")
@@ -383,7 +383,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       if not row or row["faction_id"]!=actor["faction_id"]: raise HTTPException(404,"المهمة غير موجودة في فصيلك")
       if row["status"]!="claimed" or row["assigned_account_id"]!=account.id: raise HTTPException(403,"هذه المهمة ليست مسندة إليك")
       sequence=task_sequence_state(db,account.id,actor["faction_id"],actor["rank"])
-      if row["title"]!=sequence["required_next"]:
+      if sequence["sequence_length"]>0 and row["title"]!=sequence["required_next"]:
         raise HTTPException(409,detail={"code":"faction_task_out_of_order","message":"ترتيب المهام تغيّر؛ أنجز المهمة المطلوبة أولاً","required_next":sequence["required_next"]})
       now=int(time.time())
       completed=db.execute(update(faction_tasks).where(faction_tasks.c.id==data.task_id,faction_tasks.c.status=="claimed",faction_tasks.c.assigned_account_id==account.id).values(status="completed",completed_at=now))
