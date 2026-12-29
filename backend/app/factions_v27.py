@@ -173,8 +173,8 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
     # after the task was claimed. Client text alone is never proof of completion.
     TASK_EVIDENCE_RULES = {
       ("police","دورية ميدانية"): (("police.report","police.checkpoint"), "سجّل بلاغاً ميدانياً أو نفّذ نقطة تفتيش عبر نظام الشرطة"),
-      ("police","تنظيم المرور"): (("police.checkpoint",), "نفّذ إجراء نقطة تفتيش مرورية من نظام الشرطة"),
-      ("police","متابعة بلاغ"): (("police.investigate","police.evidence"), "نفّذ إجراء تحقيق أو توثيق أدلة من نظام الشرطة"),
+      ("police","تنظيم المرور"): (("police.traffic_control",), "نفّذ إيقافاً مرورياً للاعب قريب عبر نظام الشرطة"),
+      ("police","متابعة بلاغ"): (("police.case_followup","police.investigate","police.evidence"), "تابع بلاغ لاعب قريب وسجّل تحديثه عبر نظام الشرطة"),
       ("police","نقطة تفتيش"): (("police.checkpoint",), "سجّل نقطة تفتيش من نظام الشرطة"),
       ("army","حراسة المحيط"): (("army.mission.base_security",), "أكمل عملية تأمين القاعدة من نظام عمليات الجيش"),
       ("army","جولة إمداد"): (("army.mission.logistics",), "سجّل عملية إمداد عسكرية"),
@@ -182,12 +182,31 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       ("army","مرافقة إمداد"): (("army.mission.logistics",), "أكمل عملية قافلة الإمداد"),
       ("republican_guard","حماية منشأة"): (("guard.mission.building_guard",), "سجّل مهمة حماية منشأة من نظام الحرس"),
       ("republican_guard","تأمين المسار"): (("guard.mission.checkpoint",), "سجّل فحص نقطة على مسار الحماية"),
-      ("republican_guard","مهمة بروتوكول"): (("guard.mission.protect_person",), "سجّل واجب حماية شخصية أو بروتوكول"),
+      ("republican_guard","مهمة بروتوكول"): (("guard.mission.checkpoint",), "سجّل نقطة استقبال وتأمين ضمن الواجب البروتوكولي"),
       ("republican_guard","مرافقة موكب"): (("guard.mission.convoy","guard.mission.escort"), "سجّل مهمة مرافقة موكب"),
       ("ems","استجابة طوارئ"): (("ems.patient_intake","ems.treat","ems.revive","ems.transport"), "استقبل بلاغاً طبياً أو نفّذ علاجاً أو إنعاشاً أو نقلاً إسعافياً"),
       ("ems","فرز طبي"): (("ems.patient_intake",), "سجّل استقبال وفرز مريض"),
       ("ems","نقل مريض"): (("ems.transport",), "سجّل تسليم مريض عبر نظام نقل الإسعاف"),
       ("ems","تجهيز طبي"): (("ems.medical_supply_issue",), "استلم حقيبة الإسعاف من مخزن المستشفى"),
+    }
+
+    TASK_EVIDENCE_UI_ACTIONS = {
+      ("police","دورية ميدانية"): ("report",False),
+      ("police","تنظيم المرور"): ("traffic_control",True),
+      ("police","متابعة بلاغ"): ("case_followup",True),
+      ("police","نقطة تفتيش"): ("checkpoint",True),
+      ("army","حراسة المحيط"): ("base_security",False),
+      ("army","جولة إمداد"): ("logistics",False),
+      ("army","تدريب الوحدة"): ("training_exercise",False),
+      ("army","مرافقة إمداد"): ("logistics",False),
+      ("republican_guard","حماية منشأة"): ("building_guard",False),
+      ("republican_guard","تأمين المسار"): ("checkpoint",False),
+      ("republican_guard","مهمة بروتوكول"): ("checkpoint",False),
+      ("republican_guard","مرافقة موكب"): ("convoy",True),
+      ("ems","استجابة طوارئ"): ("patient_intake",True),
+      ("ems","فرز طبي"): ("patient_intake",True),
+      ("ems","نقل مريض"): ("transport",True),
+      ("ems","تجهيز طبي"): ("medical_supply_issue",False),
     }
 
     def task_evidence(db, account_id, faction_id, title, claimed_at):
@@ -469,6 +488,8 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
           "evidence_required":bool(evidence["required"] if isinstance(evidence,dict) else evidence is not None),
           "evidence_verified":bool(evidence["verified"] if isinstance(evidence,dict) else False),
           "evidence_label":evidence_label,
+          "evidence_action":TASK_EVIDENCE_UI_ACTIONS.get((actor["faction_id"],r["title"]),("",False))[0],
+          "evidence_target_required":TASK_EVIDENCE_UI_ACTIONS.get((actor["faction_id"],r["title"]),("",False))[1],
           "review_report":review_report,"review_submitted_by":review_submitted_by,"assigned_to_me":assigned,
           "sequence_required":bool(sequence["sequence_length"]>0 and next_in_order),
           "sequence_number":sequence["completed"]+1 if sequence["sequence_length"]>0 and next_in_order else None,
