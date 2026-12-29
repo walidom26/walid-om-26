@@ -5522,7 +5522,13 @@ func _show_police_task_board(payload: Dictionary) -> void:
     column.add_theme_constant_override("separation", 8)
     window.add_child(column)
     var header := Label.new()
-    header.text = "احجز مهمة مفتوحة، ثم أرسل تقرير RP لإتمام المهمة المسندة. التحقق والنقاط على الخادم."
+    var sequence_value: Variant = payload.get("task_sequence", {})
+    var sequence: Dictionary = sequence_value if sequence_value is Dictionary else {}
+    if bool(sequence.get("ordered", false)):
+        var next_task := str(sequence.get("next_task", "اكتمل مسار هذه الرتبة"))
+        header.text = "مسار الرتبة: %d/%d مهمة مكتملة\\nالمهمة التالية: %s\\nلا تُفتح المهمة التالية قبل إتمام الحالية. النقاط تُحتسب حسب نوع المهمة." % [int(sequence.get("completed", 0)), int(sequence.get("total", 0)), next_task]
+    else:
+        header.text = "احجز مهمة مفتوحة، ثم أرسل تقرير RP لإتمام المهمة المسندة. التحقق والنقاط على الخادم."
     header.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     column.add_child(header)
     var scroll := ScrollContainer.new()
@@ -5542,7 +5548,11 @@ func _show_police_task_board(payload: Dictionary) -> void:
         var task_title := str(task.get("title", "مهمة فصيل"))
         var task_button := Button.new()
         var task_status := str(task.get("status", "open"))
-        task_button.text = task_title + (" — حجز المهمة" if task_status == "open" else " — إرسال تقرير الإتمام" if task_status == "claimed" else " — مكتملة")
+        var step_number := int(task.get("sequence_number", 0))
+        var is_next_step := bool(task.get("sequence_required", false))
+        var step_prefix := ("الخطوة %d • " % step_number) if step_number > 0 else ""
+        var locked_suffix := " — انتظر دورها" if bool(sequence.get("ordered", false)) and not is_next_step else ""
+        task_button.text = step_prefix + task_title + (" — حجز المهمة" if task_status == "open" else " — إرسال تقرير الإتمام" if task_status == "claimed" else " — مكتملة") + locked_suffix
         task_button.disabled = not bool(task.get("available", false)) or not task_status in ["open", "claimed"]
         task_button.custom_minimum_size.y = 52
         var captured_task_id := task_id
