@@ -240,3 +240,18 @@ def test_faction_vehicle_dispatch_and_return_use_serialized_account_lock():
     assert "FactionVehicleLease.account_id==account.id" in returned
     assert '"replayed":True' in returned
     assert "vehicle.return" in returned
+
+
+def test_fleet_history_is_server_scoped_rank_limited_and_read_only():
+    start = TEXT.index("def v99_faction_fleet_history(")
+    end = TEXT.index('\n    @app.get("/v99/factions/finance/ledger")', start)
+    source = TEXT[start:end]
+    assert 'member_context(account, db)' in source
+    assert 'Account.server_id == account.server_id' in source
+    assert 'int(member.rank) - 1 < 9' in source
+    assert 'FactionActionLog.account_id == account.id' in source
+    assert 'ledger.c.actor_id == account.id' in source
+    assert '"scope": "faction" if int(member.rank) - 1 >= 9 else "personal"' in source
+    assert 'db.commit()' not in source
+    assert 'vehicle.dispatch' in source and 'vehicle.return' in source
+    assert 'fleet_refuel' in source and 'fleet_repair' in source
