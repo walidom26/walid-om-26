@@ -114,5 +114,9 @@ def test_main_gameplay_controller_sends_live_faction_vehicle_telemetry_and_colli
     assert "active_v100_faction_lease = not active_faction_lease_token.is_empty()" in main
     assert "ApiClient.v100_faction_fleet_telemetry(" in main
     assert "ApiClient.v100_faction_fleet_collision(" in main
+    assert '"v100_fleet_telemetry":' in main
+    assert '"v100_fleet_collision":' in main
+    assert 'vehicle.set("fuel_percent"' in main
+    assert 'vehicle.set("health_percent"' in main
     assert "vehicle.collision_damage.connect(_on_vehicle_collision_damage)" in main
     assert "vehicle_state_elapsed >= 2.0" in main
