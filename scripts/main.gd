@@ -3140,6 +3140,9 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                 vehicle.global_position = player.global_position + Vector3(3.0, 0.55, 0.0)
                 vehicle.global_rotation.y = player.global_rotation.y
                 vehicle.set("drive_enabled", false)
+                if active_v100_faction_lease:
+                    var baseline_error: Error = ApiClient.v100_faction_fleet_telemetry(active_faction_lease_token, vehicle.global_position, vehicle.rotation.y, 0.0)
+                    if baseline_error != OK: _online_feedback("تعذر إنشاء خط أساس قياس المركبة: " + str(baseline_error))
             _online_feedback("تم تسليم " + faction_model_id + " بعهدة الفصيل. اقترب من المركبة واضغط دخول/خروج للقيادة.")
         "v27_faction_vehicle_checkout":
             active_faction_lease_token = str(payload.get("lease_token", ""))
@@ -3156,6 +3159,9 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                 vehicle.global_position = player.global_position + Vector3(3.0, 0.55, 0.0)
                 vehicle.global_rotation.y = player.global_rotation.y
                 vehicle.set("drive_enabled", false)
+                if active_v100_faction_lease:
+                    var v27_baseline_error: Error = ApiClient.v100_faction_fleet_telemetry(active_faction_lease_token, vehicle.global_position, vehicle.rotation.y, 0.0)
+                    if v27_baseline_error != OK: _online_feedback("تعذر إنشاء خط أساس قياس المركبة: " + str(v27_baseline_error))
             _online_feedback("تم تسليم " + v27_model_id + " بعهدة V27 للفصيل. اقترب منها واضغط دخول/خروج.")
         "faction_vehicle_return":
             active_faction_lease_token = ""
