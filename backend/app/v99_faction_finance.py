@@ -59,6 +59,7 @@ class FundIn(BaseModel):
 def register_v99_faction_finance(app, ns):
     Account = ns["Account"]
     FactionMembership = ns["FactionMembership"]
+    PlayerItem = ns["PlayerItem"]
     current_account = ns["current_account"]
     db_dep = ns["db_dep"]
     write_db_dep = ns.get("serialized_write_db_dep", db_dep)
@@ -358,10 +359,24 @@ def register_v99_faction_finance(app, ns):
         if changed.rowcount != 1:
             db.rollback()
             raise HTTPException(409, "تم سحب الكمية من عضو آخر")
+        # Deliver the issued stock into the player's real inventory in the same transaction.
+        player_item = db.scalar(select(PlayerItem).where(
+            PlayerItem.account_id == account.id,
+            PlayerItem.item_id == data.item_key,
+        ).with_for_update())
+        if player_item:
+            player_item.quantity += data.quantity
+        else:
+            db.add(PlayerItem(
+                account_id=account.id,
+                item_id=data.item_key,
+                quantity=data.quantity,
+            ))
         add_ledger(db, account, member.faction_id, "stock_issued", 0, data.item_key,
                    -data.quantity, reference, data.reason)
         db.commit()
         return {"success": True, "item_key": data.item_key, "issued": data.quantity,
+                "inventory_quantity": int(player_item.quantity) if player_item else data.quantity,
                 "remaining": int(stock["quantity"]) - data.quantity}
 
     @app.post("/v99/admin/factions/treasury/fund")
