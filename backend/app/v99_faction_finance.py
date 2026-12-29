@@ -59,6 +59,7 @@ class FundIn(BaseModel):
 
 class BusinessContractOfferIn(BaseModel):
     business_id: int = Field(gt=0)
+    faction_id: str = Field(pattern="^(police|army|republican_guard|ems)$")
     amount: int = Field(gt=0, le=20_000_000)
     title: str = Field(min_length=5, max_length=100)
     details: str = Field(min_length=12, max_length=500)
@@ -476,20 +477,26 @@ def register_v99_faction_finance(app, ns):
             raise HTTPException(404, "Business not found")
         if business.owner_account_id != account.id:
             raise HTTPException(403, "Only the business owner can submit a supply offer")
-        reference = f"business-contract:{account.server_id}:{data.business_id}:{data.idempotency_key}"
         if db.execute(select(contracts.c.id).where(
             contracts.c.server_id == account.server_id,
+            contracts.c.faction_id == data.faction_id,
             contracts.c.business_id == data.business_id,
             contracts.c.idempotency_key == data.idempotency_key,
         )).first():
             raise HTTPException(409, "This contract offer was already submitted")
-        member = db.scalar(select(FactionMembership).where(
-            FactionMembership.faction_id.in_(CORE_FACTIONS),
-            FactionMembership.account_id == account.id,
+        now = int(time.time())
+        result = db.execute(contracts.insert().values(
+            server_id=account.server_id, faction_id=data.faction_id,
+            business_id=business.id, business_owner_id=account.id,
+            requester_id=account.id, approver_id=None, confirmer_id=None,
+            amount=data.amount, title=data.title.strip(),
+            details=data.details.strip(), reason="", status="pending",
+            idempotency_key=data.idempotency_key, created_at=now, updated_at=now,
         ))
-        # The business owner may offer supplies to a faction they do not belong to;
-        # faction selection is explicit and validated by the request payload.
-        raise HTTPException(400, "Select a target faction in the offer payload")
+        contract_id = result.inserted_primary_key[0]
+        db.commit()
+        return {"success": True, "contract_id": int(contract_id),
+                "faction_id": data.faction_id, "status": "pending"}
 
     @app.get("/v99/factions/business-contracts")
     def v99_business_contract_list(account=Depends(current_account),
