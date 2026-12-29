@@ -433,6 +433,7 @@ def install(app, ns):
             training_points_awarded = award_task_points(
                 db, service_point_balances, service_point_ledger,
                 account.id, member.faction_id, -row.id, 50, "training:" + course_id,
+                rank_number=max(0, min(13, int(member.rank) - 1)),
             )
         db.commit()
         return {"course_id": course_id, "score": score, "total": len(course[3]), "passed": passed, "required": course[2], "service_points_awarded": training_points_awarded}
@@ -1006,11 +1007,14 @@ def install(app, ns):
                 V23ArmyOperationMember.operation_id == operation.id
             ).order_by(V23ArmyOperationMember.account_id)).all()
             for participant in participants:
+                participant_membership = db.get(FactionMembership, participant.account_id)
+                participant_rank = max(0, min(13, int(participant_membership.rank) - 1)) if participant_membership else -1
                 award_task_points(
                     db, service_point_balances, service_point_ledger,
                     participant.account_id, "army",
                     -(10_000_000_000 + operation.id * 1000 + participant.account_id),
                     points_per_member, "army_operation:" + operation.mission_id,
+                    rank_number=participant_rank,
                 )
         record_action(db, commander, account, "army.operation.review." + data.decision, operation.leader_account_id, f"operation={operation.id};note={data.note.strip()};points_per_member={points_per_member}", operation.status)
         db.commit()
