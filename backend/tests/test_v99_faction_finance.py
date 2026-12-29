@@ -78,3 +78,22 @@ def test_stock_issue_replay_rejects_changed_payload():
     assert "previous_issue.item_key != data.item_key" in source
     assert "int(previous_issue.quantity) != data.quantity" in source
     assert "مفتاح الصرف مستخدم مع بيانات مختلفة" in source
+
+
+def test_overview_does_not_mutate_or_create_treasury_on_read():
+    start = TEXT.index("def v99_finance_overview(")
+    end = TEXT.index('\n    @app.get("/v99/factions/finance/ledger")', start)
+    source = TEXT[start:end]
+    assert "select(treasury.c.balance)" in source
+    assert 'balance = int(treasury_row.balance) if treasury_row else 0' in source
+    assert "get_treasury(" not in source
+    assert "db.commit()" not in source
+
+
+def test_procurement_list_limits_low_rank_members_to_their_own_requests():
+    start = TEXT.index("def v99_procurement_list(")
+    end = TEXT.index('\n    @app.post("/v99/factions/procurement")', start)
+    source = TEXT[start:end]
+    assert "minimum_rank=2" in source
+    assert "requests.c.requester_id == account.id" in source
+    assert '"can_decide": bool(member.on_duty and int(member.rank) - 1 >= 9)' in source
