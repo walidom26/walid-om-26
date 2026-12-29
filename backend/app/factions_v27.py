@@ -495,7 +495,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
           "sequence_number":sequence["completed"]+1 if sequence["sequence_length"]>0 and next_in_order else None,
           "points_reward":TASK_POINT_REWARDS.get((actor["faction_id"],r["title"]),0),
           "available":bool(actor["on_duty"] and actor["rank"]>=r["min_rank"] and unit_ok and next_in_order and (assigned or (r["status"]=="open" and not has_active_task)))})
-      return {"faction_id":actor["faction_id"],"on_duty":actor["on_duty"],"task_path_version":"V104",
+      return {"faction_id":actor["faction_id"],"on_duty":actor["on_duty"],"task_path_version":"V104","evidence_policy":"server_action_after_claim",
         "task_sequence":{"rank_number":sequence["rank_number"],"completed":sequence["completed"],
           "total":sequence["sequence_length"],"next_task":sequence["required_next"],
           "ordered":sequence["sequence_length"]>0},"tasks":tasks}
