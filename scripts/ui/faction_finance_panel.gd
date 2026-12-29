@@ -265,10 +265,11 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
             _render_stock(stock)
         "v99_procurement_list":
             var requests: Array = payload.get("requests", [])
-            _render_requests(requests, bool(payload.get("can_decide", false)))
+            var can_decide := bool(payload.get("can_decide", false))
+            _render_requests(requests, can_decide)
             var pending := 0
             for entry in requests:
-                if can_decide and str(entry.get("status", "")) == "pending":
+                if str(entry.get("status", "")) == "pending":
                     pending += 1
             pending_label.text = str(pending)
         "v99_finance_ledger":
@@ -278,10 +279,12 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
             reason_input.clear()
             status_label.text = "أكد الخادم تسجيل طلب التوريد. جارٍ تحديث البيانات..."
             _refresh_all()
-        "v99_procurement_decide", "v99_stock_issue":
-            if operation == "v99_stock_issue":
-                stock_issue_keys.clear()
-            status_label.text = "أكد الخادم العملية. جارٍ تحديث البيانات..."
+        "v99_procurement_decide":
+            status_label.text = "أكد الخادم قرار الطلب. جارٍ تحديث البيانات..."
+            _refresh_all()
+        "v99_stock_issue":
+            stock_issue_keys.clear()
+            status_label.text = "تم الصرف وإضافة %s إلى حقيبتك. جارٍ تحديث المستودع..." % str(payload.get("issued", 0))
             _refresh_all()
     if operation in ["v99_finance_overview", "v99_procurement_list", "v99_finance_ledger"]:
         status_label.text = "البيانات محدثة من الخادم • لا تُعرض أرصدة محلية تقديرية."
@@ -335,7 +338,7 @@ func _render_requests(entries: Array, can_decide: bool) -> void:
         box.add_child(_label("الحالة: %s • السبب: %s" % [
             str(entry.get("status", "")), str(entry.get("reason", ""))
         ], MUTED, 12))
-        if str(entry.get("status", "")) == "pending":
+        if can_decide and str(entry.get("status", "")) == "pending":
             var actions := HBoxContainer.new()
             box.add_child(actions)
             var request_id := int(entry.get("id", 0))
