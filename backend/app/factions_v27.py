@@ -195,7 +195,9 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       if not rule:
         return {"required":False,"verified":True,"label":"لا يتطلب هذا النوع حدثاً إضافياً"}
       action_keys,label=rule
-      claimed_time=datetime.fromtimestamp(int(claimed_at or 0),timezone.utc)
+      claimed_value=int(claimed_at or 0)
+      claimed_seconds=claimed_value/1000.0 if claimed_value>10_000_000_000 else float(claimed_value)
+      claimed_time=datetime.fromtimestamp(claimed_seconds,timezone.utc)
       evidence=db.scalar(select(FactionActionLog.id).where(
         FactionActionLog.account_id==account_id,
         FactionActionLog.faction_id==faction_id,
@@ -491,7 +493,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       active_task=db.execute(select(faction_tasks.c.id).where(faction_tasks.c.faction_id==actor["faction_id"],faction_tasks.c.status.in_(["claimed","pending_review"]),faction_tasks.c.assigned_account_id==account.id).limit(1)).first()
       if active_task: raise HTTPException(409,"أكمل مهمتك الحالية أولاً قبل استلام مهمة أخرى")
       if actor["rank"]<row["min_rank"] or not unit_ok: raise HTTPException(403,"رتبتك أو وحدتك لا تسمح بهذه المهمة")
-      result=db.execute(update(faction_tasks).where(faction_tasks.c.id==data.task_id,faction_tasks.c.status=="open").values(status="claimed",assigned_account_id=account.id,claimed_at=int(time.time())))
+      result=db.execute(update(faction_tasks).where(faction_tasks.c.id==data.task_id,faction_tasks.c.status=="open").values(status="claimed",assigned_account_id=account.id,claimed_at=int(time.time()*1000)))
       if result.rowcount!=1: raise HTTPException(409,"المهمة استلمها لاعب آخر أو لم تعد متاحة")
       db.add(V23FactionRecord(faction_id=actor["faction_id"],actor_account_id=account.id,target_account_id=None,action_key="task.claim",details=f"task={data.task_id}",status="active"))
       db.commit(); return {"success":True,"task_id":data.task_id,"status":"claimed"}
