@@ -140,3 +140,24 @@ def test_finance_overview_reports_server_scoped_payroll_expense_for_last_30_days
     assert "WalletTransaction.reason.like(f\"{member.faction_id}:rank_%\")" in source
     assert '"payroll_expense_30d": int(payroll_row[0] or 0)' in source
     assert '"payroll_payments_30d": int(payroll_row[1] or 0)' in source
+
+
+def test_business_supply_contract_uses_escrow_and_independent_delivery_confirmation():
+    assert "v99_business_faction_contracts" in TEXT
+    assert "uq_v99_business_contract_idempotency" in TEXT
+    assert 'models = getattr(app.state, "v53_business_models", None)' in TEXT
+    assert 'app.state.v53_business_models' in (ROOT / "backend/app/v53_player_businesses.py").read_text(encoding="utf-8")
+    offer = TEXT[TEXT.index("def v99_business_contract_offer("):TEXT.index('\n    @app.get("/v99/factions/business-contracts")')]
+    decide = TEXT[TEXT.index("def v99_business_contract_decide("):TEXT.index('\n    @app.post("/v99/business-contracts/{contract_id}/deliver")')]
+    deliver = TEXT[TEXT.index("def v99_business_contract_deliver("):TEXT.index('\n    @app.post("/v99/factions/business-contracts/{contract_id}/confirm")')]
+    confirm = TEXT[TEXT.index("def v99_business_contract_confirm("):]
+    assert "data.faction_id" in offer and "data.idempotency_key" in offer
+    assert 'status="pending"' in offer
+    assert "minimum_rank=9" in decide and "duty=True" in decide
+    assert "treasury.c.balance - row[\\"amount\\"]" in decide
+    assert 'status="approved"' in decide and '"contract_escrow"' in decide
+    assert 'row["business_owner_id"] == account.id' in deliver
+    assert 'status="delivered"' in deliver
+    assert 'row["approver_id"] == account.id' in confirm
+    assert 'status="paid"' in confirm and "business.balance += int(row[\\"amount\\"])" in confirm
+    assert "BusinessLedger(" in confirm and "db.commit()" in confirm
