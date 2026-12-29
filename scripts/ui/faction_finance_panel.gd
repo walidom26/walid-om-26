@@ -14,6 +14,7 @@ var balance_label: Label
 var pending_label: Label
 var payroll_label: Label
 var payroll_count_label: Label
+var fleet_expense_label: Label
 var status_label: Label
 var stock_list: VBoxContainer
 var request_list: VBoxContainer
@@ -136,6 +137,8 @@ func _build_ui() -> void:
     payroll_box.add_child(payroll_label)
     payroll_count_label = _label("— دفعة", MUTED, 11)
     payroll_box.add_child(payroll_count_label)
+    fleet_expense_label = _label("تشغيل الأسطول: — $ • 0 عملية", MUTED, 11)
+    payroll_box.add_child(fleet_expense_label)
 
     var tabs := HBoxContainer.new()
     body.add_child(tabs)
@@ -285,6 +288,7 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
             balance_label.text = "%s $" % _format_money(int(payload.get("balance", 0)))
             payroll_label.text = "%s $" % _format_money(int(payload.get("payroll_expense_30d", 0)))
             payroll_count_label.text = "%s دفعة راتب" % str(payload.get("payroll_payments_30d", 0))
+            fleet_expense_label.text = "تشغيل الأسطول: %s $ • %s عملية" % [_format_money(int(payload.get("fleet_expense_30d", 0))), str(payload.get("fleet_service_events_30d", 0))]
             procurement_submit_button.disabled = not bool(payload.get("can_request", false))
             stock_issue_enabled = bool(payload.get("can_issue", false))
             var stock: Array = payload.get("inventory", [])
