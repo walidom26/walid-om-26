@@ -238,7 +238,7 @@ def register_v41(app, ns):
                 {"rank_number": i, "rank_name": name,
                  "required_points": faction_thresholds[i] if thresholds_valid else None,
                  "required_xp": FACTION_XP_REQUIRED[i],
-                 "required_unique_tasks": FACTION_TASKS_REQUIRED[i] if i < 13 else None,
+                 "required_unique_tasks": FACTION_TASKS_REQUIRED[i - 1] if 0 < i < 14 else (0 if i == 0 else None),
                  "is_current": i == rank["rank_number"], "is_next": i == next_rank_number}
                 for i, name in enumerate(names)
             ],
