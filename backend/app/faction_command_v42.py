@@ -231,7 +231,10 @@ def register_v42(app, ns):
         task_ledger = Account.metadata.tables.get("v41_faction_service_point_ledger")
         if task_ledger is None:
             raise HTTPException(503, "سجل مهام الفصيل غير متاح حالياً")
-        task_scope = (task_ledger.c.account_id == target_account.id, task_ledger.c.faction_id == actor.faction_id, task_ledger.c.rank_number == target_rank)
+        # Only ordered V103 board tasks satisfy the task gate. Legacy pre-sequence
+        # records and generic activity points cannot bypass the required task path.
+        task_scope = (task_ledger.c.account_id == target_account.id, task_ledger.c.faction_id == actor.faction_id,
+                      task_ledger.c.rank_number == target_rank, task_ledger.c.source.like("V103:%"))
         completed_tasks = int(db.scalar(select(func.count(func.distinct(task_ledger.c.task_id))).where(*task_scope)) or 0)
         task_types = int(db.scalar(select(func.count(func.distinct(task_ledger.c.source))).where(*task_scope)) or 0)
         required_tasks = FACTION_TASKS_REQUIRED[target_rank]
