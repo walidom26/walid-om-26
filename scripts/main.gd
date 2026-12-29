@@ -5580,7 +5580,7 @@ func _show_police_task_board(payload: Dictionary) -> void:
             var review_task_id := task_id
             review_button.pressed.connect(func():
                 window.queue_free()
-                _show_task_review_form(review_task_id)
+                _show_task_review_form(review_task_id, str(task.get("review_report", "")))
             )
             list.add_child(review_button)
     window.popup_centered()
@@ -6779,10 +6779,15 @@ func _show_dispatch_calls(payload: Dictionary) -> void:
     window.popup_centered()
 
 
-func _show_task_review_form(task_id: int) -> void:
+func _show_task_review_form(task_id: int, submitted_report: String) -> void:
     var ui := _police_window("مراجعة تقرير مهمة الفصيل", Vector2i(500, 360))
     var window: Window = ui["window"]
     var column: VBoxContainer = ui["column"]
+    var report_view := Label.new()
+    report_view.text = "تقرير العضو:\n" + submitted_report
+    report_view.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    report_view.custom_minimum_size.y = 110
+    column.add_child(report_view)
     var note := LineEdit.new()
     note.placeholder_text = "سبب الاعتماد أو الرفض (5 أحرف على الأقل)"
     column.add_child(note)
