@@ -15,6 +15,7 @@ var pending_label: Label
 var payroll_label: Label
 var payroll_count_label: Label
 var fleet_expense_label: Label
+var fleet_telemetry_label: Label
 var status_label: Label
 var stock_list: VBoxContainer
 var request_list: VBoxContainer
@@ -140,6 +141,8 @@ func _build_ui() -> void:
     payroll_box.add_child(payroll_count_label)
     fleet_expense_label = _label("تشغيل الأسطول: — $ • 0 عملية", MUTED, 11)
     payroll_box.add_child(fleet_expense_label)
+    fleet_telemetry_label = _label("حالة المركبة: بانتظار بيانات القيادة الخادمية", MUTED, 11)
+    payroll_box.add_child(fleet_telemetry_label)
 
     var tabs := HBoxContainer.new()
     body.add_child(tabs)
@@ -272,6 +275,7 @@ func _refresh_all() -> void:
     ApiClient.fetch_v99_procurement_requests()
     ApiClient.fetch_v99_faction_finance_ledger(20)
     ApiClient.fetch_v99_faction_fleet_history(50)
+    ApiClient.v100_faction_fleet_state()
     ApiClient.fetch_v99_business_contracts()
 
 func _submit_procurement() -> void:
@@ -289,12 +293,24 @@ func _submit_procurement() -> void:
         status_label.text = "أُرسل الطلب للتحقق؛ لا تعِد الضغط حتى يصل تأكيد الخادم."
 
 func _on_api_result(operation: String, success: bool, payload: Dictionary) -> void:
-    if not operation.begins_with("v99_"):
+    if not operation.begins_with("v99_") and not operation.begins_with("v100_"):
         return
     if not success:
         status_label.text = "رفض الخادم العملية: " + str(payload.get("detail", "خطأ غير معروف"))
         return
     match operation:
+        "v100_fleet_state":
+            var state: Variant = payload.get("state")
+            if not bool(payload.get("active", false)):
+                fleet_telemetry_label.text = "حالة المركبة: لا توجد إعارة فصيل نشطة."
+            elif not (state is Dictionary):
+                fleet_telemetry_label.text = "حالة المركبة: تم استلامها؛ لم تصل عينة قيادة بعد."
+            else:
+                var position: Dictionary = state.get("position", {})
+                fleet_telemetry_label.text = "وقود %.1f%% • صحة %d/1000 • مسافة %.0f م • سرعة %.1f م/ث" % [float(state.get("fuel_percent", 100.0)), int(state.get("health", 1000)), float(state.get("odometer_m", 0.0)), float(state.get("speed", 0.0))]
+        "v100_fleet_telemetry", "v100_fleet_collision":
+            ApiClient.v100_faction_fleet_state()
+            status_label.text = "تم تحديث قياسات الأسطول من الخادم."
         "v99_finance_overview":
             balance_label.text = "%s $" % _format_money(int(payload.get("balance", 0)))
             payroll_label.text = "%s $" % _format_money(int(payload.get("payroll_expense_30d", 0)))
