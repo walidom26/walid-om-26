@@ -20,6 +20,9 @@ var item_select: OptionButton
 var quantity_input: SpinBox
 var price_input: SpinBox
 var reason_input: LineEdit
+var procurement_form_card: PanelContainer
+var procurement_submit_button: Button
+var stock_issue_enabled := false
 var decision_reason := "مراجعة طلب شراء وفق ميزانية الفصيل"
 var procurement_idempotency_key := ""
 var stock_issue_keys: Dictionary = {}
@@ -29,6 +32,7 @@ func _ready() -> void:
     size = Vector2i(720, 760)
     min_size = Vector2i(560, 600)
     _build_ui()
+    _show_section("stock")
     if not ApiClient.request_finished.is_connected(_on_api_result):
         ApiClient.request_finished.connect(_on_api_result)
     tree_exiting.connect(_disconnect_api)
@@ -142,12 +146,12 @@ func _build_ui() -> void:
 
     content.add_child(HSeparator.new())
     content.add_child(_section_title("طلب توريد جديد"))
-    var form_card := PanelContainer.new()
-    form_card.add_theme_stylebox_override("panel", _panel_style(PANEL))
-    content.add_child(form_card)
+    procurement_form_card = PanelContainer.new()
+    procurement_form_card.add_theme_stylebox_override("panel", _panel_style(PANEL))
+    content.add_child(procurement_form_card)
     var form := VBoxContainer.new()
     form.add_theme_constant_override("separation", 7)
-    form_card.add_child(form)
+    procurement_form_card.add_child(form)
     item_select = OptionButton.new()
     for entry in [
         ["حقيبة إسعاف", "medical_kit"], ["ضماد طبي", "bandage"],
@@ -179,7 +183,8 @@ func _build_ui() -> void:
     reason_input = LineEdit.new()
     reason_input.placeholder_text = "سبب التوريد والحاجة التشغيلية (8 أحرف على الأقل)"
     form.add_child(reason_input)
-    form.add_child(_button("إرسال طلب التوريد للمراجعة", _submit_procurement, true))
+    procurement_submit_button = _button("إرسال طلب التوريد للمراجعة", _submit_procurement, true)
+    form.add_child(procurement_submit_button)
 
     content.add_child(HSeparator.new())
     content.add_child(_section_title("طلبات الشراء"))
@@ -254,6 +259,8 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
     match operation:
         "v99_finance_overview":
             balance_label.text = "%s $" % _format_money(int(payload.get("balance", 0)))
+            procurement_submit_button.disabled = not bool(payload.get("can_request", false))
+            stock_issue_enabled = bool(payload.get("can_issue", false))
             var stock: Array = payload.get("inventory", [])
             _render_stock(stock)
         "v99_procurement_list":
@@ -306,6 +313,7 @@ func _render_stock(entries: Array) -> void:
             else:
                 status_label.text = "أُرسل طلب الصرف؛ ننتظر تأكيد الخادم."
         )
+        issue.disabled = not stock_issue_enabled
         row.add_child(issue)
 
 func _render_requests(entries: Array, can_decide: bool) -> void:
