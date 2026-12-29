@@ -2877,7 +2877,10 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             _online_feedback("تم حجز المهمة على الخادم. بعد تنفيذ RP سجّل تقريرها من واجهة المهام.")
             ApiClient.fetch_v27_faction_tasks()
         "v27_faction_task_complete":
-            _online_feedback("تم حفظ تقرير إتمام المهمة واحتساب نقاط الخدمة للفصيل على الخادم.")
+            _online_feedback("تم إرسال تقرير المهمة إلى قيادة الفصيل للمراجعة. لا تُضاف النقاط ولا تُفتح الخطوة التالية قبل الاعتماد.")
+            ApiClient.fetch_v27_faction_tasks()
+        "v27_faction_task_review":
+            _online_feedback("تم حفظ قرار مراجعة المهمة على الخادم.")
             ApiClient.fetch_v27_faction_tasks()
         "v27_faction_fleet": _show_police_fleet(payload)
         "v27_faction_vehicle_return":
@@ -5555,7 +5558,8 @@ func _show_police_task_board(payload: Dictionary) -> void:
         var locked_suffix := " — انتظر دورها" if bool(sequence.get("ordered", false)) and not is_next_step else ""
         var reward_points := int(task.get("points_reward", 0))
         var reward_suffix := " • %d نقطة" % reward_points if reward_points > 0 else ""
-        task_button.text = step_prefix + task_title + reward_suffix + (" — حجز المهمة" if task_status == "open" else " — إرسال تقرير الإتمام" if task_status == "claimed" else " — مكتملة") + locked_suffix
+        var status_suffix := " — حجز المهمة" if task_status == "open" else " — إرسال التقرير" if task_status == "claimed" else " — بانتظار اعتماد القيادة" if task_status == "pending_review" else " — مكتملة"
+        task_button.text = step_prefix + task_title + reward_suffix + status_suffix + locked_suffix
         task_button.disabled = not bool(task.get("available", false)) or not task_status in ["open", "claimed"]
         task_button.custom_minimum_size.y = 52
         var captured_task_id := task_id
@@ -5569,6 +5573,16 @@ func _show_police_task_board(payload: Dictionary) -> void:
                 if err != OK: _set_status("تعذر حجز المهمة: " + str(err))
         )
         list.add_child(task_button)
+        if task_status == "pending_review" and bool(task.get("review_available", false)):
+            var review_button := Button.new()
+            review_button.text = "مراجعة تقرير المهمة • " + task_title
+            review_button.custom_minimum_size.y = 44
+            var review_task_id := task_id
+            review_button.pressed.connect(func():
+                window.queue_free()
+                _show_task_review_form(review_task_id)
+            )
+            list.add_child(review_button)
     window.popup_centered()
 
 func _show_police_fines(payload: Dictionary) -> void:
@@ -6765,16 +6779,49 @@ func _show_dispatch_calls(payload: Dictionary) -> void:
     window.popup_centered()
 
 
+func _show_task_review_form(task_id: int) -> void:
+    var ui := _police_window("مراجعة تقرير مهمة الفصيل", Vector2i(500, 360))
+    var window: Window = ui["window"]
+    var column: VBoxContainer = ui["column"]
+    var note := LineEdit.new()
+    note.placeholder_text = "سبب الاعتماد أو الرفض (5 أحرف على الأقل)"
+    column.add_child(note)
+    var approve := Button.new()
+    approve.text = "اعتماد المهمة وإضافة نقاطها"
+    approve.custom_minimum_size.y = 48
+    approve.pressed.connect(func():
+        var reason := note.text.strip_edges()
+        var err := ApiClient.review_v27_faction_task(task_id, "approve", reason)
+        if err != OK:
+            _set_status("تعذر اعتماد المهمة: " + str(err))
+            return
+        window.queue_free()
+    )
+    column.add_child(approve)
+    var reject := Button.new()
+    reject.text = "رفض التقرير وإعادة المهمة للعضو"
+    reject.custom_minimum_size.y = 48
+    reject.pressed.connect(func():
+        var reason := note.text.strip_edges()
+        var err := ApiClient.review_v27_faction_task(task_id, "reject", reason)
+        if err != OK:
+            _set_status("تعذر رفض التقرير: " + str(err))
+            return
+        window.queue_free()
+    )
+    column.add_child(reject)
+    window.popup_centered()
+
 func _show_task_report_form(task_id: int) -> void:
     var ui := _police_window("تقرير إتمام مهمة الشرطة", Vector2i(500, 380))
     var window: Window = ui["window"]
     var column: VBoxContainer = ui["column"]
     var report := TextEdit.new()
-    report.placeholder_text = "اكتب وصف ما تم في سياق RP (5 أحرف على الأقل). الخادم يتحقق من الإسناد والدوام ويسجل التقرير."
+    report.placeholder_text = "اكتب ما أنجزته فعلياً في المهمة، واذكر تفاصيل RP التي يمكن للقيادة مراجعتها. التقرير لا يمنح نقاطاً قبل الاعتماد."
     report.custom_minimum_size.y = 210
     column.add_child(report)
     var submit := Button.new()
-    submit.text = "إرسال التقرير وإتمام المهمة"
+    submit.text = "إرسال التقرير إلى قيادة الفصيل"
     submit.custom_minimum_size.y = 48
     submit.pressed.connect(func():
         var report_text := report.text.strip_edges()
