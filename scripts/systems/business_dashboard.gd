@@ -278,6 +278,26 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
         if not lines.is_empty():
             _sales_label.text += "\n" + "\n".join(lines)
 
+func _submit_contract_offer(business_id: int, faction_select: OptionButton,
+        amount_input: SpinBox, title_input: LineEdit, details_input: LineEdit) -> void:
+    if _busy:
+        return
+    var title := title_input.text.strip_edges()
+    var details := details_input.text.strip_edges()
+    if title.length() < 5 or details.length() < 12:
+        _status.text = "أدخل عنواناً واضحاً وتفاصيل كافية للعرض."
+        return
+    if _contract_offer_key.is_empty():
+        _contract_offer_key = Crypto.new().generate_random_bytes(24).hex_encode()
+    var faction_id := str(faction_select.get_item_metadata(faction_select.selected))
+    var result := ApiClient.offer_v99_business_contract(
+        business_id, faction_id, int(amount_input.value), title, details, _contract_offer_key)
+    if result == OK:
+        _busy = true
+        _status.text = "تم إرسال العرض؛ انتظر تأكيد الخادم."
+    else:
+        _status.text = "تعذر إرسال عرض التوريد: " + error_string(result)
+
 func _render_owned_contracts(entries: Array) -> void:
     for child in _contracts_box.get_children():
         child.queue_free()
@@ -392,6 +412,30 @@ func _render_products() -> void:
             var balance := Label.new()
             balance.text = "رصيد الشركة: " + str(owned_data.get("balance", 0))
             _products_box.add_child(balance)
+            var offer_title := LineEdit.new()
+            offer_title.placeholder_text = "عنوان عرض التوريد"
+            _products_box.add_child(offer_title)
+            var offer_details := LineEdit.new()
+            offer_details.placeholder_text = "تفاصيل المواد أو الخدمة (12 حرفاً على الأقل)"
+            _products_box.add_child(offer_details)
+            var offer_row := HBoxContainer.new()
+            _products_box.add_child(offer_row)
+            var faction_select := OptionButton.new()
+            for faction in [["الشرطة","police"],["الجيش","army"],["الحرس الجمهوري","republican_guard"],["الإسعاف","ems"]]:
+                faction_select.add_item(str(faction[0]))
+                faction_select.set_item_metadata(faction_select.item_count - 1, str(faction[1]))
+            offer_row.add_child(faction_select)
+            var offer_amount := SpinBox.new()
+            offer_amount.min_value = 100
+            offer_amount.max_value = 20000000
+            offer_amount.step = 100
+            offer_amount.value = 5000
+            offer_row.add_child(offer_amount)
+            var offer_button := Button.new()
+            offer_button.text = "إرسال عرض توريد للفصيل"
+            offer_button.pressed.connect(_submit_contract_offer.bind(
+                business_id, faction_select, offer_amount, offer_title, offer_details))
+            _products_box.add_child(offer_button)
         var products: Variant = business.get("products", [])
         if products is Array:
             for product in products:
