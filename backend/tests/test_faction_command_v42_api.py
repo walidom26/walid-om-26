@@ -58,7 +58,7 @@ def _seed_member(account_id: int, public_rank: int, faction_id: str = "republica
             db.execute(ledger.insert(), [
                 {"task_id": account_id * 1000 + index + 1,
                  "account_id": account_id, "faction_id": faction_id,
-                 "points": 10, "source": f"test_unique_task_{index + 1}",
+                 "points": 10, "source": f"V103:test_unique_task_{index + 1}",
                  "created_at": index + 1, "rank_number": public_rank}
                 for index in range(required_tasks)
             ])
