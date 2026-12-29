@@ -506,7 +506,9 @@ def register_v99_faction_finance(app, ns):
             contracts.c.server_id == account.server_id,
             contracts.c.faction_id == member.faction_id,
         ).order_by(contracts.c.id.desc()).limit(100)).mappings().all()
-        return {"faction_id": member.faction_id, "contracts": [
+        return {"faction_id": member.faction_id,
+                "can_decide": bool(member.on_duty and int(member.rank) - 1 >= 9),
+                "contracts": [
             {key: row[key] for key in ("id", "business_id", "business_owner_id",
              "amount", "title", "details", "reason", "status", "created_at",
              "updated_at", "approver_id", "confirmer_id")} for row in rows
