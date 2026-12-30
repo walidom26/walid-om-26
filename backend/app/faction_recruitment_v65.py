@@ -414,7 +414,6 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
         row = db.scalar(select(FactionRecruitment).where(FactionRecruitment.id == invite.recruitment_id).with_for_update())
         if not row or row.status != "invite_pending" or row.account_id != account.id or row.faction_id != invite.faction_id:
             raise HTTPException(409, "طلب الانضمام لم يعد صالحاً.")
-        _require_same_server_account(invite.issued_by, account.id, db)
         now = int(time.time())
         invite.status = "accepted" if data.accepted else "declined"
         invite.responded_at = now
