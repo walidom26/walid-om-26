@@ -17,6 +17,9 @@ var _player: Node3D
 var _locations: Array[Dictionary] = []
 var _nearby_location_key := ""
 var _filter_location_key := ""
+var _active_store_interior_id := ""
+var _active_store_business_id := 0
+var _active_store_floor := -1
 var _busy := false
 var _proximity_elapsed := 0.0
 
@@ -176,6 +179,23 @@ func _build_ui() -> void:
 
 func configure(player: Node3D) -> void:
     _player = player
+
+
+func set_store_interior_context(interior_id: String, business_id: int, floor_index: int) -> void:
+    _active_store_interior_id = interior_id
+    _active_store_business_id = business_id
+    _active_store_floor = floor_index
+    if is_instance_valid(_products_box):
+        _render_products()
+
+
+func _is_customer_store_active(business_id: int) -> bool:
+    return (
+        business_id > 0
+        and _active_store_business_id == business_id
+        and _active_store_interior_id == "business:%d" % business_id
+        and _active_store_floor == 0
+    )
 
 func _process(delta: float) -> void:
     _proximity_elapsed += delta
@@ -518,7 +538,9 @@ func _add_product_row(business_id: int, owner: bool, product: Dictionary) -> voi
     else:
         var buy := Button.new()
         buy.text = "شراء"
-        buy.disabled = _busy or int(product.get("quantity", 0)) < 1
+        var customer_floor_active := _is_customer_store_active(business_id)
+        buy.disabled = _busy or int(product.get("quantity", 0)) < 1 or not customer_floor_active
+        buy.tooltip_text = "" if customer_floor_active else "ادخل صالة الزبائن لهذا المتجر لإتمام الشراء"
         _style_button(buy, true)
         buy.pressed.connect(_purchase.bind(business_id, str(product.get("product_key", ""))))
         row.add_child(buy)
@@ -533,6 +555,9 @@ func _restock(business_id: int, product_key: String) -> void:
         _status.text = "تعذر إرسال طلب التوريد."
 
 func _purchase(business_id: int, product_key: String) -> void:
+    if not _is_customer_store_active(business_id):
+        _status.text = "يجب أن تكون داخل صالة الزبائن لهذا المتجر لإتمام الشراء."
+        return
     if _busy:
         return
     var result: Error = ApiClient.v53_business_purchase(business_id, product_key, 1)
