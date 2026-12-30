@@ -23,6 +23,7 @@ def register_v40(app, ns):
     current_account = ns["current_account"]
     db_dep = ns["db_dep"]
     FactionLeave = ns["FactionLeave"]
+    Account = ns["Account"]
 
     class V40FactionAppointment(Base):
         __tablename__ = "v40_faction_appointments"
@@ -122,6 +123,9 @@ def register_v40(app, ns):
     @app.post("/v40/factions/members/appoint")
     def v40_appoint(data: AppointmentIn, account=Depends(current_account), db=Depends(db_dep)):
         actor = member(account, db)
+        target_account = db.get(Account, data.account_id)
+        if not target_account or target_account.server_id != account.server_id:
+            raise HTTPException(404, "العضو المستهدف ليس على خادمك")
         target = db.get(FactionMembership, data.account_id)
         if not actor or not actor.on_duty or actor.faction_id not in command_rank or actor.rank < command_rank[actor.faction_id]:
             raise HTTPException(403, "تتطلب التعيينات قيادة الفصيل ودواماً فعالاً")
@@ -177,7 +181,13 @@ def register_v40(app, ns):
     def v40_records(limit: int = 100, account=Depends(current_account), db=Depends(db_dep)):
         row = member(account, db)
         if not row: raise HTTPException(403, "عضوية فصيل مطلوبة")
-        rows = db.scalars(select(V23FactionRecord).where(V23FactionRecord.faction_id == row.faction_id).order_by(V23FactionRecord.id.desc()).limit(max(1, min(limit, 200)))).all()
+        rows = db.scalars(
+            select(V23FactionRecord)
+            .join(Account, Account.id == V23FactionRecord.actor_account_id)
+            .where(V23FactionRecord.faction_id == row.faction_id, Account.server_id == account.server_id)
+            .order_by(V23FactionRecord.id.desc())
+            .limit(max(1, min(limit, 200)))
+        ).all()
         return {"faction_id": row.faction_id, "records": [{"id": r.id, "actor_account_id": r.actor_account_id, "target_account_id": r.target_account_id, "action": r.action_key, "details": r.details, "status": r.status, "created_at": r.created_at.isoformat()} for r in rows]}
 
     Base.metadata.create_all(ns["engine"])
