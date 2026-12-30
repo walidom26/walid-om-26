@@ -102,6 +102,8 @@ def register_v290_faction_interiors(app, current_account, db_dep, ns):
                 continue
             if str(other.get("interior_id") or "") != interior_id:
                 continue
+            if int(other.get("interior_floor", 0)) != int(entry.get("interior_floor", 0)):
+                continue
             target = other.get("state")
             if not target:
                 continue
@@ -119,6 +121,7 @@ def register_v290_faction_interiors(app, current_account, db_dep, ns):
                 "avatar": avatar,
                 "seq": other.get("last_seq", 0),
                 "interior_id": interior_id,
+                "interior_floor": int(other.get("interior_floor", 0)),
                 "server_time_ms": int(time.time() * 1000),
             })
 
@@ -167,11 +170,13 @@ def register_v290_faction_interiors(app, current_account, db_dep, ns):
             raise HTTPException(409, "تعذر تثبيت موضع الدخول في خادم العالم")
         _, pose_message = update_result
         pose_message["interior_id"] = data.interior_id
+        pose_message["interior_floor"] = 0
         pose_message["avatar"] = entry.get("avatar", {})
         await world.send(ws, {
             "type": "interior_transition",
             "action": "enter",
             "interior_id": data.interior_id,
+            "interior_floor": 0,
             "position": target,
             "server_time_ms": int(time.time() * 1000),
         })
@@ -217,6 +222,7 @@ def register_v290_faction_interiors(app, current_account, db_dep, ns):
         entry["interior_floor"] = data.floor_index
         _, pose_message = update_result
         pose_message["interior_id"] = interior_id
+        pose_message["interior_floor"] = data.floor_index
         pose_message["avatar"] = entry.get("avatar", {})
         position = public_pose(entry["state"])
         await world.send(ws, {
@@ -224,9 +230,11 @@ def register_v290_faction_interiors(app, current_account, db_dep, ns):
             "action": "floor",
             "interior_id": interior_id,
             "floor_index": data.floor_index,
+            "interior_floor": data.floor_index,
             "position": position,
             "server_time_ms": int(time.time() * 1000),
         })
+        await send_existing_peers(room, account, ws, entry)
         await world.broadcast_pose(room, account.id, pose_message)
         return {
             "success": True,
@@ -278,6 +286,7 @@ def register_v290_faction_interiors(app, current_account, db_dep, ns):
             "type": "interior_transition",
             "action": "exit",
             "interior_id": "",
+            "interior_floor": 0,
             "position": return_pose,
             "server_time_ms": int(time.time() * 1000),
         })
