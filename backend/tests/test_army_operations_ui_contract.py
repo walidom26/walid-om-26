@@ -233,3 +233,14 @@ def test_faction_task_board_uses_its_own_faction_identity_color():
     assert 'heading.add_theme_color_override("font_color", faction_accent)' in board
     assert 'identity.add_theme_color_override("font_color", faction_accent)' in board
     assert 'title_label.add_theme_color_override("font_color", faction_accent)' in board
+
+
+def test_faction_roster_is_loaded_from_server_and_scoped_to_current_faction():
+    assert '"v41_faction_members": _show_faction_roster(payload)' in MAIN
+    board = MAIN.split("func _show_police_task_board(payload: Dictionary) -> void:", 1)[1].split("func _show_task_report_form(", 1)[0]
+    assert 'ApiClient.fetch_v41_faction_members("", "all", "rank_desc", 1, 25)' in board
+    roster = MAIN.split("func _show_faction_roster(payload: Dictionary) -> void:", 1)[1].split("func _show_faction_leave_pending", 1)[0]
+    for field in ('payload.get("faction_id"', 'payload.get("members"', 'member.get("character_name"', 'member.get("rank_name"', 'member.get("online"', 'member.get("on_duty"', 'member.get("reprimands"'):
+        assert field in roster
+    assert "لا تظهر بيانات أو صلاحيات فصائل أخرى" in roster
+    assert "target_account_id" not in roster
