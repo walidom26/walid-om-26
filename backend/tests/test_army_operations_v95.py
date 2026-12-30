@@ -101,6 +101,8 @@ with SessionLocal() as db:
     assert recorded_return["faction_id"] == "army"
     assert recorded_return["model_id"] == "army_suv"
     assert recorded_return["condition"] == "good"
+    assert recorded_return["fuel_percent"] == 100
+    assert "automatic_return_at_duty_end" in recorded_return["damage_note"]
     radio_stock = db.scalar(select(V23FactionStock).where(V23FactionStock.faction_id == "army", V23FactionStock.item_id == "radio"))
     assert radio_stock is not None and radio_stock.quantity == initial_radio_stock
 restarted_duty = client.post("/v27/factions/duty/start", headers=headers(commander))
