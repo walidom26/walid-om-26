@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, Table, func, inspect, select
+from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, Table, func, inspect, select, text
 
 
 CORE_FACTIONS = {"police", "army", "republican_guard", "ems"}
