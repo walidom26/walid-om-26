@@ -2984,6 +2984,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             ApiClient.fetch_v23_armory()
         "v23_faction_records": _show_army_records(payload)
         "v41_faction_service_points_ledger": _show_army_service_points(payload)
+        "v41_faction_progression": _show_faction_progression(payload)
         "v23_police_equipment_catalog": _show_police_equipment(payload)
         "v23_police_equipment_purchase":
             _online_feedback("تم شراء العنصر بنقاط الشرطة. الرصيد المتبقي: " + str(payload.get("points", 0)))
@@ -7156,6 +7157,26 @@ func _show_army_service_points(payload: Dictionary) -> void:
             var entry: Dictionary = entry_value
             _army_label(column, "%s | %+d | %s" % [str(entry.get("reason", entry.get("action", ""))), int(entry.get("points", 0)), str(entry.get("created_at", ""))])
     if entries.is_empty(): _army_label(column, "لا توجد قيود نقاط حديثة.")
+    ui.window.popup_centered()
+
+func _show_faction_progression(payload: Dictionary) -> void:
+    var ui := _army_window("تقدم الرتبة والمسار المهني", Vector2i(560, 520))
+    var column: VBoxContainer = ui.column
+    var heading := Label.new()
+    heading.text = "تقدمك داخل الفصيل"
+    heading.add_theme_color_override("font_color", Color("#D4AF37"))
+    column.add_child(heading)
+    var details := RichTextLabel.new()
+    details.fit_content = true
+    details.bbcode_enabled = false
+    details.text = JSON.stringify(payload, "  ")
+    details.custom_minimum_size = Vector2(0, 300)
+    details.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    column.add_child(details)
+    var close := Button.new()
+    close.text = "إغلاق"
+    close.pressed.connect(func(): ui.window.queue_free())
+    column.add_child(close)
     ui.window.popup_centered()
 
 func _show_faction_leave_pending(payload: Dictionary) -> void:
