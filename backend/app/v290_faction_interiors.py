@@ -64,7 +64,7 @@ FLOOR_LAYOUTS = {
     },
     "ems_hospital": {
         "faction_id": "ems",
-        "room_ids": ["reception", "triage", "patient_ward"],
+        "room_ids": ["medical_supply_store", "reception", "patient_ward"],
         "position": lambda floor: (0.0, [-604.7, -599.7, -595.1][floor], 8.0),
     },
 }
