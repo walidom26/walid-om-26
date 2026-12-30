@@ -2368,17 +2368,19 @@ async def world_socket(websocket: WebSocket, room: str):
             if kind=="input":
                 jailed_until=refresh_socket_custody(account_id,current)
                 if jailed_until>int(time.time()):
-                    if current.get("interior_id"):
+                    was_inside=bool(current.get("interior_id"))
+                    if was_inside:
                         await live_world.broadcast_leave(safe_room,account_id)
                         current["interior_id"]=""
                         current.pop("interior_return_pose",None)
                         current["interior_floor"]=0
+                    cell=pin_socket_to_custody(safe_room,account_id,current)
+                    if was_inside:
                         await live_world.send(websocket,{
                             "type":"interior_transition","action":"custody_exit","interior_id":"",
-                            "position":dict(current.get("custody_position",POLICE_CUSTODY_POSITION)),
+                            "position":cell,
                             "server_time_ms":int(time.time()*1000),
                         })
-                    cell=pin_socket_to_custody(safe_room,account_id,current)
                     try: rejected_seq=int(packet.get("seq",-1))
                     except (TypeError,ValueError): rejected_seq=-1
                     await live_world.send(websocket,{"type":"input_rejected","seq":rejected_seq,"reason":"in_custody","position":cell,"jail_until":jailed_until})
@@ -2434,17 +2436,19 @@ async def world_socket(websocket: WebSocket, room: str):
                 if now-current["last_pose_at"]<live_world.POSE_INTERVAL: live_world.metrics["rejected"]+=1; continue
                 jailed_until=refresh_socket_custody(account_id,current)
                 if jailed_until>int(time.time()):
-                    if current.get("interior_id"):
+                    was_inside=bool(current.get("interior_id"))
+                    if was_inside:
                         await live_world.broadcast_leave(safe_room,account_id)
                         current["interior_id"]=""
                         current.pop("interior_return_pose",None)
                         current["interior_floor"]=0
+                    pinned=pin_socket_to_custody(safe_room,account_id,current)
+                    if was_inside:
                         await live_world.send(websocket,{
                             "type":"interior_transition","action":"custody_exit","interior_id":"",
-                            "position":dict(current.get("custody_position",POLICE_CUSTODY_POSITION)),
+                            "position":pinned,
                             "server_time_ms":int(time.time()*1000),
                         })
-                    pinned=pin_socket_to_custody(safe_room,account_id,current)
                     xyz=[pinned["x"],pinned["y"],pinned["z"]]; heading=pinned["heading"]
                 elif refresh_socket_restraint(account_id,current):
                     previous=current.get("state",{})
