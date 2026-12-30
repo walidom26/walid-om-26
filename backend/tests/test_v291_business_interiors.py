@@ -364,3 +364,32 @@ def test_pose_based_custody_ejection_clears_storefront_instance_metadata():
     assert 'current.pop("interior_return_pose",None)' in pose_handler
     assert 'current.pop("business_id",None)' in pose_handler
     assert 'current["interior_floor"]=0' in pose_handler
+
+
+def test_custody_applied_inside_store_blocks_exit_and_preserves_the_instance():
+    owner, owner_id, server_id = _register("v291-custody-owner@test.invalid", "V291CustodyOwner")
+    business_id = _buy_business(owner, "corner_cafe", "cafe_02")
+    x, z = _location("cafe_02")
+    room, ws, entry = _install_world_session(owner_id, server_id, x, z)
+    try:
+        entered = client.post(f"/v291/businesses/{business_id}/enter", headers=owner)
+        assert entered.status_code == 200, entered.text
+        with SessionLocal() as db:
+            profile = db.scalar(select(Profile).where(Profile.account_id == owner_id))
+            assert profile is not None
+            profile.jail_until = int(time.time()) + 3600
+            db.commit()
+        blocked_exit = client.post("/v291/businesses/exit", headers=owner)
+        assert blocked_exit.status_code == 403, blocked_exit.text
+        assert entry["interior_id"] == f"business:{business_id}"
+        assert entry["business_id"] == business_id
+        assert entry["interior_return_pose"] == {
+            "x": x, "y": 0.15, "z": z, "heading": 23.0
+        }
+    finally:
+        with SessionLocal() as db:
+            profile = db.scalar(select(Profile).where(Profile.account_id == owner_id))
+            if profile:
+                profile.jail_until = 0
+                db.commit()
+        _cleanup_world_session(owner_id, room, ws)
