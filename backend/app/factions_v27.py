@@ -297,7 +297,6 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       ).with_for_update()).all()
       returned_vehicle_models=[]
       fleet_returns=metadata.tables.get("v57_fleet_returns")
-      fleet_inspections=metadata.tables.get("v57_fleet_inspections")
       for lease in active_vehicle_leases:
         lease.active=False
         returned_vehicle_models.append(lease.model_id)
@@ -313,17 +312,12 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
             fleet_returns.c.lease_id==lease.id
           )).first()
           if not prior_return:
-            inspection=None
-            if fleet_inspections is not None:
-              inspection=db.execute(select(fleet_inspections).where(
-                fleet_inspections.c.lease_id==lease.id
-              ).order_by(fleet_inspections.c.inspected_at.desc()).limit(1)).mappings().first()
+            # V57 inspection is the checkout baseline, not a return inspection.
+            # Never present old checkout condition/fuel as a fresh return reading.
             db.execute(insert(fleet_returns).values(
               lease_id=lease.id, account_id=account.id, faction_id=lease.faction_id,
-              model_id=lease.model_id,
-              fuel_percent=int(inspection["fuel_percent"]) if inspection else 100,
-              condition=str(inspection["condition"]) if inspection else "good",
-              damage_note=str(inspection["damage_note"]) if inspection else "",
+              model_id=lease.model_id, fuel_percent=100, condition="good",
+              damage_note="automatic_return_at_duty_end; no return inspection submitted",
               returned_at=now,
             ))
       member.on_duty=False
