@@ -2601,6 +2601,15 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             ApiClient.active_challenge_run_id = 0
             _set_challenge_status("تعذر بدء السباق: " + str(payload.get("detail", "تحقق من التسجيل")))
             return
+        if operation == "v290_interior_enter":
+            pending_authoritative_interior_entry = false
+            pending_landmark.clear()
+            _set_status("رفض الخادم انتقال الدخول: " + str(payload.get("detail", "تعذر إنشاء جلسة المبنى المشتركة")))
+            return
+        if operation == "v290_interior_exit":
+            pending_authoritative_interior_exit = false
+            _set_status("تعذر تثبيت الخروج الخادمي: " + str(payload.get("detail", "ابقَ داخل المبنى وأعد المحاولة")))
+            return
         if operation == "v27_faction_room_access":
             if not pending_hq_action.is_empty():
                 pending_hq_action = ""
@@ -3202,16 +3211,55 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             pending_landmark_access = false
             if bool(payload.get("allowed", false)) and not pending_landmark.is_empty():
                 var target: Dictionary = pending_landmark.duplicate(true)
-                pending_landmark.clear()
                 var target_position: Vector3 = target.get("pos", Vector3.ZERO)
-                if player.global_position.distance_to(target_position) <= 15.0:
-                    _enter_interior(str(target.get("name", "المبنى")), str(target.get("role", "")), target_position)
-                    _set_status("تم التحقق من صلاحية الدخول من الخادم: " + str(payload.get("reason", "authorized")))
-                else:
+                if player.global_position.distance_to(target_position) > 15.0:
+                    pending_landmark.clear()
                     _set_status("انتهت صلاحية طلب الدخول لأنك ابتعدت عن المدخل.")
+                    return
+                var authoritative_id := _authoritative_interior_id_for_role(str(target.get("role", "")))
+                if not authoritative_id.is_empty() and not ApiClient.access_token.is_empty():
+                    if pending_authoritative_interior_entry:
+                        _set_status("جارٍ إنشاء جلسة المبنى المشتركة...")
+                        return
+                    var enter_error: Error = ApiClient.enter_v290_interior(authoritative_id)
+                    if enter_error != OK:
+                        pending_landmark.clear()
+                        _set_status("تعذر إرسال انتقال المبنى الخادمي: " + str(enter_error))
+                    else:
+                        pending_authoritative_interior_entry = true
+                        _set_status("تم التحقق من الباب. جارٍ إنشاء نسخة المبنى المشتركة على الخادم...")
+                    return
+                pending_landmark.clear()
+                _enter_interior(str(target.get("name", "المبنى")), str(target.get("role", "")), target_position)
+                _set_remote_visibility_for_active_interior()
+                _set_status("تم التحقق من صلاحية الدخول: " + str(payload.get("reason", "authorized")))
             else:
                 pending_landmark.clear()
                 _set_status("لا تملك صلاحية دخول هذا المكان: " + str(payload.get("reason", "denied")))
+        "v290_interior_enter":
+            pending_authoritative_interior_entry = false
+            if bool(payload.get("success", false)) and not pending_landmark.is_empty():
+                var target: Dictionary = pending_landmark.duplicate(true)
+                pending_landmark.clear()
+                _enter_interior(str(target.get("name", "المبنى")), str(target.get("role", "")), target.get("pos", Vector3.ZERO))
+                var authoritative_position: Dictionary = payload.get("position", {})
+                if authoritative_position.has("x") and authoritative_position.has("y") and authoritative_position.has("z"):
+                    player.global_position = Vector3(float(authoritative_position.x), float(authoritative_position.y), float(authoritative_position.z))
+                _set_remote_visibility_for_active_interior()
+                _set_status("تم الدخول إلى نسخة المبنى المشتركة على الخادم.")
+            else:
+                pending_landmark.clear()
+                _set_status("رفض الخادم تثبيت الدخول إلى المبنى.")
+        "v290_interior_exit":
+            pending_authoritative_interior_exit = false
+            if bool(payload.get("success", false)):
+                var return_position: Dictionary = payload.get("position", {})
+                if return_position.has("x") and return_position.has("y") and return_position.has("z"):
+                    _apply_local_interior_exit(Vector3(float(return_position.x), float(return_position.y), float(return_position.z)), true)
+                else:
+                    _set_status("وصل تأكيد الخروج دون موضع عودة صالح؛ أعد المحاولة.")
+            else:
+                _set_status("لم يعتمد الخادم الخروج من المبنى.")
         "v26_events": _online_feedback("الفعاليات المجدولة: " + str(payload))
         "v26_world_set":
             _apply_world_state(payload)
