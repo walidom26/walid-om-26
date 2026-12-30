@@ -8,9 +8,35 @@ os.environ["DATABASE_URL"] = "sqlite:///" + str(Path(_tmp.name) / "v53_business.
 os.environ["JWT_SECRET"] = "test-only-v53-business-secret"
 
 from fastapi.testclient import TestClient
-from app.main import app, SessionLocal, Profile, Account
+from app.main import app, SessionLocal, Profile, Account, live_world
+import time
 
 client = TestClient(app)
+
+
+class MemoryWebSocket:
+    def __init__(self):
+        self.sent = []
+
+    async def send_text(self, raw):
+        self.sent.append(raw)
+
+
+def install_customer_session(account_id, server_id, x, z):
+    room = f"{server_id}:v53-customer-test-{account_id}"
+    ws = MemoryWebSocket()
+    state = {"x": float(x), "y": 0.15, "z": float(z), "heading": 0.0}
+    entry = {
+        "ws": ws, "joined": 0.0, "session_epoch": 1, "last_seq": 1,
+        "last_pose_at": 0.0, "last_input_at": 0.0, "last_chat": 0.0,
+        "rtt_ms": None, "state": state, "avatar": {},
+        "visible_players": set(), "interior_id": "", "interior_floor": 0,
+    }
+    live_world.rooms.setdefault(room, {})[account_id] = entry
+    live_world.by_account[account_id] = (room, ws)
+    live_world._index_pose(room, account_id, entry, state)
+    live_world.last_pose[account_id] = (state["x"], state["y"], state["z"], time.monotonic(), 1)
+    return room, ws
 
 
 def register(email, name):
@@ -153,9 +179,28 @@ def test_business_restock_customer_purchase_and_owner_sales_history():
     restock = client.post(f"/v53/businesses/{business_id}/restock", headers=owner,
                           json={"product_key":"coffee","quantity":5})
     assert restock.status_code == 200, restock.text
-    purchase = client.post(f"/v53/businesses/{business_id}/purchase", headers=buyer,
-                           json={"product_key":"coffee","quantity":2})
-    assert purchase.status_code == 200, purchase.text
+    buyer_account = client.get("/me", headers=buyer).json()
+    buyer_id = int(buyer_account["account_id"])
+    location = bought.json()["business"]["location"]
+    room, ws = install_customer_session(
+        buyer_id, str(buyer_account.get("server_id") or "main"),
+        location["x"], location["z"]
+    )
+    try:
+        entered = client.post(f"/v291/businesses/{business_id}/enter", headers=buyer)
+        assert entered.status_code == 200, entered.text
+        purchase = client.post(f"/v53/businesses/{business_id}/purchase", headers=buyer,
+                               json={"product_key":"coffee","quantity":2})
+        assert purchase.status_code == 200, purchase.text
+    finally:
+        live_world.rooms.get(room, {}).pop(buyer_id, None)
+        live_world.by_account.pop(buyer_id, None)
+        live_world.last_pose.pop(buyer_id, None)
+        live_world.last_persist_at.pop(buyer_id, None)
+        if not live_world.rooms.get(room):
+            live_world.rooms.pop(room, None)
+            live_world.spatial_rooms.pop(room, None)
+            live_world.watchers.pop(room, None)
     assert purchase.json()["total"] == 50
     assert purchase.json()["remaining_stock"] == 3
     history = client.get(f"/v53/businesses/{business_id}/sales", headers=owner)

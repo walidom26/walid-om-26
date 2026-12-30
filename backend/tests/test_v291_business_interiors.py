@@ -8,10 +8,11 @@ _tmp = tempfile.TemporaryDirectory()
 os.environ["DATABASE_URL"] = "sqlite:///" + str(Path(_tmp.name) / "v291_business.db")
 os.environ["JWT_SECRET"] = "test-only-v291-business-secret-000000000000000"
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from app.main import app, SessionLocal, Account, Profile, live_world
+from app.main import app, SessionLocal, Account, Profile, live_world, _AUTH_HITS
 from app.v53_player_businesses import BUSINESS_LOCATIONS
 
 class MemoryWebSocket:
@@ -27,6 +28,23 @@ MODELS = app.state.v53_business_models
 PlayerBusiness = MODELS["PlayerBusiness"]
 BusinessEmployee = MODELS["BusinessEmployee"]
 BusinessInventory = MODELS["BusinessInventory"]
+BusinessSale = MODELS["BusinessSale"]
+BusinessLedger = MODELS["BusinessLedger"]
+
+
+@pytest.fixture(autouse=True)
+def isolate_v291_business_tests():
+    # The complete backend suite shares the imported app/engine across modules.
+    # Keep storefront fixtures independent and reset only the test auth limiter.
+    _AUTH_HITS.clear()
+    with SessionLocal() as db:
+        db.query(BusinessSale).delete(synchronize_session=False)
+        db.query(BusinessInventory).delete(synchronize_session=False)
+        db.query(BusinessLedger).delete(synchronize_session=False)
+        db.query(BusinessEmployee).delete(synchronize_session=False)
+        db.query(PlayerBusiness).delete(synchronize_session=False)
+        db.commit()
+    yield
 
 
 def _register(email, display_name, bank=100000):
@@ -359,7 +377,7 @@ print("PASS V291: shared V53 storefront instances, public visitor entry, owner/a
 
 def test_pose_based_custody_ejection_clears_storefront_instance_metadata():
     source = (Path(__file__).resolve().parents[1] / "app" / "main.py").read_text(encoding="utf-8")
-    pose_handler = source[source.index('if kind == "pose":'):source.index('if kind== "chat":')]
+    pose_handler = source[source.index('if kind == "pose":'):source.index('if kind=="chat":')]
     assert 'current["interior_id"]=""' in pose_handler
     assert 'current.pop("interior_return_pose",None)' in pose_handler
     assert 'current.pop("business_id",None)' in pose_handler
