@@ -1,6 +1,6 @@
 """V27 faction operations expansion: facilities, room access and fleet checkout."""
 from __future__ import annotations
-import time, secrets
+import time, secrets, math
 from datetime import datetime, timezone
 from sqlalchemy import Table, Column, Integer, String, ForeignKey, select, insert, update, and_, or_, text, func
 from pydantic import BaseModel, Field
@@ -153,6 +153,47 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       if gang:
         return {"faction_id":"gang","rank":{"member":1,"officer":3,"deputy":5,"leader":6}.get(gang["rank"],1),"on_duty":True,"unit_id":"gang"}
       return None
+    # These world-space approach points mirror the authoritative civic landmarks
+    # in scripts/world_expansion.gd. Interior service requests are only accepted
+    # while the authenticated live-world pose is still inside the matching site.
+    # The client places generated interiors on separate local Y layers; the
+    # gateway keeps the exterior world pose server-owned and therefore suitable
+    # for this proximity check.
+    faction_hq_approaches = {
+      "police": ((-2800.0, 2800.0), 80.0),
+      "army": ((-2800.0, -2800.0), 180.0),
+      "republican_guard": ((2750.0, -4075.0), 150.0),
+      "ems": ((0.0, -1362.0), 95.0),
+    }
+
+    def actor_near_faction_hq(account, faction_id):
+      approach = faction_hq_approaches.get(faction_id)
+      world = globals().get("live_world")
+      if approach is None or world is None:
+        return False
+      session = world.by_account.get(account.id)
+      if not session:
+        return False
+      active_room, ws = session
+      account_server_id = str(getattr(account, "server_id", "main") or "main")
+      if str(active_room).split(":", 1)[0] != account_server_id:
+        return False
+      entry = world.rooms.get(active_room, {}).get(account.id)
+      if not entry or entry.get("ws") is not ws:
+        return False
+      state = entry.get("state")
+      if not isinstance(state, dict):
+        return False
+      try:
+        x = float(state.get("x"))
+        z = float(state.get("z"))
+      except (TypeError, ValueError, OverflowError):
+        return False
+      if not math.isfinite(x) or not math.isfinite(z):
+        return False
+      (center_x, center_z), radius = approach
+      return (x - center_x) ** 2 + (z - center_z) ** 2 <= radius ** 2
+
     def has_course(db,aid,cid):
       return bool(db.scalar(select(V23FactionTraining.id).where(V23FactionTraining.account_id==aid,V23FactionTraining.course_id==cid,V23FactionTraining.passed==True)))
     # Legacy stored rank 12 is public rank 11; all official factions share this leadership threshold.
@@ -350,6 +391,8 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       actor=task_actor(account,db)
       if not actor or actor["faction_id"]!=data.faction_id:
         return {"allowed":False,"faction_id":data.faction_id,"room_id":data.room_id,"reason":"wrong_faction"}
+      if data.faction_id in faction_hq_approaches and not actor_near_faction_hq(account,data.faction_id):
+        return {"allowed":False,"faction_id":data.faction_id,"room_id":data.room_id,"reason":"outside_facility"}
       if room.get("requires_duty",True) and not actor["on_duty"]:
         return {"allowed":False,"faction_id":data.faction_id,"room_id":data.room_id,"reason":"off_duty"}
       if int(actor["rank"]) < int(room.get("min_rank",1)):
