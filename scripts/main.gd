@@ -3817,12 +3817,27 @@ func _save_touch_settings() -> void:
     config.save("user://wise_city_controls_v20.cfg")
 
 func _apply_graphics_runtime() -> void:
+    var profile := str(touch_settings.get("graphics_profile", "balanced"))
+    if profile == "custom":
+        profile = "performance" if bool(touch_settings.get("low_end_mode", false)) else "balanced"
     if is_instance_valid(world_sun):
         world_sun.shadow_enabled = bool(touch_settings.get("shadows", true))
+        var shadow_distance := 68.0
+        var shadow_fade_start := 0.78
+        var shadow_mode := DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+        match profile:
+            "performance":
+                shadow_distance = 42.0
+                shadow_fade_start = 0.68
+                shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+            "quality":
+                shadow_distance = 92.0
+                shadow_fade_start = 0.82
+                shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+        world_sun.directional_shadow_max_distance = shadow_distance
+        world_sun.directional_shadow_fade_start = shadow_fade_start
+        world_sun.directional_shadow_mode = shadow_mode
     if is_instance_valid(weather_visuals):
-        var profile := str(touch_settings.get("graphics_profile", "balanced"))
-        if profile == "custom":
-            profile = "performance" if bool(touch_settings.get("low_end_mode", false)) else "balanced"
         weather_visuals.call("set_graphics_profile", profile)
         weather_visuals.call("set_effects_enabled", bool(touch_settings.get("weather_effects", true)))
 
