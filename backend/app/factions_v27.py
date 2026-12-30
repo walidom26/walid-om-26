@@ -53,6 +53,7 @@ FACILITIES = {
   {"id":"first_aid","name":"الإسعاف الأولي","floor":0,"min_rank":3},
   {"id":"treatment","name":"غرف العلاج","floor":1,"min_rank":3},
   {"id":"emergency","name":"الإنعاش والطوارئ","floor":1,"min_rank":6,"unit":"emergency","require_exact_unit":True},
+  {"id":"patient_ward","name":"جناح المرضى","floor":2,"min_rank":1,"public":True},
   {"id":"medical_records","name":"السجلات الطبية","floor":2,"min_rank":6},
   {"id":"medical_director","name":"مكتب المدير الطبي","floor":2,"min_rank":9},
   {"id":"ambulance_bay","name":"مرآب سيارات الإسعاف","floor":0,"min_rank":3,"requires_duty":False},
