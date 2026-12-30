@@ -291,10 +291,15 @@ def register_v53_businesses(app, Base, engine, current_account, db_dep, Profile,
                 occupied.add(available)
 
     def business_payload(row, db):
-        staff = db.scalars(select(BusinessEmployee).where(
-            BusinessEmployee.business_id == row.id,
-            BusinessEmployee.status == "active"
-        )).all()
+        staff = db.scalars(
+            select(BusinessEmployee)
+            .join(Account, Account.id == BusinessEmployee.employee_account_id)
+            .where(
+                BusinessEmployee.business_id == row.id,
+                BusinessEmployee.status == "active",
+                Account.server_id == row.server_id,
+            )
+        ).all()
         location = BUSINESS_LOCATIONS.get(row.location_key or "", {})
         return {
             "id": row.id, "business_key": row.business_key, "name_ar": row.name_ar,
@@ -362,7 +367,10 @@ def register_v53_businesses(app, Base, engine, current_account, db_dep, Profile,
         return {"locations": result}
     @app.get("/v53/businesses/mine")
     def v53_my_business(account=Depends(current_account), db=Depends(db_dep)):
-        rows = db.scalars(select(PlayerBusiness).where(PlayerBusiness.owner_account_id == account.id)).all()
+        rows = db.scalars(select(PlayerBusiness).where(
+            PlayerBusiness.owner_account_id == account.id,
+            PlayerBusiness.server_id == account.server_id,
+        )).all()
         employed = db.scalars(
             select(BusinessEmployee)
             .join(PlayerBusiness, PlayerBusiness.id == BusinessEmployee.business_id)
@@ -570,10 +578,16 @@ def register_v53_businesses(app, Base, engine, current_account, db_dep, Profile,
             raise HTTPException(404, "Business not found")
         if business.owner_account_id != account.id:
             raise HTTPException(403, "Only the owner can run payroll")
-        employees = db.scalars(select(BusinessEmployee).where(
-            BusinessEmployee.business_id == business_id,
-            BusinessEmployee.status == "active"
-        ).with_for_update()).all()
+        employees = db.scalars(
+            select(BusinessEmployee)
+            .join(Account, Account.id == BusinessEmployee.employee_account_id)
+            .where(
+                BusinessEmployee.business_id == business_id,
+                BusinessEmployee.status == "active",
+                Account.server_id == business.server_id,
+            )
+            .with_for_update()
+        ).all()
         if not employees:
             raise HTTPException(409, "No active employees")
         rate = BUSINESS_CATALOG[business.business_key]["payroll"]
