@@ -3,6 +3,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 MAIN = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
 V27 = (ROOT / "backend/app/factions_v27.py").read_text(encoding="utf-8")
+WORLD = (ROOT / "scripts/world_expansion.gd").read_text(encoding="utf-8")
 
 
 def _block(source: str, function_name: str) -> str:
@@ -66,6 +67,30 @@ def test_public_patient_care_remains_open_while_staff_rooms_are_protected():
         assert '"public":True' in room_lines[room_id], room_lines[room_id]
     assert '"public":True' not in room_lines["medical_records"], room_lines["medical_records"]
     assert '"triage", "exam", "ward": ems_hospital.call("_examine")' in MAIN
+
+
+def test_staff_room_access_requires_live_server_pose_near_the_correct_facility():
+    assert "session = world.by_account.get(account.id)" in V27
+    assert "entry = world.rooms.get(active_room, {}).get(account.id)" in V27
+    assert 'if not entry or entry.get("ws") is not ws:' in V27
+    assert 'state = entry.get("state")' in V27
+    assert 'reason":"outside_facility"' in V27
+    assert '"outside_facility":"يجب الاقتراب من مقر الفصيل وطلب الخدمة من داخله."' in MAIN
+    for anchor in (
+        '"police": ((-2800.0, 2800.0), 80.0)',
+        '"army": ((-2800.0, -2800.0), 180.0)',
+        '"republican_guard": ((2750.0, -4075.0), 150.0)',
+        '"ems": ((0.0, -1362.0), 95.0)',
+    ):
+        assert anchor in V27
+    for world_anchor in (
+        '"position":Vector3(-2800,0,2800)',
+        '"position":Vector3(-2800,0,-2800)',
+        '"position":Vector3(2750,0,-4075)',
+        'elif row == 1 and col == 2:',
+        'center + Vector3(0,0,-112)',
+    ):
+        assert world_anchor in WORLD
 
 
 def test_specialist_units_are_exact_and_vehicle_return_survives_off_duty():
