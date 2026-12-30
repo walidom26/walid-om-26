@@ -1,0 +1,208 @@
+"""V290: server-authoritative shared instances for official faction interiors."""
+from __future__ import annotations
+
+import copy
+import math
+import time
+from fastapi import Depends, HTTPException
+from pydantic import BaseModel, Field
+
+
+class InteriorEnterRequest(BaseModel):
+    interior_id: str = Field(min_length=3, max_length=48)
+
+
+INTERIORS = {
+    "police_hq": {
+        "faction_id": "police",
+        "room_id": "public_lobby",
+        "spawn": {"x": 0.0, "y": -149.75, "z": 5.5, "heading": 0.0},
+    },
+    "army_hq": {
+        "faction_id": "army",
+        "room_id": "gate",
+        "spawn": {"x": 0.0, "y": -299.75, "z": 5.5, "heading": 0.0},
+    },
+    "republican_guard_hq": {
+        "faction_id": "republican_guard",
+        "room_id": "reception",
+        "spawn": {"x": 0.0, "y": -449.75, "z": 5.5, "heading": 0.0},
+    },
+    "republican_guard_palace": {
+        "faction_id": "republican_guard",
+        "room_id": "ceremonial_hall",
+        "spawn": {"x": 0.0, "y": -749.75, "z": 12.0, "heading": 0.0},
+    },
+    "ems_hospital": {
+        "faction_id": "ems",
+        "room_id": "reception",
+        "spawn": {"x": 0.0, "y": -599.75, "z": 9.5, "heading": 0.0},
+    },
+}
+
+
+def register_v290_faction_interiors(app, current_account, db_dep, ns):
+    """Register authenticated, proximity-checked entry/exit routes."""
+
+    world = ns["live_world"]
+    room_authority = ns["v27_room_access_authority"]
+    actor_near = ns["v27_actor_near_faction_hq"]
+
+    def active_session(account):
+        session = world.by_account.get(account.id)
+        if not session:
+            raise HTTPException(409, "يلزم اتصال عالم نشط لتنفيذ انتقال المبنى")
+        room, ws = session
+        account_server = str(getattr(account, "server_id", "main") or "main")
+        if room.split(":", 1)[0] != account_server:
+            raise HTTPException(403, "جلسة العالم لا تطابق خادم الشخصية")
+        entry = world.rooms.get(room, {}).get(account.id)
+        if not entry or entry.get("ws") is not ws:
+            raise HTTPException(409, "جلسة اللاعب انتهت أو تم استبدالها")
+        return room, ws, entry
+
+    def public_pose(state):
+        return {
+            "x": float(state["x"]),
+            "y": float(state["y"]),
+            "z": float(state["z"]),
+            "heading": float(state.get("heading", 0.0)),
+        }
+
+    async def send_existing_peers(room, account, ws, entry):
+        source = entry.get("state") or {}
+        interior_id = str(entry.get("interior_id") or "")
+        radius_sq = world.POSE_INTEREST_RADIUS * world.POSE_INTEREST_RADIUS
+        for other_id, other in list(world.rooms.get(room, {}).items()):
+            if other_id == account.id:
+                continue
+            if str(other.get("interior_id") or "") != interior_id:
+                continue
+            target = other.get("state")
+            if not target:
+                continue
+            dx = float(source.get("x", 0.0)) - float(target.get("x", 0.0))
+            dz = float(source.get("z", 0.0)) - float(target.get("z", 0.0))
+            if dx * dx + dz * dz > radius_sq:
+                continue
+            world._set_visible(room, account.id, other_id, True)
+            world._set_visible(room, other_id, account.id, True)
+            avatar = world.personalize_avatar(entry, other_id, other.get("avatar", {}))
+            await world.send(ws, {
+                "type": "player_position",
+                "account_id": other_id,
+                **target,
+                "avatar": avatar,
+                "seq": other.get("last_seq", 0),
+                "interior_id": interior_id,
+                "server_time_ms": int(time.time() * 1000),
+            })
+
+    @app.post("/v290/interiors/enter")
+    async def v290_interior_enter(
+        data: InteriorEnterRequest,
+        account=Depends(current_account),
+        db=Depends(db_dep),
+    ):
+        spec = INTERIORS.get(data.interior_id)
+        if spec is None:
+            raise HTTPException(404, "المبنى غير موجود في سجل الانتقالات المشتركة")
+        room, ws, entry = active_session(account)
+        if entry.get("interior_id"):
+            raise HTTPException(409, "أنت داخل مبنى بالفعل؛ اخرج أولاً")
+        if not isinstance(entry.get("state"), dict):
+            raise HTTPException(409, "لم تصل حالة حركة موثوقة من خادم العالم")
+        if ns.get("refresh_socket_custody") and ns["refresh_socket_custody"](account.id, entry) > int(time.time()):
+            raise HTTPException(403, "لا يمكن دخول المبنى أثناء تنفيذ عقوبة السجن")
+        if ns.get("refresh_socket_restraint") and ns["refresh_socket_restraint"](account.id, entry):
+            raise HTTPException(403, "لا يمكن دخول المبنى أثناء التقييد")
+
+        authorized = room_authority(
+            account, spec["faction_id"], spec["room_id"], db
+        )
+        if not isinstance(authorized, dict) or not authorized.get("allowed", False):
+            reason = authorized.get("reason", "denied") if isinstance(authorized, dict) else "denied"
+            raise HTTPException(403, f"رفضت صلاحية المبنى: {reason}")
+        # Public reception doors still require physical presence at the medical
+        # or civic building; public means no faction membership, not teleport.
+        if not actor_near(account, spec["faction_id"]):
+            raise HTTPException(403, "يجب الاقتراب من مدخل المبنى قبل الدخول")
+
+        return_pose = public_pose(entry["state"])
+        await world.broadcast_leave(room, account.id)
+        entry["interior_return_pose"] = copy.deepcopy(return_pose)
+        entry["interior_id"] = data.interior_id
+        entry["interior_floor"] = 0
+        target = dict(spec["spawn"])
+        update_result = world.set_authoritative_pose(
+            account.id, target["x"], target["y"], target["z"], target["heading"]
+        )
+        if update_result is None:
+            entry["interior_id"] = ""
+            entry.pop("interior_return_pose", None)
+            raise HTTPException(409, "تعذر تثبيت موضع الدخول في خادم العالم")
+        _, pose_message = update_result
+        pose_message["interior_id"] = data.interior_id
+        await world.send(ws, {
+            "type": "interior_transition",
+            "action": "enter",
+            "interior_id": data.interior_id,
+            "position": target,
+            "server_time_ms": int(time.time() * 1000),
+        })
+        await send_existing_peers(room, account, ws, entry)
+        await world.broadcast_pose(room, account.id, pose_message)
+        return {
+            "success": True,
+            "interior_id": data.interior_id,
+            "position": target,
+            "instance_scope": "server_and_faction_interior",
+        }
+
+    @app.post("/v290/interiors/exit")
+    async def v290_interior_exit(
+        account=Depends(current_account),
+        db=Depends(db_dep),
+    ):
+        room, ws, entry = active_session(account)
+        interior_id = str(entry.get("interior_id") or "")
+        if interior_id not in INTERIORS:
+            raise HTTPException(409, "لا توجد جلسة مبنى مشتركة للخروج منها")
+        return_pose = entry.get("interior_return_pose")
+        if not isinstance(return_pose, dict):
+            raise HTTPException(409, "موضع العودة غير متاح؛ اخرج من خلال باب المبنى مجدداً")
+
+        await world.broadcast_leave(room, account.id)
+        entry["interior_id"] = ""
+        entry["interior_floor"] = 0
+        entry.pop("interior_return_pose", None)
+        update_result = world.set_authoritative_pose(
+            account.id,
+            return_pose["x"],
+            return_pose["y"],
+            return_pose["z"],
+            return_pose.get("heading", 0.0),
+        )
+        if update_result is None:
+            # Restore enough session metadata for a safe retry rather than leave
+            # the player in an untracked dimension.
+            entry["interior_id"] = interior_id
+            entry["interior_return_pose"] = copy.deepcopy(return_pose)
+            raise HTTPException(409, "تعذر تثبيت موضع الخروج؛ أعد المحاولة")
+        _, pose_message = update_result
+        pose_message["interior_id"] = ""
+        await world.send(ws, {
+            "type": "interior_transition",
+            "action": "exit",
+            "interior_id": "",
+            "position": return_pose,
+            "server_time_ms": int(time.time() * 1000),
+        })
+        await send_existing_peers(room, account, ws, entry)
+        await world.broadcast_pose(room, account.id, pose_message)
+        return {
+            "success": True,
+            "interior_id": "",
+            "position": return_pose,
+            "exited_from": interior_id,
+        }
