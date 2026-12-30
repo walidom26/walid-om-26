@@ -91,6 +91,9 @@ var interior_active := false
 var interior_origin := Vector3.ZERO
 var active_interior_name := ""
 var active_interior_role := ""
+var active_interior_id := ""
+var pending_authoritative_interior_entry := false
+var pending_authoritative_interior_exit := false
 ## Online building entry waits for the authoritative room-access response.
 var pending_landmark: Dictionary = {}
 var pending_landmark_access := false
@@ -334,6 +337,7 @@ func _ready() -> void:
     if not RPChatService.chat_request_rejected.is_connected(_on_rp_chat_request_rejected):
         RPChatService.chat_request_rejected.connect(_on_rp_chat_request_rejected)
     ApiClient.live_player_update.connect(_on_live_player_update)
+    ApiClient.live_player_interior_changed.connect(_on_live_player_interior_changed)
     ApiClient.live_player_avatar.connect(_on_live_player_avatar)
     ApiClient.world_player_left.connect(_on_world_player_left)
     ApiClient.world_connection_changed.connect(_on_world_connection_changed)
@@ -4234,6 +4238,7 @@ func _enter_interior(display_name: String, role: String, origin: Vector3) -> voi
     interior_origin = origin
     active_interior_name = display_name
     active_interior_role = role
+    active_interior_id = _authoritative_interior_id_for_role(role)
     interior_active = true
     interior_root = Node3D.new()
     interior_root.name = "GeneratedInterior"
@@ -6227,6 +6232,23 @@ func open_owned_property(property_id: String) -> void:
 
 
 func _exit_interior() -> void:
+    if not active_interior_id.is_empty() and not ApiClient.access_token.is_empty():
+        if pending_authoritative_interior_exit:
+            _set_status("جارٍ تأكيد الخروج من المبنى على الخادم...")
+            return
+        if not ApiClient.is_world_connected():
+            _set_status("لا يمكن الخروج بأمان أثناء انقطاع اتصال العالم. أعد الاتصال ثم استخدم باب الخروج.")
+            return
+        var exit_error: Error = ApiClient.exit_v290_interior()
+        if exit_error != OK:
+            _set_status("تعذر إرسال انتقال الخروج الخادمي: " + str(exit_error))
+            return
+        pending_authoritative_interior_exit = true
+        _set_status("جارٍ تثبيت موضع العودة عند مدخل المبنى...")
+        return
+    _apply_local_interior_exit()
+
+func _apply_local_interior_exit(server_position: Vector3 = Vector3.ZERO, use_server_position: bool = false) -> void:
     if is_instance_valid(property_furniture_touch_studio):
         property_furniture_touch_studio.queue_free()
     property_furniture_touch_studio = null
@@ -6238,7 +6260,9 @@ func _exit_interior() -> void:
     var exit_offset := Vector3(0,0.3,9.0)
     if active_interior_role in ["Hospital", "Mechanic", "Apartment"]:
         exit_offset = Vector3(0,0.3,-4.0)
-    player.global_position = interior_origin + exit_offset
+    player.global_position = server_position if use_server_position else interior_origin + exit_offset
+    active_interior_id = ""
+    _set_remote_visibility_for_active_interior()
     _set_status("خرجت من " + active_interior_name + ".")
     active_interior_name = ""
     active_interior_role = ""
