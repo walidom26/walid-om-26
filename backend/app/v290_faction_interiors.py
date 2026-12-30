@@ -12,6 +12,12 @@ class InteriorEnterRequest(BaseModel):
     interior_id: str = Field(min_length=3, max_length=48)
 
 
+class InteriorFloorRequest(BaseModel):
+    faction_id: str = Field(min_length=3, max_length=32)
+    room_id: str = Field(min_length=3, max_length=48)
+    floor_index: int = Field(ge=0, le=3)
+
+
 INTERIORS = {
     "police_hq": {
         "faction_id": "police",
@@ -37,6 +43,29 @@ INTERIORS = {
         "faction_id": "ems",
         "room_id": "reception",
         "spawn": {"x": 0.0, "y": -599.75, "z": 9.5, "heading": 0.0},
+    },
+}
+
+FLOOR_LAYOUTS = {
+    "police_hq": {
+        "faction_id": "police",
+        "room_ids": ["public_lobby", "traffic_office", "operations_command", "chief_office"],
+        "position": lambda floor: (12.2, -149.7 + floor * 4.25, 3.0),
+    },
+    "army_hq": {
+        "faction_id": "army",
+        "room_ids": ["gate", "base_hall", "command_hall"],
+        "position": lambda floor: (15.0, -299.7 + floor * 4.0, 0.0),
+    },
+    "republican_guard_hq": {
+        "faction_id": "republican_guard",
+        "room_ids": ["reception", "service_hall", "upper_hall"],
+        "position": lambda floor: (15.0, -449.7 + floor * 4.2, 0.0),
+    },
+    "ems_hospital": {
+        "faction_id": "ems",
+        "room_ids": ["reception", "triage", "patient_ward"],
+        "position": lambda floor: (0.0, [-604.7, -599.7, -595.1][floor], 8.0),
     },
 }
 
@@ -157,6 +186,52 @@ def register_v290_faction_interiors(app, current_account, db_dep, ns):
             "interior_id": data.interior_id,
             "position": target,
             "instance_scope": "server_and_faction_interior",
+        }
+
+    @app.post("/v290/interiors/floor")
+    async def v290_interior_floor(
+        data: InteriorFloorRequest,
+        account=Depends(current_account),
+        db=Depends(db_dep),
+    ):
+        room, ws, entry = active_session(account)
+        interior_id = str(entry.get("interior_id") or "")
+        layout = FLOOR_LAYOUTS.get(interior_id)
+        if layout is None:
+            raise HTTPException(409, "انت لست داخل مقر يدعم المصاعد المشتركة")
+        if data.faction_id != layout["faction_id"]:
+            raise HTTPException(403, "الفصيل المطلوب لا يطابق المبنى الحالي")
+        if data.floor_index >= len(layout["room_ids"]):
+            raise HTTPException(400, "رقم الطابق غير متاح لهذا المبنى")
+        expected_room = layout["room_ids"][data.floor_index]
+        if data.room_id != expected_room:
+            raise HTTPException(403, "معرّف الغرفة لا يطابق الطابق المطلوب")
+        authorized = room_authority(account, data.faction_id, data.room_id, db)
+        if not isinstance(authorized, dict) or not authorized.get("allowed", False):
+            reason = authorized.get("reason", "denied") if isinstance(authorized, dict) else "denied"
+            raise HTTPException(403, f"رفضت صلاحية الطابق: {reason}")
+        x, y, z = layout["position"](data.floor_index)
+        update_result = world.set_authoritative_pose(account.id, x, y, z)
+        if update_result is None:
+            raise HTTPException(409, "تعذر تثبيت الطابق في خادم العالم")
+        entry["interior_floor"] = data.floor_index
+        _, pose_message = update_result
+        pose_message["interior_id"] = interior_id
+        position = public_pose(entry["state"])
+        await world.send(ws, {
+            "type": "interior_transition",
+            "action": "floor",
+            "interior_id": interior_id,
+            "floor_index": data.floor_index,
+            "position": position,
+            "server_time_ms": int(time.time() * 1000),
+        })
+        await world.broadcast_pose(room, account.id, pose_message)
+        return {
+            "success": True,
+            "interior_id": interior_id,
+            "floor_index": data.floor_index,
+            "position": position,
         }
 
     @app.post("/v290/interiors/exit")
