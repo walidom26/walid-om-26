@@ -1127,10 +1127,6 @@ def install(app, ns):
         if data.action == "issue":
             if lease and lease.active:
                 raise HTTPException(409, "لديك عهدة نشطة من هذا العنصر؛ أعدها قبل طلب كمية أخرى")
-            if row is None:
-                row = V23FactionStock(faction_id="army", item_id=data.item_id, quantity=0)
-                db.add(row)
-                db.flush()
             if row.quantity < data.quantity:
                 raise HTTPException(409, "الكمية غير متوفرة في المستودع")
             row.quantity -= data.quantity
