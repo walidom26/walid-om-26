@@ -307,9 +307,9 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
         row = db.scalar(select(FactionRecruitment).where(FactionRecruitment.id == data.recruitment_id).with_for_update())
         if not row:
             raise HTTPException(404, "طلب التوظيف غير موجود.")
-        _require_same_server_room(account.id, row.account_id, db)
         if not _can_interview(db, interviewer, row.faction_id):
             raise HTTPException(403, "المقابلة متاحة لمسؤولي الفصيل فقط.")
+        _require_same_server_room(account.id, row.account_id, db)
         if row.status not in ("trainee_ready", "waiting_interview"):
             raise HTTPException(409, "المتقدم لم يكمل نقاط التدريب بعد.")
         active_interview = db.scalar(
