@@ -255,3 +255,8 @@ def test_faction_task_evidence_selects_live_nearby_players_without_manual_accoun
     form = MAIN.split("func _show_task_evidence_action_form(", 1)[1].split("func _show_task_report_form(", 1)[0]
     assert "ApiClient.fetch_nearby_players(12.0)" in form
     assert "رقم حساب اللاعب القريب" not in form
+
+
+def test_police_checkpoint_evidence_does_not_require_a_nearby_target():
+    assert '("police","نقطة تفتيش"): ("checkpoint",False)' in V27
+    assert 'if data.action in ("traffic_control","case_followup"):' in V23
