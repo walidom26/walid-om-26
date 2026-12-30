@@ -7024,18 +7024,8 @@ func _show_nearby_faction_task_evidence_picker(payload: Dictionary) -> void:
         var target_button := Button.new()
         target_button.text = "%s  •  %.1f م" % [display_name, distance]
         target_button.custom_minimum_size.y = 44
-        var captured_target_id := target_id
-        target_button.pressed.connect(func():
-            var context: Dictionary = pending_faction_task_evidence.duplicate(true)
-            pending_faction_task_evidence.clear()
-            window.queue_free()
-            _execute_faction_task_evidence(
-                str(context.get("faction_id", "")),
-                str(context.get("action_key", "")),
-                str(context.get("task_title", "مهمة الفصيل")),
-                captured_target_id,
-                str(context.get("details", ""))
-            )
+        target_button.pressed.connect(
+            _select_nearby_faction_task_evidence.bind(target_id, display_name, window)
         )
         list.add_child(target_button)
     var close_button := Button.new()
@@ -7051,6 +7041,27 @@ func _show_nearby_faction_task_evidence_picker(payload: Dictionary) -> void:
         window.queue_free()
     )
     window.popup_centered()
+
+
+func _select_nearby_faction_task_evidence(target_id: int, display_name: String, picker_window: Window) -> void:
+    if target_id <= 0 or pending_faction_task_evidence.is_empty():
+        pending_faction_task_evidence.clear()
+        if is_instance_valid(picker_window):
+            picker_window.queue_free()
+        _set_status("تعذر استعادة بيانات المهمة. أعد فتح لوحة المهام.")
+        return
+    var context: Dictionary = pending_faction_task_evidence.duplicate(true)
+    pending_faction_task_evidence.clear()
+    if is_instance_valid(picker_window):
+        picker_window.queue_free()
+    _execute_faction_task_evidence(
+        str(context.get("faction_id", "")),
+        str(context.get("action_key", "")),
+        str(context.get("task_title", "مهمة الفصيل")),
+        target_id,
+        str(context.get("details", ""))
+    )
+    _set_status("أُرسل إجراء المهمة إلى الخادم للاعب %s." % display_name)
 
 
 func _execute_faction_task_evidence(faction_id: String, action_key: String, task_title: String, target_id: int, note: String) -> void:
