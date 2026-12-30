@@ -6,7 +6,7 @@ covered by the dedicated V73/V79/V80/V81/V84/V85 and V41 test modules.
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-APP = ROOT / "backend" / "app"
+APP = ROOT / "app"
 
 
 def read(name: str) -> str:
