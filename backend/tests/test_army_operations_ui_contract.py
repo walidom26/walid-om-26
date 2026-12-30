@@ -207,3 +207,29 @@ def test_faction_progression_dashboard_is_readable_and_faction_scoped():
     assert "سُلّم رتب " in panel
     assert "لا تنتقل إلى فصيل آخر" in panel
     assert "JSON.stringify(payload" not in panel
+
+
+def test_faction_progression_dashboard_uses_authoritative_remaining_requirements():
+    panel = MAIN.split("func _show_faction_progression(payload: Dictionary) -> void:", 1)[1].split("func _show_faction_leave_pending", 1)[0]
+    for field in (
+        'payload.get("points_remaining"',
+        'payload.get("xp_remaining"',
+        'payload.get("tasks_remaining"',
+        'payload.get("succession_required"',
+        'payload.get("next_rank_required_points"',
+        'payload.get("next_rank_required_xp"',
+        'payload.get("next_rank_required_tasks"',
+    ):
+        assert field in panel
+    assert "points_bar.visible = points_required > 0" in panel
+    assert "xp_bar.visible = xp_required > 0" in panel
+    assert "tasks_bar.visible = tasks_required > 0" in panel
+    assert "الرتبة التالية قيادية وتتطلب شغور المنصب" in panel
+
+
+def test_faction_task_board_uses_its_own_faction_identity_color():
+    board = MAIN.split("func _show_police_task_board(payload: Dictionary) -> void:", 1)[1].split("func _show_task_report_form(", 1)[0]
+    assert 'var faction_accent: Color = faction_colors.get(faction_id' in board
+    assert 'heading.add_theme_color_override("font_color", faction_accent)' in board
+    assert 'identity.add_theme_color_override("font_color", faction_accent)' in board
+    assert 'title_label.add_theme_color_override("font_color", faction_accent)' in board
