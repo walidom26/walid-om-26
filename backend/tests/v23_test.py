@@ -259,6 +259,7 @@ cross_server_police, cross_server_police_id = register("cross-server-police-v23@
 with SessionLocal() as db:
     remote = db.get(Account, cross_server_police_id)
     remote.server_id = "server-2"
+    db.get(Account, tid).server_id = "server-2"
     remote_profile = db.scalar(select(Profile).where(Profile.account_id == cross_server_police_id))
     remote_profile.faction = "police"
     db.add(FactionMembership(account_id=cross_server_police_id, faction_id="police", rank=10, on_duty=True))
@@ -274,8 +275,13 @@ with SessionLocal() as db:
                                 started_at=int(time.time()) - 60, ended_at=int(time.time()), duration_seconds=60))
     db.add(V23PoliceWarrant(target_account_id=tid, issued_by=cross_server_police_id,
                             reason="Remote-server warrant fixture", severity=2, active=True, created_at=int(time.time())))
+    db.add(V23PoliceWarrant(target_account_id=ap_id, issued_by=pid,
+                            reason="Local-server warrant fixture", severity=1, active=True, created_at=int(time.time())))
     db.add(V23PoliceCustody(target_account_id=tid, booked_by=cross_server_police_id,
                             reason="Remote-server custody fixture", started_at=int(time.time()),
+                            expires_at=int(time.time()) + 300, status="active"))
+    db.add(V23PoliceCustody(target_account_id=ap_id, booked_by=pid,
+                            reason="Local-server custody fixture", started_at=int(time.time()),
                             expires_at=int(time.time()) + 300, status="active"))
     db.commit()
 
@@ -290,9 +296,11 @@ assert all(row["account_id"] != cross_server_police_id for row in attendance_sco
 warrant_scope = c.get("/v23/police/warrants", headers=h(police))
 assert warrant_scope.status_code == 200, warrant_scope.text
 assert all(row["target_account_id"] != tid for row in warrant_scope.json())
+assert any(row["target_account_id"] == ap_id for row in warrant_scope.json())
 custody_scope = c.get("/v23/police/custody", headers=h(police))
 assert custody_scope.status_code == 200, custody_scope.text
 assert all(row["target_account_id"] != tid for row in custody_scope.json())
+assert any(row["target_account_id"] == ap_id for row in custody_scope.json())
 
 # Every V23 faction target operation rejects a valid account from a different server.
 assert c.post("/v23/police/actions", headers=h(police), json={
