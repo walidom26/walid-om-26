@@ -5520,89 +5520,152 @@ func _show_faction_leave_requests(payload: Dictionary) -> void:
 func _show_police_task_board(payload: Dictionary) -> void:
     var window := Window.new()
     var faction_names := {"police":"الشرطة","army":"الجيش","republican_guard":"الحرس الجمهوري","ems":"الإسعاف"}
-    window.title = "مهام " + str(faction_names.get(str(payload.get("faction_id", "")), "الفصيل")) + " المحفوظة على الخادم"
-    window.size = Vector2i(480, 520)
+    var faction_id := str(payload.get("faction_id", ""))
+    window.title = "مهام " + str(faction_names.get(faction_id, "الفصيل"))
+    window.size = Vector2i(480, 560)
     window.unresizable = false
     add_child(window)
     var column := VBoxContainer.new()
     column.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-    column.add_theme_constant_override("separation", 8)
+    column.add_theme_constant_override("separation", 10)
     window.add_child(column)
-    var header := Label.new()
-    header.text = "مهام الفصيل: اختر عملاً متاحاً، نفّذه، ثم أرسل تقرير الإنجاز. تُضاف المكافأة بعد مراجعة المسؤول."
-    header.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    column.add_child(header)
+
+    var heading := Label.new()
+    heading.text = "مهام الخدمة"
+    heading.add_theme_font_size_override("font_size", 22)
+    heading.add_theme_color_override("font_color", Color("#D4AF37"))
+    column.add_child(heading)
+
+    var tasks: Array = payload.get("tasks", [])
+    var open_count := 0
+    var active_count := 0
+    var review_count := 0
+    for task in tasks:
+        if not task is Dictionary:
+            continue
+        var status := str(task.get("status", "open"))
+        if status == "open":
+            open_count += 1
+        elif status == "claimed":
+            active_count += 1
+        elif status == "pending_review":
+            review_count += 1
+
+    var summary := Label.new()
+    summary.text = "متاحة %d   •   قيد التنفيذ %d   •   قيد المراجعة %d" % [open_count, active_count, review_count]
+    summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    column.add_child(summary)
+
+    var refresh := Button.new()
+    refresh.text = "تحديث المهام"
+    refresh.custom_minimum_size.y = 42
+    refresh.pressed.connect(func():
+        var refresh_error: Error = ApiClient.fetch_v27_faction_tasks()
+        if refresh_error != OK:
+            _set_status("تعذر تحديث المهام: " + str(refresh_error))
+    )
+    column.add_child(refresh)
+
     var scroll := ScrollContainer.new()
     scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
     column.add_child(scroll)
     var list := VBoxContainer.new()
     list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    list.add_theme_constant_override("separation", 8)
     scroll.add_child(list)
-    var tasks: Array = payload.get("tasks", [])
+
     if tasks.is_empty():
         var empty := Label.new()
-        empty.text = "لا توجد مهام متاحة حالياً."
+        empty.text = "لا توجد مهام متاحة حالياً. عد لاحقاً أو تحقق من حالة دوامك."
+        empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
         list.add_child(empty)
+
     for task in tasks:
-        if not task is Dictionary: continue
+        if not task is Dictionary:
+            continue
         var task_id := int(task.get("id", 0))
         var task_title := str(task.get("title", "مهمة فصيل"))
-        var task_button := Button.new()
         var task_status := str(task.get("status", "open"))
         var reward_points := int(task.get("points_reward", 0))
-        var reward_suffix := " • %d نقطة" % reward_points if reward_points > 0 else ""
         var evidence_required := bool(task.get("evidence_required", false))
         var evidence_verified := bool(task.get("evidence_verified", false))
-        var pending_suffix := " — تقريرك قيد مراجعة القيادة" if bool(task.get("assigned_to_me", false)) else " — بانتظار اعتماد القيادة"
-        var claimed_suffix := " — نفّذ الإجراء أولاً" if evidence_required and not evidence_verified else " — إرسال التقرير"
-        var status_suffix := " — حجز المهمة" if task_status == "open" else claimed_suffix if task_status == "claimed" else pending_suffix if task_status == "pending_review" else " — مكتملة"
-        task_button.text = task_title + reward_suffix + status_suffix
-        task_button.disabled = not bool(task.get("available", false)) or not task_status in ["open", "claimed"] or (task_status == "claimed" and evidence_required and not evidence_verified)
-        task_button.custom_minimum_size.y = 52
+        var available := bool(task.get("available", false))
+
+        var card := PanelContainer.new()
+        card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        var card_column := VBoxContainer.new()
+        card_column.add_theme_constant_override("separation", 5)
+        card.add_child(card_column)
+
+        var title_label := Label.new()
+        title_label.text = task_title
+        title_label.add_theme_font_size_override("font_size", 17)
+        title_label.add_theme_color_override("font_color", Color("#D4AF37"))
+        title_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+        card_column.add_child(title_label)
+
+        var description := Label.new()
+        description.text = str(task.get("description", "نفّذ المهمة ضمن دورك داخل الفصيل."))
+        description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+        card_column.add_child(description)
+
+        var status_label := Label.new()
+        var status_text := "متاحة للتنفيذ" if task_status == "open" else "قيد التنفيذ" if task_status == "claimed" else "قيد مراجعة القيادة" if task_status == "pending_review" else "مكتملة"
+        status_label.text = status_text + ("   •   مكافأة %d نقطة" % reward_points if reward_points > 0 else "")
+        card_column.add_child(status_label)
+
+        var action := Button.new()
+        action.custom_minimum_size.y = 44
+        action.text = "حجز المهمة" if task_status == "open" else "إرسال تقرير الإنجاز" if task_status == "claimed" else "بانتظار المراجعة" if task_status == "pending_review" else "مكتملة"
+        action.disabled = not available or task_status not in ["open", "claimed"]
         var captured_task_id := task_id
         var captured_status := task_status
-        task_button.pressed.connect(func():
+        action.pressed.connect(func():
+            window.queue_free()
             if captured_status == "claimed":
                 _show_task_report_form(captured_task_id)
             else:
-                window.queue_free()
-                var err: Error = ApiClient.claim_v27_faction_task(captured_task_id)
-                if err != OK: _set_status("تعذر حجز المهمة: " + str(err))
+                var claim_error: Error = ApiClient.claim_v27_faction_task(captured_task_id)
+                if claim_error != OK:
+                    _set_status("تعذر حجز المهمة: " + str(claim_error))
         )
-        list.add_child(task_button)
+        card_column.add_child(action)
+
         if evidence_required:
-            var evidence_hint := Label.new()
-            var evidence_label := str(task.get("evidence_label", "نفّذ الإجراء المطلوب داخل نظام الفصيل"))
-            evidence_hint.text = ("✓ تم إنجاز المطلوب: " if bool(task.get("evidence_verified", false)) else "المطلوب: ") + evidence_label
-            evidence_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-            evidence_hint.add_theme_color_override("font_color", Color(0.45, 0.85, 0.65) if bool(task.get("evidence_verified", false)) else Color(0.95, 0.78, 0.42))
-            list.add_child(evidence_hint)
+            var evidence_label := Label.new()
+            evidence_label.text = ("✓ تم إنجاز المطلوب: " if evidence_verified else "المطلوب قبل التقرير: ") + str(task.get("evidence_label", "تنفيذ الإجراء داخل اللعبة"))
+            evidence_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+            evidence_label.add_theme_color_override("font_color", Color("#79C99A") if evidence_verified else Color("#E6BE63"))
+            card_column.add_child(evidence_label)
             if task_status == "claimed" and not evidence_verified:
                 var action_key := str(task.get("evidence_action", ""))
                 if not action_key.is_empty():
-                    var action_button := Button.new()
-                    action_button.text = "تنفيذ الإجراء المطلوب للمهمة"
-                    action_button.custom_minimum_size.y = 42
-                    var captured_faction := str(payload.get("faction_id", ""))
+                    var evidence_button := Button.new()
+                    evidence_button.text = "تنفيذ المطلوب"
+                    evidence_button.custom_minimum_size.y = 40
+                    var captured_faction := faction_id
                     var captured_title := task_title
-                    var captured_action := action_key
                     var captured_target_required := bool(task.get("evidence_target_required", false))
-                    action_button.pressed.connect(func():
+                    evidence_button.pressed.connect(func():
                         window.queue_free()
-                        _show_task_evidence_action_form(captured_faction, captured_action, captured_title, captured_target_required)
+                        _show_task_evidence_action_form(captured_faction, action_key, captured_title, captured_target_required)
                     )
-                    list.add_child(action_button)
+                    card_column.add_child(evidence_button)
+
         if task_status == "pending_review" and bool(task.get("review_available", false)):
             var review_button := Button.new()
-            review_button.text = "مراجعة تقرير المهمة • " + task_title
-            review_button.custom_minimum_size.y = 44
+            review_button.text = "مراجعة تقرير العضو"
+            review_button.custom_minimum_size.y = 40
             var review_task_id := task_id
             var captured_review_report := str(task.get("review_report", ""))
             review_button.pressed.connect(func():
                 window.queue_free()
                 _show_task_review_form(review_task_id, captured_review_report)
             )
-            list.add_child(review_button)
+            card_column.add_child(review_button)
+
+        list.add_child(card)
+
     window.popup_centered()
 
 func _show_police_fines(payload: Dictionary) -> void:
