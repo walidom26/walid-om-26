@@ -1529,7 +1529,7 @@ async def save_position(data: PositionIn, account: Account = Depends(current_acc
     if session:
         room, ws = session
         entry = live_world.rooms.get(room, {}).get(account.id)
-        state = entry.get("state") if entry and entry.get("ws") is ws else None
+        state = (entry.get("interior_return_pose") if entry.get("interior_id") else entry.get("state")) if entry and entry.get("ws") is ws else None
         if state:
             row = db.get(PlayerState, account.id)
             if row is None:
@@ -1771,7 +1771,7 @@ class LiveWorld:
         await ws.accept()
         epoch = self.session_epoch.get(account_id, 0) + 1
         self.session_epoch[account_id] = epoch
-        self.rooms.setdefault(room, {})[account_id] = {"ws":ws,"joined":time.monotonic(),"session_epoch":epoch,"last_seq":-1,"last_pose_at":0.0,"last_input_at":time.monotonic(),"last_chat":0.0,"rtt_ms":None,"state":None,"visible_players":set()}
+        self.rooms.setdefault(room, {})[account_id] = {"ws":ws,"joined":time.monotonic(),"session_epoch":epoch,"last_seq":-1,"last_pose_at":0.0,"last_input_at":time.monotonic(),"last_chat":0.0,"rtt_ms":None,"state":None,"visible_players":set(),"interior_id":"","interior_return_pose":None,"interior_floor":0}
         self.send_locks[id(ws)] = asyncio.Lock()
         self.by_account[account_id] = (room, ws)
         self.pending_admissions.pop(account_id, None)
@@ -1792,7 +1792,10 @@ class LiveWorld:
             self.rooms[room].pop(account_id,None)
             if self.by_account.get(account_id,(None,None))[1] is entry["ws"]: self.by_account.pop(account_id,None)
             self.send_locks.pop(id(entry["ws"]),None)
-            state=entry.get("state")
+            # Never persist an isolated interior coordinate as a city spawn.
+            # If the socket disappears while inside, save the server-captured
+            # exterior doorway pose so the next login resumes safely outside.
+            state = entry.get("interior_return_pose") if entry.get("interior_id") else entry.get("state")
             if state: self._queue_persist(account_id,state,entry.get("session_epoch"))
             if not self.rooms[room]:
                 self.rooms.pop(room,None); self.spatial_rooms.pop(room,None); self.watchers.pop(room,None)
@@ -1898,8 +1901,16 @@ class LiveWorld:
         if not current:return
         room,ws=current
         if message.get("type")=="admin_teleport":
+            await self.broadcast_leave(room,account_id)
+            entry=self.rooms.get(room,{}).get(account_id)
+            if entry:
+                entry["interior_id"]=""
+                entry.pop("interior_return_pose",None)
+                entry["interior_floor"]=0
             update=self.set_authoritative_pose(account_id,message.get("x",0),message.get("y",0),message.get("z",0))
-            if update: await self.broadcast(update[0],account_id,update[1])
+            if update:
+                update[1]["interior_id"]=""
+                await self.broadcast_pose(update[0],account_id,update[1])
         await self.send(ws,message)
         if message.get("action") in {"kick","ban"}:
             try: await ws.close(code=4403,reason=str(message.get("action")))
@@ -1972,9 +1983,11 @@ class LiveWorld:
             if aid==sender: continue
             entry=room_players.get(aid)
             if not entry:continue
+            if str(entry.get("interior_id") or "") != str(source_entry.get("interior_id") or ""):
+                continue
             target=entry.get("state")
             if not target: continue
-            dx=source["x"]-target["x"]; dz=source["z"]-target["z"]
+            dx=source["x"]-target["x"]; dz=source["z"]-target["z
             if dx*dx+dz*dz <= radius_sq:
                 nearby.add(aid); self._set_visible(room,aid,sender,True)
                 entries.append((aid,entry))
@@ -1984,10 +1997,12 @@ class LiveWorld:
                 self._set_visible(room,aid,sender,False)
                 if entry:departed.append((aid,entry))
         self.metrics["aoi_filtered"] += max(0,len(room_players)-1-len(entries))
+        outgoing = dict(message)
+        outgoing["interior_id"] = str(source_entry.get("interior_id") or "")
         if isinstance(message.get("avatar"), dict):
-            await self._broadcast_social_entries(room, entries, message)
+            await self._broadcast_social_entries(room, entries, outgoing)
         else:
-            await self._broadcast_entries(room,entries,message)
+            await self._broadcast_entries(room,entries,outgoing)
         if departed:
             await self._broadcast_entries(room,departed,{"type":"player_left","account_id":sender})
     async def broadcast_leave(self, room, account_id):
@@ -2274,11 +2289,12 @@ async def world_socket(websocket: WebSocket, room: str):
         radius_sq=live_world.POSE_INTEREST_RADIUS*live_world.POSE_INTEREST_RADIUS
         for other_id,other in list(live_world.rooms.get(safe_room,{}).items()):
             if other_id==account_id or not other.get("state"): continue
+            if str(other.get("interior_id") or "") != str(current.get("interior_id") or ""): continue
             dx=pose["x"]-other["state"]["x"]; dz=pose["z"]-other["state"]["z"]
             if dx*dx+dz*dz>radius_sq: continue
             live_world._set_visible(safe_room,account_id,other_id,True)
             live_world._set_visible(safe_room,other_id,account_id,True)
-            await live_world.send(websocket,{"type":"player_position","account_id":other_id,**other["state"],"avatar":live_world.personalize_avatar(current, other_id, other.get("avatar",{})),"seq":other.get("last_seq",0),"server_time_ms":int(time.time()*1000)})
+            await live_world.send(websocket,{"type":"player_position","account_id":other_id,**other["state"],"interior_id":str(other.get("interior_id") or ""),"avatar":live_world.personalize_avatar(current, other_id, other.get("avatar",{})),"seq":other.get("last_seq",0),"server_time_ms":int(time.time()*1000)})
         await live_world.broadcast_pose(safe_room,account_id,{"type":"player_joined","account_id":account_id,"display_name":display_name,"avatar":avatar})
         while True:
             raw=await websocket.receive_text()
@@ -2347,6 +2363,7 @@ async def world_socket(websocket: WebSocket, room: str):
                     continue
                 room_name, ack=result
                 ack["avatar"] = current.get("avatar", {})
+                ack["interior_id"] = str(current.get("interior_id") or "")
                 await live_world.send(websocket, ack)
                 await live_world.broadcast_pose(room_name, account_id, ack)
                 now=time.monotonic()
@@ -2364,7 +2381,7 @@ async def world_socket(websocket: WebSocket, room: str):
                                     "gang_id":gang_alert["gang_id"], "event_id":gang_alert["event_id"],
                                     "actor_account_id":account_id, "actor_name":alert["actor_name"],
                                     "subject":"main_entrance"})
-                if now-live_world.last_persist_at.get(account_id,0.0)>=5.0:
+                if not current.get("interior_id") and now-live_world.last_persist_at.get(account_id,0.0)>=5.0:
                     live_world._queue_persist(account_id, current["state"], current.get("session_epoch")); live_world.last_persist_at[account_id]=now
                 continue
             if kind == "position":
@@ -2396,6 +2413,7 @@ async def world_socket(websocket: WebSocket, room: str):
                 current["state"]=state; live_world._index_pose(safe_room,account_id,current,state); live_world.last_pose[account_id]=(*xyz,now,seq)
                 ack={"type":"player_position","account_id":account_id,"seq":seq,"x":state["x"],"y":state["y"],"z":state["z"],"heading":state["heading"],"server_time_ms":int(time.time()*1000)}
                 ack["avatar"] = current.get("avatar", {})
+                ack["interior_id"] = str(current.get("interior_id") or "")
                 await live_world.broadcast_pose(safe_room,account_id,ack)
                 if now-current.get("gang_security_check_at",0.0)>=1.0:
                     current["gang_security_check_at"]=now
