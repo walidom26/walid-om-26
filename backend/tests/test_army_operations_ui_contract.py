@@ -302,9 +302,10 @@ def test_v23_faction_targets_and_read_models_are_server_isolated():
     custody_release = V23.split('@app.post("/v23/police/custody/{target_account_id}/release")', 1)[1].split('@app.get("/v23/factions/records")', 1)[0]
     guard_permit = V23.split('@app.post("/v23/guard/entry-permits")', 1)[1].split('@app.post("/v23/guard/missions")', 1)[0]
     guard_mission = V23.split('@app.post("/v23/guard/missions")', 1)[1].split('@app.get("/v23/hospital/facilities")', 1)[0]
+    army_permit = V23.split('@app.post("/v23/army/permits")', 1)[1].split('guard_rooms =', 1)[0]
     ems_intake = V23.split('@app.post("/v23/ems/intake")', 1)[1].split('@app.post("/v23/ems/treat")', 1)[0]
     ems_transport = V23.split('@app.post("/v23/ems/transport")', 1)[1].split('@app.get("/v23/factions/attendance")', 1)[0]
-    for route in (police_action, warrant_write, custody_write, custody_release, guard_permit, guard_mission, ems_intake, ems_transport):
+    for route in (police_action, warrant_write, custody_write, custody_release, guard_permit, guard_mission, ems_intake, ems_transport, army_permit):
         assert "require_same_server_target(" in route
 
     warrant_list = V23.split('@app.get("/v23/police/warrants")', 1)[1].split('@app.get("/v23/police/custody/me")', 1)[0]
@@ -335,6 +336,7 @@ def test_v23_cross_server_isolation_has_runtime_regression_coverage():
         '"/v23/guard/entry-permits"',
         '"/v23/ems/intake"',
         '"/v23/ems/transport"',
+        '"/v23/army/permits"',
         '"/v23/ems/treat"',
         '"/v23/ems/revive"',
         '"/v23/factions/records"',
