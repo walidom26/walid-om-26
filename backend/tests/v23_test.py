@@ -137,6 +137,31 @@ assert c.get("/v23/army/base/access",headers=h(army)).status_code==200
 stock=c.get("/v23/army/armory",headers=h(army)); assert stock.status_code==200 and len(stock.json()["items"])>=5
 change=c.post("/v23/army/armory",headers=h(army),json={"item_id":"medical_kit","quantity":2,"action":"issue"})
 assert change.status_code==200 and change.json()["quantity"]==38,change.text
+
+# Army depot stock is separate per server; the second server starts with its own stock.
+main_radio = c.post("/v23/army/armory", headers=h(army), json={"item_id":"radio","quantity":2,"action":"issue"})
+assert main_radio.status_code == 200 and main_radio.json()["quantity"] == 18, main_radio.text
+cross_server_army, cross_server_army_id = register("cross-server-army-v23@example.com", "CrossServerArmyV23")
+with SessionLocal() as db:
+    remote_account = db.get(Account, cross_server_army_id)
+    remote_account.server_id = "server-2"
+    remote_profile = db.scalar(select(Profile).where(Profile.account_id == cross_server_army_id))
+    remote_profile.faction = "army"
+    db.add(FactionMembership(account_id=cross_server_army_id, faction_id="army", rank=9, on_duty=True))
+    db.add(FactionMemberUnit(account_id=cross_server_army_id, unit_id="logistics"))
+    db.commit()
+remote_depot = c.get("/v23/army/armory", headers=h(cross_server_army))
+assert remote_depot.status_code == 200, remote_depot.text
+assert next(item["quantity"] for item in remote_depot.json()["items"] if item["item_id"] == "radio") == 20
+remote_issue = c.post("/v23/army/armory", headers=h(cross_server_army), json={"item_id":"radio","quantity":1,"action":"issue"})
+assert remote_issue.status_code == 200 and remote_issue.json()["quantity"] == 19, remote_issue.text
+main_depot_after_remote_issue = c.get("/v23/army/armory", headers=h(army))
+remote_depot_after_issue = c.get("/v23/army/armory", headers=h(cross_server_army))
+assert next(item["quantity"] for item in main_depot_after_remote_issue.json()["items"] if item["item_id"] == "radio") == 18
+assert next(item["quantity"] for item in remote_depot_after_issue.json()["items"] if item["item_id"] == "radio") == 19
+assert c.post("/v23/army/armory", headers=h(cross_server_army), json={"item_id":"radio","quantity":1,"action":"return"}).status_code == 200
+assert c.post("/v23/army/armory", headers=h(army), json={"item_id":"radio","quantity":2,"action":"return"}).status_code == 200
+
 pass_course(army,"army_basic")
 mission=c.post("/v23/army/missions",headers=h(army),json={"mission_id":"base_security","summary":"تأمين القاعدة في تمرين RP"})
 assert mission.status_code==200,mission.text
