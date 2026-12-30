@@ -4174,6 +4174,23 @@ func _load_city_venue_landmarks() -> Array[Dictionary]:
         })
     return result
 
+func _authoritative_interior_id_for_role(role: String) -> String:
+    match role:
+        "Police": return "police_hq"
+        "Mountain Military": return "army_hq"
+        "Republican Guard": return "republican_guard_hq"
+        "Winter Palace": return "republican_guard_palace"
+        "Hospital": return "ems_hospital"
+    return ""
+
+func _set_remote_visibility_for_active_interior() -> void:
+    for account_id in remote_players.keys():
+        var remote: Node3D = remote_players.get(account_id)
+        if not is_instance_valid(remote):
+            continue
+        var remote_interior := str(remote.get_meta("remote_interior_id", ""))
+        remote.visible = remote_interior == active_interior_id
+
 func _landmark_access(role: String) -> Dictionary:
     # Public reception rooms are still checked by the authoritative server.
     # This mapping links existing city entrances to their actual faction room IDs.
@@ -6507,13 +6524,23 @@ func _on_live_player_update(account_id: int, position: Vector3, heading: float, 
         remote.set_meta("remote_target_heading", heading)
         remote.set_meta("remote_last_update", Time.get_ticks_msec() / 1000.0)
         remote.set_meta("remote_animation_state", animation_state)
+        remote.set_meta("remote_interior_id", "")
+        remote.visible = active_interior_id.is_empty()
         remote_players[account_id] = remote
     else:
         remote.set_meta("remote_target_position", position)
         remote.set_meta("remote_target_heading", heading)
         remote.set_meta("remote_last_update", Time.get_ticks_msec() / 1000.0)
+        remote.visible = str(remote.get_meta("remote_interior_id", "")) == active_interior_id
         if not animation_state.is_empty():
             remote.set_meta("remote_animation_state", animation_state)
+
+func _on_live_player_interior_changed(account_id: int, interior_id: String) -> void:
+    var remote: Node3D = remote_players.get(account_id)
+    if not is_instance_valid(remote):
+        return
+    remote.set_meta("remote_interior_id", interior_id)
+    remote.visible = interior_id == active_interior_id
 
 func _on_live_player_avatar(account_id: int, avatar: Dictionary) -> void:
     if account_id <= 0 or avatar.is_empty():
