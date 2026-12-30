@@ -378,6 +378,7 @@ def register_v53_businesses(app, Base, engine, current_account, db_dep, Profile,
             .where(
                 BusinessEmployee.employee_account_id == account.id,
                 BusinessEmployee.status.in_(["pending", "active"]),
+                PlayerBusiness.server_id == account.server_id,
                 Account.server_id == account.server_id,
             )
         ).all()
@@ -505,6 +506,7 @@ def register_v53_businesses(app, Base, engine, current_account, db_dep, Profile,
             .where(
                 BusinessEmployee.id == invitation_id,
                 BusinessEmployee.employee_account_id == account.id,
+                PlayerBusiness.server_id == account.server_id,
                 Account.server_id == account.server_id,
             )
         )
@@ -629,7 +631,11 @@ def register_v53_businesses(app, Base, engine, current_account, db_dep, Profile,
         business = db.scalar(
             select(PlayerBusiness)
             .join(Account, Account.id == PlayerBusiness.owner_account_id)
-            .where(PlayerBusiness.id == business_id, Account.server_id == account.server_id)
+            .where(
+                PlayerBusiness.id == business_id,
+                PlayerBusiness.server_id == account.server_id,
+                Account.server_id == account.server_id,
+            )
         )
         if not business:
             raise HTTPException(404, "Business not found")
