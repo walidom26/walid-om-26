@@ -33,3 +33,12 @@ print("PASS: performance, balanced, quality and custom mobile graphics profiles 
 print("PASS: each preset applies a distinct GPU precipitation budget without changing authoritative weather state.")
 print("PASS: profile, shadows, weather toggle and low-end preference persist locally and reset to balanced.")
 print("NOTE: Godot parser, actual FPS, thermal behavior and Android visual quality still require device/CI validation.")
+
+# V280.1: the full settings panel must remain reachable on short landscape phone screens.
+settings_block = main.split('func _show_touch_settings() -> void:', 1)[1].split('func _labeled_control(', 1)[0]
+assert 'var scroll := ScrollContainer.new()' in settings_block
+assert 'dialog_viewport_height * 0.60' in settings_block
+assert 'scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO' in settings_block
+assert 'scroll.add_child(content)' in settings_block
+assert 'dialog.add_child(content)' not in settings_block
+print("PASS: graphics and touch settings remain scrollable on short mobile viewports.")
