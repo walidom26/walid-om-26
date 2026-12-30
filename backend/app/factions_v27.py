@@ -194,7 +194,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       ("police","دورية ميدانية"): ("report",False),
       ("police","تنظيم المرور"): ("traffic_control",True),
       ("police","متابعة بلاغ"): ("case_followup",True),
-      ("police","نقطة تفتيش"): ("checkpoint",True),
+      ("police","نقطة تفتيش"): ("checkpoint",False),
       ("army","حراسة المحيط"): ("base_security",False),
       ("army","جولة إمداد"): ("logistics",False),
       ("army","تدريب الوحدة"): ("training_exercise",False),
