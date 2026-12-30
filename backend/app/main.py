@@ -2317,6 +2317,7 @@ async def world_socket(websocket: WebSocket, room: str):
                                 await live_world.send(websocket, {
                                     "type": "player_position", "account_id": target_id,
                                     **target["state"],
+                                    "interior_id": str(target.get("interior_id") or ""),
                                     "avatar": live_world.personalize_avatar(current, target_id, target["avatar"]),
                                     "seq": target.get("last_seq", 0),
                                     "server_time_ms": int(time.time() * 1000),
