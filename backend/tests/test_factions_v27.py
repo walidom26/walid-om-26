@@ -149,3 +149,40 @@ armored=client.post('/v27/factions/vehicles/checkout',headers=gh,json={'model_id
 assert armored.status_code==200,armored.text
 assert client.post('/v27/factions/vehicles/return',headers=gh,json={'lease_token':armored.json()['lease_token']}).status_code==200
 print('PASS: faction facilities, rank-based room access, command rank/unit management, duty-gated fleet checkout, duplicate prevention, lease return, SWAT qualification, real gang/court membership and Guard armored-vehicle permit')
+
+
+# EMS emergency response fleet uses an actual catalogued fire engine with strict rank/unit/course gates.
+ems_response=client.post('/auth/register',json={'email':'ems-fleet@test.invalid','password':'EmsFleetPass!123','display_name':'EmsFleet'})
+assert ems_response.status_code==200, ems_response.text
+eh={'Authorization':'Bearer '+ems_response.json()['access_token']}
+with SessionLocal() as db:
+    ems_account=db.scalar(select(Account).where(Account.email=='ems-fleet@test.invalid'))
+    db.add(FactionMembership(account_id=ems_account.id,faction_id='ems',rank=5,on_duty=True))
+    db.add(FactionMemberUnit(account_id=ems_account.id,unit_id='emergency'))
+    db.commit()
+ems_fleet=client.get('/v27/factions/fleet',headers=eh)
+assert ems_fleet.status_code==200, ems_fleet.text
+fire_engine=next(v for v in ems_fleet.json()['vehicles'] if v['model_id']=='fire_engine')
+assert fire_engine['available_to_member'] is False
+assert client.post('/v27/factions/vehicles/checkout',headers=eh,json={'model_id':'fire_engine'}).status_code==403
+with SessionLocal() as db:
+    db.add(V23FactionTraining(account_id=ems_account.id,faction_id='ems',course_id='ems_advanced',score=3,passed=True))
+    db.commit()
+# Passing the course is not enough while assigned to a non-response unit.
+with SessionLocal() as db:
+    db.get(FactionMemberUnit,ems_account.id).unit_id='triage'
+    db.commit()
+assert client.post('/v27/factions/vehicles/checkout',headers=eh,json={'model_id':'fire_engine'}).status_code==403
+with SessionLocal() as db:
+    db.get(FactionMemberUnit,ems_account.id).unit_id='emergency'
+    db.commit()
+ems_fleet=client.get('/v27/factions/fleet',headers=eh)
+fire_engine=next(v for v in ems_fleet.json()['vehicles'] if v['model_id']=='fire_engine')
+assert fire_engine['available_to_member'] is True
+fire_checkout=client.post('/v27/factions/vehicles/checkout',headers=eh,json={'model_id':'fire_engine'})
+assert fire_checkout.status_code==200, fire_checkout.text
+assert fire_checkout.json()['model_id']=='fire_engine'
+assert client.post('/v27/factions/vehicles/return',headers=eh,json={'lease_token':fire_checkout.json()['lease_token']}).status_code==200
+catalog_models={v['id']:v for v in __import__('json').loads((Path(__file__).resolve().parents[2]/'data/vehicles_catalog.json').read_text(encoding='utf-8'))['models']}
+assert catalog_models['fire_engine']['faction']=='ems'
+print('PASS: EMS fire engine is catalogued, rank 5+, emergency-unit and advanced-course gated, and checked out/returned through the server.')
