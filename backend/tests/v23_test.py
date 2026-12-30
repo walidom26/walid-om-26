@@ -4,7 +4,7 @@ os.environ["DATABASE_URL"] = "sqlite:///" + dbpath
 os.environ["JWT_SECRET"] = "test-secret-v23-only"
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from app.main import app, SessionLocal, Account, Profile, FactionMembership, FactionMemberUnit, V23FactionAttendance, Punishment, AdminAudit, refresh_socket_restraint, live_world
+from app.main import app, SessionLocal, Account, Profile, FactionMembership, FactionMemberUnit, V23FactionAttendance, V23FactionRecord, V23PoliceWarrant, V23PoliceCustody, Punishment, AdminAudit, refresh_socket_restraint, live_world
 c = TestClient(app)
 
 def register(email, name):
@@ -249,6 +249,77 @@ with SessionLocal() as db:
     db.commit()
 assert len(c.get("/police/fines", headers=h(target)).json()) == fine_count_before
 assert c.get("/police/custody/status", headers=h(target)).json()["in_custody"] is False
+
+# V23 faction operations and read models are isolated to the caller's game server.
+cross_server_police, cross_server_police_id = register("cross-server-police-v23@example.com", "CrossServerPoliceV23")
+with SessionLocal() as db:
+    remote = db.get(Account, cross_server_police_id)
+    remote.server_id = "server-2"
+    remote_profile = db.scalar(select(Profile).where(Profile.account_id == cross_server_police_id))
+    remote_profile.faction = "police"
+    db.add(FactionMembership(account_id=cross_server_police_id, faction_id="police", rank=10, on_duty=True))
+    db.add(FactionMemberUnit(account_id=cross_server_police_id, unit_id="investigations"))
+    db.get(FactionMembership, pid).rank = 10
+    db.add(V23FactionRecord(faction_id="police", actor_account_id=pid, target_account_id=None,
+                            action_key="server_isolation.local_record", details="local", status="completed"))
+    db.add(V23FactionRecord(faction_id="police", actor_account_id=cross_server_police_id, target_account_id=None,
+                            action_key="server_isolation.remote_record", details="remote", status="completed"))
+    db.add(V23FactionAttendance(account_id=pid, faction_id="police", started_at=int(time.time()) - 60,
+                                ended_at=int(time.time()), duration_seconds=60))
+    db.add(V23FactionAttendance(account_id=cross_server_police_id, faction_id="police",
+                                started_at=int(time.time()) - 60, ended_at=int(time.time()), duration_seconds=60))
+    db.add(V23PoliceWarrant(target_account_id=tid, issued_by=cross_server_police_id,
+                            reason="Remote-server warrant fixture", severity=2, active=True, created_at=int(time.time())))
+    db.add(V23PoliceCustody(target_account_id=tid, booked_by=cross_server_police_id,
+                            reason="Remote-server custody fixture", started_at=int(time.time()),
+                            expires_at=int(time.time()) + 300, status="active"))
+    db.commit()
+
+records_scope = c.get("/v23/factions/records", headers=h(police))
+assert records_scope.status_code == 200, records_scope.text
+assert any(row["action"] == "server_isolation.local_record" for row in records_scope.json())
+assert all(row["action"] != "server_isolation.remote_record" for row in records_scope.json())
+attendance_scope = c.get("/v23/factions/attendance", headers=h(police))
+assert attendance_scope.status_code == 200, attendance_scope.text
+assert any(row["account_id"] == pid for row in attendance_scope.json())
+assert all(row["account_id"] != cross_server_police_id for row in attendance_scope.json())
+warrant_scope = c.get("/v23/police/warrants", headers=h(police))
+assert warrant_scope.status_code == 200, warrant_scope.text
+assert all(row["target_account_id"] != tid for row in warrant_scope.json())
+custody_scope = c.get("/v23/police/custody", headers=h(police))
+assert custody_scope.status_code == 200, custody_scope.text
+assert all(row["target_account_id"] != tid for row in custody_scope.json())
+
+# Every V23 faction target operation rejects a valid account from a different server.
+assert c.post("/v23/police/actions", headers=h(police), json={
+    "action":"evidence", "target_account_id":tid, "details":"cross server evidence attempt"
+}).status_code == 404
+assert c.post("/v23/police/warrants", headers=h(police), json={
+    "target_account_id":tid, "reason":"cross-server warrant attempt", "severity":1, "action":"issue"
+}).status_code == 404
+assert c.post("/v23/police/custody", headers=h(police), json={
+    "target_account_id":tid, "reason":"cross-server custody attempt", "duration_seconds":300
+}).status_code == 404
+assert c.post(f"/v23/police/custody/{tid}/release", headers=h(police)).status_code == 404
+assert c.post("/v23/guard/missions", headers=h(guard), json={
+    "action":"convoy", "target_account_id":tid, "details":"cross-server guard convoy attempt"
+}).status_code == 404
+assert c.post("/v23/guard/entry-permits", headers=h(guard), json={
+    "floor":2, "room_id":"commander_office", "visitor_account_id":tid, "reason":"cross-server visitor attempt"
+}).status_code == 404
+assert c.post("/v23/ems/intake", headers=h(ems), json={
+    "target_account_id":tid, "symptoms":"cross-server patient", "triage":"routine"
+}).status_code == 404
+assert c.post("/v23/ems/transport", headers=h(ems), json={
+    "target_account_id":tid, "details":"cross-server transport attempt"
+}).status_code == 404
+# Proximity-based treatment and revival independently enforce server equality.
+assert c.post("/v23/ems/treat", headers=h(ems), json={
+    "target_account_id":tid, "details":"cross-server treatment attempt"
+}).status_code == 409
+assert c.post("/v23/ems/revive", headers=h(ems), json={
+    "target_account_id":tid, "details":"cross-server revival attempt"
+}).status_code == 409
 
 # Expired custody releases are audited exactly once, even when status is polled repeatedly.
 with SessionLocal() as db:
