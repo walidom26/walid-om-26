@@ -93,6 +93,9 @@ var active_interior_name := ""
 var active_interior_role := ""
 var active_interior_id := ""
 var active_interior_floor := -1
+var active_business_id := 0
+var active_business_key := ""
+var active_business_base_y := -900.0
 var pending_authoritative_interior_entry := false
 var pending_authoritative_interior_exit := false
 var pending_authoritative_floor_move: Dictionary = {}
@@ -158,7 +161,7 @@ var world_traffic_level := 1
 var player_experience_ui: CanvasLayer
 var admin_dashboard: CanvasLayer
 var v26_social_dashboard: CanvasLayer
-var business_dashboard: CanvasLayer
+var business_dashboard
 var activity_board_panel: PanelContainer
 var activity_board_status_label: Label
 var activity_board_list: VBoxContainer
@@ -366,6 +369,8 @@ func _ready() -> void:
     business_dashboard.name = "BusinessDashboard"
     add_child(business_dashboard)
     business_dashboard.configure(player)
+    if not business_dashboard.interior_transition_requested.is_connected(_on_business_interior_transition):
+        business_dashboard.interior_transition_requested.connect(_on_business_interior_transition)
     luxury_real_estate_dashboard = LUXURY_REAL_ESTATE_DASHBOARD.new()
     luxury_real_estate_dashboard.name = "LuxuryRealEstateDashboard"
     add_child(luxury_real_estate_dashboard)
@@ -4274,6 +4279,7 @@ func _interior_offset_for_role(role: String) -> Vector3:
         "Hospital": offset_y = -600.0
         "Winter Palace": offset_y = -750.0
         "Apartment": offset_y = -900.0
+        "BusinessStore": offset_y = active_business_base_y
         "Auction Hall", "Car Market": offset_y = -1050.0
         "Standard Dealership": offset_y = -1200.0
         "Luxury Dealership": offset_y = -1350.0
@@ -4404,6 +4410,11 @@ func _enter_interior(display_name: String, role: String, origin: Vector3) -> voi
         _build_apartment_interior(offset)
         player.global_position = offset + Vector3(0,0.25,3.5)
         _set_status("شقتك في واحة ريزيدنس — اضغط دخول/خروج للعودة إلى المبنى.")
+        return
+    if role == "BusinessStore":
+        _build_business_interior(offset)
+        player.global_position = offset + Vector3(0,0.25,0.0)
+        _set_status("المتجر المشترك — صالة الزبائن ومنطقة الموظفين محمية بصلاحيات الخادم.")
         return
     if role == "Auction Hall" or role == "Car Market":
         _build_auction_interior(offset)
@@ -4610,6 +4621,126 @@ func _enter_interior(display_name: String, role: String, origin: Vector3) -> voi
             _interior_box("WinterPillar", offset + Vector3(x,2.0,-4.0), Vector3(0.55,4.0,0.55), Color(0.80,0.84,0.87))
     player.global_position = offset + Vector3(0,0.25,5.5)
     _set_status("دخلت: " + display_name + " | اضغط دخول/خروج للعودة إلى المدينة.")
+
+func _on_business_interior_transition(payload: Dictionary) -> void:
+    var action := str(payload.get("action", ""))
+    var position_data: Dictionary = payload.get("position", {})
+    if action == "enter":
+        if interior_active or not is_instance_valid(player):
+            _set_status("أغلق المبنى الحالي قبل فتح المتجر.")
+            return
+        active_business_id = int(payload.get("business_id", 0))
+        active_business_key = str(payload.get("business_key", ""))
+        active_business_base_y = float(position_data.get("y", -900.0))
+        _enter_interior(str(payload.get("name_ar", "متجر المدينة")), "BusinessStore", player.global_position)
+        active_interior_id = str(payload.get("interior_id", ""))
+        active_interior_floor = int(payload.get("interior_floor", 0))
+        if position_data.has("x") and position_data.has("y") and position_data.has("z"):
+            player.global_position = Vector3(float(position_data.x), float(position_data.y), float(position_data.z))
+        _set_remote_visibility_for_active_interior()
+        _set_status("دخلت المتجر المشترك. الزبائن في الصالة، والمالك والموظفون النشطون يمكنهم فتح منطقة العمل.")
+    elif action == "staff_area" or action == "customer_area":
+        if not interior_active or active_business_id != int(payload.get("business_id", 0)):
+            _set_status("المتجر الحالي لا يطابق المنطقة المطلوبة.")
+            return
+        active_interior_floor = int(payload.get("interior_floor", 1 if action == "staff_area" else 0))
+        if position_data.has("x") and position_data.has("y") and position_data.has("z"):
+            player.global_position = Vector3(float(position_data.x), float(position_data.y), float(position_data.z))
+        _set_remote_visibility_for_active_interior()
+        if action == "staff_area":
+            _set_status("منطقة الموظفين — صلاحيات التشغيل والملكية محفوظة على الخادم.")
+        else:
+            _set_status("عدت إلى صالة الزبائن — بيانات المخزون والمبيعات لا تزال خادمية.")
+    elif action == "exit":
+        pending_authoritative_interior_exit = false
+        if position_data.has("x") and position_data.has("y") and position_data.has("z"):
+            _apply_local_interior_exit(Vector3(float(position_data.x), float(position_data.y), float(position_data.z)), true)
+        else:
+            _set_status("وصل تأكيد الخروج دون موضع خارجي صالح؛ أعد المحاولة.")
+
+
+func _add_business_asset(asset_path: String, position: Vector3, yaw: float = 0.0, scale_value: float = 1.0) -> Node3D:
+    if not ResourceLoader.exists(asset_path) or not is_instance_valid(interior_root):
+        return null
+    var packed := load(asset_path) as PackedScene
+    if packed == null:
+        return null
+    var node := packed.instantiate() as Node3D
+    if node == null:
+        return null
+    node.position = position
+    node.rotation.y = yaw
+    node.scale = Vector3.ONE * scale_value
+    interior_root.add_child(node)
+    return node
+
+
+func _build_business_interior(offset: Vector3) -> void:
+    # Two connected levels: a customer-facing retail floor and a controlled
+    # staff mezzanine. Imported CC0/attributed GLB furnishings provide real
+    # silhouettes; collision geometry remains separate and lightweight.
+    var retail_floor := Color("#252D34")
+    var wall_color := Color("#E6E2D8")
+    var trim_color := Color("#B99A58")
+    _interior_box("BusinessRetailFloor", offset + Vector3(0,-0.10,0), Vector3(20,0.20,16), retail_floor)
+    _interior_box("BusinessRearWall", offset + Vector3(0,1.9,-8), Vector3(20,3.8,0.22), wall_color)
+    _interior_box("BusinessLeftWall", offset + Vector3(-10,1.9,0), Vector3(0.22,3.8,16), wall_color)
+    _interior_box("BusinessRightWall", offset + Vector3(10,1.9,0), Vector3(0.22,3.8,16), wall_color)
+    _interior_box("BusinessCeiling", offset + Vector3(0,3.9,0), Vector3(20,0.18,16), Color("#303943"))
+    _interior_box("BusinessGoldFrontTrim", offset + Vector3(0,0.18,7.82), Vector3(20,0.18,0.22), trim_color)
+
+    # The customer counter, stocked display shelves and waiting zone use real
+    # imported furnishing assets instead of placeholder cubes.
+    _add_business_asset("res://assets/models/generated/interiors/reception_counter_glass.glb", offset + Vector3(0,0,-4.2), PI)
+    _add_business_asset("res://assets/models/generated/interiors/office_bookcase.glb", offset + Vector3(-7.2,0,-2.0), PI * 0.5, 0.92)
+    _add_business_asset("res://assets/models/generated/interiors/office_bookcase.glb", offset + Vector3(7.2,0,-2.0), -PI * 0.5, 0.92)
+    _add_business_asset("res://assets/models/generated/interiors/public_waiting_chair.glb", offset + Vector3(-5.4,0,4.8), 0.0, 0.92)
+    _add_business_asset("res://assets/models/generated/interiors/public_waiting_chair.glb", offset + Vector3(5.4,0,4.8), 0.0, 0.92)
+    _add_business_asset("res://assets/models/generated/interiors/retractable_queue_barrier.glb", offset + Vector3(-2.2,0,0.6), 0.0, 0.9)
+    _add_business_asset("res://assets/models/generated/interiors/retractable_queue_barrier.glb", offset + Vector3(2.2,0,0.6), 0.0, 0.9)
+    _add_business_asset("res://assets/models/generated/interiors/recessed_led_ceiling_panel.glb", offset + Vector3(-5.5,3.68,-3.5), 0.0, 1.1)
+    _add_business_asset("res://assets/models/generated/interiors/recessed_led_ceiling_panel.glb", offset + Vector3(5.5,3.68,-3.5), 0.0, 1.1)
+    _add_business_asset("res://assets/models/generated/interiors/interior_wall_clock.glb", offset + Vector3(0,2.9,-7.82), 0.0, 0.75)
+    _add_business_asset("res://assets/models/generated/interiors/wall_split_air_conditioner.glb", offset + Vector3(7.5,3.0,-7.7), 0.0, 0.85)
+
+    match active_business_key:
+        "corner_cafe":
+            _add_business_asset("res://assets/models/user_pack/costa_vista_cc0/models/props/cafe_table.glb", offset + Vector3(-4.5,0,3.0), 0.0, 0.9)
+            _add_business_asset("res://assets/models/user_pack/costa_vista_cc0/models/props/cafe_table.glb", offset + Vector3(4.5,0,3.0), 0.0, 0.9)
+            for x in [-6.0,-3.0,3.0,6.0]:
+                _add_business_asset("res://assets/models/user_pack/costa_vista_cc0/models/props/cafe_chair.glb", offset + Vector3(x,0,4.7), PI, 0.82)
+        "auto_detail":
+            _interior_box("DetailServiceLaneA", offset + Vector3(-5.7,0.02,-0.7), Vector3(4.5,0.05,7.0), Color("#354B52"))
+            _interior_box("DetailServiceLaneB", offset + Vector3(5.7,0.02,-0.7), Vector3(4.5,0.05,7.0), Color("#354B52"))
+            _add_business_asset("res://assets/models/generated/interiors/fire_extinguisher_cabinet.glb", offset + Vector3(8.8,0,-6.8), 0.0, 0.85)
+        "market_store":
+            for z in [-1.0,1.5,4.0]:
+                _add_business_asset("res://assets/models/generated/interiors/office_bookcase.glb", offset + Vector3(-6.5,0,z), PI * 0.5, 0.78)
+                _add_business_asset("res://assets/models/generated/interiors/office_bookcase.glb", offset + Vector3(6.5,0,z), -PI * 0.5, 0.78)
+
+    # Staff mezzanine. This is a physically separate floor and receives its
+    # own authoritative floor index from V291.
+    # A compact side stair visually connects the retail level to the staff mezzanine.
+    for step_index in range(8):
+        var step_y := 0.25 + float(step_index) * 0.48
+        var step_z := 6.1 - float(step_index) * 1.15
+        _interior_box("BusinessMezzanineStep_%02d" % step_index,
+            offset + Vector3(-7.5,step_y,step_z), Vector3(2.0,0.28,1.15), Color("#74634A"))
+    _interior_box("BusinessStairRailLeft", offset + Vector3(-8.7,2.05,1.5), Vector3(0.12,3.7,0.28), trim_color)
+    _interior_box("BusinessStairRailRight", offset + Vector3(-6.3,2.05,1.5), Vector3(0.12,3.7,0.28), trim_color)
+    var staff_offset := offset + Vector3(0,4.0,0)
+    _interior_box("BusinessStaffFloor", staff_offset + Vector3(0,-0.10,0), Vector3(20,0.20,16), Color("#303944"))
+    _interior_box("BusinessStaffRearWall", staff_offset + Vector3(0,1.9,-8), Vector3(20,3.8,0.22), wall_color)
+    _interior_box("BusinessStaffLeftWall", staff_offset + Vector3(-10,1.9,0), Vector3(0.22,3.8,16), wall_color)
+    _interior_box("BusinessStaffRightWall", staff_offset + Vector3(10,1.9,0), Vector3(0.22,3.8,16), wall_color)
+    _interior_box("BusinessStaffCeiling", staff_offset + Vector3(0,3.9,0), Vector3(20,0.18,16), Color("#303943"))
+    _add_business_asset("res://assets/models/generated/interiors/executive_office_desk.glb", staff_offset + Vector3(6.5,0,-1.0), PI, 0.95)
+    _add_business_asset("res://assets/models/generated/interiors/ergonomic_office_chair.glb", staff_offset + Vector3(6.5,0,1.4), 0.0, 0.9)
+    _add_business_asset("res://assets/models/generated/interiors/four_drawer_filing_cabinet.glb", staff_offset + Vector3(-6.8,0,-4.2), 0.0, 0.88)
+    _add_business_asset("res://assets/models/generated/interiors/office_bookcase.glb", staff_offset + Vector3(-6.8,0,-1.0), 0.0, 0.9)
+    _add_business_asset("res://assets/models/generated/interiors/staff_notice_board.glb", staff_offset + Vector3(0,1.4,-7.78), 0.0, 0.95)
+    _add_business_asset("res://assets/models/generated/interiors/desktop_monitor.glb", staff_offset + Vector3(6.5,1.1,-1.2), 0.0, 0.75)
+
 
 func _interior_box(label: String, pos: Vector3, size: Vector3, color: Color) -> StaticBody3D:
     var body := StaticBody3D.new()
@@ -6350,7 +6481,7 @@ func _exit_interior() -> void:
         if not ApiClient.is_world_connected():
             _set_status("لا يمكن الخروج بأمان أثناء انقطاع اتصال العالم. أعد الاتصال ثم استخدم باب الخروج.")
             return
-        var exit_error: Error = ApiClient.exit_v290_interior()
+        var exit_error: Error = ApiClient.exit_v291_business() if active_interior_id.begins_with("business:") else ApiClient.exit_v290_interior()
         if exit_error != OK:
             _set_status("تعذر إرسال انتقال الخروج الخادمي: " + str(exit_error))
             return
@@ -6374,6 +6505,10 @@ func _apply_local_interior_exit(server_position: Vector3 = Vector3.ZERO, use_ser
     player.global_position = server_position if use_server_position else interior_origin + exit_offset
     active_interior_id = ""
     active_interior_floor = -1
+    active_business_id = 0
+    active_business_key = ""
+    active_business_base_y = -900.0
+    pending_authoritative_interior_exit = false
     _set_remote_visibility_for_active_interior()
     _set_status("خرجت من " + active_interior_name + ".")
     active_interior_name = ""

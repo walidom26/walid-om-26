@@ -57,25 +57,31 @@ class BusinessInviteIn(BaseModel):
 
 
 def _migrate_v53_business_schema(engine) -> None:
-    """Upgrade the original globally-unique business type schema without losing staff rows."""
+    """Move storefront uniqueness from global plots to one plot per game server.
+
+    Legacy owners, names, balances, inventory, staff and sale rows are preserved.
+    SQLite requires a parent-table rebuild to replace single-column unique
+    constraints safely while retaining child foreign-key relationships.
+    """
     columns = {column["name"] for column in inspect(engine).get_columns("v53_player_businesses")}
-    if "location_key" not in columns:
-        with engine.begin() as connection:
+    with engine.begin() as connection:
+        if "location_key" not in columns:
             connection.execute(text("ALTER TABLE v53_player_businesses ADD COLUMN location_key VARCHAR(48)"))
 
-    inspector = inspect(engine)
-    unique_constraints = inspector.get_unique_constraints("v53_player_businesses")
-    unique_indexes = inspector.get_indexes("v53_player_businesses")
-    legacy_constraint = any(
-        set(item.get("column_names") or []) == {"business_key"}
-        for item in unique_constraints
-    )
-    legacy_indexes = [
+    columns = {column["name"] for column in inspect(engine).get_columns("v53_player_businesses")}
+    unique_constraints = inspect(engine).get_unique_constraints("v53_player_businesses")
+    unique_indexes = inspect(engine).get_indexes("v53_player_businesses")
+    global_unique_constraints = [
+        item for item in unique_constraints
+        if set(item.get("column_names") or []) in ({"business_key"}, {"location_key"})
+    ]
+    global_unique_indexes = [
         item for item in unique_indexes
-        if item.get("unique") and set(item.get("column_names") or []) == {"business_key"}
+        if item.get("unique") and set(item.get("column_names") or []) in ({"business_key"}, {"location_key"})
     ]
 
-    sqlite_legacy_business_unique = False
+    sqlite_global_unique = False
+    sqlite_missing_server_id = False
     if engine.dialect.name == "sqlite":
         with engine.connect() as connection:
             for index in connection.exec_driver_sql("PRAGMA index_list('v53_player_businesses')").all():
@@ -86,15 +92,22 @@ def _migrate_v53_business_schema(engine) -> None:
                             f'PRAGMA index_info("{index_name}")'
                         ).all()
                     ]
-                    if indexed_columns == ["business_key"]:
-                        sqlite_legacy_business_unique = True
+                    if indexed_columns in (["business_key"], ["location_key"]):
+                        sqlite_global_unique = True
+            if "server_id" in columns:
+                sqlite_missing_server_id = connection.execute(text(
+                    "SELECT 1 FROM v53_player_businesses "
+                    "WHERE server_id IS NULL OR TRIM(server_id) = '' LIMIT 1"
+                )).first() is not None
 
     if engine.dialect.name == "sqlite" and (
-        legacy_constraint or legacy_indexes or sqlite_legacy_business_unique
+        "server_id" not in columns or sqlite_missing_server_id
+        or global_unique_constraints or global_unique_indexes or sqlite_global_unique
     ):
         raw = engine.raw_connection()
         cursor = raw.cursor()
         try:
+            # SQLite ignores this pragma inside a transaction, so disable it first.
             cursor.execute("PRAGMA foreign_keys=OFF")
             cursor.execute("BEGIN IMMEDIATE")
             cursor.execute("DROP TABLE IF EXISTS v53_player_businesses_new")
@@ -103,18 +116,29 @@ def _migrate_v53_business_schema(engine) -> None:
                     id INTEGER NOT NULL PRIMARY KEY,
                     business_key VARCHAR(32) NOT NULL,
                     owner_account_id INTEGER NOT NULL,
+                    server_id VARCHAR(32) NOT NULL,
                     name_ar VARCHAR(80) NOT NULL,
                     location_key VARCHAR(48),
                     balance INTEGER NOT NULL DEFAULT 0,
                     created_at DATETIME NOT NULL,
+                    CONSTRAINT uq_v53_owner_business_type UNIQUE (owner_account_id, business_key),
+                    CONSTRAINT uq_v53_business_server_location UNIQUE (server_id, location_key),
                     FOREIGN KEY(owner_account_id) REFERENCES accounts(id)
                 )
             """)
-            cursor.execute("""
+            server_expression = (
+                "COALESCE(NULLIF(TRIM(v.server_id), ''), a.server_id)"
+                if "server_id" in columns
+                else "a.server_id"
+            )
+            cursor.execute(f"""
                 INSERT INTO v53_player_businesses_new
-                    (id, business_key, owner_account_id, name_ar, location_key, balance, created_at)
-                SELECT id, business_key, owner_account_id, name_ar, location_key, balance, created_at
-                FROM v53_player_businesses
+                    (id, business_key, owner_account_id, server_id, name_ar,
+                     location_key, balance, created_at)
+                SELECT v.id, v.business_key, v.owner_account_id, {server_expression},
+                       v.name_ar, v.location_key, v.balance, v.created_at
+                FROM v53_player_businesses AS v
+                JOIN accounts AS a ON a.id = v.owner_account_id
             """)
             cursor.execute("DROP TABLE v53_player_businesses")
             cursor.execute("ALTER TABLE v53_player_businesses_new RENAME TO v53_player_businesses")
@@ -131,26 +155,43 @@ def _migrate_v53_business_schema(engine) -> None:
             raw.close()
     elif engine.dialect.name == "postgresql":
         with engine.begin() as connection:
-            for item in unique_constraints:
-                if set(item.get("column_names") or []) == {"business_key"} and item.get("name"):
+            connection.exec_driver_sql(
+                "ALTER TABLE v53_player_businesses ADD COLUMN IF NOT EXISTS server_id VARCHAR(32)"
+            )
+            connection.execute(text("""
+                UPDATE v53_player_businesses AS v
+                SET server_id = a.server_id
+                FROM accounts AS a
+                WHERE a.id = v.owner_account_id
+                  AND (v.server_id IS NULL OR v.server_id = '')
+            """))
+            for item in global_unique_constraints:
+                if item.get("name"):
                     quoted = engine.dialect.identifier_preparer.quote(item["name"])
                     connection.exec_driver_sql(
                         f"ALTER TABLE v53_player_businesses DROP CONSTRAINT IF EXISTS {quoted}"
                     )
-            for item in legacy_indexes:
+            for item in global_unique_indexes:
                 name = item.get("name")
                 if name:
                     quoted = engine.dialect.identifier_preparer.quote(name)
                     connection.exec_driver_sql(f"DROP INDEX IF EXISTS {quoted}")
+            connection.exec_driver_sql(
+                "ALTER TABLE v53_player_businesses ALTER COLUMN server_id SET NOT NULL"
+            )
 
     with engine.begin() as connection:
+        # Remove the old global plot index name. It is intentionally replaced
+        # with a composite (server_id, location_key) uniqueness contract.
+        connection.exec_driver_sql("DROP INDEX IF EXISTS uq_v53_business_location_key")
+        connection.exec_driver_sql("DROP INDEX IF EXISTS ix_v53_player_businesses_server_id")
         connection.exec_driver_sql(
             "CREATE UNIQUE INDEX IF NOT EXISTS uq_v53_owner_business_type "
             "ON v53_player_businesses (owner_account_id, business_key)"
         )
         connection.exec_driver_sql(
-            "CREATE UNIQUE INDEX IF NOT EXISTS uq_v53_business_location_key "
-            "ON v53_player_businesses (location_key)"
+            "CREATE UNIQUE INDEX IF NOT EXISTS uq_v53_business_server_location "
+            "ON v53_player_businesses (server_id, location_key)"
         )
         connection.exec_driver_sql(
             "CREATE INDEX IF NOT EXISTS ix_v53_player_businesses_business_key "
@@ -160,6 +201,10 @@ def _migrate_v53_business_schema(engine) -> None:
             "CREATE INDEX IF NOT EXISTS ix_v53_player_businesses_owner_account_id "
             "ON v53_player_businesses (owner_account_id)"
         )
+        connection.exec_driver_sql(
+            "CREATE INDEX IF NOT EXISTS ix_v53_player_businesses_server_id "
+            "ON v53_player_businesses (server_id)"
+        )
 
 
 def register_v53_businesses(app, Base, engine, current_account, db_dep, Profile, Account, WalletTransaction):
@@ -167,11 +212,12 @@ def register_v53_businesses(app, Base, engine, current_account, db_dep, Profile,
         __tablename__ = "v53_player_businesses"
         __table_args__ = (
             UniqueConstraint("owner_account_id", "business_key", name="uq_v53_owner_business_type"),
-            UniqueConstraint("location_key", name="uq_v53_business_location_key"),
+            UniqueConstraint("server_id", "location_key", name="uq_v53_business_server_location"),
         )
         id: Mapped[int] = mapped_column(Integer, primary_key=True)
         business_key: Mapped[str] = mapped_column(String(32), index=True)
         owner_account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
+        server_id: Mapped[str] = mapped_column(String(32), index=True)
         name_ar: Mapped[str] = mapped_column(String(80))
         location_key: Mapped[Optional[str]] = mapped_column(String(48), nullable=True)
         balance: Mapped[int] = mapped_column(Integer, default=0)
@@ -266,7 +312,11 @@ def register_v53_businesses(app, Base, engine, current_account, db_dep, Profile,
 
     @app.get("/v53/businesses/public")
     def v53_public_businesses(account=Depends(current_account), db=Depends(db_dep)):
-        rows = db.scalars(select(PlayerBusiness).order_by(PlayerBusiness.id.asc())).all()
+        rows = db.scalars(
+            select(PlayerBusiness)
+            .where(PlayerBusiness.server_id == account.server_id)
+            .order_by(PlayerBusiness.id.asc())
+        ).all()
         result = []
         for business in rows:
             stock_rows = db.scalars(select(BusinessInventory).where(
@@ -291,7 +341,9 @@ def register_v53_businesses(app, Base, engine, current_account, db_dep, Profile,
 
     @app.get("/v53/businesses/locations")
     def v53_business_locations(account=Depends(current_account), db=Depends(db_dep)):
-        occupied_rows = db.scalars(select(PlayerBusiness)).all()
+        occupied_rows = db.scalars(
+            select(PlayerBusiness).where(PlayerBusiness.server_id == account.server_id)
+        ).all()
         occupied_by_key = {row.location_key: row for row in occupied_rows if row.location_key}
         result = []
         for location_key, location in BUSINESS_LOCATIONS.items():
@@ -311,10 +363,16 @@ def register_v53_businesses(app, Base, engine, current_account, db_dep, Profile,
     @app.get("/v53/businesses/mine")
     def v53_my_business(account=Depends(current_account), db=Depends(db_dep)):
         rows = db.scalars(select(PlayerBusiness).where(PlayerBusiness.owner_account_id == account.id)).all()
-        employed = db.scalars(select(BusinessEmployee).where(
-            BusinessEmployee.employee_account_id == account.id,
-            BusinessEmployee.status.in_(["pending", "active"])
-        )).all()
+        employed = db.scalars(
+            select(BusinessEmployee)
+            .join(PlayerBusiness, PlayerBusiness.id == BusinessEmployee.business_id)
+            .join(Account, Account.id == PlayerBusiness.owner_account_id)
+            .where(
+                BusinessEmployee.employee_account_id == account.id,
+                BusinessEmployee.status.in_(["pending", "active"]),
+                Account.server_id == account.server_id,
+            )
+        ).all()
         return {
             "owned": [business_payload(row, db) for row in rows],
             "employment": [{"business_id": x.business_id, "status": x.status} for x in employed]
@@ -342,6 +400,7 @@ def register_v53_businesses(app, Base, engine, current_account, db_dep, Profile,
         if not selected_location:
             for candidate in sorted(valid_locations):
                 occupied_location = db.scalar(select(PlayerBusiness.id).where(
+                    PlayerBusiness.server_id == account.server_id,
                     PlayerBusiness.location_key == candidate
                 ))
                 if not occupied_location:
@@ -349,7 +408,10 @@ def register_v53_businesses(app, Base, engine, current_account, db_dep, Profile,
                     break
         if not selected_location:
             raise HTTPException(409, "No vacant storefront is available for this business type")
-        if db.scalar(select(PlayerBusiness.id).where(PlayerBusiness.location_key == selected_location)):
+        if db.scalar(select(PlayerBusiness.id).where(
+            PlayerBusiness.server_id == account.server_id,
+            PlayerBusiness.location_key == selected_location
+        )):
             raise HTTPException(409, "This storefront is already occupied")
         profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
         if not profile:
@@ -358,7 +420,8 @@ def register_v53_businesses(app, Base, engine, current_account, db_dep, Profile,
             raise HTTPException(400, "Insufficient bank balance")
         profile.bank -= item["price"]
         row = PlayerBusiness(business_key=key, owner_account_id=account.id,
-                             name_ar=item["name_ar"], location_key=selected_location, balance=0)
+                             server_id=account.server_id, name_ar=item["name_ar"],
+                             location_key=selected_location, balance=0)
         db.add(row)
         db.add(WalletTransaction(account_id=account.id, amount=-item["price"],
                                  kind="business_buy", reason="V53:" + key))
@@ -373,15 +436,21 @@ def register_v53_businesses(app, Base, engine, current_account, db_dep, Profile,
     @app.post("/v53/businesses/{business_id}/employees/invite")
     def v53_invite_employee(business_id: int, data: BusinessInviteIn,
                             account=Depends(current_account), db=Depends(db_dep)):
-        business = db.get(PlayerBusiness, business_id)
+        business = db.scalar(
+            select(PlayerBusiness)
+            .where(PlayerBusiness.id == business_id, PlayerBusiness.server_id == account.server_id)
+        )
         if not business:
             raise HTTPException(404, "Business not found")
         if business.owner_account_id != account.id:
             raise HTTPException(403, "Only the business owner can invite staff")
         if data.employee_account_id == account.id:
             raise HTTPException(400, "Owner cannot hire themselves")
-        if not db.get(Account, data.employee_account_id):
+        employee_account = db.get(Account, data.employee_account_id)
+        if not employee_account:
             raise HTTPException(404, "Player account not found")
+        if employee_account.server_id != account.server_id:
+            raise HTTPException(400, "Employee must belong to the same server shard")
         cap = BUSINESS_CATALOG[business.business_key]["max_employees"]
         active_count = len(db.scalars(select(BusinessEmployee.id).where(
             BusinessEmployee.business_id == business_id,
@@ -421,8 +490,17 @@ def register_v53_businesses(app, Base, engine, current_account, db_dep, Profile,
 
     @app.post("/v53/businesses/invitations/{invitation_id}/accept")
     def v53_accept_invite(invitation_id: int, account=Depends(current_account), db=Depends(db_dep)):
-        invite = db.get(BusinessEmployee, invitation_id)
-        if not invite or invite.employee_account_id != account.id:
+        invite = db.scalar(
+            select(BusinessEmployee)
+            .join(PlayerBusiness, PlayerBusiness.id == BusinessEmployee.business_id)
+            .join(Account, Account.id == PlayerBusiness.owner_account_id)
+            .where(
+                BusinessEmployee.id == invitation_id,
+                BusinessEmployee.employee_account_id == account.id,
+                Account.server_id == account.server_id,
+            )
+        )
+        if not invite:
             raise HTTPException(404, "Invitation not found")
         if invite.status != "pending":
             raise HTTPException(409, "Invitation is no longer pending")
@@ -438,7 +516,10 @@ def register_v53_businesses(app, Base, engine, current_account, db_dep, Profile,
     @app.delete("/v53/businesses/{business_id}/employees/{employee_account_id}")
     def v53_remove_employee(business_id: int, employee_account_id: int,
                             account=Depends(current_account), db=Depends(db_dep)):
-        business = db.get(PlayerBusiness, business_id)
+        business = db.scalar(select(PlayerBusiness).where(
+            PlayerBusiness.id == business_id,
+            PlayerBusiness.server_id == account.server_id,
+        ))
         if not business:
             raise HTTPException(404, "Business not found")
         if business.owner_account_id != account.id:
@@ -459,7 +540,10 @@ def register_v53_businesses(app, Base, engine, current_account, db_dep, Profile,
         amount = data.get("amount")
         if not isinstance(amount, int) or amount <= 0 or amount > 1000000:
             raise HTTPException(400, "Invalid deposit amount")
-        business = db.get(PlayerBusiness, business_id)
+        business = db.scalar(select(PlayerBusiness).where(
+            PlayerBusiness.id == business_id,
+            PlayerBusiness.server_id == account.server_id,
+        ))
         if not business:
             raise HTTPException(404, "Business not found")
         if business.owner_account_id != account.id:
@@ -478,7 +562,10 @@ def register_v53_businesses(app, Base, engine, current_account, db_dep, Profile,
 
     @app.post("/v53/businesses/{business_id}/payroll")
     def v53_payroll(business_id: int, account=Depends(current_account), db=Depends(db_dep)):
-        business = db.get(PlayerBusiness, business_id)
+        business = db.scalar(select(PlayerBusiness).where(
+            PlayerBusiness.id == business_id,
+            PlayerBusiness.server_id == account.server_id,
+        ))
         if not business:
             raise HTTPException(404, "Business not found")
         if business.owner_account_id != account.id:
@@ -525,7 +612,11 @@ def register_v53_businesses(app, Base, engine, current_account, db_dep, Profile,
 
     @app.get("/v53/businesses/{business_id}/inventory")
     def v53_business_inventory(business_id: int, account=Depends(current_account), db=Depends(db_dep)):
-        business = db.get(PlayerBusiness, business_id)
+        business = db.scalar(
+            select(PlayerBusiness)
+            .join(Account, Account.id == PlayerBusiness.owner_account_id)
+            .where(PlayerBusiness.id == business_id, Account.server_id == account.server_id)
+        )
         if not business:
             raise HTTPException(404, "Business not found")
         if business.owner_account_id != account.id:
@@ -546,7 +637,11 @@ def register_v53_businesses(app, Base, engine, current_account, db_dep, Profile,
         quantity = data.get("quantity")
         if not isinstance(quantity, int) or isinstance(quantity, bool) or not 1 <= quantity <= 100:
             raise HTTPException(400, "Quantity must be between 1 and 100")
-        business = db.scalar(select(PlayerBusiness).where(PlayerBusiness.id == business_id).with_for_update())
+        business = db.scalar(
+            select(PlayerBusiness)
+            .where(PlayerBusiness.id == business_id, PlayerBusiness.server_id == account.server_id)
+            .with_for_update()
+        )
         if not business:
             raise HTTPException(404, "Business not found")
         if business.owner_account_id != account.id:
@@ -583,7 +678,11 @@ def register_v53_businesses(app, Base, engine, current_account, db_dep, Profile,
         quantity = data.get("quantity", 1)
         if not isinstance(quantity, int) or isinstance(quantity, bool) or not 1 <= quantity <= 10:
             raise HTTPException(400, "Purchase quantity must be between 1 and 10")
-        business = db.scalar(select(PlayerBusiness).where(PlayerBusiness.id == business_id).with_for_update())
+        business = db.scalar(
+            select(PlayerBusiness)
+            .where(PlayerBusiness.id == business_id, PlayerBusiness.server_id == account.server_id)
+            .with_for_update()
+        )
         if not business:
             raise HTTPException(404, "Business not found")
         if business.owner_account_id == account.id:
@@ -627,7 +726,10 @@ def register_v53_businesses(app, Base, engine, current_account, db_dep, Profile,
     @app.get("/v53/businesses/{business_id}/sales")
     def v53_business_sales(business_id: int, limit: int = 50,
                            account=Depends(current_account), db=Depends(db_dep)):
-        business = db.get(PlayerBusiness, business_id)
+        business = db.scalar(select(PlayerBusiness).where(
+            PlayerBusiness.id == business_id,
+            PlayerBusiness.server_id == account.server_id,
+        ))
         if not business:
             raise HTTPException(404, "Business not found")
         if business.owner_account_id != account.id:
@@ -642,3 +744,13 @@ def register_v53_businesses(app, Base, engine, current_account, db_dep, Profile,
              "created_at": row.created_at.isoformat() if row.created_at else None}
             for row in rows
         ]}
+
+    # Expose the V53 ORM models to later server-authoritative extensions.
+    # Keep these classes defined once so all business routes share the same tables.
+    app.state.v53_business_models = {
+        "PlayerBusiness": PlayerBusiness,
+        "BusinessEmployee": BusinessEmployee,
+        "BusinessInventory": BusinessInventory,
+        "BusinessSale": BusinessSale,
+        "BusinessLedger": BusinessLedger,
+    }

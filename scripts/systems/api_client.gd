@@ -1860,6 +1860,30 @@ func fetch_v53_my_businesses() -> Error:
     return _send("v53_my_businesses", "/v53/businesses/mine", HTTPClient.METHOD_GET, {}, true)
 
 
+func enter_v291_business(business_id: int) -> Error:
+    if business_id <= 0 or not is_world_connected():
+        return ERR_UNAVAILABLE if business_id > 0 else ERR_INVALID_PARAMETER
+    return _send("v291_business_enter", "/v291/businesses/" + str(business_id) + "/enter", HTTPClient.METHOD_POST, {}, true)
+
+
+func enter_v291_business_staff_area(business_id: int) -> Error:
+    if business_id <= 0 or not is_world_connected():
+        return ERR_UNAVAILABLE if business_id > 0 else ERR_INVALID_PARAMETER
+    return _send("v291_business_staff_area", "/v291/businesses/" + str(business_id) + "/staff-area", HTTPClient.METHOD_POST, {}, true)
+
+
+func return_v291_business_customer_area(business_id: int) -> Error:
+    if business_id <= 0 or not is_world_connected():
+        return ERR_UNAVAILABLE if business_id > 0 else ERR_INVALID_PARAMETER
+    return _send("v291_business_customer_area", "/v291/businesses/" + str(business_id) + "/customer-area", HTTPClient.METHOD_POST, {}, true)
+
+
+func exit_v291_business() -> Error:
+    if not is_world_connected():
+        return ERR_UNAVAILABLE
+    return _send("v291_business_exit", "/v291/businesses/exit", HTTPClient.METHOD_POST, {}, true)
+
+
 func buy_v53_business(business_key: String, location_key: String = "") -> Error:
     if not business_key in ["corner_cafe", "auto_detail", "market_store"]:
         return ERR_INVALID_PARAMETER

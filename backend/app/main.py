@@ -1926,6 +1926,7 @@ class LiveWorld:
                 await self.broadcast_leave(room,account_id)
                 entry["interior_id"]=""
                 entry.pop("interior_return_pose",None)
+                entry.pop("business_id",None)
                 entry["interior_floor"]=0
             update=self.set_authoritative_pose(account_id,message.get("x",0),message.get("y",0),message.get("z",0))
             if update:
@@ -2378,6 +2379,7 @@ async def world_socket(websocket: WebSocket, room: str):
                         await live_world.broadcast_leave(safe_room,account_id)
                         current["interior_id"]=""
                         current.pop("interior_return_pose",None)
+                        current.pop("business_id",None)
                         current["interior_floor"]=0
                     cell=pin_socket_to_custody(safe_room,account_id,current)
                     if was_inside:
@@ -2446,6 +2448,7 @@ async def world_socket(websocket: WebSocket, room: str):
                         await live_world.broadcast_leave(safe_room,account_id)
                         current["interior_id"]=""
                         current.pop("interior_return_pose",None)
+                        current.pop("business_id",None)
                         current["interior_floor"]=0
                     pinned=pin_socket_to_custody(safe_room,account_id,current)
                     if was_inside:
@@ -6767,6 +6770,10 @@ register_v50_runs(app, engine, SessionLocal, current_account, Profile, live_worl
 # V53: player-owned businesses, employee invitations and business payroll.
 from app.v53_player_businesses import register_v53_businesses
 register_v53_businesses(app, Base, engine, current_account, db_dep, Profile, Account, WalletTransaction)
+
+# V291: shared, server-scoped customer storefronts and staff-only business areas.
+from app.v291_business_interiors import register_v291_business_interiors
+register_v291_business_interiors(app, current_account, db_dep, globals())
 
 
 # V52: authoritative weekly street-racing API and Gold prize ledger.

@@ -1,10 +1,13 @@
 extends CanvasLayer
-## Arabic storefront and owner management overlay backed by V53 server APIs.
+## Arabic storefront and owner management overlay backed by V53/V291 server APIs.
+signal interior_transition_requested(payload: Dictionary)
 var _toggle: Button
 var _panel: PanelContainer
 var _status: Label
 var _businesses: Array[Dictionary] = []
 var _owned: Dictionary = {}
+var _employment: Dictionary = {}
+var _pending_storefront_enter := false
 var _selected_business_id := 0
 var _products_box: VBoxContainer
 var _sales_label: Label
@@ -160,6 +163,45 @@ func _open_nearby_store() -> void:
     _status.text = "جارٍ التحقق من ملكية ومخزون هذا المحل..."
     _refresh()
 
+func _enter_filtered_storefront() -> void:
+    if _pending_storefront_enter:
+        return
+    var target_id := 0
+    for business in _businesses:
+        if not _is_visible_business(business):
+            continue
+        target_id = int(business.get("id", 0))
+        break
+    if target_id <= 0:
+        return
+    var result: Error = ApiClient.enter_v291_business(target_id)
+    if result == OK:
+        _pending_storefront_enter = true
+        _busy = true
+        _status.text = "جارٍ فتح نسخة المتجر المشتركة والتحقق من المدخل..."
+    else:
+        _status.text = "تعذر إرسال طلب دخول المتجر: " + error_string(result)
+
+func _enter_staff_area(business_id: int) -> void:
+    if _busy or business_id <= 0:
+        return
+    var result: Error = ApiClient.enter_v291_business_staff_area(business_id)
+    if result == OK:
+        _busy = true
+        _status.text = "جارٍ التحقق من صلاحية الموظفين..."
+    else:
+        _status.text = "تعذر إرسال طلب منطقة الموظفين: " + error_string(result)
+
+func _return_customer_area(business_id: int) -> void:
+    if _busy or business_id <= 0:
+        return
+    var result: Error = ApiClient.return_v291_business_customer_area(business_id)
+    if result == OK:
+        _busy = true
+        _status.text = "جارٍ اعتماد العودة إلى صالة الزبائن..."
+    else:
+        _status.text = "تعذر إرسال طلب العودة: " + error_string(result)
+
 func _toggle_panel() -> void:
     _panel.visible = not _panel.visible
     if _panel.visible:
@@ -196,11 +238,17 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
     elif operation == "v53_my_businesses":
         if success:
             _owned.clear()
+            _employment.clear()
             var owned_data: Variant = payload.get("owned", [])
             if owned_data is Array:
                 for item in owned_data:
                     if item is Dictionary:
                         _owned[int(item.get("id", 0))] = item
+            var employment_data: Variant = payload.get("employment", [])
+            if employment_data is Array:
+                for item in employment_data:
+                    if item is Dictionary:
+                        _employment[int(item.get("business_id", 0))] = str(item.get("status", ""))
             var locations_error: Error = ApiClient.fetch_v53_business_locations()
             if locations_error != OK:
                 _busy = false
@@ -220,6 +268,47 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
                 if location is Dictionary:
                     _locations.append(location)
         _render_products()
+        if not _filter_location_key.is_empty():
+            _enter_filtered_storefront()
+    elif operation == "v291_business_enter":
+        _busy = false
+        if success:
+            _pending_storefront_enter = false
+            var transition := payload.duplicate(true)
+            transition["action"] = "enter"
+            interior_transition_requested.emit(transition)
+            _status.text = "تم الدخول إلى المتجر المشترك: " + str(payload.get("name_ar", "المتجر"))
+            _render_products()
+        else:
+            _pending_storefront_enter = false
+            _status.text = "تعذر دخول المتجر: " + str(payload.get("detail", "تحقق من قربك من المدخل"))
+    elif operation == "v291_business_staff_area":
+        _busy = false
+        if success:
+            var transition := payload.duplicate(true)
+            transition["action"] = "staff_area"
+            interior_transition_requested.emit(transition)
+            _status.text = "تم فتح منطقة الموظفين للمالك والموظف النشط."
+        else:
+            _status.text = "منطقة الموظفين محمية: " + str(payload.get("detail", "ليس لديك صلاحية"))
+    elif operation == "v291_business_customer_area":
+        _busy = false
+        if success:
+            var transition := payload.duplicate(true)
+            transition["action"] = "customer_area"
+            interior_transition_requested.emit(transition)
+            _status.text = "عدت إلى صالة الزبائن."
+        else:
+            _status.text = "تعذر العودة إلى صالة الزبائن: " + str(payload.get("detail", ""))
+    elif operation == "v291_business_exit":
+        _busy = false
+        if success:
+            var transition := payload.duplicate(true)
+            transition["action"] = "exit"
+            interior_transition_requested.emit(transition)
+            _status.text = "تم الخروج إلى مدخل المتجر."
+        else:
+            _status.text = "تعذر الخروج من المتجر: " + str(payload.get("detail", "أعد المحاولة"))
     elif operation in ["v53_business_purchase", "v53_business_restock", "v53_business_buy"]:
         _busy = false
         if success:
@@ -327,6 +416,18 @@ func _render_products() -> void:
             var balance := Label.new()
             balance.text = "رصيد الشركة: " + str(owned_data.get("balance", 0))
             _products_box.add_child(balance)
+        var employment_status := str(_employment.get(business_id, ""))
+        if owner or employment_status == "active":
+            var staff_area := Button.new()
+            staff_area.text = "دخول منطقة الموظفين والصيانة"
+            staff_area.disabled = _busy
+            staff_area.pressed.connect(_enter_staff_area.bind(business_id))
+            _products_box.add_child(staff_area)
+            var customer_area := Button.new()
+            customer_area.text = "العودة إلى صالة الزبائن"
+            customer_area.disabled = _busy
+            customer_area.pressed.connect(_return_customer_area.bind(business_id))
+            _products_box.add_child(customer_area)
         var products: Variant = business.get("products", [])
         if products is Array:
             for product in products:
