@@ -385,7 +385,7 @@ def test_police_and_army_armory_stocks_are_partitioned_by_server():
     assert 'UniqueConstraint("server_id", "item_id"' in V23
     assert "V23FactionStockLegacy.quantity" in V23
     assert "V23PoliceEquipmentStockLegacy.quantity" in V23
-    assert "faction_stock_row(db, account.server_id, \\"army\\"" in V23
+    assert 'faction_stock_row(db, account.server_id, "army"' in V23
     assert "police_stock_row(db, account.server_id" in V23
     assert "V23FactionStock.server_id == account.server_id" in V23
     assert "V23PoliceEquipmentStock.server_id == server_id" in V23
@@ -399,7 +399,7 @@ def test_v95_army_operations_are_explicitly_server_owned():
     migration = V23.split("# Existing deployments already have this table", 1)[1].split("class V23ArmyOperationMember(Base):", 1)[0]
     same_server = V23.split("def _v95_army_operation_same_server(", 1)[1].split('@app.get("/v95/army/operations/catalog")', 1)[0]
     assert 'server_id: Mapped[str] = mapped_column(String(40), default="main", nullable=False, index=True)' in operation
-    assert 'ALTER TABLE v23_army_operations ADD COLUMN server_id VARCHAR(40) NOT NULL DEFAULT \\'main\\'' in migration
+    assert "ALTER TABLE v23_army_operations ADD COLUMN server_id VARCHAR(40) NOT NULL DEFAULT 'main'" in migration
     assert "CREATE INDEX IF NOT EXISTS ix_v23_army_operations_server_id" in migration
     assert "operation.server_id == account.server_id" in same_server
     for marker in (
@@ -412,7 +412,7 @@ def test_v95_army_operations_are_explicitly_server_owned():
         '@app.get("/v95/army/operations/pending")',
         '@app.post("/v95/army/operations/{operation_id}/review")',
     ):
-        section = V23.split(marker, 1)[1].split("\\n    @app.", 1)[0]
+        section = V23.split(marker, 1)[1].split("\n    @app.", 1)[0]
         assert "V23ArmyOperation.server_id == account.server_id" in section
     review = V23.split('@app.post("/v95/army/operations/{operation_id}/review")', 1)[1].split('@app.get("/v23/army/armory")', 1)[0]
     assert "Account.server_id == operation.server_id" in review
