@@ -5411,6 +5411,7 @@ func _handle_hq_room_access(payload: Dictionary) -> void:
     if not bool(payload.get("allowed", false)):
         var reasons := {
             "wrong_faction":"عضويتك ليست في هذا الفصيل.",
+            "outside_facility":"يجب الاقتراب من مقر الفصيل وطلب الخدمة من داخله.",
             "off_duty":"يجب بدء المناوبة قبل دخول هذه الغرفة.",
             "rank_too_low":"رتبتك الحالية لا تسمح بدخول هذه الغرفة.",
             "wrong_unit":"هذه الغرفة مخصصة لوحدة تخصصية محددة."
