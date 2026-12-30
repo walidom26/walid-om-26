@@ -59,12 +59,19 @@ def register_v291_business_interiors(app, current_account, db_dep, ns):
         ) is not None
 
     def ensure_not_restrained(account_id, entry):
+        # Socket refreshes are throttled for movement updates. Door, floor and
+        # exit requests are security decisions, so never reuse a stale custody
+        # or restraint snapshot from a prior request.
         custody_check = ns.get("refresh_socket_custody")
-        if custody_check and custody_check(account_id, entry) > int(time.time()):
-            raise HTTPException(403, "لا يمكن دخول المتجر أثناء تنفيذ عقوبة السجن")
         restraint_check = ns.get("refresh_socket_restraint")
-        if restraint_check and restraint_check(account_id, entry):
-            raise HTTPException(403, "لا يمكن دخول المتجر أثناء التقييد")
+        if not callable(custody_check) or not callable(restraint_check):
+            raise HTTPException(503, "تعذر التحقق من حالة السجن والتقييد حالياً")
+        entry["custody_checked_at"] = 0.0
+        if int(custody_check(account_id, entry)) > int(time.time()):
+            raise HTTPException(403, "لا يمكن استخدام المتجر أثناء تنفيذ عقوبة السجن")
+        entry["restraint_checked_at"] = 0.0
+        if restraint_check(account_id, entry):
+            raise HTTPException(403, "لا يمكن استخدام المتجر أثناء التقييد")
 
     def finite_position(state):
         try:
