@@ -9,11 +9,17 @@ var world_environment: WorldEnvironment
 var rain_particles: GPUParticles3D
 var snow_particles: GPUParticles3D
 var mist_particles: GPUParticles3D
+const GRAPHICS_PARTICLE_COUNTS := {
+	"performance": {"rain": 520, "snow": 240, "mist": 48},
+	"balanced": {"rain": 1200, "snow": 560, "mist": 100},
+	"quality": {"rain": 2100, "snow": 1000, "mist": 190}
+}
 var _base_fog_density := 0.0
 var _effects_enabled := true
 var _current_weather := "clear"
 var _weather_intensity := 1.0
 var _wind_direction := Vector3.ZERO
+var _graphics_profile := "balanced"
 
 func configure(target: Node3D, environment_node: WorldEnvironment) -> void:
 	follow_target = target
@@ -21,6 +27,23 @@ func configure(target: Node3D, environment_node: WorldEnvironment) -> void:
 	if is_instance_valid(world_environment) and world_environment.environment:
 		_base_fog_density = world_environment.environment.fog_density
 	_build_precipitation()
+
+func set_graphics_profile(profile: String) -> void:
+	var normalized := profile.strip_edges().to_lower()
+	if not GRAPHICS_PARTICLE_COUNTS.has(normalized):
+		normalized = "balanced"
+	_graphics_profile = normalized
+	var counts: Dictionary = GRAPHICS_PARTICLE_COUNTS[normalized]
+	if is_instance_valid(rain_particles):
+		rain_particles.amount = int(counts["rain"])
+	if is_instance_valid(snow_particles):
+		snow_particles.amount = int(counts["snow"])
+	if is_instance_valid(mist_particles):
+		mist_particles.amount = int(counts["mist"])
+	set_weather(_current_weather, _effects_enabled, _weather_intensity, _wind_direction)
+
+func set_effects_enabled(enabled: bool) -> void:
+	set_weather(_current_weather, enabled, _weather_intensity, _wind_direction)
 
 func _build_precipitation() -> void:
 	rain_particles = _make_particles("Rain", 1800, 1.25, Vector3(24.0, 12.0, 24.0), Vector3(0.0, -1.0, 0.0), 22.0, 30.0, Vector3(0.035, 0.62, 0.0), Color(0.66, 0.77, 0.92, 0.52))

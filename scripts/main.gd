@@ -154,7 +154,7 @@ var activity_board_status_label: Label
 var activity_board_list: VBoxContainer
 var touch_buttons: Dictionary = {}
 var social_action_menu: PopupMenu
-var touch_settings: Dictionary = {"scale":1.0,"alpha":0.82,"positions":{},"shadows":true,"weather_effects":true,"low_end_mode":false}
+var touch_settings: Dictionary = {"scale":1.0,"alpha":0.82,"positions":{},"shadows":true,"weather_effects":true,"low_end_mode":false,"graphics_profile":"balanced"}
 var _pbr_texture_cache: Dictionary = {}
 var police_hq_points: Array[Dictionary] = []
 var police_hq_offset := Vector3.ZERO
@@ -238,6 +238,7 @@ func _ready() -> void:
     add_child(weather_visuals)
     weather_visuals.configure(player, world_environment)
     _load_touch_settings()
+    _apply_graphics_runtime()
     if not VoiceInterviewSystem.world_voice_state_changed.is_connected(_on_world_voice_state_changed):
         VoiceInterviewSystem.world_voice_state_changed.connect(_on_world_voice_state_changed)
     if not VoiceInterviewSystem.speaking_changed.is_connected(_on_remote_voice_speaking_changed):
@@ -3593,7 +3594,9 @@ func _load_touch_settings() -> void:
     touch_settings.shadows = bool(config.get_value("graphics", "shadows", true))
     touch_settings.weather_effects = bool(config.get_value("graphics", "weather_effects", true))
     touch_settings.low_end_mode = bool(config.get_value("graphics", "low_end_mode", false))
-    if is_instance_valid(world_sun): world_sun.shadow_enabled = touch_settings.shadows
+    touch_settings.graphics_profile = str(config.get_value("graphics", "profile", "custom"))
+    if not ["performance", "balanced", "quality", "custom"].has(touch_settings.graphics_profile):
+        touch_settings.graphics_profile = "custom"
     var positions: Dictionary = {}
     for action in ["forward","back","left","right","run","jump","interact","brake","handbrake","lights"]:
         if config.has_section_key("positions", action):
@@ -3604,32 +3607,121 @@ func _load_touch_settings() -> void:
 
 func _show_touch_settings() -> void:
     var dialog := AcceptDialog.new()
-    dialog.title = "تخصيص أزرار التحكم"
-    dialog.dialog_text = "الحجم والشفافية والموقع النسبي للشاشة — تُحفظ على هذا الجهاز."
+    dialog.title = "إعدادات التحكم والرسوم"
+    dialog.dialog_text = "اختر مستوى الرسوم المناسب لهاتفك، ثم خصّص أزرار اللعب. تُحفظ الإعدادات على هذا الجهاز."
     var content := VBoxContainer.new()
-    content.custom_minimum_size = Vector2(280, 260)
+    content.custom_minimum_size = Vector2(310, 410)
+    content.add_theme_constant_override("separation", 7)
     dialog.add_child(content)
+
+    var graphics_heading := Label.new()
+    graphics_heading.text = "جودة الرسوم"
+    graphics_heading.add_theme_font_size_override("font_size", 18)
+    graphics_heading.add_theme_color_override("font_color", Color("#D4AF37"))
+    content.add_child(graphics_heading)
+
+    var graphics_profile := OptionButton.new()
+    var profile_options := [["الأداء","performance"],["متوازن","balanced"],["جودة أعلى","quality"],["مخصص","custom"]]
+    for option in profile_options:
+        graphics_profile.add_item(option[0])
+        graphics_profile.set_item_metadata(graphics_profile.item_count - 1, option[1])
+    var selected_profile_index := 1
+    for i in range(graphics_profile.item_count):
+        if str(graphics_profile.get_item_metadata(i)) == str(touch_settings.get("graphics_profile", "balanced")):
+            selected_profile_index = i
+            break
+    graphics_profile.select(selected_profile_index)
+    content.add_child(graphics_profile)
+
+    var profile_description := Label.new()
+    profile_description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    profile_description.add_theme_color_override("font_color", Color("#AAB3C2"))
+    content.add_child(profile_description)
+
+    var shadows_toggle := CheckButton.new()
+    shadows_toggle.text = "الظلال الديناميكية"
+    shadows_toggle.button_pressed = bool(touch_settings.shadows)
+    content.add_child(shadows_toggle)
+    var weather_toggle := CheckButton.new()
+    weather_toggle.text = "مؤثرات الطقس"
+    weather_toggle.button_pressed = bool(touch_settings.weather_effects)
+    content.add_child(weather_toggle)
+    var low_end_toggle := CheckButton.new()
+    low_end_toggle.text = "وضع الجهاز الضعيف"
+    low_end_toggle.button_pressed = bool(touch_settings.low_end_mode)
+    content.add_child(low_end_toggle)
+
+    var profile_guard := {"applying": false}
+    var apply_profile_to_controls := func(index: int) -> void:
+        var profile_id := str(graphics_profile.get_item_metadata(index))
+        profile_guard["applying"] = true
+        match profile_id:
+            "performance":
+                shadows_toggle.button_pressed = false
+                weather_toggle.button_pressed = true
+                low_end_toggle.button_pressed = true
+                profile_description.text = "أداء أكثر سلاسة: ظلال أقل وجسيمات طقس مخفّضة للأجهزة محدودة الموارد."
+            "balanced":
+                shadows_toggle.button_pressed = true
+                weather_toggle.button_pressed = true
+                low_end_toggle.button_pressed = false
+                profile_description.text = "توازن بين وضوح المدينة والمؤثرات وسلاسة اللعب على الهاتف."
+            "quality":
+                shadows_toggle.button_pressed = true
+                weather_toggle.button_pressed = true
+                low_end_toggle.button_pressed = false
+                profile_description.text = "جودة مرئية أعلى: تفاصيل مطر وثلج وضباب أكثر كثافة مع ظلال ديناميكية."
+            _:
+                profile_description.text = "إعداد يدوي: غيّر الظلال والطقس ووضع الجهاز كما يناسب هاتفك."
+        profile_guard["applying"] = false
+    graphics_profile.item_selected.connect(apply_profile_to_controls)
+    apply_profile_to_controls.call(selected_profile_index)
+
+    for toggle in [shadows_toggle, weather_toggle, low_end_toggle]:
+        toggle.toggled.connect(func(_pressed: bool):
+            if not bool(profile_guard["applying"]):
+                graphics_profile.select(3)
+                profile_description.text = "إعداد يدوي: التغييرات الحالية ستُحفظ كما هي."
+        )
+
+    var controls_heading := Label.new()
+    controls_heading.text = "تخصيص أزرار التحكم"
+    controls_heading.add_theme_font_size_override("font_size", 18)
+    controls_heading.add_theme_color_override("font_color", Color("#D4AF37"))
+    content.add_child(controls_heading)
+
     var action_select := OptionButton.new()
     var actions := [["أمام","forward"],["خلف","back"],["يسار","left"],["يمين","right"],["جري","run"],["قفز","jump"],["تفاعل","interact"],["فرامل","brake"],["فرملة يد","handbrake"],["أضواء","lights"]]
     for entry in actions:
         action_select.add_item(entry[0])
         action_select.set_item_metadata(action_select.item_count - 1, entry[1])
     content.add_child(action_select)
+
     var size_slider := HSlider.new()
-    size_slider.min_value = 0.7; size_slider.max_value = 1.5; size_slider.step = 0.05
+    size_slider.min_value = 0.7
+    size_slider.max_value = 1.5
+    size_slider.step = 0.05
     size_slider.value = float(touch_settings.scale)
     _labeled_control(content, "حجم الأزرار", size_slider)
+
     var alpha_slider := HSlider.new()
-    alpha_slider.min_value = 0.25; alpha_slider.max_value = 1.0; alpha_slider.step = 0.05
+    alpha_slider.min_value = 0.25
+    alpha_slider.max_value = 1.0
+    alpha_slider.step = 0.05
     alpha_slider.value = float(touch_settings.alpha)
     _labeled_control(content, "شفافية الأزرار", alpha_slider)
-    var shadows_toggle := CheckButton.new(); shadows_toggle.text = "الظلال الديناميكية"; shadows_toggle.button_pressed = bool(touch_settings.shadows); content.add_child(shadows_toggle)
-    var weather_toggle := CheckButton.new(); weather_toggle.text = "مؤثرات الطقس"; weather_toggle.button_pressed = bool(touch_settings.weather_effects); content.add_child(weather_toggle)
-    var low_end_toggle := CheckButton.new(); low_end_toggle.text = "وضع الجهاز الضعيف"; low_end_toggle.button_pressed = bool(touch_settings.low_end_mode); content.add_child(low_end_toggle)
-    var x_slider := HSlider.new(); x_slider.min_value = 0; x_slider.max_value = 100; x_slider.step = 1
-    var y_slider := HSlider.new(); y_slider.min_value = 0; y_slider.max_value = 100; y_slider.step = 1
+
+    var x_slider := HSlider.new()
+    x_slider.min_value = 0
+    x_slider.max_value = 100
+    x_slider.step = 1
+    var y_slider := HSlider.new()
+    y_slider.min_value = 0
+    y_slider.max_value = 100
+    y_slider.step = 1
     _labeled_control(content, "موقع أفقي للشاشة %", x_slider)
     _labeled_control(content, "موقع عمودي للشاشة %", y_slider)
+
     var load_position := func(_index: int):
         var key := str(action_select.get_item_metadata(action_select.selected))
         var positions: Dictionary = touch_settings.get("positions", {})
@@ -3639,7 +3731,9 @@ func _show_touch_settings() -> void:
         y_slider.value = p.y * 100.0
     action_select.item_selected.connect(load_position)
     load_position.call(0)
-    var save_button := Button.new(); save_button.text = "تطبيق وحفظ"
+
+    var save_button := Button.new()
+    save_button.text = "تطبيق وحفظ"
     save_button.pressed.connect(func():
         var key := str(action_select.get_item_metadata(action_select.selected))
         var positions: Dictionary = touch_settings.get("positions", {})
@@ -3647,10 +3741,11 @@ func _show_touch_settings() -> void:
         touch_settings.positions = positions
         touch_settings.scale = size_slider.value
         touch_settings.alpha = alpha_slider.value
+        touch_settings.graphics_profile = str(graphics_profile.get_item_metadata(graphics_profile.selected))
         touch_settings.shadows = shadows_toggle.button_pressed
         touch_settings.weather_effects = weather_toggle.button_pressed
         touch_settings.low_end_mode = low_end_toggle.button_pressed
-        if is_instance_valid(world_sun): world_sun.shadow_enabled = shadows_toggle.button_pressed
+        _apply_graphics_runtime()
         V26WorldService.set_preferences(true, false, weather_toggle.button_pressed, false, low_end_toggle.button_pressed)
         for button_key in touch_buttons:
             var control: Control = touch_buttons[button_key]
@@ -3659,22 +3754,24 @@ func _show_touch_settings() -> void:
         _apply_touch_positions()
         _save_touch_settings()
         dialog.hide()
-        _set_status("حُفظت إعدادات التحكم على الجهاز.")
+        _set_status("حُفظت إعدادات التحكم والرسوم على الجهاز.")
     )
     content.add_child(save_button)
-    var reset_button := Button.new(); reset_button.text = "إعادة الضبط للقيم الافتراضية"
+
+    var reset_button := Button.new()
+    reset_button.text = "إعادة الضبط للقيم الافتراضية"
     reset_button.pressed.connect(func():
-        touch_settings = {"scale":1.0,"alpha":0.82,"positions":{},"shadows":true,"weather_effects":true,"low_end_mode":false}
-        if is_instance_valid(world_sun): world_sun.shadow_enabled = true
+        touch_settings = {"scale":1.0,"alpha":0.82,"positions":{},"shadows":true,"weather_effects":true,"low_end_mode":false,"graphics_profile":"balanced"}
         for key in touch_buttons:
             var control: Control = touch_buttons[key]
             control.size = control.get_meta("default_size", control.size)
             control.position = control.get_meta("default_position", control.position)
             control.modulate.a = 0.82
             control.remove_meta("base_scale")
-        var config := ConfigFile.new(); config.save("user://wise_city_controls_v20.cfg")
+        _apply_graphics_runtime()
+        _save_touch_settings()
         dialog.hide()
-        _set_status("أُعيدت أزرار التحكم إلى الوضع الافتراضي.")
+        _set_status("أُعيدت إعدادات التحكم والرسوم إلى الوضع المتوازن.")
     )
     content.add_child(reset_button)
     add_child(dialog)
@@ -3702,10 +3799,22 @@ func _save_touch_settings() -> void:
     config.set_value("graphics", "shadows", touch_settings.shadows)
     config.set_value("graphics", "weather_effects", touch_settings.weather_effects)
     config.set_value("graphics", "low_end_mode", touch_settings.low_end_mode)
+    config.set_value("graphics", "profile", touch_settings.get("graphics_profile", "balanced"))
     for key in touch_settings.positions:
         var p: Vector2 = touch_settings.positions[key]
         config.set_value("positions", key, [p.x, p.y])
     config.save("user://wise_city_controls_v20.cfg")
+
+func _apply_graphics_runtime() -> void:
+    if is_instance_valid(world_sun):
+        world_sun.shadow_enabled = bool(touch_settings.get("shadows", true))
+    if is_instance_valid(weather_visuals):
+        var profile := str(touch_settings.get("graphics_profile", "balanced"))
+        if profile == "custom":
+            profile = "performance" if bool(touch_settings.get("low_end_mode", false)) else "balanced"
+        weather_visuals.call("set_graphics_profile", profile)
+        weather_visuals.call("set_effects_enabled", bool(touch_settings.get("weather_effects", true)))
+
 
 func _action(action: String, pressed: bool) -> void:
     match action:
