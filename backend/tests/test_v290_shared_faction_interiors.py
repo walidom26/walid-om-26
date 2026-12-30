@@ -84,7 +84,7 @@ def _install_world_session(account_id, server_id, x=-2800.0, z=2800.0):
         "last_chat": 0.0,
         "rtt_ms": None,
         "state": {"x": x, "y": 0.15, "z": z, "heading": 17.0},
-        "avatar": {"display_name": display_name},
+        "avatar": {"display_name": f"V290Player{account_id}"},
         "visible_players": set(),
         "interior_id": "",
         "interior_return_pose": None,
