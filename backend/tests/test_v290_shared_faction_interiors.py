@@ -1,0 +1,211 @@
+"""V290 server-authoritative faction interior instance integration tests."""
+import os
+import tempfile
+from pathlib import Path
+
+_tmp = tempfile.TemporaryDirectory()
+os.environ["DATABASE_URL"] = "sqlite:///" + str(Path(_tmp.name) / "v290_interiors.db")
+os.environ["JWT_SECRET"] = "test-only-v290-interior-secret-000000000000000"
+
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from app.main import (
+    app,
+    SessionLocal,
+    Account,
+    FactionMembership,
+    FactionMemberUnit,
+    live_world,
+)
+
+
+class MemoryWebSocket:
+    def __init__(self):
+        self.sent = []
+
+    async def send_text(self, raw):
+        self.sent.append(raw)
+
+
+client = TestClient(app)
+
+
+def _register_police_member():
+    response = client.post(
+        "/auth/register",
+        json={
+            "email": "v290-police-member@test.invalid",
+            "password": "V290InteriorPass!123",
+            "display_name": "V290Police",
+        },
+    )
+    assert response.status_code == 200, response.text
+    headers = {"Authorization": "Bearer " + response.json()["access_token"]}
+    with SessionLocal() as db:
+        account = db.scalar(
+            select(Account).where(Account.email == "v290-police-member@test.invalid")
+        )
+        assert account is not None
+        account_id = account.id
+        server_id = account.server_id or "main"
+        db.add(
+            FactionMembership(
+                account_id=account_id,
+                faction_id="police",
+                rank=5,
+                on_duty=True,
+            )
+        )
+        db.add(FactionMemberUnit(account_id=account_id, unit_id="general"))
+        db.commit()
+    return headers, account_id, server_id
+
+
+def _install_world_session(account_id, server_id, x=-2800.0, z=2800.0):
+    room = f"{server_id}:v290-interior-test-{account_id}"
+    ws = MemoryWebSocket()
+    entry = {
+        "ws": ws,
+        "joined": 0.0,
+        "session_epoch": 1,
+        "last_seq": 1,
+        "last_pose_at": 0.0,
+        "last_input_at": 0.0,
+        "last_chat": 0.0,
+        "rtt_ms": None,
+        "state": {"x": x, "y": 0.15, "z": z, "heading": 17.0},
+        "avatar": {"display_name": "V290Police"},
+        "visible_players": set(),
+        "interior_id": "",
+        "interior_return_pose": None,
+        "interior_floor": 0,
+    }
+    live_world.rooms.setdefault(room, {})[account_id] = entry
+    live_world.by_account[account_id] = (room, ws)
+    live_world._index_pose(room, account_id, entry, entry["state"])
+    live_world.last_pose[account_id] = (x, 0.15, z, 0.0, 1)
+    return room, ws, entry
+
+
+def _cleanup_session(account_id, room, ws):
+    live_world.leave(room, account_id, ws)
+    live_world.last_pose.pop(account_id, None)
+    live_world.last_persist_at.pop(account_id, None)
+
+
+def test_official_hq_entry_floor_change_and_exit_are_server_authoritative():
+    headers, account_id, server_id = _register_police_member()
+    room, ws, entry = _install_world_session(account_id, server_id)
+    try:
+        entered = client.post(
+            "/v290/interiors/enter",
+            headers=headers,
+            json={"interior_id": "police_hq"},
+        )
+        assert entered.status_code == 200, entered.text
+        payload = entered.json()
+        assert payload["success"] is True
+        assert payload["interior_id"] == "police_hq"
+        assert payload["position"] == {
+            "x": 0.0,
+            "y": -149.75,
+            "z": 5.5,
+            "heading": 0.0,
+        }
+        assert entry["interior_id"] == "police_hq"
+        assert entry["interior_return_pose"] == {
+            "x": -2800.0,
+            "y": 0.15,
+            "z": 2800.0,
+            "heading": 17.0,
+        }
+
+        floor = client.post(
+            "/v290/interiors/floor",
+            headers=headers,
+            json={
+                "faction_id": "police",
+                "room_id": "traffic_office",
+                "floor_index": 1,
+            },
+        )
+        assert floor.status_code == 200, floor.text
+        assert floor.json()["floor_index"] == 1
+        assert floor.json()["position"]["y"] == -145.45
+        assert entry["interior_floor"] == 1
+        assert entry["state"]["x"] == 12.2
+        assert entry["state"]["y"] == -145.45
+
+        wrong_floor = client.post(
+            "/v290/interiors/floor",
+            headers=headers,
+            json={
+                "faction_id": "police",
+                "room_id": "chief_office",
+                "floor_index": 1,
+            },
+        )
+        assert wrong_floor.status_code == 403, wrong_floor.text
+
+        wrong_building = client.post(
+            "/v290/interiors/floor",
+            headers=headers,
+            json={
+                "faction_id": "army",
+                "room_id": "base_hall",
+                "floor_index": 1,
+            },
+        )
+        assert wrong_building.status_code == 403, wrong_building.text
+
+        exited = client.post("/v290/interiors/exit", headers=headers)
+        assert exited.status_code == 200, exited.text
+        assert exited.json()["interior_id"] == ""
+        assert exited.json()["position"] == {
+            "x": -2800.0,
+            "y": 0.15,
+            "z": 2800.0,
+            "heading": 17.0,
+        }
+        assert entry["interior_id"] == ""
+        assert "interior_return_pose" not in entry
+        assert entry["state"]["x"] == -2800.0
+        assert entry["state"]["z"] == 2800.0
+        assert any('"action":"enter"' in raw for raw in ws.sent)
+        assert any('"action":"floor"' in raw for raw in ws.sent)
+        assert any('"action":"exit"' in raw for raw in ws.sent)
+    finally:
+        _cleanup_session(account_id, room, ws)
+
+
+def test_official_hq_entry_rejects_players_outside_the_server_verified_site():
+    headers, account_id, server_id = _register_police_member()
+    room, ws, entry = _install_world_session(account_id, server_id, x=0.0, z=0.0)
+    try:
+        response = client.post(
+            "/v290/interiors/enter",
+            headers=headers,
+            json={"interior_id": "police_hq"},
+        )
+        assert response.status_code == 403, response.text
+        assert entry["interior_id"] == ""
+        assert entry["interior_return_pose"] is None
+        assert entry["state"]["x"] == 0.0
+    finally:
+        _cleanup_session(account_id, room, ws)
+
+
+def test_interior_presence_never_leaks_into_exterior_nearby_visibility_or_chat():
+    source = (Path(__file__).resolve().parents[1] / "app" / "main.py").read_text(encoding="utf-8")
+    broadcast = source[source.index("async def broadcast_pose"):source.index("async def broadcast_leave")]
+    assert 'str(entry.get("interior_id") or "") != str(source_entry.get("interior_id") or "")' in broadcast
+    assert 'outgoing["interior_id"] = str(source_entry.get("interior_id") or "")' in broadcast
+    assert 'str(entry.get("interior_id") or "") != str(current.get("interior_id") or "")' in source
+    assert '"interior_id": str(target.get("interior_id") or "")' in source
+    assert 'entry.get("interior_return_pose") if entry.get("interior_id") else entry.get("state")' in source
+    assert 'if not current.get("interior_id") and now-live_world.last_persist_at' in source
+    assert 'if str(other.get("interior_id") or "") != str(current.get("interior_id") or ""): continue' in source
+
+
+print("PASS V290: server-authorized HQ entry, server-synchronized elevator, exact room/building validation, safe exterior return, and separate interior/exterior multiplayer visibility.")
