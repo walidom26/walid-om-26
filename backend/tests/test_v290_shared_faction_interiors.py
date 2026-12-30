@@ -31,20 +31,27 @@ class MemoryWebSocket:
 client = TestClient(app)
 
 
+_registration_index = 0
+
+
 def _register_police_member():
+    global _registration_index
+    _registration_index += 1
+    email = f"v290-police-member-{_registration_index}@test.invalid"
+    display_name = f"V290Police{_registration_index}"
     response = client.post(
         "/auth/register",
         json={
-            "email": "v290-police-member@test.invalid",
+            "email": email,
             "password": "V290InteriorPass!123",
-            "display_name": "V290Police",
+            "display_name": display_name,
         },
     )
     assert response.status_code == 200, response.text
     headers = {"Authorization": "Bearer " + response.json()["access_token"]}
     with SessionLocal() as db:
         account = db.scalar(
-            select(Account).where(Account.email == "v290-police-member@test.invalid")
+            select(Account).where(Account.email == email)
         )
         assert account is not None
         account_id = account.id
@@ -75,7 +82,7 @@ def _install_world_session(account_id, server_id, x=-2800.0, z=2800.0):
         "last_chat": 0.0,
         "rtt_ms": None,
         "state": {"x": x, "y": 0.15, "z": z, "heading": 17.0},
-        "avatar": {"display_name": "V290Police"},
+        "avatar": {"display_name": display_name},
         "visible_players": set(),
         "interior_id": "",
         "interior_return_pose": None,
