@@ -41,6 +41,15 @@ gameplay rules or database records.
 - Service points are read from the idempotent task ledger rather than mutable
   client balances.
 
+## Additional implementation hardening
+
+The V41 service-point award path now uses a single conflict-safe SQL insert with
+`ON CONFLICT(task_id) DO NOTHING RETURNING id`. This closes the read-then-insert
+race in which two workers could both observe a missing task and the losing worker
+could raise a uniqueness error instead of returning a clean zero award. A focused
+regression test also verifies that replaying one task ID for a different account
+cannot redirect or duplicate its reward.
+
 ## Verification boundary
 
 The new file contains source-level contract tests. Dedicated integration suites
