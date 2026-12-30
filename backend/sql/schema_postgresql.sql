@@ -27,6 +27,26 @@ CREATE TABLE IF NOT EXISTS property_furniture (id BIGSERIAL PRIMARY KEY, propert
 CREATE TABLE IF NOT EXISTS property_access (id BIGSERIAL PRIMARY KEY, property_id BIGINT NOT NULL REFERENCES owned_properties(id), account_id BIGINT NOT NULL REFERENCES accounts(id), access_level VARCHAR(16) NOT NULL DEFAULT 'guest');
 CREATE TABLE IF NOT EXISTS faction_memberships (account_id BIGINT PRIMARY KEY REFERENCES accounts(id), faction_id VARCHAR(32) NOT NULL, rank INT NOT NULL DEFAULT 1, on_duty BOOLEAN NOT NULL DEFAULT FALSE, last_salary BIGINT NOT NULL DEFAULT 0);
 
+CREATE TABLE IF NOT EXISTS v27_faction_tasks (
+    id BIGSERIAL PRIMARY KEY,
+    server_id VARCHAR(40) NOT NULL DEFAULT 'main',
+    faction_id VARCHAR(32) NOT NULL,
+    title VARCHAR(120) NOT NULL,
+    description VARCHAR(500) NOT NULL,
+    unit_id VARCHAR(40) NOT NULL DEFAULT 'general',
+    min_rank INTEGER NOT NULL DEFAULT 1,
+    status VARCHAR(16) NOT NULL DEFAULT 'open',
+    assigned_account_id BIGINT REFERENCES accounts(id),
+    created_at BIGINT NOT NULL,
+    claimed_at BIGINT,
+    completed_at BIGINT,
+    created_by BIGINT REFERENCES accounts(id)
+);
+CREATE INDEX IF NOT EXISTS ix_v27_faction_tasks_server_id ON v27_faction_tasks(server_id);
+CREATE INDEX IF NOT EXISTS ix_v27_faction_tasks_faction_id ON v27_faction_tasks(faction_id);
+CREATE INDEX IF NOT EXISTS ix_v27_faction_tasks_status ON v27_faction_tasks(status);
+CREATE INDEX IF NOT EXISTS ix_v27_faction_tasks_assigned_account_id ON v27_faction_tasks(assigned_account_id);
+
 CREATE TABLE IF NOT EXISTS v23_army_operations (
     id BIGSERIAL PRIMARY KEY,
     server_id VARCHAR(40) NOT NULL DEFAULT 'main',
