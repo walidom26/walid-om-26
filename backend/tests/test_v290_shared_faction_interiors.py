@@ -307,6 +307,13 @@ def test_ems_elevator_contract_matches_the_real_three_level_hospital_layout():
     assert '"id":"triage","name":"فرز الحالات","floor":1' in faction_source
     assert '"id":"patient_ward","name":"جناح المرضى","floor":2' in faction_source
     assert '"position": lambda floor: (0.0, [-604.7, -599.7, -595.1][floor], 8.0)' in interior_source
+    assert '"room_ids": ["public_lobby", "traffic_office", "operations_command", "chief_office"]' in interior_source
+    assert '"room_ids": ["gate", "base_hall", "command_hall"]' in interior_source
+    assert '"room_ids": ["reception", "service_hall", "upper_hall"]' in interior_source
+    assert 'var floor_room_ids := ["public_lobby", "traffic_office", "operations_command", "chief_office"]' in client_source
+    assert 'var room_ids := ["gate", "base_hall", "command_hall"]' in client_source
+    assert 'var room_ids := ["reception", "service_hall", "upper_hall"]' in client_source
+    assert 'var captured_floor := floor_index' in client_source
 
 
 def test_interior_presence_never_leaks_into_exterior_nearby_visibility_or_chat():
