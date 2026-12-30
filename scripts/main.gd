@@ -5357,7 +5357,7 @@ func _use_hospital_elevator() -> void:
     column.layout_direction = Control.LAYOUT_DIRECTION_RTL
     window.add_child(column)
     var floor_titles := ["0 — المرآب والمستلزمات", "1 — الاستقبال والعيادات والطوارئ", "2 — السجلات والأجنحة والإدارة"]
-    var room_ids := ["reception", "triage", "patient_ward"]
+    var room_ids := ["medical_supply_store", "reception", "patient_ward"]
     for floor in range(3):
         var captured_floor := floor
         var button := Button.new()
