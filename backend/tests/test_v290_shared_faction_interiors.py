@@ -1,6 +1,7 @@
 """V290 server-authoritative faction interior instance integration tests."""
 import os
 import tempfile
+import time
 from pathlib import Path
 
 _tmp = tempfile.TemporaryDirectory()
@@ -16,6 +17,7 @@ from app.main import (
     Account,
     FactionMembership,
     FactionMemberUnit,
+    Profile,
     live_world,
 )
 
@@ -215,6 +217,34 @@ def test_official_hq_entry_rejects_players_outside_the_server_verified_site():
         assert entry["interior_return_pose"] is None
         assert entry["state"]["x"] == 0.0
     finally:
+        _cleanup_session(account_id, room, ws)
+
+
+def test_custody_cannot_be_bypassed_by_using_the_shared_building_exit():
+    headers, account_id, server_id = _register_police_member()
+    room, ws, entry = _install_world_session(account_id, server_id)
+    try:
+        entered = client.post(
+            "/v290/interiors/enter",
+            headers=headers,
+            json={"interior_id": "police_hq"},
+        )
+        assert entered.status_code == 200, entered.text
+        with SessionLocal() as db:
+            profile = db.scalar(select(Profile).where(Profile.account_id == account_id))
+            assert profile is not None
+            profile.jail_until = int(time.time()) + 3600
+            db.commit()
+        blocked_exit = client.post("/v290/interiors/exit", headers=headers)
+        assert blocked_exit.status_code == 403, blocked_exit.text
+        assert entry["interior_id"] == "police_hq"
+        assert entry["interior_return_pose"] is not None
+    finally:
+        with SessionLocal() as db:
+            profile = db.scalar(select(Profile).where(Profile.account_id == account_id))
+            if profile:
+                profile.jail_until = 0
+                db.commit()
         _cleanup_session(account_id, room, ws)
 
 
