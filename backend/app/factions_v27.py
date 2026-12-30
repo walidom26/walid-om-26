@@ -2,7 +2,7 @@
 from __future__ import annotations
 import time, secrets
 from datetime import datetime, timezone
-from sqlalchemy import Table, Column, Integer, String, ForeignKey, select, insert, update, and_, or_, text, func
+from sqlalchemy import Table, Column, Integer, String, ForeignKey, select, insert, update, and_, or_, text, func, inspect
 from pydantic import BaseModel, Field
 from fastapi import Depends, HTTPException
 from app.faction_service_points_v41 import install_service_point_tables, award_task_points
@@ -95,7 +95,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
     globals().update(ns)
     metadata=Account.metadata
     faction_tasks=Table("v27_faction_tasks",metadata,
-      Column("id",Integer,primary_key=True), Column("faction_id",String(32),nullable=False,index=True),
+      Column("id",Integer,primary_key=True), Column("server_id",String(40),nullable=False,default="main",server_default="main",index=True), Column("faction_id",String(32),nullable=False,index=True),
       Column("title",String(120),nullable=False), Column("description",String(500),nullable=False),
       Column("unit_id",String(40),nullable=False,default="general"), Column("min_rank",Integer,nullable=False,default=1),
       Column("status",String(16),nullable=False,default="open",index=True),
@@ -108,6 +108,21 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       Column("unit_id",String(40),nullable=False), Column("checked_out_at",Integer,nullable=False),
       Column("returned_at",Integer,nullable=True), extend_existing=True)
     metadata.create_all(engine,tables=[checkouts,faction_tasks])
+    # Backfill existing task rows before serving the server-scoped board.
+    if inspect(engine).has_table("v27_faction_tasks"):
+      _task_columns = {column["name"] for column in inspect(engine).get_columns("v27_faction_tasks")}
+      with engine.begin() as _task_conn:
+        if "server_id" not in _task_columns:
+          _task_conn.execute(text("ALTER TABLE v27_faction_tasks ADD COLUMN server_id VARCHAR(40) NOT NULL DEFAULT 'main'"))
+          _task_conn.execute(text("""
+            UPDATE v27_faction_tasks
+            SET server_id = COALESCE(
+              (SELECT accounts.server_id FROM accounts WHERE accounts.id = v27_faction_tasks.assigned_account_id),
+              (SELECT accounts.server_id FROM accounts WHERE accounts.id = v27_faction_tasks.created_by),
+              'main'
+            )
+          """))
+        _task_conn.execute(text("CREATE INDEX IF NOT EXISTS ix_v27_faction_tasks_server_id ON v27_faction_tasks (server_id)"))
     service_point_balances, service_point_ledger = install_service_point_tables(metadata, engine)
     class CheckoutRequest(BaseModel): model_id:str=Field(min_length=3,max_length=48)
     class LeaseReturnRequest(BaseModel): lease_token:str=Field(min_length=32,max_length=64)
@@ -128,6 +143,14 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
     globals()["TaskReview"] = TaskReview
     globals()["RoomAccessCheck"] = RoomAccessCheck
     def get_member(account,db): return db.get(FactionMembership,account.id)
+    def require_same_server_member(account,target_id,db):
+      target_account=db.get(Account,target_id)
+      if not target_account or target_account.server_id!=account.server_id:
+        raise HTTPException(404,"العضو المستهدف غير موجود على خادمك")
+      target=db.get(FactionMembership,target_id)
+      if not target:
+        raise HTTPException(404,"العضو المستهدف غير موجود على خادمك")
+      return target
     def task_actor(account,db):
       member=get_member(account,db)
       if member:
@@ -240,18 +263,18 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
         "required_next":sequence[completed] if completed<len(sequence) else None,
         "sequence_length":len(sequence)}
 
-    def seed_tasks(db,faction_id):
-      # Keep an open instance per template so one player's claim cannot block
-      # another player's next required step.
+    def seed_tasks(db,faction_id,server_id):
+      # One independent open instance per template and game server.
       now=int(time.time())
       for key,title,desc,unit,min_rank in TASKS.get(faction_id,[]):
         exists=db.execute(select(faction_tasks.c.id).where(
+          faction_tasks.c.server_id==server_id,
           faction_tasks.c.faction_id==faction_id,
           faction_tasks.c.title==title,
           faction_tasks.c.status=="open",
         ).limit(1)).first()
         if not exists:
-          db.execute(insert(faction_tasks).values(faction_id=faction_id,title=title,description=desc,unit_id=unit,min_rank=min_rank,status="open",created_at=now))
+          db.execute(insert(faction_tasks).values(server_id=server_id,faction_id=faction_id,title=title,description=desc,unit_id=unit,min_rank=min_rank,status="open",created_at=now))
       db.flush()
 
     def require_command(account,db):
@@ -320,7 +343,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
     def faction_roster(account=Depends(current_account),db=Depends(db_dep)):
       actor=get_member(account,db)
       if not actor: raise HTTPException(403,"عضوية فصيل مطلوبة")
-      rows=db.scalars(select(FactionMembership).where(FactionMembership.faction_id==actor.faction_id).order_by(FactionMembership.rank.desc()).limit(200)).all()
+      rows=db.scalars(select(FactionMembership).join(Account,Account.id==FactionMembership.account_id).where(FactionMembership.faction_id==actor.faction_id,Account.server_id==account.server_id).order_by(FactionMembership.rank.desc()).limit(200)).all()
       return {"faction_id":actor.faction_id,"members":[{"account_id":r.account_id,"rank":r.rank,"on_duty":r.on_duty,"unit_id":(db.get(FactionMemberUnit,r.account_id).unit_id if db.get(FactionMemberUnit,r.account_id) else "general")} for r in rows]}
 
     @app.post("/v27/factions/rooms/access")
@@ -351,7 +374,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       # mandatory reason, server-scoped audit and reprimand/expulsion policy.
       if actor and actor.faction_id in {"police","army","republican_guard","ems"}:
         raise HTTPException(410,"إدارة رتب الفصائل الرسمية انتقلت إلى نظام القيادة V42")
-      actor=require_command(account,db); target=db.get(FactionMembership,data.account_id)
+      actor=require_command(account,db); target=require_same_server_member(account,data.account_id,db)
       if not target or target.faction_id!=actor.faction_id: raise HTTPException(404,"العضو المستهدف ليس من فصيلك")
       rank_names=CANONICAL_FACTION_RANKS.get(actor.faction_id,V23_FACTIONS.get(actor.faction_id,{}).get("ranks",FACTION_RANKS.get(actor.faction_id,[])))
       max_rank=len(rank_names) if rank_names else 10
@@ -381,7 +404,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
     @app.post("/v27/factions/members/dismiss")
     def faction_member_dismiss(data:MemberDismiss,account=Depends(current_account),db=Depends(db_dep)):
       actor=require_command(account,db)
-      target=db.get(FactionMembership,data.account_id)
+      target=require_same_server_member(account,data.account_id,db)
       if not target or target.faction_id!=actor.faction_id:
         raise HTTPException(404,"العضو المستهدف ليس من فصيلك")
       if target.account_id==account.id or target.rank>=actor.rank:
@@ -392,7 +415,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       if active_lease:
         raise HTTPException(409,"يجب إعادة مركبة الفصيل قبل فصل العضو")
       old_rank=target.rank
-      pending=db.execute(update(faction_tasks).where(faction_tasks.c.faction_id==actor.faction_id,faction_tasks.c.assigned_account_id==target.account_id,faction_tasks.c.status=="claimed").values(status="open",assigned_account_id=None,claimed_at=None))
+      pending=db.execute(update(faction_tasks).where(faction_tasks.c.server_id==account.server_id,faction_tasks.c.faction_id==actor.faction_id,faction_tasks.c.assigned_account_id==target.account_id,faction_tasks.c.status=="claimed").values(status="open",assigned_account_id=None,claimed_at=None))
       unit=db.get(FactionMemberUnit,target.account_id)
       if unit: db.delete(unit)
       db.add(V23FactionRecord(faction_id=actor.faction_id,actor_account_id=account.id,target_account_id=target.account_id,action_key="command.dismiss",details=f"rank={old_rank};reason={data.reason};released_tasks={pending.rowcount or 0}",status="completed"))
@@ -407,13 +430,17 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       if not reviewer["on_duty"]: raise HTTPException(403,"يجب أن يكون المراجع على رأس العمل")
       required_rank=max(1,management_rank.get(reviewer["faction_id"],12))
       if reviewer["rank"]<required_rank: raise HTTPException(403,"مراجعة المهام تتطلب رتبة قيادية مخولة")
-      row=db.execute(select(faction_tasks).where(faction_tasks.c.id==data.task_id).with_for_update()).mappings().first()
+      row=db.execute(select(faction_tasks).where(faction_tasks.c.id==data.task_id,faction_tasks.c.server_id==account.server_id).with_for_update()).mappings().first()
       if not row or row["faction_id"]!=reviewer["faction_id"]: raise HTTPException(404,"المهمة غير موجودة في فصيلك")
       if row["status"]!="pending_review" or not row["assigned_account_id"]: raise HTTPException(409,"لا يوجد تقرير ينتظر المراجعة")
       if row["assigned_account_id"]==account.id: raise HTTPException(403,"لا يمكنك مراجعة تقرير المهمة الذي أرسلته بنفسك")
+      submitter_account=db.get(Account,row["assigned_account_id"])
+      if not submitter_account or submitter_account.server_id!=account.server_id:
+        raise HTTPException(409,"صاحب التقرير لم يعد على خادم المهمة")
       submitter=get_member(type("TaskReviewAccount",(),{"id":row["assigned_account_id"]})(),db)
       if data.decision=="approve" and (not submitter or submitter.faction_id!=reviewer["faction_id"]): raise HTTPException(409,"لم تعد عضوية صاحب التقرير صالحة لهذا الفصيل؛ يمكن رفض التقرير لإعادة المهمة")
-      submitted=db.scalar(select(V23FactionRecord).where(
+      submitted=db.scalar(select(V23FactionRecord).join(Account,Account.id==V23FactionRecord.actor_account_id).where(
+        Account.server_id==account.server_id,
         V23FactionRecord.faction_id==reviewer["faction_id"],
         V23FactionRecord.actor_account_id==row["assigned_account_id"],
         V23FactionRecord.action_key=="task.complete",
@@ -423,7 +450,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       if submitted is None: raise HTTPException(409,"تقرير المهمة غير موجود في سجل التدقيق")
       now=int(time.time())
       if data.decision=="approve":
-        updated=db.execute(update(faction_tasks).where(faction_tasks.c.id==data.task_id,faction_tasks.c.status=="pending_review").values(status="completed",assigned_account_id=row["assigned_account_id"],completed_at=now))
+        updated=db.execute(update(faction_tasks).where(faction_tasks.c.id==data.task_id,faction_tasks.c.server_id==account.server_id,faction_tasks.c.status=="pending_review").values(status="completed",assigned_account_id=row["assigned_account_id"],completed_at=now))
         if updated.rowcount!=1: raise HTTPException(409,"سبق أن عولج تقرير المهمة")
         submitted.status="approved"
         try: completed_rank=int(submitted.details.split(";rank=",1)[1].split(";",1)[0])
@@ -442,7 +469,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
             legacy_balance.points+=awarded_points; legacy_balance.updated_at=datetime.now(timezone.utc)
             db.add(legacy_ledger_model(account_id=row["assigned_account_id"],task_id=data.task_id,points=awarded_points,source=row["title"]))
       else:
-        updated=db.execute(update(faction_tasks).where(faction_tasks.c.id==data.task_id,faction_tasks.c.status=="pending_review").values(status="open",assigned_account_id=None,claimed_at=None,completed_at=None))
+        updated=db.execute(update(faction_tasks).where(faction_tasks.c.id==data.task_id,faction_tasks.c.server_id==account.server_id,faction_tasks.c.status=="pending_review").values(status="open",assigned_account_id=None,claimed_at=None,completed_at=None))
         if updated.rowcount!=1: raise HTTPException(409,"سبق أن عولج تقرير المهمة")
         submitted.status="rejected"
         awarded_points=0
@@ -451,18 +478,20 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       db.commit()
       return {"success":True,"task_id":data.task_id,"decision":data.decision,"status":"completed" if data.decision=="approve" else "open","points_awarded":awarded_points,"reviewed_by":account.id}
 
+    d" if data.decision=="approve" else "open","points_awarded":awarded_points,"reviewed_by":account.id}
+
     @app.get("/v27/factions/tasks")
     def faction_task_board(account=Depends(current_account),db=Depends(db_dep)):
       actor=task_actor(account,db)
       if not actor: raise HTTPException(403,"عضوية فصيل أو عصابة مطلوبة")
-      seed_tasks(db,actor["faction_id"])
+      seed_tasks(db,actor["faction_id"],account.server_id)
       sequence=task_sequence_state(db,account.id,actor["faction_id"],actor["rank"])
       db.commit()
       unit_id=actor["unit_id"]
       review_rank=max(1,management_rank.get(actor["faction_id"],12)) if actor["faction_id"]!="gang" else 99
       visible_statuses=["open","claimed","pending_review"]
-      rows=db.execute(select(faction_tasks).where(faction_tasks.c.faction_id==actor["faction_id"],faction_tasks.c.status.in_(visible_statuses),or_(faction_tasks.c.status!="pending_review",faction_tasks.c.assigned_account_id==account.id,actor["rank"]>=review_rank)).order_by(faction_tasks.c.id.asc()).limit(50)).mappings().all()
-      active_task=db.execute(select(faction_tasks.c.id).where(faction_tasks.c.faction_id==actor["faction_id"],faction_tasks.c.status.in_(["claimed","pending_review"]),faction_tasks.c.assigned_account_id==account.id).limit(1)).first()
+      rows=db.execute(select(faction_tasks).where(faction_tasks.c.server_id==account.server_id,faction_tasks.c.faction_id==actor["faction_id"],faction_tasks.c.status.in_(visible_statuses),or_(faction_tasks.c.status!="pending_review",faction_tasks.c.assigned_account_id==account.id,actor["rank"]>=review_rank)).order_by(faction_tasks.c.id.asc()).limit(50)).mappings().all()
+      active_task=db.execute(select(faction_tasks.c.id).where(faction_tasks.c.server_id==account.server_id,faction_tasks.c.faction_id==actor["faction_id"],faction_tasks.c.status.in_(["claimed","pending_review"]),faction_tasks.c.assigned_account_id==account.id).limit(1)).first()
       has_active_task=active_task is not None
       tasks=[]
       for r in rows:
@@ -472,7 +501,8 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
         review_report=""
         review_submitted_by=None
         if r["status"]=="pending_review" and actor["rank"]>=review_rank:
-          review_record=db.scalar(select(V23FactionRecord).where(
+          review_record=db.scalar(select(V23FactionRecord).join(Account,Account.id==V23FactionRecord.actor_account_id).where(
+             Account.server_id==account.server_id,
             V23FactionRecord.faction_id==actor["faction_id"],
             V23FactionRecord.actor_account_id==r["assigned_account_id"],
             V23FactionRecord.action_key=="task.complete",
@@ -506,17 +536,17 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       if not actor or not actor["on_duty"]: raise HTTPException(403,"يجب أن تكون عضواً وعلى رأس العمل")
       # Serialize claims per account so simultaneous requests cannot reserve two tasks.
       db.execute(select(Account.id).where(Account.id==account.id).with_for_update()).first()
-      row=db.execute(select(faction_tasks).where(faction_tasks.c.id==data.task_id).with_for_update()).mappings().first()
+      row=db.execute(select(faction_tasks).where(faction_tasks.c.id==data.task_id,faction_tasks.c.server_id==account.server_id).with_for_update()).mappings().first()
       if not row or row["faction_id"]!=actor["faction_id"]: raise HTTPException(404,"المهمة غير موجودة في فصيلك")
       unit_id=actor["unit_id"]
       unit_ok=row["unit_id"] in ("general","gang") or unit_id==row["unit_id"] or unit_id=="general" and row["unit_id"] in ("patrol","driver","ambulance")
       sequence=task_sequence_state(db,account.id,actor["faction_id"],actor["rank"])
       if sequence["sequence_length"]>0 and row["title"]!=sequence["required_next"]:
         raise HTTPException(409,detail={"code":"faction_task_out_of_order","message":"هذه ليست المهمة التالية في مسار فصيلك","required_next":sequence["required_next"],"completed":sequence["completed"],"sequence_total":sequence["sequence_length"]})
-      active_task=db.execute(select(faction_tasks.c.id).where(faction_tasks.c.faction_id==actor["faction_id"],faction_tasks.c.status.in_(["claimed","pending_review"]),faction_tasks.c.assigned_account_id==account.id).limit(1)).first()
+      active_task=db.execute(select(faction_tasks.c.id).where(faction_tasks.c.server_id==account.server_id,faction_tasks.c.faction_id==actor["faction_id"],faction_tasks.c.status.in_(["claimed","pending_review"]),faction_tasks.c.assigned_account_id==account.id).limit(1)).first()
       if active_task: raise HTTPException(409,"أكمل مهمتك الحالية أولاً قبل استلام مهمة أخرى")
       if actor["rank"]<row["min_rank"] or not unit_ok: raise HTTPException(403,"رتبتك أو وحدتك لا تسمح بهذه المهمة")
-      result=db.execute(update(faction_tasks).where(faction_tasks.c.id==data.task_id,faction_tasks.c.status=="open").values(status="claimed",assigned_account_id=account.id,claimed_at=int(time.time()*1000)))
+      result=db.execute(update(faction_tasks).where(faction_tasks.c.id==data.task_id,faction_tasks.c.server_id==account.server_id,faction_tasks.c.status=="open").values(status="claimed",assigned_account_id=account.id,claimed_at=int(time.time()*1000)))
       if result.rowcount!=1: raise HTTPException(409,"المهمة استلمها لاعب آخر أو لم تعد متاحة")
       db.add(V23FactionRecord(faction_id=actor["faction_id"],actor_account_id=account.id,target_account_id=None,action_key="task.claim",details=f"task={data.task_id}",status="active"))
       db.commit(); return {"success":True,"task_id":data.task_id,"status":"claimed"}
@@ -525,7 +555,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
     def faction_task_complete(data:TaskComplete,account=Depends(current_account),db=Depends(db_dep)):
       actor=task_actor(account,db)
       if not actor or not actor["on_duty"]: raise HTTPException(403,"يجب أن تكون على رأس العمل لإتمام المهمة")
-      row=db.execute(select(faction_tasks).where(faction_tasks.c.id==data.task_id).with_for_update()).mappings().first()
+      row=db.execute(select(faction_tasks).where(faction_tasks.c.id==data.task_id,faction_tasks.c.server_id==account.server_id).with_for_update()).mappings().first()
       if not row or row["faction_id"]!=actor["faction_id"]: raise HTTPException(404,"المهمة غير موجودة في فصيلك")
       if row["status"]!="claimed" or row["assigned_account_id"]!=account.id: raise HTTPException(403,"هذه المهمة ليست مسندة إليك")
       sequence=task_sequence_state(db,account.id,actor["faction_id"],actor["rank"])
@@ -537,7 +567,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       now=int(time.time())
       review_required=actor["faction_id"] in ("police","army","republican_guard","ems")
       final_status="pending_review" if review_required else "completed"
-      completed=db.execute(update(faction_tasks).where(faction_tasks.c.id==data.task_id,faction_tasks.c.status=="claimed",faction_tasks.c.assigned_account_id==account.id).values(status=final_status,completed_at=now))
+      completed=db.execute(update(faction_tasks).where(faction_tasks.c.id==data.task_id,faction_tasks.c.server_id==account.server_id,faction_tasks.c.status=="claimed",faction_tasks.c.assigned_account_id==account.id).values(status=final_status,completed_at=now))
       if completed.rowcount!=1: raise HTTPException(409,"تعذر إرسال المهمة للمراجعة؛ تغيّرت حالتها أو أُغلقت بالفعل")
       db.add(V23FactionRecord(faction_id=actor["faction_id"],actor_account_id=account.id,target_account_id=None,action_key="task.complete",details=f"task={data.task_id};rank={actor['rank']};report={data.report}",status="pending_review" if review_required else "completed"))
       awarded_points=0
