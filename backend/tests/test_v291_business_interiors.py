@@ -480,3 +480,53 @@ def test_pending_store_employment_and_inventory_cannot_follow_accounts_to_a_new_
 
     inventory = client.get(f"/v53/businesses/{business_id}/inventory", headers=owner)
     assert inventory.status_code == 404, inventory.text
+
+
+def test_staff_capacity_ignores_pending_workers_who_moved_to_another_shard():
+    owner, owner_id, owner_server = _register("v291-capacity-owner@test.invalid", "V291CapacityOwner")
+    business_id = _buy_business(owner, "corner_cafe", "cafe_01")
+    workers = [
+        _register(f"v291-capacity-worker-{index}@test.invalid", f"V291CapacityWorker{index}")
+        for index in range(4)
+    ]
+    with SessionLocal() as db:
+        for _headers, worker_id, _server in workers:
+            worker_account = db.get(Account, worker_id)
+            assert worker_account is not None
+            worker_account.server_id = owner_server
+        db.commit()
+
+    invitation_ids = []
+    for headers, worker_id, _server in workers[:3]:
+        invited = client.post(
+            f"/v53/businesses/{business_id}/employees/invite",
+            headers=owner,
+            json={"employee_account_id": worker_id},
+        )
+        assert invited.status_code == 200, invited.text
+        invitation_ids.append(invited.json()["invitation_id"])
+
+    other_server = "other" if owner_server != "other" else "main"
+    with SessionLocal() as db:
+        for _headers, worker_id, _server in workers[:3]:
+            worker_account = db.get(Account, worker_id)
+            assert worker_account is not None
+            worker_account.server_id = other_server
+        db.commit()
+
+    newcomer_headers, newcomer_id, _ = workers[3]
+    invited = client.post(
+        f"/v53/businesses/{business_id}/employees/invite",
+        headers=owner,
+        json={"employee_account_id": newcomer_id},
+    )
+    assert invited.status_code == 200, invited.text
+    assert invited.json()["status"] == "pending"
+    with SessionLocal() as db:
+        stale_rows = db.scalars(
+            select(BusinessEmployee).where(
+                BusinessEmployee.business_id == business_id,
+                BusinessEmployee.status == "pending",
+            )
+        ).all()
+        assert len(stale_rows) == 4
