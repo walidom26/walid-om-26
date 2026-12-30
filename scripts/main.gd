@@ -7061,10 +7061,9 @@ func _select_nearby_faction_task_evidence(target_id: int, display_name: String, 
         target_id,
         str(context.get("details", ""))
     )
-    _set_status("أُرسل إجراء المهمة إلى الخادم للاعب %s." % display_name)
 
 
-func _execute_faction_task_evidence(faction_id: String, action_key: String, task_title: String, target_id: int, note: String) -> void:
+func _execute_faction_task_evidence(faction_id: String, action_key: String, task_title: String, target_id: int, note: String) -> bool:
     var err: Error = ERR_INVALID_PARAMETER
     match faction_id:
         "police":
@@ -7082,9 +7081,12 @@ func _execute_faction_task_evidence(faction_id: String, action_key: String, task
                 err = ApiClient.issue_medical_supply()
     if err != OK:
         _set_status("تعذر تنفيذ إجراء المهمة: " + error_string(err))
-        return
-    _set_status("أُرسل إجراء %s إلى الخادم؛ يجري تحديث لوحة المهمة." % task_title)
-    ApiClient.fetch_v27_faction_tasks()
+        return false
+    _set_status("تم إرسال إجراء %s إلى الخادم بنجاح أولي." % task_title)
+    var refresh_error: Error = ApiClient.fetch_v27_faction_tasks()
+    if refresh_error != OK:
+        _set_status("تم إرسال الإجراء، لكن تعذر تحديث لوحة المهمة: " + error_string(refresh_error))
+    return true
 
 
 func _show_task_evidence_action_form(faction_id: String, action_key: String, task_title: String, target_required: bool) -> void:
