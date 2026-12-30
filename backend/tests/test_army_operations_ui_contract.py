@@ -17,17 +17,16 @@ def test_army_training_uses_server_scored_courses():
     assert "ArmyFactionSystem.complete_training(" not in window
 
 
-def test_army_daily_tasks_and_operations_are_server_authoritative():
+def test_army_daily_tasks_use_a_simple_server_backed_player_flow():
     window = MAIN.split("func _show_army_missions_window() -> void:", 1)[1].split("func _show_army_armory_window()", 1)[0]
+    assert "مهام الجيش اليومية" in window
     assert "ApiClient.fetch_v27_faction_tasks()" in window
-    assert "ApiClient.fetch_v95_army_operations_catalog()" in window
-    assert "ApiClient.start_v95_army_operation(" in window
-    assert "ApiClient.join_v95_army_operation(" in window
-    assert "ApiClient.advance_v95_army_operation(" in window
-    assert "ApiClient.report_v95_army_operation(" in window
-    assert "ApiClient.review_v95_army_operation(" in window
-    assert "report_input.text" in window and "stage_note.text" in window
-    assert "يجب تسجيل الدخول أولاً" in window
+    assert "عرض المهام المتاحة" in window
+    assert "نفّذها داخل المدينة أو القاعدة" in window
+    assert "mission_id := LineEdit.new()" not in window
+    assert "stage_id := LineEdit.new()" not in window
+    assert "report_input := TextEdit.new()" not in window
+    assert "ApiClient.start_v95_army_operation(" not in window
     assert "ArmyFactionSystem.claim_mission(" not in window
     assert "ArmyFactionSystem.complete_mission(" not in window
 
