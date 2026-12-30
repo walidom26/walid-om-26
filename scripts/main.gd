@@ -92,6 +92,7 @@ var interior_origin := Vector3.ZERO
 var active_interior_name := ""
 var active_interior_role := ""
 var active_interior_id := ""
+var active_interior_floor := -1
 var pending_authoritative_interior_entry := false
 var pending_authoritative_interior_exit := false
 var pending_authoritative_floor_move: Dictionary = {}
@@ -3276,6 +3277,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                     "army_elevator": _move_to_army_hq_floor(int(floor_move.get("floor_index", 0)))
                     "guard_elevator": _move_to_guard_hq_floor(int(floor_move.get("floor_index", 0)))
                     "hospital_elevator": _move_to_hospital_floor(int(floor_move.get("floor_index", 0)))
+                active_interior_floor = int(payload.get("floor_index", floor_move.get("floor_index", 0)))
                 var floor_position: Dictionary = payload.get("position", {})
                 if floor_position.has("x") and floor_position.has("y") and floor_position.has("z"):
                     player.global_position = Vector3(float(floor_position.x), float(floor_position.y), float(floor_position.z))
@@ -4213,7 +4215,8 @@ func _set_remote_visibility_for_active_interior() -> void:
         if not is_instance_valid(remote):
             continue
         var remote_interior := str(remote.get_meta("remote_interior_id", ""))
-        remote.visible = remote_interior == active_interior_id
+        var remote_floor := int(remote.get_meta("remote_interior_floor", -1))
+        remote.visible = remote_interior == active_interior_id and (active_interior_id.is_empty() or remote_floor == active_interior_floor)
 
 func _landmark_access(role: String) -> Dictionary:
     # Public reception rooms are still checked by the authoritative server.
@@ -4328,6 +4331,7 @@ func _enter_interior(display_name: String, role: String, origin: Vector3) -> voi
     active_interior_name = display_name
     active_interior_role = role
     active_interior_id = _authoritative_interior_id_for_role(role)
+    active_interior_floor = 0
     interior_active = true
     interior_root = Node3D.new()
     interior_root.name = "GeneratedInterior"
@@ -6369,6 +6373,7 @@ func _apply_local_interior_exit(server_position: Vector3 = Vector3.ZERO, use_ser
         exit_offset = Vector3(0,0.3,-4.0)
     player.global_position = server_position if use_server_position else interior_origin + exit_offset
     active_interior_id = ""
+    active_interior_floor = -1
     _set_remote_visibility_for_active_interior()
     _set_status("خرجت من " + active_interior_name + ".")
     active_interior_name = ""
@@ -6567,22 +6572,26 @@ func _on_live_player_update(account_id: int, position: Vector3, heading: float, 
         remote.set_meta("remote_last_update", Time.get_ticks_msec() / 1000.0)
         remote.set_meta("remote_animation_state", animation_state)
         remote.set_meta("remote_interior_id", "")
+        remote.set_meta("remote_interior_floor", -1)
         remote.visible = active_interior_id.is_empty()
         remote_players[account_id] = remote
     else:
         remote.set_meta("remote_target_position", position)
         remote.set_meta("remote_target_heading", heading)
         remote.set_meta("remote_last_update", Time.get_ticks_msec() / 1000.0)
-        remote.visible = str(remote.get_meta("remote_interior_id", "")) == active_interior_id
+        var remote_interior := str(remote.get_meta("remote_interior_id", ""))
+        var remote_floor := int(remote.get_meta("remote_interior_floor", -1))
+        remote.visible = remote_interior == active_interior_id and (active_interior_id.is_empty() or remote_floor == active_interior_floor)
         if not animation_state.is_empty():
             remote.set_meta("remote_animation_state", animation_state)
 
-func _on_live_player_interior_changed(account_id: int, interior_id: String) -> void:
+func _on_live_player_interior_changed(account_id: int, interior_id: String, floor_index: int) -> void:
     var remote: Node3D = remote_players.get(account_id)
     if not is_instance_valid(remote):
         return
     remote.set_meta("remote_interior_id", interior_id)
-    remote.visible = interior_id == active_interior_id
+    remote.set_meta("remote_interior_floor", floor_index)
+    remote.visible = interior_id == active_interior_id and (active_interior_id.is_empty() or floor_index == active_interior_floor)
 
 func _on_live_player_avatar(account_id: int, avatar: Dictionary) -> void:
     if account_id <= 0 or avatar.is_empty():
