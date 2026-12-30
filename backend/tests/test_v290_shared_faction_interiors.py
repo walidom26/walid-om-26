@@ -274,6 +274,10 @@ def test_interior_presence_never_leaks_into_exterior_nearby_visibility_or_chat()
     assert 'entry.get("interior_return_pose") if entry.get("interior_id") else entry.get("state")' in source
     assert 'if not current.get("interior_id") and now-live_world.last_persist_at' in source
     assert 'if str(other.get("interior_id") or "") != str(current.get("interior_id") or ""): continue' in source
+    assert '"action":"custody_exit"' in source
+    assert '"position":cell' in source
+    assert '"position":pinned' in source
+    assert 'entry.get("custody_position", POLICE_CUSTODY_POSITION)' in source
     voice_source = (Path(__file__).resolve().parents[2] / "scripts" / "systems" / "voice_interview_system.gd").read_text(encoding="utf-8")
     assert 'distance >= 35.0' in voice_source
     assert 'position_age_ms > 1500' in voice_source
