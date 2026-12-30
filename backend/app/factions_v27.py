@@ -16,7 +16,6 @@ FACILITIES = {
   {"id":"training_yard","name":"ميدان التدريب الشرطي","floor":0,"min_rank":1},
   {"id":"shooting_range","name":"ميدان الرماية والتأهيل","floor":0,"min_rank":2},
   {"id":"custody_office","name":"مكتب التوقيف والإجراءات","floor":1,"min_rank":4},
-  {"id":"shooting_range","name":"ميدان الرماية والتأهيل","floor":0,"min_rank":2},
   {"id":"fleet_garage","name":"مرآب دوريات الشرطة","floor":0,"min_rank":1,"requires_duty":False},
   {"id":"traffic_office","name":"إدارة المرور","floor":1,"min_rank":3},
   {"id":"investigation_lab","name":"مختبر الأدلة والتحقيق","floor":1,"min_rank":5,"unit":"investigations","require_exact_unit":True},
