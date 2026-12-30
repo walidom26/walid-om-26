@@ -336,12 +336,16 @@ def test_interior_presence_never_leaks_into_exterior_nearby_visibility_or_chat()
     source = (Path(__file__).resolve().parents[1] / "app" / "main.py").read_text(encoding="utf-8")
     broadcast = source[source.index("async def broadcast_pose"):source.index("async def broadcast_leave")]
     assert 'str(entry.get("interior_id") or "") != str(source_entry.get("interior_id") or "")' in broadcast
+    assert 'int(entry.get("interior_floor", 0)) != int(source_entry.get("interior_floor", 0))' in broadcast
     assert 'outgoing["interior_id"] = str(source_entry.get("interior_id") or "")' in broadcast
+    assert 'outgoing["interior_floor"] = int(source_entry.get("interior_floor", 0))' in broadcast
     assert 'str(entry.get("interior_id") or "") != str(current.get("interior_id") or "")' in source
     assert '"interior_id": str(target.get("interior_id") or "")' in source
     assert 'entry.get("interior_return_pose") if entry.get("interior_id") else entry.get("state")' in source
     assert 'if not current.get("interior_id") and now-live_world.last_persist_at' in source
     assert 'if str(other.get("interior_id") or "") != str(current.get("interior_id") or ""): continue' in source
+    assert 'if int(entry.get("interior_floor", 0)) != int(current.get("interior_floor", 0)):' in source
+    assert 'if int(other.get("interior_floor", 0)) != int(current.get("interior_floor", 0)): continue' in source
     assert '"action":"custody_exit"' in source
     assert '"position":cell' in source
     assert '"position":pinned' in source
@@ -350,6 +354,10 @@ def test_interior_presence_never_leaks_into_exterior_nearby_visibility_or_chat()
     assert 'distance >= 35.0' in voice_source
     assert 'position_age_ms > 1500' in voice_source
     assert 'position_packet' in voice_source
+    interior_source = (Path(__file__).resolve().parents[1] / "app" / "v290_faction_interiors.py").read_text(encoding="utf-8")
+    assert 'int(other.get("interior_floor", 0)) != int(entry.get("interior_floor", 0))' in interior_source
+    assert '"interior_floor": int(other.get("interior_floor", 0))' in interior_source
+    assert 'await send_existing_peers(room, account, ws, entry)' in interior_source
 
 
 print("PASS V290: server-authorized HQ entry, server-synchronized elevator, exact room/building validation, safe exterior return, and separate interior/exterior multiplayer visibility.")
