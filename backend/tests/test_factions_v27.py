@@ -178,7 +178,7 @@ FACTION_HQ_APPROACHES = {
     "police": (-2800.0, 2800.0),
     "army": (-2800.0, -2800.0),
     "republican_guard": (2750.0, -4075.0),
-    "ems": (0.0, -1362.0),
+    "ems": (90.0, -1362.0),
 }
 
 def _set_authoritative_test_pose(account_id, faction_id, x=None, z=None):
@@ -225,6 +225,15 @@ def _room(headers, faction_id, room_id):
 citizen_response=client.post('/auth/register',json={'email':'public-hospital-room@test.invalid','password':'RoomAccessPass!123','display_name':'HospitalGuest'})
 assert citizen_response.status_code==200,citizen_response.text
 citizen_headers={'Authorization':'Bearer '+citizen_response.json()['access_token']}
+with SessionLocal() as db:
+    citizen_account=db.scalar(select(Account).where(Account.email=='public-hospital-room@test.invalid'))
+    assert citizen_account is not None
+    citizen_account_id=citizen_account.id
+# Public rooms do not require faction membership, but still require a live
+# world session at the actual campus entrance; distance is server verified.
+_set_authoritative_test_pose(citizen_account_id,'ems',0.0,0.0)
+assert _room(citizen_headers,'ems','reception')['reason']=='outside_facility'
+_set_authoritative_test_pose(citizen_account_id,'ems')
 assert _room(citizen_headers,'ems','reception')['allowed'] is True
 assert _room(citizen_headers,'ems','triage')['allowed'] is True
 assert _room(citizen_headers,'ems','patient_ward')['allowed'] is True
