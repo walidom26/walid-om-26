@@ -428,7 +428,7 @@ def test_v104_runtime_migration_is_idempotent_and_backfills_army_operation_owner
 def test_v27_task_board_roster_and_members_are_isolated_by_server():
     table = V27.split('faction_tasks=Table("v27_faction_tasks"', 1)[1].split('checkouts=Table', 1)[0]
     assert 'Column("server_id",String(40),nullable=False,default="main",server_default="main",index=True)' in table
-    assert 'ALTER TABLE v27_faction_tasks ADD COLUMN server_id VARCHAR(40) NOT NULL DEFAULT \\'main\\'' in V27
+    assert "ALTER TABLE v27_faction_tasks ADD COLUMN server_id VARCHAR(40) NOT NULL DEFAULT 'main'" in V27
     assert "ix_v27_faction_tasks_server_id" in V27
     helper = V27.split("def require_same_server_member(", 1)[1].split("def task_actor(", 1)[0]
     assert "target_account.server_id!=account.server_id" in helper
@@ -457,4 +457,5 @@ def test_v27_task_board_roster_and_members_are_isolated_by_server():
     runtime = (ROOT / "backend/tests/test_faction_tasks_v278.py").read_text(encoding="utf-8")
     assert "A second game server owns independent task instances" in runtime
     assert "main_ids.isdisjoint(remote_ids)" in runtime
-    assert "remote task" not in runtime.lower() or "task_id" in runtime
+    assert "'task_id':patrol['id']" in runtime
+    assert "'task_id':patrol['id'],'decision':'approve'" in runtime
