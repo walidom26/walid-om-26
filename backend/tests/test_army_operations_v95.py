@@ -134,6 +134,9 @@ start = client.post("/v95/army/operations", headers=headers(leader), json={"miss
 assert start.status_code == 200, start.text
 operation_id = start.json()["operation_id"]
 assert start.json()["next_stage"] == "briefing"
+with SessionLocal() as db:
+    created_operation = db.get(V23ArmyOperation, operation_id)
+    assert created_operation is not None and created_operation.server_id == "main"
 
 # Outsiders and different-unit members cannot join the operation.
 assert client.post(f"/v95/army/operations/{operation_id}/join", headers=headers(outsider)).status_code == 403
