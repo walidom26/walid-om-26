@@ -8309,6 +8309,30 @@ func _show_army_advanced_operations_window() -> void:
     )
     column.add_child(advance)
 
+    var cancel_operation := Button.new()
+    cancel_operation.text = "إلغاء العملية النشطة"
+    cancel_operation.custom_minimum_size.y = 42
+    cancel_operation.pressed.connect(func():
+        if army_current_operation_id <= 0:
+            _set_status("لا توجد عملية نشطة لإلغائها.")
+            return
+        var confirmation := ConfirmationDialog.new()
+        confirmation.title = "تأكيد إلغاء العملية"
+        confirmation.dialog_text = "سيتم إغلاق العملية الحالية. يسمح الخادم بالإلغاء لقائد العملية أو القيادة العليا فقط."
+        add_child(confirmation)
+        confirmation.confirmed.connect(func():
+            var request_error: Error = ApiClient.cancel_v95_army_operation(army_current_operation_id)
+            if request_error != OK:
+                _set_status("تعذر إلغاء العملية: " + error_string(request_error))
+            confirmation.queue_free()
+        )
+        confirmation.close_requested.connect(func():
+            confirmation.queue_free()
+        )
+        confirmation.popup_centered()
+    )
+    column.add_child(cancel_operation)
+
     var report_input := TextEdit.new()
     report_input.custom_minimum_size.y = 82
     report_input.placeholder_text = "تقرير RP للعملية (30 حرفاً على الأقل)"
