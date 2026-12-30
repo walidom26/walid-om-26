@@ -7180,21 +7180,143 @@ func _show_army_service_points(payload: Dictionary) -> void:
     ui.window.popup_centered()
 
 func _show_faction_progression(payload: Dictionary) -> void:
-    var ui := _army_window("تقدم الرتبة والمسار المهني", Vector2i(560, 520))
+    var faction_id := str(payload.get("faction_id", ""))
+    var faction_names := {"police":"الشرطة", "army":"الجيش", "republican_guard":"الحرس الجمهوري", "ems":"الإسعاف"}
+    var faction_colors := {"police":Color("#4C9BE8"), "army":Color("#68B879"), "republican_guard":Color("#D4AF37"), "ems":Color("#E36B70")}
+    var faction_name := str(faction_names.get(faction_id, "الفصيل"))
+    var accent: Color = faction_colors.get(faction_id, Color("#D4AF37"))
+    var rank_number := clampi(int(payload.get("rank_number", 0)), 0, 13)
+    var rank_name := str(payload.get("rank_name", "غير محدد"))
+    var next_rank: Variant = payload.get("next_rank", null)
+    var next_rank_name := str(next_rank.get("rank_name", "أعلى رتبة")) if next_rank is Dictionary else "أعلى رتبة"
+    var ui := _army_window("المسار المهني | " + faction_name, Vector2i(560, 620))
     var column: VBoxContainer = ui.column
+    column.add_theme_constant_override("separation", 9)
+
     var heading := Label.new()
-    heading.text = "تقدمك داخل الفصيل"
-    heading.add_theme_color_override("font_color", Color("#D4AF37"))
+    heading.text = faction_name + "  •  " + rank_name + "  •  %d/13" % rank_number
+    heading.add_theme_font_size_override("font_size", 20)
+    heading.add_theme_color_override("font_color", accent)
+    heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     column.add_child(heading)
-    var details := RichTextLabel.new()
-    details.fit_content = true
-    details.bbcode_enabled = false
-    details.text = JSON.stringify(payload, "  ")
-    details.custom_minimum_size = Vector2(0, 300)
-    details.size_flags_vertical = Control.SIZE_EXPAND_FILL
-    column.add_child(details)
+
+    var intro := Label.new()
+    intro.text = "مسارك داخل هذا الفصيل فقط. النقاط والخبرة والمهام تُحتسب من سجلات الخادم، ولا تنتقل إلى فصيل آخر."
+    intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    column.add_child(intro)
+
+    var scroll := ScrollContainer.new()
+    scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    column.add_child(scroll)
+    var body := VBoxContainer.new()
+    body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    body.add_theme_constant_override("separation", 10)
+    scroll.add_child(body)
+
+    var points := maxi(0, int(payload.get("service_points", 0)))
+    var points_required := int(payload.get("next_rank_required_points", 0))
+    var xp := maxi(0, int(payload.get("faction_xp", 0)))
+    var xp_required := int(payload.get("next_rank_required_xp", 0))
+    var tasks_done := maxi(0, int(payload.get("unique_tasks_completed", 0)))
+    var tasks_required := int(payload.get("next_rank_required_tasks", 0))
+    var task_types_done := maxi(0, int(payload.get("unique_task_types_completed", 0)))
+    var task_types_required := int(payload.get("required_task_types", 0))
+
+    var progress_card := PanelContainer.new()
+    body.add_child(progress_card)
+    var progress_column := VBoxContainer.new()
+    progress_column.add_theme_constant_override("separation", 6)
+    progress_card.add_child(progress_column)
+    var next_heading := Label.new()
+    next_heading.text = "الهدف التالي: " + next_rank_name
+    next_heading.add_theme_color_override("font_color", accent)
+    next_heading.add_theme_font_size_override("font_size", 17)
+    progress_column.add_child(next_heading)
+
+    var points_label := Label.new()
+    points_label.text = "نقاط الخدمة: %d%s" % [points, (" / %d" % points_required) if points_required > 0 else " • الحدث غير متاح"]
+    progress_column.add_child(points_label)
+    var points_bar := ProgressBar.new()
+    points_bar.show_percentage = false
+    points_bar.custom_minimum_size.y = 14
+    points_bar.max_value = maxf(1.0, float(points_required))
+    points_bar.value = minf(float(points), points_bar.max_value)
+    progress_column.add_child(points_bar)
+
+    var xp_label := Label.new()
+    xp_label.text = "خبرة الفصيل: %d%s" % [xp, (" / %d" % xp_required) if xp_required > 0 else " • الحدث غير متاح"]
+    progress_column.add_child(xp_label)
+    var xp_bar := ProgressBar.new()
+    xp_bar.show_percentage = false
+    xp_bar.custom_minimum_size.y = 14
+    xp_bar.max_value = maxf(1.0, float(xp_required))
+    xp_bar.value = minf(float(xp), xp_bar.max_value)
+    progress_column.add_child(xp_bar)
+
+    var tasks_label := Label.new()
+    tasks_label.text = "المهام الفريدة: %d / %d   •   أنواع المهام: %d / %d" % [tasks_done, tasks_required, task_types_done, task_types_required]
+    tasks_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    progress_column.add_child(tasks_label)
+    var tasks_bar := ProgressBar.new()
+    tasks_bar.show_percentage = false
+    tasks_bar.custom_minimum_size.y = 14
+    tasks_bar.max_value = maxf(1.0, float(tasks_required))
+    tasks_bar.value = minf(float(tasks_done), tasks_bar.max_value)
+    progress_column.add_child(tasks_bar)
+
+    var state := Label.new()
+    if rank_number >= 13:
+        state.text = "وصلت إلى أعلى رتبة في هذا الفصيل."
+    elif bool(payload.get("promotion_eligible", false)):
+        state.text = "اكتملت الشروط الأساسية؛ الترقية تنتظر اعتماد القيادة."
+    else:
+        state.text = "أكمل المتطلبات المتبقية ثم اطلب مراجعة الترقية من القيادة."
+    state.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    state.add_theme_color_override("font_color", Color("#79C99A") if bool(payload.get("promotion_eligible", false)) or rank_number >= 13 else Color("#E6BE63"))
+    progress_column.add_child(state)
+
+    if not bool(payload.get("thresholds_configured", false)) and rank_number < 13:
+        var config_warning := Label.new()
+        config_warning.text = "تنبيه: عتبات نقاط الترقية غير مضبوطة على الخادم؛ لا تعتمد على شريط النقاط وحده."
+        config_warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+        config_warning.add_theme_color_override("font_color", Color("#E6BE63"))
+        progress_column.add_child(config_warning)
+
+    var catalog_title := Label.new()
+    catalog_title.text = "سُلّم رتب " + faction_name
+    catalog_title.add_theme_color_override("font_color", accent)
+    catalog_title.add_theme_font_size_override("font_size", 17)
+    body.add_child(catalog_title)
+    var catalog: Array = payload.get("rank_catalog", []) if payload.get("rank_catalog", []) is Array else []
+    for item in catalog:
+        if not item is Dictionary:
+            continue
+        var item_rank := int(item.get("rank_number", -1))
+        var rank_row := PanelContainer.new()
+        var row := HBoxContainer.new()
+        row.add_theme_constant_override("separation", 8)
+        rank_row.add_child(row)
+        var rank_label := Label.new()
+        rank_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        rank_label.text = "%02d  •  %s" % [item_rank, str(item.get("rank_name", "رتبة"))]
+        if bool(item.get("is_current", false)):
+            rank_label.text += "  — رتبتك الحالية"
+            rank_label.add_theme_color_override("font_color", accent)
+        elif bool(item.get("is_next", false)):
+            rank_label.text += "  — التالية"
+            rank_label.add_theme_color_override("font_color", Color("#79C99A"))
+        row.add_child(rank_label)
+        var requirement := Label.new()
+        var required_points := item.get("required_points", null)
+        requirement.text = "XP %s  •  نقاط %s" % [str(item.get("required_xp", "—")), str(required_points) if required_points != null else "غير مضبوط"]
+        requirement.add_theme_color_override("font_color", Color("#AAB3C2"))
+        row.add_child(requirement)
+        body.add_child(rank_row)
+
     var close := Button.new()
     close.text = "إغلاق"
+    close.custom_minimum_size.y = 44
     close.pressed.connect(func(): ui.window.queue_free())
     column.add_child(close)
     ui.window.popup_centered()
