@@ -5458,12 +5458,13 @@ func _show_police_hq_elevator() -> void:
     var floor_names := ["0 — المرآب والتجهيز", "1 — الاستقبال والخدمات", "2 — العمليات والوحدات", "3 — القيادة العليا"]
     var floor_room_ids := ["public_lobby", "traffic_office", "operations_command", "chief_office"]
     for floor_index in range(4):
+        var captured_floor := floor_index
         var button := Button.new()
-        button.text = floor_names[floor_index]
+        button.text = floor_names[captured_floor]
         button.custom_minimum_size.y = 48
         button.pressed.connect(func():
             window.queue_free()
-            _request_hq_room_access("floor", floor_room_ids[floor_index], floor_index)
+            _request_hq_room_access("floor", floor_room_ids[captured_floor], captured_floor)
         )
         column.add_child(button)
     window.popup_centered()
