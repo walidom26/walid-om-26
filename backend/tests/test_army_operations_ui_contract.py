@@ -247,3 +247,12 @@ def test_faction_roster_uses_one_full_featured_server_backed_panel():
     for feature in ("search_input", "status_filter", "sort_filter", "_change_page", "allowed_actions", "target_account_id"):
         assert feature in roster_panel
     assert "لا توجد عضوية فصيل معتمدة" in roster_panel
+
+
+def test_shared_faction_board_exposes_the_server_authorized_faction_fleet():
+    board = MAIN.split("func _show_police_task_board(payload: Dictionary) -> void:", 1)[1].split("func _show_task_report_form(", 1)[0]
+    assert 'fleet_button.text = "مركبات الفصيل"' in board
+    assert 'ApiClient.fetch_v27_faction_fleet()' in board
+    assert 'overview_actions.add_child(fleet_button)' in board
+    assert 'ApiClient.checkout_v27_faction_vehicle(captured_model)' in MAIN
+    assert 'ApiClient.return_v27_faction_vehicle()' in MAIN
