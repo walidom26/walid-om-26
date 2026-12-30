@@ -478,7 +478,6 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       db.commit()
       return {"success":True,"task_id":data.task_id,"decision":data.decision,"status":"completed" if data.decision=="approve" else "open","points_awarded":awarded_points,"reviewed_by":account.id}
 
-    d" if data.decision=="approve" else "open","points_awarded":awarded_points,"reviewed_by":account.id}
 
     @app.get("/v27/factions/tasks")
     def faction_task_board(account=Depends(current_account),db=Depends(db_dep)):
