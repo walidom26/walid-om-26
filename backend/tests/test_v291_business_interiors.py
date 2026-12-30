@@ -530,3 +530,15 @@ def test_staff_capacity_ignores_pending_workers_who_moved_to_another_shard():
             )
         ).all()
         assert len(stale_rows) == 4
+
+
+def test_storefront_purchase_controls_require_the_matching_customer_floor():
+    dashboard = (Path(__file__).resolve().parents[2] / "scripts" / "systems" / "business_dashboard.gd").read_text(encoding="utf-8")
+    main = (Path(__file__).resolve().parents[2] / "scripts" / "main.gd").read_text(encoding="utf-8")
+    assert 'func _is_customer_store_active(business_id: int)' in dashboard
+    assert '_active_store_interior_id == "business:%d" % business_id' in dashboard
+    assert '_active_store_floor == 0' in dashboard
+    assert 'or not customer_floor_active' in dashboard
+    assert 'if not _is_customer_store_active(business_id):' in dashboard
+    assert 'business_dashboard.set_store_interior_context(active_interior_id, active_business_id, active_interior_floor)' in main
+    assert 'business_dashboard.set_store_interior_context("", 0, -1)' in main
