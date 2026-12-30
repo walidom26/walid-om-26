@@ -89,9 +89,24 @@ def _install_world_session(account_id, server_id, x=-2800.0, z=2800.0):
 
 
 def _cleanup_session(account_id, room, ws):
-    live_world.leave(room, account_id, ws)
+    entry = live_world.rooms.get(room, {}).get(account_id)
+    if entry:
+        cell = entry.get("spatial_cell")
+        if cell is not None:
+            members = live_world.spatial_rooms.get(room, {}).get(cell, set())
+            members.discard(account_id)
+            if not members:
+                live_world.spatial_rooms.get(room, {}).pop(cell, None)
+        live_world.rooms.get(room, {}).pop(account_id, None)
+    if not live_world.rooms.get(room):
+        live_world.rooms.pop(room, None)
+        live_world.spatial_rooms.pop(room, None)
+        live_world.watchers.pop(room, None)
+    live_world.by_account.pop(account_id, None)
+    live_world.send_locks.pop(id(ws), None)
     live_world.last_pose.pop(account_id, None)
     live_world.last_persist_at.pop(account_id, None)
+    live_world.rate.pop(account_id, None)
 
 
 def test_official_hq_entry_floor_change_and_exit_are_server_authoritative():
