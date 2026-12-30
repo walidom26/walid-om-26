@@ -9,7 +9,7 @@ assert "const CAMERA_DRIVE_FOV_BONUS := 5.0" in main
 assert "const CAMERA_DRIVE_FOV_SPEED_KMH := 180.0" in main
 assert "const CAMERA_FOV_RESPONSE := 5.0" in main
 process = main.split("func _process(delta: float) -> void:", 1)[1]
-assert "_update_camera_presentation(delta)" in process.split("\\nfunc ", 1)[0]
+assert "_update_camera_presentation(delta)" in process.split("\nfunc ", 1)[0]
 assert 'func _update_camera_presentation(delta: float) -> void:' in main
 assert 'vehicle.has_method("speed_kmh")' in main
 assert 'float(vehicle.call("speed_kmh"))' in main
@@ -28,7 +28,7 @@ assert 'config.set_value("camera", "speed_effect", touch_settings.get("camera_sp
 assert 'camera_effect_toggle.text = "تأثير السرعة في الكاميرا"' in main
 assert 'camera_effect_toggle.button_pressed = bool(touch_settings.get("camera_speed_effect", true))' in main
 assert 'touch_settings.camera_speed_effect = camera_effect_toggle.button_pressed' in main
-camera_block = main.split('func _update_camera_presentation(delta: float) -> void:', 1)[1].split('\\nfunc ', 1)[0]
+camera_block = main.split('func _update_camera_presentation(delta: float) -> void:', 1)[1].split('\nfunc ', 1)[0]
 assert 'if bool(touch_settings.get("camera_speed_effect", true)) and in_vehicle' in camera_block
 reset_dict = main.split('reset_button.pressed.connect(func():',1)[1].split('for key in touch_buttons:',1)[0]
 assert '"camera_speed_effect":true' in reset_dict
