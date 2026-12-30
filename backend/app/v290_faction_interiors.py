@@ -34,11 +34,6 @@ INTERIORS = {
         "room_id": "reception",
         "spawn": {"x": 0.0, "y": -449.75, "z": 5.5, "heading": 0.0},
     },
-    "republican_guard_palace": {
-        "faction_id": "republican_guard",
-        "room_id": "ceremonial_hall",
-        "spawn": {"x": 0.0, "y": -749.75, "z": 12.0, "heading": 0.0},
-    },
     "ems_hospital": {
         "faction_id": "ems",
         "room_id": "reception",
