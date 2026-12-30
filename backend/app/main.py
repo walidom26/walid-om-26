@@ -6769,7 +6769,7 @@ register_v50_runs(app, engine, SessionLocal, current_account, Profile, live_worl
 
 # V53: player-owned businesses, employee invitations and business payroll.
 from app.v53_player_businesses import register_v53_businesses
-register_v53_businesses(app, Base, engine, current_account, db_dep, Profile, Account, WalletTransaction)
+register_v53_businesses(app, Base, engine, current_account, db_dep, Profile, Account, WalletTransaction, live_world)
 
 # V291: shared, server-scoped customer storefronts and staff-only business areas.
 from app.v291_business_interiors import register_v291_business_interiors
