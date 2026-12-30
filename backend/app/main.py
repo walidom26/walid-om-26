@@ -6825,6 +6825,11 @@ register_v26(app, engine, SessionLocal, Account, Profile, PlayerItem, FactionMem
 from app.factions_v27 import register_v27
 register_v27(app, engine, Account, current_account, db_dep, globals())
 
+# V290: authoritative shared instances for Police, Army, Republican Guard,
+# sovereign Guard Palace and the central EMS hospital.
+from app.v290_faction_interiors import register_v290_faction_interiors
+register_v290_faction_interiors(app, current_account, db_dep, globals())
+
 
 # V28.4: server-authoritative emergency dispatch workflow and medical field-care records.
 class RpEmergencyIncident(Base):
