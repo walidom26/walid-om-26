@@ -3613,10 +3613,17 @@ func _show_touch_settings() -> void:
     var dialog := AcceptDialog.new()
     dialog.title = "إعدادات التحكم والرسوم"
     dialog.dialog_text = "اختر مستوى الرسوم المناسب لهاتفك، ثم خصّص أزرار اللعب. تُحفظ الإعدادات على هذا الجهاز."
+    var scroll := ScrollContainer.new()
+    var dialog_viewport_height := get_viewport().get_visible_rect().size.y
+    scroll.custom_minimum_size = Vector2(320.0, clampf(dialog_viewport_height * 0.60, 170.0, 420.0))
+    scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+    scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+    dialog.add_child(scroll)
+
     var content := VBoxContainer.new()
     content.custom_minimum_size = Vector2(310, 410)
     content.add_theme_constant_override("separation", 7)
-    dialog.add_child(content)
+    scroll.add_child(content)
 
     var graphics_heading := Label.new()
     graphics_heading.text = "جودة الرسوم"
