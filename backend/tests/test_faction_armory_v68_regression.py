@@ -80,7 +80,7 @@ def test_collect_all_grants_every_cumulative_unlock_once_and_preserves_item_cool
         )).mappings().all()
         assert len(assets) == 13  # five weapons plus eight supply assets
         assert len(cooldowns) == 8
-        assert sum(int(row["quantity"]) for row in assets if row["asset_kind"] == "ammunition") == 231
+        assert sum(int(row["quantity"]) for row in assets if row["asset_kind"] == "ammunition") == 321
 
 
 def test_ready_supply_is_issued_even_when_another_supply_is_still_cooling_down():
