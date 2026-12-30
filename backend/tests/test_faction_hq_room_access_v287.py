@@ -78,3 +78,13 @@ def test_ems_rank_thresholds_match_zero_based_display_and_one_based_database():
     assert '"fire_engine":("ems",6,"emergency","ems_advanced"' in V27
     assert '"id":"emergency","name":"الإنعاش والطوارئ","floor":1,"min_rank":6' in V27
     assert '"id":"pharmacy","name":"صيدلية الموظفين الطبية","floor":1,"min_rank":5' in V27
+
+def test_authorized_ems_ambulance_bay_opens_the_live_server_fleet_window():
+    ems_handler = _block(MAIN, "func _handle_authorized_ems_room(")
+    assert '"ambulance_bay": ApiClient.fetch_v27_faction_fleet()' in ems_handler
+    assert '"v27_faction_fleet": _show_police_fleet(payload)' in MAIN
+    fleet = _block(MAIN, "func _show_police_fleet(payload: Dictionary) -> void:")
+    assert 'vehicle_data.get("model_id", "")' in fleet
+    assert 'vehicle_data.get("available_to_member", false)' in fleet
+    assert 'ApiClient.checkout_v27_faction_vehicle(captured_model)' in fleet
+    assert 'ApiClient.return_v27_faction_vehicle()' in fleet
