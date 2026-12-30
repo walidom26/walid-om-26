@@ -256,6 +256,7 @@ def register_v290_faction_interiors(app, current_account, db_dep, ns):
         return_pose = entry.get("interior_return_pose")
         if not isinstance(return_pose, dict):
             raise HTTPException(409, "موضع العودة غير متاح؛ اخرج من خلال باب المبنى مجدداً")
+        previous_floor = int(entry.get("interior_floor", 0))
 
         await world.broadcast_leave(room, account.id)
         entry["interior_id"] = ""
@@ -272,6 +273,7 @@ def register_v290_faction_interiors(app, current_account, db_dep, ns):
             # Restore enough session metadata for a safe retry rather than leave
             # the player in an untracked dimension.
             entry["interior_id"] = interior_id
+            entry["interior_floor"] = previous_floor
             entry["interior_return_pose"] = copy.deepcopy(return_pose)
             raise HTTPException(409, "تعذر تثبيت موضع الخروج؛ أعد المحاولة")
         _, pose_message = update_result
