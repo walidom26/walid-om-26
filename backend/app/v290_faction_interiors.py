@@ -72,6 +72,27 @@ def register_v290_faction_interiors(app, current_account, db_dep, ns):
     room_authority = ns["v27_room_access_authority"]
     actor_near = ns["v27_actor_near_faction_hq"]
 
+    def ensure_not_restrained(account, entry, action_label: str) -> None:
+        """Re-read custody/restraint before every sensitive interior transition.
+
+        The world socket refresh helpers are intentionally throttled for the
+        high-frequency movement loop. A door/elevator request is security
+        sensitive, so invalidate those per-session snapshots before checking;
+        otherwise a newly applied jail/cuff could be bypassed during the
+        one-second movement-cache window.
+        """
+        custody_refresh = ns.get("refresh_socket_custody")
+        restraint_refresh = ns.get("refresh_socket_restraint")
+        if not callable(custody_refresh) or not callable(restraint_refresh):
+            raise HTTPException(503, "تعذر التحقق من حالة السجن والتقييد حالياً")
+        entry["custody_checked_at"] = 0.0
+        jailed_until = int(custody_refresh(account.id, entry))
+        if jailed_until > int(time.time()):
+            raise HTTPException(403, f"لا يمكن {action_label} أثناء تنفيذ عقوبة السجن")
+        entry["restraint_checked_at"] = 0.0
+        if restraint_refresh(account.id, entry):
+            raise HTTPException(403, f"لا يمكن {action_label} أثناء التقييد")
+
     def active_session(account):
         session = world.by_account.get(account.id)
         if not session:
@@ -139,10 +160,7 @@ def register_v290_faction_interiors(app, current_account, db_dep, ns):
             raise HTTPException(409, "أنت داخل مبنى بالفعل؛ اخرج أولاً")
         if not isinstance(entry.get("state"), dict):
             raise HTTPException(409, "لم تصل حالة حركة موثوقة من خادم العالم")
-        if ns.get("refresh_socket_custody") and ns["refresh_socket_custody"](account.id, entry) > int(time.time()):
-            raise HTTPException(403, "لا يمكن دخول المبنى أثناء تنفيذ عقوبة السجن")
-        if ns.get("refresh_socket_restraint") and ns["refresh_socket_restraint"](account.id, entry):
-            raise HTTPException(403, "لا يمكن دخول المبنى أثناء التقييد")
+        ensure_not_restrained(account, entry, "دخول المبنى")
 
         authorized = room_authority(
             account, spec["faction_id"], spec["room_id"], db
@@ -196,10 +214,7 @@ def register_v290_faction_interiors(app, current_account, db_dep, ns):
         db=Depends(db_dep),
     ):
         room, ws, entry = active_session(account)
-        if ns.get("refresh_socket_custody") and ns["refresh_socket_custody"](account.id, entry) > int(time.time()):
-            raise HTTPException(403, "لا يمكن استخدام المصعد أثناء تنفيذ عقوبة السجن")
-        if ns.get("refresh_socket_restraint") and ns["refresh_socket_restraint"](account.id, entry):
-            raise HTTPException(403, "لا يمكن استخدام المصعد أثناء التقييد")
+        ensure_not_restrained(account, entry, "استخدام المصعد")
         interior_id = str(entry.get("interior_id") or "")
         layout = FLOOR_LAYOUTS.get(interior_id)
         if layout is None:
@@ -249,10 +264,7 @@ def register_v290_faction_interiors(app, current_account, db_dep, ns):
         db=Depends(db_dep),
     ):
         room, ws, entry = active_session(account)
-        if ns.get("refresh_socket_custody") and ns["refresh_socket_custody"](account.id, entry) > int(time.time()):
-            raise HTTPException(403, "لا يمكن مغادرة المبنى بهذه الطريقة أثناء عقوبة السجن")
-        if ns.get("refresh_socket_restraint") and ns["refresh_socket_restraint"](account.id, entry):
-            raise HTTPException(403, "أنت مقيّد؛ اطلب من الضابط مرافقتك إلى الخارج")
+        ensure_not_restrained(account, entry, "مغادرة المبنى")
         interior_id = str(entry.get("interior_id") or "")
         if interior_id not in INTERIORS:
             raise HTTPException(409, "لا توجد جلسة مبنى مشتركة للخروج منها")
