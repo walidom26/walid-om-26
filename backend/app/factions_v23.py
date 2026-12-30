@@ -11,7 +11,7 @@ def install(app, ns):
     globals().update(ns)
     from app.faction_service_points_v41 import install_service_point_tables, award_task_points
     service_point_balances, service_point_ledger = install_service_point_tables(Base.metadata, engine)
-    from sqlalchemy import Boolean, Column, ForeignKey, Integer, String, Text, DateTime, UniqueConstraint, select, or_
+    from sqlalchemy import Boolean, Column, ForeignKey, Integer, String, Text, DateTime, UniqueConstraint, select, or_, inspect, text
     from sqlalchemy.orm import Mapped, mapped_column
     from pydantic import BaseModel, Field
     from fastapi import Depends, HTTPException
@@ -69,6 +69,7 @@ def install(app, ns):
     class V23ArmyOperation(Base):
         __tablename__ = "v23_army_operations"
         id: Mapped[int] = mapped_column(Integer, primary_key=True)
+        server_id: Mapped[str] = mapped_column(String(40), default="main", nullable=False, index=True)
         leader_account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
         unit_id: Mapped[str] = mapped_column(String(32), index=True)
         mission_id: Mapped[str] = mapped_column(String(48), index=True)
@@ -83,6 +84,23 @@ def install(app, ns):
         submitted_at: Mapped[int | None] = mapped_column(Integer, nullable=True)
         reviewed_at: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
+    # Existing deployments already have this table; backfill server ownership
+    # from the operation leader before any V95 route can read the new field.
+    if inspect(engine).has_table("v23_army_operations"):
+        _operation_columns = {column["name"] for column in inspect(engine).get_columns("v23_army_operations")}
+        if "server_id" not in _operation_columns:
+            with engine.begin() as _operation_conn:
+                _operation_conn.execute(text(
+                    "ALTER TABLE v23_army_operations ADD COLUMN server_id VARCHAR(40) NOT NULL DEFAULT 'main'"
+                ))
+                _operation_conn.execute(text("""
+                    UPDATE v23_army_operations
+                    SET server_id = COALESCE(
+                        (SELECT accounts.server_id FROM accounts
+                         WHERE accounts.id = v23_army_operations.leader_account_id),
+                        'main'
+                    )
+                """))
     class V23ArmyOperationMember(Base):
         __tablename__ = "v23_army_operation_members"
         __table_args__ = (UniqueConstraint("operation_id", "account_id", name="uq_v23_army_operation_member"),)
@@ -912,7 +930,11 @@ def install(app, ns):
 
     def _v95_army_operation_same_server(db, operation, account) -> bool:
         leader = db.get(Account, operation.leader_account_id)
-        return bool(leader and leader.server_id == account.server_id)
+        return bool(
+            operation.server_id == account.server_id
+            and leader
+            and leader.server_id == account.server_id
+        )
 
     @app.get("/v95/army/operations/catalog")
     def v95_army_operation_catalog(account=Depends(current_account), db=Depends(db_dep)):
@@ -934,11 +956,11 @@ def install(app, ns):
             raise HTTPException(403, "يجب اجتياز الدورة المطلوبة قبل استلام العملية")
         # Serialize concurrent starts for the same character on PostgreSQL.
         db.scalar(select(Account.id).where(Account.id == account.id).with_for_update())
-        active_member = db.scalar(select(V23ArmyOperationMember).join(V23ArmyOperation, V23ArmyOperation.id == V23ArmyOperationMember.operation_id).where(V23ArmyOperationMember.account_id == account.id, V23ArmyOperation.status.in_(["active", "pending_review"])).limit(1))
+        active_member = db.scalar(select(V23ArmyOperationMember).join(V23ArmyOperation, V23ArmyOperation.id == V23ArmyOperationMember.operation_id).where(V23ArmyOperationMember.account_id == account.id, V23ArmyOperation.server_id == account.server_id, V23ArmyOperation.status.in_(["active", "pending_review"])).limit(1))
         if active_member:
             raise HTTPException(409, "لديك عملية عسكرية نشطة أو بانتظار المراجعة")
         now = int(time.time())
-        operation = V23ArmyOperation(leader_account_id=account.id, unit_id=unit_id, mission_id=data.mission_id, status="active", briefing=data.briefing.strip(), created_at=now)
+        operation = V23ArmyOperation(server_id=account.server_id, leader_account_id=account.id, unit_id=unit_id, mission_id=data.mission_id, status="active", briefing=data.briefing.strip(), created_at=now)
         db.add(operation); db.flush()
         db.add(V23ArmyOperationMember(operation_id=operation.id, account_id=account.id, joined_at=now, is_leader=True))
         record_action(db, member, account, "army.operation.started", None, f"operation={operation.id};mission={data.mission_id};unit={unit_id}", "active")
@@ -948,7 +970,7 @@ def install(app, ns):
     @app.post("/v95/army/operations/{operation_id}/join")
     def v95_army_operation_join(operation_id:int, account=Depends(current_account), db=Depends(db_dep)):
         member = require_v23_capability(account, db, "army.base_access", "army")
-        operation = db.scalar(select(V23ArmyOperation).where(V23ArmyOperation.id == operation_id).with_for_update())
+        operation = db.scalar(select(V23ArmyOperation).where(V23ArmyOperation.id == operation_id, V23ArmyOperation.server_id == account.server_id).with_for_update())
         if not operation or operation.status != "active":
             raise HTTPException(404, "العملية غير متاحة للانضمام")
         if not _v95_army_operation_same_server(db, operation, account):
@@ -964,7 +986,7 @@ def install(app, ns):
             raise HTTPException(409, "أنت عضو بالفعل في هذه العملية")
         # A character cannot join two concurrent operations from parallel requests.
         db.scalar(select(Account.id).where(Account.id == account.id).with_for_update())
-        active_member = db.scalar(select(V23ArmyOperationMember).join(V23ArmyOperation, V23ArmyOperation.id == V23ArmyOperationMember.operation_id).where(V23ArmyOperationMember.account_id == account.id, V23ArmyOperation.status.in_(["active", "pending_review"])).limit(1))
+        active_member = db.scalar(select(V23ArmyOperationMember).join(V23ArmyOperation, V23ArmyOperation.id == V23ArmyOperationMember.operation_id).where(V23ArmyOperationMember.account_id == account.id, V23ArmyOperation.server_id == account.server_id, V23ArmyOperation.status.in_(["active", "pending_review"])).limit(1))
         if active_member:
             raise HTTPException(409, "أنت مشارك في عملية أخرى")
         count = len(db.scalars(select(V23ArmyOperationMember.id).where(V23ArmyOperationMember.operation_id == operation_id)).all())
@@ -978,7 +1000,7 @@ def install(app, ns):
     @app.post("/v95/army/operations/{operation_id}/stage")
     def v95_army_operation_stage(operation_id:int, data:V95ArmyOperationStage, account=Depends(current_account), db=Depends(db_dep)):
         member = require_v23_capability(account, db, "army.mission", "army")
-        operation = db.scalar(select(V23ArmyOperation).where(V23ArmyOperation.id == operation_id).with_for_update())
+        operation = db.scalar(select(V23ArmyOperation).where(V23ArmyOperation.id == operation_id, V23ArmyOperation.server_id == account.server_id).with_for_update())
         if not operation or operation.status != "active":
             raise HTTPException(404, "العملية غير نشطة")
         if not _v95_army_operation_same_server(db, operation, account):
@@ -1003,7 +1025,7 @@ def install(app, ns):
     @app.post("/v95/army/operations/{operation_id}/report")
     def v95_army_operation_report(operation_id:int, data:V95ArmyOperationReport, account=Depends(current_account), db=Depends(db_dep)):
         member = require_v23_capability(account, db, "army.mission", "army")
-        operation = db.scalar(select(V23ArmyOperation).where(V23ArmyOperation.id == operation_id).with_for_update())
+        operation = db.scalar(select(V23ArmyOperation).where(V23ArmyOperation.id == operation_id, V23ArmyOperation.server_id == account.server_id).with_for_update())
         if not operation or operation.status != "active":
             raise HTTPException(404, "العملية غير نشطة")
         if not _v95_army_operation_same_server(db, operation, account):
@@ -1024,7 +1046,7 @@ def install(app, ns):
     @app.post("/v95/army/operations/{operation_id}/cancel")
     def v95_army_operation_cancel(operation_id:int, account=Depends(current_account), db=Depends(db_dep)):
         member = require_v23_capability(account, db, "army.base_access", "army")
-        operation = db.scalar(select(V23ArmyOperation).where(V23ArmyOperation.id == operation_id).with_for_update())
+        operation = db.scalar(select(V23ArmyOperation).where(V23ArmyOperation.id == operation_id, V23ArmyOperation.server_id == account.server_id).with_for_update())
         if not operation or operation.status != "active":
             raise HTTPException(404, "لا توجد عملية نشطة لإلغائها")
         if not _v95_army_operation_same_server(db, operation, account):
@@ -1042,7 +1064,7 @@ def install(app, ns):
     @app.get("/v95/army/operations/me")
     def v95_army_operations_me(account=Depends(current_account), db=Depends(db_dep)):
         require_v23_capability(account, db, "army.base_access", "army", require_duty=False)
-        rows = db.scalars(select(V23ArmyOperation).join(V23ArmyOperationMember, V23ArmyOperationMember.operation_id == V23ArmyOperation.id).where(V23ArmyOperationMember.account_id == account.id).order_by(V23ArmyOperation.id.desc()).limit(30)).all()
+        rows = db.scalars(select(V23ArmyOperation).join(V23ArmyOperationMember, V23ArmyOperationMember.operation_id == V23ArmyOperation.id).where(V23ArmyOperationMember.account_id == account.id, V23ArmyOperation.server_id == account.server_id).order_by(V23ArmyOperation.id.desc()).limit(30)).all()
         return [{"id":r.id,"mission_id":r.mission_id,"status":r.status,"unit_id":r.unit_id,"completed_stages":r.completed_stages,"required_stages":len(army_operation_catalog[r.mission_id]["stages"]),"leader_account_id":r.leader_account_id,"created_at":r.created_at,"report":r.report} for r in rows]
 
     @app.get("/v95/army/operations/pending")
@@ -1053,6 +1075,7 @@ def install(app, ns):
             .join(Account, Account.id == V23ArmyOperation.leader_account_id)
             .where(
                 V23ArmyOperation.status == "pending_review",
+                V23ArmyOperation.server_id == account.server_id,
                 Account.server_id == account.server_id,
             )
             .order_by(V23ArmyOperation.submitted_at.asc())
@@ -1063,7 +1086,7 @@ def install(app, ns):
     @app.post("/v95/army/operations/{operation_id}/review")
     def v95_army_operation_review(operation_id:int, data:V95ArmyOperationReview, account=Depends(current_account), db=Depends(db_dep)):
         commander = require_v23_capability(account, db, "army.command", "army")
-        operation = db.scalar(select(V23ArmyOperation).where(V23ArmyOperation.id == operation_id).with_for_update())
+        operation = db.scalar(select(V23ArmyOperation).where(V23ArmyOperation.id == operation_id, V23ArmyOperation.server_id == account.server_id).with_for_update())
         if not operation or operation.status != "pending_review":
             raise HTTPException(404, "لا توجد عملية بانتظار المراجعة")
         if not _v95_army_operation_same_server(db, operation, account):
@@ -1084,9 +1107,15 @@ def install(app, ns):
                 "joint_ceremony": 35,
             }
             points_per_member = rewards.get(operation.mission_id, 0)
-            participants = db.scalars(select(V23ArmyOperationMember).where(
-                V23ArmyOperationMember.operation_id == operation.id
-            ).order_by(V23ArmyOperationMember.account_id)).all()
+            participants = db.scalars(
+                select(V23ArmyOperationMember)
+                .join(Account, Account.id == V23ArmyOperationMember.account_id)
+                .where(
+                    V23ArmyOperationMember.operation_id == operation.id,
+                    Account.server_id == operation.server_id,
+                )
+                .order_by(V23ArmyOperationMember.account_id)
+            ).all()
             for participant in participants:
                 participant_membership = db.get(FactionMembership, participant.account_id)
                 participant_rank = max(0, min(13, int(participant_membership.rank) - 1)) if participant_membership else -1
