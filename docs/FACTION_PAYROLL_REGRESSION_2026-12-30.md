@@ -6,9 +6,8 @@ Date: 2026-12-30
 A dedicated isolated-database integration suite exercises the existing server-authoritative
 30-minute payroll route across Police, Army, Republican Guard and EMS.
 
-- Verifies the exact rank-zero salary and faction XP values for all four factions.
-- Verifies the top public rank (13 / legacy stored rank 14) uses the final configured
-  salary and XP entries without indexing beyond the rank catalog.
+- Verifies all 56 combinations: 14 public ranks across Police, Army, Republican Guard and EMS, using the configured salary table and shared rank-XP schedule.
+- Includes the top public rank (13 / legacy stored rank 14) and confirms its final configured values.
 - Replays the salary request immediately and verifies the cooldown prevents a second
   wallet credit or XP award.
 - Verifies an off-duty member cannot collect either money or faction XP.
