@@ -338,11 +338,18 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
             .with_for_update()
         ).all()
         # Re-check after locking the queue so concurrent leaders cannot start two interviews.
-        active_interview = db.scalar(select(FactionRecruitment).where(
-            FactionRecruitment.faction_id == row.faction_id,
-            FactionRecruitment.status == "interviewing",
-            FactionRecruitment.id != row.id
-        ).with_for_update().limit(1))
+        active_interview = db.scalar(
+            select(FactionRecruitment)
+            .join(Account, Account.id == FactionRecruitment.account_id)
+            .where(
+                FactionRecruitment.faction_id == row.faction_id,
+                FactionRecruitment.status == "interviewing",
+                FactionRecruitment.id != row.id,
+                Account.server_id == account.server_id,
+            )
+            .with_for_update()
+            .limit(1)
+        )
         if active_interview:
             raise HTTPException(409, "هناك مقابلة أخرى جارية؛ انتظر دورك في قائمة المتدربين.")
         first_online = next((queued for queued in queue_rows
@@ -405,8 +412,9 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
             raise HTTPException(404, "دعوة الانضمام غير موجودة أو انتهت صلاحيتها.")
         _require_same_server_account(invite.issued_by, account.id, db)
         row = db.scalar(select(FactionRecruitment).where(FactionRecruitment.id == invite.recruitment_id).with_for_update())
-        if not row or row.status != "invite_pending":
+        if not row or row.status != "invite_pending" or row.account_id != account.id or row.faction_id != invite.faction_id:
             raise HTTPException(409, "طلب الانضمام لم يعد صالحاً.")
+        _require_same_server_account(invite.issued_by, account.id, db)
         now = int(time.time())
         invite.status = "accepted" if data.accepted else "declined"
         invite.responded_at = now
