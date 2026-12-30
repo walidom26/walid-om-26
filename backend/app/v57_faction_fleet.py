@@ -103,16 +103,17 @@ def register_v57_fleet(app, Base, engine, current_account, db_dep,
     @app.get("/v57/fleet/history")
     def v57_fleet_history(limit: int = 50, account=Depends(current_account), db=Depends(db_dep)):
         member = db.get(FactionMembership, account.id)
-        if not member:
-            raise HTTPException(403, "Faction membership required")
+        # Fleet history belongs to the account, not only its current faction.
+        # Preserve access to the player's own old-faction records after transfer
+        # or departure, while never exposing another account's fleet history.
         safe_limit = max(1, min(limit, 100))
         rows = db.scalars(select(FleetReturn).where(
-            FleetReturn.account_id == account.id,
-            FleetReturn.faction_id == member.faction_id
+            FleetReturn.account_id == account.id
         ).order_by(FleetReturn.returned_at.desc()).limit(safe_limit)).all()
-        return {"faction_id": member.faction_id, "returns": [
-            {"lease_id": row.lease_id, "model_id": row.model_id, "fuel_percent": row.fuel_percent,
-             "condition": row.condition, "damage_note": row.damage_note, "returned_at": row.returned_at}
+        return {"current_faction_id": member.faction_id if member else None, "returns": [
+            {"lease_id": row.lease_id, "faction_id": row.faction_id, "model_id": row.model_id,
+             "fuel_percent": row.fuel_percent, "condition": row.condition,
+             "damage_note": row.damage_note, "returned_at": row.returned_at}
             for row in rows
         ]}
 
