@@ -32,8 +32,8 @@ def register(label: str, level: int = 11):
     return account_id, make_token(account_id)
 
 
-def set_position(account_id: int, position: dict):
-    room = f"faction-test-{account_id}"
+def set_position(account_id: int, position: dict, room: str | None = None):
+    room = room or f"faction-test-{account_id}"
     ws = object()
     live_world.by_account[account_id] = (room, ws)
     live_world.rooms.setdefault(room, {})[account_id] = {
@@ -112,10 +112,11 @@ def run_faction_lifecycle(faction_id: str):
 
     interview_point = TOURS[faction_id].get("interview",
         TOURS[faction_id].get("operations", entrance))
-    set_position(candidate_id, interview_point)
-    set_position(waiting_id, interview_point)
-    set_position(leader_id, interview_point)
-    set_position(deputy_id, interview_point)
+    interview_room = f"faction-interview-{faction_id}"
+    set_position(candidate_id, interview_point, interview_room)
+    set_position(waiting_id, interview_point, interview_room)
+    set_position(leader_id, interview_point, interview_room)
+    set_position(deputy_id, interview_point, interview_room)
     basic_training = client.post("/factions/recruitment/training/complete", headers=auth(candidate_token),
         json={"task_id": "basic_training"})
     assert basic_training.status_code == 200, basic_training.text
