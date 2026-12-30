@@ -442,3 +442,41 @@ def test_reassigned_employee_is_hidden_from_old_shard_and_never_paid_by_old_busi
         assert business.balance == 5000
         assert worker_profile.cash == worker_cash_before
         assert db.get(Account, worker_id).server_id == moved_server
+
+
+def test_pending_store_employment_and_inventory_cannot_follow_accounts_to_a_new_shard():
+    owner, owner_id, original_server = _register("v291-moving-owner@test.invalid", "V291MovingOwner")
+    worker, worker_id, _worker_server = _register("v291-moving-worker@test.invalid", "V291MovingWorker")
+    business_id = _buy_business(owner, "corner_cafe", "cafe_04")
+    invite = client.post(
+        f"/v53/businesses/{business_id}/employees/invite",
+        headers=owner,
+        json={"employee_account_id": worker_id},
+    )
+    assert invite.status_code == 200, invite.text
+
+    new_server = "other" if original_server != "other" else "main"
+    with SessionLocal() as db:
+        owner_account = db.get(Account, owner_id)
+        worker_account = db.get(Account, worker_id)
+        assert owner_account is not None and worker_account is not None
+        owner_account.server_id = new_server
+        worker_account.server_id = new_server
+        db.commit()
+
+    accepted = client.post(
+        f"/v53/businesses/invitations/{invite.json()['invitation_id']}/accept",
+        headers=worker,
+    )
+    assert accepted.status_code == 404, accepted.text
+
+    owner_businesses = client.get("/v53/businesses/mine", headers=owner)
+    assert owner_businesses.status_code == 200, owner_businesses.text
+    assert owner_businesses.json()["owned"] == []
+
+    worker_businesses = client.get("/v53/businesses/mine", headers=worker)
+    assert worker_businesses.status_code == 200, worker_businesses.text
+    assert worker_businesses.json()["employment"] == []
+
+    inventory = client.get(f"/v53/businesses/{business_id}/inventory", headers=owner)
+    assert inventory.status_code == 404, inventory.text
