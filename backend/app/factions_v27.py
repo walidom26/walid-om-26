@@ -397,15 +397,17 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       if not facility: raise HTTPException(404,"مقر الفصيل غير موجود")
       room=next((r for r in facility["rooms"] if r["id"]==data.room_id),None)
       if not room: raise HTTPException(404,"الغرفة غير موجودة في هذا المقر")
-      # Public means that membership/rank/duty are not required; it never
-      # means a player may open a remote building door from anywhere in town.
-      if data.faction_id in faction_hq_approaches and not actor_near_faction_hq(account,data.faction_id):
-        return {"allowed":False,"faction_id":data.faction_id,"room_id":data.room_id,"reason":"outside_facility"}
+      # Public rooms do not require membership, but still require a verified
+      # physical approach. Protected rooms first reject another faction.
       if room.get("public",False):
+        if data.faction_id in faction_hq_approaches and not actor_near_faction_hq(account,data.faction_id):
+          return {"allowed":False,"faction_id":data.faction_id,"room_id":data.room_id,"reason":"outside_facility"}
         return {"allowed":True,"faction_id":data.faction_id,"room_id":data.room_id,"reason":"public_access"}
       actor=task_actor(account,db)
       if not actor or actor["faction_id"]!=data.faction_id:
         return {"allowed":False,"faction_id":data.faction_id,"room_id":data.room_id,"reason":"wrong_faction"}
+      if data.faction_id in faction_hq_approaches and not actor_near_faction_hq(account,data.faction_id):
+        return {"allowed":False,"faction_id":data.faction_id,"room_id":data.room_id,"reason":"outside_facility"}
       if room.get("requires_duty",True) and not actor["on_duty"]:
         return {"allowed":False,"faction_id":data.faction_id,"room_id":data.room_id,"reason":"off_duty"}
       if int(actor["rank"]) < int(room.get("min_rank",1)):
