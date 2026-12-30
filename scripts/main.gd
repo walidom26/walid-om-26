@@ -335,6 +335,8 @@ func _ready() -> void:
     if not ApiClient.world_chat_received.is_connected(_on_world_chat_bubble_received):
         ApiClient.world_chat_received.connect(_on_world_chat_bubble_received)
     ApiClient.admin_notification.connect(_on_admin_notification)
+    if not ApiClient.faction_payroll_received.is_connected(_on_faction_payroll_received):
+        ApiClient.faction_payroll_received.connect(_on_faction_payroll_received)
     if not ApiClient.custody_notice.is_connected(_on_custody_notice):
         ApiClient.custody_notice.connect(_on_custody_notice)
     player_experience_ui = PLAYER_EXPERIENCE_UI.new()
@@ -3746,6 +3748,9 @@ func _action(action: String, pressed: bool) -> void:
                 social_action_menu.position = Vector2(maxf(8.0, viewport_size.x - 220.0), maxf(8.0, viewport_size.y - 440.0))
                 social_action_menu.popup()
 
+func _on_faction_payroll_received(amount: int, xp_amount: int) -> void:
+    _set_status("تم إيداع راتب الفصيل: %d$ وإضافة %d XP إلى حسابك." % [amount, xp_amount])
+
 func _on_world_voice_state_changed(state: String, _message: String) -> void:
     _set_voice_indicator(player, state == "talking")
     var voice_button: Button = touch_buttons.get("voice")
@@ -5595,6 +5600,21 @@ func _show_police_task_board(payload: Dictionary) -> void:
     )
     overview_actions.add_child(progression_button)
 
+    var salary_button := Button.new()
+    salary_button.text = "التحقق من الراتب المستحق"
+    salary_button.custom_minimum_size.y = 42
+    salary_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    salary_button.pressed.connect(func():
+        if not bool(GameCore.profile.faction_on_duty):
+            _set_status("ابدأ دوام الفصيل أولاً؛ الراتب الدوري لا يُصرف خارج الدوام.")
+            return
+        var salary_error: Error = ApiClient.poll_faction_payroll()
+        if salary_error != OK:
+            _set_status("تعذر التحقق من الراتب: " + str(salary_error))
+        else:
+            _set_status("جارٍ التحقق من استحقاق راتب الثلاثين دقيقة من الخادم.")
+    )
+    overview_actions.add_child(salary_button)
     var ledger_button := Button.new()
     ledger_button.text = "سجل نقاط الخدمة"
     ledger_button.custom_minimum_size.y = 42
