@@ -5362,11 +5362,11 @@ func _show_police_hq_elevator() -> void:
     heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     column.add_child(heading)
     var floor_names := ["0 — المرآب والتجهيز", "1 — الاستقبال والخدمات", "2 — العمليات والوحدات", "3 — القيادة العليا"]
+    var floor_room_ids := ["public_lobby", "traffic_office", "operations_command", "chief_office"]
     for floor_index in range(4):
         var button := Button.new()
         button.text = floor_names[floor_index]
         button.custom_minimum_size.y = 48
-        var floor_room_ids := ["public_lobby", "traffic_office", "operations_command", "chief_office"]
         button.pressed.connect(func():
             window.queue_free()
             _request_hq_room_access("floor", floor_room_ids[floor_index], floor_index)
