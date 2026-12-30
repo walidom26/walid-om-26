@@ -5509,7 +5509,7 @@ func _handle_authorized_ems_room(action: String, floor_index: int) -> void:
     match action:
         "hospital_elevator": _move_to_hospital_floor(floor_index)
         "medical_store": _issue_hospital_medical_supply()
-        "ambulance_bay": _set_status("تم اعتماد دخول مرآب الإسعاف. استخدم نقاط تحميل وتسليم الحالات.")
+        "ambulance_bay": ApiClient.fetch_v27_faction_fleet()
         "surgery": ems_hospital.call("_treat_hospital")
         "pharmacy": _set_status("تم اعتماد دخول صيدلية الموظفين الطبية. صرف الدواء يجب أن يمر عبر سجل المستلزمات.")
         "admin": ems_hospital.call("_open_server_roster")
