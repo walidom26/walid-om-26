@@ -6678,6 +6678,17 @@ func _on_world_player_left(account_id: int) -> void:
     remote_players.erase(account_id)
 
 func _on_world_protocol_notice(kind: String, payload: Dictionary) -> void:
+    if kind == "interior_transition":
+        var transition_action := str(payload.get("action", ""))
+        if transition_action in ["custody_exit", "admin_exit"]:
+            var return_position: Dictionary = payload.get("position", {})
+            if return_position.has("x") and return_position.has("y") and return_position.has("z"):
+                var server_position := Vector3(float(return_position.x), float(return_position.y), float(return_position.z))
+                if interior_active:
+                    _apply_local_interior_exit(server_position, true)
+                elif is_instance_valid(player):
+                    player.global_position = server_position
+        return
     if kind == "gang_threat":
         _show_gang_threat_overlay(str(payload.get("attacker_name", "لاعب")))
     elif kind == "rp_document_request_notice":
