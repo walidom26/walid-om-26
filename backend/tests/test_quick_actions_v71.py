@@ -127,3 +127,14 @@ def test_ems_proximity_rejects_cross_server_accounts_before_room_distance():
     assert "target_account = db.get(Account, target_id)" in factions
     assert "if actor_account.server_id != target_account.server_id:" in factions
     assert factions.count("require_nearby_player(account.id, data.target_account_id, 12.0, db=db)") == 2
+
+def test_nearby_player_picker_is_same_room_fresh_and_privacy_minimal():
+    route = MAIN[MAIN.index('@app.get("/rp/nearby-players")'):]
+    assert 'own_session = live_world.by_account.get(account.id)' in route
+    assert 'own_pose = live_world.last_pose.get(account.id)' in route
+    assert 'target_session[0] != own_room' in route
+    assert 'now_mono - float(target_pose[3]) > 8.0' in route
+    assert 'if distance > safe_radius:' in route
+    assert '"display_name": str(profile.display_name or "Player")[:48]' in route
+    assert '"distance_m": round(distance, 1)' in route
+    assert '"/rp/nearby-players?radius="' in CLIENT
