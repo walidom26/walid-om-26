@@ -461,10 +461,15 @@ def register_v53_businesses(app, Base, engine, current_account, db_dep, Profile,
         if employee_account.server_id != account.server_id:
             raise HTTPException(400, "Employee must belong to the same server shard")
         cap = BUSINESS_CATALOG[business.business_key]["max_employees"]
-        active_count = len(db.scalars(select(BusinessEmployee.id).where(
-            BusinessEmployee.business_id == business_id,
-            BusinessEmployee.status.in_(["pending", "active"])
-        )).all())
+        active_count = len(db.scalars(
+            select(BusinessEmployee.id)
+            .join(Account, Account.id == BusinessEmployee.employee_account_id)
+            .where(
+                BusinessEmployee.business_id == business_id,
+                BusinessEmployee.status.in_(["pending", "active"]),
+                Account.server_id == business.server_id,
+            )
+        ).all())
         if active_count >= cap:
             raise HTTPException(409, "Business employee capacity reached")
         if db.scalar(select(BusinessEmployee).where(
