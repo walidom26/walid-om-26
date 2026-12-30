@@ -6,7 +6,7 @@ os.environ['DATABASE_URL']='sqlite:///'+str(Path(_tmp.name)/'factions.db')
 os.environ['JWT_SECRET']='test-only-faction-secret-000000000000000000'
 from fastapi.testclient import TestClient
 from sqlalchemy import select, text
-from app.main import app, SessionLocal, Account, FactionMembership, FactionMemberUnit, FactionVehiclePermit, V23FactionTraining
+from app.main import app, SessionLocal, Account, FactionMembership, FactionMemberUnit, FactionVehiclePermit, V23FactionTraining, live_world
 
 client=TestClient(app)
 r=client.post('/auth/register',json={'email':'faction@test.invalid','password':'FactionPass!123','display_name':'FactionTest'})
@@ -172,6 +172,36 @@ assert catalog_models['fire_engine']['faction']=='ems'
 print('PASS: EMS fire engine is catalogued, displayed rank 5 (stored rank 6), emergency-unit and advanced-course gated, and checked out/returned through the server.')
 
 
+# V289: room access also requires a live, server-authoritative world pose
+# inside the matching exterior HQ approach area.
+FACTION_HQ_APPROACHES = {
+    "police": (-2800.0, 2800.0),
+    "army": (-2800.0, -2800.0),
+    "republican_guard": (2750.0, -4075.0),
+    "ems": (0.0, -1362.0),
+}
+
+def _set_authoritative_test_pose(account_id, faction_id, x=None, z=None):
+    assert faction_id in FACTION_HQ_APPROACHES
+    center_x, center_z = FACTION_HQ_APPROACHES[faction_id]
+    with SessionLocal() as db:
+        member_account = db.get(Account, account_id)
+        assert member_account is not None
+        server_id = str(member_account.server_id or "main")
+    room = f"{server_id}:faction-room-test-{account_id}"
+    ws = object()
+    live_world.rooms.setdefault(room, {})[account_id] = {
+        "ws": ws,
+        "state": {
+            "x": center_x if x is None else float(x),
+            "y": 0.15,
+            "z": center_z if z is None else float(z),
+            "heading": 0.0,
+        },
+    }
+    live_world.by_account[account_id] = (room, ws)
+
+
 # V287: server-side room authorization matrix for all four official factions.
 def _register_room_member(email, faction_id, rank, unit_id):
     response = client.post('/auth/register',json={'email':email,'password':'RoomAccessPass!123','display_name':email.split('@')[0]})
@@ -184,6 +214,7 @@ def _register_room_member(email, faction_id, rank, unit_id):
         db.add(FactionMembership(account_id=account_id,faction_id=faction_id,rank=rank,on_duty=True))
         db.add(FactionMemberUnit(account_id=account_id,unit_id=unit_id))
         db.commit()
+    _set_authoritative_test_pose(account_id, faction_id)
     return headers, account_id
 
 def _room(headers, faction_id, room_id):
@@ -200,6 +231,9 @@ assert _room(citizen_headers,'ems','patient_ward')['allowed'] is True
 assert _room(citizen_headers,'ems','medical_records')['allowed'] is False
 
 police_rooms,police_room_id=_register_room_member('police-room-access@test.invalid','police',6,'general')
+_set_authoritative_test_pose(police_room_id,'police',0.0,0.0)
+assert _room(police_rooms,'police','investigation_lab')['reason']=='outside_facility'
+_set_authoritative_test_pose(police_room_id,'police')
 assert _room(police_rooms,'police','investigation_lab')['reason']=='wrong_unit'
 assert _room(police_rooms,'army','operations_center')['reason']=='wrong_faction'
 with SessionLocal() as db:
