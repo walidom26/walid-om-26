@@ -15,3 +15,12 @@ that no return inspection was submitted.
 The Army operations regression test verifies the ledger row, ownership, faction,
 vehicle model and automatic-return marker. Tests have not been executed in this
 environment; CI validation remains required.
+
+## Inspection authority hardening
+
+V57 checkout inspection now requires the member to be on duty and the vehicle lease
+to remain unexpired. A player cannot create or alter a vehicle condition snapshot
+after ending their shift or after the lease validity window. Vehicle return remains
+available as a cleanup action so an expired lease can still be closed. Regression
+coverage checks off-duty rejection, expired-lease rejection and a valid on-duty
+inspection.
