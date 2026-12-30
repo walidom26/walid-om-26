@@ -3,7 +3,7 @@ extends Node
 signal request_finished(operation: String, success: bool, payload: Dictionary)
 signal request_started(operation: String)
 signal live_player_update(account_id: int, position: Vector3, heading: float, animation_state: String)
-signal live_player_interior_changed(account_id: int, interior_id: String)
+signal live_player_interior_changed(account_id: int, interior_id: String, floor_index: int)
 signal live_player_avatar(account_id: int, avatar: Dictionary)
 signal world_connection_changed(connected: bool)
 signal admin_notification(action: String, reason: String, duration_seconds: int)
@@ -989,7 +989,7 @@ func _process(_delta: float) -> void:
         if kind == "player_position":
             var account_id := int(parsed.get("account_id", 0))
             live_player_update.emit(account_id, Vector3(float(parsed.get("x",0)),float(parsed.get("y",0)),float(parsed.get("z",0))), float(parsed.get("heading",0)), str(parsed.get("animation_state", "")))
-            live_player_interior_changed.emit(account_id, str(parsed.get("interior_id", "")))
+            live_player_interior_changed.emit(account_id, str(parsed.get("interior_id", "")), int(parsed.get("interior_floor", 0)))
             if parsed.get("avatar", {}) is Dictionary:
                 live_player_avatar.emit(account_id, parsed.get("avatar", {}))
         elif kind == "player_left":
