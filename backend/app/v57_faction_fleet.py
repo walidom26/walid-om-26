@@ -103,9 +103,7 @@ def register_v57_fleet(app, Base, engine, current_account, db_dep,
     @app.get("/v57/fleet/history")
     def v57_fleet_history(limit: int = 50, account=Depends(current_account), db=Depends(db_dep)):
         member = db.get(FactionMembership, account.id)
-        # Fleet history belongs to the account, not only its current faction.
-        # Preserve access to the player's own old-faction records after transfer
-        # or departure, while never exposing another account's fleet history.
+        # History is owned by the account and remains visible after faction changes.
         safe_limit = max(1, min(limit, 100))
         rows = db.scalars(select(FleetReturn).where(
             FleetReturn.account_id == account.id
