@@ -58,10 +58,13 @@ def test_authorized_floor_moves_and_service_windows_are_dispatched_only_after_al
 
 def test_public_patient_care_remains_open_while_staff_rooms_are_protected():
     ems_rooms = V27.split('"ems":{"name"', 1)[1].split('"government":{"name"', 1)[0]
-    assert '"id":"reception"' in ems_rooms and '"public":True' in ems_rooms
-    assert '"id":"triage"' in ems_rooms and '"public":True' in ems_rooms
-    assert '"id":"patient_ward"' in ems_rooms and '"public":True' in ems_rooms
-    assert '"id":"medical_records"' in ems_rooms and '"public":True' not in ems_rooms
+    room_lines = {
+        room_id: next(line for line in ems_rooms.splitlines() if f'"id":"{room_id}"' in line)
+        for room_id in ("reception", "triage", "patient_ward", "medical_records")
+    }
+    for room_id in ("reception", "triage", "patient_ward"):
+        assert '"public":True' in room_lines[room_id], room_lines[room_id]
+    assert '"public":True' not in room_lines["medical_records"], room_lines["medical_records"]
     assert '"triage", "exam", "ward": ems_hospital.call("_examine")' in MAIN
 
 

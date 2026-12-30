@@ -52,8 +52,10 @@ assert client.post('/v27/factions/vehicles/checkout',headers=h,json={'model_id':
 # A faction commander can manage only lower-ranked members while on duty.
 target_response=client.post('/auth/register',json={'email':'junior@test.invalid','password':'JuniorPass!123','display_name':'Junior'})
 assert target_response.status_code==200
-target_account_id=target_response.json()['account']['id'] if 'account' in target_response.json() else 2
 with SessionLocal() as db:
+    target_account=db.scalar(select(Account).where(Account.email=='junior@test.invalid'))
+    assert target_account is not None
+    target_account_id=target_account.id
     leader=db.get(FactionMembership,account.id); leader.rank=11; leader.on_duty=True
     db.add(FactionMembership(account_id=target_account_id,faction_id='police',rank=1,on_duty=False))
     db.commit()
@@ -175,8 +177,10 @@ def _register_room_member(email, faction_id, rank, unit_id):
     response = client.post('/auth/register',json={'email':email,'password':'RoomAccessPass!123','display_name':email.split('@')[0]})
     assert response.status_code==200, response.text
     headers={'Authorization':'Bearer '+response.json()['access_token']}
-    account_id=response.json()['account']['id']
     with SessionLocal() as db:
+        member_account=db.scalar(select(Account).where(Account.email==email))
+        assert member_account is not None, f"registered account missing for {email}"
+        account_id=member_account.id
         db.add(FactionMembership(account_id=account_id,faction_id=faction_id,rank=rank,on_duty=True))
         db.add(FactionMemberUnit(account_id=account_id,unit_id=unit_id))
         db.commit()
@@ -197,6 +201,7 @@ assert _room(citizen_headers,'ems','medical_records')['allowed'] is False
 
 police_rooms,police_room_id=_register_room_member('police-room-access@test.invalid','police',6,'general')
 assert _room(police_rooms,'police','investigation_lab')['reason']=='wrong_unit'
+assert _room(police_rooms,'army','operations_center')['reason']=='wrong_faction'
 with SessionLocal() as db:
     db.get(FactionMemberUnit,police_room_id).unit_id='investigations'
     db.commit()
@@ -204,6 +209,7 @@ assert _room(police_rooms,'police','investigation_lab')['allowed'] is True
 
 army_rooms,army_room_id=_register_room_member('army-room-access@test.invalid','army',5,'infantry')
 assert _room(army_rooms,'army','operations_center')['reason']=='wrong_unit'
+assert _room(army_rooms,'republican_guard','civilian_cell')['reason']=='wrong_faction'
 with SessionLocal() as db:
     db.get(FactionMemberUnit,army_room_id).unit_id='operations'
     db.commit()
@@ -211,6 +217,7 @@ assert _room(army_rooms,'army','operations_center')['allowed'] is True
 
 guard_rooms,guard_room_id=_register_room_member('guard-room-access@test.invalid','republican_guard',5,'general')
 assert _room(guard_rooms,'republican_guard','civilian_cell')['reason']=='wrong_unit'
+assert _room(guard_rooms,'ems','medical_records')['reason']=='wrong_faction'
 with SessionLocal() as db:
     db.get(FactionMemberUnit,guard_room_id).unit_id='operations'
     db.commit()
@@ -226,6 +233,7 @@ assert _room(ems_rank4,'ems','emergency')['reason']=='rank_too_low'
 assert _room(ems_rank4,'ems','pharmacy')['allowed'] is True
 ems_rank5,ems_rank5_id=_register_room_member('ems-room-rank5@test.invalid','ems',6,'general')
 assert _room(ems_rank5,'ems','emergency')['reason']=='wrong_unit'
+assert _room(ems_rank5,'police','investigation_lab')['reason']=='wrong_faction'
 with SessionLocal() as db:
     db.get(FactionMemberUnit,ems_rank5_id).unit_id='emergency'
     db.commit()
