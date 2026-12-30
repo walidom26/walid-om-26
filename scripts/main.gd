@@ -5527,6 +5527,8 @@ func _show_police_task_board(payload: Dictionary) -> void:
     var window := Window.new()
     var faction_names := {"police":"الشرطة","army":"الجيش","republican_guard":"الحرس الجمهوري","ems":"الإسعاف"}
     var faction_id := str(payload.get("faction_id", ""))
+    var faction_colors := {"police":Color("#4C9BE8"), "army":Color("#68B879"), "republican_guard":Color("#D4AF37"), "ems":Color("#E36B70")}
+    var faction_accent: Color = faction_colors.get(faction_id, Color("#D4AF37"))
     window.title = "مهام " + str(faction_names.get(faction_id, "الفصيل"))
     window.size = Vector2i(480, 560)
     window.unresizable = false
@@ -5539,7 +5541,7 @@ func _show_police_task_board(payload: Dictionary) -> void:
     var heading := Label.new()
     heading.text = "مهام الخدمة"
     heading.add_theme_font_size_override("font_size", 22)
-    heading.add_theme_color_override("font_color", Color("#D4AF37"))
+    heading.add_theme_color_override("font_color", faction_accent)
     column.add_child(heading)
 
     var tasks: Array = payload.get("tasks", [])
@@ -5567,7 +5569,7 @@ func _show_police_task_board(payload: Dictionary) -> void:
     var duty_active := bool(GameCore.profile.faction_on_duty)
     identity.text = "%s  •  الرتبة %d/13  •  %s" % [str(faction_names.get(faction_id, "الفصيل")), clampi(public_rank, 0, 13), "في الدوام" if duty_active else "خارج الدوام"]
     identity.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    identity.add_theme_color_override("font_color", Color("#D4AF37"))
+    identity.add_theme_color_override("font_color", faction_accent)
     column.add_child(identity)
 
     var overview_actions := GridContainer.new()
@@ -5673,7 +5675,7 @@ func _show_police_task_board(payload: Dictionary) -> void:
         var title_label := Label.new()
         title_label.text = task_title
         title_label.add_theme_font_size_override("font_size", 17)
-        title_label.add_theme_color_override("font_color", Color("#D4AF37"))
+        title_label.add_theme_color_override("font_color", faction_accent)
         title_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
         card_column.add_child(title_label)
 
@@ -7242,7 +7244,19 @@ func _show_faction_progression(payload: Dictionary) -> void:
     points_bar.custom_minimum_size.y = 14
     points_bar.max_value = maxf(1.0, float(points_required))
     points_bar.value = minf(float(points), points_bar.max_value)
+    points_bar.visible = points_required > 0
     progress_column.add_child(points_bar)
+    if points_required > 0:
+        var points_remaining := maxi(0, int(payload.get("points_remaining", 0)))
+        var points_remaining_label := Label.new()
+        points_remaining_label.text = "المتبقي لعتبة النقاط: %d" % points_remaining
+        points_remaining_label.add_theme_color_override("font_color", Color("#AAB3C2"))
+        progress_column.add_child(points_remaining_label)
+    elif rank_number < 13:
+        var points_unconfigured := Label.new()
+        points_unconfigured.text = "عتبة نقاط الرتبة التالية غير مضبوطة حالياً."
+        points_unconfigured.add_theme_color_override("font_color", Color("#E6BE63"))
+        progress_column.add_child(points_unconfigured)
 
     var xp_label := Label.new()
     xp_label.text = "خبرة الفصيل: %d%s" % [xp, (" / %d" % xp_required) if xp_required > 0 else " • الحدث غير متاح"]
@@ -7252,7 +7266,14 @@ func _show_faction_progression(payload: Dictionary) -> void:
     xp_bar.custom_minimum_size.y = 14
     xp_bar.max_value = maxf(1.0, float(xp_required))
     xp_bar.value = minf(float(xp), xp_bar.max_value)
+    xp_bar.visible = xp_required > 0
     progress_column.add_child(xp_bar)
+    if xp_required > 0:
+        var xp_remaining := maxi(0, int(payload.get("xp_remaining", 0)))
+        var xp_remaining_label := Label.new()
+        xp_remaining_label.text = "الخبرة المتبقية: %d" % xp_remaining
+        xp_remaining_label.add_theme_color_override("font_color", Color("#AAB3C2"))
+        progress_column.add_child(xp_remaining_label)
 
     var tasks_label := Label.new()
     tasks_label.text = "المهام الفريدة: %d / %d   •   أنواع المهام: %d / %d" % [tasks_done, tasks_required, task_types_done, task_types_required]
@@ -7263,15 +7284,24 @@ func _show_faction_progression(payload: Dictionary) -> void:
     tasks_bar.custom_minimum_size.y = 14
     tasks_bar.max_value = maxf(1.0, float(tasks_required))
     tasks_bar.value = minf(float(tasks_done), tasks_bar.max_value)
+    tasks_bar.visible = tasks_required > 0
     progress_column.add_child(tasks_bar)
+    if tasks_required > 0:
+        var tasks_remaining := maxi(0, int(payload.get("tasks_remaining", 0)))
+        var tasks_remaining_label := Label.new()
+        tasks_remaining_label.text = "المهام الفريدة المتبقية: %d" % tasks_remaining
+        tasks_remaining_label.add_theme_color_override("font_color", Color("#AAB3C2"))
+        progress_column.add_child(tasks_remaining_label)
 
     var state := Label.new()
     if rank_number >= 13:
         state.text = "وصلت إلى أعلى رتبة في هذا الفصيل."
+    elif bool(payload.get("succession_required", false)):
+        state.text = "الرتبة التالية قيادية وتتطلب شغور المنصب واعتماد القيادة."
     elif bool(payload.get("promotion_eligible", false)):
-        state.text = "اكتملت الشروط الأساسية؛ الترقية تنتظر اعتماد القيادة."
+        state.text = "اكتملت شروط الخبرة والمهام؛ تبقى مراجعة القيادة وإجراءات الترقية."
     else:
-        state.text = "أكمل المتطلبات المتبقية ثم اطلب مراجعة الترقية من القيادة."
+        state.text = "أكمل متطلبات الخبرة والمهام والنقاط المتاحة قبل طلب مراجعة القيادة."
     state.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     state.add_theme_color_override("font_color", Color("#79C99A") if bool(payload.get("promotion_eligible", false)) or rank_number >= 13 else Color("#E6BE63"))
     progress_column.add_child(state)
