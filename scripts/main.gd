@@ -5785,6 +5785,20 @@ func _show_police_task_board(payload: Dictionary) -> void:
     )
     overview_actions.add_child(roster_button)
 
+    var fleet_button := Button.new()
+    fleet_button.text = "مركبات الفصيل"
+    fleet_button.custom_minimum_size.y = 42
+    fleet_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    fleet_button.pressed.connect(func():
+        if ApiClient.access_token.is_empty():
+            _set_status("أسطول الفصيل يتطلب تسجيل الدخول.")
+            return
+        var fleet_error: Error = ApiClient.fetch_v27_faction_fleet()
+        if fleet_error != OK:
+            _set_status("تعذر تحميل مركبات الفصيل: " + str(fleet_error))
+    )
+    overview_actions.add_child(fleet_button)
+
     var refresh := Button.new()
     refresh.text = "تحديث المهام والدوام"
     refresh.custom_minimum_size.y = 42
