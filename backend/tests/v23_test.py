@@ -4,7 +4,7 @@ os.environ["DATABASE_URL"] = "sqlite:///" + dbpath
 os.environ["JWT_SECRET"] = "test-secret-v23-only"
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from app.main import app, SessionLocal, Account, Profile, FactionMembership, FactionMemberUnit, V23FactionAttendance, V23FactionRecord, V23PoliceWarrant, V23PoliceCustody, Punishment, AdminAudit, refresh_socket_restraint, live_world
+from app.main import app, SessionLocal, Account, Profile, FactionMembership, FactionMemberUnit, V23FactionAttendance, V23FactionStockLegacy, V23FactionRecord, V23PoliceWarrant, V23PoliceCustody, Punishment, AdminAudit, refresh_socket_restraint, live_world
 c = TestClient(app)
 
 def register(email, name):
@@ -134,7 +134,18 @@ with SessionLocal() as db:
 assert c.post("/v23/police/actions",headers=h(police),json={"action":"evidence","target_account_id":tid,"details":"دليل قضية موثق"}).status_code==200
 # Army base permissions, seeded controlled stock, certified missions and rank-limited withdrawal.
 assert c.get("/v23/army/base/access",headers=h(army)).status_code==200
+# The first main-server read imports the legacy shared balance into the isolated server stock table.
+with SessionLocal() as db:
+    legacy_stock = db.scalar(select(V23FactionStockLegacy).where(
+        V23FactionStockLegacy.faction_id == "army", V23FactionStockLegacy.item_id == "training_kit"
+    ))
+    if legacy_stock is None:
+        db.add(V23FactionStockLegacy(faction_id="army", item_id="training_kit", quantity=17))
+    else:
+        legacy_stock.quantity = 17
+    db.commit()
 stock=c.get("/v23/army/armory",headers=h(army)); assert stock.status_code==200 and len(stock.json()["items"])>=5
+assert next(item["quantity"] for item in stock.json()["items"] if item["item_id"] == "training_kit") == 17
 change=c.post("/v23/army/armory",headers=h(army),json={"item_id":"medical_kit","quantity":2,"action":"issue"})
 assert change.status_code==200 and change.json()["quantity"]==38,change.text
 
@@ -153,6 +164,7 @@ with SessionLocal() as db:
 remote_depot = c.get("/v23/army/armory", headers=h(cross_server_army))
 assert remote_depot.status_code == 200, remote_depot.text
 assert next(item["quantity"] for item in remote_depot.json()["items"] if item["item_id"] == "radio") == 20
+assert next(item["quantity"] for item in remote_depot.json()["items"] if item["item_id"] == "training_kit") == 25
 remote_issue = c.post("/v23/army/armory", headers=h(cross_server_army), json={"item_id":"radio","quantity":1,"action":"issue"})
 assert remote_issue.status_code == 200 and remote_issue.json()["quantity"] == 19, remote_issue.text
 main_depot_after_remote_issue = c.get("/v23/army/armory", headers=h(army))
