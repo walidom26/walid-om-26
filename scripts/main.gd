@@ -5529,8 +5529,6 @@ func _show_police_task_board(payload: Dictionary) -> void:
     column.add_theme_constant_override("separation", 8)
     window.add_child(column)
     var header := Label.new()
-    var sequence_value: Variant = payload.get("task_sequence", {})
-    var sequence: Dictionary = sequence_value if sequence_value is Dictionary else {}
     header.text = "مهام الفصيل: اختر عملاً متاحاً، نفّذه، ثم أرسل تقرير الإنجاز. تُضاف المكافأة بعد مراجعة المسؤول."
     header.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     column.add_child(header)
