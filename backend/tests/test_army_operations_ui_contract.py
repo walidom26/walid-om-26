@@ -372,3 +372,21 @@ def test_v65_recruitment_board_and_interview_lifecycle_are_server_bound():
     assert "_require_same_server_account(invite.issued_by, account.id, db)" in invite
     assert "row.account_id != account.id or row.faction_id != invite.faction_id" in invite
     assert "_require_same_server_room(account.id, row.account_id, db)" in result
+
+
+def test_police_and_army_armory_stocks_are_partitioned_by_server():
+    assert '__tablename__ = "v23_faction_stock"' in V23
+    assert '__tablename__ = "v23_faction_stock_by_server"' in V23
+    assert '__tablename__ = "v23_police_equipment_stock"' in V23
+    assert '__tablename__ = "v23_police_equipment_stock_by_server"' in V23
+    assert 'UniqueConstraint("server_id", "faction_id", "item_id"' in V23
+    assert 'UniqueConstraint("server_id", "item_id"' in V23
+    assert "V23FactionStockLegacy.quantity" in V23
+    assert "V23PoliceEquipmentStockLegacy.quantity" in V23
+    assert "faction_stock_row(db, account.server_id, \\"army\\"" in V23
+    assert "police_stock_row(db, account.server_id" in V23
+    assert "V23FactionStock.server_id == account.server_id" in V23
+    assert "V23PoliceEquipmentStock.server_id == server_id" in V23
+    runtime = (ROOT / "backend/tests/v23_test.py").read_text(encoding="utf-8")
+    assert "legacy shared balance into the isolated server stock table" in runtime
+    assert "Army depot stock is separate per server." in runtime
