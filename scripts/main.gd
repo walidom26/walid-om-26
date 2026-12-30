@@ -94,6 +94,8 @@ var active_interior_role := ""
 var active_interior_id := ""
 var pending_authoritative_interior_entry := false
 var pending_authoritative_interior_exit := false
+var pending_authoritative_floor_move: Dictionary = {}
+var pending_hq_room_id := ""
 ## Online building entry waits for the authoritative room-access response.
 var pending_landmark: Dictionary = {}
 var pending_landmark_access := false
@@ -2610,11 +2612,16 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             pending_authoritative_interior_exit = false
             _set_status("تعذر تثبيت الخروج الخادمي: " + str(payload.get("detail", "ابقَ داخل المبنى وأعد المحاولة")))
             return
+        if operation == "v290_interior_floor":
+            pending_authoritative_floor_move.clear()
+            _set_status("رفض الخادم انتقال المصعد: " + str(payload.get("detail", "تحقق من صلاحية الطابق")))
+            return
         if operation == "v27_faction_room_access":
             if not pending_hq_action.is_empty():
                 pending_hq_action = ""
                 pending_hq_faction_id = ""
                 pending_hq_floor = -1
+                pending_hq_room_id = ""
                 _set_status("رفض الخادم صلاحية غرفة الفصيل: " + str(payload.get("detail", "تعذر التحقق")))
                 return
             pending_landmark.clear()
@@ -3260,6 +3267,23 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                     _set_status("وصل تأكيد الخروج دون موضع عودة صالح؛ أعد المحاولة.")
             else:
                 _set_status("لم يعتمد الخادم الخروج من المبنى.")
+        "v290_interior_floor":
+            if bool(payload.get("success", false)) and not pending_authoritative_floor_move.is_empty():
+                var floor_move: Dictionary = pending_authoritative_floor_move.duplicate(true)
+                pending_authoritative_floor_move.clear()
+                match str(floor_move.get("action", "")):
+                    "floor": _move_to_police_hq_floor(int(floor_move.get("floor_index", 0)))
+                    "army_elevator": _move_to_army_hq_floor(int(floor_move.get("floor_index", 0)))
+                    "guard_elevator": _move_to_guard_hq_floor(int(floor_move.get("floor_index", 0)))
+                    "hospital_elevator": _move_to_hospital_floor(int(floor_move.get("floor_index", 0)))
+                var floor_position: Dictionary = payload.get("position", {})
+                if floor_position.has("x") and floor_position.has("y") and floor_position.has("z"):
+                    player.global_position = Vector3(float(floor_position.x), float(floor_position.y), float(floor_position.z))
+                _set_remote_visibility_for_active_interior()
+                _set_status("تمت مزامنة الطابق مع خادم المبنى واللاعبين الموجودين داخله.")
+            else:
+                pending_authoritative_floor_move.clear()
+                _set_status("تعذر تأكيد انتقال المصعد على الخادم.")
         "v26_events": _online_feedback("الفعاليات المجدولة: " + str(payload))
         "v26_world_set":
             _apply_world_state(payload)
@@ -5456,17 +5480,19 @@ func _request_faction_room_access(faction_id: String, action: String, room_id: S
     if ApiClient.access_token.is_empty():
         _set_status("يجب تسجيل الدخول للتحقق من صلاحية الغرفة من خادم الفصيل.")
         return
-    if not pending_hq_action.is_empty() or pending_landmark_access:
+    if not pending_hq_action.is_empty() or pending_landmark_access or not pending_authoritative_floor_move.is_empty():
         _set_status("هناك تحقق صلاحية سابق قيد التنفيذ؛ انتظر نتيجته.")
         return
     pending_hq_action = action
     pending_hq_faction_id = faction_id
     pending_hq_floor = floor_index
+    pending_hq_room_id = room_id
     var err: Error = ApiClient.check_v27_faction_room_access(faction_id, room_id)
     if err != OK:
         pending_hq_action = ""
         pending_hq_faction_id = ""
         pending_hq_floor = -1
+        pending_hq_room_id = ""
         _set_status("تعذر إرسال طلب صلاحية الغرفة: " + str(err))
     else:
         _set_status("جارٍ التحقق خادمياً من الفصيل والرتبة والوحدة والدوام...")
@@ -5475,9 +5501,11 @@ func _handle_hq_room_access(payload: Dictionary) -> void:
     var action := pending_hq_action
     var faction_id := pending_hq_faction_id
     var floor_index := pending_hq_floor
+    var room_id := pending_hq_room_id
     pending_hq_action = ""
     pending_hq_faction_id = ""
     pending_hq_floor = -1
+    pending_hq_room_id = ""
     if not bool(payload.get("allowed", false)):
         var reasons := {
             "wrong_faction":"عضويتك ليست في هذا الفصيل.",
@@ -5488,6 +5516,19 @@ func _handle_hq_room_access(payload: Dictionary) -> void:
         }
         var reason := str(payload.get("reason", "denied"))
         _set_status("رفض الخادم الدخول: " + str(reasons.get(reason, "لا تملك صلاحية الغرفة.")))
+        return
+    if action in ["floor", "army_elevator", "guard_elevator", "hospital_elevator"] and not active_interior_id.is_empty():
+        var floor_error: Error = ApiClient.move_v290_interior_floor(faction_id, room_id, floor_index)
+        if floor_error != OK:
+            _set_status("تعذر إرسال انتقال المصعد الخادمي: " + str(floor_error))
+        else:
+            pending_authoritative_floor_move = {
+                "action":action,
+                "faction_id":faction_id,
+                "room_id":room_id,
+                "floor_index":floor_index
+            }
+            _set_status("تم اعتماد صلاحية الطابق. جارٍ مزامنة المصعد مع اللاعبين داخل المبنى...")
         return
     match faction_id:
         "police": _handle_authorized_police_room(action, floor_index)
