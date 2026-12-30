@@ -80,7 +80,7 @@ def test_staff_room_access_requires_live_server_pose_near_the_correct_facility()
         '"police": ((-2800.0, 2800.0), 80.0)',
         '"army": ((-2800.0, -2800.0), 180.0)',
         '"republican_guard": ((2750.0, -4075.0), 150.0)',
-        '"ems": ((0.0, -1362.0), 95.0)',
+        '"ems": ((90.0, -1362.0), 190.0)',
     ):
         assert anchor in V27
     for world_anchor in (
@@ -89,6 +89,8 @@ def test_staff_room_access_requires_live_server_pose_near_the_correct_facility()
         '"position":Vector3(2750,0,-4075)',
         'elif row == 1 and col == 2:',
         'center + Vector3(0,0,-112)',
+        '"id":"ems_clinic"',
+        '"position":Vector3(180,0,-1362)',
     ):
         assert world_anchor in WORLD
 
