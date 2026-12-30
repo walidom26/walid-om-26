@@ -392,3 +392,36 @@ def test_police_and_army_armory_stocks_are_partitioned_by_server():
     runtime = (ROOT / "backend/tests/v23_test.py").read_text(encoding="utf-8")
     assert "legacy shared balance into the isolated server stock table" in runtime
     assert "Army depot stock is separate per server" in runtime
+
+
+def test_v95_army_operations_are_explicitly_server_owned():
+    operation = V23.split("class V23ArmyOperation(Base):", 1)[1].split("class V23ArmyOperationMember(Base):", 1)[0]
+    migration = V23.split("# Existing deployments already have this table", 1)[1].split("class V23ArmyOperationMember(Base):", 1)[0]
+    same_server = V23.split("def _v95_army_operation_same_server(", 1)[1].split('@app.get("/v95/army/operations/catalog")', 1)[0]
+    assert 'server_id: Mapped[str] = mapped_column(String(40), default="main", nullable=False, index=True)' in operation
+    assert 'ALTER TABLE v23_army_operations ADD COLUMN server_id VARCHAR(40) NOT NULL DEFAULT \\'main\\'' in migration
+    assert "CREATE INDEX IF NOT EXISTS ix_v23_army_operations_server_id" in migration
+    assert "operation.server_id == account.server_id" in same_server
+    for marker in (
+        '@app.post("/v95/army/operations")',
+        '@app.post("/v95/army/operations/{operation_id}/join")',
+        '@app.post("/v95/army/operations/{operation_id}/stage")',
+        '@app.post("/v95/army/operations/{operation_id}/report")',
+        '@app.post("/v95/army/operations/{operation_id}/cancel")',
+        '@app.get("/v95/army/operations/me")',
+        '@app.get("/v95/army/operations/pending")',
+        '@app.post("/v95/army/operations/{operation_id}/review")',
+    ):
+        section = V23.split(marker, 1)[1].split("\\n    @app.", 1)[0]
+        assert "V23ArmyOperation.server_id == account.server_id" in section
+    review = V23.split('@app.post("/v95/army/operations/{operation_id}/review")', 1)[1].split('@app.get("/v23/army/armory")', 1)[0]
+    assert "Account.server_id == operation.server_id" in review
+    schema = (ROOT / "backend/sql/schema_postgresql.sql").read_text(encoding="utf-8")
+    assert "CREATE TABLE IF NOT EXISTS v23_army_operations" in schema
+    assert "server_id VARCHAR(40) NOT NULL DEFAULT 'main'" in schema
+
+
+def test_v104_runtime_migration_is_idempotent_and_backfills_army_operation_owner():
+    assert 'if inspect(engine).has_table("v23_army_operations")' in V23
+    assert 'if "server_id" not in _operation_columns:' in V23
+    assert "COALESCE(" in V23 and "accounts.server_id" in V23
