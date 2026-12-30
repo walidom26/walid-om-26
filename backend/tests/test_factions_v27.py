@@ -67,6 +67,24 @@ assert client.patch('/v27/factions/members/rank',headers=h,json={'account_id':ta
 assert client.post('/v42/factions/members/promote',headers=h,json={
     'target_account_id':target_account_id,'reason':'Promotion after documented review'
 }).status_code==200
+# V27 roster and member-management actions are isolated to this game server.
+remote_member_reg=client.post('/auth/register',json={'email':'factionremote@test.invalid','password':'FactionRemotePass!123','display_name':'FactionRemote'})
+assert remote_member_reg.status_code==200,remote_member_reg.text
+remote_member_id=remote_member_reg.json()['account']['id'] if 'account' in remote_member_reg.json() else None
+with SessionLocal() as db:
+    remote_member=db.get(Account,remote_member_id) if remote_member_id else db.scalar(select(Account).where(Account.email=='factionremote@test.invalid'))
+    remote_member.server_id='server-2'
+    db.add(FactionMembership(account_id=remote_member.id,faction_id='police',rank=1,on_duty=False))
+    db.commit()
+roster=client.get('/v27/factions/roster',headers=h)
+assert roster.status_code==200,roster.text
+assert all(item['account_id']!=remote_member.id for item in roster.json()['members'])
+assert client.patch('/v27/factions/members/unit',headers=h,json={
+    'account_id':remote_member.id,'unit_id':'traffic'
+}).status_code==404
+assert client.post('/v27/factions/members/dismiss',headers=h,json={
+    'account_id':remote_member.id,'reason':'محاولة فصل عضو من خادم آخر'
+}).status_code==404
 # Regression: a deputy cannot use the legacy endpoint to push rank 10 to 11.
 with SessionLocal() as db:
     db.get(FactionMembership,account.id).rank=13
