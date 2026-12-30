@@ -196,6 +196,10 @@ def register_v290_faction_interiors(app, current_account, db_dep, ns):
         db=Depends(db_dep),
     ):
         room, ws, entry = active_session(account)
+        if ns.get("refresh_socket_custody") and ns["refresh_socket_custody"](account.id, entry) > int(time.time()):
+            raise HTTPException(403, "لا يمكن استخدام المصعد أثناء تنفيذ عقوبة السجن")
+        if ns.get("refresh_socket_restraint") and ns["refresh_socket_restraint"](account.id, entry):
+            raise HTTPException(403, "لا يمكن استخدام المصعد أثناء التقييد")
         interior_id = str(entry.get("interior_id") or "")
         layout = FLOOR_LAYOUTS.get(interior_id)
         if layout is None:
