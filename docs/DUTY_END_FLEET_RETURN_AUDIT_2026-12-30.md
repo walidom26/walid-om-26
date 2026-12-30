@@ -24,3 +24,12 @@ after ending their shift or after the lease validity window. Vehicle return rema
 available as a cleanup action so an expired lease can still be closed. Regression
 coverage checks off-duty rejection, expired-lease rejection and a valid on-duty
 inspection.
+
+## Personal fleet history across faction changes
+
+The fleet history endpoint is account-scoped rather than filtered to the player's
+current faction. A player can still review their own vehicle return records after
+leaving or transferring from a faction. Each record carries its original faction ID,
+and the response separately reports the current faction (or null after leaving).
+The query remains restricted to the authenticated account, so another player's
+history is never exposed.
