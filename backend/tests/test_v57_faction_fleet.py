@@ -102,3 +102,29 @@ def test_fleet_can_be_checked_then_returned_without_losing_checkout_inspection()
         "lease_token":token,"fuel_percent":60,"condition":"good","damage_note":""
     })
     assert duplicate.status_code == 404
+
+
+def test_fleet_inspection_requires_active_duty_and_unexpired_lease():
+    account_id, headers = register("v57-off-duty-inspection@test.invalid")
+    token = "v57-off-duty-inspection-token-01234567890123456789"
+    with SessionLocal() as db:
+        db.add(FactionMembership(account_id=account_id, faction_id="police", rank=4, on_duty=False))
+        db.add(FactionVehicleLease(account_id=account_id, faction_id="police", model_id="police_suv",
+                                   lease_token=token, active=True, expires_at=9999999999))
+        db.commit()
+    payload = {"lease_token":token,"fuel_percent":88,"condition":"good","damage_note":""}
+    off_duty = client.post("/v57/fleet/inspection", headers=headers, json=payload)
+    assert off_duty.status_code == 403, off_duty.text
+    with SessionLocal() as db:
+        db.query(FactionMembership).filter_by(account_id=account_id).update({"on_duty": True})
+        lease = db.query(FactionVehicleLease).filter_by(lease_token=token).one()
+        lease.expires_at = 1
+        db.commit()
+    expired = client.post("/v57/fleet/inspection", headers=headers, json=payload)
+    assert expired.status_code == 409, expired.text
+    with SessionLocal() as db:
+        lease = db.query(FactionVehicleLease).filter_by(lease_token=token).one()
+        lease.expires_at = 9999999999
+        db.commit()
+    valid = client.post("/v57/fleet/inspection", headers=headers, json=payload)
+    assert valid.status_code == 200, valid.text
