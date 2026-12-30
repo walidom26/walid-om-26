@@ -172,3 +172,12 @@ def test_shared_faction_task_board_exposes_integrated_rank_duty_and_service_prog
     assert "ApiClient.fetch_v41_faction_progression()" in board
     assert "ApiClient.fetch_v41_faction_service_points_ledger(20)" in board
     assert "تقدم الرتبة" in board and "سجل نقاط الخدمة" in board
+
+def test_faction_task_board_uses_server_payroll_and_reports_awarded_salary():
+    board = MAIN.split("func _show_police_task_board(payload: Dictionary) -> void:", 1)[1].split("func _show_task_report_form(", 1)[0]
+    assert "ApiClient.poll_faction_payroll()" in board
+    assert "GameCore.profile.faction_on_duty" in board
+    assert "تحقق من الراتب المستحق" in board
+    assert "faction_payroll_received.connect(_on_faction_payroll_received)" in MAIN
+    assert "func _on_faction_payroll_received(amount: int, xp_amount: int) -> void:" in MAIN
+    assert "راتب الفصيل" in MAIN
