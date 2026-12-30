@@ -15,6 +15,7 @@ FACILITIES = {
   {"id":"police_armory","name":"مستودع تجهيز الشرطة","floor":0,"min_rank":2},
   {"id":"training_yard","name":"ميدان التدريب الشرطي","floor":0,"min_rank":1},
   {"id":"custody_office","name":"مكتب التوقيف والإجراءات","floor":1,"min_rank":4},
+  {"id":"shooting_range","name":"ميدان الرماية والتأهيل","floor":0,"min_rank":2},
   {"id":"fleet_garage","name":"مرآب دوريات الشرطة","floor":0,"min_rank":1},
   {"id":"traffic_office","name":"إدارة المرور","floor":1,"min_rank":3},
   {"id":"investigation_lab","name":"مختبر الأدلة والتحقيق","floor":1,"min_rank":5,"unit":"investigations","require_exact_unit":True},
@@ -48,14 +49,14 @@ FACILITIES = {
  "ems":{"name":"المستشفى المركزي ومركز الإسعاف","site":"وسط المدينة – المنطقة الطبية","rooms":[
   {"id":"reception","name":"الاستقبال والفرز","floor":0,"min_rank":1,"public":True},
   {"id":"triage","name":"فرز الحالات","floor":0,"min_rank":1,"public":True},
-  {"id":"first_aid","name":"الإسعاف الأولي","floor":0,"min_rank":2},
-  {"id":"treatment","name":"غرف العلاج","floor":1,"min_rank":2},
-  {"id":"emergency","name":"الإنعاش والطوارئ","floor":1,"min_rank":5,"unit":"emergency","require_exact_unit":True},
-  {"id":"medical_records","name":"السجلات الطبية","floor":2,"min_rank":5},
-  {"id":"medical_director","name":"مكتب المدير الطبي","floor":2,"min_rank":8},
-  {"id":"ambulance_bay","name":"مرآب سيارات الإسعاف","floor":0,"min_rank":2},
+  {"id":"first_aid","name":"الإسعاف الأولي","floor":0,"min_rank":3},
+  {"id":"treatment","name":"غرف العلاج","floor":1,"min_rank":3},
+  {"id":"emergency","name":"الإنعاش والطوارئ","floor":1,"min_rank":6,"unit":"emergency","require_exact_unit":True},
+  {"id":"medical_records","name":"السجلات الطبية","floor":2,"min_rank":6},
+  {"id":"medical_director","name":"مكتب المدير الطبي","floor":2,"min_rank":9},
+  {"id":"ambulance_bay","name":"مرآب سيارات الإسعاف","floor":0,"min_rank":3},
   {"id":"medical_supply_store","name":"مخزن المستلزمات الطبية","floor":0,"min_rank":1},
-  {"id":"pharmacy","name":"صيدلية الموظفين الطبية","floor":1,"min_rank":4}]},
+  {"id":"pharmacy","name":"صيدلية الموظفين الطبية","floor":1,"min_rank":5}]},
  "government":{"name":"مجمع الإدارة والمحاكم","site":"وسط المدينة – الحي الحكومي","rooms":[
   {"id":"citizen_services","name":"خدمات المواطنين","floor":0,"min_rank":1,"public":True},
   {"id":"civil_registry","name":"السجل المدني","floor":1,"min_rank":2},
@@ -92,7 +93,7 @@ FLEET = {
  "guard_suv":("republican_guard",2,"general","guard_security","مركبة حماية"),
  "guard_armored":("republican_guard",10,"heavy_vehicles","guard_security","مركبة مدرعة"),
  "ems_van":("ems",2,"general",None,"سيارة إسعاف"),
- "fire_engine":("ems",5,"emergency","ems_advanced","شاحنة إطفاء وإنقاذ"),
+ "fire_engine":("ems",6,"emergency","ems_advanced","شاحنة إطفاء وإنقاذ"),
  "mechanic_tow":("mechanic",1,"general",None,"شاحنة سحب وصيانة"),
  "taxi_minivan":("taxi",1,"general",None,"سيارة أجرة جماعية")
 }
