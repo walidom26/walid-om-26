@@ -85,8 +85,8 @@ def test_treasury_payout_has_auditable_wallet_and_gang_ledger_entries():
 def test_gang_storage_uses_location_stock_and_custody_records():
     source = read("v81_gang_assets.py")
     for marker in (
-        "v81_gang_storage",
-        "v81_storage_movements",
+        "v81_storage_balances",
+        "v81_asset_movements",
         "v81_storage_custody",
         "custody_reclaimed",
         "issued_to_member",
@@ -138,8 +138,8 @@ def test_hq_sessions_expire_revoke_and_bind_to_membership_generation():
     assert "membership_generation" in source
     assert "expires_at" in source
     assert "status='active'" in source
-    assert "status='revoked'" in source
-    assert "status='expired'" in source
+    assert "membership_revoked" in source
+    assert "session_expired" in source
     assert "token_hash" in source
 
 
