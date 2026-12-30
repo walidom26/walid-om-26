@@ -365,7 +365,7 @@ func is_world_connected() -> bool:
     return _world_socket.get_ready_state() == WebSocketPeer.STATE_OPEN
 
 func enter_v290_interior(interior_id: String) -> Error:
-    var allowed := ["police_hq", "army_hq", "republican_guard_hq", "republican_guard_palace", "ems_hospital"]
+    var allowed := ["police_hq", "army_hq", "republican_guard_hq", "ems_hospital"]
     if not interior_id in allowed: return ERR_INVALID_PARAMETER
     if not is_world_connected(): return ERR_UNAVAILABLE
     return _send("v290_interior_enter", "/v290/interiors/enter", HTTPClient.METHOD_POST, {"interior_id":interior_id}, true)
