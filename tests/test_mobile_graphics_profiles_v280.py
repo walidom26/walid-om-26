@@ -55,3 +55,11 @@ assert 'shadow_distance = 42.0' in runtime_graphics
 assert 'shadow_distance = 68.0' in runtime_graphics
 assert 'shadow_distance = 92.0' in runtime_graphics
 print("PASS: performance, balanced and quality presets select bounded directional-shadow modes and distances.")
+
+# V280.3: settings dialog width adapts to both portrait and landscape mobile viewports.
+assert 'dialog_viewport_size := get_viewport().get_visible_rect().size' in settings_block
+assert 'settings_width := clampf(dialog_viewport_size.x * 0.86, 220.0, 360.0)' in settings_block
+assert 'Vector2(settings_width, settings_height)' in settings_block
+assert 'Vector2(maxf(settings_width - 18.0, 202.0), 410.0)' in settings_block
+assert 'content.size_flags_horizontal = Control.SIZE_EXPAND_FILL' in settings_block
+print("PASS: settings dialog and content width adapt to portrait and landscape screen widths.")
