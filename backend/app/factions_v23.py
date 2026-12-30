@@ -731,9 +731,7 @@ def install(app, ns):
     @app.post("/v23/police/custody")
     def v23_police_custody_book(data: V23CustodyRequest, account=Depends(current_account), db=Depends(db_dep)):
         member = require_v23_capability(account, db, "police.detain", "police")
-        target = db.get(Account, data.target_account_id)
-        if not target:
-            raise HTTPException(404, "اللاعب المستهدف غير موجود")
+        target = require_same_server_target(account.id, data.target_account_id, db=db)
         if target.id == account.id:
             raise HTTPException(400, "لا يمكن توقيف حسابك بنفسك")
         now = int(time.time())
@@ -1170,8 +1168,8 @@ def install(app, ns):
         if not cap:
             raise HTTPException(400, "مهمة الحرس غير معروفة")
         member = require_v23_capability(account, db, cap, "republican_guard")
-        if data.target_account_id and not db.get(Account, data.target_account_id):
-            raise HTTPException(404, "الحساب المستهدف غير موجود")
+        if data.target_account_id:
+            require_same_server_target(account.id, data.target_account_id, db=db)
         course = "guard_convoy" if data.action in ("convoy", "escort") else "guard_security"
         trained = db.scalar(select(V23FactionTraining).where(V23FactionTraining.account_id == account.id, V23FactionTraining.course_id == course, V23FactionTraining.passed == True))
         if not trained:
@@ -1187,9 +1185,7 @@ def install(app, ns):
     @app.post("/v23/ems/intake")
     def v23_ems_intake(data: V23MedicalIntake, account=Depends(current_account), db=Depends(db_dep)):
         member = require_v23_capability(account, db, "ems.patient_intake", "ems")
-        target = db.get(Account, data.target_account_id)
-        if not target:
-            raise HTTPException(404, "المريض غير موجود")
+        target = require_same_server_target(account.id, data.target_account_id, db=db)
         record = record_action(db, member, account, "ems.patient_intake", target.id, f"triage={data.triage};symptoms={data.symptoms.strip()}")
         db.commit(); db.refresh(record)
         return {"success": True, "patient_id": target.id, "triage": data.triage, "record_id": record.id, "status": record.status}
