@@ -354,6 +354,13 @@ def test_interior_presence_never_leaks_into_exterior_nearby_visibility_or_chat()
     assert 'distance >= 35.0' in voice_source
     assert 'position_age_ms > 1500' in voice_source
     assert 'position_packet' in voice_source
+    assert '"interior_id": local_voice_interior_id' in voice_source
+    assert '"interior_floor": local_voice_interior_floor' in voice_source
+    assert 'if not same_interior or not same_floor:' in voice_source
+    assert '"interior_id": str(parsed.get("interior_id", ""))' in voice_source
+    assert '"interior_floor": int(parsed.get("interior_floor", -1))' in voice_source
+    client_source = (Path(__file__).resolve().parents[2] / "scripts" / "main.gd").read_text(encoding="utf-8")
+    assert 'active_interior_id, active_interior_floor' in client_source
     interior_source = (Path(__file__).resolve().parents[1] / "app" / "v290_faction_interiors.py").read_text(encoding="utf-8")
     assert 'int(other.get("interior_floor", 0)) != int(entry.get("interior_floor", 0))' in interior_source
     assert '"interior_floor": int(other.get("interior_floor", 0))' in interior_source
