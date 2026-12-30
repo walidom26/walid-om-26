@@ -6460,7 +6460,7 @@ func _process(delta: float) -> void:
         _refresh_game_clock_label()
     if is_instance_valid(player):
         var voice_position_target: Node3D = vehicle if in_vehicle and is_instance_valid(vehicle) else player
-        VoiceInterviewSystem.update_local_voice_position(voice_position_target.global_position)
+        VoiceInterviewSystem.update_local_voice_position(voice_position_target.global_position, active_interior_id, active_interior_floor)
     if in_vehicle and is_instance_valid(player) and is_instance_valid(vehicle):
         # Keep the player node authoritative while the vehicle is the physical trigger body.
         player.global_position = vehicle.global_position
