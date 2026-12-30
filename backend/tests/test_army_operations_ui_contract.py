@@ -237,15 +237,16 @@ def test_faction_task_board_uses_its_own_faction_identity_color():
     assert 'title_label.add_theme_color_override("font_color", faction_accent)' in board
 
 
-def test_faction_roster_is_loaded_from_server_and_scoped_to_current_faction():
-    assert '"v41_faction_members": _show_faction_roster(payload)' in MAIN
-    board = MAIN.split("func _show_police_task_board(payload: Dictionary) -> void:", 1)[1].split("func _show_task_report_form(", 1)[0]
-    assert 'ApiClient.fetch_v41_faction_members("", "all", "rank_desc", 1, 25)' in board
-    roster = MAIN.split("func _show_faction_roster(payload: Dictionary) -> void:", 1)[1].split("func _show_faction_leave_pending", 1)[0]
-    for field in ('payload.get("faction_id"', 'payload.get("members"', 'member.get("character_name"', 'member.get("rank_name"', 'member.get("online"', 'member.get("on_duty"', 'member.get("reprimands"'):
-        assert field in roster
-    assert "لا تظهر بيانات أو صلاحيات فصائل أخرى" in roster
-    assert "target_account_id" not in roster
+def test_faction_roster_uses_one_full_featured_server_backed_panel():
+    assert 'faction_roster_panel.call("open_panel")' in MAIN
+    assert '"v41_faction_members": _show_faction_roster(payload)' not in MAIN
+    assert "func _show_faction_roster(payload: Dictionary) -> void:" not in MAIN
+    roster_panel = (ROOT / "scripts/ui/faction_roster_panel.gd").read_text(encoding="utf-8")
+    assert "func open_panel() -> void:" in roster_panel
+    assert "ApiClient.fetch_v41_faction_members(search_input.text, status, sorting, _page, 25)" in roster_panel
+    for feature in ("search_input", "status_filter", "sort_filter", "_change_page", "allowed_actions", "target_account_id"):
+        assert feature in roster_panel
+    assert "لا توجد عضوية فصيل معتمدة" in roster_panel
 
 
 def test_faction_task_evidence_selects_live_nearby_players_without_manual_account_ids():
