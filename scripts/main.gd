@@ -4635,6 +4635,8 @@ func _on_business_interior_transition(payload: Dictionary) -> void:
         _enter_interior(str(payload.get("name_ar", "متجر المدينة")), "BusinessStore", player.global_position)
         active_interior_id = str(payload.get("interior_id", ""))
         active_interior_floor = int(payload.get("interior_floor", 0))
+        if is_instance_valid(business_dashboard):
+            business_dashboard.set_store_interior_context(active_interior_id, active_business_id, active_interior_floor)
         if position_data.has("x") and position_data.has("y") and position_data.has("z"):
             player.global_position = Vector3(float(position_data.x), float(position_data.y), float(position_data.z))
         _set_remote_visibility_for_active_interior()
@@ -4644,6 +4646,8 @@ func _on_business_interior_transition(payload: Dictionary) -> void:
             _set_status("المتجر الحالي لا يطابق المنطقة المطلوبة.")
             return
         active_interior_floor = int(payload.get("interior_floor", 1 if action == "staff_area" else 0))
+        if is_instance_valid(business_dashboard):
+            business_dashboard.set_store_interior_context(active_interior_id, active_business_id, active_interior_floor)
         if position_data.has("x") and position_data.has("y") and position_data.has("z"):
             player.global_position = Vector3(float(position_data.x), float(position_data.y), float(position_data.z))
         _set_remote_visibility_for_active_interior()
@@ -6491,6 +6495,8 @@ func _exit_interior() -> void:
     _apply_local_interior_exit()
 
 func _apply_local_interior_exit(server_position: Vector3 = Vector3.ZERO, use_server_position: bool = false) -> void:
+    if is_instance_valid(business_dashboard):
+        business_dashboard.set_store_interior_context("", 0, -1)
     if is_instance_valid(property_furniture_touch_studio):
         property_furniture_touch_studio.queue_free()
     property_furniture_touch_studio = null
