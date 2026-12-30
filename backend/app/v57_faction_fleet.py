@@ -48,8 +48,12 @@ def register_v57_fleet(app, Base, engine, current_account, db_dep,
     @app.get("/v57/fleet/active")
     def v57_active_fleet(account=Depends(current_account), db=Depends(db_dep)):
         now = int(time.time())
+        member = db.get(FactionMembership, account.id)
+        if not member:
+            return {"active": False, "vehicle": None}
         lease = db.scalar(select(FactionVehicleLease).where(
             FactionVehicleLease.account_id == account.id,
+            FactionVehicleLease.faction_id == member.faction_id,
             FactionVehicleLease.active == True,
             FactionVehicleLease.expires_at > now
         ).order_by(FactionVehicleLease.id.desc()).limit(1))
