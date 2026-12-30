@@ -157,7 +157,8 @@ def test_faction_progression_is_fourteen_ranked_and_server_scoped():
 def test_faction_service_points_are_ledger_backed_and_idempotent():
     source = read("faction_service_points_v41.py")
     assert 'Column("task_id", Integer, nullable=False, unique=True)' in source
-    assert "existing = db.execute(select(ledger.c.id)" in source
+    assert "ON CONFLICT(task_id) DO NOTHING RETURNING id" in source
+    assert "inserted_id is not None else 0" in source
     assert "return 0" in source
     assert "func.sum(ledger.c.points)" in source
 
