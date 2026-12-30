@@ -248,6 +248,22 @@ def test_civilian_can_enter_each_public_official_reception_only_at_its_real_site
         _cleanup_session(account_id, room, ws)
 
 
+def test_winter_palace_cannot_be_opened_through_the_guard_hq_proximity_anchor():
+    headers, account_id, server_id = _register_police_member()
+    room, ws, entry = _install_world_session(account_id, server_id)
+    try:
+        response = client.post(
+            "/v290/interiors/enter",
+            headers=headers,
+            json={"interior_id": "republican_guard_palace"},
+        )
+        assert response.status_code == 404, response.text
+        assert entry["interior_id"] == ""
+        assert entry["interior_return_pose"] is None
+    finally:
+        _cleanup_session(account_id, room, ws)
+
+
 def test_official_hq_entry_rejects_players_outside_the_server_verified_site():
     headers, account_id, server_id = _register_police_member()
     room, ws, entry = _install_world_session(account_id, server_id, x=0.0, z=0.0)
