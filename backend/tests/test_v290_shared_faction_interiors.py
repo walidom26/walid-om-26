@@ -203,6 +203,51 @@ def test_official_hq_entry_floor_change_and_exit_are_server_authoritative():
         _cleanup_session(account_id, room, ws)
 
 
+def test_civilian_can_enter_each_public_official_reception_only_at_its_real_site():
+    response = client.post(
+        "/auth/register",
+        json={
+            "email": "v290-public-doors@test.invalid",
+            "password": "V290PublicPass!123",
+            "display_name": "V290Visitor",
+        },
+    )
+    assert response.status_code == 200, response.text
+    headers = {"Authorization": "Bearer " + response.json()["access_token"]}
+    with SessionLocal() as db:
+        account = db.scalar(
+            select(Account).where(Account.email == "v290-public-doors@test.invalid")
+        )
+        assert account is not None
+        account_id = account.id
+        server_id = account.server_id or "main"
+    room, ws, entry = _install_world_session(account_id, server_id)
+    public_doors = (
+        ("police", "police_hq", -2800.0, 2800.0),
+        ("army", "army_hq", -2800.0, -2800.0),
+        ("republican_guard", "republican_guard_hq", 2750.0, -4075.0),
+        ("ems", "ems_hospital", 90.0, -1362.0),
+    )
+    try:
+        for faction_id, interior_id, x, z in public_doors:
+            update = live_world.set_authoritative_pose(account_id, x, 0.15, z)
+            assert update is not None
+            entered = client.post(
+                "/v290/interiors/enter",
+                headers=headers,
+                json={"interior_id": interior_id},
+            )
+            assert entered.status_code == 200, f"{interior_id}: {entered.text}"
+            assert entry["interior_id"] == interior_id
+            exited = client.post("/v290/interiors/exit", headers=headers)
+            assert exited.status_code == 200, f"{interior_id}: {exited.text}"
+            assert exited.json()["position"]["x"] == x
+            assert exited.json()["position"]["z"] == z
+            assert entry["interior_id"] == ""
+    finally:
+        _cleanup_session(account_id, room, ws)
+
+
 def test_official_hq_entry_rejects_players_outside_the_server_verified_site():
     headers, account_id, server_id = _register_police_member()
     room, ws, entry = _install_world_session(account_id, server_id, x=0.0, z=0.0)
