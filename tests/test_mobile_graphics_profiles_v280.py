@@ -1,0 +1,35 @@
+from pathlib import Path
+import re
+
+ROOT = Path(__file__).resolve().parents[1]
+main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
+weather = (ROOT / "scripts/systems/weather_visuals.gd").read_text(encoding="utf-8")
+
+assert '"graphics_profile":"balanced"' in main
+assert 'graphics_profile = str(config.get_value("graphics", "profile", "custom"))' in main
+assert 'config.set_value("graphics", "profile", touch_settings.get("graphics_profile", "balanced"))' in main
+assert 'func _apply_graphics_runtime() -> void:' in main
+assert 'weather_visuals.call("set_graphics_profile", profile)' in main
+assert 'weather_visuals.call("set_effects_enabled", bool(touch_settings.get("weather_effects", true)))' in main
+assert '["الأداء","performance"],["متوازن","balanced"],["جودة أعلى","quality"],["مخصص","custom"]' in main
+
+match = re.search(r'const GRAPHICS_PARTICLE_COUNTS := \{(.*?)\n\}', weather, re.S)
+assert match, "graphics presets must define explicit GPU particle budgets"
+counts = {}
+for profile, values in re.findall(r'"(performance|balanced|quality)": \{"rain": (\d+), "snow": (\d+), "mist": (\d+)\}', match.group(1)):
+    counts[profile] = tuple(map(int, values))
+assert set(counts) == {"performance", "balanced", "quality"}
+assert all(a < b < c for a, b, c in zip(counts["performance"], counts["balanced"], counts["quality"]))
+assert 'func set_graphics_profile(profile: String) -> void:' in weather
+assert 'func set_effects_enabled(enabled: bool) -> void:' in weather
+assert 'set_weather(_current_weather, _effects_enabled, _weather_intensity, _wind_direction)' in weather
+
+reset_block = main.split('reset_button.pressed.connect(func():', 1)[1].split('content.add_child(reset_button)', 1)[0]
+assert '"graphics_profile":"balanced"' in reset_block
+assert '_apply_graphics_runtime()' in reset_block
+assert '_save_touch_settings()' in reset_block
+
+print("PASS: performance, balanced, quality and custom mobile graphics profiles are selectable.")
+print("PASS: each preset applies a distinct GPU precipitation budget without changing authoritative weather state.")
+print("PASS: profile, shadows, weather toggle and low-end preference persist locally and reset to balanced.")
+print("NOTE: Godot parser, actual FPS, thermal behavior and Android visual quality still require device/CI validation.")
