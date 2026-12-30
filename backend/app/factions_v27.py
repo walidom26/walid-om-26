@@ -165,6 +165,12 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       "republican_guard": ((2750.0, -4075.0), 150.0),
       "ems": ((90.0, -1362.0), 190.0),
     }
+    faction_interior_ids = {
+      "police": {"police_hq"},
+      "army": {"army_hq"},
+      "republican_guard": {"republican_guard_hq", "republican_guard_palace"},
+      "ems": {"ems_hospital"},
+    }
 
     def actor_near_faction_hq(account, faction_id):
       approach = faction_hq_approaches.get(faction_id)
@@ -181,6 +187,11 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       entry = world.rooms.get(active_room, {}).get(account.id)
       if not entry or entry.get("ws") is not ws:
         return False
+      # Once a server-authorized shared interior has been entered, permit the
+      # same faction's elevator/service checks without pretending the local
+      # interior coordinates are still exterior city coordinates.
+      if str(entry.get("interior_id") or "") in faction_interior_ids.get(faction_id, set()):
+        return True
       state = entry.get("state")
       if not isinstance(state, dict):
         return False
