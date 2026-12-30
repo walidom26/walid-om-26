@@ -1799,7 +1799,13 @@ class LiveWorld:
                 # Re-read custody before preserving an exterior doorway position;
                 # a player jailed inside a building must resume in the actual cell.
                 entry["custody_checked_at"] = 0.0
-                jailed_until = refresh_socket_custody(account_id, entry)
+                jailed_until = int(entry.get("jailed_until", 0))
+                try:
+                    jailed_until = refresh_socket_custody(account_id, entry)
+                except Exception:
+                    # Disconnect must still complete safely if the database is
+                    # temporarily unavailable; retain the last verified custody state.
+                    pass
                 if jailed_until > int(time.time()):
                     entry["interior_id"] = ""
                     entry.pop("interior_return_pose", None)
