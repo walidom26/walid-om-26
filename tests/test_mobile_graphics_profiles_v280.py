@@ -42,3 +42,16 @@ assert 'scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO' in setti
 assert 'scroll.add_child(content)' in settings_block
 assert 'dialog.add_child(content)' not in settings_block
 print("PASS: graphics and touch settings remain scrollable on short mobile viewports.")
+
+# V280.2: shadow cost and quality follow the selected preset on the active sun light.
+runtime_graphics = main.split('func _apply_graphics_runtime() -> void:', 1)[1].split('func _action(', 1)[0]
+assert 'world_sun.directional_shadow_max_distance = shadow_distance' in runtime_graphics
+assert 'world_sun.directional_shadow_fade_start = shadow_fade_start' in runtime_graphics
+assert 'world_sun.directional_shadow_mode = shadow_mode' in runtime_graphics
+assert 'DirectionalLight3D.SHADOW_ORTHOGONAL' in runtime_graphics
+assert 'DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS' in runtime_graphics
+assert 'DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS' in runtime_graphics
+assert 'shadow_distance = 42.0' in runtime_graphics
+assert 'shadow_distance = 68.0' in runtime_graphics
+assert 'shadow_distance = 92.0' in runtime_graphics
+print("PASS: performance, balanced and quality presets select bounded directional-shadow modes and distances.")
