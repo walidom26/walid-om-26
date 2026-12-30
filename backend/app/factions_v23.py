@@ -88,8 +88,8 @@ def install(app, ns):
     # from the operation leader before any V95 route can read the new field.
     if inspect(engine).has_table("v23_army_operations"):
         _operation_columns = {column["name"] for column in inspect(engine).get_columns("v23_army_operations")}
-        if "server_id" not in _operation_columns:
-            with engine.begin() as _operation_conn:
+        with engine.begin() as _operation_conn:
+            if "server_id" not in _operation_columns:
                 _operation_conn.execute(text(
                     "ALTER TABLE v23_army_operations ADD COLUMN server_id VARCHAR(40) NOT NULL DEFAULT 'main'"
                 ))
@@ -101,6 +101,9 @@ def install(app, ns):
                         'main'
                     )
                 """))
+            _operation_conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS ix_v23_army_operations_server_id ON v23_army_operations (server_id)"
+            ))
     class V23ArmyOperationMember(Base):
         __tablename__ = "v23_army_operation_members"
         __table_args__ = (UniqueConstraint("operation_id", "account_id", name="uq_v23_army_operation_member"),)
