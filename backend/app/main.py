@@ -2011,6 +2011,8 @@ class LiveWorld:
             if not entry:continue
             if str(entry.get("interior_id") or "") != str(source_entry.get("interior_id") or ""):
                 continue
+            if int(entry.get("interior_floor", 0)) != int(source_entry.get("interior_floor", 0)):
+                continue
             target=entry.get("state")
             if not target: continue
             dx=source["x"]-target["x"]; dz=source["z"]-target["z"]
@@ -2025,6 +2027,7 @@ class LiveWorld:
         self.metrics["aoi_filtered"] += max(0,len(room_players)-1-len(entries))
         outgoing = dict(message)
         outgoing["interior_id"] = str(source_entry.get("interior_id") or "")
+        outgoing["interior_floor"] = int(source_entry.get("interior_floor", 0))
         if isinstance(message.get("avatar"), dict):
             await self._broadcast_social_entries(room, entries, outgoing)
         else:
@@ -2316,11 +2319,12 @@ async def world_socket(websocket: WebSocket, room: str):
         for other_id,other in list(live_world.rooms.get(safe_room,{}).items()):
             if other_id==account_id or not other.get("state"): continue
             if str(other.get("interior_id") or "") != str(current.get("interior_id") or ""): continue
+            if int(other.get("interior_floor", 0)) != int(current.get("interior_floor", 0)): continue
             dx=pose["x"]-other["state"]["x"]; dz=pose["z"]-other["state"]["z"]
             if dx*dx+dz*dz>radius_sq: continue
             live_world._set_visible(safe_room,account_id,other_id,True)
             live_world._set_visible(safe_room,other_id,account_id,True)
-            await live_world.send(websocket,{"type":"player_position","account_id":other_id,**other["state"],"interior_id":str(other.get("interior_id") or ""),"avatar":live_world.personalize_avatar(current, other_id, other.get("avatar",{})),"seq":other.get("last_seq",0),"server_time_ms":int(time.time()*1000)})
+            await live_world.send(websocket,{"type":"player_position","account_id":other_id,**other["state"],"interior_id":str(other.get("interior_id") or ""),"interior_floor":int(other.get("interior_floor",0)),"avatar":live_world.personalize_avatar(current, other_id, other.get("avatar",{})),"seq":other.get("last_seq",0),"server_time_ms":int(time.time()*1000)})
         await live_world.broadcast_pose(safe_room,account_id,{"type":"player_joined","account_id":account_id,"display_name":display_name,"avatar":avatar})
         while True:
             raw=await websocket.receive_text()
@@ -2344,6 +2348,7 @@ async def world_socket(websocket: WebSocket, room: str):
                                     "type": "player_position", "account_id": target_id,
                                     **target["state"],
                                     "interior_id": str(target.get("interior_id") or ""),
+                                    "interior_floor": int(target.get("interior_floor", 0)),
                                     "avatar": live_world.personalize_avatar(current, target_id, target["avatar"]),
                                     "seq": target.get("last_seq", 0),
                                     "server_time_ms": int(time.time() * 1000),
@@ -2528,6 +2533,8 @@ async def world_socket(websocket: WebSocket, room: str):
                     origin=current.get("state")
                     def near(_aid,entry):
                         if str(entry.get("interior_id") or "") != str(current.get("interior_id") or ""):
+                            return False
+                        if int(entry.get("interior_floor", 0)) != int(current.get("interior_floor", 0)):
                             return False
                         other=entry.get("state")
                         return bool(origin and other and (origin["x"]-other["x"])**2 + (origin["z"]-other["z"])**2 <= 100.0 and abs(origin["y"]-other["y"]) <= 4.0)
