@@ -161,3 +161,14 @@ def test_shared_faction_task_board_uses_clear_mobile_cards_and_real_server_actio
     assert "var captured_action_key := action_key" in board
     assert "sequence_number" not in board
     assert "مسار الرتبة:" not in board
+
+def test_shared_faction_task_board_exposes_integrated_rank_duty_and_service_progress():
+    board = MAIN.split("func _show_police_task_board(payload: Dictionary) -> void:", 1)[1].split("func _show_task_report_form(", 1)[0]
+    assert "GameCore.profile.faction_rank" in board
+    assert "GameCore.profile.faction_on_duty" in board
+    assert "ApiClient.start_v27_faction_duty()" in board
+    assert "ApiClient.end_v27_faction_duty()" in board
+    assert "ApiClient.fetch_v27_faction_duty_status()" in board
+    assert "ApiClient.fetch_v41_faction_progression()" in board
+    assert "ApiClient.fetch_v41_faction_service_points_ledger(20)" in board
+    assert "تقدم الرتبة" in board and "سجل نقاط الخدمة" in board
