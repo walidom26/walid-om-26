@@ -246,6 +246,10 @@ def register_v290_faction_interiors(app, current_account, db_dep, ns):
         db=Depends(db_dep),
     ):
         room, ws, entry = active_session(account)
+        if ns.get("refresh_socket_custody") and ns["refresh_socket_custody"](account.id, entry) > int(time.time()):
+            raise HTTPException(403, "لا يمكن مغادرة المبنى بهذه الطريقة أثناء عقوبة السجن")
+        if ns.get("refresh_socket_restraint") and ns["refresh_socket_restraint"](account.id, entry):
+            raise HTTPException(403, "أنت مقيّد؛ اطلب من الضابط مرافقتك إلى الخارج")
         interior_id = str(entry.get("interior_id") or "")
         if interior_id not in INTERIORS:
             raise HTTPException(409, "لا توجد جلسة مبنى مشتركة للخروج منها")
