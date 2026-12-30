@@ -61,6 +61,37 @@ leader_board=client.get('/v27/factions/tasks',headers=rh)
 pending=next(t for t in leader_board.json()['tasks'] if t['id']==patrol['id'])
 assert pending['status']=='pending_review' and pending['review_available'] is True
 assert pending['review_report']=='تمت الدورية وتم تسجيل الملاحظات.' and pending['review_submitted_by'] is not None
+# A second game server owns independent task instances and cannot read or review main-server tasks.
+remote_reg=client.post('/auth/register',json={'email':'taskremote@test.invalid','password':'TaskRemotePass!123','display_name':'TaskRemote'})
+assert remote_reg.status_code==200,remote_reg.text
+remote_h={'Authorization':'Bearer '+remote_reg.json()['access_token']}
+with SessionLocal() as db:
+ remote_account=db.scalar(select(Account).where(Account.email=='taskremote@test.invalid'))
+ remote_account.server_id='server-2'
+ db.add(FactionMembership(account_id=remote_account.id,faction_id='police',rank=1,on_duty=True))
+ db.add(FactionMemberUnit(account_id=remote_account.id,unit_id='patrol'))
+ db.commit()
+remote_board=client.get('/v27/factions/tasks',headers=remote_h)
+assert remote_board.status_code==200,remote_board.text
+main_ids={item['id'] for item in leader_board.json()['tasks']}
+remote_ids={item['id'] for item in remote_board.json()['tasks']}
+assert main_ids.isdisjoint(remote_ids),(main_ids,remote_ids)
+assert client.post('/v27/factions/tasks/claim',headers=remote_h,json={'task_id':patrol['id']}).status_code==404
+
+remote_leader_reg=client.post('/auth/register',json={'email':'taskremoteleader@test.invalid','password':'TaskRemoteLeaderPass!123','display_name':'TaskRemoteLeader'})
+assert remote_leader_reg.status_code==200,remote_leader_reg.text
+remote_leader_h={'Authorization':'Bearer '+remote_leader_reg.json()['access_token']}
+with SessionLocal() as db:
+ remote_leader=db.scalar(select(Account).where(Account.email=='taskremoteleader@test.invalid'))
+ remote_leader.server_id='server-2'
+ db.add(FactionMembership(account_id=remote_leader.id,faction_id='police',rank=12,on_duty=True))
+ db.commit()
+remote_leader_board=client.get('/v27/factions/tasks',headers=remote_leader_h)
+assert remote_leader_board.status_code==200,remote_leader_board.text
+assert all(item['status']!='pending_review' for item in remote_leader_board.json()['tasks'])
+assert client.post('/v27/factions/tasks/review',headers=remote_leader_h,json={
+ 'task_id':patrol['id'],'decision':'approve','reason':'محاولة مراجعة مهمة في خادم آخر'
+}).status_code==404
 with SessionLocal() as db:
  leader=db.scalar(select(Account).where(Account.email=='taskleader@test.invalid'))
  membership=db.get(FactionMembership,leader.id)
