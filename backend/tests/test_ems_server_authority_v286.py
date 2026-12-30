@@ -40,7 +40,8 @@ def test_ems_transport_proof_is_written_after_server_verified_hospital_handoff()
 
 
 def test_transport_action_matches_the_faction_task_evidence_contract():
-    ems_task_evidence = V27.split('("ems","نقل مريض")', 1)[1].split("\n", 1)[0]
+    task_evidence_rules = V27.split("TASK_EVIDENCE_RULES =", 1)[1]
+    ems_task_evidence = task_evidence_rules.split('("ems","نقل مريض")', 1)[1].split("\n", 1)[0]
     assert '"ems.transport"' in ems_task_evidence
     assert 'func _open_faction_tasks() -> void:' in EMS
     assert 'ApiClient.fetch_v27_faction_tasks()' in EMS
