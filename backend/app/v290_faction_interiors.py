@@ -172,6 +172,7 @@ def register_v290_faction_interiors(app, current_account, db_dep, ns):
             raise HTTPException(409, "تعذر تثبيت موضع الدخول في خادم العالم")
         _, pose_message = update_result
         pose_message["interior_id"] = data.interior_id
+        pose_message["avatar"] = entry.get("avatar", {})
         await world.send(ws, {
             "type": "interior_transition",
             "action": "enter",
@@ -217,6 +218,7 @@ def register_v290_faction_interiors(app, current_account, db_dep, ns):
         entry["interior_floor"] = data.floor_index
         _, pose_message = update_result
         pose_message["interior_id"] = interior_id
+        pose_message["avatar"] = entry.get("avatar", {})
         position = public_pose(entry["state"])
         await world.send(ws, {
             "type": "interior_transition",
@@ -266,6 +268,7 @@ def register_v290_faction_interiors(app, current_account, db_dep, ns):
             raise HTTPException(409, "تعذر تثبيت موضع الخروج؛ أعد المحاولة")
         _, pose_message = update_result
         pose_message["interior_id"] = ""
+        pose_message["avatar"] = entry.get("avatar", {})
         await world.send(ws, {
             "type": "interior_transition",
             "action": "exit",
