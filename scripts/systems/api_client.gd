@@ -374,6 +374,14 @@ func exit_v290_interior() -> Error:
     if not is_world_connected(): return ERR_UNAVAILABLE
     return _send("v290_interior_exit", "/v290/interiors/exit", HTTPClient.METHOD_POST, {}, true)
 
+func move_v290_interior_floor(faction_id: String, room_id: String, floor_index: int) -> Error:
+    if not is_world_connected(): return ERR_UNAVAILABLE
+    if not faction_id in ["police", "army", "republican_guard", "ems"]: return ERR_INVALID_PARAMETER
+    if room_id.strip_edges().is_empty() or room_id.length() > 48: return ERR_INVALID_PARAMETER
+    if floor_index < 0 or floor_index > 3: return ERR_INVALID_PARAMETER
+    return _send("v290_interior_floor", "/v290/interiors/floor", HTTPClient.METHOD_POST,
+        {"faction_id":faction_id,"room_id":room_id,"floor_index":floor_index}, true)
+
 func fetch_v27_faction_facility(faction_id: String) -> Error:
     if not faction_id in ["police", "army", "republican_guard", "ems", "government", "mechanic", "taxi", "media", "gang"]: return ERR_INVALID_PARAMETER
     return _send("v27_faction_facility", "/v27/factions/facility/" + faction_id, HTTPClient.METHOD_GET, {}, true)
