@@ -47,9 +47,9 @@ FACILITIES = {
   {"id":"civilian_cell","name":"الحجز المدني","floor":0,"min_rank":5,"unit":"operations","require_exact_unit":True},
   {"id":"government_cell","name":"الحجز الحكومي","floor":0,"min_rank":9,"unit":"operations","require_exact_unit":True}]},
  "ems":{"name":"المستشفى المركزي ومركز الإسعاف","site":"وسط المدينة – المنطقة الطبية","rooms":[
-  {"id":"reception","name":"الاستقبال والفرز","floor":0,"min_rank":1,"public":True},
-  {"id":"triage","name":"فرز الحالات","floor":0,"min_rank":1,"public":True},
-  {"id":"first_aid","name":"الإسعاف الأولي","floor":0,"min_rank":3},
+  {"id":"reception","name":"الاستقبال والفرز","floor":1,"min_rank":1,"public":True},
+  {"id":"triage","name":"فرز الحالات","floor":1,"min_rank":1,"public":True},
+  {"id":"first_aid","name":"الإسعاف الأولي","floor":1,"min_rank":3},
   {"id":"treatment","name":"غرف العلاج","floor":1,"min_rank":3},
   {"id":"emergency","name":"الإنعاش والطوارئ","floor":1,"min_rank":6,"unit":"emergency","require_exact_unit":True},
   {"id":"patient_ward","name":"جناح المرضى","floor":2,"min_rank":1,"public":True},
