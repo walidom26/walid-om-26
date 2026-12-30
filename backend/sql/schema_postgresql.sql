@@ -26,6 +26,41 @@ CREATE TABLE IF NOT EXISTS property_furniture (id BIGSERIAL PRIMARY KEY, propert
 
 CREATE TABLE IF NOT EXISTS property_access (id BIGSERIAL PRIMARY KEY, property_id BIGINT NOT NULL REFERENCES owned_properties(id), account_id BIGINT NOT NULL REFERENCES accounts(id), access_level VARCHAR(16) NOT NULL DEFAULT 'guest');
 CREATE TABLE IF NOT EXISTS faction_memberships (account_id BIGINT PRIMARY KEY REFERENCES accounts(id), faction_id VARCHAR(32) NOT NULL, rank INT NOT NULL DEFAULT 1, on_duty BOOLEAN NOT NULL DEFAULT FALSE, last_salary BIGINT NOT NULL DEFAULT 0);
+
+CREATE TABLE IF NOT EXISTS v23_army_operations (
+    id BIGSERIAL PRIMARY KEY,
+    server_id VARCHAR(40) NOT NULL DEFAULT 'main',
+    leader_account_id BIGINT NOT NULL REFERENCES accounts(id),
+    unit_id VARCHAR(32) NOT NULL,
+    mission_id VARCHAR(48) NOT NULL,
+    status VARCHAR(24) NOT NULL DEFAULT 'active',
+    completed_stages INTEGER NOT NULL DEFAULT 0,
+    last_stage_at BIGINT NOT NULL DEFAULT 0,
+    briefing VARCHAR(1000) NOT NULL DEFAULT '',
+    report TEXT NOT NULL DEFAULT '',
+    review_note VARCHAR(1000) NOT NULL DEFAULT '',
+    reviewed_by BIGINT NULL,
+    created_at BIGINT NOT NULL,
+    submitted_at BIGINT NULL,
+    reviewed_at BIGINT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_v23_army_operations_server_id ON v23_army_operations(server_id);
+CREATE INDEX IF NOT EXISTS ix_v23_army_operations_leader_account_id ON v23_army_operations(leader_account_id);
+CREATE INDEX IF NOT EXISTS ix_v23_army_operations_unit_id ON v23_army_operations(unit_id);
+CREATE INDEX IF NOT EXISTS ix_v23_army_operations_mission_id ON v23_army_operations(mission_id);
+CREATE INDEX IF NOT EXISTS ix_v23_army_operations_status ON v23_army_operations(status);
+CREATE INDEX IF NOT EXISTS ix_v23_army_operations_created_at ON v23_army_operations(created_at);
+CREATE TABLE IF NOT EXISTS v23_army_operation_members (
+    id BIGSERIAL PRIMARY KEY,
+    operation_id BIGINT NOT NULL REFERENCES v23_army_operations(id),
+    account_id BIGINT NOT NULL REFERENCES accounts(id),
+    joined_at BIGINT NOT NULL,
+    is_leader BOOLEAN NOT NULL DEFAULT FALSE,
+    CONSTRAINT uq_v23_army_operation_member UNIQUE(operation_id, account_id)
+);
+CREATE INDEX IF NOT EXISTS ix_v23_army_operation_members_operation_id ON v23_army_operation_members(operation_id);
+CREATE INDEX IF NOT EXISTS ix_v23_army_operation_members_account_id ON v23_army_operation_members(account_id);
+
 CREATE TABLE IF NOT EXISTS faction_member_units (account_id BIGINT PRIMARY KEY REFERENCES accounts(id), unit_id VARCHAR(40) NOT NULL DEFAULT 'general', assignment VARCHAR(64) NOT NULL DEFAULT 'general', mission_profile VARCHAR(64) NOT NULL DEFAULT 'standard', updated_by BIGINT, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
 ALTER TABLE faction_member_units ADD COLUMN IF NOT EXISTS assignment VARCHAR(64) NOT NULL DEFAULT 'general';
 ALTER TABLE faction_member_units ADD COLUMN IF NOT EXISTS mission_profile VARCHAR(64) NOT NULL DEFAULT 'standard';
