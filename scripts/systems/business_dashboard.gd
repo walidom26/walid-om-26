@@ -57,7 +57,7 @@ func _style_button(button: Button, primary: bool = false) -> void:
     button.add_theme_color_override("font_disabled_color", Color("#78818B"))
 
 
-func _style_label(label: Label, color: Color = Color("#D9DEE7"), size: int = 13) -> void:
+func _style_label(label: Label, color: Color, size: int = 13) -> void:
     label.add_theme_color_override("font_color", color)
     label.add_theme_font_size_override("font_size", size)
 
