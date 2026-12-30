@@ -325,6 +325,9 @@ assert c.post("/v23/ems/intake", headers=h(ems), json={
 assert c.post("/v23/ems/transport", headers=h(ems), json={
     "target_account_id":tid, "details":"cross-server transport attempt"
 }).status_code == 404
+assert c.post("/v23/army/permits", headers=h(army), json={
+    "account_id":tid, "vehicle_class":"transport", "duration_hours":24
+}).status_code == 404
 # Proximity-based treatment and revival independently enforce server equality.
 assert c.post("/v23/ems/treat", headers=h(ems), json={
     "target_account_id":tid, "details":"cross-server treatment attempt"
