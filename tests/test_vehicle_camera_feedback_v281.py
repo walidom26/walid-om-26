@@ -20,3 +20,16 @@ assert "return int(round(absf(speed) * 3.6))" in vehicle
 print("PASS: driving camera FOV follows the vehicle's current speed with a bounded 5-degree range.")
 print("PASS: exponential smoothing avoids abrupt zoom jumps and restores the walk FOV after exiting vehicles.")
 print("NOTE: camera comfort, motion sensitivity and visual feel still require Android device review.")
+
+# V281.1: camera motion effect is player-controlled, persisted and safe by default for older configs.
+assert '"camera_speed_effect":true' in main
+assert 'config.get_value("camera", "speed_effect", true)' in main
+assert 'config.set_value("camera", "speed_effect", touch_settings.get("camera_speed_effect", true))' in main
+assert 'camera_effect_toggle.text = "تأثير السرعة في الكاميرا"' in main
+assert 'camera_effect_toggle.button_pressed = bool(touch_settings.get("camera_speed_effect", true))' in main
+assert 'touch_settings.camera_speed_effect = camera_effect_toggle.button_pressed' in main
+camera_block = main.split('func _update_camera_presentation(delta: float) -> void:', 1)[1].split('\nfunc ', 1)[0]
+assert 'if bool(touch_settings.get("camera_speed_effect", true)) and in_vehicle' in camera_block
+reset_dict = main.split('reset_button.pressed.connect(func():',1)[1].split('for key in touch_buttons:',1)[0]
+assert '"camera_speed_effect":true' in reset_dict
+print("PASS: speed-related camera motion can be disabled and the preference is saved/restored locally.")
