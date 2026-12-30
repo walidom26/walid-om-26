@@ -252,6 +252,7 @@ def test_faction_task_evidence_selects_live_nearby_players_without_manual_accoun
     assert 'pending_faction_task_evidence' in MAIN
     assert '_show_nearby_faction_task_evidence_picker(payload)' in MAIN
     assert 'func _execute_faction_task_evidence(' in MAIN
+    assert '_select_nearby_faction_task_evidence.bind(target_id, display_name, window)' in MAIN
     form = MAIN.split("func _show_task_evidence_action_form(", 1)[1].split("func _show_task_report_form(", 1)[0]
     assert "ApiClient.fetch_nearby_players(12.0)" in form
     assert "رقم حساب اللاعب القريب" not in form
