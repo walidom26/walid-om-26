@@ -163,7 +163,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       "police": ((-2800.0, 2800.0), 80.0),
       "army": ((-2800.0, -2800.0), 180.0),
       "republican_guard": ((2750.0, -4075.0), 150.0),
-      "ems": ((0.0, -1362.0), 95.0),
+      "ems": ((90.0, -1362.0), 190.0),
     }
 
     def actor_near_faction_hq(account, faction_id):
