@@ -112,10 +112,21 @@ def install(app, ns):
         ended_at: Mapped[int | None] = mapped_column(Integer, nullable=True)
         duration_seconds: Mapped[int] = mapped_column(Integer, default=0)
 
-    class V23FactionStock(Base):
+    # Preserve the legacy pool for one-time migration; live reads/writes use per-server stock.
+    class V23FactionStockLegacy(Base):
         __tablename__ = "v23_faction_stock"
         __table_args__ = (UniqueConstraint("faction_id", "item_id", name="uq_v23_faction_stock"),)
         id: Mapped[int] = mapped_column(Integer, primary_key=True)
+        faction_id: Mapped[str] = mapped_column(String(32), index=True)
+        item_id: Mapped[str] = mapped_column(String(48))
+        quantity: Mapped[int] = mapped_column(Integer, default=0)
+        updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+    class V23FactionStock(Base):
+        __tablename__ = "v23_faction_stock_by_server"
+        __table_args__ = (UniqueConstraint("server_id", "faction_id", "item_id", name="uq_v23_faction_stock_server_item"),)
+        id: Mapped[int] = mapped_column(Integer, primary_key=True)
+        server_id: Mapped[str] = mapped_column(String(40), default="main", index=True)
         faction_id: Mapped[str] = mapped_column(String(32), index=True)
         item_id: Mapped[str] = mapped_column(String(48))
         quantity: Mapped[int] = mapped_column(Integer, default=0)
@@ -149,10 +160,19 @@ def install(app, ns):
         source: Mapped[str] = mapped_column(String(64))
         created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
-    class V23PoliceEquipmentStock(Base):
+    class V23PoliceEquipmentStockLegacy(Base):
         __tablename__ = "v23_police_equipment_stock"
         id: Mapped[int] = mapped_column(Integer, primary_key=True)
         item_id: Mapped[str] = mapped_column(String(48), unique=True, index=True)
+        quantity: Mapped[int] = mapped_column(Integer, default=0)
+        updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+    class V23PoliceEquipmentStock(Base):
+        __tablename__ = "v23_police_equipment_stock_by_server"
+        __table_args__ = (UniqueConstraint("server_id", "item_id", name="uq_v23_police_stock_server_item"),)
+        id: Mapped[int] = mapped_column(Integer, primary_key=True)
+        server_id: Mapped[str] = mapped_column(String(40), default="main", index=True)
+        item_id: Mapped[str] = mapped_column(String(48), index=True)
         quantity: Mapped[int] = mapped_column(Integer, default=0)
         updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
@@ -198,7 +218,7 @@ def install(app, ns):
         closed_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
         closed_at: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
-    ns.update({"V23FactionRecord": V23FactionRecord, "V23ArmyOperation": V23ArmyOperation, "V23ArmyOperationMember": V23ArmyOperationMember, "V23FactionTraining": V23FactionTraining, "V23FactionAttendance": V23FactionAttendance, "V23FactionStock": V23FactionStock, "V23ArmyEquipmentLease": V23ArmyEquipmentLease, "V23PolicePointBalance": V23PolicePointBalance, "V23PolicePointLedger": V23PolicePointLedger, "V23PoliceEquipmentStock": V23PoliceEquipmentStock, "V23PoliceEquipmentLease": V23PoliceEquipmentLease, "V23PoliceEquipmentPurchase": V23PoliceEquipmentPurchase, "V23PoliceCustody": V23PoliceCustody, "V23PoliceWarrant": V23PoliceWarrant})
+    ns.update({"V23FactionRecord": V23FactionRecord, "V23ArmyOperation": V23ArmyOperation, "V23ArmyOperationMember": V23ArmyOperationMember, "V23FactionTraining": V23FactionTraining, "V23FactionAttendance": V23FactionAttendance, "V23FactionStock": V23FactionStock, "V23FactionStockLegacy": V23FactionStockLegacy, "V23ArmyEquipmentLease": V23ArmyEquipmentLease, "V23PolicePointBalance": V23PolicePointBalance, "V23PolicePointLedger": V23PolicePointLedger, "V23PoliceEquipmentStock": V23PoliceEquipmentStock, "V23PoliceEquipmentStockLegacy": V23PoliceEquipmentStockLegacy, "V23PoliceEquipmentLease": V23PoliceEquipmentLease, "V23PoliceEquipmentPurchase": V23PoliceEquipmentPurchase, "V23PoliceCustody": V23PoliceCustody, "V23PoliceWarrant": V23PoliceWarrant})
 
     # Course answer keys remain only on the server; clients receive prompts and option lists.
     courses = {
@@ -510,11 +530,44 @@ def install(app, ns):
             raise HTTPException(403, "اجتياز الدورة " + item["course"] + " مطلوب")
         return item
 
-    def police_stock_row(db, item_id):
-        stock = db.scalar(select(V23PoliceEquipmentStock).where(V23PoliceEquipmentStock.item_id == item_id).with_for_update())
+    def faction_stock_row(db, server_id, faction_id, item_id, default_quantity=0):
+        stock = db.scalar(select(V23FactionStock).where(
+            V23FactionStock.server_id == server_id,
+            V23FactionStock.faction_id == faction_id,
+            V23FactionStock.item_id == item_id,
+        ).with_for_update())
         if stock is None:
-            stock = V23PoliceEquipmentStock(item_id=item_id, quantity=police_equipment[item_id]["stock"])
-            db.add(stock); db.flush()
+            quantity = max(0, int(default_quantity))
+            if server_id == "main":
+                legacy_quantity = db.scalar(select(V23FactionStockLegacy.quantity).where(
+                    V23FactionStockLegacy.faction_id == faction_id,
+                    V23FactionStockLegacy.item_id == item_id,
+                ))
+                if legacy_quantity is not None:
+                    quantity = max(0, int(legacy_quantity))
+            stock = V23FactionStock(server_id=server_id, faction_id=faction_id,
+                                    item_id=item_id, quantity=quantity)
+            db.add(stock)
+            db.flush()
+        return stock
+
+
+    def police_stock_row(db, server_id, item_id):
+        stock = db.scalar(select(V23PoliceEquipmentStock).where(
+            V23PoliceEquipmentStock.server_id == server_id,
+            V23PoliceEquipmentStock.item_id == item_id,
+        ).with_for_update())
+        if stock is None:
+            quantity = max(0, int(police_equipment[item_id]["stock"]))
+            if server_id == "main":
+                legacy_quantity = db.scalar(select(V23PoliceEquipmentStockLegacy.quantity).where(
+                    V23PoliceEquipmentStockLegacy.item_id == item_id,
+                ))
+                if legacy_quantity is not None:
+                    quantity = max(0, int(legacy_quantity))
+            stock = V23PoliceEquipmentStock(server_id=server_id, item_id=item_id, quantity=quantity)
+            db.add(stock)
+            db.flush()
         return stock
 
     @app.get("/v23/police/points")
@@ -530,7 +583,7 @@ def install(app, ns):
         balance = police_points_row(db, account.id)
         stock_values = {}
         for item_id in police_equipment:
-            stock_values[item_id] = police_stock_row(db, item_id).quantity
+            stock_values[item_id] = police_stock_row(db, account.server_id, item_id).quantity
         owned = {row.item_id for row in db.scalars(select(V23PoliceEquipmentPurchase).where(V23PoliceEquipmentPurchase.account_id == account.id)).all()}
         issued = {row.item_id: row.quantity for row in db.scalars(select(V23PoliceEquipmentLease).where(V23PoliceEquipmentLease.account_id == account.id, V23PoliceEquipmentLease.active == True)).all()}
         unit = db.get(FactionMemberUnit, account.id)
@@ -566,7 +619,7 @@ def install(app, ns):
     def v23_police_equipment_issue(data: V23EquipmentRequest, account=Depends(current_account), db=Depends(db_dep)):
         member = require_v23_capability(account, db, "police.armory.withdraw", "police")
         check_police_equipment_eligibility(db, account, member, data.item_id)
-        stock = police_stock_row(db, data.item_id)
+        stock = police_stock_row(db, account.server_id, data.item_id)
         if stock.quantity < data.quantity:
             raise HTTPException(409, "المخزون لا يحتوي على الكمية المطلوبة")
         lease = db.scalar(select(V23PoliceEquipmentLease).where(V23PoliceEquipmentLease.account_id == account.id, V23PoliceEquipmentLease.item_id == data.item_id).with_for_update())
@@ -591,7 +644,7 @@ def install(app, ns):
         lease = db.scalar(select(V23PoliceEquipmentLease).where(V23PoliceEquipmentLease.account_id == account.id, V23PoliceEquipmentLease.item_id == data.item_id, V23PoliceEquipmentLease.active == True).with_for_update())
         if not lease:
             raise HTTPException(404, "لا توجد عهدة نشطة لهذا العنصر")
-        stock = police_stock_row(db, data.item_id)
+        stock = police_stock_row(db, account.server_id, data.item_id)
         stock.quantity += lease.quantity; stock.updated_at = datetime.now(timezone.utc)
         lease.active = False; lease.returned_at = int(time.time())
         record_action(db, member, account, "police.equipment.return", None, f"item={data.item_id};quantity={lease.quantity}", "returned")
@@ -608,7 +661,7 @@ def install(app, ns):
         leases = db.scalars(select(V23PoliceEquipmentLease).where(V23PoliceEquipmentLease.account_id == account_id, V23PoliceEquipmentLease.active == True).with_for_update()).all()
         returned = 0
         for lease in leases:
-            stock = police_stock_row(db, lease.item_id)
+            stock = police_stock_row(db, actor.server_id, lease.item_id)
             stock.quantity += lease.quantity; stock.updated_at = datetime.now(timezone.utc)
             lease.active = False; lease.returned_at = int(time.time())
             record_action(db, member, actor, "police.equipment.auto_return", None, f"item={lease.item_id};quantity={lease.quantity};reason=duty_end", "returned")
@@ -631,14 +684,7 @@ def install(app, ns):
         returned_quantity = 0
         now = int(time.time())
         for lease in leases:
-            stock = db.scalar(select(V23FactionStock).where(
-                V23FactionStock.faction_id == "army",
-                V23FactionStock.item_id == lease.item_id,
-            ).with_for_update())
-            if stock is None:
-                stock = V23FactionStock(faction_id="army", item_id=lease.item_id, quantity=0)
-                db.add(stock)
-                db.flush()
+            stock = faction_stock_row(db, actor.server_id, "army", lease.item_id, 0)
             stock.quantity += lease.quantity
             stock.updated_at = datetime.now(timezone.utc)
             lease.quantity = 0
@@ -1060,21 +1106,19 @@ def install(app, ns):
         require_v23_capability(account, db, "army.armory.read", "army", require_duty=False)
         defaults = {"medical_kit": 40, "radio": 20, "protective_gear": 30, "training_kit": 25, "supply_crate": 50}
         for item_id, quantity in defaults.items():
-            row = db.scalar(select(V23FactionStock).where(V23FactionStock.faction_id == "army", V23FactionStock.item_id == item_id))
-            if row is None:
-                db.add(V23FactionStock(faction_id="army", item_id=item_id, quantity=quantity))
+            faction_stock_row(db, account.server_id, "army", item_id, quantity)
         db.commit()
-        rows = db.scalars(select(V23FactionStock).where(V23FactionStock.faction_id == "army").order_by(V23FactionStock.item_id)).all()
+        rows = db.scalars(select(V23FactionStock).where(
+            V23FactionStock.server_id == account.server_id,
+            V23FactionStock.faction_id == "army",
+        ).order_by(V23FactionStock.item_id)).all()
         return {"faction_id": "army", "items": [{"item_id": r.item_id, "quantity": r.quantity} for r in rows], "catalog": ["medical_kit", "radio", "protective_gear", "training_kit", "supply_crate"]}
 
     @app.post("/v23/army/armory")
     def v23_armory_change(data: V23ArmoryChange, account=Depends(current_account), db=Depends(db_dep)):
         cap = "army.armory.withdraw" if data.action == "issue" else "army.armory.read"
         member = require_v23_capability(account, db, cap, "army")
-        row = db.scalar(select(V23FactionStock).where(
-            V23FactionStock.faction_id == "army",
-            V23FactionStock.item_id == data.item_id,
-        ).with_for_update())
+        row = faction_stock_row(db, account.server_id, "army", data.item_id, 0)
         lease = db.scalar(select(V23ArmyEquipmentLease).where(
             V23ArmyEquipmentLease.account_id == account.id,
             V23ArmyEquipmentLease.item_id == data.item_id,
