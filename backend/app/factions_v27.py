@@ -168,7 +168,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
     faction_interior_ids = {
       "police": {"police_hq"},
       "army": {"army_hq"},
-      "republican_guard": {"republican_guard_hq", "republican_guard_palace"},
+      "republican_guard": {"republican_guard_hq"},
       "ems": {"ems_hospital"},
     }
 
