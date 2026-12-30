@@ -343,3 +343,32 @@ def test_v23_cross_server_isolation_has_runtime_regression_coverage():
         '"/v23/factions/attendance"',
     ):
         assert marker in integration
+
+
+def test_v40_command_appointments_and_records_cannot_cross_servers():
+    v40 = (ROOT / "backend/app/faction_command_v40.py").read_text(encoding="utf-8")
+    appointment = v40.split('@app.post("/v40/factions/members/appoint")', 1)[1].split('@app.post("/v40/factions/uniform/refresh")', 1)[0]
+    records = v40.split('@app.get("/v40/factions/records")', 1)[1].split("Base.metadata.create_all", 1)[0]
+    assert 'Account = ns["Account"]' in v40
+    assert "target_account.server_id != account.server_id" in appointment
+    assert ".join(Account, Account.id == V23FactionRecord.actor_account_id)" in records
+    assert "Account.server_id == account.server_id" in records
+
+
+def test_v65_recruitment_board_and_interview_lifecycle_are_server_bound():
+    v65 = (ROOT / "backend/app/faction_recruitment_v65.py").read_text(encoding="utf-8")
+    same_server = v65.split("def _require_same_server_account(", 1)[1].split("def _require_same_server_room(", 1)[0]
+    same_room = v65.split("def _require_same_server_room(", 1)[1].split("def _world_position(", 1)[0]
+    board = v65.split('@app.get("/factions/recruitment/board")', 1)[1].split('@app.post("/factions/recruitment/interview/start")', 1)[0]
+    interview = v65.split('@app.post("/factions/recruitment/interview/start")', 1)[1].split('@app.post("/factions/recruitment/training/complete")', 1)[0]
+    invite = v65.split('@app.post("/factions/recruitment/invite/respond")', 1)[1].split('@app.post("/factions/recruitment/interview/result")', 1)[0]
+    result = v65.split('@app.post("/factions/recruitment/interview/result")', 1)[1]
+    assert "actor_account.server_id != target_account.server_id" in same_server
+    assert "actor_session[0] != target_session[0]" in same_room
+    assert ".join(Account, Account.id == FactionRecruitment.account_id)" in board
+    assert "Account.server_id == account.server_id" in board
+    assert interview.count("Account.server_id == account.server_id") >= 3
+    assert "_require_same_server_room(account.id, row.account_id, db)" in interview
+    assert "_require_same_server_account(invite.issued_by, account.id, db)" in invite
+    assert "row.account_id != account.id or row.faction_id != invite.faction_id" in invite
+    assert "_require_same_server_room(account.id, row.account_id, db)" in result
