@@ -248,6 +248,22 @@ def test_custody_cannot_be_bypassed_by_using_the_shared_building_exit():
         _cleanup_session(account_id, room, ws)
 
 
+def test_ems_elevator_contract_matches_the_real_three_level_hospital_layout():
+    root = Path(__file__).resolve().parents[2]
+    interior_source = (root / "backend" / "app" / "v290_faction_interiors.py").read_text(encoding="utf-8")
+    faction_source = (root / "backend" / "app" / "factions_v27.py").read_text(encoding="utf-8")
+    client_source = (root / "scripts" / "main.gd").read_text(encoding="utf-8")
+    assert '"room_ids": ["medical_supply_store", "reception", "patient_ward"]' in interior_source
+    assert 'var room_ids := ["medical_supply_store", "reception", "patient_ward"]' in client_source
+    for room_id in ("medical_supply_store", "reception", "patient_ward"):
+        assert f'"id":"{room_id}"' in faction_source
+    assert '"id":"medical_supply_store","name":"مخزن المستلزمات الطبية","floor":0' in faction_source
+    assert '"id":"reception","name":"الاستقبال والفرز","floor":1' in faction_source
+    assert '"id":"triage","name":"فرز الحالات","floor":1' in faction_source
+    assert '"id":"patient_ward","name":"جناح المرضى","floor":2' in faction_source
+    assert '"position": lambda floor: (0.0, [-604.7, -599.7, -595.1][floor], 8.0)' in interior_source
+
+
 def test_interior_presence_never_leaks_into_exterior_nearby_visibility_or_chat():
     source = (Path(__file__).resolve().parents[1] / "app" / "main.py").read_text(encoding="utf-8")
     broadcast = source[source.index("async def broadcast_pose"):source.index("async def broadcast_leave")]
@@ -258,6 +274,10 @@ def test_interior_presence_never_leaks_into_exterior_nearby_visibility_or_chat()
     assert 'entry.get("interior_return_pose") if entry.get("interior_id") else entry.get("state")' in source
     assert 'if not current.get("interior_id") and now-live_world.last_persist_at' in source
     assert 'if str(other.get("interior_id") or "") != str(current.get("interior_id") or ""): continue' in source
+    voice_source = (Path(__file__).resolve().parents[2] / "scripts" / "systems" / "voice_interview_system.gd").read_text(encoding="utf-8")
+    assert 'distance >= 35.0' in voice_source
+    assert 'position_age_ms > 1500' in voice_source
+    assert 'position_packet' in voice_source
 
 
 print("PASS V290: server-authorized HQ entry, server-synchronized elevator, exact room/building validation, safe exterior return, and separate interior/exterior multiplayer visibility.")
