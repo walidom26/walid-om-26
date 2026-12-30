@@ -2429,7 +2429,7 @@ async def world_socket(websocket: WebSocket, room: str):
                                     "gang_id":gang_alert["gang_id"], "event_id":gang_alert["event_id"],
                                     "actor_account_id":account_id, "actor_name":alert["actor_name"],
                                     "subject":"main_entrance"})
-                if now-live_world.last_persist_at.get(account_id,0.0)>=5.0:
+                if not current.get("interior_id") and now-live_world.last_persist_at.get(account_id,0.0)>=5.0:
                     live_world._queue_persist(account_id,state,current.get("session_epoch")); live_world.last_persist_at[account_id]=now
                 continue
             if kind=="chat":
@@ -2476,6 +2476,8 @@ async def world_socket(websocket: WebSocket, room: str):
                 elif channel in {"nearby","general"}:
                     origin=current.get("state")
                     def near(_aid,entry):
+                        if str(entry.get("interior_id") or "") != str(current.get("interior_id") or ""):
+                            return False
                         other=entry.get("state")
                         return bool(origin and other and (origin["x"]-other["x"])**2 + (origin["z"]-other["z"])**2 <= 100.0 and abs(origin["y"]-other["y"]) <= 4.0)
                     await live_world.broadcast(safe_room,account_id,event,predicate=near)
