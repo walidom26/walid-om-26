@@ -158,7 +158,7 @@ var activity_board_status_label: Label
 var activity_board_list: VBoxContainer
 var touch_buttons: Dictionary = {}
 var social_action_menu: PopupMenu
-var touch_settings: Dictionary = {"scale":1.0,"alpha":0.82,"positions":{},"shadows":true,"weather_effects":true,"low_end_mode":false,"graphics_profile":"balanced"}
+var touch_settings: Dictionary = {"scale":1.0,"alpha":0.82,"positions":{},"shadows":true,"weather_effects":true,"low_end_mode":false,"graphics_profile":"balanced","camera_speed_effect":true,"camera_speed_effect":true}
 var _pbr_texture_cache: Dictionary = {}
 var police_hq_points: Array[Dictionary] = []
 var police_hq_offset := Vector3.ZERO
@@ -3590,6 +3590,7 @@ func _load_touch_settings() -> void:
         return
     touch_settings.scale = clampf(float(config.get_value("controls", "scale", 1.0)), 0.7, 1.5)
     touch_settings.alpha = clampf(float(config.get_value("controls", "alpha", 0.82)), 0.25, 1.0)
+    touch_settings.camera_speed_effect = bool(config.get_value("camera", "speed_effect", true))
     touch_settings.shadows = bool(config.get_value("graphics", "shadows", true))
     touch_settings.weather_effects = bool(config.get_value("graphics", "weather_effects", true))
     touch_settings.low_end_mode = bool(config.get_value("graphics", "low_end_mode", false))
@@ -3659,6 +3660,11 @@ func _show_touch_settings() -> void:
     low_end_toggle.text = "وضع الجهاز الضعيف"
     low_end_toggle.button_pressed = bool(touch_settings.low_end_mode)
     content.add_child(low_end_toggle)
+
+    var camera_effect_toggle := CheckButton.new()
+    camera_effect_toggle.text = "تأثير السرعة في الكاميرا"
+    camera_effect_toggle.button_pressed = bool(touch_settings.get("camera_speed_effect", true))
+    content.add_child(camera_effect_toggle)
 
     var profile_guard := {"applying": false}
     var apply_profile_to_controls := func(index: int) -> void:
@@ -3754,6 +3760,7 @@ func _show_touch_settings() -> void:
         touch_settings.shadows = shadows_toggle.button_pressed
         touch_settings.weather_effects = weather_toggle.button_pressed
         touch_settings.low_end_mode = low_end_toggle.button_pressed
+        touch_settings.camera_speed_effect = camera_effect_toggle.button_pressed
         _apply_graphics_runtime()
         V26WorldService.set_preferences(true, false, weather_toggle.button_pressed, false, low_end_toggle.button_pressed)
         for button_key in touch_buttons:
@@ -3809,6 +3816,7 @@ func _save_touch_settings() -> void:
     config.set_value("graphics", "weather_effects", touch_settings.weather_effects)
     config.set_value("graphics", "low_end_mode", touch_settings.low_end_mode)
     config.set_value("graphics", "profile", touch_settings.get("graphics_profile", "balanced"))
+    config.set_value("camera", "speed_effect", touch_settings.get("camera_speed_effect", true))
     for key in touch_settings.positions:
         var p: Vector2 = touch_settings.positions[key]
         config.set_value("positions", key, [p.x, p.y])
@@ -6293,7 +6301,7 @@ func _update_camera_presentation(delta: float) -> void:
     if not is_instance_valid(camera):
         return
     var target_fov := CAMERA_DRIVE_FOV_BASE
-    if in_vehicle and is_instance_valid(vehicle) and vehicle.has_method("speed_kmh"):
+    if bool(touch_settings.get("camera_speed_effect", true)) and in_vehicle and is_instance_valid(vehicle) and vehicle.has_method("speed_kmh"):
         var speed_kmh := clampf(float(vehicle.call("speed_kmh")), 0.0, CAMERA_DRIVE_FOV_SPEED_KMH)
         var speed_ratio := speed_kmh / CAMERA_DRIVE_FOV_SPEED_KMH
         target_fov += CAMERA_DRIVE_FOV_BONUS * speed_ratio
