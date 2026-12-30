@@ -312,6 +312,18 @@ def install(app, ns):
             raise HTTPException(403, "اللاعب خارج نطاق الإسعاف القريب")
         return distance
 
+    def require_same_server_target(actor_id, target_id, db=None):
+        if db is None:
+            raise HTTPException(500, "تعذر التحقق من خادم اللاعبين")
+        actor_account = db.get(Account, actor_id)
+        target_account = db.get(Account, target_id)
+        if not actor_account or not target_account:
+            raise HTTPException(404, "اللاعب غير موجود على هذا الخادم")
+        if actor_account.server_id != target_account.server_id:
+            raise HTTPException(404, "اللاعب غير موجود على هذا الخادم")
+        return target_account
+
+
     def record_action(db, member, actor, key, target_id=None, details="", status="open"):
         faction_id = member.faction_id if member else ("police" if key.startswith(("police.", "swat.")) else "")
         row = V23FactionRecord(faction_id=faction_id, actor_account_id=actor.id, target_account_id=target_id, action_key=key, details=details[:4000], status=status)
@@ -457,8 +469,8 @@ def install(app, ns):
         member = require_v23_capability(account, db, rule[0], "police", unit_id=rule[1])
         if data.target_account_id == account.id:
             raise HTTPException(400, "لا يمكن استهداف الحساب نفسه")
-        if data.target_account_id and not db.get(Account, data.target_account_id):
-            raise HTTPException(404, "اللاعب المستهدف غير موجود")
+        if data.target_account_id:
+            require_same_server_target(account.id, data.target_account_id, db=db)
         if data.action in ("traffic_control","case_followup"):
             if not data.target_account_id:
                 raise HTTPException(400, "هذا الإجراء يتطلب لاعباً مستهدفاً قريباً")
@@ -642,9 +654,7 @@ def install(app, ns):
     @app.post("/v23/police/warrants")
     def v23_police_warrant(data: V23WarrantRequest, account=Depends(current_account), db=Depends(db_dep)):
         member = require_v23_capability(account, db, "police.investigate", "police", unit_id="investigations")
-        target = db.get(Account, data.target_account_id)
-        if not target:
-            raise HTTPException(404, "الحساب المستهدف غير موجود")
+        target = require_same_server_target(account.id, data.target_account_id, db=db)
         if target.id == account.id:
             raise HTTPException(400, "لا يمكن إصدار أمر بحق حسابك")
         warrant = db.get(V23PoliceWarrant, target.id)
@@ -675,7 +685,13 @@ def install(app, ns):
     @app.get("/v23/police/warrants")
     def v23_police_warrants(account=Depends(current_account), db=Depends(db_dep)):
         require_v23_capability(account, db, "police.search", "police")
-        rows = db.scalars(select(V23PoliceWarrant).where(V23PoliceWarrant.active == True).order_by(V23PoliceWarrant.created_at.desc()).limit(100)).all()
+        rows = db.scalars(
+            select(V23PoliceWarrant)
+            .join(Account, Account.id == V23PoliceWarrant.target_account_id)
+            .where(V23PoliceWarrant.active == True, Account.server_id == account.server_id)
+            .order_by(V23PoliceWarrant.created_at.desc())
+            .limit(100)
+        ).all()
         return [{"target_account_id": row.target_account_id, "reason": row.reason, "severity": row.severity, "issued_by": row.issued_by, "created_at": row.created_at} for row in rows]
 
     @app.get("/v23/police/custody/me")
@@ -699,7 +715,17 @@ def install(app, ns):
     def v23_police_custody_roster(account=Depends(current_account), db=Depends(db_dep)):
         require_v23_capability(account, db, "police.detain", "police")
         now = int(time.time())
-        rows = db.scalars(select(V23PoliceCustody).where(V23PoliceCustody.status == "active", V23PoliceCustody.expires_at > now).order_by(V23PoliceCustody.expires_at).limit(100)).all()
+        rows = db.scalars(
+            select(V23PoliceCustody)
+            .join(Account, Account.id == V23PoliceCustody.target_account_id)
+            .where(
+                V23PoliceCustody.status == "active",
+                V23PoliceCustody.expires_at > now,
+                Account.server_id == account.server_id,
+            )
+            .order_by(V23PoliceCustody.expires_at)
+            .limit(100)
+        ).all()
         return [{"target_account_id": row.target_account_id, "reason": row.reason, "started_at": row.started_at, "expires_at": row.expires_at, "seconds_remaining": row.expires_at - now, "booked_by": row.booked_by} for row in rows]
 
     @app.post("/v23/police/custody")
@@ -758,6 +784,7 @@ def install(app, ns):
     @app.post("/v23/police/custody/{target_account_id}/release")
     def v23_police_custody_release(target_account_id: int, account=Depends(current_account), db=Depends(db_dep)):
         member = require_v23_capability(account, db, "police.detain", "police")
+        require_same_server_target(account.id, target_account_id, db=db)
         row = db.get(V23PoliceCustody, target_account_id)
         profile = db.scalar(select(Profile).where(Profile.account_id == target_account_id).with_for_update())
         if not profile:
@@ -779,11 +806,16 @@ def install(app, ns):
         member = membership_for(account, db)
         if not member and account.role not in ("owner", "administrator", "senior_admin"):
             raise HTTPException(403, "لا توجد عضوية فصيل")
-        query = select(V23FactionRecord).order_by(V23FactionRecord.id.desc()).limit(max(1, min(limit, 100)))
+        query = (
+            select(V23FactionRecord)
+            .join(Account, Account.id == V23FactionRecord.actor_account_id)
+            .where(Account.server_id == account.server_id)
+        )
         if member and member.rank < 10 and account.role not in ("owner", "administrator", "senior_admin"):
-            query = select(V23FactionRecord).where(V23FactionRecord.actor_account_id == account.id).order_by(V23FactionRecord.id.desc()).limit(max(1, min(limit, 100)))
+            query = query.where(V23FactionRecord.actor_account_id == account.id)
         elif member:
-            query = select(V23FactionRecord).where(V23FactionRecord.faction_id == member.faction_id).order_by(V23FactionRecord.id.desc()).limit(max(1, min(limit, 100)))
+            query = query.where(V23FactionRecord.faction_id == member.faction_id)
+        query = query.order_by(V23FactionRecord.id.desc()).limit(max(1, min(limit, 100)))
         rows = db.scalars(query).all()
         return [{"id": r.id, "faction_id": r.faction_id, "actor_account_id": r.actor_account_id, "target_account_id": r.target_account_id, "action": r.action_key, "details": r.details, "status": r.status, "created_at": r.created_at.isoformat()} for r in rows]
 
@@ -1125,8 +1157,8 @@ def install(app, ns):
         allowed_floor = 0 if data.floor == 0 else (1 if data.floor == 1 else 10)
         if member.rank < allowed_floor or guard_rooms.get(data.room_id) != data.floor:
             raise HTTPException(403, "لا تملك صلاحية إصدار تصريح لهذا الطابق أو الغرفة")
-        if data.visitor_account_id and not db.get(Account, data.visitor_account_id):
-            raise HTTPException(404, "حساب الزائر غير موجود")
+        if data.visitor_account_id:
+            require_same_server_target(account.id, data.visitor_account_id, db=db)
         row = record_action(db, member, account, "guard.entry_permit", data.visitor_account_id, f"floor={data.floor};room={data.room_id};reason={data.reason.strip()}", "issued")
         db.commit(); db.refresh(row)
         return {"success": True, "permit_record_id": row.id, "floor": data.floor, "room_id": data.room_id, "visitor_account_id": data.visitor_account_id}
@@ -1201,8 +1233,7 @@ def install(app, ns):
     @app.post("/v23/ems/transport")
     def v23_ems_transport(data: V23MedicalAction, account=Depends(current_account), db=Depends(db_dep)):
         member = require_v23_capability(account, db, "ems.transport", "ems")
-        if not db.get(Account, data.target_account_id):
-            raise HTTPException(404, "المريض غير موجود")
+        require_same_server_target(account.id, data.target_account_id, db=db)
         row = record_action(db, member, account, "ems.transport", data.target_account_id, data.details.strip() or "destination=hospital")
         db.commit(); db.refresh(row)
         return {"success": True, "transport_record_id": row.id, "patient_id": data.target_account_id, "destination": "hospital"}
@@ -1212,9 +1243,17 @@ def install(app, ns):
         member = membership_for(account, db)
         if not member:
             raise HTTPException(403, "لا توجد عضوية فصيل")
-        query = select(V23FactionAttendance).where(V23FactionAttendance.account_id == account.id).order_by(V23FactionAttendance.id.desc()).limit(max(1, min(limit, 100)))
+        query = (
+            select(V23FactionAttendance)
+            .join(Account, Account.id == V23FactionAttendance.account_id)
+            .where(
+                Account.server_id == account.server_id,
+                V23FactionAttendance.account_id == account.id,
+            )
+        )
         if member.rank >= 10:
-            query = select(V23FactionAttendance).where(V23FactionAttendance.faction_id == member.faction_id).order_by(V23FactionAttendance.id.desc()).limit(max(1, min(limit, 100)))
+            query = query.where(V23FactionAttendance.faction_id == member.faction_id)
+        query = query.order_by(V23FactionAttendance.id.desc()).limit(max(1, min(limit, 100)))
         rows = db.scalars(query).all()
         return [{"account_id": r.account_id, "faction_id": r.faction_id, "started_at": r.started_at, "ended_at": r.ended_at, "duration_seconds": r.duration_seconds} for r in rows]
 
