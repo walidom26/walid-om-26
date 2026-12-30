@@ -2986,6 +2986,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             ApiClient.fetch_v23_armory()
         "v23_faction_records": _show_army_records(payload)
         "v41_faction_service_points_ledger": _show_army_service_points(payload)
+        "v41_faction_members": _show_faction_roster(payload)
         "v41_faction_progression": _show_faction_progression(payload)
         "v23_police_equipment_catalog": _show_police_equipment(payload)
         "v23_police_equipment_purchase":
@@ -5628,6 +5629,17 @@ func _show_police_task_board(payload: Dictionary) -> void:
     )
     overview_actions.add_child(ledger_button)
 
+    var roster_button := Button.new()
+    roster_button.text = "أعضاء الفصيل"
+    roster_button.custom_minimum_size.y = 42
+    roster_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    roster_button.pressed.connect(func():
+        var roster_error: Error = ApiClient.fetch_v41_faction_members("", "all", "rank_desc", 1, 25)
+        if roster_error != OK:
+            _set_status("تعذر تحميل أعضاء الفصيل: " + str(roster_error))
+    )
+    overview_actions.add_child(roster_button)
+
     var refresh := Button.new()
     refresh.text = "تحديث المهام والدوام"
     refresh.custom_minimum_size.y = 42
@@ -7343,6 +7355,81 @@ func _show_faction_progression(payload: Dictionary) -> void:
         requirement.add_theme_color_override("font_color", Color("#AAB3C2"))
         row.add_child(requirement)
         body.add_child(rank_row)
+
+    var close := Button.new()
+    close.text = "إغلاق"
+    close.custom_minimum_size.y = 44
+    close.pressed.connect(func(): ui.window.queue_free())
+    column.add_child(close)
+    ui.window.popup_centered()
+
+
+func _show_faction_roster(payload: Dictionary) -> void:
+    var faction_id := str(payload.get("faction_id", ""))
+    var faction_names := {"police":"الشرطة", "army":"الجيش", "republican_guard":"الحرس الجمهوري", "ems":"الإسعاف"}
+    var faction_colors := {"police":Color("#4C9BE8"), "army":Color("#68B879"), "republican_guard":Color("#D4AF37"), "ems":Color("#E36B70")}
+    var faction_name := str(payload.get("faction_name", faction_names.get(faction_id, "الفصيل")))
+    var accent: Color = faction_colors.get(faction_id, Color("#D4AF37"))
+    var ui := _army_window("أعضاء " + faction_name, Vector2i(560, 620))
+    var column: VBoxContainer = ui.column
+    column.add_theme_constant_override("separation", 8)
+
+    var heading := Label.new()
+    heading.text = faction_name + "  •  قائمة الأعضاء"
+    heading.add_theme_font_size_override("font_size", 20)
+    heading.add_theme_color_override("font_color", accent)
+    column.add_child(heading)
+
+    var summary := Label.new()
+    summary.text = "الأعضاء: %d   •   متصلون: %d   •   غير متصلين: %d" % [
+        int(payload.get("total", 0)), int(payload.get("online", 0)), int(payload.get("offline", 0))
+    ]
+    summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    column.add_child(summary)
+
+    var scroll := ScrollContainer.new()
+    scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    column.add_child(scroll)
+    var list := VBoxContainer.new()
+    list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    list.add_theme_constant_override("separation", 6)
+    scroll.add_child(list)
+
+    var members: Array = payload.get("members", []) if payload.get("members", []) is Array else []
+    if members.is_empty():
+        var empty := Label.new()
+        empty.text = "لا يوجد أعضاء في هذه الصفحة."
+        list.add_child(empty)
+    for member in members:
+        if not member is Dictionary:
+            continue
+        var card := PanelContainer.new()
+        var details := VBoxContainer.new()
+        details.add_theme_constant_override("separation", 4)
+        card.add_child(details)
+        var name := Label.new()
+        name.text = str(member.get("character_name", "لاعب"))
+        name.add_theme_color_override("font_color", accent)
+        name.add_theme_font_size_override("font_size", 17)
+        name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+        details.add_child(name)
+
+        var rank := Label.new()
+        rank.text = str(member.get("rank_name", "رتبة غير محددة")) + "  •  %s" % ("متصل" if bool(member.get("online", false)) else "غير متصل")
+        rank.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+        details.add_child(rank)
+
+        var duty := Label.new()
+        duty.text = "الدوام: %s  •  الإنذارات: %d" % ["نشط" if bool(member.get("on_duty", false)) else "خارج الدوام", int(member.get("reprimands", 0))]
+        duty.add_theme_color_override("font_color", Color("#79C99A") if bool(member.get("on_duty", false)) else Color("#AAB3C2"))
+        details.add_child(duty)
+        list.add_child(card)
+
+    var footer := Label.new()
+    footer.text = "تُعرض عضوية هذا الفصيل فقط داخل سيرفرك الحالي. لا تظهر بيانات أو صلاحيات فصائل أخرى."
+    footer.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    footer.add_theme_color_override("font_color", Color("#AAB3C2"))
+    column.add_child(footer)
 
     var close := Button.new()
     close.text = "إغلاق"
