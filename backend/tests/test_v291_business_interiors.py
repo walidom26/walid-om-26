@@ -393,3 +393,52 @@ def test_custody_applied_inside_store_blocks_exit_and_preserves_the_instance():
                 profile.jail_until = 0
                 db.commit()
         _cleanup_world_session(owner_id, room, ws)
+
+
+def test_reassigned_employee_is_hidden_from_old_shard_and_never_paid_by_old_business():
+    owner, owner_id, owner_server = _register("v291-payroll-owner@test.invalid", "V291PayrollOwner")
+    worker, worker_id, worker_server = _register("v291-payroll-worker@test.invalid", "V291PayrollWorker")
+    business_id = _buy_business(owner, "corner_cafe", "cafe_03")
+    invite = client.post(
+        f"/v53/businesses/{business_id}/employees/invite",
+        headers=owner,
+        json={"employee_account_id": worker_id},
+    )
+    assert invite.status_code == 200, invite.text
+    accepted = client.post(
+        f"/v53/businesses/invitations/{invite.json()['invitation_id']}/accept",
+        headers=worker,
+    )
+    assert accepted.status_code == 200, accepted.text
+
+    with SessionLocal() as db:
+        business = db.get(PlayerBusiness, business_id)
+        worker_account = db.get(Account, worker_id)
+        worker_profile = db.scalar(select(Profile).where(Profile.account_id == worker_id))
+        assert business is not None and worker_account is not None and worker_profile is not None
+        business.balance = 5000
+        worker_cash_before = worker_profile.cash
+        worker_account.server_id = "other" if owner_server != "other" else "main"
+        moved_server = worker_account.server_id
+        db.commit()
+
+    owner_businesses = client.get("/v53/businesses/mine", headers=owner)
+    assert owner_businesses.status_code == 200, owner_businesses.text
+    owned_row = next(row for row in owner_businesses.json()["owned"] if int(row["id"]) == business_id)
+    assert owned_row["employees"] == []
+
+    worker_businesses = client.get("/v53/businesses/mine", headers=worker)
+    assert worker_businesses.status_code == 200, worker_businesses.text
+    assert worker_businesses.json()["employment"] == []
+
+    payroll = client.post(f"/v53/businesses/{business_id}/payroll", headers=owner)
+    assert payroll.status_code == 409, payroll.text
+    assert payroll.json()["detail"] == "No active employees"
+
+    with SessionLocal() as db:
+        business = db.get(PlayerBusiness, business_id)
+        worker_profile = db.scalar(select(Profile).where(Profile.account_id == worker_id))
+        assert business is not None and worker_profile is not None
+        assert business.balance == 5000
+        assert worker_profile.cash == worker_cash_before
+        assert db.get(Account, worker_id).server_id == moved_server
