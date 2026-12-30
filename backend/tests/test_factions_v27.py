@@ -64,9 +64,11 @@ with SessionLocal() as db:
     db.get(FactionMembership,account.id).rank=12
     db.commit()
 assert client.patch('/v27/factions/members/rank',headers=h,json={'account_id':target_account_id,'rank':2}).status_code==410
-assert client.post('/v42/factions/members/promote',headers=h,json={
+promotion_attempt=client.post('/v42/factions/members/promote',headers=h,json={
     'target_account_id':target_account_id,'reason':'Promotion after documented review'
-}).status_code==200
+})
+# V42 correctly requires target-owned XP and distinct approved rank-stage tasks.
+assert promotion_attempt.status_code==409 and promotion_attempt.json()['detail']['code']=='faction_promotion_requirements_not_met',promotion_attempt.text
 # V27 roster and member-management actions are isolated to this game server.
 remote_member_reg=client.post('/auth/register',json={'email':'factionremote@test.invalid','password':'FactionRemotePass!123','display_name':'FactionRemote'})
 assert remote_member_reg.status_code==200,remote_member_reg.text
@@ -85,6 +87,8 @@ assert client.patch('/v27/factions/members/unit',headers=h,json={
 assert client.post('/v27/factions/members/dismiss',headers=h,json={
     'account_id':remote_member.id,'reason':'محاولة فصل عضو من خادم آخر'
 }).status_code==404
+with SessionLocal() as db:
+    assert db.get(FactionMembership,target_account_id).rank==1
 # Regression: a deputy cannot use the legacy endpoint to push rank 10 to 11.
 with SessionLocal() as db:
     db.get(FactionMembership,account.id).rank=13
