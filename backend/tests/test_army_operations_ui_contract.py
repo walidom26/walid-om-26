@@ -147,3 +147,17 @@ def test_duty_end_response_identifies_faction_for_correct_client_state():
     assert '"faction_id":member.faction_id,"on_duty":False' in V27
     assert 'GameCore.profile.faction_on_duty = false' in MAIN
     assert 'if bool(payload.get("vehicle_returned", false))' in MAIN
+
+def test_shared_faction_task_board_uses_clear_mobile_cards_and_real_server_actions():
+    board = MAIN.split("func _show_police_task_board(payload: Dictionary) -> void:", 1)[1].split("func _show_police_fines(payload: Dictionary)", 1)[0]
+    for label in ("مهام الخدمة", "تحديث المهام", "حجز المهمة", "إرسال تقرير الإنجاز", "مكتملة"):
+        assert label in board
+    assert "PanelContainer.new()" in board
+    assert "payload.get(\"tasks\", [])" in board
+    assert "ApiClient.claim_v27_faction_task(" in board
+    assert "_show_task_report_form(" in board
+    assert "_show_task_evidence_action_form(" in board
+    assert "_show_task_review_form(" in board
+    assert "var captured_action_key := action_key" in board
+    assert "sequence_number" not in board
+    assert "مسار الرتبة:" not in board
