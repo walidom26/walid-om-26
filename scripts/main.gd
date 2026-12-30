@@ -7350,7 +7350,7 @@ func _show_faction_progression(payload: Dictionary) -> void:
             rank_label.add_theme_color_override("font_color", Color("#79C99A"))
         row.add_child(rank_label)
         var requirement := Label.new()
-        var required_points := item.get("required_points", null)
+        var required_points: Variant = item.get("required_points", null)
         requirement.text = "XP %s  •  نقاط %s" % [str(item.get("required_xp", "—")), str(required_points) if required_points != null else "غير مضبوط"]
         requirement.add_theme_color_override("font_color", Color("#AAB3C2"))
         row.add_child(requirement)
