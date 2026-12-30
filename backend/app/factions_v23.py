@@ -1126,6 +1126,7 @@ def install(app, ns):
     @app.post("/v23/army/permits")
     def v23_army_permit(data: V23Permit, account=Depends(current_account), db=Depends(db_dep)):
         member = require_v23_capability(account, db, "army.permit.manage", "army")
+        require_same_server_target(account.id, data.account_id, db=db)
         target = db.get(FactionMembership, data.account_id)
         if not target or target.faction_id != "army":
             raise HTTPException(400, "المستفيد يجب أن يكون عضواً في الجيش")
