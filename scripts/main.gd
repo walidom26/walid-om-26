@@ -52,6 +52,10 @@ var _vehicle_collision_mask_before_storage := 1
 var camera_pivot: Node3D
 var camera_spring_arm: SpringArm3D
 var camera: Camera3D
+const CAMERA_DRIVE_FOV_BASE := 72.0
+const CAMERA_DRIVE_FOV_BONUS := 5.0
+const CAMERA_DRIVE_FOV_SPEED_KMH := 180.0
+const CAMERA_FOV_RESPONSE := 5.0
 var status_label: Label
 var game_clock_label: Label
 var _game_clock_refresh_elapsed := 0.0
@@ -6179,6 +6183,7 @@ func _job_waypoint_direction(actor: Node3D, target_position: Vector3, distance: 
 
 
 func _process(delta: float) -> void:
+    _update_camera_presentation(delta)
     _update_job_waypoint_hud()
     _update_gps_waypoint_hud()
     if is_instance_valid(world_map_overlay) and is_instance_valid(player):
@@ -6264,6 +6269,18 @@ func _process(delta: float) -> void:
         hint_label.text = "أنت قرب نقطة الوظيفة: اضغط دخول/خروج لتسليم المهمة"
     else:
         hint_label.text = "قفز: زر قفز/Space | اسحب يمين الشاشة للدوران والقرص للتقريب"
+
+func _update_camera_presentation(delta: float) -> void:
+    if not is_instance_valid(camera):
+        return
+    var target_fov := CAMERA_DRIVE_FOV_BASE
+    if in_vehicle and is_instance_valid(vehicle) and vehicle.has_method("speed_kmh"):
+        var speed_kmh := clampf(float(vehicle.call("speed_kmh")), 0.0, CAMERA_DRIVE_FOV_SPEED_KMH)
+        var speed_ratio := speed_kmh / CAMERA_DRIVE_FOV_SPEED_KMH
+        target_fov += CAMERA_DRIVE_FOV_BONUS * speed_ratio
+    var blend := 1.0 - exp(-CAMERA_FOV_RESPONSE * maxf(delta, 0.0))
+    camera.fov = lerpf(camera.fov, target_fov, clampf(blend, 0.0, 1.0))
+
 
 func _on_world_chat_bubble_received(channel: String, account_id: int, message: String, sender_name: String) -> void:
     if channel not in ["general", "nearby"] or sender_name == "سجل الإجراءات" or account_id <= 0 or message.strip_edges().is_empty():
