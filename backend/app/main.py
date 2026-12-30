@@ -2013,7 +2013,7 @@ class LiveWorld:
                 continue
             target=entry.get("state")
             if not target: continue
-            dx=source["x"]-target["x"]; dz=source["z"]-target["z
+            dx=source["x"]-target["x"]; dz=source["z"]-target["z"]
             if dx*dx+dz*dz <= radius_sq:
                 nearby.add(aid); self._set_visible(room,aid,sender,True)
                 entries.append((aid,entry))
