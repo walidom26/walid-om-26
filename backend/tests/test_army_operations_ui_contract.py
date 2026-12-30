@@ -260,3 +260,21 @@ def test_faction_task_evidence_selects_live_nearby_players_without_manual_accoun
 def test_police_checkpoint_evidence_does_not_require_a_nearby_target():
     assert '("police","نقطة تفتيش"): ("checkpoint",False)' in V27
     assert 'if data.action in ("traffic_control","case_followup"):' in V23
+
+
+def test_simple_army_tasks_keep_the_advanced_squad_operations_workflow():
+    board = MAIN.split("func _show_army_missions_window() -> void:", 1)[1].split("func _show_army_armory_window()", 1)[0]
+    assert "عمليات الجيش الجماعية والمتقدمة" in board
+    assert "_show_army_advanced_operations_window()" in board
+    advanced = MAIN.split("func _show_army_advanced_operations_window() -> void:", 1)[1]
+    for method in (
+        "ApiClient.fetch_v95_army_operations_catalog()",
+        "ApiClient.start_v95_army_operation(",
+        "ApiClient.join_v95_army_operation(",
+        "ApiClient.advance_v95_army_operation(",
+        "ApiClient.report_v95_army_operation(",
+        "ApiClient.review_v95_army_operation(",
+    ):
+        assert method in advanced
+    assert "army_current_operation_next_stage" in advanced
+    assert "stage_id := LineEdit.new()" not in advanced
