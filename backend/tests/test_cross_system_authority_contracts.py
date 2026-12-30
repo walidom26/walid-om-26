@@ -98,7 +98,7 @@ def test_gang_storage_uses_location_stock_and_custody_records():
 def test_gang_fleet_requires_owner_consent_and_safe_vehicle_state():
     source = read("v81_gang_assets.py")
     assert "legal_owner_id" in source
-    assert "vehicle.owner_account_id" in source
+    assert "owner_account_id,v.stored" in source
     assert "stored" in source
     assert "lease_until" in source
     assert "fleet_contribution" in source
@@ -156,7 +156,7 @@ def test_faction_progression_is_fourteen_ranked_and_server_scoped():
 
 def test_faction_service_points_are_ledger_backed_and_idempotent():
     source = read("faction_service_points_v41.py")
-    assert "task_id: Integer, nullable=False, unique=True" in source
+    assert 'Column("task_id", Integer, nullable=False, unique=True)' in source
     assert "existing = db.execute(select(ledger.c.id)" in source
     assert "return 0" in source
     assert "func.sum(ledger.c.points)" in source
