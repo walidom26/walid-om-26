@@ -6996,7 +6996,7 @@ def rp_claim_emergency_incident(incident_id: int, account: Account = Depends(cur
 
 @app.patch("/rp/emergency/incidents/{incident_id}/status")
 def rp_update_emergency_status(incident_id: int, data: RpEmergencyStatusIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    row = db.get(RpEmergencyIncident, incident_id)
+    row = db.scalar(select(RpEmergencyIncident).where(RpEmergencyIncident.id == incident_id).with_for_update())
     if not row:
         raise HTTPException(404, "Emergency incident not found")
     _rp_require_incident_server(row, account, db)
@@ -7034,6 +7034,41 @@ def rp_update_emergency_status(incident_id: int, data: RpEmergencyStatusIn, acco
     elif data.outcome.strip():
         row.outcome = data.outcome.strip()
     db.add(RpEmergencyEvent(incident_id=row.id, actor_id=account.id, event=data.status, details=data.outcome.strip()[:300], created_at=now))
+    if data.status == "resolved" and row.service == "ems":
+        # This is the proof consumed by V27 EMS tasks. It is written only after
+        # the server has validated assignment, state order, position and hospital handoff.
+        proof_details = f"incident_id={row.id};hospital_handoff=confirmed;outcome={row.outcome[:220]}"
+        existing_proof = db.scalar(select(FactionActionLog.id).where(
+            FactionActionLog.account_id == account.id,
+            FactionActionLog.faction_id == "ems",
+            FactionActionLog.action_key == "ems.transport",
+            FactionActionLog.details.like(f"incident_id={row.id};%")
+        ).limit(1))
+        if existing_proof is None:
+            db.add(FactionActionLog(
+                account_id=account.id,
+                faction_id="ems",
+                action_key="ems.transport",
+                target_account_id=row.caller_id,
+                details=proof_details,
+            ))
+        record_model = globals().get("V23FactionRecord")
+        if record_model is not None:
+            existing_record = db.scalar(select(record_model.id).where(
+                record_model.faction_id == "ems",
+                record_model.actor_account_id == account.id,
+                record_model.action_key == "ems.transport",
+                record_model.details.like(f"incident_id={row.id};%")
+            ).limit(1))
+            if existing_record is None:
+                db.add(record_model(
+                    faction_id="ems",
+                    actor_account_id=account.id,
+                    target_account_id=row.caller_id,
+                    action_key="ems.transport",
+                    details=proof_details,
+                    status="completed",
+                ))
     db.commit()
     return {"success": True, "incident": _rp_incident_payload(row)}
 
