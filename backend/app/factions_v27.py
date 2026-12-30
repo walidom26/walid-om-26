@@ -14,9 +14,10 @@ FACILITIES = {
   {"id":"patrol_dispatch","name":"مركز توزيع الدوريات","floor":0,"min_rank":2},
   {"id":"police_armory","name":"مستودع تجهيز الشرطة","floor":0,"min_rank":2},
   {"id":"training_yard","name":"ميدان التدريب الشرطي","floor":0,"min_rank":1},
+  {"id":"shooting_range","name":"ميدان الرماية والتأهيل","floor":0,"min_rank":2},
   {"id":"custody_office","name":"مكتب التوقيف والإجراءات","floor":1,"min_rank":4},
   {"id":"shooting_range","name":"ميدان الرماية والتأهيل","floor":0,"min_rank":2},
-  {"id":"fleet_garage","name":"مرآب دوريات الشرطة","floor":0,"min_rank":1},
+  {"id":"fleet_garage","name":"مرآب دوريات الشرطة","floor":0,"min_rank":1,"requires_duty":False},
   {"id":"traffic_office","name":"إدارة المرور","floor":1,"min_rank":3},
   {"id":"investigation_lab","name":"مختبر الأدلة والتحقيق","floor":1,"min_rank":5,"unit":"investigations","require_exact_unit":True},
   {"id":"operations_command","name":"غرفة العمليات المركزية","floor":2,"min_rank":7},
@@ -32,11 +33,11 @@ FACILITIES = {
   {"id":"logistics_depot","name":"مستودع الإمداد","floor":1,"min_rank":2,"unit":"logistics","require_exact_unit":True},
   {"id":"operations_center","name":"مركز العمليات","floor":1,"min_rank":4,"unit":"operations","require_exact_unit":True},
   {"id":"armory","name":"مستودع التجهيزات","floor":1,"min_rank":1},
-  {"id":"vehicle_motorpool","name":"مرآب الآليات","floor":0,"min_rank":2},
+  {"id":"vehicle_motorpool","name":"مرآب الآليات","floor":0,"min_rank":2,"requires_duty":False},
   {"id":"commander_hq","name":"قيادة القاعدة","floor":2,"min_rank":11}]},
  "republican_guard":{"name":"مقر قيادة الحرس الجمهوري","site":"الحي الحكومي – المنطقة المحمية","rooms":[
   {"id":"reception","name":"الاستقبال الأمني","floor":0,"min_rank":1,"public":True},
-  {"id":"motorcade_garage","name":"مرآب المواكب","floor":0,"min_rank":2},
+  {"id":"motorcade_garage","name":"مرآب المواكب","floor":0,"min_rank":2,"requires_duty":False},
   {"id":"protection_office","name":"مكتب الحماية الشخصية","floor":1,"min_rank":3,"unit":"personal_protection","require_exact_unit":True},
   {"id":"convoy_ops","name":"تنسيق المواكب","floor":1,"min_rank":4,"unit":"convoy","require_exact_unit":True},
   {"id":"ceremonial_hall","name":"قاعة المراسم","floor":2,"min_rank":10},
@@ -54,7 +55,7 @@ FACILITIES = {
   {"id":"emergency","name":"الإنعاش والطوارئ","floor":1,"min_rank":6,"unit":"emergency","require_exact_unit":True},
   {"id":"medical_records","name":"السجلات الطبية","floor":2,"min_rank":6},
   {"id":"medical_director","name":"مكتب المدير الطبي","floor":2,"min_rank":9},
-  {"id":"ambulance_bay","name":"مرآب سيارات الإسعاف","floor":0,"min_rank":3},
+  {"id":"ambulance_bay","name":"مرآب سيارات الإسعاف","floor":0,"min_rank":3,"requires_duty":False},
   {"id":"medical_supply_store","name":"مخزن المستلزمات الطبية","floor":0,"min_rank":1},
   {"id":"pharmacy","name":"صيدلية الموظفين الطبية","floor":1,"min_rank":5}]},
  "government":{"name":"مجمع الإدارة والمحاكم","site":"وسط المدينة – الحي الحكومي","rooms":[
@@ -349,7 +350,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       actor=task_actor(account,db)
       if not actor or actor["faction_id"]!=data.faction_id:
         return {"allowed":False,"faction_id":data.faction_id,"room_id":data.room_id,"reason":"wrong_faction"}
-      if not actor["on_duty"]:
+      if room.get("requires_duty",True) and not actor["on_duty"]:
         return {"allowed":False,"faction_id":data.faction_id,"room_id":data.room_id,"reason":"off_duty"}
       if int(actor["rank"]) < int(room.get("min_rank",1)):
         return {"allowed":False,"faction_id":data.faction_id,"room_id":data.room_id,"reason":"rank_too_low"}
