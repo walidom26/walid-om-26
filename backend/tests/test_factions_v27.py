@@ -192,6 +192,8 @@ assert citizen_response.status_code==200,citizen_response.text
 citizen_headers={'Authorization':'Bearer '+citizen_response.json()['access_token']}
 assert _room(citizen_headers,'ems','reception')['allowed'] is True
 assert _room(citizen_headers,'ems','triage')['allowed'] is True
+assert _room(citizen_headers,'ems','patient_ward')['allowed'] is True
+assert _room(citizen_headers,'ems','medical_records')['allowed'] is False
 
 police_rooms,police_room_id=_register_room_member('police-room-access@test.invalid','police',6,'general')
 assert _room(police_rooms,'police','investigation_lab')['reason']=='wrong_unit'
