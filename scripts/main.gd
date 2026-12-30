@@ -201,6 +201,7 @@ var challenge_status_label: Label
 var active_challenge_event_id := ""
 var pending_challenge_checkpoint := 0
 var pending_quick_action := ""
+var pending_faction_task_evidence: Dictionary = {}
 var pending_document_type := "identity"
 var active_dispatch_service := "police"
 var gang_threat_overlay: CanvasLayer
@@ -2560,6 +2561,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
     if not success:
         if operation == "nearby_players":
             pending_quick_action = ""
+            pending_faction_task_evidence.clear()
             _set_status("تعذر تحميل اللاعبين القريبين: " + str(payload.get("detail", payload)))
             return
         if operation == "v73_gang_hq_enter":
@@ -2605,7 +2607,10 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         return
     match operation:
         "nearby_players":
-            _show_nearby_quick_action_picker(payload)
+            if pending_faction_task_evidence.is_empty():
+                _show_nearby_quick_action_picker(payload)
+            else:
+                _show_nearby_faction_task_evidence_picker(payload)
         "rp_documents_request":
             _online_feedback("تم إرسال طلب الوثيقة المحددة؛ لا تُعرض بيانات اللاعب إلا بعد موافقته.")
         "rp_documents_pending":
@@ -6988,52 +6993,127 @@ func _show_task_review_form(task_id: int, submitted_report: String) -> void:
     column.add_child(reject)
     window.popup_centered()
 
+func _show_nearby_faction_task_evidence_picker(payload: Dictionary) -> void:
+    var players_nearby: Array = payload.get("players", []) if payload.get("players", []) is Array else []
+    if players_nearby.is_empty():
+        pending_faction_task_evidence.clear()
+        _set_status("لا يوجد لاعب قريب في الغرفة الحالية. اقترب من لاعب ثم أعد تنفيذ المهمة.")
+        return
+    var ui := _police_window("اختيار لاعب قريب للمهمة", Vector2i(430, 430))
+    var window: Window = ui["window"]
+    var column: VBoxContainer = ui["column"]
+    var note := Label.new()
+    note.text = "اختر اللاعب الموجود معك في الغرفة. يتحقق الخادم مجدداً من قربه واتصاله قبل تسجيل الإجراء."
+    note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    column.add_child(note)
+    var scroll := ScrollContainer.new()
+    scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    column.add_child(scroll)
+    var list := VBoxContainer.new()
+    list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    list.add_theme_constant_override("separation", 6)
+    scroll.add_child(list)
+    for item in players_nearby:
+        if not item is Dictionary:
+            continue
+        var target_id := int(item.get("account_id", 0))
+        if target_id <= 0:
+            continue
+        var display_name := str(item.get("display_name", "لاعب"))
+        var distance := float(item.get("distance_m", 0.0))
+        var target_button := Button.new()
+        target_button.text = "%s  •  %.1f م" % [display_name, distance]
+        target_button.custom_minimum_size.y = 44
+        var captured_target_id := target_id
+        target_button.pressed.connect(func():
+            var context: Dictionary = pending_faction_task_evidence.duplicate(true)
+            pending_faction_task_evidence.clear()
+            window.queue_free()
+            _execute_faction_task_evidence(
+                str(context.get("faction_id", "")),
+                str(context.get("action_key", "")),
+                str(context.get("task_title", "مهمة الفصيل")),
+                captured_target_id,
+                str(context.get("details", ""))
+            )
+        )
+        list.add_child(target_button)
+    var close_button := Button.new()
+    close_button.text = "إلغاء"
+    close_button.custom_minimum_size.y = 42
+    close_button.pressed.connect(func():
+        pending_faction_task_evidence.clear()
+        window.queue_free()
+    )
+    column.add_child(close_button)
+    window.close_requested.connect(func():
+        pending_faction_task_evidence.clear()
+        window.queue_free()
+    )
+    window.popup_centered()
+
+
+func _execute_faction_task_evidence(faction_id: String, action_key: String, task_title: String, target_id: int, note: String) -> void:
+    var err: Error = ERR_INVALID_PARAMETER
+    match faction_id:
+        "police":
+            err = ApiClient.perform_v23_police_action(action_key, target_id, note)
+        "army":
+            err = ApiClient.create_v23_army_mission(action_key, note)
+        "republican_guard":
+            err = ApiClient.create_v23_guard_mission(action_key, target_id, note)
+        "ems":
+            if action_key == "patient_intake":
+                err = ApiClient.create_v23_ems_intake(target_id, note, "routine")
+            elif action_key == "transport":
+                err = ApiClient.transport_v23_ems_patient(target_id, note)
+            elif action_key == "medical_supply_issue":
+                err = ApiClient.issue_medical_supply()
+    if err != OK:
+        _set_status("تعذر تنفيذ إجراء المهمة: " + error_string(err))
+        return
+    _set_status("أُرسل إجراء %s إلى الخادم؛ يجري تحديث لوحة المهمة." % task_title)
+    ApiClient.fetch_v27_faction_tasks()
+
+
 func _show_task_evidence_action_form(faction_id: String, action_key: String, task_title: String, target_required: bool) -> void:
     var ui := _police_window("تنفيذ إجراء المهمة: " + task_title, Vector2i(500, 390))
     var window: Window = ui["window"]
     var column: VBoxContainer = ui["column"]
-    var target := LineEdit.new()
-    target.placeholder_text = "رقم حساب اللاعب القريب" if target_required else "لا يحتاج إلى لاعب مستهدف"
-    target.editable = target_required
-    if target_required:
-        column.add_child(target)
+    var target_hint := Label.new()
+    target_hint.text = "ستختار لاعباً متصلاً قريباً من قائمة الخادم." if target_required else "هذا الإجراء لا يحتاج إلى لاعب مستهدف."
+    target_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    column.add_child(target_hint)
     var details := TextEdit.new()
-    details.placeholder_text = "تفاصيل الإجراء داخل اللعب (8 أحرف على الأقل)"
+    details.placeholder_text = "تفاصيل الإجراء داخل اللعب (5 أحرف على الأقل)"
     details.custom_minimum_size.y = 130
     column.add_child(details)
     var submit := Button.new()
-    submit.text = "تنفيذ الإجراء وتسجيل الدليل على الخادم"
+    submit.text = "اختيار لاعب وتنفيذ الإجراء" if target_required else "تنفيذ الإجراء وتسجيل الدليل على الخادم"
     submit.custom_minimum_size.y = 48
     submit.pressed.connect(func():
-        var target_id := int(target.text.strip_edges()) if target_required else 0
-        if target_required and target_id <= 0:
-            _set_status("أدخل رقم حساب اللاعب المستهدف القريب.")
-            return
         var note := details.text.strip_edges()
         if faction_id != "ems" or action_key != "medical_supply_issue":
             if note.length() < 5:
                 _set_status("أدخل تفاصيل الإجراء قبل الإرسال.")
                 return
-        var err: Error = ERR_INVALID_PARAMETER
-        match faction_id:
-            "police":
-                err = ApiClient.perform_v23_police_action(action_key, target_id, note)
-            "army":
-                err = ApiClient.create_v23_army_mission(action_key, note)
-            "republican_guard":
-                err = ApiClient.create_v23_guard_mission(action_key, target_id, note)
-            "ems":
-                if action_key == "patient_intake":
-                    err = ApiClient.create_v23_ems_intake(target_id, note, "routine")
-                elif action_key == "transport":
-                    err = ApiClient.transport_v23_ems_patient(target_id, note)
-                elif action_key == "medical_supply_issue":
-                    err = ApiClient.issue_medical_supply()
-        if err != OK:
-            _set_status("تعذر تنفيذ إجراء المهمة: " + str(err))
+        if target_required:
+            pending_faction_task_evidence = {
+                "faction_id": faction_id,
+                "action_key": action_key,
+                "task_title": task_title,
+                "details": note
+            }
+            window.queue_free()
+            var nearby_error: Error = ApiClient.fetch_nearby_players(12.0)
+            if nearby_error != OK:
+                pending_faction_task_evidence.clear()
+                _set_status("تعذر تحميل اللاعبين القريبين: " + error_string(nearby_error))
+            else:
+                _set_status("جارٍ تحميل قائمة اللاعبين القريبين لتنفيذ المهمة...")
             return
         window.queue_free()
-        ApiClient.fetch_v27_faction_tasks()
+        _execute_faction_task_evidence(faction_id, action_key, task_title, 0, note)
     )
     column.add_child(submit)
     window.popup_centered()
