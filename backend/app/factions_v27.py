@@ -385,7 +385,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       db.commit(); return {"success":True,"account_id":target.account_id,"old_rank":old,"new_rank":target.rank}
     @app.patch("/v27/factions/members/unit")
     def faction_unit_update(data:UnitUpdate,account=Depends(current_account),db=Depends(db_dep)):
-      actor=require_command(account,db); target=db.get(FactionMembership,data.account_id)
+      actor=require_command(account,db); target=require_same_server_member(account,data.account_id,db)
       if not target or target.faction_id!=actor.faction_id: raise HTTPException(404,"العضو المستهدف ليس من فصيلك")
       if data.unit_id not in allowed_units.get(actor.faction_id,set()): raise HTTPException(400,"الوحدة غير معتمدة لهذا الفصيل")
       if target.account_id==account.id or target.rank>=actor.rank: raise HTTPException(403,"لا يمكنك تغيير وحدة رتبة مساوية لرتبتك أو أعلى منها")
