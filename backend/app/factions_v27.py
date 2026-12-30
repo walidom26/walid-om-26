@@ -79,6 +79,7 @@ FLEET = {
  "guard_suv":("republican_guard",2,"general","guard_security","مركبة حماية"),
  "guard_armored":("republican_guard",10,"heavy_vehicles","guard_security","مركبة مدرعة"),
  "ems_van":("ems",2,"general",None,"سيارة إسعاف"),
+ "fire_engine":("ems",5,"emergency","ems_advanced","شاحنة إطفاء وإنقاذ"),
  "mechanic_tow":("mechanic",1,"general",None,"شاحنة سحب وصيانة"),
  "taxi_minivan":("taxi",1,"general",None,"سيارة أجرة جماعية")
 }
