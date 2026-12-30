@@ -26,6 +26,7 @@ client = TestClient(app)
 MODELS = app.state.v53_business_models
 PlayerBusiness = MODELS["PlayerBusiness"]
 BusinessEmployee = MODELS["BusinessEmployee"]
+BusinessInventory = MODELS["BusinessInventory"]
 
 
 def _register(email, display_name, bank=100000):
@@ -128,7 +129,19 @@ def test_public_customer_can_visit_and_leave_the_actual_server_owned_storefront(
     business_id = _buy_business(owner, "corner_cafe", "cafe_01")
     x, z = _location("cafe_01")
     room, ws, entry = _install_world_session(visitor_id, visitor_server, x + 2.0, z + 4.5)
+    with SessionLocal() as db:
+        visitor_profile = db.scalar(select(Profile).where(Profile.account_id == visitor_id))
+        assert visitor_profile is not None
+        visitor_profile.cash = 1000
+        db.add(BusinessInventory(business_id=business_id, product_key="coffee", quantity=3))
+        db.commit()
     try:
+        remote_purchase = client.post(
+            f"/v53/businesses/{business_id}/purchase",
+            headers=visitor,
+            json={"product_key": "coffee", "quantity": 1},
+        )
+        assert remote_purchase.status_code == 403, remote_purchase.text
         entered = client.post(f"/v291/businesses/{business_id}/enter", headers=visitor)
         assert entered.status_code == 200, entered.text
         result = entered.json()
@@ -143,6 +156,14 @@ def test_public_customer_can_visit_and_leave_the_actual_server_owned_storefront(
             "z": z + 4.5,
             "heading": 23.0,
         }
+        purchase = client.post(
+            f"/v53/businesses/{business_id}/purchase",
+            headers=visitor,
+            json={"product_key": "coffee", "quantity": 1},
+        )
+        assert purchase.status_code == 200, purchase.text
+        assert purchase.json()["total"] == 25
+        assert purchase.json()["remaining_stock"] == 2
         denied_staff = client.post(
             f"/v291/businesses/{business_id}/staff-area",
             headers=visitor,
