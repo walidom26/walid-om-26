@@ -207,7 +207,7 @@ def _migrate_v53_business_schema(engine) -> None:
         )
 
 
-def register_v53_businesses(app, Base, engine, current_account, db_dep, Profile, Account, WalletTransaction):
+def register_v53_businesses(app, Base, engine, current_account, db_dep, Profile, Account, WalletTransaction, live_world):
     class PlayerBusiness(Base):
         __tablename__ = "v53_player_businesses"
         __table_args__ = (
@@ -690,6 +690,24 @@ def register_v53_businesses(app, Base, engine, current_account, db_dep, Profile,
         product = PRODUCT_CATALOG[business.business_key].get(product_key)
         if not product:
             raise HTTPException(404, "Product not sold by this business")
+        # A sale is a physical storefront interaction, not a remote catalogue
+        # purchase. The active socket and matching customer floor are checked
+        # server-side; client-supplied interior IDs are never accepted.
+        session = live_world.by_account.get(account.id)
+        if not session:
+            raise HTTPException(409, "ادخل صالة المتجر قبل شراء المنتجات")
+        room, ws = session
+        entry = live_world.rooms.get(room, {}).get(account.id)
+        expected_server = str(getattr(account, "server_id", "main") or "main")
+        if str(room).split(":", 1)[0] != expected_server or not entry or entry.get("ws") is not ws:
+            raise HTTPException(409, "جلسة العالم غير صالحة لإتمام الشراء")
+        if (
+            str(entry.get("interior_id") or "") != f"business:{business_id}"
+            or int(entry.get("business_id", 0) or 0) != business_id
+            or int(entry.get("interior_floor", 0)) != 0
+            or not isinstance(entry.get("state"), dict)
+        ):
+            raise HTTPException(403, "يجب أن تكون داخل صالة الزبائن لهذا المتجر لإتمام الشراء")
         stock = db.scalar(select(BusinessInventory).where(
             BusinessInventory.business_id == business_id,
             BusinessInventory.product_key == product_key
