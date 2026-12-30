@@ -5556,13 +5556,65 @@ func _show_police_task_board(payload: Dictionary) -> void:
     summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     column.add_child(summary)
 
+    var identity := Label.new()
+    var public_rank := int(GameCore.profile.faction_rank)
+    var duty_active := bool(GameCore.profile.faction_on_duty)
+    identity.text = "%s  •  الرتبة %d/13  •  %s" % [str(faction_names.get(faction_id, "الفصيل")), clampi(public_rank, 0, 13), "في الدوام" if duty_active else "خارج الدوام"]
+    identity.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    identity.add_theme_color_override("font_color", Color("#D4AF37"))
+    column.add_child(identity)
+
+    var overview_actions := GridContainer.new()
+    overview_actions.columns = 2
+    overview_actions.add_theme_constant_override("h_separation", 8)
+    overview_actions.add_theme_constant_override("v_separation", 6)
+    column.add_child(overview_actions)
+
+    var duty_button := Button.new()
+    duty_button.text = "إنهاء الدوام" if duty_active else "بدء الدوام"
+    duty_button.custom_minimum_size.y = 42
+    duty_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    duty_button.pressed.connect(func():
+        var duty_error: Error = ApiClient.end_v27_faction_duty() if duty_active else ApiClient.start_v27_faction_duty()
+        if duty_error != OK:
+            _set_status("تعذر تغيير حالة الدوام: " + str(duty_error))
+        else:
+            _set_status("أُرسل طلب تحديث الدوام إلى الخادم؛ ستتحدث الحالة بعد تأكيده.")
+    )
+    overview_actions.add_child(duty_button)
+
+    var progression_button := Button.new()
+    progression_button.text = "تقدم الرتبة"
+    progression_button.custom_minimum_size.y = 42
+    progression_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    progression_button.pressed.connect(func():
+        var progression_error: Error = ApiClient.fetch_v41_faction_progression()
+        if progression_error != OK:
+            _set_status("تعذر تحميل تقدم الرتبة: " + str(progression_error))
+    )
+    overview_actions.add_child(progression_button)
+
+    var ledger_button := Button.new()
+    ledger_button.text = "سجل نقاط الخدمة"
+    ledger_button.custom_minimum_size.y = 42
+    ledger_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    ledger_button.pressed.connect(func():
+        var ledger_error: Error = ApiClient.fetch_v41_faction_service_points_ledger(20)
+        if ledger_error != OK:
+            _set_status("تعذر تحميل سجل النقاط: " + str(ledger_error))
+    )
+    overview_actions.add_child(ledger_button)
+
     var refresh := Button.new()
-    refresh.text = "تحديث المهام"
+    refresh.text = "تحديث المهام والدوام"
     refresh.custom_minimum_size.y = 42
     refresh.pressed.connect(func():
         var refresh_error: Error = ApiClient.fetch_v27_faction_tasks()
         if refresh_error != OK:
             _set_status("تعذر تحديث المهام: " + str(refresh_error))
+        var duty_refresh_error: Error = ApiClient.fetch_v27_faction_duty_status()
+        if duty_refresh_error != OK:
+            _set_status("تعذر تحديث حالة الدوام: " + str(duty_refresh_error))
     )
     column.add_child(refresh)
 
