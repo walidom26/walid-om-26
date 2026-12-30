@@ -391,4 +391,4 @@ def test_police_and_army_armory_stocks_are_partitioned_by_server():
     assert "V23PoliceEquipmentStock.server_id == server_id" in V23
     runtime = (ROOT / "backend/tests/v23_test.py").read_text(encoding="utf-8")
     assert "legacy shared balance into the isolated server stock table" in runtime
-    assert "Army depot stock is separate per server." in runtime
+    assert "Army depot stock is separate per server" in runtime
