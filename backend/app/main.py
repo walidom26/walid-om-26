@@ -1795,7 +1795,20 @@ class LiveWorld:
             # Never persist an isolated interior coordinate as a city spawn.
             # If the socket disappears while inside, save the server-captured
             # exterior doorway pose so the next login resumes safely outside.
-            state = entry.get("interior_return_pose") if entry.get("interior_id") else entry.get("state")
+            if entry.get("interior_id"):
+                # Re-read custody before preserving an exterior doorway position;
+                # a player jailed inside a building must resume in the actual cell.
+                entry["custody_checked_at"] = 0.0
+                jailed_until = refresh_socket_custody(account_id, entry)
+                if jailed_until > int(time.time()):
+                    entry["interior_id"] = ""
+                    entry.pop("interior_return_pose", None)
+                    entry["interior_floor"] = 0
+                    state = entry.get("custody_position", POLICE_CUSTODY_POSITION)
+                else:
+                    state = entry.get("interior_return_pose")
+            else:
+                state = entry.get("state")
             if state: self._queue_persist(account_id,state,entry.get("session_epoch"))
             if not self.rooms[room]:
                 self.rooms.pop(room,None); self.spatial_rooms.pop(room,None); self.watchers.pop(room,None)
