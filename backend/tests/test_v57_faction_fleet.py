@@ -128,3 +128,28 @@ def test_fleet_inspection_requires_active_duty_and_unexpired_lease():
         db.commit()
     valid = client.post("/v57/fleet/inspection", headers=headers, json=payload)
     assert valid.status_code == 200, valid.text
+
+
+def test_fleet_history_remains_available_after_faction_transfer():
+    account_id, headers = register("v57-history-transfer@test.invalid")
+    token = "v57-history-transfer-token-01234567890123456789"
+    with SessionLocal() as db:
+        db.add(FactionMembership(account_id=account_id, faction_id="police", rank=4, on_duty=True))
+        db.add(FactionVehicleLease(account_id=account_id, faction_id="police", model_id="police_suv",
+                                   lease_token=token, active=True, expires_at=9999999999))
+        db.commit()
+    returned = client.post("/v57/fleet/return", headers=headers, json={
+        "lease_token":token,"fuel_percent":72,"condition":"good","damage_note":""
+    })
+    assert returned.status_code == 200, returned.text
+    with SessionLocal() as db:
+        db.query(FactionMembership).filter_by(account_id=account_id).update({
+            "faction_id":"army", "rank":2, "on_duty":False
+        })
+        db.commit()
+    history = client.get("/v57/fleet/history", headers=headers)
+    assert history.status_code == 200, history.text
+    assert history.json()["current_faction_id"] == "army"
+    assert len(history.json()["returns"]) == 1
+    assert history.json()["returns"][0]["faction_id"] == "police"
+    assert history.json()["returns"][0]["model_id"] == "police_suv"
