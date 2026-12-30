@@ -287,3 +287,57 @@ def test_simple_army_tasks_keep_the_advanced_squad_operations_workflow():
     assert "army_current_operation_next_stage" in advanced
     assert "stage_id := LineEdit.new()" not in advanced
     assert 'cancel_operation.text = "إلغاء العملية النشطة"' in advanced
+
+
+def test_v23_faction_targets_and_read_models_are_server_isolated():
+    helper = V23.split("def require_same_server_target(", 1)[1].split("def record_action(", 1)[0]
+    assert "actor_account.server_id != target_account.server_id" in helper
+    assert 'require_same_server_target(account.id, data.target_account_id, db=db)' in V23
+    assert 'require_same_server_target(account.id, target_account_id, db=db)' in V23
+    assert 'require_same_server_target(account.id, data.visitor_account_id, db=db)' in V23
+
+    police_action = V23.split('@app.post("/v23/police/actions")', 1)[1].split("police_equipment =", 1)[0]
+    warrant_write = V23.split('@app.post("/v23/police/warrants")', 1)[1].split('@app.get("/v23/police/warrants")', 1)[0]
+    custody_write = V23.split('@app.post("/v23/police/custody")', 1)[1].split('@app.post("/v23/police/custody/surrender")', 1)[0]
+    custody_release = V23.split('@app.post("/v23/police/custody/{target_account_id}/release")', 1)[1].split('@app.get("/v23/factions/records")', 1)[0]
+    guard_permit = V23.split('@app.post("/v23/guard/entry-permits")', 1)[1].split('@app.post("/v23/guard/missions")', 1)[0]
+    guard_mission = V23.split('@app.post("/v23/guard/missions")', 1)[1].split('@app.get("/v23/hospital/facilities")', 1)[0]
+    ems_intake = V23.split('@app.post("/v23/ems/intake")', 1)[1].split('@app.post("/v23/ems/treat")', 1)[0]
+    ems_transport = V23.split('@app.post("/v23/ems/transport")', 1)[1].split('@app.get("/v23/factions/attendance")', 1)[0]
+    for route in (police_action, warrant_write, custody_write, custody_release, guard_permit, guard_mission, ems_intake, ems_transport):
+        assert "require_same_server_target(" in route
+
+    warrant_list = V23.split('@app.get("/v23/police/warrants")', 1)[1].split('@app.get("/v23/police/custody/me")', 1)[0]
+    custody_list = V23.split('@app.get("/v23/police/custody")', 1)[1].split('@app.post("/v23/police/custody")', 1)[0]
+    records_list = V23.split('@app.get("/v23/factions/records")', 1)[1].split('@app.get("/v23/army/base/access")', 1)[0]
+    attendance_list = V23.split('@app.get("/v23/factions/attendance")', 1)[1].split("new_vehicles =", 1)[0]
+    assert ".join(Account, Account.id == V23PoliceWarrant.target_account_id)" in warrant_list
+    assert "Account.server_id == account.server_id" in warrant_list
+    assert ".join(Account, Account.id == V23PoliceCustody.target_account_id)" in custody_list
+    assert "Account.server_id == account.server_id" in custody_list
+    assert ".join(Account, Account.id == V23FactionRecord.actor_account_id)" in records_list
+    assert "Account.server_id == account.server_id" in records_list
+    assert ".join(Account, Account.id == V23FactionAttendance.account_id)" in attendance_list
+    assert "Account.server_id == account.server_id" in attendance_list
+
+    nearby = V23.split("def require_nearby_player(", 1)[1].split("def require_same_server_target(", 1)[0]
+    assert "actor_account.server_id != target_account.server_id" in nearby
+
+
+def test_v23_cross_server_isolation_has_runtime_regression_coverage():
+    integration = (ROOT / "backend/tests/v23_test.py").read_text(encoding="utf-8")
+    assert "V23 faction operations and read models are isolated to the caller's game server." in integration
+    for marker in (
+        '"/v23/police/actions"',
+        '"/v23/police/warrants"',
+        '"/v23/police/custody"',
+        '"/v23/guard/missions"',
+        '"/v23/guard/entry-permits"',
+        '"/v23/ems/intake"',
+        '"/v23/ems/transport"',
+        '"/v23/ems/treat"',
+        '"/v23/ems/revive"',
+        '"/v23/factions/records"',
+        '"/v23/factions/attendance"',
+    ):
+        assert marker in integration
