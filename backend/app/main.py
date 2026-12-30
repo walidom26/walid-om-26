@@ -6658,7 +6658,7 @@ register_v39(app, engine, current_account, db_dep, Profile, WalletTransaction, F
 
 # V40: one authoritative command/uniform contract for the four main factions.
 from app.faction_command_v40 import register_v40
-register_v40(app, {"Base": Base, "engine": engine, "FactionMembership": FactionMembership,
+register_v40(app, {"Base": Base, "engine": engine, "Account": Account, "FactionMembership": FactionMembership,
                    "FactionMemberUnit": FactionMemberUnit, "CharacterAppearance": CharacterAppearance,
                    "FactionActionLog": FactionActionLog, "FactionLeave": FactionLeave,
                    "V23FactionRecord": V23FactionRecord, "V23_FACTIONS": V23_FACTIONS,
