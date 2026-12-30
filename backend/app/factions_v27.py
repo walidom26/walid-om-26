@@ -407,6 +407,14 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
           return {"allowed":False,"faction_id":data.faction_id,"room_id":data.room_id,"reason":"wrong_unit"}
       return {"allowed":True,"faction_id":data.faction_id,"room_id":data.room_id,"reason":"authorized"}
 
+    # Reuse the exact same faction/rank/unit/duty/proximity authority when a
+    # world-interior transition is requested. This keeps HTTP room checks and
+    # world-instance transitions on one permission source.
+    ns["v27_room_access_authority"] = lambda account, faction_id, room_id, db: faction_room_access(
+      RoomAccessCheck(faction_id=faction_id, room_id=room_id), account=account, db=db
+    )
+    ns["v27_actor_near_faction_hq"] = actor_near_faction_hq
+
     @app.patch("/v27/factions/members/rank")
     def faction_rank_update(data:RankUpdate,account=Depends(current_account),db=Depends(db_dep)):
       actor=get_member(account,db)
