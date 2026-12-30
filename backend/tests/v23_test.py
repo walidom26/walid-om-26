@@ -4,7 +4,7 @@ os.environ["DATABASE_URL"] = "sqlite:///" + dbpath
 os.environ["JWT_SECRET"] = "test-secret-v23-only"
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from app.main import app, SessionLocal, Account, Profile, FactionMembership, FactionMemberUnit, V23FactionAttendance, V23FactionStockLegacy, V23FactionRecord, V23PoliceWarrant, V23PoliceCustody, Punishment, AdminAudit, refresh_socket_restraint, live_world
+from app.main import app, SessionLocal, Account, Profile, FactionMembership, FactionMemberUnit, V23FactionAttendance, V23FactionStockLegacy, V23PoliceEquipmentStockLegacy, V23FactionRecord, V23PoliceWarrant, V23PoliceCustody, Punishment, AdminAudit, refresh_socket_restraint, live_world
 c = TestClient(app)
 
 def register(email, name):
@@ -316,7 +316,25 @@ with SessionLocal() as db:
     db.add(V23PoliceCustody(target_account_id=ap_id, booked_by=pid,
                             reason="Local-server custody fixture", started_at=int(time.time()),
                             expires_at=int(time.time()) + 300, status="active"))
+    db.add(V23PoliceEquipmentStockLegacy(item_id="radio", quantity=30))
     db.commit()
+
+# Police equipment stock migration and depletion are also per-server.
+main_police_catalog = c.get("/v23/police/equipment/catalog", headers=h(police))
+remote_police_catalog = c.get("/v23/police/equipment/catalog", headers=h(cross_server_police))
+assert main_police_catalog.status_code == 200 and remote_police_catalog.status_code == 200
+assert next(item["quantity_available"] for item in main_police_catalog.json()["items"] if item["item_id"] == "radio") == 30
+assert next(item["quantity_available"] for item in remote_police_catalog.json()["items"] if item["item_id"] == "radio") == 40
+main_police_issue = c.post("/v23/police/equipment/issue", headers=h(police), json={"item_id":"radio","quantity":2})
+remote_police_issue = c.post("/v23/police/equipment/issue", headers=h(cross_server_police), json={"item_id":"radio","quantity":1})
+assert main_police_issue.status_code == 200 and main_police_issue.json()["quantity_available"] == 28, main_police_issue.text
+assert remote_police_issue.status_code == 200 and remote_police_issue.json()["quantity_available"] == 39, remote_police_issue.text
+main_police_after = c.get("/v23/police/equipment/catalog", headers=h(police))
+remote_police_after = c.get("/v23/police/equipment/catalog", headers=h(cross_server_police))
+assert next(item["quantity_available"] for item in main_police_after.json()["items"] if item["item_id"] == "radio") == 28
+assert next(item["quantity_available"] for item in remote_police_after.json()["items"] if item["item_id"] == "radio") == 39
+assert c.post("/v23/police/equipment/return", headers=h(cross_server_police), json={"item_id":"radio","quantity":1}).status_code == 200
+assert c.post("/v23/police/equipment/return", headers=h(police), json={"item_id":"radio","quantity":2}).status_code == 200
 
 records_scope = c.get("/v23/factions/records", headers=h(police))
 assert records_scope.status_code == 200, records_scope.text
