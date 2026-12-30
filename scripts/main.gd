@@ -5645,10 +5645,11 @@ func _show_police_task_board(payload: Dictionary) -> void:
                     evidence_button.custom_minimum_size.y = 40
                     var captured_faction := faction_id
                     var captured_title := task_title
+                    var captured_action_key := action_key
                     var captured_target_required := bool(task.get("evidence_target_required", false))
                     evidence_button.pressed.connect(func():
                         window.queue_free()
-                        _show_task_evidence_action_form(captured_faction, action_key, captured_title, captured_target_required)
+                        _show_task_evidence_action_form(captured_faction, captured_action_key, captured_title, captured_target_required)
                     )
                     card_column.add_child(evidence_button)
 
