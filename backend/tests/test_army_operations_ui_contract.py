@@ -181,3 +181,29 @@ def test_faction_task_board_uses_server_payroll_and_reports_awarded_salary():
     assert "faction_payroll_received.connect(_on_faction_payroll_received)" in MAIN
     assert "func _on_faction_payroll_received(amount: int, xp_amount: int) -> void:" in MAIN
     assert "راتب الفصيل" in MAIN
+
+
+def test_faction_progression_dashboard_is_readable_and_faction_scoped():
+    panel = MAIN.split("func _show_faction_progression(payload: Dictionary) -> void:", 1)[1].split("func _show_faction_leave_pending", 1)[0]
+    for field in (
+        'payload.get("faction_id"',
+        'payload.get("rank_number"',
+        'payload.get("service_points"',
+        'payload.get("faction_xp"',
+        'payload.get("unique_tasks_completed"',
+        'payload.get("rank_catalog"',
+        'payload.get("promotion_eligible"',
+    ):
+        assert field in panel
+    for faction, color in (
+        ('"police"', 'Color("#4C9BE8")'),
+        ('"army"', 'Color("#68B879")'),
+        ('"republican_guard"', 'Color("#D4AF37")'),
+        ('"ems"', 'Color("#E36B70")'),
+    ):
+        assert faction in panel
+        assert color in panel
+    assert "ProgressBar.new()" in panel
+    assert "سُلّم رتب " in panel
+    assert "لا تنتقل إلى فصيل آخر" in panel
+    assert "JSON.stringify(payload" not in panel
