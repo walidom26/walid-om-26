@@ -423,3 +423,38 @@ def test_v104_runtime_migration_is_idempotent_and_backfills_army_operation_owner
     assert 'if inspect(engine).has_table("v23_army_operations")' in V23
     assert 'if "server_id" not in _operation_columns:' in V23
     assert "COALESCE(" in V23 and "accounts.server_id" in V23
+
+
+def test_v27_task_board_roster_and_members_are_isolated_by_server():
+    table = V27.split('faction_tasks=Table("v27_faction_tasks"', 1)[1].split('checkouts=Table', 1)[0]
+    assert 'Column("server_id",String(40),nullable=False,default="main",server_default="main",index=True)' in table
+    assert 'ALTER TABLE v27_faction_tasks ADD COLUMN server_id VARCHAR(40) NOT NULL DEFAULT \\'main\\'' in V27
+    assert "ix_v27_faction_tasks_server_id" in V27
+    helper = V27.split("def require_same_server_member(", 1)[1].split("def task_actor(", 1)[0]
+    assert "target_account.server_id!=account.server_id" in helper
+
+    roster = V27.split('@app.get("/v27/factions/roster")', 1)[1].split('@app.get("/v27/factions/rooms/access")', 1)[0]
+    rank = V27.split('@app.patch("/v27/factions/members/rank")', 1)[1].split('@app.patch("/v27/factions/members/unit")', 1)[0]
+    unit = V27.split('@app.patch("/v27/factions/members/unit")', 1)[1].split('@app.post("/v27/factions/members/dismiss")', 1)[0]
+    dismiss = V27.split('@app.post("/v27/factions/members/dismiss")', 1)[1].split('@app.post("/v27/factions/tasks/review")', 1)[0]
+    assert ".join(Account,Account.id==FactionMembership.account_id)" in roster
+    assert "Account.server_id==account.server_id" in roster
+    assert "require_same_server_member(account,data.account_id,db)" in rank
+    assert "require_same_server_member(account,data.account_id,db)" in unit
+    assert "require_same_server_member(account,data.account_id,db)" in dismiss
+
+    seed = V27.split("def seed_tasks(", 1)[1].split("def ", 1)[0]
+    assert "faction_tasks.c.server_id==server_id" in seed
+    assert "values(server_id=server_id" in seed
+    board = V27.split('@app.get("/v27/factions/tasks")', 1)[1].split('@app.post("/v27/factions/tasks/claim")', 1)[0]
+    claim = V27.split('@app.post("/v27/factions/tasks/claim")', 1)[1].split('@app.post("/v27/factions/tasks/complete")', 1)[0]
+    complete = V27.split('@app.post("/v27/factions/tasks/complete")', 1)[1]
+    review = V27.split('@app.post("/v27/factions/tasks/review")', 1)[1].split('@app.get("/v27/factions/tasks")', 1)[0]
+    for route in (board, claim, complete, review):
+        assert "faction_tasks.c.server_id==account.server_id" in route
+    assert "Account.server_id==account.server_id" in board
+    assert "Account.server_id==account.server_id" in review
+    runtime = (ROOT / "backend/tests/test_faction_tasks_v278.py").read_text(encoding="utf-8")
+    assert "A second game server owns independent task instances" in runtime
+    assert "main_ids.isdisjoint(remote_ids)" in runtime
+    assert "remote task" not in runtime.lower() or "task_id" in runtime
