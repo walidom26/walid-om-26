@@ -244,7 +244,9 @@ _set_authoritative_test_pose(police_room_id,'police',0.0,0.0)
 assert _room(police_rooms,'police','investigation_lab')['reason']=='outside_facility'
 _set_authoritative_test_pose(police_room_id,'police')
 assert _room(police_rooms,'police','investigation_lab')['reason']=='wrong_unit'
+_set_authoritative_test_pose(police_room_id,'army')
 assert _room(police_rooms,'army','operations_center')['reason']=='wrong_faction'
+_set_authoritative_test_pose(police_room_id,'police')
 with SessionLocal() as db:
     db.get(FactionMemberUnit,police_room_id).unit_id='investigations'
     db.commit()
