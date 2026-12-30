@@ -5,7 +5,7 @@ os.environ["DATABASE_URL"] = "sqlite:///" + str(Path(_tmp.name) / "emergency.db"
 os.environ["JWT_SECRET"] = "test-only-v284-emergency-secret-000000000"
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from app.main import app, SessionLocal, Account, FactionMembership, PlayerState, MedicalState, PlayerItem, RpEmergencyIncident, RpEmergencyEvent, RpMedicalCareLog, RpMedicalSupplyIssue
+from app.main import app, SessionLocal, Account, FactionMembership, FactionActionLog, PlayerState, MedicalState, PlayerItem, RpEmergencyIncident, RpEmergencyEvent, RpMedicalCareLog, RpMedicalSupplyIssue
 
 client = TestClient(app)
 
@@ -94,6 +94,17 @@ with SessionLocal() as db:
 
 r = client.patch(f"/rp/emergency/incidents/{incident_id}/status",headers=medic_headers,json={"status":"resolved","outcome":"نقل المريض بعد استقرار حالته"})
 assert r.status_code==200 and r.json()["incident"]["status"]=="resolved", r.text
+retry = client.patch(f"/rp/emergency/incidents/{incident_id}/status",headers=medic_headers,json={"status":"resolved","outcome":"محاولة تكرار إغلاق البلاغ"})
+assert retry.status_code==409, retry.text
+with SessionLocal() as db:
+    transport_logs = db.scalars(select(FactionActionLog).where(
+        FactionActionLog.account_id==medic_id,
+        FactionActionLog.faction_id=="ems",
+        FactionActionLog.action_key=="ems.transport",
+        FactionActionLog.target_account_id==caller_id,
+    )).all()
+    assert len(transport_logs)==1, [(item.id,item.details) for item in transport_logs]
+    assert "hospital_handoff=confirmed" in transport_logs[0].details
 r = client.get(f"/rp/emergency/incidents/{incident_id}/history",headers=caller_headers)
 assert r.status_code==200, r.text
 assert len(r.json()["events"])>=6 and len(r.json()["medical_care"])==3, r.text
