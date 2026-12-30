@@ -14,6 +14,20 @@ SET server_id = COALESCE(
 CREATE INDEX IF NOT EXISTS ix_v23_army_operations_server_id
     ON v23_army_operations (server_id);
 
+-- V104: isolate faction tasks by game server while retaining their existing state.
+ALTER TABLE v27_faction_tasks
+    ADD COLUMN IF NOT EXISTS server_id VARCHAR(40) NOT NULL DEFAULT 'main';
+
+UPDATE v27_faction_tasks
+SET server_id = COALESCE(
+    (SELECT accounts.server_id FROM accounts WHERE accounts.id = v27_faction_tasks.assigned_account_id),
+    (SELECT accounts.server_id FROM accounts WHERE accounts.id = v27_faction_tasks.created_by),
+    'main'
+);
+
+CREATE INDEX IF NOT EXISTS ix_v27_faction_tasks_server_id
+    ON v27_faction_tasks (server_id);
+
 CREATE TABLE IF NOT EXISTS v23_faction_stock_by_server (
     id BIGSERIAL PRIMARY KEY,
     server_id VARCHAR(40) NOT NULL DEFAULT 'main',
