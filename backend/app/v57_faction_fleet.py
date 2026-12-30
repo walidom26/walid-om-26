@@ -128,6 +128,10 @@ def register_v57_fleet(app, Base, engine, current_account, db_dep,
         member = db.get(FactionMembership, account.id)
         if not member or member.faction_id != lease.faction_id:
             raise HTTPException(403, "Faction membership does not match this vehicle lease")
+        if not member.on_duty:
+            raise HTTPException(403, "An active faction duty shift is required to inspect a fleet vehicle")
+        if lease.expires_at and lease.expires_at <= int(time.time()):
+            raise HTTPException(409, "This vehicle lease has expired; return it before requesting an inspection")
         if data.condition in ("minor_damage", "major_damage", "out_of_service") and len(data.damage_note.strip()) < 8:
             raise HTTPException(422, "Describe the vehicle damage (at least 8 characters)")
         existing = db.scalar(select(FleetInspection.id).where(FleetInspection.lease_id == lease.id))
