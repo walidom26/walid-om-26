@@ -26,10 +26,47 @@ func _ready() -> void:
     if not ApiClient.request_finished.is_connected(_on_request_finished):
         ApiClient.request_finished.connect(_on_request_finished)
 
+func _style_button(button: Button, primary: bool = false) -> void:
+    button.custom_minimum_size.y = maxf(button.custom_minimum_size.y, 42.0)
+    button.add_theme_font_size_override("font_size", 13)
+    var normal := StyleBoxFlat.new()
+    normal.bg_color = Color("#17212D") if not primary else Color("#302819")
+    normal.border_color = Color("#806A3D") if not primary else Color("#D4AF37")
+    normal.set_border_width_all(1)
+    normal.set_corner_radius_all(8)
+    normal.content_margin_left = 10
+    normal.content_margin_right = 10
+    normal.content_margin_top = 7
+    normal.content_margin_bottom = 7
+    var hover := normal.duplicate() as StyleBoxFlat
+    hover.bg_color = Color("#243244") if not primary else Color("#44371E")
+    hover.border_color = Color("#D4AF37")
+    var pressed := normal.duplicate() as StyleBoxFlat
+    pressed.bg_color = Color("#4B3B1D")
+    pressed.border_color = Color("#F2D27B")
+    var disabled := normal.duplicate() as StyleBoxFlat
+    disabled.bg_color = Color("#121923")
+    disabled.border_color = Color("#303A46")
+    button.add_theme_stylebox_override("normal", normal)
+    button.add_theme_stylebox_override("hover", hover)
+    button.add_theme_stylebox_override("pressed", pressed)
+    button.add_theme_stylebox_override("disabled", disabled)
+    button.add_theme_color_override("font_color", Color("#F4EBDD"))
+    button.add_theme_color_override("font_hover_color", Color("#FFE8A6"))
+    button.add_theme_color_override("font_pressed_color", Color("#FFFFFF"))
+    button.add_theme_color_override("font_disabled_color", Color("#78818B"))
+
+
+func _style_label(label: Label, color: Color = Color("#D9DEE7"), size: int = 13) -> void:
+    label.add_theme_color_override("font_color", color)
+    label.add_theme_font_size_override("font_size", size)
+
+
 func _build_ui() -> void:
     _toggle = Button.new()
     _toggle.text = "متجر المدينة"
-    _toggle.custom_minimum_size = Vector2(148, 48)
+    _toggle.custom_minimum_size = Vector2(156, 48)
+    _style_button(_toggle, true)
     _toggle.anchor_left = 1.0
     _toggle.anchor_top = 1.0
     _toggle.anchor_right = 1.0
@@ -42,7 +79,8 @@ func _build_ui() -> void:
     add_child(_toggle)
     _nearby_button = Button.new()
     _nearby_button.text = "تفاعل مع المحل"
-    _nearby_button.custom_minimum_size = Vector2(180, 44)
+    _nearby_button.custom_minimum_size = Vector2(190, 46)
+    _style_button(_nearby_button, true)
     _nearby_button.anchor_left = 1.0
     _nearby_button.anchor_top = 1.0
     _nearby_button.anchor_right = 1.0
@@ -62,17 +100,17 @@ func _build_ui() -> void:
     _panel.anchor_right = 0.5
     _panel.anchor_bottom = 0.5
     var viewport_size := get_viewport().get_visible_rect().size
-    var panel_width := minf(410.0, maxf(280.0, viewport_size.x - 20.0))
-    var panel_height := minf(330.0, maxf(220.0, viewport_size.y - 20.0))
+    var panel_width := minf(460.0, maxf(280.0, viewport_size.x - 20.0))
+    var panel_height := minf(560.0, maxf(280.0, viewport_size.y - 24.0))
     _panel.offset_left = -panel_width * 0.5
     _panel.offset_top = -panel_height * 0.5
     _panel.offset_right = panel_width * 0.5
     _panel.offset_bottom = panel_height * 0.5
     var style := StyleBoxFlat.new()
-    style.bg_color = Color(0.055, 0.075, 0.095, 0.97)
-    style.border_color = Color(0.68, 0.53, 0.27, 0.95)
-    style.set_border_width_all(2)
-    style.set_corner_radius_all(12)
+    style.bg_color = Color("#0F141E")
+    style.border_color = Color("#D4AF37")
+    style.set_border_width_all(1)
+    style.set_corner_radius_all(14)
     style.content_margin_left = 12
     style.content_margin_right = 12
     style.content_margin_top = 10
@@ -82,24 +120,26 @@ func _build_ui() -> void:
 
     var root := VBoxContainer.new()
     root.layout_direction = Control.LAYOUT_DIRECTION_RTL
-    root.add_theme_constant_override("separation", 6)
+    root.add_theme_constant_override("separation", 9)
     _panel.add_child(root)
     var header := HBoxContainer.new()
     root.add_child(header)
     var title := Label.new()
     title.text = "إدارة المتاجر والأعمال"
     title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-    title.add_theme_font_size_override("font_size", 18)
+    _style_label(title, Color("#F6EBD3"), 19)
     header.add_child(title)
     var close := Button.new()
     close.text = "×"
-    close.custom_minimum_size = Vector2(38, 32)
+    close.custom_minimum_size = Vector2(40, 40)
+    _style_button(close)
     close.pressed.connect(func(): _panel.visible = false)
     header.add_child(close)
 
     _status = Label.new()
     _status.text = "اتصل بالخادم لعرض المتاجر."
     _status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    _style_label(_status, Color("#C6D0DD"), 12)
     root.add_child(_status)
 
     var actions := HBoxContainer.new()
@@ -111,11 +151,15 @@ func _build_ui() -> void:
     actions.add_child(refresh)
     var report := Button.new()
     report.text = "تقرير المبيعات"
+    report.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    _style_button(refresh, true)
+    _style_button(report)
     report.pressed.connect(_fetch_sales)
     actions.add_child(report)
 
     _business_select = OptionButton.new()
     _business_select.item_selected.connect(_on_business_selected)
+    _style_button(_business_select)
     root.add_child(_business_select)
 
     var scroll := ScrollContainer.new()
@@ -123,9 +167,11 @@ func _build_ui() -> void:
     root.add_child(scroll)
     _products_box = VBoxContainer.new()
     _products_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    _products_box.add_theme_constant_override("separation", 9)
     scroll.add_child(_products_box)
     _sales_label = Label.new()
     _sales_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    _style_label(_sales_label, Color("#D4AF37"), 12)
     root.add_child(_sales_label)
 
 func configure(player: Node3D) -> void:
@@ -398,6 +444,7 @@ func _render_products() -> void:
             var buy_location := Button.new()
             buy_location.text = "شراء هذا المحل وبدء النشاط"
             buy_location.disabled = _busy
+            _style_button(buy_location, true)
             buy_location.pressed.connect(_buy_location.bind(str(vacant_location.get("business_key", "")), _filter_location_key))
             _products_box.add_child(buy_location)
         return
@@ -410,22 +457,25 @@ func _render_products() -> void:
         var business_location: Dictionary = business.get("location", {})
         var heading := Label.new()
         heading.text = str(business.get("name_ar", "متجر")) + "  •  " + str(business_location.get("name_ar", "موقع غير محدد")) + ("  •  شركتك" if owner else "")
-        heading.add_theme_font_size_override("font_size", 16)
+        _style_label(heading, Color("#F0DCA8"), 15)
         _products_box.add_child(heading)
         if owner:
             var balance := Label.new()
             balance.text = "رصيد الشركة: " + str(owned_data.get("balance", 0))
+            _style_label(balance, Color("#8ED5B1"), 13)
             _products_box.add_child(balance)
         var employment_status := str(_employment.get(business_id, ""))
         if owner or employment_status == "active":
             var staff_area := Button.new()
             staff_area.text = "دخول منطقة الموظفين والصيانة"
             staff_area.disabled = _busy
+            _style_button(staff_area)
             staff_area.pressed.connect(_enter_staff_area.bind(business_id))
             _products_box.add_child(staff_area)
             var customer_area := Button.new()
             customer_area.text = "العودة إلى صالة الزبائن"
             customer_area.disabled = _busy
+            _style_button(customer_area)
             customer_area.pressed.connect(_return_customer_area.bind(business_id))
             _products_box.add_child(customer_area)
         var products: Variant = business.get("products", [])
@@ -456,16 +506,20 @@ func _add_product_row(business_id: int, owner: bool, product: Dictionary) -> voi
         str(product.get("name_ar", product.get("product_key", ""))),
         int(product.get("unit_price", 0)), int(product.get("quantity", 0))
     ]
+    _style_label(info, Color("#D3DCE8"), 12)
     row.add_child(info)
     if owner:
         var restock := Button.new()
         restock.text = "توريد 5"
+        restock.disabled = _busy
+        _style_button(restock)
         restock.pressed.connect(_restock.bind(business_id, str(product.get("product_key", ""))))
         row.add_child(restock)
     else:
         var buy := Button.new()
         buy.text = "شراء"
-        buy.disabled = int(product.get("quantity", 0)) < 1
+        buy.disabled = _busy or int(product.get("quantity", 0)) < 1
+        _style_button(buy, true)
         buy.pressed.connect(_purchase.bind(business_id, str(product.get("product_key", ""))))
         row.add_child(buy)
 
