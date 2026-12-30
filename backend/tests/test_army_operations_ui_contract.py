@@ -244,3 +244,14 @@ def test_faction_roster_is_loaded_from_server_and_scoped_to_current_faction():
         assert field in roster
     assert "لا تظهر بيانات أو صلاحيات فصائل أخرى" in roster
     assert "target_account_id" not in roster
+
+
+def test_faction_task_evidence_selects_live_nearby_players_without_manual_account_ids():
+    assert 'func fetch_nearby_players(radius: float = 12.0) -> Error:' in API
+    assert '"/rp/nearby-players?radius="' in API
+    assert 'pending_faction_task_evidence' in MAIN
+    assert '_show_nearby_faction_task_evidence_picker(payload)' in MAIN
+    assert 'func _execute_faction_task_evidence(' in MAIN
+    form = MAIN.split("func _show_task_evidence_action_form(", 1)[1].split("func _show_task_report_form(", 1)[0]
+    assert "ApiClient.fetch_nearby_players(12.0)" in form
+    assert "رقم حساب اللاعب القريب" not in form
