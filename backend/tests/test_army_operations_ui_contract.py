@@ -277,7 +277,9 @@ def test_simple_army_tasks_keep_the_advanced_squad_operations_workflow():
         "ApiClient.advance_v95_army_operation(",
         "ApiClient.report_v95_army_operation(",
         "ApiClient.review_v95_army_operation(",
+        "ApiClient.cancel_v95_army_operation(",
     ):
         assert method in advanced
     assert "army_current_operation_next_stage" in advanced
     assert "stage_id := LineEdit.new()" not in advanced
+    assert 'cancel_operation.text = "إلغاء العملية النشطة"' in advanced
