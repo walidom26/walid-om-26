@@ -7635,6 +7635,13 @@ func _show_army_missions_window() -> void:
         ui.window.popup_centered()
         return
     _army_label(column, "اختر مهمة، نفّذها داخل المدينة أو القاعدة، ثم أرسل تقرير الإنجاز. تظهر المكافأة بعد اعتماد المهمة.")
+    var operations_button := Button.new()
+    operations_button.text = "عمليات الجيش الجماعية والمتقدمة"
+    operations_button.custom_minimum_size.y = 46
+    operations_button.pressed.connect(func():
+        _show_army_advanced_operations_window()
+    )
+    column.add_child(operations_button)
     var refresh := Button.new()
     refresh.text = "عرض المهام المتاحة"
     refresh.custom_minimum_size.y = 46
@@ -8215,3 +8222,124 @@ func set_capture_mode(enabled: bool) -> void:
         if is_instance_valid(layer):
             layer.visible = true
     _hidden_for_capture.clear()
+
+
+
+# Advanced V95 squad operations are intentionally separate from the simple daily faction task board.
+func _show_army_advanced_operations_window() -> void:
+    var ui := _army_window("عمليات الجيش الجماعية", Vector2i(560, 640))
+    var column: VBoxContainer = ui.column
+    _army_label(column, "عمليات جماعية بمراحل يحددها الخادم. يتطلب البدء رتبة ووحدة ودورة مؤهلة، وتُراجع التقارير من قيادة الجيش.")
+
+    var refresh := Button.new()
+    refresh.text = "تحديث العمليات وحالة فريقي"
+    refresh.custom_minimum_size.y = 42
+    refresh.pressed.connect(func():
+        ApiClient.fetch_v95_army_operations_catalog()
+        ApiClient.fetch_v95_army_operations_me()
+        ApiClient.fetch_v95_army_operations_pending()
+    )
+    column.add_child(refresh)
+
+    _army_label(column, "إنشاء عملية جديدة")
+    var mission_select := OptionButton.new()
+    var mission_ids: Array[String] = ["base_security", "training_exercise", "logistics", "search_and_rescue", "joint_ceremony"]
+    var mission_names: Array[String] = ["تأمين القاعدة", "تمرين ميداني", "قافلة إمداد", "بحث وإنقاذ مدني", "تأمين فعالية مشتركة"]
+    for index in range(mission_ids.size()):
+        mission_select.add_item(mission_names[index], index)
+    column.add_child(mission_select)
+
+    var briefing := LineEdit.new()
+    briefing.placeholder_text = "موجز العملية وخطة التنفيذ (8 أحرف على الأقل)"
+    column.add_child(briefing)
+    var start := Button.new()
+    start.text = "إنشاء العملية على الخادم"
+    start.custom_minimum_size.y = 44
+    start.pressed.connect(func():
+        var selected_index := clampi(mission_select.get_selected_id(), 0, mission_ids.size() - 1)
+        var request_error: Error = ApiClient.start_v95_army_operation(mission_ids[selected_index], briefing.text)
+        if request_error != OK:
+            _set_status("تعذر إنشاء العملية: " + error_string(request_error))
+    )
+    column.add_child(start)
+
+    _army_label(column, "الانضمام إلى فريق عملية")
+    var join_id := SpinBox.new()
+    join_id.min_value = 1
+    join_id.max_value = 2147483647
+    join_id.step = 1
+    join_id.prefix = "رقم العملية: "
+    column.add_child(join_id)
+    var join := Button.new()
+    join.text = "الانضمام إلى العملية"
+    join.pressed.connect(func():
+        var request_error: Error = ApiClient.join_v95_army_operation(int(join_id.value))
+        if request_error != OK:
+            _set_status("تعذر الانضمام: " + error_string(request_error))
+    )
+    column.add_child(join)
+
+    _army_label(column, "المرحلة التالية للعملية النشطة")
+    var stage_note := LineEdit.new()
+    stage_note.placeholder_text = "ملاحظة تنفيذ المرحلة (8 أحرف على الأقل)"
+    column.add_child(stage_note)
+    var advance := Button.new()
+    advance.text = "تسجيل المرحلة التالية المعتمدة"
+    advance.custom_minimum_size.y = 44
+    advance.pressed.connect(func():
+        if army_current_operation_id <= 0 or army_current_operation_next_stage.is_empty():
+            _set_status("لا توجد عملية نشطة أو مرحلة تالية محملة من الخادم. حدّث حالة الفريق أولاً.")
+            return
+        var request_error: Error = ApiClient.advance_v95_army_operation(
+            army_current_operation_id, army_current_operation_next_stage, stage_note.text
+        )
+        if request_error != OK:
+            _set_status("تعذر تسجيل المرحلة: " + error_string(request_error))
+    )
+    column.add_child(advance)
+
+    var report_input := TextEdit.new()
+    report_input.custom_minimum_size.y = 82
+    report_input.placeholder_text = "تقرير RP للعملية (30 حرفاً على الأقل)"
+    column.add_child(report_input)
+    var report := Button.new()
+    report.text = "رفع تقرير العملية إلى القيادة"
+    report.pressed.connect(func():
+        if army_current_operation_id <= 0:
+            _set_status("لا توجد عملية نشطة لرفع تقريرها.")
+            return
+        var request_error: Error = ApiClient.report_v95_army_operation(army_current_operation_id, report_input.text)
+        if request_error != OK:
+            _set_status("تعذر رفع التقرير: " + error_string(request_error))
+    )
+    column.add_child(report)
+
+    _army_label(column, "مراجعة التقارير — صلاحية القيادة فقط")
+    var review_id := SpinBox.new()
+    review_id.min_value = 1
+    review_id.max_value = 2147483647
+    review_id.step = 1
+    review_id.prefix = "رقم العملية: "
+    column.add_child(review_id)
+    var decision := OptionButton.new()
+    decision.add_item("اعتماد التقرير", 0)
+    decision.add_item("رفض التقرير وإعادته", 1)
+    column.add_child(decision)
+    var review_note := LineEdit.new()
+    review_note.placeholder_text = "سبب قرار القيادة (8 أحرف على الأقل)"
+    column.add_child(review_note)
+    var review := Button.new()
+    review.text = "تسجيل قرار المراجعة"
+    review.pressed.connect(func():
+        var choice := "approve" if decision.get_selected_id() == 0 else "reject"
+        var request_error: Error = ApiClient.review_v95_army_operation(int(review_id.value), choice, review_note.text)
+        if request_error != OK:
+            _set_status("تعذر مراجعة العملية: " + error_string(request_error))
+    )
+    column.add_child(review)
+
+    ApiClient.fetch_v95_army_operations_catalog()
+    ApiClient.fetch_v95_army_operations_me()
+    ApiClient.fetch_v95_army_operations_pending()
+    ui.window.popup_centered()
+
