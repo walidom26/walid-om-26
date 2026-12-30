@@ -93,6 +93,14 @@ with SessionLocal() as db:
         FactionVehicleLease.lease_token == vehicle_checkout.json()["lease_token"]
     ))
     assert vehicle_lease is not None and vehicle_lease.active is False
+    fleet_returns = Base.metadata.tables.get("v57_fleet_returns")
+    assert fleet_returns is not None
+    recorded_return = db.execute(select(fleet_returns).where(fleet_returns.c.lease_id == vehicle_lease.id)).mappings().first()
+    assert recorded_return is not None
+    assert recorded_return["account_id"] == commander_id
+    assert recorded_return["faction_id"] == "army"
+    assert recorded_return["model_id"] == "army_suv"
+    assert recorded_return["condition"] == "good"
     radio_stock = db.scalar(select(V23FactionStock).where(V23FactionStock.faction_id == "army", V23FactionStock.item_id == "radio"))
     assert radio_stock is not None and radio_stock.quantity == initial_radio_stock
 restarted_duty = client.post("/v27/factions/duty/start", headers=headers(commander))
