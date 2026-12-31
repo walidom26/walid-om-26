@@ -25,23 +25,19 @@ The main island also contains a northern mountain range and highlands. The milit
 
 The port, airport and amusement park bridges must be navigable end-to-end, have road collision, lane markings, barriers, lighting, signs, sensible grades and junctions. No bridge should end at water or connect to a non-driveable decorative island.
 
-## 3. Ten independent gang headquarters
+## 3. Six shared gang-headquarters buildings — 36 gangs
 
-Build **exactly ten** distinct gang headquarters, distributed across separate neighborhoods and city edges rather than grouped into one compound. Each HQ needs its own plot, silhouette, access point, interior floor plan, garage/storage and faction-specific visual identity. Do not clone one interior ten times.
+Build **exactly six** distinct headquarters buildings, distributed across separate neighborhoods and city edges. Each building contains six separately routed private gang rooms/slots, for **36 gangs total**. Each building needs its own plot, exterior silhouette, public entrance, private-room routing and parking. A gang may access only its own room and services through server-authoritative membership checks. Each gang is limited to **25 members**. Do not create ten buildings or exceed 36 gangs.
 
 Stable design IDs:
-- gang_hq_01 — west industrial edge
-- gang_hq_02 — west residential edge
-- gang_hq_03 — old-town quarter
-- gang_hq_04 — south market quarter
-- gang_hq_05 — south-east residential quarter
-- gang_hq_06 — north-west neighborhood
-- gang_hq_07 — north residential quarter
-- gang_hq_08 — east commercial edge
-- gang_hq_09 — central outer ring
-- gang_hq_10 — port-side city neighborhood (not on the port island)
+- gang_hq_01 — west industrial warehouse
+- gang_hq_02 — industrial factory quarter
+- gang_hq_03 — old-town commercial block
+- gang_hq_04 — southern market district
+- gang_hq_05 — eastern premium commercial district
+- gang_hq_06 — north-west residential district
 
-These are ten headquarters, not ten capture zones. Entry, rooms, storage, vehicles, ranks and permissions must use the existing faction/backend authority; one gang must not access another gang's private rooms by default.
+These are six physical headquarters buildings, not six gangs and not six capture zones. Each building serves six gangs (36 total); every gang has a separate private room and server-authoritative access. Membership is capped at 25 players per gang. Entry, storage, vehicles, ranks and permissions must use the existing backend authority.
 
 ## 4. Three rectangular capture zones + cargo takeover activity
 
@@ -101,14 +97,14 @@ The current main tree includes useful starting assets; reuse only after checking
 - City buildings: glass_skyscraper_tower.glb, modern_office_skyscraper.glb, art_deco_skyscraper.glb, hotel_building.glb, movie_theater_building.glb, shopping_mall_building.glb, police_station.glb, hospital_building.glb, industrial_factory_building.glb, industrial_metal_warehouse.glb, domed_government_capitol.glb.
 - Vehicles/market: current vehicle catalog under assets/models/catalog/vehicles/; parking and traffic props under assets/models/props/city_furniture/traffic/.
 - Existing authored/user asset packs under assets/models/user_pack/ include some dealership, workshop, restaurant and resort references already called by world_expansion.gd; validate the actual model and collision before reuse.
-- No dedicated production-quality amusement-park ride set or ten unique gang-HQ interiors was confirmed by this tree audit. Do not claim those assets exist; source/license/create them as a separate asset package.
+- A dedicated production-quality amusement-park ride set still requires a separate asset review. The six gang-HQ exteriors and their six-room routing are present in the current world builder; inspect the room interiors visually before calling them final.
 - Preserve assets/asset_manifest.json, assets/catalog_asset_manifest.json, attribution files and license notices when reusing or adding assets.
 
 ## 8. Existing code and integration constraints found in main
 
-- scripts/world_expansion.gd currently declares OPEN_WORLD_SIZE = Vector2(9000, 8500) and SEAMLESS_WORLD = true, but its authored centers, roads, airport, port, mountain base, race hub, dealership venues and capture-zone positions are still clustered in the first few hundred metres. This is a declared target size, not a completed 9 × 8.5 km geography.
-- The current runtime registers only three gang capture zones: harbor_yard, desert_relay, and north_market. The current locations are port-side, desert relay and northern market; replace the latter two with the required city and mountain capture squares while retaining the port capture square on the port island.
-- The commercial venue function currently has one gang-HQ placeholder and several dealership placeholders; it does not implement ten independent headquarters or the organized public car-market parking grid.
+- scripts/world_expansion.gd declares WORLD_SIZE = Vector2(9000, 8500) and MAINLAND_SIZE = Vector2(6800, 7000). The runtime test checks the world boundary, island separation, road count and bridge lengths. This is stronger than a size constant alone, but a full visual sweep and Android traversal/performance test are still required before final release.
+- The runtime registers three gang capture areas with legacy internal IDs `harbor_yard`, `desert_relay`, and `north_market`; their current tested positions correspond to port, mountain and city. Rename these IDs only through a coordinated backend/client migration; do not create duplicate zones.
+- The current runtime builder `_create_six_gang_headquarters()` places six physical buildings and six private room anchors per building. Keep this exact 6 × 6 structure. The public car-market grid and dealership venues must continue to be checked by runtime tests.
 - scripts/systems/interaction_zone_catalog.gd already defines faction/commerce interaction templates. scripts/systems/vehicle_dealership_dashboard.gd, vehicle ownership/registry systems, and the mechanic/taxi systems should be extended rather than duplicated.
 - data/world_catalog.json contains existing police, hospital, mechanic, taxi, port, airport, mountain, market, theatre and faction location entries. Reconcile stale coordinates with the new world layout rather than blindly appending duplicates.
 - scripts/army_headquarters.gd, scripts/republican_guard_facilities.gd, scripts/police_headquarters.gd, scripts/systems/mechanic_taxi.gd, and scripts/systems/vehicle_dealership_dashboard.gd are existing integration points. Preserve their gameplay behavior and move/attach their physical locations to the new geography.
@@ -118,10 +114,10 @@ The current main tree includes useful starting assets; reuse only after checking
 1. **Coordinate and geography pass:** replace the small coordinate cluster with a measured 9,000 × 8,500 m geography, coastlines, terrain, separate islands and bridge graph. Build an explicit coordinate transform/catalog; do not simply scale the root node and inadvertently enlarge collisions, player speed, interaction radii, interiors and UI.
 2. **Road graph pass:** connect every district and each island; run graph-connectivity, road-surface, bridge-endpoint, grade, collision and sidewalk-overlap tests.
 3. **Landmark pass:** place city services, military campus, mechanic/taxi, bar, theatre, market square and specialized dealerships on measured parcels.
-4. **Faction pass:** place exactly ten unique gang HQs and exactly three main capture squares; add separate bar cargo event.
+4. **Faction pass:** preserve exactly six gang-HQ buildings × six gangs each (36 total), six private room routes per building, a 25-member limit per gang, and exactly three main capture squares; keep the bar cargo event separate.
 5. **Asset pass:** use the audited repository assets where appropriate; source/create missing amusement rides and unique gang interiors with recorded licenses and attribution.
 6. **Gameplay integration:** connect all doors, interiors, markets, dealerships, jobs, faction permissions, capture events and cargo event to existing systems and server authority.
-7. **Automated gates:** assert world boundary dimensions; distinct island polygons; bridge-to-road continuity; ten unique HQ IDs and ten non-overlapping parcels; exactly three capture squares with square footprints; cargo event at bar; market bay count/alignment; unique dealership categories and district separation; no duplicate/stale catalog entries.
+7. **Automated gates:** assert world boundary dimensions; distinct island polygons; bridge-to-road continuity; exactly six HQ IDs, six room routes per building, 36 total gang slots and a 25-member limit per gang; exactly three capture squares with square footprints; cargo event at bar; market bay count/alignment; unique dealership categories and district separation; no duplicate/stale catalog entries.
 8. **Visual/mobile gates:** produce day/night overview captures, inspect each district, then measure Godot frame time, memory, load hitches and thermal performance on Android low/medium devices. Do not claim APK/device readiness from desktop tests.
 
 ## 10. Non-negotiable quality rules

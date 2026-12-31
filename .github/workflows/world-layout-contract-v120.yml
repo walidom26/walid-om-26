@@ -1,0 +1,41 @@
+name: World Layout Contract V120
+
+on:
+  push:
+    paths:
+      - "scripts/world_expansion.gd"
+      - "backend/app/v80_gang_membership.py"
+      - "backend/tests/test_metropolitan_world_rebuild.py"
+      - "docs/V53_76_5KM2_WORLD_LAYOUT_AR.md"
+      - ".github/workflows/world-layout-contract-v120.yml"
+  pull_request:
+    paths:
+      - "scripts/world_expansion.gd"
+      - "backend/app/v80_gang_membership.py"
+      - "backend/tests/test_metropolitan_world_rebuild.py"
+      - "docs/V53_76_5KM2_WORLD_LAYOUT_AR.md"
+      - ".github/workflows/world-layout-contract-v120.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: world-layout-contract-v120-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  world-layout-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install test runner
+        run: python -m pip install pytest
+      - name: Run world and gang layout regression tests
+        run: python -m pytest -q backend/tests/test_metropolitan_world_rebuild.py
