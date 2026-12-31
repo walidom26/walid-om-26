@@ -3260,6 +3260,20 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                 if child is SpotLight3D: child.visible = false
             active_server_vehicle_id = 0; active_vehicle_lease_token = ""
             _online_feedback("تم حفظ المركبة وإقفالها في المرآب.")
+        "vehicle_service":
+            var service_snapshot: Dictionary = VitalsVehicleSystem.vehicle_states.get(str(active_server_vehicle_id), {}).duplicate(true) if active_server_vehicle_id > 0 else {}
+            if payload.has("fuel"):
+                if is_instance_valid(vehicle):
+                    vehicle.set("fuel_percent", float(payload.get("fuel", vehicle.get("fuel_percent"))))
+                service_snapshot["fuel"] = float(payload.get("fuel", service_snapshot.get("fuel", 100.0)))
+            if payload.has("health"):
+                if is_instance_valid(vehicle):
+                    vehicle.set("health_percent", float(payload.get("health", 1000)) / 10.0)
+                service_snapshot["health"] = float(payload.get("health", 1000)) / 10.0
+                service_snapshot["damaged"] = float(service_snapshot["health"]) < 35.0
+            if active_server_vehicle_id > 0:
+                VitalsVehicleSystem.set_vehicle_snapshot(str(active_server_vehicle_id), service_snapshot)
+            _online_feedback("تم تنفيذ خدمة المركبة في الموقع المصرح. التكلفة: WC$ " + str(payload.get("cost", 0)) + ".")
         "vehicle_custom": _online_feedback("تم حفظ التخصيص على الخادم بتكلفة WC$ " + str(payload.get("cost", 0)) + ".")
         "vehicle_upgrade": _online_feedback("تم تثبيت " + str(payload.get("upgrade", "")) + " للمستوى " + str(payload.get("level", 0)) + " بتكلفة WC$ " + str(payload.get("cost", 0)) + ".")
         "vehicle_insurance": _online_feedback("تم تحديث التأمين/المطالبة: " + str(payload))
