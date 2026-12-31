@@ -7,7 +7,9 @@ var _content: VBoxContainer
 var _signature_field: LineEdit
 var _status: Label
 var _service := ""
+var _driving_session_id := 0
 var _weapon_session_id := 0
+var _weapon_fire_button: Button
 var _weapon_target := 1
 var _weapon_hits := 0
 var _weapon_attempts := 0
@@ -196,14 +198,27 @@ func _render_weapon_targets(payload: Dictionary) -> void:
     if _weapon_target > 10:
         return
     var target_label := _add_text("الهدف التالي: %02d / 10" % _weapon_target, Color("#F2E9D5"), true)
-    var fire := _add_button("🎯 التصويب على الهدف %02d" % _weapon_target, func():
-        fire.disabled = true
-        var error := ApiClient.submit_v100_weapon_target(_weapon_session_id, _weapon_target)
-        if error != OK:
-            fire.disabled = false
-            _set_status("تعذر تسجيل المحاولة: " + error_string(error))
+    _weapon_fire_button = _add_button("🎯 التصويب على الهدف %02d" % _weapon_target, func():
+        _submit_weapon_target()
     )
-    fire.tooltip_text = "يتم احتساب النتيجة من الخادم."
+    _weapon_fire_button.tooltip_text = "يتم احتساب النتيجة من الخادم."
+
+func _submit_weapon_target() -> void:
+    if not is_instance_valid(_weapon_fire_button):
+        return
+    _weapon_fire_button.disabled = true
+    var error := ApiClient.submit_v100_weapon_target(_weapon_session_id, _weapon_target)
+    if error != OK:
+        _weapon_fire_button.disabled = false
+        _set_status("تعذر تسجيل المحاولة: " + error_string(error))
+
+
+func _cancel_driving_training() -> void:
+    if _driving_session_id <= 0:
+        return
+    var error := ApiClient.cancel_v100_training("driving", _driving_session_id)
+    _set_status("جارٍ إلغاء التدريب واسترجاع سيارة التعليم." if error == OK else "تعذر طلب الإلغاء: " + error_string(error))
+
 
 func _build_missions() -> void:
     _add_text("إنجازات المدينة ومكافآتها", GOLD, true)
@@ -259,8 +274,8 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
     if not success:
         _set_status(str(payload.get("detail", "تعذر تنفيذ الطلب.")))
         if operation == "v100_weapon_target":
-            var retry := _add_button("إعادة المحاولة للهدف الحالي", func():
-                ApiClient.submit_v100_weapon_target(_weapon_session_id, _weapon_target)
+            _weapon_fire_button = _add_button("إعادة المحاولة للهدف الحالي", func():
+                _submit_weapon_target()
             )
         return
     match operation:
@@ -295,7 +310,9 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
                 _render_weapon_targets({"session_id":_weapon_session_id,"target":1,"hits":0,"attempts":0})
                 _set_status("بدأ الاختبار. ركز على كل هدف.")
             else:
+                _driving_session_id = int(payload.get("session_id", 0))
                 _set_status("تم تجهيز سيارة التعليم. اقترب منها واضغط دخول/خروج، ثم اتبع علامات المسار.")
+                _add_button("إلغاء التدريب وإرجاع السيارة", func(): _cancel_driving_training())
         "v100_weapon_target":
             _weapon_target = int(payload.get("target", _weapon_target))
             _weapon_hits = int(payload.get("hits", _weapon_hits))
@@ -305,6 +322,7 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             if bool(payload.get("passed", false)):
                 ApiClient.fetch_v100_civic_dashboard()
         "v100_training_cancel":
+            _driving_session_id = 0
             _set_status("تم إلغاء التدريب وإرجاع سيارة التعليم.")
         "v100_missions":
             _render_missions(payload)
