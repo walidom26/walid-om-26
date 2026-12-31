@@ -8,9 +8,12 @@ MAIN = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
 
 
 def test_claimed_faction_tasks_are_actionable_only_for_the_assignee():
-    assert '"assigned_to_me":bool(r["assigned_account_id"]==account.id)' in V27
-    assert '(r["status"]=="open" or r["assigned_account_id"]==account.id)' in V27
-    assert 'row["assigned_account_id"]!=account.id' in V27
+    # The V104 task board computes ownership once, then uses that value for
+    # assignment visibility and claim availability; completion rechecks the DB row.
+    assert 'assigned=bool(r["assigned_account_id"]==account.id)' in V27
+    assert '"assigned_to_me":assigned' in V27
+    assert 'assigned or (r["status"]=="open" and not has_active_task)' in V27
+    assert 'row["status"]!="claimed" or row["assigned_account_id"]!=account.id' in V27
 
 
 def test_police_specialist_appointments_enforce_rank_bands():
