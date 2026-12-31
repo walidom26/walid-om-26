@@ -14,7 +14,7 @@ os.environ["LIVEKIT_API_SECRET"] = "test_livekit_secret_000000000000000000000000
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from app.main import app, SessionLocal, Account, FactionMembership, FactionActionLog, FactionApplication, Profile, live_world, hash_password, make_token
+from app.main import app, SessionLocal, Account, FactionMembership, FactionActionLog, FactionApplication, Profile, live_world, hash_password, make_token, _v100_civic
 from app.faction_recruitment_v65 import FACTIONS, TOURS, AUTHORITY_RANKS
 
 client = TestClient(app)
@@ -27,8 +27,17 @@ def register(label: str, level: int = 11):
         db.add(account)
         db.flush()
         db.add(Profile(account_id=account.id, display_name=label[:24], level=level))
-        db.commit()
+        db.flush()
         account_id = int(account.id)
+        identity_model = _v100_civic["CivicIdentityCard"]
+        license_model = _v100_civic["CivicLicense"]
+        now = 1_800_000_000
+        db.add(identity_model(account_id=account_id, card_number=f"WC-TEST-{account_id:08d}",
+            display_name=label[:24], signature=label[:24], issued_at=now))
+        db.add(license_model(account_id=account_id, license_type="driving", issued_at=now, training_session_id=0))
+        db.add(license_model(account_id=account_id, license_type="weapon", issued_at=now, training_session_id=0))
+        db.commit()
+        
     return account_id, make_token(account_id)
 
 
@@ -70,11 +79,11 @@ def run_faction_lifecycle(faction_id: str):
     set_position(low_level_id, entrance)
     blocked_level = client.post("/factions/recruitment/sign", headers=auth(low_level_token),
         json={"faction_id": faction_id, "contract_accepted": True})
-    assert blocked_level.status_code == 403, "level 9 must not apply; required level is greater than 10"
+    assert blocked_level.status_code == 403, "level 9 must not apply; required level is at least 10"
     set_position(level_ten_id, entrance)
     level_ten_signed = client.post("/factions/recruitment/sign", headers=auth(level_ten_token),
         json={"faction_id": faction_id, "contract_accepted": True})
-    assert level_ten_signed.status_code == 403, "level 10 must be blocked; eligibility requires a level greater than 10"
+    assert level_ten_signed.status_code == 200, f"level 10 must be accepted with all civic documents: {level_ten_signed.text}"
     level_eleven_id, level_eleven_token = register("LevelEleven", level=11)
     set_position(level_eleven_id, entrance)
     level_eleven_signed = client.post("/factions/recruitment/sign", headers=auth(level_eleven_token),
