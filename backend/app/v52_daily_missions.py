@@ -9,7 +9,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from fastapi import Depends, HTTPException
 
 
-def register_v52_daily_missions(app, Base, engine, current_account, db_dep, Profile, WalletTransaction, JobRun, award_xp=None):
+def register_v52_daily_missions(app, Base, engine, current_account, db_dep, Profile, WalletTransaction, JobRun, award_xp=None, record_activity=None):
     class DailyMissionClaim(Base):
         __tablename__ = "v52_daily_mission_claims"
         __table_args__ = (UniqueConstraint("account_id", "mission_date", "mission_key", name="uq_v52_daily_mission_claim"),)
@@ -78,9 +78,12 @@ def register_v52_daily_missions(app, Base, engine, current_account, db_dep, Prof
             progress=progress, reward_cash=250, reward_xp=30, claimed_at=int(now.timestamp())
         ))
         profile.cash += 250
+        now_ts = int(now.timestamp())
         level_ups = award_xp(db, profile, 30, f"v52_daily:{date_key}") if award_xp else []
         if award_xp is None:
             profile.xp += 30
+        if record_activity is not None:
+            record_activity(db, account.id, "daily_claims", 1, f"v52_daily:{date_key}", now_ts)
         db.add(WalletTransaction(
             account_id=account.id, amount=250, kind="daily_mission",
             reason="V52: two_civilian_jobs"
