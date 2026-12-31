@@ -2577,6 +2577,8 @@ func _on_player_entered_world() -> void:
             _set_status("تم تحميل الشخصية، لكن تعذر بدء جلسة العالم: " + str(err))
         else:
             _set_status("اكتملت رحلة الدخول — جارٍ الاتصال بالعالم الجماعي")
+            # Restore a registered Diamond Facility crew after reconnecting.
+            ApiClient.fetch_v96_live_event_history()
     else:
         var saved_position: Array = GameCore.profile.get("last_spawn", [])
         if saved_position.size() >= 3:
@@ -2644,6 +2646,23 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         if is_instance_valid(player):
             player.set_meta("diamond_facility_registered", true)
         _set_status(str(payload.get("notice_ar", "تم تسجيلك في عملية الألماس.")))
+        return
+    if operation == "v96_event_history" and success:
+        var server_game_date := str(payload.get("game_time", "")).substr(0, 10)
+        var saved_events: Array = payload.get("events", [])
+        for saved_event in saved_events:
+            if not saved_event is Dictionary:
+                continue
+            if str(saved_event.get("event_key", "")) != "diamond_facility":
+                continue
+            var saved_event_date := str(saved_event.get("event_day", ""))
+            if saved_event_date != server_game_date:
+                continue
+            _start_diamond_state_poll(saved_event_date)
+            if is_instance_valid(player):
+                player.set_meta("diamond_facility_registered", true)
+            _set_status("تم استعادة تسجيل فريق منشأة الألماس بعد إعادة الاتصال.")
+            break
         return
     if operation == "v96_diamond_state":
         diamond_state_request_pending = false
