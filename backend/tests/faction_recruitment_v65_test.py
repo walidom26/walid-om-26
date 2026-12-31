@@ -70,12 +70,17 @@ def run_faction_lifecycle(faction_id: str):
     set_position(low_level_id, entrance)
     blocked_level = client.post("/factions/recruitment/sign", headers=auth(low_level_token),
         json={"faction_id": faction_id, "contract_accepted": True})
-    assert blocked_level.status_code == 403, "level 9 must not apply; required level is 10 or higher"
+    assert blocked_level.status_code == 403, "level 9 must not apply; required level is greater than 10"
     set_position(level_ten_id, entrance)
     level_ten_signed = client.post("/factions/recruitment/sign", headers=auth(level_ten_token),
         json={"faction_id": faction_id, "contract_accepted": True})
-    assert level_ten_signed.status_code == 200, f"level 10 must be eligible for {faction_id}: {level_ten_signed.text}"
-    assert level_ten_signed.json()["status"] == "trainee"
+    assert level_ten_signed.status_code == 403, "level 10 must be blocked; eligibility requires a level greater than 10"
+    level_eleven_id, level_eleven_token = register("LevelEleven", level=11)
+    set_position(level_eleven_id, entrance)
+    level_eleven_signed = client.post("/factions/recruitment/sign", headers=auth(level_eleven_token),
+        json={"faction_id": faction_id, "contract_accepted": True})
+    assert level_eleven_signed.status_code == 200, f"level 11 must be eligible for {faction_id}: {level_eleven_signed.text}"
+    assert level_eleven_signed.json()["status"] == "trainee"
 
     missing_contract = client.post("/factions/recruitment/sign", headers=auth(candidate_token),
         json={"faction_id": faction_id})
@@ -186,7 +191,7 @@ def run_faction_lifecycle(faction_id: str):
         ))
         assert action and "to=0" in action.details
 
-    for account_id in (candidate_id, waiting_id, low_level_id, leader_id, outsider_id, high_rank_id, deputy_id):
+    for account_id in (candidate_id, waiting_id, low_level_id, level_ten_id, level_eleven_id, leader_id, outsider_id, high_rank_id, deputy_id):
         session = live_world.by_account.pop(account_id, None)
         if session:
             room, _ws = session

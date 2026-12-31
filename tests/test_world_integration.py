@@ -45,7 +45,7 @@ class WorldIntegrationTests(unittest.TestCase):
         self.assertIn('"animation_state":requested_animation', backend, "server must include the validated emote in broadcast snapshots")
         self.assertIn('requested_animation not in allowed_animation', backend, "server must reject unsupported animation labels")
 
-    def test_faction_interview_uses_existing_city_proximity_voice(self):
+    def test_faction_interview_uses_existing_city_proximity_voice_and_level_11_gate(self):
         voice = (ROOT / "scripts/systems/voice_interview_system.gd").read_text(encoding="utf-8")
         api = (ROOT / "scripts/systems/api_client.gd").read_text(encoding="utf-8")
         backend = (ROOT / "backend/app/faction_recruitment_v65.py").read_text(encoding="utf-8")
@@ -63,7 +63,7 @@ class WorldIntegrationTests(unittest.TestCase):
         self.assertNotIn("and not VoiceInterviewSystem.voice_connected:", panel)
         self.assertIn('"status": "invite_pending"', backend)
         self.assertIn('"rank": 0', backend)
-        self.assertIn('profile.level or 1) < 10', backend)
+        self.assertIn('profile.level or 1) <= 10', backend)
         self.assertIn('"contract_accepted"', backend)
         self.assertIn('FactionRecruitmentSystem.complete_training_task', panel)
         self.assertIn('FactionRecruitmentSystem.respond_to_invite(true)', panel)
