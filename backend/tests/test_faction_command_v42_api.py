@@ -12,7 +12,7 @@ os.environ["JWT_SECRET"] = "test-only-faction-v42-api-secret-000000000000"
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from app.main import app, SessionLocal, Account, Profile, FactionMembership, FactionActionLog, FactionPayrollProgress
+from app.main import app, SessionLocal, Account, Profile, FactionMembership, FactionActionLog, FactionPayrollProgress, _v100_civic
 
 client = TestClient(app)
 
@@ -78,7 +78,23 @@ def test_faction_command_v42_api_enforces_hierarchy_reprimands_and_audit():
     target9, target9_id = _register("v42-target9@test.invalid", "Target9")
     target0, target0_id = _register("v42-target0@test.invalid", "Target0")
     civilian, civilian_id = _register("v42-civilian@test.invalid", "Civilian0")
+    unqualified, unqualified_id = _register("v42-unqualified@test.invalid", "Unqualified0")
     foreign, foreign_id = _register("v42-foreign@test.invalid", "Foreign0")
+
+    # The administrative add command still exists for leadership, but it may not bypass
+    # the same level and document requirements as ordinary recruitment.
+    with SessionLocal() as db:
+        civilian_profile = db.get(Profile, civilian_id)
+        assert civilian_profile is not None
+        civilian_profile.level = 10
+        card_model = _v100_civic["CivicIdentityCard"]
+        license_model = _v100_civic["CivicLicense"]
+        db.add(card_model(account_id=civilian_id, card_number=f"WC-V42-{civilian_id:08d}",
+            display_name="Civilian0", signature="Civilian0", issued_at=1_800_000_000))
+        for kind in ("driving", "weapon"):
+            db.add(license_model(account_id=civilian_id, license_type=kind,
+                issued_at=1_800_000_000, training_session_id=0))
+        db.commit()
 
     for account_id, rank in (
         (commander_id, 13),
@@ -106,6 +122,14 @@ def test_faction_command_v42_api_enforces_hierarchy_reprimands_and_audit():
     )
     assert add.status_code == 200, add.text
     assert add.json()["rank_number"] == 0
+
+    denied_add = client.post(
+        "/v42/factions/members/add",
+        headers=_headers(manager10),
+        json={"target_account_id": unqualified_id, "reason": "Missing required civic documents"},
+    )
+    assert denied_add.status_code == 403, denied_add.text
+
     with SessionLocal() as db:
         added = db.get(FactionMembership, civilian_id)
         profile = db.scalar(select(Profile).where(Profile.account_id == civilian_id))
