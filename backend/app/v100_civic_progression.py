@@ -464,7 +464,8 @@ def register_v100_civic(app, context: dict):
         now = int(time.time())
         if row.last_action_at and now - row.last_action_at < 1:
             raise HTTPException(429, "انتظر لحظة بين المحاولات.")
-        hit = bool(data.get("hit", False))
+        # The server owns the training outcome; clients submit only a target attempt.
+        hit = secrets.randbelow(100) < 88
         row.attempts += 1
         row.current_step += 1
         row.score += 1 if hit else 0
@@ -483,7 +484,7 @@ def register_v100_civic(app, context: dict):
         db.commit()
         return {"success": True, "finished": finished, "passed": passed,
                 "target": row.current_step, "targets_total": 10, "hits": row.score,
-                "attempts": row.attempts, "required_hits": 8,
+                "attempts": row.attempts, "required_hits": 8, "hit": hit,
                 "license": "weapon" if passed else "",
                 "level_ups": level_ups,
                 "message_ar": ("اجتزت التدريب وحصلت على رخصة حمل السلاح الدائمة." if passed else
