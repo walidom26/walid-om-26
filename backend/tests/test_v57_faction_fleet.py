@@ -1,5 +1,5 @@
 """V57 faction fleet inspection and accountability tests."""
-import os, tempfile
+import os, tempfile, time
 from pathlib import Path
 _tmp = tempfile.TemporaryDirectory()
 os.environ["DATABASE_URL"] = "sqlite:///" + str(Path(_tmp.name) / "v57.db")
@@ -111,3 +111,52 @@ def test_fleet_can_be_checked_then_returned_without_losing_checkout_inspection()
         "lease_token":token,"fuel_percent":60,"condition":"good","damage_note":""
     })
     assert changed_replay.status_code == 409
+
+
+
+def test_active_fleet_hides_expired_and_previous_faction_leases():
+    account_id, headers = register("v57-membership-scope@test.invalid")
+    now = int(time.time())
+    with SessionLocal() as db:
+        member = FactionMembership(account_id=account_id, faction_id="police", rank=4, on_duty=True)
+        db.add(member)
+        db.add(FactionVehicleLease(
+            account_id=account_id, faction_id="police", model_id="police_sedan",
+            lease_token="v57-scope-expired-token-01234567890123",
+            active=True, expires_at=now - 1,
+        ))
+        db.commit()
+
+    expired = client.get("/v57/fleet/active", headers=headers)
+    assert expired.status_code == 200
+    assert expired.json() == {"active": False, "vehicle": None}
+
+    with SessionLocal() as db:
+        expired_lease = db.query(FactionVehicleLease).filter(
+            FactionVehicleLease.account_id == account_id,
+            FactionVehicleLease.faction_id == "police",
+        ).one()
+        expired_lease.expires_at = now + 3600
+        db.commit()
+
+    current = client.get("/v57/fleet/active", headers=headers)
+    assert current.status_code == 200 and current.json()["active"] is True
+    assert current.json()["vehicle"]["faction_id"] == "police"
+
+    with SessionLocal() as db:
+        db.get(FactionMembership, account_id).faction_id = "army"
+        db.commit()
+    stale_faction = client.get("/v57/fleet/active", headers=headers)
+    assert stale_faction.status_code == 200
+    assert stale_faction.json() == {"active": False, "vehicle": None}
+
+    with SessionLocal() as db:
+        db.add(FactionVehicleLease(
+            account_id=account_id, faction_id="army", model_id="army_suv",
+            lease_token="v57-scope-current-token-012345678901",
+            active=True, expires_at=now + 3600,
+        ))
+        db.commit()
+    replacement = client.get("/v57/fleet/active", headers=headers)
+    assert replacement.status_code == 200 and replacement.json()["active"] is True
+    assert replacement.json()["vehicle"]["faction_id"] == "army"
