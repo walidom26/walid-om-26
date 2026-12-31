@@ -4783,62 +4783,101 @@ def vehicle_garage(vehicle_id:int,stored:bool,account:Account=Depends(current_ac
         "Legacy garage toggle is disabled. Use POST /vehicles/{vehicle_id}/spawn to receive a server lease, then POST /vehicles/{vehicle_id}/store with that lease token."
     )
 
+
 @app.post("/vehicles/{vehicle_id}/service")
 def service_vehicle(vehicle_id:int,data:VehicleServiceIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
-    # Serialize service requests and lock both owned vehicle and wallet before calculating charges.
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
-    if not row or row.owner_account_id!=account.id or row.server_id!=account.server_id: raise HTTPException(404,"Owned vehicle not found")
-    active_auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(row.id),AuctionListing.status=="open"))
-    if active_auction: raise HTTPException(409,"Cancel or settle the active vehicle auction before service")
-    if row.stored: raise HTTPException(400,"Take the vehicle out of the garage first")
+    if not row or row.owner_account_id!=account.id or row.server_id!=account.server_id:
+        raise HTTPException(404,"Owned vehicle not found")
+    request = begin_vehicle_action_request(db, vehicle_id, account.id, data.request_id, "service",
+        {"action":data.action,"server_id":str(account.server_id)})
+    if isinstance(request, dict):
+        return request
+    if db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(row.id),AuctionListing.status=="open")):
+        raise HTTPException(409,"Cancel or settle the active vehicle auction before service")
+    if row.stored:
+        raise HTTPException(400,"Take the vehicle out of the garage first")
+    health = row.health
+    if isinstance(health,bool) or not isinstance(health,int) or not 0 <= health <= 1000:
+        raise HTTPException(409,"Vehicle health is outside the supported range; request administrator review")
     profile=db.scalar(select(Profile).where(Profile.account_id==account.id).with_for_update())
-    if not profile: raise HTTPException(404,"Player wallet not found")
+    if not profile:
+        raise HTTPException(404,"Player wallet not found")
     if data.action=="repair":
-        cost=max(0,(1000-row.health)*2)
-        if cost<=0: return {"success":True,"cost":0,"health":row.health,"cash":profile.cash}
-        if profile.cash<cost: raise HTTPException(400,"Insufficient cash for repair")
-        profile.cash-=cost; row.health=1000
+        cost=(1000-health)*2
+        if cost<=0:
+            response={"success":True,"cost":0,"health":row.health,"cash":profile.cash,"fuel":row.fuel,"duplicate":False}
+            finish_vehicle_action_request(db,vehicle_id,account.id,request,response)
+            db.commit()
+            return response
+        if profile.cash<cost:
+            raise HTTPException(400,"Insufficient cash for repair")
+        profile.cash-=cost
+        row.health=1000
     else:
-        # Normalize legacy/out-of-range fuel values and round every partial refill up.
         try:
-            raw_fuel = float(row.fuel)
-        except (TypeError, ValueError, OverflowError):
-            raise HTTPException(409, "Stored vehicle fuel is invalid; request administrator review")
+            raw_fuel=float(row.fuel)
+        except (TypeError,ValueError,OverflowError):
+            raise HTTPException(409,"Stored vehicle fuel is invalid; request administrator review")
         if not math.isfinite(raw_fuel):
-            raise HTTPException(409, "Stored vehicle fuel is invalid; request administrator review")
-        current_fuel = min(100.0, max(0.0, raw_fuel))
-        row.fuel = current_fuel
-        cost = math.ceil((100.0 - current_fuel) * 15)
-        if cost <= 0:
-            if current_fuel != raw_fuel:
-                db.commit()
-            return {"success":True,"cost":0,"fuel":row.fuel,"cash":profile.cash}
-        if profile.cash<cost: raise HTTPException(400,"Insufficient cash for refuel")
-        profile.cash-=cost; row.fuel=100.0
+            raise HTTPException(409,"Stored vehicle fuel is invalid; request administrator review")
+        current_fuel=min(100.0,max(0.0,raw_fuel))
+        row.fuel=current_fuel
+        cost=math.ceil((100.0-current_fuel)*15)
+        if cost<=0:
+            response={"success":True,"cost":0,"fuel":row.fuel,"health":row.health,"cash":profile.cash,"duplicate":False}
+            finish_vehicle_action_request(db,vehicle_id,account.id,request,response)
+            db.commit()
+            return response
+        if profile.cash<cost:
+            raise HTTPException(400,"Insufficient cash for refuel")
+        profile.cash-=cost
+        row.fuel=100.0
     db.add(WalletTransaction(account_id=account.id,amount=-cost,kind="vehicle_service",reason=data.action))
+    response={"success":True,"cost":cost,"cash":profile.cash,"health":row.health,"fuel":row.fuel,"duplicate":False}
+    finish_vehicle_action_request(db,vehicle_id,account.id,request,response)
     db.commit()
-    return {"success":True,"cost":cost,"cash":profile.cash,"health":row.health,"fuel":row.fuel}
+    return response
 
-# V19: server-issued vehicle leases. Clients never choose owners, fuel, health or odometer values.
+
 @app.post("/vehicles/{vehicle_id}/spawn")
 def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
-    if not row or row.server_id!=account.server_id: raise HTTPException(404,"Owned vehicle not found")
+    if not row or row.server_id!=account.server_id:
+        raise HTTPException(404,"Owned vehicle not found")
+    request_id=data.request_id if data is not None else None
+    request=begin_vehicle_action_request(db,vehicle_id,account.id,request_id,"spawn",{
+        "x":data.x if data is not None else None,
+        "y":data.y if data is not None else None,
+        "z":data.z if data is not None else None,
+        "server_id":str(account.server_id)
+    })
+    if isinstance(request,dict):
+        request_key=(request_id or "").strip().lower()
+        request["lease_token"]=hmac.new(JWT_SECRET.encode("utf-8"),
+            f"vehicle-spawn:{account.server_id}:{account.id}:{vehicle_id}:{request_key}".encode("utf-8"),
+            hashlib.sha256).hexdigest()[:48]
+        return request
+    training_vehicle=_v100_civic["is_training_vehicle"](db,account.id,vehicle_id)
+    if not training_vehicle:
+        _v100_civic["require_license"](db,account.id,"driving")
     now=int(time.time())
-    is_owner = int(row.owner_account_id) == int(account.id)
-    booking = None
+    is_owner=int(row.owner_account_id)==int(account.id)
+    booking=None
     if not is_owner:
-        booking = find_handover_booking(db, vehicle_id, account.id, row.owner_account_id, now, account.server_id)
+        booking=find_handover_booking(db,vehicle_id,account.id,row.owner_account_id,now,account.server_id)
         if not booking:
             raise HTTPException(404,"Vehicle owner-confirmed gang dispatch authorization not found")
         if not row.stored:
             raise HTTPException(409,"Vehicle is already outside its garage")
-    active_auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(row.id),AuctionListing.status=="open"))
-    if active_auction: raise HTTPException(409,"Cancel or settle the active vehicle auction before driving")
-    active_market_listing=db.scalar(select(UsedVehicleListing).where(UsedVehicleListing.vehicle_id==row.id,UsedVehicleListing.status=="open",UsedVehicleListing.expires_at>int(time.time())))
-    if active_market_listing: raise HTTPException(409,"Cancel the public used-car listing before driving")
-    impound=db.scalar(select(VehicleImpound).where(VehicleImpound.vehicle_id==row.id,VehicleImpound.released==False))
-    if impound: raise HTTPException(403,"Vehicle is impounded")
+    if db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(row.id),AuctionListing.status=="open")):
+        raise HTTPException(409,"Cancel or settle the active vehicle auction before driving")
+    if db.scalar(select(UsedVehicleListing).where(UsedVehicleListing.vehicle_id==row.id,UsedVehicleListing.status=="open",UsedVehicleListing.expires_at>now)):
+        raise HTTPException(409,"Cancel the public used-car listing before driving")
+    if db.scalar(select(VehicleSaleOffer).where(VehicleSaleOffer.vehicle_id==row.id,VehicleSaleOffer.status=="pending",VehicleSaleOffer.expires_at>now)):
+        raise HTTPException(409,"Cancel the pending private sale before driving")
+    if db.scalar(select(VehicleImpound).where(VehicleImpound.vehicle_id==row.id,VehicleImpound.released==False)):
+        raise HTTPException(403,"Vehicle is impounded")
     if is_owner and not row.stored and row.lease_until>now:
         raise HTTPException(409,"Vehicle already has an active driving lease")
     if is_owner:
@@ -4851,23 +4890,33 @@ def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,accoun
             WHERE vehicle_id=:vehicle AND status='active_driving' AND expires_at<=:now"""),
             {"vehicle":vehicle_id,"now":now})
     saved_position=db.get(PlayerState,account.id)
-    requested_coordinates = (data.x, data.y, data.z) if data is not None else (None, None, None)
+    requested_coordinates=(data.x,data.y,data.z) if data is not None else (None,None,None)
     if any(value is not None for value in requested_coordinates):
         if any(value is None for value in requested_coordinates) or not saved_position:
             raise HTTPException(400,"A complete parking position and saved player position are required")
-        spawn_distance = math.sqrt((data.x-saved_position.x)**2 + (data.y-saved_position.y)**2 + (data.z-saved_position.z)**2)
-        if spawn_distance > 12.0:
+        spawn_distance=math.sqrt((data.x-saved_position.x)**2+(data.y-saved_position.y)**2+(data.z-saved_position.z)**2)
+        if spawn_distance>12.0:
             raise HTTPException(403,"Vehicle spawn point is too far from your last saved position")
         row.world_x=data.x; row.world_y=data.y; row.world_z=data.z; row.world_heading=saved_position.heading
     elif saved_position:
         row.world_x=saved_position.x+3.0; row.world_y=saved_position.y; row.world_z=saved_position.z; row.world_heading=saved_position.heading
-    row.stored=False; row.locked=False; row.lease_token=secrets.token_hex(24); row.lease_until=now+90; row.last_state_at=now
+    if request_id:
+        row.lease_token=hmac.new(JWT_SECRET.encode("utf-8"),
+            f"vehicle-spawn:{account.server_id}:{account.id}:{vehicle_id}:{request_id.strip().lower()}".encode("utf-8"),
+            hashlib.sha256).hexdigest()[:48]
+    else:
+        row.lease_token=secrets.token_hex(24)
+    row.stored=False; row.locked=False; row.lease_until=now+90; row.last_state_at=now
     if booking:
-        activate_shared_vehicle_lease(db, booking, row, account.id, row.lease_token, now, account.server_id)
-    db.commit()
-    return {"success":True,"vehicle":vehicle_payload(row),"lease_token":row.lease_token,
+        activate_shared_vehicle_lease(db,booking,row,account.id,row.lease_token,now,account.server_id)
+    response={"success":True,"vehicle":vehicle_payload(row),
         "lease_expires_at":row.lease_until,"model":VEHICLE_CATALOG.get(row.model_id,{}),
-        "shared_driver":not is_owner,"legal_owner_account_id":row.owner_account_id}
+        "shared_driver":not is_owner,"legal_owner_account_id":row.owner_account_id,"duplicate":False}
+    finish_vehicle_action_request(db,vehicle_id,account.id,request,response)
+    lease_token=row.lease_token
+    db.commit()
+    response["lease_token"]=lease_token
+    return response
 
 @app.post("/vehicles/{vehicle_id}/state")
 def save_owned_vehicle_state(vehicle_id:int,data:VehicleStateIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
@@ -4899,43 +4948,68 @@ def save_owned_vehicle_state(vehicle_id:int,data:VehicleStateIn,account:Account=
     db.commit()
     return {"success":True,"vehicle_id":row.id,"position":{"x":row.world_x,"y":row.world_y,"z":row.world_z,"heading":row.world_heading},"fuel":round(row.fuel,2),"odometer":round(row.odometer,2),"lease_expires_at":row.lease_until}
 
+
 @app.post("/vehicles/{vehicle_id}/damage")
-def report_vehicle_collision(vehicle_id:int,data:VehicleDamageIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+def report_vehicle_collision(vehicle_id:int,data:VehicleDamageIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
+    if not row or row.server_id!=account.server_id:
+        raise HTTPException(404,"Owned vehicle not found")
+    request=begin_vehicle_action_request(db,vehicle_id,account.id,data.request_id,"damage",{
+        "lease_token_hash":hashlib.sha256(data.lease_token.encode()).hexdigest(),
+        "damage":data.damage,"impact_speed":data.impact_speed,"server_id":str(account.server_id)
+    })
+    if isinstance(request,dict):
+        return request
     now=int(time.time())
-    if not row: raise HTTPException(404,"Owned vehicle not found")
-    vehicle_actor = authorize_vehicle_lease(db,row,account.id,data.lease_token,now,account.server_id)
+    vehicle_actor=authorize_vehicle_lease(db,row,account.id,data.lease_token,now,account.server_id)
     if not vehicle_actor:
-        if int(row.owner_account_id) != int(account.id) and not has_delegated_vehicle_history(db,row,account.id,account.server_id):
+        if int(row.owner_account_id)!=int(account.id) and not has_delegated_vehicle_history(db,row,account.id,account.server_id):
             raise HTTPException(404,"Owned vehicle not found")
         raise HTTPException(409,"Driving lease is invalid, expired or not authorized for this account")
     catalog=VEHICLE_CATALOG.get(row.model_id)
-    if not catalog or data.impact_speed<8.0 or data.impact_speed>min(80.0,float(catalog["max_speed"])*1.1): raise HTTPException(400,"Impact speed exceeds the vehicle model limit")
+    if not catalog or data.impact_speed<8.0 or data.impact_speed>min(80.0,float(catalog["max_speed"])*1.1):
+        raise HTTPException(400,"Impact speed exceeds the vehicle model limit")
     maximum=int(max(1.0,min(100.0,(data.impact_speed-7.0)*1.8)))
-    if data.damage>maximum+2: raise HTTPException(400,"Reported collision damage exceeds the server limit")
+    if data.damage>maximum+2:
+        raise HTTPException(400,"Reported collision damage exceeds the server limit")
     row.health=max(0,row.health-data.damage*10); row.last_state_at=now; row.lease_until=now+90
-    if vehicle_actor == "driver":
+    if vehicle_actor=="driver":
         refresh_shared_vehicle_lease(db,row,data.lease_token,now)
-    db.commit(); return {"success":True,"health":row.health,"damage":data.damage,"lease_expires_at":row.lease_until}
+    response={"success":True,"health":row.health,"damage":data.damage,"lease_expires_at":row.lease_until,"duplicate":False}
+    finish_vehicle_action_request(db,vehicle_id,account.id,request,response)
+    db.commit()
+    return response
+
 
 @app.post("/vehicles/{vehicle_id}/store")
-def store_owned_vehicle(vehicle_id:int,data:LeaseTokenIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+def store_owned_vehicle(vehicle_id:int,data:LeaseTokenIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
-    if not row or row.server_id!=account.server_id: raise HTTPException(404,"Owned vehicle not found")
-    vehicle_actor = authorize_vehicle_lease(db,row,account.id,data.lease_token,int(time.time()),account.server_id)
+    if not row or row.server_id!=account.server_id:
+        raise HTTPException(404,"Owned vehicle not found")
+    request=begin_vehicle_action_request(db,vehicle_id,account.id,data.request_id,"store",{
+        "lease_token_hash":hashlib.sha256(data.lease_token.encode()).hexdigest(),
+        "server_id":str(account.server_id)
+    })
+    if isinstance(request,dict):
+        return request
+    vehicle_actor=authorize_vehicle_lease(db,row,account.id,data.lease_token,int(time.time()),account.server_id)
     if not vehicle_actor:
-        if int(row.owner_account_id) != int(account.id) and not has_delegated_vehicle_history(db,row,account.id,account.server_id):
+        if int(row.owner_account_id)!=int(account.id) and not has_delegated_vehicle_history(db,row,account.id,account.server_id):
             raise HTTPException(404,"Owned vehicle not found")
         raise HTTPException(409,"No matching active vehicle lease for this account")
-    if vehicle_actor == "driver":
-        lease = db.execute(text("""SELECT booking_id FROM v83_gang_driver_leases
+    if vehicle_actor=="driver":
+        lease=db.execute(text("""SELECT booking_id FROM v83_gang_driver_leases
             WHERE vehicle_id=:vehicle AND driver_id=:driver AND status='active'"""),
             {"vehicle":vehicle_id,"driver":account.id}).mappings().first()
-        if not lease: raise HTTPException(409,"Delegated vehicle lease is no longer active")
+        if not lease:
+            raise HTTPException(409,"Delegated vehicle lease is no longer active")
         close_shared_vehicle_lease(db,row,int(lease["booking_id"]),"released","driver returned vehicle to garage",int(time.time()))
     else:
         row.stored=True; row.locked=True; row.lease_token=None; row.lease_until=0; row.last_state_at=0
-    db.commit(); return {"success":True,"stored":True,"vehicle":vehicle_payload(row),"shared_driver":vehicle_actor=="driver"}
+    response={"success":True,"stored":True,"vehicle":vehicle_payload(row),"shared_driver":vehicle_actor=="driver","duplicate":False}
+    finish_vehicle_action_request(db,vehicle_id,account.id,request,response)
+    db.commit()
+    return response
 
 @app.patch("/vehicles/{vehicle_id}/lock")
 def set_owned_vehicle_lock(vehicle_id:int,data:VehicleLockIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
@@ -4946,67 +5020,129 @@ def set_owned_vehicle_lock(vehicle_id:int,data:VehicleLockIn,account:Account=Dep
             raise HTTPException(403,"Only the legal owner or current delegated driver can change the vehicle lock")
     row.locked=data.locked; db.commit(); return {"success":True,"locked":row.locked}
 
+
 @app.patch("/vehicles/{vehicle_id}/customize")
-def customize_owned_vehicle(vehicle_id:int,data:VehicleCustomizeIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+def customize_owned_vehicle(vehicle_id:int,data:VehicleCustomizeIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
-    if not row or row.owner_account_id!=account.id or row.server_id!=account.server_id: raise HTTPException(404,"Owned vehicle not found")
-    if not row.stored: raise HTTPException(409,"Store the vehicle before customization")
-    if not any([data.color,data.wheel_style,data.plate,data.extras is not None]): raise HTTPException(400,"No customization selected")
+    if not row or row.owner_account_id!=account.id or row.server_id!=account.server_id:
+        raise HTTPException(404,"Owned vehicle not found")
+    request=begin_vehicle_action_request(db,vehicle_id,account.id,data.request_id,"customize",{
+        "color":data.color,"wheel_style":data.wheel_style,"plate":data.plate,"extras":data.extras,
+        "server_id":str(account.server_id)
+    })
+    if isinstance(request,dict):
+        return request
+    if not row.stored:
+        raise HTTPException(409,"Store the vehicle before customization")
+    if not any([data.color,data.wheel_style,data.plate,data.extras is not None]):
+        raise HTTPException(400,"No customization selected")
     extras_allowed={"spoiler","roof_rack","bullbar","lightbar","siren","taxi_sign","tow_hook"}
-    if data.extras is not None and (len(data.extras)>7 or any(x not in extras_allowed for x in data.extras)): raise HTTPException(400,"Invalid exterior accessory")
+    if data.extras is not None and (len(data.extras)>7 or any(x not in extras_allowed for x in data.extras)):
+        raise HTTPException(400,"Invalid exterior accessory")
     cost=(100 if data.color is not None else 0)+(3500 if data.wheel_style is not None else 0)+(500 if data.plate is not None else 0)+(800*len(data.extras) if data.extras is not None else 0)
     profile=db.scalar(select(Profile).where(Profile.account_id==account.id).with_for_update())
-    if not profile or profile.bank<cost: raise HTTPException(400,"Insufficient bank balance for customization")
+    if not profile or profile.bank<cost:
+        raise HTTPException(400,"Insufficient bank balance for customization")
     if data.plate is not None:
-        existing=db.scalar(select(OwnedVehicle).where(
-            OwnedVehicle.plate==data.plate, OwnedVehicle.server_id==account.server_id,
-            OwnedVehicle.id!=row.id
-        ))
-        if existing: raise HTTPException(409,"Plate is already registered")
+        existing=db.scalar(select(OwnedVehicle).where(OwnedVehicle.plate==data.plate,
+            OwnedVehicle.server_id==account.server_id,OwnedVehicle.id!=row.id))
+        if existing:
+            raise HTTPException(409,"Plate is already registered")
         row.plate=data.plate
     if data.color is not None: row.color=data.color.upper()
     if data.wheel_style is not None: row.wheel_style=data.wheel_style
     if data.extras is not None: row.extras_json=json.dumps(data.extras)
     profile.bank-=cost
-    if cost: db.add(WalletTransaction(account_id=account.id,amount=-cost,kind="vehicle_custom",reason=f"Vehicle #{vehicle_id}"))
-    db.commit(); return {"success":True,"cost":cost,"bank":profile.bank,"vehicle":vehicle_payload(row)}
+    if cost:
+        db.add(WalletTransaction(account_id=account.id,amount=-cost,kind="vehicle_custom",reason=f"Vehicle #{vehicle_id}"))
+    response={"success":True,"cost":cost,"bank":profile.bank,"vehicle":vehicle_payload(row),"duplicate":False}
+    finish_vehicle_action_request(db,vehicle_id,account.id,request,response)
+    db.commit()
+    return response
+
 
 @app.post("/vehicles/{vehicle_id}/upgrade")
-def upgrade_owned_vehicle(vehicle_id:int,data:VehicleUpgradeIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+def upgrade_owned_vehicle(vehicle_id:int,data:VehicleUpgradeIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
-    if not row or row.owner_account_id!=account.id or row.server_id!=account.server_id: raise HTTPException(404,"Owned vehicle not found")
-    if not row.stored: raise HTTPException(409,"Store the vehicle before upgrading")
+    if not row or row.owner_account_id!=account.id or row.server_id!=account.server_id:
+        raise HTTPException(404,"Owned vehicle not found")
+    request=begin_vehicle_action_request(db,vehicle_id,account.id,data.request_id,"upgrade",{
+        "upgrade":data.upgrade,"server_id":str(account.server_id)
+    })
+    if isinstance(request,dict):
+        return request
+    if not row.stored:
+        raise HTTPException(409,"Store the vehicle before upgrading")
     fields={"engine":"engine_level","brakes":"brakes_level","suspension":"suspension_level","performance":"performance_level"}
     field=fields[data.upgrade]; level=int(getattr(row,field))
-    if level>=5: raise HTTPException(409,"Upgrade already at maximum level")
-    costs={"engine":2400,"brakes":1600,"suspension":1800,"performance":3000}; cost=costs[data.upgrade]*(level+1)
+    if level>=5:
+        raise HTTPException(409,"Upgrade already at maximum level")
+    costs={"engine":2400,"brakes":1600,"suspension":1800,"performance":3000}
+    cost=costs[data.upgrade]*(level+1)
     profile=db.scalar(select(Profile).where(Profile.account_id==account.id).with_for_update())
-    if not profile or profile.bank<cost: raise HTTPException(400,"Insufficient bank balance")
+    if not profile or profile.bank<cost:
+        raise HTTPException(400,"Insufficient bank balance")
     profile.bank-=cost; setattr(row,field,level+1)
     db.add(WalletTransaction(account_id=account.id,amount=-cost,kind="vehicle_upgrade",reason=f"{data.upgrade};vehicle={vehicle_id};level={level+1}"))
-    db.commit(); return {"success":True,"upgrade":data.upgrade,"level":level+1,"cost":cost,"bank":profile.bank}
+    response={"success":True,"upgrade":data.upgrade,"level":level+1,"cost":cost,"bank":profile.bank,"duplicate":False}
+    finish_vehicle_action_request(db,vehicle_id,account.id,request,response)
+    db.commit()
+    return response
+
 
 @app.post("/vehicles/{vehicle_id}/insurance")
-def vehicle_insurance(vehicle_id:int,data:VehicleInsuranceIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+def vehicle_insurance(vehicle_id:int,data:VehicleInsuranceIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
-    if not row or row.owner_account_id!=account.id or row.server_id!=account.server_id: raise HTTPException(404,"Owned vehicle not found")
-    active_auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(row.id),AuctionListing.status=="open"))
-    if active_auction: raise HTTPException(409,"Cancel or settle the active vehicle auction before insurance service")
-    profile=db.scalar(select(Profile).where(Profile.account_id==account.id).with_for_update()); now=int(time.time())
+    if not row or row.owner_account_id!=account.id or row.server_id!=account.server_id:
+        raise HTTPException(404,"Owned vehicle not found")
+    request=begin_vehicle_action_request(db,vehicle_id,account.id,data.request_id,"insurance",{
+        "action":data.action,"server_id":str(account.server_id)
+    })
+    if isinstance(request,dict):
+        return request
+    if db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(row.id),AuctionListing.status=="open")):
+        raise HTTPException(409,"Cancel or settle the active vehicle auction before insurance service")
+    profile=db.scalar(select(Profile).where(Profile.account_id==account.id).with_for_update())
+    now=int(time.time())
     if data.action=="renew":
         cost=1500
-        if not row.stored: raise HTTPException(409,"Store the vehicle before renewing insurance")
-        if not profile or profile.bank<cost: raise HTTPException(400,"Insufficient bank balance")
+        if not row.stored:
+            raise HTTPException(409,"Store the vehicle before renewing insurance")
+        if not profile or profile.bank<cost:
+            raise HTTPException(400,"Insufficient bank balance")
         profile.bank-=cost; row.insurance_until=max(now,row.insurance_until)+7*86400
-        db.add(WalletTransaction(account_id=account.id,amount=-cost,kind="vehicle_insurance",reason=f"Vehicle #{vehicle_id}")); db.commit()
-        return {"success":True,"insurance_until":row.insurance_until,"bank":profile.bank,"cost":cost}
-    if row.insurance_until<=now: raise HTTPException(403,"Vehicle insurance is inactive")
-    if row.health>=1000: raise HTTPException(400,"Vehicle does not need an insurance repair")
+        db.add(WalletTransaction(account_id=account.id,amount=-cost,kind="vehicle_insurance",reason=f"Vehicle #{vehicle_id}"))
+        response={"success":True,"insurance_until":row.insurance_until,"bank":profile.bank,"cost":cost,"duplicate":False}
+        finish_vehicle_action_request(db,vehicle_id,account.id,request,response)
+        db.commit()
+        return response
+    if row.insurance_until<=now:
+        raise HTTPException(403,"Vehicle insurance is inactive")
+    if row.health>=1000:
+        raise HTTPException(400,"Vehicle does not need an insurance repair")
     deductible=500
-    if not profile or profile.bank<deductible: raise HTTPException(400,"Insufficient bank balance for deductible")
-    profile.bank-=deductible; row.health=1000; row.stored=True; row.locked=True; row.lease_token=None; row.lease_until=0
-    db.add(WalletTransaction(account_id=account.id,amount=-deductible,kind="vehicle_claim",reason=f"Vehicle #{vehicle_id}")); db.commit()
-    return {"success":True,"health":row.health,"stored":True,"deductible":deductible,"bank":profile.bank}
+    if not profile or profile.bank<deductible:
+        raise HTTPException(400,"Insufficient bank balance for deductible")
+    # A successful claim secures the vehicle and revokes any delegated driver token atomically.
+    lease_lock=" FOR UPDATE" if db.get_bind().dialect.name=="postgresql" else ""
+    active_lease=db.execute(text("""SELECT booking_id FROM v83_gang_driver_leases
+        WHERE vehicle_id=:vehicle AND status='active' ORDER BY booking_id LIMIT 1""" + lease_lock),
+        {"vehicle":vehicle_id}).mappings().first()
+    if active_lease:
+        booking_id=int(active_lease["booking_id"])
+        db.execute(text("""UPDATE v83_gang_driver_leases SET status='revoked',ended_at=:now,
+            end_reason='owner completed an insurance claim'
+            WHERE booking_id=:booking AND status='active'"""),{"now":now,"booking":booking_id})
+        db.execute(text("""UPDATE v82_gang_fleet_bookings SET status='revoked',released_at=:now,
+            release_reason='vehicle secured by owner insurance claim'
+            WHERE id=:booking AND status='active_driving'"""),{"now":now,"booking":booking_id})
+    profile.bank-=deductible
+    row.health=1000; row.stored=True; row.locked=True; row.lease_token=None; row.lease_until=0; row.last_state_at=0
+    db.add(WalletTransaction(account_id=account.id,amount=-deductible,kind="vehicle_claim",reason=f"Vehicle #{vehicle_id}"))
+    response={"success":True,"health":row.health,"stored":True,"deductible":deductible,"bank":profile.bank,"duplicate":False}
+    finish_vehicle_action_request(db,vehicle_id,account.id,request,response)
+    db.commit()
+    return response
 
 @app.post("/vehicles/market-listings")
 def create_used_vehicle_listing(data:UsedVehicleListingIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
