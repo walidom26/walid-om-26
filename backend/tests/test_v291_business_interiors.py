@@ -369,7 +369,9 @@ def test_v53_business_directory_purchases_and_employee_invites_respect_server_sh
         headers=owner,
         json={"employee_account_id": foreign_id},
     )
-    assert invite.status_code == 400, invite.text
+    # Authenticated ORM reads are scoped to the caller's shard. A foreign
+    # account is intentionally indistinguishable from a nonexistent account.
+    assert invite.status_code == 404, invite.text
 
 
 print("PASS V291: shared V53 storefront instances, public visitor entry, owner/active-staff area, exact location gate, exit persistence and server-shard isolation.")
@@ -377,7 +379,9 @@ print("PASS V291: shared V53 storefront instances, public visitor entry, owner/a
 
 def test_pose_based_custody_ejection_clears_storefront_instance_metadata():
     source = (Path(__file__).resolve().parents[1] / "app" / "main.py").read_text(encoding="utf-8")
-    pose_handler = source[source.index('if kind == "pose":'):source.index('if kind=="chat":')]
+    pose_start = source.index('if kind == "pose":')
+    chat_start = source.index('if kind=="chat":', pose_start)
+    pose_handler = source[pose_start:chat_start]
     assert 'current["interior_id"]=""' in pose_handler
     assert 'current.pop("interior_return_pose",None)' in pose_handler
     assert 'current.pop("business_id",None)' in pose_handler
@@ -465,7 +469,7 @@ def test_reassigned_employee_is_hidden_from_old_shard_and_never_paid_by_old_busi
 def test_pending_store_employment_and_inventory_cannot_follow_accounts_to_a_new_shard():
     owner, owner_id, original_server = _register("v291-moving-owner@test.invalid", "V291MovingOwner")
     worker, worker_id, _worker_server = _register("v291-moving-worker@test.invalid", "V291MovingWorker")
-    business_id = _buy_business(owner, "corner_cafe", "cafe_04")
+    business_id = _buy_business(owner, "corner_cafe", "cafe_02")
     invite = client.post(
         f"/v53/businesses/{business_id}/employees/invite",
         headers=owner,
