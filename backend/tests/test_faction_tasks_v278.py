@@ -5,7 +5,7 @@ os.environ['DATABASE_URL']='sqlite:///'+str(Path(_tmp.name)/'tasks.db')
 os.environ['JWT_SECRET']='test-only-task-secret-000000000000000000000'
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from app.main import app,SessionLocal,Account,FactionMembership,FactionMemberUnit,FactionActionLog
+from app.main import app,SessionLocal,Account,FactionMembership,FactionMemberUnit,FactionActionLog,live_world
 client=TestClient(app, client=("127.0.0.28", 8000))
 r=client.post('/auth/register',json={'email':'task@test.invalid','password':'TaskPass!123','display_name':'TaskTester'})
 assert r.status_code==200,r.text
@@ -100,6 +100,20 @@ with SessionLocal() as db:
  member=db.scalar(select(Account).where(Account.email=='task@test.invalid'))
  db.get(FactionMembership,member.id).rank=4
  db.commit()
+# The traffic-control evidence requires both participants to have fresh live poses in the same room.
+import time
+class TaskRoomSocket:
+ async def send_text(self,message): return None
+def connect_task_player(account_id, room, x):
+ socket=TaskRoomSocket()
+ now=time.monotonic()
+ state={'x':float(x),'y':0.15,'z':0.0,'heading':0.0}
+ live_world.by_account[account_id]=(room,socket)
+ live_world.last_pose[account_id]=(state['x'],state['y'],state['z'],now,1)
+ live_world.rooms.setdefault(room,{})[account_id]={'ws':socket,'state':state,'last_pose_at':now,'last_seq':1,'visible_players':set()}
+task_room='main:v278-task-evidence'
+connect_task_player(member.id,task_room,0.0)
+connect_task_player(leader.id,task_room,1.0)
 traffic_action=client.post('/v23/police/actions',headers=h,json={'action':'traffic_control','target_account_id':leader.id,'details':'إيقاف مروري موثق للاعب قريب بعد استلام المهمة.'})
 assert traffic_action.status_code==200,traffic_action.text
 # Restore the original progression rank before task completion; rank-four checkpoint authority
