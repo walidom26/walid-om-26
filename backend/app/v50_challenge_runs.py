@@ -248,7 +248,7 @@ def register_v50_runs(app, engine, SessionLocal, current_account, Profile, live_
                             f"challenge:{run.event_id}:run:{run.id}", account.id,
                         )
                         xp_awarded = max(5, reward // 25)
-                        level_ups = award_xp(db, profile, xp_awarded, f"challenge:{run.event_id}:{run.id}") if award_xp else []
+                        level_ups = award_xp(db, profile, xp_awarded, "challenge") if award_xp else []
                         if award_xp is None:
                             profile.xp += xp_awarded
                         prize_status = "paid"
