@@ -152,7 +152,8 @@ def create_account_and_gang(suffix: str, server_id: str = "main"):
             db.get(Account, account_id).server_id = server_id
             db.commit()
     created = client.post("/v24/gangs", headers=headers, json={
-        "name": f"Isolation Gang {suffix}", "tag": f"ISO{suffix.upper()}"[:8],
+        "name": f"Isolation {suffix} {account_id}",
+        "tag": f"I{account_id:07d}"[:8],
     })
     assert created.status_code == 200, created.text
     return account_id, headers
