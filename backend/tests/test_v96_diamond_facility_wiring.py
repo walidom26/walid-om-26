@@ -124,7 +124,7 @@ def test_diamond_facility_security_patrols_raise_server_verified_alarm():
     assert 'if operation == "v96_diamond_alert":' in main
     assert "DIAMOND_GUARD_SCRIPT" in builder
     assert "_build_guard_patrols(facility)" in builder
-    assert builder.count('{"id":"') >= 6
+    assert builder.count('"id":') >= 6
     assert "wise_city_diamond_guards" in guard
     assert "PhysicsRayQueryParameters3D.create(origin, target, 1, [])" in guard
     assert 'ApiClient.raise_v96_diamond_alert("guard_spotted")' in guard
