@@ -101,6 +101,7 @@ var contract_waypoint: Node3D
 var live_event_waypoint: Node3D
 var diamond_state_poll_timer: Timer
 var diamond_state_request_pending := false
+var diamond_event_date := ""
 var rp_panel: Control
 var player_name_label: Label
 var online_panel: PanelContainer
@@ -583,7 +584,7 @@ func _on_interaction_zone_activated(zone_id: StringName, action_key: StringName,
         elif interaction_key == "vault_keypad":
             _prompt_diamond_vault_code()
         else:
-            var diamond_error: Error = ApiClient.interact_v96_diamond(interaction_key)
+            var diamond_error: Error = ApiClient.interact_v96_diamond(interaction_key, "", diamond_event_date)
             if diamond_error != OK:
                 _set_status("تعذر إرسال تفاعل المنشأة: " + error_string(diamond_error))
         return
@@ -693,7 +694,9 @@ func _on_interaction_zone_activated(zone_id: StringName, action_key: StringName,
         _:
             _set_status("هذه العلامة لا تملك إجراءً مرتبطاً بعد.")
 
-func _start_diamond_state_poll() -> void:
+func _start_diamond_state_poll(event_date: String = "") -> void:
+    if not event_date.strip_edges().is_empty():
+        diamond_event_date = event_date.strip_edges()
     if ApiClient.access_token.is_empty():
         return
     if not is_instance_valid(diamond_state_poll_timer):
@@ -719,7 +722,7 @@ func _request_diamond_state() -> void:
     if diamond_state_request_pending or ApiClient.access_token.is_empty():
         return
     diamond_state_request_pending = true
-    var result: Error = ApiClient.fetch_v96_diamond_state()
+    var result: Error = ApiClient.fetch_v96_diamond_state(diamond_event_date)
     if result != OK:
         diamond_state_request_pending = false
         _set_status("تعذر إرسال تحديث منشأة الألماس: " + error_string(result))
@@ -748,7 +751,7 @@ func _prompt_diamond_vault_code() -> void:
         if code.length() != 4 or not code.is_valid_int():
             _set_status("الرمز يجب أن يتكون من أربعة أرقام.")
         else:
-            var result: Error = ApiClient.interact_v96_diamond("vault_keypad", code)
+            var result: Error = ApiClient.interact_v96_diamond("vault_keypad", code, diamond_event_date)
             if result != OK:
                 _set_status("تعذر إرسال رمز الخزنة: " + error_string(result))
         dialog.queue_free()
@@ -2637,21 +2640,28 @@ func _on_gang_hq_exit_requested() -> void:
 func _on_api_request_finished(operation: String, success: bool, payload: Dictionary) -> void:
     if is_instance_valid(ems_hospital): ems_hospital.call("handle_api_result", operation, success, payload)
     if operation == "v96_event_register" and success and str(payload.get("event_key", "")) == "diamond_facility":
-        _start_diamond_state_poll()
+        _start_diamond_state_poll(str(payload.get("event_date", "")))
+        if is_instance_valid(player):
+            player.set_meta("diamond_facility_registered", true)
+        _set_status(str(payload.get("notice_ar", "تم تسجيلك في عملية الألماس.")))
         return
     if operation == "v96_diamond_state":
         diamond_state_request_pending = false
         if not success:
             var diamond_error_text := str(payload.get("detail", payload))
+            if diamond_error_text.contains("الفريق غير مكتمل") or diamond_error_text.contains("يجب أن يتكون الفريق"):
+                _set_status("تم تسجيلك؛ ننتظر اكتمال أعضاء العملية والأدوار الأساسية. سيُعاد التحقق تلقائياً.")
+                return
             if is_instance_valid(player):
                 player.set_meta("diamond_facility_registered", false)
                 player.set_meta("diamond_bag_carrier", false)
-            if diamond_error_text.contains("الفريق غير مكتمل") or diamond_error_text.contains("يجب أن يتكون الفريق"):
-                if is_instance_valid(diamond_state_poll_timer): diamond_state_poll_timer.stop()
-            elif diamond_error_text.contains("تسجيل الحالة يفتح"):
+            if diamond_error_text.contains("تسجيل الحالة يفتح"):
                 if is_instance_valid(diamond_state_poll_timer): diamond_state_poll_timer.stop()
             _set_status("تعذر تحديث حالة منشأة الألماس: " + diamond_error_text)
             return
+        var returned_event_date := str(payload.get("event_date", "")).strip_edges()
+        if not returned_event_date.is_empty():
+            diamond_event_date = returned_event_date
         var bag_data: Variant = payload.get("bag", {})
         var facility_data: Dictionary = payload.get("facility", {})
         if is_instance_valid(world_expansion) and bag_data is Dictionary:
@@ -2683,7 +2693,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             _set_status("رمز الخزنة السري لفريقك: %s • لا تشاركه إلا عبر قناة العصابة الآمنة." % str(payload.get("vault_code", "")))
         else:
             _set_status(str(payload.get("notice_ar", "تم اعتماد التفاعل.")))
-        ApiClient.fetch_v96_diamond_state()
+        ApiClient.fetch_v96_diamond_state(diamond_event_date)
         return
     if operation == "v96_diamond_alert":
         if success:
