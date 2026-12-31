@@ -38,7 +38,7 @@ func _button(text: String, cb: Callable, primary := false) -> Button:
     var b := Button.new(); b.text = text; b.custom_minimum_size.y = 42; b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     b.add_theme_font_size_override("font_size", 15); b.add_theme_color_override("font_color", Color("#102027") if primary else INK)
     b.add_theme_stylebox_override("normal", _style(TEAL if primary else CARD, TEAL if primary else Color("#294650")))
-    b.add_theme_stylebox_override("hover", _style(Color("#2d5962"))); b.pressed.connect(cb); return b
+    b.add_theme_stylebox_override("hover", _style(Color("#2B2618"), Color("#D4AF37"))); b.pressed.connect(cb); return b
 
 func _line(placeholder: String) -> LineEdit:
     var e := LineEdit.new(); e.placeholder_text = placeholder; e.alignment = HORIZONTAL_ALIGNMENT_RIGHT; e.custom_minimum_size.y = 42
@@ -85,6 +85,7 @@ func _build() -> void:
     ]:
         v96_role_select.add_item(role[0])
         v96_role_select.set_item_metadata(v96_role_select.item_count - 1, role[1])
+    v96_role_select.select(0)
     v96_role_select.custom_minimum_size.y = 40
     v96_role_select.add_theme_color_override("font_color", INK)
     v96_box.add_child(v96_role_select)
