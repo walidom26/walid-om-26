@@ -34,6 +34,10 @@ var _asset_destination: LineEdit
 var _asset_reason: LineEdit
 var _asset_vehicle_id: LineEdit
 var _fleet_access_record_id: LineEdit
+var _warning_history_display: RichTextLabel
+var _warning_history_pending := false
+var _warning_history_offset := 0
+var _warning_history_total := 0
 
 
 func _ready() -> void:
@@ -41,6 +45,16 @@ func _ready() -> void:
 	_build_ui()
 	visible = false
 	ApiClient.request_finished.connect(_on_api_result)
+
+func _request_warning_history(offset: int) -> void:
+    if _warning_history_pending:
+        return
+    _warning_history_pending = true
+    var request_error := ApiClient.fetch_v80_gang_warning_history(30, clampi(offset, 0, 100000))
+    if request_error != OK:
+        _warning_history_pending = false
+        _status.text = "تعذر طلب سجل التحذيرات. حاول مجدداً."
+
 
 func _process(delta: float) -> void:
 	if not _inside or ApiClient.active_gang_hq_session_token.length() < 32:
@@ -67,6 +81,7 @@ func open_hq() -> void:
 	ApiClient.fetch_v79_treasury_requests()
 	ApiClient.fetch_v80_gang_members()
 	ApiClient.fetch_v80_gang_invites()
+	_request_warning_history(0)
 	ApiClient.fetch_v81_gang_assets()
 	ApiClient.fetch_v81_asset_movements()
 	ApiClient.fetch_v82_fleet_access()
@@ -156,6 +171,23 @@ func _build_ui() -> void:
 	scroll_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll_content.add_theme_constant_override("separation", 5)
 	scroll.add_child(scroll_content)
+	var warning_heading := Label.new()
+	warning_heading.text = "سجل التحذيرات والعقوبات"
+	warning_heading.add_theme_color_override("font_color", Color("#e6c27a"))
+	scroll_content.add_child(warning_heading)
+	_warning_history_display = RichTextLabel.new()
+	_warning_history_display.fit_content = true
+	_warning_history_display.scroll_active = true
+	_warning_history_display.custom_minimum_size = Vector2(0.0, 82.0)
+	_warning_history_display.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_warning_history_display.add_theme_color_override("default_color", Color("#e6eaf0"))
+	_warning_history_display.text = "سيظهر سجل الإنذارات النشطة والمؤرشفة هنا."
+	scroll_content.add_child(_warning_history_display)
+	var warning_pages := HBoxContainer.new()
+	warning_pages.add_child(_button("تحديث السجل", "warnings_history_latest"))
+	warning_pages.add_child(_button("الأقدم ←", "warnings_history_next"))
+	warning_pages.add_child(_button("→ الأحدث", "warnings_history_previous"))
+	scroll_content.add_child(warning_pages)
 	var rank_row := HBoxContainer.new()
 	_member_account_id = LineEdit.new()
 	_member_account_id.placeholder_text = "ID العضو / اللاعب"
@@ -405,6 +437,19 @@ func _on_action(action: String) -> void:
 				_status.text = "أدخل رقم الحساب وسبب الإزالة (8 أحرف على الأقل)."
 		"members_audit":
 			ApiClient.fetch_v80_gang_audit()
+		"warnings_history", "warnings_history_latest":
+			_request_warning_history(0)
+		"warnings_history_next":
+			var next_warning_offset := _warning_history_offset + 30
+			if next_warning_offset < _warning_history_total:
+				_request_warning_history(next_warning_offset)
+			else:
+				_status.text = "وصلت إلى نهاية سجل التحذيرات. الإجمالي: %d" % _warning_history_total
+		"warnings_history_previous":
+			if _warning_history_offset >= 30:
+				_request_warning_history(maxi(0, _warning_history_offset - 30))
+			else:
+				_status.text = "أنت في أحدث صفحة من سجل التحذيرات."
 		"assets_refresh":
 			ApiClient.fetch_v81_gang_assets()
 		"asset_purchase":
@@ -641,6 +686,8 @@ func _set_activity_waypoint(objective: Dictionary) -> void:
 
 
 func _on_api_result(operation: String, success: bool, payload: Dictionary) -> void:
+	if operation == "v80_warning_history":
+		_warning_history_pending = false
 	if not _inside and _activity_id <= 0 and not _activity_pending:
 		return
 	if not success and operation == "v85_gang_hq_heartbeat":
