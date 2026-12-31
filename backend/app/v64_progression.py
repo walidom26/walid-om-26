@@ -26,6 +26,7 @@ def register_v64(app, context):
     WalletTransaction = context["WalletTransaction"]
     current_account = context["current_account"]
     db_dep = context["db_dep"]
+    award_xp = context.get("award_xp")
 
     class PlayerProgress(Base):
         __tablename__ = "v64_player_progress"
@@ -93,7 +94,11 @@ def register_v64(app, context):
                 reward_xp=spec["xp"],
             ))
             profile.cash += spec["cash"]
-            profile.xp += spec["xp"]
+            level_ups = []
+            if award_xp is not None:
+                level_ups = award_xp(db, profile, spec["xp"], f"achievement:{achievement_id}")
+            else:
+                profile.xp += spec["xp"]
             db.add(WalletTransaction(
                 account_id=progress.account_id,
                 amount=spec["cash"],
@@ -101,7 +106,8 @@ def register_v64(app, context):
                 reason=achievement_id,
             ))
             newly_unlocked.append({"id": achievement_id, "title": spec["title"],
-                                   "cash": spec["cash"], "xp": spec["xp"]})
+                                   "cash": spec["cash"], "xp": spec["xp"],
+                                   "level_ups": level_ups})
         return newly_unlocked
 
     def record_contract_completion(db, account_id: int, run_id: int):
