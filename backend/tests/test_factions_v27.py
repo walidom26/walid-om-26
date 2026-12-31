@@ -1,5 +1,5 @@
 """V27 faction facility and fleet authorization integration checks."""
-import os, tempfile
+import os, tempfile, time
 from pathlib import Path
 _tmp=tempfile.TemporaryDirectory()
 os.environ['DATABASE_URL']='sqlite:///'+str(Path(_tmp.name)/'factions.db')
