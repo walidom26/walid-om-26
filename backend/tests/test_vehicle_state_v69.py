@@ -17,7 +17,12 @@ def _register(email: str, name: str) -> tuple[dict, int]:
     })
     assert response.status_code == 200, response.text
     payload = response.json()
-    return payload, int(payload["account_id"])
+    account_id = int(payload["account_id"])
+    with SessionLocal() as db:
+        db.add(_v100_civic["CivicLicense"](account_id=account_id, license_type="driving",
+            issued_at=int(time.time()), training_session_id=0))
+        db.commit()
+    return payload, account_id
 
 
 def _vehicle(account_id: int, *, token: str, model_id: str = "compact_sedan", last_state_at: int | None = None) -> int:
