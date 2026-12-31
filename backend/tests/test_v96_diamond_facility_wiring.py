@@ -105,3 +105,26 @@ def test_diamond_facility_godot_handlers_are_unique_and_heavy_bag_slowdown_is_wi
     assert "var carrying_diamond_bag := bool(get_meta(\"diamond_bag_carrier\", false))" in player
     assert "and not carrying_diamond_bag" in player
     assert "walk_speed * 0.78 if carrying_diamond_bag" in player
+
+
+def test_diamond_facility_security_patrols_raise_server_verified_alarm():
+    backend = read("backend/app/v96_live_events.py")
+    api = read("scripts/systems/api_client.gd")
+    main = read("scripts/main.gd")
+    builder = read("scripts/systems/diamond_facility_world.gd")
+    guard = read("scripts/systems/diamond_facility_guard_patrol.gd")
+
+    assert "class DiamondAlertIn(BaseModel)" in backend
+    assert '@app.post("/v96/diamond/alert")' in backend
+    assert "v96_diamond_alert_cooldowns" in backend
+    assert "last_alert_at" in backend and "now_epoch - int(previous[\"last_alert_at\"]) < 8" in backend
+    assert "diamond_live_position(db, account, \"guard_alert\"" in backend
+    assert "alarm_level=CASE WHEN alarm_level < 3 THEN alarm_level+1 ELSE 3 END" in backend
+    assert "func raise_v96_diamond_alert(" in api
+    assert 'if operation == "v96_diamond_alert":' in main
+    assert "DIAMOND_GUARD_SCRIPT" in builder
+    assert "_build_guard_patrols(facility)" in builder
+    assert builder.count('{"id":"') >= 6
+    assert "wise_city_diamond_guards" in guard
+    assert "PhysicsRayQueryParameters3D.create(origin, target, 1, [])" in guard
+    assert 'ApiClient.raise_v96_diamond_alert("guard_spotted")' in guard
