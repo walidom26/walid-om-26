@@ -6,7 +6,7 @@ os.environ["DATABASE_URL"] = "sqlite:///" + str(Path(_tmp.name) / "v19.db")
 os.environ["JWT_SECRET"] = "test-only-v19-secret-do-not-use-in-production"
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from app.main import app, SessionLocal, Account, Profile, OwnedVehicle, FactionMembership, VehicleSaleOffer, UsedVehicleListing
+from app.main import app, SessionLocal, Account, Profile, OwnedVehicle, FactionMembership, VehicleSaleOffer, UsedVehicleListing, _v100_civic
 client = TestClient(app)
 
 def register(email: str, display: str):
@@ -24,6 +24,10 @@ with SessionLocal() as db:
     for account_id in (seller_id, buyer_id, outsider_id):
         profile = db.scalar(select(Profile).where(Profile.account_id==account_id))
         profile.bank = 500000
+    driving_license = _v100_civic["CivicLicense"]
+    for account_id in (seller_id, buyer_id):
+        db.add(driving_license(account_id=account_id, license_type="driving",
+            issued_at=int(time.time()), training_session_id=0))
     db.commit()
 
 # Catalog contains materially different categories, while official fleet models cannot be bought by civilians.
