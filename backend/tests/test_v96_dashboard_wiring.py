@@ -19,6 +19,7 @@ def test_v96_event_circuit_is_registered_and_exposed_to_godot():
         "/v96/events/schedule",
         "/v96/events/{event_key}/register",
         "/v96/events/{event_key}/check-in",
+        "/v96/events/{event_key}/advance",
         "/v96/events/{event_key}/claim",
         "/v96/events/{event_key}/roster",
     ):
@@ -29,6 +30,7 @@ def test_v96_event_circuit_is_registered_and_exposed_to_godot():
         "fetch_v96_live_event_history",
         "register_v96_live_event",
         "checkin_v96_live_event",
+        "advance_v96_live_event",
         "claim_v96_live_event_reward",
         "fetch_v96_live_event_roster",
     ):
@@ -37,6 +39,7 @@ def test_v96_event_circuit_is_registered_and_exposed_to_godot():
     assert "ApiClient.fetch_v96_live_event_schedule()" in dashboard
     assert "_v96_register_selected()" in dashboard
     assert "_v96_checkin_selected()" in dashboard
+    assert "_v96_advance_selected()" in dashboard
     assert "_v96_claim_selected()" in dashboard
     assert 'operation.begins_with("v96_")' in dashboard
 
@@ -48,3 +51,7 @@ def test_v96_diamond_roster_is_not_misrepresented_as_a_completed_heist():
     assert "أهداف الخزنة والاستخراج ليست مفعلة بعد" in dashboard
     assert "reward_claimed" in module
     assert "DIAMOND_REQUIRED_ACTIVITIES" in module
+    assert '"gang_supply_intercept"' in module
+    assert '"joint_faction_operations"' in module
+    assert '"city_supply_convoy"' in module
+    assert "MISSION_ROUTES" in module
