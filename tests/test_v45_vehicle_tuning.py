@@ -43,9 +43,10 @@ class V45VehicleTuningTests(unittest.TestCase):
         self.assertRegex(route, r'cost=costs\[data\.upgrade\]\s*\*\s*\(level\+1\)')
 
     def test_client_calls_server_upgrade_endpoint(self):
-        self.assertIn('func upgrade_owned_vehicle(vehicle_id: int, upgrade: String)', self.client)
+        self.assertIn('func upgrade_owned_vehicle(vehicle_id: int, upgrade: String, station_id: String)', self.client)
         self.assertIn('"/vehicles/%d/upgrade" % vehicle_id', self.client)
         self.assertIn('"vehicle_upgrade"', self.client)
+        self.assertIn('{"upgrade":upgrade,"station_id":station_id}', self.client)
 
     def test_physical_station_services_require_lease_and_live_server_position(self):
         service = self.backend.split('@app.post("/vehicles/{vehicle_id}/service")', 1)[1].split('@app.post("/vehicles/{vehicle_id}/spawn")', 1)[0]
