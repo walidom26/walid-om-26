@@ -521,9 +521,9 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
         "security_terminal": {"x": 2981.0, "y": 0.0, "z": -1657.0, "radius": 6.0, "roles": {"technician"}},
         "admin_console": {"x": 2993.0, "y": 0.0, "z": -1637.0, "radius": 6.0, "roles": {"technician"}},
         "laser_panel": {"x": 3018.0, "y": 0.0, "z": -1637.0, "radius": 6.0, "roles": {"technician"}},
-        "vault_keypad": {"x": 3000.0, "y": 0.0, "z": -1614.0, "radius": 6.0, "roles": {"technician", "assault"}},
-        "diamond_case": {"x": 3012.0, "y": 0.0, "z": -1614.0, "radius": 5.0, "roles": {"cargo_guard", "driver"}},
-        "pickup_bag": {"x": 3012.0, "y": 0.0, "z": -1614.0, "radius": 5.0, "roles": {"cargo_guard", "driver"}},
+        "vault_keypad": {"x": 3000.0, "y": 0.0, "z": -1624.0, "radius": 6.0, "roles": {"technician", "assault"}},
+        "diamond_case": {"x": 3012.0, "y": 0.0, "z": -1624.0, "radius": 5.0, "roles": {"cargo_guard", "driver"}},
+        "pickup_bag": {"x": 3012.0, "y": 0.0, "z": -1624.0, "radius": 5.0, "roles": {"cargo_guard", "driver"}},
         "extraction_primary": {"x": 3120.0, "y": 0.0, "z": -1640.0, "radius": 9.0, "roles": {"driver", "cargo_guard"}},
         "extraction_secondary": {"x": 2880.0, "y": 0.0, "z": -1640.0, "radius": 9.0, "roles": {"driver", "cargo_guard"}},
     }
@@ -610,7 +610,7 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
              bag_type,bag_quantity,bag_status,bag_x,bag_y,bag_z,bag_last_seen_at,
              exit_key,created_at,updated_at)
             VALUES(:server,:occurrence,:day,'approach',0,:code,:bag,:type,1,'sealed',
-             3012.0,0.0,-1614.0,0,:exit,:now,:now)
+             3012.0,0.0,-1624.0,0,:exit,:now,:now)
             ON CONFLICT(server_id,occurrence_key) DO NOTHING"""),
             {"server": str(account.server_id), "occurrence": event["occurrence_key"],
              "day": event["event_date"], "code": vault_code, "bag": uuid.uuid4().hex,
