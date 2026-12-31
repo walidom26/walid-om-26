@@ -2700,13 +2700,15 @@ def complete_job(data: JobCompleteIn, account: Account = Depends(current_account
     profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
     if not profile: raise HTTPException(404, "Profile missing")
     xp_reward = JOB_XP_REWARDS.get(run.job_id, max(5, reward // 10))
-    profile.cash += reward; profile.xp += xp_reward
+    profile.cash += reward
+    level_ups = _v100_civic["award_xp"](db, profile, xp_reward, f"job:{run.id}")
     run.status, run.completed_at, run.reward = "completed", int(time.time()), reward
     db.add(WalletTransaction(account_id=account.id, amount=reward, kind="job_reward", reason=run.job_id))
+    _v100_civic["record_activity"](db, account.id, "job_completed", 1, f"job:{run.id}", run.completed_at)
     progression_result = _v64_progression["record_contract_completion"](db, account.id, run.id)
     db.commit()
-    return {"success":True,"reward":reward,"xp_reward":xp_reward,
-            "cash":profile.cash,"xp":profile.xp,"progression":progression_result}
+    return {"success":True,"reward":reward,"xp_reward":xp_reward,"level_ups":level_ups,
+            "cash":profile.cash,"xp":profile.xp,"level":profile.level,"progression":progression_result}
 
 @app.post("/jobs/abandon")
 def abandon_job(data: JobCompleteIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
@@ -4488,6 +4490,9 @@ def service_vehicle(vehicle_id:int,data:VehicleServiceIn,account:Account=Depends
 def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row: raise HTTPException(404,"Owned vehicle not found")
+    training_vehicle = _v100_civic["is_training_vehicle"](db, account.id, vehicle_id)
+    if not training_vehicle:
+        _v100_civic["require_license"](db, account.id, "driving")
     now=int(time.time())
     is_owner = int(row.owner_account_id) == int(account.id)
     booking = None
@@ -4538,6 +4543,9 @@ def save_owned_vehicle_state(vehicle_id:int,data:VehicleStateIn,account:Account=
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     now=int(time.time())
     if not row: raise HTTPException(404,"Owned vehicle not found")
+    training_vehicle = _v100_civic["is_training_vehicle"](db, account.id, vehicle_id)
+    if not training_vehicle:
+        _v100_civic["require_license"](db, account.id, "driving")
     vehicle_actor = authorize_vehicle_lease(db,row,account.id,data.lease_token,now,account.server_id)
     if not vehicle_actor:
         if int(row.owner_account_id) != int(account.id) and not has_delegated_vehicle_history(db,row,account.id,account.server_id):
@@ -4560,6 +4568,9 @@ def save_owned_vehicle_state(vehicle_id:int,data:VehicleStateIn,account:Account=
     if vehicle_actor == "driver":
         refresh_shared_vehicle_lease(db,row,data.lease_token,now)
     _v64_progression["record_vehicle_distance"](db, account.id, distance)
+    if distance >= 1.0:
+        _v100_civic["record_activity"](db, account.id, "driving_meters", int(distance),
+            f"vehicle:{row.id}:{now}:{int(row.odometer)}", now)
     db.commit()
     return {"success":True,"vehicle_id":row.id,"position":{"x":row.world_x,"y":row.world_y,"z":row.world_z,"heading":row.world_heading},"fuel":round(row.fuel,2),"odometer":round(row.odometer,2),"lease_expires_at":row.lease_until}
 
@@ -4794,6 +4805,7 @@ def faction_vehicle_garage(account:Account=Depends(current_account),db:Session=D
 
 @app.post("/factions/garage/dispatch")
 def dispatch_faction_vehicle(data:FactionVehicleDispatchIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+    _v100_civic["require_license"](db, account.id, "driving")
     member=db.get(FactionMembership,account.id)
     if not member or not member.on_duty: raise HTTPException(403,"Approved on-duty faction membership required")
     allowed=FACTION_FLEET.get(member.faction_id,[])
@@ -6710,6 +6722,16 @@ _v64_progression = register_v64(app, {
     "db_dep": db_dep,
 })
 
+# V100: permanent identity, practical driving/weapon licences and balanced daily/weekly missions.
+from app.v100_civic_progression import register_v100_civic
+_v100_civic = register_v100_civic(app, {
+    "Base": Base, "engine": engine, "Account": Account, "Profile": Profile,
+    "WalletTransaction": WalletTransaction, "OwnedVehicle": OwnedVehicle,
+    "PlayerState": PlayerState, "VEHICLE_CATALOG": VEHICLE_CATALOG,
+    "current_account": current_account, "db_dep": db_dep,
+    "write_db_dep": serialized_write_db_dep,
+})
+
 # V65: server-authoritative staged four-faction recruitment, voice interviews and public rank-zero onboarding.
 from app.faction_recruitment_v65 import register_v65
 register_v65(app, {
@@ -6718,6 +6740,7 @@ register_v65(app, {
     "GuardPermanentExclusion": GuardPermanentExclusion,
     "CharacterAppearance": CharacterAppearance, "current_account": current_account,
     "db_dep": db_dep, "serialized_write_db_dep": serialized_write_db_dep,
+    "civic_eligibility": _v100_civic["eligibility"],
     "live_world": live_world,
     "livekit_access_token": livekit_access_token,
     "configured_livekit_public_url": configured_livekit_public_url,
@@ -6795,7 +6818,7 @@ Base.metadata.create_all(engine)
 
 # V80: audited gang membership lifecycle, rank governance and discipline.
 from app.v80_gang_membership import register_v80_gang_membership
-register_v80_gang_membership(app, engine, current_account, db_dep)
+register_v80_gang_membership(app, engine, current_account, db_dep, _v100_civic["eligibility"])
 
 # V81: gang storage custody, location movements and contributed fleet registry.
 from app.v81_gang_assets import register_v81_gang_assets
