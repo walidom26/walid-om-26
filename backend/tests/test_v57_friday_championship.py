@@ -13,11 +13,11 @@ def test_registration_window_is_exactly_15_minutes():
     assert not registration_is_open(start, start)
 
 def test_entry_fee_and_exact_non_stacking_prizes():
-    assert ENTRY_FEE_CASH == 10_000
+    assert ENTRY_FEE_CASH == 30_000
     assert PODIUM_REWARDS == {
-        1: {"cash": 500_000, "gold": 3},
-        2: {"cash": 300_000, "gold": 2},
-        3: {"cash": 150_000, "gold": 1},
+        1: {"cash": 800_000, "gold": 30},
+        2: {"cash": 500_000, "gold": 20},
+        3: {"cash": 300_000, "gold": 10},
     }
 
 def test_round_progression_counts():
@@ -46,9 +46,9 @@ def test_invalid_and_duplicate_finishers_are_ignored():
 def test_podium_gets_exact_prize_and_places_four_to_ten_get_100k_only():
     rows = {r["account_id"]: r for r in final_prizes(range(1,11), [7,2,9])}
     assert len(rows) == 10
-    assert (rows[7]["cash"], rows[7]["gold"]) == (500_000,3)
-    assert (rows[2]["cash"], rows[2]["gold"]) == (300_000,2)
-    assert (rows[9]["cash"], rows[9]["gold"]) == (150_000,1)
+    assert (rows[7]["cash"], rows[7]["gold"]) == (800_000,30)
+    assert (rows[2]["cash"], rows[2]["gold"]) == (500_000,20)
+    assert (rows[9]["cash"], rows[9]["gold"]) == (300_000,10)
     for pid in (1,3,4,5,6,8,10):
         assert rows[pid]["place"] is None
         assert (rows[pid]["cash"], rows[pid]["gold"]) == (100_000,0)
