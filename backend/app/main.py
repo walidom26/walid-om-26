@@ -3572,7 +3572,7 @@ def create_dispatch(data: DispatchIn, account: Account = Depends(current_account
 
 @app.get("/dispatch/calls")
 def dispatch_calls(service: str, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    profile=db.scalar(select(Profile).where(Profile.account_id==account.id))
+    profile=db.scalar(select(Profile).where(Profile.account_id==account.id).with_for_update())
     if service == "police":
         require_v23_capability(account, db, "dispatch.respond", "police")
     elif service == "ems":
