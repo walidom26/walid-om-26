@@ -8,6 +8,9 @@ var _shop_list: VBoxContainer
 var _shop_heading: Label
 var _shop_filter := "all"
 var _current_shop_id := "general"
+var _active_vendor_id := ""
+var _active_vendor_name := ""
+var _vendor_item_filter: Array[String] = []
 var _pending_operation := ""
 var _inventory: Array = []
 var _shop_catalog: Array = []
@@ -95,10 +98,39 @@ func _build_ui() -> void:
 
     var close := Button.new()
     close.text = "إغلاق"
-    close.pressed.connect(func(): _panel.visible = false)
+    close.pressed.connect(_close_panel)
     body.add_child(close)
 
+func _close_panel() -> void:
+    _panel.visible = false
+    _active_vendor_id = ""
+    _active_vendor_name = ""
+    _vendor_item_filter.clear()
+    _current_shop_id = "general"
+    _shop_filter = "all"
+    _shop_heading.text = "المتجر"
+
+func open_city_pharmacy(venue_id: String, display_name: String) -> void:
+    if venue_id not in ["pharmacy_01", "pharmacy_02", "pharmacy_03", "pharmacy_04"]:
+        _status.text = "معرّف الصيدلية غير صالح."
+        return
+    if ApiClient.access_token.is_empty():
+        _panel.visible = true
+        _status.text = "سجّل الدخول لشراء المستلزمات الطبية وحفظها في حقيبتك."
+        return
+    _active_vendor_id = venue_id
+    _active_vendor_name = display_name
+    _vendor_item_filter = ["medkit", "bandage", "medicine", "pills"]
+    _current_shop_id = "general"
+    _shop_filter = "all"
+    _shop_heading.text = display_name + " • مستلزمات طبية"
+    _panel.visible = true
+    _refresh()
+
 func open_weapon_shop(venue_id: String) -> void:
+    _active_vendor_id = ""
+    _active_vendor_name = ""
+    _vendor_item_filter.clear()
     _current_shop_id = venue_id
     match venue_id:
         "weapon_shop_01": _shop_filter = "pistol"
@@ -114,11 +146,17 @@ func _set_shop_filter(filter_id: String) -> void:
     _render_shop()
 
 func _toggle_panel() -> void:
-    _panel.visible = not _panel.visible
     if _panel.visible:
-        _current_shop_id = "general"
-        _shop_filter = "all"
-        _refresh()
+        _close_panel()
+        return
+    _panel.visible = true
+    _active_vendor_id = ""
+    _active_vendor_name = ""
+    _vendor_item_filter.clear()
+    _current_shop_id = "general"
+    _shop_filter = "all"
+    _shop_heading.text = "المتجر"
+    _refresh()
 
 func _refresh() -> void:
     if not _begin("inventory_list", "جارٍ تحميل حقيبتك..."):
@@ -171,25 +209,28 @@ func _render_shop() -> void:
     _clear(_shop_list)
     var titles := {"all":"المتجر العام","pistol":"متجر المسدسات","smg":"متجر الرشاشات",
         "rifle":"متجر البنادق","ammunition_armor":"متجر الذخيرة والدروع"}
-    _shop_heading.text = str(titles.get(_shop_filter, "المتجر"))
+    _shop_heading.text = _active_vendor_name + " • مستلزمات طبية" if not _active_vendor_id.is_empty() else str(titles.get(_shop_filter, "المتجر"))
     for item in _shop_catalog:
         if not item is Dictionary:
             continue
         var kind := str(item.get("kind", ""))
         var category := str(item.get("category", ""))
-        if _shop_filter == "pistol" and category != "pistol":
-            continue
-        if _shop_filter == "smg" and category != "smg":
-            continue
-        if _shop_filter == "rifle" and category != "rifle":
-            continue
-        if _shop_filter == "ammunition_armor" and kind not in ["ammunition", "armor"]:
-            continue
-        if _shop_filter == "all" or _shop_filter.is_empty():
-            pass
-        elif _shop_filter not in ["pistol", "smg", "rifle", "ammunition_armor"]:
-            continue
         var item_id := str(item.get("id", ""))
+        if not _vendor_item_filter.is_empty() and not _vendor_item_filter.has(item_id):
+            continue
+        if _active_vendor_id.is_empty() and _shop_filter == "pistol" and category != "pistol":
+            continue
+        if _active_vendor_id.is_empty() and _shop_filter == "smg" and category != "smg":
+            continue
+        if _active_vendor_id.is_empty() and _shop_filter == "rifle" and category != "rifle":
+            continue
+        if _active_vendor_id.is_empty() and _shop_filter == "ammunition_armor" and kind not in ["ammunition", "armor"]:
+            continue
+        if _active_vendor_id.is_empty():
+            if _shop_filter == "all" or _shop_filter.is_empty():
+                pass
+            elif _shop_filter not in ["pistol", "smg", "rifle", "ammunition_armor"]:
+                continue
         var row := HBoxContainer.new()
         _shop_list.add_child(row)
         var label := Label.new()
@@ -207,7 +248,11 @@ func _render_shop() -> void:
         var buy := Button.new()
         buy.text = "شراء"
         buy.disabled = item_id.is_empty() or int(item.get("price", 0)) <= 0 or not _is_item_allowed_for_current_shop(item)
-        buy.pressed.connect(func(): _buy_item(item_id))
+        if not _active_vendor_id.is_empty():
+            var vendor_id := _active_vendor_id
+            buy.pressed.connect(func(): _buy_vendor_item(vendor_id, item_id))
+        else:
+            buy.pressed.connect(func(): _buy_item(item_id))
         row.add_child(buy)
     if _shop_catalog.is_empty():
         var empty := Label.new()
@@ -271,6 +316,9 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             _shop_catalog = rows if rows is Array else []
             _render_shop()
             _finish("تم تحديث الحقيبة والمتجر.")
+        "v292_city_vendor_purchase":
+            _finish("تم الشراء من الصيدلية وتحديث رصيدك وحقيبتك.")
+            _refresh()
         "shop_buy":
             var gold_text := "دون تغيير"
             if payload.has("gold") and payload.get("gold") != null:
