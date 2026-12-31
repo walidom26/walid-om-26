@@ -1816,6 +1816,13 @@ func set_diamond_bag_state(bag_payload: Dictionary) -> void:
 	DIAMOND_FACILITY_WORLD.set_bag_state(facility, bag_payload)
 
 
+func set_diamond_facility_state(facility_payload: Dictionary, bag_payload: Dictionary) -> void:
+	var facility := get_tree().get_first_node_in_group("wise_city_diamond_facility") as Node3D
+	if not is_instance_valid(facility):
+		return
+	DIAMOND_FACILITY_WORLD.set_facility_state(facility, facility_payload, bag_payload)
+
+
 func _create_vehicle_market_plaza() -> void:
 	# Open-air used-car exchange: cars can enter the lot and reach five category markers.
 	var center := Vector3(-14.0, 0.0, -14.0)
