@@ -324,12 +324,18 @@ static func _build_control_rooms(parent: Node) -> void:
     _visual_box(parent, "DiamondVaultDoorWheel", Vector3(0.0, 2.0, 17.98),
         Vector3(1.2, 1.2, 0.12), Color("#9DA7AC"), 0.95, 0.22)
     for z in [15.0, 19.0, 23.0]:
+        var local_z := z - 7.0
         _visual_box(parent, "LaserEmitter_%d" % int(z),
-            Vector3(-9.0, 1.3, z - 7.0), Vector3(0.28, 2.6, 0.28),
+            Vector3(-9.0, 1.3, local_z), Vector3(0.28, 2.6, 0.28),
             Color("#7B252E"), 0.74, 0.25, true)
         _visual_box(parent, "LaserReceiver_%d" % int(z),
-            Vector3(9.0, 1.3, z - 7.0), Vector3(0.28, 2.6, 0.28),
+            Vector3(9.0, 1.3, local_z), Vector3(0.28, 2.6, 0.28),
             Color("#7B252E"), 0.74, 0.25, true)
+        var beam := _visual_box(parent, "LaserBeam_%d" % int(z),
+            Vector3(0.0, 1.3, local_z), Vector3(18.0, 0.055, 0.055),
+            Color("#F04450"), 0.1, 0.16, true)
+        beam.add_to_group("wise_city_diamond_laser_beams")
+        beam.set_meta("laser_index", int(z))
 
 
 static func _make_zone(parent: Node, key: String, title: String,
@@ -435,6 +441,10 @@ static func set_facility_state(facility: Node, facility_payload: Dictionary, bag
     if is_instance_valid(lamp):
         lamp.light_color = current_color
         lamp.light_energy = 0.75 + float(alarm) * 0.32
+    var laser_disabled := bool(facility_payload.get("laser_disabled", false))
+    for beam in facility.get_tree().get_nodes_in_group("wise_city_diamond_laser_beams"):
+        if is_instance_valid(beam):
+            beam.visible = not laser_disabled
     var disabled_until := int(facility_payload.get("cameras_disabled_until", 0))
     var cameras_disabled := int(Time.get_unix_time_from_system()) < disabled_until
     for camera in facility.get_tree().get_nodes_in_group("wise_city_diamond_facility_cameras"):
