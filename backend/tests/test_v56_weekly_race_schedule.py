@@ -20,6 +20,10 @@ def test_tuesday_and_friday_races_use_game_clock_and_one_hundred_player_capacity
     assert friday["capacity"] == 100
     assert tuesday["recurrence"] == friday["recurrence"] == "twice_weekly"
     assert tuesday["entry_fee"] == friday["entry_fee"] == {"cash": 30_000, "currency": "USD"}
+    from app.v56_weekly_race_schedule import ENTRY_FEE_CASH
+    assert ENTRY_FEE_CASH == 30_000
+    league = (Path(__file__).resolve().parents[1] / "app" / "v50_challenge_league.py").read_text(encoding="utf-8")
+    assert "تحتاج إلى 30,000$ للتسجيل في سباق المدينة" in league
 
 
 def test_live_race_start_gate_accepts_both_tuesday_and_friday():

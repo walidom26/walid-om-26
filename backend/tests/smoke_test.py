@@ -84,6 +84,12 @@ with SessionLocal() as db:
 assert client.get('/shop/catalog').status_code == 200
 assert client.post('/shop/buy', headers={"Authorization":"Bearer "+player_token}, json={"item_id":"water"}).status_code == 200
 assert client.get('/inventory', headers={"Authorization":"Bearer "+player_token}).json()[0]['quantity'] == 1
+# V100 vehicle prices are higher than the legacy starter wallet; fund this
+# smoke-test character explicitly instead of weakening the purchase endpoint.
+with SessionLocal() as db:
+    purchase_profile = db.scalar(select(Profile).where(Profile.account_id == player_id))
+    purchase_profile.bank = 5_000_000
+    db.commit()
 assert client.post('/vehicles/buy', headers={"Authorization":"Bearer "+player_token}, json={"item_id":"compact_sedan"}).status_code == 200
 assert len(client.get('/vehicles/mine', headers={"Authorization":"Bearer "+player_token}).json()) == 1
 assert client.post('/properties/buy', headers={"Authorization":"Bearer "+player_token}, json={"item_id":"studio_01"}).status_code == 200
@@ -275,6 +281,12 @@ assert client.post('/character/wardrobe/buy', headers={"Authorization":"Bearer "
                    json={"item_id":"jacket_02"}).status_code == 409
 assert client.get('/character/wardrobe', headers={"Authorization":"Bearer "+player_token}).status_code == 200
 assert client.put('/character/appearance', headers={"Authorization":"Bearer "+player_token}, json=appearance).status_code == 200
+# Fund this isolated smoke-test character for the three paid appearance services.
+with SessionLocal() as db:
+    appearance_profile = db.scalar(select(Profile).where(Profile.account_id == player_id))
+    # Keep this smoke fixture independent from earlier gameplay and wallet deductions.
+    appearance_profile.cash = 100_000
+    db.commit()
 # Barber and beauty clinic services are priced and debited by the server.
 hair_service = client.post('/character/appearance/service', headers={"Authorization":"Bearer "+player_token},
                            json={"service_type":"hair_style","selection":"short"})
