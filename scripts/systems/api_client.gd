@@ -45,6 +45,7 @@ var active_v22_job_stage := 0
 var active_v22_job_waypoint: Dictionary = {}
 var active_v27_faction_lease_token := ""
 var active_gang_hq_session_token := ""
+var _pending_v82_fleet_requests: Dictionary = {}
 var _pending_v79_treasury_request_key := ""
 var _pending_v79_treasury_amount := 0
 var _pending_v79_treasury_reason := ""
@@ -1095,6 +1096,8 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
             parsed = response_json.data
     var payload: Dictionary = parsed if parsed is Dictionary else ({"items":parsed} if parsed is Array else {"detail":"Invalid server response"})
     var success := result == HTTPRequest.RESULT_SUCCESS and response_code >= 200 and response_code < 300
+    if success and _pending_v82_fleet_requests.has(_pending_operation):
+        _pending_v82_fleet_requests.erase(_pending_operation)
     if success and _pending_operation == "v79_treasury_create":
         _pending_v79_treasury_request_key = ""
         _pending_v79_treasury_amount = 0
@@ -2292,6 +2295,26 @@ func reclaim_v81_storage(item_key: String, quantity: int, account_id: int, reaso
         {"item_key":item_key,"quantity":quantity,"account_id":account_id,"reason":reason.strip_edges()}, true)
 
 
+func _v82_fleet_request_body(operation: String, payload: Dictionary) -> Dictionary:
+    var pending_value: Variant = _pending_v82_fleet_requests.get(operation, {})
+    if pending_value is Dictionary and not pending_value.is_empty():
+        var pending: Dictionary = pending_value
+        var saved_payload: Dictionary = pending.get("payload", {})
+        if saved_payload != payload:
+            return {}
+        var retry_body := payload.duplicate(true)
+        retry_body["request_id"] = str(pending.get("request_id", ""))
+        return retry_body
+    var request_id := Crypto.new().generate_random_bytes(16).hex_encode()
+    _pending_v82_fleet_requests[operation] = {
+        "request_id": request_id,
+        "payload": payload.duplicate(true)
+    }
+    var request_body := payload.duplicate(true)
+    request_body["request_id"] = request_id
+    return request_body
+
+
 # V82 gang fleet access grants and dispatch reservations.
 func fetch_v82_fleet_access() -> Error:
     return _send("v82_fleet_access", "/v82/gangs/fleet/access", HTTPClient.METHOD_GET, {}, true)
@@ -2299,32 +2322,44 @@ func fetch_v82_fleet_access() -> Error:
 func grant_v82_fleet_access(vehicle_id: int, account_id: int, note: String = "") -> Error:
     if vehicle_id <= 0 or account_id <= 0:
         return ERR_INVALID_PARAMETER
-    return _send("v82_fleet_access_grant", "/v82/gangs/fleet/access/grant", HTTPClient.METHOD_POST,
-        {"vehicle_id":vehicle_id,"account_id":account_id,"note":note.strip_edges()}, true)
+    var body := _v82_fleet_request_body("v82_fleet_access_grant",
+        {"vehicle_id":vehicle_id,"account_id":account_id,"note":note.strip_edges()})
+    if body.is_empty(): return ERR_BUSY
+    return _send("v82_fleet_access_grant", "/v82/gangs/fleet/access/grant", HTTPClient.METHOD_POST, body, true)
 
 func revoke_v82_fleet_access(key_id: int, reason: String) -> Error:
-    if key_id <= 0 or reason.strip_edges().length() < 8:
+    var clean_reason := reason.strip_edges()
+    if key_id <= 0 or clean_reason.length() < 8 or clean_reason.length() > 180:
         return ERR_INVALID_PARAMETER
-    return _send("v82_fleet_access_revoke", "/v82/gangs/fleet/access/revoke", HTTPClient.METHOD_POST,
-        {"key_id":key_id,"reason":reason.strip_edges()}, true)
+    var body := _v82_fleet_request_body("v82_fleet_access_revoke",
+        {"key_id":key_id,"reason":clean_reason})
+    if body.is_empty(): return ERR_BUSY
+    return _send("v82_fleet_access_revoke", "/v82/gangs/fleet/access/revoke", HTTPClient.METHOD_POST, body, true)
 
 func book_v82_fleet_vehicle(vehicle_id: int) -> Error:
     if vehicle_id <= 0:
         return ERR_INVALID_PARAMETER
-    return _send("v82_fleet_book", "/v82/gangs/fleet/book", HTTPClient.METHOD_POST,
-        {"vehicle_id":vehicle_id}, true)
+    var body := _v82_fleet_request_body("v82_fleet_book", {"vehicle_id":vehicle_id})
+    if body.is_empty(): return ERR_BUSY
+    return _send("v82_fleet_book", "/v82/gangs/fleet/book", HTTPClient.METHOD_POST, body, true)
 
 func confirm_v82_fleet_handover(booking_id: int, reason: String = "") -> Error:
-    if booking_id <= 0:
+    var clean_reason := reason.strip_edges()
+    if booking_id <= 0 or clean_reason.length() > 180:
         return ERR_INVALID_PARAMETER
-    return _send("v82_fleet_handover", "/v82/gangs/fleet/handover-confirm", HTTPClient.METHOD_POST,
-        {"booking_id":booking_id,"reason":reason.strip_edges()}, true)
+    var body := _v82_fleet_request_body("v82_fleet_handover",
+        {"booking_id":booking_id,"reason":clean_reason})
+    if body.is_empty(): return ERR_BUSY
+    return _send("v82_fleet_handover", "/v82/gangs/fleet/handover-confirm", HTTPClient.METHOD_POST, body, true)
 
 func release_v82_fleet_booking(booking_id: int, reason: String = "") -> Error:
-    if booking_id <= 0:
+    var clean_reason := reason.strip_edges()
+    if booking_id <= 0 or clean_reason.length() > 180:
         return ERR_INVALID_PARAMETER
-    return _send("v82_fleet_release", "/v82/gangs/fleet/release", HTTPClient.METHOD_POST,
-        {"booking_id":booking_id,"reason":reason.strip_edges()}, true)
+    var body := _v82_fleet_request_body("v82_fleet_release",
+        {"booking_id":booking_id,"reason":clean_reason})
+    if body.is_empty(): return ERR_BUSY
+    return _send("v82_fleet_release", "/v82/gangs/fleet/release", HTTPClient.METHOD_POST, body, true)
 
 
 # V83 shared gang vehicle driving lease; owner-only financial/title routes remain unchanged.
