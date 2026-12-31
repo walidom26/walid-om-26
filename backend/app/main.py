@@ -1706,6 +1706,9 @@ class LiveWorld:
         self.metrics = {"accepted": 0, "rejected": 0, "messages_in": 0, "bytes_in": 0, "bytes_out": 0, "fanout_deliveries": 0, "aoi_filtered": 0, "send_timeouts": 0, "persist_queued": 0}
     def room_list(self):
         return [{"room": k, "players": len(v), "capacity": self.MAX_ROOM} for k,v in sorted(self.rooms.items())]
+    def is_online(self, account_id: int) -> bool:
+        """Return true only while the account owns a live world WebSocket."""
+        return int(account_id) in self.by_account
     def can_join(self, room, account_id):
         current = self.by_account.get(account_id)
         if current and current[0] == room: return True
@@ -7160,3 +7163,12 @@ register_v84_property_gang_facilities(app, engine, current_account, db_dep)
 # V85 revocable HQ sessions and access audit.
 from app.v85_gang_hq_sessions import register_v85_gang_hq_sessions
 register_v85_gang_hq_sessions(app, engine, current_account, db_dep)
+
+
+# V86: accepted-friend private phone call signaling and per-call LiveKit rooms.
+from app.v86_phone_calls import register_v86_phone_calls
+register_v86_phone_calls(
+    app, engine, current_account, db_dep, friend_is_accepted,
+    friend_is_blocked, live_world, livekit_access_token,
+    configured_livekit_public_url,
+)

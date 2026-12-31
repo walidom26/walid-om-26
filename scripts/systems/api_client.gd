@@ -11,6 +11,8 @@ signal admin_teleport_received(position: Vector3)
 signal world_chat_received(channel: String, account_id: int, message: String, sender_name: String)
 signal world_player_left(account_id: int)
 signal world_protocol_notice(kind: String, payload: Dictionary)
+signal phone_call_invite_received(call_id: int, caller_account_id: int, expires_at: int)
+signal phone_call_status_received(call_id: int, status: String, actor_account_id: int)
 signal multiplayer_servers_received(servers: Array)
 signal faction_payroll_received(amount: int, xp_amount: int)
 const CONFIG_PATH := "user://wise_city_connection.cfg"
@@ -973,6 +975,12 @@ func _process(_delta: float) -> void:
             world_player_left.emit(int(parsed.get("account_id", 0)))
         elif kind == "chat_message":
             world_chat_received.emit(str(parsed.get("channel","general")), int(parsed.get("account_id",0)), str(parsed.get("message","")), str(parsed.get("sender_name","لاعب")))
+        elif kind == "phone_call_invite":
+            phone_call_invite_received.emit(int(parsed.get("call_id", 0)),
+                int(parsed.get("caller_account_id", 0)), int(parsed.get("expires_at", 0)))
+        elif kind == "phone_call_status":
+            phone_call_status_received.emit(int(parsed.get("call_id", 0)),
+                str(parsed.get("status", "")), int(parsed.get("actor_account_id", 0)))
         elif kind in ["restraint_update", "input_rejected"]:
             world_protocol_notice.emit(kind, parsed)
         elif kind == "pong":
@@ -1581,6 +1589,35 @@ func fetch_radio_token(channel_id: String) -> Error:
 
 func fetch_world_voice_token() -> Error:
     return _send("world_voice_token", "/v66/voice/world-token", HTTPClient.METHOD_POST, {}, true)
+
+
+# V86 private phone calls: signaling is server-authoritative and restricted to accepted friends.
+func create_v86_phone_call(recipient_account_id: int) -> Error:
+    if recipient_account_id <= 0:
+        return ERR_INVALID_PARAMETER
+    return _send("v86_phone_call_create", "/v86/phone-calls", HTTPClient.METHOD_POST,
+        {"recipient_account_id": recipient_account_id}, true)
+
+func fetch_v86_phone_calls() -> Error:
+    return _send("v86_phone_calls", "/v86/phone-calls", HTTPClient.METHOD_GET, {}, true)
+
+func decide_v86_phone_call(call_id: int, decision: String) -> Error:
+    if call_id <= 0 or not ["accept", "decline"].has(decision):
+        return ERR_INVALID_PARAMETER
+    return _send("v86_phone_call_decision", "/v86/phone-calls/%d/decision" % call_id,
+        HTTPClient.METHOD_POST, {"decision": decision}, true)
+
+func end_v86_phone_call(call_id: int) -> Error:
+    if call_id <= 0:
+        return ERR_INVALID_PARAMETER
+    return _send("v86_phone_call_end", "/v86/phone-calls/%d/end" % call_id,
+        HTTPClient.METHOD_POST, {}, true)
+
+func fetch_v86_phone_call_audio_token(call_id: int) -> Error:
+    if call_id <= 0:
+        return ERR_INVALID_PARAMETER
+    return _send("v86_phone_call_audio_token", "/v86/phone-calls/%d/audio-token" % call_id,
+        HTTPClient.METHOD_POST, {}, true)
 
 
 func submit_faction_voice_interview_result(recruitment_id: int, passed: bool) -> Error:

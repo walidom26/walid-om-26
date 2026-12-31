@@ -4,6 +4,15 @@ signal voice_state_changed(state: String, message: String)
 signal speaking_changed(account_id: int, speaking: bool)
 signal world_voice_state_changed(state: String, message: String)
 signal radio_state_changed(state: String, message: String)
+signal phone_call_state_changed(state: String, message: String)
+
+var _phone_room: Object
+var _phone_audio_source: Object
+var _phone_audio_track: Object
+var phone_call_id := 0
+var phone_call_connected := false
+var phone_call_connecting := false
+var phone_call_microphone_enabled := false
 
 const SAMPLE_RATE := 48000
 const FRAME_SAMPLES := 480
@@ -46,6 +55,82 @@ func _ready() -> void:
 
 func update_local_voice_position(position: Vector3) -> void:
     local_voice_position = position
+
+func connect_private_phone_call(payload: Dictionary) -> void:
+    var call_id := int(payload.get("call_id", 0))
+    # Duplicate token responses must not create multiple LiveKit rooms for one call.
+    if call_id > 0 and call_id == phone_call_id and (phone_call_connecting or phone_call_connected):
+        return
+    var token := str(payload.get("token", ""))
+    var url := str(payload.get("url", ""))
+    if call_id <= 0 or token.is_empty() or url.is_empty():
+        phone_call_state_changed.emit("error", "بيانات غرفة المكالمة غير مكتملة.")
+        return
+    if OS.has_feature("android") and not OS.get_granted_permissions().has("android.permission.RECORD_AUDIO"):
+        OS.request_permissions()
+        phone_call_state_changed.emit("permission", "اسمح باستخدام الميكروفون ثم أعد طلب الاتصال الصوتي.")
+        return
+    if not _livekit_available():
+        phone_call_state_changed.emit("unavailable", "إضافة Godot LiveKit غير محملة في هذه النسخة.")
+        return
+    if _phone_room != null:
+        leave_phone_call()
+    phone_call_id = call_id
+    phone_call_connecting = true
+    phone_call_state_changed.emit("connecting", "جارٍ الاتصال بغرفة المكالمة الخاصة...")
+    _phone_room = ClassDB.instantiate("LiveKitRoom")
+    if _phone_room == null:
+        phone_call_connecting = false
+        phone_call_id = 0
+        phone_call_state_changed.emit("error", "تعذر إنشاء غرفة المكالمة.")
+        return
+    _phone_room.connect("connected", Callable(self, "_on_phone_room_connected").bind(_phone_room))
+    _phone_room.connect("disconnected", Callable(self, "_on_phone_room_disconnected").bind(_phone_room))
+    _phone_room.connect("connection_failed", Callable(self, "_on_phone_room_connection_failed").bind(_phone_room))
+    _phone_room.connect("track_subscribed", Callable(self, "_on_track_subscribed").bind("phone"))
+    _phone_room.connect("data_received", Callable(self, "_on_room_data_received").bind("phone"))
+    var started: bool = bool(_phone_room.call("connect_to_room", url, token,
+        {"auto_subscribe": true, "auto_reconnect": true}))
+    if not started:
+        phone_call_connecting = false
+        phone_call_id = 0
+        _phone_room = null
+        phone_call_state_changed.emit("error", "تعذر بدء اتصال غرفة المكالمة.")
+
+func set_phone_call_microphone(enabled: bool) -> void:
+    if not phone_call_connected or _phone_audio_track == null:
+        phone_call_state_changed.emit("error", "لا توجد مكالمة صوتية متصلة.")
+        return
+    phone_call_microphone_enabled = enabled
+    _mic_queue.clear()
+    if enabled:
+        _ensure_microphone_playing()
+        if _phone_audio_track.has_method("unmute"):
+            _phone_audio_track.call("unmute")
+    else:
+        if _phone_audio_track.has_method("mute"):
+            _phone_audio_track.call("mute")
+        if not microphone_enabled and not radio_microphone_enabled and not phone_call_microphone_enabled:
+            _set_speaking(false)
+        _refresh_microphone_capture()
+    phone_call_state_changed.emit("talking" if enabled else "connected",
+        "ميكروفون المكالمة مفتوح." if enabled else "ميكروفون المكالمة مكتوم.")
+
+func leave_phone_call() -> void:
+    phone_call_microphone_enabled = false
+    if _phone_audio_track != null and _phone_audio_track.has_method("mute"):
+        _phone_audio_track.call("mute")
+    _cleanup_remote_audio("phone")
+    if _phone_room != null and _phone_room.has_method("disconnect_from_room"):
+        _phone_room.call("disconnect_from_room")
+    _phone_room = null
+    _phone_audio_source = null
+    _phone_audio_track = null
+    phone_call_connected = false
+    phone_call_connecting = false
+    phone_call_id = 0
+    _refresh_microphone_capture()
+    phone_call_state_changed.emit("disconnected", "تم قطع صوت المكالمة الخاصة.")
 
 func connect_world_voice() -> void:
     if ApiClient.access_token.is_empty():
@@ -224,7 +309,7 @@ func _process(delta: float) -> void:
             }).to_utf8_buffer()
             var local_participant: Object = _room.call("get_local_participant")
             local_participant.call("publish_data", position_packet, false, PackedStringArray(), "voice_position")
-    if (microphone_enabled or radio_microphone_enabled) and is_instance_valid(_mic_capture):
+    if (microphone_enabled or radio_microphone_enabled or phone_call_microphone_enabled) and is_instance_valid(_mic_capture):
         var stereo: PackedVector2Array = _mic_capture.get_buffer(FRAME_SAMPLES)
         for sample in stereo:
             _mic_queue.append((sample.x + sample.y) * 0.5)
@@ -262,7 +347,8 @@ func _process(delta: float) -> void:
 func _on_api_request_finished(operation: String, success: bool, payload: Dictionary) -> void:
     var is_world_voice := operation == "world_voice_token"
     var is_radio_voice := operation == "radio_token"
-    if not is_world_voice and not is_radio_voice:
+    var is_phone_call := operation == "v86_phone_call_audio_token"
+    if not is_world_voice and not is_radio_voice and not is_phone_call:
         return
     if not success:
         var failure_message := str(payload.get("detail", "تعذر الحصول على رمز الصوت."))
@@ -280,12 +366,17 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             _mic_queue.clear()
             _refresh_microphone_capture()
             radio_state_changed.emit("error", failure_message)
+        elif is_phone_call:
+            phone_call_state_changed.emit("error", failure_message)
         return
     if is_radio_voice:
         # Ignore an outdated token response if the player switched channel or left.
         if not radio_voice_mode or str(payload.get("channel_id", "")) != active_radio_channel:
             return
         _open_radio_room(payload)
+        return
+    if is_phone_call:
+        connect_private_phone_call(payload)
         return
     world_voice_mode = is_world_voice
     if is_world_voice:
@@ -357,6 +448,52 @@ func _on_room_connected(room: Object) -> void:
     else:
         voice_state_changed.emit("connected", "اتصلت بغرفة المقابلة. اضغط فتح الميكروفون للتحدث.")
 
+func _on_phone_room_connected(room: Object) -> void:
+    if room != _phone_room:
+        return
+    _phone_audio_source = ClassDB.class_call_static("LiveKitAudioSource", "create", SAMPLE_RATE, 1, 200)
+    _phone_audio_track = ClassDB.class_call_static("LiveKitLocalAudioTrack", "create",
+        "private_phone_microphone", _phone_audio_source) if _phone_audio_source != null else null
+    if _phone_audio_track == null or not _setup_microphone_capture():
+        phone_call_state_changed.emit("error", "تعذر تجهيز ميكروفون المكالمة.")
+        room.call("disconnect_from_room")
+        return
+    if _phone_audio_track.has_method("mute"):
+        _phone_audio_track.call("mute")
+    phone_call_connected = true
+    phone_call_connecting = false
+    var local_participant: Object = room.call("get_local_participant")
+    local_participant.call("publish_track", _phone_audio_track, {})
+    phone_call_state_changed.emit("connected", "اتصلت بغرفة المكالمة الخاصة. الميكروفون مكتوم حتى تفتحه.")
+
+func _on_phone_room_disconnected(room: Object) -> void:
+    if room != _phone_room:
+        return
+    phone_call_connected = false
+    phone_call_connecting = false
+    phone_call_microphone_enabled = false
+    _mic_queue.clear()
+    _cleanup_remote_audio("phone")
+    if _phone_audio_track != null and _phone_audio_track.has_method("mute"):
+        _phone_audio_track.call("mute")
+    if not microphone_enabled and not radio_microphone_enabled and not phone_call_microphone_enabled:
+        _set_speaking(false)
+    _refresh_microphone_capture()
+    phone_call_state_changed.emit("disconnected", "انقطع اتصال صوت المكالمة.")
+
+func _on_phone_room_connection_failed(error: String, room: Object) -> void:
+    if room != _phone_room:
+        return
+    phone_call_connected = false
+    phone_call_connecting = false
+    phone_call_microphone_enabled = false
+    _mic_queue.clear()
+    _cleanup_remote_audio("phone")
+    if _phone_audio_track != null and _phone_audio_track.has_method("mute"):
+        _phone_audio_track.call("mute")
+    _refresh_microphone_capture()
+    phone_call_state_changed.emit("error", "فشل اتصال المكالمة: " + error)
+
 func _on_radio_room_connected(room: Object) -> void:
     if room != _radio_room:
         return
@@ -399,7 +536,7 @@ func _ensure_microphone_playing() -> void:
         _mic_player.play()
 
 func _refresh_microphone_capture() -> void:
-    if microphone_enabled or radio_microphone_enabled:
+    if microphone_enabled or radio_microphone_enabled or phone_call_microphone_enabled:
         _ensure_microphone_playing()
     elif is_instance_valid(_mic_player):
         _mic_player.stop()
@@ -421,6 +558,8 @@ func _publish_microphone_frame(frame: PackedFloat32Array) -> void:
         _audio_source.call("capture_frame", outgoing, SAMPLE_RATE, 1, outgoing.size())
     if radio_microphone_enabled and radio_voice_connected and _radio_audio_source != null:
         _radio_audio_source.call("capture_frame", outgoing, SAMPLE_RATE, 1, outgoing.size())
+    if phone_call_microphone_enabled and phone_call_connected and _phone_audio_source != null:
+        _phone_audio_source.call("capture_frame", outgoing, SAMPLE_RATE, 1, outgoing.size())
 
 func _set_speaking(speaking: bool) -> void:
     if _speaking == speaking:
@@ -433,6 +572,9 @@ func _set_speaking(speaking: bool) -> void:
     if _radio_room != null and radio_voice_connected and (radio_microphone_enabled or not speaking):
         var radio_participant: Object = _radio_room.call("get_local_participant")
         radio_participant.call("publish_data", data, true, PackedStringArray(), "voice_activity")
+    if _phone_room != null and phone_call_connected and (phone_call_microphone_enabled or not speaking):
+        var phone_participant: Object = _phone_room.call("get_local_participant")
+        phone_participant.call("publish_data", data, true, PackedStringArray(), "voice_activity")
 
 func _on_room_data_received(data: PackedByteArray, participant: Object, _kind: int, topic: String, room_kind: String) -> void:
     var account_id := int(participant.call("get_identity"))
@@ -461,7 +603,8 @@ func _on_track_subscribed(track: Object, _publication: Object, participant: Obje
     generator.mix_rate = int(audio_stream.call("get_sample_rate"))
     generator.buffer_length = 0.25
     var player := AudioStreamPlayer.new()
-    player.name = ("RadioAudio_" if room_kind == "radio" else "WorldAudio_") + str(participant.call("get_identity"))
+    var audio_prefix := "RadioAudio_" if room_kind == "radio" else ("PhoneCallAudio_" if room_kind == "phone" else "WorldAudio_")
+    player.name = audio_prefix + str(participant.call("get_identity"))
     player.stream = generator
     add_child(player)
     player.play()

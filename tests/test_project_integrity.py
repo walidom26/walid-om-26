@@ -932,3 +932,37 @@ print("Voice push-to-talk reconnect and mute-safety contracts passed.")
 main_voice_failure = voice_source.split("func _on_room_connection_failed", 1)[1].split("func _on_radio_room_disconnected", 1)[0]
 require("var was_world_voice := world_voice_mode" in main_voice_failure and "if was_world_voice:" in main_voice_failure,
         "failed world voice room reports its error after clearing stale PTT state")
+
+
+# V86 private friend calls must stay wired from the in-game phone to isolated LiveKit audio.
+phone_api_source = (ROOT / "scripts/systems/api_client.gd").read_text(encoding="utf-8")
+phone_ui_source = (ROOT / "scripts/systems/player_experience_ui.gd").read_text(encoding="utf-8")
+phone_voice_source = (ROOT / "scripts/systems/voice_interview_system.gd").read_text(encoding="utf-8")
+for method in [
+    "create_v86_phone_call", "fetch_v86_phone_calls", "decide_v86_phone_call",
+    "end_v86_phone_call", "fetch_v86_phone_call_audio_token",
+]:
+    require(f"func {method}(" in phone_api_source, f"private phone call API method exists: {method}")
+require("phone_call_invite_received.connect(_on_phone_call_invite_received)" in phone_ui_source
+        and "phone_call_status_received.connect(_on_phone_call_status_received)" in phone_ui_source,
+        "incoming call and status events are connected to the in-game phone")
+for ui_action in [
+    "ApiClient.create_v86_phone_call", "ApiClient.decide_v86_phone_call",
+    "ApiClient.end_v86_phone_call", "ApiClient.fetch_v86_phone_call_audio_token",
+    "VoiceInterviewSystem.set_phone_call_microphone(true)",
+    "VoiceInterviewSystem.set_phone_call_microphone(false)",
+]:
+    require(ui_action in phone_ui_source, f"private phone call UI action is wired: {ui_action}")
+require('ClassDB.instantiate("LiveKitRoom")' in phone_voice_source
+        and 'track_subscribed' in phone_voice_source
+        and '"auto_subscribe": true' in phone_voice_source,
+        "private calls use a dedicated LiveKit room with remote-track subscription")
+require('phone_call_microphone_enabled = false' in phone_voice_source
+        and 'phone_call_state_changed.emit("connected"' in phone_voice_source
+        and 'phone_call_state_changed.emit("disconnected"' in phone_voice_source,
+        "private-call microphone starts muted and exposes connection lifecycle")
+require("phone_call_connecting := false" in phone_voice_source
+        and "phone_call_connecting or phone_call_connected" in phone_voice_source
+        and "phone_call_connecting = false" in phone_voice_source,
+        "duplicate audio-token responses cannot open parallel private call rooms and failure resets connecting state")
+print("V86 private friend call UI/API/LiveKit wiring integrity checks passed.")
