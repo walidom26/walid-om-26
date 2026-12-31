@@ -2678,6 +2678,15 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             _set_status(str(payload.get("notice_ar", "تم اعتماد التفاعل.")))
         ApiClient.fetch_v96_diamond_state()
         return
+    if operation == "v96_diamond_alert":
+        if success:
+            if not bool(payload.get("throttled", false)):
+                _set_status("إنذار منشأة الألماس %d/3 • %s" % [
+                    int(payload.get("alarm_level", 0)),
+                    str(payload.get("notice_ar", "تم رصد حركة."))
+                ])
+                ApiClient.fetch_v96_diamond_state()
+        return
     if not success:
         if operation == "nearby_players":
             pending_quick_action = ""
