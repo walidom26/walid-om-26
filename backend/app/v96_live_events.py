@@ -59,6 +59,8 @@ WEEKLY_EVENTS = {
         "min_level": 1,
         "attendance_reward": False,
         "mission_reward": True,
+        "min_participants": 2,
+        "max_participants": 8,
         "system_ref": "v96",
     },
     1: {
@@ -137,6 +139,8 @@ WEEKLY_EVENTS = {
         "min_level": 1,
         "attendance_reward": False,
         "mission_reward": True,
+        "min_participants": 3,
+        "max_participants": 40,
         "system_ref": "v96",
     },
 }
@@ -169,7 +173,7 @@ MISSION_ROUTES = {
     ],
     "joint_faction_operations": [
         {"key": "command_briefing", "title_ar": "استلام خطة القيادة", "x": 900.0, "y": 0.0, "z": -800.0, "radius": 45.0, "minimum_travel_seconds": 10},
-        {"key": "medical_coordination", "title_ar": "تنسيق الإسناد الطبي", "x": 0.0, "y": 0.0, "z": -1362.0, "radius": 45.0, "minimum_travel_seconds": 25},
+        {"key": "medical_coordination", "title_ar": "تنسيق الإسناد الطبي في المستشفى", "x": 14.0, "y": 0.0, "z": -14.0, "radius": 35.0, "minimum_travel_seconds": 25},
         {"key": "joint_debrief", "title_ar": "تسليم التقرير في ساحة المدينة", "x": 62.0, "y": 0.0, "z": 14.0, "radius": 45.0, "minimum_travel_seconds": 30},
     ],
     "city_supply_convoy": [
@@ -588,6 +592,12 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
                  "gang": int(participant["gang_id"])}).scalar() or 0
             if int(crew_count) < 2:
                 raise HTTPException(409, "تتطلب المهمة تسجيل عضوين نشطين على الأقل من العصابة نفسها")
+        if event_key == "city_supply_convoy":
+            convoy_count = db.execute(text("""SELECT COUNT(*) FROM v96_event_participants
+                WHERE server_id=:server AND occurrence_key=:occurrence"""),
+                {"server": str(account.server_id), "occurrence": event["occurrence_key"]}).scalar() or 0
+            if int(convoy_count) < int(event.get("min_participants", 3)):
+                raise HTTPException(409, "تبدأ القافلة بمشاركة ثلاثة لاعبين على الأقل")
         if event_key == "joint_faction_operations":
             faction_count = db.execute(text("""SELECT COUNT(DISTINCT faction_id)
                 FROM v96_event_participants
