@@ -45,3 +45,19 @@ CREATE TABLE IF NOT EXISTS faction_vehicle_leases (
 CREATE INDEX IF NOT EXISTS ix_faction_vehicle_leases_account_id ON faction_vehicle_leases(account_id);
 CREATE INDEX IF NOT EXISTS ix_faction_vehicle_leases_faction_id ON faction_vehicle_leases(faction_id);
 CREATE INDEX IF NOT EXISTS ix_faction_vehicle_leases_active ON faction_vehicle_leases(active);
+
+-- V19.1: public used-vehicle marketplace listing storage and lookup indexes.
+CREATE TABLE IF NOT EXISTS used_vehicle_listings (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ vehicle_id INTEGER NOT NULL REFERENCES owned_vehicles(id),
+ seller_id INTEGER NOT NULL REFERENCES accounts(id),
+ price INTEGER NOT NULL,
+ status VARCHAR(16) NOT NULL DEFAULT 'open',
+ expires_at INTEGER NOT NULL,
+ buyer_id INTEGER REFERENCES accounts(id),
+ created_at DATETIME NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_used_vehicle_listings_vehicle_id ON used_vehicle_listings(vehicle_id);
+CREATE INDEX IF NOT EXISTS ix_used_vehicle_listings_seller_id ON used_vehicle_listings(seller_id);
+CREATE INDEX IF NOT EXISTS ix_used_vehicle_listings_status ON used_vehicle_listings(status);
+CREATE INDEX IF NOT EXISTS ix_used_vehicle_listings_expires_at ON used_vehicle_listings(expires_at);
