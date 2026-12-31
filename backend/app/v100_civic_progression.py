@@ -293,6 +293,29 @@ def register_v100_civic(app, context: dict):
         active = db.scalars(select(TrainingSession).where(
             TrainingSession.account_id == account.id, TrainingSession.status == "active"
         ).order_by(TrainingSession.id.desc())).all()
+        active_payload = []
+        for training in active:
+            item = {"id": training.id, "course": training.course, "step": training.current_step,
+                    "score": training.score, "attempts": training.attempts}
+            if training.course == "weapon":
+                target_layout = json.loads(training.target_solution_json or "[]")
+                item["target_lane"] = int(target_layout[training.current_step]) if training.current_step < len(target_layout) else -1
+            elif training.course == "driving":
+                item["next_checkpoint"] = DRIVING_STEPS[training.current_step] if training.current_step < len(DRIVING_STEPS) else None
+                lesson_vehicle = db.scalar(select(OwnedVehicle).where(
+                    OwnedVehicle.id == training.vehicle_id, OwnedVehicle.owner_account_id == account.id
+                ))
+                if lesson_vehicle and is_training_vehicle(db, account.id, lesson_vehicle.id):
+                    item["vehicle"] = {
+                        "id": lesson_vehicle.id, "model_id": lesson_vehicle.model_id,
+                        "plate": lesson_vehicle.plate, "color": lesson_vehicle.color,
+                        "health": lesson_vehicle.health, "fuel": lesson_vehicle.fuel,
+                        "position": {"x": lesson_vehicle.world_x, "y": lesson_vehicle.world_y,
+                                     "z": lesson_vehicle.world_z, "heading": lesson_vehicle.world_heading},
+                        "lease_token": lesson_vehicle.lease_token,
+                        "model": VEHICLE_CATALOG.get(lesson_vehicle.model_id, {}),
+                    }
+            active_payload.append(item)
         return {
             "version": "V100", "level": int(profile.level) if profile else 1,
             "display_name": profile.display_name if profile else "",
@@ -300,8 +323,7 @@ def register_v100_civic(app, context: dict):
                                "signature": card.signature, "issued_at": card.issued_at, "permanent": True}
                               if card else None),
             "licenses": _license_payload(db, account.id),
-            "active_training": [{"id": r.id, "course": r.course, "step": r.current_step,
-                                 "score": r.score, "attempts": r.attempts} for r in active],
+            "active_training": active_payload,
             "eligibility": {
                 "police": eligibility(db, account.id, "police", int(profile.level) if profile else 1),
                 "army": eligibility(db, account.id, "army", int(profile.level) if profile else 1),
