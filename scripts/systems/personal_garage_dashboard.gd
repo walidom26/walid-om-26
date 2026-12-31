@@ -36,6 +36,7 @@ var _station_display_name := ""
 var _service_title: Label
 var _service_row: HBoxContainer
 var _upgrade_row: HBoxContainer
+var _color_row: HBoxContainer
 var _repair_button: Button
 var _refuel_button: Button
 var _upgrade_button: Button
@@ -140,14 +141,14 @@ func _build_ui() -> void:
     _upgrade_row.visible = false
     _service_title.visible = false
 
-    var color_row := HBoxContainer.new()
-    body.add_child(color_row)
+    _color_row = HBoxContainer.new()
+    body.add_child(_color_row)
     _color_input = LineEdit.new()
     _color_input.placeholder_text = "لون HEX مثال #20252B"
     _color_input.text = "#20252B"
     _color_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-    color_row.add_child(_color_input)
-    _add_action_button(color_row, "تغيير اللون", _change_color)
+    _color_row.add_child(_color_input)
+    _add_action_button(_color_row, "تغيير اللون", _change_color)
 
     var market_title := Label.new()
     market_title.text = "سوق بيع السيارات بين اللاعبين"
@@ -289,6 +290,7 @@ func _refresh_station_controls() -> void:
     _refuel_button.visible = is_fuel
     _repair_button.visible = is_repair
     _upgrade_row.visible = is_tuning
+    _color_row.visible = is_tuning
     if is_fuel:
         _service_title.text = _station_display_name + " • مضخات الوقود"
     elif is_repair:
@@ -816,15 +818,18 @@ func _upgrade_vehicle() -> void:
     _send_vehicle_action("vehicle_upgrade", "جارٍ فحص المركبة وتنفيذ الترقية...", func(): return ApiClient.upgrade_owned_vehicle(_selected_vehicle_id, upgrades[index], _station_id))
 
 func _change_color() -> void:
+    if _station_service_kind != "tuning" or _station_id.is_empty():
+        _status.text = "تغيير اللون والإضافات متاحان داخل كراج التعديل فقط."
+        return
     var vehicle := _selected_vehicle()
-    if not bool(vehicle.get("stored", true)):
-        _status.text = "يجب إيداع المركبة في المرآب قبل تعديلها."
+    if vehicle.is_empty() or not bool(vehicle.get("stored", true)):
+        _status.text = "أودع المركبة في المرآب قبل تعديلها."
         return
     var color := _color_input.text.strip_edges().to_upper()
     if color.length() != 7 or not color.begins_with("#"):
         _status.text = "أدخل اللون بصيغة HEX مثل #20252B."
         return
-    _send_vehicle_action("vehicle_custom", "جارٍ تغيير لون المركبة...", func(): return ApiClient.customize_owned_vehicle(_selected_vehicle_id, {"color":color}))
+    _send_vehicle_action("vehicle_custom", "جارٍ تغيير لون المركبة داخل كراج التعديل...", func(): return ApiClient.customize_owned_vehicle(_selected_vehicle_id, {"color":color}, _station_id))
 
 func store_request_failed(message: String) -> void:
     if _pending_operation == "vehicle_store":
