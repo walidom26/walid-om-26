@@ -6755,6 +6755,15 @@ register_v65(app, {
 from app.world_voice_v66 import register_v66_voice
 register_v66_voice(app, current_account, livekit_access_token, configured_livekit_public_url, account_server_id)
 
+# V68: rank-cumulative faction weapon and ammunition armory, guarded by the permanent civic weapon permit.
+from app.faction_armory_v68 import register_v68_armory
+_v68_armory = register_v68_armory(app, {
+    "Base": Base, "engine": engine, "current_account": current_account,
+    "db_dep": db_dep, "serialized_write_db_dep": serialized_write_db_dep,
+    "FactionMembership": FactionMembership, "FactionActionLog": FactionActionLog,
+    "require_weapon_license": _v100_civic["require_license"],
+})
+
 # V67: membership-authorized faction and gang radio channels.
 from app.faction_radio_v67 import register_v67_radio
 register_v67_radio(app, current_account, db_dep, FactionMembership, livekit_access_token, configured_livekit_public_url, account_server_id)
