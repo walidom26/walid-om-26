@@ -183,6 +183,7 @@ def register_v290_faction_interiors(app, current_account, db_dep, ns):
         )
         if update_result is None:
             entry["interior_id"] = ""
+            entry["interior_floor"] = 0
             entry.pop("interior_return_pose", None)
             raise HTTPException(409, "تعذر تثبيت موضع الدخول في خادم العالم")
         _, pose_message = update_result
