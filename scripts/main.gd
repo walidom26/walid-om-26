@@ -144,6 +144,7 @@ var active_vehicle_lease_token := ""
 var active_driving_course_session_id := 0
 var active_driving_course_step := 0
 var active_driving_course_checkpoint: Dictionary = {}
+var _v100_checkpoint_marker: Node3D
 var _v100_checkpoint_request_pending := false
 var active_faction_lease_token := ""
 var vehicle_state_elapsed := 0.0
@@ -3263,6 +3264,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                 active_driving_course_step = int(payload.get("step", 0))
                 active_driving_course_checkpoint = payload.get("next_checkpoint", {})
                 _v100_checkpoint_request_pending = false
+                _set_v100_checkpoint_marker(active_driving_course_checkpoint)
                 vehicle.visible = true
                 vehicle.set_physics_process(true)
                 vehicle.collision_layer = _vehicle_collision_layer_before_storage
@@ -3281,6 +3283,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             else:
                 active_driving_course_step = int(payload.get("step", active_driving_course_step + 1))
                 active_driving_course_checkpoint = payload.get("next_checkpoint", {})
+                _set_v100_checkpoint_marker(active_driving_course_checkpoint)
                 _set_status("تم اجتياز نقطة التدريب %d من 6. تابع إلى النقطة التالية." % active_driving_course_step)
             return
         "v100_training_cancel":
@@ -4144,6 +4147,60 @@ func _toggle_vehicle() -> void:
             VitalsVehicleSystem.set_vehicle_snapshot(str(active_server_vehicle_id), engine_state)
         _set_status("خرجت من السيارة.")
 
+func _set_v100_checkpoint_marker(checkpoint: Dictionary) -> void:
+    if is_instance_valid(_v100_checkpoint_marker):
+        _v100_checkpoint_marker.queue_free()
+        _v100_checkpoint_marker = null
+    if checkpoint.is_empty():
+        return
+    var x := float(checkpoint.get("x", 0.0))
+    var z := float(checkpoint.get("z", 0.0))
+    var title := str(checkpoint.get("title", "نقطة التدريب"))
+    var beacon := Node3D.new()
+    beacon.name = "V100DrivingCheckpoint"
+    add_child(beacon)
+    beacon.global_position = Vector3(x, 0.08, z)
+    _v100_checkpoint_marker = beacon
+
+    var pole := MeshInstance3D.new()
+    var pole_mesh := CylinderMesh.new()
+    pole_mesh.top_radius = 0.16
+    pole_mesh.bottom_radius = 0.24
+    pole_mesh.height = 5.2
+    pole.mesh = pole_mesh
+    pole.position.y = 2.6
+    var gold_material := StandardMaterial3D.new()
+    gold_material.albedo_color = Color("#D4AF37")
+    gold_material.emission_enabled = true
+    gold_material.emission = Color("#D4AF37")
+    gold_material.emission_energy_multiplier = 1.8
+    gold_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    pole.material_override = gold_material
+    pole.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    beacon.add_child(pole)
+
+    var halo := MeshInstance3D.new()
+    var halo_mesh := TorusMesh.new()
+    halo_mesh.inner_radius = 3.1
+    halo_mesh.outer_radius = 3.7
+    halo.mesh = halo_mesh
+    halo.rotation_degrees.x = 90.0
+    halo.position.y = 0.2
+    halo.material_override = gold_material
+    halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    beacon.add_child(halo)
+
+    var caption := Label3D.new()
+    caption.text = title
+    caption.position.y = 6.2
+    caption.font_size = 64
+    caption.pixel_size = 0.012
+    caption.modulate = Color("#FFF0B5")
+    caption.outline_size = 12
+    caption.outline_modulate = Color("#111722")
+    beacon.add_child(caption)
+
+
 func _clear_v100_training_vehicle() -> void:
     if in_vehicle:
         in_vehicle = false
@@ -4168,6 +4225,7 @@ func _clear_v100_training_vehicle() -> void:
     active_driving_course_session_id = 0
     active_driving_course_step = 0
     active_driving_course_checkpoint.clear()
+    _set_v100_checkpoint_marker({})
     _v100_checkpoint_request_pending = false
     vehicle_state_elapsed = 0.0
 
