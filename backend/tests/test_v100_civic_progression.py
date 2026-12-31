@@ -179,6 +179,32 @@ def test_daily_missions_are_server_claimed_once_and_pay_xp_cash():
         assert profile.cash >= 420
 
 
+def test_mission_level_up_pays_unique_cash_gift_and_tracks_new_level():
+    account_id, headers = player("LevelUpCitizen", level=1)
+    with SessionLocal() as db:
+        profile = db.get(Profile, account_id)
+        assert profile is not None
+        profile.xp = 950
+        now = int(time.time())
+        for index in range(3):
+            db.add(ActivityEvent(account_id=account_id, event_key="job_completed",
+                source_key=f"levelup-job:{index}", amount=1, created_at=now))
+        db.commit()
+
+    claim = client.post("/v100/missions/daily/daily_job_3/claim", headers=headers, json={})
+    assert claim.status_code == 200, claim.text
+    body = claim.json()
+    assert body["level"] == 2
+    assert len(body["level_ups"]) == 1
+    assert body["level_ups"][0]["level"] == 2
+    assert body["level_ups"][0]["cash_reward"] > 0
+    assert body["level_ups"][0]["gift"]
+
+    dashboard = client.get("/v100/civic/dashboard", headers=headers)
+    assert dashboard.status_code == 200
+    assert any(item["level"] == 2 for item in dashboard.json()["level_rewards"])
+
+
 def test_vehicle_spawn_is_denied_without_permanent_driving_licence():
     account_id, headers = player("Unlicensed", level=7)
     with SessionLocal() as db:
