@@ -1361,6 +1361,11 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
             raise HTTPException(409, "Server identity is unavailable")
         db.scalar(select(Account).where(Account.id == account.id).with_for_update())
         identity = _event_identity(db, account, event, int(account.id))
+        event_profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
+        if event_profile is None:
+            raise HTTPException(404, "ملف اللاعب غير موجود")
+        if int(event_profile.level or 1) < int(event.get("min_level", 1)):
+            raise HTTPException(403, f"تتطلب هذه الفعالية المستوى {int(event.get('min_level', 1))} على الأقل")
         role = data.role.strip().lower()
         if event_key == "diamond_facility":
             if engine.dialect.name == "postgresql":
