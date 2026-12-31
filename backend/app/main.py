@@ -4816,12 +4816,13 @@ def browse_used_vehicle_listings(model_id:Optional[str]=Query(default=None,min_l
         .join(OwnedVehicle,OwnedVehicle.id==UsedVehicleListing.vehicle_id)
         .join(Profile,Profile.account_id==UsedVehicleListing.seller_id)
         .join(Account,Account.id==UsedVehicleListing.seller_id)
+        .outerjoin(VehicleImpound, (VehicleImpound.vehicle_id==OwnedVehicle.id)
+            & (VehicleImpound.released==False))
         .where(UsedVehicleListing.status=="open",UsedVehicleListing.expires_at>now,
             OwnedVehicle.owner_account_id==UsedVehicleListing.seller_id,OwnedVehicle.stored==True,
             OwnedVehicle.lease_token.is_(None),OwnedVehicle.lease_until<=now,
             Account.server_id==account.server_id,
-            ~select(VehicleImpound.id).where(VehicleImpound.vehicle_id==OwnedVehicle.id,
-                VehicleImpound.released.is_(False)).correlate(OwnedVehicle).exists()))
+            VehicleImpound.id.is_(None)))
     if model_id:
         query=query.where(OwnedVehicle.model_id==model_id)
     if min_price is not None:
