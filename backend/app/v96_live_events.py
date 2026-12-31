@@ -1285,14 +1285,15 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
             ready = crew_count >= int(event["crew_min"]) and DIAMOND_CORE_ROLES.issubset(set(core_roles))
             db.commit()
             return {
-                "success": True, "event_key": event_key, "role": role,
+                "success": True, "event_key": event_key, "event_date": chosen_date,
+                "occurrence_key": event["occurrence_key"], "role": role,
                 "gang_id": int(identity["gang_id"]), "crew_count": crew_count,
                 "crew_minimum": int(event["crew_min"]), "crew_maximum": int(event["crew_max"]),
                 "core_roles_assigned": sorted(DIAMOND_CORE_ROLES & set(core_roles)),
                 "crew_ready": ready,
                 "verified_intelligence": intelligence,
-                "playable_objectives_enabled": False,
-                "notice_ar": "تم حفظ تشكيل الفريق والتحقق من الاستخبارات. لم تُفعّل أهداف الخزنة والاستخراج بعد، لذلك لا تُصرف مكافأة ألماس أو إكمال لهذه المرحلة.",
+                "playable_objectives_enabled": True,
+                "notice_ar": "تم تسجيلك في عملية الألماس. اكتمل الفريق ويمكنه تنفيذ أهداف المنشأة داخل موعد العملية؛ تحقّق من أدوار الكشاف والتقني والاقتحام والسائق قبل التوجه إلى البوابة.",
             }
 
         existing = _one(db, """SELECT id FROM v96_event_participants
