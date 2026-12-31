@@ -7261,7 +7261,7 @@ Base.metadata.create_all(engine)
 
 # V80: audited gang membership lifecycle, rank governance and discipline.
 from app.v80_gang_membership import register_v80_gang_membership
-register_v80_gang_membership(app, engine, current_account, db_dep)
+register_v80_gang_membership(app, engine, current_account, db_dep, serialized_write_db_dep)
 
 # V81: gang storage custody, location movements and contributed fleet registry.
 from app.v81_gang_assets import register_v81_gang_assets
