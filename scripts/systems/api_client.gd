@@ -1075,6 +1075,9 @@ func _start_next_queued_request() -> void:
     _start_request(next_request)
 
 func _on_request_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+    # Snapshot and clear before follow-up requests can overwrite the operation ID.
+    var completed_operation := _pending_operation
+    _pending_operation = ""
     var response_text := body.get_string_from_utf8()
     var parsed: Variant = {}
     if not response_text.strip_edges().is_empty():
@@ -1083,27 +1086,27 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
             parsed = response_json.data
     var payload: Dictionary = parsed if parsed is Dictionary else ({"items":parsed} if parsed is Array else {"detail":"Invalid server response"})
     var success := result == HTTPRequest.RESULT_SUCCESS and response_code >= 200 and response_code < 300
-    if success and _pending_operation == "profile":
+    if success and completed_operation == "profile":
         current_account_id = int(payload.get("account_id", 0))
-    if success and _pending_operation in ["faction_membership", "faction_duty"]:
+    if success and completed_operation in ["faction_membership", "faction_duty"]:
         _faction_payroll_active = bool(payload.get("on_duty", false))
         if not _faction_payroll_active:
             _faction_payroll_request_pending = false
-    if _pending_operation == "faction_payroll":
+    if completed_operation == "faction_payroll":
         _faction_payroll_request_pending = false
         if success:
             if bool(payload.get("paid", false)):
                 faction_payroll_received.emit(int(payload.get("amount", 0)), int(payload.get("xp_awarded", 0)))
         elif int(payload.get("http_status", 0)) == 403:
             _faction_payroll_active = false
-    if success and _pending_operation in ["login", "register"] and payload.has("access_token"):
+    if success and completed_operation in ["login", "register"] and payload.has("access_token"):
         stop_world_session()
         global_access_token = str(payload.access_token)
         access_token = ""
         selected_server_id = "main"
         selected_server_ws_url = ""
         _save_config()
-    if success and _pending_operation in ["character_create", "character_select"] and payload.has("access_token"):
+    if success and completed_operation in ["character_create", "character_select"] and payload.has("access_token"):
         access_token = str(payload.access_token)
         global_access_token = global_access_token
         selected_server_id = str(payload.get("server_id", selected_server_id))
@@ -1111,55 +1114,53 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
         _faction_payroll_active = false
         _faction_payroll_request_pending = false
         fetch_faction_membership()
-    if success and _pending_operation == "progression":
+    if success and completed_operation == "progression":
         var progression_stats: Dictionary = payload.get("statistics", {})
         _last_progression_distance_km = int(progression_stats.get("distance_km", 0))
-    if success and _pending_operation == "start_job":
+    if success and completed_operation == "start_job":
         active_job_run_id = int(payload.get("run_id", 0))
-    if success and _pending_operation in ["complete_job", "abandon_job"]:
+    if success and completed_operation in ["complete_job", "abandon_job"]:
         active_job_run_id = 0
-    if success and _pending_operation == "v22_start_job":
+    if success and completed_operation == "v22_start_job":
         active_v22_job_run_id = int(payload.get("run_id", 0))
         active_v22_job_stage = 0
         active_v22_job_waypoint = payload.get("first_waypoint", {}) if payload.get("first_waypoint", {}) is Dictionary else {}
-    if success and _pending_operation == "v22_job_state":
+    if success and completed_operation == "v22_job_state":
         var saved_run_id: Variant = payload.get("active_run", null)
         active_v22_job_run_id = int(saved_run_id) if saved_run_id != null else 0
         active_v22_job_stage = int(payload.get("active_stages", 0))
         active_v22_job_waypoint = payload.get("next_waypoint", {}) if payload.get("next_waypoint", {}) is Dictionary else {}
-    if success and _pending_operation == "v22_job_progress":
+    if success and completed_operation == "v22_job_progress":
         active_v22_job_stage = int(payload.get("completed_stages", active_v22_job_stage))
         active_v22_job_waypoint = payload.get("next_waypoint", {}) if payload.get("next_waypoint", {}) is Dictionary else {}
-    if success and _pending_operation == "v22_job_complete":
+    if success and completed_operation == "v22_job_complete":
         active_v22_job_run_id = 0
         active_v22_job_stage = 0
         active_v22_job_waypoint = {}
-    if success and _pending_operation == "v22_job_abandon":
+    if success and completed_operation == "v22_job_abandon":
         active_v22_job_run_id = 0
         active_v22_job_stage = 0
         active_v22_job_waypoint = {}
-    if success and _pending_operation == "challenge_start":
+    if success and completed_operation == "challenge_start":
         active_challenge_run_id = int(payload.get("run_id", 0))
-    if success and _pending_operation == "challenge_checkpoint" and str(payload.get("status", "")) == "completed":
+    if success and completed_operation == "challenge_checkpoint" and str(payload.get("status", "")) == "completed":
         active_challenge_run_id = 0
-    if success and _pending_operation == "v27_faction_vehicle_checkout":
+    if success and completed_operation == "v27_faction_vehicle_checkout":
         active_v27_faction_lease_token = str(payload.get("lease_token", ""))
-    if success and _pending_operation == "v27_faction_vehicle_return":
+    if success and completed_operation == "v27_faction_vehicle_return":
         active_v27_faction_lease_token = ""
-    if success and _pending_operation == "v73_gang_hq_enter":
+    if success and completed_operation == "v73_gang_hq_enter":
         active_gang_hq_session_token = str(payload.get("session_token", ""))
-    if success and _pending_operation == "v85_gang_hq_exit":
+    if success and completed_operation == "v85_gang_hq_exit":
         active_gang_hq_session_token = ""
-    if not success and _pending_operation == "v85_gang_hq_heartbeat":
+    if not success and completed_operation == "v85_gang_hq_heartbeat":
         active_gang_hq_session_token = ""
-    if success and _pending_operation == "multiplayer_servers":
+    if success and completed_operation == "multiplayer_servers":
         var servers: Array = payload.get("servers", []) if payload.get("servers", []) is Array else []
         multiplayer_servers_received.emit(servers)
     if not success:
         payload["http_status"] = response_code
         payload["transport_result"] = result
-    var completed_operation := _pending_operation
-    _pending_operation = ""
     request_finished.emit(completed_operation, success, payload)
     if success and completed_operation == "complete_job":
         # Contract payouts are committed by the backend; refresh the authoritative
