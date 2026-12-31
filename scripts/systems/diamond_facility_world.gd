@@ -37,6 +37,7 @@ static func build(world: Node3D) -> Dictionary:
             old_blocker.queue_free()
 
     _build_perimeter(facility)
+    _build_building_collision(facility)
     _build_checkpoint(facility)
     _build_camera_network(world, facility)
     _build_luxury_signage(facility)
@@ -152,6 +153,22 @@ static func _build_perimeter(parent: Node) -> void:
             GOLD_LIGHT, 0.32, 0.45, true)
 
 
+static func _build_building_collision(parent: Node) -> void:
+    # The CC0 building is visual architecture; segmented collision leaves a real doorway.
+    _collision_box(parent, "FacilityNorthWallWest", Vector3(-14.5, 6.4, -21.2),
+        Vector3(21.0, 12.8, 0.55))
+    _collision_box(parent, "FacilityNorthWallEast", Vector3(14.5, 6.4, -21.2),
+        Vector3(21.0, 12.8, 0.55))
+    _collision_box(parent, "FacilitySouthWall", Vector3(0.0, 6.4, 21.2),
+        Vector3(50.0, 12.8, 0.55))
+    _collision_box(parent, "FacilityWestWall", Vector3(-24.8, 6.4, 0.0),
+        Vector3(0.55, 12.8, 43.0))
+    _collision_box(parent, "FacilityEastWall", Vector3(24.8, 6.4, 0.0),
+        Vector3(0.55, 12.8, 43.0))
+    _visual_box(parent, "FacilityEntranceGoldThreshold", Vector3(0.0, 0.045, -20.8),
+        Vector3(8.0, 0.09, 1.2), GOLD, 0.86, 0.22, true)
+
+
 static func _build_checkpoint(parent: Node) -> void:
     _visual_box(parent, "SecurityCheckpointBase", Vector3(10.5, 1.4, -48.0),
         Vector3(6.0, 2.8, 5.0), GRAPHITE, 0.48, 0.55)
@@ -249,20 +266,20 @@ static func _build_control_rooms(parent: Node) -> void:
         "ADMIN • VAULT CODE", Color("#153F4D"))
     _build_console(parent, "LaserControlPanel", Vector3(18.0, 0.0, 3.0),
         "LASER GRID CONTROL", Color("#54202A"))
-    _build_console(parent, "DiamondVaultKeypad", Vector3(0.0, 0.0, 26.0),
+    _build_console(parent, "DiamondVaultKeypad", Vector3(0.0, 0.0, 16.0),
         "VAULT ACCESS", Color("#4A381B"))
-    _visual_box(parent, "DiamondVaultDoor", Vector3(0.0, 2.0, 31.0),
+    _visual_box(parent, "DiamondVaultDoor", Vector3(0.0, 2.0, 18.5),
         Vector3(7.0, 4.0, 0.55), Color("#303A42"), 0.91, 0.23)
-    _visual_box(parent, "DiamondVaultDoorGoldRim", Vector3(0.0, 2.0, 30.68),
+    _visual_box(parent, "DiamondVaultDoorGoldRim", Vector3(0.0, 2.0, 18.18),
         Vector3(7.25, 4.25, 0.10), GOLD, 0.92, 0.2, true)
-    _visual_box(parent, "DiamondVaultDoorWheel", Vector3(0.0, 2.0, 30.48),
+    _visual_box(parent, "DiamondVaultDoorWheel", Vector3(0.0, 2.0, 17.98),
         Vector3(1.2, 1.2, 0.12), Color("#9DA7AC"), 0.95, 0.22)
     for z in [15.0, 19.0, 23.0]:
         _visual_box(parent, "LaserEmitter_%d" % int(z),
-            Vector3(-9.0, 1.3, z), Vector3(0.28, 2.6, 0.28),
+            Vector3(-9.0, 1.3, z - 7.0), Vector3(0.28, 2.6, 0.28),
             Color("#7B252E"), 0.74, 0.25, true)
         _visual_box(parent, "LaserReceiver_%d" % int(z),
-            Vector3(9.0, 1.3, z), Vector3(0.28, 2.6, 0.28),
+            Vector3(9.0, 1.3, z - 7.0), Vector3(0.28, 2.6, 0.28),
             Color("#7B252E"), 0.74, 0.25, true)
 
 
@@ -288,9 +305,9 @@ static func _build_interaction_zones(parent: Node) -> Dictionary:
         "security_terminal": _make_zone(parent, "security_terminal", "غرفة التحكم • تعطيل الكاميرات", FACILITY_CENTER + Vector3(-19.0, 0.0, -17.0)),
         "admin_console": _make_zone(parent, "admin_console", "مكتب الإدارة • رمز الخزنة", FACILITY_CENTER + Vector3(-7.0, 0.0, 3.0)),
         "laser_panel": _make_zone(parent, "laser_panel", "لوحة شبكة الليزر", FACILITY_CENTER + Vector3(18.0, 0.0, 3.0)),
-        "vault_keypad": _make_zone(parent, "vault_keypad", "لوحة فتح خزنة الألماس", FACILITY_CENTER + Vector3(0.0, 0.0, 26.0)),
-        "diamond_case": _make_zone(parent, "diamond_case", "حقيبة الشحنة المؤمنة", FACILITY_CENTER + Vector3(12.0, 0.0, 26.0)),
-        "pickup_bag": _make_zone(parent, "pickup_bag", "التقاط حقيبة الألماس الساقطة", FACILITY_CENTER + Vector3(12.0, 0.0, 26.0)),
+        "vault_keypad": _make_zone(parent, "vault_keypad", "لوحة فتح خزنة الألماس", FACILITY_CENTER + Vector3(0.0, 0.0, 16.0)),
+        "diamond_case": _make_zone(parent, "diamond_case", "حقيبة الشحنة المؤمنة", FACILITY_CENTER + Vector3(12.0, 0.0, 16.0)),
+        "pickup_bag": _make_zone(parent, "pickup_bag", "التقاط حقيبة الألماس الساقطة", FACILITY_CENTER + Vector3(12.0, 0.0, 16.0)),
         "extraction_primary": _make_zone(parent, "extraction_primary", "المخرج الشرقي • نقطة الاستخراج", FACILITY_CENTER + Vector3(120.0, 0.0, 0.0), 4.8),
         "extraction_secondary": _make_zone(parent, "extraction_secondary", "المخرج الغربي • نقطة الاستخراج", FACILITY_CENTER + Vector3(-120.0, 0.0, 0.0), 4.8),
     }
@@ -368,9 +385,13 @@ static func set_bag_state(facility: Node, bag_payload: Dictionary) -> void:
     case.visible = is_world_item
     if is_world_item:
         case.global_position = Vector3(float(bag_payload.get("x", FACILITY_CENTER.x + 12.0)),
-            float(bag_payload.get("y", 0.0)), float(bag_payload.get("z", FACILITY_CENTER.z + 26.0)))
+            float(bag_payload.get("y", 0.0)), float(bag_payload.get("z", FACILITY_CENTER.z + 16.0)))
     var case_zone := facility.get_node_or_null(NodePath(str(zone_paths.get("diamond_case", "")))) as Area3D
     var pickup_zone := facility.get_node_or_null(NodePath(str(zone_paths.get("pickup_bag", "")))) as Area3D
+    if is_instance_valid(case_zone):
+        case_zone.global_position = case.global_position
+    if is_instance_valid(pickup_zone):
+        pickup_zone.global_position = case.global_position
     _set_zone_active(case_zone, status == "available")
     _set_zone_active(pickup_zone, status == "dropped")
     facility.set_meta("diamond_bag_status", status)
