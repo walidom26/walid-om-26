@@ -40,7 +40,7 @@ def test_all_four_elevators_request_room_access_before_moving_player():
     army = _block(MAIN, "func _show_army_elevator()")
     guard = _block(MAIN, "func _show_guard_elevator()")
     hospital = _block(MAIN, "func _use_hospital_elevator()")
-    assert '_request_hq_room_access("floor", floor_room_ids[floor_index], floor_index)' in police
+    assert '_request_hq_room_access("floor", floor_room_ids[captured_floor], captured_floor)' in police
     assert '_request_faction_room_access("army", "army_elevator"' in army
     assert '_request_faction_room_access("republican_guard", "guard_elevator"' in guard
     assert '_request_faction_room_access("ems", "hospital_elevator"' in hospital

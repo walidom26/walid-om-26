@@ -47,9 +47,9 @@ FACILITIES = {
   {"id":"civilian_cell","name":"الحجز المدني","floor":0,"min_rank":5,"unit":"operations","require_exact_unit":True},
   {"id":"government_cell","name":"الحجز الحكومي","floor":0,"min_rank":9,"unit":"operations","require_exact_unit":True}]},
  "ems":{"name":"المستشفى المركزي ومركز الإسعاف","site":"وسط المدينة – المنطقة الطبية","rooms":[
-  {"id":"reception","name":"الاستقبال والفرز","floor":0,"min_rank":1,"public":True},
-  {"id":"triage","name":"فرز الحالات","floor":0,"min_rank":1,"public":True},
-  {"id":"first_aid","name":"الإسعاف الأولي","floor":0,"min_rank":3},
+  {"id":"reception","name":"الاستقبال والفرز","floor":1,"min_rank":1,"public":True},
+  {"id":"triage","name":"فرز الحالات","floor":1,"min_rank":1,"public":True},
+  {"id":"first_aid","name":"الإسعاف الأولي","floor":1,"min_rank":3},
   {"id":"treatment","name":"غرف العلاج","floor":1,"min_rank":3},
   {"id":"emergency","name":"الإنعاش والطوارئ","floor":1,"min_rank":6,"unit":"emergency","require_exact_unit":True},
   {"id":"patient_ward","name":"جناح المرضى","floor":2,"min_rank":1,"public":True},
@@ -165,6 +165,12 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       "republican_guard": ((2750.0, -4075.0), 150.0),
       "ems": ((90.0, -1362.0), 190.0),
     }
+    faction_interior_ids = {
+      "police": {"police_hq"},
+      "army": {"army_hq"},
+      "republican_guard": {"republican_guard_hq"},
+      "ems": {"ems_hospital"},
+    }
 
     def actor_near_faction_hq(account, faction_id):
       approach = faction_hq_approaches.get(faction_id)
@@ -181,6 +187,11 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       entry = world.rooms.get(active_room, {}).get(account.id)
       if not entry or entry.get("ws") is not ws:
         return False
+      # Once a server-authorized shared interior has been entered, permit the
+      # same faction's elevator/service checks without pretending the local
+      # interior coordinates are still exterior city coordinates.
+      if str(entry.get("interior_id") or "") in faction_interior_ids.get(faction_id, set()):
+        return True
       state = entry.get("state")
       if not isinstance(state, dict):
         return False
@@ -386,7 +397,11 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       if not facility: raise HTTPException(404,"مقر الفصيل غير موجود")
       room=next((r for r in facility["rooms"] if r["id"]==data.room_id),None)
       if not room: raise HTTPException(404,"الغرفة غير موجودة في هذا المقر")
+      # Public rooms do not require membership, but still require a verified
+      # physical approach. Protected rooms first reject another faction.
       if room.get("public",False):
+        if data.faction_id in faction_hq_approaches and not actor_near_faction_hq(account,data.faction_id):
+          return {"allowed":False,"faction_id":data.faction_id,"room_id":data.room_id,"reason":"outside_facility"}
         return {"allowed":True,"faction_id":data.faction_id,"room_id":data.room_id,"reason":"public_access"}
       actor=task_actor(account,db)
       if not actor or actor["faction_id"]!=data.faction_id:
@@ -406,6 +421,14 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
         if not unit_matches:
           return {"allowed":False,"faction_id":data.faction_id,"room_id":data.room_id,"reason":"wrong_unit"}
       return {"allowed":True,"faction_id":data.faction_id,"room_id":data.room_id,"reason":"authorized"}
+
+    # Reuse the exact same faction/rank/unit/duty/proximity authority when a
+    # world-interior transition is requested. This keeps HTTP room checks and
+    # world-instance transitions on one permission source.
+    ns["v27_room_access_authority"] = lambda account, faction_id, room_id, db: faction_room_access(
+      RoomAccessCheck(faction_id=faction_id, room_id=room_id), account=account, db=db
+    )
+    ns["v27_actor_near_faction_hq"] = actor_near_faction_hq
 
     @app.patch("/v27/factions/members/rank")
     def faction_rank_update(data:RankUpdate,account=Depends(current_account),db=Depends(db_dep)):

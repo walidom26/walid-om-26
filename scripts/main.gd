@@ -91,6 +91,15 @@ var interior_active := false
 var interior_origin := Vector3.ZERO
 var active_interior_name := ""
 var active_interior_role := ""
+var active_interior_id := ""
+var active_interior_floor := -1
+var active_business_id := 0
+var active_business_key := ""
+var active_business_base_y := -900.0
+var pending_authoritative_interior_entry := false
+var pending_authoritative_interior_exit := false
+var pending_authoritative_floor_move: Dictionary = {}
+var pending_hq_room_id := ""
 ## Online building entry waits for the authoritative room-access response.
 var pending_landmark: Dictionary = {}
 var pending_landmark_access := false
@@ -152,7 +161,7 @@ var world_traffic_level := 1
 var player_experience_ui: CanvasLayer
 var admin_dashboard: CanvasLayer
 var v26_social_dashboard: CanvasLayer
-var business_dashboard: CanvasLayer
+var business_dashboard
 var activity_board_panel: PanelContainer
 var activity_board_status_label: Label
 var activity_board_list: VBoxContainer
@@ -334,6 +343,7 @@ func _ready() -> void:
     if not RPChatService.chat_request_rejected.is_connected(_on_rp_chat_request_rejected):
         RPChatService.chat_request_rejected.connect(_on_rp_chat_request_rejected)
     ApiClient.live_player_update.connect(_on_live_player_update)
+    ApiClient.live_player_interior_changed.connect(_on_live_player_interior_changed)
     ApiClient.live_player_avatar.connect(_on_live_player_avatar)
     ApiClient.world_player_left.connect(_on_world_player_left)
     ApiClient.world_connection_changed.connect(_on_world_connection_changed)
@@ -359,6 +369,8 @@ func _ready() -> void:
     business_dashboard.name = "BusinessDashboard"
     add_child(business_dashboard)
     business_dashboard.configure(player)
+    if not business_dashboard.interior_transition_requested.is_connected(_on_business_interior_transition):
+        business_dashboard.interior_transition_requested.connect(_on_business_interior_transition)
     luxury_real_estate_dashboard = LUXURY_REAL_ESTATE_DASHBOARD.new()
     luxury_real_estate_dashboard.name = "LuxuryRealEstateDashboard"
     add_child(luxury_real_estate_dashboard)
@@ -2597,11 +2609,25 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             ApiClient.active_challenge_run_id = 0
             _set_challenge_status("تعذر بدء السباق: " + str(payload.get("detail", "تحقق من التسجيل")))
             return
+        if operation == "v290_interior_enter":
+            pending_authoritative_interior_entry = false
+            pending_landmark.clear()
+            _set_status("رفض الخادم انتقال الدخول: " + str(payload.get("detail", "تعذر إنشاء جلسة المبنى المشتركة")))
+            return
+        if operation == "v290_interior_exit":
+            pending_authoritative_interior_exit = false
+            _set_status("تعذر تثبيت الخروج الخادمي: " + str(payload.get("detail", "ابقَ داخل المبنى وأعد المحاولة")))
+            return
+        if operation == "v290_interior_floor":
+            pending_authoritative_floor_move.clear()
+            _set_status("رفض الخادم انتقال المصعد: " + str(payload.get("detail", "تحقق من صلاحية الطابق")))
+            return
         if operation == "v27_faction_room_access":
             if not pending_hq_action.is_empty():
                 pending_hq_action = ""
                 pending_hq_faction_id = ""
                 pending_hq_floor = -1
+                pending_hq_room_id = ""
                 _set_status("رفض الخادم صلاحية غرفة الفصيل: " + str(payload.get("detail", "تعذر التحقق")))
                 return
             pending_landmark.clear()
@@ -3198,16 +3224,73 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             pending_landmark_access = false
             if bool(payload.get("allowed", false)) and not pending_landmark.is_empty():
                 var target: Dictionary = pending_landmark.duplicate(true)
-                pending_landmark.clear()
                 var target_position: Vector3 = target.get("pos", Vector3.ZERO)
-                if player.global_position.distance_to(target_position) <= 15.0:
-                    _enter_interior(str(target.get("name", "المبنى")), str(target.get("role", "")), target_position)
-                    _set_status("تم التحقق من صلاحية الدخول من الخادم: " + str(payload.get("reason", "authorized")))
-                else:
+                if player.global_position.distance_to(target_position) > 15.0:
+                    pending_landmark.clear()
                     _set_status("انتهت صلاحية طلب الدخول لأنك ابتعدت عن المدخل.")
+                    return
+                var authoritative_id := _authoritative_interior_id_for_role(str(target.get("role", "")))
+                if not authoritative_id.is_empty() and not ApiClient.access_token.is_empty():
+                    if pending_authoritative_interior_entry:
+                        _set_status("جارٍ إنشاء جلسة المبنى المشتركة...")
+                        return
+                    var enter_error: Error = ApiClient.enter_v290_interior(authoritative_id)
+                    if enter_error != OK:
+                        pending_landmark.clear()
+                        _set_status("تعذر إرسال انتقال المبنى الخادمي: " + str(enter_error))
+                    else:
+                        pending_authoritative_interior_entry = true
+                        _set_status("تم التحقق من الباب. جارٍ إنشاء نسخة المبنى المشتركة على الخادم...")
+                    return
+                pending_landmark.clear()
+                _enter_interior(str(target.get("name", "المبنى")), str(target.get("role", "")), target_position)
+                _set_remote_visibility_for_active_interior()
+                _set_status("تم التحقق من صلاحية الدخول: " + str(payload.get("reason", "authorized")))
             else:
                 pending_landmark.clear()
                 _set_status("لا تملك صلاحية دخول هذا المكان: " + str(payload.get("reason", "denied")))
+        "v290_interior_enter":
+            pending_authoritative_interior_entry = false
+            if bool(payload.get("success", false)) and not pending_landmark.is_empty():
+                var target: Dictionary = pending_landmark.duplicate(true)
+                pending_landmark.clear()
+                _enter_interior(str(target.get("name", "المبنى")), str(target.get("role", "")), target.get("pos", Vector3.ZERO))
+                var authoritative_position: Dictionary = payload.get("position", {})
+                if authoritative_position.has("x") and authoritative_position.has("y") and authoritative_position.has("z"):
+                    player.global_position = Vector3(float(authoritative_position.x), float(authoritative_position.y), float(authoritative_position.z))
+                _set_remote_visibility_for_active_interior()
+                _set_status("تم الدخول إلى نسخة المبنى المشتركة على الخادم.")
+            else:
+                pending_landmark.clear()
+                _set_status("رفض الخادم تثبيت الدخول إلى المبنى.")
+        "v290_interior_exit":
+            pending_authoritative_interior_exit = false
+            if bool(payload.get("success", false)):
+                var return_position: Dictionary = payload.get("position", {})
+                if return_position.has("x") and return_position.has("y") and return_position.has("z"):
+                    _apply_local_interior_exit(Vector3(float(return_position.x), float(return_position.y), float(return_position.z)), true)
+                else:
+                    _set_status("وصل تأكيد الخروج دون موضع عودة صالح؛ أعد المحاولة.")
+            else:
+                _set_status("لم يعتمد الخادم الخروج من المبنى.")
+        "v290_interior_floor":
+            if bool(payload.get("success", false)) and not pending_authoritative_floor_move.is_empty():
+                var floor_move: Dictionary = pending_authoritative_floor_move.duplicate(true)
+                pending_authoritative_floor_move.clear()
+                match str(floor_move.get("action", "")):
+                    "floor": _move_to_police_hq_floor(int(floor_move.get("floor_index", 0)))
+                    "army_elevator": _move_to_army_hq_floor(int(floor_move.get("floor_index", 0)))
+                    "guard_elevator": _move_to_guard_hq_floor(int(floor_move.get("floor_index", 0)))
+                    "hospital_elevator": _move_to_hospital_floor(int(floor_move.get("floor_index", 0)))
+                active_interior_floor = int(payload.get("floor_index", floor_move.get("floor_index", 0)))
+                var floor_position: Dictionary = payload.get("position", {})
+                if floor_position.has("x") and floor_position.has("y") and floor_position.has("z"):
+                    player.global_position = Vector3(float(floor_position.x), float(floor_position.y), float(floor_position.z))
+                _set_remote_visibility_for_active_interior()
+                _set_status("تمت مزامنة الطابق مع خادم المبنى واللاعبين الموجودين داخله.")
+            else:
+                pending_authoritative_floor_move.clear()
+                _set_status("تعذر تأكيد انتقال المصعد على الخادم.")
         "v26_events": _online_feedback("الفعاليات المجدولة: " + str(payload))
         "v26_world_set":
             _apply_world_state(payload)
@@ -4122,6 +4205,24 @@ func _load_city_venue_landmarks() -> Array[Dictionary]:
         })
     return result
 
+func _authoritative_interior_id_for_role(role: String) -> String:
+    match role:
+        "Police": return "police_hq"
+        "Mountain Military": return "army_hq"
+        "Republican Guard": return "republican_guard_hq"
+        "Winter Palace": return "republican_guard_palace"
+        "Hospital": return "ems_hospital"
+    return ""
+
+func _set_remote_visibility_for_active_interior() -> void:
+    for account_id in remote_players.keys():
+        var remote: Node3D = remote_players.get(account_id)
+        if not is_instance_valid(remote):
+            continue
+        var remote_interior := str(remote.get_meta("remote_interior_id", ""))
+        var remote_floor := int(remote.get_meta("remote_interior_floor", -1))
+        remote.visible = remote_interior == active_interior_id and (active_interior_id.is_empty() or remote_floor == active_interior_floor)
+
 func _landmark_access(role: String) -> Dictionary:
     # Public reception rooms are still checked by the authoritative server.
     # This mapping links existing city entrances to their actual faction room IDs.
@@ -4178,6 +4279,7 @@ func _interior_offset_for_role(role: String) -> Vector3:
         "Hospital": offset_y = -600.0
         "Winter Palace": offset_y = -750.0
         "Apartment": offset_y = -900.0
+        "BusinessStore": offset_y = active_business_base_y
         "Auction Hall", "Car Market": offset_y = -1050.0
         "Standard Dealership": offset_y = -1200.0
         "Luxury Dealership": offset_y = -1350.0
@@ -4234,6 +4336,8 @@ func _enter_interior(display_name: String, role: String, origin: Vector3) -> voi
     interior_origin = origin
     active_interior_name = display_name
     active_interior_role = role
+    active_interior_id = _authoritative_interior_id_for_role(role)
+    active_interior_floor = 0
     interior_active = true
     interior_root = Node3D.new()
     interior_root.name = "GeneratedInterior"
@@ -4306,6 +4410,11 @@ func _enter_interior(display_name: String, role: String, origin: Vector3) -> voi
         _build_apartment_interior(offset)
         player.global_position = offset + Vector3(0,0.25,3.5)
         _set_status("شقتك في واحة ريزيدنس — اضغط دخول/خروج للعودة إلى المبنى.")
+        return
+    if role == "BusinessStore":
+        _build_business_interior(offset)
+        player.global_position = offset + Vector3(0,0.25,0.0)
+        _set_status("المتجر المشترك — صالة الزبائن ومنطقة الموظفين محمية بصلاحيات الخادم.")
         return
     if role == "Auction Hall" or role == "Car Market":
         _build_auction_interior(offset)
@@ -4512,6 +4621,130 @@ func _enter_interior(display_name: String, role: String, origin: Vector3) -> voi
             _interior_box("WinterPillar", offset + Vector3(x,2.0,-4.0), Vector3(0.55,4.0,0.55), Color(0.80,0.84,0.87))
     player.global_position = offset + Vector3(0,0.25,5.5)
     _set_status("دخلت: " + display_name + " | اضغط دخول/خروج للعودة إلى المدينة.")
+
+func _on_business_interior_transition(payload: Dictionary) -> void:
+    var action := str(payload.get("action", ""))
+    var position_data: Dictionary = payload.get("position", {})
+    if action == "enter":
+        if interior_active or not is_instance_valid(player):
+            _set_status("أغلق المبنى الحالي قبل فتح المتجر.")
+            return
+        active_business_id = int(payload.get("business_id", 0))
+        active_business_key = str(payload.get("business_key", ""))
+        active_business_base_y = float(position_data.get("y", -900.0))
+        _enter_interior(str(payload.get("name_ar", "متجر المدينة")), "BusinessStore", player.global_position)
+        active_interior_id = str(payload.get("interior_id", ""))
+        active_interior_floor = int(payload.get("interior_floor", 0))
+        if is_instance_valid(business_dashboard):
+            business_dashboard.set_store_interior_context(active_interior_id, active_business_id, active_interior_floor)
+        if position_data.has("x") and position_data.has("y") and position_data.has("z"):
+            player.global_position = Vector3(float(position_data.x), float(position_data.y), float(position_data.z))
+        _set_remote_visibility_for_active_interior()
+        _set_status("دخلت المتجر المشترك. الزبائن في الصالة، والمالك والموظفون النشطون يمكنهم فتح منطقة العمل.")
+    elif action == "staff_area" or action == "customer_area":
+        if not interior_active or active_business_id != int(payload.get("business_id", 0)):
+            _set_status("المتجر الحالي لا يطابق المنطقة المطلوبة.")
+            return
+        active_interior_floor = int(payload.get("interior_floor", 1 if action == "staff_area" else 0))
+        if is_instance_valid(business_dashboard):
+            business_dashboard.set_store_interior_context(active_interior_id, active_business_id, active_interior_floor)
+        if position_data.has("x") and position_data.has("y") and position_data.has("z"):
+            player.global_position = Vector3(float(position_data.x), float(position_data.y), float(position_data.z))
+        _set_remote_visibility_for_active_interior()
+        if action == "staff_area":
+            _set_status("منطقة الموظفين — صلاحيات التشغيل والملكية محفوظة على الخادم.")
+        else:
+            _set_status("عدت إلى صالة الزبائن — بيانات المخزون والمبيعات لا تزال خادمية.")
+    elif action == "exit":
+        pending_authoritative_interior_exit = false
+        if position_data.has("x") and position_data.has("y") and position_data.has("z"):
+            _apply_local_interior_exit(Vector3(float(position_data.x), float(position_data.y), float(position_data.z)), true)
+        else:
+            _set_status("وصل تأكيد الخروج دون موضع خارجي صالح؛ أعد المحاولة.")
+
+
+func _add_business_asset(asset_path: String, position: Vector3, yaw: float = 0.0, scale_value: float = 1.0) -> Node3D:
+    if not ResourceLoader.exists(asset_path) or not is_instance_valid(interior_root):
+        return null
+    var packed := load(asset_path) as PackedScene
+    if packed == null:
+        return null
+    var node := packed.instantiate() as Node3D
+    if node == null:
+        return null
+    node.position = position
+    node.rotation.y = yaw
+    node.scale = Vector3.ONE * scale_value
+    interior_root.add_child(node)
+    return node
+
+
+func _build_business_interior(offset: Vector3) -> void:
+    # Two connected levels: a customer-facing retail floor and a controlled
+    # staff mezzanine. Imported CC0/attributed GLB furnishings provide real
+    # silhouettes; collision geometry remains separate and lightweight.
+    var retail_floor := Color("#252D34")
+    var wall_color := Color("#E6E2D8")
+    var trim_color := Color("#B99A58")
+    _interior_box("BusinessRetailFloor", offset + Vector3(0,-0.10,0), Vector3(20,0.20,16), retail_floor)
+    _interior_box("BusinessRearWall", offset + Vector3(0,1.9,-8), Vector3(20,3.8,0.22), wall_color)
+    _interior_box("BusinessLeftWall", offset + Vector3(-10,1.9,0), Vector3(0.22,3.8,16), wall_color)
+    _interior_box("BusinessRightWall", offset + Vector3(10,1.9,0), Vector3(0.22,3.8,16), wall_color)
+    _interior_box("BusinessCeiling", offset + Vector3(0,3.9,0), Vector3(20,0.18,16), Color("#303943"))
+    _interior_box("BusinessGoldFrontTrim", offset + Vector3(0,0.18,7.82), Vector3(20,0.18,0.22), trim_color)
+
+    # The customer counter, stocked display shelves and waiting zone use real
+    # imported furnishing assets instead of placeholder cubes.
+    _add_business_asset("res://assets/models/generated/interiors/reception_counter_glass.glb", offset + Vector3(0,0,-4.2), PI)
+    _add_business_asset("res://assets/models/generated/interiors/office_bookcase.glb", offset + Vector3(-7.2,0,-2.0), PI * 0.5, 0.92)
+    _add_business_asset("res://assets/models/generated/interiors/office_bookcase.glb", offset + Vector3(7.2,0,-2.0), -PI * 0.5, 0.92)
+    _add_business_asset("res://assets/models/generated/interiors/public_waiting_chair.glb", offset + Vector3(-5.4,0,4.8), 0.0, 0.92)
+    _add_business_asset("res://assets/models/generated/interiors/public_waiting_chair.glb", offset + Vector3(5.4,0,4.8), 0.0, 0.92)
+    _add_business_asset("res://assets/models/generated/interiors/retractable_queue_barrier.glb", offset + Vector3(-2.2,0,0.6), 0.0, 0.9)
+    _add_business_asset("res://assets/models/generated/interiors/retractable_queue_barrier.glb", offset + Vector3(2.2,0,0.6), 0.0, 0.9)
+    _add_business_asset("res://assets/models/generated/interiors/recessed_led_ceiling_panel.glb", offset + Vector3(-5.5,3.68,-3.5), 0.0, 1.1)
+    _add_business_asset("res://assets/models/generated/interiors/recessed_led_ceiling_panel.glb", offset + Vector3(5.5,3.68,-3.5), 0.0, 1.1)
+    _add_business_asset("res://assets/models/generated/interiors/interior_wall_clock.glb", offset + Vector3(0,2.9,-7.82), 0.0, 0.75)
+    _add_business_asset("res://assets/models/generated/interiors/wall_split_air_conditioner.glb", offset + Vector3(7.5,3.0,-7.7), 0.0, 0.85)
+
+    match active_business_key:
+        "corner_cafe":
+            _add_business_asset("res://assets/models/user_pack/costa_vista_cc0/models/props/cafe_table.glb", offset + Vector3(-4.5,0,3.0), 0.0, 0.9)
+            _add_business_asset("res://assets/models/user_pack/costa_vista_cc0/models/props/cafe_table.glb", offset + Vector3(4.5,0,3.0), 0.0, 0.9)
+            for x in [-6.0,-3.0,3.0,6.0]:
+                _add_business_asset("res://assets/models/user_pack/costa_vista_cc0/models/props/cafe_chair.glb", offset + Vector3(x,0,4.7), PI, 0.82)
+        "auto_detail":
+            _interior_box("DetailServiceLaneA", offset + Vector3(-5.7,0.02,-0.7), Vector3(4.5,0.05,7.0), Color("#354B52"))
+            _interior_box("DetailServiceLaneB", offset + Vector3(5.7,0.02,-0.7), Vector3(4.5,0.05,7.0), Color("#354B52"))
+            _add_business_asset("res://assets/models/generated/interiors/fire_extinguisher_cabinet.glb", offset + Vector3(8.8,0,-6.8), 0.0, 0.85)
+        "market_store":
+            for z in [-1.0,1.5,4.0]:
+                _add_business_asset("res://assets/models/generated/interiors/office_bookcase.glb", offset + Vector3(-6.5,0,z), PI * 0.5, 0.78)
+                _add_business_asset("res://assets/models/generated/interiors/office_bookcase.glb", offset + Vector3(6.5,0,z), -PI * 0.5, 0.78)
+
+    # Staff mezzanine. This is a physically separate floor and receives its
+    # own authoritative floor index from V291.
+    # A compact side stair visually connects the retail level to the staff mezzanine.
+    for step_index in range(8):
+        var step_y := 0.25 + float(step_index) * 0.48
+        var step_z := 6.1 - float(step_index) * 1.15
+        _interior_box("BusinessMezzanineStep_%02d" % step_index,
+            offset + Vector3(-7.5,step_y,step_z), Vector3(2.0,0.28,1.15), Color("#74634A"))
+    _interior_box("BusinessStairRailLeft", offset + Vector3(-8.7,2.05,1.5), Vector3(0.12,3.7,0.28), trim_color)
+    _interior_box("BusinessStairRailRight", offset + Vector3(-6.3,2.05,1.5), Vector3(0.12,3.7,0.28), trim_color)
+    var staff_offset := offset + Vector3(0,4.0,0)
+    _interior_box("BusinessStaffFloor", staff_offset + Vector3(0,-0.10,0), Vector3(20,0.20,16), Color("#303944"))
+    _interior_box("BusinessStaffRearWall", staff_offset + Vector3(0,1.9,-8), Vector3(20,3.8,0.22), wall_color)
+    _interior_box("BusinessStaffLeftWall", staff_offset + Vector3(-10,1.9,0), Vector3(0.22,3.8,16), wall_color)
+    _interior_box("BusinessStaffRightWall", staff_offset + Vector3(10,1.9,0), Vector3(0.22,3.8,16), wall_color)
+    _interior_box("BusinessStaffCeiling", staff_offset + Vector3(0,3.9,0), Vector3(20,0.18,16), Color("#303943"))
+    _add_business_asset("res://assets/models/generated/interiors/executive_office_desk.glb", staff_offset + Vector3(6.5,0,-1.0), PI, 0.95)
+    _add_business_asset("res://assets/models/generated/interiors/ergonomic_office_chair.glb", staff_offset + Vector3(6.5,0,1.4), 0.0, 0.9)
+    _add_business_asset("res://assets/models/generated/interiors/four_drawer_filing_cabinet.glb", staff_offset + Vector3(-6.8,0,-4.2), 0.0, 0.88)
+    _add_business_asset("res://assets/models/generated/interiors/office_bookcase.glb", staff_offset + Vector3(-6.8,0,-1.0), 0.0, 0.9)
+    _add_business_asset("res://assets/models/generated/interiors/staff_notice_board.glb", staff_offset + Vector3(0,1.4,-7.78), 0.0, 0.95)
+    _add_business_asset("res://assets/models/generated/interiors/desktop_monitor.glb", staff_offset + Vector3(6.5,1.1,-1.2), 0.0, 0.75)
+
 
 func _interior_box(label: String, pos: Vector3, size: Vector3, color: Color) -> StaticBody3D:
     var body := StaticBody3D.new()
@@ -5263,7 +5496,7 @@ func _use_hospital_elevator() -> void:
     column.layout_direction = Control.LAYOUT_DIRECTION_RTL
     window.add_child(column)
     var floor_titles := ["0 — المرآب والمستلزمات", "1 — الاستقبال والعيادات والطوارئ", "2 — السجلات والأجنحة والإدارة"]
-    var room_ids := ["reception", "triage", "patient_ward"]
+    var room_ids := ["medical_supply_store", "reception", "patient_ward"]
     for floor in range(3):
         var captured_floor := floor
         var button := Button.new()
@@ -5364,12 +5597,13 @@ func _show_police_hq_elevator() -> void:
     var floor_names := ["0 — المرآب والتجهيز", "1 — الاستقبال والخدمات", "2 — العمليات والوحدات", "3 — القيادة العليا"]
     var floor_room_ids := ["public_lobby", "traffic_office", "operations_command", "chief_office"]
     for floor_index in range(4):
+        var captured_floor := floor_index
         var button := Button.new()
-        button.text = floor_names[floor_index]
+        button.text = floor_names[captured_floor]
         button.custom_minimum_size.y = 48
         button.pressed.connect(func():
             window.queue_free()
-            _request_hq_room_access("floor", floor_room_ids[floor_index], floor_index)
+            _request_hq_room_access("floor", floor_room_ids[captured_floor], captured_floor)
         )
         column.add_child(button)
     window.popup_centered()
@@ -5386,17 +5620,19 @@ func _request_faction_room_access(faction_id: String, action: String, room_id: S
     if ApiClient.access_token.is_empty():
         _set_status("يجب تسجيل الدخول للتحقق من صلاحية الغرفة من خادم الفصيل.")
         return
-    if not pending_hq_action.is_empty() or pending_landmark_access:
+    if not pending_hq_action.is_empty() or pending_landmark_access or not pending_authoritative_floor_move.is_empty():
         _set_status("هناك تحقق صلاحية سابق قيد التنفيذ؛ انتظر نتيجته.")
         return
     pending_hq_action = action
     pending_hq_faction_id = faction_id
     pending_hq_floor = floor_index
+    pending_hq_room_id = room_id
     var err: Error = ApiClient.check_v27_faction_room_access(faction_id, room_id)
     if err != OK:
         pending_hq_action = ""
         pending_hq_faction_id = ""
         pending_hq_floor = -1
+        pending_hq_room_id = ""
         _set_status("تعذر إرسال طلب صلاحية الغرفة: " + str(err))
     else:
         _set_status("جارٍ التحقق خادمياً من الفصيل والرتبة والوحدة والدوام...")
@@ -5405,9 +5641,11 @@ func _handle_hq_room_access(payload: Dictionary) -> void:
     var action := pending_hq_action
     var faction_id := pending_hq_faction_id
     var floor_index := pending_hq_floor
+    var room_id := pending_hq_room_id
     pending_hq_action = ""
     pending_hq_faction_id = ""
     pending_hq_floor = -1
+    pending_hq_room_id = ""
     if not bool(payload.get("allowed", false)):
         var reasons := {
             "wrong_faction":"عضويتك ليست في هذا الفصيل.",
@@ -5418,6 +5656,19 @@ func _handle_hq_room_access(payload: Dictionary) -> void:
         }
         var reason := str(payload.get("reason", "denied"))
         _set_status("رفض الخادم الدخول: " + str(reasons.get(reason, "لا تملك صلاحية الغرفة.")))
+        return
+    if action in ["floor", "army_elevator", "guard_elevator", "hospital_elevator"] and not active_interior_id.is_empty():
+        var floor_error: Error = ApiClient.move_v290_interior_floor(faction_id, room_id, floor_index)
+        if floor_error != OK:
+            _set_status("تعذر إرسال انتقال المصعد الخادمي: " + str(floor_error))
+        else:
+            pending_authoritative_floor_move = {
+                "action":action,
+                "faction_id":faction_id,
+                "room_id":room_id,
+                "floor_index":floor_index
+            }
+            _set_status("تم اعتماد صلاحية الطابق. جارٍ مزامنة المصعد مع اللاعبين داخل المبنى...")
         return
     match faction_id:
         "police": _handle_authorized_police_room(action, floor_index)
@@ -6227,6 +6478,25 @@ func open_owned_property(property_id: String) -> void:
 
 
 func _exit_interior() -> void:
+    if not active_interior_id.is_empty() and not ApiClient.access_token.is_empty():
+        if pending_authoritative_interior_exit:
+            _set_status("جارٍ تأكيد الخروج من المبنى على الخادم...")
+            return
+        if not ApiClient.is_world_connected():
+            _set_status("لا يمكن الخروج بأمان أثناء انقطاع اتصال العالم. أعد الاتصال ثم استخدم باب الخروج.")
+            return
+        var exit_error: Error = ApiClient.exit_v291_business() if active_interior_id.begins_with("business:") else ApiClient.exit_v290_interior()
+        if exit_error != OK:
+            _set_status("تعذر إرسال انتقال الخروج الخادمي: " + str(exit_error))
+            return
+        pending_authoritative_interior_exit = true
+        _set_status("جارٍ تثبيت موضع العودة عند مدخل المبنى...")
+        return
+    _apply_local_interior_exit()
+
+func _apply_local_interior_exit(server_position: Vector3 = Vector3.ZERO, use_server_position: bool = false) -> void:
+    if is_instance_valid(business_dashboard):
+        business_dashboard.set_store_interior_context("", 0, -1)
     if is_instance_valid(property_furniture_touch_studio):
         property_furniture_touch_studio.queue_free()
     property_furniture_touch_studio = null
@@ -6238,7 +6508,14 @@ func _exit_interior() -> void:
     var exit_offset := Vector3(0,0.3,9.0)
     if active_interior_role in ["Hospital", "Mechanic", "Apartment"]:
         exit_offset = Vector3(0,0.3,-4.0)
-    player.global_position = interior_origin + exit_offset
+    player.global_position = server_position if use_server_position else interior_origin + exit_offset
+    active_interior_id = ""
+    active_interior_floor = -1
+    active_business_id = 0
+    active_business_key = ""
+    active_business_base_y = -900.0
+    pending_authoritative_interior_exit = false
+    _set_remote_visibility_for_active_interior()
     _set_status("خرجت من " + active_interior_name + ".")
     active_interior_name = ""
     active_interior_role = ""
@@ -6324,7 +6601,7 @@ func _process(delta: float) -> void:
         _refresh_game_clock_label()
     if is_instance_valid(player):
         var voice_position_target: Node3D = vehicle if in_vehicle and is_instance_valid(vehicle) else player
-        VoiceInterviewSystem.update_local_voice_position(voice_position_target.global_position)
+        VoiceInterviewSystem.update_local_voice_position(voice_position_target.global_position, active_interior_id, active_interior_floor)
     if in_vehicle and is_instance_valid(player) and is_instance_valid(vehicle):
         # Keep the player node authoritative while the vehicle is the physical trigger body.
         player.global_position = vehicle.global_position
@@ -6435,13 +6712,27 @@ func _on_live_player_update(account_id: int, position: Vector3, heading: float, 
         remote.set_meta("remote_target_heading", heading)
         remote.set_meta("remote_last_update", Time.get_ticks_msec() / 1000.0)
         remote.set_meta("remote_animation_state", animation_state)
+        remote.set_meta("remote_interior_id", "")
+        remote.set_meta("remote_interior_floor", -1)
+        remote.visible = active_interior_id.is_empty()
         remote_players[account_id] = remote
     else:
         remote.set_meta("remote_target_position", position)
         remote.set_meta("remote_target_heading", heading)
         remote.set_meta("remote_last_update", Time.get_ticks_msec() / 1000.0)
+        var remote_interior := str(remote.get_meta("remote_interior_id", ""))
+        var remote_floor := int(remote.get_meta("remote_interior_floor", -1))
+        remote.visible = remote_interior == active_interior_id and (active_interior_id.is_empty() or remote_floor == active_interior_floor)
         if not animation_state.is_empty():
             remote.set_meta("remote_animation_state", animation_state)
+
+func _on_live_player_interior_changed(account_id: int, interior_id: String, floor_index: int) -> void:
+    var remote: Node3D = remote_players.get(account_id)
+    if not is_instance_valid(remote):
+        return
+    remote.set_meta("remote_interior_id", interior_id)
+    remote.set_meta("remote_interior_floor", floor_index)
+    remote.visible = interior_id == active_interior_id and (active_interior_id.is_empty() or floor_index == active_interior_floor)
 
 func _on_live_player_avatar(account_id: int, avatar: Dictionary) -> void:
     if account_id <= 0 or avatar.is_empty():
@@ -6538,6 +6829,17 @@ func _on_world_player_left(account_id: int) -> void:
     remote_players.erase(account_id)
 
 func _on_world_protocol_notice(kind: String, payload: Dictionary) -> void:
+    if kind == "interior_transition":
+        var transition_action := str(payload.get("action", ""))
+        if transition_action in ["custody_exit", "admin_exit"]:
+            var return_position: Dictionary = payload.get("position", {})
+            if return_position.has("x") and return_position.has("y") and return_position.has("z"):
+                var server_position := Vector3(float(return_position.x), float(return_position.y), float(return_position.z))
+                if interior_active:
+                    _apply_local_interior_exit(server_position, true)
+                elif is_instance_valid(player):
+                    player.global_position = server_position
+        return
     if kind == "gang_threat":
         _show_gang_threat_overlay(str(payload.get("attacker_name", "لاعب")))
     elif kind == "rp_document_request_notice":

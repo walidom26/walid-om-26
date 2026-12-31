@@ -3,6 +3,7 @@ extends Node
 signal request_finished(operation: String, success: bool, payload: Dictionary)
 signal request_started(operation: String)
 signal live_player_update(account_id: int, position: Vector3, heading: float, animation_state: String)
+signal live_player_interior_changed(account_id: int, interior_id: String, floor_index: int)
 signal live_player_avatar(account_id: int, avatar: Dictionary)
 signal world_connection_changed(connected: bool)
 signal admin_notification(action: String, reason: String, duration_seconds: int)
@@ -359,6 +360,27 @@ func check_v27_faction_room_access(faction_id: String, room_id: String) -> Error
     var clean_room := room_id.strip_edges()
     if not faction_id in allowed_factions or clean_room.is_empty() or clean_room.length() > 48: return ERR_INVALID_PARAMETER
     return _send("v27_faction_room_access", "/v27/factions/rooms/access", HTTPClient.METHOD_POST, {"faction_id":faction_id,"room_id":clean_room}, true)
+
+func is_world_connected() -> bool:
+    return _world_socket.get_ready_state() == WebSocketPeer.STATE_OPEN
+
+func enter_v290_interior(interior_id: String) -> Error:
+    var allowed := ["police_hq", "army_hq", "republican_guard_hq", "ems_hospital"]
+    if not interior_id in allowed: return ERR_INVALID_PARAMETER
+    if not is_world_connected(): return ERR_UNAVAILABLE
+    return _send("v290_interior_enter", "/v290/interiors/enter", HTTPClient.METHOD_POST, {"interior_id":interior_id}, true)
+
+func exit_v290_interior() -> Error:
+    if not is_world_connected(): return ERR_UNAVAILABLE
+    return _send("v290_interior_exit", "/v290/interiors/exit", HTTPClient.METHOD_POST, {}, true)
+
+func move_v290_interior_floor(faction_id: String, room_id: String, floor_index: int) -> Error:
+    if not is_world_connected(): return ERR_UNAVAILABLE
+    if not faction_id in ["police", "army", "republican_guard", "ems"]: return ERR_INVALID_PARAMETER
+    if room_id.strip_edges().is_empty() or room_id.length() > 48: return ERR_INVALID_PARAMETER
+    if floor_index < 0 or floor_index > 3: return ERR_INVALID_PARAMETER
+    return _send("v290_interior_floor", "/v290/interiors/floor", HTTPClient.METHOD_POST,
+        {"faction_id":faction_id,"room_id":room_id,"floor_index":floor_index}, true)
 
 func fetch_v27_faction_facility(faction_id: String) -> Error:
     if not faction_id in ["police", "army", "republican_guard", "ems", "government", "mechanic", "taxi", "media", "gang"]: return ERR_INVALID_PARAMETER
@@ -967,6 +989,7 @@ func _process(_delta: float) -> void:
         if kind == "player_position":
             var account_id := int(parsed.get("account_id", 0))
             live_player_update.emit(account_id, Vector3(float(parsed.get("x",0)),float(parsed.get("y",0)),float(parsed.get("z",0))), float(parsed.get("heading",0)), str(parsed.get("animation_state", "")))
+            live_player_interior_changed.emit(account_id, str(parsed.get("interior_id", "")), int(parsed.get("interior_floor", 0)))
             if parsed.get("avatar", {}) is Dictionary:
                 live_player_avatar.emit(account_id, parsed.get("avatar", {}))
         elif kind == "player_left":
@@ -979,7 +1002,7 @@ func _process(_delta: float) -> void:
             if str(parsed.get("nonce", "")) == _world_last_ping_nonce and _world_last_ping_msec > 0:
                 _world_rtt_ms = float(Time.get_ticks_msec() - _world_last_ping_msec)
                 _world_last_ping_msec = 0
-        elif kind in ["welcome", "player_joined", "player_left", "pose_rejected", "error", "world_state_update", "world_incident", "gang_security_notice", "gang_security_alert", "gang_threat", "rp_fine_notice", "rp_document_request_notice", "rp_document_accepted", "rp_document_declined", "rp_faction_invite_notice", "rp_medical_sale_notice", "rp_gang_invite_notice", "rp_gang_invite_response", "rp_faction_invite_response", "rp_medical_sale_response"]:
+        elif kind in ["welcome", "player_joined", "player_left", "pose_rejected", "error", "world_state_update", "world_incident", "gang_security_notice", "gang_security_alert", "gang_threat", "rp_fine_notice", "rp_document_request_notice", "rp_document_accepted", "rp_document_declined", "rp_faction_invite_notice", "rp_medical_sale_notice", "rp_gang_invite_notice", "rp_gang_invite_response", "rp_faction_invite_response", "rp_medical_sale_response", "interior_transition"]:
             if kind == "welcome":
                 connected_server_id = str(parsed.get("server_id", selected_server_id))
             if kind == "player_joined" and parsed.get("avatar", {}) is Dictionary:
@@ -1835,6 +1858,30 @@ func fetch_v53_business_catalog() -> Error:
 
 func fetch_v53_my_businesses() -> Error:
     return _send("v53_my_businesses", "/v53/businesses/mine", HTTPClient.METHOD_GET, {}, true)
+
+
+func enter_v291_business(business_id: int) -> Error:
+    if business_id <= 0 or not is_world_connected():
+        return ERR_UNAVAILABLE if business_id > 0 else ERR_INVALID_PARAMETER
+    return _send("v291_business_enter", "/v291/businesses/" + str(business_id) + "/enter", HTTPClient.METHOD_POST, {}, true)
+
+
+func enter_v291_business_staff_area(business_id: int) -> Error:
+    if business_id <= 0 or not is_world_connected():
+        return ERR_UNAVAILABLE if business_id > 0 else ERR_INVALID_PARAMETER
+    return _send("v291_business_staff_area", "/v291/businesses/" + str(business_id) + "/staff-area", HTTPClient.METHOD_POST, {}, true)
+
+
+func return_v291_business_customer_area(business_id: int) -> Error:
+    if business_id <= 0 or not is_world_connected():
+        return ERR_UNAVAILABLE if business_id > 0 else ERR_INVALID_PARAMETER
+    return _send("v291_business_customer_area", "/v291/businesses/" + str(business_id) + "/customer-area", HTTPClient.METHOD_POST, {}, true)
+
+
+func exit_v291_business() -> Error:
+    if not is_world_connected():
+        return ERR_UNAVAILABLE
+    return _send("v291_business_exit", "/v291/businesses/exit", HTTPClient.METHOD_POST, {}, true)
 
 
 func buy_v53_business(business_key: String, location_key: String = "") -> Error:
