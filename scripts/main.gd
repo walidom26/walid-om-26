@@ -6095,26 +6095,11 @@ func _interact_police_hq() -> void:
         "investigations": _request_hq_room_access(action, str(point.room_id), police_hq_floor)
         "swat": _request_hq_room_access(action, str(point.room_id), police_hq_floor)
         "leadership": _request_hq_room_access(action, str(point.room_id), police_hq_floor)
-        "armory":
-            if is_instance_valid(faction_armory_panel):
-                faction_armory_panel.call("open_for_faction", "police")
-            else:
-                _set_status("مستودع الشرطة غير جاهز حالياً.")
-        "weapon_shop":
-            police_equipment_view = "shop"
-            var equipment_error: Error = ApiClient.fetch_v23_police_equipment_catalog()
-            if equipment_error != OK: _set_status("تعذر تحميل متجر الشرطة: " + str(equipment_error))
-        "training":
-            var training_error: Error = ApiClient.fetch_v23_training_exam("police_basic")
-            if training_error != OK: _set_status("تعذر تحميل اختبار الشرطة: " + str(training_error))
-        "range": _show_police_range_training()
-        "custody":
-            police_custody_roster_view = false
-            var custody_error: Error = ApiClient.fetch_v23_police_custody_self()
-            if custody_error != OK: _set_status("تعذر تحميل حالة التوقيف: " + str(custody_error))
-        "warrants":
-            var warrants_error: Error = ApiClient.fetch_v23_police_warrants()
-            if warrants_error != OK: _set_status("تعذر تحميل قائمة المطلوبين: " + str(warrants_error))
+        "armory", "weapon_shop": _request_hq_room_access(action, "police_armory", police_hq_floor)
+        "training": _request_hq_room_access(action, "training_yard", police_hq_floor)
+        "range": _request_hq_room_access(action, "shooting_range", police_hq_floor)
+        "custody": _request_hq_room_access(action, "custody_office", police_hq_floor)
+        "warrants": _request_hq_room_access(action, "investigation_lab", police_hq_floor)
         _: _set_status("هذه النقطة موجودة، لكن لا توجد خدمة خادمية موصولة بها بعد.")
 
 func _show_police_hq_elevator() -> void:
@@ -8367,18 +8352,13 @@ func _interact_army_hq() -> void:
     match action:
         "exit": _exit_interior()
         "duty": _show_army_duty_window()
-        "training": _show_army_training_window()
-        "vehicle": _show_army_vehicle_window()
-        "missions": _show_army_missions_window()
-        "armory", "army_armory":
-            if is_instance_valid(faction_armory_panel):
-                faction_armory_panel.call("open_for_faction", "army")
-            else:
-                _set_status("مستودع الجيش غير جاهز حالياً.")
-        "records": _show_army_records_window()
-        "leadership": _show_army_leadership_window()
+        "training": _request_faction_room_access("army", action, "training_yard", army_hq_floor)
+        "vehicle": _request_faction_room_access("army", action, "vehicle_motorpool", army_hq_floor)
+        "missions": _request_faction_room_access("army", action, "operations_center", army_hq_floor)
+        "armory": _request_faction_room_access("army", action, "armory", army_hq_floor)
+        "records": _request_faction_room_access("army", action, "barracks", army_hq_floor)
+        "leadership": _request_faction_room_access("army", action, "commander_hq", army_hq_floor)
         "elevator": _show_army_elevator()
-
 
 func _army_window(title_text: String, size: Vector2i = Vector2i(560, 600)) -> Dictionary:
     var window := Window.new()
@@ -8948,25 +8928,17 @@ func _interact_guard_site() -> void:
     var action := str(guard_points[nearest_guard_point].action)
     match action:
         "exit": _exit_interior()
-        "access": _show_guard_access_window()
-        "duty_training": _show_guard_duty_training_window()
-        "vehicles": _show_guard_vehicle_window()
-        "armory", "guard_armory":
-            if is_instance_valid(faction_armory_panel):
-                faction_armory_panel.call("open_for_faction", "republican_guard")
-            else:
-                _set_status("مستودع الحرس الجمهوري غير جاهز حالياً.")
-        "missions": _show_guard_missions_window()
-        "permits": _show_guard_permits_window()
-        "records": _show_guard_records_window()
-        "command": _show_guard_command_window()
-        "civilian_prison": _show_guard_custody_window("civilian")
-        "government_prison": _show_guard_custody_window("government")
-        "palace_permit": _show_guard_palace_permit_window()
-        "ceremony": _show_guard_ceremony_window()
-        "protect_person": _show_guard_protection_window()
+        "access", "duty_training": _request_faction_room_access("republican_guard", action, "reception", guard_floor)
+        "vehicles": _request_faction_room_access("republican_guard", action, "motorcade_garage", guard_floor)
+        "armory": _request_faction_room_access("republican_guard", action, "armory", guard_floor)
+        "missions": _request_faction_room_access("republican_guard", action, "convoy_ops", guard_floor)
+        "permits", "protect_person": _request_faction_room_access("republican_guard", action, "protection_office", guard_floor)
+        "records": _request_faction_room_access("republican_guard", action, "guard_records", guard_floor)
+        "command": _request_faction_room_access("republican_guard", action, "commander_suite", guard_floor)
+        "civilian_prison": _request_faction_room_access("republican_guard", action, "civilian_cell", guard_floor)
+        "government_prison": _request_faction_room_access("republican_guard", action, "government_cell", guard_floor)
+        "palace_permit", "ceremony": _request_faction_room_access("republican_guard", action, "ceremonial_hall", guard_floor)
         "elevator": _show_guard_elevator()
-
 
 func _guard_window(title_text: String, size: Vector2i = Vector2i(620, 560)) -> Dictionary:
     var window := Window.new()
