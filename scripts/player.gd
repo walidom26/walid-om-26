@@ -107,7 +107,9 @@ func _physics_process(delta: float) -> void:
     var dir := basis * Vector3(input_vec.x, 0, input_vec.y)
     dir.y = 0
     dir = dir.normalized()
-    var wants_sprint := run_held or Input.is_key_pressed(KEY_SHIFT)
+    var carrying_diamond_bag := bool(get_meta("diamond_bag_carrier", false))
+    # The single secured shipment is heavy: its carrier can walk, but sprint is disabled.
+    var wants_sprint := (run_held or Input.is_key_pressed(KEY_SHIFT)) and not carrying_diamond_bag
     var sprinting := wants_sprint and stamina > 0.5 and dir.length_squared() > 0.01
     is_sprinting = sprinting
     if sprinting:
@@ -117,7 +119,7 @@ func _physics_process(delta: float) -> void:
         _sprint_recovery_delay = maxf(0.0, _sprint_recovery_delay - delta)
         if _sprint_recovery_delay <= 0.0:
             stamina = minf(stamina_max, stamina + stamina_regen_per_second * delta)
-    var speed := run_speed if sprinting else walk_speed
+    var speed := run_speed if sprinting else (walk_speed * 0.78 if carrying_diamond_bag else walk_speed)
     var target_horizontal := dir * speed
     var horizontal := Vector3(velocity.x, 0.0, velocity.z)
     var control := ground_acceleration if dir.length_squared() > 0.01 else ground_deceleration
