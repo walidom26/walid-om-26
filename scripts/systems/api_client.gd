@@ -1114,6 +1114,8 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
     var success := result == HTTPRequest.RESULT_SUCCESS and response_code >= 200 and response_code < 300
     if success and _pending_gang_fleet_requests.has(_pending_operation):
         _pending_gang_fleet_requests.erase(_pending_operation)
+    elif not success and response_code in [400,401,403,404,422] and _pending_gang_fleet_requests.has(_pending_operation):
+        _pending_gang_fleet_requests.erase(_pending_operation)
     if success and _pending_operation == "v79_treasury_create":
         _pending_v79_treasury_request_key = ""
         _pending_v79_treasury_amount = 0
