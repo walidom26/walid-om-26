@@ -6,7 +6,7 @@ os.environ['DATABASE_URL']='sqlite:///'+str(Path(_tmp.name)/'factions.db')
 os.environ['JWT_SECRET']='test-only-faction-secret-000000000000000000'
 from fastapi.testclient import TestClient
 from sqlalchemy import select, text
-from app.main import app, SessionLocal, Account, Profile, FactionMembership, FactionMemberUnit, FactionVehiclePermit, V23FactionTraining, _v100_civic
+from app.main import app, SessionLocal, Account, Profile, FactionMembership, FactionMemberUnit, FactionVehiclePermit, FactionPayrollProgress, V23FactionTraining, _v100_civic
 
 client=TestClient(app)
 r=client.post('/auth/register',json={'email':'faction@test.invalid','password':'FactionPass!123','display_name':'FactionTest'})
@@ -67,6 +67,19 @@ with SessionLocal() as db:
             license_type=license_type, issued_at=int(time.time()), training_session_id=0))
     leader=db.get(FactionMembership,account.id); leader.rank=11; leader.on_duty=True
     db.add(FactionMembership(account_id=target_account_id,faction_id='police',rank=1,on_duty=False))
+    # The member starts at public rank 0 (legacy storage rank 1). Seed the
+    # exact V103 promotion evidence so this test exercises command authority,
+    # rather than bypassing the progression gate added in V42.
+    db.add(FactionPayrollProgress(account_id=target_account_id, faction_id='police',
+        xp=6000, updated_at=1))
+    ledger=Account.metadata.tables['v41_faction_service_point_ledger']
+    db.execute(ledger.insert(), [
+        {'task_id': target_account_id*1000+index+1, 'account_id': target_account_id,
+         'faction_id': 'police', 'points': 10,
+         'source': 'V103:test_unique_task_%d' % (1 if index == 2 else index+1),
+         'created_at': index+1, 'rank_number': 0}
+        for index in range(3)
+    ])
     db.commit()
 # The old V27 arbitrary-rank setter is retired for official factions, even
 # for a high-ranking actor; command mutations must use V42 with a reason.
