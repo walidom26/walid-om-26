@@ -18,8 +18,8 @@ try:
 except ZoneInfoNotFoundError:
     GAME_TZ = ZoneInfo("Etc/GMT-1")
 
-DRIVING_SCHOOL = (-750.0, -800.0)
-WEAPON_RANGE = (1750.0, -800.0)
+DRIVING_SCHOOL = (-675.0, -820.0)
+WEAPON_RANGE = (1825.0, -820.0)
 
 DRIVING_STEPS = [
     {"key": "school_exit", "title": "الخروج الآمن من المدرسة", "x": -750.0, "z": -610.0, "radius": 48.0, "max_speed": 55.0},
@@ -27,7 +27,7 @@ DRIVING_STEPS = [
     {"key": "junction", "title": "اجتياز التقاطع بأمان", "x": -250.0, "z": -500.0, "radius": 48.0, "max_speed": 45.0},
     {"key": "boulevard", "title": "القيادة في الشارع الرئيسي", "x": -250.0, "z": -100.0, "radius": 48.0, "max_speed": 80.0},
     {"key": "turn", "title": "الانعطاف والعودة", "x": -500.0, "z": -100.0, "radius": 48.0, "max_speed": 35.0},
-    {"key": "parking", "title": "الاصطفاف أمام مدرسة السياقة", "x": -750.0, "z": -800.0, "radius": 38.0, "max_speed": 3.5},
+    {"key": "parking", "title": "الاصطفاف أمام مدرسة السياقة", "x": -675.0, "z": -820.0, "radius": 38.0, "max_speed": 3.5},
 ]
 
 DAILY_MISSIONS = {
