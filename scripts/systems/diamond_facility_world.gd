@@ -359,7 +359,7 @@ static func set_bag_state(facility: Node, bag_payload: Dictionary) -> void:
     if not is_instance_valid(facility):
         return
     var zone_paths: Dictionary = facility.get_meta("diamond_zone_paths", {})
-    var bag_path: NodePath = facility.get_meta("diamond_bag_visual_path", NodePath(""))
+    var bag_path := NodePath(str(facility.get_meta("diamond_bag_visual_path", "")))
     var case: Node3D = facility.get_node_or_null(bag_path) as Node3D
     if not is_instance_valid(case):
         return
@@ -369,8 +369,8 @@ static func set_bag_state(facility: Node, bag_payload: Dictionary) -> void:
     if is_world_item:
         case.global_position = Vector3(float(bag_payload.get("x", FACILITY_CENTER.x + 12.0)),
             float(bag_payload.get("y", 0.0)), float(bag_payload.get("z", FACILITY_CENTER.z + 26.0)))
-    var case_zone := facility.get_node_or_null(zone_paths.get("diamond_case", NodePath(""))) as Area3D
-    var pickup_zone := facility.get_node_or_null(zone_paths.get("pickup_bag", NodePath(""))) as Area3D
+    var case_zone := facility.get_node_or_null(NodePath(str(zone_paths.get("diamond_case", "")))) as Area3D
+    var pickup_zone := facility.get_node_or_null(NodePath(str(zone_paths.get("pickup_bag", "")))) as Area3D
     _set_zone_active(case_zone, status == "available")
     _set_zone_active(pickup_zone, status == "dropped")
     facility.set_meta("diamond_bag_status", status)
