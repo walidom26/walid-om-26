@@ -323,6 +323,7 @@ func _render_weapon_targets(payload: Dictionary) -> void:
     for button in _weapon_aim_buttons:
         if is_instance_valid(button):
             button.disabled = false
+    _add_button("إلغاء اختبار الأهداف", func(): _cancel_weapon_training())
     _set_status("اختفى الهدف. اختر موضعه الذي حفظته.")
 
 func _submit_weapon_aim(aim_lane: int) -> void:
@@ -342,6 +343,13 @@ func _cancel_driving_training() -> void:
         return
     var error := ApiClient.cancel_v100_training("driving", _driving_session_id)
     _set_status("جارٍ إلغاء التدريب واسترجاع سيارة التعليم." if error == OK else "تعذر طلب الإلغاء: " + error_string(error))
+
+
+func _cancel_weapon_training() -> void:
+    if _weapon_session_id <= 0:
+        return
+    var error := ApiClient.cancel_v100_training("weapon", _weapon_session_id)
+    _set_status("جارٍ إنهاء الاختبار الحالي." if error == OK else "تعذر إلغاء الاختبار: " + error_string(error))
 
 
 func _build_missions() -> void:
@@ -406,6 +414,16 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
         "v100_civic_dashboard":
             var card: Dictionary = payload.get("identity_card", {}) if payload.get("identity_card", {}) is Dictionary else {}
             var licenses: Array = payload.get("licenses", [])
+            var active_training: Array = payload.get("active_training", [])
+            var active_drive: Dictionary = {}
+            var active_weapon: Dictionary = {}
+            for training in active_training:
+                if not training is Dictionary:
+                    continue
+                if str(training.get("course", "")) == "driving":
+                    active_drive = training
+                elif str(training.get("course", "")) == "weapon":
+                    active_weapon = training
             if _service == "identity":
                 _set_status("بطاقة دائمة: " + str(card.get("number", "لم تصدر بعد")) if not card.is_empty() else
                     "المستوى الحالي %d. %s" % [int(payload.get("level", 1)), "يمكنك الإصدار ابتداءً من المستوى 5." if int(payload.get("level", 1)) < 5 else "وقّع باسم شخصيتك لإصدار البطاقة."])
@@ -414,13 +432,34 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
                 for license in licenses:
                     if license is Dictionary and str(license.get("type", "")) == "driving":
                         has_driving = true
-                _set_status("رخصة السياقة صالحة ودائمة ✓" if has_driving else "لا توجد رخصة قيادة بعد. ابدأ المسار العملي.")
+                if not active_drive.is_empty():
+                    _driving_session_id = int(active_drive.get("id", 0))
+                    _clear_content_except_status()
+                    _add_text("لديك درس سياقة نشط محفوظ من آخر نقطة.", GOLD, true)
+                    _add_text("سيارة التدريب ومسارها أُعيدا إلى العالم. تابع من موضع السيارة أو ألغِ الجلسة للبدء من جديد.", Color("#D9E1EA"))
+                    _add_button("إلغاء الدرس وإرجاع سيارة التعليم", func(): _cancel_driving_training())
+                    _set_status("جلسة السياقة النشطة: نقطة %d من 6." % (int(active_drive.get("step", 0)) + 1))
+                else:
+                    _set_status("رخصة السياقة صالحة ودائمة ✓" if has_driving else "لا توجد رخصة قيادة بعد. ابدأ المسار العملي.")
             elif _service == "weapon":
                 var has_weapon := false
                 for license in licenses:
                     if license is Dictionary and str(license.get("type", "")) == "weapon":
                         has_weapon = true
-                _set_status("رخصة حمل السلاح صالحة ودائمة ✓" if has_weapon else "لا توجد رخصة حمل سلاح بعد. ابدأ تدريب الأهداف.")
+                if not active_weapon.is_empty():
+                    _weapon_session_id = int(active_weapon.get("id", 0))
+                    _weapon_target = int(active_weapon.get("step", 0)) + 1
+                    _weapon_hits = int(active_weapon.get("score", 0))
+                    _weapon_attempts = int(active_weapon.get("attempts", 0))
+                    _render_weapon_targets({
+                        "session_id":_weapon_session_id, "target":_weapon_target,
+                        "target_lane":int(active_weapon.get("target_lane", -1)),
+                        "hits":_weapon_hits, "attempts":_weapon_attempts
+                    })
+                    _add_button("إلغاء اختبار الأهداف", func(): _cancel_weapon_training())
+                    _set_status("تم استئناف اختبار الرمي من الهدف %d." % _weapon_target)
+                else:
+                    _set_status("رخصة حمل السلاح صالحة ودائمة ✓" if has_weapon else "لا توجد رخصة حمل سلاح بعد. ابدأ تدريب الأهداف.")
         "v100_identity_issue":
             var card: Dictionary = payload.get("identity_card", {})
             _set_status("تم إصدار بطاقة التعريف الدائمة: " + str(card.get("number", "")))
@@ -447,8 +486,12 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             if bool(payload.get("passed", false)):
                 ApiClient.fetch_v100_civic_dashboard()
         "v100_training_cancel":
-            _driving_session_id = 0
-            _set_status("تم إلغاء التدريب وإرجاع سيارة التعليم.")
+            if str(payload.get("course", "")) == "weapon":
+                _weapon_session_id = 0
+                _weapon_aim_buttons.clear()
+            else:
+                _driving_session_id = 0
+            _set_status("تم إلغاء التدريب وتنظيف سيارة التعليم أو جلسة الرمي.")
         "v100_missions":
             _render_missions(payload)
         "v100_mission_claim":
