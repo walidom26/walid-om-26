@@ -1,6 +1,6 @@
 """V27 faction operations expansion: facilities, room access and fleet checkout."""
 from __future__ import annotations
-import time, secrets
+import time, secrets, math
 from datetime import datetime, timezone
 from sqlalchemy import Table, Column, Integer, String, ForeignKey, select, insert, update, and_, or_, text, func
 from pydantic import BaseModel, Field
@@ -12,37 +12,52 @@ FACILITIES = {
  "police":{"name":"مجمّع قيادة الشرطة","site":"الحي الحكومي","rooms":[
   {"id":"public_lobby","name":"الاستقبال والبلاغات","floor":0,"min_rank":1,"public":True},
   {"id":"patrol_dispatch","name":"مركز توزيع الدوريات","floor":0,"min_rank":2},
+  {"id":"police_armory","name":"مستودع تجهيز الشرطة","floor":0,"min_rank":2},
+  {"id":"training_yard","name":"ميدان التدريب الشرطي","floor":0,"min_rank":1},
+  {"id":"shooting_range","name":"ميدان الرماية والتأهيل","floor":0,"min_rank":2},
+  {"id":"custody_office","name":"مكتب التوقيف والإجراءات","floor":1,"min_rank":4},
+  {"id":"fleet_garage","name":"مرآب دوريات الشرطة","floor":0,"min_rank":1,"requires_duty":False},
   {"id":"traffic_office","name":"إدارة المرور","floor":1,"min_rank":3},
-  {"id":"investigation_lab","name":"مختبر الأدلة والتحقيق","floor":1,"min_rank":5,"unit":"investigations"},
+  {"id":"investigation_lab","name":"مختبر الأدلة والتحقيق","floor":1,"min_rank":5,"unit":"investigations","require_exact_unit":True},
   {"id":"operations_command","name":"غرفة العمليات المركزية","floor":2,"min_rank":7},
-  {"id":"swat_briefing","name":"غرفة إحاطة SWAT","floor":2,"min_rank":7,"unit":"swat"},
-  {"id":"secure_evidence","name":"مستودع الأدلة المؤمّن","floor":1,"min_rank":5,"unit":"investigations"},
+  {"id":"swat_briefing","name":"غرفة إحاطة SWAT","floor":2,"min_rank":7,"unit":"swat","require_exact_unit":True},
+  {"id":"secure_evidence","name":"مستودع الأدلة المؤمّن","floor":1,"min_rank":5,"unit":"investigations","require_exact_unit":True},
   {"id":"chief_office","name":"مكتب قائد الشرطة","floor":3,"min_rank":12}]},
  "army":{"name":"القاعدة العسكرية الرئيسية","site":"القطاع العسكري شمال المدينة","rooms":[
   {"id":"gate","name":"بوابة التفتيش","floor":0,"min_rank":1,"public":True},
   {"id":"barracks","name":"الثكنات","floor":0,"min_rank":1},
   {"id":"training_yard","name":"ميدان التدريب","floor":0,"min_rank":1},
-  {"id":"logistics_depot","name":"مستودع الإمداد","floor":1,"min_rank":2,"unit":"logistics"},
-  {"id":"operations_center","name":"مركز العمليات","floor":1,"min_rank":4,"unit":"operations"},
-  {"id":"armory","name":"مستودع التجهيزات","floor":1,"min_rank":4},
-  {"id":"vehicle_motorpool","name":"مرآب الآليات","floor":0,"min_rank":2},
+  {"id":"base_hall","name":"ممر الخدمات العسكري","floor":1,"min_rank":1},
+  {"id":"command_hall","name":"ممر القيادة العسكرية","floor":2,"min_rank":1},
+  {"id":"logistics_depot","name":"مستودع الإمداد","floor":1,"min_rank":2,"unit":"logistics","require_exact_unit":True},
+  {"id":"operations_center","name":"مركز العمليات","floor":1,"min_rank":4,"unit":"operations","require_exact_unit":True},
+  {"id":"armory","name":"مستودع التجهيزات","floor":1,"min_rank":1},
+  {"id":"vehicle_motorpool","name":"مرآب الآليات","floor":0,"min_rank":2,"requires_duty":False},
   {"id":"commander_hq","name":"قيادة القاعدة","floor":2,"min_rank":11}]},
  "republican_guard":{"name":"مقر قيادة الحرس الجمهوري","site":"الحي الحكومي – المنطقة المحمية","rooms":[
   {"id":"reception","name":"الاستقبال الأمني","floor":0,"min_rank":1,"public":True},
-  {"id":"motorcade_garage","name":"مرآب المواكب","floor":0,"min_rank":2},
-  {"id":"protection_office","name":"مكتب الحماية الشخصية","floor":1,"min_rank":3,"unit":"personal_protection"},
-  {"id":"convoy_ops","name":"تنسيق المواكب","floor":1,"min_rank":4,"unit":"convoy"},
+  {"id":"motorcade_garage","name":"مرآب المواكب","floor":0,"min_rank":2,"requires_duty":False},
+  {"id":"protection_office","name":"مكتب الحماية الشخصية","floor":1,"min_rank":3,"unit":"personal_protection","require_exact_unit":True},
+  {"id":"convoy_ops","name":"تنسيق المواكب","floor":1,"min_rank":4,"unit":"convoy","require_exact_unit":True},
   {"id":"ceremonial_hall","name":"قاعة المراسم","floor":2,"min_rank":10},
-  {"id":"commander_suite","name":"مكتب قائد الحرس","floor":2,"min_rank":14}]},
+  {"id":"commander_suite","name":"مكتب قائد الحرس","floor":2,"min_rank":14},
+  {"id":"service_hall","name":"ممر الخدمات والحراسة","floor":1,"min_rank":1},
+  {"id":"upper_hall","name":"الممر العلوي","floor":2,"min_rank":1},
+  {"id":"guard_records","name":"سجل الخدمة والانضباط","floor":1,"min_rank":1},
+  {"id":"civilian_cell","name":"الحجز المدني","floor":0,"min_rank":5,"unit":"operations","require_exact_unit":True},
+  {"id":"government_cell","name":"الحجز الحكومي","floor":0,"min_rank":9,"unit":"operations","require_exact_unit":True}]},
  "ems":{"name":"المستشفى المركزي ومركز الإسعاف","site":"وسط المدينة – المنطقة الطبية","rooms":[
-  {"id":"reception","name":"الاستقبال والفرز","floor":0,"min_rank":1,"public":True},
-  {"id":"triage","name":"فرز الحالات","floor":0,"min_rank":1},
-  {"id":"first_aid","name":"الإسعاف الأولي","floor":0,"min_rank":2},
-  {"id":"treatment","name":"غرف العلاج","floor":1,"min_rank":2},
-  {"id":"emergency","name":"الإنعاش والطوارئ","floor":1,"min_rank":4},
-  {"id":"medical_records","name":"السجلات الطبية","floor":2,"min_rank":5},
-  {"id":"medical_director","name":"مكتب المدير الطبي","floor":2,"min_rank":8},
-  {"id":"ambulance_bay","name":"مرآب سيارات الإسعاف","floor":0,"min_rank":2}]},
+  {"id":"reception","name":"الاستقبال والفرز","floor":1,"min_rank":1,"public":True},
+  {"id":"triage","name":"فرز الحالات","floor":1,"min_rank":1,"public":True},
+  {"id":"first_aid","name":"الإسعاف الأولي","floor":1,"min_rank":3},
+  {"id":"treatment","name":"غرف العلاج","floor":1,"min_rank":3},
+  {"id":"emergency","name":"الإنعاش والطوارئ","floor":1,"min_rank":6,"unit":"emergency","require_exact_unit":True},
+  {"id":"patient_ward","name":"جناح المرضى","floor":2,"min_rank":1,"public":True},
+  {"id":"medical_records","name":"السجلات الطبية","floor":2,"min_rank":6},
+  {"id":"medical_director","name":"مكتب المدير الطبي","floor":2,"min_rank":9},
+  {"id":"ambulance_bay","name":"مرآب سيارات الإسعاف","floor":0,"min_rank":3,"requires_duty":False},
+  {"id":"medical_supply_store","name":"مخزن المستلزمات الطبية","floor":0,"min_rank":1},
+  {"id":"pharmacy","name":"صيدلية الموظفين الطبية","floor":1,"min_rank":5}]},
  "government":{"name":"مجمع الإدارة والمحاكم","site":"وسط المدينة – الحي الحكومي","rooms":[
   {"id":"citizen_services","name":"خدمات المواطنين","floor":0,"min_rank":1,"public":True},
   {"id":"civil_registry","name":"السجل المدني","floor":1,"min_rank":2},
@@ -79,6 +94,7 @@ FLEET = {
  "guard_suv":("republican_guard",2,"general","guard_security","مركبة حماية"),
  "guard_armored":("republican_guard",10,"heavy_vehicles","guard_security","مركبة مدرعة"),
  "ems_van":("ems",2,"general",None,"سيارة إسعاف"),
+ "fire_engine":("ems",6,"emergency","ems_advanced","شاحنة إطفاء وإنقاذ"),
  "mechanic_tow":("mechanic",1,"general",None,"شاحنة سحب وصيانة"),
  "taxi_minivan":("taxi",1,"general",None,"سيارة أجرة جماعية")
 }
@@ -137,6 +153,58 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       if gang:
         return {"faction_id":"gang","rank":{"member":1,"officer":3,"deputy":5,"leader":6}.get(gang["rank"],1),"on_duty":True,"unit_id":"gang"}
       return None
+    # These world-space approach points mirror the authoritative civic landmarks
+    # in scripts/world_expansion.gd. Interior service requests are only accepted
+    # while the authenticated live-world pose is still inside the matching site.
+    # The client places generated interiors on separate local Y layers; the
+    # gateway keeps the exterior world pose server-owned and therefore suitable
+    # for this proximity check.
+    faction_hq_approaches = {
+      "police": ((-2800.0, 2800.0), 80.0),
+      "army": ((-2800.0, -2800.0), 180.0),
+      "republican_guard": ((2750.0, -4075.0), 150.0),
+      "ems": ((90.0, -1362.0), 190.0),
+    }
+    faction_interior_ids = {
+      "police": {"police_hq"},
+      "army": {"army_hq"},
+      "republican_guard": {"republican_guard_hq"},
+      "ems": {"ems_hospital"},
+    }
+
+    def actor_near_faction_hq(account, faction_id):
+      approach = faction_hq_approaches.get(faction_id)
+      world = globals().get("live_world")
+      if approach is None or world is None:
+        return False
+      session = world.by_account.get(account.id)
+      if not session:
+        return False
+      active_room, ws = session
+      account_server_id = str(getattr(account, "server_id", "main") or "main")
+      if str(active_room).split(":", 1)[0] != account_server_id:
+        return False
+      entry = world.rooms.get(active_room, {}).get(account.id)
+      if not entry or entry.get("ws") is not ws:
+        return False
+      # Once a server-authorized shared interior has been entered, permit the
+      # same faction's elevator/service checks without pretending the local
+      # interior coordinates are still exterior city coordinates.
+      if str(entry.get("interior_id") or "") in faction_interior_ids.get(faction_id, set()):
+        return True
+      state = entry.get("state")
+      if not isinstance(state, dict):
+        return False
+      try:
+        x = float(state.get("x"))
+        z = float(state.get("z"))
+      except (TypeError, ValueError, OverflowError):
+        return False
+      if not math.isfinite(x) or not math.isfinite(z):
+        return False
+      (center_x, center_z), radius = approach
+      return (x - center_x) ** 2 + (z - center_z) ** 2 <= radius ** 2
+
     def has_course(db,aid,cid):
       return bool(db.scalar(select(V23FactionTraining.id).where(V23FactionTraining.account_id==aid,V23FactionTraining.course_id==cid,V23FactionTraining.passed==True)))
     # Legacy stored rank 12 is public rank 11; all official factions share this leadership threshold.
@@ -329,19 +397,38 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       if not facility: raise HTTPException(404,"مقر الفصيل غير موجود")
       room=next((r for r in facility["rooms"] if r["id"]==data.room_id),None)
       if not room: raise HTTPException(404,"الغرفة غير موجودة في هذا المقر")
+      # Public rooms do not require membership, but still require a verified
+      # physical approach. Protected rooms first reject another faction.
       if room.get("public",False):
+        if data.faction_id in faction_hq_approaches and not actor_near_faction_hq(account,data.faction_id):
+          return {"allowed":False,"faction_id":data.faction_id,"room_id":data.room_id,"reason":"outside_facility"}
         return {"allowed":True,"faction_id":data.faction_id,"room_id":data.room_id,"reason":"public_access"}
       actor=task_actor(account,db)
       if not actor or actor["faction_id"]!=data.faction_id:
         return {"allowed":False,"faction_id":data.faction_id,"room_id":data.room_id,"reason":"wrong_faction"}
-      if not actor["on_duty"]:
+      if data.faction_id in faction_hq_approaches and not actor_near_faction_hq(account,data.faction_id):
+        return {"allowed":False,"faction_id":data.faction_id,"room_id":data.room_id,"reason":"outside_facility"}
+      if room.get("requires_duty",True) and not actor["on_duty"]:
         return {"allowed":False,"faction_id":data.faction_id,"room_id":data.room_id,"reason":"off_duty"}
       if int(actor["rank"]) < int(room.get("min_rank",1)):
         return {"allowed":False,"faction_id":data.faction_id,"room_id":data.room_id,"reason":"rank_too_low"}
       required_unit=room.get("unit")
-      if required_unit and actor["unit_id"] not in (required_unit,"general"):
-        return {"allowed":False,"faction_id":data.faction_id,"room_id":data.room_id,"reason":"wrong_unit"}
+      if required_unit:
+        if room.get("require_exact_unit",False):
+          unit_matches = actor["unit_id"] == required_unit
+        else:
+          unit_matches = actor["unit_id"] in (required_unit,"general")
+        if not unit_matches:
+          return {"allowed":False,"faction_id":data.faction_id,"room_id":data.room_id,"reason":"wrong_unit"}
       return {"allowed":True,"faction_id":data.faction_id,"room_id":data.room_id,"reason":"authorized"}
+
+    # Reuse the exact same faction/rank/unit/duty/proximity authority when a
+    # world-interior transition is requested. This keeps HTTP room checks and
+    # world-instance transitions on one permission source.
+    ns["v27_room_access_authority"] = lambda account, faction_id, room_id, db: faction_room_access(
+      RoomAccessCheck(faction_id=faction_id, room_id=room_id), account=account, db=db
+    )
+    ns["v27_actor_near_faction_hq"] = actor_near_faction_hq
 
     @app.patch("/v27/factions/members/rank")
     def faction_rank_update(data:RankUpdate,account=Depends(current_account),db=Depends(db_dep)):
