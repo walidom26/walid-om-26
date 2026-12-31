@@ -530,11 +530,12 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
     DIAMOND_CARRIER_GRACE_SECONDS = 20
     DIAMOND_REWARD = {"cash": 4500, "diamonds": 2, "influence": 180, "material": "secured_diamond_crate"}
 
-    def diamond_event_context(db, account, event_date: str):
+    def diamond_event_context(db, account, event_date: str, allow_prestart: bool = False):
         event = event_for_occurrence("diamond_facility", event_date)
         now, start, end = event_now(event)
-        if now < start or now >= end:
-            raise HTTPException(409, "منشأة الألماس تفتح من 21:00 إلى 22:00 فقط في يوم الحدث")
+        earliest = start - timedelta(minutes=15) if allow_prestart else start
+        if now < earliest or now >= end:
+            raise HTTPException(409, "تسجيل الحالة يفتح قبل الحدث بـ15 دقيقة؛ التفاعلات تبدأ 21:00 وتنتهي 22:00")
         identity = _event_identity(db, account, event, int(account.id))
         gang_id = int(identity["gang_id"])
         participant = _one(db, """SELECT * FROM v96_event_participants
@@ -770,7 +771,7 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
                           account=Depends(current_account), db=Depends(write_db_dep)):
         chosen_date = event_date or datetime.now(GAME_TIMEZONE).date().isoformat()
         event, now, identity, participant, team, roster, intelligence = diamond_event_context(
-            db, account, chosen_date)
+            db, account, chosen_date, allow_prestart=True)
         state = diamond_ensure_global_state(db, account, event, now)
         state = diamond_reconcile_carrier(db, str(account.server_id), state, int(now.timestamp()))
         db.commit()
