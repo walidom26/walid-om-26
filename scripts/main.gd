@@ -482,8 +482,8 @@ func _create_city_entry_markers() -> void:
     var civic_entries: Array[Dictionary] = [
         {"id":"police_hq","name":"مركز الشرطة الرئيسي","role":"Police","position":Vector3(-2800,0,2808)},
         {"id":"city_hall","name":"مقر البلدية","role":"Government","position":Vector3(0,0,-104)},
-        {"id":"driving_school","name":"مدرسة تعليم السياقة","role":"Driving School","position":Vector3(-750,0,-780)},
-        {"id":"weapon_training","name":"مركز تدريب السلاح","role":"Weapon Training","position":Vector3(1750,0,-780)},
+        {"id":"driving_school","name":"مدرسة تعليم السياقة","role":"Driving School","position":Vector3(-675,0,-800)},
+        {"id":"weapon_training","name":"مركز تدريب السلاح","role":"Weapon Training","position":Vector3(1825,0,-800)},
         {"id":"hospital","name":"المستشفى المركزي","role":"Hospital","position":Vector3(0,0,-1354)},
         {"id":"ems_clinic","name":"عيادة الإسعاف","role":"EMS","position":Vector3(180,0,-1354)},
         {"id":"guard_hq","name":"مقر الحرس الجمهوري","role":"Republican Guard","position":Vector3(2750,0,-4067)},
