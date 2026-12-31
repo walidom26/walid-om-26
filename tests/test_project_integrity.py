@@ -966,3 +966,51 @@ require("phone_call_connecting := false" in phone_voice_source
         and "phone_call_connecting = false" in phone_voice_source,
         "duplicate audio-token responses cannot open parallel private call rooms and failure resets connecting state")
 print("V86 private friend call UI/API/LiveKit wiring integrity checks passed.")
+
+
+# V100 civic licensing must be physically present in the continuous city and backed by live server authority.
+civic_backend_source = (ROOT / "backend/app/v100_civic_progression.py").read_text(encoding="utf-8")
+civic_world_source = (ROOT / "scripts/world_expansion.gd").read_text(encoding="utf-8")
+civic_main_source = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
+civic_api_source = (ROOT / "scripts/systems/api_client.gd").read_text(encoding="utf-8")
+civic_ui_source = (ROOT / "scripts/ui/civic_services_dashboard.gd").read_text(encoding="utf-8")
+
+require("_create_civic_training_facilities()" in civic_world_source
+        and "func _create_driving_school_practice_course()" in civic_world_source
+        and "func _create_civic_weapon_training_range()" in civic_world_source,
+        "driving school and weapon training range are built into the real city scene")
+require('"external/cc0_buildings/modern_school_building.glb"' in civic_world_source
+        and '"user_pack/new_city_bundle/buildings/aircraft_hangar.glb"' in civic_world_source,
+        "civic training centres use actual school and hangar GLB buildings")
+require('"wise_city_driving_training_checkpoints"' in civic_world_source
+        and '"wise_city_weapon_training_targets"' in civic_world_source,
+        "driving checkpoints and shooting-range target lanes are physical world entities")
+require('"DrivingSchoolPracticeApronCollision"' in civic_world_source
+        and '"WeaponRangeApronCollision"' in civic_world_source
+        and '"TargetHitShape"' in civic_world_source,
+        "training aprons and target boards have collision geometry")
+driving_steps_match = re.search(r"DRIVING_STEPS\s*=\s*\[(.*?)\n\]", civic_backend_source, re.S)
+require(driving_steps_match is not None
+        and len(re.findall(r'\{"key":', driving_steps_match.group(1))) == 6,
+        "driving test requires six ordered server-scored checkpoints")
+require('center = DRIVING_SCHOOL if course == "driving" else WEAPON_RANGE' in civic_backend_source
+        and "live_world.by_account.get(int(account_id))" in civic_backend_source
+        and "live_world.rooms.get(room, {}).get(int(account_id))" in civic_backend_source
+        and 'entry.get("ws") is not websocket' in civic_backend_source,
+        "civic training requires the active account-owned world socket and its current server pose")
+require("func complete_v100_driving_checkpoint(" in civic_api_source
+        and "func submit_v100_weapon_target(" in civic_api_source
+        and "func cancel_v100_training(" in civic_api_source,
+        "Godot API exposes checkpoint, target-attempt and training-cancel actions")
+require('ApiClient.start_v100_training("driving")' in civic_ui_source
+        and 'ApiClient.start_v100_training("weapon")' in civic_ui_source
+        and "ApiClient.submit_v100_weapon_target" in civic_ui_source
+        and "ApiClient.fetch_v100_civic_dashboard()" in civic_ui_source,
+        "civic training dashboard is connected to the live server endpoints")
+require('civic_services_dashboard.call("open_service", "driving")' in civic_main_source
+        and 'civic_services_dashboard.call("open_service", "weapon")' in civic_main_source,
+        "city-entry markers open the dedicated driving and weapon training screens")
+require('var lesson_vehicle: Dictionary = training.get("vehicle", {})' in civic_main_source
+        and 'active_driving_course_checkpoint = training.get("next_checkpoint", {})' in civic_main_source,
+        "active practical driving lessons restore the temporary vehicle and last checkpoint after reconnect")
+print("V100 civic facility, live training authority and Godot integration contracts passed.")
