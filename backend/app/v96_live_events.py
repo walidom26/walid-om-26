@@ -695,12 +695,12 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
                           "carrier_gang_id": None})
         return state
 
-    def diamond_state_payload(db, event, team, global_state):
+    def diamond_state_payload(db, event, team, global_state, server_id: str):
         contributions = db.execute(text("""SELECT account_id,action_count,last_action
             FROM v96_diamond_contributions
             WHERE server_id=:server AND occurrence_key=:occurrence AND gang_id=:gang
             ORDER BY action_count DESC,account_id ASC"""),
-            {"server": str(event["_server_id"]), "occurrence": event["occurrence_key"],
+            {"server": str(server_id), "occurrence": event["occurrence_key"],
              "gang": int(team["gang_id"])}).mappings().all()
         return {
             "success": True, "version": "V96-DIAMOND",
@@ -721,6 +721,277 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
             },
             "contributions": [dict(row) for row in contributions],
         }
+
+    @app.get("/v96/diamond/state")
+    def v96_diamond_state(event_date: str = Query(default=""),
+                          account=Depends(current_account), db=Depends(write_db_dep)):
+        chosen_date = event_date or datetime.now(GAME_TIMEZONE).date().isoformat()
+        event, now, identity, participant, team, roster, intelligence = diamond_event_context(
+            db, account, chosen_date)
+        state = diamond_ensure_global_state(db, account, event, now)
+        state = diamond_reconcile_carrier(db, str(account.server_id), state, int(now.timestamp()))
+        db.commit()
+        team = _one(db, """SELECT * FROM v96_diamond_team_state
+            WHERE server_id=:server AND occurrence_key=:occurrence AND gang_id=:gang""",
+            server=str(account.server_id), occurrence=event["occurrence_key"],
+            gang=int(identity["gang_id"]))
+        payload = diamond_state_payload(db, event, dict(team), state, str(account.server_id))
+        payload["verified_intelligence"] = intelligence
+        payload["crew"] = {
+            "count": len(roster), "minimum": int(event["crew_min"]),
+            "maximum": int(event["crew_max"]),
+            "roles_ready": sorted(DIAMOND_CORE_ROLES),
+            "members": [{"account_id": int(row["account_id"]), "role": str(row["role"])} for row in roster],
+        }
+        return payload
+
+    @app.post("/v96/diamond/interact")
+    def v96_diamond_interact(data: DiamondInteractIn, event_date: str = Query(default=""),
+                             account=Depends(current_account), db=Depends(write_db_dep)):
+        interaction_key = data.interaction_key.strip().lower()
+        if interaction_key not in DIAMOND_INTERACTIONS:
+            raise HTTPException(422, "تفاعل منشأة الألماس غير معروف")
+        chosen_date = event_date or datetime.now(GAME_TIMEZONE).date().isoformat()
+        event, now, identity, participant, team, roster, intelligence = diamond_event_context(
+            db, account, chosen_date)
+        marker = DIAMOND_INTERACTIONS[interaction_key]
+        role = str(participant["role"]).strip().lower()
+        if role not in marker["roles"]:
+            raise HTTPException(403, detail={
+                "message": "هذا التفاعل يتطلب دوراً مختلفاً داخل فريق العملية.",
+                "required_roles": sorted(marker["roles"]), "your_role": role,
+            })
+        pose, _ = diamond_live_position(account, interaction_key)
+        now_epoch = int(now.timestamp())
+        if team["phase"] in {"failed", "completed"}:
+            raise HTTPException(409, "محاولة هذه العصابة منتهية ولا يمكن إعادة تشغيلها في النافذة نفسها")
+        state = _one(db, """SELECT * FROM v96_diamond_facility_state
+            WHERE server_id=:server AND occurrence_key=:occurrence""",
+            server=str(account.server_id), occurrence=event["occurrence_key"])
+        if interaction_key == "front_gate":
+            state = diamond_ensure_global_state(db, account, event, now)
+            db.execute(text("""UPDATE v96_diamond_team_state
+                SET phase='infiltration',access_card_verified=1,updated_at=:now
+                WHERE server_id=:server AND occurrence_key=:occurrence AND gang_id=:gang"""),
+                {"now": now_epoch, "server": str(account.server_id),
+                 "occurrence": event["occurrence_key"], "gang": int(identity["gang_id"])})
+            db.execute(text("""UPDATE v96_diamond_facility_state
+                SET phase=CASE WHEN phase='approach' THEN 'infiltration' ELSE phase END,
+                    updated_at=:now WHERE id=:id"""),
+                {"now": now_epoch, "id": int(state["id"])})
+            result_key = "access_granted"
+            details = "verified seven-day industrial, smuggling and resources preparation"
+        else:
+            if not state:
+                raise HTTPException(409, "ابدأ العملية من بوابة المنشأة أولاً")
+            state = diamond_reconcile_carrier(db, str(account.server_id), dict(state), now_epoch)
+            if interaction_key == "security_terminal":
+                if team["phase"] not in {"infiltration", "control"}:
+                    raise HTTPException(409, "يجب دخول المنشأة قبل غرفة التحكم")
+                disabled_until = now_epoch + 120
+                db.execute(text("""UPDATE v96_diamond_team_state
+                    SET phase='control',cameras_disabled_until=:until,updated_at=:now
+                    WHERE server_id=:server AND occurrence_key=:occurrence AND gang_id=:gang"""),
+                    {"until": disabled_until, "now": now_epoch, "server": str(account.server_id),
+                     "occurrence": event["occurrence_key"], "gang": int(identity["gang_id"])})
+                db.execute(text("""UPDATE v96_diamond_facility_state
+                    SET phase='control',updated_at=:now WHERE id=:id"""),
+                    {"now": now_epoch, "id": int(state["id"])})
+                result_key = "cameras_disabled"
+                details = f"security cameras disabled until {disabled_until}"
+            elif interaction_key == "admin_console":
+                if int(team["cameras_disabled_until"]) < now_epoch:
+                    db.execute(text("""UPDATE v96_diamond_facility_state
+                        SET alarm_level=MIN(3,alarm_level+1),updated_at=:now WHERE id=:id"""),
+                        {"now": now_epoch, "id": int(state["id"])})
+                    diamond_audit(db, account, event, identity["gang_id"], interaction_key,
+                                  "exposed", "terminal reached while cameras were active", pose, now_epoch)
+                    db.commit()
+                    return {"success": False, "alarm_raised": True,
+                            "notice_ar": "الكاميرات عادت للعمل؛ ارتفع مستوى الإنذار."}
+                if team["phase"] not in {"control", "admin"}:
+                    raise HTTPException(409, "عطّل الكاميرات أولاً ثم افتح لوحة الإدارة")
+                db.execute(text("""UPDATE v96_diamond_team_state
+                    SET phase='admin',code_revealed=1,updated_at=:now
+                    WHERE server_id=:server AND occurrence_key=:occurrence AND gang_id=:gang"""),
+                    {"now": now_epoch, "server": str(account.server_id),
+                     "occurrence": event["occurrence_key"], "gang": int(identity["gang_id"])})
+                result_key = "vault_code_revealed"
+                details = "four-digit vault code disclosed to registered technician at admin console"
+            elif interaction_key == "laser_panel":
+                if not int(team["code_revealed"]) or team["phase"] not in {"admin", "vault"}:
+                    raise HTTPException(409, "افتح لوحة الإدارة واحصل على الرمز قبل تعطيل الليزر")
+                db.execute(text("""UPDATE v96_diamond_team_state
+                    SET phase='vault',laser_disabled=1,updated_at=:now
+                    WHERE server_id=:server AND occurrence_key=:occurrence AND gang_id=:gang"""),
+                    {"now": now_epoch, "server": str(account.server_id),
+                     "occurrence": event["occurrence_key"], "gang": int(identity["gang_id"])})
+                result_key = "laser_bypassed"
+                details = "laser circuit bypassed using verified resources preparation"
+            elif interaction_key == "vault_keypad":
+                if (not int(team["access_card_verified"]) or not int(team["code_revealed"])
+                        or not int(team["laser_disabled"])):
+                    raise HTTPException(409, "الخزنة تتطلب بطاقة الوصول والرمز وتعطيل دائرة الليزر")
+                supplied = data.vault_code.strip()
+                if len(supplied) != 4 or not supplied.isdigit():
+                    raise HTTPException(422, "أدخل الرمز المكون من أربعة أرقام")
+                if supplied != str(state["vault_code"]):
+                    attempts = int(team["code_attempts"]) + 1
+                    failed = attempts >= 3
+                    db.execute(text("""UPDATE v96_diamond_team_state
+                        SET code_attempts=:attempts,phase=:phase,updated_at=:now
+                        WHERE server_id=:server AND occurrence_key=:occurrence AND gang_id=:gang"""),
+                        {"attempts": attempts, "phase": "failed" if failed else "vault",
+                         "now": now_epoch, "server": str(account.server_id),
+                         "occurrence": event["occurrence_key"], "gang": int(identity["gang_id"])})
+                    db.execute(text("""UPDATE v96_diamond_facility_state
+                        SET alarm_level=MIN(3,alarm_level+1),updated_at=:now WHERE id=:id"""),
+                        {"now": now_epoch, "id": int(state["id"])})
+                    if failed:
+                        db.execute(text("""UPDATE v96_gang_event_attempts
+                            SET status='failed' WHERE server_id=:server AND occurrence_key=:occurrence
+                              AND gang_id=:gang"""),
+                            {"server": str(account.server_id), "occurrence": event["occurrence_key"],
+                             "gang": int(identity["gang_id"])})
+                    diamond_audit(db, account, event, identity["gang_id"], interaction_key,
+                                  "code_rejected", f"attempt {attempts}/3", pose, now_epoch)
+                    db.commit()
+                    return {"success": False, "code_attempts": attempts,
+                            "attempts_remaining": max(0, 3 - attempts),
+                            "alarm_level": min(3, int(state["alarm_level"]) + 1),
+                            "team_failed": failed,
+                            "notice_ar": "الرمز غير صحيح؛ تم تسجيل المحاولة ورفع الإنذار."}
+                if str(state["bag_status"]) == "sealed":
+                    db.execute(text("""UPDATE v96_diamond_facility_state
+                        SET phase='vault_open',bag_status='available',vault_code='----',updated_at=:now
+                        WHERE id=:id AND bag_status='sealed'"""),
+                        {"now": now_epoch, "id": int(state["id"])})
+                db.execute(text("""UPDATE v96_diamond_team_state
+                    SET phase='haul',vault_opened=1,updated_at=:now
+                    WHERE server_id=:server AND occurrence_key=:occurrence AND gang_id=:gang"""),
+                    {"now": now_epoch, "server": str(account.server_id),
+                     "occurrence": event["occurrence_key"], "gang": int(identity["gang_id"])})
+                result_key = "vault_opened"
+                details = "vault keypad accepted the server-held one-time code"
+            elif interaction_key == "diamond_case":
+                if str(state["bag_status"]) == "carried" and int(state["carrier_account_id"] or 0) != int(account.id):
+                    raise HTTPException(409, "حقيبة الألماس يحملها لاعب آخر حالياً")
+                if str(state["bag_status"]) not in {"available", "dropped", "carried"}:
+                    raise HTTPException(409, "حقيبة الشحنة ليست متاحة للالتقاط")
+                if str(state["bag_status"]) == "available" and not int(team["vault_opened"]):
+                    raise HTTPException(403, "يجب أن تفتح عصابتك الخزنة قبل أخذ الحقيبة")
+                db.execute(text("""UPDATE v96_diamond_facility_state
+                    SET bag_status='carried',carrier_account_id=:account,carrier_gang_id=:gang,
+                        bag_x=:x,bag_y=:y,bag_z=:z,bag_last_seen_at=:now,
+                        phase='haul',updated_at=:now WHERE id=:id"""),
+                    {"account": int(account.id), "gang": int(identity["gang_id"]),
+                     "x": float(pose[0]), "y": float(pose[1]), "z": float(pose[2]),
+                     "now": now_epoch, "id": int(state["id"])})
+                db.execute(text("""UPDATE v96_diamond_team_state
+                    SET phase='extraction',vault_opened=1,updated_at=:now
+                    WHERE server_id=:server AND occurrence_key=:occurrence AND gang_id=:gang"""),
+                    {"now": now_epoch, "server": str(account.server_id),
+                     "occurrence": event["occurrence_key"], "gang": int(identity["gang_id"])})
+                result_key = "cargo_picked_up"
+                details = "physical shipment bag picked up by registered crew member"
+            elif interaction_key in {"extraction_primary", "extraction_secondary"}:
+                if (str(state["bag_status"]) != "carried"
+                        or int(state["carrier_account_id"] or 0) != int(account.id)
+                        or int(state["carrier_gang_id"] or 0) != int(identity["gang_id"])):
+                    raise HTTPException(403, "حامل الحقيبة المسجل وحده يستطيع تسليم الشحنة")
+                if interaction_key != str(state["exit_key"]):
+                    db.execute(text("""UPDATE v96_diamond_facility_state
+                        SET alarm_level=MIN(3,alarm_level+1),updated_at=:now WHERE id=:id"""),
+                        {"now": now_epoch, "id": int(state["id"])})
+                    diamond_audit(db, account, event, identity["gang_id"], interaction_key,
+                                  "exit_rejected", "wrong exit selected for this event", pose, now_epoch)
+                    db.commit()
+                    return {"success": False, "correct_exit": False,
+                            "notice_ar": "هذا المخرج مغلق في هذه العملية؛ اتبع مسار الاستخراج الآخر."}
+                claim = db.execute(text("""UPDATE v96_diamond_facility_state
+                    SET bag_status='delivered',phase='completed',delivered_at=:now,
+                        rewarded_gang_id=:gang,updated_at=:now
+                    WHERE id=:id AND bag_status='carried' AND carrier_account_id=:account
+                      AND rewarded_gang_id IS NULL"""),
+                    {"now": now_epoch, "gang": int(identity["gang_id"]),
+                     "id": int(state["id"]), "account": int(account.id)})
+                if claim.rowcount != 1:
+                    db.rollback()
+                    raise HTTPException(409, "تم تسليم الشحنة أو تغيير حاملها بالفعل")
+                team_claim = db.execute(text("""UPDATE v96_diamond_team_state
+                    SET phase='completed',reward_claimed=1,updated_at=:now
+                    WHERE server_id=:server AND occurrence_key=:occurrence AND gang_id=:gang
+                      AND reward_claimed=0"""),
+                    {"now": now_epoch, "server": str(account.server_id),
+                     "occurrence": event["occurrence_key"], "gang": int(identity["gang_id"])})
+                if team_claim.rowcount != 1:
+                    db.rollback()
+                    raise HTTPException(409, "مكافأة هذه العصابة صُرفت سابقاً")
+                reward = DIAMOND_REWARD
+                db.execute(text("""INSERT INTO v73_gang_economy(gang_id,updated_at)
+                    VALUES(:gang,:now) ON CONFLICT(gang_id) DO NOTHING"""),
+                    {"gang": int(identity["gang_id"]), "now": now_epoch})
+                db.execute(text("""UPDATE v73_gang_economy
+                    SET cash=cash+:cash,diamonds=diamonds+:diamonds,
+                        influence=influence+:influence,updated_at=:now
+                    WHERE gang_id=:gang"""),
+                    {"cash": int(reward["cash"]), "diamonds": int(reward["diamonds"]),
+                     "influence": int(reward["influence"]), "now": now_epoch,
+                     "gang": int(identity["gang_id"])})
+                for currency, amount in (("cash", int(reward["cash"])),
+                                         ("diamonds", int(reward["diamonds"])),
+                                         ("influence", int(reward["influence"]))):
+                    db.execute(text("""INSERT INTO v73_gang_ledger
+                        (gang_id,account_id,currency,delta,reason,created_at)
+                        VALUES(:gang,:account,:currency,:delta,:reason,:now)"""),
+                        {"gang": int(identity["gang_id"]), "account": int(account.id),
+                         "currency": currency, "delta": amount,
+                         "reason": "diamond_facility:" + str(state["bag_id"]), "now": now_epoch})
+                db.execute(text("""INSERT INTO v73_gang_inventory(gang_id,item_key,quantity)
+                    VALUES(:gang,:item,1)
+                    ON CONFLICT(gang_id,item_key)
+                    DO UPDATE SET quantity=v73_gang_inventory.quantity+1"""),
+                    {"gang": int(identity["gang_id"]), "item": str(reward["material"])})
+                db.execute(text("""UPDATE v96_gang_event_attempts SET status='completed'
+                    WHERE server_id=:server AND occurrence_key=:occurrence AND gang_id=:gang"""),
+                    {"server": str(account.server_id), "occurrence": event["occurrence_key"],
+                     "gang": int(identity["gang_id"])})
+                diamond_audit(db, account, event, identity["gang_id"], interaction_key,
+                              "shipment_delivered", f"reward:{reward}", pose, now_epoch)
+                diamond_contribute(db, account, event, identity["gang_id"], "shipment_delivered", now_epoch)
+                db.commit()
+                return {"success": True, "event_key": "diamond_facility",
+                        "status": "completed", "bag_id": str(state["bag_id"]),
+                        "reward": {"cash": int(reward["cash"]), "diamonds": int(reward["diamonds"]),
+                                   "influence": int(reward["influence"]), "material": reward["material"]},
+                        "notice_ar": "تم تسليم حقيبة الألماس وتسجيل مكافأة العصابة في خزنتها V79."}
+            else:
+                raise HTTPException(422, "تفاعل غير مدعوم في هذه المرحلة")
+
+        diamond_contribute(db, account, event, identity["gang_id"], interaction_key, now_epoch)
+        diamond_audit(db, account, event, identity["gang_id"], interaction_key,
+                      result_key, details, pose, now_epoch)
+        db.commit()
+        team = _one(db, """SELECT * FROM v96_diamond_team_state
+            WHERE server_id=:server AND occurrence_key=:occurrence AND gang_id=:gang""",
+            server=str(account.server_id), occurrence=event["occurrence_key"],
+            gang=int(identity["gang_id"]))
+        state = _one(db, """SELECT * FROM v96_diamond_facility_state
+            WHERE server_id=:server AND occurrence_key=:occurrence""",
+            server=str(account.server_id), occurrence=event["occurrence_key"])
+        response = diamond_state_payload(db, event, dict(team), dict(state), str(account.server_id))
+        response["interaction_result"] = result_key
+        response["notice_ar"] = {
+            "access_granted": "تم اعتماد بطاقة الوصول؛ وصل الفريق إلى المنطقة الأمنية.",
+            "cameras_disabled": "تم تعطيل كاميرات القطاع مؤقتاً.",
+            "vault_code_revealed": "تم استخراج رمز الخزنة من مكتب الإدارة.",
+            "laser_bypassed": "تم تجاوز دائرة الليزر.",
+            "vault_opened": "فُتحت الخزنة؛ الشحنة الواحدة أصبحت متاحة.",
+            "cargo_picked_up": "أصبحت حقيبة الألماس معك؛ تحرك إلى المخرج المعتمد.",
+        }.get(result_key, "تم اعتماد التفاعل من الخادم.")
+        if interaction_key == "admin_console":
+            response["vault_code"] = str(state["vault_code"])
+        return response
 
     @app.get("/v96/events/schedule")
     def v96_schedule():
