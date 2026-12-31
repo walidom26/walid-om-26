@@ -316,13 +316,21 @@ def register_v100_civic(app, context: dict):
                         "model": VEHICLE_CATALOG.get(lesson_vehicle.model_id, {}),
                     }
             active_payload.append(item)
+        level_rewards = db.scalars(select(LevelReward).where(
+            LevelReward.account_id == account.id
+        ).order_by(LevelReward.level.desc()).limit(12)).all()
         return {
             "version": "V100", "level": int(profile.level) if profile else 1,
+            "xp": int(profile.xp or 0) if profile else 0,
+            "cash": int(profile.cash or 0) if profile else 0,
             "display_name": profile.display_name if profile else "",
             "identity_card": ({"number": card.card_number, "display_name": card.display_name,
                                "signature": card.signature, "issued_at": card.issued_at, "permanent": True}
                               if card else None),
             "licenses": _license_payload(db, account.id),
+            "level_rewards": [{"level": r.level, "cash_reward": r.reward_cash,
+                               "gift": r.reward_title, "granted_at": r.granted_at}
+                              for r in level_rewards],
             "active_training": active_payload,
             "eligibility": {
                 "police": eligibility(db, account.id, "police", int(profile.level) if profile else 1),
