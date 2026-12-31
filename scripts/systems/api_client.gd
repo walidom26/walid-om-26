@@ -548,6 +548,15 @@ func transport_v23_ems_patient(target_account_id: int, details: String = "") -> 
 func buy_shop_item(item_id: String) -> Error:
     return _send("shop_buy", "/shop/buy", HTTPClient.METHOD_POST, {"item_id":item_id}, true)
 
+func buy_v292_city_pharmacy_item(venue_id: String, item_id: String) -> Error:
+    if venue_id not in ["pharmacy_01", "pharmacy_02", "pharmacy_03", "pharmacy_04"]:
+        return ERR_INVALID_PARAMETER
+    if item_id not in ["medkit", "bandage", "medicine", "pills"]:
+        return ERR_INVALID_PARAMETER
+    return _send("v292_city_vendor_purchase",
+        "/v292/city-vendors/" + venue_id.uri_encode() + "/purchase",
+        HTTPClient.METHOD_POST, {"item_id":item_id}, true)
+
 func buy_vehicle(model_id: String) -> Error:
     return _send("vehicle_buy", "/vehicles/buy", HTTPClient.METHOD_POST, {"item_id":model_id}, true)
 
