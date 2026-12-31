@@ -358,3 +358,67 @@ def test_gang_treasury_cannot_pay_or_expose_requests_across_servers():
     assert int(balance) == 250000
     assert int(cash) == 0
     assert int(wallet_count) == 0
+
+
+def test_request_key_is_idempotent_and_rejects_different_payload_reuse():
+    _, _, _, _, member_headers = setup_gang()
+    request_key = "a" * 32
+    payload = {
+        "amount": 45000,
+        "reason": "شراء تجهيزات مستودع العصابة",
+        "request_key": request_key,
+    }
+    first = client.post("/v79/gangs/treasury/requests", headers=member_headers, json=payload)
+    assert first.status_code == 200, first.text
+    duplicate = client.post("/v79/gangs/treasury/requests", headers=member_headers, json=payload)
+    assert duplicate.status_code == 200, duplicate.text
+    assert duplicate.json()["duplicate"] is True
+    assert duplicate.json()["request_id"] == first.json()["request_id"]
+    assert duplicate.json()["status"] == "pending"
+
+    changed_payload = {**payload, "amount": 46000}
+    reused_key = client.post("/v79/gangs/treasury/requests", headers=member_headers, json=changed_payload)
+    assert reused_key.status_code == 409, reused_key.text
+
+    listing = client.get("/v79/gangs/treasury/requests", headers=member_headers)
+    assert listing.status_code == 200
+    assert sum(row["id"] == first.json()["request_id"] for row in listing.json()["requests"]) == 1
+
+
+def test_old_treasury_request_cannot_be_paid_after_requester_leaves_and_rejoins():
+    gang_id, _, leader_headers, member_id, member_headers = setup_gang()
+    request = client.post("/v79/gangs/treasury/requests", headers=member_headers,
+        json={"amount": 45000, "reason": "معدات ورشة الصيانة"})
+    assert request.status_code == 200, request.text
+    request_id = request.json()["request_id"]
+
+    with SessionLocal() as db:
+        before = db.execute(text("SELECT membership_generation FROM v24_gang_members WHERE account_id=:a"),
+            {"a": member_id}).scalar_one()
+        removed = db.execute(text("UPDATE v24_gang_members SET active=0,membership_generation=membership_generation+1 WHERE gang_id=:g AND account_id=:a AND active=1"),
+            {"g": gang_id, "a": member_id})
+        assert removed.rowcount == 1
+        rejoined = db.execute(text("UPDATE v24_gang_members SET active=1,membership_generation=membership_generation+1 WHERE gang_id=:g AND account_id=:a AND active=0"),
+            {"g": gang_id, "a": member_id})
+        assert rejoined.rowcount == 1
+        after = db.execute(text("SELECT membership_generation FROM v24_gang_members WHERE account_id=:a"),
+            {"a": member_id}).scalar_one()
+        assert int(after) == int(before) + 2
+        db.commit()
+
+    denied = client.post("/v79/gangs/treasury/approve", headers=leader_headers,
+        json={"request_id": request_id})
+    assert denied.status_code == 409, denied.text
+    with SessionLocal() as db:
+        treasury = db.execute(text("SELECT cash FROM v73_gang_economy WHERE gang_id=:g"),
+            {"g": gang_id}).scalar_one()
+        personal = db.execute(text("SELECT cash FROM profiles WHERE account_id=:a"),
+            {"a": member_id}).scalar_one()
+        wallet_count = db.execute(text("SELECT COUNT(*) FROM wallet_transactions WHERE account_id=:a"),
+            {"a": member_id}).scalar_one()
+        request_status = db.execute(text("SELECT status FROM v79_gang_treasury_requests WHERE id=:r"),
+            {"r": request_id}).scalar_one()
+    assert int(treasury) == 250000
+    assert int(personal) == 0
+    assert int(wallet_count) == 0
+    assert request_status == "pending"
