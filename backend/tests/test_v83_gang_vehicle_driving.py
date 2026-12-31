@@ -8,7 +8,7 @@ os.environ["DATABASE_URL"] = "sqlite:///" + str(Path(_tmp.name) / "v83_shared_dr
 os.environ["JWT_SECRET"] = "test-only-v83-shared-driving-secret"
 from fastapi.testclient import TestClient
 from sqlalchemy import text
-from app.main import app, SessionLocal, OwnedVehicle
+from app.main import app, SessionLocal, OwnedVehicle, _v100_civic
 import app.main as main_module
 main_module._AUTH_WINDOWS["/auth/register"] = (100, 3600)
 client = TestClient(app)
