@@ -1858,8 +1858,8 @@ func _create_civic_faction_landmarks() -> void:
 		{"id":"republican_guard_hq","name":"مقر الحرس الجمهوري","role":"Republican Guard","asset":"user_pack/landmarks/قصر/domed-palace.glb","position":Vector3(2750,0,-4075),"scale":0.58},
 		{"id":"ems_clinic","name":"عيادة الإسعاف","role":"EMS","asset":"external/cc0_mint/buildings/hospital-building.glb","position":Vector3(180,0,-1362),"scale":0.46},
 		{"id":"city_hall_annex","name":"مبنى البلدية","role":"Government","asset":"external/cc0_buildings/mint/city_hall_building.glb","position":Vector3(500,0,-800),"scale":0.72},
-		{"id":"driving_school","name":"مدرسة وايز لتعليم السياقة","role":"Driving School","asset":"external/cc0_buildings/modern_school_building.glb","position":Vector3(-750,0,-800),"scale":0.70},
-		{"id":"weapon_training","name":"مركز وايز لتدريب السلاح","role":"Weapon Training","asset":"user_pack/new_city_bundle/buildings/aircraft_hangar.glb","position":Vector3(1750,0,-800),"scale":0.62},
+		{"id":"driving_school","name":"مدرسة وايز لتعليم السياقة","role":"Driving School","asset":"external/cc0_buildings/modern_school_building.glb","position":Vector3(-675,0,-820),"scale":0.70},
+		{"id":"weapon_training","name":"مركز وايز لتدريب السلاح","role":"Weapon Training","asset":"user_pack/new_city_bundle/buildings/aircraft_hangar.glb","position":Vector3(1825,0,-820),"scale":0.62},
 		{"id":"parliament","name":"مبنى البرلمان","role":"Government","asset":"external/cc0_buildings/mint/parliament_building.glb","position":Vector3(900,0,-800),"scale":0.72},
 		{"id":"natural_history_museum","name":"متحف التاريخ الطبيعي","role":"Museum","asset":"external/cc0_buildings/mint/natural_history_museum.glb","position":Vector3(1300,0,-800),"scale":0.72}
 	]
@@ -2035,7 +2035,7 @@ func _add_training_collision_cylinder(parent: Node3D, node_name: String, radius:
 
 
 func _create_driving_school_practice_course() -> void:
-	var center := Vector3(-750.0, 0.0, -800.0)
+	var center := Vector3(-675.0, 0.0, -820.0)
 	var course := Node3D.new()
 	course.name = "WiseCityDrivingSchoolCourse"
 	course.add_to_group("wise_city_driving_school_course")
@@ -2105,7 +2105,7 @@ func _create_driving_school_practice_course() -> void:
 		Vector3(-250.0, 0.0, -500.0),
 		Vector3(-250.0, 0.0, -100.0),
 		Vector3(-500.0, 0.0, -100.0),
-		Vector3(-750.0, 0.0, -800.0),
+		Vector3(-675.0, 0.0, -820.0),
 	]
 	var checkpoint_titles: Array[String] = [
 		"الخروج الآمن", "المسار الحضري", "التقاطع", "الشارع الرئيسي",
@@ -2141,7 +2141,7 @@ func _create_driving_school_practice_course() -> void:
 
 
 func _create_civic_weapon_training_range() -> void:
-	var center := Vector3(1750.0, 0.0, -800.0)
+	var center := Vector3(1825.0, 0.0, -820.0)
 	var range_root := Node3D.new()
 	range_root.name = "WiseCityWeaponTrainingRange"
 	range_root.add_to_group("wise_city_civic_training_facilities")
