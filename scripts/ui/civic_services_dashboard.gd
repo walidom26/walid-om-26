@@ -355,7 +355,7 @@ func _cancel_weapon_training() -> void:
 
 func _build_missions() -> void:
     _add_text("إنجازات المدينة ومكافآتها", GOLD, true)
-    _add_text("تتجدد المهام اليومية عند منتصف الليل، والأسبوعية يوم الاثنين بتوقيت الجزائر. يستطيع اللاعب الجديد والقديم المشاركة، والمكافآت تُستلم مرة واحدة لكل فترة.")
+    _add_text("تتجدد المهام اليومية عند منتصف الليل، والأسبوعية يوم الاثنين حسب ساعة المدينة. يستطيع اللاعب الجديد والقديم المشاركة، والمكافآت تُستلم مرة واحدة لكل فترة.")
     _add_button("تحديث المهام", func(): ApiClient.fetch_v100_missions())
 
 func _render_missions(payload: Dictionary) -> void:
@@ -450,6 +450,8 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
                 elif str(training.get("course", "")) == "weapon":
                     active_weapon = training
             if _service == "identity":
+                if is_instance_valid(_signature_field) and not str(payload.get("display_name", "")).is_empty():
+                    _signature_field.text = str(payload.get("display_name", ""))
                 _set_status("بطاقة دائمة: " + str(card.get("number", "لم تصدر بعد")) if not card.is_empty() else
                     "المستوى الحالي %d. %s" % [int(payload.get("level", 1)), "يمكنك الإصدار ابتداءً من المستوى 5." if int(payload.get("level", 1)) < 5 else "وقّع باسم شخصيتك لإصدار البطاقة."])
             elif _service == "driving":
