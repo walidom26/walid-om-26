@@ -16,6 +16,7 @@ var _weapon_target_lane := -1
 var _weapon_hits := 0
 var _weapon_attempts := 0
 var _mission_payload: Dictionary = {}
+var _pending_level_ups: Array = []
 
 const GOLD := Color("#D4AF37")
 const INK := Color("#0F141E")
@@ -363,9 +364,33 @@ func _render_missions(payload: Dictionary) -> void:
     _add_text("لوحة التقدم والمهام", GOLD, true)
     var profile: Dictionary = GameCore.profile if GameCore.profile is Dictionary else {}
     _add_text("المستوى %s  •  الخبرة %s" % [str(profile.get("level", "?")), str(profile.get("xp", "?"))], Color("#F2E9D5"), true)
+    _render_level_ups(_pending_level_ups)
+    _pending_level_ups.clear()
+    var level_rewards: Array = profile.get("level_rewards", [])
+    if not level_rewards.is_empty():
+        _add_text("آخر هدايا المستويات", GOLD, true)
+        for reward in level_rewards:
+            if reward is Dictionary:
+                _add_text("المستوى %d • %s • $%d" % [
+                    int(reward.get("level", 0)), str(reward.get("gift", "")),
+                    int(reward.get("cash_reward", 0))
+                ], Color("#D9E1EA"))
     _render_mission_period(payload.get("daily", {}), "المهام اليومية", "daily")
     _render_mission_period(payload.get("weekly", {}), "المهام الأسبوعية", "weekly")
     _add_button("تحديث القائمة", func(): ApiClient.fetch_v100_missions())
+
+func _render_level_ups(values: Array) -> void:
+    if values.is_empty():
+        return
+    _add_text("تهانينا على الترقية!", GREEN, true)
+    for reward in values:
+        if reward is Dictionary:
+            _add_text("المستوى %d • %s • مكافأة نقدية $%d" % [
+                int(reward.get("level", 0)),
+                str(reward.get("gift", "هدية المستوى")),
+                int(reward.get("cash_reward", 0))
+            ], Color("#FFF0B5"))
+
 
 func _render_mission_period(data: Dictionary, title: String, period: String) -> void:
     _add_text(title, GOLD, true)
@@ -481,6 +506,7 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             _weapon_hits = int(payload.get("hits", _weapon_hits))
             _weapon_attempts = int(payload.get("attempts", _weapon_attempts))
             _render_weapon_targets(payload)
+            _render_level_ups(payload.get("level_ups", []))
             _set_status(str(payload.get("message_ar", "")))
             if bool(payload.get("passed", false)):
                 ApiClient.fetch_v100_civic_dashboard()
@@ -500,6 +526,7 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             _render_missions(payload)
         "v100_mission_claim":
             var reward: Dictionary = payload.get("reward", {})
+            _pending_level_ups = payload.get("level_ups", []).duplicate(true)
             _set_status("استلمت $%d و %d XP. المستوى الحالي: %s." % [
                 int(reward.get("cash", 0)), int(reward.get("xp", 0)), str(payload.get("level", ""))
             ])
