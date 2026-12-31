@@ -2733,6 +2733,16 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                 ApiClient.fetch_v96_diamond_state()
         return
     if not success:
+        if operation == "v100_driving_checkpoint":
+            _v100_checkpoint_request_pending = false
+            _set_status("لم تُسجل نقطة تدريب السياقة: " + str(payload.get("detail", payload)))
+            return
+        if operation == "v100_training_start":
+            _set_status("تعذر بدء التدريب: " + str(payload.get("detail", payload)))
+            return
+        if operation == "v100_training_cancel":
+            _set_status("تعذر إلغاء التدريب: " + str(payload.get("detail", payload)))
+            return
         if operation == "nearby_players":
             pending_quick_action = ""
             _set_status("تعذر تحميل اللاعبين القريبين: " + str(payload.get("detail", payload)))
@@ -3243,6 +3253,41 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                 var first_vehicle: Dictionary = owned_list[0]
                 if is_instance_valid(vehicle_id_input) and vehicle_id_input.text.is_empty(): vehicle_id_input.text = str(first_vehicle.get("id", ""))
             _online_feedback("مرآبي: " + str(owned_list))
+        "v100_training_start":
+            if str(payload.get("course", "")) == "driving":
+                var lesson_vehicle: Dictionary = payload.get("vehicle", {})
+                var lesson_position: Dictionary = lesson_vehicle.get("position", {})
+                active_server_vehicle_id = int(lesson_vehicle.get("id", 0))
+                active_vehicle_lease_token = str(payload.get("lease_token", ""))
+                active_driving_course_session_id = int(payload.get("session_id", 0))
+                active_driving_course_step = int(payload.get("step", 0))
+                active_driving_course_checkpoint = payload.get("next_checkpoint", {})
+                _v100_checkpoint_request_pending = false
+                vehicle.visible = true
+                vehicle.set_physics_process(true)
+                vehicle.collision_layer = _vehicle_collision_layer_before_storage
+                vehicle.collision_mask = _vehicle_collision_mask_before_storage
+                vehicle.global_position = Vector3(float(lesson_position.get("x", player.global_position.x + 3.0)), float(lesson_position.get("y", 0.55)), float(lesson_position.get("z", player.global_position.z)))
+                vehicle.rotation.y = float(lesson_position.get("heading", player.rotation.y))
+                vehicle.call("configure_vehicle", payload.get("model", {}), lesson_vehicle)
+                VEHICLE_VISUAL_FACTORY.apply_model(vehicle, str(lesson_vehicle.get("model_id", "compact_sedan")), str(lesson_vehicle.get("color", "#E7E9E9")))
+                vehicle.set("drive_enabled", false)
+                _online_feedback("استلمت سيارة التعليم المؤقتة. اقترب منها واضغط دخول/خروج، ثم اتبع نقاط المسار حتى موقف المدرسة.")
+            return
+        "v100_driving_checkpoint":
+            _v100_checkpoint_request_pending = false
+            if bool(payload.get("completed", false)):
+                _finish_v100_driving_course()
+            else:
+                active_driving_course_step = int(payload.get("step", active_driving_course_step + 1))
+                active_driving_course_checkpoint = payload.get("next_checkpoint", {})
+                _set_status("تم اجتياز نقطة التدريب %d من 6. تابع إلى النقطة التالية." % active_driving_course_step)
+            return
+        "v100_training_cancel":
+            if active_driving_course_session_id > 0:
+                _clear_v100_training_vehicle()
+            _set_status("تم إلغاء التدريب وإرجاع سيارة التعليم.")
+            return
         "vehicle_spawn":
             var saved_vehicle: Dictionary = payload.get("vehicle", {})
             var spawn_position: Dictionary = saved_vehicle.get("position", {})
@@ -4098,6 +4143,40 @@ func _toggle_vehicle() -> void:
             engine_state["engine_on"] = false
             VitalsVehicleSystem.set_vehicle_snapshot(str(active_server_vehicle_id), engine_state)
         _set_status("خرجت من السيارة.")
+
+func _clear_v100_training_vehicle() -> void:
+    if in_vehicle:
+        in_vehicle = false
+        vehicle.remove_from_group("local_player_vehicle")
+        player.collision_layer = _player_collision_layer_before_vehicle
+        player.collision_mask = _player_collision_mask_before_vehicle
+        if is_instance_valid(camera_pivot) and is_instance_valid(player):
+            camera_pivot.reparent(player)
+            camera_pivot.position = Vector3(0, 1.45, 0)
+            camera_spring_arm.position = Vector3(0, 1.25, 0)
+        player.global_position = Vector3(-750.0, 0.2, -770.0)
+        player.visible = true
+        player.set_physics_process(true)
+    if is_instance_valid(vehicle):
+        vehicle.set("drive_enabled", false)
+        vehicle.set_physics_process(false)
+        vehicle.visible = false
+        vehicle.collision_layer = 0
+        vehicle.collision_mask = 0
+    active_server_vehicle_id = 0
+    active_vehicle_lease_token = ""
+    active_driving_course_session_id = 0
+    active_driving_course_step = 0
+    active_driving_course_checkpoint.clear()
+    _v100_checkpoint_request_pending = false
+    vehicle_state_elapsed = 0.0
+
+
+func _finish_v100_driving_course() -> void:
+    _clear_v100_training_vehicle()
+    _set_status("ممتاز! أكملت مسار المدينة وحصلت على رخصة قيادة دائمة. يمكنك الآن استخدام مركباتك.")
+    ApiClient.fetch_v100_civic_dashboard()
+
 
 func _try_enter_landmark() -> bool:
     var landmarks := [
