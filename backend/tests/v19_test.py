@@ -6,7 +6,7 @@ os.environ["DATABASE_URL"] = "sqlite:///" + str(Path(_tmp.name) / "v19.db")
 os.environ["JWT_SECRET"] = "test-only-v19-secret-do-not-use-in-production"
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from app.main import app, SessionLocal, Account, Profile, OwnedVehicle, FactionMembership, VehicleSaleOffer, UsedVehicleListing
+from app.main import app, SessionLocal, Account, Profile, OwnedVehicle, FactionMembership, VehicleSaleOffer, UsedVehicleListing, live_world
 client = TestClient(app)
 
 def register(email: str, display: str):
@@ -16,6 +16,46 @@ def register(email: str, display: str):
 
 def headers(token: str):
     return {"Authorization":"Bearer " + token}
+
+class MemoryWebSocket:
+    async def send_text(self, raw: str):
+        pass
+
+
+def install_tuning_world_session(account_id: int, server_id: str):
+    room = f"{server_id}:v19-premium-tuning"
+    ws = MemoryWebSocket()
+    state = {"x": -2598.0, "y": 0.15, "z": -2645.0, "heading": 0.0}
+    entry = {
+        "ws": ws,
+        "joined": 0.0,
+        "session_epoch": 1,
+        "last_seq": 1,
+        "last_pose_at": 0.0,
+        "last_input_at": 0.0,
+        "last_chat": 0.0,
+        "rtt_ms": None,
+        "state": state,
+        "avatar": {"display_name": "V19TuningOwner"},
+        "visible_players": set(),
+        "interior_id": "",
+        "interior_return_pose": None,
+        "interior_floor": 0,
+    }
+    live_world.rooms.setdefault(room, {})[account_id] = entry
+    live_world.by_account[account_id] = (room, ws)
+    return room, ws
+
+
+def cleanup_tuning_world_session(account_id: int, room: str, ws):
+    entry = live_world.rooms.get(room, {}).get(account_id)
+    if entry:
+        live_world.rooms[room].pop(account_id, None)
+    session = live_world.by_account.get(account_id)
+    if session and session[1] is ws:
+        live_world.by_account.pop(account_id, None)
+    if not live_world.rooms.get(room):
+        live_world.rooms.pop(room, None)
 
 seller_token, seller_id = register("seller-v19@test.invalid", "SellerV19")
 buyer_token, buyer_id = register("buyer-v19@test.invalid", "BuyerV19")
@@ -64,14 +104,24 @@ assert client.post(f'/vehicles/{vehicle_id}/damage',headers=headers(seller_token
 teleport=client.post(f'/vehicles/{vehicle_id}/state',headers=headers(seller_token),json={"lease_token":lease,"x":9000,"y":0,"z":9000,"heading":0,"speed":10,"health":1,"fuel":0})
 assert teleport.status_code==409,teleport.text
 
-# Store, upgrade, custom color/wheels/plate/extras and insurance are persisted and charged server-side.
+# Store, tune and customize only after arriving at a real premium tuning bay.
 stored=client.post(f'/vehicles/{vehicle_id}/store',headers=headers(seller_token),json={"lease_token":lease})
 assert stored.status_code==200 and stored.json()["vehicle"]["locked"] is True
-custom=client.patch(f'/vehicles/{vehicle_id}/customize',headers=headers(seller_token),json={"color":"#12ABEF","wheel_style":"sport","plate":"WISE-19","extras":["roof_rack"]})
-assert custom.status_code==200,custom.text
-assert custom.json()["vehicle"]["color"]=="#12ABEF" and custom.json()["vehicle"]["plate"]=="WISE-19"
-upgrade=client.post(f'/vehicles/{vehicle_id}/upgrade',headers=headers(seller_token),json={"upgrade":"engine"})
-assert upgrade.status_code==200 and upgrade.json()["level"]==1
+with SessionLocal() as db:
+    seller_account = db.get(Account, seller_id)
+    tuning_server_id = str(seller_account.server_id or "main")
+tuning_room, tuning_ws = install_tuning_world_session(seller_id, tuning_server_id)
+try:
+    station_id = "fuel_station_premium_01"
+    custom=client.patch(f'/vehicles/{vehicle_id}/customize',headers=headers(seller_token),json={
+        "color":"#12ABEF","wheel_style":"sport","plate":"WISE-19","extras":["roof_rack"],"station_id":station_id
+    })
+    assert custom.status_code==200,custom.text
+    assert custom.json()["vehicle"]["color"]=="#12ABEF" and custom.json()["vehicle"]["plate"]=="WISE-19"
+    upgrade=client.post(f'/vehicles/{vehicle_id}/upgrade",headers=headers(seller_token),json={"upgrade":"engine","station_id":station_id})
+    assert upgrade.status_code==200 and upgrade.json()["level"]==1
+finally:
+    cleanup_tuning_world_session(seller_id, tuning_room, tuning_ws)
 insurance=client.post(f'/vehicles/{vehicle_id}/insurance',headers=headers(seller_token),json={"action":"renew"})
 assert insurance.status_code==200 and insurance.json()["insurance_until"]>0
 with SessionLocal() as db:
