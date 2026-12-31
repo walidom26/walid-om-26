@@ -1,11 +1,11 @@
-import os,tempfile
+import os,tempfile,time
 from pathlib import Path
 _tmp=tempfile.TemporaryDirectory()
 os.environ['DATABASE_URL']='sqlite:///'+str(Path(_tmp.name)/'tasks.db')
 os.environ['JWT_SECRET']='test-only-task-secret-000000000000000000000'
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from app.main import app,SessionLocal,Account,FactionMembership,FactionMemberUnit,FactionActionLog
+from app.main import app,SessionLocal,Account,FactionMembership,FactionMemberUnit,FactionActionLog,live_world
 client=TestClient(app)
 r=client.post('/auth/register',json={'email':'task@test.invalid','password':'TaskPass!123','display_name':'TaskTester'})
 assert r.status_code==200,r.text
@@ -97,9 +97,16 @@ assert client.post('/v27/factions/tasks/claim',headers=h,json={'task_id':investi
 assert client.post('/v27/factions/tasks/claim',headers=h,json={'task_id':traffic['id']}).status_code==200
 with SessionLocal() as db:
  member=db.scalar(select(Account).where(Account.email=='task@test.invalid'))
- db.add(FactionActionLog(account_id=member.id,faction_id='police',action_key='police.checkpoint',details='نقطة تفتيش مرورية موثقة'))
- db.commit()
-traffic_done=client.post('/v27/factions/tasks/complete',headers=h,json={'task_id':traffic['id'],'report':'تم تنظيم المرور وتوثيق المخالفات.'})
+ leader=db.scalar(select(Account).where(Account.email=='taskleader@test.invalid'))
+ member_id,leader_id=member.id,leader.id
+ now_mono=time.monotonic()
+ live_world.by_account[member_id]=("main",object())
+ live_world.by_account[leader_id]=("main",object())
+ live_world.last_pose[member_id]=(0.0,0.0,0.0,now_mono,0)
+ live_world.last_pose[leader_id]=(5.0,0.0,0.0,now_mono,0)
+traffic_action=client.post('/v23/police/actions',headers=h,json={'action':'traffic_control','target_account_id':leader_id,'details':'إيقاف مروري موثق للاعب قريب ضمن نظام الشرطة.'})
+assert traffic_action.status_code==200,traffic_action.text
+traffic_done=client.post('/v27/factions/tasks/complete',headers=h,json={'task_id':traffic['id'],'report':'تم تنظيم المرور وتوثيق المخالفة المرورية.'})
 assert traffic_done.status_code==200 and traffic_done.json()['status']=='pending_review',traffic_done.text
 rejected=client.post('/v27/factions/tasks/review',headers=rh,json={'task_id':traffic['id'],'decision':'reject','reason':'التقرير لا يحتوي على تفاصيل كافية.'})
 assert rejected.status_code==200 and rejected.json()['status']=='open',rejected.text
