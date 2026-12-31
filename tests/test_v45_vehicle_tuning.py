@@ -33,6 +33,9 @@ class V45VehicleTuningTests(unittest.TestCase):
         self.assertIn("if level>=5", route)
         self.assertIn("profile.bank<cost", route)
         self.assertIn("profile.bank-=cost", route)
+        self.assertIn('Depends(serialized_write_db_dep)', route)
+        self.assertIn('_v293_require_live_station_session(account, data.station_id, "tuning")', route)
+        self.assertIn("active_auction", route)
 
     def test_server_costs_scale_by_level(self):
         route = self.backend.split('@app.post("/vehicles/{vehicle_id}/upgrade")', 1)[1].split('@app.post("/vehicles/{vehicle_id}/insurance")', 1)[0]
@@ -43,6 +46,51 @@ class V45VehicleTuningTests(unittest.TestCase):
         self.assertIn('func upgrade_owned_vehicle(vehicle_id: int, upgrade: String)', self.client)
         self.assertIn('"/vehicles/%d/upgrade" % vehicle_id', self.client)
         self.assertIn('"vehicle_upgrade"', self.client)
+
+    def test_physical_station_services_require_lease_and_live_server_position(self):
+        service = self.backend.split('@app.post("/vehicles/{vehicle_id}/service")', 1)[1].split('@app.post("/vehicles/{vehicle_id}/spawn")', 1)[0]
+        self.assertIn("data.station_id", service)
+        self.assertIn("data.lease_token", service)
+        self.assertIn("authorize_vehicle_lease", service)
+        self.assertIn('vehicle_actor != "owner"', service)
+        self.assertIn("row.last_state_at", service)
+        self.assertIn("vehicle_distance > max_vehicle_distance", service)
+        self.assertIn('reason=f"{data.action};{data.station_id}"', service)
+        self.assertIn("def _v293_require_live_station_session", self.backend)
+        self.assertIn("live_world.by_account.get(account.id)", self.backend)
+        self.assertIn("entry.get(\"interior_id\")", self.backend)
+
+    def test_station_layout_matches_four_full_service_and_five_fuel_only_locations(self):
+        import json
+        venues = json.loads((ROOT / "data/city_venues_catalog.json").read_text(encoding="utf-8"))["venues"]
+        stations = [row for row in venues if row.get("category") == "fuel_station"]
+        self.assertEqual(len(stations), 9)
+        self.assertEqual(sum(row["id"].startswith("fuel_station_premium_") for row in stations), 4)
+        self.assertEqual(sum(row["id"].startswith("fuel_station_standard_") for row in stations), 5)
+        layout = self.backend.split("CITY_VEHICLE_SERVICE_STATIONS =", 1)[1].split("\n\n\ndef _v293_require_live_station_session", 1)[0]
+        for station in stations:
+            self.assertIn(f'"{station["id"]}"', layout)
+        self.assertIn('"repair":', layout)
+        self.assertIn('"tuning":', layout)
+
+    def test_city_markers_route_fuel_repair_and_tuning_to_station_context(self):
+        self.assertIn('"fuel_station_service"', self.main)
+        self.assertIn('"vehicle_repair_station"', self.main)
+        self.assertIn('"vehicle_tuning_station"', self.main)
+        self.assertIn('category == "fuel_station"', self.main)
+        garage = (ROOT / "scripts/systems/personal_garage_dashboard.gd").read_text(encoding="utf-8")
+        self.assertIn('func open_station_service(station_id: String, service_kind: String, display_name: String)', garage)
+        self.assertIn('ApiClient.service_vehicle(_selected_vehicle_id, "repair", _station_id, lease_token)', garage)
+        self.assertIn('ApiClient.service_vehicle(_selected_vehicle_id, "refuel", _station_id, lease_token)', garage)
+        self.assertIn('ApiClient.upgrade_owned_vehicle(_selected_vehicle_id, upgrades[index], _station_id)', garage)
+
+    def test_tuning_client_sends_station_id_with_customization(self):
+        self.assertIn('func customize_owned_vehicle(vehicle_id: int, options: Dictionary, station_id: String)', self.client)
+        self.assertIn('payload["station_id"] = station_id', self.client)
+        customize = self.backend.split('@app.patch("/vehicles/{vehicle_id}/customize")', 1)[1].split('@app.post("/vehicles/{vehicle_id}/upgrade")', 1)[0]
+        self.assertIn('_v293_require_live_station_session(account, data.station_id, "tuning")', customize)
+        self.assertIn('class VehicleCustomizeIn(BaseModel)', self.backend)
+        self.assertIn('station_id: str = Field(min_length=8, max_length=48)', self.backend)
 
     def test_collision_damage_uses_velocity_into_surface(self):
         self.assertIn("var pre_collision_velocity := velocity", self.vehicle)
