@@ -840,7 +840,7 @@ class VehicleCustomizeIn(BaseModel):
     wheel_style: Optional[str] = Field(default=None, pattern=r"^(standard|sport|offroad|luxury|steel)$")
     plate: Optional[str] = Field(default=None, pattern=r"^[A-Z0-9-]{3,10}$")
     extras: Optional[list[str]] = None
-class VehicleUpgradeIn(BaseModel): upgrade: str = Field(pattern=r"^(engine|brakes|suspension|performance)$")
+class VehicleUpgradeIn(BaseModel): upgrade: str = Field(pattern=r"^(engine|brakes|suspension|performance)$"); station_id: str = Field(min_length=8, max_length=48)
 class VehicleInsuranceIn(BaseModel): action: str = Field(pattern=r"^(renew|claim)$")
 class VehicleSaleOfferIn(BaseModel): buyer_account_id: int = Field(gt=0); price: int = Field(gt=0, le=10000000)
 class UsedVehicleListingIn(BaseModel):
@@ -856,7 +856,7 @@ class AppearanceServiceIn(BaseModel):
     service_type: str = Field(pattern="^(hair_style|hair_color|skin_tone)$")
     selection: str = Field(min_length=2, max_length=24)
 class OnboardingProgressIn(BaseModel): step: int = Field(ge=0, le=7); completed: bool = False
-class VehicleServiceIn(BaseModel): action: str = Field(pattern="^(repair|refuel)$")
+class VehicleServiceIn(BaseModel): action: str = Field(pattern="^(repair|refuel)$"); station_id: str = Field(min_length=8, max_length=48); lease_token: str = Field(min_length=32, max_length=64)
 class UseItemIn(BaseModel): item_id: str = Field(min_length=2, max_length=40)
 class NeedsUpdateIn(BaseModel):
     # Client may report exertion only. Positive restoration must come from server-validated inventory use.
@@ -2687,6 +2687,73 @@ CITY_PHARMACY_POSITIONS = {
     "pharmacy_04": (1060.0, -1424.0),
 }
 CITY_PHARMACY_ITEMS = frozenset({"medkit", "bandage", "medicine", "pills"})
+
+# V293: city vehicle service points. Coordinates match the pump and workshop
+# placements in scripts/world_expansion.gd (four premium, five fuel-only).
+CITY_VEHICLE_SERVICE_STATIONS = {
+    "fuel_station_premium_01": {
+        "pumps": [(-2682.0, -2697.0), (-2660.0, -2697.0), (-2682.0, -2683.0), (-2660.0, -2683.0)],
+        "repair": (-2598.0, -2725.0), "tuning": (-2598.0, -2645.0),
+    },
+    "fuel_station_premium_02": {
+        "pumps": [(-1432.0, -197.0), (-1410.0, -197.0), (-1432.0, -183.0), (-1410.0, -183.0)],
+        "repair": (-1348.0, -225.0), "tuning": (-1348.0, -145.0),
+    },
+    "fuel_station_premium_03": {
+        "pumps": [(1068.0, 2303.0), (1090.0, 2303.0), (1068.0, 2317.0), (1090.0, 2317.0)],
+        "repair": (1152.0, 2275.0), "tuning": (1152.0, 2355.0),
+    },
+    "fuel_station_premium_04": {
+        "pumps": [(2318.0, -1447.0), (2340.0, -1447.0), (2318.0, -1433.0), (2340.0, -1433.0)],
+        "repair": (2402.0, -1475.0), "tuning": (2402.0, -1395.0),
+    },
+    "fuel_station_standard_01": {"pumps": [(-2682.0, 2303.0), (-2660.0, 2303.0)]},
+    "fuel_station_standard_02": {"pumps": [(-1432.0, -1447.0), (-1410.0, -1447.0)]},
+    "fuel_station_standard_03": {"pumps": [(-182.0, 1053.0), (-160.0, 1053.0)]},
+    "fuel_station_standard_04": {"pumps": [(1068.0, -2697.0), (1090.0, -2697.0)]},
+    "fuel_station_standard_05": {"pumps": [(2318.0, 1053.0), (2340.0, 1053.0)]},
+}
+
+
+def _v293_require_live_station_session(account, station_id: str, service_kind: str):
+    station = CITY_VEHICLE_SERVICE_STATIONS.get(station_id)
+    if station is None:
+        raise HTTPException(404, "Vehicle service station not found")
+    if service_kind == "fuel":
+        points = station["pumps"]
+        max_player_distance = 22.0
+    else:
+        point = station.get(service_kind)
+        if point is None:
+            raise HTTPException(403, "This station does not provide that vehicle service")
+        points = [point]
+        max_player_distance = 26.0 if service_kind == "repair" else 22.0
+
+    session = live_world.by_account.get(account.id)
+    if not session:
+        raise HTTPException(409, "Connect to the live city before using a vehicle service")
+    room, ws = session
+    server_id = str(getattr(account, "server_id", "main") or "main")
+    if str(room).split(":", 1)[0] != server_id:
+        raise HTTPException(403, "World session does not match the selected character server")
+    entry = live_world.rooms.get(room, {}).get(account.id)
+    if not entry or entry.get("ws") is not ws:
+        raise HTTPException(409, "The live world session has expired")
+    if entry.get("interior_id"):
+        raise HTTPException(409, "Vehicle services are available only at outdoor service points")
+    state = entry.get("state")
+    if not isinstance(state, dict):
+        raise HTTPException(409, "A trusted live player position is required")
+    try:
+        player_x, player_y, player_z = float(state["x"]), float(state["y"]), float(state["z"])
+    except (KeyError, TypeError, ValueError, OverflowError):
+        raise HTTPException(409, "The live player position is invalid")
+    if not all(math.isfinite(value) for value in (player_x, player_y, player_z)) or abs(player_y) > 5.0:
+        raise HTTPException(409, "The live player position is invalid")
+    distance = min(math.hypot(player_x - x, player_z - z) for x, z in points)
+    if distance > max_player_distance:
+        raise HTTPException(403, "Move closer to the selected service point")
+    return points
 WARDROBE_CATALOG = {
     "street_jacket": ("سترة حضرية", "top", 0, "starter"),
     "shirt": ("قميص كلاسيكي", "top", 0, "starter"),
@@ -4626,9 +4693,29 @@ def vehicle_garage(vehicle_id:int,stored:bool,account:Account=Depends(current_ac
 
 @app.post("/vehicles/{vehicle_id}/service")
 def service_vehicle(vehicle_id:int,data:VehicleServiceIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
-    # Serialize service requests and lock both owned vehicle and wallet before calculating charges.
+    # Station service requires both a current owner driving lease and a trusted
+    # live player position at the physical pump or service-bay coordinates.
+    points = _v293_require_live_station_session(
+        account, data.station_id, "fuel" if data.action == "refuel" else "repair"
+    )
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
+    now = int(time.time())
+    vehicle_actor = authorize_vehicle_lease(
+        db, row, account.id, data.lease_token, now, str(account.server_id)
+    )
+    if vehicle_actor != "owner":
+        raise HTTPException(409,"A current owner driving lease is required for station service")
+    if now - int(row.last_state_at or 0) > 90:
+        raise HTTPException(409,"Vehicle telemetry is stale; drive it closer to the service point")
+    if not all(math.isfinite(float(value)) for value in (row.world_x, row.world_y, row.world_z)):
+        raise HTTPException(409,"Stored vehicle position is invalid")
+    vehicle_distance = min(
+        math.hypot(float(row.world_x) - x, float(row.world_z) - z) for x, z in points
+    )
+    max_vehicle_distance = 12.0 if data.action == "refuel" else 22.0
+    if vehicle_distance > max_vehicle_distance:
+        raise HTTPException(403,"Bring the vehicle to the correct pump or service bay")
     active_auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(row.id),AuctionListing.status=="open"))
     if active_auction: raise HTTPException(409,"Cancel or settle the active vehicle auction before service")
     if row.stored: raise HTTPException(400,"Take the vehicle out of the garage first")
@@ -4656,7 +4743,7 @@ def service_vehicle(vehicle_id:int,data:VehicleServiceIn,account:Account=Depends
             return {"success":True,"cost":0,"fuel":row.fuel,"cash":profile.cash}
         if profile.cash<cost: raise HTTPException(400,"Insufficient cash for refuel")
         profile.cash-=cost; row.fuel=100.0
-    db.add(WalletTransaction(account_id=account.id,amount=-cost,kind="vehicle_service",reason=data.action))
+    db.add(WalletTransaction(account_id=account.id,amount=-cost,kind="vehicle_service",reason=f"{data.action};{data.station_id}"))
     db.commit()
     return {"success":True,"cost":cost,"cash":profile.cash,"health":row.health,"fuel":row.fuel}
 
@@ -4810,10 +4897,13 @@ def customize_owned_vehicle(vehicle_id:int,data:VehicleCustomizeIn,account:Accou
     db.commit(); return {"success":True,"cost":cost,"bank":profile.bank,"vehicle":vehicle_payload(row)}
 
 @app.post("/vehicles/{vehicle_id}/upgrade")
-def upgrade_owned_vehicle(vehicle_id:int,data:VehicleUpgradeIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+def upgrade_owned_vehicle(vehicle_id:int,data:VehicleUpgradeIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
+    _v293_require_live_station_session(account, data.station_id, "tuning")
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
     if not row.stored: raise HTTPException(409,"Store the vehicle before upgrading")
+    active_auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(row.id),AuctionListing.status=="open"))
+    if active_auction: raise HTTPException(409,"Cancel or settle the active vehicle auction before upgrading")
     fields={"engine":"engine_level","brakes":"brakes_level","suspension":"suspension_level","performance":"performance_level"}
     field=fields[data.upgrade]; level=int(getattr(row,field))
     if level>=5: raise HTTPException(409,"Upgrade already at maximum level")
