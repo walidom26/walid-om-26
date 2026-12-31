@@ -572,10 +572,14 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
                 server=str(account.server_id), occurrence=event["occurrence_key"], gang=gang_id)
         return event, now, identity, participant, dict(team), roster, intelligence
 
-    def diamond_live_position(account, interaction_key: str, marker_override=None):
+    def diamond_live_position(db, account, interaction_key: str, marker_override=None):
         marker = marker_override or DIAMOND_INTERACTIONS.get(interaction_key)
         if not marker:
             raise HTTPException(422, "تفاعل منشأة غير معروف")
+        medical = _one(db, "SELECT health,is_down FROM medical_states WHERE account_id=:account",
+                       account=int(account.id))
+        if medical and (bool(medical["is_down"]) or int(medical["health"]) <= 0):
+            raise HTTPException(403, "لا يمكنك تنفيذ تفاعل المنشأة أثناء حالة السقوط الطبي")
         session = live_world.by_account.get(int(account.id))
         pose = live_world.last_pose.get(int(account.id))
         if not session or not pose or len(pose) < 4:
@@ -677,6 +681,33 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
                           "bag_z": float(pose[2]), "bag_last_seen_at": now})
             return state
         last_seen = int(state["bag_last_seen_at"] or state["updated_at"])
+        if same_server and fresh:
+            elapsed = max(1, int(now) - last_seen)
+            verified_distance = math.sqrt(
+                (float(pose[0]) - float(state["bag_x"])) ** 2
+                + (float(pose[1]) - float(state["bag_y"])) ** 2
+                + (float(pose[2]) - float(state["bag_z"])) ** 2
+            )
+            if verified_distance / float(elapsed) > 5.4:
+                # Carrier movement is server-checked; impossible speed drops
+                # the one shipment at its last verified position.
+                db.execute(text("""UPDATE v96_diamond_facility_state
+                    SET bag_status='dropped',carrier_account_id=NULL,carrier_gang_id=NULL,
+                        updated_at=:now WHERE id=:id AND bag_status='carried'"""),
+                    {"now": now, "id": int(state["id"])})
+                db.execute(text("""INSERT INTO v96_diamond_audit
+                    (server_id,occurrence_key,gang_id,account_id,action_key,result_key,details,x,y,z,created_at)
+                    VALUES(:server,:occurrence,:gang,:account,'carrier_speed_check','bag_dropped',
+                           'carrier exceeded server-side cargo movement limit',
+                           :x,:y,:z,:now)"""),
+                    {"server": str(account_server_id), "occurrence": state["occurrence_key"],
+                     "gang": int(state["carrier_gang_id"] or 0), "account": carrier_id,
+                     "x": float(state["bag_x"]), "y": float(state["bag_y"]),
+                     "z": float(state["bag_z"]), "now": now})
+                state = dict(state)
+                state.update({"bag_status": "dropped", "carrier_account_id": None,
+                              "carrier_gang_id": None})
+                return state
         if int(now) - last_seen >= DIAMOND_CARRIER_GRACE_SECONDS:
             db.execute(text("""UPDATE v96_diamond_facility_state
                 SET bag_status='dropped',carrier_account_id=NULL,carrier_gang_id=NULL,updated_at=:now
@@ -774,9 +805,9 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
                 raise HTTPException(409, "لا توجد حقيبة ساقطة قابلة للالتقاط حالياً")
             marker = {"x": float(state["bag_x"]), "y": float(state["bag_y"]),
                       "z": float(state["bag_z"]), "radius": 5.5}
-            pose, _ = diamond_live_position(account, interaction_key, marker_override=marker)
+            pose, _ = diamond_live_position(db, account, interaction_key, marker_override=marker)
         else:
-            pose, _ = diamond_live_position(account, interaction_key)
+            pose, _ = diamond_live_position(db, account, interaction_key)
         if team["phase"] in {"failed", "completed"}:
             raise HTTPException(409, "محاولة هذه العصابة منتهية ولا يمكن إعادة تشغيلها في النافذة نفسها")
         if interaction_key == "front_gate":
@@ -813,7 +844,7 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
             elif interaction_key == "admin_console":
                 if int(team["cameras_disabled_until"]) < now_epoch:
                     db.execute(text("""UPDATE v96_diamond_facility_state
-                        SET alarm_level=MIN(3,alarm_level+1),updated_at=:now WHERE id=:id"""),
+                        SET alarm_level=CASE WHEN alarm_level < 3 THEN alarm_level+1 ELSE 3 END,updated_at=:now WHERE id=:id"""),
                         {"now": now_epoch, "id": int(state["id"])})
                     diamond_audit(db, account, event, identity["gang_id"], interaction_key,
                                   "exposed", "terminal reached while cameras were active", pose, now_epoch)
@@ -856,7 +887,7 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
                          "now": now_epoch, "server": str(account.server_id),
                          "occurrence": event["occurrence_key"], "gang": int(identity["gang_id"])})
                     db.execute(text("""UPDATE v96_diamond_facility_state
-                        SET alarm_level=MIN(3,alarm_level+1),updated_at=:now WHERE id=:id"""),
+                        SET alarm_level=CASE WHEN alarm_level < 3 THEN alarm_level+1 ELSE 3 END,updated_at=:now WHERE id=:id"""),
                         {"now": now_epoch, "id": int(state["id"])})
                     if failed:
                         db.execute(text("""UPDATE v96_gang_event_attempts
@@ -916,7 +947,7 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
                     raise HTTPException(403, "حامل الحقيبة المسجل وحده يستطيع تسليم الشحنة")
                 if interaction_key != str(state["exit_key"]):
                     db.execute(text("""UPDATE v96_diamond_facility_state
-                        SET alarm_level=MIN(3,alarm_level+1),updated_at=:now WHERE id=:id"""),
+                        SET alarm_level=CASE WHEN alarm_level < 3 THEN alarm_level+1 ELSE 3 END,updated_at=:now WHERE id=:id"""),
                         {"now": now_epoch, "id": int(state["id"])})
                     diamond_audit(db, account, event, identity["gang_id"], interaction_key,
                                   "exit_rejected", "wrong exit selected for this event", pose, now_epoch)
