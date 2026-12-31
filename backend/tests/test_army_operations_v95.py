@@ -7,7 +7,7 @@ os.environ["JWT_SECRET"] = "test-secret-army-operations-v95"
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select, update, func
-from app.main import app, SessionLocal, Base, Account, Profile, FactionMembership, FactionMemberUnit, V23FactionTraining, V23ArmyOperation, V23ArmyEquipmentLease, V23FactionStock, FactionVehicleLease
+from app.main import app, SessionLocal, Base, Account, Profile, FactionMembership, FactionMemberUnit, V23FactionTraining, V23ArmyOperation, V23ArmyEquipmentLease, V23FactionStock, FactionVehicleLease, _v100_civic
 
 client = TestClient(app)
 
