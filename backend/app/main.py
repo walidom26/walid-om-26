@@ -943,15 +943,19 @@ class VehicleStateIn(BaseModel):
     x: float = Field(ge=-10000, le=10000); y: float = Field(ge=-1000, le=10000); z: float = Field(ge=-10000, le=10000)
     heading: float = Field(default=0, ge=-3600, le=3600)
     speed: float = Field(default=0, ge=0, le=100)
-class LeaseTokenIn(BaseModel): lease_token: str = Field(min_length=32, max_length=64)
+class LeaseTokenIn(BaseModel):
+    lease_token: str = Field(min_length=32, max_length=64)
+    request_id: Optional[str] = Field(default=None, min_length=32, max_length=64)
 class VehicleSpawnIn(BaseModel):
     x: Optional[float] = Field(default=None, ge=-10000, le=10000)
     y: Optional[float] = Field(default=None, ge=-1000, le=10000)
     z: Optional[float] = Field(default=None, ge=-10000, le=10000)
+    request_id: Optional[str] = Field(default=None, min_length=32, max_length=64)
 class VehicleDamageIn(BaseModel):
     lease_token: str = Field(min_length=32, max_length=64)
     damage: int = Field(gt=0, le=100)
     impact_speed: float = Field(ge=0, le=100)
+    request_id: Optional[str] = Field(default=None, min_length=32, max_length=64)
 class VehicleLockIn(BaseModel):
     locked: bool
     lease_token: Optional[str] = Field(default=None, min_length=32, max_length=64)
@@ -960,8 +964,13 @@ class VehicleCustomizeIn(BaseModel):
     wheel_style: Optional[str] = Field(default=None, pattern=r"^(standard|sport|offroad|luxury|steel)$")
     plate: Optional[str] = Field(default=None, pattern=r"^[A-Z0-9-]{3,10}$")
     extras: Optional[list[str]] = None
-class VehicleUpgradeIn(BaseModel): upgrade: str = Field(pattern=r"^(engine|brakes|suspension|performance)$")
-class VehicleInsuranceIn(BaseModel): action: str = Field(pattern=r"^(renew|claim)$")
+    request_id: Optional[str] = Field(default=None, min_length=32, max_length=64)
+class VehicleUpgradeIn(BaseModel):
+    upgrade: str = Field(pattern=r"^(engine|brakes|suspension|performance)$")
+    request_id: Optional[str] = Field(default=None, min_length=32, max_length=64)
+class VehicleInsuranceIn(BaseModel):
+    action: str = Field(pattern=r"^(renew|claim)$")
+    request_id: Optional[str] = Field(default=None, min_length=32, max_length=64)
 class VehicleSaleOfferIn(BaseModel): buyer_account_id: int = Field(gt=0); price: int = Field(gt=0, le=10000000)
 class UsedVehicleListingIn(BaseModel):
     vehicle_id: int = Field(gt=0)
@@ -976,7 +985,9 @@ class AppearanceServiceIn(BaseModel):
     service_type: str = Field(pattern="^(hair_style|hair_color|skin_tone)$")
     selection: str = Field(min_length=2, max_length=24)
 class OnboardingProgressIn(BaseModel): step: int = Field(ge=0, le=7); completed: bool = False
-class VehicleServiceIn(BaseModel): action: str = Field(pattern="^(repair|refuel)$")
+class VehicleServiceIn(BaseModel):
+    action: str = Field(pattern="^(repair|refuel)$")
+    request_id: Optional[str] = Field(default=None, min_length=32, max_length=64)
 class UseItemIn(BaseModel): item_id: str = Field(min_length=2, max_length=40)
 class NeedsUpdateIn(BaseModel):
     # Client may report exertion only. Positive restoration must come from server-validated inventory use.
@@ -2722,6 +2733,52 @@ FACTION_FLEET = {
     "mechanic":["mechanic_tow"],
     "taxi":["taxi_minivan"],
 }
+def begin_vehicle_action_request(db, vehicle_id: int, actor_id: int, request_id: Optional[str],
+                                   action: str, payload: dict):
+    key = (request_id or "").strip().lower()
+    if not key:
+        return None
+    if len(key) not in (32, 64) or any(ch not in "0123456789abcdef" for ch in key):
+        raise HTTPException(422, "Invalid vehicle request_id")
+    canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    inserted = db.execute(text("""INSERT INTO vehicle_action_requests
+        (vehicle_id,actor_id,request_id,action,payload_hash,created_at)
+        VALUES(:vehicle,:actor,:request,:action,:digest,:now)
+        ON CONFLICT(vehicle_id,actor_id,request_id) DO NOTHING RETURNING request_id"""),
+        {"vehicle":vehicle_id,"actor":actor_id,"request":key,"action":action,
+         "digest":digest,"now":int(time.time())}).first()
+    if inserted:
+        return key
+    previous = db.execute(text("""SELECT action,payload_hash,response_json
+        FROM vehicle_action_requests WHERE vehicle_id=:vehicle AND actor_id=:actor
+          AND request_id=:request"""),
+        {"vehicle":vehicle_id,"actor":actor_id,"request":key}).mappings().first()
+    if not previous or previous["action"] != action or previous["payload_hash"] != digest:
+        raise HTTPException(409, "Vehicle request_id was already used for different data")
+    if not previous["response_json"]:
+        raise HTTPException(409, "Vehicle request is still processing; refresh and retry")
+    response = json.loads(previous["response_json"])
+    response["duplicate"] = True
+    return response
+
+
+def finish_vehicle_action_request(db, vehicle_id: int, actor_id: int, request_id: Optional[str], response: dict):
+    if request_id:
+        db.execute(text("""UPDATE vehicle_action_requests SET response_json=:response
+            WHERE vehicle_id=:vehicle AND actor_id=:actor AND request_id=:request"""),
+            {"response":json.dumps(response,ensure_ascii=False,separators=(",",":")),
+             "vehicle":vehicle_id,"actor":actor_id,"request":request_id})
+
+
+with engine.begin() as _vehicle_request_conn:
+    _vehicle_request_conn.execute(text("""CREATE TABLE IF NOT EXISTS vehicle_action_requests (
+        vehicle_id INTEGER NOT NULL, actor_id INTEGER NOT NULL, request_id VARCHAR(64) NOT NULL,
+        action VARCHAR(24) NOT NULL, payload_hash VARCHAR(64) NOT NULL,
+        response_json TEXT, created_at INTEGER NOT NULL,
+        PRIMARY KEY(vehicle_id,actor_id,request_id))"""))
+
+
 def vehicle_payload(v: OwnedVehicle) -> dict:
     return {"id":v.id,"owner_account_id":v.owner_account_id,"model_id":v.model_id,"display_name":v.display_name,"plate":v.plate,"color":v.color,"health":v.health,"fuel":round(v.fuel,2),"odometer":round(v.odometer,2),"stored":v.stored,"locked":v.locked,"wheel_style":v.wheel_style,"engine_level":v.engine_level,"brakes_level":v.brakes_level,"suspension_level":v.suspension_level,"performance_level":v.performance_level,"extras":json.loads(v.extras_json or "[]"),"insurance_until":v.insurance_until,"position":{"x":v.world_x,"y":v.world_y,"z":v.world_z,"heading":v.world_heading}}
 PROPERTY_CATALOG = {
