@@ -131,7 +131,7 @@ def test_city_sprint_requires_registration_window_and_sufficient_cash(monkeypatc
     headers = register("league-poor@test.invalid", "PoorRunner")
     denied = client.post("/v50/challenges/city_sprint/join", headers=headers)
     assert denied.status_code == 409
-    assert "10,000" in denied.text
+    assert "30,000" in denied.text
     with SessionLocal() as db:
         account = db.scalar(select(Account).where(Account.email == "league-poor@test.invalid"))
         profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
