@@ -6,7 +6,7 @@ os.environ["DATABASE_URL"] = "sqlite:///" + str(Path(_tmp.name) / "test.db")
 os.environ["JWT_SECRET"] = "test-only-secret-not-for-production-000000000000"
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from app.main import app, SessionLocal, Account, Profile, PlayerState
+from app.main import app, SessionLocal, Account, Profile, PlayerState, _v100_civic
 
 client = TestClient(app)
 assert client.get('/health').status_code == 200
@@ -301,6 +301,11 @@ with SessionLocal() as db:
 vehicle_headers = {"Authorization":"Bearer "+player_token}
 assert client.patch(f'/vehicles/{fresh_vehicle_id}/garage?stored=false', headers=vehicle_headers).status_code == 409
 assert client.patch(f'/vehicles/{fresh_vehicle_id}/garage?stored=true', headers=vehicle_headers).status_code == 409
+assert client.post(f'/vehicles/{fresh_vehicle_id}/spawn', headers=vehicle_headers).status_code == 403
+with SessionLocal() as db:
+    db.add(_v100_civic["CivicLicense"](account_id=player_id, license_type="driving",
+        issued_at=int(time.time()), training_session_id=0))
+    db.commit()
 vehicle_spawn = client.post(f'/vehicles/{fresh_vehicle_id}/spawn', headers=vehicle_headers)
 assert vehicle_spawn.status_code == 200, vehicle_spawn.text
 vehicle_lease = vehicle_spawn.json()["lease_token"]
