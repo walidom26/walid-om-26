@@ -60,7 +60,7 @@ def test_v96_diamond_heist_is_playable_and_server_authoritative():
     assert '@app.post("/v96/diamond/interact")' in module
     assert "def diamond_live_position(" in module
     assert 'action_text.begins_with("diamond_")' in main_game
-    assert "ApiClient.interact_v96_diamond(interaction_key)" in main_game
+    assert 'ApiClient.interact_v96_diamond(interaction_key, "", diamond_event_date)' in main_game
     assert "INTERACTION_ZONE_CATALOG.make_custom_zone" in world_builder
     registration = module[module.index("def v96_register_event"):module.index("def v96_advance_event_objective")]
     assert '"event_date": chosen_date' in registration
