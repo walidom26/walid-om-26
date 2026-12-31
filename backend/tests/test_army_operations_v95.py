@@ -14,7 +14,12 @@ client = TestClient(app)
 def register(email, name):
     response = client.post("/auth/register", json={"email": email, "password": "StrongPass123!", "display_name": name})
     assert response.status_code == 200, response.text
-    return response.json()["access_token"], response.json()["account_id"]
+    account_id = int(response.json()["account_id"])
+    with SessionLocal() as db:
+        db.add(_v100_civic["CivicLicense"](account_id=account_id, license_type="driving",
+            issued_at=1_800_000_000, training_session_id=0))
+        db.commit()
+    return response.json()["access_token"], account_id
 
 def headers(token):
     return {"Authorization": "Bearer " + token}
