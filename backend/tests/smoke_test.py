@@ -325,12 +325,27 @@ with client.websocket_connect('/ws/world/main?token='+player_token) as vehicle_w
     assert vehicle_spawn.status_code == 200, vehicle_spawn.text
     vehicle_lease = vehicle_spawn.json()["lease_token"]
     service_payload = {"station_id":"fuel_station_premium_01","lease_token":vehicle_lease}
-    repair_payload = {"action":"repair",**service_payload}
     refuel_payload = {"action":"refuel",**service_payload}
-    repair_response = client.post(f'/vehicles/{fresh_vehicle_id}/service', headers=vehicle_headers, json=repair_payload)
-    assert repair_response.status_code == 200, repair_response.text
     refuel_response = client.post(f'/vehicles/{fresh_vehicle_id}/service', headers=vehicle_headers, json=refuel_payload)
     assert refuel_response.status_code == 200, refuel_response.text
+
+    # Drive the vehicle from the pump row to the physically separate repair workshop.
+    repair_x, repair_y, repair_z = -2598.0, 0.55, -2645.0
+    vehicle_entry["state"].update({"x":repair_x,"y":0.15,"z":repair_z})
+    with SessionLocal() as db:
+        service_vehicle = db.get(OwnedVehicle, fresh_vehicle_id)
+        service_vehicle.last_state_at = int(time.time()) - 10
+        db.commit()
+    telemetry = client.post(
+        f'/vehicles/{fresh_vehicle_id}/state',
+        headers=vehicle_headers,
+        json={"lease_token":vehicle_lease,"x":repair_x,"y":repair_y,"z":repair_z,"heading":0.0,"speed":10.0},
+    )
+    assert telemetry.status_code == 200, telemetry.text
+    repair_payload = {"action":"repair","station_id":"fuel_station_premium_01","lease_token":vehicle_lease}
+    repair_response = client.post(f'/vehicles/{fresh_vehicle_id}/service', headers=vehicle_headers, json=repair_payload)
+    assert repair_response.status_code == 200, repair_response.text
+    assert repair_response.json()["health"] == 1000
     assert client.post(f'/vehicles/{fresh_vehicle_id}/store', headers=vehicle_headers, json={"lease_token":vehicle_lease}).status_code == 200
 assert client.post('/inventory/use', headers={"Authorization":"Bearer "+player_token}, json={"item_id":"water"}).status_code == 200
 print('PASS: V12.2 appearance save, garage retrieval, vehicle repair/refuel and inventory consumption')
