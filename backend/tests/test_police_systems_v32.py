@@ -25,14 +25,19 @@ def headers(token: str):
 
 police_token, police_id = register("police-v32@test.invalid", "PoliceV32")
 citizen_token, citizen_id = register("citizen-v32@test.invalid", "CitizenV32")
+leader_token, leader_id = register("police-leader-v32@test.invalid", "PoliceLeaderV32")
 police_headers = headers(police_token)
 citizen_headers = headers(citizen_token)
+leader_headers = headers(leader_token)
 
 with SessionLocal() as db:
     police_profile = db.scalar(select(Profile).where(Profile.account_id == police_id))
     police_profile.faction = "police"
+    leader_profile = db.scalar(select(Profile).where(Profile.account_id == leader_id))
+    leader_profile.faction = "police"
     db.add(FactionMembership(account_id=police_id, faction_id="police", rank=6, on_duty=True))
     db.add(FactionMemberUnit(account_id=police_id, unit_id="patrol"))
+    db.add(FactionMembership(account_id=leader_id, faction_id="police", rank=12, on_duty=True))
     db.commit()
 
 # A pre-authorized server-seeded patrol mission awards points once, only on server-recorded completion.
@@ -44,7 +49,12 @@ assert client.post("/v27/factions/tasks/claim", headers=police_headers, json={"t
 patrol_action = client.post("/v23/police/actions", headers=police_headers, json={"action": "report", "details": "بلاغ دورية ميدانية مسجل بعد استلام المهمة."})
 assert patrol_action.status_code == 200, patrol_action.text
 completed = client.post("/v27/factions/tasks/complete", headers=police_headers, json={"task_id": patrol["id"], "report": "تمت الدورية وتوثيق الملاحظات."})
-assert completed.status_code == 200 and completed.json()["police_points_awarded"] == 20, completed.text
+assert completed.status_code == 200 and completed.json()["status"] == "pending_review", completed.text
+assert completed.json()["review_required"] is True and completed.json()["service_points_awarded"] == 0, completed.text
+review = client.post("/v27/factions/tasks/review", headers=leader_headers, json={
+    "task_id": patrol["id"], "decision": "approve", "reason": "تمت مراجعة سجل الدورية والأدلة المرتبطة بها."
+})
+assert review.status_code == 200 and review.json()["points_awarded"] == 20, review.text
 assert client.post("/v27/factions/tasks/complete", headers=police_headers, json={"task_id": patrol["id"], "report": "محاولة التكرار."}).status_code == 403
 points = client.get("/v23/police/points", headers=police_headers)
 assert points.status_code == 200 and points.json()["points"] == 20, points.text
