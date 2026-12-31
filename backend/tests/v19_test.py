@@ -25,7 +25,7 @@ class MemoryWebSocket:
 def install_tuning_world_session(account_id: int, server_id: str):
     room = f"{server_id}:v19-premium-tuning"
     ws = MemoryWebSocket()
-    state = {"x": -2598.0, "y": 0.15, "z": -2645.0, "heading": 0.0}
+    state = {"x": -2598.0, "y": 0.15, "z": -2725.0, "heading": 0.0}
     entry = {
         "ws": ws,
         "joined": 0.0,
