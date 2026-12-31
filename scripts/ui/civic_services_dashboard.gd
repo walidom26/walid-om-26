@@ -133,18 +133,85 @@ func _add_button(value: String, callback: Callable, disabled: bool = false) -> B
     return button
 
 func _build_identity() -> void:
-    _add_text("بطاقة المواطن الرسمية في WISE CITY RP", GOLD, true)
-    _add_text("تُصدر مرة واحدة فقط ابتداءً من المستوى 5، وتبقى مرتبطة بشخصيتك بشكل دائم. لا توجد رسوم ولا تجديد.")
+    _add_text("خدمات السجل المدني • بلدية وايز سيتي", GOLD, true)
+    _add_text("تُصدر بطاقة التعريف مرة واحدة فقط ابتداءً من المستوى 5، وتبقى دائمة ومرتبطة بشخصيتك.")
     var profile: Dictionary = GameCore.profile if GameCore.profile is Dictionary else {}
     var display_name := str(profile.get("display_name", profile.get("name", "")))
-    _add_text("اسم الشخصية المسجل: " + (display_name if not display_name.is_empty() else "يتم جلبه من الخادم"), Color("#F2E9D5"))
+
+    # A document-style request sheet, distinct from the dark service shell.
+    var paper := PanelContainer.new()
+    var paper_style := StyleBoxFlat.new()
+    paper_style.bg_color = Color("#EFE5D1")
+    paper_style.border_color = Color("#B99A5A")
+    paper_style.set_border_width_all(2)
+    paper_style.set_corner_radius_all(7)
+    paper_style.content_margin_left = 18
+    paper_style.content_margin_right = 18
+    paper_style.content_margin_top = 18
+    paper_style.content_margin_bottom = 18
+    paper.add_theme_stylebox_override("panel", paper_style)
+    _content.add_child(paper)
+
+    var document := VBoxContainer.new()
+    document.layout_direction = Control.LAYOUT_DIRECTION_RTL
+    document.add_theme_constant_override("separation", 12)
+    paper.add_child(document)
+
+    var city_heading := Label.new()
+    city_heading.text = "بلدية وايز سيتي RP"
+    city_heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    city_heading.add_theme_color_override("font_color", Color("#70552A"))
+    city_heading.add_theme_font_size_override("font_size", 17)
+    document.add_child(city_heading)
+
+    var document_title := Label.new()
+    document_title.text = "طلب بطاقة التعريف"
+    document_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    document_title.add_theme_color_override("font_color", Color("#172333"))
+    document_title.add_theme_font_size_override("font_size", 25)
+    document.add_child(document_title)
+
+    var separator := HSeparator.new()
+    separator.add_theme_color_override("separator", Color("#B99A5A"))
+    document.add_child(separator)
+
+    var identity_name := Label.new()
+    identity_name.text = "اسم الشخصية المسجل: " + (display_name if not display_name.is_empty() else "يتم جلبه من الخادم")
+    identity_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    identity_name.add_theme_color_override("font_color", Color("#26384A"))
+    document.add_child(identity_name)
+
+    var signature_caption := Label.new()
+    signature_caption.text = "توقيع صاحب الطلب — اكتب اسم شخصيتك كما هو مسجل:"
+    signature_caption.add_theme_color_override("font_color", Color("#26384A"))
+    document.add_child(signature_caption)
+
     _signature_field = LineEdit.new()
-    _signature_field.placeholder_text = "اكتب اسم شخصيتك كتوقيع مطابق"
+    _signature_field.placeholder_text = "التوقيع الكامل"
     _signature_field.text = display_name
     _signature_field.alignment = HORIZONTAL_ALIGNMENT_RIGHT
     _signature_field.custom_minimum_size.y = 46
-    _content.add_child(_signature_field)
-    _add_button("توقيع وإصدار بطاقة التعريف", func():
+    _signature_field.add_theme_color_override("font_color", Color("#172333"))
+    _signature_field.add_theme_color_override("font_placeholder_color", Color("#7B8792"))
+    var input_style := StyleBoxFlat.new()
+    input_style.bg_color = Color("#FFF9EE")
+    input_style.border_color = Color("#B99A5A")
+    input_style.set_border_width_all(1)
+    input_style.set_corner_radius_all(5)
+    input_style.content_margin_left = 9
+    input_style.content_margin_right = 9
+    _signature_field.add_theme_stylebox_override("normal", input_style)
+    _signature_field.add_theme_stylebox_override("focus", input_style)
+    document.add_child(_signature_field)
+
+    var document_footer := Label.new()
+    document_footer.text = "إقرار: أؤكد أن الاسم والتوقيع يعودان إلى شخصيتي داخل المدينة. تصدر البطاقة مرة واحدة ولا تحتاج إلى تجديد."
+    document_footer.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    document_footer.add_theme_color_override("font_color", Color("#526071"))
+    document_footer.add_theme_font_size_override("font_size", 13)
+    document.add_child(document_footer)
+
+    _add_button("توقيع الطلب وإصدار بطاقة التعريف", func():
         var error := ApiClient.issue_v100_identity(_signature_field.text)
         _set_status("تم إرسال طلب الإصدار إلى البلدية." if error == OK else "تعذر إرسال الطلب: " + error_string(error))
     )
@@ -172,7 +239,7 @@ func _build_driving() -> void:
 
 func _build_weapon() -> void:
     _add_text("تأهيل حمل السلاح • ميدان الأهداف", GOLD, true)
-    _add_text("اختبار تفاعلي من 10 أهداف. يحسب الخادم النتيجة، وتحتاج إلى 8 إصابات على الأقل. توجد مهلة بين المحاولات حتى لا يتحول التدريب إلى نقر سريع.")
+    _add_text("اختبار تفاعلي من 10 أهداف. يظهر الهدف في أحد ثلاثة مواضع: اليسار أو الوسط أو اليمين. اختر موضعه الصحيح، ويحسب الخادم النتيجة. تحتاج إلى 8 إصابات على الأقل.")
     _add_text("بعد النجاح تحصل على رخصة حمل السلاح الدائمة. هذا تصريح حمل، وليس تصريحاً لاستخدام السلاح خارج قواعد اللعب أو قوانين الفصائل.", Color("#D9E1EA"))
     _add_button("ابدأ تدريب الأهداف", func():
         var error := ApiClient.start_v100_training("weapon")
