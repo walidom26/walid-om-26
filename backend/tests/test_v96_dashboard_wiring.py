@@ -65,6 +65,8 @@ def test_v96_diamond_roster_is_not_misrepresented_as_a_completed_heist():
     assert "crew_count" in module and "تتطلب المهمة تسجيل عضوين" in module
     assert "while profile.xp >= profile.level * 1000" in module
     assert '"min_participants": 3' in module
+    assert '"max_participants": 40' in module
+    assert "team_size" in module and "participant_count" in module
     assert "تبدأ القافلة بمشاركة ثلاثة لاعبين على الأقل" in module
     assert '"x": 14.0, "y": 0.0, "z": -14.0' in module
     assert "SCROLL_MODE_DISABLED" in dashboard
