@@ -618,6 +618,7 @@ def register_v100_civic(app, context: dict):
     return {
         "CivicIdentityCard": CivicIdentityCard, "CivicLicense": CivicLicense,
         "TrainingSession": TrainingSession, "TrainingVehicle": TrainingVehicle,
+        "ActivityEvent": ActivityEvent, "MissionClaim": MissionClaim, "LevelReward": LevelReward,
         "has_identity": has_identity, "has_license": has_license,
         "require_license": require_license, "eligibility": eligibility,
         "is_training_vehicle": is_training_vehicle, "record_activity": record_activity,
