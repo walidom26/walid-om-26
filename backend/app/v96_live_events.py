@@ -238,12 +238,12 @@ ADDITIONAL_WEEKLY_EVENTS = {
         },
         {
             "event_key": "city_treasure_trail",
-            "title_ar": "دليل المدينة والكنز الحضري",
+            "title_ar": "جولة معالم واكتشاف المدينة",
             "category": "public",
             "start": "21:00",
             "duration_minutes": 30,
             "venue": "city_theatre",
-            "description_ar": "تحدٍ مدني جماعي يمر عبر معالم المدينة القديمة وشارع المطاعم؛ لا قتال ولا أفضلية قتالية.",
+            "description_ar": "جولة استكشاف مدنية تمر عبر المسرح الوطني والمدينة القديمة وشارع المطاعم؛ لا قتال ولا أفضلية قتالية.",
             "min_level": 1,
             "attendance_reward": False,
             "mission_reward": True,
@@ -316,9 +316,9 @@ MISSION_ROUTES = {
         {"key": "hide_cargo", "title_ar": "إخفاء الحمولة في نقطة التسليم", "x": -4050.0, "y": 0.0, "z": 600.0, "radius": 45.0, "minimum_travel_seconds": 20},
     ],
     "city_treasure_trail": [
-        {"key": "first_city_clue", "title_ar": "اكتشاف الدليل الأول في المسرح الوطني", "x": 62.0, "y": 0.0, "z": 14.0, "radius": 36.0, "minimum_travel_seconds": 5},
-        {"key": "old_town_clue", "title_ar": "فحص الدليل الثاني في المدينة القديمة", "x": -268.0, "y": 0.0, "z": 172.0, "radius": 36.0, "minimum_travel_seconds": 16},
-        {"key": "final_city_clue", "title_ar": "تسليم الإجابة في شارع المطاعم", "x": 150.0, "y": 0.0, "z": -100.0, "radius": 36.0, "minimum_travel_seconds": 16},
+        {"key": "first_city_clue", "title_ar": "الوصول إلى المسرح الوطني", "x": 62.0, "y": 0.0, "z": 14.0, "radius": 36.0, "minimum_travel_seconds": 5},
+        {"key": "old_town_clue", "title_ar": "استكشاف المدينة القديمة", "x": -268.0, "y": 0.0, "z": 172.0, "radius": 36.0, "minimum_travel_seconds": 16},
+        {"key": "final_city_clue", "title_ar": "إنهاء جولة المعالم في شارع المطاعم", "x": 150.0, "y": 0.0, "z": -100.0, "radius": 36.0, "minimum_travel_seconds": 16},
     ],
 }
 
@@ -390,6 +390,7 @@ def events_for_day(day: date) -> list[dict]:
             "clock_label": "توقيت اللعبة",
         }
         result.append(entry)
+    result.sort(key=lambda item: item["start_unix"])
     return result
 
 
