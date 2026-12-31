@@ -13,7 +13,7 @@ os.environ["JWT_SECRET"] = "test-only-v100-civic-secret-000000000000000000"
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from app.main import (
-    app, SessionLocal, Account, Profile, PlayerState, OwnedVehicle,
+    app, SessionLocal, Account, Profile, PlayerState, OwnedVehicle, FactionMembership,
     WalletTransaction, hash_password, make_token, _v100_civic,
 )
 
@@ -153,6 +153,17 @@ def test_vehicle_spawn_is_denied_without_permanent_driving_licence():
 
     denied = client.post(f"/vehicles/{vehicle_id}/spawn", headers=headers, json={})
     assert denied.status_code == 403, denied.text
+
+
+def test_faction_armory_refuses_weapon_collection_without_weapon_permit():
+    account_id, headers = player("NoWeaponPermit", level=10)
+    with SessionLocal() as db:
+        db.add(FactionMembership(account_id=account_id, faction_id="police", rank=2, on_duty=True))
+        db.commit()
+    inventory = client.get("/factions/armory", headers=headers)
+    assert inventory.status_code == 403, inventory.text
+    collect = client.post("/factions/armory/collect-all", headers=headers, json={})
+    assert collect.status_code == 403, collect.text
 
 
 print("V100 civic progression test cases registered.")
