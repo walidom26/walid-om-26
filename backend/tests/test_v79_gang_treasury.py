@@ -51,7 +51,9 @@ def register(email, name):
         "email": email, "password": "StrongPass!123", "display_name": name
     })
     assert r.status_code == 200, r.text
-    return int(r.json()["account_id"]), {"Authorization": "Bearer " + r.json()["access_token"]}
+    account_id = int(r.json()["account_id"])
+    _qualify_gang_founder(account_id)
+    return account_id, {"Authorization": "Bearer " + r.json()["access_token"]}
 
 
 def setup_gang():
@@ -59,7 +61,7 @@ def setup_gang():
     _case_number += 1
     suffix = str(_case_number)
     leader_id, leader_headers = register(f"v79-leader-{suffix}@test.invalid", "V79 Leader")
-    _qualify_gang_founder(leader_id if "leader_id" in locals() else account_id)
+    _qualify_gang_founder(leader_id)
     created = client.post("/v24/gangs", headers=leader_headers,
         json={"name": f"V79 Treasury Gang {suffix}", "tag": f"V79T{suffix}"[:8]})
     assert created.status_code == 200, created.text
