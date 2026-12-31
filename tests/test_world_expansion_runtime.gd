@@ -375,18 +375,38 @@ func _run() -> void:
 
     var premium_architecture := get_nodes_in_group("wise_city_premium_architecture")
     var premium_assets_valid := premium_architecture.size() >= 20
+    var invalid_premium_details: Array[String] = []
     for premium in premium_architecture:
         var blocker := premium.get_node_or_null("PremiumBuildingCollision") as StaticBody3D
         if blocker == null:
             blocker = premium.get_node_or_null("CityBuildingCollision") as StaticBody3D
         var collision := blocker.get_node_or_null("CollisionShape3D") as CollisionShape3D if blocker != null else null
         var collision_box := collision.shape as BoxShape3D if collision != null else null
+        var invalid_reasons := PackedStringArray()
         if str(premium.get_meta("asset_license", "")) != "CC0-1.0":
             premium_assets_valid = false
+            invalid_reasons.append("license")
         if str(premium.get_meta("asset_quality_tier", "")) != "premium_realistic_architecture":
             premium_assets_valid = false
-        if collision_box == null or collision_box.size.x <= 1.0 or collision_box.size.y <= 1.0 or collision_box.size.z <= 1.0:
+            invalid_reasons.append("quality_tier")
+        if collision_box == null:
             premium_assets_valid = false
+            invalid_reasons.append("missing_box_collision")
+        elif collision_box.size.x <= 1.0 or collision_box.size.y <= 1.0 or collision_box.size.z <= 1.0:
+            premium_assets_valid = false
+            invalid_reasons.append("degenerate_collision_size")
+        if not invalid_reasons.is_empty():
+            invalid_premium_details.append("%s | source=%s | license=%s | tier=%s | blocker=%s | collision=%s | reasons=%s" % [
+                str(premium.name),
+                str(premium.get_meta("city_asset_source", premium.get_meta("user_asset_source", ""))),
+                str(premium.get_meta("asset_license", "")),
+                str(premium.get_meta("asset_quality_tier", "")),
+                str(blocker.name) if blocker != null else "missing",
+                str(collision_box.size) if collision_box != null else "missing",
+                ", ".join(invalid_reasons),
+            ])
+    for invalid_detail in invalid_premium_details:
+        push_warning("[PremiumArchitectureInvalid] " + invalid_detail)
     _check(premium_assets_valid,
         "المباني المعمارية الفاخرة مستوردة بترخيص موثق ومقاس حقيقي وتصادم فعلي (%d)" % premium_architecture.size())
 
