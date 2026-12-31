@@ -217,14 +217,16 @@ def register_v100_civic(app, context: dict):
                 LevelReward.account_id == profile.account_id, LevelReward.level == level
             ))
             cash, title = _reward_for_level(level)
-            if reward is None:
+            reward_granted = reward is None
+            if reward_granted:
                 reward = LevelReward(account_id=profile.account_id, level=level, reward_cash=cash,
                                      reward_title=title, granted_at=int(time.time()))
                 db.add(reward)
                 profile.cash += cash
                 db.add(WalletTransaction(account_id=profile.account_id, amount=cash,
                                          kind="level_reward", reason=f"V100 level {level}: {title}"))
-            level_ups.append({"level": level, "cash_reward": cash if reward else 0, "gift": title})
+            level_ups.append({"level": level, "cash_reward": cash if reward_granted else 0,
+                              "gift": title if reward_granted else ""})
         return level_ups
 
     def _local_start(period_key: str) -> int:
