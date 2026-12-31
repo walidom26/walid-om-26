@@ -486,6 +486,48 @@ func _create_city_entry_markers() -> void:
             venue_action = "barber_shop"
         var marker_prefix := "صيدلية • " if category == "pharmacy_shop" else ("تسوق • " if category == "clothing_shop" else ("تجميل • " if category == "beauty_clinic" else ("حلاقة • " if category == "barber_shop" else "دخول • ")))
         var marker_icon := "W" if category == "clothing_shop" else ("C" if category == "beauty_clinic" else ("B" if category == "barber_shop" else "E"))
+        if category == "fuel_station":
+            var station_coordinates: Array = record.get("position", [])
+            if station_coordinates.size() != 3:
+                push_warning("[FuelStations] Missing station center for " + venue_id)
+                continue
+            var station_center := Vector3(
+                float(station_coordinates[0]),
+                float(station_coordinates[1]),
+                float(station_coordinates[2]),
+            )
+            var pump_marker := _create_city_marker(
+                "FuelPumpInteraction_" + venue_id,
+                "تعبئة الوقود • " + title,
+                "fuel_station_service",
+                station_center + Vector3(19.0, 0.08, 0.0),
+                {"venue_id":venue_id,"name":title},
+                Color("#42C7FF"), "F", false, 5.2,
+            )
+            if is_instance_valid(pump_marker):
+                pump_marker.add_to_group("wise_city_fuel_service_markers")
+            if venue_id.begins_with("fuel_station_premium_"):
+                var repair_marker := _create_city_marker(
+                    "RepairBayInteraction_" + venue_id,
+                    "كراج التصليح • " + title,
+                    "vehicle_repair_station",
+                    station_center + Vector3(92.0, 0.08, -35.0),
+                    {"venue_id":venue_id,"name":title},
+                    Color("#54D6A0"), "R", false, 5.2,
+                )
+                if is_instance_valid(repair_marker):
+                    repair_marker.add_to_group("wise_city_repair_service_markers")
+                var tuning_marker := _create_city_marker(
+                    "TuningBayInteraction_" + venue_id,
+                    "كراج التعديل • " + title,
+                    "vehicle_tuning_station",
+                    station_center + Vector3(92.0, 0.08, 45.0),
+                    {"venue_id":venue_id,"name":title},
+                    Color("#D4AF37"), "T", false, 5.2,
+                )
+                if is_instance_valid(tuning_marker):
+                    tuning_marker.add_to_group("wise_city_tuning_service_markers")
+            continue
         var marker := _create_city_marker("CityEntry_" + venue_id, marker_prefix + title,
             venue_action, entry, {"name":title,"role":role,"position":entry,"venue_id":venue_id,"category":category},
             color, marker_icon, false, 4.8)
@@ -613,6 +655,18 @@ func _on_interaction_zone_activated(zone_id: StringName, action_key: StringName,
             )
         else:
             _set_status("واجهة الصيدلية غير جاهزة حالياً.")
+        return
+    if action_key in [&"fuel_station_service", &"vehicle_repair_station", &"vehicle_tuning_station"]:
+        if not is_instance_valid(personal_garage_dashboard):
+            _set_status("واجهة خدمات المركبات غير جاهزة حالياً.")
+            return
+        var service_kind := "fuel" if action_key == &"fuel_station_service" else ("repair" if action_key == &"vehicle_repair_station" else "tuning")
+        personal_garage_dashboard.call(
+            "open_station_service",
+            str(payload.get("venue_id", "")),
+            service_kind,
+            str(payload.get("name", "محطة وايز")),
+        )
         return
     if action_key == &"appearance_clinic":
         if is_instance_valid(player_experience_ui):
