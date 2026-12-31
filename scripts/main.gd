@@ -15,6 +15,7 @@ const WORLD_MAP_OVERLAY = preload("res://scripts/systems/world_map_overlay.gd")
 const WEATHER_VISUALS = preload("res://scripts/systems/weather_visuals.gd")
 const MATERIAL_QUALITY = preload("res://scripts/material_quality.gd")
 const PBR_TEXTURE_ROOT := "res://assets/textures/pbr/"
+const DIAMOND_FACILITY_CENTER := Vector3(3000.0, 0.0, -1640.0)
 const POLICE_HEADQUARTERS = preload("res://scripts/police_headquarters.gd")
 const ARMY_HEADQUARTERS = preload("res://scripts/army_headquarters.gd")
 const GUARD_FACILITIES = preload("res://scripts/republican_guard_facilities.gd")
@@ -98,6 +99,8 @@ var active_local_job_target := Vector3.ZERO
 var active_local_job_started_at := 0.0
 var contract_waypoint: Node3D
 var live_event_waypoint: Node3D
+var diamond_state_poll_timer: Timer
+var diamond_state_request_pending := false
 var rp_panel: Control
 var player_name_label: Label
 var online_panel: PanelContainer
@@ -701,6 +704,38 @@ func _on_interaction_zone_activated(zone_id: StringName, action_key: StringName,
                 _: _set_status("تم التعرف على نقطة التجارة؛ الإجراء المحدد غير متاح بعد.")
         _:
             _set_status("هذه العلامة لا تملك إجراءً مرتبطاً بعد.")
+
+func _start_diamond_state_poll() -> void:
+    if ApiClient.access_token.is_empty():
+        return
+    if not is_instance_valid(diamond_state_poll_timer):
+        diamond_state_poll_timer = Timer.new()
+        diamond_state_poll_timer.name = "DiamondFacilityStatePoll"
+        diamond_state_poll_timer.wait_time = 8.0
+        diamond_state_poll_timer.one_shot = false
+        diamond_state_poll_timer.timeout.connect(_poll_diamond_state)
+        add_child(diamond_state_poll_timer)
+    diamond_state_poll_timer.start()
+    _request_diamond_state()
+
+func _poll_diamond_state() -> void:
+    if ApiClient.access_token.is_empty() or not is_instance_valid(player):
+        if is_instance_valid(diamond_state_poll_timer):
+            diamond_state_poll_timer.stop()
+        return
+    if player.global_position.distance_to(DIAMOND_FACILITY_CENTER) > 260.0:
+        return
+    _request_diamond_state()
+
+func _request_diamond_state() -> void:
+    if diamond_state_request_pending or ApiClient.access_token.is_empty():
+        return
+    diamond_state_request_pending = true
+    var result: Error = ApiClient.fetch_v96_diamond_state()
+    if result != OK:
+        diamond_state_request_pending = false
+        _set_status("تعذر إرسال تحديث منشأة الألماس: " + error_string(result))
+
 
 func _prompt_diamond_vault_code() -> void:
     var dialog := ConfirmationDialog.new()
@@ -2645,9 +2680,18 @@ func _on_gang_hq_exit_requested() -> void:
 
 func _on_api_request_finished(operation: String, success: bool, payload: Dictionary) -> void:
     if is_instance_valid(ems_hospital): ems_hospital.call("handle_api_result", operation, success, payload)
+    if operation == "v96_event_register" and success and str(payload.get("event_key", "")) == "diamond_facility":
+        _start_diamond_state_poll()
+        return
     if operation == "v96_diamond_state":
+        diamond_state_request_pending = false
         if not success:
-            _set_status("تعذر تحديث حالة منشأة الألماس: " + str(payload.get("detail", payload)))
+            var diamond_error_text := str(payload.get("detail", payload))
+            if diamond_error_text.contains("الفريق غير مكتمل") or diamond_error_text.contains("يجب أن يتكون الفريق"):
+                if is_instance_valid(diamond_state_poll_timer): diamond_state_poll_timer.stop()
+            elif diamond_error_text.contains("تسجيل الحالة يفتح"):
+                if is_instance_valid(diamond_state_poll_timer): diamond_state_poll_timer.stop()
+            _set_status("تعذر تحديث حالة منشأة الألماس: " + diamond_error_text)
             return
         var bag_data: Variant = payload.get("bag", {})
         if is_instance_valid(world_expansion) and bag_data is Dictionary:
@@ -2656,6 +2700,9 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             player.set_meta("diamond_bag_carrier",
                 int(bag_data.get("carrier_account_id", 0)) == int(ApiClient.current_account_id)
                 and str(bag_data.get("status", "")) == "carried")
+        var bag_status := str(bag_data.get("status", ""))
+        if bag_status == "delivered" and is_instance_valid(diamond_state_poll_timer):
+            diamond_state_poll_timer.stop()
         var facility_data: Dictionary = payload.get("facility", {})
         _set_status("منشأة الألماس • %s • الإنذار %d/3 • الحقيبة: %s" % [
             str(facility_data.get("phase", "غير معروفة")),
