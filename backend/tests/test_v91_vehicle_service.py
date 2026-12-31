@@ -118,7 +118,7 @@ def test_vehicle_customization_is_idempotent_and_keeps_patch_method():
     assert source.index("finish_vehicle_action_request(") < source.index("db.commit()")
     client = (ROOT / "scripts" / "systems" / "api_client.gd").read_text(encoding="utf-8")
     assert 'func _gang_fleet_request_body(operation: String, payload: Dictionary) -> Dictionary' in client
-    assert '_gang_fleet_request_body("vehicle_custom", options)' in client
+    assert 'if success and _pending_gang_fleet_requests.has(_pending_operation):' in client
     assert '"vehicle_custom"]:' in client
 
 
