@@ -373,3 +373,12 @@ def test_first_treasury_creation_is_safe_when_multiple_writers_initialize_it():
     assert helper.index("ON CONFLICT(server_id,faction_id) DO NOTHING") < helper.index("with_for_update()).mappings().one()")
     assert "server_id == account.server_id" in helper
     assert "faction_id == faction_id" in helper
+
+
+def test_concurrent_duplicate_admin_funding_rolls_back_and_returns_conflict():
+    source = TEXT[TEXT.index("def v99_treasury_fund("):TEXT.index("\n    def business_models")]
+    assert "from sqlalchemy.exc import IntegrityError" in TEXT
+    assert "except IntegrityError:" in source
+    assert "db.rollback()" in source
+    assert 'HTTPException(409, "مرجع التمويل مستخدم مسبقاً")' in source
+    assert source.index("db.rollback()") < source.index('HTTPException(409, "مرجع التمويل مستخدم مسبقاً")')
