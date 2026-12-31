@@ -18,9 +18,9 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 GAME_TZ = timezone(timedelta(hours=1))
 RACE_PRIZES = {
-    1: {"cash": 500_000, "gold": 3},
-    2: {"cash": 300_000, "gold": 2},
-    3: {"cash": 150_000, "gold": 1},
+    1: {"cash": 800_000, "gold": 30},
+    2: {"cash": 500_000, "gold": 20},
+    3: {"cash": 300_000, "gold": 10},
     **{rank: {"cash": 100_000, "gold": 0} for rank in range(4, 11)},
 }
 
