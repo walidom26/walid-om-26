@@ -882,12 +882,22 @@ def literal_assignment(tree, name):
 wardrobe_catalog = literal_assignment(backend_tree, "WARDROBE_CATALOG")
 wardrobe_bindings = literal_assignment(backend_tree, "WARDROBE_ASSET_BINDINGS")
 wardrobe_gold_catalog = literal_assignment(backend_tree, "WARDROBE_GOLD_CATALOG")
+wardrobe_morphology = literal_assignment(backend_tree, "WARDROBE_MORPHOLOGY")
 clothing_manifest = json.loads((ROOT / "assets/models/clothing/charactercreator_cc0/clothing.json").read_text(encoding="utf-8"))
 clothing_assets = {item["id"]: item for item in clothing_manifest.get("items", [])}
 require(set(wardrobe_catalog) == set(wardrobe_bindings),
         "every server wardrobe listing has an explicit visual asset binding")
 for wardrobe_id, binding in wardrobe_bindings.items():
     asset_id = binding["asset"]
+    if binding["visual_type"] == "body_morphology":
+        morphology_registered = any(
+            wardrobe_id in values for values in wardrobe_morphology.values()
+        )
+        require(
+            asset_id == "character_body" and morphology_registered,
+            f"body preset {wardrobe_id} resolves to the server-authoritative character morphology system",
+        )
+        continue
     require(asset_id in clothing_assets,
             f"wardrobe item {wardrobe_id} resolves to a declared garment mesh")
     asset = clothing_assets[asset_id]
