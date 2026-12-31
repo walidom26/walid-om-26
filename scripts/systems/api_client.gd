@@ -1074,6 +1074,13 @@ func _start_next_queued_request() -> void:
     var next_request: Dictionary = _request_queue.pop_front()
     _start_request(next_request)
 
+
+func _start_next_queued_request_after_completion() -> void:
+    # HTTPRequest may still report itself busy during request_completed.
+    # Resume queued operations after its native client resets on the next frame.
+    await get_tree().process_frame
+    _start_next_queued_request()
+
 func _on_request_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
     # Snapshot and clear before follow-up requests can overwrite the operation ID.
     var completed_operation := _pending_operation
@@ -1171,7 +1178,7 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
         var reported_km := int(float(payload.get("odometer", 0.0)) / 1000.0)
         if reported_km > _last_progression_distance_km:
             fetch_progression()
-    _start_next_queued_request()
+    call_deferred("_start_next_queued_request_after_completion")
 
 
 # V50: authenticated city challenge league and server-timed checkpoint runs.
