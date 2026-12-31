@@ -96,10 +96,10 @@ def test_identity_card_is_level_five_permanent_and_one_time():
 
 
 def test_driving_school_issues_permanent_licence_only_after_six_server_checkpoints():
-    account_id, headers = player("Driver", level=5, position=(-750.0, 0.15, -800.0))
+    account_id, headers = player("Driver", level=5, position=(-675.0, 0.15, -820.0))
     issued = issue_identity(account_id, headers, "Driver")
     assert issued.status_code == 200, issued.text
-    set_live_pose(account_id, -750.0, -800.0)
+    set_live_pose(account_id, -675.0, -820.0)
 
     started = client.post("/v100/training/driving/start", headers=headers, json={})
     assert started.status_code == 200, started.text
@@ -140,10 +140,10 @@ def test_driving_school_issues_permanent_licence_only_after_six_server_checkpoin
 
 
 def test_weapon_range_uses_server_target_layout_and_awards_permanent_permit_at_eight_hits():
-    account_id, headers = player("WeaponExam", level=8, position=(1750.0, 0.15, -800.0))
+    account_id, headers = player("WeaponExam", level=8, position=(1825.0, 0.15, -820.0))
     identity = issue_identity(account_id, headers, "WeaponExam")
     assert identity.status_code == 200, identity.text
-    set_live_pose(account_id, 1750.0, -800.0)
+    set_live_pose(account_id, 1825.0, -820.0)
 
     started = client.post("/v100/training/weapon/start", headers=headers, json={})
     assert started.status_code == 200, started.text
@@ -182,7 +182,7 @@ def test_weapon_range_uses_server_target_layout_and_awards_permanent_permit_at_e
 
 
 def test_training_requires_a_current_live_pose_at_the_selected_servers_real_facility():
-    account_id, headers = player("TrainingPresence", level=5, position=(-750.0, 0.15, -800.0))
+    account_id, headers = player("TrainingPresence", level=5, position=(-675.0, 0.15, -820.0))
     issued = issue_identity(account_id, headers, "TrainingPresence")
     assert issued.status_code == 200, issued.text
 
@@ -196,7 +196,7 @@ def test_training_requires_a_current_live_pose_at_the_selected_servers_real_faci
     assert remote.status_code == 409, remote.text
 
     # Only the currently connected, server-owned pose at the school entrance passes.
-    set_live_pose(account_id, -750.0, -800.0)
+    set_live_pose(account_id, -675.0, -820.0)
     started = client.post("/v100/training/driving/start", headers=headers, json={})
     assert started.status_code == 200, started.text
     cancelled = client.post(
