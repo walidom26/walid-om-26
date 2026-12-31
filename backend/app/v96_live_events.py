@@ -313,9 +313,11 @@ def _validate_diamond_intelligence(db, gang_id: int, now: int) -> dict:
 
 
 def register_v96_live_events(app, engine, current_account, db_dep, Account, Profile,
-                              WalletTransaction, FactionMembership, live_world):
+                              WalletTransaction, FactionMembership, live_world,
+                              serialized_write_db_dep=None):
     global FactionMembershipModel
     FactionMembershipModel = FactionMembership
+    write_db_dep = serialized_write_db_dep or db_dep
     id_column = ("BIGSERIAL PRIMARY KEY" if engine.dialect.name == "postgresql"
                  else "INTEGER PRIMARY KEY AUTOINCREMENT")
     with engine.begin() as conn:
@@ -408,7 +410,7 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
     @app.post("/v96/events/{event_key}/register")
     def v96_register_event(event_key: str, data: EventRegisterIn,
                            event_date: str = Query(default=""),
-                           account=Depends(current_account), db=Depends(db_dep)):
+                           account=Depends(current_account), db=Depends(write_db_dep)):
         chosen_date = event_date or datetime.now(GAME_TIMEZONE).date().isoformat()
         event = event_for_occurrence(event_key, chosen_date)
         if event.get("external_system"):
@@ -418,9 +420,13 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
             raise HTTPException(409, "التسجيل يفتح قبل الموعد بـ15 دقيقة ويغلق بعد البداية بـ10 دقائق")
         if str(account.server_id).strip() == "":
             raise HTTPException(409, "Server identity is unavailable")
+        db.scalar(select(Account).where(Account.id == account.id).with_for_update())
         identity = _event_identity(db, account, event, int(account.id))
         role = data.role.strip().lower()
         if event_key == "diamond_facility":
+            if engine.dialect.name == "postgresql":
+                db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:lock_key))"),
+                    {"lock_key": f"wise_city_v96_diamond:{account.server_id}:{event['occurrence_key']}:{identity['gang_id']}"})
             if role not in DIAMOND_ALL_ROLES:
                 raise HTTPException(422, "اختر دوراً معتمداً لفريق العملية")
             intelligence = _validate_diamond_intelligence(db, int(identity["gang_id"]), int(now.timestamp()))
@@ -495,23 +501,27 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
             server=str(account.server_id), occurrence=event["occurrence_key"], account=int(account.id))
         if existing:
             raise HTTPException(409, "أنت مسجل بالفعل في هذه الفعالية")
-        db.execute(text("""INSERT INTO v96_event_participants
-            (server_id,event_key,occurrence_key,event_day,account_id,faction_id,gang_id,role,
-             created_at,updated_at)
-            VALUES(:server,:event,:occurrence,:day,:account,:faction,:gang,:role,:now,:now)"""),
-            {"server": str(account.server_id), "event": event_key,
-             "occurrence": event["occurrence_key"], "day": chosen_date,
-             "account": int(account.id), "faction": identity["faction_id"],
-             "gang": identity["gang_id"], "role": role,
-             "now": int(now.timestamp())})
-        db.commit()
+        try:
+            db.execute(text("""INSERT INTO v96_event_participants
+                (server_id,event_key,occurrence_key,event_day,account_id,faction_id,gang_id,role,
+                 created_at,updated_at)
+                VALUES(:server,:event,:occurrence,:day,:account,:faction,:gang,:role,:now,:now)"""),
+                {"server": str(account.server_id), "event": event_key,
+                 "occurrence": event["occurrence_key"], "day": chosen_date,
+                 "account": int(account.id), "faction": identity["faction_id"],
+                 "gang": identity["gang_id"], "role": role,
+                 "now": int(now.timestamp())})
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(409, "أنت مسجل بالفعل في هذه الفعالية")
         return {"success": True, "event_key": event_key, "occurrence_key": event["occurrence_key"],
                 "category": event["category"], "role": role, "status": "registered",
                 "attendance_reward": bool(event["attendance_reward"])}
 
     @app.post("/v96/events/{event_key}/check-in")
     def v96_checkin_event(event_key: str, event_date: str = Query(default=""),
-                          account=Depends(current_account), db=Depends(db_dep)):
+                          account=Depends(current_account), db=Depends(write_db_dep)):
         chosen_date = event_date or datetime.now(GAME_TIMEZONE).date().isoformat()
         event = event_for_occurrence(event_key, chosen_date)
         if event.get("external_system"):
@@ -521,6 +531,7 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
         now, start, end = event_now(event)
         if now < start or now >= end:
             raise HTTPException(409, "تأكيد الحضور متاح أثناء وقت الفعالية فقط")
+        db.scalar(select(Account).where(Account.id == account.id).with_for_update())
         participant = _one(db, """SELECT * FROM v96_event_participants
             WHERE server_id=:server AND occurrence_key=:occurrence AND account_id=:account""",
             server=str(account.server_id), occurrence=event["occurrence_key"], account=int(account.id))
@@ -552,8 +563,13 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
             SET first_checkin_at=COALESCE(first_checkin_at,:first),
                 last_checkin_at=:now,active_seconds=:active,
                 checkin_count=checkin_count+1,updated_at=:now
-            WHERE id=:id"""),
-            {"first": first, "now": now_epoch, "active": total, "id": int(participant["id"])})
+            WHERE id=:id AND ((last_checkin_at IS NULL AND :previous IS NULL)
+                OR last_checkin_at=:previous)"""),
+            {"first": first, "now": now_epoch, "active": total,
+             "previous": previous, "id": int(participant["id"])})
+        if changed.rowcount != 1:
+            db.rollback()
+            raise HTTPException(409, "تم تحديث الحضور للتو؛ حدّث الحالة وحاول بعد قليل")
         db.commit()
         return {"success": True, "event_key": event_key, "checkin_count": int(participant["checkin_count"]) + 1,
                 "credited_seconds": added, "active_seconds": total,
@@ -563,7 +579,7 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
 
     @app.post("/v96/events/{event_key}/claim")
     def v96_claim_event(event_key: str, event_date: str = Query(default=""),
-                        account=Depends(current_account), db=Depends(db_dep)):
+                        account=Depends(current_account), db=Depends(write_db_dep)):
         chosen_date = event_date or datetime.now(GAME_TIMEZONE).date().isoformat()
         event = event_for_occurrence(event_key, chosen_date)
         if not event["attendance_reward"]:
