@@ -195,9 +195,9 @@ func set_owned_vehicle_lock(vehicle_id: int, locked: bool, lease_token: String =
     if lease_token.length() >= 32: body["lease_token"] = lease_token
     return _send("vehicle_lock", "/vehicles/" + str(vehicle_id) + "/lock", HTTPClient.METHOD_PATCH, body, true)
 
-func service_owned_vehicle(vehicle_id: int, action: String) -> Error:
-    if vehicle_id <= 0 or not action in ["repair","refuel"]: return ERR_INVALID_PARAMETER
-    return _send("vehicle_service", "/vehicles/" + str(vehicle_id) + "/service", HTTPClient.METHOD_POST, {"action":action}, true)
+func service_owned_vehicle(vehicle_id: int, action: String, station_id: String, lease_token: String) -> Error:
+    # Compatibility name for Vitals/vehicle controls; never send an unscoped service request.
+    return service_vehicle(vehicle_id, action, station_id, lease_token)
 
 func police_update_wanted(target_account_id: int, level: int, reason: String) -> Error:
     if target_account_id <= 0 or level < 0 or level > 5 or reason.strip_edges().length() < 5: return ERR_INVALID_PARAMETER
