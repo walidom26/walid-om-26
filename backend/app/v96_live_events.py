@@ -522,7 +522,8 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
         "admin_console": {"x": 2993.0, "y": 0.0, "z": -1637.0, "radius": 6.0, "roles": {"technician"}},
         "laser_panel": {"x": 3018.0, "y": 0.0, "z": -1637.0, "radius": 6.0, "roles": {"technician"}},
         "vault_keypad": {"x": 3000.0, "y": 0.0, "z": -1614.0, "radius": 6.0, "roles": {"technician", "assault"}},
-        "diamond_case": {"x": 3012.0, "y": 0.0, "z": -1614.0, "radius": 5.0, "roles": {"assault", "cargo_guard"}},
+        "diamond_case": {"x": 3012.0, "y": 0.0, "z": -1614.0, "radius": 5.0, "roles": {"cargo_guard", "driver"}},
+        "pickup_bag": {"x": 3012.0, "y": 0.0, "z": -1614.0, "radius": 5.0, "roles": {"cargo_guard", "driver"}},
         "extraction_primary": {"x": 3120.0, "y": 0.0, "z": -1640.0, "radius": 9.0, "roles": {"driver", "cargo_guard"}},
         "extraction_secondary": {"x": 2880.0, "y": 0.0, "z": -1640.0, "radius": 9.0, "roles": {"driver", "cargo_guard"}},
     }
@@ -571,8 +572,8 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
                 server=str(account.server_id), occurrence=event["occurrence_key"], gang=gang_id)
         return event, now, identity, participant, dict(team), roster, intelligence
 
-    def diamond_live_position(account, interaction_key: str):
-        marker = DIAMOND_INTERACTIONS.get(interaction_key)
+    def diamond_live_position(account, interaction_key: str, marker_override=None):
+        marker = marker_override or DIAMOND_INTERACTIONS.get(interaction_key)
         if not marker:
             raise HTTPException(422, "تفاعل منشأة غير معروف")
         session = live_world.by_account.get(int(account.id))
@@ -761,13 +762,23 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
                 "message": "هذا التفاعل يتطلب دوراً مختلفاً داخل فريق العملية.",
                 "required_roles": sorted(marker["roles"]), "your_role": role,
             })
-        pose, _ = diamond_live_position(account, interaction_key)
         now_epoch = int(now.timestamp())
-        if team["phase"] in {"failed", "completed"}:
-            raise HTTPException(409, "محاولة هذه العصابة منتهية ولا يمكن إعادة تشغيلها في النافذة نفسها")
         state = _one(db, """SELECT * FROM v96_diamond_facility_state
             WHERE server_id=:server AND occurrence_key=:occurrence""",
             server=str(account.server_id), occurrence=event["occurrence_key"])
+        if interaction_key == "pickup_bag":
+            if not state:
+                raise HTTPException(404, "لا توجد حقيبة ألماس في موقع الحدث")
+            state = diamond_reconcile_carrier(db, str(account.server_id), dict(state), now_epoch)
+            if state["bag_status"] != "dropped":
+                raise HTTPException(409, "لا توجد حقيبة ساقطة قابلة للالتقاط حالياً")
+            marker = {"x": float(state["bag_x"]), "y": float(state["bag_y"]),
+                      "z": float(state["bag_z"]), "radius": 5.5}
+            pose, _ = diamond_live_position(account, interaction_key, marker_override=marker)
+        else:
+            pose, _ = diamond_live_position(account, interaction_key)
+        if team["phase"] in {"failed", "completed"}:
+            raise HTTPException(409, "محاولة هذه العصابة منتهية ولا يمكن إعادة تشغيلها في النافذة نفسها")
         if interaction_key == "front_gate":
             state = diamond_ensure_global_state(db, account, event, now)
             db.execute(text("""UPDATE v96_diamond_team_state
@@ -873,13 +884,17 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
                      "occurrence": event["occurrence_key"], "gang": int(identity["gang_id"])})
                 result_key = "vault_opened"
                 details = "vault keypad accepted the server-held one-time code"
-            elif interaction_key == "diamond_case":
+            elif interaction_key in {"diamond_case", "pickup_bag"}:
                 if str(state["bag_status"]) == "carried" and int(state["carrier_account_id"] or 0) != int(account.id):
                     raise HTTPException(409, "حقيبة الألماس يحملها لاعب آخر حالياً")
-                if str(state["bag_status"]) not in {"available", "dropped", "carried"}:
-                    raise HTTPException(409, "حقيبة الشحنة ليست متاحة للالتقاط")
+                if interaction_key == "pickup_bag" and str(state["bag_status"]) != "dropped":
+                    raise HTTPException(409, "الحقيبة ليست ساقطة الآن")
+                if interaction_key == "diamond_case" and str(state["bag_status"]) not in {"available", "carried"}:
+                    raise HTTPException(409, "حقيبة الشحنة ليست متاحة لهذا التفاعل")
                 if str(state["bag_status"]) == "available" and not int(team["vault_opened"]):
                     raise HTTPException(403, "يجب أن تفتح عصابتك الخزنة قبل أخذ الحقيبة")
+                if str(state["bag_status"]) == "dropped" and interaction_key != "pickup_bag":
+                    raise HTTPException(409, "الحقيبة سقطت؛ استخدم علامة الالتقاط الديناميكية")
                 db.execute(text("""UPDATE v96_diamond_facility_state
                     SET bag_status='carried',carrier_account_id=:account,carrier_gang_id=:gang,
                         bag_x=:x,bag_y=:y,bag_z=:z,bag_last_seen_at=:now,
