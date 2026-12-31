@@ -8,7 +8,8 @@ MAIN = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
 
 
 def test_claimed_faction_tasks_are_actionable_only_for_the_assignee():
-    assert '"assigned_to_me":bool(r["assigned_account_id"]==account.id)' in V27
+    assert 'assigned=bool(r["assigned_account_id"]==account.id)' in V27
+    assert '"assigned_to_me":assigned' in V27
     assert '(r["status"]=="open" or r["assigned_account_id"]==account.id)' in V27
     assert 'row["assigned_account_id"]!=account.id' in V27
 
