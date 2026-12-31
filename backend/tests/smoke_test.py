@@ -84,6 +84,12 @@ with SessionLocal() as db:
 assert client.get('/shop/catalog').status_code == 200
 assert client.post('/shop/buy', headers={"Authorization":"Bearer "+player_token}, json={"item_id":"water"}).status_code == 200
 assert client.get('/inventory', headers={"Authorization":"Bearer "+player_token}).json()[0]['quantity'] == 1
+# V100 vehicle prices are higher than the legacy starter wallet; fund this
+# smoke-test character explicitly instead of weakening the purchase endpoint.
+with SessionLocal() as db:
+    purchase_profile = db.scalar(select(Profile).where(Profile.account_id == player_id))
+    purchase_profile.bank = 5_000_000
+    db.commit()
 assert client.post('/vehicles/buy', headers={"Authorization":"Bearer "+player_token}, json={"item_id":"compact_sedan"}).status_code == 200
 assert len(client.get('/vehicles/mine', headers={"Authorization":"Bearer "+player_token}).json()) == 1
 assert client.post('/properties/buy', headers={"Authorization":"Bearer "+player_token}, json={"item_id":"studio_01"}).status_code == 200

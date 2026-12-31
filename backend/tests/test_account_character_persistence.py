@@ -30,9 +30,9 @@ def test_registration_login_profile_and_character_appearance_persist():
         "hair_style": "curly",
         "hair_color": "brown",
         "outfit": {
-            "top": "urban_jacket_04",
-            "bottom": "cargo_pants_02",
-            "shoes": "sneakers_black_01",
+            "top": "jacket_02",
+            "bottom": "jeans_01",
+            "shoes": "sneakers_03",
         },
     }
     # A client cannot equip an item merely by guessing an asset identifier.
@@ -42,13 +42,13 @@ def test_registration_login_profile_and_character_appearance_persist():
         headers=first_headers,
     )
     assert rejected_unowned.status_code == 403, rejected_unowned.text
-    for item_id in ("urban_jacket_04", "cargo_pants_02", "sneakers_black_01"):
+    for item_id in ("jacket_02", "jeans_01", "sneakers_03"):
         purchase = client.post(
             "/character/wardrobe/buy", json={"item_id": item_id}, headers=first_headers
         )
         assert purchase.status_code == 200, purchase.text
     duplicate = client.post(
-        "/character/wardrobe/buy", json={"item_id": "urban_jacket_04"}, headers=first_headers
+        "/character/wardrobe/buy", json={"item_id": "jacket_02"}, headers=first_headers
     )
     assert duplicate.status_code == 409, duplicate.text
 
