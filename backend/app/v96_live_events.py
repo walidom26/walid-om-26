@@ -545,6 +545,25 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
             server=str(account.server_id), occurrence=event["occurrence_key"], account=int(account.id))
         if existing:
             raise HTTPException(409, "أنت مسجل بالفعل في هذه الفعالية")
+        if event_key == "gang_supply_intercept":
+            if engine.dialect.name == "postgresql":
+                db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:lock_key))"),
+                    {"lock_key": f"wise_city_v96_gang_event:{account.server_id}:{event['occurrence_key']}:{identity['gang_id']}"})
+            team_size = db.execute(text("""SELECT COUNT(*) FROM v96_event_participants
+                WHERE server_id=:server AND occurrence_key=:occurrence AND gang_id=:gang"""),
+                {"server": str(account.server_id), "occurrence": event["occurrence_key"],
+                 "gang": int(identity["gang_id"])}).scalar() or 0
+            if int(team_size) >= int(event.get("max_participants", 8)):
+                raise HTTPException(409, "اكتمل الحد الأقصى لفريق العصابة لهذه العملية")
+        elif event_key == "city_supply_convoy":
+            if engine.dialect.name == "postgresql":
+                db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:lock_key))"),
+                    {"lock_key": f"wise_city_v96_public_event:{account.server_id}:{event['occurrence_key']}"})
+            participant_count = db.execute(text("""SELECT COUNT(*) FROM v96_event_participants
+                WHERE server_id=:server AND occurrence_key=:occurrence"""),
+                {"server": str(account.server_id), "occurrence": event["occurrence_key"]}).scalar() or 0
+            if int(participant_count) >= int(event.get("max_participants", 40)):
+                raise HTTPException(409, "اكتمل الحد الأقصى لمشاركي القافلة")
         try:
             db.execute(text("""INSERT INTO v96_event_participants
                 (server_id,event_key,occurrence_key,event_day,account_id,faction_id,gang_id,role,
