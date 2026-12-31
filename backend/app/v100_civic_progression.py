@@ -203,9 +203,9 @@ def register_v100_civic(app, context: dict):
 
     def award_xp(db, profile, amount: int, reason: str = "progression") -> list[dict]:
         amount = max(0, min(100000, int(amount)))
-        if amount == 0:
-            return []
-        profile.xp = int(profile.xp or 0) + amount
+        if amount > 0:
+            profile.xp = int(profile.xp or 0) + amount
+        # Also consume XP bonuses written by legacy progression in the same transaction.
         level_ups = []
         while int(profile.level or 1) < 100 and profile.xp >= max(1000, int(profile.level or 1) * 1000):
             profile.xp -= max(1000, int(profile.level or 1) * 1000)
@@ -438,10 +438,10 @@ def register_v100_civic(app, context: dict):
         record_activity(db, account.id, "training_completed", 1, f"driving:{row.id}", now)
         profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
         level_ups = award_xp(db, profile, 100, "driving_training") if profile else []
-        db.delete(vehicle)
         tv = db.get(TrainingVehicle, row.vehicle_id)
         if tv:
             db.delete(tv)
+        db.delete(vehicle)
         db.commit()
         return {"success": True, "completed": True, "session_id": row.id,
                 "license": "driving", "level_ups": level_ups,
