@@ -189,23 +189,23 @@ revive=c.post("/v23/ems/revive",headers=h(ems),json={"target_account_id":tid,"de
 assert revive.status_code==200 and revive.json()["health"]==50,revive.text
 assert c.post("/v23/ems/transport",headers=h(ems),json={"target_account_id":tid,"details":"نقل إلى جناح الطوارئ"}).status_code==200
 # Automatic 30-minute payroll: test the configured stored rank (rank 7 => public rank 6).
-first_payroll=c.post("/factions/salary",headers=h(police)); assert first_payroll.status_code==200,first_payroll.text
-if first_payroll.json().get("paid"):
-    second_payroll=c.post("/factions/salary",headers=h(police)); assert second_payroll.status_code==200 and second_payroll.json()["paid"] is False
-else:
-    with SessionLocal() as db:
-        membership=db.get(FactionMembership,pid); membership.last_salary=int(time.time())-1801; db.commit()
-    paid=c.post("/factions/salary",headers=h(police))
-    expected_rank=6
-    expected_amount=FACTION_PAYROLL_TABLE["police"]["salary"][expected_rank]
-    expected_xp=FACTION_PAYROLL_TABLE["police"]["xp"][expected_rank]
-    assert paid.status_code==200 and paid.json()["paid"] is True,paid.text
-    payload=paid.json()
-    assert payload["rank"]==expected_rank
-    assert payload["amount"]==expected_amount
-    assert payload["xp_awarded"]==expected_xp and payload["faction_xp"]==expected_xp
-    assert payload["xp_required_for_current_rank"]==FACTION_RANK_XP_REQUIRED[expected_rank]
-    assert payload["xp_required_for_next_rank"]==FACTION_RANK_XP_REQUIRED[expected_rank+1],paid.text
+with SessionLocal() as db:
+    membership=db.get(FactionMembership,pid)
+    membership.last_salary=int(time.time())-1801
+    db.commit()
+paid=c.post("/factions/salary",headers=h(police))
+expected_rank=6
+expected_amount=FACTION_PAYROLL_TABLE["police"]["salary"][expected_rank]
+expected_xp=FACTION_PAYROLL_TABLE["police"]["xp"][expected_rank]
+assert paid.status_code==200 and paid.json()["paid"] is True,paid.text
+payload=paid.json()
+assert payload["rank"]==expected_rank
+assert payload["amount"]==expected_amount
+assert payload["xp_awarded"]==expected_xp and payload["faction_xp"]==expected_xp
+assert payload["xp_required_for_current_rank"]==FACTION_RANK_XP_REQUIRED[expected_rank]
+assert payload["xp_required_for_next_rank"]==FACTION_RANK_XP_REQUIRED[expected_rank+1],paid.text
+second_payroll=c.post("/factions/salary",headers=h(police))
+assert second_payroll.status_code==200 and second_payroll.json()["paid"] is False,second_payroll.text
 assert c.post("/factions/duty",headers=h(police)).status_code==200
 assert c.post("/factions/duty",headers=h(police)).status_code==200
 attendance=c.get("/v23/factions/attendance",headers=h(police)); assert attendance.status_code==200 and len(attendance.json())>=1
