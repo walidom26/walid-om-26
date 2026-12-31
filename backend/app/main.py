@@ -7269,7 +7269,7 @@ register_v81_gang_assets(app, engine, current_account, db_dep)
 
 # V82: owner-consented gang fleet access grants and exclusive dispatch reservations.
 from app.v82_gang_fleet_access import register_v82_gang_fleet_access
-register_v82_gang_fleet_access(app, engine, current_account, db_dep)
+register_v82_gang_fleet_access(app, engine, current_account, db_dep, serialized_write_db_dep)
 
 # V83: bind owner-confirmed gang dispatch reservations to the real vehicle lease routes.
 from app.v83_gang_vehicle_driving import register_v83_gang_vehicle_driving
