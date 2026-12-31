@@ -38,6 +38,7 @@ INTERIORS = {
         "faction_id": "ems",
         "room_id": "reception",
         "spawn": {"x": 0.0, "y": -599.75, "z": 9.5, "heading": 0.0},
+        "spawn_floor": 1,
     },
 }
 
@@ -171,10 +172,11 @@ def register_v290_faction_interiors(app, current_account, db_dep, ns):
             raise HTTPException(403, "يجب الاقتراب من مدخل المبنى قبل الدخول")
 
         return_pose = public_pose(entry["state"])
+        spawn_floor = int(spec.get("spawn_floor", 0))
         await world.broadcast_leave(room, account.id)
         entry["interior_return_pose"] = copy.deepcopy(return_pose)
         entry["interior_id"] = data.interior_id
-        entry["interior_floor"] = 0
+        entry["interior_floor"] = spawn_floor
         target = dict(spec["spawn"])
         update_result = world.set_authoritative_pose(
             account.id, target["x"], target["y"], target["z"], target["heading"]
@@ -185,13 +187,13 @@ def register_v290_faction_interiors(app, current_account, db_dep, ns):
             raise HTTPException(409, "تعذر تثبيت موضع الدخول في خادم العالم")
         _, pose_message = update_result
         pose_message["interior_id"] = data.interior_id
-        pose_message["interior_floor"] = 0
+        pose_message["interior_floor"] = spawn_floor
         pose_message["avatar"] = entry.get("avatar", {})
         await world.send(ws, {
             "type": "interior_transition",
             "action": "enter",
             "interior_id": data.interior_id,
-            "interior_floor": 0,
+            "interior_floor": spawn_floor,
             "position": target,
             "server_time_ms": int(time.time() * 1000),
         })
@@ -201,6 +203,7 @@ def register_v290_faction_interiors(app, current_account, db_dep, ns):
             "success": True,
             "interior_id": data.interior_id,
             "position": target,
+            "interior_floor": spawn_floor,
             "instance_scope": "server_and_faction_interior",
         }
 
