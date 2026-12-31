@@ -375,17 +375,38 @@ func _run() -> void:
 
     var premium_architecture := get_nodes_in_group("wise_city_premium_architecture")
     var premium_assets_valid := premium_architecture.size() >= 20
+    var invalid_license_count := 0
+    var invalid_quality_count := 0
+    var invalid_bounds_count := 0
+    var missing_collision_count := 0
+    var invalid_premium_samples: Array[String] = []
     for premium in premium_architecture:
         var fitted_bounds: Vector3 = premium.get_meta("fitted_bounds", Vector3.ZERO)
         var blocker := premium.get_node_or_null("PremiumBuildingCollision") as StaticBody3D
+        var reasons: Array[String] = []
         if str(premium.get_meta("asset_license", "")) != "CC0-1.0":
             premium_assets_valid = false
+            invalid_license_count += 1
+            reasons.append("license")
         if str(premium.get_meta("asset_quality_tier", "")) != "premium_realistic_architecture":
             premium_assets_valid = false
+            invalid_quality_count += 1
+            reasons.append("quality")
         if fitted_bounds.x <= 1.0 or fitted_bounds.y <= 1.0 or fitted_bounds.z <= 1.0:
             premium_assets_valid = false
+            invalid_bounds_count += 1
+            reasons.append("bounds=" + str(fitted_bounds))
         if blocker == null or blocker.get_child_count() == 0:
             premium_assets_valid = false
+            missing_collision_count += 1
+            reasons.append("collision")
+        if not reasons.is_empty() and invalid_premium_samples.size() < 12:
+            invalid_premium_samples.append(str(premium.name) + ":" + str(reasons))
+    if not premium_assets_valid:
+        push_warning("[PremiumArchitectureDiagnostics] total=%d license=%d quality=%d bounds=%d collision=%d samples=%s" % [
+            premium_architecture.size(), invalid_license_count, invalid_quality_count,
+            invalid_bounds_count, missing_collision_count, str(invalid_premium_samples)
+        ])
     _check(premium_assets_valid,
         "المباني المعمارية الفاخرة مستوردة بترخيص موثق ومقاس حقيقي وتصادم فعلي (%d)" % premium_architecture.size())
 
