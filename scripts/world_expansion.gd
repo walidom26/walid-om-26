@@ -17,6 +17,7 @@ const CITY_MODEL_ROOT := "res://assets/models/"
 const USER_MATERIAL_FITTER := preload("res://scripts/user_material_fitter.gd")
 const VEHICLE_VISUAL_FACTORY = preload("res://scripts/vehicle_visual_factory.gd")
 const INTERACTION_ZONE_CATALOG = preload("res://scripts/systems/interaction_zone_catalog.gd")
+const DIAMOND_FACILITY_WORLD = preload("res://scripts/systems/diamond_facility_world.gd")
 const CITY_NEIGHBORHOOD_SPACING := 1250.0
 const CITY_NEIGHBORHOOD_COUNT := 5
 const WORLD_SIZE := Vector2(9000.0, 8500.0)
@@ -130,6 +131,7 @@ func build_world() -> void:
 	_create_mountain_military_complex()
 	_create_traffic_infrastructure()
 	_create_commercial_venues()
+	DIAMOND_FACILITY_WORLD.build(self)
 	_create_costa_vista_foliage()
 	_create_polyhaven_world_detail()
 	_create_costa_vista_street_furniture()
@@ -1805,6 +1807,13 @@ func _create_commercial_venues() -> void:
 	_create_six_gang_headquarters()
 	_create_city_retail_and_fuel_network()
 	_create_vehicle_market_plaza()
+
+
+func set_diamond_bag_state(bag_payload: Dictionary) -> void:
+	var facility := get_tree().get_first_node_in_group("wise_city_diamond_facility") as Node3D
+	if not is_instance_valid(facility):
+		return
+	DIAMOND_FACILITY_WORLD.set_bag_state(facility, bag_payload)
 
 
 func _create_vehicle_market_plaza() -> void:
