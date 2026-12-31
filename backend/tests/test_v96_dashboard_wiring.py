@@ -1,0 +1,50 @@
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def read(path: str) -> str:
+    return (ROOT / path).read_text(encoding="utf-8")
+
+
+def test_v96_event_circuit_is_registered_and_exposed_to_godot():
+    backend = read("backend/app/main.py")
+    module = read("backend/app/v96_live_events.py")
+    api = read("scripts/systems/api_client.gd")
+    dashboard = read("scripts/systems/v26_social_dashboard.gd")
+
+    assert "register_v96_live_events(" in backend
+    assert "serialized_write_db_dep" in backend[backend.index("register_v96_live_events("):]
+    for route in (
+        "/v96/events/schedule",
+        "/v96/events/{event_key}/register",
+        "/v96/events/{event_key}/check-in",
+        "/v96/events/{event_key}/claim",
+        "/v96/events/{event_key}/roster",
+    ):
+        assert route in module
+
+    for method in (
+        "fetch_v96_live_event_schedule",
+        "fetch_v96_live_event_history",
+        "register_v96_live_event",
+        "checkin_v96_live_event",
+        "claim_v96_live_event_reward",
+        "fetch_v96_live_event_roster",
+    ):
+        assert f"func {method}(" in api
+
+    assert "ApiClient.fetch_v96_live_event_schedule()" in dashboard
+    assert "_v96_register_selected()" in dashboard
+    assert "_v96_checkin_selected()" in dashboard
+    assert "_v96_claim_selected()" in dashboard
+    assert 'operation.begins_with("v96_")' in dashboard
+
+
+def test_v96_diamond_roster_is_not_misrepresented_as_a_completed_heist():
+    module = read("backend/app/v96_live_events.py")
+    dashboard = read("scripts/systems/v26_social_dashboard.gd")
+    assert '"playable_objectives_enabled": False' in module
+    assert "أهداف الخزنة والاستخراج ليست مفعلة بعد" in dashboard
+    assert "reward_claimed" in module
+    assert "DIAMOND_REQUIRED_ACTIVITIES" in module
