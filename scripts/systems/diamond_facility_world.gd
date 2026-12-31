@@ -323,7 +323,7 @@ static func _build_interaction_zones(parent: Node) -> Dictionary:
 static func _build_diamond_case(parent: Node, zones: Dictionary) -> Node3D:
     var case := Node3D.new()
     case.name = "SingleServerDiamondShipmentCase"
-    case.position = Vector3(12.0, 0.0, 26.0)
+    case.position = Vector3(12.0, 0.0, 16.0)
     case.visible = false
     case.set_meta("shipment_id_scope", "one_per_server_event_occurrence")
     case.set_meta("server_authority", "v96")
