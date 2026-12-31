@@ -14,6 +14,28 @@ FACTIONS = {"police", "army", "republican_guard"}
 CAREER_FACTIONS = {"police", "army", "republican_guard", "ems", "private_security"}
 
 
+# Request models are module-scoped so FastAPI can resolve postponed annotations
+# while generating OpenAPI; defining them inside register_v29 creates unresolved
+# ForwardRefs once the route is inspected.
+class RequestIn(BaseModel):
+    target_account_id: int = Field(gt=0)
+    document_type: str = Field(pattern="^(identity|driving_license|vehicle_specs|work_record|property_ownership)$")
+    vehicle_id: int | None = Field(default=None, gt=0)
+
+
+class DecisionIn(BaseModel):
+    decision: str = Field(pattern="^(approve|reject)$")
+
+
+class PresentIn(BaseModel):
+    document_type: str = Field(pattern="^(identity|driving_license|vehicle_specs|work_record|property_ownership)$")
+    vehicle_id: int | None = Field(default=None, gt=0)
+
+
+class ResignIn(BaseModel):
+    reason: str = Field(min_length=5, max_length=300)
+
+
 def register_v29(app, engine, current_account, db_dep, Profile, FactionMembership,
                  FactionActionLog, FactionLeave, OwnedVehicle, OwnedProperty,
                  BusinessOwnership, PlayerLicense, PlayerState, FactionMemberUnit, faction_catalog=None):
@@ -38,21 +60,6 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
             document_type VARCHAR(32) NOT NULL,
             created_at INTEGER NOT NULL
         )"""))
-
-    class RequestIn(BaseModel):
-        target_account_id: int = Field(gt=0)
-        document_type: str = Field(pattern="^(identity|driving_license|vehicle_specs|work_record|property_ownership)$")
-        vehicle_id: int | None = Field(default=None, gt=0)
-
-    class DecisionIn(BaseModel):
-        decision: str = Field(pattern="^(approve|reject)$")
-
-    class PresentIn(BaseModel):
-        document_type: str = Field(pattern="^(identity|driving_license|vehicle_specs|work_record|property_ownership)$")
-        vehicle_id: int | None = Field(default=None, gt=0)
-
-    class ResignIn(BaseModel):
-        reason: str = Field(min_length=5, max_length=300)
 
     def _profile(db, account_id):
         profile = db.get(Profile, account_id)

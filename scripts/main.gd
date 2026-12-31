@@ -1799,7 +1799,7 @@ func _show_quick_fine_dialog(target_id: int, display_name: String) -> void:
     amount.max_value = 100000
     amount.step = 100
     amount.value = 1000
-    amount.suffix = " WC$"
+    amount.suffix = " WSC"
     column.add_child(amount)
     var issue := Button.new()
     issue.text = "تأكيد وإصدار المخالفة"
@@ -2095,18 +2095,19 @@ func _build_vehicle_panel(root: Control) -> void:
     title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     column.add_child(title)
     vehicle_model_select = OptionButton.new()
-    var models := [
-        ["سيدان وايز • 18,000","compact_sedan"],["هاتشباك اقتصادية • 12,000","economy_hatch"],
-        ["سيدان عائلية • 24,000","family_sedan"],["كوبيه رياضية • 68,000","sport_coupe"],
-        ["تنفيذية فاخرة • 92,000","luxury_sedan"],["دفع رباعي • 52,000","family_suv"],
-        ["طرق وعرة • 46,000","offroad_4x4"],["بيك أب • 36,000","pickup"],
-        ["كهربائية • 61,000","electric_sedan"],["دراجة رياضية • 9,000","sport_motorcycle"],
-        ["تاكسي • 22,000","taxi_sedan"],["فان توصيل • 29,000","delivery_van"],
-        ["حافلة • 90,000","city_bus"],["شاحنة نقل • 110,000","cargo_truck"]
-    ]
-    for item in models:
-        vehicle_model_select.add_item(str(item[0]))
-        vehicle_model_select.set_item_metadata(vehicle_model_select.item_count - 1, str(item[1]))
+    var catalogue_path := "res://data/vehicles_catalog.json"
+    if FileAccess.file_exists(catalogue_path):
+        var parsed_catalog: Variant = JSON.parse_string(FileAccess.get_file_as_string(catalogue_path))
+        if parsed_catalog is Dictionary:
+            for item in parsed_catalog.get("models", []):
+                if not item is Dictionary or not bool(item.get("available_to_players", false)):
+                    continue
+                var model_id := str(item.get("id", ""))
+                var cash_price := int(item.get("price", 0))
+                var gold_price := int(item.get("gold_price", 0))
+                var price_label := (str(gold_price) + " ذهب 🪙") if gold_price > 0 and cash_price <= 0 else (str(cash_price) + " WC$")
+                vehicle_model_select.add_item(str(item.get("label_ar", model_id)) + " • " + price_label)
+                vehicle_model_select.set_item_metadata(vehicle_model_select.item_count - 1, model_id)
     column.add_child(vehicle_model_select)
     var preview_vehicle_button := Button.new()
     preview_vehicle_button.text = "معاينة شكل المركبة المحددة في العالم"
@@ -2131,11 +2132,12 @@ func _build_vehicle_panel(root: Control) -> void:
     )
     column.add_child(catalog_button)
     var buy_button := Button.new()
-    buy_button.text = "شراء المركبة المحددة من البنك"
+    buy_button.text = "شراء المركبة المحددة • البنك أو الذهب"
     buy_button.pressed.connect(func():
         var model_id := str(vehicle_model_select.get_item_metadata(vehicle_model_select.selected))
-        var err: Error = ApiClient.buy_vehicle(model_id)
-        if err != OK: _online_feedback("تعذر الشراء: سجّل الدخول أو تحقق من رصيد البنك")
+        var use_gold := _showroom_model_gold_price(model_id) > 0 and _showroom_model_price(model_id) <= 0
+        var err: Error = ApiClient.buy_vehicle_with_gold(model_id) if use_gold else ApiClient.buy_vehicle(model_id)
+        if err != OK: _online_feedback("تعذر الشراء: تحقق من رصيد البنك أو الذهب")
     )
     column.add_child(buy_button)
     var mine_button := Button.new()
@@ -4222,7 +4224,7 @@ func _interior_offset_for_role(role: String) -> Vector3:
         "Motorcycle Dealership": offset_y = -1500.0
         "Sports Dealership": offset_y = -1650.0
         "Legendary Dealership": offset_y = -1800.0
-        "Commercial Dealership": offset_y = -3150.0
+        "Elite Royal Dealership": offset_y = -3150.0
         "Theatre": offset_y = -1950.0
         "Mosque": offset_y = -2100.0
         "Government": offset_y = -2250.0
@@ -4350,10 +4352,10 @@ func _enter_interior(display_name: String, role: String, origin: Vector3) -> voi
         player.global_position = offset + Vector3(0,0.25,7.0)
         _set_status("سوق المركبات المستعملة — العروض والمزايدات ونقل الملكية تتم عبر الخادم.")
         return
-    if role in ["Standard Dealership", "Luxury Dealership", "Motorcycle Dealership", "Sports Dealership", "Legendary Dealership", "Commercial Dealership"]:
+    if role in ["Standard Dealership", "Luxury Dealership", "Motorcycle Dealership", "Sports Dealership", "Legendary Dealership", "Elite Royal Dealership"]:
         _build_dealership_interior(offset, role)
         player.global_position = offset + Vector3(0,0.25,11.0)
-        _set_status("دخلت المعرض: " + display_name + " — اختر مركبة للمعاينة أو الشراء من البنك.")
+        _set_status("دخلت المعرض: " + display_name + " — اختر مركبة للمعاينة؛ الدفع من البنك أو الذهب حسب الفئة.")
         return
     _interior_box("InteriorFloor", offset + Vector3(0,-0.12,0), Vector3(20,0.25,18), Color(0.38,0.39,0.40))
     _interior_box("InteriorBackWall", offset + Vector3(0,2.0,-9), Vector3(20,4,0.25), Color(0.72,0.72,0.69))
@@ -4941,32 +4943,45 @@ func _showroom_models_for_role(role: String) -> Array[String]:
     # Every civilian model appears in exactly one dealership and faction fleets stay private.
     match role:
         "Standard Dealership":
-            return ["compact_sedan","economy_hatch","family_sedan","family_suv","pickup","offroad_4x4","electric_sedan","taxi_sedan","delivery_van","city_bus","cargo_truck"]
+            return ["compact_sedan","economy_hatch","family_sedan","family_suv","compact_crossover","pickup","offroad_4x4","electric_sedan"]
         "Luxury Dealership":
             return ["luxury_sedan","luxury_limousine"]
         "Motorcycle Dealership":
             return ["sport_motorcycle","chopper_motorcycle","scooter_motorcycle","moped_motorcycle","enduro_motorcycle"]
         "Sports Dealership":
-            return ["sport_coupe","grand_tourer","drag_coupe","track_day_coupe","rear_engine_sports_coupe"]
+            return ["sport_coupe","pocket_rocket_hatch","grand_tourer","muscle_coupe","drag_coupe","track_day_coupe","rear_engine_sports_coupe"]
         "Legendary Dealership":
             return ["hypercar","spectral_gt_rs"]
-        "Commercial Dealership":
-            return ["delivery_van","city_bus","cargo_truck"]
+        "Elite Royal Dealership":
+            return []
     return []
 
 
 func _showroom_model_label(model_id: String) -> String:
     var labels := {
         "compact_sedan":"سيدان وايز","economy_hatch":"هاتشباك اقتصادية","family_sedan":"سيدان عائلية",
-        "family_suv":"دفع رباعي عائلي","pickup":"بيك أب","offroad_4x4":"طرق وعرة",
+        "family_suv":"دفع رباعي عائلي","compact_crossover":"كروس أوفر دفع رباعي","pickup":"بيك أب","offroad_4x4":"طرق وعرة",
         "luxury_sedan":"سيدان تنفيذية فاخرة","electric_sedan":"سيدان كهربائية","luxury_limousine":"ليموزين فاخرة",
         "sport_motorcycle":"دراجة رياضية","chopper_motorcycle":"دراجة كروزر","scooter_motorcycle":"سكوتر",
         "moped_motorcycle":"دراجة خفيفة","enduro_motorcycle":"دراجة إندورو",
-        "sport_coupe":"كوبيه رياضية","grand_tourer":"جراند تورر","drag_coupe":"كوبيه دراغ",
+        "sport_coupe":"كوبيه رياضية","pocket_rocket_hatch":"هاتشباك رياضية","muscle_coupe":"كوبيه عضلات V8","grand_tourer":"جراند تورر","drag_coupe":"كوبيه دراغ",
         "track_day_coupe":"كوبيه حلبات","rear_engine_sports_coupe":"كوبيه بمحرك خلفي","hypercar":"هايبركار أسطورية","spectral_gt_rs":"Spectral GT RS",
-        "taxi_sedan":"سيارة أجرة","delivery_van":"شاحنة توصيل","city_bus":"حافلة المدينة","cargo_truck":"شاحنة نقل بضائع"
+        "taxi_sedan":"سيارة أجرة","delivery_van":"مركبة توصيل وظيفية","city_bus":"حافلة مهام","cargo_truck":"شاحنة مهمة نقل"
     }
     return str(labels.get(model_id, model_id))
+
+
+func _showroom_model_gold_price(model_id: String) -> int:
+    var catalog_path := "res://data/vehicles_catalog.json"
+    if not FileAccess.file_exists(catalog_path):
+        return 0
+    var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(catalog_path))
+    if not parsed is Dictionary:
+        return 0
+    for entry in parsed.get("models", []):
+        if entry is Dictionary and str(entry.get("id", "")) == model_id:
+            return int(entry.get("gold_price", 0))
+    return 0
 
 
 func _showroom_model_price(model_id: String) -> int:
@@ -4992,7 +5007,7 @@ func _showroom_model_price(model_id: String) -> int:
 
 func _build_dealership_interior(offset: Vector3, role: String) -> void:
     var model_ids := _showroom_models_for_role(role)
-    INTERACTION_ZONE_CATALOG.make_custom_zone(interior_root, "DealershipInteraction_" + role.replace(" ", "_"), "معرض السيارات • عرض وشراء", "vehicle_market", Color("#FFD600"), "", 1, "", offset + Vector3(0, 0.08, 8.0), {"faction":"commerce","dealership":role}, "$")
+    INTERACTION_ZONE_CATALOG.make_custom_zone(interior_root, "DealershipInteraction_" + role.replace(" ", "_"), "معرض السيارات • عرض وشراء", "vehicle_market", Color("#FFD600"), "", 1, "", offset + Vector3(0, 0.08, 8.0), {"faction":"commerce","dealership":role}, "WSC / 🪙")
     _interior_box("ShowroomFloor", offset + Vector3(0,-0.12,0), Vector3(34,0.24,26), Color(0.20,0.22,0.24))
     _interior_box("ShowroomBackWall", offset + Vector3(0,3.4,-13), Vector3(34,6.8,0.25), Color(0.10,0.14,0.18))
     _interior_box("ShowroomLeftWall", offset + Vector3(-17,3.4,0), Vector3(0.25,6.8,26), Color(0.22,0.25,0.27))
@@ -5006,6 +5021,14 @@ func _build_dealership_interior(offset: Vector3, role: String) -> void:
     title.font_size = 42
     title.modulate = Color(0.96,0.82,0.53)
     interior_root.add_child(title)
+    if model_ids.is_empty():
+        var inventory_notice := Label3D.new()
+        inventory_notice.text = "النخبة الملكية\nسيتم فتح المخزون عند اعتماد أصول مركبات حقيقية"
+        inventory_notice.position = offset + Vector3(0,2.0,0)
+        inventory_notice.font_size = 30
+        inventory_notice.modulate = Color(0.96,0.82,0.53)
+        inventory_notice.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+        interior_root.add_child(inventory_notice)
     for index in range(model_ids.size()):
         var model_id := model_ids[index]
         var row := index / 3
@@ -5021,7 +5044,9 @@ func _build_dealership_interior(offset: Vector3, role: String) -> void:
             push_warning("[Showroom] Vehicle model unavailable: " + model_id)
         display.set_meta("showroom_model_id", model_id)
         var label := Label3D.new()
-        label.text = _showroom_model_label(model_id) + "\nالسعر: " + str(_showroom_model_price(model_id)) + " WC$"
+        var cash_price := _showroom_model_price(model_id)
+        var gold_price := _showroom_model_gold_price(model_id)
+        label.text = _showroom_model_label(model_id) + "\nالسعر: " + (str(gold_price) + " ذهب 🪙" if gold_price > 0 and cash_price <= 0 else str(cash_price) + " WC$")
         label.position = display_position + Vector3(0,1.5,-3.8)
         label.font_size = 25
         label.outline_size = 5
@@ -5053,7 +5078,7 @@ func _build_showroom_purchase_panel(role: String, model_ids: Array[String]) -> v
     column.add_theme_constant_override("separation", 8)
     panel.add_child(column)
     var heading := Label.new()
-    heading.text = "شراء من " + role + " • الدفع من البنك"
+    heading.text = "شراء من " + role + " • الدفع من البنك أو الذهب حسب المركبة"
     column.add_child(heading)
     var scroll := ScrollContainer.new()
     scroll.name = "ShowroomVehicleListScroll"
@@ -5063,9 +5088,17 @@ func _build_showroom_purchase_panel(role: String, model_ids: Array[String]) -> v
     var vehicle_list := VBoxContainer.new()
     vehicle_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     scroll.add_child(vehicle_list)
+    if model_ids.is_empty():
+        var empty_notice := Label.new()
+        empty_notice.text = "لا توجد مركبات نخبة ملكية معروضة حالياً. ستضاف بعد اعتماد أصولها ثلاثية الأبعاد."
+        empty_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+        vehicle_list.add_child(empty_notice)
     for model_id in model_ids:
         var purchase := Button.new()
-        purchase.text = "شراء " + _showroom_model_label(model_id)
+        var cash_price := _showroom_model_price(model_id)
+        var gold_price := _showroom_model_gold_price(model_id)
+        purchase.text = ("شراء بالذهب " + _showroom_model_label(model_id)) if gold_price > 0 and cash_price <= 0 else ("شراء " + _showroom_model_label(model_id))
+        purchase.disabled = cash_price <= 0 and gold_price <= 0
         purchase.size_flags_horizontal = Control.SIZE_EXPAND_FILL
         purchase.pressed.connect(_purchase_showroom_vehicle.bind(model_id))
         vehicle_list.add_child(purchase)
@@ -5079,11 +5112,12 @@ func _purchase_showroom_vehicle(model_id: String) -> void:
     if ApiClient.access_token.is_empty():
         _set_status("سجّل الدخول أولاً لشراء المركبة وحفظ ملكيتها في حسابك.")
         return
-    var err: Error = ApiClient.buy_vehicle(model_id)
+    var use_gold := _showroom_model_gold_price(model_id) > 0 and _showroom_model_price(model_id) <= 0
+    var err: Error = ApiClient.buy_vehicle_with_gold(model_id) if use_gold else ApiClient.buy_vehicle(model_id)
     if err != OK:
         _set_status("تعذر إرسال طلب شراء " + _showroom_model_label(model_id) + ": " + str(err))
     else:
-        _set_status("تم إرسال طلب شراء " + _showroom_model_label(model_id) + " إلى الخادم. انتظر تأكيد العملية.")
+        _set_status("تم إرسال طلب شراء " + _showroom_model_label(model_id) + (" بالذهب" if use_gold else " من البنك") + " إلى الخادم. انتظر تأكيد العملية.")
 
 
 
@@ -5307,7 +5341,7 @@ func _interior_subtitle(role: String) -> String:
         "Police": return "الاستقبال • البلاغات • مكاتب الضباط"
         "Mosque": return "قاعة الصلاة"
         "Hospital": return "الاستقبال • العلاج"
-        "Commercial Dealership": return "فانات التوصيل • الحافلات • شاحنات البضائع"
+        "Elite Royal Dealership": return "النخبة الملكية • الدفع بالذهب فقط • مخزون قيد الإضافة"
         "Theatre": return "المسرح • المقاعد"
         "Auction Hall": return "منصة عرض المركبات"
         "Car Market": return "معرض المركبات"
