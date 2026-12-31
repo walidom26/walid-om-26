@@ -1719,6 +1719,15 @@ func raise_v96_diamond_alert(reason_key: String, event_date: String = "") -> Err
         path += "?event_date=" + event_date.strip_edges().uri_encode()
     return _send("v96_diamond_alert", path, HTTPClient.METHOD_POST, {"reason_key":reason}, true)
 
+func update_v96_diamond_role(role: String, event_date: String = "") -> Error:
+    var key := role.strip_edges().to_lower()
+    if not ["support", "scout", "technician", "assault", "driver", "cargo_guard"].has(key):
+        return ERR_INVALID_PARAMETER
+    var path := "/v96/diamond/role"
+    if not event_date.strip_edges().is_empty():
+        path += "?event_date=" + event_date.strip_edges().uri_encode()
+    return _send("v96_diamond_role", path, HTTPClient.METHOD_POST, {"role":key}, true)
+
 func interact_v96_diamond(interaction_key: String, vault_code: String = "", event_date: String = "") -> Error:
     var allowed := [
         "front_gate", "security_terminal", "admin_console", "laser_panel",
