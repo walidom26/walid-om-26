@@ -1529,7 +1529,7 @@ async def save_position(data: PositionIn, account: Account = Depends(current_acc
     if session:
         room, ws = session
         entry = live_world.rooms.get(room, {}).get(account.id)
-        state = entry.get("state") if entry and entry.get("ws") is ws else None
+        state = (entry.get("interior_return_pose") if entry.get("interior_id") else entry.get("state")) if entry and entry.get("ws") is ws else None
         if state:
             row = db.get(PlayerState, account.id)
             if row is None:
@@ -1774,7 +1774,7 @@ class LiveWorld:
         await ws.accept()
         epoch = self.session_epoch.get(account_id, 0) + 1
         self.session_epoch[account_id] = epoch
-        self.rooms.setdefault(room, {})[account_id] = {"ws":ws,"joined":time.monotonic(),"session_epoch":epoch,"last_seq":-1,"last_pose_at":0.0,"last_input_at":time.monotonic(),"last_chat":0.0,"rtt_ms":None,"state":None,"visible_players":set()}
+        self.rooms.setdefault(room, {})[account_id] = {"ws":ws,"joined":time.monotonic(),"session_epoch":epoch,"last_seq":-1,"last_pose_at":0.0,"last_input_at":time.monotonic(),"last_chat":0.0,"rtt_ms":None,"state":None,"visible_players":set(),"interior_id":"","interior_return_pose":None,"interior_floor":0}
         self.send_locks[id(ws)] = asyncio.Lock()
         self.by_account[account_id] = (room, ws)
         self.pending_admissions.pop(account_id, None)
@@ -1795,7 +1795,29 @@ class LiveWorld:
             self.rooms[room].pop(account_id,None)
             if self.by_account.get(account_id,(None,None))[1] is entry["ws"]: self.by_account.pop(account_id,None)
             self.send_locks.pop(id(entry["ws"]),None)
-            state=entry.get("state")
+            # Never persist an isolated interior coordinate as a city spawn.
+            # If the socket disappears while inside, save the server-captured
+            # exterior doorway pose so the next login resumes safely outside.
+            if entry.get("interior_id"):
+                # Re-read custody before preserving an exterior doorway position;
+                # a player jailed inside a building must resume in the actual cell.
+                entry["custody_checked_at"] = 0.0
+                jailed_until = int(entry.get("jailed_until", 0))
+                try:
+                    jailed_until = refresh_socket_custody(account_id, entry)
+                except Exception:
+                    # Disconnect must still complete safely if the database is
+                    # temporarily unavailable; retain the last verified custody state.
+                    pass
+                if jailed_until > int(time.time()):
+                    entry["interior_id"] = ""
+                    entry.pop("interior_return_pose", None)
+                    entry["interior_floor"] = 0
+                    state = entry.get("custody_position", POLICE_CUSTODY_POSITION)
+                else:
+                    state = entry.get("interior_return_pose")
+            else:
+                state = entry.get("state")
             if state: self._queue_persist(account_id,state,entry.get("session_epoch"))
             if not self.rooms[room]:
                 self.rooms.pop(room,None); self.spatial_rooms.pop(room,None); self.watchers.pop(room,None)
@@ -1901,8 +1923,24 @@ class LiveWorld:
         if not current:return
         room,ws=current
         if message.get("type")=="admin_teleport":
+            entry=self.rooms.get(room,{}).get(account_id)
+            was_inside=bool(entry and entry.get("interior_id"))
+            if was_inside:
+                await self.broadcast_leave(room,account_id)
+                entry["interior_id"]=""
+                entry.pop("interior_return_pose",None)
+                entry.pop("business_id",None)
+                entry["interior_floor"]=0
             update=self.set_authoritative_pose(account_id,message.get("x",0),message.get("y",0),message.get("z",0))
-            if update: await self.broadcast(update[0],account_id,update[1])
+            if update:
+                update[1]["interior_id"]=""
+                if was_inside:
+                    await self.send(ws,{
+                        "type":"interior_transition","action":"admin_exit","interior_id":"",
+                        "position":{"x":update[1]["x"],"y":update[1]["y"],"z":update[1]["z"],"heading":update[1]["heading"]},
+                        "server_time_ms":int(time.time()*1000),
+                    })
+                await self.broadcast_pose(update[0],account_id,update[1])
         await self.send(ws,message)
         if message.get("action") in {"kick","ban"}:
             try: await ws.close(code=4403,reason=str(message.get("action")))
@@ -1975,6 +2013,10 @@ class LiveWorld:
             if aid==sender: continue
             entry=room_players.get(aid)
             if not entry:continue
+            if str(entry.get("interior_id") or "") != str(source_entry.get("interior_id") or ""):
+                continue
+            if int(entry.get("interior_floor", 0)) != int(source_entry.get("interior_floor", 0)):
+                continue
             target=entry.get("state")
             if not target: continue
             dx=source["x"]-target["x"]; dz=source["z"]-target["z"]
@@ -1987,10 +2029,13 @@ class LiveWorld:
                 self._set_visible(room,aid,sender,False)
                 if entry:departed.append((aid,entry))
         self.metrics["aoi_filtered"] += max(0,len(room_players)-1-len(entries))
+        outgoing = dict(message)
+        outgoing["interior_id"] = str(source_entry.get("interior_id") or "")
+        outgoing["interior_floor"] = int(source_entry.get("interior_floor", 0))
         if isinstance(message.get("avatar"), dict):
-            await self._broadcast_social_entries(room, entries, message)
+            await self._broadcast_social_entries(room, entries, outgoing)
         else:
-            await self._broadcast_entries(room,entries,message)
+            await self._broadcast_entries(room,entries,outgoing)
         if departed:
             await self._broadcast_entries(room,departed,{"type":"player_left","account_id":sender})
     async def broadcast_leave(self, room, account_id):
@@ -2277,11 +2322,13 @@ async def world_socket(websocket: WebSocket, room: str):
         radius_sq=live_world.POSE_INTEREST_RADIUS*live_world.POSE_INTEREST_RADIUS
         for other_id,other in list(live_world.rooms.get(safe_room,{}).items()):
             if other_id==account_id or not other.get("state"): continue
+            if str(other.get("interior_id") or "") != str(current.get("interior_id") or ""): continue
+            if int(other.get("interior_floor", 0)) != int(current.get("interior_floor", 0)): continue
             dx=pose["x"]-other["state"]["x"]; dz=pose["z"]-other["state"]["z"]
             if dx*dx+dz*dz>radius_sq: continue
             live_world._set_visible(safe_room,account_id,other_id,True)
             live_world._set_visible(safe_room,other_id,account_id,True)
-            await live_world.send(websocket,{"type":"player_position","account_id":other_id,**other["state"],"avatar":live_world.personalize_avatar(current, other_id, other.get("avatar",{})),"seq":other.get("last_seq",0),"server_time_ms":int(time.time()*1000)})
+            await live_world.send(websocket,{"type":"player_position","account_id":other_id,**other["state"],"interior_id":str(other.get("interior_id") or ""),"interior_floor":int(other.get("interior_floor",0)),"avatar":live_world.personalize_avatar(current, other_id, other.get("avatar",{})),"seq":other.get("last_seq",0),"server_time_ms":int(time.time()*1000)})
         await live_world.broadcast_pose(safe_room,account_id,{"type":"player_joined","account_id":account_id,"display_name":display_name,"avatar":avatar})
         while True:
             raw=await websocket.receive_text()
@@ -2304,6 +2351,8 @@ async def world_socket(websocket: WebSocket, room: str):
                                 await live_world.send(websocket, {
                                     "type": "player_position", "account_id": target_id,
                                     **target["state"],
+                                    "interior_id": str(target.get("interior_id") or ""),
+                                    "interior_floor": int(target.get("interior_floor", 0)),
                                     "avatar": live_world.personalize_avatar(current, target_id, target["avatar"]),
                                     "seq": target.get("last_seq", 0),
                                     "server_time_ms": int(time.time() * 1000),
@@ -2328,7 +2377,20 @@ async def world_socket(websocket: WebSocket, room: str):
             if kind=="input":
                 jailed_until=refresh_socket_custody(account_id,current)
                 if jailed_until>int(time.time()):
+                    was_inside=bool(current.get("interior_id"))
+                    if was_inside:
+                        await live_world.broadcast_leave(safe_room,account_id)
+                        current["interior_id"]=""
+                        current.pop("interior_return_pose",None)
+                        current.pop("business_id",None)
+                        current["interior_floor"]=0
                     cell=pin_socket_to_custody(safe_room,account_id,current)
+                    if was_inside:
+                        await live_world.send(websocket,{
+                            "type":"interior_transition","action":"custody_exit","interior_id":"",
+                            "position":cell,
+                            "server_time_ms":int(time.time()*1000),
+                        })
                     try: rejected_seq=int(packet.get("seq",-1))
                     except (TypeError,ValueError): rejected_seq=-1
                     await live_world.send(websocket,{"type":"input_rejected","seq":rejected_seq,"reason":"in_custody","position":cell,"jail_until":jailed_until})
@@ -2350,6 +2412,7 @@ async def world_socket(websocket: WebSocket, room: str):
                     continue
                 room_name, ack=result
                 ack["avatar"] = current.get("avatar", {})
+                ack["interior_id"] = str(current.get("interior_id") or "")
                 await live_world.send(websocket, ack)
                 await live_world.broadcast_pose(room_name, account_id, ack)
                 now=time.monotonic()
@@ -2367,7 +2430,7 @@ async def world_socket(websocket: WebSocket, room: str):
                                     "gang_id":gang_alert["gang_id"], "event_id":gang_alert["event_id"],
                                     "actor_account_id":account_id, "actor_name":alert["actor_name"],
                                     "subject":"main_entrance"})
-                if now-live_world.last_persist_at.get(account_id,0.0)>=5.0:
+                if not current.get("interior_id") and now-live_world.last_persist_at.get(account_id,0.0)>=5.0:
                     live_world._queue_persist(account_id, current["state"], current.get("session_epoch")); live_world.last_persist_at[account_id]=now
                 continue
             if kind == "position":
@@ -2383,7 +2446,20 @@ async def world_socket(websocket: WebSocket, room: str):
                 if now-current["last_pose_at"]<live_world.POSE_INTERVAL: live_world.metrics["rejected"]+=1; continue
                 jailed_until=refresh_socket_custody(account_id,current)
                 if jailed_until>int(time.time()):
+                    was_inside=bool(current.get("interior_id"))
+                    if was_inside:
+                        await live_world.broadcast_leave(safe_room,account_id)
+                        current["interior_id"]=""
+                        current.pop("interior_return_pose",None)
+                        current.pop("business_id",None)
+                        current["interior_floor"]=0
                     pinned=pin_socket_to_custody(safe_room,account_id,current)
+                    if was_inside:
+                        await live_world.send(websocket,{
+                            "type":"interior_transition","action":"custody_exit","interior_id":"",
+                            "position":pinned,
+                            "server_time_ms":int(time.time()*1000),
+                        })
                     xyz=[pinned["x"],pinned["y"],pinned["z"]]; heading=pinned["heading"]
                 elif refresh_socket_restraint(account_id,current):
                     previous=current.get("state",{})
@@ -2399,6 +2475,7 @@ async def world_socket(websocket: WebSocket, room: str):
                 current["state"]=state; live_world._index_pose(safe_room,account_id,current,state); live_world.last_pose[account_id]=(*xyz,now,seq)
                 ack={"type":"player_position","account_id":account_id,"seq":seq,"x":state["x"],"y":state["y"],"z":state["z"],"heading":state["heading"],"server_time_ms":int(time.time()*1000)}
                 ack["avatar"] = current.get("avatar", {})
+                ack["interior_id"] = str(current.get("interior_id") or "")
                 await live_world.broadcast_pose(safe_room,account_id,ack)
                 if now-current.get("gang_security_check_at",0.0)>=1.0:
                     current["gang_security_check_at"]=now
@@ -2414,7 +2491,7 @@ async def world_socket(websocket: WebSocket, room: str):
                                     "gang_id":gang_alert["gang_id"], "event_id":gang_alert["event_id"],
                                     "actor_account_id":account_id, "actor_name":alert["actor_name"],
                                     "subject":"main_entrance"})
-                if now-live_world.last_persist_at.get(account_id,0.0)>=5.0:
+                if not current.get("interior_id") and now-live_world.last_persist_at.get(account_id,0.0)>=5.0:
                     live_world._queue_persist(account_id,state,current.get("session_epoch")); live_world.last_persist_at[account_id]=now
                 continue
             if kind=="chat":
@@ -2461,6 +2538,10 @@ async def world_socket(websocket: WebSocket, room: str):
                 elif channel in {"nearby","general"}:
                     origin=current.get("state")
                     def near(_aid,entry):
+                        if str(entry.get("interior_id") or "") != str(current.get("interior_id") or ""):
+                            return False
+                        if int(entry.get("interior_floor", 0)) != int(current.get("interior_floor", 0)):
+                            return False
                         other=entry.get("state")
                         return bool(origin and other and (origin["x"]-other["x"])**2 + (origin["z"]-other["z"])**2 <= 100.0 and abs(origin["y"]-other["y"]) <= 4.0)
                     await live_world.broadcast(safe_room,account_id,event,predicate=near)
@@ -6691,7 +6772,11 @@ register_v50_runs(app, engine, SessionLocal, current_account, Profile, live_worl
 
 # V53: player-owned businesses, employee invitations and business payroll.
 from app.v53_player_businesses import register_v53_businesses
-register_v53_businesses(app, Base, engine, current_account, db_dep, Profile, Account, WalletTransaction)
+register_v53_businesses(app, Base, engine, current_account, db_dep, Profile, Account, WalletTransaction, live_world)
+
+# V291: shared, server-scoped customer storefronts and staff-only business areas.
+from app.v291_business_interiors import register_v291_business_interiors
+register_v291_business_interiors(app, current_account, db_dep, globals())
 
 
 # V52: authoritative weekly street-racing API and Gold prize ledger.
@@ -6827,6 +6912,11 @@ from app.v26_world import register_v26
 register_v26(app, engine, SessionLocal, Account, Profile, PlayerItem, FactionMembership, current_account, db_dep, live_world)
 from app.factions_v27 import register_v27
 register_v27(app, engine, Account, current_account, db_dep, globals())
+
+# V290: authoritative shared instances for Police, Army, Republican Guard,
+# sovereign Guard Palace and the central EMS hospital.
+from app.v290_faction_interiors import register_v290_faction_interiors
+register_v290_faction_interiors(app, current_account, db_dep, globals())
 
 
 # V28.4: server-authoritative emergency dispatch workflow and medical field-care records.
@@ -6999,7 +7089,7 @@ def rp_claim_emergency_incident(incident_id: int, account: Account = Depends(cur
 
 @app.patch("/rp/emergency/incidents/{incident_id}/status")
 def rp_update_emergency_status(incident_id: int, data: RpEmergencyStatusIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    row = db.get(RpEmergencyIncident, incident_id)
+    row = db.scalar(select(RpEmergencyIncident).where(RpEmergencyIncident.id == incident_id).with_for_update())
     if not row:
         raise HTTPException(404, "Emergency incident not found")
     _rp_require_incident_server(row, account, db)
@@ -7037,6 +7127,41 @@ def rp_update_emergency_status(incident_id: int, data: RpEmergencyStatusIn, acco
     elif data.outcome.strip():
         row.outcome = data.outcome.strip()
     db.add(RpEmergencyEvent(incident_id=row.id, actor_id=account.id, event=data.status, details=data.outcome.strip()[:300], created_at=now))
+    if data.status == "resolved" and row.service == "ems":
+        # This is the proof consumed by V27 EMS tasks. It is written only after
+        # the server has validated assignment, state order, position and hospital handoff.
+        proof_details = f"incident_id={row.id};hospital_handoff=confirmed;outcome={row.outcome[:220]}"
+        existing_proof = db.scalar(select(FactionActionLog.id).where(
+            FactionActionLog.account_id == account.id,
+            FactionActionLog.faction_id == "ems",
+            FactionActionLog.action_key == "ems.transport",
+            FactionActionLog.details.like(f"incident_id={row.id};%")
+        ).limit(1))
+        if existing_proof is None:
+            db.add(FactionActionLog(
+                account_id=account.id,
+                faction_id="ems",
+                action_key="ems.transport",
+                target_account_id=row.caller_id,
+                details=proof_details,
+            ))
+        record_model = globals().get("V23FactionRecord")
+        if record_model is not None:
+            existing_record = db.scalar(select(record_model.id).where(
+                record_model.faction_id == "ems",
+                record_model.actor_account_id == account.id,
+                record_model.action_key == "ems.transport",
+                record_model.details.like(f"incident_id={row.id};%")
+            ).limit(1))
+            if existing_record is None:
+                db.add(record_model(
+                    faction_id="ems",
+                    actor_account_id=account.id,
+                    target_account_id=row.caller_id,
+                    action_key="ems.transport",
+                    details=proof_details,
+                    status="completed",
+                ))
     db.commit()
     return {"success": True, "incident": _rp_incident_payload(row)}
 
