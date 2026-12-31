@@ -140,7 +140,7 @@ def register_v50(app, engine, SessionLocal, current_account, admin_account, Prof
                 ).values(cash=Profile.cash - ENTRY_FEE_CASH))
                 if debited.rowcount != 1:
                     db.rollback()
-                    raise HTTPException(409, "تحتاج إلى 10,000$ للتسجيل في سباق المدينة")
+                    raise HTTPException(409, "تحتاج إلى 30,000$ للتسجيل في سباق المدينة")
                 db.add(WalletTransaction(
                     account_id=account.id, amount=-ENTRY_FEE_CASH,
                     kind="race_entry", reason="رسوم دخول سباق المدينة",
