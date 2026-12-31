@@ -6261,10 +6261,23 @@ func _process(delta: float) -> void:
         ApiClient.save_player_position(save_target.global_position, save_target.rotation.y)
     if in_vehicle and active_server_vehicle_id > 0 and not active_vehicle_lease_token.is_empty():
         vehicle_state_elapsed += delta
-        if vehicle_state_elapsed >= 10.0:
+        var state_interval := 3.0 if active_driving_course_session_id > 0 else 10.0
+        if vehicle_state_elapsed >= state_interval:
             vehicle_state_elapsed = 0.0
             var movement_speed := float(vehicle.get("speed"))
             ApiClient.save_owned_vehicle_state(active_server_vehicle_id, active_vehicle_lease_token, vehicle.global_position, vehicle.rotation.y, absf(movement_speed))
+    if in_vehicle and active_driving_course_session_id > 0 and not _v100_checkpoint_request_pending and not active_driving_course_checkpoint.is_empty():
+        var checkpoint_position := Vector3(
+            float(active_driving_course_checkpoint.get("x", 0.0)),
+            vehicle.global_position.y,
+            float(active_driving_course_checkpoint.get("z", 0.0))
+        )
+        if vehicle.global_position.distance_to(checkpoint_position) <= 34.0:
+            _v100_checkpoint_request_pending = true
+            var checkpoint_error := ApiClient.complete_v100_driving_checkpoint(active_driving_course_session_id, active_driving_course_step)
+            if checkpoint_error != OK:
+                _v100_checkpoint_request_pending = false
+                _set_status("تعذر إرسال نقطة التدريب: " + error_string(checkpoint_error))
     if not ApiClient.access_token.is_empty():
         world_sync_elapsed += delta
         if world_sync_elapsed >= 15.0:
