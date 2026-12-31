@@ -29,6 +29,10 @@ def register(email, name):
 
 def create_gang(suffix, server_id="main"):
     account_id, headers = register(f"v77-dip-{suffix}@test.invalid", f"Leader {suffix}")
+    if server_id != "main":
+        with SessionLocal() as db:
+            db.get(Account, account_id).server_id = server_id
+            db.commit()
     response = client.post("/v24/gangs", headers=headers, json={
         "name": f"V77 Diplomacy {suffix}", "tag": f"G{account_id % 10000000:07d}"
     })
