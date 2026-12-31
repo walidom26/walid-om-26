@@ -6,7 +6,7 @@ os.environ['DATABASE_URL']='sqlite:///'+str(Path(_tmp.name)/'factions.db')
 os.environ['JWT_SECRET']='test-only-faction-secret-000000000000000000'
 from fastapi.testclient import TestClient
 from sqlalchemy import select, text
-from app.main import app, SessionLocal, Account, FactionMembership, FactionMemberUnit, FactionVehiclePermit, V23FactionTraining, _v100_civic
+from app.main import app, SessionLocal, Account, Profile, FactionMembership, FactionMemberUnit, FactionVehiclePermit, V23FactionTraining, _v100_civic
 
 client=TestClient(app)
 r=client.post('/auth/register',json={'email':'faction@test.invalid','password':'FactionPass!123','display_name':'FactionTest'})
@@ -54,8 +54,17 @@ assert client.post('/v27/factions/vehicles/checkout',headers=h,json={'model_id':
 # A faction commander can manage only lower-ranked members while on duty.
 target_response=client.post('/auth/register',json={'email':'junior@test.invalid','password':'JuniorPass!123','display_name':'Junior'})
 assert target_response.status_code==200
-target_account_id=target_response.json()['account']['id'] if 'account' in target_response.json() else 2
+target_account_id=int(target_response.json()['account_id'])
 with SessionLocal() as db:
+    junior_profile=db.get(Profile,target_account_id)
+    assert junior_profile is not None
+    junior_profile.level=10
+    db.add(_v100_civic["CivicIdentityCard"](account_id=target_account_id,
+        card_number=f"WC-V27-{target_account_id:08d}", display_name=junior_profile.display_name,
+        signature=junior_profile.display_name, issued_at=int(time.time())))
+    for license_type in ("driving","weapon"):
+        db.add(_v100_civic["CivicLicense"](account_id=target_account_id,
+            license_type=license_type, issued_at=int(time.time()), training_session_id=0))
     leader=db.get(FactionMembership,account.id); leader.rank=11; leader.on_duty=True
     db.add(FactionMembership(account_id=target_account_id,faction_id='police',rank=1,on_duty=False))
     db.commit()
