@@ -189,10 +189,14 @@ def register_v99_faction_finance(app, ns):
         if row:
             return row
         now = int(time.time())
-        db.execute(treasury.insert().values(
-            server_id=account.server_id, faction_id=faction_id,
-            balance=0, updated_at=now,
-        ))
+        # The unique (server_id, faction_id) key serializes first-use creation.
+        # SQLite and PostgreSQL both support this targeted conflict-safe insert.
+        db.execute(text("""INSERT INTO v99_faction_treasury
+            (server_id,faction_id,balance,updated_at)
+            VALUES(:server,:faction,0,:now)
+            ON CONFLICT(server_id,faction_id) DO NOTHING"""), {
+                "server": account.server_id, "faction": faction_id, "now": now,
+            })
         return db.execute(select(treasury).where(
             treasury.c.server_id == account.server_id,
             treasury.c.faction_id == faction_id,
