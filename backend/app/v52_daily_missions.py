@@ -41,7 +41,9 @@ def register_v52_daily_missions(app, Base, engine, current_account, db_dep, Prof
         )) is not None
         return {
             "version": "V52",
-            "date_utc": date_key,
+            "date_local": date_key,
+            "timezone": "Africa/Algiers",
+            "date_utc": date_key,  # Backward-compatible key; value follows the city reset clock.
             "missions": [{
                 "id": "two_civilian_jobs",
                 "title_ar": "إنجاز مهمتين مدنيتين",
