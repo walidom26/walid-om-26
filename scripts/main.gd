@@ -2612,6 +2612,7 @@ func _on_player_entered_world() -> void:
         if err != OK:
             _set_status("تم تحميل الشخصية، لكن تعذر بدء جلسة العالم: " + str(err))
         else:
+            ApiClient.fetch_v100_civic_dashboard()
             _set_status("اكتملت رحلة الدخول — جارٍ الاتصال بالعالم الجماعي")
     else:
         var saved_position: Array = GameCore.profile.get("last_spawn", [])
@@ -2794,6 +2795,23 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         _online_feedback("فشل " + operation + ": " + str(payload.get("detail", payload)))
         return
     match operation:
+        "v100_civic_dashboard":
+            var card: Dictionary = payload.get("identity_card", {}) if payload.get("identity_card", {}) is Dictionary else {}
+            var has_driving := false
+            var has_weapon := false
+            for license_item in payload.get("licenses", []):
+                if not license_item is Dictionary:
+                    continue
+                if str(license_item.get("type", "")) == "driving":
+                    has_driving = true
+                elif str(license_item.get("type", "")) == "weapon":
+                    has_weapon = true
+            GameCore.profile["has_identity_card"] = not card.is_empty()
+            GameCore.profile["has_driving_license"] = has_driving
+            GameCore.profile["has_weapon_license"] = has_weapon
+            GameCore.profile["civic_eligibility"] = payload.get("eligibility", {}).duplicate(true)
+            if not has_driving:
+                _set_status("الرخصة غير موجودة — القيادة مقفلة حتى اجتياز مدرسة السياقة.")
         "nearby_players":
             _show_nearby_quick_action_picker(payload)
         "rp_documents_request":
@@ -4097,6 +4115,11 @@ func _toggle_vehicle() -> void:
             _interact_guard_site()
             return
         _exit_interior()
+        return
+    if not in_vehicle and active_driving_course_session_id <= 0 and not bool(GameCore.profile.get("has_driving_license", false)):
+        if not ApiClient.access_token.is_empty():
+            ApiClient.fetch_v100_civic_dashboard()
+        _set_status("لا يمكنك قيادة أي مركبة دون رخصة سياقة دائمة. توجه إلى مدرسة تعليم السياقة واجتز مسار المدينة أولاً.")
         return
     if not in_vehicle and not ApiClient.access_token.is_empty() and active_server_vehicle_id <= 0 and active_faction_lease_token.is_empty():
         _set_status("القيادة المتصلة تتطلب مركبة مملوكة أو مركبة فصيل مستلمة من المرآب.")
