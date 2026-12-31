@@ -6788,7 +6788,7 @@ register_v51_activity_board(app, engine, current_account)
 
 from app.v52_daily_missions import register_v52_daily_missions
 register_v52_daily_missions(app, Base, engine, current_account, db_dep, Profile, WalletTransaction, JobRun,
-    _v100_civic["award_xp"])
+    _v100_civic["award_xp"], _v100_civic["record_activity"])
 
 from app.v54_service_contracts import register_v54_contracts
 register_v54_contracts(app, Base, engine, current_account, db_dep, Profile, Account, WalletTransaction)
