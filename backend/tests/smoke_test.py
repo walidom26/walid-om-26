@@ -301,12 +301,37 @@ with SessionLocal() as db:
 vehicle_headers = {"Authorization":"Bearer "+player_token}
 assert client.patch(f'/vehicles/{fresh_vehicle_id}/garage?stored=false', headers=vehicle_headers).status_code == 409
 assert client.patch(f'/vehicles/{fresh_vehicle_id}/garage?stored=true', headers=vehicle_headers).status_code == 409
-vehicle_spawn = client.post(f'/vehicles/{fresh_vehicle_id}/spawn', headers=vehicle_headers)
-assert vehicle_spawn.status_code == 200, vehicle_spawn.text
-vehicle_lease = vehicle_spawn.json()["lease_token"]
-assert client.post(f'/vehicles/{fresh_vehicle_id}/service', headers=vehicle_headers, json={"action":"repair"}).status_code == 200
-assert client.post(f'/vehicles/{fresh_vehicle_id}/service', headers=vehicle_headers, json={"action":"refuel"}).status_code == 200
-assert client.post(f'/vehicles/{fresh_vehicle_id}/store', headers=vehicle_headers, json={"lease_token":vehicle_lease}).status_code == 200
+from app.main import live_world
+pump_x, pump_y, pump_z = -2682.0, 0.15, -2697.0
+with SessionLocal() as db:
+    saved_player_position = db.get(PlayerState, player_id)
+    if saved_player_position is None:
+        saved_player_position = PlayerState(account_id=player_id, x=pump_x, y=pump_y, z=pump_z)
+        db.add(saved_player_position)
+    else:
+        saved_player_position.x = pump_x
+        saved_player_position.y = pump_y
+        saved_player_position.z = pump_z
+    db.commit()
+with client.websocket_connect('/ws/world/main?token='+player_token) as vehicle_world_socket:
+    vehicle_hello = vehicle_world_socket.receive_json()
+    assert vehicle_hello["type"] == "welcome", vehicle_hello
+    active_session = live_world.by_account.get(player_id)
+    assert active_session is not None, "Player's live world session must exist at the pump"
+    vehicle_room, vehicle_ws = active_session
+    vehicle_entry = live_world.rooms[vehicle_room][player_id]
+    vehicle_entry["state"].update({"x":pump_x,"y":pump_y,"z":pump_z})
+    vehicle_spawn = client.post(f'/vehicles/{fresh_vehicle_id}/spawn', headers=vehicle_headers)
+    assert vehicle_spawn.status_code == 200, vehicle_spawn.text
+    vehicle_lease = vehicle_spawn.json()["lease_token"]
+    service_payload = {"station_id":"fuel_station_premium_01","lease_token":vehicle_lease}
+    repair_payload = {"action":"repair",**service_payload}
+    refuel_payload = {"action":"refuel",**service_payload}
+    repair_response = client.post(f'/vehicles/{fresh_vehicle_id}/service', headers=vehicle_headers, json=repair_payload)
+    assert repair_response.status_code == 200, repair_response.text
+    refuel_response = client.post(f'/vehicles/{fresh_vehicle_id}/service', headers=vehicle_headers, json=refuel_payload)
+    assert refuel_response.status_code == 200, refuel_response.text
+    assert client.post(f'/vehicles/{fresh_vehicle_id}/store', headers=vehicle_headers, json={"lease_token":vehicle_lease}).status_code == 200
 assert client.post('/inventory/use', headers={"Authorization":"Bearer "+player_token}, json={"item_id":"water"}).status_code == 200
 print('PASS: V12.2 appearance save, garage retrieval, vehicle repair/refuel and inventory consumption')
 # V13: licenses, player reports, gang territories and once-per-day rewards.
