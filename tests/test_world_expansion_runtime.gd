@@ -395,8 +395,13 @@ func _run() -> void:
                 ]
                 for wall_name in perimeter_names:
                     var wall := facility.get_node_or_null(wall_name) as StaticBody3D
-                    var shape := wall.get_node_or_null("CollisionShape3D") as CollisionShape3D if wall != null else null
-                    if wall == null or shape == null or shape.shape == null:
+                    var shape: CollisionShape3D = null
+                    if wall != null:
+                        shape = wall.get_node_or_null("CollisionShape3D") as CollisionShape3D
+                    var box: BoxShape3D = null
+                    if shape != null:
+                        box = shape.shape as BoxShape3D
+                    if wall == null or shape == null or box == null or box.size.x <= 0.0 or box.size.y <= 0.0 or box.size.z <= 0.0:
                         segmented_collision_valid = false
                 var north_west := facility.get_node_or_null("FacilityNorthWallWest") as StaticBody3D
                 var north_east := facility.get_node_or_null("FacilityNorthWallEast") as StaticBody3D
