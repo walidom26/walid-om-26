@@ -27,7 +27,8 @@ def test_v50_active_run_partial_unique_index_is_declared_and_created_once():
     source = _source("v50_challenge_runs.py")
     ast.parse(source)
     assert source.count('ACTIVE_RUN_INDEX_NAME = "uq_v50_challenge_runs_one_active_per_account"') == 1
-    assert "Index(ACTIVE_RUN_INDEX_NAME," in source
+    normalized_source = " ".join(source.split())
+    assert "Index( ACTIVE_RUN_INDEX_NAME," in normalized_source
     assert "index.name == ACTIVE_RUN_INDEX_NAME" in source
     register_start = source.index("def register_v50_runs(")
     register = source[register_start:]
