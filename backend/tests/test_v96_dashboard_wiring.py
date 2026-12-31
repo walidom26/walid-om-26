@@ -55,3 +55,6 @@ def test_v96_diamond_roster_is_not_misrepresented_as_a_completed_heist():
     assert '"joint_faction_operations"' in module
     assert '"city_supply_convoy"' in module
     assert "MISSION_ROUTES" in module
+    assert "changed = db.execute(text(\"\"\"UPDATE v96_event_participants" in module
+    assert "crew_count" in module and "تتطلب المهمة تسجيل عضوين" in module
+    assert "while profile.xp >= profile.level * 1000" in module
