@@ -7250,7 +7250,7 @@ register_v78_gang_war_scoring(app, engine, current_account, db_dep)
 
 # V79: auditable gang treasury requests with leadership approval.
 from app.v79_gang_treasury import register_v79_gang_treasury
-register_v79_gang_treasury(app, engine, current_account, db_dep)
+register_v79_gang_treasury(app, engine, current_account, db_dep, serialized_write_db_dep)
 
 # V24 compatibility layer for crime, combat, justice and gang membership bootstrap.
 # Legacy gang reward/territory/direct-treasury mutation routes are retired (HTTP 410);
