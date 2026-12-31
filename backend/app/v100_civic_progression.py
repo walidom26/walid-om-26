@@ -70,6 +70,7 @@ def register_v100_civic(app, context: dict):
     OwnedVehicle = context["OwnedVehicle"]
     PlayerState = context["PlayerState"]
     VEHICLE_CATALOG = context["VEHICLE_CATALOG"]
+    live_world = context["live_world"]
     current_account = context["current_account"]
     db_dep = context["db_dep"]
     write_db_dep = context.get("write_db_dep", db_dep)
@@ -270,11 +271,34 @@ def register_v100_civic(app, context: dict):
         return db.get(PlayerState, account_id)
 
     def _near_training_site(db, account_id: int, course: str) -> bool:
-        state = _position(db, account_id)
-        if not state:
+        # A persisted PlayerState is a resume point, not proof that the player
+        # is physically at the training facility now. Use the active server-owned
+        # WebSocket pose and verify that the socket still owns the live room entry.
+        binding = live_world.by_account.get(int(account_id))
+        if not binding or len(binding) != 2:
+            return False
+        room, websocket = binding
+        account = db.get(Account, int(account_id))
+        if not account:
+            return False
+        room_server = str(room).split(":", 1)[0] if ":" in str(room) else "main"
+        if room_server != str(account.server_id or "main"):
+            return False
+        entry = live_world.rooms.get(room, {}).get(int(account_id))
+        if not entry or entry.get("ws") is not websocket:
+            return False
+        state = entry.get("state")
+        if not isinstance(state, dict):
+            return False
+        try:
+            x = float(state.get("x"))
+            z = float(state.get("z"))
+        except (TypeError, ValueError, OverflowError):
+            return False
+        if not math.isfinite(x) or not math.isfinite(z):
             return False
         center = DRIVING_SCHOOL if course == "driving" else WEAPON_RANGE
-        return math.hypot(float(state.x) - center[0], float(state.z) - center[1]) <= 65.0
+        return math.hypot(x - center[0], z - center[1]) <= 65.0
 
     def _license_payload(db, account_id: int) -> list[dict]:
         rows = db.scalars(select(CivicLicense).where(CivicLicense.account_id == account_id).order_by(CivicLicense.issued_at.asc())).all()
