@@ -118,7 +118,7 @@ try:
     })
     assert custom.status_code==200,custom.text
     assert custom.json()["vehicle"]["color"]=="#12ABEF" and custom.json()["vehicle"]["plate"]=="WISE-19"
-    upgrade=client.post(f'/vehicles/{vehicle_id}/upgrade",headers=headers(seller_token),json={"upgrade":"engine","station_id":station_id})
+    upgrade=client.post(f'/vehicles/{vehicle_id}/upgrade',headers=headers(seller_token),json={"upgrade":"engine","station_id":station_id})
     assert upgrade.status_code==200 and upgrade.json()["level"]==1
 finally:
     cleanup_tuning_world_session(seller_id, tuning_room, tuning_ws)
