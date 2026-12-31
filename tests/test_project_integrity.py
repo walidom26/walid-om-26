@@ -1013,4 +1013,19 @@ require('civic_services_dashboard.call("open_service", "driving")' in civic_main
 require('var lesson_vehicle: Dictionary = training.get("vehicle", {})' in civic_main_source
         and 'active_driving_course_checkpoint = training.get("next_checkpoint", {})' in civic_main_source,
         "active practical driving lessons restore the temporary vehicle and last checkpoint after reconnect")
+
+require('DRIVING_SCHOOL = (-675.0, -820.0)' in civic_backend_source
+        and '"position":Vector3(-675,0,-820)' in civic_world_source
+        and '"position":Vector3(-675,0,-800)' in civic_main_source,
+        "driving school server range, 3D building and city entrance share the off-road site")
+require('WEAPON_RANGE = (1825.0, -820.0)' in civic_backend_source
+        and '"position":Vector3(1825,0,-820)' in civic_world_source
+        and '"position":Vector3(1825,0,-800)' in civic_main_source,
+        "weapon range server radius, 3D hangar and city entrance share the off-road site")
+require('"DrivingSchoolConeCollision_%02d"' in civic_world_source
+        and '"WeaponRangeBackstopCollision"' in civic_world_source
+        and '"WeaponRangeLeftSafetyWallCollision"' in civic_world_source
+        and '"WeaponRangeRightSafetyWallCollision"' in civic_world_source,
+        "training cones, lane boundaries and ballistic backstop include physical collisions")
+
 print("V100 civic facility, live training authority and Godot integration contracts passed.")
