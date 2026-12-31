@@ -303,6 +303,7 @@ def test_official_faction_payroll_is_debited_from_the_same_server_treasury():
 def test_payroll_treasury_debit_and_player_credit_share_one_commit():
     payroll = MAIN[MAIN.index('def faction_salary('):MAIN.index('\n@app.patch("/admin/factions/rank")')]
     assert "db.commit()" in payroll
+    assert 'profile=db.scalar(select(Profile).where(Profile.account_id==account.id).with_for_update())' in payroll
     assert 'WalletTransaction(account_id=account.id,amount=amount,kind="faction_salary"' in payroll
     assert "db.rollback()" in payroll
     assert "faction-salary:{account.server_id}:{account.id}:{int(row.last_salary)}" in payroll
