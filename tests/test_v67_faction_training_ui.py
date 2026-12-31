@@ -1,4 +1,5 @@
 from pathlib import Path
+import re
 
 ROOT = Path(__file__).resolve().parents[1]
 MAIN = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
@@ -61,9 +62,10 @@ def test_server_task_completion_checks_assignment_and_awards_army_service_points
     assert '@app.post("/v27/factions/tasks/claim")' in V27
     assert '@app.post("/v27/factions/tasks/complete")' in V27
     assert 'row["assigned_account_id"]!=account.id' in V27
-    assert '("army","حراسة المحيط"):20' in V27
-    assert '("army", "جولة إمداد"): 30' in V27
-    assert '("army", "تدريب الوحدة"): 25' in V27
+    compact_v27 = re.sub(r"\\s+", "", V27)
+    assert '("army","حراسة المحيط"):20' in compact_v27
+    assert '("army","جولة إمداد"):30' in compact_v27
+    assert '("army","تدريب الوحدة"):25' in compact_v27
 
 
 def test_army_operations_dashboard_requires_server_and_submits_real_reports():
