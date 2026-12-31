@@ -3336,6 +3336,13 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         "v100_driving_checkpoint":
             _v100_checkpoint_request_pending = false
             if bool(payload.get("completed", false)):
+                for level_reward in payload.get("level_ups", []):
+                    if level_reward is Dictionary:
+                        _online_feedback("ترقية المستوى %d • %s • $%d" % [
+                            int(level_reward.get("level", 0)),
+                            str(level_reward.get("gift", "هدية المستوى")),
+                            int(level_reward.get("cash_reward", 0))
+                        ])
                 _finish_v100_driving_course()
             else:
                 active_driving_course_step = int(payload.get("step", active_driving_course_step + 1))
