@@ -500,7 +500,7 @@ func _create_city_entry_markers() -> void:
                 "FuelPumpInteraction_" + venue_id,
                 "تعبئة الوقود • " + title,
                 "fuel_station_service",
-                station_center + Vector3(19.0, 0.08, 0.0),
+                station_center + Vector3(8.0, 0.08, -7.0),
                 {"venue_id":venue_id,"name":title},
                 Color("#42C7FF"), "F", false, 5.2,
             )
@@ -795,6 +795,26 @@ func get_nearby_tuning_station_id() -> String:
             var station_id := str(payload.get("venue_id", ""))
             if station_id.begins_with("fuel_station_premium_"):
                 return station_id
+    return ""
+
+func get_nearby_vehicle_service_station_id(service_kind: String) -> String:
+    if not is_instance_valid(player) or service_kind not in ["fuel", "repair", "tuning"]:
+        return ""
+    var check_position: Vector3 = vehicle.global_position if in_vehicle and is_instance_valid(vehicle) else player.global_position
+    var marker_group := "wise_city_fuel_service_markers" if service_kind == "fuel" else ("wise_city_repair_service_markers" if service_kind == "repair" else "wise_city_tuning_service_markers")
+    for marker in get_tree().get_nodes_in_group(marker_group):
+        if not is_instance_valid(marker) or not marker is Area3D:
+            continue
+        if check_position.distance_to(marker.global_position) > 7.0:
+            continue
+        var payload: Variant = marker.get("activation_payload")
+        if not payload is Dictionary:
+            continue
+        var station_id := str(payload.get("venue_id", ""))
+        if service_kind == "fuel" and (station_id.begins_with("fuel_station_premium_") or station_id.begins_with("fuel_station_standard_")):
+            return station_id
+        if service_kind in ["repair", "tuning"] and station_id.begins_with("fuel_station_premium_"):
+            return station_id
     return ""
 
 func can_spawn_personal_vehicle() -> bool:
@@ -3428,6 +3448,29 @@ func _on_personal_garage_store_requested(vehicle_id: int) -> void:
         _online_feedback("تعذر إرسال طلب إرجاع المركبة: " + str(err))
 
 func _on_vitals_vehicle_action_requested(vehicle_id: String, action: String, _value: Variant) -> void:
+    if action in ["repair", "refuel"]:
+        if vehicle_id.to_int() != active_server_vehicle_id or active_server_vehicle_id <= 0 or active_vehicle_lease_token.length() < 32:
+            VitalsVehicleSystem.reject_pending_vehicle_action(vehicle_id, "يلزم قيادة مركبتك بعقد خادمي نشط لتنفيذ الخدمة.")
+            return
+        if not in_vehicle or not is_instance_valid(vehicle):
+            VitalsVehicleSystem.reject_pending_vehicle_action(vehicle_id, "اجلس في المركبة وأوقفها عند مرفق الخدمة.")
+            return
+        var service_kind := "repair" if action == "repair" else "fuel"
+        var station_id := get_nearby_vehicle_service_station_id(service_kind)
+        if station_id.is_empty():
+            VitalsVehicleSystem.reject_pending_vehicle_action(
+                vehicle_id,
+                "اقترب بالمركبة من مضخة الوقود أو كراج التصليح الصحيح في محطة وايز.",
+            )
+            return
+        var service_error := ApiClient.service_owned_vehicle(
+            active_server_vehicle_id, action, station_id, active_vehicle_lease_token
+        )
+        if service_error != OK:
+            VitalsVehicleSystem.reject_pending_vehicle_action(vehicle_id, "تعذر إرسال الخدمة إلى الخادم: " + error_string(service_error))
+            return
+        _set_status("أُرسل طلب الخدمة إلى " + station_id + "؛ يتحقق الخادم من المركبة وموقع المضخة/الكراج.")
+        return
     if action not in ["engine_start", "engine_stop"]:
         return
     if vehicle_id.to_int() != active_server_vehicle_id or active_server_vehicle_id <= 0 or active_vehicle_lease_token.is_empty():
