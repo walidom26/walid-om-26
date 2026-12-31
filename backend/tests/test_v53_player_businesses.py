@@ -8,6 +8,7 @@ os.environ["DATABASE_URL"] = "sqlite:///" + str(Path(_tmp.name) / "v53_business.
 os.environ["JWT_SECRET"] = "test-only-v53-business-secret"
 
 from fastapi.testclient import TestClient
+import time
 from app.main import app, SessionLocal, Profile, Account, live_world
 
 client = TestClient(app)
@@ -18,18 +19,30 @@ class MemoryBusinessSocket:
         return None
 
 
-def install_customer_storefront_session(account_id: int, business_id: int, server_id: str = "main"):
+def install_customer_storefront_session(account_id: int, server_id: str, x: float, z: float):
     room = f"{server_id}:v53-customer-storefront-{account_id}"
     ws = MemoryBusinessSocket()
+    state = {"x": float(x), "y": 0.15, "z": float(z), "heading": 0.0}
     entry = {
         "ws": ws,
-        "state": {"x": 36.0, "y": 0.15, "z": 36.0, "heading": 0.0},
-        "interior_id": f"business:{business_id}",
-        "business_id": business_id,
+        "joined": 0.0,
+        "session_epoch": 1,
+        "last_seq": 1,
+        "last_pose_at": 0.0,
+        "last_input_at": 0.0,
+        "last_chat": 0.0,
+        "rtt_ms": None,
+        "state": state,
+        "avatar": {},
+        "visible_players": set(),
+        "interior_id": "",
+        "interior_return_pose": None,
         "interior_floor": 0,
     }
     live_world.rooms.setdefault(room, {})[account_id] = entry
     live_world.by_account[account_id] = (room, ws)
+    live_world._index_pose(room, account_id, entry, state)
+    live_world.last_pose[account_id] = (state["x"], state["y"], state["z"], time.monotonic(), 1)
     return room, ws
 
 
@@ -180,29 +193,45 @@ def test_business_restock_customer_purchase_and_owner_sales_history():
     restock = client.post(f"/v53/businesses/{business_id}/restock", headers=owner,
                           json={"product_key":"coffee","quantity":5})
     assert restock.status_code == 200, restock.text
-    buyer_id = client.get("/me", headers=buyer).json()["account_id"]
+    buyer_account = client.get("/me", headers=buyer).json()
+    buyer_id = int(buyer_account["account_id"])
+    location = bought.json()["business"]["location"]
     refused_remote_purchase = client.post(
         f"/v53/businesses/{business_id}/purchase", headers=buyer,
         json={"product_key":"coffee","quantity":1}
     )
     assert refused_remote_purchase.status_code == 409, refused_remote_purchase.text
-    with SessionLocal() as db:
-        buyer_server_id = str(db.get(Account, buyer_id).server_id or "main")
-    room, ws = install_customer_storefront_session(buyer_id, business_id, buyer_server_id)
-    purchase = client.post(f"/v53/businesses/{business_id}/purchase", headers=buyer,
-                           json={"product_key":"coffee","quantity":2})
-    assert purchase.status_code == 200, purchase.text
-    assert purchase.json()["total"] == 50
-    assert purchase.json()["remaining_stock"] == 3
-    history = client.get(f"/v53/businesses/{business_id}/sales", headers=owner)
-    assert history.status_code == 200 and len(history.json()["sales"]) == 1
-    assert history.json()["sales"][0]["total"] == 50
-    denied = client.get(f"/v53/businesses/{business_id}/sales", headers=buyer)
-    assert denied.status_code == 403
-    empty = client.post(f"/v53/businesses/{business_id}/purchase", headers=buyer,
-                        json={"product_key":"coffee","quantity":4})
-    assert empty.status_code == 409
-    clear_customer_storefront_session(buyer_id, room, ws)
+    room, ws = install_customer_storefront_session(
+        buyer_id, str(buyer_account.get("server_id") or "main"),
+        float(location["x"]) + 2.0, float(location["z"]) + 4.5,
+    )
+    try:
+        entered = client.post(f"/v291/businesses/{business_id}/enter", headers=buyer)
+        assert entered.status_code == 200, entered.text
+        assert entered.json()["interior_id"] == f"business:{business_id}"
+        assert entered.json()["interior_floor"] == 0
+        purchase = client.post(f"/v53/businesses/{business_id}/purchase", headers=buyer,
+                               json={"product_key":"coffee","quantity":2})
+        assert purchase.status_code == 200, purchase.text
+        assert purchase.json()["total"] == 50
+        assert purchase.json()["remaining_stock"] == 3
+        history = client.get(f"/v53/businesses/{business_id}/sales", headers=owner)
+        assert history.status_code == 200 and len(history.json()["sales"]) == 1
+        assert history.json()["sales"][0]["total"] == 50
+        denied = client.get(f"/v53/businesses/{business_id}/sales", headers=buyer)
+        assert denied.status_code == 403
+        empty = client.post(f"/v53/businesses/{business_id}/purchase", headers=buyer,
+                            json={"product_key":"coffee","quantity":4})
+        assert empty.status_code == 409
+    finally:
+        live_world.rooms.get(room, {}).pop(buyer_id, None)
+        live_world.by_account.pop(buyer_id, None)
+        live_world.last_pose.pop(buyer_id, None)
+        live_world.last_persist_at.pop(buyer_id, None)
+        if not live_world.rooms.get(room):
+            live_world.rooms.pop(room, None)
+            live_world.spatial_rooms.pop(room, None)
+            live_world.watchers.pop(room, None)
 
 
 def test_public_business_directory_hides_financial_and_staff_private_fields():
