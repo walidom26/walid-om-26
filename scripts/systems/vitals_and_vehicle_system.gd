@@ -79,8 +79,6 @@ func request_vehicle_action(vehicle_id: String, action: String, value: Variant =
     if action == "engine_start" and bool(current.damaged):
         vehicle_action_rejected.emit(vehicle_id, "المركبة متضررة وتحتاج إلى إصلاح.")
         return ERR_UNAVAILABLE
-    if action == "refuel" and (float(value) <= 0.0 or float(value) > 100.0):
-        return ERR_INVALID_PARAMETER
     var numeric_id := vehicle_id.to_int()
     var request_error: Error = OK
     match action:
