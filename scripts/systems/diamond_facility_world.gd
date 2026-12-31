@@ -41,6 +41,7 @@ static func build(world: Node3D) -> Dictionary:
     _build_checkpoint(facility)
     _build_camera_network(world, facility)
     _build_luxury_signage(facility)
+    _build_alarm_beacon(facility)
     _build_control_rooms(facility)
     var zones := _build_interaction_zones(facility)
     var bag := _build_diamond_case(facility, zones)
@@ -211,6 +212,13 @@ static func _build_camera_network(world: Node3D, parent: Node) -> void:
             camera.add_to_group("wise_city_diamond_facility_cameras")
             camera.set_meta("camera_index", i + 1)
             camera.set_meta("security_authority", "v96_event_state")
+            var status_led := OmniLight3D.new()
+            status_led.name = "CameraStatusLED"
+            status_led.position = Vector3(0.0, 3.2, 0.0)
+            status_led.light_color = Color("#E44B48")
+            status_led.light_energy = 0.42
+            status_led.omni_range = 4.2
+            camera.add_child(status_led)
 
 
 static func _build_luxury_signage(parent: Node) -> void:
@@ -257,6 +265,27 @@ static func _build_console(parent: Node, name: String, position: Vector3,
     label.modulate = GOLD_LIGHT
     label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
     parent.add_child(label)
+
+
+static func _build_alarm_beacon(parent: Node) -> void:
+    var orb := MeshInstance3D.new()
+    orb.name = "FacilityAlarmStatusOrb"
+    var mesh := SphereMesh.new()
+    mesh.radius = 0.28
+    mesh.height = 0.56
+    mesh.radial_segments = 20
+    mesh.rings = 10
+    orb.mesh = mesh
+    orb.position = Vector3(0.0, 8.8, -12.0)
+    orb.material_override = _material(Color("#2EAD72"), 0.2, 0.18, true)
+    parent.add_child(orb)
+    var lamp := OmniLight3D.new()
+    lamp.name = "FacilityAlarmStatusLight"
+    lamp.position = orb.position
+    lamp.light_color = Color("#2EAD72")
+    lamp.light_energy = 1.1
+    lamp.omni_range = 14.0
+    parent.add_child(lamp)
 
 
 static func _build_control_rooms(parent: Node) -> void:
@@ -370,6 +399,32 @@ static func _build_diamond_case(parent: Node, zones: Dictionary) -> Node3D:
     zones["diamond_case"].monitoring = false
     zones["pickup_bag"].monitoring = false
     return case
+
+
+static func set_facility_state(facility: Node, facility_payload: Dictionary, bag_payload: Dictionary) -> void:
+    if not is_instance_valid(facility):
+        return
+    set_bag_state(facility, bag_payload)
+    var alarm := clampi(int(facility_payload.get("alarm_level", 0)), 0, 3)
+    var colors := [Color("#2EAD72"), Color("#E7C85A"), Color("#E68B3F"), Color("#E44B48")]
+    var current_color: Color = colors[alarm]
+    var orb := facility.get_node_or_null("FacilityAlarmStatusOrb") as MeshInstance3D
+    var lamp := facility.get_node_or_null("FacilityAlarmStatusLight") as OmniLight3D
+    if is_instance_valid(orb):
+        orb.material_override = _material(current_color, 0.2, 0.18, true)
+    if is_instance_valid(lamp):
+        lamp.light_color = current_color
+        lamp.light_energy = 0.75 + float(alarm) * 0.32
+    var disabled_until := int(facility_payload.get("cameras_disabled_until", 0))
+    var cameras_disabled := int(Time.get_unix_time_from_system()) < disabled_until
+    for camera in facility.get_tree().get_nodes_in_group("wise_city_diamond_facility_cameras"):
+        if not is_instance_valid(camera):
+            continue
+        var led := camera.get_node_or_null("CameraStatusLED") as OmniLight3D
+        if is_instance_valid(led):
+            led.visible = not cameras_disabled
+            led.light_color = current_color
+            led.light_energy = 0.42 + float(alarm) * 0.18
 
 
 static func set_bag_state(facility: Node, bag_payload: Dictionary) -> void:
