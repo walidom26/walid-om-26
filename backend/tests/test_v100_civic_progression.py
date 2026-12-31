@@ -166,4 +166,29 @@ def test_faction_armory_refuses_weapon_collection_without_weapon_permit():
     assert collect.status_code == 403, collect.text
 
 
+def test_legacy_v27_faction_vehicle_checkout_is_denied_without_driving_permit():
+    account_id, headers = player("NoFactionDrivingPermit", level=10)
+    with SessionLocal() as db:
+        db.add(FactionMembership(account_id=account_id, faction_id="police", rank=5, on_duty=True))
+        db.commit()
+    denied = client.post("/v27/factions/vehicles/checkout", headers=headers, json={"model_id":"police_sedan"})
+    assert denied.status_code == 403, denied.text
+
+
+def test_document_requirements_match_each_faction_category():
+    account_id, headers = player("EmtPaperwork", level=10)
+    issue_identity(account_id, headers, "EmtPaperwork")
+    with SessionLocal() as db:
+        db.add(CivicLicense(account_id=account_id, license_type="driving", issued_at=int(time.time()), training_session_id=0))
+        db.commit()
+    dashboard = client.get("/v100/civic/dashboard", headers=headers)
+    assert dashboard.status_code == 200
+    eligibility = dashboard.json()["eligibility"]
+    assert eligibility["ems"]["eligible"] is True
+    assert eligibility["police"]["eligible"] is False
+    assert eligibility["army"]["eligible"] is False
+    assert eligibility["republican_guard"]["eligible"] is False
+    assert eligibility["gang"]["eligible"] is False
+
+
 print("V100 civic progression test cases registered.")
