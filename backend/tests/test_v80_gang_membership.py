@@ -17,6 +17,36 @@ import app.main as main_module
 main_module._AUTH_WINDOWS["/auth/register"] = (100, 3600)
 
 client = TestClient(app)
+
+def _qualify_gang_founder(account_id: int) -> None:
+    """Keep legacy gang-system fixtures aligned with current lawful entry rules."""
+    with SessionLocal() as db:
+        profile = db.get(main_module.Profile, int(account_id))
+        assert profile is not None
+        profile.level = max(8, int(profile.level or 1))
+        civic = main_module._v100_civic
+        card_model = civic["CivicIdentityCard"]
+        license_model = civic["CivicLicense"]
+        display_name = str(profile.display_name or f"Test {account_id}")
+        if db.get(card_model, int(account_id)) is None:
+            db.add(card_model(
+                account_id=int(account_id),
+                card_number=f"WC-TEST-{int(account_id):08d}",
+                display_name=display_name[:48],
+                signature=display_name[:48],
+                issued_at=1_800_000_000,
+            ))
+        for license_type in ("driving", "weapon"):
+            existing = db.query(license_model).filter_by(
+                account_id=int(account_id), license_type=license_type
+            ).first()
+            if existing is None:
+                db.add(license_model(
+                    account_id=int(account_id), license_type=license_type,
+                    issued_at=1_800_000_000, training_session_id=0,
+                ))
+        db.commit()
+
 _case = 0
 
 
@@ -48,6 +78,7 @@ def setup_gang():
     _case += 1
     suffix = str(_case)
     leader_id, leader_headers = register(f"v80-leader-{suffix}@test.invalid", "V80 Leader")
+    _qualify_gang_founder(leader_id if "leader_id" in locals() else account_id)
     created = client.post("/v24/gangs", headers=leader_headers, json={
         "name": f"V80 Governance Gang {suffix}", "tag": f"V8{suffix}"
     })
