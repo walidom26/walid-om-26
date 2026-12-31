@@ -12,7 +12,7 @@ from fastapi import Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import (
     Column, Integer, String, Table, UniqueConstraint, and_, select, update,
-    func,
+    func, text,
 )
 from sqlalchemy.exc import IntegrityError
 
