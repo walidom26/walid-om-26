@@ -23,7 +23,7 @@ assert "ApiClient.fetch_pending_faction_leaves()" in guard_ui
 assert "leave_reason.text.strip_edges().length() < 5" in guard_ui
 
 # EMS: official leave uses the shared server API, not the local HR toggle.
-ems_start = ems.index('    _button(box, "منح إجازة / عودة من الإجازة", _leave)')
+ems_start = ems.index("    var server_leave_reason := LineEdit.new()")
 ems_end = ems.index('    _button(box, "سجل المناوبات والمهام", _show_records)', ems_start)
 ems_ui = ems[ems_start:ems_end]
 assert 'server_leave_duration.add_item("12 ساعة", 12)' in ems_ui

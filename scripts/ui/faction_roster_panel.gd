@@ -246,6 +246,13 @@ func _toggle_panel() -> void:
         _page = 1
         _refresh()
 
+func open_panel() -> void:
+    if not is_instance_valid(panel):
+        return
+    panel.visible = true
+    _page = 1
+    _refresh()
+
 func _refresh() -> void:
     if _busy:
         return

@@ -226,3 +226,53 @@ def test_one_independent_character_slot_per_server_for_same_global_account(monke
         assert profile.status_code == 200, (server_id, profile.text)
         assert profile.json()["profile"]["display_name"] == f"Player{server_id.title()}"
 
+def test_character_creation_authentication_and_write_share_one_sqlalchemy_session(monkeypatch):
+    """The user token check and slot creation must reuse one SQLite writer session."""
+    import json
+    import uuid
+
+    from app.main import SessionLocal, serialized_write_db_dep
+
+    client = TestClient(app)
+    suffix = uuid.uuid4().hex[:12]
+    registered = client.post(
+        "/auth/register",
+        json={"email": f"shared-session-{suffix}@test.invalid", "password": "StrongPass!123"},
+    )
+    assert registered.status_code == 200, registered.text
+    headers = {"Authorization": "Bearer " + registered.json()["access_token"]}
+
+    monkeypatch.setenv("GAME_SERVERS_JSON", json.dumps([
+        {"server_id": "main", "name": "WISE CITY | LEGACY", "world": "wise-city",
+         "status": "online", "capacity": 1000},
+    ]))
+
+    opened_sessions = []
+
+    def tracked_write_session():
+        db = SessionLocal()
+        opened_sessions.append(id(db))
+        try:
+            yield db
+        finally:
+            db.close()
+
+    previous_override = app.dependency_overrides.get(serialized_write_db_dep)
+    app.dependency_overrides[serialized_write_db_dep] = tracked_write_session
+    try:
+        created = client.post(
+            "/account/characters",
+            headers=headers,
+            json={"server_id": "main", "display_name": f"Shared{suffix[:7]}"},
+        )
+    finally:
+        if previous_override is None:
+            app.dependency_overrides.pop(serialized_write_db_dep, None)
+        else:
+            app.dependency_overrides[serialized_write_db_dep] = previous_override
+
+    assert created.status_code == 200, created.text
+    assert len(opened_sessions) == 1, (
+        "global account authentication and character creation must use the same cached "
+        f"write-session dependency; opened {len(opened_sessions)} sessions"
+    )

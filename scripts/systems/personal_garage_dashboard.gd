@@ -30,6 +30,16 @@ var _selected_vehicle_id := 0
 var _vehicles: Array = []
 var _pending_operation := ""
 var _main_node: Node3D
+var _station_id := ""
+var _station_service_kind := ""
+var _station_display_name := ""
+var _service_title: Label
+var _service_row: HBoxContainer
+var _upgrade_row: HBoxContainer
+var _color_row: HBoxContainer
+var _repair_button: Button
+var _refuel_button: Button
+var _upgrade_button: Button
 signal store_requested(vehicle_id: int)
 
 func configure(main_node: Node3D) -> void:
@@ -102,40 +112,43 @@ func _build_ui() -> void:
     _add_action_button(driving_row, "إخراج للقيادة", _spawn_selected_vehicle)
     _add_action_button(driving_row, "إرجاع للمرآب", _store_selected_vehicle)
 
-    var service_title := Label.new()
-    service_title.text = "الخدمات"
-    service_title.add_theme_font_size_override("font_size", 17)
-    body.add_child(service_title)
+    _service_title = Label.new()
+    _service_title.text = "خدمات المركبة — افتح مضخة أو كراجاً من المدينة"
+    _service_title.add_theme_font_size_override("font_size", 17)
+    body.add_child(_service_title)
 
-    var service_row := HBoxContainer.new()
-    body.add_child(service_row)
-    _add_action_button(service_row, "إصلاح", _repair_vehicle)
-    _add_action_button(service_row, "تعبئة الوقود", _refuel_vehicle)
-    _add_action_button(service_row, "تأمين 7 أيام", _renew_insurance)
+    _service_row = HBoxContainer.new()
+    body.add_child(_service_row)
+    _repair_button = _add_action_button(_service_row, "إصلاح", _repair_vehicle)
+    _refuel_button = _add_action_button(_service_row, "تعبئة الوقود", _refuel_vehicle)
 
     var insurance_row := HBoxContainer.new()
     body.add_child(insurance_row)
+    _add_action_button(insurance_row, "تأمين 7 أيام", _renew_insurance)
     _add_action_button(insurance_row, "مطالبة تأمين", _claim_insurance)
     _add_action_button(insurance_row, "إيداع بالمرآب", _store_vehicle)
     _add_action_button(insurance_row, "قفل / فتح", _toggle_lock)
 
-    var upgrade_row := HBoxContainer.new()
-    body.add_child(upgrade_row)
+    _upgrade_row = HBoxContainer.new()
+    body.add_child(_upgrade_row)
     _upgrade_select = OptionButton.new()
     _upgrade_select.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     for item in ["المحرك", "الفرامل", "التعليق", "الأداء"]:
         _upgrade_select.add_item(item)
-    upgrade_row.add_child(_upgrade_select)
-    _add_action_button(upgrade_row, "شراء ترقية", _upgrade_vehicle)
+    _upgrade_row.add_child(_upgrade_select)
+    _upgrade_button = _add_action_button(_upgrade_row, "شراء ترقية", _upgrade_vehicle)
+    _service_row.visible = false
+    _upgrade_row.visible = false
+    _service_title.visible = false
 
-    var color_row := HBoxContainer.new()
-    body.add_child(color_row)
+    _color_row = HBoxContainer.new()
+    body.add_child(_color_row)
     _color_input = LineEdit.new()
     _color_input.placeholder_text = "لون HEX مثال #20252B"
     _color_input.text = "#20252B"
     _color_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-    color_row.add_child(_color_input)
-    _add_action_button(color_row, "تغيير اللون", _change_color)
+    _color_row.add_child(_color_input)
+    _add_action_button(_color_row, "تغيير اللون", _change_color)
 
     var market_title := Label.new()
     market_title.text = "سوق بيع السيارات بين اللاعبين"
@@ -251,18 +264,73 @@ func _build_ui() -> void:
     var footer := HBoxContainer.new()
     body.add_child(footer)
     _add_action_button(footer, "تحديث", _load_vehicles)
-    _add_action_button(footer, "إغلاق", func(): _panel.visible = false)
+    _add_action_button(footer, "إغلاق", _close_panel)
 
-func _add_action_button(parent: Node, label: String, callback: Callable) -> void:
+func _add_action_button(parent: Node, label: String, callback: Callable) -> Button:
     var button := Button.new()
     button.text = label
     button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     button.pressed.connect(callback)
     parent.add_child(button)
+    return button
+
+func _close_panel() -> void:
+    _panel.visible = false
+    _station_id = ""
+    _station_service_kind = ""
+    _station_display_name = ""
+    _refresh_station_controls()
+
+func _refresh_station_controls() -> void:
+    var is_fuel := _station_service_kind == "fuel"
+    var is_repair := _station_service_kind == "repair"
+    var is_tuning := _station_service_kind == "tuning"
+    _service_title.visible = is_fuel or is_repair or is_tuning
+    _service_row.visible = is_fuel or is_repair
+    _refuel_button.visible = is_fuel
+    _repair_button.visible = is_repair
+    _upgrade_row.visible = is_tuning
+    _color_row.visible = is_tuning
+    if is_fuel:
+        _service_title.text = _station_display_name + " • مضخات الوقود"
+    elif is_repair:
+        _service_title.text = _station_display_name + " • ورشة الإصلاح"
+    elif is_tuning:
+        _service_title.text = _station_display_name + " • مركز التعديل والترقية"
+
+func open_station_service(station_id: String, service_kind: String, display_name: String) -> void:
+    var premium_stations := [
+        "fuel_station_premium_01", "fuel_station_premium_02",
+        "fuel_station_premium_03", "fuel_station_premium_04",
+    ]
+    var all_stations := premium_stations + [
+        "fuel_station_standard_01", "fuel_station_standard_02",
+        "fuel_station_standard_03", "fuel_station_standard_04",
+        "fuel_station_standard_05",
+    ]
+    if station_id not in all_stations or service_kind not in ["fuel", "repair", "tuning"]:
+        _status.text = "معرّف محطة الخدمة أو نوعها غير صالح."
+        return
+    if service_kind in ["repair", "tuning"] and station_id not in premium_stations:
+        _status.text = "هذا المرفق غير متاح في محطة الوقود العادية."
+        return
+    if ApiClient.access_token.is_empty():
+        _status.text = "سجّل الدخول أولاً لاستخدام خدمات مركباتك."
+        return
+    _station_id = station_id
+    _station_service_kind = service_kind
+    _station_display_name = display_name
+    _refresh_station_controls()
+    _panel.visible = true
+    _load_vehicles()
 
 func _toggle_panel() -> void:
     _panel.visible = not _panel.visible
     if _panel.visible:
+        _station_id = ""
+        _station_service_kind = ""
+        _station_display_name = ""
+        _refresh_station_controls()
         if _vehicles.is_empty():
             _load_vehicles()
         else:
@@ -676,19 +744,38 @@ func _render_used_vehicle_market(rows: Array) -> void:
         else:
             _add_action_button(actions, "شراء الآن", func(): _buy_used_vehicle_listing(listing_id))
 
+func _active_vehicle_lease_token() -> String:
+    if not is_instance_valid(_main_node) or not _main_node.has_method("get_active_vehicle_lease_token_for"):
+        return ""
+    return str(_main_node.call("get_active_vehicle_lease_token_for", _selected_vehicle_id))
+
 func _repair_vehicle() -> void:
-    var vehicle := _selected_vehicle()
-    if bool(vehicle.get("stored", true)):
-        _status.text = "أخرج المركبة إلى مركز الصيانة قبل الإصلاح."
+    if _station_service_kind != "repair" or _station_id.is_empty():
+        _status.text = "الإصلاح متاح فقط داخل كراج التصليح في المحطات المتكاملة."
         return
-    _send_vehicle_action("vehicle_service", "جارٍ إصلاح المركبة...", func(): return ApiClient.service_vehicle(_selected_vehicle_id, "repair"))
+    var vehicle := _selected_vehicle()
+    if vehicle.is_empty() or bool(vehicle.get("stored", true)):
+        _status.text = "أخرج المركبة بعقد قيادة نشط إلى كراج التصليح أولاً."
+        return
+    var lease_token := _active_vehicle_lease_token()
+    if lease_token.length() < 32:
+        _status.text = "يجب أن تكون هذه المركبة هي المركبة التي تقودها بعقد صالح."
+        return
+    _send_vehicle_action("vehicle_service", "جارٍ فحص المركبة وإصلاحها في الكراج...", func(): return ApiClient.service_vehicle(_selected_vehicle_id, "repair", _station_id, lease_token))
 
 func _refuel_vehicle() -> void:
-    var vehicle := _selected_vehicle()
-    if bool(vehicle.get("stored", true)):
-        _status.text = "أخرج المركبة إلى محطة الوقود قبل التعبئة."
+    if _station_service_kind != "fuel" or _station_id.is_empty():
+        _status.text = "التعبئة متاحة فقط عند مضخات محطات الوقود."
         return
-    _send_vehicle_action("vehicle_service", "جارٍ تعبئة الوقود...", func(): return ApiClient.service_vehicle(_selected_vehicle_id, "refuel"))
+    var vehicle := _selected_vehicle()
+    if vehicle.is_empty() or bool(vehicle.get("stored", true)):
+        _status.text = "أخرج المركبة بعقد قيادة نشط واصطف بجانب المضخة."
+        return
+    var lease_token := _active_vehicle_lease_token()
+    if lease_token.length() < 32:
+        _status.text = "يجب أن تكون هذه المركبة هي المركبة التي تقودها بعقد صالح."
+        return
+    _send_vehicle_action("vehicle_service", "جارٍ قراءة العداد وتعبئة الوقود...", func(): return ApiClient.service_vehicle(_selected_vehicle_id, "refuel", _station_id, lease_token))
 
 func _renew_insurance() -> void:
     if _deny_owner_only_action(): return
@@ -719,24 +806,30 @@ func _toggle_lock() -> void:
     _send_vehicle_action("vehicle_lock", "جارٍ تغيير حالة القفل...", func(): return ApiClient.set_owned_vehicle_lock(_selected_vehicle_id, next_locked, lease_token))
 
 func _upgrade_vehicle() -> void:
+    if _station_service_kind != "tuning" or _station_id.is_empty():
+        _status.text = "الترقيات متاحة فقط داخل كراج التعديل في المحطات المتكاملة."
+        return
     var vehicle := _selected_vehicle()
-    if not bool(vehicle.get("stored", true)):
-        _status.text = "يجب إيداع المركبة في المرآب قبل ترقيتها."
+    if vehicle.is_empty() or not bool(vehicle.get("stored", true)):
+        _status.text = "أودع المركبة في المرآب قبل تنفيذ الترقية."
         return
     var upgrades := ["engine", "brakes", "suspension", "performance"]
     var index := clampi(_upgrade_select.selected, 0, upgrades.size() - 1)
-    _send_vehicle_action("vehicle_upgrade", "جارٍ تنفيذ الترقية...", func(): return ApiClient.upgrade_owned_vehicle(_selected_vehicle_id, upgrades[index]))
+    _send_vehicle_action("vehicle_upgrade", "جارٍ فحص المركبة وتنفيذ الترقية...", func(): return ApiClient.upgrade_owned_vehicle(_selected_vehicle_id, upgrades[index], _station_id))
 
 func _change_color() -> void:
+    if _station_service_kind != "tuning" or _station_id.is_empty():
+        _status.text = "تغيير اللون والإضافات متاحان داخل كراج التعديل فقط."
+        return
     var vehicle := _selected_vehicle()
-    if not bool(vehicle.get("stored", true)):
-        _status.text = "يجب إيداع المركبة في المرآب قبل تعديلها."
+    if vehicle.is_empty() or not bool(vehicle.get("stored", true)):
+        _status.text = "أودع المركبة في المرآب قبل تعديلها."
         return
     var color := _color_input.text.strip_edges().to_upper()
     if color.length() != 7 or not color.begins_with("#"):
         _status.text = "أدخل اللون بصيغة HEX مثل #20252B."
         return
-    _send_vehicle_action("vehicle_custom", "جارٍ تغيير لون المركبة...", func(): return ApiClient.customize_owned_vehicle(_selected_vehicle_id, {"color":color}))
+    _send_vehicle_action("vehicle_custom", "جارٍ تغيير لون المركبة داخل كراج التعديل...", func(): return ApiClient.customize_owned_vehicle(_selected_vehicle_id, {"color":color}, _station_id))
 
 func store_request_failed(message: String) -> void:
     if _pending_operation == "vehicle_store":
@@ -846,8 +939,9 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
         _pending_operation = ""
         _set_controls_disabled(false)
         _render_vehicles()
-        _load_sale_offers()
-        _load_vehicle_auctions()
+        if _station_service_kind.is_empty():
+            _load_sale_offers()
+            _load_vehicle_auctions()
         return
     if operation != _pending_operation:
         return

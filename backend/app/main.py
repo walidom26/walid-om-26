@@ -671,7 +671,8 @@ def make_user_token(user_id: int) -> str:
     sig = b64(hmac.new(JWT_SECRET.encode(), signing.encode(), hashlib.sha256).digest())
     return f"{signing}.{sig}"
 
-def current_user_account(authorization: Optional[str] = Header(default=None), db: Session = Depends(db_dep)) -> UserAccount:
+def _resolve_global_user_account(authorization: Optional[str], db: Session) -> UserAccount:
+    """Resolve a global identity using the caller's existing database session."""
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(401, "Global account authentication required")
     try:
@@ -688,6 +689,18 @@ def current_user_account(authorization: Optional[str] = Header(default=None), db
         raise
     except Exception:
         raise HTTPException(401, "Invalid or expired global account token")
+
+def current_user_account(authorization: Optional[str] = Header(default=None), db: Session = Depends(db_dep)) -> UserAccount:
+    return _resolve_global_user_account(authorization, db)
+
+def current_user_account_for_write(
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(serialized_write_db_dep),
+) -> UserAccount:
+    # Write endpoints must authenticate through the same session used for the
+    # transaction. A second read session can keep a SQLite reader lock alive
+    # while the writer tries to commit, leaving character creation hanging.
+    return _resolve_global_user_account(authorization, db)
 
 def make_hs256_jwt(claims: dict, secret: str) -> str:
     """Small dependency-free JWT signer used for LiveKit access tokens."""
@@ -827,7 +840,8 @@ class VehicleCustomizeIn(BaseModel):
     wheel_style: Optional[str] = Field(default=None, pattern=r"^(standard|sport|offroad|luxury|steel)$")
     plate: Optional[str] = Field(default=None, pattern=r"^[A-Z0-9-]{3,10}$")
     extras: Optional[list[str]] = None
-class VehicleUpgradeIn(BaseModel): upgrade: str = Field(pattern=r"^(engine|brakes|suspension|performance)$")
+    station_id: str = Field(min_length=8, max_length=48)
+class VehicleUpgradeIn(BaseModel): upgrade: str = Field(pattern=r"^(engine|brakes|suspension|performance)$"); station_id: str = Field(min_length=8, max_length=48)
 class VehicleInsuranceIn(BaseModel): action: str = Field(pattern=r"^(renew|claim)$")
 class VehicleSaleOfferIn(BaseModel): buyer_account_id: int = Field(gt=0); price: int = Field(gt=0, le=10000000)
 class UsedVehicleListingIn(BaseModel):
@@ -843,7 +857,7 @@ class AppearanceServiceIn(BaseModel):
     service_type: str = Field(pattern="^(hair_style|hair_color|skin_tone)$")
     selection: str = Field(min_length=2, max_length=24)
 class OnboardingProgressIn(BaseModel): step: int = Field(ge=0, le=7); completed: bool = False
-class VehicleServiceIn(BaseModel): action: str = Field(pattern="^(repair|refuel)$")
+class VehicleServiceIn(BaseModel): action: str = Field(pattern="^(repair|refuel)$"); station_id: str = Field(min_length=8, max_length=48); lease_token: str = Field(min_length=32, max_length=64)
 class UseItemIn(BaseModel): item_id: str = Field(min_length=2, max_length=40)
 class NeedsUpdateIn(BaseModel):
     # Client may report exertion only. Positive restoration must come from server-validated inventory use.
@@ -1380,7 +1394,7 @@ def list_characters(user: UserAccount = Depends(current_user_account), db: Sessi
     ]}
 
 @app.post("/account/characters")
-def create_character(data: CharacterCreateIn, user: UserAccount = Depends(current_user_account), db: Session = Depends(serialized_write_db_dep)):
+def create_character(data: CharacterCreateIn, user: UserAccount = Depends(current_user_account_for_write), db: Session = Depends(serialized_write_db_dep)):
     server_id = _open_character_server(data.server_id)
     display_name = data.display_name.strip()
     db.scalar(select(UserAccount).where(UserAccount.id == user.id).with_for_update())
@@ -1529,7 +1543,7 @@ async def save_position(data: PositionIn, account: Account = Depends(current_acc
     if session:
         room, ws = session
         entry = live_world.rooms.get(room, {}).get(account.id)
-        state = entry.get("state") if entry and entry.get("ws") is ws else None
+        state = (entry.get("interior_return_pose") if entry.get("interior_id") else entry.get("state")) if entry and entry.get("ws") is ws else None
         if state:
             row = db.get(PlayerState, account.id)
             if row is None:
@@ -1774,7 +1788,7 @@ class LiveWorld:
         await ws.accept()
         epoch = self.session_epoch.get(account_id, 0) + 1
         self.session_epoch[account_id] = epoch
-        self.rooms.setdefault(room, {})[account_id] = {"ws":ws,"joined":time.monotonic(),"session_epoch":epoch,"last_seq":-1,"last_pose_at":0.0,"last_input_at":time.monotonic(),"last_chat":0.0,"rtt_ms":None,"state":None,"visible_players":set()}
+        self.rooms.setdefault(room, {})[account_id] = {"ws":ws,"joined":time.monotonic(),"session_epoch":epoch,"last_seq":-1,"last_pose_at":0.0,"last_input_at":time.monotonic(),"last_chat":0.0,"rtt_ms":None,"state":None,"visible_players":set(),"interior_id":"","interior_return_pose":None,"interior_floor":0}
         self.send_locks[id(ws)] = asyncio.Lock()
         self.by_account[account_id] = (room, ws)
         self.pending_admissions.pop(account_id, None)
@@ -1795,7 +1809,29 @@ class LiveWorld:
             self.rooms[room].pop(account_id,None)
             if self.by_account.get(account_id,(None,None))[1] is entry["ws"]: self.by_account.pop(account_id,None)
             self.send_locks.pop(id(entry["ws"]),None)
-            state=entry.get("state")
+            # Never persist an isolated interior coordinate as a city spawn.
+            # If the socket disappears while inside, save the server-captured
+            # exterior doorway pose so the next login resumes safely outside.
+            if entry.get("interior_id"):
+                # Re-read custody before preserving an exterior doorway position;
+                # a player jailed inside a building must resume in the actual cell.
+                entry["custody_checked_at"] = 0.0
+                jailed_until = int(entry.get("jailed_until", 0))
+                try:
+                    jailed_until = refresh_socket_custody(account_id, entry)
+                except Exception:
+                    # Disconnect must still complete safely if the database is
+                    # temporarily unavailable; retain the last verified custody state.
+                    pass
+                if jailed_until > int(time.time()):
+                    entry["interior_id"] = ""
+                    entry.pop("interior_return_pose", None)
+                    entry["interior_floor"] = 0
+                    state = entry.get("custody_position", POLICE_CUSTODY_POSITION)
+                else:
+                    state = entry.get("interior_return_pose")
+            else:
+                state = entry.get("state")
             if state: self._queue_persist(account_id,state,entry.get("session_epoch"))
             if not self.rooms[room]:
                 self.rooms.pop(room,None); self.spatial_rooms.pop(room,None); self.watchers.pop(room,None)
@@ -1901,8 +1937,24 @@ class LiveWorld:
         if not current:return
         room,ws=current
         if message.get("type")=="admin_teleport":
+            entry=self.rooms.get(room,{}).get(account_id)
+            was_inside=bool(entry and entry.get("interior_id"))
+            if was_inside:
+                await self.broadcast_leave(room,account_id)
+                entry["interior_id"]=""
+                entry.pop("interior_return_pose",None)
+                entry.pop("business_id",None)
+                entry["interior_floor"]=0
             update=self.set_authoritative_pose(account_id,message.get("x",0),message.get("y",0),message.get("z",0))
-            if update: await self.broadcast(update[0],account_id,update[1])
+            if update:
+                update[1]["interior_id"]=""
+                if was_inside:
+                    await self.send(ws,{
+                        "type":"interior_transition","action":"admin_exit","interior_id":"",
+                        "position":{"x":update[1]["x"],"y":update[1]["y"],"z":update[1]["z"],"heading":update[1]["heading"]},
+                        "server_time_ms":int(time.time()*1000),
+                    })
+                await self.broadcast_pose(update[0],account_id,update[1])
         await self.send(ws,message)
         if message.get("action") in {"kick","ban"}:
             try: await ws.close(code=4403,reason=str(message.get("action")))
@@ -1975,6 +2027,10 @@ class LiveWorld:
             if aid==sender: continue
             entry=room_players.get(aid)
             if not entry:continue
+            if str(entry.get("interior_id") or "") != str(source_entry.get("interior_id") or ""):
+                continue
+            if int(entry.get("interior_floor", 0)) != int(source_entry.get("interior_floor", 0)):
+                continue
             target=entry.get("state")
             if not target: continue
             dx=source["x"]-target["x"]; dz=source["z"]-target["z"]
@@ -1987,10 +2043,13 @@ class LiveWorld:
                 self._set_visible(room,aid,sender,False)
                 if entry:departed.append((aid,entry))
         self.metrics["aoi_filtered"] += max(0,len(room_players)-1-len(entries))
+        outgoing = dict(message)
+        outgoing["interior_id"] = str(source_entry.get("interior_id") or "")
+        outgoing["interior_floor"] = int(source_entry.get("interior_floor", 0))
         if isinstance(message.get("avatar"), dict):
-            await self._broadcast_social_entries(room, entries, message)
+            await self._broadcast_social_entries(room, entries, outgoing)
         else:
-            await self._broadcast_entries(room,entries,message)
+            await self._broadcast_entries(room,entries,outgoing)
         if departed:
             await self._broadcast_entries(room,departed,{"type":"player_left","account_id":sender})
     async def broadcast_leave(self, room, account_id):
@@ -2277,11 +2336,13 @@ async def world_socket(websocket: WebSocket, room: str):
         radius_sq=live_world.POSE_INTEREST_RADIUS*live_world.POSE_INTEREST_RADIUS
         for other_id,other in list(live_world.rooms.get(safe_room,{}).items()):
             if other_id==account_id or not other.get("state"): continue
+            if str(other.get("interior_id") or "") != str(current.get("interior_id") or ""): continue
+            if int(other.get("interior_floor", 0)) != int(current.get("interior_floor", 0)): continue
             dx=pose["x"]-other["state"]["x"]; dz=pose["z"]-other["state"]["z"]
             if dx*dx+dz*dz>radius_sq: continue
             live_world._set_visible(safe_room,account_id,other_id,True)
             live_world._set_visible(safe_room,other_id,account_id,True)
-            await live_world.send(websocket,{"type":"player_position","account_id":other_id,**other["state"],"avatar":live_world.personalize_avatar(current, other_id, other.get("avatar",{})),"seq":other.get("last_seq",0),"server_time_ms":int(time.time()*1000)})
+            await live_world.send(websocket,{"type":"player_position","account_id":other_id,**other["state"],"interior_id":str(other.get("interior_id") or ""),"interior_floor":int(other.get("interior_floor",0)),"avatar":live_world.personalize_avatar(current, other_id, other.get("avatar",{})),"seq":other.get("last_seq",0),"server_time_ms":int(time.time()*1000)})
         await live_world.broadcast_pose(safe_room,account_id,{"type":"player_joined","account_id":account_id,"display_name":display_name,"avatar":avatar})
         while True:
             raw=await websocket.receive_text()
@@ -2304,6 +2365,8 @@ async def world_socket(websocket: WebSocket, room: str):
                                 await live_world.send(websocket, {
                                     "type": "player_position", "account_id": target_id,
                                     **target["state"],
+                                    "interior_id": str(target.get("interior_id") or ""),
+                                    "interior_floor": int(target.get("interior_floor", 0)),
                                     "avatar": live_world.personalize_avatar(current, target_id, target["avatar"]),
                                     "seq": target.get("last_seq", 0),
                                     "server_time_ms": int(time.time() * 1000),
@@ -2328,7 +2391,20 @@ async def world_socket(websocket: WebSocket, room: str):
             if kind=="input":
                 jailed_until=refresh_socket_custody(account_id,current)
                 if jailed_until>int(time.time()):
+                    was_inside=bool(current.get("interior_id"))
+                    if was_inside:
+                        await live_world.broadcast_leave(safe_room,account_id)
+                        current["interior_id"]=""
+                        current.pop("interior_return_pose",None)
+                        current.pop("business_id",None)
+                        current["interior_floor"]=0
                     cell=pin_socket_to_custody(safe_room,account_id,current)
+                    if was_inside:
+                        await live_world.send(websocket,{
+                            "type":"interior_transition","action":"custody_exit","interior_id":"",
+                            "position":cell,
+                            "server_time_ms":int(time.time()*1000),
+                        })
                     try: rejected_seq=int(packet.get("seq",-1))
                     except (TypeError,ValueError): rejected_seq=-1
                     await live_world.send(websocket,{"type":"input_rejected","seq":rejected_seq,"reason":"in_custody","position":cell,"jail_until":jailed_until})
@@ -2350,6 +2426,7 @@ async def world_socket(websocket: WebSocket, room: str):
                     continue
                 room_name, ack=result
                 ack["avatar"] = current.get("avatar", {})
+                ack["interior_id"] = str(current.get("interior_id") or "")
                 await live_world.send(websocket, ack)
                 await live_world.broadcast_pose(room_name, account_id, ack)
                 now=time.monotonic()
@@ -2367,7 +2444,7 @@ async def world_socket(websocket: WebSocket, room: str):
                                     "gang_id":gang_alert["gang_id"], "event_id":gang_alert["event_id"],
                                     "actor_account_id":account_id, "actor_name":alert["actor_name"],
                                     "subject":"main_entrance"})
-                if now-live_world.last_persist_at.get(account_id,0.0)>=5.0:
+                if not current.get("interior_id") and now-live_world.last_persist_at.get(account_id,0.0)>=5.0:
                     live_world._queue_persist(account_id, current["state"], current.get("session_epoch")); live_world.last_persist_at[account_id]=now
                 continue
             if kind == "position":
@@ -2383,7 +2460,20 @@ async def world_socket(websocket: WebSocket, room: str):
                 if now-current["last_pose_at"]<live_world.POSE_INTERVAL: live_world.metrics["rejected"]+=1; continue
                 jailed_until=refresh_socket_custody(account_id,current)
                 if jailed_until>int(time.time()):
+                    was_inside=bool(current.get("interior_id"))
+                    if was_inside:
+                        await live_world.broadcast_leave(safe_room,account_id)
+                        current["interior_id"]=""
+                        current.pop("interior_return_pose",None)
+                        current.pop("business_id",None)
+                        current["interior_floor"]=0
                     pinned=pin_socket_to_custody(safe_room,account_id,current)
+                    if was_inside:
+                        await live_world.send(websocket,{
+                            "type":"interior_transition","action":"custody_exit","interior_id":"",
+                            "position":pinned,
+                            "server_time_ms":int(time.time()*1000),
+                        })
                     xyz=[pinned["x"],pinned["y"],pinned["z"]]; heading=pinned["heading"]
                 elif refresh_socket_restraint(account_id,current):
                     previous=current.get("state",{})
@@ -2399,6 +2489,7 @@ async def world_socket(websocket: WebSocket, room: str):
                 current["state"]=state; live_world._index_pose(safe_room,account_id,current,state); live_world.last_pose[account_id]=(*xyz,now,seq)
                 ack={"type":"player_position","account_id":account_id,"seq":seq,"x":state["x"],"y":state["y"],"z":state["z"],"heading":state["heading"],"server_time_ms":int(time.time()*1000)}
                 ack["avatar"] = current.get("avatar", {})
+                ack["interior_id"] = str(current.get("interior_id") or "")
                 await live_world.broadcast_pose(safe_room,account_id,ack)
                 if now-current.get("gang_security_check_at",0.0)>=1.0:
                     current["gang_security_check_at"]=now
@@ -2414,7 +2505,7 @@ async def world_socket(websocket: WebSocket, room: str):
                                     "gang_id":gang_alert["gang_id"], "event_id":gang_alert["event_id"],
                                     "actor_account_id":account_id, "actor_name":alert["actor_name"],
                                     "subject":"main_entrance"})
-                if now-live_world.last_persist_at.get(account_id,0.0)>=5.0:
+                if not current.get("interior_id") and now-live_world.last_persist_at.get(account_id,0.0)>=5.0:
                     live_world._queue_persist(account_id,state,current.get("session_epoch")); live_world.last_persist_at[account_id]=now
                 continue
             if kind=="chat":
@@ -2461,6 +2552,10 @@ async def world_socket(websocket: WebSocket, room: str):
                 elif channel in {"nearby","general"}:
                     origin=current.get("state")
                     def near(_aid,entry):
+                        if str(entry.get("interior_id") or "") != str(current.get("interior_id") or ""):
+                            return False
+                        if int(entry.get("interior_floor", 0)) != int(current.get("interior_floor", 0)):
+                            return False
                         other=entry.get("state")
                         return bool(origin and other and (origin["x"]-other["x"])**2 + (origin["z"]-other["z"])**2 <= 100.0 and abs(origin["y"]-other["y"]) <= 4.0)
                     await live_world.broadcast(safe_room,account_id,event,predicate=near)
@@ -2583,6 +2678,83 @@ ITEM_CATALOG = {
     "bandage": ("ضماد", 25), "medicine": ("دواء", 80), "pills": ("حبوب", 50), "metal_scrap": ("خردة معدنية", 30),
     "toolbox": ("صندوق أدوات", 120), "bread": ("خبز", 12)
 }
+
+# V292: fixed public pharmacy doors. Coordinates match data/city_venues_catalog.json.
+# The API checks the live world session, selected server and current authoritative pose.
+CITY_PHARMACY_POSITIONS = {
+    "pharmacy_01": (-2690.0, 1076.0),
+    "pharmacy_02": (-1440.0, -2674.0),
+    "pharmacy_03": (-190.0, 2326.0),
+    "pharmacy_04": (1060.0, -1424.0),
+}
+CITY_PHARMACY_ITEMS = frozenset({"medkit", "bandage", "medicine", "pills"})
+
+# V293: city vehicle service points. Coordinates match the pump and workshop
+# placements in scripts/world_expansion.gd (four premium, five fuel-only).
+CITY_VEHICLE_SERVICE_STATIONS = {
+    "fuel_station_premium_01": {
+        "pumps": [(-2682.0, -2697.0), (-2660.0, -2697.0), (-2682.0, -2683.0), (-2660.0, -2683.0)],
+        "repair": (-2598.0, -2645.0), "tuning": (-2598.0, -2725.0),
+    },
+    "fuel_station_premium_02": {
+        "pumps": [(-1432.0, -197.0), (-1410.0, -197.0), (-1432.0, -183.0), (-1410.0, -183.0)],
+        "repair": (-1348.0, -145.0), "tuning": (-1348.0, -225.0),
+    },
+    "fuel_station_premium_03": {
+        "pumps": [(1068.0, 2303.0), (1090.0, 2303.0), (1068.0, 2317.0), (1090.0, 2317.0)],
+        "repair": (1152.0, 2355.0), "tuning": (1152.0, 2275.0),
+    },
+    "fuel_station_premium_04": {
+        "pumps": [(2318.0, -1447.0), (2340.0, -1447.0), (2318.0, -1433.0), (2340.0, -1433.0)],
+        "repair": (2402.0, -1395.0), "tuning": (2402.0, -1475.0),
+    },
+    "fuel_station_standard_01": {"pumps": [(-2682.0, 2303.0), (-2660.0, 2303.0)]},
+    "fuel_station_standard_02": {"pumps": [(-1432.0, -1447.0), (-1410.0, -1447.0)]},
+    "fuel_station_standard_03": {"pumps": [(-182.0, 1053.0), (-160.0, 1053.0)]},
+    "fuel_station_standard_04": {"pumps": [(1068.0, -2697.0), (1090.0, -2697.0)]},
+    "fuel_station_standard_05": {"pumps": [(2318.0, 1053.0), (2340.0, 1053.0)]},
+}
+
+
+def _v293_require_live_station_session(account, station_id: str, service_kind: str):
+    station = CITY_VEHICLE_SERVICE_STATIONS.get(station_id)
+    if station is None:
+        raise HTTPException(404, "Vehicle service station not found")
+    if service_kind == "fuel":
+        points = station["pumps"]
+        max_player_distance = 22.0
+    else:
+        point = station.get(service_kind)
+        if point is None:
+            raise HTTPException(403, "This station does not provide that vehicle service")
+        points = [point]
+        max_player_distance = 26.0 if service_kind == "repair" else 22.0
+
+    session = live_world.by_account.get(account.id)
+    if not session:
+        raise HTTPException(409, "Connect to the live city before using a vehicle service")
+    room, ws = session
+    server_id = str(getattr(account, "server_id", "main") or "main")
+    if str(room).split(":", 1)[0] != server_id:
+        raise HTTPException(403, "World session does not match the selected character server")
+    entry = live_world.rooms.get(room, {}).get(account.id)
+    if not entry or entry.get("ws") is not ws:
+        raise HTTPException(409, "The live world session has expired")
+    if entry.get("interior_id"):
+        raise HTTPException(409, "Vehicle services are available only at outdoor service points")
+    state = entry.get("state")
+    if not isinstance(state, dict):
+        raise HTTPException(409, "A trusted live player position is required")
+    try:
+        player_x, player_y, player_z = float(state["x"]), float(state["y"]), float(state["z"])
+    except (KeyError, TypeError, ValueError, OverflowError):
+        raise HTTPException(409, "The live player position is invalid")
+    if not all(math.isfinite(value) for value in (player_x, player_y, player_z)) or abs(player_y) > 5.0:
+        raise HTTPException(409, "The live player position is invalid")
+    distance = min(math.hypot(player_x - x, player_z - z) for x, z in points)
+    if distance > max_player_distance:
+        raise HTTPException(403, "Move closer to the selected service point")
+    return points
 WARDROBE_CATALOG = {
     "street_jacket": ("سترة حضرية", "top", 0, "starter"),
     "shirt": ("قميص كلاسيكي", "top", 0, "starter"),
@@ -2807,6 +2979,79 @@ def shop_buy(data: PurchaseIn, account: Account = Depends(current_account), db: 
     item.quantity += 1; profile.cash -= price
     db.add(WalletTransaction(account_id=account.id, amount=-price, kind="shop_purchase", reason=data.item_id)); db.commit()
     return {"success":True,"item":name,"quantity":item.quantity,"cash":profile.cash}
+
+@app.post("/v292/city-vendors/{venue_id}/purchase")
+def v292_city_pharmacy_purchase(
+    venue_id: str,
+    data: PurchaseIn,
+    account: Account = Depends(current_account),
+    db: Session = Depends(serialized_write_db_dep),
+):
+    location = CITY_PHARMACY_POSITIONS.get(venue_id)
+    if location is None:
+        raise HTTPException(404, "Pharmacy not found")
+    if data.item_id not in CITY_PHARMACY_ITEMS or data.item_id not in ITEM_CATALOG:
+        raise HTTPException(403, "This item is not sold by city pharmacies")
+
+    session = live_world.by_account.get(account.id)
+    if not session:
+        raise HTTPException(409, "Connect to the live city before buying from a pharmacy")
+    room, ws = session
+    server_id = str(getattr(account, "server_id", "main") or "main")
+    if str(room).split(":", 1)[0] != server_id:
+        raise HTTPException(403, "World session does not match the selected character server")
+    entry = live_world.rooms.get(room, {}).get(account.id)
+    if not entry or entry.get("ws") is not ws:
+        raise HTTPException(409, "The live world session has expired")
+    if entry.get("interior_id"):
+        raise HTTPException(409, "Exit the current building before shopping at a pharmacy")
+    state = entry.get("state")
+    if not isinstance(state, dict):
+        raise HTTPException(409, "A trusted live player position is required")
+    try:
+        player_x = float(state.get("x"))
+        player_y = float(state.get("y"))
+        player_z = float(state.get("z"))
+    except (TypeError, ValueError):
+        raise HTTPException(409, "The live player position is invalid")
+    if not all(math.isfinite(value) for value in (player_x, player_y, player_z)):
+        raise HTTPException(409, "The live player position is invalid")
+    if abs(player_y) > 5.0 or math.hypot(player_x - location[0], player_z - location[1]) > 7.0:
+        raise HTTPException(403, "Move closer to the pharmacy entrance before buying")
+
+    db.scalar(select(Account).where(Account.id == account.id).with_for_update())
+    profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
+    if profile is None:
+        raise HTTPException(404, "Profile missing")
+    name, price = ITEM_CATALOG[data.item_id]
+    if profile.cash < price:
+        raise HTTPException(400, "Insufficient cash")
+    item = db.scalar(
+        select(PlayerItem)
+        .where(PlayerItem.account_id == account.id, PlayerItem.item_id == data.item_id)
+        .with_for_update()
+    )
+    if item is None:
+        item = PlayerItem(account_id=account.id, item_id=data.item_id, quantity=0)
+        db.add(item)
+    item.quantity += 1
+    profile.cash -= price
+    db.add(WalletTransaction(
+        account_id=account.id,
+        amount=-price,
+        kind="city_vendor_purchase",
+        reason=f"{venue_id}:{data.item_id}",
+    ))
+    db.commit()
+    return {
+        "success": True,
+        "venue_id": venue_id,
+        "item_id": data.item_id,
+        "item": name,
+        "quantity": item.quantity,
+        "price": price,
+        "cash": profile.cash,
+    }
 
 @app.post("/factions/apply")
 def faction_apply(data: FactionApplyIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
@@ -4449,9 +4694,41 @@ def vehicle_garage(vehicle_id:int,stored:bool,account:Account=Depends(current_ac
 
 @app.post("/vehicles/{vehicle_id}/service")
 def service_vehicle(vehicle_id:int,data:VehicleServiceIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
-    # Serialize service requests and lock both owned vehicle and wallet before calculating charges.
+    # Station service requires both a current owner driving lease and a trusted
+    # live player position at the physical pump or service-bay coordinates.
+    points = _v293_require_live_station_session(
+        account, data.station_id, "fuel" if data.action == "refuel" else "repair"
+    )
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
-    if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
+    if not row:
+        raise HTTPException(404,"Owned vehicle not found")
+    now = int(time.time())
+    if int(row.owner_account_id) != int(account.id):
+        # Preserve resource concealment for unrelated accounts, but give a
+        # delegated gang driver a precise denial when their live lease is valid.
+        if not has_delegated_vehicle_history(db, row, account.id, str(account.server_id)):
+            raise HTTPException(404,"Owned vehicle not found")
+        delegated_actor = authorize_vehicle_lease(
+            db, row, account.id, data.lease_token, now, str(account.server_id)
+        )
+        if delegated_actor == "driver":
+            raise HTTPException(409,"Delegated gang drivers cannot repair or refuel a vehicle owned by another player")
+        raise HTTPException(404,"Owned vehicle not found")
+    vehicle_actor = authorize_vehicle_lease(
+        db, row, account.id, data.lease_token, now, str(account.server_id)
+    )
+    if vehicle_actor != "owner":
+        raise HTTPException(409,"A current owner driving lease is required for station service")
+    if now - int(row.last_state_at or 0) > 90:
+        raise HTTPException(409,"Vehicle telemetry is stale; drive it closer to the service point")
+    if not all(math.isfinite(float(value)) for value in (row.world_x, row.world_y, row.world_z)):
+        raise HTTPException(409,"Stored vehicle position is invalid")
+    vehicle_distance = min(
+        math.hypot(float(row.world_x) - x, float(row.world_z) - z) for x, z in points
+    )
+    max_vehicle_distance = 12.0 if data.action == "refuel" else 22.0
+    if vehicle_distance > max_vehicle_distance:
+        raise HTTPException(403,"Bring the vehicle to the correct pump or service bay")
     active_auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(row.id),AuctionListing.status=="open"))
     if active_auction: raise HTTPException(409,"Cancel or settle the active vehicle auction before service")
     if row.stored: raise HTTPException(400,"Take the vehicle out of the garage first")
@@ -4479,7 +4756,7 @@ def service_vehicle(vehicle_id:int,data:VehicleServiceIn,account:Account=Depends
             return {"success":True,"cost":0,"fuel":row.fuel,"cash":profile.cash}
         if profile.cash<cost: raise HTTPException(400,"Insufficient cash for refuel")
         profile.cash-=cost; row.fuel=100.0
-    db.add(WalletTransaction(account_id=account.id,amount=-cost,kind="vehicle_service",reason=data.action))
+    db.add(WalletTransaction(account_id=account.id,amount=-cost,kind="vehicle_service",reason=f"{data.action};{data.station_id}"))
     db.commit()
     return {"success":True,"cost":cost,"cash":profile.cash,"health":row.health,"fuel":row.fuel}
 
@@ -4611,10 +4888,13 @@ def set_owned_vehicle_lock(vehicle_id:int,data:VehicleLockIn,account:Account=Dep
     row.locked=data.locked; db.commit(); return {"success":True,"locked":row.locked}
 
 @app.patch("/vehicles/{vehicle_id}/customize")
-def customize_owned_vehicle(vehicle_id:int,data:VehicleCustomizeIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+def customize_owned_vehicle(vehicle_id:int,data:VehicleCustomizeIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
+    _v293_require_live_station_session(account, data.station_id, "tuning")
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
     if not row.stored: raise HTTPException(409,"Store the vehicle before customization")
+    active_auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(row.id),AuctionListing.status=="open"))
+    if active_auction: raise HTTPException(409,"Cancel or settle the active vehicle auction before customization")
     if not any([data.color,data.wheel_style,data.plate,data.extras is not None]): raise HTTPException(400,"No customization selected")
     extras_allowed={"spoiler","roof_rack","bullbar","lightbar","siren","taxi_sign","tow_hook"}
     if data.extras is not None and (len(data.extras)>7 or any(x not in extras_allowed for x in data.extras)): raise HTTPException(400,"Invalid exterior accessory")
@@ -4633,10 +4913,13 @@ def customize_owned_vehicle(vehicle_id:int,data:VehicleCustomizeIn,account:Accou
     db.commit(); return {"success":True,"cost":cost,"bank":profile.bank,"vehicle":vehicle_payload(row)}
 
 @app.post("/vehicles/{vehicle_id}/upgrade")
-def upgrade_owned_vehicle(vehicle_id:int,data:VehicleUpgradeIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+def upgrade_owned_vehicle(vehicle_id:int,data:VehicleUpgradeIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
+    _v293_require_live_station_session(account, data.station_id, "tuning")
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
     if not row.stored: raise HTTPException(409,"Store the vehicle before upgrading")
+    active_auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(row.id),AuctionListing.status=="open"))
+    if active_auction: raise HTTPException(409,"Cancel or settle the active vehicle auction before upgrading")
     fields={"engine":"engine_level","brakes":"brakes_level","suspension":"suspension_level","performance":"performance_level"}
     field=fields[data.upgrade]; level=int(getattr(row,field))
     if level>=5: raise HTTPException(409,"Upgrade already at maximum level")
@@ -6691,7 +6974,11 @@ register_v50_runs(app, engine, SessionLocal, current_account, Profile, live_worl
 
 # V53: player-owned businesses, employee invitations and business payroll.
 from app.v53_player_businesses import register_v53_businesses
-register_v53_businesses(app, Base, engine, current_account, db_dep, Profile, Account, WalletTransaction)
+register_v53_businesses(app, Base, engine, current_account, db_dep, Profile, Account, WalletTransaction, live_world)
+
+# V291: shared, server-scoped customer storefronts and staff-only business areas.
+from app.v291_business_interiors import register_v291_business_interiors
+register_v291_business_interiors(app, current_account, db_dep, globals())
 
 
 # V52: authoritative weekly street-racing API and Gold prize ledger.
@@ -6827,6 +7114,11 @@ from app.v26_world import register_v26
 register_v26(app, engine, SessionLocal, Account, Profile, PlayerItem, FactionMembership, current_account, db_dep, live_world)
 from app.factions_v27 import register_v27
 register_v27(app, engine, Account, current_account, db_dep, globals())
+
+# V290: authoritative shared instances for Police, Army, Republican Guard,
+# sovereign Guard Palace and the central EMS hospital.
+from app.v290_faction_interiors import register_v290_faction_interiors
+register_v290_faction_interiors(app, current_account, db_dep, globals())
 
 
 # V28.4: server-authoritative emergency dispatch workflow and medical field-care records.
@@ -6999,7 +7291,7 @@ def rp_claim_emergency_incident(incident_id: int, account: Account = Depends(cur
 
 @app.patch("/rp/emergency/incidents/{incident_id}/status")
 def rp_update_emergency_status(incident_id: int, data: RpEmergencyStatusIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    row = db.get(RpEmergencyIncident, incident_id)
+    row = db.scalar(select(RpEmergencyIncident).where(RpEmergencyIncident.id == incident_id).with_for_update())
     if not row:
         raise HTTPException(404, "Emergency incident not found")
     _rp_require_incident_server(row, account, db)
@@ -7037,6 +7329,41 @@ def rp_update_emergency_status(incident_id: int, data: RpEmergencyStatusIn, acco
     elif data.outcome.strip():
         row.outcome = data.outcome.strip()
     db.add(RpEmergencyEvent(incident_id=row.id, actor_id=account.id, event=data.status, details=data.outcome.strip()[:300], created_at=now))
+    if data.status == "resolved" and row.service == "ems":
+        # This is the proof consumed by V27 EMS tasks. It is written only after
+        # the server has validated assignment, state order, position and hospital handoff.
+        proof_details = f"incident_id={row.id};hospital_handoff=confirmed;outcome={row.outcome[:220]}"
+        existing_proof = db.scalar(select(FactionActionLog.id).where(
+            FactionActionLog.account_id == account.id,
+            FactionActionLog.faction_id == "ems",
+            FactionActionLog.action_key == "ems.transport",
+            FactionActionLog.details.like(f"incident_id={row.id};%")
+        ).limit(1))
+        if existing_proof is None:
+            db.add(FactionActionLog(
+                account_id=account.id,
+                faction_id="ems",
+                action_key="ems.transport",
+                target_account_id=row.caller_id,
+                details=proof_details,
+            ))
+        record_model = globals().get("V23FactionRecord")
+        if record_model is not None:
+            existing_record = db.scalar(select(record_model.id).where(
+                record_model.faction_id == "ems",
+                record_model.actor_account_id == account.id,
+                record_model.action_key == "ems.transport",
+                record_model.details.like(f"incident_id={row.id};%")
+            ).limit(1))
+            if existing_record is None:
+                db.add(record_model(
+                    faction_id="ems",
+                    actor_account_id=account.id,
+                    target_account_id=row.caller_id,
+                    action_key="ems.transport",
+                    details=proof_details,
+                    status="completed",
+                ))
     db.commit()
     return {"success": True, "incident": _rp_incident_payload(row)}
 
