@@ -1,6 +1,7 @@
 """V100 civic identity, practical licensing, server-verified training and balanced missions."""
 from __future__ import annotations
 
+import json
 import math
 import secrets
 import time
@@ -99,6 +100,7 @@ def register_v100_civic(app, context: dict):
         current_step: Mapped[int] = mapped_column(Integer, default=0)
         score: Mapped[int] = mapped_column(Integer, default=0)
         attempts: Mapped[int] = mapped_column(Integer, default=0)
+        target_solution_json: Mapped[str] = mapped_column(Text, default="[]")
         started_at: Mapped[int] = mapped_column(Integer)
         last_action_at: Mapped[int] = mapped_column(Integer, default=0)
         vehicle_id: Mapped[int] = mapped_column(Integer, default=0)
@@ -355,8 +357,11 @@ def register_v100_civic(app, context: dict):
         if previous:
             raise HTTPException(409, "لديك تدريب نشط بالفعل؛ أكمله أو أعد فتح لوحة المركز.")
         now = int(time.time())
+        target_layout = [secrets.randbelow(3) for _ in range(10)] if course == "weapon" else []
         session = TrainingSession(account_id=account.id, course=course, status="active",
-                                  current_step=0, score=0, attempts=0, started_at=now, last_action_at=0)
+                                  current_step=0, score=0, attempts=0,
+                                  target_solution_json=json.dumps(target_layout),
+                                  started_at=now, last_action_at=0)
         db.add(session)
         db.flush()
         if course == "driving":
@@ -395,7 +400,8 @@ def register_v100_civic(app, context: dict):
         db.commit()
         return {"success": True, "session_id": session.id, "course": "weapon",
                 "targets": 10, "required_hits": 8, "score": 0, "attempts": 0,
-                "message_ar": "أصب 8 أهداف على الأقل من أصل 10. لديك فرصة إعادة التدريب عند الحاجة."}
+                "target": 1, "target_lane": target_layout[0],
+                "message_ar": "صوّب على الموضع الذي يظهر فيه الهدف. تحتاج إلى 8 إصابات على الأقل من أصل 10."}
 
     @app.post("/v100/training/driving/checkpoint")
     def driving_checkpoint(data: dict, account=Depends(current_account), db=Depends(write_db_dep)):
@@ -465,7 +471,14 @@ def register_v100_civic(app, context: dict):
         if row.last_action_at and now - row.last_action_at < 1:
             raise HTTPException(429, "انتظر لحظة بين المحاولات.")
         # The server owns the training outcome; clients submit only a target attempt.
-        hit = secrets.randbelow(100) < 88
+        target_layout = json.loads(row.target_solution_json or "[]")
+        if len(target_layout) != 10:
+            raise HTTPException(500, "تعذر تحميل نمط أهداف التدريب.")
+        aim_lane = int(data.get("aim_lane", -1))
+        if aim_lane < 0 or aim_lane > 2:
+            raise HTTPException(422, "اختر موضع التصويب المعروض.")
+        target_lane = int(target_layout[row.current_step])
+        hit = aim_lane == target_lane
         row.attempts += 1
         row.current_step += 1
         row.score += 1 if hit else 0
@@ -483,7 +496,9 @@ def register_v100_civic(app, context: dict):
                 level_ups = award_xp(db, profile, 90, "weapon_training") if profile else []
         db.commit()
         return {"success": True, "finished": finished, "passed": passed,
-                "target": row.current_step, "targets_total": 10, "hits": row.score,
+                "target": row.current_step + 1 if not finished else row.current_step,
+                "target_lane": int(target_layout[row.current_step]) if not finished else -1,
+                "completed_targets": row.current_step, "targets_total": 10, "hits": row.score,
                 "attempts": row.attempts, "required_hits": 8, "hit": hit,
                 "license": "weapon" if passed else "",
                 "level_ups": level_ups,
