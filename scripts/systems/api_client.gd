@@ -1483,10 +1483,10 @@ func complete_v100_driving_checkpoint(session_id: int, checkpoint: int) -> Error
     return _send("v100_driving_checkpoint", "/v100/training/driving/checkpoint", HTTPClient.METHOD_POST,
         {"session_id":session_id,"checkpoint":checkpoint}, true)
 
-func submit_v100_weapon_target(session_id: int, target: int, hit: bool = true) -> Error:
-    if session_id <= 0 or target < 1 or target > 10: return ERR_INVALID_PARAMETER
+func submit_v100_weapon_target(session_id: int, target: int, aim_lane: int) -> Error:
+    if session_id <= 0 or target < 1 or target > 10 or aim_lane < 0 or aim_lane > 2: return ERR_INVALID_PARAMETER
     return _send("v100_weapon_target", "/v100/training/weapon/target", HTTPClient.METHOD_POST,
-        {"session_id":session_id,"target":target,"hit":hit}, true)
+        {"session_id":session_id,"target":target,"aim_lane":aim_lane}, true)
 
 func cancel_v100_training(course: String, session_id: int) -> Error:
     if not ["driving", "weapon"].has(course) or session_id <= 0: return ERR_INVALID_PARAMETER
