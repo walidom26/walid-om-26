@@ -152,7 +152,7 @@ print("PASS: work record is exposed only for characters with official faction se
 # Approval freezes the exact consented document; later profile/ownership changes
 # must not silently alter what the requester was authorized to receive.
 assert 'document_snapshot TEXT NULL' in backend
-assert 'inspect(engine).get_columns("v29_document_requests")' in backend
+assert 'inspect(conn).get_columns("v29_document_requests")' in backend
 assert 'approved_snapshot = json.dumps(' in backend
 assert 'document_snapshot=:snapshot' in backend
 assert 'json.loads(row["document_snapshot"])' in backend
