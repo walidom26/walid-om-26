@@ -41,6 +41,8 @@ assert board.status_code == 200, board.text
 patrol = next(task for task in board.json()["tasks"] if task["title"] == "دورية ميدانية")
 assert patrol["available"] is True
 assert client.post("/v27/factions/tasks/claim", headers=police_headers, json={"task_id": patrol["id"]}).status_code == 200
+patrol_action = client.post("/v23/police/actions", headers=police_headers, json={"action": "report", "details": "بلاغ دورية ميدانية مسجل بعد استلام المهمة."})
+assert patrol_action.status_code == 200, patrol_action.text
 completed = client.post("/v27/factions/tasks/complete", headers=police_headers, json={"task_id": patrol["id"], "report": "تمت الدورية وتوثيق الملاحظات."})
 assert completed.status_code == 200 and completed.json()["police_points_awarded"] == 20, completed.text
 assert client.post("/v27/factions/tasks/complete", headers=police_headers, json={"task_id": patrol["id"], "report": "محاولة التكرار."}).status_code == 403
