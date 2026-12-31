@@ -50,8 +50,16 @@ func _label(text: String, size := 15, color := INK) -> Label:
 
 func _build() -> void:
     panel = PanelContainer.new(); panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); panel.add_theme_stylebox_override("panel", _style(BG, TEAL)); add_child(panel)
-    var margin := MarginContainer.new(); margin.add_theme_constant_override("margin_left", 28); margin.add_theme_constant_override("margin_right", 28); margin.add_theme_constant_override("margin_top", 22); margin.add_theme_constant_override("margin_bottom", 22); panel.add_child(margin)
-    var root := VBoxContainer.new(); root.add_theme_constant_override("separation", 10); margin.add_child(root)
+    var margin := MarginContainer.new(); margin.add_theme_constant_override("margin_left", 14); margin.add_theme_constant_override("margin_right", 14); margin.add_theme_constant_override("margin_top", 12); margin.add_theme_constant_override("margin_bottom", 12); panel.add_child(margin)
+    var page_scroll := ScrollContainer.new()
+    page_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    page_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    page_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+    margin.add_child(page_scroll)
+    var root := VBoxContainer.new()
+    root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    root.add_theme_constant_override("separation", 10)
+    page_scroll.add_child(root)
     var header := HBoxContainer.new(); root.add_child(header); var title := _label("مركز المدينة V26 — العلاقات والعالم الحي", 25, TEAL); title.size_flags_horizontal = Control.SIZE_EXPAND_FILL; header.add_child(title); header.add_child(_button("إغلاق", func(): visible = false))
     root.add_child(_label("المكالمات الصوتية غير مفعّلة: يعرض النظام signaling-only فقط حتى نشر WebRTC/SFU وTURN فعليين.", 13, GOLD))
     var row1 := HBoxContainer.new(); root.add_child(row1)
@@ -140,8 +148,16 @@ func _build() -> void:
     world_row.add_child(_button("بدء فعالية سباق", func(): V26WorldService.create_event("race", "سباق المدينة", "city_plaza", int(Time.get_unix_time_from_system()) + 60, int(Time.get_unix_time_from_system()) + 1800, 250)))
     world_row.add_child(_button("تفضيلات الأداء", func(): V26WorldService.set_preferences(true, false, true, true, false)))
     status_line = _label("جاهز — كل النتائج تصل من الخادم وتظهر أدناه", 14, GOLD); root.add_child(status_line)
-    var scroll := ScrollContainer.new(); scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL; root.add_child(scroll)
-    output = RichTextLabel.new(); output.bbcode_enabled = true; output.scroll_active = true; output.fit_content = true; output.custom_minimum_size.y = 260; output.add_theme_font_size_override("normal_font_size", 14); output.add_theme_color_override("default_color", INK); output.text = "[right]اختر نظاماً لقراءة الحالة.[/right]"; scroll.add_child(output)
+    output = RichTextLabel.new()
+    output.bbcode_enabled = true
+    output.scroll_active = false
+    output.fit_content = true
+    output.custom_minimum_size.y = 260
+    output.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    output.add_theme_font_size_override("normal_font_size", 14)
+    output.add_theme_color_override("default_color", INK)
+    output.text = "[right]اختر نظاماً لقراءة الحالة.[/right]"
+    root.add_child(output)
 
 func open() -> void:
     visible = true
