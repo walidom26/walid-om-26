@@ -63,6 +63,7 @@ def _migrate_v53_business_schema(engine) -> None:
     unique_constraints = inspector.get_unique_constraints("v53_player_businesses")
     unique_indexes = inspector.get_indexes("v53_player_businesses")
     legacy_unique = []
+    sqlite_missing_server_id = False
     for item in unique_constraints + unique_indexes:
         names = set(item.get("column_names") or [])
         if names in ({"business_key"}, {"location_key"}):
@@ -70,6 +71,10 @@ def _migrate_v53_business_schema(engine) -> None:
 
     if engine.dialect.name == "sqlite":
         with engine.connect() as connection:
+            if "server_id" in columns:
+                sqlite_missing_server_id = connection.exec_driver_sql(
+                    "SELECT 1 FROM v53_player_businesses WHERE server_id IS NULL OR TRIM(server_id) = '' LIMIT 1"
+                ).first() is not None
             for index in connection.exec_driver_sql("PRAGMA index_list('v53_player_businesses')").all():
                 if bool(index[2]):
                     index_name = str(index[1]).replace('"', '""')
@@ -80,7 +85,7 @@ def _migrate_v53_business_schema(engine) -> None:
                     }
                     if indexed_columns in ({"business_key"}, {"location_key"}):
                         legacy_unique.append(indexed_columns)
-        if "server_id" not in columns or legacy_unique:
+        if "server_id" not in columns or legacy_unique or sqlite_missing_server_id:
             raw = engine.raw_connection()
             cursor = raw.cursor()
             try:
@@ -107,7 +112,7 @@ def _migrate_v53_business_schema(engine) -> None:
                 # preserving later plots for additional owners instead of leaving
                 # every storefront vacant or reading columns that do not exist yet.
                 location_expr = "b.location_key" if "location_key" in columns else "NULL"
-                server_expr = "COALESCE(b.server_id,a.server_id,'main')" if "server_id" in columns else "COALESCE(a.server_id,'main')"
+                server_expr = "COALESCE(NULLIF(TRIM(b.server_id),''),a.server_id,'main')" if "server_id" in columns else "COALESCE(a.server_id,'main')"
                 cursor.execute(f"""
                     WITH ranked_businesses AS (
                         SELECT b.id,b.business_key,b.owner_account_id,b.name_ar,
@@ -187,7 +192,7 @@ def _migrate_v53_business_schema(engine) -> None:
             "ON v53_player_businesses (owner_account_id)"
         )
 
-def register_v53_businesses(app, Base, engine, current_account, db_dep, Profile, Account, WalletTransaction):
+def register_v53_businesses(app, Base, engine, current_account, db_dep, Profile, Account, WalletTransaction, live_world):
     class PlayerBusiness(Base):
         __tablename__ = "v53_player_businesses"
         __table_args__ = (
@@ -650,6 +655,24 @@ def register_v53_businesses(app, Base, engine, current_account, db_dep, Profile,
         product = PRODUCT_CATALOG[business.business_key].get(product_key)
         if not product:
             raise HTTPException(404, "Product not sold by this business")
+        # Buying from a business is a physical storefront interaction. The
+        # authenticated live session must be inside this business's public floor;
+        # an API caller cannot submit an interior ID or buy remotely.
+        session = live_world.by_account.get(account.id)
+        if not session:
+            raise HTTPException(409, "ادخل صالة المتجر قبل شراء المنتجات")
+        room, ws = session
+        entry = live_world.rooms.get(room, {}).get(account.id)
+        expected_server = str(getattr(account, "server_id", "main") or "main")
+        if str(room).split(":", 1)[0] != expected_server or not entry or entry.get("ws") is not ws:
+            raise HTTPException(409, "جلسة العالم غير صالحة لإتمام الشراء")
+        if (
+            str(entry.get("interior_id") or "") != f"business:{business_id}"
+            or int(entry.get("business_id", 0) or 0) != business_id
+            or int(entry.get("interior_floor", 0)) != 0
+            or not isinstance(entry.get("state"), dict)
+        ):
+            raise HTTPException(403, "يجب أن تكون داخل صالة الزبائن لهذا المتجر لإتمام الشراء")
         stock = db.scalar(select(BusinessInventory).where(
             BusinessInventory.business_id == business_id,
             BusinessInventory.product_key == product_key
