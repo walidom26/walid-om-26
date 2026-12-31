@@ -511,7 +511,7 @@ func _create_city_entry_markers() -> void:
                     "RepairBayInteraction_" + venue_id,
                     "كراج التصليح • " + title,
                     "vehicle_repair_station",
-                    station_center + Vector3(92.0, 0.08, -35.0),
+                    station_center + Vector3(92.0, 0.08, 45.0),
                     {"venue_id":venue_id,"name":title},
                     Color("#54D6A0"), "R", false, 5.2,
                 )
@@ -521,7 +521,7 @@ func _create_city_entry_markers() -> void:
                     "TuningBayInteraction_" + venue_id,
                     "كراج التعديل • " + title,
                     "vehicle_tuning_station",
-                    station_center + Vector3(92.0, 0.08, 45.0),
+                    station_center + Vector3(92.0, 0.08, -35.0),
                     {"venue_id":venue_id,"name":title},
                     Color("#D4AF37"), "T", false, 5.2,
                 )
