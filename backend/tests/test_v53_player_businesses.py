@@ -8,9 +8,36 @@ os.environ["DATABASE_URL"] = "sqlite:///" + str(Path(_tmp.name) / "v53_business.
 os.environ["JWT_SECRET"] = "test-only-v53-business-secret"
 
 from fastapi.testclient import TestClient
-from app.main import app, SessionLocal, Profile, Account
+from app.main import app, SessionLocal, Profile, Account, live_world
 
 client = TestClient(app)
+
+
+class MemoryBusinessSocket:
+    async def send_text(self, raw):
+        return None
+
+
+def install_customer_storefront_session(account_id: int, business_id: int, server_id: str = "main"):
+    room = f"{server_id}:v53-customer-storefront-{account_id}"
+    ws = MemoryBusinessSocket()
+    entry = {
+        "ws": ws,
+        "state": {"x": 36.0, "y": 0.15, "z": 36.0, "heading": 0.0},
+        "interior_id": f"business:{business_id}",
+        "business_id": business_id,
+        "interior_floor": 0,
+    }
+    live_world.rooms.setdefault(room, {})[account_id] = entry
+    live_world.by_account[account_id] = (room, ws)
+    return room, ws
+
+
+def clear_customer_storefront_session(account_id: int, room: str, ws) -> None:
+    live_world.rooms.get(room, {}).pop(account_id, None)
+    live_world.by_account.pop(account_id, None)
+    if not live_world.rooms.get(room):
+        live_world.rooms.pop(room, None)
 
 
 def register(email, name):
@@ -153,6 +180,15 @@ def test_business_restock_customer_purchase_and_owner_sales_history():
     restock = client.post(f"/v53/businesses/{business_id}/restock", headers=owner,
                           json={"product_key":"coffee","quantity":5})
     assert restock.status_code == 200, restock.text
+    buyer_id = client.get("/me", headers=buyer).json()["account_id"]
+    refused_remote_purchase = client.post(
+        f"/v53/businesses/{business_id}/purchase", headers=buyer,
+        json={"product_key":"coffee","quantity":1}
+    )
+    assert refused_remote_purchase.status_code == 409, refused_remote_purchase.text
+    with SessionLocal() as db:
+        buyer_server_id = str(db.get(Account, buyer_id).server_id or "main")
+    room, ws = install_customer_storefront_session(buyer_id, business_id, buyer_server_id)
     purchase = client.post(f"/v53/businesses/{business_id}/purchase", headers=buyer,
                            json={"product_key":"coffee","quantity":2})
     assert purchase.status_code == 200, purchase.text
@@ -166,6 +202,7 @@ def test_business_restock_customer_purchase_and_owner_sales_history():
     empty = client.post(f"/v53/businesses/{business_id}/purchase", headers=buyer,
                         json={"product_key":"coffee","quantity":4})
     assert empty.status_code == 409
+    clear_customer_storefront_session(buyer_id, room, ws)
 
 
 def test_public_business_directory_hides_financial_and_staff_private_fields():
