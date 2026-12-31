@@ -239,6 +239,9 @@ def test_civilian_can_enter_each_public_official_reception_only_at_its_real_site
             )
             assert entered.status_code == 200, f"{interior_id}: {entered.text}"
             assert entry["interior_id"] == interior_id
+            expected_floor = 1 if interior_id == "ems_hospital" else 0
+            assert entered.json()["interior_floor"] == expected_floor
+            assert entry["interior_floor"] == expected_floor
             exited = client.post("/v290/interiors/exit", headers=headers)
             assert exited.status_code == 200, f"{interior_id}: {exited.text}"
             assert exited.json()["position"]["x"] == x
@@ -315,7 +318,11 @@ def test_ems_elevator_contract_matches_the_real_three_level_hospital_layout():
     faction_source = (root / "backend" / "app" / "factions_v27.py").read_text(encoding="utf-8")
     client_source = (root / "scripts" / "main.gd").read_text(encoding="utf-8")
     assert '"room_ids": ["medical_supply_store", "reception", "patient_ward"]' in interior_source
+    assert '"spawn_floor": 1' in interior_source
+    assert 'spawn_floor = int(spec.get("spawn_floor", 0))' in interior_source
+    assert '"interior_floor": spawn_floor' in interior_source
     assert 'var room_ids := ["medical_supply_store", "reception", "patient_ward"]' in client_source
+    assert 'active_interior_floor = int(payload.get("interior_floor", 0))' in client_source
     for room_id in ("medical_supply_store", "reception", "patient_ward"):
         assert f'"id":"{room_id}"' in faction_source
     assert '"id":"medical_supply_store","name":"مخزن المستلزمات الطبية","floor":0' in faction_source
