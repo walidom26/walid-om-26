@@ -21,10 +21,13 @@ func _ready() -> void:
     _load_visual()
 
 
-func configure(new_guard_id: String, local_route: Array[Vector3],
+func configure(new_guard_id: String, local_route: Array,
         speed := 1.15, sight_radius := 22.0, sight_angle := 58.0) -> void:
     guard_id = new_guard_id
-    route = local_route.duplicate()
+    route.clear()
+    for point in local_route:
+        if point is Vector3:
+            route.append(point)
     patrol_speed = clampf(speed, 0.65, 1.65)
     detection_radius = clampf(sight_radius, 8.0, 32.0)
     detection_half_angle_degrees = clampf(sight_angle, 25.0, 82.0)
@@ -87,7 +90,7 @@ func _check_local_intruder() -> void:
 func _has_clear_sight(player: Node3D) -> bool:
     var origin := global_position + Vector3.UP * 1.55
     var target := player.global_position + Vector3.UP * 1.1
-    var query := PhysicsRayQueryParameters3D.create(origin, target, [get_rid()])
+    var query := PhysicsRayQueryParameters3D.create(origin, target, 1, [])
     query.collide_with_areas = false
     query.collide_with_bodies = true
     query.collision_mask = 1
