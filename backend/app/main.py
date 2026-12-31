@@ -6692,7 +6692,9 @@ register_v41(app, {"Account": Account, "Profile": Profile, "FactionMembership": 
 from app.faction_command_v42 import register_v42
 register_v42(app, {"Account": Account, "Profile": Profile, "FactionMembership": FactionMembership,
                    "FactionMemberUnit": FactionMemberUnit, "FactionActionLog": FactionActionLog,
-                   "FactionLeave": FactionLeave, "FactionPayrollProgress": FactionPayrollProgress, "current_account": current_account, "db_dep": db_dep, "engine": engine})
+                   "FactionLeave": FactionLeave, "FactionPayrollProgress": FactionPayrollProgress,
+                   "current_account": current_account, "db_dep": db_dep, "engine": engine,
+                   "civic_eligibility": lambda db, account_id, faction_id: _v100_civic["eligibility"](db, account_id, faction_id)})
 
 
 # V50: city challenge registration and server-side run lifecycle.
