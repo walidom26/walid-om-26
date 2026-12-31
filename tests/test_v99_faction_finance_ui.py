@@ -212,3 +212,14 @@ def test_fleet_expense_client_rejects_invalid_lease_reason_and_idempotency_key()
     assert "clean_reason.length() > 200" in source
     assert "key.length() < 16 or key.length() > 96" in source
     assert '"reason":clean_reason' in source
+
+
+def test_v79_treasury_client_reuses_request_key_until_server_acknowledges():
+    assert 'var _pending_v79_treasury_request_key := ""' in API
+    assert 'Crypto.new().generate_random_bytes(16).hex_encode()' in API
+    assert '"request_key":_pending_v79_treasury_request_key' in API
+    assert '_pending_v79_treasury_amount != amount' in API
+    assert '_pending_v79_treasury_reason != clean_reason' in API
+    assert 'return ERR_BUSY' in API
+    assert 'if success and _pending_operation == "v79_treasury_create":' in API
+    assert '_pending_v79_treasury_request_key = ""' in API
