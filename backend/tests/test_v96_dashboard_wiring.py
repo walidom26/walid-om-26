@@ -66,6 +66,12 @@ def test_v96_diamond_heist_is_playable_and_server_authoritative():
     assert '"event_date": chosen_date' in registration
     assert '"occurrence_key": event["occurrence_key"]' in registration
     assert '"playable_objectives_enabled": True' in registration
+    world_entry = main_game[main_game.index("func _on_player_entered_world"):main_game.index("func _show_map_from_phone")]
+    history_restore = main_game[main_game.index('if operation == "v96_event_history"'):main_game.index('if operation == "v96_diamond_state"')]
+    assert 'ApiClient.fetch_v96_live_event_history()' in world_entry
+    assert 'str(payload.get("game_time", "")).substr(0, 10)' in history_restore
+    assert 'saved_event_date != server_game_date' in history_restore
+    assert '_start_diamond_state_poll(saved_event_date)' in history_restore
     assert 'var diamond_event_date := ""' in main_game
     assert '_start_diamond_state_poll(str(payload.get("event_date", "")))' in main_game
     assert 'ApiClient.fetch_v96_diamond_state(diamond_event_date)' in main_game
