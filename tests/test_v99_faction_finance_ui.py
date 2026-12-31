@@ -226,16 +226,16 @@ def test_v79_treasury_client_reuses_request_key_until_server_acknowledges():
 
 
 def test_v82_fleet_client_reuses_request_ids_until_server_acknowledges():
-    assert 'var _pending_v82_fleet_requests: Dictionary = {}' in API
-    helper_start = API.index("func _v82_fleet_request_body(")
+    assert 'var _pending_gang_fleet_requests: Dictionary = {}' in API
+    helper_start = API.index("func _gang_fleet_request_body(")
     helper_end = API.index("\n# V82 gang fleet access grants", helper_start)
     helper = API[helper_start:helper_end]
     assert 'Crypto.new().generate_random_bytes(16).hex_encode()' in helper
     assert 'saved_payload != payload' in helper
     assert 'retry_body["request_id"]' in helper
-    assert '_pending_v82_fleet_requests[operation]' in helper
-    assert 'if success and _pending_v82_fleet_requests.has(_pending_operation):' in API
-    assert '_pending_v82_fleet_requests.erase(_pending_operation)' in API
+    assert '_pending_gang_fleet_requests[operation]' in helper
+    assert 'if success and _pending_gang_fleet_requests.has(_pending_operation):' in API
+    assert '_pending_gang_fleet_requests.erase(_pending_operation)' in API
     for method, operation in (
         ("grant_v82_fleet_access", "v82_fleet_access_grant"),
         ("revoke_v82_fleet_access", "v82_fleet_access_revoke"),
@@ -248,5 +248,23 @@ def test_v82_fleet_client_reuses_request_ids_until_server_acknowledges():
         if end < 0:
             end = len(API)
         section = API[start:end]
-        assert f'_v82_fleet_request_body("{operation}"' in section
+        assert f'_gang_fleet_request_body("{operation}"' in section
         assert "return ERR_BUSY" in section
+
+
+def test_v83_driver_revoke_client_reuses_request_id_until_server_acknowledges():
+    assert 'var _pending_gang_fleet_requests: Dictionary = {}' in API
+    helper_start = API.index("func _gang_fleet_request_body(")
+    helper_end = API.index("\n# V82 gang fleet access grants", helper_start)
+    helper = API[helper_start:helper_end]
+    assert 'Crypto.new().generate_random_bytes(16).hex_encode()' in helper
+    assert 'saved_payload != payload' in helper
+    assert 'retry_body["request_id"]' in helper
+    assert 'if success and _pending_gang_fleet_requests.has(_pending_operation):' in API
+    assert '_pending_gang_fleet_requests.erase(_pending_operation)' in API
+    start = API.index("func revoke_v83_shared_driver(")
+    end = API.find("\nfunc ", start + 6)
+    section = API[start:end]
+    assert '_gang_fleet_request_body("v83_driver_revoke"' in section
+    assert 'return ERR_BUSY' in section
+    assert '"request_id"' in helper or 'request_body["request_id"]' in helper
