@@ -2005,6 +2005,35 @@ func _add_training_cylinder(parent: Node3D, node_name: String, top_radius: float
 	return visual
 
 
+func _add_training_collision_box(parent: Node3D, node_name: String, size: Vector3,
+		local_position: Vector3) -> StaticBody3D:
+	var body := StaticBody3D.new()
+	body.name = node_name
+	body.position = local_position
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = size
+	shape.shape = box
+	body.add_child(shape)
+	parent.add_child(body)
+	return body
+
+
+func _add_training_collision_cylinder(parent: Node3D, node_name: String, radius: float,
+		height: float, local_position: Vector3) -> StaticBody3D:
+	var body := StaticBody3D.new()
+	body.name = node_name
+	body.position = local_position
+	var shape := CollisionShape3D.new()
+	var cylinder := CylinderShape3D.new()
+	cylinder.radius = radius
+	cylinder.height = height
+	shape.shape = cylinder
+	body.add_child(shape)
+	parent.add_child(body)
+	return body
+
+
 func _create_driving_school_practice_course() -> void:
 	var center := Vector3(-750.0, 0.0, -800.0)
 	var course := Node3D.new()
@@ -2023,11 +2052,11 @@ func _create_driving_school_practice_course() -> void:
 
 	# A compact manoeuvring apron beside the school entrance, with real collision.
 	var apron := _add_training_box(course, "DrivingSchoolPracticeApron",
-		Vector3(56.0, 0.16, 38.0), Vector3(52.0, -0.08, 18.0), asphalt_material)
+		Vector3(56.0, 0.16, 38.0), Vector3(78.0, -0.08, 34.0), asphalt_material)
 	apron.add_to_group("wise_city_driving_training_surfaces")
 	var apron_body := StaticBody3D.new()
 	apron_body.name = "DrivingSchoolPracticeApronCollision"
-	apron_body.position = Vector3(52.0, -0.08, 18.0)
+	apron_body.position = Vector3(78.0, -0.08, 34.0)
 	var apron_shape := CollisionShape3D.new()
 	var apron_box := BoxShape3D.new()
 	apron_box.size = Vector3(56.0, 0.16, 38.0)
@@ -2039,27 +2068,29 @@ func _create_driving_school_practice_course() -> void:
 	for bay in range(4):
 		_add_training_box(course, "DrivingSchoolParkingLine_%d" % bay,
 			Vector3(0.12, 0.035, 8.0),
-			Vector3(31.0 + float(bay) * 7.0, 0.012, 22.0), line_material)
+			Vector3(57.0 + float(bay) * 7.0, 0.012, 38.0), line_material)
 	_add_training_box(course, "DrivingSchoolStopLine",
-		Vector3(28.0, 0.035, 0.18), Vector3(52.0, 0.018, 1.0), line_material)
+		Vector3(28.0, 0.035, 0.18), Vector3(78.0, 0.018, 17.0), line_material)
 	_add_training_box(course, "DrivingSchoolLaneDivider",
-		Vector3(0.14, 0.035, 22.0), Vector3(52.0, 0.018, 18.0), gold_material)
+		Vector3(0.14, 0.035, 22.0), Vector3(78.0, 0.018, 34.0), gold_material)
 
 	# Reflective cones bound the practice pad without closing its vehicle entrance.
 	for index in range(8):
 		var side := -1.0 if index < 4 else 1.0
 		var row := index % 4
-		var cone_x := 27.0 + float(row) * 16.0
-		var cone_z := 0.0 if side < 0.0 else 36.0
+		var cone_x := 53.0 + float(row) * 16.0
+		var cone_z := 16.0 if side < 0.0 else 52.0
 		_add_training_cylinder(course, "DrivingSchoolCone_%02d" % index,
 			0.055, 0.22, 0.62, Vector3(cone_x, 0.31, cone_z), cone_material)
 		_add_training_cylinder(course, "DrivingSchoolConeReflector_%02d" % index,
 			0.14, 0.17, 0.075, Vector3(cone_x, 0.43, cone_z), reflector_material)
+		_add_training_collision_cylinder(course, "DrivingSchoolConeCollision_%02d" % index,
+			0.22, 0.62, Vector3(cone_x, 0.31, cone_z))
 
 	var school_sign := Label3D.new()
 	school_sign.name = "DrivingSchoolCourseSign"
 	school_sign.text = "WISE CITY  •  مدرسة تعليم السياقة"
-	school_sign.position = Vector3(52.0, 4.2, 40.0)
+	school_sign.position = Vector3(78.0, 4.2, 58.0)
 	school_sign.font_size = 34
 	school_sign.outline_size = 7
 	school_sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -2142,10 +2173,16 @@ func _create_civic_weapon_training_range() -> void:
 
 	_add_training_box(range_root, "WeaponRangeBackstop",
 		Vector3(88.0, 5.0, 8.0), Vector3(0.0, 2.35, -76.0), berm_material)
+	_add_training_collision_box(range_root, "WeaponRangeBackstopCollision",
+		Vector3(88.0, 5.0, 8.0), Vector3(0.0, 2.35, -76.0))
 	_add_training_box(range_root, "WeaponRangeLeftSafetyWall",
 		Vector3(1.2, 2.8, 72.0), Vector3(-43.0, 1.4, -40.0), dark_metal)
+	_add_training_collision_box(range_root, "WeaponRangeLeftSafetyWallCollision",
+		Vector3(1.2, 2.8, 72.0), Vector3(-43.0, 1.4, -40.0))
 	_add_training_box(range_root, "WeaponRangeRightSafetyWall",
 		Vector3(1.2, 2.8, 72.0), Vector3(43.0, 1.4, -40.0), dark_metal)
+	_add_training_collision_box(range_root, "WeaponRangeRightSafetyWallCollision",
+		Vector3(1.2, 2.8, 72.0), Vector3(43.0, 1.4, -40.0))
 	_add_training_box(range_root, "WeaponRangeFiringLine",
 		Vector3(84.0, 0.045, 0.28), Vector3(0.0, 0.035, -12.0), safety_gold)
 
@@ -2154,6 +2191,8 @@ func _create_civic_weapon_training_range() -> void:
 		var divider_x := -13.0 + float(divider_index) * 26.0
 		_add_training_box(range_root, "WeaponRangeLaneDivider_%d" % divider_index,
 			Vector3(0.35, 1.7, 46.0), Vector3(divider_x, 0.85, -43.0), dark_metal)
+		_add_training_collision_box(range_root, "WeaponRangeLaneDividerCollision_%d" % divider_index,
+			Vector3(0.35, 1.7, 46.0), Vector3(divider_x, 0.85, -43.0))
 	var lane_offsets: Array[float] = [-26.0, 0.0, 26.0]
 	for lane_index in range(lane_offsets.size()):
 		var lane_x := lane_offsets[lane_index]
