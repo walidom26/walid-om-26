@@ -155,7 +155,9 @@ with SessionLocal() as db:
     db.get(Account,buyer_id).server_id="closed-2"
     db.commit()
 assert client.get('/vehicles/market-listings',headers=headers(buyer_token)).json()==[]
-assert client.post(f'/vehicles/market-listings/{market_listing_id}/buy',headers=headers(buyer_token)).status_code==409
+# A cross-server listing is intentionally concealed, so a buyer on another
+# server receives 404 rather than learning whether that listing exists.
+assert client.post(f'/vehicles/market-listings/{market_listing_id}/buy',headers=headers(buyer_token)).status_code==404
 with SessionLocal() as db:
     db.get(Account,buyer_id).server_id="main"
     db.commit()
