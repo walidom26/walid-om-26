@@ -746,7 +746,7 @@ def test_v293_refueling_requires_live_owner_lease_and_real_pump_proximity():
 
 def test_v293_repair_is_available_only_at_premium_repair_bays():
     owner, account_id, server_id = _register("v293-repair-owner@test.invalid", "V293RepairOwner")
-    repair_x, repair_z = -2598.0, -2725.0
+    repair_x, repair_z = -2598.0, -2645.0
     room, ws, _entry = _install_world_session(account_id, server_id, repair_x, repair_z)
     vehicle_id, lease_token = _create_v293_vehicle(account_id, repair_x, repair_z, health=720)
     try:
@@ -822,7 +822,7 @@ def test_v293_vehicle_service_rejects_remote_car_and_invalid_driving_lease():
 
 def test_v293_tuning_requires_live_premium_tuning_garage_and_stored_vehicle():
     owner, account_id, server_id = _register("v293-tuning-owner@test.invalid", "V293TuningOwner")
-    tuning_x, tuning_z = -2598.0, -2645.0
+    tuning_x, tuning_z = -2598.0, -2725.0
     room, ws, _entry = _install_world_session(account_id, server_id, tuning_x, tuning_z)
     vehicle_id, _lease = _create_v293_vehicle(account_id, tuning_x, tuning_z, stored=True)
     try:
