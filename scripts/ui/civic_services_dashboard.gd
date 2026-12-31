@@ -456,7 +456,6 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
                         "target_lane":int(active_weapon.get("target_lane", -1)),
                         "hits":_weapon_hits, "attempts":_weapon_attempts
                     })
-                    _add_button("إلغاء اختبار الأهداف", func(): _cancel_weapon_training())
                     _set_status("تم استئناف اختبار الرمي من الهدف %d." % _weapon_target)
                 else:
                     _set_status("رخصة حمل السلاح صالحة ودائمة ✓" if has_weapon else "لا توجد رخصة حمل سلاح بعد. ابدأ تدريب الأهداف.")
@@ -489,9 +488,14 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             if str(payload.get("course", "")) == "weapon":
                 _weapon_session_id = 0
                 _weapon_aim_buttons.clear()
+                _clear_content_except_status()
+                _build_weapon()
             else:
                 _driving_session_id = 0
+                _clear_content_except_status()
+                _build_driving()
             _set_status("تم إلغاء التدريب وتنظيف سيارة التعليم أو جلسة الرمي.")
+            ApiClient.fetch_v100_civic_dashboard()
         "v100_missions":
             _render_missions(payload)
         "v100_mission_claim":
