@@ -2643,6 +2643,9 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         diamond_state_request_pending = false
         if not success:
             var diamond_error_text := str(payload.get("detail", payload))
+            if is_instance_valid(player):
+                player.set_meta("diamond_facility_registered", false)
+                player.set_meta("diamond_bag_carrier", false)
             if diamond_error_text.contains("الفريق غير مكتمل") or diamond_error_text.contains("يجب أن يتكون الفريق"):
                 if is_instance_valid(diamond_state_poll_timer): diamond_state_poll_timer.stop()
             elif diamond_error_text.contains("تسجيل الحالة يفتح"):
@@ -2654,12 +2657,16 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         if is_instance_valid(world_expansion) and bag_data is Dictionary:
             world_expansion.call("set_diamond_facility_state", facility_data, bag_data)
         if is_instance_valid(player) and bag_data is Dictionary:
+            player.set_meta("diamond_facility_registered", true)
             player.set_meta("diamond_bag_carrier",
                 int(bag_data.get("carrier_account_id", 0)) == int(ApiClient.current_account_id)
                 and str(bag_data.get("status", "")) == "carried")
         var bag_status := str(bag_data.get("status", ""))
         if bag_status == "delivered" and is_instance_valid(diamond_state_poll_timer):
             diamond_state_poll_timer.stop()
+            if is_instance_valid(player):
+                player.set_meta("diamond_facility_registered", false)
+                player.set_meta("diamond_bag_carrier", false)
         _set_status("منشأة الألماس • %s • الإنذار %d/3 • الحقيبة: %s" % [
             str(facility_data.get("phase", "غير معروفة")),
             int(facility_data.get("alarm_level", 0)),
