@@ -475,8 +475,16 @@ func _create_city_entry_markers() -> void:
             color = Color("#B89CFF")
         elif category == "barber_shop":
             color = Color("#E4B59B")
-        var venue_action := "wardrobe_store" if category == "clothing_shop" else ("appearance_clinic" if category == "beauty_clinic" else ("barber_shop" if category == "barber_shop" else "landmark_entry"))
-        var marker_prefix := "تسوق • " if category == "clothing_shop" else ("تجميل • " if category == "beauty_clinic" else ("حلاقة • " if category == "barber_shop" else "دخول • "))
+        var venue_action := "landmark_entry"
+        if category == "clothing_shop":
+            venue_action = "wardrobe_store"
+        elif category == "pharmacy_shop":
+            venue_action = "pharmacy_store"
+        elif category == "beauty_clinic":
+            venue_action = "appearance_clinic"
+        elif category == "barber_shop":
+            venue_action = "barber_shop"
+        var marker_prefix := "صيدلية • " if category == "pharmacy_shop" else ("تسوق • " if category == "clothing_shop" else ("تجميل • " if category == "beauty_clinic" else ("حلاقة • " if category == "barber_shop" else "دخول • ")))
         var marker_icon := "W" if category == "clothing_shop" else ("C" if category == "beauty_clinic" else ("B" if category == "barber_shop" else "E"))
         var marker := _create_city_marker("CityEntry_" + venue_id, marker_prefix + title,
             venue_action, entry, {"name":title,"role":role,"position":entry,"venue_id":venue_id,"category":category},
@@ -595,6 +603,16 @@ func _on_interaction_zone_activated(zone_id: StringName, action_key: StringName,
             player_experience_ui.call("open_wardrobe_app")
         else:
             _set_status("واجهة متجر الملابس غير جاهزة حالياً.")
+        return
+    if action_key == &"pharmacy_store":
+        if is_instance_valid(inventory_dashboard):
+            inventory_dashboard.call(
+                "open_city_pharmacy",
+                str(payload.get("venue_id", "")),
+                str(payload.get("name", "الصيدلية")),
+            )
+        else:
+            _set_status("واجهة الصيدلية غير جاهزة حالياً.")
         return
     if action_key == &"appearance_clinic":
         if is_instance_valid(player_experience_ui):
