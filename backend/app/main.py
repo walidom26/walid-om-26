@@ -2706,6 +2706,7 @@ def complete_job(data: JobCompleteIn, account: Account = Depends(current_account
     db.add(WalletTransaction(account_id=account.id, amount=reward, kind="job_reward", reason=run.job_id))
     _v100_civic["record_activity"](db, account.id, "job_completed", 1, f"job:{run.id}", run.completed_at)
     progression_result = _v64_progression["record_contract_completion"](db, account.id, run.id)
+    level_ups.extend(_v100_civic["award_xp"](db, profile, 0, "achievement_bonus"))
     db.commit()
     return {"success":True,"reward":reward,"xp_reward":xp_reward,"level_ups":level_ups,
             "cash":profile.cash,"xp":profile.xp,"level":profile.level,"progression":progression_result}
@@ -4568,11 +4569,13 @@ def save_owned_vehicle_state(vehicle_id:int,data:VehicleStateIn,account:Account=
     if vehicle_actor == "driver":
         refresh_shared_vehicle_lease(db,row,data.lease_token,now)
     _v64_progression["record_vehicle_distance"](db, account.id, distance)
+    distance_profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
+    distance_level_ups = _v100_civic["award_xp"](db, distance_profile, 0, "driving_achievement_bonus") if distance_profile else []
     if distance >= 1.0:
         _v100_civic["record_activity"](db, account.id, "driving_meters", int(distance),
             f"vehicle:{row.id}:{now}:{int(row.odometer)}", now)
     db.commit()
-    return {"success":True,"vehicle_id":row.id,"position":{"x":row.world_x,"y":row.world_y,"z":row.world_z,"heading":row.world_heading},"fuel":round(row.fuel,2),"odometer":round(row.odometer,2),"lease_expires_at":row.lease_until}
+    return {"success":True,"level_ups":distance_level_ups,"level":distance_profile.level if distance_profile else 0,"xp":distance_profile.xp if distance_profile else 0,"vehicle_id":row.id,"position":{"x":row.world_x,"y":row.world_y,"z":row.world_z,"heading":row.world_heading},"fuel":round(row.fuel,2),"odometer":round(row.odometer,2),"lease_expires_at":row.lease_until}
 
 @app.post("/vehicles/{vehicle_id}/damage")
 def report_vehicle_collision(vehicle_id:int,data:VehicleDamageIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
