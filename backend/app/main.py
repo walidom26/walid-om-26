@@ -4491,9 +4491,6 @@ def service_vehicle(vehicle_id:int,data:VehicleServiceIn,account:Account=Depends
 def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row: raise HTTPException(404,"Owned vehicle not found")
-    training_vehicle = _v100_civic["is_training_vehicle"](db, account.id, vehicle_id)
-    if not training_vehicle:
-        _v100_civic["require_license"](db, account.id, "driving")
     now=int(time.time())
     is_owner = int(row.owner_account_id) == int(account.id)
     booking = None
@@ -4503,6 +4500,9 @@ def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,accoun
             raise HTTPException(404,"Vehicle owner-confirmed gang dispatch authorization not found")
         if not row.stored:
             raise HTTPException(409,"Vehicle is already outside its garage")
+    training_vehicle = _v100_civic["is_training_vehicle"](db, account.id, vehicle_id)
+    if not training_vehicle:
+        _v100_civic["require_license"](db, account.id, "driving")
     active_auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(row.id),AuctionListing.status=="open"))
     if active_auction: raise HTTPException(409,"Cancel or settle the active vehicle auction before driving")
     active_market_listing=db.scalar(select(UsedVehicleListing).where(UsedVehicleListing.vehicle_id==row.id,UsedVehicleListing.status=="open",UsedVehicleListing.expires_at>int(time.time())))
