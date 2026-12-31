@@ -840,6 +840,7 @@ class VehicleCustomizeIn(BaseModel):
     wheel_style: Optional[str] = Field(default=None, pattern=r"^(standard|sport|offroad|luxury|steel)$")
     plate: Optional[str] = Field(default=None, pattern=r"^[A-Z0-9-]{3,10}$")
     extras: Optional[list[str]] = None
+    station_id: str = Field(min_length=8, max_length=48)
 class VehicleUpgradeIn(BaseModel): upgrade: str = Field(pattern=r"^(engine|brakes|suspension|performance)$"); station_id: str = Field(min_length=8, max_length=48)
 class VehicleInsuranceIn(BaseModel): action: str = Field(pattern=r"^(renew|claim)$")
 class VehicleSaleOfferIn(BaseModel): buyer_account_id: int = Field(gt=0); price: int = Field(gt=0, le=10000000)
@@ -4875,8 +4876,11 @@ def set_owned_vehicle_lock(vehicle_id:int,data:VehicleLockIn,account:Account=Dep
     row.locked=data.locked; db.commit(); return {"success":True,"locked":row.locked}
 
 @app.patch("/vehicles/{vehicle_id}/customize")
-def customize_owned_vehicle(vehicle_id:int,data:VehicleCustomizeIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
+def customize_owned_vehicle(vehicle_id:int,data:VehicleCustomizeIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
+    _v293_require_live_station_session(account, data.station_id, "tuning")
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
+    active_auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(row.id),AuctionListing.status=="open")) if row else None
+    if active_auction: raise HTTPException(409,"Cancel or settle the active vehicle auction before customization")
     if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
     if not row.stored: raise HTTPException(409,"Store the vehicle before customization")
     if not any([data.color,data.wheel_style,data.plate,data.extras is not None]): raise HTTPException(400,"No customization selected")
