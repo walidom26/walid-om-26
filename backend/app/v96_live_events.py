@@ -198,6 +198,9 @@ class DiamondInteractIn(BaseModel):
 class DiamondAlertIn(BaseModel):
     reason_key: str = Field(pattern="^(guard_spotted|camera_spotted|gunfire)$")
 
+class DiamondRoleIn(BaseModel):
+    role: str = Field(min_length=3, max_length=20)
+
 
 
 
@@ -777,6 +780,57 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
                 "x": float(global_state["bag_x"]), "y": float(global_state["bag_y"]), "z": float(global_state["bag_z"]),
             },
             "contributions": [dict(row) for row in contributions],
+        }
+
+    @app.post("/v96/diamond/role")
+    def v96_diamond_role(data: DiamondRoleIn, event_date: str = Query(default=""),
+                          account=Depends(current_account), db=Depends(write_db_dep)):
+        chosen_date = event_date or datetime.now(GAME_TIMEZONE).date().isoformat()
+        event = event_for_occurrence("diamond_facility", chosen_date)
+        now = datetime.now(GAME_TIMEZONE)
+        start = datetime.fromtimestamp(event["start_unix"], GAME_TIMEZONE)
+        if now < start - timedelta(minutes=15) or now >= start:
+            raise HTTPException(409, "يمكن تعديل أدوار الفريق قبل بداية العملية فقط")
+        identity = _event_identity(db, account, event, int(account.id))
+        gang_id = int(identity["gang_id"])
+        participant = _one(db, """SELECT * FROM v96_event_participants
+            WHERE server_id=:server AND occurrence_key=:occurrence
+              AND account_id=:account AND gang_id=:gang""",
+            server=str(account.server_id), occurrence=event["occurrence_key"],
+            account=int(account.id), gang=gang_id)
+        if not participant:
+            raise HTTPException(403, "يجب التسجيل في فريق منشأة الألماس قبل تعديل الدور")
+        role = data.role.strip().lower()
+        if role not in DIAMOND_ALL_ROLES:
+            raise HTTPException(422, "الدور المحدد غير معتمد لفريق العملية")
+        occupied = _one(db, """SELECT account_id FROM v96_event_participants
+            WHERE server_id=:server AND occurrence_key=:occurrence AND gang_id=:gang
+              AND role=:role AND account_id<>:account""",
+            server=str(account.server_id), occurrence=event["occurrence_key"],
+            gang=gang_id, role=role, account=int(account.id))
+        if occupied and role != "support":
+            raise HTTPException(409, "هذا الدور محجوز لعضو آخر؛ اختر دوراً آخر")
+        changed = db.execute(text("""UPDATE v96_event_participants
+            SET role=:role,updated_at=:now
+            WHERE server_id=:server AND occurrence_key=:occurrence
+              AND account_id=:account AND gang_id=:gang"""),
+            {"role": role, "now": int(now.timestamp()), "server": str(account.server_id),
+             "occurrence": event["occurrence_key"], "account": int(account.id),
+             "gang": gang_id})
+        if changed.rowcount != 1:
+            db.rollback()
+            raise HTTPException(409, "تغير تسجيل الفريق؛ حدّث القائمة وحاول مجدداً")
+        roles = db.execute(text("""SELECT role FROM v96_event_participants
+            WHERE server_id=:server AND occurrence_key=:occurrence AND gang_id=:gang"""),
+            {"server": str(account.server_id), "occurrence": event["occurrence_key"],
+             "gang": gang_id}).scalars().all()
+        missing = sorted(DIAMOND_CORE_ROLES - {str(value) for value in roles})
+        db.commit()
+        return {
+            "success": True, "event_key": "diamond_facility",
+            "your_role": role, "crew_ready": not missing,
+            "missing_roles": missing,
+            "notice_ar": "تم تحديث دورك. " + ("الفريق جاهز للعملية." if not missing else "لا تزال أدوار أساسية ناقصة.")
         }
 
     @app.get("/v96/diamond/state")
