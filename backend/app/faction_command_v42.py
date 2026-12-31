@@ -66,6 +66,22 @@ def register_v42(app, ns):
     current_account = ns["current_account"]
     db_dep = ns["db_dep"]
     engine = ns["engine"]
+    civic_eligibility = ns.get("civic_eligibility")
+
+    def require_civic_membership(db, account_id: int, faction_id: str) -> None:
+        if civic_eligibility is None:
+            return
+        gate = civic_eligibility(db, account_id, faction_id)
+        if gate.get("eligible"):
+            return
+        labels = {
+            "level_10": "المستوى 10",
+            "identity": "بطاقة التعريف",
+            "driving": "رخصة السياقة",
+            "weapon": "رخصة حمل السلاح",
+        }
+        missing = [labels.get(item, item) for item in gate.get("missing", [])]
+        raise HTTPException(403, "لا يمكن إضافة اللاعب قبل استيفاء شروط الفصيل: " + "، ".join(missing) + ".")
 
     reprimands = Table(
         "faction_member_reprimands", Account.metadata,
@@ -203,6 +219,7 @@ def register_v42(app, ns):
             raise HTTPException(404, "شخصية اللاعب غير موجودة")
         if str(profile.faction).strip().lower() not in {"civilian", "none", ""}:
             raise HTTPException(409, "لا يمكن نقل لاعب من فصيل آخر بهذه العملية")
+        require_civic_membership(db, target_account.id, actor.faction_id)
         membership = FactionMembership(account_id=target_account.id, faction_id=actor.faction_id, rank=1, on_duty=False)
         db.add(membership)
         profile.faction = actor.faction_id
