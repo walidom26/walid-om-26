@@ -291,6 +291,7 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             var selected := _v96_selection()
             if not selected.is_empty():
                 ApiClient.fetch_v96_live_event_roster("diamond_facility", str(selected.get("event_date", "")))
+                ApiClient.fetch_v96_diamond_state(str(selected.get("event_date", "")))
         return
     if operation == "v96_event_advance":
         var next_value: Variant = payload.get("next_objective", null)
