@@ -12,7 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from app.main import app, SessionLocal, Account, Profile, live_world, _AUTH_HITS
+from app.main import app, SessionLocal, Account, Profile, OwnedVehicle, WalletTransaction, live_world, _AUTH_HITS
 from app.v53_player_businesses import BUSINESS_LOCATIONS
 
 class MemoryWebSocket:
@@ -679,3 +679,170 @@ def test_v292_pharmacy_requires_a_live_same_server_outside_session():
         assert inside.status_code == 409, inside.text
     finally:
         _cleanup_world_session(account_id, room, ws)
+
+
+# V293 physical fuel pumps, repair bays and tuning garages.
+def _create_v293_vehicle(account_id, x, z, *, stored=False, fuel=35.0, health=720, lease_token="v293-owner-lease-token-0000000000000000"):
+    now = int(time.time())
+    with SessionLocal() as db:
+        vehicle = OwnedVehicle(
+            owner_account_id=account_id,
+            model_id="compact_sedan",
+            display_name="V293 Test Sedan",
+            plate=f"V293-{account_id}",
+            color="#20252B",
+            health=health,
+            fuel=fuel,
+            stored=stored,
+            locked=stored,
+            world_x=float(x),
+            world_y=0.55,
+            world_z=float(z),
+            lease_token=None if stored else lease_token,
+            lease_until=0 if stored else now + 120,
+            last_state_at=0 if stored else now,
+        )
+        db.add(vehicle)
+        db.commit()
+        db.refresh(vehicle)
+        return vehicle.id, lease_token
+
+
+def test_v293_refueling_requires_live_owner_lease_and_real_pump_proximity():
+    owner, account_id, server_id = _register("v293-pump-owner@test.invalid", "V293PumpOwner")
+    pump_x, pump_z = -2682.0, -2697.0
+    room, ws, _entry = _install_world_session(account_id, server_id, pump_x, pump_z)
+    vehicle_id, lease_token = _create_v293_vehicle(account_id, pump_x, pump_z, fuel=35.0)
+    try:
+        response = client.post(
+            f"/vehicles/{vehicle_id}/service",
+            headers=owner,
+            json={
+                "action": "refuel",
+                "station_id": "fuel_station_premium_01",
+                "lease_token": lease_token,
+            },
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["fuel"] == 100.0
+        assert response.json()["cost"] == 975
+        with SessionLocal() as db:
+            vehicle = db.get(OwnedVehicle, vehicle_id)
+            profile = db.scalar(select(Profile).where(Profile.account_id == account_id))
+            ledger = db.scalar(select(WalletTransaction).where(
+                WalletTransaction.account_id == account_id,
+                WalletTransaction.kind == "vehicle_service",
+                WalletTransaction.reason == "refuel;fuel_station_premium_01",
+            ))
+            assert vehicle is not None and vehicle.fuel == 100.0
+            assert profile is not None and profile.cash == 2500 - 975
+            assert ledger is not None and ledger.amount == -975
+    finally:
+        _cleanup_world_session(account_id, room, ws)
+        with SessionLocal() as db:
+            db.query(OwnedVehicle).filter(OwnedVehicle.id == vehicle_id).delete()
+            db.commit()
+
+
+def test_v293_repair_is_available_only_at_premium_repair_bays():
+    owner, account_id, server_id = _register("v293-repair-owner@test.invalid", "V293RepairOwner")
+    repair_x, repair_z = -2598.0, -2725.0
+    room, ws, _entry = _install_world_session(account_id, server_id, repair_x, repair_z)
+    vehicle_id, lease_token = _create_v293_vehicle(account_id, repair_x, repair_z, health=720)
+    try:
+        response = client.post(
+            f"/vehicles/{vehicle_id}/service",
+            headers=owner,
+            json={
+                "action": "repair",
+                "station_id": "fuel_station_premium_01",
+                "lease_token": lease_token,
+            },
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["health"] == 1000
+        assert response.json()["cost"] == 560
+
+        standard_bay = client.post(
+            f"/vehicles/{vehicle_id}/service",
+            headers=owner,
+            json={
+                "action": "repair",
+                "station_id": "fuel_station_standard_01",
+                "lease_token": lease_token,
+            },
+        )
+        assert standard_bay.status_code == 403, standard_bay.text
+    finally:
+        _cleanup_world_session(account_id, room, ws)
+        with SessionLocal() as db:
+            db.query(OwnedVehicle).filter(OwnedVehicle.id == vehicle_id).delete()
+            db.commit()
+
+
+def test_v293_vehicle_service_rejects_remote_car_and_invalid_driving_lease():
+    owner, account_id, server_id = _register("v293-remote-owner@test.invalid", "V293RemoteOwner")
+    pump_x, pump_z = -2682.0, -2697.0
+    room, ws, _entry = _install_world_session(account_id, server_id, pump_x, pump_z)
+    vehicle_id, lease_token = _create_v293_vehicle(account_id, pump_x + 70.0, pump_z)
+    try:
+        remote_vehicle = client.post(
+            f"/vehicles/{vehicle_id}/service",
+            headers=owner,
+            json={
+                "action": "refuel",
+                "station_id": "fuel_station_premium_01",
+                "lease_token": lease_token,
+            },
+        )
+        assert remote_vehicle.status_code == 403, remote_vehicle.text
+
+        bad_lease = client.post(
+            f"/vehicles/{vehicle_id}/service",
+            headers=owner,
+            json={
+                "action": "refuel",
+                "station_id": "fuel_station_premium_01",
+                "lease_token": "not-the-current-driving-lease-token-000000",
+            },
+        )
+        assert bad_lease.status_code == 409, bad_lease.text
+
+        with SessionLocal() as db:
+            vehicle = db.get(OwnedVehicle, vehicle_id)
+            profile = db.scalar(select(Profile).where(Profile.account_id == account_id))
+            assert vehicle is not None and vehicle.fuel == 35.0
+            assert profile is not None and profile.cash == 2500
+    finally:
+        _cleanup_world_session(account_id, room, ws)
+        with SessionLocal() as db:
+            db.query(OwnedVehicle).filter(OwnedVehicle.id == vehicle_id).delete()
+            db.commit()
+
+
+def test_v293_tuning_requires_live_premium_tuning_garage_and_stored_vehicle():
+    owner, account_id, server_id = _register("v293-tuning-owner@test.invalid", "V293TuningOwner")
+    tuning_x, tuning_z = -2598.0, -2645.0
+    room, ws, _entry = _install_world_session(account_id, server_id, tuning_x, tuning_z)
+    vehicle_id, _lease = _create_v293_vehicle(account_id, tuning_x, tuning_z, stored=True)
+    try:
+        response = client.post(
+            f"/vehicles/{vehicle_id}/upgrade",
+            headers=owner,
+            json={"upgrade": "engine", "station_id": "fuel_station_premium_01"},
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["level"] == 1
+        assert response.json()["cost"] == 2400
+
+        no_tuning_at_standard = client.post(
+            f"/vehicles/{vehicle_id}/upgrade",
+            headers=owner,
+            json={"upgrade": "brakes", "station_id": "fuel_station_standard_01"},
+        )
+        assert no_tuning_at_standard.status_code == 403, no_tuning_at_standard.text
+    finally:
+        _cleanup_world_session(account_id, room, ws)
+        with SessionLocal() as db:
+            db.query(OwnedVehicle).filter(OwnedVehicle.id == vehicle_id).delete()
+            db.commit()
