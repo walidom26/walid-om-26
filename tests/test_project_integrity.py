@@ -711,7 +711,7 @@ require('def _near(account_id: int, point: dict)' in recruitment_backend, "serve
 require('AUTHORITY_RANKS = frozenset({11, 12, 13, 14})' in recruitment_backend and 'int(membership.rank) in AUTHORITY_RANKS' in recruitment_backend, "public leadership ranks 10–13 map to one-based database ranks 11–14")
 require('"rank":max(0, int(membership.rank) - 1)' in backend_source, "faction membership APIs expose public rank zero for the first internal rank")
 require('rank_permissions.append({"rank":rank_index' in backend_source, "faction rank catalogue uses public ranks zero through thirteen")
-require('int(profile.level or 1) <= 10' in recruitment_backend and 'contract_accepted' in recruitment_backend, "all four factions require level 11+ and explicit contract acceptance")
+require('int(profile.level or 1) < 10' in recruitment_backend and '_require_civic_eligibility' in recruitment_backend and 'contract_accepted' in recruitment_backend, "all four factions require level 10+ and civic documents with explicit contract acceptance")
 require('status="trainee"' in recruitment_backend and 'TRAINING_REQUIRED_POINTS = 100' in recruitment_backend, "applicants enter trainee training before interview")
 require('/factions/recruitment/training/complete' in recruitment_backend and 'trainee_ready' in recruitment_backend, "server validates training tasks and trainee-ready status")
 require('status="pending"' in recruitment_backend and 'rank=1, on_duty=True' in recruitment_backend and '"rank": 0' in recruitment_backend, "passing interview sends an invite; accepting creates public rank-zero membership")
