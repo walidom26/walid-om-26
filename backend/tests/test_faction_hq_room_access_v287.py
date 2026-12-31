@@ -61,7 +61,8 @@ def test_public_patient_care_remains_open_while_staff_rooms_are_protected():
     assert '"id":"reception"' in ems_rooms and '"public":True' in ems_rooms
     assert '"id":"triage"' in ems_rooms and '"public":True' in ems_rooms
     assert '"id":"patient_ward"' in ems_rooms and '"public":True' in ems_rooms
-    assert '"id":"medical_records"' in ems_rooms and '"public":True' not in ems_rooms
+    medical_records_room = ems_rooms.split('"id":"medical_records"', 1)[1].split("}", 1)[0]
+    assert '"id":"medical_records"' in ems_rooms and '"public":True' not in medical_records_room
     assert '"triage", "exam", "ward": ems_hospital.call("_examine")' in MAIN
 
 
