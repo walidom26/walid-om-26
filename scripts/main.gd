@@ -2810,6 +2810,33 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             GameCore.profile["has_driving_license"] = has_driving
             GameCore.profile["has_weapon_license"] = has_weapon
             GameCore.profile["civic_eligibility"] = payload.get("eligibility", {}).duplicate(true)
+            var active_training: Array = payload.get("active_training", [])
+            for training in active_training:
+                if not training is Dictionary or str(training.get("course", "")) != "driving":
+                    continue
+                var lesson_vehicle: Dictionary = training.get("vehicle", {}) if training.get("vehicle", {}) is Dictionary else {}
+                if lesson_vehicle.is_empty():
+                    continue
+                var lesson_position: Dictionary = lesson_vehicle.get("position", {})
+                active_driving_course_session_id = int(training.get("id", 0))
+                active_server_vehicle_id = int(lesson_vehicle.get("id", 0))
+                active_vehicle_lease_token = str(lesson_vehicle.get("lease_token", ""))
+                active_driving_course_step = int(training.get("step", 0))
+                active_driving_course_checkpoint = training.get("next_checkpoint", {})
+                _v100_checkpoint_request_pending = false
+                _set_v100_checkpoint_marker(active_driving_course_checkpoint)
+                if is_instance_valid(vehicle) and is_instance_valid(player):
+                    vehicle.visible = true
+                    vehicle.set_physics_process(true)
+                    vehicle.collision_layer = _vehicle_collision_layer_before_storage
+                    vehicle.collision_mask = _vehicle_collision_mask_before_storage
+                    vehicle.global_position = Vector3(float(lesson_position.get("x", player.global_position.x + 3.0)), float(lesson_position.get("y", 0.55)), float(lesson_position.get("z", player.global_position.z)))
+                    vehicle.rotation.y = float(lesson_position.get("heading", player.rotation.y))
+                    vehicle.call("configure_vehicle", lesson_vehicle.get("model", {}), lesson_vehicle)
+                    VEHICLE_VISUAL_FACTORY.apply_model(vehicle, str(lesson_vehicle.get("model_id", "compact_sedan")), str(lesson_vehicle.get("color", "#E7E9E9")))
+                    vehicle.set("drive_enabled", false)
+                _online_feedback("استعدت جلسة مدرسة السياقة من آخر نقطة. سيارة التعليم ومسارك ما زالا محفوظين.")
+                break
             if not has_driving:
                 _set_status("الرخصة غير موجودة — القيادة مقفلة حتى اجتياز مدرسة السياقة.")
         "nearby_players":
