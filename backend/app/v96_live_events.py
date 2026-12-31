@@ -793,12 +793,15 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
             raise HTTPException(409, "مكافأة هذه الفعالية صُرفت سابقاً")
         profile.cash = int(profile.cash) + cash_reward
         profile.xp = int(profile.xp) + xp_reward
+        while profile.xp >= profile.level * 1000:
+            profile.xp -= profile.level * 1000
+            profile.level += 1
         db.add(WalletTransaction(account_id=account.id, amount=cash_reward,
             kind="live_event_attendance", reason=f"V96:{event_key}:{chosen_date}"))
         db.commit()
         return {"success": True, "event_key": event_key,
                 "reward": {"cash": cash_reward, "xp": xp_reward},
-                "cash": int(profile.cash), "xp": int(profile.xp),
+                "cash": int(profile.cash), "xp": int(profile.xp), "level": int(profile.level),
                 "daily_claims_used": int(claimed_today) + 1,
                 "daily_claim_limit": DAILY_EVENT_REWARD_CAP}
 
