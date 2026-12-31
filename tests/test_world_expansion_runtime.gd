@@ -378,13 +378,40 @@ func _run() -> void:
     for premium in premium_architecture:
         var fitted_bounds: Vector3 = premium.get_meta("fitted_bounds", Vector3.ZERO)
         var blocker := premium.get_node_or_null("PremiumBuildingCollision") as StaticBody3D
+        var collision_is_valid := blocker != null and blocker.get_child_count() > 0
+        if str(premium.get_meta("collision_policy", "")) == "segmented_facility_perimeter":
+            var facility_roots := get_nodes_in_group("wise_city_diamond_facility")
+            var segmented_collision_valid := facility_roots.size() == 1
+            if segmented_collision_valid:
+                var facility := facility_roots[0] as Node3D
+                var perimeter_names: Array[String] = [
+                    "FacilityNorthWallWest", "FacilityNorthWallEast",
+                    "FacilitySouthWall", "FacilityWestWall", "FacilityEastWall"
+                ]
+                for wall_name in perimeter_names:
+                    var wall := facility.get_node_or_null(wall_name) as StaticBody3D
+                    var shape: CollisionShape3D = null
+                    if wall != null:
+                        shape = wall.get_node_or_null("CollisionShape3D") as CollisionShape3D
+                    var box: BoxShape3D = null
+                    if shape != null:
+                        box = shape.shape as BoxShape3D
+                    if wall == null or shape == null or box == null or box.size.x <= 0.0 or box.size.y <= 0.0 or box.size.z <= 0.0:
+                        segmented_collision_valid = false
+                var north_west := facility.get_node_or_null("FacilityNorthWallWest") as StaticBody3D
+                var north_east := facility.get_node_or_null("FacilityNorthWallEast") as StaticBody3D
+                if north_west == null or north_east == null:
+                    segmented_collision_valid = false
+                elif not is_equal_approx(north_west.position.x, -14.5) or not is_equal_approx(north_east.position.x, 14.5):
+                    segmented_collision_valid = false
+            collision_is_valid = segmented_collision_valid
         if str(premium.get_meta("asset_license", "")) != "CC0-1.0":
             premium_assets_valid = false
         if str(premium.get_meta("asset_quality_tier", "")) != "premium_realistic_architecture":
             premium_assets_valid = false
         if fitted_bounds.x <= 1.0 or fitted_bounds.y <= 1.0 or fitted_bounds.z <= 1.0:
             premium_assets_valid = false
-        if blocker == null or blocker.get_child_count() == 0:
+        if not collision_is_valid:
             premium_assets_valid = false
     _check(premium_assets_valid,
         "المباني المعمارية الفاخرة مستوردة بترخيص موثق ومقاس حقيقي وتصادم فعلي (%d)" % premium_architecture.size())
