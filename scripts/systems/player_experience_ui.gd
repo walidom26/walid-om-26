@@ -1274,7 +1274,15 @@ func _open_phone_app(app: String) -> void:
             _body.add_child(transfer_note)
             var refresh_error := ApiClient.fetch_v22_economy_account()
             if refresh_error != OK: _message("تعذر تحميل الأرصدة: " + str(refresh_error))
-        "jobs": _service_button("تحميل الوظائف المتاحة", func(): ApiClient.fetch_jobs())
+        "jobs":
+            _service_button("تحميل الوظائف المتاحة", func(): ApiClient.fetch_jobs())
+            _button("المهام اليومية والأسبوعية • المكافآت وXP", func():
+                var board := get_tree().get_first_node_in_group("civic_services_dashboard")
+                if is_instance_valid(board):
+                    board.call("open_missions")
+                else:
+                    _message("لوحة المهام غير جاهزة حالياً.")
+            )
         "factions":
             _button("عرض الرتب والصلاحيات والزي والراتب", func(): ApiClient.fetch_v23_faction_overview(), true)
             _button("عرض كتالوج الفصائل والوحدات", func(): ApiClient.fetch_v23_faction_catalog())
