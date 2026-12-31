@@ -362,8 +362,10 @@ def test_challenge_catalog_capacity_controls_and_leaderboards_are_server_scoped(
     local = register("league-local-isolation@test.invalid", "LocalLeague")
     remote = register("league-remote-isolation@test.invalid", "RemoteLeague")
     with SessionLocal() as db:
+        local_account = db.scalar(select(Account).where(Account.email == "league-local-isolation@test.invalid"))
+        local_account.server_id = "league-isolation-local"
         remote_account = db.scalar(select(Account).where(Account.email == "league-remote-isolation@test.invalid"))
-        remote_account.server_id = "elite"
+        remote_account.server_id = "league-isolation-remote"
         remote_account.role = "owner"
         db.commit()
 
