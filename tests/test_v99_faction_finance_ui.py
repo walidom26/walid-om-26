@@ -291,3 +291,13 @@ def test_v81_asset_client_reuses_request_ids_for_inventory_and_fleet_actions():
         assert f'_gang_fleet_request_body("{operation}"' in section, method
         assert "return ERR_BUSY" in section, method
         assert "request_id" not in section or "_gang_fleet_request_body" in section
+
+
+def test_v73_gang_vault_deposit_client_reuses_request_key_until_acknowledged():
+    assert 'func deposit_v73_gang_vault(amount: int)' in API
+    start = API.index("func deposit_v73_gang_vault(")
+    end = API.find("\nfunc ", start + 6)
+    section = API[start:end]
+    assert '_gang_fleet_request_body("v73_gang_vault_deposit"' in section
+    assert "return ERR_BUSY" in section
+    assert 'var _pending_gang_fleet_requests: Dictionary = {}' in API
