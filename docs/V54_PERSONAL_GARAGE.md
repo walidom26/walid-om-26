@@ -19,7 +19,7 @@ V54 adds an Arabic-first personal garage dashboard to the Godot client. It reuse
 - Paint/customization: `PATCH /vehicles/{vehicle_id}/customize` requires a premium tuning-bay `station_id`; the server validates ownership, stored state, auction state, material options and bank charge.
 
 ## Limitations / verification
-- This is a client dashboard connected to existing API actions; it is not a new 3D garage building or a physical vehicle workshop.
+- The station network and separate pump/repair/tuning interaction points are created in the city world; this change binds those existing 3D facilities to server-authoritative services rather than treating the garage panel as a remote repair shop.
 - The UI does not fabricate vehicle models or claim that a vehicle has been spawned into the 3D world. Existing spawn/lease and driving systems remain responsible for that flow.
 - The garage panel does not yet expose every customization field (wheel style, plate, accessories), player-to-player vehicle sales, or auction controls.
 - No Godot editor/runtime, Android device, or live backend test was available during this change. The commit is saved, but runtime interaction and visual layout still require device verification.
