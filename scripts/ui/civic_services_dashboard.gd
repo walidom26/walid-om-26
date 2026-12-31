@@ -9,8 +9,9 @@ var _status: Label
 var _service := ""
 var _driving_session_id := 0
 var _weapon_session_id := 0
-var _weapon_fire_button: Button
+var _weapon_aim_buttons: Array[Button] = []
 var _weapon_target := 1
+var _weapon_target_lane := -1
 var _weapon_hits := 0
 var _weapon_attempts := 0
 var _mission_payload: Dictionary = {}
@@ -182,8 +183,10 @@ func _build_weapon() -> void:
 func _render_weapon_targets(payload: Dictionary) -> void:
     _weapon_session_id = int(payload.get("session_id", _weapon_session_id))
     _weapon_target = int(payload.get("target", _weapon_target))
+    _weapon_target_lane = int(payload.get("target_lane", _weapon_target_lane))
     _weapon_hits = int(payload.get("hits", _weapon_hits))
     _weapon_attempts = int(payload.get("attempts", _weapon_attempts))
+    _weapon_aim_buttons.clear()
     _clear_content_except_status()
     _add_text("ميدان الرمي • الجولة النشطة", GOLD, true)
     _add_text("النتيجة: %d / 10 إصابات • المحاولات: %d / 10" % [_weapon_hits, _weapon_attempts])
@@ -191,25 +194,52 @@ func _render_weapon_targets(payload: Dictionary) -> void:
         _add_text(str(payload.get("message_ar", "انتهى التدريب.")), GREEN, true)
         _add_button("تحديث بطاقة الرخص", func(): ApiClient.fetch_v100_civic_dashboard())
         return
-    var hit := bool(payload.get("hit", false))
     if payload.has("hit"):
-        _add_text("الهدف السابق: " + ("إصابة صحيحة ✓" if hit else "لم تصب الهدف ✕"), GREEN if hit else Color("#F2A36F"))
-    _add_text("أكمل الأهداف بالترتيب، وامنح نفسك لحظة للتركيز بين كل محاولة.", MUTED)
-    if _weapon_target > 10:
+        var last_hit := bool(payload.get("hit", false))
+        _add_text("نتيجة الهدف السابق: " + ("إصابة صحيحة ✓" if last_hit else "لم تصب الهدف ✕"),
+            GREEN if last_hit else Color("#F2A36F"))
+    if _weapon_target > 10 or _weapon_target_lane < 0:
+        _add_text("جارٍ تجهيز لوحة الهدف التالية…", MUTED)
         return
-    var target_label := _add_text("الهدف التالي: %02d / 10" % _weapon_target, Color("#F2E9D5"), true)
-    _weapon_fire_button = _add_button("🎯 التصويب على الهدف %02d" % _weapon_target, func():
-        _submit_weapon_target()
-    )
-    _weapon_fire_button.tooltip_text = "يتم احتساب النتيجة من الخادم."
 
-func _submit_weapon_target() -> void:
-    if not is_instance_valid(_weapon_fire_button):
-        return
-    _weapon_fire_button.disabled = true
-    var error := ApiClient.submit_v100_weapon_target(_weapon_session_id, _weapon_target)
+    var lanes := ["اليسار", "الوسط", "اليمين"]
+    _add_text("الهدف رقم %02d — ركّز على اللوحة ثم اختر موضعه:" % _weapon_target, Color("#F2E9D5"), true)
+    var board := HBoxContainer.new()
+    board.layout_direction = Control.LAYOUT_DIRECTION_LTR
+    board.alignment = BoxContainer.ALIGNMENT_CENTER
+    board.add_theme_constant_override("separation", 18)
+    _content.add_child(board)
+    for lane in range(3):
+        var tile := PanelContainer.new()
+        tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        var tile_style := StyleBoxFlat.new()
+        tile_style.bg_color = Color("#243244") if lane == _weapon_target_lane else Color("#151F2B")
+        tile_style.border_color = GOLD if lane == _weapon_target_lane else Color("#405064")
+        tile_style.set_border_width_all(2 if lane == _weapon_target_lane else 1)
+        tile_style.set_corner_radius_all(10)
+        tile.add_theme_stylebox_override("panel", tile_style)
+        var tile_label := Label.new()
+        tile_label.text = "◎\n" + lanes[lane]
+        tile_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+        tile_label.add_theme_color_override("font_color", Color("#FFF0B5") if lane == _weapon_target_lane else MUTED)
+        tile_label.add_theme_font_size_override("font_size", 23 if lane == _weapon_target_lane else 18)
+        tile.add_child(tile_label)
+        board.add_child(tile)
+
+    _add_text("اختر مكان الهدف الذي ظهر أمامك. لا تُحتسب المحاولة إلا مرة واحدة.", MUTED)
+    _weapon_aim_buttons.append(_add_button("التصويب يساراً", Callable(self, "_submit_weapon_aim").bind(0)))
+    _weapon_aim_buttons.append(_add_button("التصويب في الوسط", Callable(self, "_submit_weapon_aim").bind(1)))
+    _weapon_aim_buttons.append(_add_button("التصويب يميناً", Callable(self, "_submit_weapon_aim").bind(2)))
+
+func _submit_weapon_aim(aim_lane: int) -> void:
+    for button in _weapon_aim_buttons:
+        if is_instance_valid(button):
+            button.disabled = true
+    var error := ApiClient.submit_v100_weapon_target(_weapon_session_id, _weapon_target, aim_lane)
     if error != OK:
-        _weapon_fire_button.disabled = false
+        for button in _weapon_aim_buttons:
+            if is_instance_valid(button):
+                button.disabled = false
         _set_status("تعذر تسجيل المحاولة: " + error_string(error))
 
 
@@ -274,9 +304,9 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
     if not success:
         _set_status(str(payload.get("detail", "تعذر تنفيذ الطلب.")))
         if operation == "v100_weapon_target":
-            _weapon_fire_button = _add_button("إعادة المحاولة للهدف الحالي", func():
-                _submit_weapon_target()
-            )
+            for button in _weapon_aim_buttons:
+                if is_instance_valid(button):
+                    button.disabled = false
         return
     match operation:
         "v100_civic_dashboard":
@@ -307,7 +337,8 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
                 _weapon_target = 1
                 _weapon_hits = 0
                 _weapon_attempts = 0
-                _render_weapon_targets({"session_id":_weapon_session_id,"target":1,"hits":0,"attempts":0})
+                _render_weapon_targets({"session_id":_weapon_session_id,"target":1,
+                    "target_lane":int(payload.get("target_lane", -1)),"hits":0,"attempts":0})
                 _set_status("بدأ الاختبار. ركز على كل هدف.")
             else:
                 _driving_session_id = int(payload.get("session_id", 0))
