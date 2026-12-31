@@ -378,7 +378,7 @@ def register_v100_civic(app, context: dict):
                 plate=plate, color="#E7E9E9", health=1000, fuel=100.0, odometer=0.0,
                 stored=False, locked=False, world_x=float(state.x) + 3.0, world_y=0.55,
                 world_z=float(state.z), world_heading=float(state.heading), lease_token=token,
-                lease_until=now + 90, last_state_at=now,
+                lease_until=now + 1800, last_state_at=now,
             )
             db.add(vehicle)
             db.flush()
