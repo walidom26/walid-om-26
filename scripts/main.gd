@@ -2817,15 +2817,23 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                 var lesson_vehicle: Dictionary = training.get("vehicle", {}) if training.get("vehicle", {}) is Dictionary else {}
                 if lesson_vehicle.is_empty():
                     continue
+                var lesson_session_id := int(training.get("id", 0))
+                var lesson_vehicle_id := int(lesson_vehicle.get("id", 0))
+                var should_restore_vehicle := (
+                    active_driving_course_session_id != lesson_session_id
+                    or active_server_vehicle_id != lesson_vehicle_id
+                    or not is_instance_valid(vehicle)
+                    or not vehicle.visible
+                )
                 var lesson_position: Dictionary = lesson_vehicle.get("position", {})
-                active_driving_course_session_id = int(training.get("id", 0))
-                active_server_vehicle_id = int(lesson_vehicle.get("id", 0))
+                active_driving_course_session_id = lesson_session_id
+                active_server_vehicle_id = lesson_vehicle_id
                 active_vehicle_lease_token = str(lesson_vehicle.get("lease_token", ""))
                 active_driving_course_step = int(training.get("step", 0))
                 active_driving_course_checkpoint = training.get("next_checkpoint", {})
                 _v100_checkpoint_request_pending = false
                 _set_v100_checkpoint_marker(active_driving_course_checkpoint)
-                if is_instance_valid(vehicle) and is_instance_valid(player):
+                if should_restore_vehicle and is_instance_valid(vehicle) and is_instance_valid(player):
                     vehicle.visible = true
                     vehicle.set_physics_process(true)
                     vehicle.collision_layer = _vehicle_collision_layer_before_storage
