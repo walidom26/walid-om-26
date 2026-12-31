@@ -383,6 +383,28 @@ func _run() -> void:
     for premium in premium_architecture:
         var fitted_bounds: Vector3 = premium.get_meta("fitted_bounds", Vector3.ZERO)
         var blocker := premium.get_node_or_null("PremiumBuildingCollision") as StaticBody3D
+        var collision_is_valid := blocker != null and blocker.get_child_count() > 0
+        if str(premium.get_meta("collision_policy", "")) == "segmented_facility_perimeter":
+            var facility_roots := get_nodes_in_group("wise_city_diamond_facility")
+            var segmented_collision_valid := facility_roots.size() == 1
+            if segmented_collision_valid:
+                var facility := facility_roots[0] as Node3D
+                var perimeter_names: Array[String] = [
+                    "FacilityNorthWallWest", "FacilityNorthWallEast",
+                    "FacilitySouthWall", "FacilityWestWall", "FacilityEastWall"
+                ]
+                for wall_name in perimeter_names:
+                    var wall := facility.get_node_or_null(wall_name) as StaticBody3D
+                    var shape := wall.get_node_or_null("CollisionShape3D") as CollisionShape3D if wall != null else null
+                    if wall == null or shape == null or shape.shape == null:
+                        segmented_collision_valid = false
+                var north_west := facility.get_node_or_null("FacilityNorthWallWest") as StaticBody3D
+                var north_east := facility.get_node_or_null("FacilityNorthWallEast") as StaticBody3D
+                if north_west == null or north_east == null:
+                    segmented_collision_valid = false
+                elif not is_equal_approx(north_west.position.x, -14.5) or not is_equal_approx(north_east.position.x, 14.5):
+                    segmented_collision_valid = false
+            collision_is_valid = segmented_collision_valid
         var reasons: Array[String] = []
         if str(premium.get_meta("asset_license", "")) != "CC0-1.0":
             premium_assets_valid = false
@@ -396,10 +418,10 @@ func _run() -> void:
             premium_assets_valid = false
             invalid_bounds_count += 1
             reasons.append("bounds=" + str(fitted_bounds))
-        if blocker == null or blocker.get_child_count() == 0:
+        if not collision_is_valid:
             premium_assets_valid = false
             missing_collision_count += 1
-            reasons.append("collision")
+            reasons.append("collision_policy=" + str(premium.get_meta("collision_policy", "solid_proxy")))
         if not reasons.is_empty() and invalid_premium_samples.size() < 12:
             invalid_premium_samples.append(str(premium.name) + ":" + str(reasons))
     if not premium_assets_valid:
