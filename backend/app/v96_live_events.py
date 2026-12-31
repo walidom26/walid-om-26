@@ -57,7 +57,8 @@ WEEKLY_EVENTS = {
         "venue": "harbor",
         "description_ar": "عملية عصابات متنافسة على شحنة إمدادات. تعتمد المشاركة على عضوية العصابة الحالية.",
         "min_level": 1,
-        "attendance_reward": True,
+        "attendance_reward": False,
+        "mission_reward": True,
         "system_ref": "v96",
     },
     1: {
@@ -95,7 +96,8 @@ WEEKLY_EVENTS = {
         "venue": "government",
         "description_ar": "تجمع تنسيقي للشرطة والجيش والحرس الجمهوري والإسعاف؛ يتطلب الوجود في الخدمة.",
         "min_level": 1,
-        "attendance_reward": True,
+        "attendance_reward": False,
+        "mission_reward": True,
         "system_ref": "v96",
     },
     4: {
@@ -133,7 +135,8 @@ WEEKLY_EVENTS = {
         "venue": "harbor",
         "description_ar": "فعالية مدنية جماعية مفتوحة للاعبين؛ لا تتطلب الانضمام إلى فصيل أو عصابة.",
         "min_level": 1,
-        "attendance_reward": True,
+        "attendance_reward": False,
+        "mission_reward": True,
         "system_ref": "v96",
     },
 }
@@ -156,6 +159,25 @@ MICRO_EVENTS = (
     {"event_key": "industrial_safety_day", "title_ar": "يوم السلامة الصناعية", "category": "public",
      "venue": "industrial", "description_ar": "توعية وتجمع مهني في المنطقة الصناعية."},
 )
+
+
+MISSION_ROUTES = {
+    "gang_supply_intercept": [
+        {"key": "meet_contact", "title_ar": "مقابلة جهة الاتصال", "x": -4380.0, "y": 0.0, "z": -280.0, "radius": 28.0, "minimum_travel_seconds": 18},
+        {"key": "inspect_cargo", "title_ar": "فحص الشحنة في الرصيف", "x": -4380.0, "y": 0.0, "z": 280.0, "radius": 28.0, "minimum_travel_seconds": 25},
+        {"key": "deliver_supplies", "title_ar": "تسليم الإمدادات في مرآب الميناء", "x": -4050.0, "y": 0.0, "z": 600.0, "radius": 32.0, "minimum_travel_seconds": 20},
+    ],
+    "joint_faction_operations": [
+        {"key": "command_briefing", "title_ar": "استلام خطة القيادة", "x": 900.0, "y": 0.0, "z": -800.0, "radius": 45.0, "minimum_travel_seconds": 10},
+        {"key": "medical_coordination", "title_ar": "تنسيق الإسناد الطبي", "x": 0.0, "y": 0.0, "z": -1362.0, "radius": 45.0, "minimum_travel_seconds": 25},
+        {"key": "joint_debrief", "title_ar": "تسليم التقرير في ساحة المدينة", "x": 62.0, "y": 0.0, "z": 14.0, "radius": 45.0, "minimum_travel_seconds": 30},
+    ],
+    "city_supply_convoy": [
+        {"key": "load_supplies", "title_ar": "تحميل الإمدادات من الميناء", "x": -4200.0, "y": 0.0, "z": 120.0, "radius": 42.0, "minimum_travel_seconds": 10},
+        {"key": "city_checkpoint", "title_ar": "تأكيد المرور في ساحة المدينة", "x": 62.0, "y": 0.0, "z": 14.0, "radius": 45.0, "minimum_travel_seconds": 30},
+        {"key": "distribute_supplies", "title_ar": "تسليم الإمدادات إلى شارع المطاعم", "x": 150.0, "y": 0.0, "z": -100.0, "radius": 38.0, "minimum_travel_seconds": 10},
+    ],
+}
 
 
 class EventRegisterIn(BaseModel):
@@ -206,6 +228,8 @@ def events_for_day(day: date) -> list[dict]:
             "registration_opens_unix": int(registration_open.timestamp()),
             "venue": dict(VENUES[item["venue"]]),
             "attendance_minimum_seconds": EVENT_ATTENDANCE_SECONDS if item["attendance_reward"] else 0,
+            "mission_objectives": [dict(stage) for stage in MISSION_ROUTES.get(item["event_key"], [])],
+            "mission_reward": bool(item.get("mission_reward", False)),
             "clock_label": "توقيت اللعبة",
         }
         result.append(entry)
@@ -353,6 +377,21 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
             status VARCHAR(20) NOT NULL DEFAULT 'assembling',
             created_at INTEGER NOT NULL,
             UNIQUE(server_id,occurrence_key,gang_id)
+        )"""))
+        conn.execute(text(f"""CREATE TABLE IF NOT EXISTS v96_event_objectives (
+            id {id_column},
+            server_id VARCHAR(32) NOT NULL,
+            occurrence_key VARCHAR(80) NOT NULL,
+            event_key VARCHAR(48) NOT NULL,
+            account_id INTEGER NOT NULL,
+            objective_index INTEGER NOT NULL,
+            objective_key VARCHAR(48) NOT NULL,
+            recorded_x FLOAT NOT NULL,
+            recorded_y FLOAT NOT NULL,
+            recorded_z FLOAT NOT NULL,
+            created_at INTEGER NOT NULL,
+            UNIQUE(server_id,occurrence_key,account_id,objective_key),
+            UNIQUE(server_id,occurrence_key,account_id,objective_index)
         )"""))
         conn.execute(text("""CREATE INDEX IF NOT EXISTS ix_v96_event_roster
             ON v96_event_participants(server_id,occurrence_key,gang_id,created_at)"""))
@@ -520,6 +559,107 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
                 "category": event["category"], "role": role, "status": "registered",
                 "attendance_reward": bool(event["attendance_reward"])}
 
+    @app.post("/v96/events/{event_key}/advance")
+    def v96_advance_event_objective(event_key: str, event_date: str = Query(default=""),
+                                    account=Depends(current_account), db=Depends(write_db_dep)):
+        chosen_date = event_date or datetime.now(GAME_TIMEZONE).date().isoformat()
+        event = event_for_occurrence(event_key, chosen_date)
+        route = MISSION_ROUTES.get(event_key, [])
+        if not route or not event.get("mission_reward"):
+            raise HTTPException(409, "هذه الفعالية لا تستخدم مسار مراحل ميداني")
+        now, start, end = event_now(event)
+        if now < start or now >= end:
+            raise HTTPException(409, "تنفيذ مراحل المهمة متاح أثناء وقت الفعالية فقط")
+        db.scalar(select(Account).where(Account.id == account.id).with_for_update())
+        participant = _one(db, """SELECT * FROM v96_event_participants
+            WHERE server_id=:server AND occurrence_key=:occurrence AND account_id=:account""",
+            server=str(account.server_id), occurrence=event["occurrence_key"], account=int(account.id))
+        if not participant:
+            raise HTTPException(403, "سجل في الفعالية أولاً")
+        identity = _event_identity(db, account, event, int(account.id))
+        if event["category"] == "faction" and identity["faction_id"] != participant["faction_id"]:
+            raise HTTPException(403, "عضوية الفصيل أو حالة الخدمة تغيرت بعد التسجيل")
+        if event["category"] == "gang" and int(identity["gang_id"]) != int(participant["gang_id"]):
+            raise HTTPException(403, "عضوية العصابة تغيرت بعد التسجيل")
+        if event_key == "joint_faction_operations":
+            faction_count = db.execute(text("""SELECT COUNT(DISTINCT faction_id)
+                FROM v96_event_participants
+                WHERE server_id=:server AND occurrence_key=:occurrence
+                  AND faction_id IN ('police','army','republican_guard','ems')"""),
+                {"server": str(account.server_id), "occurrence": event["occurrence_key"]}).scalar() or 0
+            if int(faction_count) < 2:
+                raise HTTPException(409, "تتطلب المناورة المشتركة تسجيل عضوين على الأقل من فصيلين مختلفين")
+        progress = db.execute(text("""SELECT objective_index,recorded_x,recorded_y,
+                recorded_z,created_at FROM v96_event_objectives
+            WHERE server_id=:server AND occurrence_key=:occurrence AND account_id=:account
+            ORDER BY objective_index ASC"""),
+            {"server": str(account.server_id), "occurrence": event["occurrence_key"],
+             "account": int(account.id)}).mappings().all()
+        stage_index = len(progress)
+        if stage_index >= len(route):
+            raise HTTPException(409, "أكملت جميع مراحل هذه المهمة بالفعل")
+        stage = route[stage_index]
+        session = live_world.by_account.get(int(account.id))
+        pose = live_world.last_pose.get(int(account.id))
+        if not session or not pose or len(pose) < 4:
+            raise HTTPException(409, "اتصل بعالم اللعب وأرسل موقعاً حديثاً قبل تنفيذ المرحلة")
+        if not str(session[0]).startswith(str(account.server_id) + ":"):
+            raise HTTPException(403, "جلسة اللعب لا تتبع الخادم الحالي")
+        if clock.monotonic() - float(pose[3]) > 8.0:
+            raise HTTPException(409, "موقع اللاعب قديم؛ حدّث موقع العالم وحاول مجدداً")
+        distance = math.sqrt((float(pose[0]) - float(stage["x"])) ** 2
+                             + (float(pose[1]) - float(stage["y"])) ** 2
+                             + (float(pose[2]) - float(stage["z"])) ** 2)
+        if distance > float(stage["radius"]):
+            raise HTTPException(403, detail={
+                "message": "لم تصل إلى نقطة المهمة المحددة بعد.",
+                "objective": stage["title_ar"],
+                "distance_m": round(distance, 1),
+                "required_radius_m": float(stage["radius"]),
+            })
+        now_epoch = int(now.timestamp())
+        if progress:
+            previous = progress[-1]
+            gap = max(0, now_epoch - int(previous["created_at"]))
+            travel_distance = math.sqrt(
+                (float(stage["x"]) - float(previous["recorded_x"])) ** 2
+                + (float(stage["y"]) - float(previous["recorded_y"])) ** 2
+                + (float(stage["z"]) - float(previous["recorded_z"])) ** 2
+            )
+            minimum_gap = max(int(stage["minimum_travel_seconds"]),
+                              int(math.ceil(travel_distance / 90.0)))
+        else:
+            gap = now_epoch - int(event["start_unix"])
+            minimum_gap = max(5, int(stage["minimum_travel_seconds"]))
+        if gap < minimum_gap:
+            raise HTTPException(429, detail={
+                "message": "لم يمض وقت كافٍ للوصول واقعياً إلى نقطة المهمة التالية.",
+                "retry_after_seconds": minimum_gap - gap,
+            })
+        try:
+            db.execute(text("""INSERT INTO v96_event_objectives
+                (server_id,occurrence_key,event_key,account_id,objective_index,
+                 objective_key,recorded_x,recorded_y,recorded_z,created_at)
+                VALUES(:server,:occurrence,:event,:account,:idx,:key,:x,:y,:z,:now)"""),
+                {"server": str(account.server_id), "occurrence": event["occurrence_key"],
+                 "event": event_key, "account": int(account.id), "idx": stage_index,
+                 "key": stage["key"], "x": float(pose[0]), "y": float(pose[1]),
+                 "z": float(pose[2]), "now": now_epoch})
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(409, "تم اعتماد هذه المرحلة مسبقاً")
+        completed_count = stage_index + 1
+        next_stage = route[completed_count] if completed_count < len(route) else None
+        return {
+            "success": True, "event_key": event_key,
+            "completed_objective": stage["key"], "objective_title": stage["title_ar"],
+            "completed_stages": completed_count, "required_stages": len(route),
+            "mission_complete": completed_count == len(route),
+            "next_objective": dict(next_stage) if next_stage else None,
+            "notice_ar": "تم اعتماد المرحلة من موقع العالم المحفوظ على الخادم.",
+        }
+
     @app.post("/v96/events/{event_key}/check-in")
     def v96_checkin_event(event_key: str, event_date: str = Query(default=""),
                           account=Depends(current_account), db=Depends(write_db_dep)):
@@ -583,8 +723,8 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
                         account=Depends(current_account), db=Depends(write_db_dep)):
         chosen_date = event_date or datetime.now(GAME_TIMEZONE).date().isoformat()
         event = event_for_occurrence(event_key, chosen_date)
-        if not event["attendance_reward"]:
-            raise HTTPException(409, "هذا الحدث لا يمنح مكافأة حضور")
+        if not event["attendance_reward"] and not event.get("mission_reward", False):
+            raise HTTPException(409, "هذا الحدث لا يمنح مكافأة مشاركة عبر هذا المسار")
         now, start, end = event_now(event)
         if now < end:
             raise HTTPException(409, "تنتهي الفعالية أولاً ثم تُراجع أهلية مكافأة الحضور")
@@ -596,13 +736,25 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
             raise HTTPException(404, "Event registration not found")
         if int(participant["reward_claimed"]):
             raise HTTPException(409, "مكافأة هذه الفعالية صُرفت سابقاً")
-        if int(participant["active_seconds"]) < EVENT_ATTENDANCE_SECONDS:
+        if event.get("mission_reward"):
+            required_objectives = len(MISSION_ROUTES.get(event_key, []))
+            completed_objectives = db.execute(text("""SELECT COUNT(*) FROM v96_event_objectives
+                WHERE server_id=:server AND occurrence_key=:occurrence AND account_id=:account"""),
+                {"server": str(account.server_id), "occurrence": event["occurrence_key"],
+                 "account": int(account.id)}).scalar() or 0
+            if int(completed_objectives) != required_objectives:
+                raise HTTPException(409, detail={
+                    "message": "أكمل كل نقاط المهمة الميدانية قبل طلب المكافأة.",
+                    "completed_stages": int(completed_objectives),
+                    "required_stages": required_objectives,
+                })
+        elif int(participant["active_seconds"]) < EVENT_ATTENDANCE_SECONDS:
             raise HTTPException(409, detail={
                 "message": "مدة الحضور المؤكدة غير كافية لاستحقاق المكافأة.",
                 "active_seconds": int(participant["active_seconds"]),
                 "required_seconds": EVENT_ATTENDANCE_SECONDS,
             })
-        # Maximum three small attendance rewards per game day; no escalating
+        # Maximum three small attendance or mission rewards per game day; no escalating
         # login streak, loss-on-absence, paid boost or loot-box mechanic.
         claimed_today = db.execute(text("""SELECT COUNT(*) FROM v96_event_participants
             WHERE server_id=:server AND account_id=:account AND event_day=:day
@@ -614,7 +766,14 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
         profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
         if not profile:
             raise HTTPException(404, "Profile missing")
-        cash_reward, xp_reward = (350, 30) if event["category"] in {"social", "exploration"} else (500, 40)
+        if event.get("mission_reward"):
+            cash_reward, xp_reward = {
+                "gang_supply_intercept": (850, 70),
+                "joint_faction_operations": (800, 65),
+                "city_supply_convoy": (750, 60),
+            }.get(event_key, (700, 55))
+        else:
+            cash_reward, xp_reward = (350, 30) if event["category"] in {"social", "exploration"} else (500, 40)
         if int(profile.cash) + cash_reward > 2_000_000_000:
             raise HTTPException(409, "Wallet cap would be exceeded")
         changed = db.execute(text("""UPDATE v96_event_participants
