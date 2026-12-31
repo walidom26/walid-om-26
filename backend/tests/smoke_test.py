@@ -284,7 +284,8 @@ assert client.put('/character/appearance', headers={"Authorization":"Bearer "+pl
 # Fund this isolated smoke-test character for the three paid appearance services.
 with SessionLocal() as db:
     appearance_profile = db.scalar(select(Profile).where(Profile.account_id == player_id))
-    appearance_profile.cash = max(int(appearance_profile.cash or 0), 5_000)
+    # Keep this smoke fixture independent from earlier gameplay and wallet deductions.
+    appearance_profile.cash = 100_000
     db.commit()
 # Barber and beauty clinic services are priced and debited by the server.
 hair_service = client.post('/character/appearance/service', headers={"Authorization":"Bearer "+player_token},
