@@ -383,13 +383,14 @@ assert c.post("/v23/ems/transport", headers=h(ems), json={
 assert c.post("/v23/army/permits", headers=h(army), json={
     "account_id":tid, "vehicle_class":"transport", "duration_hours":24
 }).status_code == 404
-# Proximity-based treatment and revival independently enforce server equality.
+# The authenticated account query is shard-scoped before proximity checks, so
+# remote patients are intentionally indistinguishable from nonexistent patients.
 assert c.post("/v23/ems/treat", headers=h(ems), json={
     "target_account_id":tid, "details":"cross-server treatment attempt"
-}).status_code == 409
+}).status_code == 404
 assert c.post("/v23/ems/revive", headers=h(ems), json={
     "target_account_id":tid, "details":"cross-server revival attempt"
-}).status_code == 409
+}).status_code == 404
 
 # Expired custody releases are audited exactly once, even when status is polled repeatedly.
 with SessionLocal() as db:
