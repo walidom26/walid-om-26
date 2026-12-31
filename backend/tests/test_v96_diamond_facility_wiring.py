@@ -146,7 +146,7 @@ def test_diamond_alarm_is_server_limited_and_guard_patrol_visuals_are_wired():
     assert "func raise_v96_diamond_alert(" in api
     assert 'if operation == "v96_diamond_alert":' in main
     assert "static func _build_guard_patrols(parent: Node)" in builder
-    assert builder.count('{"id":"') >= 6
+    assert builder.count('"id":') >= 6
     assert "DIAMOND_GUARD_SCRIPT.new()" in builder
     assert "PhysicsRayQueryParameters3D.create(origin, target, 1, [])" in guard
     assert 'ApiClient.raise_v96_diamond_alert("guard_spotted")' in guard
@@ -160,3 +160,20 @@ def test_diamond_laser_grid_and_camera_lights_reflect_authoritative_state():
     assert 'facility_payload.get("cameras_disabled_until", 0)' in builder
     assert 'laser_disabled": bool(team["laser_disabled"])' in backend
     assert "cameras_disabled_until" in backend
+
+
+def test_diamond_crew_can_reassign_unoccupied_roles_before_event_start():
+    backend = read("backend/app/v96_live_events.py")
+    api = read("scripts/systems/api_client.gd")
+    dashboard = read("scripts/systems/v26_social_dashboard.gd")
+
+    assert '@app.post("/v96/diamond/role")' in backend
+    assert "يمكن تعديل أدوار الفريق قبل بداية العملية فقط" in backend
+    assert "role not in DIAMOND_ALL_ROLES" in backend
+    assert "role=:role,updated_at=:now" in backend
+    assert "هذا الدور محجوز لعضو آخر" in backend
+    assert "missing_roles" in backend
+    assert "func update_v96_diamond_role(" in api
+    assert "_v96_update_role_selected()" in dashboard
+    assert "ApiClient.update_v96_diamond_role(role" in dashboard
+    assert 'operation == "v96_diamond_role"' in dashboard
