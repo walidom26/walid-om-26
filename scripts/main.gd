@@ -2702,7 +2702,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                     int(payload.get("alarm_level", 0)),
                     str(payload.get("notice_ar", "تم رصد حركة."))
                 ])
-                ApiClient.fetch_v96_diamond_state()
+                ApiClient.fetch_v96_diamond_state(diamond_event_date)
         return
     if not success:
         if operation == "nearby_players":
