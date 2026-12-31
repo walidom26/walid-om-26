@@ -1575,7 +1575,7 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
             db.rollback()
             raise HTTPException(409, "مكافأة هذه الفعالية صُرفت سابقاً")
         profile.cash = int(profile.cash) + cash_reward
-        level_ups = award_xp(db, profile, xp_reward, f"live_event:{event_key}:{chosen_date}") if award_xp else []
+        level_ups = award_xp(db, profile, xp_reward, "live_event") if award_xp else []
         if award_xp is None:
             profile.xp = int(profile.xp) + xp_reward
             while profile.xp >= profile.level * 1000:
