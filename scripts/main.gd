@@ -587,18 +587,6 @@ func _on_interaction_zone_activated(zone_id: StringName, action_key: StringName,
             if diamond_error != OK:
                 _set_status("تعذر إرسال تفاعل المنشأة: " + error_string(diamond_error))
         return
-    var action_text := str(action_key)
-    if action_text.begins_with("diamond_"):
-        var interaction_key := action_text.trim_prefix("diamond_")
-        if ApiClient.access_token.is_empty():
-            _set_status("عملية منشأة الألماس تتطلب تسجيل الدخول والاتصال بخادم اللعب.")
-        elif interaction_key == "vault_keypad":
-            _prompt_diamond_vault_code()
-        else:
-            var diamond_error: Error = ApiClient.interact_v96_diamond(interaction_key)
-            if diamond_error != OK:
-                _set_status("تعذر إرسال تفاعل المنشأة: " + error_string(diamond_error))
-        return
     if action_key == &"wardrobe_store":
         if is_instance_valid(player_experience_ui):
             player_experience_ui.call("open_wardrobe_app")
@@ -736,38 +724,6 @@ func _request_diamond_state() -> void:
         diamond_state_request_pending = false
         _set_status("تعذر إرسال تحديث منشأة الألماس: " + error_string(result))
 
-
-func _prompt_diamond_vault_code() -> void:
-    var dialog := ConfirmationDialog.new()
-    dialog.name = "DiamondVaultCodeDialog"
-    dialog.title = "خزنة منشأة وايز"
-    dialog.dialog_text = "أدخل الرمز الأمني المكوّن من أربعة أرقام الذي استخرجه التقني من لوحة الإدارة."
-    dialog.min_size = Vector2i(320, 180)
-    var input := LineEdit.new()
-    input.name = "VaultCodeInput"
-    input.placeholder_text = "0000"
-    input.max_length = 4
-    input.alignment = HORIZONTAL_ALIGNMENT_CENTER
-    input.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
-    var stack := VBoxContainer.new()
-    var note := Label.new()
-    note.text = "ثلاث محاولات فقط؛ الخطأ يرفع الإنذار."
-    stack.add_child(note)
-    stack.add_child(input)
-    dialog.add_child(stack)
-    dialog.confirmed.connect(func():
-        var code := input.text.strip_edges()
-        if code.length() != 4 or not code.is_valid_int():
-            _set_status("الرمز يجب أن يتكون من أربعة أرقام.")
-        else:
-            var result: Error = ApiClient.interact_v96_diamond("vault_keypad", code)
-            if result != OK:
-                _set_status("تعذر إرسال رمز الخزنة: " + error_string(result))
-        dialog.queue_free()
-    )
-    dialog.canceled.connect(func(): dialog.queue_free())
-    add_child(dialog)
-    dialog.popup_centered()
 
 func _prompt_diamond_vault_code() -> void:
     var dialog := ConfirmationDialog.new()
@@ -2704,36 +2660,6 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         var bag_status := str(bag_data.get("status", ""))
         if bag_status == "delivered" and is_instance_valid(diamond_state_poll_timer):
             diamond_state_poll_timer.stop()
-        _set_status("منشأة الألماس • %s • الإنذار %d/3 • الحقيبة: %s" % [
-            str(facility_data.get("phase", "غير معروفة")),
-            int(facility_data.get("alarm_level", 0)),
-            str(bag_data.get("status", "غير معروفة"))
-        ])
-        return
-    if operation == "v96_diamond_interact":
-        if not success:
-            _set_status("رفض الخادم تفاعل منشأة الألماس: " + str(payload.get("detail", payload)))
-            return
-        if not bool(payload.get("success", true)):
-            _set_status(str(payload.get("notice_ar", "تعذر إكمال التفاعل.")))
-        elif payload.has("vault_code"):
-            _set_status("رمز الخزنة السري لفريقك: %s • لا تشاركه إلا عبر قناة العصابة الآمنة." % str(payload.get("vault_code", "")))
-        else:
-            _set_status(str(payload.get("notice_ar", "تم اعتماد التفاعل.")))
-        ApiClient.fetch_v96_diamond_state()
-        return
-    if operation == "v96_diamond_state":
-        if not success:
-            _set_status("تعذر تحديث حالة منشأة الألماس: " + str(payload.get("detail", payload)))
-            return
-        var bag_data: Variant = payload.get("bag", {})
-        if is_instance_valid(world_expansion) and bag_data is Dictionary:
-            world_expansion.call("set_diamond_bag_state", bag_data)
-        if is_instance_valid(player) and bag_data is Dictionary:
-            player.set_meta("diamond_bag_carrier",
-                int(bag_data.get("carrier_account_id", 0)) == int(ApiClient.current_account_id)
-                and str(bag_data.get("status", "")) == "carried")
-        var facility_data: Dictionary = payload.get("facility", {})
         _set_status("منشأة الألماس • %s • الإنذار %d/3 • الحقيبة: %s" % [
             str(facility_data.get("phase", "غير معروفة")),
             int(facility_data.get("alarm_level", 0)),
