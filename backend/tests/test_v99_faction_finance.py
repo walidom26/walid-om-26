@@ -364,3 +364,12 @@ def test_paid_fleet_service_refuses_to_charge_without_authoritative_vehicle_stat
     assert 'if changed_vehicle.rowcount != 1:' in source
     assert source.index('changed_vehicle.rowcount != 1') < source.index('db.commit()')
     assert 'if telemetry is not None:' not in source
+
+
+
+def test_first_treasury_creation_is_safe_when_multiple_writers_initialize_it():
+    helper = TEXT[TEXT.index("def get_treasury("):TEXT.index("def add_ledger(")]
+    assert "ON CONFLICT(server_id,faction_id) DO NOTHING" in helper
+    assert helper.index("ON CONFLICT(server_id,faction_id) DO NOTHING") < helper.index("with_for_update()).mappings().one()")
+    assert "server_id == account.server_id" in helper
+    assert "faction_id == faction_id" in helper
