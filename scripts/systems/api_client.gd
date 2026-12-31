@@ -1778,7 +1778,9 @@ func fetch_v73_gang_hq() -> Error:
 
 func deposit_v73_gang_vault(amount: int) -> Error:
     if amount <= 0: return ERR_INVALID_PARAMETER
-    return _send("v73_gang_vault_deposit", "/v73/gangs/vault/deposit", HTTPClient.METHOD_POST, {"amount":amount}, true)
+    var body := _gang_fleet_request_body("v73_gang_vault_deposit", {"amount":amount})
+    if body.is_empty(): return ERR_BUSY
+    return _send("v73_gang_vault_deposit", "/v73/gangs/vault/deposit", HTTPClient.METHOD_POST, body, true)
 
 func withdraw_v73_gang_vault(amount: int) -> Error:
     if amount <= 0: return ERR_INVALID_PARAMETER
