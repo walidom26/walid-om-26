@@ -175,6 +175,30 @@ def test_legacy_v27_faction_vehicle_checkout_is_denied_without_driving_permit():
     assert denied.status_code == 403, denied.text
 
 
+def test_legacy_gang_creation_and_all_combat_loadout_actions_require_civic_permits():
+    account_id, headers = player("NoCivicPermits", level=8)
+
+    create = client.post("/v24/gangs", headers=headers, json={
+        "name": f"Blocked Gang {account_id}", "tag": f"BG{account_id:06d}"[:8],
+    })
+    assert create.status_code == 403, create.text
+
+    loadout = client.put("/v24/combat/loadout", headers=headers, json={
+        "weapon_id": "sidearm", "ammo": 12, "reserve_ammo": 48,
+    })
+    assert loadout.status_code == 403, loadout.text
+    aim = client.post("/v24/combat/aim", headers=headers, json={
+        "target_id": account_id + 1, "action": "aim",
+    })
+    assert aim.status_code == 403, aim.text
+    fire = client.post("/v24/combat/fire", headers=headers, json={
+        "target_id": account_id + 1, "amount": 10, "weapon_id": "sidearm",
+    })
+    assert fire.status_code == 403, fire.text
+    reload = client.post("/v24/combat/reload", headers=headers)
+    assert reload.status_code == 403, reload.text
+
+
 def test_document_requirements_match_each_faction_category():
     account_id, headers = player("EmtPaperwork", level=10)
     issue_identity(account_id, headers, "EmtPaperwork")
