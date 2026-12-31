@@ -30,6 +30,9 @@ static func build(world: Node3D) -> Dictionary:
         building.name = "WiseInternationalSecurityPremiumArchitecture"
         building.add_to_group("wise_city_diamond_facility_architecture")
         building.set_meta("facility_id", "wise_diamond_facility")
+        # This premium architecture intentionally uses the five segmented perimeter
+        # colliders attached to the facility root; the entrance remains traversable.
+        building.set_meta("collision_policy", "segmented_facility_perimeter")
         # The imported building helper creates a single solid proxy. Replace it
         # with perimeter wall collision and a real doorway so interior consoles
         # remain reachable, rather than trapping the player outside the mesh.
