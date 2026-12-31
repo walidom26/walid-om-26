@@ -23,7 +23,7 @@ outsider_token, outsider_id = register("outsider-v19@test.invalid", "OutsiderV19
 with SessionLocal() as db:
     for account_id in (seller_id, buyer_id, outsider_id):
         profile = db.scalar(select(Profile).where(Profile.account_id==account_id))
-        profile.bank = 500000
+        profile.bank = 5_000_000
     db.commit()
 
 # Catalog contains materially different categories, while official fleet models cannot be bought by civilians.
