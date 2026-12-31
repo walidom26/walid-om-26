@@ -939,8 +939,9 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
         _pending_operation = ""
         _set_controls_disabled(false)
         _render_vehicles()
-        _load_sale_offers()
-        _load_vehicle_auctions()
+        if _station_service_kind.is_empty():
+            _load_sale_offers()
+            _load_vehicle_auctions()
         return
     if operation != _pending_operation:
         return
