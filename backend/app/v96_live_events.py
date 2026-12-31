@@ -195,6 +195,11 @@ class DiamondInteractIn(BaseModel):
     interaction_key: str = Field(min_length=4, max_length=32)
     vault_code: str = Field(default="", max_length=4)
 
+class DiamondAlertIn(BaseModel):
+    reason_key: str = Field(pattern="^(guard_spotted|camera_spotted|gunfire)$")
+
+
+
 
 def _parse_hhmm(value: str) -> time:
     hour, minute = (int(part) for part in value.split(":"))
@@ -474,6 +479,14 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
             y FLOAT NOT NULL DEFAULT 0,
             z FLOAT NOT NULL DEFAULT 0,
             created_at INTEGER NOT NULL
+        )"""))
+        conn.execute(text(f"""CREATE TABLE IF NOT EXISTS v96_diamond_alert_cooldowns (
+            id {id_column},
+            server_id VARCHAR(32) NOT NULL,
+            occurrence_key VARCHAR(80) NOT NULL,
+            account_id INTEGER NOT NULL,
+            last_alert_at INTEGER NOT NULL,
+            UNIQUE(server_id,occurrence_key,account_id)
         )"""))
         conn.execute(text("""CREATE INDEX IF NOT EXISTS ix_v96_event_roster
             ON v96_event_participants(server_id,occurrence_key,gang_id,created_at)"""))
@@ -792,6 +805,61 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
             "members": [{"account_id": int(row["account_id"]), "role": str(row["role"])} for row in roster],
         }
         return payload
+
+    @app.post("/v96/diamond/alert")
+    def v96_diamond_alert(data: DiamondAlertIn, event_date: str = Query(default=""),
+                          account=Depends(current_account), db=Depends(write_db_dep)):
+        chosen_date = event_date or datetime.now(GAME_TIMEZONE).date().isoformat()
+        scheduled_event = event_for_occurrence("diamond_facility", chosen_date)
+        if engine.dialect.name == "postgresql":
+            db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:lock_key))"),
+                {"lock_key": f"wise_city_v96_diamond_global:{account.server_id}:{scheduled_event['occurrence_key']}"})
+        event, now, identity, participant, team, roster, intelligence = diamond_event_context(
+            db, account, chosen_date)
+        alert_marker = {"x": 3000.0, "y": 0.0, "z": -1640.0, "radius": 72.0}
+        pose, _ = diamond_live_position(db, account, "guard_alert", marker_override=alert_marker)
+        now_epoch = int(now.timestamp())
+        previous = _one(db, """SELECT last_alert_at FROM v96_diamond_alert_cooldowns
+            WHERE server_id=:server AND occurrence_key=:occurrence AND account_id=:account""",
+            server=str(account.server_id), occurrence=event["occurrence_key"],
+            account=int(account.id))
+        if previous and now_epoch - int(previous["last_alert_at"]) < 8:
+            db.commit()
+            return {
+                "success": True, "throttled": True,
+                "retry_after_seconds": max(1, 8 - (now_epoch - int(previous["last_alert_at"]))),
+                "notice_ar": "وصل بلاغ أمني حديث؛ يجري تحديث مستوى الإنذار.",
+            }
+        db.execute(text("""INSERT INTO v96_diamond_alert_cooldowns
+            (server_id,occurrence_key,account_id,last_alert_at)
+            VALUES(:server,:occurrence,:account,:now)
+            ON CONFLICT(server_id,occurrence_key,account_id)
+            DO UPDATE SET last_alert_at=:now"""),
+            {"server": str(account.server_id), "occurrence": event["occurrence_key"],
+             "account": int(account.id), "now": now_epoch})
+        state = diamond_ensure_global_state(db, account, event, now)
+        db.execute(text("""UPDATE v96_diamond_facility_state
+            SET alarm_level=CASE WHEN alarm_level < 3 THEN alarm_level+1 ELSE 3 END,
+                updated_at=:now WHERE id=:id"""),
+            {"now": now_epoch, "id": int(state["id"])})
+        reason_labels = {
+            "guard_spotted": "دورية الحراسة رصدت حركة مشتبه بها",
+            "camera_spotted": "كاميرا مراقبة رصدت لاعباً داخل المنشأة",
+            "gunfire": "تم رصد إطلاق نار قرب المنشأة",
+        }
+        diamond_audit(db, account, event, int(identity["gang_id"]),
+                      "security_alert", data.reason_key, reason_labels[data.reason_key],
+                      pose, now_epoch)
+        diamond_contribute(db, account, event, identity["gang_id"], "security_alert", now_epoch)
+        updated = _one(db, """SELECT alarm_level FROM v96_diamond_facility_state WHERE id=:id""",
+                        id=int(state["id"]))
+        db.commit()
+        return {
+            "success": True, "throttled": False,
+            "alarm_level": int(updated["alarm_level"]) if updated else 0,
+            "reason_key": data.reason_key,
+            "notice_ar": reason_labels[data.reason_key],
+        }
 
     @app.post("/v96/diamond/interact")
     def v96_diamond_interact(data: DiamondInteractIn, event_date: str = Query(default=""),
