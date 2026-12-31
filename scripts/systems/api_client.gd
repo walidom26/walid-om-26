@@ -746,35 +746,51 @@ func save_onboarding_progress(step: int, completed: bool = false) -> Error:
     return _send("onboarding_save", "/onboarding/progress", HTTPClient.METHOD_PUT, {"step":step,"completed":completed}, true)
 
 func service_vehicle(vehicle_id: int, action: String) -> Error:
-    return _send("vehicle_service", "/vehicles/" + str(vehicle_id) + "/service", HTTPClient.METHOD_POST, {"action":action}, true)
+    if vehicle_id <= 0 or not ["repair","refuel"].has(action): return ERR_INVALID_PARAMETER
+    var body := _gang_fleet_request_body("vehicle_service", {"action":action})
+    if body.is_empty(): return ERR_BUSY
+    return _send("vehicle_service", "/vehicles/" + str(vehicle_id) + "/service", HTTPClient.METHOD_POST, body, true)
 func fetch_vehicle_catalog() -> Error:
     return _send("vehicle_catalog", "/vehicles/catalog", HTTPClient.METHOD_GET, {}, false)
 func fetch_my_vehicles() -> Error:
     return _send("vehicle_mine", "/vehicles/mine", HTTPClient.METHOD_GET, {}, true)
 func spawn_owned_vehicle(vehicle_id: int, spawn_position: Vector3 = Vector3.ZERO) -> Error:
     if vehicle_id <= 0: return ERR_INVALID_PARAMETER
-    var body: Dictionary = {}
+    var payload: Dictionary = {}
     if spawn_position != Vector3.ZERO:
-        body = {"x":spawn_position.x,"y":spawn_position.y,"z":spawn_position.z}
+        payload = {"x":spawn_position.x,"y":spawn_position.y,"z":spawn_position.z}
+    var body := _gang_fleet_request_body("vehicle_spawn", payload)
+    if body.is_empty(): return ERR_BUSY
     return _send("vehicle_spawn", "/vehicles/%d/spawn" % vehicle_id, HTTPClient.METHOD_POST, body, true)
 func save_owned_vehicle_state(vehicle_id: int, lease_token: String, position: Vector3, heading: float, speed_mps: float) -> Error:
     if vehicle_id <= 0 or lease_token.length() < 32: return ERR_INVALID_PARAMETER
     return _send("vehicle_state", "/vehicles/%d/state" % vehicle_id, HTTPClient.METHOD_POST, {"lease_token":lease_token,"x":position.x,"y":position.y,"z":position.z,"heading":heading,"speed":speed_mps}, true)
 func report_vehicle_damage(vehicle_id: int, lease_token: String, damage: int, impact_speed: float) -> Error:
-    if vehicle_id <= 0 or lease_token.length() < 32 or damage <= 0: return ERR_INVALID_PARAMETER
-    return _send("vehicle_damage", "/vehicles/%d/damage" % vehicle_id, HTTPClient.METHOD_POST, {"lease_token":lease_token,"damage":damage,"impact_speed":impact_speed}, true)
+    if vehicle_id <= 0 or lease_token.length() < 32 or damage <= 0 or impact_speed < 0.0: return ERR_INVALID_PARAMETER
+    var body := _gang_fleet_request_body("vehicle_damage",
+        {"lease_token":lease_token,"damage":damage,"impact_speed":impact_speed})
+    if body.is_empty(): return ERR_BUSY
+    return _send("vehicle_damage", "/vehicles/%d/damage" % vehicle_id, HTTPClient.METHOD_POST, body, true)
 func store_owned_vehicle(vehicle_id: int, lease_token: String) -> Error:
     if vehicle_id <= 0 or lease_token.length() < 32: return ERR_INVALID_PARAMETER
-    return _send("vehicle_store", "/vehicles/%d/store" % vehicle_id, HTTPClient.METHOD_POST, {"lease_token":lease_token}, true)
+    var body := _gang_fleet_request_body("vehicle_store", {"lease_token":lease_token})
+    if body.is_empty(): return ERR_BUSY
+    return _send("vehicle_store", "/vehicles/%d/store" % vehicle_id, HTTPClient.METHOD_POST, body, true)
 func customize_owned_vehicle(vehicle_id: int, options: Dictionary) -> Error:
     if vehicle_id <= 0 or options.is_empty(): return ERR_INVALID_PARAMETER
-    return _send("vehicle_custom", "/vehicles/%d/customize" % vehicle_id, HTTPClient.METHOD_PATCH, options, true)
+    var body := _gang_fleet_request_body("vehicle_custom", options)
+    if body.is_empty(): return ERR_BUSY
+    return _send("vehicle_custom", "/vehicles/%d/customize" % vehicle_id, HTTPClient.METHOD_PATCH, body, true)
 func upgrade_owned_vehicle(vehicle_id: int, upgrade: String) -> Error:
-    if vehicle_id <= 0: return ERR_INVALID_PARAMETER
-    return _send("vehicle_upgrade", "/vehicles/%d/upgrade" % vehicle_id, HTTPClient.METHOD_POST, {"upgrade":upgrade}, true)
+    if vehicle_id <= 0 or not ["engine","brakes","suspension","performance"].has(upgrade): return ERR_INVALID_PARAMETER
+    var body := _gang_fleet_request_body("vehicle_upgrade", {"upgrade":upgrade})
+    if body.is_empty(): return ERR_BUSY
+    return _send("vehicle_upgrade", "/vehicles/%d/upgrade" % vehicle_id, HTTPClient.METHOD_POST, body, true)
 func insure_owned_vehicle(vehicle_id: int, action: String) -> Error:
-    if vehicle_id <= 0: return ERR_INVALID_PARAMETER
-    return _send("vehicle_insurance", "/vehicles/%d/insurance" % vehicle_id, HTTPClient.METHOD_POST, {"action":action}, true)
+    if vehicle_id <= 0 or not ["renew","claim"].has(action): return ERR_INVALID_PARAMETER
+    var body := _gang_fleet_request_body("vehicle_insurance", {"action":action})
+    if body.is_empty(): return ERR_BUSY
+    return _send("vehicle_insurance", "/vehicles/%d/insurance" % vehicle_id, HTTPClient.METHOD_POST, body, true)
 func create_vehicle_sale_offer(vehicle_id: int, buyer_account_id: int, price: int) -> Error:
     if vehicle_id <= 0 or buyer_account_id <= 0 or price <= 0: return ERR_INVALID_PARAMETER
     return _send("vehicle_sale_offer", "/vehicles/%d/sale-offers" % vehicle_id, HTTPClient.METHOD_POST, {"buyer_account_id":buyer_account_id,"price":price}, true)
