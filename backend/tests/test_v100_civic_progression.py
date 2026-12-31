@@ -107,6 +107,46 @@ def test_driving_school_issues_permanent_licence_only_after_six_server_checkpoin
         assert db.get(TrainingVehicle, vehicle_id) is None
 
 
+def test_weapon_range_uses_server_target_layout_and_awards_permanent_permit_at_eight_hits():
+    account_id, headers = player("WeaponExam", level=8, position=(1750.0, 0.15, -800.0))
+    identity = issue_identity(account_id, headers, "WeaponExam")
+    assert identity.status_code == 200, identity.text
+
+    started = client.post("/v100/training/weapon/start", headers=headers, json={})
+    assert started.status_code == 200, started.text
+    session_id = int(started.json()["session_id"])
+    target = int(started.json()["target"])
+    lane = int(started.json()["target_lane"])
+    assert 0 <= lane <= 2
+
+    final_result = {}
+    for index in range(10):
+        with SessionLocal() as db:
+            session = db.get(TrainingSession, session_id)
+            assert session is not None
+            session.last_action_at = 0
+            db.commit()
+        # Eight correct choices and two deliberate misses prove the exact threshold.
+        aim_lane = lane if index < 8 else (lane + 1) % 3
+        result = client.post("/v100/training/weapon/target", headers=headers, json={
+            "session_id": session_id, "target": target, "aim_lane": aim_lane,
+        })
+        assert result.status_code == 200, result.text
+        final_result = result.json()
+        if index < 9:
+            assert final_result["finished"] is False
+            target = int(final_result["target"])
+            lane = int(final_result["target_lane"])
+    assert final_result["finished"] is True
+    assert final_result["passed"] is True
+    assert final_result["hits"] == 8
+    assert final_result["license"] == "weapon"
+
+    dashboard = client.get("/v100/civic/dashboard", headers=headers)
+    assert dashboard.status_code == 200
+    assert any(item["type"] == "weapon" and item["permanent"] for item in dashboard.json()["licenses"])
+
+
 def test_daily_missions_are_server_claimed_once_and_pay_xp_cash():
     account_id, headers = player("MissionRunner", level=1)
     now = int(time.time())
