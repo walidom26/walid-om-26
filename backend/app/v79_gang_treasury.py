@@ -144,7 +144,7 @@ def register_v79_gang_treasury(app, engine, current_account, db_dep, write_db_de
             raise HTTPException(404, "Treasury request not found")
         if int(request["requester_id"]) == int(account.id):
             raise HTTPException(403, "A requester cannot approve their own withdrawal")
-        requester_membership = one(db, """SELECT m.membership_generation
+        requester_membership = one(db, f"""SELECT m.membership_generation
             FROM v24_gang_members m
             JOIN accounts requester_account ON requester_account.id=m.account_id
             JOIN v24_gangs g ON g.id=m.gang_id
