@@ -1448,12 +1448,20 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
             raise HTTPException(409, "أنت مسجل بالفعل في هذه الفعالية")
         if event_key in {"gang_smuggling_relay", "police_city_patrol", "army_supply_escort",
                          "guard_motorcade", "ems_emergency_response", "city_treasure_trail"}:
+            gang_scoped = event_key == "gang_smuggling_relay"
+            capacity_scope = (f":gang:{identity['gang_id']}" if gang_scoped else "")
             if engine.dialect.name == "postgresql":
                 db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:lock_key))"),
-                    {"lock_key": f"wise_city_v112_event_capacity:{account.server_id}:{event['occurrence_key']}"})
-            current_count = db.execute(text("""SELECT COUNT(*) FROM v96_event_participants
-                WHERE server_id=:server AND occurrence_key=:occurrence"""),
-                {"server": str(account.server_id), "occurrence": event["occurrence_key"]}).scalar() or 0
+                    {"lock_key": f"wise_city_v112_event_capacity:{account.server_id}:{event['occurrence_key']}{capacity_scope}"})
+            if gang_scoped:
+                current_count = db.execute(text("""SELECT COUNT(*) FROM v96_event_participants
+                    WHERE server_id=:server AND occurrence_key=:occurrence AND gang_id=:gang"""),
+                    {"server": str(account.server_id), "occurrence": event["occurrence_key"],
+                     "gang": int(identity["gang_id"])}).scalar() or 0
+            else:
+                current_count = db.execute(text("""SELECT COUNT(*) FROM v96_event_participants
+                    WHERE server_id=:server AND occurrence_key=:occurrence"""),
+                    {"server": str(account.server_id), "occurrence": event["occurrence_key"]}).scalar() or 0
             if int(current_count) >= int(event.get("max_participants", 40)):
                 raise HTTPException(409, "اكتمل عدد المشاركين المسموح لهذه الفعالية")
 
