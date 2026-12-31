@@ -99,6 +99,21 @@ class V45VehicleTuningTests(unittest.TestCase):
         self.assertIn('vehicle.set("health_percent"', self.main)
         self.assertIn('VitalsVehicleSystem.set_vehicle_snapshot(str(active_server_vehicle_id), service_snapshot)', self.main)
 
+    def test_vitals_service_actions_are_station_scoped_and_lease_authorized(self):
+        api = self.client
+        vitals = (ROOT / "scripts/systems/vitals_and_vehicle_system.gd").read_text(encoding="utf-8")
+        self.assertIn("func service_owned_vehicle(vehicle_id: int, action: String, station_id: String, lease_token: String)", api)
+        self.assertIn('return service_vehicle(vehicle_id, action, station_id, lease_token)', api)
+        request_action = vitals.split("func request_vehicle_action(", 1)[1].split("\\nfunc ", 1)[0]
+        self.assertIn('"repair", "refuel":', request_action)
+        self.assertIn('_pending_vehicle_id = vehicle_id', request_action)
+        self.assertIn('vehicle_action_requested.emit(vehicle_id, action, value)', request_action)
+        self.assertNotIn('ApiClient.service_owned_vehicle(numeric_id, "repair")', request_action)
+        self.assertNotIn('ApiClient.service_owned_vehicle(numeric_id, "refuel")', request_action)
+        self.assertIn('func get_nearby_vehicle_service_station_id(service_kind: String)', self.main)
+        self.assertIn('active_server_vehicle_id, action, station_id, active_vehicle_lease_token', self.main)
+        self.assertIn('VitalsVehicleSystem.reject_pending_vehicle_action(vehicle_id,', self.main)
+
     def test_collision_damage_uses_velocity_into_surface(self):
         self.assertIn("var pre_collision_velocity := velocity", self.vehicle)
         self.assertIn("_check_collision_damage(pre_collision_velocity)", self.vehicle)
