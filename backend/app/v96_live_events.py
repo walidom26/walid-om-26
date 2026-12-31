@@ -359,7 +359,7 @@ def _validate_diamond_intelligence(db, gang_id: int, now: int) -> dict:
 
 def register_v96_live_events(app, engine, current_account, db_dep, Account, Profile,
                               WalletTransaction, FactionMembership, live_world,
-                              serialized_write_db_dep=None):
+                              serialized_write_db_dep=None, award_xp=None):
     global FactionMembershipModel
     FactionMembershipModel = FactionMembership
     write_db_dep = serialized_write_db_dep or db_dep
@@ -1575,16 +1575,19 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
             db.rollback()
             raise HTTPException(409, "مكافأة هذه الفعالية صُرفت سابقاً")
         profile.cash = int(profile.cash) + cash_reward
-        profile.xp = int(profile.xp) + xp_reward
-        while profile.xp >= profile.level * 1000:
-            profile.xp -= profile.level * 1000
-            profile.level += 1
+        level_ups = award_xp(db, profile, xp_reward, f"live_event:{event_key}:{chosen_date}") if award_xp else []
+        if award_xp is None:
+            profile.xp = int(profile.xp) + xp_reward
+            while profile.xp >= profile.level * 1000:
+                profile.xp -= profile.level * 1000
+                profile.level += 1
         db.add(WalletTransaction(account_id=account.id, amount=cash_reward,
             kind="live_event_attendance", reason=f"V96:{event_key}:{chosen_date}"))
         db.commit()
         return {"success": True, "event_key": event_key,
                 "reward": {"cash": cash_reward, "xp": xp_reward},
                 "cash": int(profile.cash), "xp": int(profile.xp), "level": int(profile.level),
+                "level_ups": level_ups,
                 "daily_claims_used": int(claimed_today) + 1,
                 "daily_claim_limit": DAILY_EVENT_REWARD_CAP}
 
