@@ -2677,6 +2677,16 @@ ITEM_CATALOG = {
     "bandage": ("ضماد", 25), "medicine": ("دواء", 80), "pills": ("حبوب", 50), "metal_scrap": ("خردة معدنية", 30),
     "toolbox": ("صندوق أدوات", 120), "bread": ("خبز", 12)
 }
+
+# V292: fixed public pharmacy doors. Coordinates match data/city_venues_catalog.json.
+# The API checks the live world session, selected server and current authoritative pose.
+CITY_PHARMACY_POSITIONS = {
+    "pharmacy_01": (-2690.0, 1076.0),
+    "pharmacy_02": (-1440.0, -2674.0),
+    "pharmacy_03": (-190.0, 2326.0),
+    "pharmacy_04": (1060.0, -1424.0),
+}
+CITY_PHARMACY_ITEMS = frozenset({"medkit", "bandage", "medicine", "pills"})
 WARDROBE_CATALOG = {
     "street_jacket": ("سترة حضرية", "top", 0, "starter"),
     "shirt": ("قميص كلاسيكي", "top", 0, "starter"),
@@ -2901,6 +2911,79 @@ def shop_buy(data: PurchaseIn, account: Account = Depends(current_account), db: 
     item.quantity += 1; profile.cash -= price
     db.add(WalletTransaction(account_id=account.id, amount=-price, kind="shop_purchase", reason=data.item_id)); db.commit()
     return {"success":True,"item":name,"quantity":item.quantity,"cash":profile.cash}
+
+@app.post("/v292/city-vendors/{venue_id}/purchase")
+def v292_city_pharmacy_purchase(
+    venue_id: str,
+    data: PurchaseIn,
+    account: Account = Depends(current_account),
+    db: Session = Depends(serialized_write_db_dep),
+):
+    location = CITY_PHARMACY_POSITIONS.get(venue_id)
+    if location is None:
+        raise HTTPException(404, "Pharmacy not found")
+    if data.item_id not in CITY_PHARMACY_ITEMS or data.item_id not in ITEM_CATALOG:
+        raise HTTPException(403, "This item is not sold by city pharmacies")
+
+    session = live_world.by_account.get(account.id)
+    if not session:
+        raise HTTPException(409, "Connect to the live city before buying from a pharmacy")
+    room, ws = session
+    server_id = str(getattr(account, "server_id", "main") or "main")
+    if str(room).split(":", 1)[0] != server_id:
+        raise HTTPException(403, "World session does not match the selected character server")
+    entry = live_world.rooms.get(room, {}).get(account.id)
+    if not entry or entry.get("ws") is not ws:
+        raise HTTPException(409, "The live world session has expired")
+    if entry.get("interior_id"):
+        raise HTTPException(409, "Exit the current building before shopping at a pharmacy")
+    state = entry.get("state")
+    if not isinstance(state, dict):
+        raise HTTPException(409, "A trusted live player position is required")
+    try:
+        player_x = float(state.get("x"))
+        player_y = float(state.get("y"))
+        player_z = float(state.get("z"))
+    except (TypeError, ValueError):
+        raise HTTPException(409, "The live player position is invalid")
+    if not all(math.isfinite(value) for value in (player_x, player_y, player_z)):
+        raise HTTPException(409, "The live player position is invalid")
+    if abs(player_y) > 5.0 or math.hypot(player_x - location[0], player_z - location[1]) > 7.0:
+        raise HTTPException(403, "Move closer to the pharmacy entrance before buying")
+
+    db.scalar(select(Account).where(Account.id == account.id).with_for_update())
+    profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
+    if profile is None:
+        raise HTTPException(404, "Profile missing")
+    name, price = ITEM_CATALOG[data.item_id]
+    if profile.cash < price:
+        raise HTTPException(400, "Insufficient cash")
+    item = db.scalar(
+        select(PlayerItem)
+        .where(PlayerItem.account_id == account.id, PlayerItem.item_id == data.item_id)
+        .with_for_update()
+    )
+    if item is None:
+        item = PlayerItem(account_id=account.id, item_id=data.item_id, quantity=0)
+        db.add(item)
+    item.quantity += 1
+    profile.cash -= price
+    db.add(WalletTransaction(
+        account_id=account.id,
+        amount=-price,
+        kind="city_vendor_purchase",
+        reason=f"{venue_id}:{data.item_id}",
+    ))
+    db.commit()
+    return {
+        "success": True,
+        "venue_id": venue_id,
+        "item_id": data.item_id,
+        "item": name,
+        "quantity": item.quantity,
+        "price": price,
+        "cash": profile.cash,
+    }
 
 @app.post("/factions/apply")
 def faction_apply(data: FactionApplyIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
