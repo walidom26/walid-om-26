@@ -43,7 +43,7 @@ static func build(world: Node3D) -> Dictionary:
     _build_control_rooms(facility)
     var zones := _build_interaction_zones(facility)
     var bag := _build_diamond_case(facility, zones)
-    facility.set_meta("diamond_bag_visual_path", bag.get_path())
+    facility.set_meta("diamond_bag_visual_path", bag.name)
     facility.set_meta("diamond_case_zone_path", zones["diamond_case"].get_path())
     facility.set_meta("diamond_pickup_zone_path", zones["pickup_bag"].get_path())
     facility.set_meta("diamond_zone_paths", _zone_paths(zones))
@@ -60,7 +60,7 @@ static func _zone_paths(zones: Dictionary) -> Dictionary:
     var result := {}
     for key in zones:
         var zone: Area3D = zones[key]
-        result[str(key)] = zone.get_path()
+        result[str(key)] = zone.name
     return result
 
 
