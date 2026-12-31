@@ -45,7 +45,7 @@ def test_v96_event_circuit_is_registered_and_exposed_to_godot():
     assert 'operation.begins_with("v96_")' in dashboard
     assert "signal event_waypoint_requested" in dashboard
     assert "event_waypoint_requested.emit(true" in dashboard
-    assert "event_waypoint_requested.connect(_on_live_event_waypoint_requested)" in main_game
+    assert 'connect("event_waypoint_requested", _on_live_event_waypoint_requested)' in main_game
     assert "LiveEventGoldRing" in main_game
     assert "ActiveLiveEventWaypoint" in main_game
 
