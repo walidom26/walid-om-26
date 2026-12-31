@@ -7,7 +7,7 @@ V54 adds an Arabic-first personal garage dashboard to the Godot client. It reuse
 - `scripts/systems/personal_garage_dashboard.gd` loads `GET /vehicles/mine`.
 - `scripts/main.gd` creates the dashboard at startup.
 - The garage displays each owned vehicle's model, plate, stored/outside state, lock state, health, fuel, upgrade levels and insurance expiry state.
-- The player can request repair or refuelling when the vehicle is already outside the garage, renew insurance, submit an insurance claim, store an outside vehicle, toggle its lock, purchase a selected upgrade, and change its paint colour.
+- The player can request refuelling only at a real pump, repair only at a premium-station repair bay, and tune/paint only inside a premium tuning garage. Insurance, claims, storage and lock controls remain in the garage; the server validates ownership, location and driving lease for each physical service.
 - The dashboard serializes its own requests and refreshes the vehicle list after successful actions. The world controller owns the active lease token and passes it to the store action; the dashboard must never fabricate or clear a lease.
 
 ## Existing server rules reused
