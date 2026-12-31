@@ -50,12 +50,12 @@ VENUES = {
 WEEKLY_EVENTS = {
     0: {
         "event_key": "gang_supply_intercept",
-        "title_ar": "صراع الإمدادات السري",
+        "title_ar": "مهمة إمدادات العصابة السرية",
         "category": "gang",
         "start": "21:00",
         "duration_minutes": 45,
         "venue": "harbor",
-        "description_ar": "عملية عصابات متنافسة على شحنة إمدادات. تعتمد المشاركة على عضوية العصابة الحالية.",
+        "description_ar": "مهمة جماعية للعصابة: استلام شحنة مشفرة وفحصها وتسليمها عبر ثلاث نقاط ميدانية.",
         "min_level": 1,
         "attendance_reward": False,
         "mission_reward": True,
