@@ -149,3 +149,113 @@ def test_duty_end_response_identifies_faction_for_correct_client_state():
     assert '"faction_id":member.faction_id,"on_duty":False' in V27
     assert 'GameCore.profile.faction_on_duty = false' in MAIN
     assert 'if bool(payload.get("vehicle_returned", false))' in MAIN
+
+
+def test_shared_faction_task_board_uses_clear_mobile_cards_and_real_server_actions():
+    board = MAIN.split("func _show_police_task_board(payload: Dictionary) -> void:", 1)[1].split("func _show_police_fines(payload: Dictionary)", 1)[0]
+    for label in ("مهام الخدمة", "تحديث المهام", "حجز المهمة", "إرسال تقرير الإنجاز", "مكتملة"):
+        assert label in board
+    assert "PanelContainer.new()" in board
+    assert "payload.get(\"tasks\", [])" in board
+    assert "ApiClient.claim_v27_faction_task(" in board
+    assert "_show_task_report_form(" in board
+    assert "_show_task_evidence_action_form(" in board
+    assert "_show_task_review_form(" in board
+    assert "var captured_action_key := action_key" in board
+    assert "sequence_number" not in board
+    assert "مسار الرتبة:" not in board
+
+
+def test_shared_faction_task_board_exposes_integrated_rank_duty_and_service_progress():
+    board = MAIN.split("func _show_police_task_board(payload: Dictionary) -> void:", 1)[1].split("func _show_task_report_form(", 1)[0]
+    assert "GameCore.profile.faction_rank" in board
+    assert "GameCore.profile.faction_on_duty" in board
+    assert "ApiClient.start_v27_faction_duty()" in board
+    assert "ApiClient.end_v27_faction_duty()" in board
+    assert "ApiClient.fetch_v27_faction_duty_status()" in board
+    assert "ApiClient.fetch_v41_faction_progression()" in board
+    assert "ApiClient.fetch_v41_faction_service_points_ledger(20)" in board
+    assert "تقدم الرتبة" in board and "سجل نقاط الخدمة" in board
+
+
+def test_faction_task_board_uses_server_payroll_and_reports_awarded_salary():
+    board = MAIN.split("func _show_police_task_board(payload: Dictionary) -> void:", 1)[1].split("func _show_task_report_form(", 1)[0]
+    assert "ApiClient.poll_faction_payroll()" in board
+    assert "GameCore.profile.faction_on_duty" in board
+    assert "تحقق من الراتب المستحق" in board
+    assert "faction_payroll_received.connect(_on_faction_payroll_received)" in MAIN
+    assert "func _on_faction_payroll_received(amount: int, xp_amount: int) -> void:" in MAIN
+    assert "راتب الفصيل" in MAIN
+
+
+def test_faction_progression_dashboard_is_readable_and_faction_scoped():
+    panel = MAIN.split("func _show_faction_progression(payload: Dictionary) -> void:", 1)[1].split("func _show_faction_leave_pending", 1)[0]
+    for field in (
+        'payload.get("faction_id"',
+        'payload.get("rank_number"',
+        'payload.get("service_points"',
+        'payload.get("faction_xp"',
+        'payload.get("unique_tasks_completed"',
+        'payload.get("rank_catalog"',
+        'payload.get("promotion_eligible"',
+    ):
+        assert field in panel
+    for faction, color in (
+        ('"police"', 'Color("#4C9BE8")'),
+        ('"army"', 'Color("#68B879")'),
+        ('"republican_guard"', 'Color("#D4AF37")'),
+        ('"ems"', 'Color("#E36B70")'),
+    ):
+        assert faction in panel
+        assert color in panel
+    assert "ProgressBar.new()" in panel
+    assert "سُلّم رتب " in panel
+    assert "لا تنتقل إلى فصيل آخر" in panel
+    assert "JSON.stringify(payload" not in panel
+
+
+def test_faction_progression_dashboard_uses_authoritative_remaining_requirements():
+    panel = MAIN.split("func _show_faction_progression(payload: Dictionary) -> void:", 1)[1].split("func _show_faction_leave_pending", 1)[0]
+    for field in (
+        'payload.get("points_remaining"',
+        'payload.get("xp_remaining"',
+        'payload.get("tasks_remaining"',
+        'payload.get("succession_required"',
+        'payload.get("next_rank_required_points"',
+        'payload.get("next_rank_required_xp"',
+        'payload.get("next_rank_required_tasks"',
+    ):
+        assert field in panel
+    assert "points_bar.visible = points_required > 0" in panel
+    assert "xp_bar.visible = xp_required > 0" in panel
+    assert "tasks_bar.visible = tasks_required > 0" in panel
+    assert "الرتبة التالية قيادية وتتطلب شغور المنصب" in panel
+
+
+def test_faction_task_board_uses_its_own_faction_identity_color():
+    board = MAIN.split("func _show_police_task_board(payload: Dictionary) -> void:", 1)[1].split("func _show_task_report_form(", 1)[0]
+    assert 'var faction_accent: Color = faction_colors.get(faction_id' in board
+    assert 'heading.add_theme_color_override("font_color", faction_accent)' in board
+    assert 'identity.add_theme_color_override("font_color", faction_accent)' in board
+    assert 'title_label.add_theme_color_override("font_color", faction_accent)' in board
+
+
+def test_faction_roster_uses_one_full_featured_server_backed_panel():
+    assert 'faction_roster_panel.call("open_panel")' in MAIN
+    assert '"v41_faction_members": _show_faction_roster(payload)' not in MAIN
+    assert "func _show_faction_roster(payload: Dictionary) -> void:" not in MAIN
+    roster_panel = (ROOT / "scripts/ui/faction_roster_panel.gd").read_text(encoding="utf-8")
+    assert "func open_panel() -> void:" in roster_panel
+    assert "ApiClient.fetch_v41_faction_members(search_input.text, status, sorting, _page, 25)" in roster_panel
+    for feature in ("search_input", "status_filter", "sort_filter", "_change_page", "allowed_actions", "target_account_id"):
+        assert feature in roster_panel
+    assert "لا توجد عضوية فصيل معتمدة" in roster_panel
+
+
+def test_shared_faction_board_exposes_the_server_authorized_faction_fleet():
+    board = MAIN.split("func _show_police_task_board(payload: Dictionary) -> void:", 1)[1].split("func _show_task_report_form(", 1)[0]
+    assert 'fleet_button.text = "مركبات الفصيل"' in board
+    assert 'ApiClient.fetch_v27_faction_fleet()' in board
+    assert 'overview_actions.add_child(fleet_button)' in board
+    assert 'ApiClient.checkout_v27_faction_vehicle(captured_model)' in MAIN
+    assert 'ApiClient.return_v27_faction_vehicle()' in MAIN
