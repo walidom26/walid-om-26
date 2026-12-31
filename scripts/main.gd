@@ -56,6 +56,10 @@ var _vehicle_collision_mask_before_storage := 1
 var camera_pivot: Node3D
 var camera_spring_arm: SpringArm3D
 var camera: Camera3D
+const CAMERA_DRIVE_FOV_BASE := 72.0
+const CAMERA_DRIVE_FOV_BONUS := 5.0
+const CAMERA_DRIVE_FOV_SPEED_KMH := 180.0
+const CAMERA_FOV_RESPONSE := 5.0
 var status_label: Label
 var game_clock_label: Label
 var _game_clock_refresh_elapsed := 0.0
@@ -91,6 +95,15 @@ var interior_active := false
 var interior_origin := Vector3.ZERO
 var active_interior_name := ""
 var active_interior_role := ""
+var active_interior_id := ""
+var active_interior_floor := -1
+var active_business_id := 0
+var active_business_key := ""
+var active_business_base_y := -900.0
+var pending_authoritative_interior_entry := false
+var pending_authoritative_interior_exit := false
+var pending_authoritative_floor_move: Dictionary = {}
+var pending_hq_room_id := ""
 ## Online building entry waits for the authoritative room-access response.
 var pending_landmark: Dictionary = {}
 var pending_landmark_access := false
@@ -160,19 +173,20 @@ var world_traffic_level := 1
 var player_experience_ui: CanvasLayer
 var admin_dashboard: CanvasLayer
 var v26_social_dashboard: CanvasLayer
-var business_dashboard: CanvasLayer
+var business_dashboard
 var activity_board_panel: PanelContainer
 var activity_board_status_label: Label
 var activity_board_list: VBoxContainer
 var touch_buttons: Dictionary = {}
 var social_action_menu: PopupMenu
-var touch_settings: Dictionary = {"scale":1.0,"alpha":0.82,"positions":{},"shadows":true,"weather_effects":true,"low_end_mode":false}
+var touch_settings: Dictionary = {"scale":1.0,"alpha":0.82,"positions":{},"shadows":true,"weather_effects":true,"low_end_mode":false,"graphics_profile":"balanced","camera_speed_effect":true}
 var _pbr_texture_cache: Dictionary = {}
 var police_hq_points: Array[Dictionary] = []
 var police_hq_offset := Vector3.ZERO
 var police_hq_floor := 0
 var nearest_hq_point := -1
 var pending_hq_action := ""
+var pending_hq_faction_id := ""
 var pending_hq_floor := -1
 var pending_faction_command_panel := false
 var police_equipment_view := "armory"
@@ -253,6 +267,7 @@ func _ready() -> void:
     add_child(weather_visuals)
     weather_visuals.configure(player, world_environment)
     _load_touch_settings()
+    _apply_graphics_runtime()
     if not VoiceInterviewSystem.world_voice_state_changed.is_connected(_on_world_voice_state_changed):
         VoiceInterviewSystem.world_voice_state_changed.connect(_on_world_voice_state_changed)
     if not VoiceInterviewSystem.speaking_changed.is_connected(_on_remote_voice_speaking_changed):
@@ -351,6 +366,7 @@ func _ready() -> void:
     if not RPChatService.chat_request_rejected.is_connected(_on_rp_chat_request_rejected):
         RPChatService.chat_request_rejected.connect(_on_rp_chat_request_rejected)
     ApiClient.live_player_update.connect(_on_live_player_update)
+    ApiClient.live_player_interior_changed.connect(_on_live_player_interior_changed)
     ApiClient.live_player_avatar.connect(_on_live_player_avatar)
     ApiClient.world_player_left.connect(_on_world_player_left)
     ApiClient.world_connection_changed.connect(_on_world_connection_changed)
@@ -358,6 +374,8 @@ func _ready() -> void:
     if not ApiClient.world_chat_received.is_connected(_on_world_chat_bubble_received):
         ApiClient.world_chat_received.connect(_on_world_chat_bubble_received)
     ApiClient.admin_notification.connect(_on_admin_notification)
+    if not ApiClient.faction_payroll_received.is_connected(_on_faction_payroll_received):
+        ApiClient.faction_payroll_received.connect(_on_faction_payroll_received)
     if not ApiClient.custody_notice.is_connected(_on_custody_notice):
         ApiClient.custody_notice.connect(_on_custody_notice)
     player_experience_ui = PLAYER_EXPERIENCE_UI.new()
@@ -375,6 +393,8 @@ func _ready() -> void:
     business_dashboard.name = "BusinessDashboard"
     add_child(business_dashboard)
     business_dashboard.configure(player)
+    if not business_dashboard.interior_transition_requested.is_connected(_on_business_interior_transition):
+        business_dashboard.interior_transition_requested.connect(_on_business_interior_transition)
     luxury_real_estate_dashboard = LUXURY_REAL_ESTATE_DASHBOARD.new()
     luxury_real_estate_dashboard.name = "LuxuryRealEstateDashboard"
     add_child(luxury_real_estate_dashboard)
@@ -479,9 +499,59 @@ func _create_city_entry_markers() -> void:
             color = Color("#B89CFF")
         elif category == "barber_shop":
             color = Color("#E4B59B")
-        var venue_action := "wardrobe_store" if category == "clothing_shop" else ("appearance_clinic" if category == "beauty_clinic" else ("barber_shop" if category == "barber_shop" else "landmark_entry"))
-        var marker_prefix := "تسوق • " if category == "clothing_shop" else ("تجميل • " if category == "beauty_clinic" else ("حلاقة • " if category == "barber_shop" else "دخول • "))
+        var venue_action := "landmark_entry"
+        if category == "clothing_shop":
+            venue_action = "wardrobe_store"
+        elif category == "pharmacy_shop":
+            venue_action = "pharmacy_store"
+        elif category == "beauty_clinic":
+            venue_action = "appearance_clinic"
+        elif category == "barber_shop":
+            venue_action = "barber_shop"
+        var marker_prefix := "صيدلية • " if category == "pharmacy_shop" else ("تسوق • " if category == "clothing_shop" else ("تجميل • " if category == "beauty_clinic" else ("حلاقة • " if category == "barber_shop" else "دخول • ")))
         var marker_icon := "W" if category == "clothing_shop" else ("C" if category == "beauty_clinic" else ("B" if category == "barber_shop" else "E"))
+        if category == "fuel_station":
+            var station_coordinates: Array = record.get("position", [])
+            if station_coordinates.size() != 3:
+                push_warning("[FuelStations] Missing station center for " + venue_id)
+                continue
+            var station_center := Vector3(
+                float(station_coordinates[0]),
+                float(station_coordinates[1]),
+                float(station_coordinates[2]),
+            )
+            var pump_marker := _create_city_marker(
+                "FuelPumpInteraction_" + venue_id,
+                "تعبئة الوقود • " + title,
+                "fuel_station_service",
+                station_center + Vector3(8.0, 0.08, -7.0),
+                {"venue_id":venue_id,"name":title},
+                Color("#42C7FF"), "F", false, 5.2,
+            )
+            if is_instance_valid(pump_marker):
+                pump_marker.add_to_group("wise_city_fuel_service_markers")
+            if venue_id.begins_with("fuel_station_premium_"):
+                var repair_marker := _create_city_marker(
+                    "RepairBayInteraction_" + venue_id,
+                    "كراج التصليح • " + title,
+                    "vehicle_repair_station",
+                    station_center + Vector3(80.0, 0.08, 45.0),
+                    {"venue_id":venue_id,"name":title},
+                    Color("#54D6A0"), "R", false, 5.2,
+                )
+                if is_instance_valid(repair_marker):
+                    repair_marker.add_to_group("wise_city_repair_service_markers")
+                var tuning_marker := _create_city_marker(
+                    "TuningBayInteraction_" + venue_id,
+                    "كراج التعديل • " + title,
+                    "vehicle_tuning_station",
+                    station_center + Vector3(80.0, 0.08, -35.0),
+                    {"venue_id":venue_id,"name":title},
+                    Color("#D4AF37"), "T", false, 5.2,
+                )
+                if is_instance_valid(tuning_marker):
+                    tuning_marker.add_to_group("wise_city_tuning_service_markers")
+            continue
         var marker := _create_city_marker("CityEntry_" + venue_id, marker_prefix + title,
             venue_action, entry, {"name":title,"role":role,"position":entry,"venue_id":venue_id,"category":category},
             color, marker_icon, false, 4.8)
@@ -618,6 +688,28 @@ func _on_interaction_zone_activated(zone_id: StringName, action_key: StringName,
             player_experience_ui.call("open_wardrobe_app")
         else:
             _set_status("واجهة متجر الملابس غير جاهزة حالياً.")
+        return
+    if action_key == &"pharmacy_store":
+        if is_instance_valid(inventory_dashboard):
+            inventory_dashboard.call(
+                "open_city_pharmacy",
+                str(payload.get("venue_id", "")),
+                str(payload.get("name", "الصيدلية")),
+            )
+        else:
+            _set_status("واجهة الصيدلية غير جاهزة حالياً.")
+        return
+    if action_key in [&"fuel_station_service", &"vehicle_repair_station", &"vehicle_tuning_station"]:
+        if not is_instance_valid(personal_garage_dashboard):
+            _set_status("واجهة خدمات المركبات غير جاهزة حالياً.")
+            return
+        var service_kind := "fuel" if action_key == &"fuel_station_service" else ("repair" if action_key == &"vehicle_repair_station" else "tuning")
+        personal_garage_dashboard.call(
+            "open_station_service",
+            str(payload.get("venue_id", "")),
+            service_kind,
+            str(payload.get("name", "محطة وايز")),
+        )
         return
     if action_key == &"appearance_clinic":
         if is_instance_valid(player_experience_ui):
@@ -794,6 +886,42 @@ func get_personal_parking_spawn_position() -> Vector3:
 func get_active_vehicle_lease_token_for(vehicle_id: int) -> String:
     if vehicle_id == active_server_vehicle_id:
         return active_vehicle_lease_token
+    return ""
+
+func get_nearby_tuning_station_id() -> String:
+    if not is_instance_valid(player):
+        return ""
+    var check_position: Vector3 = vehicle.global_position if in_vehicle and is_instance_valid(vehicle) else player.global_position
+    for marker in get_tree().get_nodes_in_group("wise_city_tuning_service_markers"):
+        if not is_instance_valid(marker) or not marker is Area3D:
+            continue
+        if check_position.distance_to(marker.global_position) > 8.0:
+            continue
+        var payload: Variant = marker.get("activation_payload")
+        if payload is Dictionary:
+            var station_id := str(payload.get("venue_id", ""))
+            if station_id.begins_with("fuel_station_premium_"):
+                return station_id
+    return ""
+
+func get_nearby_vehicle_service_station_id(service_kind: String) -> String:
+    if not is_instance_valid(player) or service_kind not in ["fuel", "repair", "tuning"]:
+        return ""
+    var check_position: Vector3 = vehicle.global_position if in_vehicle and is_instance_valid(vehicle) else player.global_position
+    var marker_group := "wise_city_fuel_service_markers" if service_kind == "fuel" else ("wise_city_repair_service_markers" if service_kind == "repair" else "wise_city_tuning_service_markers")
+    for marker in get_tree().get_nodes_in_group(marker_group):
+        if not is_instance_valid(marker) or not marker is Area3D:
+            continue
+        if check_position.distance_to(marker.global_position) > 7.0:
+            continue
+        var payload: Variant = marker.get("activation_payload")
+        if not payload is Dictionary:
+            continue
+        var station_id := str(payload.get("venue_id", ""))
+        if service_kind == "fuel" and (station_id.begins_with("fuel_station_premium_") or station_id.begins_with("fuel_station_standard_")):
+            return station_id
+        if service_kind in ["repair", "tuning"] and station_id.begins_with("fuel_station_premium_"):
+            return station_id
     return ""
 
 func can_spawn_personal_vehicle() -> bool:
@@ -2232,8 +2360,16 @@ func _build_vehicle_panel(root: Control) -> void:
     var customize_button := Button.new()
     customize_button.text = "تغيير لون المركبة المحفوظة"
     customize_button.pressed.connect(func():
-        var err: Error = ApiClient.customize_owned_vehicle(int(vehicle_id_input.text), {"color":vehicle_color_input.text.strip_edges()})
-        if err != OK: _online_feedback("تعذر تغيير اللون: خزّن المركبة أو تحقق من الرصيد")
+        var station_id := get_nearby_tuning_station_id()
+        if station_id.is_empty():
+            _online_feedback("تغيير اللون متاح فقط عند كراج التعديل في إحدى المحطات المتكاملة.")
+            return
+        var err: Error = ApiClient.customize_owned_vehicle(
+            int(vehicle_id_input.text),
+            {"color":vehicle_color_input.text.strip_edges()},
+            station_id,
+        )
+        if err != OK: _online_feedback("تعذر تغيير اللون: تحقق من قربك من كراج التعديل وخزّن المركبة.")
     )
     column.add_child(customize_button)
     var tuning_title := Label.new()
@@ -2251,9 +2387,13 @@ func _build_vehicle_panel(root: Control) -> void:
         tuning_button.text = str(tuning_option[0])
         var upgrade_id := str(tuning_option[1])
         tuning_button.pressed.connect(func():
-            var err: Error = ApiClient.upgrade_owned_vehicle(int(vehicle_id_input.text), upgrade_id)
+            var station_id := get_nearby_tuning_station_id()
+            if station_id.is_empty():
+                _online_feedback("الترقيات متاحة فقط داخل كراج التعديل في إحدى المحطات المتكاملة.")
+                return
+            var err: Error = ApiClient.upgrade_owned_vehicle(int(vehicle_id_input.text), upgrade_id, station_id)
             if err != OK:
-                _online_feedback("تعذر طلب الترقية؛ تحقق من رقم المركبة والرصيد، وتأكد من تخزينها وأن مستواها أقل من 5.")
+                _online_feedback("تعذر طلب الترقية؛ تحقق من كراج التعديل والرصيد وتخزين المركبة ومستوى الترقية.")
         )
         column.add_child(tuning_button)
     var insurance_button := Button.new()
@@ -2782,11 +2922,26 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             ApiClient.active_challenge_run_id = 0
             _set_challenge_status("تعذر بدء السباق: " + str(payload.get("detail", "تحقق من التسجيل")))
             return
+        if operation == "v290_interior_enter":
+            pending_authoritative_interior_entry = false
+            pending_landmark.clear()
+            _set_status("رفض الخادم انتقال الدخول: " + str(payload.get("detail", "تعذر إنشاء جلسة المبنى المشتركة")))
+            return
+        if operation == "v290_interior_exit":
+            pending_authoritative_interior_exit = false
+            _set_status("تعذر تثبيت الخروج الخادمي: " + str(payload.get("detail", "ابقَ داخل المبنى وأعد المحاولة")))
+            return
+        if operation == "v290_interior_floor":
+            pending_authoritative_floor_move.clear()
+            _set_status("رفض الخادم انتقال المصعد: " + str(payload.get("detail", "تحقق من صلاحية الطابق")))
+            return
         if operation == "v27_faction_room_access":
             if not pending_hq_action.is_empty():
                 pending_hq_action = ""
+                pending_hq_faction_id = ""
                 pending_hq_floor = -1
-                _set_status("رفض الخادم صلاحية مركز الشرطة: " + str(payload.get("detail", "تعذر التحقق")))
+                pending_hq_room_id = ""
+                _set_status("رفض الخادم صلاحية غرفة الفصيل: " + str(payload.get("detail", "تعذر التحقق")))
                 return
             pending_landmark.clear()
             pending_landmark_access = false
@@ -3216,6 +3371,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             ApiClient.fetch_v23_armory()
         "v23_faction_records": _show_army_records(payload)
         "v41_faction_service_points_ledger": _show_army_service_points(payload)
+        "v41_faction_progression": _show_faction_progression(payload)
         "v23_police_equipment_catalog": _show_police_equipment(payload)
         "v23_police_equipment_purchase":
             _online_feedback("تم شراء العنصر بنقاط الشرطة. الرصيد المتبقي: " + str(payload.get("points", 0)))
@@ -3352,6 +3508,20 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                 if child is SpotLight3D: child.visible = false
             active_server_vehicle_id = 0; active_vehicle_lease_token = ""
             _online_feedback("تم حفظ المركبة وإقفالها في المرآب.")
+        "vehicle_service":
+            var service_snapshot: Dictionary = VitalsVehicleSystem.vehicle_states.get(str(active_server_vehicle_id), {}).duplicate(true) if active_server_vehicle_id > 0 else {}
+            if payload.has("fuel"):
+                if is_instance_valid(vehicle):
+                    vehicle.set("fuel_percent", float(payload.get("fuel", vehicle.get("fuel_percent"))))
+                service_snapshot["fuel"] = float(payload.get("fuel", service_snapshot.get("fuel", 100.0)))
+            if payload.has("health"):
+                if is_instance_valid(vehicle):
+                    vehicle.set("health_percent", float(payload.get("health", 1000)) / 10.0)
+                service_snapshot["health"] = float(payload.get("health", 1000)) / 10.0
+                service_snapshot["damaged"] = float(service_snapshot["health"]) < 35.0
+            if active_server_vehicle_id > 0:
+                VitalsVehicleSystem.set_vehicle_snapshot(str(active_server_vehicle_id), service_snapshot)
+            _online_feedback("تم تنفيذ خدمة المركبة في الموقع المصرح. التكلفة: WC$ " + str(payload.get("cost", 0)) + ".")
         "vehicle_custom": _online_feedback("تم حفظ التخصيص على الخادم بتكلفة WC$ " + str(payload.get("cost", 0)) + ".")
         "vehicle_upgrade": _online_feedback("تم تثبيت " + str(payload.get("upgrade", "")) + " للمستوى " + str(payload.get("level", 0)) + " بتكلفة WC$ " + str(payload.get("cost", 0)) + ".")
         "vehicle_insurance": _online_feedback("تم تحديث التأمين/المطالبة: " + str(payload))
@@ -3443,16 +3613,74 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             pending_landmark_access = false
             if bool(payload.get("allowed", false)) and not pending_landmark.is_empty():
                 var target: Dictionary = pending_landmark.duplicate(true)
-                pending_landmark.clear()
                 var target_position: Vector3 = target.get("pos", Vector3.ZERO)
-                if player.global_position.distance_to(target_position) <= 15.0:
-                    _enter_interior(str(target.get("name", "المبنى")), str(target.get("role", "")), target_position)
-                    _set_status("تم التحقق من صلاحية الدخول من الخادم: " + str(payload.get("reason", "authorized")))
-                else:
+                if player.global_position.distance_to(target_position) > 15.0:
+                    pending_landmark.clear()
                     _set_status("انتهت صلاحية طلب الدخول لأنك ابتعدت عن المدخل.")
+                    return
+                var authoritative_id := _authoritative_interior_id_for_role(str(target.get("role", "")))
+                if not authoritative_id.is_empty() and not ApiClient.access_token.is_empty():
+                    if pending_authoritative_interior_entry:
+                        _set_status("جارٍ إنشاء جلسة المبنى المشتركة...")
+                        return
+                    var enter_error: Error = ApiClient.enter_v290_interior(authoritative_id)
+                    if enter_error != OK:
+                        pending_landmark.clear()
+                        _set_status("تعذر إرسال انتقال المبنى الخادمي: " + str(enter_error))
+                    else:
+                        pending_authoritative_interior_entry = true
+                        _set_status("تم التحقق من الباب. جارٍ إنشاء نسخة المبنى المشتركة على الخادم...")
+                    return
+                pending_landmark.clear()
+                _enter_interior(str(target.get("name", "المبنى")), str(target.get("role", "")), target_position)
+                _set_remote_visibility_for_active_interior()
+                _set_status("تم التحقق من صلاحية الدخول: " + str(payload.get("reason", "authorized")))
             else:
                 pending_landmark.clear()
                 _set_status("لا تملك صلاحية دخول هذا المكان: " + str(payload.get("reason", "denied")))
+        "v290_interior_enter":
+            pending_authoritative_interior_entry = false
+            if bool(payload.get("success", false)) and not pending_landmark.is_empty():
+                var target: Dictionary = pending_landmark.duplicate(true)
+                pending_landmark.clear()
+                _enter_interior(str(target.get("name", "المبنى")), str(target.get("role", "")), target.get("pos", Vector3.ZERO))
+                active_interior_floor = int(payload.get("interior_floor", 0))
+                var authoritative_position: Dictionary = payload.get("position", {})
+                if authoritative_position.has("x") and authoritative_position.has("y") and authoritative_position.has("z"):
+                    player.global_position = Vector3(float(authoritative_position.x), float(authoritative_position.y), float(authoritative_position.z))
+                _set_remote_visibility_for_active_interior()
+                _set_status("تم الدخول إلى نسخة المبنى المشتركة على الخادم.")
+            else:
+                pending_landmark.clear()
+                _set_status("رفض الخادم تثبيت الدخول إلى المبنى.")
+        "v290_interior_exit":
+            pending_authoritative_interior_exit = false
+            if bool(payload.get("success", false)):
+                var return_position: Dictionary = payload.get("position", {})
+                if return_position.has("x") and return_position.has("y") and return_position.has("z"):
+                    _apply_local_interior_exit(Vector3(float(return_position.x), float(return_position.y), float(return_position.z)), true)
+                else:
+                    _set_status("وصل تأكيد الخروج دون موضع عودة صالح؛ أعد المحاولة.")
+            else:
+                _set_status("لم يعتمد الخادم الخروج من المبنى.")
+        "v290_interior_floor":
+            if bool(payload.get("success", false)) and not pending_authoritative_floor_move.is_empty():
+                var floor_move: Dictionary = pending_authoritative_floor_move.duplicate(true)
+                pending_authoritative_floor_move.clear()
+                match str(floor_move.get("action", "")):
+                    "floor": _move_to_police_hq_floor(int(floor_move.get("floor_index", 0)))
+                    "army_elevator": _move_to_army_hq_floor(int(floor_move.get("floor_index", 0)))
+                    "guard_elevator": _move_to_guard_hq_floor(int(floor_move.get("floor_index", 0)))
+                    "hospital_elevator": _move_to_hospital_floor(int(floor_move.get("floor_index", 0)))
+                active_interior_floor = int(payload.get("floor_index", floor_move.get("floor_index", 0)))
+                var floor_position: Dictionary = payload.get("position", {})
+                if floor_position.has("x") and floor_position.has("y") and floor_position.has("z"):
+                    player.global_position = Vector3(float(floor_position.x), float(floor_position.y), float(floor_position.z))
+                _set_remote_visibility_for_active_interior()
+                _set_status("تمت مزامنة الطابق مع خادم المبنى واللاعبين الموجودين داخله.")
+            else:
+                pending_authoritative_floor_move.clear()
+                _set_status("تعذر تأكيد انتقال المصعد على الخادم.")
         "v26_events": _online_feedback("الفعاليات المجدولة: " + str(payload))
         "v26_world_set":
             _apply_world_state(payload)
@@ -3471,6 +3699,29 @@ func _on_personal_garage_store_requested(vehicle_id: int) -> void:
         _online_feedback("تعذر إرسال طلب إرجاع المركبة: " + str(err))
 
 func _on_vitals_vehicle_action_requested(vehicle_id: String, action: String, _value: Variant) -> void:
+    if action in ["repair", "refuel"]:
+        if vehicle_id.to_int() != active_server_vehicle_id or active_server_vehicle_id <= 0 or active_vehicle_lease_token.length() < 32:
+            VitalsVehicleSystem.reject_pending_vehicle_action(vehicle_id, "يلزم قيادة مركبتك بعقد خادمي نشط لتنفيذ الخدمة.")
+            return
+        if not in_vehicle or not is_instance_valid(vehicle):
+            VitalsVehicleSystem.reject_pending_vehicle_action(vehicle_id, "اجلس في المركبة وأوقفها عند مرفق الخدمة.")
+            return
+        var service_kind := "repair" if action == "repair" else "fuel"
+        var station_id := get_nearby_vehicle_service_station_id(service_kind)
+        if station_id.is_empty():
+            VitalsVehicleSystem.reject_pending_vehicle_action(
+                vehicle_id,
+                "اقترب بالمركبة من مضخة الوقود أو كراج التصليح الصحيح في محطة وايز.",
+            )
+            return
+        var service_error := ApiClient.service_owned_vehicle(
+            active_server_vehicle_id, action, station_id, active_vehicle_lease_token
+        )
+        if service_error != OK:
+            VitalsVehicleSystem.reject_pending_vehicle_action(vehicle_id, "تعذر إرسال الخدمة إلى الخادم: " + error_string(service_error))
+            return
+        _set_status("أُرسل طلب الخدمة إلى " + station_id + "؛ يتحقق الخادم من المركبة وموقع المضخة/الكراج.")
+        return
     if action not in ["engine_start", "engine_stop"]:
         return
     if vehicle_id.to_int() != active_server_vehicle_id or active_server_vehicle_id <= 0 or active_vehicle_lease_token.is_empty():
@@ -3890,10 +4141,13 @@ func _load_touch_settings() -> void:
         return
     touch_settings.scale = clampf(float(config.get_value("controls", "scale", 1.0)), 0.7, 1.5)
     touch_settings.alpha = clampf(float(config.get_value("controls", "alpha", 0.82)), 0.25, 1.0)
+    touch_settings.camera_speed_effect = bool(config.get_value("camera", "speed_effect", true))
     touch_settings.shadows = bool(config.get_value("graphics", "shadows", true))
     touch_settings.weather_effects = bool(config.get_value("graphics", "weather_effects", true))
     touch_settings.low_end_mode = bool(config.get_value("graphics", "low_end_mode", false))
-    if is_instance_valid(world_sun): world_sun.shadow_enabled = touch_settings.shadows
+    touch_settings.graphics_profile = str(config.get_value("graphics", "profile", "custom"))
+    if not ["performance", "balanced", "quality", "custom"].has(touch_settings.graphics_profile):
+        touch_settings.graphics_profile = "custom"
     var positions: Dictionary = {}
     for action in ["forward","back","left","right","run","jump","interact","brake","handbrake","lights"]:
         if config.has_section_key("positions", action):
@@ -3904,32 +4158,136 @@ func _load_touch_settings() -> void:
 
 func _show_touch_settings() -> void:
     var dialog := AcceptDialog.new()
-    dialog.title = "تخصيص أزرار التحكم"
-    dialog.dialog_text = "الحجم والشفافية والموقع النسبي للشاشة — تُحفظ على هذا الجهاز."
+    dialog.title = "إعدادات التحكم والرسوم"
+    dialog.dialog_text = "اختر مستوى الرسوم المناسب لهاتفك، ثم خصّص أزرار اللعب. تُحفظ الإعدادات على هذا الجهاز."
+    var dialog_viewport_size := get_viewport().get_visible_rect().size
+    var settings_width := clampf(dialog_viewport_size.x * 0.86, 220.0, 360.0)
+    var settings_height := clampf(dialog_viewport_size.y * 0.60, 170.0, 420.0)
+    var scroll := ScrollContainer.new()
+    scroll.custom_minimum_size = Vector2(settings_width, settings_height)
+    scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+    scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+    dialog.add_child(scroll)
+
     var content := VBoxContainer.new()
-    content.custom_minimum_size = Vector2(280, 260)
-    dialog.add_child(content)
+    content.custom_minimum_size = Vector2(maxf(settings_width - 18.0, 202.0), 410.0)
+    content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    content.add_theme_constant_override("separation", 7)
+    scroll.add_child(content)
+
+    var graphics_heading := Label.new()
+    graphics_heading.text = "جودة الرسوم"
+    graphics_heading.add_theme_font_size_override("font_size", 18)
+    graphics_heading.add_theme_color_override("font_color", Color("#D4AF37"))
+    content.add_child(graphics_heading)
+
+    var graphics_profile := OptionButton.new()
+    var profile_options := [["الأداء","performance"],["متوازن","balanced"],["جودة أعلى","quality"],["مخصص","custom"]]
+    for option in profile_options:
+        graphics_profile.add_item(option[0])
+        graphics_profile.set_item_metadata(graphics_profile.item_count - 1, option[1])
+    var selected_profile_index := 1
+    for i in range(graphics_profile.item_count):
+        if str(graphics_profile.get_item_metadata(i)) == str(touch_settings.get("graphics_profile", "balanced")):
+            selected_profile_index = i
+            break
+    graphics_profile.select(selected_profile_index)
+    content.add_child(graphics_profile)
+
+    var profile_description := Label.new()
+    profile_description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    profile_description.add_theme_color_override("font_color", Color("#AAB3C2"))
+    content.add_child(profile_description)
+
+    var shadows_toggle := CheckButton.new()
+    shadows_toggle.text = "الظلال الديناميكية"
+    shadows_toggle.button_pressed = bool(touch_settings.shadows)
+    content.add_child(shadows_toggle)
+    var weather_toggle := CheckButton.new()
+    weather_toggle.text = "مؤثرات الطقس"
+    weather_toggle.button_pressed = bool(touch_settings.weather_effects)
+    content.add_child(weather_toggle)
+    var low_end_toggle := CheckButton.new()
+    low_end_toggle.text = "وضع الجهاز الضعيف"
+    low_end_toggle.button_pressed = bool(touch_settings.low_end_mode)
+    content.add_child(low_end_toggle)
+
+    var camera_effect_toggle := CheckButton.new()
+    camera_effect_toggle.text = "تأثير السرعة في الكاميرا"
+    camera_effect_toggle.button_pressed = bool(touch_settings.get("camera_speed_effect", true))
+    content.add_child(camera_effect_toggle)
+
+    var profile_guard := {"applying": false}
+    var apply_profile_to_controls := func(index: int) -> void:
+        var profile_id := str(graphics_profile.get_item_metadata(index))
+        profile_guard["applying"] = true
+        match profile_id:
+            "performance":
+                shadows_toggle.button_pressed = false
+                weather_toggle.button_pressed = true
+                low_end_toggle.button_pressed = true
+                profile_description.text = "أداء أكثر سلاسة: ظلال أقل وجسيمات طقس مخفّضة للأجهزة محدودة الموارد."
+            "balanced":
+                shadows_toggle.button_pressed = true
+                weather_toggle.button_pressed = true
+                low_end_toggle.button_pressed = false
+                profile_description.text = "توازن بين وضوح المدينة والمؤثرات وسلاسة اللعب على الهاتف."
+            "quality":
+                shadows_toggle.button_pressed = true
+                weather_toggle.button_pressed = true
+                low_end_toggle.button_pressed = false
+                profile_description.text = "جودة مرئية أعلى: تفاصيل مطر وثلج وضباب أكثر كثافة مع ظلال ديناميكية."
+            _:
+                profile_description.text = "إعداد يدوي: غيّر الظلال والطقس ووضع الجهاز كما يناسب هاتفك."
+        profile_guard["applying"] = false
+    graphics_profile.item_selected.connect(apply_profile_to_controls)
+    apply_profile_to_controls.call(selected_profile_index)
+
+    for toggle in [shadows_toggle, weather_toggle, low_end_toggle]:
+        toggle.toggled.connect(func(_pressed: bool):
+            if not bool(profile_guard["applying"]):
+                graphics_profile.select(3)
+                profile_description.text = "إعداد يدوي: التغييرات الحالية ستُحفظ كما هي."
+        )
+
+    var controls_heading := Label.new()
+    controls_heading.text = "تخصيص أزرار التحكم"
+    controls_heading.add_theme_font_size_override("font_size", 18)
+    controls_heading.add_theme_color_override("font_color", Color("#D4AF37"))
+    content.add_child(controls_heading)
+
     var action_select := OptionButton.new()
     var actions := [["أمام","forward"],["خلف","back"],["يسار","left"],["يمين","right"],["جري","run"],["قفز","jump"],["تفاعل","interact"],["فرامل","brake"],["فرملة يد","handbrake"],["أضواء","lights"]]
     for entry in actions:
         action_select.add_item(entry[0])
         action_select.set_item_metadata(action_select.item_count - 1, entry[1])
     content.add_child(action_select)
+
     var size_slider := HSlider.new()
-    size_slider.min_value = 0.7; size_slider.max_value = 1.5; size_slider.step = 0.05
+    size_slider.min_value = 0.7
+    size_slider.max_value = 1.5
+    size_slider.step = 0.05
     size_slider.value = float(touch_settings.scale)
     _labeled_control(content, "حجم الأزرار", size_slider)
+
     var alpha_slider := HSlider.new()
-    alpha_slider.min_value = 0.25; alpha_slider.max_value = 1.0; alpha_slider.step = 0.05
+    alpha_slider.min_value = 0.25
+    alpha_slider.max_value = 1.0
+    alpha_slider.step = 0.05
     alpha_slider.value = float(touch_settings.alpha)
     _labeled_control(content, "شفافية الأزرار", alpha_slider)
-    var shadows_toggle := CheckButton.new(); shadows_toggle.text = "الظلال الديناميكية"; shadows_toggle.button_pressed = bool(touch_settings.shadows); content.add_child(shadows_toggle)
-    var weather_toggle := CheckButton.new(); weather_toggle.text = "مؤثرات الطقس"; weather_toggle.button_pressed = bool(touch_settings.weather_effects); content.add_child(weather_toggle)
-    var low_end_toggle := CheckButton.new(); low_end_toggle.text = "وضع الجهاز الضعيف"; low_end_toggle.button_pressed = bool(touch_settings.low_end_mode); content.add_child(low_end_toggle)
-    var x_slider := HSlider.new(); x_slider.min_value = 0; x_slider.max_value = 100; x_slider.step = 1
-    var y_slider := HSlider.new(); y_slider.min_value = 0; y_slider.max_value = 100; y_slider.step = 1
+
+    var x_slider := HSlider.new()
+    x_slider.min_value = 0
+    x_slider.max_value = 100
+    x_slider.step = 1
+    var y_slider := HSlider.new()
+    y_slider.min_value = 0
+    y_slider.max_value = 100
+    y_slider.step = 1
     _labeled_control(content, "موقع أفقي للشاشة %", x_slider)
     _labeled_control(content, "موقع عمودي للشاشة %", y_slider)
+
     var load_position := func(_index: int):
         var key := str(action_select.get_item_metadata(action_select.selected))
         var positions: Dictionary = touch_settings.get("positions", {})
@@ -3939,7 +4297,9 @@ func _show_touch_settings() -> void:
         y_slider.value = p.y * 100.0
     action_select.item_selected.connect(load_position)
     load_position.call(0)
-    var save_button := Button.new(); save_button.text = "تطبيق وحفظ"
+
+    var save_button := Button.new()
+    save_button.text = "تطبيق وحفظ"
     save_button.pressed.connect(func():
         var key := str(action_select.get_item_metadata(action_select.selected))
         var positions: Dictionary = touch_settings.get("positions", {})
@@ -3947,10 +4307,12 @@ func _show_touch_settings() -> void:
         touch_settings.positions = positions
         touch_settings.scale = size_slider.value
         touch_settings.alpha = alpha_slider.value
+        touch_settings.graphics_profile = str(graphics_profile.get_item_metadata(graphics_profile.selected))
         touch_settings.shadows = shadows_toggle.button_pressed
         touch_settings.weather_effects = weather_toggle.button_pressed
         touch_settings.low_end_mode = low_end_toggle.button_pressed
-        if is_instance_valid(world_sun): world_sun.shadow_enabled = shadows_toggle.button_pressed
+        touch_settings.camera_speed_effect = camera_effect_toggle.button_pressed
+        _apply_graphics_runtime()
         V26WorldService.set_preferences(true, false, weather_toggle.button_pressed, false, low_end_toggle.button_pressed)
         for button_key in touch_buttons:
             var control: Control = touch_buttons[button_key]
@@ -3959,22 +4321,24 @@ func _show_touch_settings() -> void:
         _apply_touch_positions()
         _save_touch_settings()
         dialog.hide()
-        _set_status("حُفظت إعدادات التحكم على الجهاز.")
+        _set_status("حُفظت إعدادات التحكم والرسوم على الجهاز.")
     )
     content.add_child(save_button)
-    var reset_button := Button.new(); reset_button.text = "إعادة الضبط للقيم الافتراضية"
+
+    var reset_button := Button.new()
+    reset_button.text = "إعادة الضبط للقيم الافتراضية"
     reset_button.pressed.connect(func():
-        touch_settings = {"scale":1.0,"alpha":0.82,"positions":{},"shadows":true,"weather_effects":true,"low_end_mode":false}
-        if is_instance_valid(world_sun): world_sun.shadow_enabled = true
+        touch_settings = {"scale":1.0,"alpha":0.82,"positions":{},"shadows":true,"weather_effects":true,"low_end_mode":false,"graphics_profile":"balanced"}
         for key in touch_buttons:
             var control: Control = touch_buttons[key]
             control.size = control.get_meta("default_size", control.size)
             control.position = control.get_meta("default_position", control.position)
             control.modulate.a = 0.82
             control.remove_meta("base_scale")
-        var config := ConfigFile.new(); config.save("user://wise_city_controls_v20.cfg")
+        _apply_graphics_runtime()
+        _save_touch_settings()
         dialog.hide()
-        _set_status("أُعيدت أزرار التحكم إلى الوضع الافتراضي.")
+        _set_status("أُعيدت إعدادات التحكم والرسوم إلى الوضع المتوازن.")
     )
     content.add_child(reset_button)
     add_child(dialog)
@@ -4002,10 +4366,37 @@ func _save_touch_settings() -> void:
     config.set_value("graphics", "shadows", touch_settings.shadows)
     config.set_value("graphics", "weather_effects", touch_settings.weather_effects)
     config.set_value("graphics", "low_end_mode", touch_settings.low_end_mode)
+    config.set_value("graphics", "profile", touch_settings.get("graphics_profile", "balanced"))
+    config.set_value("camera", "speed_effect", touch_settings.get("camera_speed_effect", true))
     for key in touch_settings.positions:
         var p: Vector2 = touch_settings.positions[key]
         config.set_value("positions", key, [p.x, p.y])
     config.save("user://wise_city_controls_v20.cfg")
+
+func _apply_graphics_runtime() -> void:
+    var profile := str(touch_settings.get("graphics_profile", "balanced"))
+    if profile == "custom":
+        profile = "performance" if bool(touch_settings.get("low_end_mode", false)) else "balanced"
+    if is_instance_valid(world_sun):
+        world_sun.shadow_enabled = bool(touch_settings.get("shadows", true))
+        var shadow_distance := 68.0
+        var shadow_fade_start := 0.78
+        var shadow_mode := DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+        match profile:
+            "performance":
+                shadow_distance = 42.0
+                shadow_fade_start = 0.68
+                shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+            "quality":
+                shadow_distance = 92.0
+                shadow_fade_start = 0.82
+                shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+        world_sun.directional_shadow_max_distance = shadow_distance
+        world_sun.directional_shadow_fade_start = shadow_fade_start
+        world_sun.directional_shadow_mode = shadow_mode
+    if is_instance_valid(weather_visuals):
+        weather_visuals.call("set_graphics_profile", profile)
+        weather_visuals.call("set_effects_enabled", bool(touch_settings.get("weather_effects", true)))
 
 func _action(action: String, pressed: bool) -> void:
     match action:
@@ -4078,6 +4469,9 @@ func _action(action: String, pressed: bool) -> void:
                 var viewport_size := get_viewport().get_visible_rect().size
                 social_action_menu.position = Vector2(maxf(8.0, viewport_size.x - 220.0), maxf(8.0, viewport_size.y - 440.0))
                 social_action_menu.popup()
+
+func _on_faction_payroll_received(amount: int, xp_amount: int) -> void:
+    _set_status("تم إيداع راتب الفصيل: %d$ وإضافة %d XP إلى حسابك." % [amount, xp_amount])
 
 func _on_world_voice_state_changed(state: String, _message: String) -> void:
     _set_voice_indicator(player, state == "talking")
@@ -4338,6 +4732,24 @@ func _load_city_venue_landmarks() -> Array[Dictionary]:
         })
     return result
 
+func _authoritative_interior_id_for_role(role: String) -> String:
+    match role:
+        "Police": return "police_hq"
+        "Mountain Military": return "army_hq"
+        "Republican Guard": return "republican_guard_hq"
+        "Winter Palace": return "republican_guard_palace"
+        "Hospital": return "ems_hospital"
+    return ""
+
+func _set_remote_visibility_for_active_interior() -> void:
+    for account_id in remote_players.keys():
+        var remote: Node3D = remote_players.get(account_id)
+        if not is_instance_valid(remote):
+            continue
+        var remote_interior := str(remote.get_meta("remote_interior_id", ""))
+        var remote_floor := int(remote.get_meta("remote_interior_floor", -1))
+        remote.visible = remote_interior == active_interior_id and (active_interior_id.is_empty() or remote_floor == active_interior_floor)
+
 func _landmark_access(role: String) -> Dictionary:
     # Public reception rooms are still checked by the authoritative server.
     # This mapping links existing city entrances to their actual faction room IDs.
@@ -4394,6 +4806,7 @@ func _interior_offset_for_role(role: String) -> Vector3:
         "Hospital": offset_y = -600.0
         "Winter Palace": offset_y = -750.0
         "Apartment": offset_y = -900.0
+        "BusinessStore": offset_y = active_business_base_y
         "Auction Hall", "Car Market": offset_y = -1050.0
         "Standard Dealership": offset_y = -1200.0
         "Luxury Dealership": offset_y = -1350.0
@@ -4450,6 +4863,8 @@ func _enter_interior(display_name: String, role: String, origin: Vector3) -> voi
     interior_origin = origin
     active_interior_name = display_name
     active_interior_role = role
+    active_interior_id = _authoritative_interior_id_for_role(role)
+    active_interior_floor = 0
     interior_active = true
     interior_root = Node3D.new()
     interior_root.name = "GeneratedInterior"
@@ -4522,6 +4937,11 @@ func _enter_interior(display_name: String, role: String, origin: Vector3) -> voi
         _build_apartment_interior(offset)
         player.global_position = offset + Vector3(0,0.25,3.5)
         _set_status("شقتك في واحة ريزيدنس — اضغط دخول/خروج للعودة إلى المبنى.")
+        return
+    if role == "BusinessStore":
+        _build_business_interior(offset)
+        player.global_position = offset + Vector3(0,0.25,0.0)
+        _set_status("المتجر المشترك — صالة الزبائن ومنطقة الموظفين محمية بصلاحيات الخادم.")
         return
     if role == "Auction Hall" or role == "Car Market":
         _build_auction_interior(offset)
@@ -4728,6 +5148,130 @@ func _enter_interior(display_name: String, role: String, origin: Vector3) -> voi
             _interior_box("WinterPillar", offset + Vector3(x,2.0,-4.0), Vector3(0.55,4.0,0.55), Color(0.80,0.84,0.87))
     player.global_position = offset + Vector3(0,0.25,5.5)
     _set_status("دخلت: " + display_name + " | اضغط دخول/خروج للعودة إلى المدينة.")
+
+func _on_business_interior_transition(payload: Dictionary) -> void:
+    var action := str(payload.get("action", ""))
+    var position_data: Dictionary = payload.get("position", {})
+    if action == "enter":
+        if interior_active or not is_instance_valid(player):
+            _set_status("أغلق المبنى الحالي قبل فتح المتجر.")
+            return
+        active_business_id = int(payload.get("business_id", 0))
+        active_business_key = str(payload.get("business_key", ""))
+        active_business_base_y = float(position_data.get("y", -900.0))
+        _enter_interior(str(payload.get("name_ar", "متجر المدينة")), "BusinessStore", player.global_position)
+        active_interior_id = str(payload.get("interior_id", ""))
+        active_interior_floor = int(payload.get("interior_floor", 0))
+        if is_instance_valid(business_dashboard):
+            business_dashboard.set_store_interior_context(active_interior_id, active_business_id, active_interior_floor)
+        if position_data.has("x") and position_data.has("y") and position_data.has("z"):
+            player.global_position = Vector3(float(position_data.x), float(position_data.y), float(position_data.z))
+        _set_remote_visibility_for_active_interior()
+        _set_status("دخلت المتجر المشترك. الزبائن في الصالة، والمالك والموظفون النشطون يمكنهم فتح منطقة العمل.")
+    elif action == "staff_area" or action == "customer_area":
+        if not interior_active or active_business_id != int(payload.get("business_id", 0)):
+            _set_status("المتجر الحالي لا يطابق المنطقة المطلوبة.")
+            return
+        active_interior_floor = int(payload.get("interior_floor", 1 if action == "staff_area" else 0))
+        if is_instance_valid(business_dashboard):
+            business_dashboard.set_store_interior_context(active_interior_id, active_business_id, active_interior_floor)
+        if position_data.has("x") and position_data.has("y") and position_data.has("z"):
+            player.global_position = Vector3(float(position_data.x), float(position_data.y), float(position_data.z))
+        _set_remote_visibility_for_active_interior()
+        if action == "staff_area":
+            _set_status("منطقة الموظفين — صلاحيات التشغيل والملكية محفوظة على الخادم.")
+        else:
+            _set_status("عدت إلى صالة الزبائن — بيانات المخزون والمبيعات لا تزال خادمية.")
+    elif action == "exit":
+        pending_authoritative_interior_exit = false
+        if position_data.has("x") and position_data.has("y") and position_data.has("z"):
+            _apply_local_interior_exit(Vector3(float(position_data.x), float(position_data.y), float(position_data.z)), true)
+        else:
+            _set_status("وصل تأكيد الخروج دون موضع خارجي صالح؛ أعد المحاولة.")
+
+
+func _add_business_asset(asset_path: String, position: Vector3, yaw: float = 0.0, scale_value: float = 1.0) -> Node3D:
+    if not ResourceLoader.exists(asset_path) or not is_instance_valid(interior_root):
+        return null
+    var packed := load(asset_path) as PackedScene
+    if packed == null:
+        return null
+    var node := packed.instantiate() as Node3D
+    if node == null:
+        return null
+    node.position = position
+    node.rotation.y = yaw
+    node.scale = Vector3.ONE * scale_value
+    interior_root.add_child(node)
+    return node
+
+
+func _build_business_interior(offset: Vector3) -> void:
+    # Two connected levels: a customer-facing retail floor and a controlled
+    # staff mezzanine. Imported CC0/attributed GLB furnishings provide real
+    # silhouettes; collision geometry remains separate and lightweight.
+    var retail_floor := Color("#252D34")
+    var wall_color := Color("#E6E2D8")
+    var trim_color := Color("#B99A58")
+    _interior_box("BusinessRetailFloor", offset + Vector3(0,-0.10,0), Vector3(20,0.20,16), retail_floor)
+    _interior_box("BusinessRearWall", offset + Vector3(0,1.9,-8), Vector3(20,3.8,0.22), wall_color)
+    _interior_box("BusinessLeftWall", offset + Vector3(-10,1.9,0), Vector3(0.22,3.8,16), wall_color)
+    _interior_box("BusinessRightWall", offset + Vector3(10,1.9,0), Vector3(0.22,3.8,16), wall_color)
+    _interior_box("BusinessCeiling", offset + Vector3(0,3.9,0), Vector3(20,0.18,16), Color("#303943"))
+    _interior_box("BusinessGoldFrontTrim", offset + Vector3(0,0.18,7.82), Vector3(20,0.18,0.22), trim_color)
+
+    # The customer counter, stocked display shelves and waiting zone use real
+    # imported furnishing assets instead of placeholder cubes.
+    _add_business_asset("res://assets/models/generated/interiors/reception_counter_glass.glb", offset + Vector3(0,0,-4.2), PI)
+    _add_business_asset("res://assets/models/generated/interiors/office_bookcase.glb", offset + Vector3(-7.2,0,-2.0), PI * 0.5, 0.92)
+    _add_business_asset("res://assets/models/generated/interiors/office_bookcase.glb", offset + Vector3(7.2,0,-2.0), -PI * 0.5, 0.92)
+    _add_business_asset("res://assets/models/generated/interiors/public_waiting_chair.glb", offset + Vector3(-5.4,0,4.8), 0.0, 0.92)
+    _add_business_asset("res://assets/models/generated/interiors/public_waiting_chair.glb", offset + Vector3(5.4,0,4.8), 0.0, 0.92)
+    _add_business_asset("res://assets/models/generated/interiors/retractable_queue_barrier.glb", offset + Vector3(-2.2,0,0.6), 0.0, 0.9)
+    _add_business_asset("res://assets/models/generated/interiors/retractable_queue_barrier.glb", offset + Vector3(2.2,0,0.6), 0.0, 0.9)
+    _add_business_asset("res://assets/models/generated/interiors/recessed_led_ceiling_panel.glb", offset + Vector3(-5.5,3.68,-3.5), 0.0, 1.1)
+    _add_business_asset("res://assets/models/generated/interiors/recessed_led_ceiling_panel.glb", offset + Vector3(5.5,3.68,-3.5), 0.0, 1.1)
+    _add_business_asset("res://assets/models/generated/interiors/interior_wall_clock.glb", offset + Vector3(0,2.9,-7.82), 0.0, 0.75)
+    _add_business_asset("res://assets/models/generated/interiors/wall_split_air_conditioner.glb", offset + Vector3(7.5,3.0,-7.7), 0.0, 0.85)
+
+    match active_business_key:
+        "corner_cafe":
+            _add_business_asset("res://assets/models/user_pack/costa_vista_cc0/models/props/cafe_table.glb", offset + Vector3(-4.5,0,3.0), 0.0, 0.9)
+            _add_business_asset("res://assets/models/user_pack/costa_vista_cc0/models/props/cafe_table.glb", offset + Vector3(4.5,0,3.0), 0.0, 0.9)
+            for x in [-6.0,-3.0,3.0,6.0]:
+                _add_business_asset("res://assets/models/user_pack/costa_vista_cc0/models/props/cafe_chair.glb", offset + Vector3(x,0,4.7), PI, 0.82)
+        "auto_detail":
+            _interior_box("DetailServiceLaneA", offset + Vector3(-5.7,0.02,-0.7), Vector3(4.5,0.05,7.0), Color("#354B52"))
+            _interior_box("DetailServiceLaneB", offset + Vector3(5.7,0.02,-0.7), Vector3(4.5,0.05,7.0), Color("#354B52"))
+            _add_business_asset("res://assets/models/generated/interiors/fire_extinguisher_cabinet.glb", offset + Vector3(8.8,0,-6.8), 0.0, 0.85)
+        "market_store":
+            for z in [-1.0,1.5,4.0]:
+                _add_business_asset("res://assets/models/generated/interiors/office_bookcase.glb", offset + Vector3(-6.5,0,z), PI * 0.5, 0.78)
+                _add_business_asset("res://assets/models/generated/interiors/office_bookcase.glb", offset + Vector3(6.5,0,z), -PI * 0.5, 0.78)
+
+    # Staff mezzanine. This is a physically separate floor and receives its
+    # own authoritative floor index from V291.
+    # A compact side stair visually connects the retail level to the staff mezzanine.
+    for step_index in range(8):
+        var step_y := 0.25 + float(step_index) * 0.48
+        var step_z := 6.1 - float(step_index) * 1.15
+        _interior_box("BusinessMezzanineStep_%02d" % step_index,
+            offset + Vector3(-7.5,step_y,step_z), Vector3(2.0,0.28,1.15), Color("#74634A"))
+    _interior_box("BusinessStairRailLeft", offset + Vector3(-8.7,2.05,1.5), Vector3(0.12,3.7,0.28), trim_color)
+    _interior_box("BusinessStairRailRight", offset + Vector3(-6.3,2.05,1.5), Vector3(0.12,3.7,0.28), trim_color)
+    var staff_offset := offset + Vector3(0,4.0,0)
+    _interior_box("BusinessStaffFloor", staff_offset + Vector3(0,-0.10,0), Vector3(20,0.20,16), Color("#303944"))
+    _interior_box("BusinessStaffRearWall", staff_offset + Vector3(0,1.9,-8), Vector3(20,3.8,0.22), wall_color)
+    _interior_box("BusinessStaffLeftWall", staff_offset + Vector3(-10,1.9,0), Vector3(0.22,3.8,16), wall_color)
+    _interior_box("BusinessStaffRightWall", staff_offset + Vector3(10,1.9,0), Vector3(0.22,3.8,16), wall_color)
+    _interior_box("BusinessStaffCeiling", staff_offset + Vector3(0,3.9,0), Vector3(20,0.18,16), Color("#303943"))
+    _add_business_asset("res://assets/models/generated/interiors/executive_office_desk.glb", staff_offset + Vector3(6.5,0,-1.0), PI, 0.95)
+    _add_business_asset("res://assets/models/generated/interiors/ergonomic_office_chair.glb", staff_offset + Vector3(6.5,0,1.4), 0.0, 0.9)
+    _add_business_asset("res://assets/models/generated/interiors/four_drawer_filing_cabinet.glb", staff_offset + Vector3(-6.8,0,-4.2), 0.0, 0.88)
+    _add_business_asset("res://assets/models/generated/interiors/office_bookcase.glb", staff_offset + Vector3(-6.8,0,-1.0), 0.0, 0.9)
+    _add_business_asset("res://assets/models/generated/interiors/staff_notice_board.glb", staff_offset + Vector3(0,1.4,-7.78), 0.0, 0.95)
+    _add_business_asset("res://assets/models/generated/interiors/desktop_monitor.glb", staff_offset + Vector3(6.5,1.1,-1.2), 0.0, 0.75)
+
 
 func _interior_box(label: String, pos: Vector3, size: Vector3, color: Color) -> StaticBody3D:
     var body := StaticBody3D.new()
@@ -5438,10 +5982,11 @@ func _interact_hospital() -> void:
                 _set_status("مستودع هيئة الإسعاف غير جاهز حالياً.")
         "reception": ems_hospital.call("_toggle")
         "triage", "exam", "ward": ems_hospital.call("_examine")
-        "surgery": ems_hospital.call("_treat_hospital")
-        "pharmacy": _set_status("الصيدلية: صرف المستلزمات الطبية عبر سجل الحالة.")
+        "surgery": _request_faction_room_access("ems", "surgery", "emergency", hospital_floor)
+        "pharmacy": _request_faction_room_access("ems", "pharmacy", "pharmacy", hospital_floor)
         "elevator": _use_hospital_elevator()
-        "admin": _set_status("إدارة المستشفى: سجلات المناوبات والموظفين متاحة من لوحة هيئة الإسعاف.")
+        "admin": _request_faction_room_access("ems", "admin", "medical_director", hospital_floor)
+
 
 func _issue_hospital_medical_supply() -> void:
     # Online inventory is server-authoritative. Do not grant local-only items to an online character.
@@ -5473,16 +6018,28 @@ func _issue_hospital_medical_supply() -> void:
 
 
 func _use_hospital_elevator() -> void:
-    hospital_floor = (hospital_floor + 1) % 3
-    var floor_y := -4.7 if hospital_floor == 0 else (0.3 if hospital_floor == 1 else 4.9)
-    # Keep the generated-interior coordinate contract explicit: the hospital
-    # room is authored below the interior root's remote staging level.
-    # The runtime offset remains hospital_interior_offset for compatibility
-    # with the existing generated collision and interaction nodes.
-    # interior_root.global_position + Vector3(0,-150.0+floor_y,8.0)
-    player.global_position = hospital_interior_offset + Vector3(0,floor_y,8.0)
-    var floor_label := "المرآب ومخزن المستلزمات" if hospital_floor == 0 else ("الطوارئ والاستقبال والعيادات" if hospital_floor == 1 else "أجنحة المرضى والإدارة والاجتماعات")
-    _set_status("المصعد: وصلت إلى " + floor_label + ".")
+    var window := Window.new()
+    window.title = "مصعد المستشفى | اختر الطابق"
+    window.size = Vector2i(440, 300)
+    add_child(window)
+    var column := VBoxContainer.new()
+    column.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    column.layout_direction = Control.LAYOUT_DIRECTION_RTL
+    window.add_child(column)
+    var floor_titles := ["0 — المرآب والمستلزمات", "1 — الاستقبال والعيادات والطوارئ", "2 — السجلات والأجنحة والإدارة"]
+    var room_ids := ["medical_supply_store", "reception", "patient_ward"]
+    for floor in range(3):
+        var captured_floor := floor
+        var button := Button.new()
+        button.text = floor_titles[captured_floor]
+        button.custom_minimum_size.y = 48
+        button.pressed.connect(func():
+            _request_faction_room_access("ems", "hospital_elevator", room_ids[captured_floor], captured_floor)
+            window.queue_free()
+        )
+        column.add_child(button)
+    window.popup_centered()
+
 
 func _interior_subtitle(role: String) -> String:
     match role:
@@ -5536,20 +6093,8 @@ func _interact_police_hq() -> void:
         "fines", "citizen_services":
             if ApiClient.access_token.is_empty(): _set_status("خدمة المخالفات تتطلب اتصالاً بحسابك.")
             else: ApiClient.fetch_my_fines()
-        "missions":
-            if ApiClient.access_token.is_empty(): _set_status("لوحة المهام المحفوظة تتطلب حساباً واتصالاً بالخادم.")
-            else: ApiClient.fetch_v27_faction_tasks()
-        "dispatch":
-            if ApiClient.access_token.is_empty(): _set_status("البلاغات تتطلب اتصالاً بحسابك.")
-            else: ApiClient.fetch_dispatch_calls("police")
-        "garage":
-            if ApiClient.access_token.is_empty(): _set_status("مرآب الفصيل يتطلب تسجيل الدخول وعضوية شرطة.")
-            else: ApiClient.fetch_v27_faction_fleet()
-        "return_vehicle":
-            if ApiClient.access_token.is_empty(): _set_status("إرجاع مركبة الفصيل يتطلب اتصالاً بالخادم.")
-            else:
-                var return_error: Error = ApiClient.return_v27_faction_vehicle()
-                if return_error != OK: _set_status("لا توجد عهدة مركبة صالحة للإرجاع: " + str(return_error))
+        "missions", "dispatch": _request_hq_room_access(action, "patrol_dispatch", police_hq_floor)
+        "garage", "return_vehicle": _request_hq_room_access(action, "fleet_garage", police_hq_floor)
         "duty": _show_police_duty_actions()
         "investigations": _request_hq_room_access(action, str(point.room_id), police_hq_floor)
         "swat": _request_hq_room_access(action, str(point.room_id), police_hq_floor)
@@ -5600,16 +6145,15 @@ func _show_police_hq_elevator() -> void:
     heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     column.add_child(heading)
     var floor_names := ["0 — المرآب والتجهيز", "1 — الاستقبال والخدمات", "2 — العمليات والوحدات", "3 — القيادة العليا"]
+    var floor_room_ids := ["public_lobby", "traffic_office", "operations_command", "chief_office"]
     for floor_index in range(4):
+        var captured_floor := floor_index
         var button := Button.new()
-        button.text = floor_names[floor_index]
+        button.text = floor_names[captured_floor]
         button.custom_minimum_size.y = 48
         button.pressed.connect(func():
             window.queue_free()
-            if floor_index == 3:
-                _request_hq_room_access("floor", "chief_office", 3)
-            else:
-                _move_to_police_hq_floor(floor_index)
+            _request_hq_room_access("floor", floor_room_ids[captured_floor], captured_floor)
         )
         column.add_child(button)
     window.popup_centered()
@@ -5620,43 +6164,165 @@ func _move_to_police_hq_floor(floor_index: int) -> void:
     _set_status("وصل المصعد إلى الطابق %d. استخدم الدوائر الزرقاء للخدمات." % police_hq_floor)
 
 func _request_hq_room_access(action: String, room_id: String, floor_index: int) -> void:
+    _request_faction_room_access("police", action, room_id, floor_index)
+
+func _request_faction_room_access(faction_id: String, action: String, room_id: String, floor_index: int = -1) -> void:
     if ApiClient.access_token.is_empty():
-        _set_status("يجب تسجيل الدخول للتحقق من صلاحية هذه المنطقة على الخادم.")
+        _set_status("يجب تسجيل الدخول للتحقق من صلاحية الغرفة من خادم الفصيل.")
         return
-    if not pending_hq_action.is_empty() or pending_landmark_access:
-        _set_status("جارٍ إكمال تحقق صلاحية سابق؛ انتظر قليلاً.")
+    if not pending_hq_action.is_empty() or pending_landmark_access or not pending_authoritative_floor_move.is_empty():
+        _set_status("هناك تحقق صلاحية سابق قيد التنفيذ؛ انتظر نتيجته.")
         return
     pending_hq_action = action
+    pending_hq_faction_id = faction_id
     pending_hq_floor = floor_index
-    var err: Error = ApiClient.check_v27_faction_room_access("police", room_id)
+    pending_hq_room_id = room_id
+    var err: Error = ApiClient.check_v27_faction_room_access(faction_id, room_id)
     if err != OK:
         pending_hq_action = ""
+        pending_hq_faction_id = ""
         pending_hq_floor = -1
-        _set_status("تعذر إرسال طلب الصلاحية: " + str(err))
+        pending_hq_room_id = ""
+        _set_status("تعذر إرسال طلب صلاحية الغرفة: " + str(err))
     else:
-        _set_status("جارٍ التحقق من الرتبة والوحدة والدوام على الخادم...")
+        _set_status("جارٍ التحقق خادمياً من الفصيل والرتبة والوحدة والدوام...")
 
 func _handle_hq_room_access(payload: Dictionary) -> void:
     var action := pending_hq_action
+    var faction_id := pending_hq_faction_id
     var floor_index := pending_hq_floor
+    var room_id := pending_hq_room_id
     pending_hq_action = ""
+    pending_hq_faction_id = ""
     pending_hq_floor = -1
+    pending_hq_room_id = ""
     if not bool(payload.get("allowed", false)):
-        _set_status("رفض الخادم الوصول: " + str(payload.get("reason", "denied")))
+        var reasons := {
+            "wrong_faction":"عضويتك ليست في هذا الفصيل.",
+            "outside_facility":"يجب الاقتراب من مقر الفصيل وطلب الخدمة من داخله.",
+            "off_duty":"يجب بدء المناوبة قبل دخول هذه الغرفة.",
+            "rank_too_low":"رتبتك الحالية لا تسمح بدخول هذه الغرفة.",
+            "wrong_unit":"هذه الغرفة مخصصة لوحدة تخصصية محددة."
+        }
+        var reason := str(payload.get("reason", "denied"))
+        _set_status("رفض الخادم الدخول: " + str(reasons.get(reason, "لا تملك صلاحية الغرفة.")))
         return
+    if action in ["floor", "army_elevator", "guard_elevator", "hospital_elevator"] and not active_interior_id.is_empty():
+        var floor_error: Error = ApiClient.move_v290_interior_floor(faction_id, room_id, floor_index)
+        if floor_error != OK:
+            _set_status("تعذر إرسال انتقال المصعد الخادمي: " + str(floor_error))
+        else:
+            pending_authoritative_floor_move = {
+                "action":action,
+                "faction_id":faction_id,
+                "room_id":room_id,
+                "floor_index":floor_index
+            }
+            _set_status("تم اعتماد صلاحية الطابق. جارٍ مزامنة المصعد مع اللاعبين داخل المبنى...")
+        return
+    match faction_id:
+        "police": _handle_authorized_police_room(action, floor_index)
+        "army": _handle_authorized_army_room(action, floor_index)
+        "republican_guard": _handle_authorized_guard_room(action, floor_index)
+        "ems": _handle_authorized_ems_room(action, floor_index)
+        _: _set_status("لا توجد خدمة مرتبطة بهذا الفصيل.")
+
+func _handle_authorized_police_room(action: String, floor_index: int) -> void:
     match action:
         "floor": _move_to_police_hq_floor(floor_index)
         "investigations":
-            _set_status("تم التحقق من صلاحية التحقيقات. جارٍ تحميل سجلات القضايا المتاحة...")
+            _set_status("تم اعتماد صلاحية التحقيقات. جارٍ تحميل القضايا.")
             ApiClient.fetch_court_cases()
-        "swat": _set_status("تم التحقق من تصريح SWAT. واجهة العمليات الخاصة لم تُدمج بعد.")
+        "warrants":
+            var warrants_error: Error = ApiClient.fetch_v23_police_warrants()
+            if warrants_error != OK: _set_status("تعذر تحميل قائمة المطلوبين: " + str(warrants_error))
+        "swat": _set_status("تم اعتماد صلاحية SWAT. افتح مهمة العمليات الخاصة من لوحة الفصيل.")
+        "missions":
+            var task_error: Error = ApiClient.fetch_v27_faction_tasks()
+            if task_error != OK: _set_status("تعذر تحميل مهام الشرطة: " + str(task_error))
+        "dispatch":
+            var dispatch_error: Error = ApiClient.fetch_dispatch_calls("police")
+            if dispatch_error != OK: _set_status("تعذر تحميل البلاغات: " + str(dispatch_error))
+        "garage":
+            var garage_error: Error = ApiClient.fetch_v27_faction_fleet()
+            if garage_error != OK: _set_status("تعذر تحميل الأسطول: " + str(garage_error))
+        "return_vehicle":
+            var return_error: Error = ApiClient.return_v27_faction_vehicle()
+            if return_error != OK: _set_status("تعذر إرجاع المركبة: " + str(return_error))
+        "armory", "weapon_shop":
+            police_equipment_view = "shop" if action == "weapon_shop" else "armory"
+            var equipment_error: Error = ApiClient.fetch_v23_police_equipment_catalog()
+            if equipment_error != OK: _set_status("تعذر تحميل مخزون الشرطة: " + str(equipment_error))
+        "training":
+            var exam_error: Error = ApiClient.fetch_v23_training_exam("police_basic")
+            if exam_error != OK: _set_status("تعذر بدء اختبار الشرطة: " + str(exam_error))
+        "range": _show_police_range_training()
+        "custody":
+            police_custody_roster_view = false
+            var custody_error: Error = ApiClient.fetch_v23_police_custody_self()
+            if custody_error != OK: _set_status("تعذر تحميل حالة التوقيف: " + str(custody_error))
         "leadership":
-            _set_status("تم التحقق من صلاحية القيادة. جارٍ تحميل سجل الأعضاء...")
             pending_faction_command_panel = true
             var roster_error: Error = ApiClient.fetch_v27_faction_roster()
             if roster_error != OK:
                 pending_faction_command_panel = false
                 _set_status("تعذر تحميل سجل الأعضاء: " + str(roster_error))
+        _: _set_status("تم اعتماد صلاحية الغرفة.")
+
+func _handle_authorized_army_room(action: String, floor_index: int) -> void:
+    match action:
+        "army_elevator": _move_to_army_hq_floor(floor_index)
+        "training": _show_army_training_window()
+        "vehicle": _show_army_vehicle_window()
+        "missions": _show_army_missions_window()
+        "armory": _show_army_armory_window()
+        "records": _show_army_records_window()
+        "leadership": _show_army_leadership_window()
+        _: _set_status("تم اعتماد صلاحية غرفة الجيش.")
+
+func _move_to_army_hq_floor(floor_index: int) -> void:
+    army_hq_floor = clampi(floor_index, 0, 2)
+    player.global_position = army_hq_offset + Vector3(15, float(army_hq_floor) * 4.0 + 0.3, 0)
+    _set_status("وصلت إلى طابق القاعدة العسكرية %d بعد التحقق من صلاحية الوصول." % army_hq_floor)
+
+func _handle_authorized_guard_room(action: String, floor_index: int) -> void:
+    match action:
+        "guard_elevator": _move_to_guard_hq_floor(floor_index)
+        "access": _show_guard_access_window()
+        "duty_training": _show_guard_duty_training_window()
+        "vehicles": _show_guard_vehicle_window()
+        "missions": _show_guard_missions_window()
+        "permits": _show_guard_permits_window()
+        "protect_person": _show_guard_protection_window()
+        "records": _show_guard_records_window()
+        "command": _show_guard_command_window()
+        "civilian_prison": _show_guard_custody_window("civilian")
+        "government_prison": _show_guard_custody_window("government")
+        "palace_permit": _show_guard_palace_permit_window()
+        "ceremony": _show_guard_ceremony_window()
+        _: _set_status("تم اعتماد صلاحية غرفة الحرس.")
+
+func _move_to_guard_hq_floor(floor_index: int) -> void:
+    guard_floor = clampi(floor_index, 0, 2)
+    player.global_position = guard_offset + Vector3(15, float(guard_floor) * 4.2 + 0.3, 0)
+    _set_status("وصلت إلى طابق مرافق الحرس %d بعد التحقق من صلاحية الوصول." % guard_floor)
+
+func _handle_authorized_ems_room(action: String, floor_index: int) -> void:
+    match action:
+        "hospital_elevator": _move_to_hospital_floor(floor_index)
+        "medical_store": _issue_hospital_medical_supply()
+        "ambulance_bay": ApiClient.fetch_v27_faction_fleet()
+        "surgery": ems_hospital.call("_treat_hospital")
+        "pharmacy": _set_status("تم اعتماد دخول صيدلية الموظفين الطبية. صرف الدواء يجب أن يمر عبر سجل المستلزمات.")
+        "admin": ems_hospital.call("_open_server_roster")
+        _: _set_status("تم اعتماد صلاحية الغرفة الطبية.")
+
+func _move_to_hospital_floor(floor_index: int) -> void:
+    hospital_floor = clampi(floor_index, 0, 2)
+    var floor_y := -4.7 if hospital_floor == 0 else (0.3 if hospital_floor == 1 else 4.9)
+    player.global_position = hospital_interior_offset + Vector3(0, floor_y, 8.0)
+    var floor_label := "المرآب ومخزن المستلزمات" if hospital_floor == 0 else ("الطوارئ والاستقبال والعيادات" if hospital_floor == 1 else "أجنحة المرضى والإدارة والاجتماعات")
+    _set_status("تم التحقق من الوصول إلى: " + floor_label)
 
 
 func _show_faction_command_panel(roster: Dictionary) -> void:
@@ -5899,99 +6565,248 @@ func _show_faction_leave_requests(payload: Dictionary) -> void:
 func _show_police_task_board(payload: Dictionary) -> void:
     var window := Window.new()
     var faction_names := {"police":"الشرطة","army":"الجيش","republican_guard":"الحرس الجمهوري","ems":"الإسعاف"}
-    window.title = "مهام " + str(faction_names.get(str(payload.get("faction_id", "")), "الفصيل")) + " المحفوظة على الخادم"
-    window.size = Vector2i(480, 520)
+    var faction_id := str(payload.get("faction_id", ""))
+    var faction_colors := {"police":Color("#4C9BE8"), "army":Color("#68B879"), "republican_guard":Color("#D4AF37"), "ems":Color("#E36B70")}
+    var faction_accent: Color = faction_colors.get(faction_id, Color("#D4AF37"))
+    window.title = "مهام " + str(faction_names.get(faction_id, "الفصيل"))
+    window.size = Vector2i(480, 560)
     window.unresizable = false
     add_child(window)
     var column := VBoxContainer.new()
     column.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-    column.add_theme_constant_override("separation", 8)
+    column.add_theme_constant_override("separation", 10)
     window.add_child(column)
-    var header := Label.new()
-    var sequence_value: Variant = payload.get("task_sequence", {})
-    var sequence: Dictionary = sequence_value if sequence_value is Dictionary else {}
-    if bool(sequence.get("ordered", false)):
-        var next_task := str(sequence.get("next_task", "اكتمل مسار هذه الرتبة"))
-        header.text = "مسار الرتبة: %d/%d مهمة مكتملة\nالمهمة التالية: %s\nلا تُفتح المهمة التالية قبل اعتماد القيادة. النقاط تُحتسب حسب نوع المهمة بعد المراجعة." % [int(sequence.get("completed", 0)), int(sequence.get("total", 0)), next_task]
-    else:
-        header.text = "احجز مهمة مفتوحة، ثم أرسل تقرير RP لإتمام المهمة المسندة. التحقق والنقاط على الخادم."
-    header.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    column.add_child(header)
+
+    var heading := Label.new()
+    heading.text = "مهام الخدمة"
+    heading.add_theme_font_size_override("font_size", 22)
+    heading.add_theme_color_override("font_color", faction_accent)
+    column.add_child(heading)
+
+    var tasks: Array = payload.get("tasks", [])
+    var open_count := 0
+    var active_count := 0
+    var review_count := 0
+    for task in tasks:
+        if not task is Dictionary:
+            continue
+        var status := str(task.get("status", "open"))
+        if status == "open":
+            open_count += 1
+        elif status == "claimed":
+            active_count += 1
+        elif status == "pending_review":
+            review_count += 1
+
+    var summary := Label.new()
+    summary.text = "متاحة %d   •   قيد التنفيذ %d   •   قيد المراجعة %d" % [open_count, active_count, review_count]
+    summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    column.add_child(summary)
+
+    var identity := Label.new()
+    var public_rank := int(GameCore.profile.faction_rank)
+    var duty_active := bool(GameCore.profile.faction_on_duty)
+    identity.text = "%s  •  الرتبة %d/13  •  %s" % [str(faction_names.get(faction_id, "الفصيل")), clampi(public_rank, 0, 13), "في الدوام" if duty_active else "خارج الدوام"]
+    identity.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    identity.add_theme_color_override("font_color", faction_accent)
+    column.add_child(identity)
+
+    var overview_actions := GridContainer.new()
+    overview_actions.columns = 2
+    overview_actions.add_theme_constant_override("h_separation", 8)
+    overview_actions.add_theme_constant_override("v_separation", 6)
+    column.add_child(overview_actions)
+
+    var duty_button := Button.new()
+    duty_button.text = "إنهاء الدوام" if duty_active else "بدء الدوام"
+    duty_button.custom_minimum_size.y = 42
+    duty_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    duty_button.pressed.connect(func():
+        var duty_error: Error = ApiClient.end_v27_faction_duty() if duty_active else ApiClient.start_v27_faction_duty()
+        if duty_error != OK:
+            _set_status("تعذر تغيير حالة الدوام: " + str(duty_error))
+        else:
+            _set_status("أُرسل طلب تحديث الدوام إلى الخادم؛ ستتحدث الحالة بعد تأكيده.")
+    )
+    overview_actions.add_child(duty_button)
+
+    var progression_button := Button.new()
+    progression_button.text = "تقدم الرتبة"
+    progression_button.custom_minimum_size.y = 42
+    progression_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    progression_button.pressed.connect(func():
+        var progression_error: Error = ApiClient.fetch_v41_faction_progression()
+        if progression_error != OK:
+            _set_status("تعذر تحميل تقدم الرتبة: " + str(progression_error))
+    )
+    overview_actions.add_child(progression_button)
+
+    var salary_button := Button.new()
+    salary_button.text = "التحقق من الراتب المستحق"
+    salary_button.custom_minimum_size.y = 42
+    salary_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    salary_button.pressed.connect(func():
+        if not bool(GameCore.profile.faction_on_duty):
+            _set_status("ابدأ دوام الفصيل أولاً؛ الراتب الدوري لا يُصرف خارج الدوام.")
+            return
+        var salary_error: Error = ApiClient.poll_faction_payroll()
+        if salary_error != OK:
+            _set_status("تعذر التحقق من الراتب: " + str(salary_error))
+        else:
+            _set_status("جارٍ التحقق من استحقاق راتب الثلاثين دقيقة من الخادم.")
+    )
+    overview_actions.add_child(salary_button)
+    var ledger_button := Button.new()
+    ledger_button.text = "سجل نقاط الخدمة"
+    ledger_button.custom_minimum_size.y = 42
+    ledger_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    ledger_button.pressed.connect(func():
+        var ledger_error: Error = ApiClient.fetch_v41_faction_service_points_ledger(20)
+        if ledger_error != OK:
+            _set_status("تعذر تحميل سجل النقاط: " + str(ledger_error))
+    )
+    overview_actions.add_child(ledger_button)
+
+    var roster_button := Button.new()
+    roster_button.text = "أعضاء الفصيل"
+    roster_button.custom_minimum_size.y = 42
+    roster_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    roster_button.pressed.connect(func():
+        if is_instance_valid(faction_roster_panel):
+            faction_roster_panel.call("open_panel")
+        else:
+            _set_status("لوحة أعضاء الفصيل غير متاحة حالياً.")
+    )
+    overview_actions.add_child(roster_button)
+
+    var fleet_button := Button.new()
+    fleet_button.text = "مركبات الفصيل"
+    fleet_button.custom_minimum_size.y = 42
+    fleet_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    fleet_button.pressed.connect(func():
+        if ApiClient.access_token.is_empty():
+            _set_status("أسطول الفصيل يتطلب تسجيل الدخول.")
+            return
+        var fleet_error: Error = ApiClient.fetch_v27_faction_fleet()
+        if fleet_error != OK:
+            _set_status("تعذر تحميل مركبات الفصيل: " + str(fleet_error))
+    )
+    overview_actions.add_child(fleet_button)
+
+    var refresh := Button.new()
+    refresh.text = "تحديث المهام والدوام"
+    refresh.custom_minimum_size.y = 42
+    refresh.pressed.connect(func():
+        var refresh_error: Error = ApiClient.fetch_v27_faction_tasks()
+        if refresh_error != OK:
+            _set_status("تعذر تحديث المهام: " + str(refresh_error))
+        var duty_refresh_error: Error = ApiClient.fetch_v27_faction_duty_status()
+        if duty_refresh_error != OK:
+            _set_status("تعذر تحديث حالة الدوام: " + str(duty_refresh_error))
+    )
+    column.add_child(refresh)
+
     var scroll := ScrollContainer.new()
     scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
     column.add_child(scroll)
     var list := VBoxContainer.new()
     list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    list.add_theme_constant_override("separation", 8)
     scroll.add_child(list)
-    var tasks: Array = payload.get("tasks", [])
+
     if tasks.is_empty():
         var empty := Label.new()
-        empty.text = "لا توجد مهام متاحة حالياً."
+        empty.text = "لا توجد مهام متاحة حالياً. عد لاحقاً أو تحقق من حالة دوامك."
+        empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
         list.add_child(empty)
+
     for task in tasks:
-        if not task is Dictionary: continue
+        if not task is Dictionary:
+            continue
         var task_id := int(task.get("id", 0))
         var task_title := str(task.get("title", "مهمة فصيل"))
-        var task_button := Button.new()
         var task_status := str(task.get("status", "open"))
-        var step_number := int(task.get("sequence_number", 0))
-        var is_next_step := bool(task.get("sequence_required", false))
-        var step_prefix := ("الخطوة %d • " % step_number) if step_number > 0 else ""
-        var locked_suffix := " — انتظر دورها" if bool(sequence.get("ordered", false)) and not is_next_step else ""
         var reward_points := int(task.get("points_reward", 0))
-        var reward_suffix := " • %d نقطة" % reward_points if reward_points > 0 else ""
         var evidence_required := bool(task.get("evidence_required", false))
         var evidence_verified := bool(task.get("evidence_verified", false))
-        var pending_suffix := " — تقريرك قيد مراجعة القيادة" if bool(task.get("assigned_to_me", false)) else " — بانتظار اعتماد القيادة"
-        var claimed_suffix := " — نفّذ الإجراء أولاً" if evidence_required and not evidence_verified else " — إرسال التقرير"
-        var status_suffix := " — حجز المهمة" if task_status == "open" else claimed_suffix if task_status == "claimed" else pending_suffix if task_status == "pending_review" else " — مكتملة"
-        task_button.text = step_prefix + task_title + reward_suffix + status_suffix + locked_suffix
-        task_button.disabled = not bool(task.get("available", false)) or not task_status in ["open", "claimed"] or (task_status == "claimed" and evidence_required and not evidence_verified)
-        task_button.custom_minimum_size.y = 52
+        var available := bool(task.get("available", false))
+
+        var card := PanelContainer.new()
+        card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        var card_column := VBoxContainer.new()
+        card_column.add_theme_constant_override("separation", 5)
+        card.add_child(card_column)
+
+        var title_label := Label.new()
+        title_label.text = task_title
+        title_label.add_theme_font_size_override("font_size", 17)
+        title_label.add_theme_color_override("font_color", faction_accent)
+        title_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+        card_column.add_child(title_label)
+
+        var description := Label.new()
+        description.text = str(task.get("description", "نفّذ المهمة ضمن دورك داخل الفصيل."))
+        description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+        card_column.add_child(description)
+
+        var status_label := Label.new()
+        var status_text := "متاحة للتنفيذ" if task_status == "open" else "قيد التنفيذ" if task_status == "claimed" else "قيد مراجعة القيادة" if task_status == "pending_review" else "مكتملة"
+        status_label.text = status_text + ("   •   مكافأة %d نقطة" % reward_points if reward_points > 0 else "")
+        card_column.add_child(status_label)
+
+        var action := Button.new()
+        action.custom_minimum_size.y = 44
+        action.text = "حجز المهمة" if task_status == "open" else "إرسال تقرير الإنجاز" if task_status == "claimed" else "بانتظار المراجعة" if task_status == "pending_review" else "مكتملة"
+        action.disabled = not available or task_status not in ["open", "claimed"]
         var captured_task_id := task_id
         var captured_status := task_status
-        task_button.pressed.connect(func():
+        action.pressed.connect(func():
+            window.queue_free()
             if captured_status == "claimed":
                 _show_task_report_form(captured_task_id)
             else:
-                window.queue_free()
-                var err: Error = ApiClient.claim_v27_faction_task(captured_task_id)
-                if err != OK: _set_status("تعذر حجز المهمة: " + str(err))
+                var claim_error: Error = ApiClient.claim_v27_faction_task(captured_task_id)
+                if claim_error != OK:
+                    _set_status("تعذر حجز المهمة: " + str(claim_error))
         )
-        list.add_child(task_button)
+        card_column.add_child(action)
+
         if evidence_required:
-            var evidence_hint := Label.new()
-            var evidence_label := str(task.get("evidence_label", "نفّذ الإجراء المطلوب داخل نظام الفصيل"))
-            evidence_hint.text = ("✓ تم تسجيل الدليل الخادمي: " if bool(task.get("evidence_verified", false)) else "الدليل المطلوب قبل إرسال التقرير: ") + evidence_label
-            evidence_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-            evidence_hint.add_theme_color_override("font_color", Color(0.45, 0.85, 0.65) if bool(task.get("evidence_verified", false)) else Color(0.95, 0.78, 0.42))
-            list.add_child(evidence_hint)
+            var evidence_label := Label.new()
+            evidence_label.text = ("✓ تم إنجاز المطلوب: " if evidence_verified else "المطلوب قبل التقرير: ") + str(task.get("evidence_label", "تنفيذ الإجراء داخل اللعبة"))
+            evidence_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+            evidence_label.add_theme_color_override("font_color", Color("#79C99A") if evidence_verified else Color("#E6BE63"))
+            card_column.add_child(evidence_label)
             if task_status == "claimed" and not evidence_verified:
                 var action_key := str(task.get("evidence_action", ""))
                 if not action_key.is_empty():
-                    var action_button := Button.new()
-                    action_button.text = "تنفيذ الإجراء المطلوب للمهمة"
-                    action_button.custom_minimum_size.y = 42
-                    var captured_faction := str(payload.get("faction_id", ""))
+                    var evidence_button := Button.new()
+                    evidence_button.text = "تنفيذ المطلوب"
+                    evidence_button.custom_minimum_size.y = 40
+                    var captured_faction := faction_id
                     var captured_title := task_title
-                    var captured_action := action_key
+                    var captured_action_key := action_key
                     var captured_target_required := bool(task.get("evidence_target_required", false))
-                    action_button.pressed.connect(func():
+                    evidence_button.pressed.connect(func():
                         window.queue_free()
-                        _show_task_evidence_action_form(captured_faction, captured_action, captured_title, captured_target_required)
+                        _show_task_evidence_action_form(captured_faction, captured_action_key, captured_title, captured_target_required)
                     )
-                    list.add_child(action_button)
+                    card_column.add_child(evidence_button)
+
         if task_status == "pending_review" and bool(task.get("review_available", false)):
             var review_button := Button.new()
-            review_button.text = "مراجعة تقرير المهمة • " + task_title
-            review_button.custom_minimum_size.y = 44
+            review_button.text = "مراجعة تقرير العضو"
+            review_button.custom_minimum_size.y = 40
             var review_task_id := task_id
             var captured_review_report := str(task.get("review_report", ""))
             review_button.pressed.connect(func():
                 window.queue_free()
                 _show_task_review_form(review_task_id, captured_review_report)
             )
-            list.add_child(review_button)
+            card_column.add_child(review_button)
+
+        list.add_child(card)
+
     window.popup_centered()
 
 func _show_police_fines(payload: Dictionary) -> void:
@@ -6220,6 +7035,25 @@ func open_owned_property(property_id: String) -> void:
 
 
 func _exit_interior() -> void:
+    if not active_interior_id.is_empty() and not ApiClient.access_token.is_empty():
+        if pending_authoritative_interior_exit:
+            _set_status("جارٍ تأكيد الخروج من المبنى على الخادم...")
+            return
+        if not ApiClient.is_world_connected():
+            _set_status("لا يمكن الخروج بأمان أثناء انقطاع اتصال العالم. أعد الاتصال ثم استخدم باب الخروج.")
+            return
+        var exit_error: Error = ApiClient.exit_v291_business() if active_interior_id.begins_with("business:") else ApiClient.exit_v290_interior()
+        if exit_error != OK:
+            _set_status("تعذر إرسال انتقال الخروج الخادمي: " + str(exit_error))
+            return
+        pending_authoritative_interior_exit = true
+        _set_status("جارٍ تثبيت موضع العودة عند مدخل المبنى...")
+        return
+    _apply_local_interior_exit()
+
+func _apply_local_interior_exit(server_position: Vector3 = Vector3.ZERO, use_server_position: bool = false) -> void:
+    if is_instance_valid(business_dashboard):
+        business_dashboard.set_store_interior_context("", 0, -1)
     if is_instance_valid(property_furniture_touch_studio):
         property_furniture_touch_studio.queue_free()
     property_furniture_touch_studio = null
@@ -6231,7 +7065,14 @@ func _exit_interior() -> void:
     var exit_offset := Vector3(0,0.3,9.0)
     if active_interior_role in ["Hospital", "Mechanic", "Apartment"]:
         exit_offset = Vector3(0,0.3,-4.0)
-    player.global_position = interior_origin + exit_offset
+    player.global_position = server_position if use_server_position else interior_origin + exit_offset
+    active_interior_id = ""
+    active_interior_floor = -1
+    active_business_id = 0
+    active_business_key = ""
+    active_business_base_y = -900.0
+    pending_authoritative_interior_exit = false
+    _set_remote_visibility_for_active_interior()
     _set_status("خرجت من " + active_interior_name + ".")
     active_interior_name = ""
     active_interior_role = ""
@@ -6317,7 +7158,7 @@ func _process(delta: float) -> void:
         _refresh_game_clock_label()
     if is_instance_valid(player):
         var voice_position_target: Node3D = vehicle if in_vehicle and is_instance_valid(vehicle) else player
-        VoiceInterviewSystem.update_local_voice_position(voice_position_target.global_position)
+        VoiceInterviewSystem.update_local_voice_position(voice_position_target.global_position, active_interior_id, active_interior_floor)
     if in_vehicle and is_instance_valid(player) and is_instance_valid(vehicle):
         # Keep the player node authoritative while the vehicle is the physical trigger body.
         player.global_position = vehicle.global_position
@@ -6400,6 +7241,17 @@ func _process(delta: float) -> void:
     else:
         hint_label.text = "قفز: زر قفز/Space | اسحب يمين الشاشة للدوران والقرص للتقريب"
 
+func _update_camera_presentation(delta: float) -> void:
+    if not is_instance_valid(camera):
+        return
+    var target_fov := CAMERA_DRIVE_FOV_BASE
+    if bool(touch_settings.get("camera_speed_effect", true)) and in_vehicle and is_instance_valid(vehicle) and vehicle.has_method("speed_kmh"):
+        var speed_kmh := clampf(float(vehicle.call("speed_kmh")), 0.0, CAMERA_DRIVE_FOV_SPEED_KMH)
+        var speed_ratio := speed_kmh / CAMERA_DRIVE_FOV_SPEED_KMH
+        target_fov += CAMERA_DRIVE_FOV_BONUS * speed_ratio
+    var blend := 1.0 - exp(-CAMERA_FOV_RESPONSE * maxf(delta, 0.0))
+    camera.fov = lerpf(camera.fov, target_fov, clampf(blend, 0.0, 1.0))
+
 func _on_world_chat_bubble_received(channel: String, account_id: int, message: String, sender_name: String) -> void:
     if channel not in ["general", "nearby"] or sender_name == "سجل الإجراءات" or account_id <= 0 or message.strip_edges().is_empty():
         return
@@ -6425,13 +7277,27 @@ func _on_live_player_update(account_id: int, position: Vector3, heading: float, 
         remote.set_meta("remote_target_heading", heading)
         remote.set_meta("remote_last_update", Time.get_ticks_msec() / 1000.0)
         remote.set_meta("remote_animation_state", animation_state)
+        remote.set_meta("remote_interior_id", "")
+        remote.set_meta("remote_interior_floor", -1)
+        remote.visible = active_interior_id.is_empty()
         remote_players[account_id] = remote
     else:
         remote.set_meta("remote_target_position", position)
         remote.set_meta("remote_target_heading", heading)
         remote.set_meta("remote_last_update", Time.get_ticks_msec() / 1000.0)
+        var remote_interior := str(remote.get_meta("remote_interior_id", ""))
+        var remote_floor := int(remote.get_meta("remote_interior_floor", -1))
+        remote.visible = remote_interior == active_interior_id and (active_interior_id.is_empty() or remote_floor == active_interior_floor)
         if not animation_state.is_empty():
             remote.set_meta("remote_animation_state", animation_state)
+
+func _on_live_player_interior_changed(account_id: int, interior_id: String, floor_index: int) -> void:
+    var remote: Node3D = remote_players.get(account_id)
+    if not is_instance_valid(remote):
+        return
+    remote.set_meta("remote_interior_id", interior_id)
+    remote.set_meta("remote_interior_floor", floor_index)
+    remote.visible = interior_id == active_interior_id and (active_interior_id.is_empty() or floor_index == active_interior_floor)
 
 func _on_live_player_avatar(account_id: int, avatar: Dictionary) -> void:
     if account_id <= 0 or avatar.is_empty():
@@ -6528,6 +7394,17 @@ func _on_world_player_left(account_id: int) -> void:
     remote_players.erase(account_id)
 
 func _on_world_protocol_notice(kind: String, payload: Dictionary) -> void:
+    if kind == "interior_transition":
+        var transition_action := str(payload.get("action", ""))
+        if transition_action in ["custody_exit", "admin_exit"]:
+            var return_position: Dictionary = payload.get("position", {})
+            if return_position.has("x") and return_position.has("y") and return_position.has("z"):
+                var server_position := Vector3(float(return_position.x), float(return_position.y), float(return_position.z))
+                if interior_active:
+                    _apply_local_interior_exit(server_position, true)
+                elif is_instance_valid(player):
+                    player.global_position = server_position
+        return
     if kind == "gang_threat":
         _show_gang_threat_overlay(str(payload.get("attacker_name", "لاعب")))
     elif kind == "rp_document_request_notice":
@@ -7478,7 +8355,7 @@ func _update_army_hq_prompt() -> void:
 
 func _interact_army_hq() -> void:
     if nearest_army_point < 0 or nearest_army_point >= army_hq_points.size():
-        _set_status("اقترب من دائرة ذهبية داخل القاعدة أولاً.")
+        _set_status("اقترب من دائرة خضراء داخل القاعدة أولاً.")
         return
     var action := str(army_hq_points[nearest_army_point].action)
     match action:
@@ -7495,6 +8372,7 @@ func _interact_army_hq() -> void:
         "records": _show_army_records_window()
         "leadership": _show_army_leadership_window()
         "elevator": _show_army_elevator()
+
 
 func _army_window(title_text: String, size: Vector2i = Vector2i(560, 600)) -> Dictionary:
     var window := Window.new()
@@ -7598,6 +8476,177 @@ func _show_army_service_points(payload: Dictionary) -> void:
             _army_label(column, "%s | %+d | %s" % [str(entry.get("reason", entry.get("action", ""))), int(entry.get("points", 0)), str(entry.get("created_at", ""))])
     if entries.is_empty(): _army_label(column, "لا توجد قيود نقاط حديثة.")
     ui.window.popup_centered()
+
+func _show_faction_progression(payload: Dictionary) -> void:
+    var faction_id := str(payload.get("faction_id", ""))
+    var faction_names := {"police":"الشرطة", "army":"الجيش", "republican_guard":"الحرس الجمهوري", "ems":"الإسعاف"}
+    var faction_colors := {"police":Color("#4C9BE8"), "army":Color("#68B879"), "republican_guard":Color("#D4AF37"), "ems":Color("#E36B70")}
+    var faction_name := str(faction_names.get(faction_id, "الفصيل"))
+    var accent: Color = faction_colors.get(faction_id, Color("#D4AF37"))
+    var rank_number := clampi(int(payload.get("rank_number", 0)), 0, 13)
+    var rank_name := str(payload.get("rank_name", "غير محدد"))
+    var next_rank: Variant = payload.get("next_rank", null)
+    var next_rank_name := str(next_rank.get("rank_name", "أعلى رتبة")) if next_rank is Dictionary else "أعلى رتبة"
+    var ui := _army_window("المسار المهني | " + faction_name, Vector2i(560, 620))
+    var column: VBoxContainer = ui.column
+    column.add_theme_constant_override("separation", 9)
+
+    var heading := Label.new()
+    heading.text = faction_name + "  •  " + rank_name + "  •  %d/13" % rank_number
+    heading.add_theme_font_size_override("font_size", 20)
+    heading.add_theme_color_override("font_color", accent)
+    heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    column.add_child(heading)
+
+    var intro := Label.new()
+    intro.text = "مسارك داخل هذا الفصيل فقط. النقاط والخبرة والمهام تُحتسب من سجلات الخادم، ولا تنتقل إلى فصيل آخر."
+    intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    column.add_child(intro)
+
+    var scroll := ScrollContainer.new()
+    scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    column.add_child(scroll)
+    var body := VBoxContainer.new()
+    body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    body.add_theme_constant_override("separation", 10)
+    scroll.add_child(body)
+
+    var points := maxi(0, int(payload.get("service_points", 0)))
+    var points_required := int(payload.get("next_rank_required_points", 0))
+    var xp := maxi(0, int(payload.get("faction_xp", 0)))
+    var xp_required := int(payload.get("next_rank_required_xp", 0))
+    var tasks_done := maxi(0, int(payload.get("unique_tasks_completed", 0)))
+    var tasks_required := int(payload.get("next_rank_required_tasks", 0))
+    var task_types_done := maxi(0, int(payload.get("unique_task_types_completed", 0)))
+    var task_types_required := int(payload.get("required_task_types", 0))
+
+    var progress_card := PanelContainer.new()
+    body.add_child(progress_card)
+    var progress_column := VBoxContainer.new()
+    progress_column.add_theme_constant_override("separation", 6)
+    progress_card.add_child(progress_column)
+    var next_heading := Label.new()
+    next_heading.text = "الهدف التالي: " + next_rank_name
+    next_heading.add_theme_color_override("font_color", accent)
+    next_heading.add_theme_font_size_override("font_size", 17)
+    progress_column.add_child(next_heading)
+
+    var points_label := Label.new()
+    points_label.text = "نقاط الخدمة: %d%s" % [points, (" / %d" % points_required) if points_required > 0 else " • الحدث غير متاح"]
+    progress_column.add_child(points_label)
+    var points_bar := ProgressBar.new()
+    points_bar.show_percentage = false
+    points_bar.custom_minimum_size.y = 14
+    points_bar.max_value = maxf(1.0, float(points_required))
+    points_bar.value = minf(float(points), points_bar.max_value)
+    points_bar.visible = points_required > 0
+    progress_column.add_child(points_bar)
+    if points_required > 0:
+        var points_remaining := maxi(0, int(payload.get("points_remaining", 0)))
+        var points_remaining_label := Label.new()
+        points_remaining_label.text = "المتبقي لعتبة النقاط: %d" % points_remaining
+        points_remaining_label.add_theme_color_override("font_color", Color("#AAB3C2"))
+        progress_column.add_child(points_remaining_label)
+    elif rank_number < 13:
+        var points_unconfigured := Label.new()
+        points_unconfigured.text = "عتبة نقاط الرتبة التالية غير مضبوطة حالياً."
+        points_unconfigured.add_theme_color_override("font_color", Color("#E6BE63"))
+        progress_column.add_child(points_unconfigured)
+
+    var xp_label := Label.new()
+    xp_label.text = "خبرة الفصيل: %d%s" % [xp, (" / %d" % xp_required) if xp_required > 0 else " • الحدث غير متاح"]
+    progress_column.add_child(xp_label)
+    var xp_bar := ProgressBar.new()
+    xp_bar.show_percentage = false
+    xp_bar.custom_minimum_size.y = 14
+    xp_bar.max_value = maxf(1.0, float(xp_required))
+    xp_bar.value = minf(float(xp), xp_bar.max_value)
+    xp_bar.visible = xp_required > 0
+    progress_column.add_child(xp_bar)
+    if xp_required > 0:
+        var xp_remaining := maxi(0, int(payload.get("xp_remaining", 0)))
+        var xp_remaining_label := Label.new()
+        xp_remaining_label.text = "الخبرة المتبقية: %d" % xp_remaining
+        xp_remaining_label.add_theme_color_override("font_color", Color("#AAB3C2"))
+        progress_column.add_child(xp_remaining_label)
+
+    var tasks_label := Label.new()
+    tasks_label.text = "المهام الفريدة: %d / %d   •   أنواع المهام: %d / %d" % [tasks_done, tasks_required, task_types_done, task_types_required]
+    tasks_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    progress_column.add_child(tasks_label)
+    var tasks_bar := ProgressBar.new()
+    tasks_bar.show_percentage = false
+    tasks_bar.custom_minimum_size.y = 14
+    tasks_bar.max_value = maxf(1.0, float(tasks_required))
+    tasks_bar.value = minf(float(tasks_done), tasks_bar.max_value)
+    tasks_bar.visible = tasks_required > 0
+    progress_column.add_child(tasks_bar)
+    if tasks_required > 0:
+        var tasks_remaining := maxi(0, int(payload.get("tasks_remaining", 0)))
+        var tasks_remaining_label := Label.new()
+        tasks_remaining_label.text = "المهام الفريدة المتبقية: %d" % tasks_remaining
+        tasks_remaining_label.add_theme_color_override("font_color", Color("#AAB3C2"))
+        progress_column.add_child(tasks_remaining_label)
+
+    var state := Label.new()
+    if rank_number >= 13:
+        state.text = "وصلت إلى أعلى رتبة في هذا الفصيل."
+    elif bool(payload.get("succession_required", false)):
+        state.text = "الرتبة التالية قيادية وتتطلب شغور المنصب واعتماد القيادة."
+    elif bool(payload.get("promotion_eligible", false)):
+        state.text = "اكتملت شروط الخبرة والمهام؛ تبقى مراجعة القيادة وإجراءات الترقية."
+    else:
+        state.text = "أكمل متطلبات الخبرة والمهام والنقاط المتاحة قبل طلب مراجعة القيادة."
+    state.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    state.add_theme_color_override("font_color", Color("#79C99A") if bool(payload.get("promotion_eligible", false)) or rank_number >= 13 else Color("#E6BE63"))
+    progress_column.add_child(state)
+
+    if not bool(payload.get("thresholds_configured", false)) and rank_number < 13:
+        var config_warning := Label.new()
+        config_warning.text = "تنبيه: عتبات نقاط الترقية غير مضبوطة على الخادم؛ لا تعتمد على شريط النقاط وحده."
+        config_warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+        config_warning.add_theme_color_override("font_color", Color("#E6BE63"))
+        progress_column.add_child(config_warning)
+
+    var catalog_title := Label.new()
+    catalog_title.text = "سُلّم رتب " + faction_name
+    catalog_title.add_theme_color_override("font_color", accent)
+    catalog_title.add_theme_font_size_override("font_size", 17)
+    body.add_child(catalog_title)
+    var catalog: Array = payload.get("rank_catalog", []) if payload.get("rank_catalog", []) is Array else []
+    for item in catalog:
+        if not item is Dictionary:
+            continue
+        var item_rank := int(item.get("rank_number", -1))
+        var rank_row := PanelContainer.new()
+        var row := HBoxContainer.new()
+        row.add_theme_constant_override("separation", 8)
+        rank_row.add_child(row)
+        var rank_label := Label.new()
+        rank_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        rank_label.text = "%02d  •  %s" % [item_rank, str(item.get("rank_name", "رتبة"))]
+        if bool(item.get("is_current", false)):
+            rank_label.text += "  — رتبتك الحالية"
+            rank_label.add_theme_color_override("font_color", accent)
+        elif bool(item.get("is_next", false)):
+            rank_label.text += "  — التالية"
+            rank_label.add_theme_color_override("font_color", Color("#79C99A"))
+        row.add_child(rank_label)
+        var requirement := Label.new()
+        var required_points: Variant = item.get("required_points", null)
+        requirement.text = "XP %s  •  نقاط %s" % [str(item.get("required_xp", "—")), str(required_points) if required_points != null else "غير مضبوط"]
+        requirement.add_theme_color_override("font_color", Color("#AAB3C2"))
+        row.add_child(requirement)
+        body.add_child(rank_row)
+
+    var close := Button.new()
+    close.text = "إغلاق"
+    close.custom_minimum_size.y = 44
+    close.pressed.connect(func(): ui.window.queue_free())
+    column.add_child(close)
+    ui.window.popup_centered()
+
 
 func _show_faction_leave_pending(payload: Dictionary) -> void:
     _show_faction_leave_requests(payload)
@@ -7709,85 +8758,25 @@ func _show_army_vehicle_window() -> void:
     ui.window.popup_centered()
 
 func _show_army_missions_window() -> void:
-    var ui := _army_window("مركز العمليات والمهام", Vector2i(600, 620))
+    var ui := _army_window("مهام الجيش اليومية", Vector2i(480, 520))
     var column: VBoxContainer = ui.column
     if ApiClient.access_token.is_empty():
-        _army_label(column, "يجب تسجيل الدخول أولاً لعرض المهام والعمليات العسكرية.")
+        _army_label(column, "سجّل الدخول أولاً لعرض مهام الجيش.")
         ui.window.popup_centered()
         return
+    _army_label(column, "اختر مهمة، نفّذها داخل المدينة أو القاعدة، ثم أرسل تقرير الإنجاز. تظهر المكافأة بعد اعتماد المهمة.")
     var refresh := Button.new()
-    refresh.text = "تحديث مهام الخدمة والعمليات"
+    refresh.text = "عرض المهام المتاحة"
+    refresh.custom_minimum_size.y = 46
     refresh.pressed.connect(func():
-        ApiClient.fetch_v27_faction_tasks()
-        ApiClient.fetch_v95_army_operations_catalog()
-        ApiClient.fetch_v95_army_operations_me()
+        var request_error: Error = ApiClient.fetch_v27_faction_tasks()
+        if request_error != OK:
+            _set_status("تعذر تحميل مهام الجيش: " + str(request_error))
     )
     column.add_child(refresh)
-    var mission_id := LineEdit.new()
-    mission_id.placeholder_text = "معرّف العملية: base_security / logistics ..."
-    column.add_child(mission_id)
-    var briefing := LineEdit.new()
-    briefing.placeholder_text = "موجز العملية (8 أحرف على الأقل)"
-    column.add_child(briefing)
-    var start := Button.new()
-    start.text = "إنشاء عملية عسكرية"
-    start.pressed.connect(func():
-        var err: Error = ApiClient.start_v95_army_operation(mission_id.text.strip_edges(), briefing.text)
-        if err != OK: _set_status("تعذر إنشاء العملية: " + str(err))
-    )
-    column.add_child(start)
-    var operation_id := LineEdit.new()
-    operation_id.placeholder_text = "رقم العملية"
-    column.add_child(operation_id)
-    var join := Button.new()
-    join.text = "الانضمام إلى عملية"
-    join.pressed.connect(func():
-        var err: Error = ApiClient.join_v95_army_operation(int(operation_id.text))
-        if err != OK: _set_status("تعذر الانضمام: " + str(err))
-    )
-    column.add_child(join)
-    var stage_id := LineEdit.new()
-    stage_id.placeholder_text = "معرّف المرحلة"
-    column.add_child(stage_id)
-    var stage_note := LineEdit.new()
-    stage_note.placeholder_text = "ملاحظة تنفيذ المرحلة (8 أحرف على الأقل)"
-    column.add_child(stage_note)
-    var advance := Button.new()
-    advance.text = "اعتماد المرحلة التالية"
-    advance.pressed.connect(func():
-        var err: Error = ApiClient.advance_v95_army_operation(int(operation_id.text), stage_id.text, stage_note.text)
-        if err != OK: _set_status("تعذر اعتماد المرحلة: " + str(err))
-    )
-    column.add_child(advance)
-    var report_input := TextEdit.new()
-    report_input.custom_minimum_size.y = 76
-    report_input.placeholder_text = "تقرير RP مفصل للعملية (30 حرفاً على الأقل)"
-    column.add_child(report_input)
-    var report := Button.new()
-    report.text = "رفع تقرير العملية"
-    report.pressed.connect(func():
-        var err: Error = ApiClient.report_v95_army_operation(int(operation_id.text), report_input.text)
-        if err != OK: _set_status("تعذر رفع التقرير: " + str(err))
-    )
-    column.add_child(report)
-    var decision := OptionButton.new()
-    decision.add_item("اعتماد", 0)
-    decision.add_item("رفض", 1)
-    column.add_child(decision)
-    var review_note := LineEdit.new()
-    review_note.placeholder_text = "سبب قرار القيادة (8 أحرف على الأقل)"
-    column.add_child(review_note)
-    var review := Button.new()
-    review.text = "مراجعة العملية"
-    review.pressed.connect(func():
-        var choice := "approve" if decision.get_selected_id() == 0 else "reject"
-        var err: Error = ApiClient.review_v95_army_operation(int(operation_id.text), choice, review_note.text)
-        if err != OK: _set_status("تعذر مراجعة العملية: " + str(err))
-    )
-    column.add_child(review)
-    ApiClient.fetch_v27_faction_tasks()
-    ApiClient.fetch_v95_army_operations_catalog()
-    ApiClient.fetch_v95_army_operations_me()
+    var request_error: Error = ApiClient.fetch_v27_faction_tasks()
+    if request_error != OK:
+        _army_label(column, "تعذر الاتصال بلوحة المهام. حاول التحديث.")
     ui.window.popup_centered()
 
 func _show_army_armory_window() -> void:
@@ -7917,14 +8906,15 @@ func _show_army_leadership_window() -> void:
     ui.window.popup_centered()
 
 func _show_army_elevator() -> void:
-    var ui := _army_window("مصعد القاعدة العسكرية", Vector2i(420, 300))
+    var ui := _army_window("مصعد القاعدة العسكرية | تحقق خادمي", Vector2i(420, 300))
     var column: VBoxContainer = ui.column
+    var room_ids := ["gate", "base_hall", "command_hall"]
     for floor in range(3):
+        var captured_floor := floor
         var button := Button.new()
-        button.text = "الطابق " + str(floor)
+        button.text = "الطابق " + str(captured_floor)
         button.pressed.connect(func():
-            army_hq_floor = floor
-            player.global_position = army_hq_offset + Vector3(15, float(floor) * 4.0 + 0.3, 0)
+            _request_faction_room_access("army", "army_elevator", room_ids[captured_floor], captured_floor)
             ui.window.queue_free()
         )
         column.add_child(button)
@@ -7970,6 +8960,7 @@ func _interact_guard_site() -> void:
         "ceremony": _show_guard_ceremony_window()
         "protect_person": _show_guard_protection_window()
         "elevator": _show_guard_elevator()
+
 
 func _guard_window(title_text: String, size: Vector2i = Vector2i(620, 560)) -> Dictionary:
     var window := Window.new()
@@ -8291,15 +9282,17 @@ func _show_guard_records_window() -> void:
     ui.window.popup_centered()
 
 func _show_guard_elevator() -> void:
-    var ui := _guard_window("مصعد مرافق الحرس", Vector2i(420, 300))
+    var ui := _guard_window("مصعد مرافق الحرس | تحقق خادمي", Vector2i(420, 300))
     var column: VBoxContainer = ui.column
+    var room_ids := ["reception", "service_hall", "upper_hall"]
     for floor in range(3):
-        var button := Button.new(); button.text = "الطابق " + str(floor)
         var captured_floor := floor
+        var button := Button.new()
+        button.text = "الطابق " + str(captured_floor)
         button.pressed.connect(func():
-            guard_floor = captured_floor
-            player.global_position = guard_offset + Vector3(15, float(captured_floor) * 4.2 + 0.3, 0)
-            ui.window.queue_free())
+            _request_faction_room_access("republican_guard", "guard_elevator", room_ids[captured_floor], captured_floor)
+            ui.window.queue_free()
+        )
         column.add_child(button)
     ui.window.popup_centered()
 
@@ -8391,3 +9384,4 @@ func _apply_wise_city_ui_theme(node: Node) -> void:
             UI_THEME.apply(node, "", true)
             return
         ancestor = ancestor.get_parent()
+
