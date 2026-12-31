@@ -166,6 +166,16 @@ with SessionLocal() as db:
 impounded_market = client.get('/vehicles/market-listings',headers=headers(buyer_token))
 assert impounded_market.status_code==200 and all(row["id"]!=market_listing_id for row in impounded_market.json()),impounded_market.text
 with SessionLocal() as db:
+    active_impound = db.scalar(select(VehicleImpound).where(
+        VehicleImpound.vehicle_id==market_vehicle_id,
+        VehicleImpound.released==False,
+    ))
+    assert active_impound is not None
+    active_impound.released = True
+    db.commit()
+released_market = client.get('/vehicles/market-listings',headers=headers(buyer_token))
+assert released_market.status_code==200 and any(row["id"]==market_listing_id for row in released_market.json()),released_market.text
+with SessionLocal() as db:
     db.get(Account,buyer_id).server_id="closed-2"
     db.commit()
 assert client.get('/vehicles/market-listings',headers=headers(buyer_token)).json()==[]
