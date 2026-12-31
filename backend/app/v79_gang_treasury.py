@@ -150,7 +150,8 @@ def register_v79_gang_treasury(app, engine, current_account, db_dep, write_db_de
             JOIN v24_gangs g ON g.id=m.gang_id
             JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
             WHERE m.account_id=:requester AND m.gang_id=:gang AND m.active=1
-              AND requester_account.server_id=gang_owner.server_id""",
+              AND requester_account.server_id=gang_owner.server_id
+            {(" FOR UPDATE OF m" if engine.dialect.name == "postgresql" else "")}""",
             requester=int(request["requester_id"]), gang=gang["gang_id"])
         if (not requester_membership or
                 int(requester_membership["membership_generation"]) !=
