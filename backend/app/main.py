@@ -7177,6 +7177,6 @@ register_v86_phone_calls(
 from app.v96_live_events import register_v96_live_events
 register_v96_live_events(
     app, engine, current_account, db_dep, Account, Profile,
-    WalletTransaction, FactionMembership, live_world,
+    WalletTransaction, FactionMembership, live_world, serialized_write_db_dep,
 )
 
