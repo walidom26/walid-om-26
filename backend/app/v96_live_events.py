@@ -47,6 +47,7 @@ VENUES = {
     "diamond_facility": {"name": "منشأة وايز للأمن الدولي", "x": 3000.0, "y": 0.0, "z": -1640.0, "radius": 110.0},
     "government": {"name": "مركز العمليات الحكومية", "x": 900.0, "y": 0.0, "z": -800.0, "radius": 85.0},
     "industrial": {"name": "المنطقة الصناعية", "x": -4250.0, "y": 0.0, "z": -150.0, "radius": 100.0},
+    "hospital": {"name": "المستشفى المركزي", "x": 14.0, "y": 0.0, "z": -14.0, "radius": 65.0},
 }
 
 # Tue/Fri championship is an existing V56 system and is surfaced here, not duplicated.
@@ -148,6 +149,111 @@ WEEKLY_EVENTS = {
     },
 }
 
+# Additional, single-faction field operations and public activities. These are
+# separate from the fixed championship and Diamond Facility windows.
+ADDITIONAL_WEEKLY_EVENTS = {
+    0: [{
+        "event_key": "police_city_patrol",
+        "title_ar": "دورية أمن المدينة وجمع الأدلة",
+        "category": "faction",
+        "eligible_factions": ["police"],
+        "faction_label_ar": "الشرطة",
+        "start": "19:30",
+        "duration_minutes": 30,
+        "venue": "government",
+        "description_ar": "دورية شرطة تبدأ بإحاطة العمليات، ثم نقطة مرور ميدانية، وتنتهي بتسليم محضر الأدلة.",
+        "min_level": 10,
+        "attendance_reward": False,
+        "mission_reward": True,
+        "min_participants": 1,
+        "max_participants": 12,
+        "system_ref": "v112",
+    }],
+    1: [{
+        "event_key": "army_supply_escort",
+        "title_ar": "مرافقة قافلة الإمداد العسكري",
+        "category": "faction",
+        "eligible_factions": ["army"],
+        "faction_label_ar": "الجيش",
+        "start": "21:00",
+        "duration_minutes": 30,
+        "venue": "harbor",
+        "description_ar": "تحميل شحنة التدريب من الميناء، تأمين الطريق الصناعي، وتسليمها إلى مركز الإمداد.",
+        "min_level": 10,
+        "attendance_reward": False,
+        "mission_reward": True,
+        "min_participants": 2,
+        "max_participants": 8,
+        "system_ref": "v112",
+    }],
+    3: [{
+        "event_key": "gang_smuggling_relay",
+        "title_ar": "مسار التهريب الليلي",
+        "category": "gang",
+        "start": "21:30",
+        "duration_minutes": 30,
+        "venue": "industrial",
+        "description_ar": "تشكيل فريق من العصابة، استلام حمولة موارد، نقلها عبر الميناء، ثم إخفاؤها في نقطة التسليم.",
+        "min_level": 8,
+        "attendance_reward": False,
+        "mission_reward": True,
+        "min_participants": 2,
+        "max_participants": 8,
+        "system_ref": "v112",
+    }],
+    4: [{
+        "event_key": "guard_motorcade",
+        "title_ar": "مرافقة الموكب الرسمي",
+        "category": "faction",
+        "eligible_factions": ["republican_guard"],
+        "faction_label_ar": "الحرس الجمهوري",
+        "start": "21:00",
+        "duration_minutes": 30,
+        "venue": "government",
+        "description_ar": "توزيع نقاط الحماية، مرافقة الموكب عبر مسار المدينة، ثم تأكيد الوصول وتسليم سجل المهمة.",
+        "min_level": 10,
+        "attendance_reward": False,
+        "mission_reward": True,
+        "min_participants": 2,
+        "max_participants": 8,
+        "system_ref": "v112",
+    }],
+    6: [
+        {
+            "event_key": "ems_emergency_response",
+            "title_ar": "استجابة الإسعاف للحوادث الكبرى",
+            "category": "faction",
+            "eligible_factions": ["ems"],
+            "faction_label_ar": "الإسعاف",
+            "start": "18:30",
+            "duration_minutes": 30,
+            "venue": "hospital",
+            "description_ar": "استلام بلاغ طبي، الوصول إلى موقع الحالة، ثم نقل المصاب وتسليم الحالة إلى المستشفى.",
+            "min_level": 10,
+            "attendance_reward": False,
+            "mission_reward": True,
+            "min_participants": 2,
+            "max_participants": 12,
+            "system_ref": "v112",
+        },
+        {
+            "event_key": "city_treasure_trail",
+            "title_ar": "دليل المدينة والكنز الحضري",
+            "category": "public",
+            "start": "21:00",
+            "duration_minutes": 30,
+            "venue": "city_theatre",
+            "description_ar": "تحدٍ مدني جماعي يمر عبر معالم المدينة القديمة وشارع المطاعم؛ لا قتال ولا أفضلية قتالية.",
+            "min_level": 1,
+            "attendance_reward": False,
+            "mission_reward": True,
+            "min_participants": 1,
+            "max_participants": 40,
+            "system_ref": "v112",
+        },
+    ],
+}
+
 # Rotating safe-zone micro-events make the daily board change without creating
 # artificial login streak pressure or forcing players into combat.
 MICRO_EVENTS = (
@@ -183,6 +289,36 @@ MISSION_ROUTES = {
         {"key": "load_supplies", "title_ar": "تحميل الإمدادات من الميناء", "x": -4200.0, "y": 0.0, "z": 120.0, "radius": 42.0, "minimum_travel_seconds": 10},
         {"key": "city_checkpoint", "title_ar": "تأكيد المرور في ساحة المدينة", "x": 62.0, "y": 0.0, "z": 14.0, "radius": 45.0, "minimum_travel_seconds": 30},
         {"key": "distribute_supplies", "title_ar": "تسليم الإمدادات إلى شارع المطاعم", "x": 150.0, "y": 0.0, "z": -100.0, "radius": 38.0, "minimum_travel_seconds": 10},
+    ],
+    "police_city_patrol": [
+        {"key": "operations_briefing", "title_ar": "استلام خطة الدورية من العمليات", "x": 900.0, "y": 0.0, "z": -800.0, "radius": 45.0, "minimum_travel_seconds": 10},
+        {"key": "traffic_checkpoint", "title_ar": "تنظيم نقطة المرور في ساحة المدينة", "x": 62.0, "y": 0.0, "z": 14.0, "radius": 38.0, "minimum_travel_seconds": 22},
+        {"key": "evidence_return", "title_ar": "تسليم محضر الدورية في المدينة القديمة", "x": -268.0, "y": 0.0, "z": 172.0, "radius": 38.0, "minimum_travel_seconds": 20},
+    ],
+    "army_supply_escort": [
+        {"key": "load_training_supplies", "title_ar": "تحميل إمدادات التدريب من الميناء", "x": -4200.0, "y": 0.0, "z": 120.0, "radius": 45.0, "minimum_travel_seconds": 10},
+        {"key": "secure_industrial_route", "title_ar": "تأمين نقطة الطريق الصناعي", "x": -4250.0, "y": 0.0, "z": -150.0, "radius": 45.0, "minimum_travel_seconds": 16},
+        {"key": "deliver_military_supplies", "title_ar": "تسليم القافلة إلى مركز الإمداد", "x": 900.0, "y": 0.0, "z": -800.0, "radius": 55.0, "minimum_travel_seconds": 58},
+    ],
+    "guard_motorcade": [
+        {"key": "motorcade_briefing", "title_ar": "استلام خطة الموكب الحكومي", "x": 900.0, "y": 0.0, "z": -800.0, "radius": 45.0, "minimum_travel_seconds": 10},
+        {"key": "motorcade_city_route", "title_ar": "تأمين نقطة العبور في ساحة المدينة", "x": 62.0, "y": 0.0, "z": 14.0, "radius": 40.0, "minimum_travel_seconds": 22},
+        {"key": "motorcade_arrival", "title_ar": "تأكيد الوصول وتسليم سجل الحماية", "x": -268.0, "y": 0.0, "z": 172.0, "radius": 40.0, "minimum_travel_seconds": 20},
+    ],
+    "ems_emergency_response": [
+        {"key": "medical_dispatch", "title_ar": "استلام بلاغ الطوارئ من المستشفى", "x": 14.0, "y": 0.0, "z": -14.0, "radius": 38.0, "minimum_travel_seconds": 10},
+        {"key": "patient_pickup", "title_ar": "الوصول إلى نقطة إسعاف الحالة", "x": -268.0, "y": 0.0, "z": 172.0, "radius": 42.0, "minimum_travel_seconds": 20},
+        {"key": "hospital_handover", "title_ar": "تسليم الحالة إلى المستشفى", "x": 14.0, "y": 0.0, "z": -14.0, "radius": 38.0, "minimum_travel_seconds": 20},
+    ],
+    "gang_smuggling_relay": [
+        {"key": "meet_supplier", "title_ar": "مقابلة المورد في المنطقة الصناعية", "x": -4250.0, "y": 0.0, "z": -150.0, "radius": 42.0, "minimum_travel_seconds": 10},
+        {"key": "secure_cargo", "title_ar": "استلام الحمولة عند رصيف الميناء", "x": -4200.0, "y": 0.0, "z": 120.0, "radius": 42.0, "minimum_travel_seconds": 16},
+        {"key": "hide_cargo", "title_ar": "إخفاء الحمولة في نقطة التسليم", "x": -4050.0, "y": 0.0, "z": 600.0, "radius": 45.0, "minimum_travel_seconds": 20},
+    ],
+    "city_treasure_trail": [
+        {"key": "first_city_clue", "title_ar": "اكتشاف الدليل الأول في المسرح الوطني", "x": 62.0, "y": 0.0, "z": 14.0, "radius": 36.0, "minimum_travel_seconds": 5},
+        {"key": "old_town_clue", "title_ar": "فحص الدليل الثاني في المدينة القديمة", "x": -268.0, "y": 0.0, "z": 172.0, "radius": 36.0, "minimum_travel_seconds": 16},
+        {"key": "final_city_clue", "title_ar": "تسليم الإجابة في شارع المطاعم", "x": 150.0, "y": 0.0, "z": -100.0, "radius": 36.0, "minimum_travel_seconds": 16},
     ],
 }
 
@@ -231,6 +367,7 @@ def events_for_day(day: date) -> list[dict]:
     weekly = WEEKLY_EVENTS.get(day.weekday())
     if weekly:
         events.append(dict(weekly))
+    events.extend(dict(item) for item in ADDITIONAL_WEEKLY_EVENTS.get(day.weekday(), []))
     result = []
     for item in events:
         start_local = datetime.combine(day, _parse_hhmm(item["start"]), tzinfo=GAME_TIMEZONE)
@@ -313,10 +450,14 @@ def _event_identity(db, account, event: dict, account_id: int):
     category = event["category"]
     if category == "faction":
         membership = db.get(FactionMembershipModel, account_id)
-        if (not membership or str(membership.faction_id).strip().lower() not in FACTIONS
-                or not bool(membership.on_duty)):
+        faction_id = str(membership.faction_id).strip().lower() if membership else ""
+        if not membership or faction_id not in FACTIONS or not bool(membership.on_duty):
             raise HTTPException(403, "هذه العملية مخصصة لأفراد الفصائل الأربعة أثناء الخدمة")
-        return {"faction_id": str(membership.faction_id).strip().lower(), "gang_id": None}
+        eligible_factions = {str(value).strip().lower() for value in event.get("eligible_factions", [])}
+        if eligible_factions and faction_id not in eligible_factions:
+            faction_label = str(event.get("faction_label_ar", "فصيل محدد"))
+            raise HTTPException(403, f"هذه المهمة مخصصة لفصيل {faction_label} فقط")
+        return {"faction_id": faction_id, "gang_id": None}
     if category == "gang":
         gang = _gang_membership(db, account, account_id)
         if not gang:
@@ -1299,6 +1440,17 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
             server=str(account.server_id), occurrence=event["occurrence_key"], account=int(account.id))
         if existing:
             raise HTTPException(409, "أنت مسجل بالفعل في هذه الفعالية")
+        if event_key in {"gang_smuggling_relay", "police_city_patrol", "army_supply_escort",
+                         "guard_motorcade", "ems_emergency_response", "city_treasure_trail"}:
+            if engine.dialect.name == "postgresql":
+                db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:lock_key))"),
+                    {"lock_key": f"wise_city_v112_event_capacity:{account.server_id}:{event['occurrence_key']}"})
+            current_count = db.execute(text("""SELECT COUNT(*) FROM v96_event_participants
+                WHERE server_id=:server AND occurrence_key=:occurrence"""),
+                {"server": str(account.server_id), "occurrence": event["occurrence_key"]}).scalar() or 0
+            if int(current_count) >= int(event.get("max_participants", 40)):
+                raise HTTPException(409, "اكتمل عدد المشاركين المسموح لهذه الفعالية")
+
         if event_key == "gang_supply_intercept":
             if engine.dialect.name == "postgresql":
                 db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:lock_key))"),
@@ -1358,13 +1510,21 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
             raise HTTPException(403, "عضوية الفصيل أو حالة الخدمة تغيرت بعد التسجيل")
         if event["category"] == "gang" and int(identity["gang_id"]) != int(participant["gang_id"]):
             raise HTTPException(403, "عضوية العصابة تغيرت بعد التسجيل")
-        if event_key == "gang_supply_intercept":
+        if event_key in {"gang_supply_intercept", "gang_smuggling_relay"}:
             crew_count = db.execute(text("""SELECT COUNT(*) FROM v96_event_participants
                 WHERE server_id=:server AND occurrence_key=:occurrence AND gang_id=:gang"""),
                 {"server": str(account.server_id), "occurrence": event["occurrence_key"],
                  "gang": int(participant["gang_id"])}).scalar() or 0
             if int(crew_count) < 2:
                 raise HTTPException(409, "تتطلب المهمة تسجيل عضوين نشطين على الأقل من العصابة نفسها")
+        if event_key in {"army_supply_escort", "guard_motorcade", "ems_emergency_response"}:
+            faction_count = db.execute(text("""SELECT COUNT(*) FROM v96_event_participants
+                WHERE server_id=:server AND occurrence_key=:occurrence AND faction_id=:faction"""),
+                {"server": str(account.server_id), "occurrence": event["occurrence_key"],
+                 "faction": str(identity["faction_id"])}).scalar() or 0
+            if int(faction_count) < int(event.get("min_participants", 2)):
+                raise HTTPException(409, "تتطلب المهمة تسجيل العدد الأدنى من أعضاء الفصيل نفسه")
+
         if event_key == "city_supply_convoy":
             convoy_count = db.execute(text("""SELECT COUNT(*) FROM v96_event_participants
                 WHERE server_id=:server AND occurrence_key=:occurrence"""),
@@ -1561,6 +1721,12 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
                 "gang_supply_intercept": (850, 70),
                 "joint_faction_operations": (800, 65),
                 "city_supply_convoy": (750, 60),
+                "police_city_patrol": (650, 60),
+                "army_supply_escort": (700, 65),
+                "guard_motorcade": (650, 60),
+                "ems_emergency_response": (700, 65),
+                "gang_smuggling_relay": (800, 70),
+                "city_treasure_trail": (450, 45),
             }.get(event_key, (700, 55))
         else:
             cash_reward, xp_reward = (350, 30) if event["category"] in {"social", "exploration"} else (500, 40)
