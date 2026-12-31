@@ -301,3 +301,26 @@ def test_v73_gang_vault_deposit_client_reuses_request_key_until_acknowledged():
     assert '_gang_fleet_request_body("v73_gang_vault_deposit"' in section
     assert "return ERR_BUSY" in section
     assert 'var _pending_gang_fleet_requests: Dictionary = {}' in API
+
+
+def test_vehicle_discrete_actions_reuse_request_ids_until_server_acknowledges():
+    assert 'var _pending_gang_fleet_requests: Dictionary = {}' in API
+    methods = (
+        ("service_vehicle", "vehicle_service"),
+        ("spawn_owned_vehicle", "vehicle_spawn"),
+        ("report_vehicle_damage", "vehicle_damage"),
+        ("store_owned_vehicle", "vehicle_store"),
+        ("customize_owned_vehicle", "vehicle_custom"),
+        ("upgrade_owned_vehicle", "vehicle_upgrade"),
+        ("insure_owned_vehicle", "vehicle_insurance"),
+    )
+    for method, operation in methods:
+        start = API.index("func " + method + "(")
+        end = API.find("\\nfunc ", start + 6)
+        if end < 0:
+            end = len(API)
+        section = API[start:end]
+        assert f'_gang_fleet_request_body("{operation}"' in section, method
+        assert "return ERR_BUSY" in section, method
+    assert 'if success and _pending_gang_fleet_requests.has(_pending_operation):' in API
+    assert '_pending_gang_fleet_requests.erase(_pending_operation)' in API
