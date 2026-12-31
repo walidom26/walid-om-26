@@ -96,6 +96,7 @@ func _build() -> void:
     v96_actions.add_child(_button("استلام المكافأة", func(): _v96_claim_selected()))
     var v96_roster_row := HBoxContainer.new()
     v96_box.add_child(v96_roster_row)
+    v96_roster_row.add_child(_button("تنفيذ المرحلة التالية", func(): _v96_advance_selected(), true))
     v96_roster_row.add_child(_button("تشكيل فريق العصابة", func(): _v96_roster_selected()))
     v96_roster_row.add_child(_button("سجل مشاركاتي", func(): ApiClient.fetch_v96_live_event_history()))
     var card := PanelContainer.new(); card.add_theme_stylebox_override("panel", _style(CARD)); root.add_child(card)
@@ -180,6 +181,12 @@ func _v96_checkin_selected() -> void:
         status_line.text = "اختر فعالية من الجدول أولاً."; return
     ApiClient.checkin_v96_live_event(str(item.get("event_key", "")), str(item.get("event_date", "")))
 
+func _v96_advance_selected() -> void:
+    var item := _v96_selection()
+    if item.is_empty():
+        status_line.text = "اختر مهمة ميدانية من الجدول أولاً."; return
+    ApiClient.advance_v96_live_event(str(item.get("event_key", "")), str(item.get("event_date", "")))
+
 func _v96_claim_selected() -> void:
     var item := _v96_selection()
     if item.is_empty():
@@ -210,6 +217,10 @@ func _render_v96_schedule(payload: Dictionary) -> void:
             {"event_key":event_key,"event_date":event_date,"category":category})
         lines.append("[color=#E9D9A6]%s[/color]  —  %s  [%s]" % [event_date, title_ar, start_at])
         lines.append(str(event_data.get("description_ar", "")))
+        var objectives: Array = event_data.get("mission_objectives", [])
+        for objective in objectives:
+            if objective is Dictionary:
+                lines.append("  • " + str(objective.get("title_ar", objective.get("key", ""))))
     if v96_event_select.item_count > 0:
         v96_event_select.select(0)
     lines.append("")
