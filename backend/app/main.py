@@ -7230,7 +7230,7 @@ register_v100_fleet_telemetry(app, Base, engine, current_account, db_dep, Factio
 
 # V73: six luxury gang headquarters, 36 private rooms and server-authoritative gang progression.
 from app.v73_gang_headquarters import register_v73_gang_hq
-register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTransaction)
+register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTransaction, serialized_write_db_dep)
 
 # V76: server-owned gang CCTV, patrol assignments, lockdown and intrusion audit.
 from app.v76_gang_security import register_v76_gang_security
