@@ -16,7 +16,7 @@ V54 adds an Arabic-first personal garage dashboard to the Godot client. It reuse
 - Lock: `PATCH /vehicles/{vehicle_id}/lock`.
 - Upgrade: `POST /vehicles/{vehicle_id}/upgrade` requires a live player session at one of the 4 premium tuning bays and a stored owned vehicle; the server enforces maximum level 5, price, bank balance and auction state.
 - Insurance: `POST /vehicles/{vehicle_id}/insurance`; server enforces renewal price, stored state, active policy and claim deductible.
-- Paint: `PATCH /vehicles/{vehicle_id}/customize`; server validates the HEX colour and charges the bank.
+- Paint/customization: `PATCH /vehicles/{vehicle_id}/customize` requires a premium tuning-bay `station_id`; the server validates ownership, stored state, auction state, material options and bank charge.
 
 ## Limitations / verification
 - This is a client dashboard connected to existing API actions; it is not a new 3D garage building or a physical vehicle workshop.
