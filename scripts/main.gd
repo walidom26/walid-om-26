@@ -167,7 +167,7 @@ var activity_board_status_label: Label
 var activity_board_list: VBoxContainer
 var touch_buttons: Dictionary = {}
 var social_action_menu: PopupMenu
-var touch_settings: Dictionary = {"scale":1.0,"alpha":0.82,"positions":{},"shadows":true,"weather_effects":true,"low_end_mode":false,"graphics_profile":"balanced","camera_speed_effect":true,"camera_speed_effect":true}
+var touch_settings: Dictionary = {"scale":1.0,"alpha":0.82,"positions":{},"shadows":true,"weather_effects":true,"low_end_mode":false,"graphics_profile":"balanced","camera_speed_effect":true}
 var _pbr_texture_cache: Dictionary = {}
 var police_hq_points: Array[Dictionary] = []
 var police_hq_offset := Vector3.ZERO
@@ -3259,6 +3259,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                 var target: Dictionary = pending_landmark.duplicate(true)
                 pending_landmark.clear()
                 _enter_interior(str(target.get("name", "المبنى")), str(target.get("role", "")), target.get("pos", Vector3.ZERO))
+                active_interior_floor = int(payload.get("interior_floor", 0))
                 var authoritative_position: Dictionary = payload.get("position", {})
                 if authoritative_position.has("x") and authoritative_position.has("y") and authoritative_position.has("z"):
                     player.global_position = Vector3(float(authoritative_position.x), float(authoritative_position.y), float(authoritative_position.z))
@@ -7916,7 +7917,7 @@ func _show_faction_progression(payload: Dictionary) -> void:
             rank_label.add_theme_color_override("font_color", Color("#79C99A"))
         row.add_child(rank_label)
         var requirement := Label.new()
-        var required_points := item.get("required_points", null)
+        var required_points: Variant = item.get("required_points", null)
         requirement.text = "XP %s  •  نقاط %s" % [str(item.get("required_xp", "—")), str(required_points) if required_points != null else "غير مضبوط"]
         requirement.add_theme_color_override("font_color", Color("#AAB3C2"))
         row.add_child(requirement)
