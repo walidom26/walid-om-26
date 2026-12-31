@@ -172,6 +172,8 @@ def test_diamond_crew_can_reassign_unoccupied_roles_before_event_start():
     assert "role not in DIAMOND_ALL_ROLES" in backend
     assert "role=:role,updated_at=:now" in backend
     assert "هذا الدور محجوز لعضو آخر" in backend
+    assert "wise_city_v96_diamond_roles:" in backend
+    assert "except IntegrityError:" in backend
     assert "missing_roles" in backend
     assert "func update_v96_diamond_role(" in api
     assert "_v96_update_role_selected()" in dashboard
