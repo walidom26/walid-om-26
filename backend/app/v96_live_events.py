@@ -772,6 +772,9 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
         chosen_date = event_date or datetime.now(GAME_TIMEZONE).date().isoformat()
         event, now, identity, participant, team, roster, intelligence = diamond_event_context(
             db, account, chosen_date, allow_prestart=True)
+        if engine.dialect.name == "postgresql":
+            db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:lock_key))"),
+                {"lock_key": f"wise_city_v96_diamond_global:{account.server_id}:{event['occurrence_key']}"})
         state = diamond_ensure_global_state(db, account, event, now)
         state = diamond_reconcile_carrier(db, str(account.server_id), state, int(now.timestamp()))
         db.commit()
@@ -798,6 +801,9 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
         chosen_date = event_date or datetime.now(GAME_TIMEZONE).date().isoformat()
         event, now, identity, participant, team, roster, intelligence = diamond_event_context(
             db, account, chosen_date)
+        if engine.dialect.name == "postgresql":
+            db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:lock_key))"),
+                {"lock_key": f"wise_city_v96_diamond_global:{account.server_id}:{event['occurrence_key']}"})
         marker = DIAMOND_INTERACTIONS[interaction_key]
         role = str(participant["role"]).strip().lower()
         if role not in marker["roles"]:
