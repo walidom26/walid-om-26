@@ -64,6 +64,8 @@ func _check_local_intruder() -> void:
     var player := get_tree().get_first_node_in_group("local_player") as Node3D
     if not is_instance_valid(player):
         return
+    if not bool(player.get_meta("diamond_facility_registered", false)):
+        return
     var to_player := player.global_position - global_position
     var distance := to_player.length()
     if distance > detection_radius or distance < 1.0:
