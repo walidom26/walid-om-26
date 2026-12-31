@@ -179,3 +179,15 @@ def test_diamond_crew_can_reassign_unoccupied_roles_before_event_start():
     assert "_v96_update_role_selected()" in dashboard
     assert "ApiClient.update_v96_diamond_role(role" in dashboard
     assert 'operation == "v96_diamond_role"' in dashboard
+
+
+def test_unregistered_local_players_do_not_trigger_facility_patrol_requests():
+    main = read("scripts/main.gd")
+    guard = read("scripts/systems/diamond_facility_guard_patrol.gd")
+    dashboard = read("scripts/systems/v26_social_dashboard.gd")
+
+    assert 'player.set_meta("diamond_facility_registered", true)' in main
+    assert 'player.set_meta("diamond_facility_registered", false)' in main
+    assert 'player.get_meta("diamond_facility_registered", false)' in guard
+    assert "_v96_update_role_selected()" in dashboard
+    assert 'ApiClient.fetch_v96_diamond_state(str(selected.get("event_date", "")))' in dashboard
