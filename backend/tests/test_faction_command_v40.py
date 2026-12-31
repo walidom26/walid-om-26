@@ -77,3 +77,17 @@ def test_v40_four_factions_profile_appointment_uniform_and_leave_guard():
         db.add(FactionLeave(account_id=police_id, faction_id="police", status="approved", starts_at=now - 10, ends_at=now + 1000))
         db.commit()
     assert client.post("/v40/factions/uniform/refresh", headers=headers["police"], json={}).status_code == 403
+
+def test_v40_registration_receives_account_model_dependency():
+    source = (Path(__file__).resolve().parents[1] / "app" / "main.py").read_text(encoding="utf-8")
+    start = source.index("register_v40(app,")
+    end = source.index("\n\n", start)
+    registration = source[start:end]
+    assert '"Account": Account' in registration
+
+def test_v109_changelog_documents_the_v40_account_dependency_regression():
+    changelog = Path(__file__).resolve().parents[2] / "CHANGELOG_V109_V40_ACCOUNT_DEPENDENCY_FIX_AR.md"
+    text = changelog.read_text(encoding="utf-8")
+    assert "KeyError: 'Account'" in text
+    assert "register_v40" in text
+

@@ -8,7 +8,7 @@ os.environ["DATABASE_URL"] = "sqlite:///" + str(Path(_tmp.name) / "v77_gang_dipl
 os.environ["JWT_SECRET"] = "test-only-v77-gang-diplomacy-secret"
 
 from fastapi.testclient import TestClient
-from app.main import app, SessionLocal, _AUTH_HITS, _AUTH_LOCK
+from app.main import app, SessionLocal, Account, _AUTH_HITS, _AUTH_LOCK
 from sqlalchemy import text
 
 client = TestClient(app)
@@ -27,7 +27,7 @@ def register(email, name):
     }
 
 
-def create_gang(suffix):
+def create_gang(suffix, server_id="main"):
     account_id, headers = register(f"v77-dip-{suffix}@test.invalid", f"Leader {suffix}")
     response = client.post("/v24/gangs", headers=headers, json={
         "name": f"V77 Diplomacy {suffix}", "tag": f"G{account_id % 10000000:07d}"
@@ -213,3 +213,25 @@ def test_each_gang_can_participate_in_only_one_pending_or_active_war():
     assert source_busy.status_code == 409
     assert target_busy.status_code == 409
 
+
+
+def test_diplomacy_rejects_target_gangs_from_another_server():
+    local_gang, _, local_headers = create_gang("isolation-local")
+    remote_gang, _, remote_headers = create_gang("isolation-remote", server_id="elite")
+    local_proposal = client.post("/v77/gangs/alliances/propose", headers=local_headers,
+        json={"target_gang_id": remote_gang})
+    remote_proposal = client.post("/v77/gangs/wars/propose", headers=remote_headers,
+        json={"target_gang_id": local_gang})
+    assert local_proposal.status_code == 404, local_proposal.text
+    assert remote_proposal.status_code == 404, remote_proposal.text
+
+
+def test_diplomacy_rejects_target_gang_from_another_server():
+    left_gang, left_account, left_headers = create_gang("local-scope")
+    right_gang, right_account, right_headers = create_gang("remote-scope")
+    with SessionLocal() as db:
+        db.get(Account,right_account).server_id = "isolated-server"
+        db.commit()
+    response = client.post("/v77/gangs/alliances/propose",headers=left_headers,
+        json={"target_gang_id":right_gang})
+    assert response.status_code == 404, response.text

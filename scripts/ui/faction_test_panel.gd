@@ -1,4 +1,5 @@
 extends CanvasLayer
+const UI_THEME := preload("res://scripts/ui/wise_city_ui_theme.gd")
 ## Debug-only QA controls. These values affect local prompts only; the server still decides all actions.
 
 var _panel: PanelContainer
@@ -11,6 +12,7 @@ func _ready() -> void:
         queue_free()
         return
     _build_ui()
+    UI_THEME.apply(self, "", true)
 
 func _build_ui() -> void:
     var toggle := Button.new()

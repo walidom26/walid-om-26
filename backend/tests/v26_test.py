@@ -38,5 +38,30 @@ assert c.put('/v26/world/state',headers=ah,json={'day_seconds':61200,'weather':'
 inc=c.post('/v26/world/incidents',headers=ah,json={'incident_type':'traffic_accident','location_key':'track_a','severity':3,'duration_seconds':600}); assert inc.status_code==200
 world=c.get('/v26/world/location/track_a',headers=bh); assert world.status_code==200 and world.json()['weather']=='rain'
 assert c.get('/v26/audit',headers=ah).status_code==200
+
+other=reg('v26-other-server@example.com','V26Other')
+with SessionLocal() as db:
+ db.get(Account,other['account_id']).server_id='isolated-server'
+ db.get(Account,other['account_id']).role='owner'
+ db.commit()
+oh=h(other)
+assert c.post('/v26/social/relationships',headers=ah,json={'target_id':other['account_id'],'kind':'friend'}).status_code==404
+assert c.post('/v26/social/visits',headers=ah,json={'visitor_id':other['account_id'],'location_key':'city_plaza','starts_at':2000000000,'ends_at':2000003600}).status_code==404
+assert c.post('/v26/social/gifts',headers=ah,json={'receiver_id':other['account_id'],'item_id':'gift_box','quantity':1}).status_code==404
+other_group=c.post('/v26/social/groups',headers=oh,json={'name':'Isolated Crew','activity_key':'race'}); assert other_group.status_code==200
+other_gid=other_group.json()['group_id']
+assert c.post('/v26/social/groups/'+str(other_gid)+'/join',headers=ah).status_code==404
+assert c.get('/v26/social/groups/'+str(other_gid),headers=ah).status_code==404
+other_event=c.post('/v26/events',headers=oh,json={'event_type':'festival','title':'Private Server Festival','location_key':'server_two','starts_at':2000000000,'ends_at':2000003600,'reward':500}); assert other_event.status_code==200
+other_eid=other_event.json()['event_id']
+assert all(x['id']!=other_eid for x in c.get('/v26/events',headers=ah).json())
+assert c.post('/v26/events/'+str(other_eid),headers=ah,json={'decision':'join','score':0}).status_code==404
+assert c.put('/v26/world/state',headers=oh,json={'day_seconds':1000,'weather':'snow','intensity':5,'traffic_level':0}).status_code==200
+assert c.get('/v26/world/state',headers=ah).json()['state']['weather']=='rain'
+assert c.get('/v26/world/state',headers=oh).json()['state']['weather']=='snow'
+other_incident=c.post('/v26/world/incidents',headers=oh,json={'incident_type':'server_two_event','location_key':'server_two','severity':4,'duration_seconds':600}); assert other_incident.status_code==200
+assert all(x['id']!=other_incident.json()['incident_id'] for x in c.get('/v26/world/incidents',headers=ah).json())
+assert c.post('/v26/events/'+str(ev.json()['event_id']),headers=ah,json={'decision':'complete','score':100000}).status_code==403
+
 print('PASS V26: optional preferences, relationships/visits/gifts/groups, signaling-only voice/calls gate, radio, events, day-weather-traffic, incidents and location state')
 os.unlink(path)

@@ -25,7 +25,8 @@ def test_business_purchase_serializes_wallet_and_uses_unique_key_conflict_safely
     source = source_for("business_buy")
     assert "Depends(serialized_write_db_dep)" in source
     assert "select(Profile).where(Profile.account_id==account.id).with_for_update()" in source
-    assert "select(BusinessOwnership).where(BusinessOwnership.business_key==data.business_id)" in source
+    assert "BusinessOwnership.server_id==account.server_id" in source
+    assert "BusinessOwnership.business_key==data.business_id" in source
     assert "except IntegrityError:" in source
     assert "db.rollback()" in source
     assert 'raise HTTPException(409,"Business already owned")' in source
@@ -64,7 +65,10 @@ def test_collection_locks_business_rows_and_credits_only_completed_hours():
 def test_withdrawal_locks_wallet_and_all_business_rows_before_zeroing_balances():
     source = source_for("withdraw_business_income")
     wallet_lock = source.index("select(Profile).where(Profile.account_id==account.id).with_for_update()")
-    business_lock = source.index("select(BusinessOwnership).where(BusinessOwnership.owner_id==account.id)")
+    business_lock = source.index("select(BusinessOwnership).where(")
+    assert "BusinessOwnership.owner_id==account.id" in source
+    assert "BusinessOwnership.server_id==account.server_id" in source
+    assert ").with_for_update()).all()" in source
     zero = source.index("row.balance=0")
     credit = source.index("profile.bank+=total")
     assert "Depends(serialized_write_db_dep)" in source

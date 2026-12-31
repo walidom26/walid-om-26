@@ -6,13 +6,20 @@ os.environ['JWT_SECRET']='test-only-task-secret-000000000000000000000'
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from app.main import app,SessionLocal,Account,FactionMembership,FactionMemberUnit,FactionActionLog
-client=TestClient(app)
+client=TestClient(app, client=("127.0.0.28", 8000))
 r=client.post('/auth/register',json={'email':'task@test.invalid','password':'TaskPass!123','display_name':'TaskTester'})
 assert r.status_code==200,r.text
 h={'Authorization':'Bearer '+r.json()['access_token']}
+reviewer_reg=client.post('/auth/register',json={'email':'taskleader@test.invalid','password':'TaskLeaderPass!123','display_name':'TaskLeader'})
+assert reviewer_reg.status_code==200,reviewer_reg.text
+rh={'Authorization':'Bearer '+reviewer_reg.json()['access_token']}
+with SessionLocal() as db:
+ leader=db.scalar(select(Account).where(Account.email=='taskleader@test.invalid'))
+ db.add(FactionMembership(account_id=leader.id,faction_id='police',rank=12,on_duty=True))
+ db.commit()
 with SessionLocal() as db:
  a=db.scalar(select(Account).where(Account.email=='task@test.invalid'))
- db.add(FactionMembership(account_id=a.id,faction_id='police',rank=1,on_duty=True))
+ db.add(FactionMembership(account_id=a.id,faction_id='police',rank=3,on_duty=True))
  db.add(FactionMemberUnit(account_id=a.id,unit_id='patrol'))
  db.commit()
 board=client.get('/v27/factions/tasks',headers=h)
@@ -50,13 +57,6 @@ assert pending_board.json()['task_sequence']['completed']==0
 assert pending_board.json()['task_sequence']['next_task']=='دورية ميدانية'
 assert any(t['id']==patrol['id'] and t['status']=='pending_review' and t['assigned_to_me'] for t in pending_board.json()['tasks'])
 assert client.post('/v27/factions/tasks/claim',headers=h,json={'task_id':patrol['id']}).status_code==409
-reviewer_reg=client.post('/auth/register',json={'email':'taskleader@test.invalid','password':'TaskLeaderPass!123','display_name':'TaskLeader'})
-assert reviewer_reg.status_code==200,reviewer_reg.text
-rh={'Authorization':'Bearer '+reviewer_reg.json()['access_token']}
-with SessionLocal() as db:
- leader=db.scalar(select(Account).where(Account.email=='taskleader@test.invalid'))
- db.add(FactionMembership(account_id=leader.id,faction_id='police',rank=12,on_duty=True))
- db.commit()
 leader_board=client.get('/v27/factions/tasks',headers=rh)
 pending=next(t for t in leader_board.json()['tasks'] if t['id']==patrol['id'])
 assert pending['status']=='pending_review' and pending['review_available'] is True
@@ -76,12 +76,12 @@ with SessionLocal() as db:
  db.commit()
 with SessionLocal() as db:
  member=db.scalar(select(Account).where(Account.email=='task@test.invalid'))
- db.get(FactionMembership,member.id).rank=12
+ db.get(FactionMembership,member.id).rank=42
  db.commit()
 assert client.post('/v27/factions/tasks/review',headers=h,json={'task_id':patrol['id'],'decision':'approve','reason':'محاولة اعتماد ذاتي'}).status_code==403
 with SessionLocal() as db:
  member=db.scalar(select(Account).where(Account.email=='task@test.invalid'))
- db.get(FactionMembership,member.id).rank=1
+ db.get(FactionMembership,member.id).rank=3
  db.commit()
 approved=client.post('/v27/factions/tasks/review',headers=rh,json={'task_id':patrol['id'],'decision':'approve','reason':'تمت مراجعة سجل المهمة والتقرير.'})
 assert approved.status_code==200 and approved.json()['points_awarded']==20,approved.text
@@ -95,9 +95,18 @@ assert traffic['available'] is True and traffic['sequence_required'] is True
 assert investigation['available'] is False and investigation['sequence_required'] is False
 assert client.post('/v27/factions/tasks/claim',headers=h,json={'task_id':investigation['id']}).status_code==409
 assert client.post('/v27/factions/tasks/claim',headers=h,json={'task_id':traffic['id']}).status_code==200
+# Checkpoint actions require the public rank-four capability; the task itself remains rank-three accessible.
 with SessionLocal() as db:
  member=db.scalar(select(Account).where(Account.email=='task@test.invalid'))
- db.add(FactionActionLog(account_id=member.id,faction_id='police',action_key='police.checkpoint',details='نقطة تفتيش مرورية موثقة'))
+ db.get(FactionMembership,member.id).rank=4
+ db.commit()
+traffic_action=client.post('/v23/police/actions',headers=h,json={'action':'traffic_control','target_account_id':leader.id,'details':'إيقاف مروري موثق للاعب قريب بعد استلام المهمة.'})
+assert traffic_action.status_code==200,traffic_action.text
+# Restore the original progression rank before task completion; rank-four checkpoint authority
+# must not silently move this in-progress task to a different rank-stage sequence.
+with SessionLocal() as db:
+ member=db.scalar(select(Account).where(Account.email=='task@test.invalid'))
+ db.get(FactionMembership,member.id).rank=3
  db.commit()
 traffic_done=client.post('/v27/factions/tasks/complete',headers=h,json={'task_id':traffic['id'],'report':'تم تنظيم المرور وتوثيق المخالفات.'})
 assert traffic_done.status_code==200 and traffic_done.json()['status']=='pending_review',traffic_done.text

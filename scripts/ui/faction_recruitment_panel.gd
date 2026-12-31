@@ -1,4 +1,5 @@
 extends CanvasLayer
+const UI_THEME := preload("res://scripts/ui/wise_city_ui_theme.gd")
 
 var panel: PanelContainer
 var status_label: Label
@@ -27,6 +28,7 @@ func _ready() -> void:
     VoiceInterviewSystem.voice_state_changed.connect(_on_voice_state_changed)
     VoiceInterviewSystem.world_voice_state_changed.connect(_on_voice_state_changed)
     _build_ui()
+    UI_THEME.apply(self, "", true)
     _refresh_leadership_visibility()
     _refresh_timer = Timer.new()
     _refresh_timer.wait_time = 5.0
@@ -171,12 +173,15 @@ func _refresh_leadership_visibility() -> void:
 
 func _show_contract(faction_id: String) -> void:
     _pending_faction_id = faction_id
+    UI_THEME.apply(self, faction_id, true)
     var profile: Dictionary = GameCore.profile
     var display_name := str(profile.get("display_name", profile.get("name", "اللاعب")))
     var faction_name := _faction_name(faction_id)
     contract_dialog.dialog_text = "الاسم: %s\nالفصيل: %s\n\nأوافق على الالتزام بتعليمات الفصيل، وإكمال مهام التدريب، واحترام القوانين، وانتظار المقابلة. الموافقة تسجلك كمتدرب فقط ولا تمنحك عضوية الفصيل أو صلاحياته.\n\nهل تقبل العقد؟" % [display_name, faction_name]
     contract_dialog.get_ok_button().text = "أوافق على العقد"
     contract_dialog.get_cancel_button().text = "إلغاء"
+    UI_THEME.apply(contract_dialog.get_ok_button(), faction_id)
+    UI_THEME.apply(contract_dialog.get_cancel_button(), faction_id)
     contract_dialog.popup_centered(Vector2i(560, 420))
 
 func _confirm_contract() -> void:
@@ -229,7 +234,10 @@ func _on_recruitment_updated(snapshot: Dictionary) -> void:
         invite_decline_button.visible = false
         return
     var status := str(snapshot.get("status", ""))
-    var faction_name := str(snapshot.get("faction_name", snapshot.get("faction_id", "")))
+    var faction_id := str(snapshot.get("faction_id", ""))
+    if not faction_id.is_empty():
+        UI_THEME.apply(self, faction_id, true)
+    var faction_name := str(snapshot.get("faction_name", faction_id))
     var points := int(snapshot.get("training_points", 0))
     var required := int(snapshot.get("training_required_points", 100))
     application_label.text = "الفصيل: %s | الحالة: %s" % [faction_name, _status_ar(status)]

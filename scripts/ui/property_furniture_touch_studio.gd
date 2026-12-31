@@ -1,4 +1,5 @@
 extends CanvasLayer
+const UI_THEME := preload("res://scripts/ui/wise_city_ui_theme.gd")
 ## Touch-first furniture placement studio. Drag on the 3D floor to preview,
 ## release to place/move; all mutations still pass through GameCore validation.
 
@@ -37,6 +38,7 @@ func configure(game_root: Node, property_id: String, furniture_renderer: Node3D,
     _camera = camera
     layer = 42
     _build_ui()
+    UI_THEME.apply(self, "", true)
     _layout_panel()
     if not get_viewport().size_changed.is_connected(_layout_panel):
         get_viewport().size_changed.connect(_layout_panel)

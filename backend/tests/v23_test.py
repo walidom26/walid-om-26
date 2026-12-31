@@ -5,7 +5,7 @@ os.environ["JWT_SECRET"] = "test-secret-v23-only"
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from app.main import app, SessionLocal, Account, Profile, FactionMembership, FactionMemberUnit, V23FactionAttendance, Punishment, AdminAudit, refresh_socket_restraint, live_world
-c = TestClient(app)
+c = TestClient(app, client=("127.0.0.23", 8000))
 
 def register(email, name):
     r = c.post("/auth/register", json={"email":email,"password":"StrongPass123!","display_name":name})
@@ -29,7 +29,7 @@ junior_guard,junior_guard_id=register("junior-guard-v23@example.com","JuniorGuar
 admin,admin_id=register("admin-v23@example.com","AdminV23")
 with SessionLocal() as db:
     db.get(Account,admin_id).role="owner"
-    rows=[(pid,"police",7,"swat"),(aid,"army",9,"logistics"),(gid,"republican_guard",14,"convoy"),(junior_guard_id,"republican_guard",10,"general"),(eid,"ems",4,"emergency")]
+    rows=[(pid,"police",7,"swat"),(aid,"army",9,"logistics"),(gid,"republican_guard",14,"convoy"),(junior_guard_id,"republican_guard",10,"general"),(eid,"ems",6,"emergency")]
     for account_id,faction,rank,unit in rows:
         profile=db.scalar(select(Profile).where(Profile.account_id==account_id)); profile.faction=faction
         db.add(FactionMembership(account_id=account_id,faction_id=faction,rank=rank,on_duty=True))
@@ -68,7 +68,7 @@ for faction_id in ("police", "army", "republican_guard", "ems"):
     assert len(definition["uniforms"]) == 14, (faction_id, definition["uniforms"])
     assert len(definition["salary"]) == 14, (faction_id, definition["salary"])
     assert reference_catalog[faction_id]["ranks"] == definition["ranks"], faction_id
-for token, expected in [(police,"زي رقيب أول"),(army,"زي نقيب"),(guard,"الزي الرسمي للقائد"),(ems,"زي فني طبي")]:
+for token, expected in [(police,"زي رقيب أول"),(army,"زي نقيب"),(guard,"الزي الرسمي للقائد"),(ems,"زي طبيب مقيم")]:
     overview=c.get("/v23/factions/overview",headers=h(token)); assert overview.status_code==200 and overview.json()["uniform"]==expected,overview.text
 # Server, not the UI, rejects a rank-inappropriate action and then accepts a qualified one.
 with SessionLocal() as db: db.get(FactionMembership,pid).rank=1; db.commit()
@@ -188,7 +188,16 @@ pass_course(ems,"ems_advanced")
 revive=c.post("/v23/ems/revive",headers=h(ems),json={"target_account_id":tid,"details":"إنعاش مؤهل"})
 assert revive.status_code==200 and revive.json()["health"]==50,revive.text
 assert c.post("/v23/ems/transport",headers=h(ems),json={"target_account_id":tid,"details":"نقل إلى جناح الطوارئ"}).status_code==200
-# Automatic 30-minute payroll: no repeat payout before the interval, rank 0 values are exact.
+# Automatic 30-minute payroll: treasury funding is explicit and rank-0 values stay exact.
+# This integration test seeds the police treasury rather than relying on free starting funds.
+with SessionLocal() as db:
+    membership=db.get(FactionMembership,pid)
+    membership.rank=1
+    treasury_table=Account.metadata.tables["v99_faction_treasury"]
+    db.execute(treasury_table.insert().values(
+        server_id=db.get(Account, pid).server_id, faction_id="police", balance=100_000, updated_at=int(time.time())
+    ))
+    db.commit()
 first_payroll=c.post("/factions/salary",headers=h(police)); assert first_payroll.status_code==200,first_payroll.text
 if first_payroll.json().get("paid"):
     second_payroll=c.post("/factions/salary",headers=h(police)); assert second_payroll.status_code==200 and second_payroll.json()["paid"] is False
@@ -214,7 +223,7 @@ with SessionLocal() as db:
     cross_account.server_id = "server-2"
     cross_profile = db.scalar(select(Profile).where(Profile.account_id == cross_server_medic_id))
     cross_profile.faction = "ems"
-    db.add(FactionMembership(account_id=cross_server_medic_id, faction_id="ems", rank=4, on_duty=True))
+    db.add(FactionMembership(account_id=cross_server_medic_id, faction_id="ems", rank=6, on_duty=True))
     db.commit()
 incident_response = c.post("/rp/emergency/incidents", headers=h(target), json={
     "service":"ems", "category":"medical", "description":"اختبار عزل نداء الإسعاف بين السيرفرات"

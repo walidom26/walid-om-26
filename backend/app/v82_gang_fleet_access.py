@@ -86,7 +86,7 @@ def register_v82_gang_fleet_access(app, engine, current_account, db_dep):
             JOIN v24_gangs g ON g.id=f.gang_id
             JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
             WHERE f.gang_id=:gang AND f.vehicle_id=:vehicle AND f.withdrawn_at IS NULL
-              AND vehicle_owner.server_id=:server AND gang_owner.server_id=:server""" + suffix,
+              AND v.server_id=:server AND vehicle_owner.server_id=:server AND gang_owner.server_id=:server""" + suffix,
             gang=gang_id, vehicle=vehicle_id, server=server_id)
         if not row:
             raise HTTPException(404, "Active contributed gang fleet vehicle not found")

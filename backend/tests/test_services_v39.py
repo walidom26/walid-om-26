@@ -56,3 +56,36 @@ def test_mechanic_and_taxi_persist_and_settle():
         assert db.get(Profile,customer_id).cash==10000-500-180
         assert db.get(Profile,driver_id).cash==280
     print('PASS: V39 mechanic permissions, repair and wallet ledger; taxi matching, metering, settlement and one-time rating')
+
+
+def test_mechanic_orders_and_taxi_rides_are_server_scoped():
+    customer=register("customer-isolation-v39@test.invalid","Local Customer")
+    remote_worker=register("remote-worker-v39@test.invalid","Remote Worker")
+    with SessionLocal() as db:
+        customer_id=db.scalar(select(Account).where(Account.email=="customer-isolation-v39@test.invalid")).id
+        remote_id=db.scalar(select(Account).where(Account.email=="remote-worker-v39@test.invalid")).id
+        db.get(Account,remote_id).server_id="isolated-server"
+        db.add(FactionMembership(account_id=remote_id,faction_id="mechanic",rank=2,on_duty=True))
+        db.commit()
+    remote_driver=client.post("/v39/taxi/driver/register",headers=remote_worker)
+    assert remote_driver.status_code==200,remote_driver.text
+    with SessionLocal() as db:
+        vehicle=OwnedVehicle(owner_account_id=customer_id,model_id="compact_sedan",
+            display_name="Isolation Sedan",plate="V39ISO",health=600,fuel=60,
+            odometer=0,stored=False,locked=False,world_x=8,world_y=0,world_z=8)
+        db.add(vehicle)
+        db.get(Profile,customer_id).cash=5000
+        db.commit()
+        vehicle_id=vehicle.id
+    order=client.post("/v39/mechanic/orders",headers=customer,json={
+        "x":8,"z":8,"vehicle_id":vehicle_id,"kind":"repair"})
+    assert order.status_code==200,order.text
+    order_id=order.json()["id"]
+    assert client.get("/v39/mechanic/orders",headers=remote_worker).json()["orders"]==[]
+    assert client.post(f"/v39/mechanic/orders/{order_id}/accept",headers=remote_worker).status_code==409
+    ride=client.post("/v39/taxi/rides",headers=customer,json={
+        "x":0,"z":0,"dest_x":90,"dest_z":0})
+    assert ride.status_code==200,ride.text
+    ride_id=ride.json()["id"]
+    assert client.get("/v39/taxi/rides",headers=remote_worker).json()["rides"]==[]
+    assert client.post(f"/v39/taxi/rides/{ride_id}/accept",headers=remote_worker).status_code==409

@@ -165,3 +165,33 @@ def test_leader_cannot_approve_own_treasury_request():
     listing = client.get("/v79/gangs/treasury/requests", headers=leader_headers)
     item = next(x for x in listing.json()["requests"] if x["id"] == request.json()["request_id"])
     assert item["status"] == "pending"
+
+
+def test_gang_treasury_cannot_pay_or_expose_requests_across_servers():
+    gang_id, leader_id, leader_headers, member_id, member_headers = setup_gang()
+    request = client.post("/v79/gangs/treasury/requests", headers=member_headers,
+        json={"amount": 45000, "reason": "معدات ورشة العصابة"})
+    assert request.status_code == 200, request.text
+    request_id = request.json()["request_id"]
+
+    with SessionLocal() as db:
+        db.get(__import__("app.main", fromlist=["Account"]).Account, member_id).server_id = "elite"
+        db.commit()
+
+    listing = client.get("/v79/gangs/treasury/requests", headers=leader_headers)
+    assert listing.status_code == 200, listing.text
+    assert all(row["id"] != request_id for row in listing.json()["requests"])
+
+    approved = client.post("/v79/gangs/treasury/approve", headers=leader_headers,
+        json={"request_id": request_id})
+    assert approved.status_code == 404, approved.text
+    with SessionLocal() as db:
+        balance = db.execute(text("SELECT cash FROM v73_gang_economy WHERE gang_id=:g"),
+            {"g": gang_id}).scalar_one()
+        cash = db.execute(text("SELECT cash FROM profiles WHERE account_id=:a"),
+            {"a": member_id}).scalar_one()
+        wallet_count = db.execute(text("SELECT COUNT(*) FROM wallet_transactions WHERE account_id=:a"),
+            {"a": member_id}).scalar_one()
+    assert int(balance) == 250000
+    assert int(cash) == 0
+    assert int(wallet_count) == 0

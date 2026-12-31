@@ -10,11 +10,24 @@ os.environ["DATABASE_URL"] = "sqlite:///" + str(Path(_test_db.name) / "faction_v
 os.environ["APP_ENV"] = "test"
 os.environ["JWT_SECRET"] = "test-only-faction-v42-api-secret-000000000000"
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from app.main import app, SessionLocal, Account, Profile, FactionMembership, FactionActionLog, FactionPayrollProgress
+from app.main import app, SessionLocal, Account, Profile, FactionMembership, FactionActionLog, FactionPayrollProgress, V23FactionAttendance, FactionMemberUnit, _AUTH_HITS, _AUTH_LOCK
 
-client = TestClient(app)
+# Use a dedicated test client address so this module's registrations do not
+# consume the shared per-IP throttle budget of other integration modules.
+client = TestClient(app, client=("127.0.0.42", 8000))
+
+
+@pytest.fixture(autouse=True)
+def _reset_auth_throttle_between_tests():
+    # Keep the production throttle intact while isolating this module's test cases.
+    with _AUTH_LOCK:
+        _AUTH_HITS.clear()
+    yield
+    with _AUTH_LOCK:
+        _AUTH_HITS.clear()
 
 
 def _register(email: str, name: str) -> tuple[str, int]:
@@ -45,11 +58,11 @@ def _seed_member(account_id: int, public_rank: int, faction_id: str = "republica
         ))
         # Seed exact eligibility only for the two promotion-path fixtures.
         rank_requirements = {
-            11: (503000, 10),  # public rank 11 -> 12
-            9: (321000, 8),    # public rank 9 -> 10
+            11: (503000, 10, 6100),  # public rank 11 -> 12
+            9: (321000, 8, 4200),    # public rank 9 -> 10
         }
         if public_rank in rank_requirements:
-            required_xp, required_tasks = rank_requirements[public_rank]
+            required_xp, required_tasks, required_points = rank_requirements[public_rank]
             db.add(FactionPayrollProgress(
                 account_id=account_id, faction_id=faction_id,
                 xp=required_xp, updated_at=1,
@@ -58,7 +71,7 @@ def _seed_member(account_id: int, public_rank: int, faction_id: str = "republica
             db.execute(ledger.insert(), [
                 {"task_id": account_id * 1000 + index + 1,
                  "account_id": account_id, "faction_id": faction_id,
-                 "points": 10, "source": f"V103:test_unique_task_{index + 1}",
+                 "points": required_points // required_tasks, "source": f"V103:test_unique_task_{index + 1}",
                  "created_at": index + 1, "rank_number": public_rank}
                 for index in range(required_tasks)
             ])
@@ -267,3 +280,95 @@ def test_faction_command_v42_api_enforces_hierarchy_reprimands_and_audit():
     audit_after_foreign = client.get("/v42/factions/audit", headers=_headers(deputy12))
     assert audit_after_foreign.status_code == 200
     assert not any("foreign_server_marker" in entry["details"] for entry in audit_after_foreign.json()["entries"])
+
+
+def test_v112_leadership_report_is_rank_gated_and_server_scoped():
+    leader, leader_id = _register("v112-leader@test.invalid", "V112Leader")
+    member, member_id = _register("v112-member@test.invalid", "V112Member")
+    foreign, foreign_id = _register("v112-foreign@test.invalid", "V112Foreign")
+    _seed_member(leader_id, 11)
+    _seed_member(member_id, 3)
+    _seed_member(foreign_id, 4)
+
+    with SessionLocal() as db:
+        foreign_account = db.get(Account, foreign_id)
+        foreign_account.server_id = "other-shard"
+        db.add(FactionPayrollProgress(account_id=member_id, faction_id="republican_guard", xp=12345, updated_at=10))
+        db.add(V23FactionAttendance(
+            account_id=member_id, faction_id="republican_guard",
+            started_at=100, ended_at=3700, duration_seconds=3600,
+        ))
+        db.add(FactionActionLog(
+            account_id=member_id, faction_id="republican_guard",
+            action_key="faction.test.documented", target_account_id=leader_id,
+            details="V112 report fixture",
+        ))
+        ledger = Account.metadata.tables["v41_faction_service_point_ledger"]
+        db.execute(ledger.insert().values(
+            task_id=member_id * 100000 + 112, account_id=member_id,
+            faction_id="republican_guard", points=45,
+            source="V112:verified_test_task", created_at=200, rank_number=3,
+        ))
+        db.commit()
+
+    denied = client.get("/v41/factions/leadership-report", headers=_headers(member))
+    assert denied.status_code == 403, denied.text
+    report = client.get("/v41/factions/leadership-report", headers=_headers(leader))
+    assert report.status_code == 200, report.text
+    payload = report.json()
+    assert payload["total_members"] >= 2
+    member_row = next(row for row in payload["members"] if row["character_name"] == "V112Member")
+    assert member_row["service_points"] == 45
+    assert member_row["faction_xp"] == 12345
+    assert member_row["recorded_duty_seconds"] == 3600
+    assert member_row["leadership_actions"] == 1
+    assert all(row["character_name"] != "V112Foreign" for row in payload["members"])
+
+
+def test_v113_unit_center_groups_members_and_scopes_task_metrics_to_server():
+    leader, leader_id = _register("v113-leader@test.invalid", "V113Leader")
+    member, member_id = _register("v113-member@test.invalid", "V113Member")
+    foreign, foreign_id = _register("v113-foreign@test.invalid", "V113Foreign")
+    _seed_member(leader_id, 11)
+    _seed_member(member_id, 4)
+    _seed_member(foreign_id, 5)
+
+    with SessionLocal() as db:
+        foreign_account = db.get(Account, foreign_id)
+        foreign_account.server_id = "other-shard"
+        db.add(FactionMemberUnit(
+            account_id=member_id, unit_id="convoy", assignment="escort",
+            mission_profile="standard", updated_by=leader_id,
+        ))
+        task_table = Account.metadata.tables["v27_faction_tasks"]
+        db.execute(task_table.insert().values(
+            faction_id="republican_guard", title="V113 convoy review",
+            description="Server-local unit report fixture", unit_id="convoy",
+            min_rank=1, status="pending_review", assigned_account_id=member_id,
+            created_at=100, claimed_at=110, completed_at=None, created_by=leader_id,
+        ))
+        db.execute(task_table.insert().values(
+            faction_id="republican_guard", title="Foreign convoy task",
+            description="Must not leak into current server metrics", unit_id="convoy",
+            min_rank=1, status="open", assigned_account_id=foreign_id,
+            created_at=100, claimed_at=None, completed_at=None, created_by=foreign_id,
+        ))
+        db.execute(task_table.insert().values(
+            faction_id="republican_guard", title="Cross-server assigned task",
+            description="Local creator must not expose a foreign assignment", unit_id="convoy",
+            min_rank=1, status="open", assigned_account_id=foreign_id,
+            created_at=120, claimed_at=None, completed_at=None, created_by=leader_id,
+        ))
+        db.commit()
+
+    denied = client.get("/v41/factions/units", headers=_headers(member))
+    assert denied.status_code == 403, denied.text
+    response = client.get("/v41/factions/units", headers=_headers(leader))
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["total_members"] >= 2
+    convoy = next(unit for unit in payload["units"] if unit["unit_id"] == "convoy")
+    assert any(row["character_name"] == "V113Member" and row["unit_id"] == "convoy" and row["can_assign_unit"] for row in convoy["members"])
+    assert not any(row["character_name"] == "V113Foreign" for row in convoy["members"])
+    assert convoy["tasks"]["review"] >= 1
+    assert convoy["tasks"]["open"] == 0

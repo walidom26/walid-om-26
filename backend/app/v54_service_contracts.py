@@ -47,6 +47,9 @@ def register_v54_contracts(app, Base, engine, current_account, db_dep, Profile, 
 
     Base.metadata.create_all(engine, tables=[ServiceContract.__table__, ContractEvent.__table__])
 
+    def same_server(db, row, server_id):
+        return db.scalar(select(Account.id).where(Account.id.in_([row.buyer_id,row.provider_id]), Account.server_id==server_id).order_by(Account.id).limit(1)) is not None and db.scalar(select(Account.id).where(Account.id==row.buyer_id,Account.server_id==server_id)) is not None and db.scalar(select(Account.id).where(Account.id==row.provider_id,Account.server_id==server_id)) is not None
+
     def payload(row):
         return {"id": row.id, "buyer_id": row.buyer_id, "provider_id": row.provider_id,
                 "service_key": row.service_key, "service_name": SERVICE_CATALOG[row.service_key],
@@ -81,8 +84,8 @@ def register_v54_contracts(app, Base, engine, current_account, db_dep, Profile, 
         if data.provider_account_id == account.id:
             raise HTTPException(400, "Buyer and provider must be different players")
         provider = db.get(Account, data.provider_account_id)
-        if not provider:
-            raise HTTPException(404, "Provider account not found")
+        if not provider or provider.server_id != account.server_id:
+            raise HTTPException(404, "Provider account not found on this server")
         buyer = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
         if not buyer:
             raise HTTPException(404, "Buyer profile missing")
@@ -105,7 +108,7 @@ def register_v54_contracts(app, Base, engine, current_account, db_dep, Profile, 
     def v54_my_contracts(account=Depends(current_account), db=Depends(db_dep)):
         rows = db.scalars(select(ServiceContract).where(
             (ServiceContract.buyer_id == account.id) | (ServiceContract.provider_id == account.id)
-        ).order_by(ServiceContract.id.desc()).limit(100)).all()
+        ).where(ServiceContract.buyer_id.in_(select(Account.id).where(Account.server_id==account.server_id)), ServiceContract.provider_id.in_(select(Account.id).where(Account.server_id==account.server_id))).order_by(ServiceContract.id.desc()).limit(100)).all()
         # Release stale pending invitations on participant access so escrow cannot
         # remain locked forever when a provider never responds.
         now = int(time.time())
@@ -119,8 +122,8 @@ def register_v54_contracts(app, Base, engine, current_account, db_dep, Profile, 
     @app.get("/v54/contracts/{contract_id}")
     def v54_contract_detail(contract_id: int, account=Depends(current_account), db=Depends(db_dep)):
         row = db.get(ServiceContract, contract_id)
-        if not row:
-            raise HTTPException(404, "Contract not found")
+        if not row or not same_server(db,row,account.server_id):
+            raise HTTPException(404, "Contract not found on this server")
         if account.id not in (row.buyer_id, row.provider_id) and account.role not in ("owner", "administrator", "senior_admin"):
             raise HTTPException(403, "Contract is private")
         events = db.scalars(select(ContractEvent).where(ContractEvent.contract_id == row.id).order_by(ContractEvent.id.asc())).all()
@@ -132,8 +135,8 @@ def register_v54_contracts(app, Base, engine, current_account, db_dep, Profile, 
     @app.post("/v54/contracts/{contract_id}/accept")
     def v54_accept_contract(contract_id: int, account=Depends(current_account), db=Depends(db_dep)):
         row = db.scalar(select(ServiceContract).where(ServiceContract.id == contract_id).with_for_update())
-        if not row:
-            raise HTTPException(404, "Contract not found")
+        if not row or not same_server(db,row,account.server_id):
+            raise HTTPException(404, "Contract not found on this server")
         if account.id != row.provider_id:
             raise HTTPException(403, "Only the invited provider can accept")
         if row.status != "pending":
@@ -151,8 +154,8 @@ def register_v54_contracts(app, Base, engine, current_account, db_dep, Profile, 
     @app.post("/v54/contracts/{contract_id}/decline")
     def v54_decline_contract(contract_id: int, account=Depends(current_account), db=Depends(db_dep)):
         row = db.scalar(select(ServiceContract).where(ServiceContract.id == contract_id).with_for_update())
-        if not row:
-            raise HTTPException(404, "Contract not found")
+        if not row or not same_server(db,row,account.server_id):
+            raise HTTPException(404, "Contract not found on this server")
         if account.id != row.provider_id or row.status != "pending":
             raise HTTPException(403, "Only the invited provider can decline a pending contract")
         refund(db, row, account, "Provider declined")
@@ -162,8 +165,8 @@ def register_v54_contracts(app, Base, engine, current_account, db_dep, Profile, 
     @app.post("/v54/contracts/{contract_id}/cancel")
     def v54_cancel_contract(contract_id: int, account=Depends(current_account), db=Depends(db_dep)):
         row = db.scalar(select(ServiceContract).where(ServiceContract.id == contract_id).with_for_update())
-        if not row:
-            raise HTTPException(404, "Contract not found")
+        if not row or not same_server(db,row,account.server_id):
+            raise HTTPException(404, "Contract not found on this server")
         if account.id != row.buyer_id or row.status != "pending":
             raise HTTPException(409, "Only the buyer can cancel a pending contract")
         refund(db, row, account, "Buyer cancelled before acceptance")
@@ -173,8 +176,8 @@ def register_v54_contracts(app, Base, engine, current_account, db_dep, Profile, 
     @app.post("/v54/contracts/{contract_id}/complete")
     def v54_mark_complete(contract_id: int, account=Depends(current_account), db=Depends(db_dep)):
         row = db.scalar(select(ServiceContract).where(ServiceContract.id == contract_id).with_for_update())
-        if not row:
-            raise HTTPException(404, "Contract not found")
+        if not row or not same_server(db,row,account.server_id):
+            raise HTTPException(404, "Contract not found on this server")
         if account.id != row.provider_id:
             raise HTTPException(403, "Only the provider can submit completion")
         if row.status != "accepted":
@@ -188,8 +191,8 @@ def register_v54_contracts(app, Base, engine, current_account, db_dep, Profile, 
     @app.post("/v54/contracts/{contract_id}/release")
     def v54_release_escrow(contract_id: int, account=Depends(current_account), db=Depends(db_dep)):
         row = db.scalar(select(ServiceContract).where(ServiceContract.id == contract_id).with_for_update())
-        if not row:
-            raise HTTPException(404, "Contract not found")
+        if not row or not same_server(db,row,account.server_id):
+            raise HTTPException(404, "Contract not found on this server")
         if account.id != row.buyer_id:
             raise HTTPException(403, "Only the buyer can approve payment")
         if row.status != "completed":
@@ -209,8 +212,8 @@ def register_v54_contracts(app, Base, engine, current_account, db_dep, Profile, 
     @app.post("/v54/contracts/{contract_id}/dispute")
     def v54_dispute_contract(contract_id: int, data: dict, account=Depends(current_account), db=Depends(db_dep)):
         row = db.scalar(select(ServiceContract).where(ServiceContract.id == contract_id).with_for_update())
-        if not row:
-            raise HTTPException(404, "Contract not found")
+        if not row or not same_server(db,row,account.server_id):
+            raise HTTPException(404, "Contract not found on this server")
         if account.id not in (row.buyer_id, row.provider_id):
             raise HTTPException(403, "Only contract participants can dispute")
         if row.status not in ("accepted", "completed"):
@@ -232,8 +235,8 @@ def register_v54_contracts(app, Base, engine, current_account, db_dep, Profile, 
         if decision not in ("release", "refund"):
             raise HTTPException(400, "Decision must be release or refund")
         row = db.scalar(select(ServiceContract).where(ServiceContract.id == contract_id).with_for_update())
-        if not row:
-            raise HTTPException(404, "Contract not found")
+        if not row or not same_server(db,row,account.server_id):
+            raise HTTPException(404, "Contract not found on this server")
         if row.status != "disputed":
             raise HTTPException(409, "Contract is not disputed")
         if decision == "refund":

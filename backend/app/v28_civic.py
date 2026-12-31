@@ -54,6 +54,12 @@ def register_v28(app, engine, current_account, db_dep, Profile, WalletTransactio
             raise HTTPException(403, "On-duty government officer rank 2 or higher required")
         return m
 
+    def same_server_account(db, account, target_id):
+        target = db.get(__import__("app.main", fromlist=["Account"]).Account, target_id)
+        if not target or target.server_id != account.server_id:
+            raise HTTPException(404, "Player not found on this server")
+        return target
+
     def payload(row):
         now = int(time.time())
         return {"id": row["id"], "license_type": row["license_type"], "status": row["status"],
@@ -109,8 +115,11 @@ def register_v28(app, engine, current_account, db_dep, Profile, WalletTransactio
     @app.post("/rp/civic/licenses/{application_id}/decision")
     def civic_license_decision(application_id: int, data: LicenseDecisionIn, account=Depends(current_account), db=Depends(db_dep)):
         gov_officer(db, account)
-        row = db.execute(text("SELECT * FROM v28_license_applications WHERE id=:i"), {"i": application_id}).mappings().first()
-        if not row: raise HTTPException(404, "License application not found")
+        row = db.execute(text("""SELECT l.* FROM v28_license_applications l
+            JOIN accounts applicant ON applicant.id=l.account_id
+            WHERE l.id=:i AND applicant.server_id=:server"""),
+            {"i": application_id, "server": account.server_id}).mappings().first()
+        if not row: raise HTTPException(404, "License application not found on this server")
         if row["status"] != "written_passed": raise HTTPException(409, "Applicant must pass the written exam first")
         now = int(time.time())
         status = "active" if data.decision == "approve" else "rejected"
@@ -152,6 +161,7 @@ def register_v28(app, engine, current_account, db_dep, Profile, WalletTransactio
             raise HTTPException(403, "On-duty police officer rank 2 or higher required")
         vehicle = db.get(OwnedVehicle, vehicle_id)
         if not vehicle: raise HTTPException(404, "Vehicle not found")
+        same_server_account(db, account, vehicle.owner_account_id)
         reg = db.execute(text("SELECT * FROM v28_vehicle_registrations WHERE vehicle_id=:v"), {"v": vehicle_id}).mappings().first()
         owner = db.get(Profile, vehicle.owner_account_id)
         lic = db.execute(text("SELECT * FROM v28_license_applications WHERE account_id=:a AND license_type='car' ORDER BY id DESC LIMIT 1"), {"a": vehicle.owner_account_id}).mappings().first()

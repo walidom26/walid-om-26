@@ -56,7 +56,7 @@ func _ready() -> void:
     api_base_url = str(ProjectSettings.get_setting("wise_city/api_base_url", "")).strip_edges().trim_suffix("/")
     set_process(true)
     _http = HTTPRequest.new()
-    _http.timeout = 20.0
+    _http.timeout = 60.0
     add_child(_http)
     _http.request_completed.connect(_on_request_completed)
     _load_config()
@@ -225,6 +225,15 @@ func fetch_v41_faction_members(search_text: String = "", status: String = "all",
 
 func fetch_v41_faction_progression() -> Error:
     return _send("v41_faction_progression", "/v41/factions/progression", HTTPClient.METHOD_GET, {}, true)
+
+func fetch_v41_faction_units() -> Error:
+    return _send("v41_faction_units", "/v41/factions/units", HTTPClient.METHOD_GET, {}, true)
+
+func fetch_v41_faction_leadership_report(limit: int = 50) -> Error:
+    return _send("v41_faction_leadership_report", "/v41/factions/leadership-report?limit=" + str(clampi(limit, 1, 100)), HTTPClient.METHOD_GET, {}, true)
+
+func fetch_v41_faction_career(limit: int = 12) -> Error:
+    return _send("v41_faction_career", "/v41/factions/career?limit=" + str(clampi(limit, 1, 30)), HTTPClient.METHOD_GET, {}, true)
 
 func fetch_v41_faction_service_points_ledger(limit: int = 10) -> Error:
     return _send("v41_faction_service_points_ledger", "/v41/factions/service-points/ledger?limit=" + str(clampi(limit, 1, 50)), HTTPClient.METHOD_GET, {}, true)
@@ -523,8 +532,8 @@ func revive_v23_ems_patient(target_account_id: int, details: String = "") -> Err
 func transport_v23_ems_patient(target_account_id: int, details: String = "") -> Error:
     return _send("v23_ems_transport", "/v23/ems/transport", HTTPClient.METHOD_POST, {"target_account_id":target_account_id,"details":details}, true)
 
-func buy_shop_item(item_id: String) -> Error:
-    return _send("shop_buy", "/shop/buy", HTTPClient.METHOD_POST, {"item_id":item_id}, true)
+func buy_shop_item(item_id: String, shop_id: String = "general") -> Error:
+    return _send("shop_buy", "/shop/buy", HTTPClient.METHOD_POST, {"item_id":item_id, "shop_id":shop_id}, true)
 
 func buy_vehicle(model_id: String) -> Error:
     return _send("vehicle_buy", "/vehicles/buy", HTTPClient.METHOD_POST, {"item_id":model_id}, true)
@@ -806,7 +815,7 @@ func dispatch_faction_vehicle(model_id: String) -> Error:
     return _send("faction_vehicle_dispatch", "/factions/garage/dispatch", HTTPClient.METHOD_POST, {"model_id":model_id}, true)
 func return_faction_vehicle(lease_token: String) -> Error:
     if lease_token.length() < 32: return ERR_INVALID_PARAMETER
-    return _send("faction_vehicle_return", "/factions/garage/return", HTTPClient.METHOD_POST, {"lease_token":lease_token}, true)
+    return _send("faction_vehicle_return", "/v57/fleet/return-live", HTTPClient.METHOD_POST, {"lease_token":lease_token}, true)
 
 func issue_medical_supply() -> Error:
     return _send("medical_supply_issue", "/medical/supplies/issue", HTTPClient.METHOD_POST, {}, true)
@@ -2106,8 +2115,36 @@ func v57_return_faction_vehicle(lease_token: String, fuel_percent: int, conditio
     return _send("v57_fleet_return", "/v57/fleet/return", HTTPClient.METHOD_POST, {"lease_token":lease_token,"fuel_percent":fuel_percent,"condition":condition,"damage_note":damage_note}, true)
 
 
+func v57_inspect_faction_vehicle_live(lease_token: String) -> Error:
+    if lease_token.strip_edges().length() < 24: return ERR_INVALID_PARAMETER
+    return _send("v57_fleet_inspection_live", "/v57/fleet/inspection-live", HTTPClient.METHOD_POST, {"lease_token":lease_token}, true)
+
+
 func v57_faction_fleet_history(limit: int = 50) -> Error:
     return _send("v57_fleet_history", "/v57/fleet/history?limit=" + str(clampi(limit, 1, 100)), HTTPClient.METHOD_GET, {}, true)
+
+
+# V100 server-authoritative faction vehicle telemetry.
+func v100_faction_fleet_state() -> Error:
+    return _send("v100_fleet_state", "/v100/fleet/state", HTTPClient.METHOD_GET, {}, true)
+
+
+func v100_faction_fleet_telemetry(lease_token: String, position: Vector3, heading: float, speed_mps: float) -> Error:
+    if lease_token.strip_edges().length() < 24 or speed_mps < 0.0 or speed_mps > 100.0:
+        return ERR_INVALID_PARAMETER
+    return _send("v100_fleet_telemetry", "/v100/fleet/telemetry", HTTPClient.METHOD_POST, {
+        "lease_token":lease_token, "x":position.x, "y":position.y, "z":position.z,
+        "heading":heading, "speed":speed_mps
+    }, true)
+
+
+func v100_faction_fleet_collision(lease_token: String, damage: int, impact_speed: float) -> Error:
+    if lease_token.strip_edges().length() < 24 or damage <= 0 or damage > 100 or impact_speed < 8.0 or impact_speed > 100.0:
+        return ERR_INVALID_PARAMETER
+    return _send("v100_fleet_collision", "/v100/fleet/collision", HTTPClient.METHOD_POST, {
+        "lease_token":lease_token, "damage":damage, "impact_speed":impact_speed
+    }, true)
+
 
 
 
@@ -2377,7 +2414,142 @@ func request_rp_documents(target_account_id: int, document_type: String) -> Erro
         {"target_account_id":target_account_id,"document_type":document_type}, true)
 
 func create_rp_medical_sale(target_account_id: int, item_id: String, quantity: int = 1) -> Error:
-    if target_account_id <= 0 or not ["medkit","bandage","medicine","pills"].has(item_id) or quantity < 1 or quantity > 5:
+    if target_account_id <= 0 or not ["blood_bag","bandage","medical_kit","painkiller","medicine","pills","treatment_bag"].has(item_id) or quantity < 1 or quantity > 5:
         return ERR_INVALID_PARAMETER
     return _send("rp_medical_sale_create", "/rp/medical-sales", HTTPClient.METHOD_POST,
         {"target_account_id":target_account_id,"item_id":item_id,"quantity":quantity}, true)
+
+
+# V99 faction finance: treasury, auditable procurement and rank-gated stock custody.
+func fetch_v99_faction_finance() -> Error:
+    return _send("v99_finance_overview", "/v99/factions/finance/overview", HTTPClient.METHOD_GET, {}, true)
+
+func charge_v99_faction_fleet_expense(action: String, lease_id: int, reason: String, idempotency_key: String = "") -> Error:
+    var clean_reason := reason.strip_edges()
+    if not ["refuel", "repair"].has(action) or lease_id <= 0 or clean_reason.length() < 8 or clean_reason.length() > 200:
+        return ERR_INVALID_PARAMETER
+    var key := idempotency_key.strip_edges()
+    if key.is_empty():
+        key = Crypto.new().generate_random_bytes(24).hex_encode()
+    if key.length() < 16 or key.length() > 96:
+        return ERR_INVALID_PARAMETER
+    return _send("v99_fleet_expense", "/v99/factions/fleet/expense", HTTPClient.METHOD_POST, {
+        "action":action,
+        "lease_id":lease_id,
+        "reason":clean_reason,
+        "idempotency_key":key
+    }, true)
+
+
+func fetch_v99_faction_fleet_history(limit: int = 50) -> Error:
+    if limit < 1 or limit > 100: return ERR_INVALID_PARAMETER
+    return _send("v99_fleet_history", "/v99/factions/fleet/history?limit=%d" % limit, HTTPClient.METHOD_GET, {}, true)
+
+
+func fetch_v99_faction_finance_summary(days: int = 30) -> Error:
+    if days < 7 or days > 90:
+        return ERR_INVALID_PARAMETER
+    return _send("v99_finance_summary", "/v99/factions/finance/summary?days=%d" % days, HTTPClient.METHOD_GET, {}, true)
+
+func fetch_v99_faction_finance_ledger(limit: int = 30, before_id: int = 0) -> Error:
+    if limit < 1 or limit > 100 or before_id < 0: return ERR_INVALID_PARAMETER
+    return _send("v99_finance_ledger", "/v99/factions/finance/ledger?limit=%d&before_id=%d" % [limit, before_id], HTTPClient.METHOD_GET, {}, true)
+
+func fetch_v99_procurement_requests() -> Error:
+    return _send("v99_procurement_list", "/v99/factions/procurement", HTTPClient.METHOD_GET, {}, true)
+
+func create_v99_procurement(item_key: String, quantity: int, unit_price: int, reason: String, idempotency_key: String = "") -> Error:
+    var clean_reason := reason.strip_edges()
+    if item_key.strip_edges().length() < 3 or quantity < 1 or quantity > 100 or unit_price < 1 or unit_price > 5000000 or clean_reason.length() < 8:
+        return ERR_INVALID_PARAMETER
+    var request_key := idempotency_key.strip_edges()
+    if request_key.is_empty():
+        var crypto := Crypto.new()
+        request_key = crypto.generate_random_bytes(24).hex_encode()
+    if request_key.length() < 16 or request_key.length() > 96:
+        return ERR_INVALID_PARAMETER
+    return _send("v99_procurement_create", "/v99/factions/procurement", HTTPClient.METHOD_POST,
+        {"item_key":item_key.strip_edges(),"quantity":quantity,"unit_price":unit_price,"reason":clean_reason,"idempotency_key":request_key}, true)
+
+func decide_v99_procurement(request_id: int, decision: String, reason: String) -> Error:
+    if request_id <= 0 or not ["approve","reject"].has(decision) or reason.strip_edges().length() < 8:
+        return ERR_INVALID_PARAMETER
+    return _send("v99_procurement_decide", "/v99/factions/procurement/%d/decision" % request_id, HTTPClient.METHOD_POST,
+        {"decision":decision,"reason":reason.strip_edges()}, true)
+
+func issue_v99_faction_stock(item_key: String, quantity: int, reason: String, idempotency_key: String = "") -> Error:
+    if item_key.strip_edges().length() < 3 or quantity < 1 or quantity > 10 or reason.strip_edges().length() < 5:
+        return ERR_INVALID_PARAMETER
+    var request_key := idempotency_key.strip_edges()
+    if request_key.is_empty():
+        var crypto := Crypto.new()
+        request_key = crypto.generate_random_bytes(24).hex_encode()
+    if request_key.length() < 16 or request_key.length() > 96:
+        return ERR_INVALID_PARAMETER
+    return _send("v99_stock_issue", "/v99/factions/stock/issue", HTTPClient.METHOD_POST,
+        {"item_key":item_key.strip_edges(),"quantity":quantity,"reason":reason.strip_edges(),"idempotency_key":request_key}, true)
+
+
+# V99 business-to-faction contracts: escrow, delivery and independent receipt confirmation.
+func fetch_v99_business_contracts() -> Error:
+    return _send("v99_business_contract_list", "/v99/factions/business-contracts", HTTPClient.METHOD_GET, {}, true)
+
+func fetch_v99_my_business_contracts() -> Error:
+    return _send("v99_business_contract_mine", "/v99/business-contracts/mine", HTTPClient.METHOD_GET, {}, true)
+
+func offer_v99_business_contract(business_id: int, faction_id: String, amount: int,
+        title: String, details: String, idempotency_key: String = "") -> Error:
+    var clean_title := title.strip_edges()
+    var clean_details := details.strip_edges()
+    if business_id <= 0 or not ["police","army","republican_guard","ems"].has(faction_id):
+        return ERR_INVALID_PARAMETER
+    if amount <= 0 or amount > 20000000 or clean_title.length() < 5 or clean_details.length() < 12:
+        return ERR_INVALID_PARAMETER
+    var request_key := idempotency_key.strip_edges()
+    if request_key.is_empty():
+        var crypto := Crypto.new()
+        request_key = crypto.generate_random_bytes(24).hex_encode()
+    if request_key.length() < 16 or request_key.length() > 96:
+        return ERR_INVALID_PARAMETER
+    return _send("v99_business_contract_offer", "/v99/business-contracts", HTTPClient.METHOD_POST,
+        {"business_id":business_id,"faction_id":faction_id,"amount":amount,
+         "title":clean_title,"details":clean_details,"idempotency_key":request_key}, true)
+
+func decide_v99_business_contract(contract_id: int, decision: String, reason: String) -> Error:
+    if contract_id <= 0 or not ["approve","reject"].has(decision) or reason.strip_edges().length() < 8:
+        return ERR_INVALID_PARAMETER
+    return _send("v99_business_contract_decide", "/v99/factions/business-contracts/%d/decide" % contract_id,
+        HTTPClient.METHOD_POST, {"decision":decision,"reason":reason.strip_edges()}, true)
+
+func mark_v99_business_contract_delivered(contract_id: int) -> Error:
+    if contract_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v99_business_contract_deliver", "/v99/business-contracts/%d/deliver" % contract_id,
+        HTTPClient.METHOD_POST, {}, true)
+
+func confirm_v99_business_contract_delivery(contract_id: int) -> Error:
+    if contract_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v99_business_contract_confirm", "/v99/factions/business-contracts/%d/confirm" % contract_id,
+        HTTPClient.METHOD_POST, {}, true)
+
+func fetch_faction_armory() -> Error:
+    return _send("faction_armory", "/factions/armory", HTTPClient.METHOD_GET, {}, true)
+
+func collect_all_faction_armory() -> Error:
+    return _send("faction_armory_collect_all", "/factions/armory/collect-all", HTTPClient.METHOD_POST, {}, true)
+
+func fetch_medical_stockroom() -> Error:
+    return _send("medical_stockroom", "/medical/stockroom", HTTPClient.METHOD_GET, {}, true)
+
+func collect_medical_stockroom_item(item_id: String) -> Error:
+    if item_id.strip_edges().is_empty():
+        return ERR_INVALID_PARAMETER
+    return _send("medical_stockroom_collect", "/medical/stockroom/collect/" + item_id.strip_edges().uri_encode(), HTTPClient.METHOD_POST, {}, true)
+
+func sell_ems_medical_item(target_account_id: int, item_id: String, quantity: int = 1) -> Error:
+    if target_account_id <= 0 or item_id.strip_edges().is_empty() or quantity < 1 or quantity > 5:
+        return ERR_INVALID_PARAMETER
+    return _send("ems_medical_sale", "/rp/medical-sales", HTTPClient.METHOD_POST,
+        {"target_account_id": target_account_id, "item_id": item_id.strip_edges(), "quantity": quantity}, true)
+
+func fetch_nearby_ems_medical_buyers() -> Error:
+    return _send("ems_medical_sales_nearby", "/rp/medical-sales/nearby", HTTPClient.METHOD_GET, {}, true)

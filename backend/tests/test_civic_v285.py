@@ -75,3 +75,33 @@ assert r.status_code == 404, r.text
 r = client.post('/rp/civic/licenses/apply', headers=hc, json={'license_type':'car'})
 assert r.status_code == 409, r.text
 print('PASS: citizen ID, paid license application, written exam/retry, government approval, vehicle registration, police road-check, ownership and duplicate guards')
+
+
+# A civic officer must not decide or inspect a vehicle belonging to another server.
+remote_token = make('remote-citizen@civic.invalid', 'Remote Citizen')
+with SessionLocal() as db:
+    remote = db.scalar(select(Account).where(Account.email == 'remote-citizen@civic.invalid'))
+    remote.server_id = 'elite'
+    remote_vehicle = OwnedVehicle(owner_account_id=remote.id, model_id='sedan',
+                                  display_name='Remote Sedan', plate='WC28502')
+    db.add(remote_vehicle)
+    db.commit()
+    remote_vehicle_id = remote_vehicle.id
+remote_headers = {'Authorization': 'Bearer ' + remote_token}
+remote_license = client.post('/rp/civic/licenses/apply', headers=remote_headers,
+                             json={'license_type': 'car'})
+assert remote_license.status_code == 200, remote_license.text
+remote_application_id = remote_license.json()['application_id']
+remote_exam = client.post(f'/rp/civic/licenses/{remote_application_id}/written-exam',
+                          headers=remote_headers, json={'answers':[1,2,0,3,1]})
+assert remote_exam.status_code == 200 and remote_exam.json()['passed'] is True, remote_exam.text
+cross_server_decision = client.post(
+    f'/rp/civic/licenses/{remote_application_id}/decision', headers=hg,
+    json={'decision':'approve','reason':'must remain within server'}
+)
+assert cross_server_decision.status_code == 404, cross_server_decision.text
+cross_server_road_check = client.get(
+    f'/rp/civic/vehicles/{remote_vehicle_id}/road-check', headers=hp
+)
+assert cross_server_road_check.status_code == 404, cross_server_road_check.text
+print('PASS: civic license decisions and road checks are server-scoped')

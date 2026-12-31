@@ -58,8 +58,12 @@ def register_v84_property_gang_facilities(app, engine, current_account, db_dep):
 
     def member(db, gang_id, account_id, lock=False):
         suffix = " FOR UPDATE" if lock and db.get_bind().dialect.name == "postgresql" else ""
-        row = one(db, """SELECT rank FROM v24_gang_members
-            WHERE gang_id=:gang AND account_id=:actor AND active=1""" + suffix,
+        row = one(db, """SELECT m.rank FROM v24_gang_members m
+            JOIN accounts member_account ON member_account.id=m.account_id
+            JOIN v24_gangs g ON g.id=m.gang_id
+            JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
+            WHERE m.gang_id=:gang AND m.account_id=:actor AND m.active=1
+              AND member_account.server_id=gang_owner.server_id""" + suffix,
             gang=gang_id, actor=account_id)
         if not row:
             return None
@@ -74,8 +78,12 @@ def register_v84_property_gang_facilities(app, engine, current_account, db_dep):
         return rank
 
     def gang_context(db, account_id):
-        row = one(db, """SELECT gang_id FROM v24_gang_members
-            WHERE account_id=:actor AND active=1""", actor=account_id)
+        row = one(db, """SELECT m.gang_id FROM v24_gang_members m
+            JOIN accounts member_account ON member_account.id=m.account_id
+            JOIN v24_gangs g ON g.id=m.gang_id
+            JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
+            WHERE m.account_id=:actor AND m.active=1
+              AND member_account.server_id=gang_owner.server_id""", actor=account_id)
         if not row:
             raise HTTPException(403, "Active gang membership required")
         return int(row["gang_id"])

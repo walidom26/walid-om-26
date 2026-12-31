@@ -9,7 +9,7 @@ os.environ["JWT_SECRET"] = "test-only-v78-gang-war-scoring-secret"
 
 from fastapi.testclient import TestClient
 from sqlalchemy import text
-from app.main import app, SessionLocal
+from app.main import app, SessionLocal, Account
 from app.v78_gang_war_scoring import record_verified_activity
 
 client = TestClient(app)
@@ -25,8 +25,13 @@ def register(email, name):
     }
 
 
-def create_gang(suffix, prefix):
+def create_gang(suffix, prefix, server_id="main"):
     account_id, headers = register(f"v78-war-{prefix}-{suffix}@test.invalid", f"War {prefix[:5]} {suffix[:5]}")
+    if server_id != "main":
+        with SessionLocal() as db:
+            db.execute(text("UPDATE accounts SET server_id=:server WHERE id=:a"),
+                       {"server": server_id, "a": account_id})
+            db.commit()
     response = client.post("/v24/gangs", headers=headers, json={
         "name": f"V78 War {prefix} {suffix}", "tag": ("W" + prefix[:3].upper() + suffix.upper().replace("-", ""))[:8]
     })
@@ -125,3 +130,33 @@ def test_finalization_rejects_early_and_nonmember_cannot_read_score():
     _, outsider_headers = register("v78-war-early-outsider@test.invalid", "Outsider")
     hidden = client.get(f"/v78/gangs/wars/{war_id}/score", headers=outsider_headers)
     assert hidden.status_code == 403
+
+
+def test_war_proposals_and_scores_cannot_cross_servers():
+    local_gang, _, local_headers = create_gang("local", "isolation")
+    remote_gang, _, remote_headers = create_gang("remote", "isolation", server_id="elite")
+    proposal = client.post("/v77/gangs/wars/propose", headers=local_headers,
+        json={"target_gang_id": remote_gang})
+    assert proposal.status_code == 404, proposal.text
+
+    war_id, left, right = start_war("local-war")
+    with SessionLocal() as db:
+        db.execute(text("UPDATE accounts SET server_id='elite' WHERE id=:a"),
+                   {"a": right[1]})
+        db.commit()
+    local_score = client.get(f"/v78/gangs/wars/{war_id}/score", headers=left[2])
+    remote_score = client.get(f"/v78/gangs/wars/{war_id}/score", headers=right[2])
+    assert local_score.status_code == 404, local_score.text
+    assert remote_score.status_code == 404, remote_score.text
+
+
+def test_war_score_and_verified_activity_reject_cross_server_opponent():
+    war_id, left, right = start_war("crossserver")
+    with SessionLocal() as db:
+        db.get(Account,right[1]).server_id = "isolated-server"
+        db.commit()
+        result = record_verified_activity(db,activity_id=88099,gang_id=left[0],
+            account_id=left[1],activity_key="industrial",completed_at=accepted_now(db,war_id))
+        assert result is None
+    hidden = client.get(f"/v78/gangs/wars/{war_id}/score",headers=left[2])
+    assert hidden.status_code == 404, hidden.text

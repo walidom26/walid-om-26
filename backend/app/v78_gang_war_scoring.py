@@ -20,12 +20,29 @@ def record_verified_activity(db, *, activity_id: int, gang_id: int,
                              completed_at: int) -> dict | None:
     """Record one already-validated V73 activity inside its reward transaction."""
     now = int(completed_at)
-    war = db.execute(text("""SELECT id,left_gang_id,right_gang_id
-        FROM v77_gang_wars
-        WHERE status='active' AND active_pair_key IS NOT NULL
-          AND accepted_at<=:now AND ends_at>:now
-          AND (left_gang_id=:gang OR right_gang_id=:gang)
-        ORDER BY accepted_at DESC,id DESC LIMIT 1"""),
+    valid_member = db.execute(text("""SELECT 1 FROM v24_gang_members m
+        JOIN v24_gangs g ON g.id=m.gang_id
+        JOIN accounts member_account ON member_account.id=m.account_id
+        JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
+        WHERE m.gang_id=:gang AND m.account_id=:account AND m.active=1
+          AND member_account.server_id=gang_owner.server_id"""),
+        {"gang": int(gang_id), "account": int(account_id)}).first()
+    if not valid_member:
+        return None
+    war = db.execute(text("""SELECT w.id,w.left_gang_id,w.right_gang_id
+        FROM v77_gang_wars w
+        JOIN v24_gangs left_gang ON left_gang.id=w.left_gang_id
+        JOIN v24_gangs right_gang ON right_gang.id=w.right_gang_id
+        JOIN accounts left_owner ON left_owner.id=left_gang.owner_account_id
+        JOIN accounts right_owner ON right_owner.id=right_gang.owner_account_id
+        JOIN v24_gangs current_gang ON current_gang.id=:gang
+        JOIN accounts current_owner ON current_owner.id=current_gang.owner_account_id
+        WHERE w.status='active' AND w.active_pair_key IS NOT NULL
+          AND w.accepted_at<=:now AND w.ends_at>:now
+          AND (w.left_gang_id=:gang OR w.right_gang_id=:gang)
+          AND left_owner.server_id=current_owner.server_id
+          AND right_owner.server_id=current_owner.server_id
+        ORDER BY w.accepted_at DESC,w.id DESC LIMIT 1"""),
         {"now": now, "gang": int(gang_id)}).mappings().first()
     if not war:
         return None
@@ -78,7 +95,9 @@ def register_v78_gang_war_scoring(app, engine, current_account, db_dep):
     def require_gang(db, account_id):
         row = one(db, """SELECT g.id AS gang_id,g.name,g.tag,m.rank
             FROM v24_gang_members m JOIN v24_gangs g ON g.id=m.gang_id
-            WHERE m.account_id=:account AND m.active=1""", account=account_id)
+            JOIN accounts member_account ON member_account.id=m.account_id
+            JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
+            WHERE m.account_id=:account AND m.active=1 AND member_account.server_id=gang_owner.server_id""", account=account_id)
         if not row:
             raise HTTPException(403, "Active gang membership required")
         assigned = one(db, """SELECT rank_key FROM v73_gang_rank_assignments
@@ -94,12 +113,15 @@ def register_v78_gang_war_scoring(app, engine, current_account, db_dep):
         if gang["rank"] not in ("leader", "deputy"):
             raise HTTPException(403, "Gang leader or deputy required")
 
-    def load_war(db, war_id, gang_id):
+    def load_war(db, war_id, gang_id, server_id):
         war = one(db, """SELECT w.*,l.name AS left_name,r.name AS right_name
             FROM v77_gang_wars w
             JOIN v24_gangs l ON l.id=w.left_gang_id
             JOIN v24_gangs r ON r.id=w.right_gang_id
-            WHERE w.id=:war""", war=war_id)
+            JOIN accounts left_owner ON left_owner.id=l.owner_account_id
+            JOIN accounts right_owner ON right_owner.id=r.owner_account_id
+            WHERE w.id=:war AND left_owner.server_id=:server AND right_owner.server_id=:server""",
+            war=war_id, server=server_id)
         if not war or int(gang_id) not in (int(war["left_gang_id"]), int(war["right_gang_id"])):
             raise HTTPException(404, "Gang war not found")
         return dict(war)
@@ -133,14 +155,14 @@ def register_v78_gang_war_scoring(app, engine, current_account, db_dep):
     @app.get("/v78/gangs/wars/{war_id}/score")
     def v78_war_score(war_id: int, account=Depends(current_account), db=Depends(db_dep)):
         gang = require_gang(db, account.id)
-        war = load_war(db, war_id, gang["gang_id"])
+        war = load_war(db, war_id, gang["gang_id"], account.server_id)
         return score_payload(db, war)
 
     @app.post("/v78/gangs/wars/{war_id}/finalize")
     def v78_war_finalize(war_id: int, account=Depends(current_account), db=Depends(db_dep)):
         gang = require_gang(db, account.id)
         leadership(gang)
-        war = load_war(db, war_id, gang["gang_id"])
+        war = load_war(db, war_id, gang["gang_id"], account.server_id)
         existing = one(db, "SELECT * FROM v78_gang_war_results WHERE war_id=:war", war=war_id)
         if existing:
             return {"success": True, "war_id": war_id, "already_finalized": True, "result": dict(existing)}

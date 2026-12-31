@@ -1,10 +1,11 @@
 import os,tempfile
+from datetime import datetime, timezone
 fd,path=tempfile.mkstemp(suffix='.db'); os.close(fd)
 os.environ['DATABASE_URL']='sqlite:///'+path; os.environ['JWT_SECRET']='v24-test-secret'
 from fastapi.testclient import TestClient
-from app.main import app,SessionLocal,Account,Profile
+from app.main import app,SessionLocal,Account,Profile,PlayerState
 from sqlalchemy import text
-c=TestClient(app)
+c=TestClient(app, client=("127.0.0.24", 8000))
 def reg(email,name):
  r=c.post('/auth/register',json={'email':email,'password':'StrongPass123!','display_name':name}); assert r.status_code==200,r.text; return r.json()
 def h(t): return {'Authorization':'Bearer '+t}
@@ -33,7 +34,13 @@ assert c.get('/v24/crime/wanted',headers=member).json()['wanted']>0
 assert c.post('/v24/crime/evidence',headers=member,json={'evidence_type':'report','description':'دليل RP مختوم'}).status_code==200
 assert c.post('/v24/crime/reports',headers=member,json={'target_id':target['account_id'],'description':'بلاغ RP متوازن'}).status_code==200
 assert c.put('/v24/combat/loadout',headers=member,json={'weapon_id':'sidearm','ammo':2,'reserve_ammo':10}).status_code==200
-fire=c.post('/v24/combat/fire',headers=member,json={'target_id':target['account_id'],'weapon_id':'sidearm','amount':100}); assert fire.status_code==200 and fire.json()['damage']==50 and fire.json()['clamped'] is True
+with SessionLocal() as db:
+    now = datetime.now(timezone.utc)
+    db.add(PlayerState(account_id=b['account_id'], x=0.0, y=0.0, z=0.0, updated_at=now))
+    db.add(PlayerState(account_id=target['account_id'], x=2.0, y=0.0, z=0.0, updated_at=now))
+    db.commit()
+aim=c.post('/v24/combat/aim',headers=member,json={'target_id':target['account_id'],'weapon_id':'sidearm','action':'aim'}); assert aim.status_code==200,aim.text
+fire=c.post('/v24/combat/fire',headers=member,json={'target_id':target['account_id'],'weapon_id':'sidearm','amount':100}); assert fire.status_code==200 and fire.json()['damage']==20 and fire.json()['clamped'] is True
 assert c.post('/v24/combat/reload',headers=member).status_code==200
 assert c.post('/v24/court/roles',headers=ah,json={'account_id':judge['account_id'],'role':'judge','license_no':'J-V24-1'}).status_code==200
 case=c.post('/v24/court/cases',headers=leader,json={'defendant_id':target['account_id'],'charge':'V24 RP charge','details':'قضية اختبار'}); assert case.status_code==200,case.text

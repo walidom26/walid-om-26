@@ -31,6 +31,16 @@ static func build_headquarters(root: Node3D, offset: Vector3) -> Array[Dictionar
     _desk(root,offset+Vector3(0,FLOOR_HEIGHT,-5),Color(0.17,0.22,0.20))
     _desk(root,offset+Vector3(11,FLOOR_HEIGHT,-5),Color(0.17,0.22,0.20))
     _label(root,offset+Vector3(0,FLOOR_HEIGHT+2.7,-11.5),"غرفة عمليات المواكب والحماية",25,Color(0.82,0.92,0.95))
+    # Dedicated secured armory room with physical storage racks and an interaction point.
+    _box(root,"GuardArmoryFloor",offset+Vector3(13.5,0.12,8.5),Vector3(7.0,0.22,8.0),Color(0.17,0.20,0.19),true)
+    _box(root,"GuardArmoryRearWall",offset+Vector3(13.5,1.65,12.4),Vector3(7.0,3.1,0.18),GUARD,true)
+    _box(root,"GuardArmoryLeftWall",offset+Vector3(10.05,1.65,8.5),Vector3(0.18,3.1,8.0),GUARD,true)
+    _box(root,"GuardArmoryRightWall",offset+Vector3(16.95,1.65,8.5),Vector3(0.18,3.1,8.0),GUARD,true)
+    _box(root,"GuardArmoryHeader",offset+Vector3(13.5,3.2,4.55),Vector3(7.0,0.22,0.18),GOLD,false)
+    _label(root,offset+Vector3(13.5,2.75,4.35),"مستودع العتاد الرسمي",18,Color(0.98,0.84,0.48))
+    for rack in range(3):
+        _box(root,"GuardArmoryRack_%d"%rack,offset+Vector3(11.3+float(rack)*2.2,1.0,11.1),Vector3(1.5,1.8,0.7),Color(0.10,0.14,0.13),false)
+        _box(root,"GuardArmoryRackShelf_%d"%rack,offset+Vector3(11.3+float(rack)*2.2,1.25,10.7),Vector3(1.5,0.08,0.7),GOLD,false)
     for i in range(6): _box(root,"GuardOpsDesk",offset+Vector3(-10+(i%3)*10,FLOOR_HEIGHT,-1+(i/3)*5),Vector3(3.5,1,1.2),GUARD,false)
     _label(root,offset+Vector3(10,FLOOR_HEIGHT+2.5,7),"مكاتب الوحدات والتصاريح",21,Color(0.90,0.87,0.72))
     for i in range(5): _box(root,"GuardUnitLocker",offset+Vector3(7+(i%2)*3.5,FLOOR_HEIGHT+1.0,8+(i/2)*2),Vector3(1.8,2,0.55),GUARD,false)
@@ -47,6 +57,7 @@ static func build_headquarters(root: Node3D, offset: Vector3) -> Array[Dictionar
     _marker(root,points,offset+Vector3(-10,FLOOR_HEIGHT+0.08,7),"عمليات الحماية","missions")
     _marker(root,points,offset+Vector3(10,FLOOR_HEIGHT+0.08,7),"تصاريح المناطق الحساسة","permits")
     _marker(root,points,offset+Vector3(0,FLOOR_HEIGHT+0.08,-7.5),"السجل والانضباط","records")
+    _marker(root,points,offset+Vector3(13.5,0.08,7.0),"مستودع العتاد الرسمي — جمع العهدة","armory")
     _marker(root,points,offset+Vector3(0,FLOOR_HEIGHT*2+0.08,7),"القيادة والتعيينات","command")
     _marker(root,points,offset+Vector3(16,FLOOR_HEIGHT*2+0.08,0),"المصعد","elevator")
     INTERIOR_FURNITURE.decorate_faction(root, "republican_guard", offset)
@@ -131,6 +142,8 @@ static func _marker(root:Node3D,points:Array[Dictionary],pos:Vector3,title:Strin
             permission_key = "guard_site"; minimum_rank = 3
         "records":
             permission_key = "guard_site"; minimum_rank = 5
+        "armory":
+            permission_key = "guard_armory"; minimum_rank = 4
         "permits":
             permission_key = "guard_checkpoint"; minimum_rank = 4
         "civilian_prison", "government_prison":

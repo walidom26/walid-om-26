@@ -4,7 +4,7 @@ from __future__ import annotations
 import time
 from sqlalchemy import (
     Column, Integer, String, BigInteger, ForeignKey, UniqueConstraint,
-    select,
+    select, inspect, text,
 )
 from sqlalchemy.orm import Session
 from fastapi import Depends, HTTPException
@@ -64,11 +64,24 @@ def register_v68_armory(app, deps):
     def revoke_faction_assets(db: Session, account_id: int, faction_id: str):
         db.query(FactionArmoryAsset).filter_by(account_id=account_id, faction_id=faction_id).delete(synchronize_session=False)
         db.query(FactionArmoryCooldown).filter_by(account_id=account_id, faction_id=faction_id).delete(synchronize_session=False)
+        # Clear faction-issued V24 loadouts and armor; personal/store loadouts are untouched.
+        bind = db.get_bind()
+        if inspect(bind).has_table("v24_faction_loadouts"):
+            db.execute(text("DELETE FROM v24_faction_loadouts WHERE account_id=:a AND faction_id=:f"),
+                       {"a": account_id, "f": faction_id})
+        if inspect(bind).has_table("v24_armor_state"):
+            db.execute(text("DELETE FROM v24_armor_state WHERE account_id=:a AND source_kind='faction' AND source_faction_id=:f"),
+                       {"a": account_id, "f": faction_id})
 
-    def membership_or_403(db, account_id):
-        member = db.get(Membership, account_id)
+    def membership_or_403(db, account_id, lock=False):
+        member_query = select(Membership).where(Membership.account_id == account_id)
+        if lock:
+            member_query = member_query.with_for_update()
+        member = db.scalar(member_query)
         if not member or member.faction_id not in FACTIONS:
             raise HTTPException(403, "Faction armory is available only to Police, Army and Republican Guard members")
+        if member.faction_id == "republican_guard" and int(member.rank or 1) < 5:
+            raise HTTPException(403, "Republican Guard armory access starts at public rank 4")
         if not member.on_duty:
             raise HTTPException(403, "Go on duty before using the faction armory")
         return member
@@ -106,7 +119,8 @@ def register_v68_armory(app, deps):
 
     @app.post("/factions/armory/collect-all")
     def faction_armory_collect_all(account=Depends(current_account), db=Depends(write_db_dep)):
-        member = membership_or_403(db, account.id)
+        # Lock the member row so simultaneous collect-all taps cannot duplicate cumulative stock.
+        member = membership_or_403(db, account.id, lock=True)
         now = int(time.time())
         granted_weapons = []
         granted_supplies = []

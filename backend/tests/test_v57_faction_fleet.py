@@ -72,9 +72,14 @@ def test_fleet_return_records_inspection_and_closes_lease_atomically():
     assert active.status_code == 200 and active.json()["active"] is False
     duplicate = client.post("/v57/fleet/return", headers=headers, json={
         "lease_token":"v57-return-token-01234567890123456789",
+        "fuel_percent":18,"condition":"major_damage","damage_note":"اصطدام في الباب الخلفي"
+    })
+    assert duplicate.status_code == 200 and duplicate.json().get("replayed") is True
+    changed_replay = client.post("/v57/fleet/return", headers=headers, json={
+        "lease_token":"v57-return-token-01234567890123456789",
         "fuel_percent":18,"condition":"good","damage_note":""
     })
-    assert duplicate.status_code == 404
+    assert changed_replay.status_code == 409
 
 
 def test_fleet_can_be_checked_then_returned_without_losing_checkout_inspection():
@@ -99,6 +104,10 @@ def test_fleet_can_be_checked_then_returned_without_losing_checkout_inspection()
     assert len(history.json()["returns"]) == 1
     assert history.json()["returns"][0]["fuel_percent"] == 63
     duplicate = client.post("/v57/fleet/return", headers=headers, json={
+        "lease_token":token,"fuel_percent":63,"condition":"minor_damage","damage_note":"خدش جديد في الصدام"
+    })
+    assert duplicate.status_code == 200 and duplicate.json().get("replayed") is True
+    changed_replay = client.post("/v57/fleet/return", headers=headers, json={
         "lease_token":token,"fuel_percent":60,"condition":"good","damage_note":""
     })
-    assert duplicate.status_code == 404
+    assert changed_replay.status_code == 409

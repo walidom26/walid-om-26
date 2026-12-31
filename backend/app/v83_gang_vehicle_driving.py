@@ -32,6 +32,7 @@ def find_handover_booking(db, vehicle_id: int, driver_id: int, owner_id: int, no
         JOIN v24_gang_members m ON m.gang_id=b.gang_id AND m.account_id=b.driver_id AND m.active=1
         JOIN v81_gang_fleet f ON f.gang_id=b.gang_id AND f.vehicle_id=b.vehicle_id
             AND f.withdrawn_at IS NULL AND f.status='available'
+        JOIN owned_vehicles vehicle ON vehicle.id=b.vehicle_id
         JOIN accounts driver_account ON driver_account.id=b.driver_id
         JOIN accounts owner_account ON owner_account.id=b.owner_id
         JOIN v24_gangs g ON g.id=b.gang_id
@@ -39,7 +40,7 @@ def find_handover_booking(db, vehicle_id: int, driver_id: int, owner_id: int, no
         WHERE b.vehicle_id=:vehicle AND b.driver_id=:driver AND b.owner_id=:owner
             AND b.status='handover_confirmed' AND b.expires_at>:now
             AND k.status='active' AND k.grantee_id=b.driver_id AND k.owner_id=b.owner_id
-            AND driver_account.server_id=:server AND owner_account.server_id=:server
+            AND vehicle.server_id=:server AND driver_account.server_id=:server AND owner_account.server_id=:server
             AND gang_owner.server_id=:server
         ORDER BY b.id DESC LIMIT 1""",
         vehicle=vehicle_id, driver=driver_id, owner=owner_id, now=now, server=server_id)
@@ -74,16 +75,17 @@ def activate_shared_vehicle_lease(db, booking, row, driver_id: int, lease_token:
 
 def has_delegated_vehicle_history(db, row, account_id: int, server_id: str) -> bool:
     return _one(db, """SELECT l.id FROM v83_gang_driver_leases l
+        JOIN owned_vehicles vehicle ON vehicle.id=l.vehicle_id
         JOIN v24_gangs g ON g.id=l.gang_id
         JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
         JOIN accounts driver_account ON driver_account.id=l.driver_id
         WHERE l.vehicle_id=:vehicle AND l.driver_id=:driver
-          AND gang_owner.server_id=:server AND driver_account.server_id=:server LIMIT 1""",
+          AND vehicle.server_id=:server AND gang_owner.server_id=:server AND driver_account.server_id=:server LIMIT 1""",
         vehicle=row.id,driver=account_id,server=server_id) is not None
 
 
 def authorize_vehicle_lease(db, row, account_id: int, lease_token: str, now: int, server_id: str):
-    if row is None or row.stored or not row.lease_token:
+    if row is None or str(getattr(row,"server_id","")) != str(server_id) or row.stored or not row.lease_token:
         return None
     if not hmac.compare_digest(str(row.lease_token), str(lease_token)):
         return None
@@ -132,7 +134,8 @@ def authorize_vehicle_lease(db, row, account_id: int, lease_token: str, now: int
     # revoke it; otherwise a stale/cross-server request could revoke ownership
     # state as a side effect and prevent the owner from auditing the handover.
     server_scope_valid = (
-        str(lease["driver_server"]) == str(server_id)
+        str(getattr(row,"server_id","")) == str(server_id)
+        and str(lease["driver_server"]) == str(server_id)
         and str(lease["owner_server"]) == str(server_id)
         and str(lease["gang_server"]) == str(server_id)
     )
@@ -241,7 +244,7 @@ def register_v83_gang_vehicle_driving(app, engine, current_account, db_dep):
             JOIN accounts owner_account ON owner_account.id=v.owner_account_id
             JOIN v24_gangs g ON g.id=f.gang_id
             JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
-            WHERE v.id=:vehicle AND owner_account.server_id=:server
+            WHERE v.id=:vehicle AND v.server_id=:server AND owner_account.server_id=:server
               AND gang_owner.server_id=:server""" + lock_suffix),
             {"vehicle":data.vehicle_id,"server":account.server_id}).mappings().first()
         if not row:
@@ -278,6 +281,7 @@ def register_v83_gang_vehicle_driving(app, engine, current_account, db_dep):
         row = _one(db, """SELECT l.vehicle_id,l.driver_id,l.owner_id,l.started_at,l.expires_at,
             l.status,b.status AS booking_status FROM v83_gang_driver_leases l
             JOIN v82_gang_fleet_bookings b ON b.id=l.booking_id
+            JOIN owned_vehicles v ON v.id=l.vehicle_id
             LEFT JOIN v24_gang_members m ON m.gang_id=l.gang_id AND m.account_id=l.driver_id
             JOIN accounts owner_account ON owner_account.id=l.owner_id
             JOIN accounts driver_account ON driver_account.id=l.driver_id
@@ -285,7 +289,7 @@ def register_v83_gang_vehicle_driving(app, engine, current_account, db_dep):
             JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
             WHERE l.vehicle_id=:vehicle AND l.status='active'
                 AND (l.owner_id=:actor OR l.driver_id=:actor)
-                AND owner_account.server_id=:server AND gang_owner.server_id=:server
+                AND v.server_id=:server AND owner_account.server_id=:server AND gang_owner.server_id=:server
                 AND (l.owner_id=:actor OR (l.driver_id=:actor AND m.active=1
                     AND driver_account.server_id=:server))""",
             vehicle=vehicle_id,actor=account.id,server=account.server_id)

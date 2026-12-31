@@ -32,9 +32,12 @@ def register_v79_gang_treasury(app, engine, current_account, db_dep):
         return db.execute(text(sql), params).mappings().first()
 
     def member(db, account_id):
-        row = one(db, """SELECT g.id AS gang_id,g.name,m.rank,m.account_id
+        row = one(db, """SELECT g.id AS gang_id,g.name,m.rank,m.account_id,actor.server_id
             FROM v24_gang_members m JOIN v24_gangs g ON g.id=m.gang_id
-            WHERE m.account_id=:a AND m.active=1""", a=account_id)
+            JOIN accounts actor ON actor.id=m.account_id
+            JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
+            WHERE m.account_id=:a AND m.active=1
+              AND actor.server_id=gang_owner.server_id""", a=account_id)
         if not row:
             raise HTTPException(403, "Active gang membership required")
         assigned = one(db, """SELECT rank_key FROM v73_gang_rank_assignments
@@ -72,8 +75,10 @@ def register_v79_gang_treasury(app, engine, current_account, db_dep):
         gang = member(db, account.id)
         rows = db.execute(text("""SELECT id,requester_id,amount,reason,status,
             decided_by,created_at,decided_at FROM v79_gang_treasury_requests
-            WHERE gang_id=:gang ORDER BY created_at DESC,id DESC LIMIT 50"""),
-            {"gang": gang["gang_id"]}).mappings().all()
+            WHERE gang_id=:gang AND requester_id IN (
+                SELECT id FROM accounts WHERE server_id=:server
+            ) ORDER BY created_at DESC,id DESC LIMIT 50"""),
+            {"gang": gang["gang_id"],"server": account.server_id}).mappings().all()
         balance = one(db, "SELECT cash FROM v73_gang_economy WHERE gang_id=:g",
                       g=gang["gang_id"])
         db.commit()
@@ -86,8 +91,10 @@ def register_v79_gang_treasury(app, engine, current_account, db_dep):
             account=Depends(current_account), db=Depends(db_dep)):
         gang = member(db, account.id)
         approver(gang)
-        request = one(db, """SELECT * FROM v79_gang_treasury_requests
-            WHERE id=:id AND gang_id=:gang""", id=data.request_id, gang=gang["gang_id"])
+        request = one(db, """SELECT r.* FROM v79_gang_treasury_requests r
+            JOIN accounts requester ON requester.id=r.requester_id
+            WHERE r.id=:id AND r.gang_id=:gang AND requester.server_id=:server""",
+            id=data.request_id, gang=gang["gang_id"], server=account.server_id)
         if not request:
             raise HTTPException(404, "Treasury request not found")
         if int(request["requester_id"]) == int(account.id):
@@ -107,8 +114,11 @@ def register_v79_gang_treasury(app, engine, current_account, db_dep):
         if changed.rowcount != 1:
             raise HTTPException(409, "Insufficient gang treasury balance")
         credited = db.execute(text("""UPDATE profiles SET cash=cash+:amount
-            WHERE account_id=:requester"""),
-            {"amount": request["amount"], "requester": request["requester_id"]})
+            WHERE account_id=:requester AND account_id IN (
+                SELECT id FROM accounts WHERE server_id=:server
+            )"""),
+            {"amount": request["amount"], "requester": request["requester_id"],
+             "server": account.server_id})
         if credited.rowcount != 1:
             raise HTTPException(404, "Requester's player profile is missing")
         # Keep the player's wallet history in sync with the profile cash credit.
@@ -145,8 +155,9 @@ def register_v79_gang_treasury(app, engine, current_account, db_dep):
             account=Depends(current_account), db=Depends(db_dep)):
         gang = member(db, account.id)
         approver(gang)
-        request = one(db, """SELECT * FROM v79_gang_treasury_requests
-            WHERE id=:id AND gang_id=:gang""", id=data.request_id, gang=gang["gang_id"])
+        request = one(db, """SELECT r.* FROM v79_gang_treasury_requests r
+            JOIN accounts requester ON requester.id=r.requester_id
+            WHERE r.id=:id AND r.gang_id=:gang AND requester.server_id=:server""", id=data.request_id, gang=gang["gang_id"], server=account.server_id)
         if not request:
             raise HTTPException(404, "Treasury request not found")
         if int(request["requester_id"]) == int(account.id):

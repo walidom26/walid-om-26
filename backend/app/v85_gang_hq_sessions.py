@@ -116,7 +116,10 @@ def register_v85_gang_hq_sessions(app, engine, current_account, db_dep):
     def membership(db, account_id: int):
         row = _one(db, """SELECT g.id AS gang_id,m.rank,m.joined_at,m.membership_generation FROM v24_gang_members m
             JOIN v24_gangs g ON g.id=m.gang_id
-            WHERE m.account_id=:actor AND m.active=1 LIMIT 1""", actor=account_id)
+            JOIN accounts member_account ON member_account.id=m.account_id
+            JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
+            WHERE m.account_id=:actor AND m.active=1
+              AND member_account.server_id=gang_owner.server_id LIMIT 1""", actor=account_id)
         if not row:
             return None
         assigned = _one(db, """SELECT rank_key FROM v73_gang_rank_assignments

@@ -257,19 +257,22 @@ def test_deputy_cannot_change_another_deputy_or_appoint_a_deputy():
 
 
 def test_thirty_seventh_gang_cannot_be_assigned_a_private_room():
-    _, headers = create_gang("capacity")
+    account_id, headers = create_gang("capacity")
     with SessionLocal() as db:
         now = 1_800_000_000
+        server_id = db.execute(__import__("sqlalchemy").text(
+            "SELECT server_id FROM accounts WHERE id=:a"
+        ), {"a": account_id}).scalar_one()
         occupied_rows = db.execute(__import__("sqlalchemy").text(
-            "SELECT hq_no,room_no FROM v73_gang_hq_slots"
-        )).all()
+            "SELECT hq_no,room_no FROM v73_gang_hq_slots_v2 WHERE server_id=:server"
+        ), {"server": server_id}).all()
         occupied = {(int(row[0]), int(row[1])) for row in occupied_rows}
         available = [(hq, room) for hq in range(1, 7) for room in range(1, 7)
                      if (hq, room) not in occupied]
         assert len(available) >= 36 - len(occupied)
         db.execute(__import__("sqlalchemy").text(
-            "INSERT INTO v73_gang_hq_slots(gang_id,hq_no,room_no,assigned_at) VALUES(:g,:h,:r,:t)"
-        ), [{"g": 90000 + i, "h": slot[0], "r": slot[1], "t": now}
+            "INSERT INTO v73_gang_hq_slots_v2(gang_id,server_id,hq_no,room_no,assigned_at) VALUES(:g,:server,:h,:r,:t)"
+        ), [{"g": 90000 + i, "server": server_id, "h": slot[0], "r": slot[1], "t": now}
             for i, slot in enumerate(available[:36 - len(occupied)])])
         db.commit()
     denied = client.post("/v73/gangs/hq/enter", headers=headers)
@@ -277,7 +280,7 @@ def test_thirty_seventh_gang_cannot_be_assigned_a_private_room():
     # Release synthetic capacity rows so later tests can exercise real HQ entry.
     with SessionLocal() as db:
         db.execute(__import__("sqlalchemy").text(
-            "DELETE FROM v73_gang_hq_slots WHERE gang_id>=90000"
+            "DELETE FROM v73_gang_hq_slots_v2 WHERE gang_id>=90000"
         ))
         db.commit()
 

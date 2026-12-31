@@ -76,6 +76,10 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
         """CREATE TABLE IF NOT EXISTS v73_gang_hq_slots (
             gang_id INTEGER PRIMARY KEY, hq_no INTEGER NOT NULL, room_no INTEGER NOT NULL,
             assigned_at INTEGER NOT NULL, UNIQUE(hq_no, room_no))""",
+        """CREATE TABLE IF NOT EXISTS v73_gang_hq_slots_v2 (
+            gang_id INTEGER PRIMARY KEY, server_id VARCHAR(40) NOT NULL,
+            hq_no INTEGER NOT NULL, room_no INTEGER NOT NULL, assigned_at INTEGER NOT NULL,
+            UNIQUE(server_id,hq_no,room_no))""",
         """CREATE TABLE IF NOT EXISTS v73_gang_economy (
             gang_id INTEGER PRIMARY KEY, cash INTEGER NOT NULL DEFAULT 0,
             diamonds INTEGER NOT NULL DEFAULT 0, influence INTEGER NOT NULL DEFAULT 0,
@@ -174,27 +178,44 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
         db.execute(text("""INSERT INTO v73_gang_economy(gang_id,updated_at)
             VALUES(:g,:t) ON CONFLICT(gang_id) DO NOTHING"""), {"g": gang_id, "t": int(time.time())})
 
-    def ensure_slot(db, gang_id):
-        slot = one(db, "SELECT hq_no,room_no FROM v73_gang_hq_slots WHERE gang_id=:g", g=gang_id)
+    def ensure_slot(db, gang_id, server_id):
+        slot = one(db, "SELECT hq_no,room_no FROM v73_gang_hq_slots_v2 WHERE gang_id=:g AND server_id=:server", g=gang_id, server=server_id)
+        if slot:
+            return dict(slot)
+        # Migrate all legacy slots for this server before allocating a new room;
+        # V24 gang tables are available by the time this request is served.
+        legacy_rows = db.execute(text("""SELECT legacy.gang_id,legacy.hq_no,legacy.room_no,legacy.assigned_at
+            FROM v73_gang_hq_slots legacy
+            JOIN v24_gangs g ON g.id=legacy.gang_id
+            JOIN accounts owner ON owner.id=g.owner_account_id
+            WHERE owner.server_id=:server"""), {"server": server_id}).mappings().all()
+        for legacy in legacy_rows:
+            db.execute(text("""INSERT INTO v73_gang_hq_slots_v2
+                (gang_id,server_id,hq_no,room_no,assigned_at)
+                VALUES(:g,:server,:h,:r,:t) ON CONFLICT(gang_id) DO NOTHING"""),
+                {"g": legacy["gang_id"], "server": server_id, "h": legacy["hq_no"],
+                 "r": legacy["room_no"], "t": legacy["assigned_at"]})
+        slot = one(db, "SELECT hq_no,room_no FROM v73_gang_hq_slots_v2 WHERE gang_id=:g AND server_id=:server",
+                   g=gang_id, server=server_id)
         if slot:
             return dict(slot)
         # Atomic insert avoids two simultaneous first-time entrants claiming the same slot.
         for hq in range(1, HQ_COUNT + 1):
             for room in range(1, ROOMS_PER_HQ + 1):
-                inserted = db.execute(text("""INSERT INTO v73_gang_hq_slots(gang_id,hq_no,room_no,assigned_at)
-                    VALUES(:g,:h,:r,:t) ON CONFLICT DO NOTHING RETURNING hq_no,room_no"""),
-                    {"g": gang_id, "h": hq, "r": room, "t": int(time.time())}).mappings().first()
+                inserted = db.execute(text("""INSERT INTO v73_gang_hq_slots_v2(gang_id,server_id,hq_no,room_no,assigned_at)
+                    VALUES(:g,:server,:h,:r,:t) ON CONFLICT DO NOTHING RETURNING hq_no,room_no"""),
+                    {"g": gang_id, "server": server_id, "h": hq, "r": room, "t": int(time.time())}).mappings().first()
                 if inserted:
                     ensure_economy(db, gang_id)
                     return dict(inserted)
                 # Another transaction may have assigned this gang while we were scanning.
-                slot = one(db, "SELECT hq_no,room_no FROM v73_gang_hq_slots WHERE gang_id=:g", g=gang_id)
+                slot = one(db, "SELECT hq_no,room_no FROM v73_gang_hq_slots_v2 WHERE gang_id=:g AND server_id=:server", g=gang_id, server=server_id)
                 if slot:
                     return dict(slot)
         raise HTTPException(409, "All 36 private gang rooms are assigned")
 
     def payload(db, gang):
-        slot = ensure_slot(db, gang["gang_id"])
+        slot = ensure_slot(db, gang["gang_id"], gang["server_id"])
         ensure_economy(db, gang["gang_id"])
         economy = one(db, "SELECT * FROM v73_gang_economy WHERE gang_id=:g", g=gang["gang_id"])
         return {

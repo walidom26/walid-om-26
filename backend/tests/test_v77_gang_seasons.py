@@ -15,7 +15,7 @@ from sqlalchemy import text
 client = TestClient(app)
 
 
-def create_gang(suffix):
+def create_gang(suffix, server_id="main"):
     response = client.post("/auth/register", json={
         "email": f"v77-{suffix}@test.invalid",
         "password": "StrongPass!123",
@@ -24,6 +24,11 @@ def create_gang(suffix):
     assert response.status_code == 200, response.text
     account_id = response.json()["account_id"]
     headers = {"Authorization": "Bearer " + response.json()["access_token"]}
+    if server_id != "main":
+        with SessionLocal() as db:
+            db.execute(text("UPDATE accounts SET server_id=:server WHERE id=:a"),
+                       {"server": server_id, "a": account_id})
+            db.commit()
     created = client.post("/v24/gangs", headers=headers, json={
         "name": f"V77 Gang {suffix}", "tag": ("W" + suffix.upper())[:8]
     })
@@ -139,3 +144,16 @@ def test_season_prize_claim_requires_active_gang_membership():
     headers = {"Authorization": "Bearer " + outsider.json()["access_token"]}
     denied = client.post("/v77/gangs/season/claim", headers=headers)
     assert denied.status_code == 403
+
+
+def test_weekly_season_leaderboard_isolated_per_server():
+    local_id, local_headers, local_gang = create_gang("isolation-local")
+    remote_id, remote_headers, remote_gang = create_gang("isolation-remote", server_id="elite")
+    add_completed_activity(local_gang, local_id, 2, 100)
+    add_completed_activity(remote_gang, remote_id, 5, 200)
+
+    local = client.get("/v77/gangs/season", headers=local_headers)
+    remote = client.get("/v77/gangs/season", headers=remote_headers)
+    assert local.status_code == 200 and remote.status_code == 200
+    assert [row["gang_id"] for row in local.json()["leaderboard"]] == [local_gang]
+    assert [row["gang_id"] for row in remote.json()["leaderboard"]] == [remote_gang]

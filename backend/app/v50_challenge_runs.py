@@ -9,12 +9,15 @@ from __future__ import annotations
 
 import time
 from datetime import datetime, timezone, timedelta
-from sqlalchemy import Integer, String, select, Index
+from sqlalchemy import Integer, String, select, Index, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.exc import IntegrityError
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
-from app.v50_challenge_league import ChallengeRegistration, ChallengeEvent
+from app.v50_challenge_league import ChallengeRegistration, ChallengeEvent, ChallengeServerState
+
+
+ACTIVE_RUN_INDEX_NAME = "uq_v50_challenge_runs_one_active_per_account"
 
 
 class ChallengeRunBase(DeclarativeBase):
@@ -36,7 +39,7 @@ class ChallengeRun(ChallengeRunBase):
 
 
 Index(
-    "uq_v50_challenge_runs_one_active_per_account",
+    ACTIVE_RUN_INDEX_NAME,
     ChallengeRun.account_id,
     unique=True,
     sqlite_where=(ChallengeRun.status == "running"),
@@ -125,10 +128,15 @@ def _run_payload(run: ChallengeRun) -> dict:
 
 
 def register_v50_runs(app, engine, SessionLocal, current_account, Profile, live_world=None, money_posting=None):
+    # Reuse the single metadata Index object. create_all installs it for a new
+    # table; checkfirst also repairs an older table missing the index without
+    # constructing a second same-named Index object.
     ChallengeRunBase.metadata.create_all(engine)
-    Index("uq_v50_challenge_runs_one_active_per_account", ChallengeRun.account_id, unique=True,
-          sqlite_where=(ChallengeRun.status == "running"),
-          postgresql_where=(ChallengeRun.status == "running")).create(engine, checkfirst=True)
+    active_run_index = next(
+        index for index in ChallengeRun.__table__.indexes
+        if index.name == ACTIVE_RUN_INDEX_NAME
+    )
+    active_run_index.create(engine, checkfirst=True)
 
     @app.post("/v50/challenges/{event_id}/start")
     def v50_challenge_start(event_id: str, account=Depends(current_account)):
@@ -136,8 +144,9 @@ def register_v50_runs(app, engine, SessionLocal, current_account, Profile, live_
             raise HTTPException(404, "الفعالية غير موجودة")
         with SessionLocal() as db:
             event = db.get(ChallengeEvent, event_id)
-            if not event or not event.active:
-                raise HTTPException(409, "التسجيل في هذه الفعالية مغلق")
+            state = db.get(ChallengeServerState, (account.server_id, event_id))
+            if not event or not state or not state.active:
+                raise HTTPException(409, "التسجيل في هذه الفعالية مغلق على هذا السيرفر")
             registration = db.scalar(select(ChallengeRegistration).where(
                 ChallengeRegistration.account_id == account.id,
                 ChallengeRegistration.event_id == event_id,
@@ -259,11 +268,15 @@ def register_v50_runs(app, engine, SessionLocal, current_account, Profile, live_
             return result
 
     @app.get("/v50/challenges/{event_id}/leaderboard")
-    def v50_challenge_leaderboard(event_id: str):
+    def v50_challenge_leaderboard(event_id: str, account=Depends(current_account)):
         if event_id not in EVENT_RULES:
             raise HTTPException(404, "الفعالية غير موجودة")
         with SessionLocal() as db:
+            server_account_ids = db.execute(text(
+                "SELECT id FROM accounts WHERE server_id=:server"
+            ), {"server": account.server_id}).scalars().all()
             rows = db.scalars(select(ChallengeRun).where(
+                ChallengeRun.account_id.in_(server_account_ids),
                 ChallengeRun.event_id == event_id,
                 ChallengeRun.status.in_(
                     ["completed", "provisional", "verified"] if event_id == "city_sprint" else ["completed"]

@@ -5,7 +5,7 @@ os.environ['DATABASE_URL'] = 'sqlite:///' + dbpath
 os.environ['JWT_SECRET'] = 'test-secret-v14-only'
 from fastapi.testclient import TestClient
 from app.main import app, SessionLocal, Account, Profile, OwnedVehicle, FactionMembership, live_world, account_from_token
-c=TestClient(app)
+c=TestClient(app, client=("127.0.0.14", 8000))
 def register(email,name):
  r=c.post('/auth/register',json={'email':email,'password':'StrongPass123!','display_name':name}); assert r.status_code==200,r.text
  return r.json()['access_token'],r.json()['account_id']
@@ -16,7 +16,7 @@ admin, aid=register('admin@example.com','AdminOne')
 with SessionLocal() as db:
     db.get(Account,aid).role='owner'
     db.scalar(__import__('sqlalchemy').select(Profile).where(Profile.account_id==eid)).faction='ems'
-    db.add(FactionMembership(account_id=eid,faction_id='ems',rank=4,on_duty=True))
+    db.add(FactionMembership(account_id=eid,faction_id='ems',rank=6,on_duty=True))
     db.commit()
 assert c.get('/medical/status',headers=h(player)).json()['health']==100
 r=c.post('/medical/damage?amount=100',headers=h(player)); assert r.status_code==400

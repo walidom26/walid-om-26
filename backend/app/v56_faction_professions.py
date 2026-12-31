@@ -168,14 +168,21 @@ def register_v56(app, Base, engine, current_account, db_dep, FactionMembership, 
     def v56_training_pending(account=Depends(current_account),db=Depends(db_dep)):
         member=db.get(FactionMembership,account.id)
         if not member or member.rank<command_rank.get(member.faction_id,999): raise HTTPException(403,"صلاحية قيادة الفصيل مطلوبة")
-        rows=db.scalars(select(Enrollment).where(Enrollment.faction_id==member.faction_id,Enrollment.status=="pending").order_by(Enrollment.created_at.asc()).limit(100)).all()
+        Account = __import__("app.main", fromlist=["Account"]).Account
+        rows=db.scalars(select(Enrollment).join(Account,Account.id==Enrollment.account_id).where(
+            Enrollment.faction_id==member.faction_id,Enrollment.status=="pending",
+            Account.server_id==account.server_id
+        ).order_by(Enrollment.created_at.asc()).limit(100)).all()
         return {"requests":[{"id":r.id,"account_id":r.account_id,"course_key":r.course_key,"created_at":r.created_at} for r in rows]}
     @app.post("/v56/training/{enrollment_id}/review")
     def v56_training_review(enrollment_id:int,data:ReviewIn,account=Depends(current_account),db=Depends(db_dep)):
         actor=db.get(FactionMembership,account.id)
         if not actor or not actor.on_duty or actor.rank<command_rank.get(actor.faction_id,999): raise HTTPException(403,"تتطلب مراجعة الشهادات قيادة الفصيل أثناء الدوام")
-        row=db.get(Enrollment,enrollment_id)
-        if not row or row.faction_id!=actor.faction_id or row.status!="pending": raise HTTPException(404,"Training request not found")
+        Account = __import__("app.main", fromlist=["Account"]).Account
+        row=db.scalar(select(Enrollment).join(Account,Account.id==Enrollment.account_id).where(
+            Enrollment.id==enrollment_id,Account.server_id==account.server_id
+        ))
+        if not row or row.faction_id!=actor.faction_id or row.status!="pending": raise HTTPException(404,"Training request not found on this server")
         if row.account_id==account.id: raise HTTPException(403,"لا يمكنك اعتماد شهادتك بنفسك")
         row.status="scheduled" if data.decision=="approve" else "rejected"; row.reviewer_id=account.id; row.review_note=data.note.strip(); row.reviewed_at=int(time.time())
         db.add(FactionActionLog(account_id=account.id,faction_id=actor.faction_id,action_key="training."+row.status,target_account_id=row.account_id,details=f"{row.course_key}:{row.review_note}")); db.commit()
@@ -184,8 +191,11 @@ def register_v56(app, Base, engine, current_account, db_dep, FactionMembership, 
     def v56_training_assess(enrollment_id:int,data:AssessmentIn,account=Depends(current_account),db=Depends(db_dep)):
         actor=db.get(FactionMembership,account.id)
         if not actor or not actor.on_duty or actor.rank<command_rank.get(actor.faction_id,999): raise HTTPException(403,"تتطلب نتيجة التقييم قيادة الفصيل أثناء الدوام")
-        row=db.get(Enrollment,enrollment_id)
-        if not row or row.faction_id!=actor.faction_id or row.status!="scheduled": raise HTTPException(404,"Scheduled training request not found")
+        Account = __import__("app.main", fromlist=["Account"]).Account
+        row=db.scalar(select(Enrollment).join(Account,Account.id==Enrollment.account_id).where(
+            Enrollment.id==enrollment_id,Account.server_id==account.server_id
+        ))
+        if not row or row.faction_id!=actor.faction_id or row.status!="scheduled": raise HTTPException(404,"Scheduled training request not found on this server")
         if row.account_id==account.id: raise HTTPException(403,"لا يمكنك تقييم نفسك")
         row.status="certified" if data.result=="passed" else "failed"
         row.reviewer_id=account.id; row.review_note=data.note.strip(); row.reviewed_at=int(time.time())

@@ -1,5 +1,5 @@
-
 extends CanvasLayer
+const UI_THEME := preload("res://scripts/ui/wise_city_ui_theme.gd")
 ## Arabic, mobile-first document wallet. Server responses remain the source of truth.
 var _panel: PanelContainer
 var _body: VBoxContainer
@@ -26,6 +26,7 @@ func _ready() -> void:
     ApiClient.live_player_avatar.connect(_on_remote_player_avatar)
     ApiClient.world_player_left.connect(_on_remote_player_left)
     _build()
+    UI_THEME.apply(self, "", true)
     refresh()
 
 func _build() -> void:

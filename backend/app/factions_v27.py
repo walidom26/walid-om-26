@@ -352,7 +352,10 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       if actor and actor.faction_id in {"police","army","republican_guard","ems"}:
         raise HTTPException(410,"إدارة رتب الفصائل الرسمية انتقلت إلى نظام القيادة V42")
       actor=require_command(account,db); target=db.get(FactionMembership,data.account_id)
-      if not target or target.faction_id!=actor.faction_id: raise HTTPException(404,"العضو المستهدف ليس من فصيلك")
+      target_account=db.get(Account,data.account_id)
+      if (not target or target.faction_id!=actor.faction_id or not target_account
+          or target_account.server_id!=account.server_id):
+        raise HTTPException(404,"العضو المستهدف ليس من فصيلك في هذا السيرفر")
       rank_names=CANONICAL_FACTION_RANKS.get(actor.faction_id,V23_FACTIONS.get(actor.faction_id,{}).get("ranks",FACTION_RANKS.get(actor.faction_id,[])))
       max_rank=len(rank_names) if rank_names else 10
       if data.rank>max_rank: raise HTTPException(400,"الرتبة تتجاوز الحد الأعلى للفصيل")
@@ -363,7 +366,12 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
     @app.patch("/v27/factions/members/unit")
     def faction_unit_update(data:UnitUpdate,account=Depends(current_account),db=Depends(db_dep)):
       actor=require_command(account,db); target=db.get(FactionMembership,data.account_id)
-      if not target or target.faction_id!=actor.faction_id: raise HTTPException(404,"العضو المستهدف ليس من فصيلك")
+      target_account=db.get(Account,data.account_id)
+      # Account IDs are global, but faction memberships are not sufficient proof
+      # that the target belongs to the commander's active game server.
+      if (not target or target.faction_id!=actor.faction_id or not target_account
+          or target_account.server_id!=account.server_id):
+        raise HTTPException(404,"العضو المستهدف ليس من فصيلك في هذا السيرفر")
       if data.unit_id not in allowed_units.get(actor.faction_id,set()): raise HTTPException(400,"الوحدة غير معتمدة لهذا الفصيل")
       if target.account_id==account.id or target.rank>=actor.rank: raise HTTPException(403,"لا يمكنك تغيير وحدة رتبة مساوية لرتبتك أو أعلى منها")
       # Backend faction ranks are 1-based; the client visual registry is 0-based.
@@ -382,8 +390,10 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
     def faction_member_dismiss(data:MemberDismiss,account=Depends(current_account),db=Depends(db_dep)):
       actor=require_command(account,db)
       target=db.get(FactionMembership,data.account_id)
-      if not target or target.faction_id!=actor.faction_id:
-        raise HTTPException(404,"العضو المستهدف ليس من فصيلك")
+      target_account=db.get(Account,data.account_id)
+      if (not target or target.faction_id!=actor.faction_id or not target_account
+          or target_account.server_id!=account.server_id):
+        raise HTTPException(404,"العضو المستهدف ليس من فصيلك في هذا السيرفر")
       if target.account_id==account.id or target.rank>=actor.rank:
         raise HTTPException(403,"لا يمكنك فصل نفسك أو عضواً برتبة مساوية أو أعلى")
       if target.on_duty:
@@ -411,8 +421,11 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       if not row or row["faction_id"]!=reviewer["faction_id"]: raise HTTPException(404,"المهمة غير موجودة في فصيلك")
       if row["status"]!="pending_review" or not row["assigned_account_id"]: raise HTTPException(409,"لا يوجد تقرير ينتظر المراجعة")
       if row["assigned_account_id"]==account.id: raise HTTPException(403,"لا يمكنك مراجعة تقرير المهمة الذي أرسلته بنفسك")
+      submitter_account=db.get(Account,row["assigned_account_id"])
       submitter=get_member(type("TaskReviewAccount",(),{"id":row["assigned_account_id"]})(),db)
-      if data.decision=="approve" and (not submitter or submitter.faction_id!=reviewer["faction_id"]): raise HTTPException(409,"لم تعد عضوية صاحب التقرير صالحة لهذا الفصيل؛ يمكن رفض التقرير لإعادة المهمة")
+      if (not submitter_account or submitter_account.server_id!=account.server_id
+          or (data.decision=="approve" and (not submitter or submitter.faction_id!=reviewer["faction_id"]))):
+        raise HTTPException(409,"صاحب التقرير لم يعد عضواً صالحاً في فصيلك وسيرفرك؛ يمكن رفض التقرير لإعادة المهمة")
       submitted=db.scalar(select(V23FactionRecord).where(
         V23FactionRecord.faction_id==reviewer["faction_id"],
         V23FactionRecord.actor_account_id==row["assigned_account_id"],
@@ -461,7 +474,14 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       unit_id=actor["unit_id"]
       review_rank=max(1,management_rank.get(actor["faction_id"],12)) if actor["faction_id"]!="gang" else 99
       visible_statuses=["open","claimed","pending_review"]
-      rows=db.execute(select(faction_tasks).where(faction_tasks.c.faction_id==actor["faction_id"],faction_tasks.c.status.in_(visible_statuses),or_(faction_tasks.c.status!="pending_review",faction_tasks.c.assigned_account_id==account.id,actor["rank"]>=review_rank)).order_by(faction_tasks.c.id.asc()).limit(50)).mappings().all()
+      server_accounts=select(Account.id).where(Account.server_id==account.server_id)
+      rows=db.execute(select(faction_tasks).where(
+        faction_tasks.c.faction_id==actor["faction_id"],
+        faction_tasks.c.status.in_(visible_statuses),
+        or_(faction_tasks.c.status!="pending_review",
+            faction_tasks.c.assigned_account_id==account.id,
+            and_(actor["rank"]>=review_rank,faction_tasks.c.assigned_account_id.in_(server_accounts)))
+      ).order_by(faction_tasks.c.id.asc()).limit(50)).mappings().all()
       active_task=db.execute(select(faction_tasks.c.id).where(faction_tasks.c.faction_id==actor["faction_id"],faction_tasks.c.status.in_(["claimed","pending_review"]),faction_tasks.c.assigned_account_id==account.id).limit(1)).first()
       has_active_task=active_task is not None
       tasks=[]
@@ -642,14 +662,27 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       return {"success":True,"model_id":data.model_id,"checked_out_at":now,"unit_id":unit_id,"lease_token":token,"expires_at":now+1800}
     @app.post("/v27/factions/vehicles/return")
     def return_vehicle(data:LeaseReturnRequest,account=Depends(current_account),db=Depends(db_dep)):
-      lease=db.scalar(select(FactionVehicleLease).where(FactionVehicleLease.account_id==account.id,FactionVehicleLease.lease_token==data.lease_token,FactionVehicleLease.active==True).with_for_update())
+      lease=db.scalar(select(FactionVehicleLease).where(FactionVehicleLease.account_id==account.id,FactionVehicleLease.lease_token==data.lease_token).with_for_update())
       if not lease: raise HTTPException(404,"عهدة مركبة الفصيل غير موجودة أو انتهت")
-      now=int(time.time()); lease.active=False
+      returns=metadata.tables.get("v57_fleet_returns")
+      if returns is None: raise HTTPException(503,"Fleet return inspection storage is unavailable")
+      prior=db.execute(select(returns).where(returns.c.lease_id==lease.id)).mappings().first()
+      if prior:
+        return {"success":True,"replayed":True,"model_id":lease.model_id,"returned_at":prior["returned_at"],"fuel_percent":prior["fuel_percent"],"condition":prior["condition"]}
+      if not lease.active: raise HTTPException(409,"عهدة المركبة مغلقة دون سجل فحص مباشر")
+      from app.v57_faction_fleet import live_vehicle_snapshot
+      snapshot=live_vehicle_snapshot(db, metadata, lease)
+      now=int(time.time())
+      db.execute(insert(returns).values(
+        lease_id=lease.id,account_id=account.id,faction_id=lease.faction_id,model_id=lease.model_id,
+        fuel_percent=snapshot["fuel_percent"],condition=snapshot["condition"],
+        damage_note=snapshot["damage_note"],returned_at=now))
+      lease.active=False
       active=db.execute(select(checkouts).where(and_(checkouts.c.account_id==account.id,checkouts.c.returned_at.is_(None))).order_by(checkouts.c.id.desc())).mappings().first()
       if active: db.execute(update(checkouts).where(checkouts.c.id==active["id"]).values(returned_at=now))
-      db.add(V23FactionRecord(faction_id=lease.faction_id,actor_account_id=account.id,target_account_id=None,action_key="fleet.return",details=lease.model_id,status="returned"))
+      db.add(V23FactionRecord(faction_id=lease.faction_id,actor_account_id=account.id,target_account_id=None,action_key="fleet.return",details=f"{lease.model_id};live_fuel={snapshot['fuel_percent']};health={snapshot['health']}",status="returned"))
       db.commit()
-      return {"success":True,"model_id":lease.model_id,"returned_at":now}
+      return {"success":True,"model_id":lease.model_id,"returned_at":now,"fuel_percent":snapshot["fuel_percent"],"condition":snapshot["condition"],"health":snapshot["health"]}
     @app.post("/v27/factions/duty/toggle")
     def faction_duty_toggle(account=Depends(current_account),db=Depends(db_dep)):
       member=get_member(account,db)

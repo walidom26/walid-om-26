@@ -83,3 +83,27 @@ def test_invalid_contract_inputs_are_rejected():
         "provider_account_id":buyer_id,"service_key":"mechanic",
         "description":"A valid description","amount":500})
     assert self_deal.status_code == 400
+
+
+def test_contracts_cannot_cross_server_or_transition_after_participant_moves():
+    buyer = register("buyer-isolation-v54@test.invalid","BuyerIsolation")
+    provider = register("provider-isolation-v54@test.invalid","ProviderIsolation")
+    with SessionLocal() as db:
+        buyer_id = db.query(Account).filter_by(email="buyer-isolation-v54@test.invalid").one().id
+        provider_id = db.query(Account).filter_by(email="provider-isolation-v54@test.invalid").one().id
+        db.query(Profile).filter_by(account_id=buyer_id).one().cash = 9000
+        db.commit()
+    created = client.post("/v54/contracts",headers=buyer,json={
+        "provider_account_id":provider_id,"service_key":"mechanic",
+        "description":"Repair the engine and inspect brakes","amount":1000})
+    assert created.status_code == 200, created.text
+    contract_id = created.json()["contract"]["id"]
+    with SessionLocal() as db:
+        db.get(Account,provider_id).server_id = "isolated-server"
+        db.commit()
+    assert client.get(f"/v54/contracts/{contract_id}",headers=buyer).status_code == 404
+    assert client.post(f"/v54/contracts/{contract_id}/accept",headers=provider).status_code == 404
+    assert client.post(f"/v54/contracts/{contract_id}/decline",headers=provider).status_code == 404
+    assert client.get("/v54/contracts/mine",headers=buyer).json() == []
+    with SessionLocal() as db:
+        assert db.query(Profile).filter_by(account_id=buyer_id).one().cash == 8000
