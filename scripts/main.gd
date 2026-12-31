@@ -781,6 +781,22 @@ func get_active_vehicle_lease_token_for(vehicle_id: int) -> String:
         return active_vehicle_lease_token
     return ""
 
+func get_nearby_tuning_station_id() -> String:
+    if not is_instance_valid(player):
+        return ""
+    var check_position: Vector3 = vehicle.global_position if in_vehicle and is_instance_valid(vehicle) else player.global_position
+    for marker in get_tree().get_nodes_in_group("wise_city_tuning_service_markers"):
+        if not is_instance_valid(marker) or not marker is Area3D:
+            continue
+        if check_position.distance_to(marker.global_position) > 8.0:
+            continue
+        var payload: Variant = marker.get("activation_payload")
+        if payload is Dictionary:
+            var station_id := str(payload.get("venue_id", ""))
+            if station_id.begins_with("fuel_station_premium_"):
+                return station_id
+    return ""
+
 func can_spawn_personal_vehicle() -> bool:
     if not is_instance_valid(player):
         _set_status("موقف المركبات غير جاهز حالياً.")
@@ -2195,8 +2211,16 @@ func _build_vehicle_panel(root: Control) -> void:
     var customize_button := Button.new()
     customize_button.text = "تغيير لون المركبة المحفوظة"
     customize_button.pressed.connect(func():
-        var err: Error = ApiClient.customize_owned_vehicle(int(vehicle_id_input.text), {"color":vehicle_color_input.text.strip_edges()})
-        if err != OK: _online_feedback("تعذر تغيير اللون: خزّن المركبة أو تحقق من الرصيد")
+        var station_id := get_nearby_tuning_station_id()
+        if station_id.is_empty():
+            _online_feedback("تغيير اللون متاح فقط عند كراج التعديل في إحدى المحطات المتكاملة.")
+            return
+        var err: Error = ApiClient.customize_owned_vehicle(
+            int(vehicle_id_input.text),
+            {"color":vehicle_color_input.text.strip_edges()},
+            station_id,
+        )
+        if err != OK: _online_feedback("تعذر تغيير اللون: تحقق من قربك من كراج التعديل وخزّن المركبة.")
     )
     column.add_child(customize_button)
     var tuning_title := Label.new()
@@ -2214,9 +2238,13 @@ func _build_vehicle_panel(root: Control) -> void:
         tuning_button.text = str(tuning_option[0])
         var upgrade_id := str(tuning_option[1])
         tuning_button.pressed.connect(func():
-            var err: Error = ApiClient.upgrade_owned_vehicle(int(vehicle_id_input.text), upgrade_id)
+            var station_id := get_nearby_tuning_station_id()
+            if station_id.is_empty():
+                _online_feedback("الترقيات متاحة فقط داخل كراج التعديل في إحدى المحطات المتكاملة.")
+                return
+            var err: Error = ApiClient.upgrade_owned_vehicle(int(vehicle_id_input.text), upgrade_id, station_id)
             if err != OK:
-                _online_feedback("تعذر طلب الترقية؛ تحقق من رقم المركبة والرصيد، وتأكد من تخزينها وأن مستواها أقل من 5.")
+                _online_feedback("تعذر طلب الترقية؛ تحقق من كراج التعديل والرصيد وتخزين المركبة ومستوى الترقية.")
         )
         column.add_child(tuning_button)
     var insurance_button := Button.new()
