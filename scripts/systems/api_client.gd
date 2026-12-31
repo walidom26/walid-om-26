@@ -790,9 +790,12 @@ func report_vehicle_damage(vehicle_id: int, lease_token: String, damage: int, im
 func store_owned_vehicle(vehicle_id: int, lease_token: String) -> Error:
     if vehicle_id <= 0 or lease_token.length() < 32: return ERR_INVALID_PARAMETER
     return _send("vehicle_store", "/vehicles/%d/store" % vehicle_id, HTTPClient.METHOD_POST, {"lease_token":lease_token}, true)
-func customize_owned_vehicle(vehicle_id: int, options: Dictionary) -> Error:
-    if vehicle_id <= 0 or options.is_empty(): return ERR_INVALID_PARAMETER
-    return _send("vehicle_custom", "/vehicles/%d/customize" % vehicle_id, HTTPClient.METHOD_PATCH, options, true)
+func customize_owned_vehicle(vehicle_id: int, options: Dictionary, station_id: String) -> Error:
+    if vehicle_id <= 0 or options.is_empty() or station_id.length() < 8:
+        return ERR_INVALID_PARAMETER
+    var payload := options.duplicate(true)
+    payload["station_id"] = station_id
+    return _send("vehicle_custom", "/vehicles/%d/customize" % vehicle_id, HTTPClient.METHOD_PATCH, payload, true)
 func upgrade_owned_vehicle(vehicle_id: int, upgrade: String, station_id: String) -> Error:
     if vehicle_id <= 0 or upgrade not in ["engine", "brakes", "suspension", "performance"]:
         return ERR_INVALID_PARAMETER
