@@ -230,11 +230,9 @@ def register_v100_civic(app, context: dict):
 
     def _mission_progress(db, account_id: int, spec: dict, since: int, period_type: str, period_key: str) -> int:
         if spec["event"] == "daily_claims":
-            return int(db.scalar(select(MissionClaim.id).where(
-                MissionClaim.account_id == account_id,
-                MissionClaim.period_type == "daily",
-                MissionClaim.period_key >= period_key,
-            ).count()) or 0)
+            return int(db.execute(text("""SELECT COUNT(*) FROM v100_mission_claims
+                WHERE account_id=:account AND period_type='daily' AND period_key>=:period_key"""),
+                {"account": account_id, "period_key": period_key}).scalar_one() or 0)
         return int(db.scalar(select(text("COALESCE(SUM(amount),0)")).select_from(ActivityEvent).where(
             ActivityEvent.account_id == account_id,
             ActivityEvent.event_key == spec["event"],
