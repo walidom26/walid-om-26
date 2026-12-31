@@ -4700,8 +4700,20 @@ def service_vehicle(vehicle_id:int,data:VehicleServiceIn,account:Account=Depends
         account, data.station_id, "fuel" if data.action == "refuel" else "repair"
     )
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
-    if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
+    if not row:
+        raise HTTPException(404,"Owned vehicle not found")
     now = int(time.time())
+    if int(row.owner_account_id) != int(account.id):
+        # Preserve resource concealment for unrelated accounts, but give a
+        # delegated gang driver a precise denial when their live lease is valid.
+        if not has_delegated_vehicle_history(db, row, account.id, str(account.server_id)):
+            raise HTTPException(404,"Owned vehicle not found")
+        delegated_actor = authorize_vehicle_lease(
+            db, row, account.id, data.lease_token, now, str(account.server_id)
+        )
+        if delegated_actor == "driver":
+            raise HTTPException(409,"Delegated gang drivers cannot repair or refuel a vehicle owned by another player")
+        raise HTTPException(404,"Owned vehicle not found")
     vehicle_actor = authorize_vehicle_lease(
         db, row, account.id, data.lease_token, now, str(account.server_id)
     )
