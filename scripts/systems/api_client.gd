@@ -1682,6 +1682,14 @@ func checkin_v96_live_event(event_key: String, event_date: String = "") -> Error
         path += "?event_date=" + event_date.strip_edges().uri_encode()
     return _send("v96_event_checkin", path, HTTPClient.METHOD_POST, {}, true)
 
+func advance_v96_live_event(event_key: String, event_date: String = "") -> Error:
+    if event_key.strip_edges().is_empty(): return ERR_INVALID_PARAMETER
+    var path := "/v96/events/" + event_key.uri_encode() + "/advance"
+    if not event_date.strip_edges().is_empty():
+        path += "?event_date=" + event_date.strip_edges().uri_encode()
+    return _send("v96_event_advance", path, HTTPClient.METHOD_POST, {}, true)
+
+
 func claim_v96_live_event_reward(event_key: String, event_date: String = "") -> Error:
     if event_key.strip_edges().is_empty(): return ERR_INVALID_PARAMETER
     var path := "/v96/events/" + event_key.uri_encode() + "/claim"
