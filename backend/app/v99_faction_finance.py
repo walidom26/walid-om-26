@@ -13,7 +13,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import (
     Column, Integer, String, Table, UniqueConstraint, and_, select, update,
     func,
-)
+)from sqlalchemy.exc import IntegrityError
+
 
 CORE_FACTIONS = {"police", "army", "republican_guard", "ems"}
 ADMIN_ROLES = {"owner", "administrator", "senior_admin"}
@@ -688,7 +689,14 @@ def register_v99_faction_finance(app, ns):
             ))
         add_ledger(db, account, data.faction_id, "budget_funded", data.amount,
                    "", 0, reference, data.reason)
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError:
+            # Two administrators may submit the same unique reference at once.
+            # Roll back the balance update with the ledger conflict, then report
+            # a safe duplicate instead of surfacing a 500 or retaining the credit.
+            db.rollback()
+            raise HTTPException(409, "مرجع التمويل مستخدم مسبقاً")
         return {"success": True, "faction_id": data.faction_id, "credited": data.amount}
 
     def business_models():
