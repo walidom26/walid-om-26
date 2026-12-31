@@ -21,7 +21,7 @@ from sqlalchemy import select, func
 from app.main import (
     app, SessionLocal, Account, Punishment, GuardDisciplineEvent,
     GuardPermanentExclusion, FactionApplication, Profile, live_world,
-    _guard_record_discipline_event,
+    _guard_record_discipline_event, _v100_civic,
 )
 
 client = TestClient(app)
@@ -57,10 +57,24 @@ def make(email, display_name):
         json={"server_id": "main", "display_name": display_name},
     )
     assert character.status_code == 200, character.text
+    account_id = int(character.json()["account_id"])
+    with SessionLocal() as db:
+        profile = db.get(Profile, account_id)
+        assert profile is not None
+        display = str(profile.display_name or display_name)
+        card = _v100_civic["CivicIdentityCard"]
+        license_model = _v100_civic["CivicLicense"]
+        db.add(card(account_id=account_id, card_number=f"WC-GUARD-{account_id:08d}",
+            display_name=display, signature=display, issued_at=int(time.time())))
+        db.add(license_model(account_id=account_id, license_type="driving",
+            issued_at=int(time.time()), training_session_id=0))
+        db.add(license_model(account_id=account_id, license_type="weapon",
+            issued_at=int(time.time()), training_session_id=0))
+        db.commit()
     return {
         "global_token": global_token,
         "access_token": character.json()["access_token"],
-        "account_id": character.json()["account_id"],
+        "account_id": account_id,
     }
 
 
