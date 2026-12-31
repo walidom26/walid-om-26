@@ -1704,6 +1704,30 @@ func fetch_v96_live_event_roster(event_key: String, event_date: String = "") -> 
         path += "?event_date=" + event_date.strip_edges().uri_encode()
     return _send("v96_event_roster", path, HTTPClient.METHOD_GET, {}, true)
 
+func fetch_v96_diamond_state(event_date: String = "") -> Error:
+    var path := "/v96/diamond/state"
+    if not event_date.strip_edges().is_empty():
+        path += "?event_date=" + event_date.strip_edges().uri_encode()
+    return _send("v96_diamond_state", path, HTTPClient.METHOD_GET, {}, true)
+
+func interact_v96_diamond(interaction_key: String, vault_code: String = "", event_date: String = "") -> Error:
+    var allowed := [
+        "front_gate", "security_terminal", "admin_console", "laser_panel",
+        "vault_keypad", "diamond_case", "pickup_bag",
+        "extraction_primary", "extraction_secondary"
+    ]
+    var key := interaction_key.strip_edges().to_lower()
+    if not allowed.has(key):
+        return ERR_INVALID_PARAMETER
+    if key == "vault_keypad" and (vault_code.length() != 4 or not vault_code.is_valid_int()):
+        return ERR_INVALID_PARAMETER
+    var path := "/v96/diamond/interact"
+    if not event_date.strip_edges().is_empty():
+        path += "?event_date=" + event_date.strip_edges().uri_encode()
+    return _send("v96_diamond_interact", path, HTTPClient.METHOD_POST,
+        {"interaction_key":key,"vault_code":vault_code}, true)
+
+
 
 # V73: luxury gang HQ routing, treasury, store, training and gang-only activities.
 func fetch_v73_gang_catalog() -> Error:
