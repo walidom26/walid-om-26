@@ -48,6 +48,9 @@ def test_v112_weekly_schedule_has_no_overlap_with_race_or_existing_major_events(
 
     for day_events in by_day.values():
         ordered = sorted(day_events, key=lambda item: item["start_unix"])
+        assert [item["start_unix"] for item in day_events] == [
+            item["start_unix"] for item in ordered
+        ]
         for current, following in zip(ordered, ordered[1:]):
             assert current["end_unix"] <= following["start_unix"], (
                 current["event_key"], following["event_key"]
