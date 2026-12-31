@@ -233,6 +233,16 @@ func _buy_item(item_id: String) -> void:
     if err != OK:
         _finish("تعذر إرسال طلب الشراء.")
 
+func _buy_vendor_item(venue_id: String, item_id: String) -> void:
+    if venue_id.is_empty() or item_id.is_empty() or not _begin(
+        "v292_city_vendor_purchase",
+        "جارٍ التحقق من وجودك عند الصيدلية ومن رصيدك ومخزونك...",
+    ):
+        return
+    var err := ApiClient.buy_v292_city_pharmacy_item(venue_id, item_id)
+    if err != OK:
+        _finish("تعذر إرسال طلب شراء المستلزم الطبي.")
+
 func _use_item(item_id: String) -> void:
     if item_id.is_empty() or not _begin("use_item", "جارٍ استخدام الغرض وتحديث احتياجات الشخصية..."):
         return

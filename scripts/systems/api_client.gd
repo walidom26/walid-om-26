@@ -3,6 +3,7 @@ extends Node
 signal request_finished(operation: String, success: bool, payload: Dictionary)
 signal request_started(operation: String)
 signal live_player_update(account_id: int, position: Vector3, heading: float, animation_state: String)
+signal live_player_interior_changed(account_id: int, interior_id: String, floor_index: int)
 signal live_player_avatar(account_id: int, avatar: Dictionary)
 signal world_connection_changed(connected: bool)
 signal admin_notification(action: String, reason: String, duration_seconds: int)
@@ -194,9 +195,9 @@ func set_owned_vehicle_lock(vehicle_id: int, locked: bool, lease_token: String =
     if lease_token.length() >= 32: body["lease_token"] = lease_token
     return _send("vehicle_lock", "/vehicles/" + str(vehicle_id) + "/lock", HTTPClient.METHOD_PATCH, body, true)
 
-func service_owned_vehicle(vehicle_id: int, action: String) -> Error:
-    if vehicle_id <= 0 or not action in ["repair","refuel"]: return ERR_INVALID_PARAMETER
-    return _send("vehicle_service", "/vehicles/" + str(vehicle_id) + "/service", HTTPClient.METHOD_POST, {"action":action}, true)
+func service_owned_vehicle(vehicle_id: int, action: String, station_id: String, lease_token: String) -> Error:
+    # Compatibility name for Vitals/vehicle controls; never send an unscoped service request.
+    return service_vehicle(vehicle_id, action, station_id, lease_token)
 
 func police_update_wanted(target_account_id: int, level: int, reason: String) -> Error:
     if target_account_id <= 0 or level < 0 or level > 5 or reason.strip_edges().length() < 5: return ERR_INVALID_PARAMETER
@@ -370,6 +371,27 @@ func check_v27_faction_room_access(faction_id: String, room_id: String) -> Error
     var clean_room := room_id.strip_edges()
     if not faction_id in allowed_factions or clean_room.is_empty() or clean_room.length() > 48: return ERR_INVALID_PARAMETER
     return _send("v27_faction_room_access", "/v27/factions/rooms/access", HTTPClient.METHOD_POST, {"faction_id":faction_id,"room_id":clean_room}, true)
+
+func is_world_connected() -> bool:
+    return _world_socket.get_ready_state() == WebSocketPeer.STATE_OPEN
+
+func enter_v290_interior(interior_id: String) -> Error:
+    var allowed := ["police_hq", "army_hq", "republican_guard_hq", "ems_hospital"]
+    if not interior_id in allowed: return ERR_INVALID_PARAMETER
+    if not is_world_connected(): return ERR_UNAVAILABLE
+    return _send("v290_interior_enter", "/v290/interiors/enter", HTTPClient.METHOD_POST, {"interior_id":interior_id}, true)
+
+func exit_v290_interior() -> Error:
+    if not is_world_connected(): return ERR_UNAVAILABLE
+    return _send("v290_interior_exit", "/v290/interiors/exit", HTTPClient.METHOD_POST, {}, true)
+
+func move_v290_interior_floor(faction_id: String, room_id: String, floor_index: int) -> Error:
+    if not is_world_connected(): return ERR_UNAVAILABLE
+    if not faction_id in ["police", "army", "republican_guard", "ems"]: return ERR_INVALID_PARAMETER
+    if room_id.strip_edges().is_empty() or room_id.length() > 48: return ERR_INVALID_PARAMETER
+    if floor_index < 0 or floor_index > 3: return ERR_INVALID_PARAMETER
+    return _send("v290_interior_floor", "/v290/interiors/floor", HTTPClient.METHOD_POST,
+        {"faction_id":faction_id,"room_id":room_id,"floor_index":floor_index}, true)
 
 func fetch_v27_faction_facility(faction_id: String) -> Error:
     if not faction_id in ["police", "army", "republican_guard", "ems", "government", "mechanic", "taxi", "media", "gang"]: return ERR_INVALID_PARAMETER
@@ -741,8 +763,14 @@ func save_onboarding_progress(step: int, completed: bool = false) -> Error:
         return ERR_INVALID_PARAMETER
     return _send("onboarding_save", "/onboarding/progress", HTTPClient.METHOD_PUT, {"step":step,"completed":completed}, true)
 
-func service_vehicle(vehicle_id: int, action: String) -> Error:
-    return _send("vehicle_service", "/vehicles/" + str(vehicle_id) + "/service", HTTPClient.METHOD_POST, {"action":action}, true)
+func service_vehicle(vehicle_id: int, action: String, station_id: String, lease_token: String) -> Error:
+    if vehicle_id <= 0 or action not in ["repair", "refuel"]:
+        return ERR_INVALID_PARAMETER
+    if station_id.length() < 8 or lease_token.length() < 32:
+        return ERR_INVALID_PARAMETER
+    return _send("vehicle_service", "/vehicles/" + str(vehicle_id) + "/service",
+        HTTPClient.METHOD_POST,
+        {"action":action,"station_id":station_id,"lease_token":lease_token}, true)
 func fetch_vehicle_catalog() -> Error:
     return _send("vehicle_catalog", "/vehicles/catalog", HTTPClient.METHOD_GET, {}, false)
 func fetch_my_vehicles() -> Error:
@@ -762,12 +790,19 @@ func report_vehicle_damage(vehicle_id: int, lease_token: String, damage: int, im
 func store_owned_vehicle(vehicle_id: int, lease_token: String) -> Error:
     if vehicle_id <= 0 or lease_token.length() < 32: return ERR_INVALID_PARAMETER
     return _send("vehicle_store", "/vehicles/%d/store" % vehicle_id, HTTPClient.METHOD_POST, {"lease_token":lease_token}, true)
-func customize_owned_vehicle(vehicle_id: int, options: Dictionary) -> Error:
-    if vehicle_id <= 0 or options.is_empty(): return ERR_INVALID_PARAMETER
-    return _send("vehicle_custom", "/vehicles/%d/customize" % vehicle_id, HTTPClient.METHOD_PATCH, options, true)
-func upgrade_owned_vehicle(vehicle_id: int, upgrade: String) -> Error:
-    if vehicle_id <= 0: return ERR_INVALID_PARAMETER
-    return _send("vehicle_upgrade", "/vehicles/%d/upgrade" % vehicle_id, HTTPClient.METHOD_POST, {"upgrade":upgrade}, true)
+func customize_owned_vehicle(vehicle_id: int, options: Dictionary, station_id: String) -> Error:
+    if vehicle_id <= 0 or options.is_empty() or station_id.length() < 8:
+        return ERR_INVALID_PARAMETER
+    var payload := options.duplicate(true)
+    payload["station_id"] = station_id
+    return _send("vehicle_custom", "/vehicles/%d/customize" % vehicle_id, HTTPClient.METHOD_PATCH, payload, true)
+func upgrade_owned_vehicle(vehicle_id: int, upgrade: String, station_id: String) -> Error:
+    if vehicle_id <= 0 or upgrade not in ["engine", "brakes", "suspension", "performance"]:
+        return ERR_INVALID_PARAMETER
+    if station_id.length() < 8:
+        return ERR_INVALID_PARAMETER
+    return _send("vehicle_upgrade", "/vehicles/%d/upgrade" % vehicle_id, HTTPClient.METHOD_POST,
+        {"upgrade":upgrade,"station_id":station_id}, true)
 func insure_owned_vehicle(vehicle_id: int, action: String) -> Error:
     if vehicle_id <= 0: return ERR_INVALID_PARAMETER
     return _send("vehicle_insurance", "/vehicles/%d/insurance" % vehicle_id, HTTPClient.METHOD_POST, {"action":action}, true)
@@ -978,6 +1013,7 @@ func _process(_delta: float) -> void:
         if kind == "player_position":
             var account_id := int(parsed.get("account_id", 0))
             live_player_update.emit(account_id, Vector3(float(parsed.get("x",0)),float(parsed.get("y",0)),float(parsed.get("z",0))), float(parsed.get("heading",0)), str(parsed.get("animation_state", "")))
+            live_player_interior_changed.emit(account_id, str(parsed.get("interior_id", "")), int(parsed.get("interior_floor", 0)))
             if parsed.get("avatar", {}) is Dictionary:
                 live_player_avatar.emit(account_id, parsed.get("avatar", {}))
         elif kind == "player_left":
@@ -996,7 +1032,7 @@ func _process(_delta: float) -> void:
             if str(parsed.get("nonce", "")) == _world_last_ping_nonce and _world_last_ping_msec > 0:
                 _world_rtt_ms = float(Time.get_ticks_msec() - _world_last_ping_msec)
                 _world_last_ping_msec = 0
-        elif kind in ["welcome", "player_joined", "player_left", "pose_rejected", "error", "world_state_update", "world_incident", "gang_security_notice", "gang_security_alert", "gang_threat", "rp_fine_notice", "rp_document_request_notice", "rp_document_accepted", "rp_document_declined", "rp_faction_invite_notice", "rp_medical_sale_notice", "rp_gang_invite_notice", "rp_gang_invite_response", "rp_faction_invite_response", "rp_medical_sale_response"]:
+        elif kind in ["welcome", "player_joined", "player_left", "pose_rejected", "error", "world_state_update", "world_incident", "gang_security_notice", "gang_security_alert", "gang_threat", "rp_fine_notice", "rp_document_request_notice", "rp_document_accepted", "rp_document_declined", "rp_faction_invite_notice", "rp_medical_sale_notice", "rp_gang_invite_notice", "rp_gang_invite_response", "rp_faction_invite_response", "rp_medical_sale_response", "interior_transition"]:
             if kind == "welcome":
                 connected_server_id = str(parsed.get("server_id", selected_server_id))
             if kind == "player_joined" and parsed.get("avatar", {}) is Dictionary:
@@ -1083,7 +1119,19 @@ func _start_next_queued_request() -> void:
     var next_request: Dictionary = _request_queue.pop_front()
     _start_request(next_request)
 
+
+func _start_next_queued_request_after_completion() -> void:
+    # HTTPRequest emits request_completed before every platform backend has
+    # transitioned its HTTPClient back to DISCONNECTED. Starting the next item
+    # in that callback can leave the queue permanently stalled. Retry on the
+    # following process frame, after the native request object has reset.
+    await get_tree().process_frame
+    _start_next_queued_request()
+
 func _on_request_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+    # Snapshot and clear before follow-up requests can overwrite the operation ID.
+    var completed_operation := _pending_operation
+    _pending_operation = ""
     var response_text := body.get_string_from_utf8()
     var parsed: Variant = {}
     if not response_text.strip_edges().is_empty():
@@ -1092,27 +1140,27 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
             parsed = response_json.data
     var payload: Dictionary = parsed if parsed is Dictionary else ({"items":parsed} if parsed is Array else {"detail":"Invalid server response"})
     var success := result == HTTPRequest.RESULT_SUCCESS and response_code >= 200 and response_code < 300
-    if success and _pending_operation == "profile":
+    if success and completed_operation == "profile":
         current_account_id = int(payload.get("account_id", 0))
-    if success and _pending_operation in ["faction_membership", "faction_duty"]:
+    if success and completed_operation in ["faction_membership", "faction_duty"]:
         _faction_payroll_active = bool(payload.get("on_duty", false))
         if not _faction_payroll_active:
             _faction_payroll_request_pending = false
-    if _pending_operation == "faction_payroll":
+    if completed_operation == "faction_payroll":
         _faction_payroll_request_pending = false
         if success:
             if bool(payload.get("paid", false)):
                 faction_payroll_received.emit(int(payload.get("amount", 0)), int(payload.get("xp_awarded", 0)))
         elif int(payload.get("http_status", 0)) == 403:
             _faction_payroll_active = false
-    if success and _pending_operation in ["login", "register"] and payload.has("access_token"):
+    if success and completed_operation in ["login", "register"] and payload.has("access_token"):
         stop_world_session()
         global_access_token = str(payload.access_token)
         access_token = ""
         selected_server_id = "main"
         selected_server_ws_url = ""
         _save_config()
-    if success and _pending_operation in ["character_create", "character_select"] and payload.has("access_token"):
+    if success and completed_operation in ["character_create", "character_select"] and payload.has("access_token"):
         access_token = str(payload.access_token)
         global_access_token = global_access_token
         selected_server_id = str(payload.get("server_id", selected_server_id))
@@ -1120,55 +1168,53 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
         _faction_payroll_active = false
         _faction_payroll_request_pending = false
         fetch_faction_membership()
-    if success and _pending_operation == "progression":
+    if success and completed_operation == "progression":
         var progression_stats: Dictionary = payload.get("statistics", {})
         _last_progression_distance_km = int(progression_stats.get("distance_km", 0))
-    if success and _pending_operation == "start_job":
+    if success and completed_operation == "start_job":
         active_job_run_id = int(payload.get("run_id", 0))
-    if success and _pending_operation in ["complete_job", "abandon_job"]:
+    if success and completed_operation in ["complete_job", "abandon_job"]:
         active_job_run_id = 0
-    if success and _pending_operation == "v22_start_job":
+    if success and completed_operation == "v22_start_job":
         active_v22_job_run_id = int(payload.get("run_id", 0))
         active_v22_job_stage = 0
         active_v22_job_waypoint = payload.get("first_waypoint", {}) if payload.get("first_waypoint", {}) is Dictionary else {}
-    if success and _pending_operation == "v22_job_state":
+    if success and completed_operation == "v22_job_state":
         var saved_run_id: Variant = payload.get("active_run", null)
         active_v22_job_run_id = int(saved_run_id) if saved_run_id != null else 0
         active_v22_job_stage = int(payload.get("active_stages", 0))
         active_v22_job_waypoint = payload.get("next_waypoint", {}) if payload.get("next_waypoint", {}) is Dictionary else {}
-    if success and _pending_operation == "v22_job_progress":
+    if success and completed_operation == "v22_job_progress":
         active_v22_job_stage = int(payload.get("completed_stages", active_v22_job_stage))
         active_v22_job_waypoint = payload.get("next_waypoint", {}) if payload.get("next_waypoint", {}) is Dictionary else {}
-    if success and _pending_operation == "v22_job_complete":
+    if success and completed_operation == "v22_job_complete":
         active_v22_job_run_id = 0
         active_v22_job_stage = 0
         active_v22_job_waypoint = {}
-    if success and _pending_operation == "v22_job_abandon":
+    if success and completed_operation == "v22_job_abandon":
         active_v22_job_run_id = 0
         active_v22_job_stage = 0
         active_v22_job_waypoint = {}
-    if success and _pending_operation == "challenge_start":
+    if success and completed_operation == "challenge_start":
         active_challenge_run_id = int(payload.get("run_id", 0))
-    if success and _pending_operation == "challenge_checkpoint" and str(payload.get("status", "")) == "completed":
+    if success and completed_operation == "challenge_checkpoint" and str(payload.get("status", "")) == "completed":
         active_challenge_run_id = 0
-    if success and _pending_operation == "v27_faction_vehicle_checkout":
+    if success and completed_operation == "v27_faction_vehicle_checkout":
         active_v27_faction_lease_token = str(payload.get("lease_token", ""))
-    if success and _pending_operation == "v27_faction_vehicle_return":
+    if success and completed_operation == "v27_faction_vehicle_return":
         active_v27_faction_lease_token = ""
-    if success and _pending_operation == "v73_gang_hq_enter":
+    if success and completed_operation == "v73_gang_hq_enter":
         active_gang_hq_session_token = str(payload.get("session_token", ""))
-    if success and _pending_operation == "v85_gang_hq_exit":
+    if success and completed_operation == "v85_gang_hq_exit":
         active_gang_hq_session_token = ""
-    if not success and _pending_operation == "v85_gang_hq_heartbeat":
+    if not success and completed_operation == "v85_gang_hq_heartbeat":
         active_gang_hq_session_token = ""
-    if success and _pending_operation == "multiplayer_servers":
+    if success and completed_operation == "multiplayer_servers":
         var servers: Array = payload.get("servers", []) if payload.get("servers", []) is Array else []
         multiplayer_servers_received.emit(servers)
     if not success:
         payload["http_status"] = response_code
         payload["transport_result"] = result
-    var completed_operation := _pending_operation
-    _pending_operation = ""
     request_finished.emit(completed_operation, success, payload)
     if success and completed_operation == "complete_job":
         # Contract payouts are committed by the backend; refresh the authoritative
@@ -1179,7 +1225,7 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
         var reported_km := int(float(payload.get("odometer", 0.0)) / 1000.0)
         if reported_km > _last_progression_distance_km:
             fetch_progression()
-    _start_next_queued_request()
+    call_deferred("_start_next_queued_request_after_completion")
 
 
 # V50: authenticated city challenge league and server-timed checkpoint runs.
@@ -1968,6 +2014,30 @@ func fetch_v53_business_catalog() -> Error:
 
 func fetch_v53_my_businesses() -> Error:
     return _send("v53_my_businesses", "/v53/businesses/mine", HTTPClient.METHOD_GET, {}, true)
+
+
+func enter_v291_business(business_id: int) -> Error:
+    if business_id <= 0 or not is_world_connected():
+        return ERR_UNAVAILABLE if business_id > 0 else ERR_INVALID_PARAMETER
+    return _send("v291_business_enter", "/v291/businesses/" + str(business_id) + "/enter", HTTPClient.METHOD_POST, {}, true)
+
+
+func enter_v291_business_staff_area(business_id: int) -> Error:
+    if business_id <= 0 or not is_world_connected():
+        return ERR_UNAVAILABLE if business_id > 0 else ERR_INVALID_PARAMETER
+    return _send("v291_business_staff_area", "/v291/businesses/" + str(business_id) + "/staff-area", HTTPClient.METHOD_POST, {}, true)
+
+
+func return_v291_business_customer_area(business_id: int) -> Error:
+    if business_id <= 0 or not is_world_connected():
+        return ERR_UNAVAILABLE if business_id > 0 else ERR_INVALID_PARAMETER
+    return _send("v291_business_customer_area", "/v291/businesses/" + str(business_id) + "/customer-area", HTTPClient.METHOD_POST, {}, true)
+
+
+func exit_v291_business() -> Error:
+    if not is_world_connected():
+        return ERR_UNAVAILABLE
+    return _send("v291_business_exit", "/v291/businesses/exit", HTTPClient.METHOD_POST, {}, true)
 
 
 func buy_v53_business(business_key: String, location_key: String = "") -> Error:

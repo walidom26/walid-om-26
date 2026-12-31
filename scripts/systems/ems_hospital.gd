@@ -105,12 +105,8 @@ func _build_ui() -> void:
     _button(box, "إنهاء المهمة وتسليم الحالة", _complete_mission)
     _button(box, "فحص سريري بالمستشفى", _examine)
     _button(box, "علاج / عملية جراحية", _treat_hospital)
-    name_input = LineEdit.new()
-    name_input.placeholder_text = "اسم الموظف (للتعيين/الإجازة)"
-    box.add_child(name_input)
-    _button(box, "تعيين موظف (مدير المستشفى)", _hire)
-    _button(box, "ترقية الموظف التالي", _promote)
-    _button(box, "منح إجازة / عودة من الإجازة", _leave)
+    _button(box, "إدارة أعضاء هيئة الإسعاف", _open_server_roster)
+    _button(box, "مهام الإسعاف والتقدم", _open_faction_tasks)
     var server_leave_reason := LineEdit.new()
     server_leave_reason.placeholder_text = "سبب الإجازة الخادمية (5 أحرف على الأقل)"
     box.add_child(server_leave_reason)
