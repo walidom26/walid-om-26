@@ -1,0 +1,158 @@
+"""V100 civic identity, practical licences and balanced progression tests."""
+import os
+import tempfile
+import time
+import uuid
+from pathlib import Path
+
+_tmp = tempfile.TemporaryDirectory()
+os.environ["DATABASE_URL"] = "sqlite:///" + str(Path(_tmp.name) / "v100_civic.db")
+os.environ["APP_ENV"] = "test"
+os.environ["JWT_SECRET"] = "test-only-v100-civic-secret-000000000000000000"
+
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from app.main import (
+    app, SessionLocal, Account, Profile, PlayerState, OwnedVehicle,
+    WalletTransaction, hash_password, make_token, _v100_civic,
+)
+
+client = TestClient(app)
+CivicIdentityCard = _v100_civic["CivicIdentityCard"]
+CivicLicense = _v100_civic["CivicLicense"]
+TrainingSession = _v100_civic["TrainingSession"]
+TrainingVehicle = _v100_civic["TrainingVehicle"]
+ActivityEvent = _v100_civic["ActivityEvent"]
+DRIVING_STEPS = _v100_civic["driving_steps"]
+
+
+def player(label: str, level: int = 5, position: tuple[float, float, float] = (0.0, 0.15, 8.0)):
+    email = f"{label}-{uuid.uuid4().hex[:10]}@v100.test"
+    with SessionLocal() as db:
+        account = Account(email=email, password_hash=hash_password("V100-Test!123"))
+        db.add(account)
+        db.flush()
+        profile = Profile(account_id=account.id, display_name=label[:24], level=level, xp=0)
+        db.add(profile)
+        db.add(PlayerState(account_id=account.id, x=position[0], y=position[1], z=position[2], heading=0.0))
+        db.commit()
+        account_id = int(account.id)
+    return account_id, {"Authorization": "Bearer " + make_token(account_id)}
+
+
+def issue_identity(account_id: int, headers: dict, signature: str):
+    return client.post("/v100/civic/identity/issue", headers=headers, json={"signature": signature})
+
+
+def test_identity_card_is_level_five_permanent_and_one_time():
+    low_id, low_headers = player("TooEarly", level=4)
+    blocked = issue_identity(low_id, low_headers, "TooEarly")
+    assert blocked.status_code == 403
+
+    account_id, headers = player("Citizen", level=5)
+    wrong_name = issue_identity(account_id, headers, "Other Name")
+    assert wrong_name.status_code == 422
+
+    issued = issue_identity(account_id, headers, "Citizen")
+    assert issued.status_code == 200, issued.text
+    assert issued.json()["identity_card"]["permanent"] is True
+
+    duplicate = issue_identity(account_id, headers, "Citizen")
+    assert duplicate.status_code == 409
+
+    dashboard = client.get("/v100/civic/dashboard", headers=headers)
+    assert dashboard.status_code == 200
+    assert dashboard.json()["identity_card"]["number"] == issued.json()["identity_card"]["number"]
+
+
+def test_driving_school_issues_permanent_licence_only_after_six_server_checkpoints():
+    account_id, headers = player("Driver", level=5, position=(-750.0, 0.15, -800.0))
+    issued = issue_identity(account_id, headers, "Driver")
+    assert issued.status_code == 200, issued.text
+
+    started = client.post("/v100/training/driving/start", headers=headers, json={})
+    assert started.status_code == 200, started.text
+    payload = started.json()
+    session_id = int(payload["session_id"])
+    vehicle_id = int(payload["vehicle"]["id"])
+    assert len(payload["steps"]) == 6
+
+    for index, checkpoint in enumerate(DRIVING_STEPS):
+        with SessionLocal() as db:
+            vehicle = db.get(OwnedVehicle, vehicle_id)
+            assert vehicle is not None
+            vehicle.world_x = float(checkpoint["x"])
+            vehicle.world_z = float(checkpoint["z"])
+            vehicle.last_reported_speed = 1.0
+            session = db.get(TrainingSession, session_id)
+            assert session is not None
+            session.last_action_at = 0
+            db.commit()
+        result = client.post("/v100/training/driving/checkpoint", headers=headers, json={
+            "session_id": session_id,
+            "checkpoint": index,
+        })
+        assert result.status_code == 200, result.text
+        if index < 5:
+            assert result.json()["completed"] is False
+        else:
+            assert result.json()["completed"] is True
+            assert result.json()["license"] == "driving"
+
+    dashboard = client.get("/v100/civic/dashboard", headers=headers)
+    assert dashboard.status_code == 200
+    assert any(item["type"] == "driving" and item["permanent"] for item in dashboard.json()["licenses"])
+    with SessionLocal() as db:
+        assert db.get(OwnedVehicle, vehicle_id) is None
+        assert db.get(TrainingVehicle, vehicle_id) is None
+
+
+def test_daily_missions_are_server_claimed_once_and_pay_xp_cash():
+    account_id, headers = player("MissionRunner", level=1)
+    now = int(time.time())
+    with SessionLocal() as db:
+        for index in range(3):
+            db.add(ActivityEvent(
+                account_id=account_id, event_key="job_completed",
+                source_key=f"test-job:{index}", amount=1, created_at=now,
+            ))
+        db.commit()
+
+    board = client.get("/v100/missions", headers=headers)
+    assert board.status_code == 200
+    daily = board.json()["daily"]["missions"]
+    three_jobs = next(item for item in daily if item["id"] == "daily_job_3")
+    assert three_jobs["completed"] is True
+
+    claim = client.post("/v100/missions/daily/daily_job_3/claim", headers=headers, json={})
+    assert claim.status_code == 200, claim.text
+    assert claim.json()["reward"]["xp"] == 70
+    assert claim.json()["reward"]["cash"] == 420
+
+    duplicate = client.post("/v100/missions/daily/daily_job_3/claim", headers=headers, json={})
+    assert duplicate.status_code == 409
+
+    with SessionLocal() as db:
+        profile = db.scalar(select(Profile).where(Profile.account_id == account_id))
+        assert profile is not None
+        assert profile.xp >= 70
+        assert profile.cash >= 420
+
+
+def test_vehicle_spawn_is_denied_without_permanent_driving_licence():
+    account_id, headers = player("Unlicensed", level=7)
+    with SessionLocal() as db:
+        vehicle = OwnedVehicle(
+            owner_account_id=account_id, model_id="compact_sedan", display_name="Test Sedan",
+            plate=f"UT{account_id}", color="#20252b", health=1000, fuel=100.0,
+            odometer=0.0, stored=True, locked=True,
+        )
+        db.add(vehicle)
+        db.commit()
+        vehicle_id = int(vehicle.id)
+
+    denied = client.post(f"/vehicles/{vehicle_id}/spawn", headers=headers, json={})
+    assert denied.status_code == 403, denied.text
+
+
+print("V100 civic progression test cases registered.")
