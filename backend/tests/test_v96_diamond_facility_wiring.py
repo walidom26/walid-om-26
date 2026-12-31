@@ -128,3 +128,35 @@ def test_diamond_facility_security_patrols_raise_server_verified_alarm():
     assert "wise_city_diamond_guards" in guard
     assert "PhysicsRayQueryParameters3D.create(origin, target, 1, [])" in guard
     assert 'ApiClient.raise_v96_diamond_alert("guard_spotted")' in guard
+
+
+def test_diamond_alarm_is_server_limited_and_guard_patrol_visuals_are_wired():
+    backend = read("backend/app/v96_live_events.py")
+    api = read("scripts/systems/api_client.gd")
+    main = read("scripts/main.gd")
+    builder = read("scripts/systems/diamond_facility_world.gd")
+    guard = read("scripts/systems/diamond_facility_guard_patrol.gd")
+
+    assert '@app.post("/v96/diamond/alert")' in backend
+    assert "CREATE TABLE IF NOT EXISTS v96_diamond_alert_cooldowns" in backend
+    assert "UNIQUE(server_id,occurrence_key,account_id)" in backend
+    assert 'now_epoch - int(previous["last_alert_at"]) < 8' in backend
+    assert 'marker_override=alert_marker' in backend
+    assert "alarm_level=CASE WHEN alarm_level < 3 THEN alarm_level+1 ELSE 3 END" in backend
+    assert "func raise_v96_diamond_alert(" in api
+    assert 'if operation == "v96_diamond_alert":' in main
+    assert "static func _build_guard_patrols(parent: Node)" in builder
+    assert builder.count('{"id":"') >= 6
+    assert "DIAMOND_GUARD_SCRIPT.new()" in builder
+    assert "PhysicsRayQueryParameters3D.create(origin, target, 1, [])" in guard
+    assert 'ApiClient.raise_v96_diamond_alert("guard_spotted")' in guard
+
+
+def test_diamond_laser_grid_and_camera_lights_reflect_authoritative_state():
+    builder = read("scripts/systems/diamond_facility_world.gd")
+    backend = read("backend/app/v96_live_events.py")
+    assert "wise_city_diamond_laser_beams" in builder
+    assert 'facility_payload.get("laser_disabled", false)' in builder
+    assert 'facility_payload.get("cameras_disabled_until", 0)' in builder
+    assert 'laser_disabled": bool(team["laser_disabled"])' in backend
+    assert "cameras_disabled_until" in backend
