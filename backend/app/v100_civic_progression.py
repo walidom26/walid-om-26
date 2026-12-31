@@ -500,6 +500,9 @@ def register_v100_civic(app, context: dict):
         if not row:
             raise HTTPException(404, "جلسة التدريب غير موجودة.")
         if course == "driving" and row.vehicle_id:
+            tv = db.get(TrainingVehicle, row.vehicle_id)
+            if tv:
+                db.delete(tv)
             vehicle = db.get(OwnedVehicle, row.vehicle_id)
             if vehicle:
                 vehicle.stored = True
@@ -508,9 +511,6 @@ def register_v100_civic(app, context: dict):
                 vehicle.lease_until = 0
                 vehicle.last_state_at = 0
                 db.delete(vehicle)
-            tv = db.get(TrainingVehicle, row.vehicle_id)
-            if tv:
-                db.delete(tv)
         row.status = "cancelled"
         row.ended_at = int(time.time())
         db.commit()
