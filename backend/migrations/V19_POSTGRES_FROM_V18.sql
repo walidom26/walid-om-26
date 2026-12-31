@@ -61,3 +61,18 @@ CREATE INDEX IF NOT EXISTS ix_used_vehicle_listings_vehicle_id ON used_vehicle_l
 CREATE INDEX IF NOT EXISTS ix_used_vehicle_listings_seller_id ON used_vehicle_listings(seller_id);
 CREATE INDEX IF NOT EXISTS ix_used_vehicle_listings_status ON used_vehicle_listings(status);
 CREATE INDEX IF NOT EXISTS ix_used_vehicle_listings_expires_at ON used_vehicle_listings(expires_at);
+
+
+-- V19.2: idempotent results for discrete owner-approved vehicle actions.
+CREATE TABLE IF NOT EXISTS vehicle_action_requests (
+    vehicle_id INTEGER NOT NULL,
+    actor_id INTEGER NOT NULL,
+    request_id VARCHAR(64) NOT NULL,
+    action VARCHAR(24) NOT NULL,
+    payload_hash VARCHAR(64) NOT NULL,
+    response_json TEXT,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (vehicle_id, actor_id, request_id)
+);
+CREATE INDEX IF NOT EXISTS ix_vehicle_action_requests_created_at
+    ON vehicle_action_requests(created_at);
