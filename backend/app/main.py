@@ -6703,7 +6703,8 @@ from app.v50_challenge_league import register_v50
 register_v50(app, engine, SessionLocal, current_account, admin_account, Profile, WalletTransaction)
 
 from app.v50_challenge_runs import register_v50_runs
-register_v50_runs(app, engine, SessionLocal, current_account, Profile, live_world, _v22_money)
+register_v50_runs(app, engine, SessionLocal, current_account, Profile, live_world, _v22_money,
+    lambda db, profile, amount, reason: _v100_civic["award_xp"](db, profile, amount, reason))
 
 
 # V53: player-owned businesses, employee invitations and business payroll.
@@ -6725,6 +6726,7 @@ _v64_progression = register_v64(app, {
     "Base": Base, "engine": engine, "Account": Account, "Profile": Profile,
     "WalletTransaction": WalletTransaction, "current_account": current_account,
     "db_dep": db_dep,
+    "award_xp": lambda db, profile, amount, reason: _v100_civic["award_xp"](db, profile, amount, reason),
 })
 
 # V100: permanent identity, practical driving/weapon licences and balanced daily/weekly missions.
@@ -6785,13 +6787,15 @@ from app.v51_activity_board import register_v51_activity_board
 register_v51_activity_board(app, engine, current_account)
 
 from app.v52_daily_missions import register_v52_daily_missions
-register_v52_daily_missions(app, Base, engine, current_account, db_dep, Profile, WalletTransaction, JobRun)
+register_v52_daily_missions(app, Base, engine, current_account, db_dep, Profile, WalletTransaction, JobRun,
+    _v100_civic["award_xp"])
 
 from app.v54_service_contracts import register_v54_contracts
 register_v54_contracts(app, Base, engine, current_account, db_dep, Profile, Account, WalletTransaction)
 
 from app.v55_gang_mentorship import register_v55_mentorship
-register_v55_mentorship(app, Base, engine, current_account, db_dep, Profile, WalletTransaction, JobRun, JOB_CATALOG_V22)
+register_v55_mentorship(app, Base, engine, current_account, db_dep, Profile, WalletTransaction, JobRun, JOB_CATALOG_V22,
+    _v100_civic["award_xp"])
 
 from app.v56_faction_professions import register_v56
 register_v56(app, Base, engine, current_account, db_dep, FactionMembership, FactionMemberUnit, FactionActionLog)
@@ -7216,5 +7220,6 @@ from app.v96_live_events import register_v96_live_events
 register_v96_live_events(
     app, engine, current_account, db_dep, Account, Profile,
     WalletTransaction, FactionMembership, live_world, serialized_write_db_dep,
+    _v100_civic["award_xp"],
 )
 
