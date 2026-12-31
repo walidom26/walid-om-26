@@ -11,14 +11,27 @@ os.environ["DATABASE_URL"] = "sqlite:///" + str(Path(_tmp.name) / "v73_gangs.db"
 os.environ["JWT_SECRET"] = "test-only-v73-gang-hq-secret"
 
 from fastapi.testclient import TestClient
-from app.main import app, SessionLocal
+from app.main import app, SessionLocal, Profile, _v100_civic
 client = TestClient(app)
 
 
 def register(email, name):
     r = client.post("/auth/register", json={"email": email, "password": "StrongPass!123", "display_name": name})
     assert r.status_code == 200, r.text
-    return r.json()["account_id"], {"Authorization": "Bearer " + r.json()["access_token"]}
+    account_id = int(r.json()["account_id"])
+    with SessionLocal() as db:
+        profile = db.get(Profile, account_id)
+        assert profile is not None
+        profile.level = max(8, int(profile.level or 1))
+        card_model = _v100_civic["CivicIdentityCard"]
+        license_model = _v100_civic["CivicLicense"]
+        now = int(time.time())
+        db.add(card_model(account_id=account_id, card_number=f"WC-V73-{account_id:08d}",
+            display_name=name[:24], signature=name[:24], issued_at=now))
+        db.add(license_model(account_id=account_id, license_type="driving", issued_at=now, training_session_id=0))
+        db.add(license_model(account_id=account_id, license_type="weapon", issued_at=now, training_session_id=0))
+        db.commit()
+    return account_id, {"Authorization": "Bearer " + r.json()["access_token"]}
 
 
 def create_gang(suffix):
