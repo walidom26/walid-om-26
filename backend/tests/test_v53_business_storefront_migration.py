@@ -58,6 +58,10 @@ def test_legacy_sqlite_schema_allows_multiple_owners_and_preserves_staff_rows():
                 (id, business_key, owner_account_id, name_ar, location_key, balance, created_at)
             VALUES (2, 'corner_cafe', 2, 'مقهى ثانٍ', 'cafe_02', 0, '2026-12-02 00:00:00')
         """))
+        migrated_location = connection.execute(text(
+            "SELECT location_key FROM v53_player_businesses WHERE id=1"
+        )).scalar_one()
+        assert migrated_location == "cafe_01"
         employee_count = connection.execute(text(
             "SELECT COUNT(*) FROM v53_business_employees WHERE business_id = 1"
         )).scalar_one()
