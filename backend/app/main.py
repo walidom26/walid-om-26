@@ -7172,3 +7172,11 @@ register_v86_phone_calls(
     friend_is_blocked, live_world, livekit_access_token,
     configured_livekit_public_url,
 )
+
+# V96 rotating city, gang and faction event circuit.
+from app.v96_live_events import register_v96_live_events
+register_v96_live_events(
+    app, engine, current_account, db_dep, Account, Profile,
+    WalletTransaction, FactionMembership, live_world,
+)
+
