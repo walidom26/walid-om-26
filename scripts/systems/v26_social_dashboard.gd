@@ -13,12 +13,14 @@ var group_member_input: LineEdit
 var group_action_select: OptionButton
 var event_id_input: LineEdit
 var location_input: LineEdit
+var v96_event_select: OptionButton
+var v96_role_select: OptionButton
 
-const BG := Color("#0b141a")
-const CARD := Color("#14252d")
-const TEAL := Color("#45d6bd")
-const GOLD := Color("#e2b968")
-const INK := Color("#eaf2f4")
+const BG := Color("#0F141E")
+const CARD := Color("#171F2B")
+const TEAL := Color("#D4AF37")
+const GOLD := Color("#E9D9A6")
+const INK := Color("#F5F1E8")
 
 func _ready() -> void:
     layer = 70
@@ -57,6 +59,44 @@ func _build() -> void:
     var missions_row := HBoxContainer.new(); root.add_child(missions_row)
     missions_row.add_child(_button("المهام اليومية V52", func(): ApiClient.fetch_v52_daily_missions(), true))
     missions_row.add_child(_button("استلام مكافأة المهمة", func(): ApiClient.claim_v52_daily_mission("two_civilian_jobs")))
+    var v96_card := PanelContainer.new()
+    v96_card.add_theme_stylebox_override("panel", _style(Color("#141C28"), Color("#D4AF37")))
+    root.add_child(v96_card)
+    var v96_box := VBoxContainer.new()
+    v96_box.add_theme_constant_override("separation", 7)
+    v96_card.add_child(v96_box)
+    var v96_header := HBoxContainer.new()
+    v96_box.add_child(v96_header)
+    var v96_title := _label("روزنامة فعاليات WISE CITY V96", 18, GOLD)
+    v96_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    v96_header.add_child(v96_title)
+    v96_header.add_child(_button("تحديث الجدول", func(): ApiClient.fetch_v96_live_event_schedule(), true))
+    v96_box.add_child(_label("فعاليات يومية متغيرة، لقاءات مدنية، أنشطة عصابات ومناورات الفصائل. الحضور يُثبت من موقع الخادم.", 12, INK))
+    v96_event_select = OptionButton.new()
+    v96_event_select.custom_minimum_size.y = 42
+    v96_event_select.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    v96_event_select.add_theme_color_override("font_color", INK)
+    v96_event_select.add_theme_stylebox_override("normal", _style(Color("#0F141E"), Color("#8D7428")))
+    v96_box.add_child(v96_event_select)
+    v96_role_select = OptionButton.new()
+    for role in [
+        ["مساند", "support"], ["كشاف", "scout"], ["تقني", "technician"],
+        ["اقتحام", "assault"], ["سائق", "driver"], ["حماية الحمولة", "cargo_guard"]
+    ]:
+        v96_role_select.add_item(role[0])
+        v96_role_select.set_item_metadata(v96_role_select.item_count - 1, role[1])
+    v96_role_select.custom_minimum_size.y = 40
+    v96_role_select.add_theme_color_override("font_color", INK)
+    v96_box.add_child(v96_role_select)
+    var v96_actions := HBoxContainer.new()
+    v96_box.add_child(v96_actions)
+    v96_actions.add_child(_button("التسجيل", func(): _v96_register_selected(), true))
+    v96_actions.add_child(_button("تأكيد الحضور", func(): _v96_checkin_selected()))
+    v96_actions.add_child(_button("استلام المكافأة", func(): _v96_claim_selected()))
+    var v96_roster_row := HBoxContainer.new()
+    v96_box.add_child(v96_roster_row)
+    v96_roster_row.add_child(_button("تشكيل فريق العصابة", func(): _v96_roster_selected()))
+    v96_roster_row.add_child(_button("سجل مشاركاتي", func(): ApiClient.fetch_v96_live_event_history()))
     var card := PanelContainer.new(); card.add_theme_stylebox_override("panel", _style(CARD)); root.add_child(card)
     var social := VBoxContainer.new(); social.add_theme_constant_override("separation", 7); card.add_child(social); social.add_child(_label("العلاقات، الهدايا، المجموعات والراديو", 17, GOLD))
     target_input = _line("رقم حساب الصديق/المستلم"); social.add_child(target_input)
@@ -104,6 +144,7 @@ func _build() -> void:
 func open() -> void:
     visible = true
     V26WorldService.world_state()
+    ApiClient.fetch_v96_live_event_schedule()
 
 func _send_gift() -> void:
     var parts := gift_input.text.split(":")
@@ -119,10 +160,70 @@ func _create_visit() -> void:
     var now := int(Time.get_unix_time_from_system())
     V26WorldService.create_visit(visitor, location, now + 60, now + 3600)
 
+func _v96_selection() -> Dictionary:
+    if not is_instance_valid(v96_event_select) or v96_event_select.item_count <= 0 or v96_event_select.selected < 0:
+        return {}
+    var meta: Variant = v96_event_select.get_item_metadata(v96_event_select.selected)
+    return meta if meta is Dictionary else {}
+
+func _v96_register_selected() -> void:
+    var item := _v96_selection()
+    if item.is_empty():
+        status_line.text = "حدّث جدول الفعاليات واختر حدثاً أولاً."; return
+    var role := str(v96_role_select.get_item_metadata(v96_role_select.selected))
+    ApiClient.register_v96_live_event(str(item.get("event_key", "")), str(item.get("event_date", "")), role)
+
+func _v96_checkin_selected() -> void:
+    var item := _v96_selection()
+    if item.is_empty():
+        status_line.text = "اختر فعالية من الجدول أولاً."; return
+    ApiClient.checkin_v96_live_event(str(item.get("event_key", "")), str(item.get("event_date", "")))
+
+func _v96_claim_selected() -> void:
+    var item := _v96_selection()
+    if item.is_empty():
+        status_line.text = "اختر الفعالية التي انتهيت منها أولاً."; return
+    ApiClient.claim_v96_live_event_reward(str(item.get("event_key", "")), str(item.get("event_date", "")))
+
+func _v96_roster_selected() -> void:
+    var item := _v96_selection()
+    if item.is_empty():
+        status_line.text = "اختر فعالية العصابات أولاً."; return
+    ApiClient.fetch_v96_live_event_roster(str(item.get("event_key", "")), str(item.get("event_date", "")))
+
+func _render_v96_schedule(payload: Dictionary) -> void:
+    if not is_instance_valid(v96_event_select): return
+    v96_event_select.clear()
+    var lines: Array[String] = ["[right][font_size=18][color=#D4AF37]تقويم WISE CITY — V96[/color][/font_size]"]
+    var events: Array = payload.get("events", [])
+    for event_data in events:
+        if not event_data is Dictionary: continue
+        var event_key := str(event_data.get("event_key", ""))
+        var event_date := str(event_data.get("event_date", ""))
+        var title_ar := str(event_data.get("title_ar", event_key))
+        var start_at := str(event_data.get("start", ""))
+        var category := str(event_data.get("category", "public"))
+        var label_text := "%s  •  %s  •  %s" % [event_date, start_at, title_ar]
+        v96_event_select.add_item(label_text)
+        v96_event_select.set_item_metadata(v96_event_select.item_count - 1,
+            {"event_key":event_key,"event_date":event_date,"category":category})
+        lines.append("[color=#E9D9A6]%s[/color]  —  %s  [%s]" % [event_date, title_ar, start_at])
+        lines.append(str(event_data.get("description_ar", "")))
+    if v96_event_select.item_count > 0:
+        v96_event_select.select(0)
+    lines.append("")
+    lines.append("مكافأة الحضور محدودة بثلاث مرات يومياً. لا توجد عقوبة عند الغياب أو سلسلة دخول قسرية.")
+    lines.append("عملية الألماس: تسجيل الفريق والتحقق من شروطه متاحان؛ أهداف الخزنة والاستخراج ليست مفعلة بعد.")
+    lines.append("[/right]")
+    output.text = "\n".join(lines)
+
 func _on_request_finished(operation: String, success: bool, payload: Dictionary) -> void:
     if not visible: return
-    if not operation.begins_with("v26_") and not operation.begins_with("v52_"): return
+    if not operation.begins_with("v26_") and not operation.begins_with("v52_") and not operation.begins_with("v96_"): return
     if not success:
         status_line.text = "رفض/خطأ الخادم: " + str(payload.get("detail", payload)); status_line.add_theme_color_override("font_color", Color("#ff8e8e")); return
     status_line.text = "اكتمل الطلب الحقيقي: " + operation; status_line.add_theme_color_override("font_color", GOLD)
-    output.text = "[right][font_size=18][color=#45d6bd]" + operation + "[/color][/font_size]\n" + str(payload).replace("{", "{\n").replace("}", "\n}").replace(",", ",\n") + "[/right]"
+    if operation == "v96_event_schedule":
+        _render_v96_schedule(payload)
+        return
+    output.text = "[right][font_size=18][color=#D4AF37]" + operation + "[/color][/font_size]\n" + str(payload).replace("{", "{\n").replace("}", "\n}").replace(",", ",\n") + "[/right]"
