@@ -52,7 +52,7 @@ assert client.post('/v27/factions/vehicles/checkout',headers=h,json={'model_id':
 # A faction commander can manage only lower-ranked members while on duty.
 target_response=client.post('/auth/register',json={'email':'junior@test.invalid','password':'JuniorPass!123','display_name':'Junior'})
 assert target_response.status_code==200
-target_account_id=target_response.json()['account']['id'] if 'account' in target_response.json() else 2
+target_account_id=target_response.json()['account_id']
 with SessionLocal() as db:
     leader=db.get(FactionMembership,account.id); leader.rank=11; leader.on_duty=True
     db.add(FactionMembership(account_id=target_account_id,faction_id='police',rank=1,on_duty=False))
