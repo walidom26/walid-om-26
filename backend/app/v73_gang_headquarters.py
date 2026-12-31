@@ -59,6 +59,7 @@ class PurchaseIn(BaseModel):
 
 class AmountIn(BaseModel):
     amount: int = Field(gt=0, le=1_000_000)
+    request_id: str | None = Field(default=None, min_length=32, max_length=64)
 
 
 class ActivityIn(BaseModel):
@@ -70,7 +71,8 @@ class RankIn(BaseModel):
     rank: str = Field(min_length=3, max_length=24)
 
 
-def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTransaction):
+def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTransaction, write_db_dep=None):
+    write_db_dep = write_db_dep or db_dep
     id_column = "BIGSERIAL PRIMARY KEY" if engine.dialect.name == "postgresql" else "INTEGER PRIMARY KEY AUTOINCREMENT"
     statements = [
         """CREATE TABLE IF NOT EXISTS v73_gang_hq_slots (
@@ -113,6 +115,11 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
         """CREATE TABLE IF NOT EXISTS v73_gang_daily_claims (
             gang_id INTEGER PRIMARY KEY, claimed_at INTEGER NOT NULL,
             cash INTEGER NOT NULL, diamonds INTEGER NOT NULL, influence INTEGER NOT NULL)""",
+        f"""CREATE TABLE IF NOT EXISTS v73_gang_vault_deposit_requests (
+            id {id_column}, account_id INTEGER NOT NULL, gang_id INTEGER NOT NULL,
+            request_id VARCHAR(64) NOT NULL, amount INTEGER NOT NULL,
+            personal_cash INTEGER, gang_cash INTEGER, created_at INTEGER NOT NULL,
+            UNIQUE(account_id, request_id))""",
         """CREATE TABLE IF NOT EXISTS v75_gang_objective_snapshots (
             objective_id INTEGER PRIMARY KEY, activity_id INTEGER NOT NULL,
             account_id INTEGER NOT NULL, x FLOAT NOT NULL, z FLOAT NOT NULL,
@@ -270,8 +277,28 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
         return result
 
     @app.post("/v73/gangs/vault/deposit")
-    def v73_vault_deposit(data: AmountIn, account=Depends(current_account), db=Depends(db_dep)):
+    def v73_vault_deposit(data: AmountIn, account=Depends(current_account), db=Depends(write_db_dep)):
         gang = require_gang(db, account.id)
+        request_id = (data.request_id or "").strip().lower()
+        if request_id:
+            if len(request_id) not in (32, 64) or any(ch not in "0123456789abcdef" for ch in request_id):
+                raise HTTPException(422, "Invalid deposit request_id")
+            inserted = db.execute(text("""INSERT INTO v73_gang_vault_deposit_requests
+                (account_id,gang_id,request_id,amount,created_at)
+                VALUES(:a,:g,:r,:n,:t) ON CONFLICT(account_id,request_id) DO NOTHING
+                RETURNING id"""),
+                {"a": account.id, "g": gang["gang_id"], "r": request_id,
+                 "n": data.amount, "t": int(time.time())}).first()
+            if not inserted:
+                previous = one(db, """SELECT gang_id,amount,personal_cash,gang_cash
+                    FROM v73_gang_vault_deposit_requests
+                    WHERE account_id=:a AND request_id=:r""", a=account.id, r=request_id)
+                if not previous or int(previous["gang_id"]) != int(gang["gang_id"]) or int(previous["amount"]) != data.amount:
+                    raise HTTPException(409, "Deposit request_id was already used for a different operation")
+                if previous["personal_cash"] is None or previous["gang_cash"] is None:
+                    raise HTTPException(409, "Deposit request is still processing; refresh the vault")
+                return {"success": True, "personal_cash": int(previous["personal_cash"]),
+                        "gang_cash": int(previous["gang_cash"]), "duplicate": True}
         profile = db.scalar(__import__("sqlalchemy").select(Profile).where(Profile.account_id == account.id))
         if not profile or profile.cash < data.amount:
             raise HTTPException(409, "Insufficient personal cash")
@@ -286,10 +313,14 @@ def register_v73_gang_hq(app, engine, current_account, db_dep, Profile, WalletTr
             VALUES(:g,:a,'cash',:d,'vault_deposit',:t)"""),
             {"g": gang["gang_id"], "a": account.id, "d": data.amount, "t": int(time.time())})
         db.add(WalletTransaction(account_id=account.id, amount=-data.amount, kind="gang_vault_deposit", reason="V73 gang vault"))
+        personal_cash = int(one(db, "SELECT cash FROM profiles WHERE account_id=:a", a=account.id)["cash"])
+        gang_cash = int(one(db, "SELECT cash FROM v73_gang_economy WHERE gang_id=:g", g=gang["gang_id"])["cash"])
+        if request_id:
+            db.execute(text("""UPDATE v73_gang_vault_deposit_requests
+                SET personal_cash=:p,gang_cash=:g WHERE account_id=:a AND request_id=:r"""),
+                {"p": personal_cash, "g": gang_cash, "a": account.id, "r": request_id})
         db.commit()
-        return {"success": True,
-                "personal_cash": one(db, "SELECT cash FROM profiles WHERE account_id=:a", a=account.id)["cash"],
-                "gang_cash": one(db, "SELECT cash FROM v73_gang_economy WHERE gang_id=:g", g=gang["gang_id"])["cash"]}
+        return {"success": True, "personal_cash": personal_cash, "gang_cash": gang_cash, "duplicate": False}
 
     @app.post("/v73/gangs/vault/withdraw")
     def v73_vault_withdraw(_data: AmountIn, account=Depends(current_account), db=Depends(db_dep)):
